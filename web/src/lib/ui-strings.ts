@@ -10,7 +10,7 @@
  *
  * 1. An entry must carry every locale. The `satisfies Catalogue` below is
  *    `Record<Locale, string>` per id, so leaving one out is a TypeScript error
- *    at `astro check` and at `tsc --noEmit`, not a fallback to English nobody
+ *    at `astro check` and at `tsrs --noEmit`, not a fallback to English nobody
  *    notices.
  * 2. A locale that has the key but no translation carries `UNTRANSLATED`, and
  *    `t()` throws when it reads one. The site builds every page, so a locale

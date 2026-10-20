@@ -211,7 +211,7 @@ export MCPD_TEST_ENDPOINT=http://127.0.0.1:4317
 
 | SDK | Command |
 | --- | --- |
-| TypeScript | `cd sdks/typescript && npm install && npx tsc --noEmit && npm test` |
+| TypeScript | `cd sdks/typescript && npm install && npx tsrs --noEmit && npm test` |
 | Python | `cd sdks/python && python3 -m pytest -q` |
 | Rust | `cargo test -p mcpd-sdk` |
 | Go | `cd sdks/go && go vet ./... && go test ./...` |

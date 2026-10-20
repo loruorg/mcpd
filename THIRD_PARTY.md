@@ -479,7 +479,7 @@ one platform is still listed.
 - objc2-system-configuration 0.3.2 (https://github.com/madsmtm/objc2)
 - tinyvec 1.13.2 (https://github.com/Lokathor/tinyvec)
 
-## npm packages in web/ (434 packages, 14 licence expressions)
+## npm packages in web/ (440 packages, 14 licence expressions)
 
 Every entry in `web/package-lock.json`, including the platform-specific
 binaries npm marks optional and the packages only the build needs.
@@ -489,7 +489,7 @@ binaries npm marks optional and the packages only the build needs.
 - tslib 2.8.1
 - tslib 2.8.1
 
-### Apache-2.0 (19)
+### Apache-2.0 (25)
 
 - @img/sharp-darwin-arm64 0.35.4
 - @img/sharp-darwin-x64 0.35.4
@@ -503,12 +503,18 @@ binaries npm marks optional and the packages only the build needs.
 - @img/sharp-linuxmusl-arm64 0.35.4
 - @img/sharp-linuxmusl-x64 0.35.4
 - @img/sharp-webcontainers-wasm32 0.35.4
+- @tsrs/darwin-arm64 0.18.0-ts7.1.0-dev.20260929
+- @tsrs/linux-arm64-gnu 0.18.0-ts7.1.0-dev.20260929
+- @tsrs/linux-arm64-musl 0.18.0-ts7.1.0-dev.20260929
+- @tsrs/linux-x64-gnu 0.18.0-ts7.1.0-dev.20260929
+- @tsrs/linux-x64-musl 0.18.0-ts7.1.0-dev.20260929
 - aria-query 5.3.2
 - axobject-query 4.1.0
 - baseline-browser-mapping 2.11.23
 - class-variance-authority 0.7.1
 - detect-libc 2.1.2
 - sharp 0.35.4
+- tsrs 0.18.0-ts7.1.0-dev.20260929
 - typescript 6.0.3
 
 ### Apache-2.0 AND LGPL-3.0-or-later (3)

@@ -5,13 +5,13 @@
   "description": "Runnable quickstart for the mcpd TypeScript SDK.",
   "scripts": {
     "start": "node quickstart.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
     "@mcpd/sdk": "file:../../sdks/typescript"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
-    "typescript": "^6.0.3"
+    "tsrs": "^0.18.0-ts7.1.0-dev.20260929"
   }
 }

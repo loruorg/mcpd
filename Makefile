@@ -147,10 +147,10 @@ judge-e2e: ## LLM-as-judge against a real model (costs money; not in `make check
 
 .PHONY: site
 site: ## Typecheck and build the documentation site
-	# `tsc` first. `LanguageId` already requires every language to appear in
+	# `tsrs` first. `LanguageId` already requires every language to appear in
 	# both snippet maps, but nothing ran the typechecker, so adding a sixth SDK
 	# surfaced as a crash halfway through the build instead of a type error.
-	cd web && npx tsc --noEmit -p tsconfig.json
+	cd web && npx tsrs --noEmit -p tsconfig.json
 	cd web && $(NPM) run build
 
 .PHONY: fmt
