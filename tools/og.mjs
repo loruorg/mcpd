@@ -17,7 +17,7 @@ import { createRequire } from 'node:module'
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname)
 const OUT = path.join(ROOT, 'web/public/og')
-const FONTS = path.join(ROOT, 'web/public/fonts')
+const FONTS = path.join(ROOT, 'web/src/assets/fonts')
 
 /** Every card the site references, keyed by the `og` prop pages pass. */
 const CARDS = [

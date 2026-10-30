@@ -1,0 +1,4 @@
+# Cloudflare static assets. The fonts have content-hashed names, so a changed
+# font gets a new URL and can be cached for a year.
+/_astro/*.woff2
+  Cache-Control: public, max-age=31536000, immutable

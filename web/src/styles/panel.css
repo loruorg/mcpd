@@ -97,16 +97,20 @@
 }
 
 /* --------------------------------------------------------------- fonts --- */
+/* The files are the official Fontshare web fonts, byte for byte. Their licence
+   (ITF Free Font License) forbids subsetting or converting them, so they are
+   never cut down. The build gives them hashed names under `/_astro/`, which the
+   daemon and `public/_headers` cache for a year. */
 @font-face {
   font-family: 'Supreme';
-  src: url('/fonts/supreme.woff2') format('woff2-variations');
+  src: url('../assets/fonts/supreme.woff2') format('woff2-variations');
   font-weight: 100 800;
   font-display: swap;
   font-style: normal;
 }
 @font-face {
   font-family: 'Tabular';
-  src: url('/fonts/tabular.woff2') format('woff2-variations');
+  src: url('../assets/fonts/tabular.woff2') format('woff2-variations');
   font-weight: 300 700;
   font-display: swap;
   font-style: normal;

@@ -1,5 +1,7 @@
 ---
 import '@/styles/panel.css'
+import supremeUrl from '@/assets/fonts/supreme.woff2?url'
+import tabularUrl from '@/assets/fonts/tabular.woff2?url'
 import { SITE } from '@/lib/site'
 import { localeOf, routeOf, urlFor, locale, localesWithPage, DEFAULT_LOCALE } from '@/lib/i18n'
 import { strings } from '@/lib/ui-strings'
@@ -125,8 +127,11 @@ const structured =
       } catch (e) {}
     </script>
     {/* The Latin faces carry the brand in every locale. Nothing is preloaded
-        for Chinese, Japanese or Korean: those systems already ship good faces. */}
-    <link rel="preload" href="/fonts/supreme.woff2" as="font" type="font/woff2" crossorigin />
+        for Chinese, Japanese or Korean: those systems already ship good faces.
+        Both faces draw text in the first view of every page (Tabular at least
+        the language code in the header), so both are preloaded. */}
+    <link rel="preload" href={supremeUrl} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={tabularUrl} as="font" type="font/woff2" crossorigin />
 
     <meta property="og:type" content={kind === 'article' ? 'article' : 'website'} />
     <meta property="og:site_name" content={SITE.name} />
