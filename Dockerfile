@@ -19,7 +19,7 @@
 # --- the cross-compilation helpers --------------------------------------------
 # xx maps TARGETPLATFORM to a Rust target triple, installs the target's C
 # libraries into a sysroot, and points cargo's linker and the cc crate at it.
-FROM --platform=$BUILDPLATFORM tonistiigi/xx:1.6.1@sha256:923441d7c25f1e2eb5789f82d987693c47b8ed987c4ab3b075d6ed2b5d6779a3 AS xx
+FROM --platform=$BUILDPLATFORM tonistiigi/xx:1.10.0@sha256:40fe21f44bb8cddf1eb1226db190d0a984118f62ee02a91b77d99448d28264a6 AS xx
 
 # --- the web application -----------------------------------------------------
 # Static files, the same bytes on every platform, so built once on the build
@@ -58,7 +58,7 @@ RUN cd web && npm run build
 #
 # release.yml pins its binary builds to the same compiler (1.98.1, the one in
 # this digest), so an archive and an image of one tag are built alike.
-FROM --platform=$BUILDPLATFORM rust:1.98-alpine@sha256:1716b3aa042d735f4566d14dc54e8037de9d69556e2d5dd58131d93a613d173d AS build
+FROM --platform=$BUILDPLATFORM rust:1.100-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS build
 
 COPY --from=xx / /
 # clang and lld cross-link for any target; musl-dev is the build machine's own
@@ -94,7 +94,7 @@ RUN xx-cargo build --locked --profile dist -p mcpd \
 # at all. A RUN in the image's own stage would execute arm64 binaries on an
 # amd64 builder, which needs QEMU installed there; plain text files do not
 # care which machine wrote them.
-FROM --platform=$BUILDPLATFORM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS user
+FROM --platform=$BUILDPLATFORM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS user
 RUN addgroup -g 10001 mcpd \
  && adduser -D -H -h /data -s /sbin/nologin -u 10001 -G mcpd mcpd \
  && mkdir -p /data
@@ -106,7 +106,7 @@ RUN addgroup -g 10001 mcpd \
 # OTLP forward endpoint, the judge and a ClickHouse over HTTPS read that file.
 # It also means an operator's own CA works by mounting it into
 # /etc/ssl/certs, which a compiled-in bundle could not honour.
-FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 COPY --from=user /etc/passwd /etc/group /etc/shadow /etc/
 COPY --from=user --chown=10001:10001 /data /data
