@@ -4,6 +4,8 @@
 
 ## Articles
 
+- [How to use deterministic scorers for LLM output](https://mcpd.sh/blog/deterministic-scorers-llm-output): Which deterministic scorers for LLM output catch real failures? Use exact match, regex, JSON schema and run checks that never call a model. Start scoring free.
+- [How to set up Semantic kernel observability with OTLP](https://mcpd.sh/blog/semantic-kernel-observability): Set up Semantic Kernel observability by enabling the GenAI diagnostics switch and setting an OTLP endpoint. Then trace a looping run to one span. Start free.
 - [How to find one bad agent run without a trace id](https://mcpd.sh/blog/find-one-bad-agent-run): Learn how to find one bad agent run with no trace id: filter by errors, cost, latency or step count, or search the text, then read the first diverged step.
 - [How to set up LLM as a judge scoring you can trust](https://mcpd.sh/blog/llm-judge-scoring): How do you trust LLM as a judge scoring? Parse every score against its scale, compare it with human ratings, and re-check after any change. Start with one run.
 - [Set up haystack pipeline tracing without a vendor SDK](https://mcpd.sh/blog/haystack-pipeline-tracing): Set up Haystack pipeline tracing without a vendor SDK: enable the tracer, turn on content tracing, set an OTLP endpoint. Read the exact prompt. Start free.
