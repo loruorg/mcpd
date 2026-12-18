@@ -17470,6 +17470,101 @@
           }
         ]
       }
+    },
+    "/mcp/admin": {
+      "post": {
+        "operationId": "operator_mcp",
+        "tags": [
+          "Operator"
+        ],
+        "summary": "The admin MCP server",
+        "description": "A Model Context Protocol server over streamable HTTP, for an agent that sets up products on this daemon. Each POST carries one JSON-RPC message or a batch, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. Its tools act as the account `--operator-account` names: overview, list_orgs, list_projects, get_project, create_project, update_project, delete_project, create_project_key, rotate_project_key, revoke_project_key and list_audit. No tool returns a key's secret: a key tool answers with the key's id, its prefix and the pickup URL below. Every tool call is audited as `operator_<tool>` under the account's organisation. Answers 404 when the daemon has no operator token.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No operator token, or the wrong one."
+          },
+          "404": {
+            "description": "The daemon was started without `--operator-account` and `--operator-token-sha256`, or without accounts."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/keys/{key_id}/secret": {
+      "get": {
+        "operationId": "operator_key_secret",
+        "tags": [
+          "Operator"
+        ],
+        "summary": "Collect a minted key's secret",
+        "description": "The secret of a key the operator's MCP tools minted, as plain text with no newline, so a shell pipeline can move it to where it is used without it entering an agent's context. Each secret is held in memory only, answered once, and dropped after 30 minutes or a restart; after that, rotate the key. Audited as `operator_key_secret`.",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "description": "The key's `id`, from the tool that minted it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No operator token, or the wrong one."
+          },
+          "404": {
+            "description": "No secret is waiting for that key: it was collected, it expired, the daemon restarted, or there is no operator token."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
     }
   }
 }

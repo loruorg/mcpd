@@ -272,6 +272,15 @@ spec:
                   key: mail-http-token
                   optional: true
             {{- end }}
+            {{- if .Values.accounts.operatorAccount }}
+            - name: MCPD_OPERATOR_ACCOUNT
+              value: {{ .Values.accounts.operatorAccount | quote }}
+            - name: MCPD_OPERATOR_TOKEN_SHA256
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mcpd.secretName" . }}
+                  key: operator-token-sha256
+            {{- end }}
             {{- if .Values.accounts.skipEmailVerification }}
             - name: MCPD_SKIP_EMAIL_VERIFICATION
               value: "true"

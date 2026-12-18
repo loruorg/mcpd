@@ -20,6 +20,14 @@ rather than every commit.
 
 ### Added
 
+- **An admin MCP server for the operator, with `--operator-account` and
+  `--operator-token-sha256`.** One bearer token acts as one account at
+  `POST /mcp/admin`: an agent can create a project for a new product, rename
+  or delete it, and mint or rotate its keys. A key's secret never appears in a
+  tool answer; `GET /v1/admin/keys/{key_id}/secret` hands it to a shell
+  pipeline once. Every call is audited as `operator_*`. Wire contract: two
+  endpoints and the `operator` auth kind added.
+
 - **Mail over HTTPS, with `--mail-http-url` and `--mail-http-token`.** The
   daemon posts each mail as JSON to an endpoint, such as a Cloudflare Email
   Worker, for hosts where SMTP ports are closed.

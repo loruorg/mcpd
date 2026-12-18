@@ -1231,6 +1231,8 @@ pub struct AppState {
     /// suffix, so a restarted replica is a new holder and two replicas never
     /// share a name. See [`crate::lease`].
     pub replica: String,
+    /// Secrets of keys the operator minted, each waiting for its one pickup.
+    pub operator_pickups: crate::operator::Pickups,
 }
 
 impl ServerConfig {
@@ -1326,6 +1328,7 @@ impl AppState {
             account_guards: crate::accounts::AccountGuards::default(),
             account_runtime,
             replica: crate::lease::replica_name(),
+            operator_pickups: crate::operator::Pickups::default(),
         }
     }
 

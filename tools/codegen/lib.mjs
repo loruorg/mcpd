@@ -66,7 +66,7 @@ const RUST_KEYWORDS = new Set(['as', 'async', 'await', 'break', 'const', 'contin
  * which no API key satisfies, so a leaked key cannot mint more keys. `scim` is
  * an organisation's SCIM bearer token, which is good for `/scim/v2` and nothing else.
  */
-export const AUTH_VALUES = new Set(['none', 'ingest', 'read', 'write', 'admin', 'execute', 'worker', 'session', 'scim'])
+export const AUTH_VALUES = new Set(['none', 'ingest', 'read', 'write', 'admin', 'execute', 'worker', 'session', 'scim', 'operator'])
 
 /** Fail loudly on a spec that references something that does not exist. */
 function validate(spec) {

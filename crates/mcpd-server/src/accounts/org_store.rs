@@ -244,6 +244,24 @@ impl AccountStore {
         Ok(Some(OrgProject { project, label: label.map(str::to_owned), created_at: at(now) }))
     }
 
+    /// Set the label of a project an organisation owns. `false` when the
+    /// organisation owns no such project.
+    ///
+    /// # Errors
+    /// Returns an [`AccountError`] when the file cannot be written.
+    pub fn set_project_label(
+        &self,
+        org_id: &str,
+        project: &str,
+        label: Option<&str>,
+    ) -> Result<bool, AccountError> {
+        let n = self.conn()?.execute(
+            "UPDATE org_projects SET label = ?3 WHERE project = ?1 AND org_id = ?2",
+            params![project, org_id, label],
+        )?;
+        Ok(n > 0)
+    }
+
     /// Attach an existing project by name, for an organisation the
     /// configuration declares. `false` when another organisation owns it.
     ///

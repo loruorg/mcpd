@@ -494,6 +494,8 @@ const CONFIG_LINE_OF = {
   '--skip-email-verification': 'signup',
   '--mail-http-url': 'signup',
   '--mail-http-token': 'signup',
+  '--operator-account': 'signup',
+  '--operator-token-sha256': 'signup',
   '--org-quota-per-minute': 'signup',
   '--org-retention-days': 'signup',
   '--sample': 'sampling',
@@ -1663,6 +1665,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/definitions.rs',
     'crates/mcpd-server/src/experiments.rs',
     'crates/mcpd-server/src/curation.rs',
+    'crates/mcpd-server/src/operator.rs',
   ]
   if (!exists(router)) {
     fail(router, 'is missing; the scope check cannot run without the route table')
@@ -1745,6 +1748,26 @@ function checkEndpointScopes() {
         fail(
           `${found.file}: ${fn}`,
           `serves ${where}, documented \`scim\`, and must call \`authorize_scim\` and nothing else`,
+        )
+      } else {
+        checked += 1
+      }
+      continue
+    }
+    // The operator token is configured, not a key: the handler must call
+    // `authorize_operator`, and nothing that takes a key, a session or SCIM.
+    if (ep.auth === 'operator') {
+      const fn = routes.get(`${ep.method} ${shape(ep.path)}`)
+      const found = fn && bodies.get(fn)
+      if (!found) {
+        fail('crates/mcpd-server/src/lib.rs', `${where} is in the spec but no route reaches a handler for it`)
+      } else if (
+        !/authorize_operator\(/.test(found.body) ||
+        /authorize(?:_project|_session|_scim)?\(/.test(found.body)
+      ) {
+        fail(
+          `${found.file}: ${fn}`,
+          `serves ${where}, documented \`operator\`, and must call \`authorize_operator\` and nothing else`,
         )
       } else {
         checked += 1

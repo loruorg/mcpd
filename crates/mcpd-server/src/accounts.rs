@@ -179,6 +179,9 @@ pub struct AccountSettings {
     pub allow_private_issuers: bool,
     /// Organisations the configuration file declares.
     pub orgs: Vec<ConfigOrg>,
+    /// The operator token and the account it acts as. `--operator-account` and
+    /// `--operator-token-sha256`.
+    pub operator: Option<crate::operator::OperatorSettings>,
 }
 
 /// An organisation declared in the configuration file.
@@ -390,7 +393,7 @@ fn scope_of(text: &str) -> Option<Scope> {
     Scope::ALL.iter().copied().find(|s| s.as_str() == text)
 }
 
-fn scope_from_wire(s: KeyScope) -> Scope {
+pub(crate) fn scope_from_wire(s: KeyScope) -> Scope {
     match s {
         KeyScope::Ingest => Scope::Ingest,
         KeyScope::Read => Scope::Read,

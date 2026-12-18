@@ -185,6 +185,16 @@ volumes:
           <td>none</td>
         </tr>
         <tr>
+          <td><code>--operator-account</code></td>
+          <td><code>MCPD_OPERATOR_ACCOUNT</code></td>
+          <td>none: no operator token</td>
+        </tr>
+        <tr>
+          <td><code>--operator-token-sha256</code></td>
+          <td><code>MCPD_OPERATOR_TOKEN_SHA256</code></td>
+          <td>none</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
           <td>off: sign-up mails a confirmation link</td>
@@ -1462,6 +1472,25 @@ volumes:
     <code>domains</code>, <code>enforce</code>, <code>default_role</code> and
     <code>groups_claim</code>. Secrets are read from the environment variables
     the file names, never from the file.
+  </p>
+  <h3 id="operator">The operator token</h3>
+  <p>
+    <code>--operator-account</code> and <code>--operator-token-sha256</code>
+    give one account, by its id, a bearer token for setting up products by agent. The
+    token opens an MCP server at <code>/mcp/admin</code>, whose tools list,
+    create, rename and delete that account's projects and mint their keys, and
+    <code>GET /v1/admin/keys/{'{key_id}'}/secret</code>, which hands a minted
+    key's secret to a shell pipeline once, within 30 minutes. No tool answer
+    carries a secret. The token reaches what the account's roles reach and
+    nothing else. Only its SHA-256 is configured:
+  </p>
+  <pre><code>openssl rand -hex 32 &gt; operator.token
+MCPD_OPERATOR_ACCOUNT=acct_0123456789abcdef01234567 \
+MCPD_OPERATOR_TOKEN_SHA256=$(tr -d '\n' &lt; operator.token | sha256sum | cut -d' ' -f1) \
+mcpd --signup</code></pre>
+  <p>
+    Both are needed, and accounts must be on. Every call is audited as
+    <code>operator_*</code> under the account's organisation.
   </p>
 
   <Command

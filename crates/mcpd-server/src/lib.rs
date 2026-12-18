@@ -37,6 +37,7 @@ pub mod lease;
 pub mod live;
 pub mod mail;
 pub mod monitor;
+pub mod operator;
 pub mod orgs;
 pub mod pipeline;
 pub mod prompts;
@@ -82,6 +83,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(api_router(&state.config))
         .merge(ops_router())
         .merge(scim::router())
+        .merge(operator::router())
         .merge(ui::router())
         .layer(axum::middleware::from_fn(grpc::refuse_unknown));
     layered(routes, state)

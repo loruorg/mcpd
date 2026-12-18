@@ -387,7 +387,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>admin</code> scope.
   </p>
   <p>
-    Forty-four actions are recorded. Twenty are reads and deletions of data:
+    Fifty-six actions are recorded. Twenty are reads and deletions of data:
     <code>get_trace</code>, <code>get_trajectory</code>,
     <code>list_traces</code> when it is asked for previews, <code>list_spans</code>,
     <code>list_logs</code>, <code>list_feedback</code>,
@@ -425,6 +425,20 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>scim_group_update</code> and <code>scim_group_delete</code>. A SCIM
     change carries <code>scim</code> as its subject and the digest of the SCIM
     token as its principal.
+  </p>
+  <p>
+    The last twelve are the operator token's, on a daemon started with
+    <code>--operator-account</code> and <code>--operator-token-sha256</code>: one
+    per tool of the admin MCP server at <code>/mcp/admin</code>, and the pickup
+    of a minted key's secret. They are written against the operator account's
+    organisation, carry its email as the subject and the call's arguments as
+    the resource: <code>operator_overview</code>, <code>operator_list_orgs</code>,
+    <code>operator_list_projects</code>, <code>operator_get_project</code>,
+    <code>operator_create_project</code>, <code>operator_update_project</code>,
+    <code>operator_delete_project</code>, <code>operator_create_project_key</code>,
+    <code>operator_rotate_project_key</code>, <code>operator_revoke_project_key</code>,
+    <code>operator_list_audit</code> and <code>operator_key_secret</code>. A
+    call that failed is recorded as refused.
   </p>
   <p>
     The worker calls are not recorded: claiming a step, declaring it started,

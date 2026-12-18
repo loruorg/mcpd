@@ -107,7 +107,9 @@ export function emitApiDocs(spec) {
             ? 'an account session token from `POST /v1/api/account/login`. An API key is not accepted.'
             : ep.auth === 'scim'
               ? 'the organisation\'s SCIM token from `POST /v1/api/orgs/{org_id}/scim-token`. No other credential is accepted.'
-              : `an API key with \`${ep.auth}\` scope.`
+              : ep.auth === 'operator'
+                ? 'the operator token, whose SHA-256 is `--operator-token-sha256`. No other credential is accepted.'
+                : `an API key with \`${ep.auth}\` scope.`
       o.push(`**Authentication:** ${authText}\n`)
       o.push('---\n')
     }

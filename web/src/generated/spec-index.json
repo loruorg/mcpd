@@ -5,7 +5,7 @@
     "enums": 47,
     "types": 156,
     "entities": 23,
-    "endpoints": 158,
+    "endpoints": 160,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -1252,6 +1252,20 @@
       "method": "DELETE",
       "path": "/scim/v2/Groups/{id}",
       "summary": "Delete a group"
+    },
+    {
+      "id": "operator_mcp",
+      "tag": "Operator",
+      "method": "POST",
+      "path": "/mcp/admin",
+      "summary": "The admin MCP server"
+    },
+    {
+      "id": "operator_key_secret",
+      "tag": "Operator",
+      "method": "GET",
+      "path": "/v1/admin/keys/{key_id}/secret",
+      "summary": "Collect a minted key's secret"
     }
   ]
 }

@@ -174,7 +174,7 @@ pub fn principal(headers: &HeaderMap) -> String {
 /// list, so `x-mcpd-key:` with nothing after it opened any scope whose list
 /// held one. `ServerConfig::drop_blank_keys` removes those entries; this is the
 /// other end, so neither half alone is what keeps the scope closed.
-fn presented_key(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn presented_key(headers: &HeaderMap) -> Option<String> {
     let non_empty = |s: &str| {
         let s = s.trim();
         (!s.is_empty()).then(|| s.to_owned())

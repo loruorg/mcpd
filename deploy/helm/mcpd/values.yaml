@@ -225,6 +225,10 @@ accounts:
   # Send mail by posting JSON to this HTTPS endpoint instead of SMTP. Its
   # bearer token is mail-http-token in the chart's Secret.
   mailHttpUrl: ""
+  # The account the operator token acts as, by id (acct_...). With it, the
+  # admin MCP server at /mcp/admin is on; the token's SHA-256 is
+  # operator-token-sha256 in the chart's Secret.
+  operatorAccount: ""
 
 # Mail for confirmation, password reset and invitations. With no host, links
 # are written to the log, except with signup on a public address, where the

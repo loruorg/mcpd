@@ -390,6 +390,18 @@ struct AccountFlags {
     /// The bearer token sent with each mail to --mail-http-url.
     #[arg(long, env = "MCPD_MAIL_HTTP_TOKEN", global = true, hide_env_values = true)]
     mail_http_token: Option<String>,
+
+    /// The account the operator token acts as, by id, such as
+    /// acct_0123456789abcdef01234567. With --operator-token-sha256 it opens the
+    /// admin MCP server at /mcp/admin and key pickup under /v1/admin, which
+    /// manage that account's projects.
+    #[arg(long, env = "MCPD_OPERATOR_ACCOUNT", global = true)]
+    operator_account: Option<String>,
+
+    /// The SHA-256 of the operator token, as 64 hex characters. The token
+    /// itself is never configured, so the environment cannot leak it.
+    #[arg(long, env = "MCPD_OPERATOR_TOKEN_SHA256", global = true, hide_env_values = true)]
+    operator_token_sha256: Option<String>,
 }
 
 /// The `accounts` block of the config file.
@@ -476,6 +488,14 @@ fn account_settings(
             "--org-retention-days must be at least 1, got 0; omit it to keep --retention-days"
         );
     }
+    let operator = mcpd_server::operator::OperatorSettings::from_flags(
+        f.operator_account.as_deref(),
+        f.operator_token_sha256.as_deref(),
+    )
+    .map_err(anyhow::Error::msg)?;
+    if operator.is_some() && !enabled {
+        anyhow::bail!("--operator-account acts as an account, and accounts are off; add --accounts or --signup");
+    }
     let block = file.accounts.clone().unwrap_or_default();
     if !block.orgs.is_empty() && !enabled {
         anyhow::bail!("the config file declares organisations, and accounts are off; add --accounts or --signup");
@@ -490,6 +510,7 @@ fn account_settings(
         allow_org_creation: block.allow_org_creation,
         allow_private_issuers: block.allow_private_issuers,
         orgs: block.orgs,
+        operator,
     })
 }
 
@@ -1718,6 +1739,9 @@ fn config_lines(
                 if !s.orgs.is_empty() {
                     let names: Vec<&str> = s.orgs.iter().map(|o| o.slug.as_str()).collect();
                     line.push_str(&format!("; config orgs {}", names.join(", ")));
+                }
+                if let Some(op) = &s.operator {
+                    line.push_str(&format!("; operator token acts as {}", op.account_id));
                 }
                 line
             }
