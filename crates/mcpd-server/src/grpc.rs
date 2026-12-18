@@ -149,6 +149,10 @@ fn status_for(state: &AppState, e: ApiError) -> Response {
 }
 
 /// Read the one message of a unary call, decompressed.
+///
+/// The error is the finished gRPC answer, built once here; boxing it would
+/// only move the allocation to every caller.
+#[allow(clippy::result_large_err)]
 async fn read_message(
     state: &AppState,
     headers: &HeaderMap,

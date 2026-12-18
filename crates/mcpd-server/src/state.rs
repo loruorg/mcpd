@@ -714,6 +714,8 @@ impl ProjectQuotas {
                 Ordering::Relaxed,
             ) {
                 Ok(_) => {
+                    // `try_update`, the new name, is newer than the 1.88 floor.
+                    #[allow(deprecated)]
                     let _ = slot.admitted.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |a| {
                         Some(a.saturating_sub(u64::from(amount)))
                     });

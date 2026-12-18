@@ -250,6 +250,8 @@ impl ClickHouseStore {
         now: OffsetDateTime,
     ) -> Result<()> {
         let wanted = to_nanos(now.max(OffsetDateTime::now_utc()));
+        // `try_update`, the new name, is newer than the 1.88 floor.
+        #[allow(deprecated)]
         let version = self
             .lease_version
             .fetch_update(

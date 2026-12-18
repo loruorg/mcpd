@@ -195,10 +195,8 @@ impl Sketch {
         let mut hashes = [u64::MAX; SKETCH_LEN];
         let mut filled = 0;
         let mut previous = 0u64;
-        for (slot, chunk) in raw.chunks_exact(8).enumerate() {
-            let mut b = [0u8; 8];
-            b.copy_from_slice(chunk);
-            let v = u64::from_be_bytes(b);
+        for (slot, chunk) in raw.as_chunks::<8>().0.iter().enumerate() {
+            let v = u64::from_be_bytes(*chunk);
             if slot > 0 && v < previous {
                 return None;
             }
