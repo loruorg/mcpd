@@ -4,6 +4,7 @@
 
 ## Articles
 
+- [Do you need ClickHouse for LLM traces or SQLite?](https://mcpd.sh/blog/clickhouse-llm-traces): Need ClickHouse for LLM traces? Only once cost queries scan many runs; until then SQLite or Postgres is enough. Learn the 3-table design, sort key and TTL.
 - [How to set up AI agent tracing for audit compliance](https://mcpd.sh/blog/ai-agent-tracing-audit-compliance): Need AI agent tracing for audit compliance? Record each run as OpenTelemetry spans, redact personal data, set retention, and forward a copy. Learn the steps.
 - [How to set up LLM tracing on Kubernetes in 5 steps](https://mcpd.sh/blog/llm-tracing-kubernetes): Need LLM tracing on Kubernetes? Set two OpenTelemetry env vars in the agent Deployment and keep the key in a Secret. Start with a first trace in five steps.
 - [How to use deterministic scorers for LLM output](https://mcpd.sh/blog/deterministic-scorers-llm-output): Which deterministic scorers for LLM output catch real failures? Use exact match, regex, JSON schema and run checks that never call a model. Start scoring free.
