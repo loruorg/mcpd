@@ -4,6 +4,7 @@
 
 ## Articles
 
+- [How to trace a LlamaIndex app with OpenTelemetry](https://mcpd.sh/blog/llamaindex-tracing): How do you trace LlamaIndex? Enable OpenInference once, set two OTLP variables, and each query becomes a tree of steps. Find the bad run and start tracing.
 - [How to migrate from mastra observability to OTLP](https://mcpd.sh/blog/migrate-mastra-observability): How do you migrate from Mastra observability? Move telemetry to observability, add one OTLP exporter, compare one run, then drop the old exporter. Get started.
 - [How to choose between langfuse self-hosted and cloud](https://mcpd.sh/blog/langfuse-self-hosted-vs-cloud): Langfuse self hosted vs cloud? Self-host if payloads can't leave your network, use Cloud if you can't run the stack. Learn 3 checks and how to switch later.
 - [Do you need ClickHouse for LLM traces or SQLite?](https://mcpd.sh/blog/clickhouse-llm-traces): Need ClickHouse for LLM traces? Only once cost queries scan many runs; until then SQLite or Postgres is enough. Learn the 3-table design, sort key and TTL.
