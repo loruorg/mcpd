@@ -8,7 +8,7 @@
  * texture, not buried under it.
  */
 import { SITE } from '@/lib/site'
-import { DEFAULT_LOCALE, localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 import { strings } from '@/lib/ui-strings'
 
 interface Props {
@@ -24,6 +24,10 @@ const { flush = false } = Astro.props
 
 const locale = localeOf(Astro.url.pathname)
 const s = strings(locale)
+
+/* The interface and the reference exist in English only, and a locale URL for a
+   page nobody has written is a 404. */
+const localeFor = (path: string) => (localesWithPage(path).includes(locale) ? locale : DEFAULT_LOCALE)
 
 /* A language's own name is not translated, so the six SDK names are written
    here rather than in the string catalogue. */
@@ -87,7 +91,8 @@ const year = new Date().getUTCFullYear()
               {col.links.map((l) => (
                 <li>
                   <a
-                    href={urlFor(l.path, locale)}
+                    href={urlFor(l.path, localeFor(l.path))}
+                    hreflang={localeFor(l.path) === locale ? undefined : 'en'}
                     class="text-[0.9375rem] text-floor-ink/85 transition-colors hover:text-floor-ink"
                   >
                     {l.label}
