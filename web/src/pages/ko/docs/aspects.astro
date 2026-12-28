@@ -1,0 +1,153 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import PipelineDiagram from '@/components/PipelineDiagram.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+/*
+ * The session is written from the shapes the specification publishes and from
+ * nothing else: the catalogue's own field names, the `aspect_notes` array on an
+ * ingest batch, the counts `IngestResult` returns, and the note fields
+ * `GET /v1/api/traces/{trace_id}/aspects` hands back. A transcript that invents
+ * a field teaches a reader to look for one that is not there, which is the
+ * failure mode a documented example has that a code sample does not.
+ */
+const session = [
+  { cmd: 'curl -s "$MCPD/v1/api/aspects?project=support"' },
+  { out: '"aspects": [' },
+  { out: '  { "name": "goal",      "derived": false, "enabled": true  },' },
+  { out: '  { "name": "sentiment", "derived": false, "enabled": false },' },
+  { out: '  { "name": "behaviour", "derived": false, "enabled": true  },' },
+  { out: '  { "name": "outcome",   "derived": true,  "enabled": true  }],' },
+  { out: '"limits": { "min_notes_to_cluster": 50, "max_notes_per_pass": 20000 }' },
+  { cmd: '# 워커가 지시문을 읽고, 모델을 호출하고, 문장을 보냅니다' },
+  { cmd: 'curl -s "$MCPD/v1/ingest" -H "Authorization: Bearer $INGEST_KEY" -d @batch.json' },
+  { out: '{ "accepted": 1, "rejected": 0, "duplicate": 0 }', tone: 'ok' },
+  { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE/aspects"' },
+  { out: '"notes": [ { "aspect": "goal", "definition_version": 3,' },
+  { out: '             "model": "gpt-4o-mini",' },
+  { out: '             "text": "The customer wanted a refund on a late order." } ]' },
+]
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="관점 노트"
+  description="mcpd의 관점 노트는 끝난 실행을 두고 자신의 모델과 키로 쓰는 한 문장입니다. 내장된 네 가지 관점과 데몬이 직접 쓰는 outcome 관점을 설명합니다."
+  lede="관점 노트는 끝난 실행에 대한 한 문장입니다. 사용자가 무엇을 원했는지, 어떻게 끝났는지 같은 내용입니다. 대부분은 여러분의 프로세스가 자신의 모델과 키로 쓰고, outcome 노트는 데몬이 씁니다."
+  og="docs"
+>
+  <h2>관점과 노트</h2>
+  <p>
+    <strong>관점</strong>은 실행을 설명하는 기준입니다. 사용자가 무엇을 원했는지, 상호작용이 어떻게 끝났는지 같은 것입니다.
+    <strong>관점 노트</strong>는 트레이스 하나를 관점 하나로 설명한 한 문장입니다.
+  </p>
+  <p>
+    관점에는 이름, 표시 레이블, 한 줄 설명이 있고, 모델이 문장을 쓰는 경우에는 그 모델에 줄 지시문이 있습니다. 노트에는 문장, 대상 트레이스, 쓸
+    때 사용한 정의 버전, 쓴 모델이 담깁니다.
+  </p>
+  <p>
+    차트와 알림에 쓸 숫자가 필요하면 대신 점수를 기록하십시오. <a href={urlFor('/docs/evaluation', code)}
+    class="link">점수와 피드백</a>을 참고하십시오.
+  </p>
+
+  <h2>노트 쓰기</h2>
+  <p>
+    mcpd는 관점의 지시문을 저장하고 요청하면 돌려줍니다. 여러분의 프로세스가 지시문을 가져와, 실행이 끝난 뒤 자신의 모델을 호출하고, 나온 문장을
+    보냅니다. mcpd는 이 일에 모델을 호출하지 않으며 에이전트의 요청 경로에도 들어가지 않습니다.
+  </p>
+  <p>
+    노트는 배치의 <code>aspect_notes</code> 배열에 담아 수집 키로 <code>/v1/ingest</code>에 보냅니다. 같은
+    트레이스의 스팬, 로그, 메트릭, 점수, 피드백과 함께 같은 멱등 키로 보낼 수 있습니다. 시간 초과 뒤에 다시 보낸 배치는 아무것도 바꾸지 않고
+    200을 돌려주므로 워커가 다시 보내도 됩니다.
+  </p>
+
+  <PipelineDiagram class="not-prose my-8" />
+
+  <p>실행에 대해 쓰는 모델은 읽은 주소나 카드 번호를 되풀이할 수 있습니다. 노트도 저장되기 전에 다른 신호와 같은 마스킹을 거칩니다.</p>
+
+  <TerminalCast class="not-prose my-8" title="노트 기록하기" lines={session} />
+
+  <h2>내장 관점</h2>
+  <p>데몬에는 네 가지 관점이 들어 있습니다. <code>GET /v1/api/aspects</code>가 묶기 작업의 한도와 함께 나열합니다.</p>
+
+  <table>
+    <thead>
+      <tr><th>관점</th><th>설명하는 것</th><th>문장을 쓰는 주체</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>goal</code></td> <td>사용자가 원한 것.</td> <td>여러분의 프로세스가 자신의 모델로.</td>
+      </tr>
+      <tr>
+        <td><code>sentiment</code></td> <td>사용자가 드러낸 어조.</td> <td>여러분의 프로세스가 자신의 모델로.</td>
+      </tr>
+      <tr>
+        <td><code>behaviour</code></td> <td>에이전트가 한 일.</td> <td>여러분의 프로세스가 자신의 모델로.</td>
+      </tr>
+      <tr>
+        <td><code>outcome</code></td> <td>상호작용이 끝난 방식.</td> <td>데몬이 모델 없이.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    목록은 모든 프로젝트에서 같습니다. 이 경로는 한 프로젝트가 가질 수 있는 관점의 최대 개수인 <code>max_aspects</code>도 돌려주며,
+    값은 32로 고정되어 있습니다.
+  </p>
+
+  <h2>outcome 노트</h2>
+  <p>
+    데몬은 실행의 상태, 실패한 단계의 오류 분류, 원인 보고서의 <code>silent_producer</code> 플래그, 이탈 감시를 바탕으로
+    <code>outcome</code> 노트를 직접 씁니다. 모델도 엔드포인트도 키도 필요 없습니다. 분석 작업 중에 쓰므로 설정 파일에서
+    <code>aspects.enabled</code>를 켰을 때만 씁니다.
+  </p>
+  <p>이 설정 하나만으로 이미 있는 실행에서 관점 하나가 채워지므로, 모델을 연결하기 전에 기능을 써 볼 수 있습니다.</p>
+  <p>
+    카탈로그에서 <code>outcome</code>에는 <code>derived</code>가 켜져 있고 <code>instruction</code>이
+    없으며, 그 노트에는 <code>model</code>이 없습니다.
+  </p>
+
+  <h2>관점 끄기</h2>
+  <p>
+    설정 파일의 <code>aspects</code> 블록에서 <code>disabled</code>에 관점 이름을 넣으십시오. 그러면 모든 프로젝트에서
+    꺼집니다. 카탈로그의 각 행에 그 결과인 <code>enabled</code> 플래그가 있으며, 이를 바꾸는 엔드포인트는 없습니다.
+  </p>
+  <p>
+    꺼진 관점은 묶이지 않고 준비 상태에도 포함되지 않으며, <code>outcome</code>이라면 데몬이 노트 쓰기를 멈춥니다. 이미 저장된 노트는
+    계속 읽을 수 있고 관점은 카탈로그에 남습니다. 저장된 노트가 이름을 참조하므로 삭제할 수는 없습니다.
+  </p>
+
+  <h2>정의 버전</h2>
+  <p>
+    모든 노트는 쓸 때 사용한 <code>definition_version</code>을 기록하고, 카탈로그는 관점마다
+    <code>version</code>을 알려 줍니다. 내장 관점은 버전 1입니다. 여러분의 프로세스가 보낸 노트에는 보낸 버전이 붙습니다.
+  </p>
+  <p>한 관점의 두 노트가 서로 다른 질문에 답하는 것처럼 보이면 먼저 버전을 비교하십시오.</p>
+
+  <h2>실행의 노트 읽기</h2>
+  <p>
+    <code>GET /v1/api/traces/{'{trace_id}'}/aspects</code>는 트레이스 하나의 모든 노트를 카탈로그 순서로,
+    관점마다 최대 하나씩 돌려줍니다.
+  </p>
+  <p>노트는 수집한 뒤에, 때로는 훨씬 나중에 쓰이므로 최근 트레이스의 목록이 비어 있어도 정상입니다.</p>
+
+  <h2>마스킹, 보존, 접근</h2>
+  <p>
+    노트는 모델이 읽은 것을 무엇이든 되풀이할 수 있으므로 mcpd는 프롬프트나 답변처럼 다룹니다. 들어올 때 마스킹되고, 트레이스와 함께 만료되며,
+    사람을 삭제하면 함께 삭제됩니다.
+  </p>
+  <p>
+    노트를 읽으려면 읽기 키가 필요하고, 읽을 때마다 감사 로그에 기록됩니다. <a href={urlFor('/docs/privacy', code)}
+    class="link">마스킹과 보존 기간</a>과 <a href={urlFor('/docs/security', code)}
+    class="link">보안</a>을 참고하십시오.
+  </p>
+
+  <h2>다음 단계</h2>
+  <ul>
+    <li>표현이 비슷한 노트 묶음: <a href="/docs/themes" class="link">테마와 스냅샷</a>.</li>
+    <li>문장 대신 숫자: <a href={urlFor('/docs/evaluation', code)} class="link">점수와 피드백</a>.</li>
+    <li>관점, 노트, 테마의 모든 필드: <a href="/docs/reference/data-model" class="link">데이터 모델</a>.</li>
+  </ul>
+</Doc>

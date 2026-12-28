@@ -1,0 +1,134 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import PipelineDiagram from '@/components/PipelineDiagram.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+/*
+ * The session is written from the shapes the specification publishes and from
+ * nothing else: the catalogue's own field names, the `aspect_notes` array on an
+ * ingest batch, the counts `IngestResult` returns, and the note fields
+ * `GET /v1/api/traces/{trace_id}/aspects` hands back. A transcript that invents
+ * a field teaches a reader to look for one that is not there, which is the
+ * failure mode a documented example has that a code sample does not.
+ */
+const session = [
+  { cmd: 'curl -s "$MCPD/v1/api/aspects?project=support"' },
+  { out: '"aspects": [' },
+  { out: '  { "name": "goal",      "derived": false, "enabled": true  },' },
+  { out: '  { "name": "sentiment", "derived": false, "enabled": false },' },
+  { out: '  { "name": "behaviour", "derived": false, "enabled": true  },' },
+  { out: '  { "name": "outcome",   "derived": true,  "enabled": true  }],' },
+  { out: '"limits": { "min_notes_to_cluster": 50, "max_notes_per_pass": 20000 }' },
+  { cmd: '# ワーカーが指示を読み、モデルを呼び、文を送る' },
+  { cmd: 'curl -s "$MCPD/v1/ingest" -H "Authorization: Bearer $INGEST_KEY" -d @batch.json' },
+  { out: '{ "accepted": 1, "rejected": 0, "duplicate": 0 }', tone: 'ok' },
+  { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE/aspects"' },
+  { out: '"notes": [ { "aspect": "goal", "definition_version": 3,' },
+  { out: '             "model": "gpt-4o-mini",' },
+  { out: '             "text": "The customer wanted a refund on a late order." } ]' },
+]
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="観点ノート"
+  description="mcpd の観点ノート。終わった実行について、自分のモデルとキーで書く 1 文です。組み込みの 4 つの観点と、デーモンが自分で書く outcome を説明します。"
+  lede="観点ノートは、終わった実行についての 1 文です。ユーザーが何を求めたか、どう終わったかなどを書きます。ほとんどは自分のプロセスが自分のモデルとキーで書き、outcome のノートはデーモンが書きます。"
+  og="docs"
+>
+  <h2>観点とノート</h2>
+  <p>
+    <strong>観点</strong>は、実行を説明する切り口です。ユーザーが何を求めたか、やり取りがどう終わったかなどがあります。<strong>観点ノート</strong>は、1 つのトレースについて、1 つの観点で書いた 1 文です。
+  </p>
+  <p>
+    観点は、名前、表示名、1 行の説明を持ち、文をモデルが書く場合はそのモデルへの指示も持ちます。ノートは、文、対象のトレース、書いたときの定義のバージョン、書いたモデルを持ちます。
+  </p>
+  <p>
+    グラフやアラートに使う数値が必要なら、代わりにスコアを記録します。<a href={urlFor('/docs/evaluation', code)} class="link">スコアとフィードバック</a>を参照してください。
+  </p>
+
+  <h2>ノートを書く</h2>
+  <p>
+    mcpd は観点の指示を保存し、求められれば返します。自分のプロセスが指示を取得し、実行が終わった後に自分のモデルを呼び、できた文を送り返します。このために mcpd がモデルを呼ぶことはなく、エージェントのリクエスト経路にも入りません。
+  </p>
+  <p>
+    ノートは、バッチの <code>aspect_notes</code> 配列に入れ、取り込みキーで <code>/v1/ingest</code> に送ります。同じトレースのスパン、ログ、メトリクス、スコア、フィードバックと、同じ冪等性キーで一緒に送れます。タイムアウト後に再送したバッチは何も変えずに 200 を返すので、ワーカーはもう一度送れます。
+  </p>
+
+  <PipelineDiagram class="not-prose my-8" />
+
+  <p>実行について書くモデルは、読んだ住所やカード番号を繰り返すことがあります。ノートも、ほかのシグナルと同じマスキングを通ってから保存されます。</p>
+
+  <TerminalCast class="not-prose my-8" title="ノートを記録する" lines={session} />
+
+  <h2>組み込みの観点</h2>
+  <p>デーモンには 4 つの観点が付属します。<code>GET /v1/api/aspects</code> が、分類処理の上限とともに返します。</p>
+
+  <table>
+    <thead>
+      <tr><th>観点</th><th>表すもの</th><th>文を書くもの</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>goal</code></td> <td>ユーザーが求めたこと。</td> <td>自分のプロセスが、自分のモデルで。</td>
+      </tr>
+      <tr>
+        <td><code>sentiment</code></td> <td>ユーザーが示した調子。</td> <td>自分のプロセスが、自分のモデルで。</td>
+      </tr>
+      <tr>
+        <td><code>behaviour</code></td> <td>エージェントがしたこと。</td> <td>自分のプロセスが、自分のモデルで。</td>
+      </tr>
+      <tr>
+        <td><code>outcome</code></td> <td>やり取りの終わり方。</td> <td>デーモンが、モデルなしで。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>一覧はどのプロジェクトでも同じです。このルートは、1 つのプロジェクトが持てる観点の上限 <code>max_aspects</code> も返します。値は 32 で固定です。</p>
+
+  <h2>outcome のノート</h2>
+  <p>
+    <code>outcome</code> のノートは、実行の状態、失敗したステップのエラーの種類、原因レポートの <code>silent_producer</code> フラグ、逸脱の監視をもとに、デーモンが自分で書きます。モデルもエンドポイントもキーも要りません。書くのは分析処理の中なので、設定ファイルで <code>aspects.enabled</code> を有効にしたときだけです。
+  </p>
+  <p>この設定だけで、すでにある実行から 1 つの観点が埋まります。モデルをつなぐ前に機能を試せます。</p>
+  <p>
+    カタログの <code>outcome</code> には <code>derived</code> が付き、<code>instruction</code> はありません。そのノートには <code>model</code> がありません。
+  </p>
+
+  <h2>観点をオフにする</h2>
+  <p>
+    設定ファイルの <code>aspects</code> ブロックの <code>disabled</code> に観点の名前を書くと、すべてのプロジェクトでオフになります。カタログの各行に結果の <code>enabled</code> フラグが付き、これを変えるエンドポイントはありません。
+  </p>
+  <p>
+    オフの観点は分類されず、準備状況にも数えません。<code>outcome</code> の場合、デーモンはノートを書くのをやめます。保存済みのノートは読めるままで、観点もカタログに残ります。保存済みのノートが名前を参照しているので、削除はできません。
+  </p>
+
+  <h2>定義のバージョン</h2>
+  <p>
+    ノートは、書いたときの <code>definition_version</code> を記録し、カタログは各観点の <code>version</code> を示します。組み込みの観点はバージョン 1 です。自分のプロセスが送るノートには、送ったバージョンが付きます。
+  </p>
+  <p>同じ観点の 2 つのノートが別の問いに答えているように見えたら、まずバージョンを比べてください。</p>
+
+  <h2>実行のノートを読む</h2>
+  <p>
+    <code>GET /v1/api/traces/{'{trace_id}'}/aspects</code> は、1 つのトレースのノートをカタログの順にすべて返します。観点ごとに最大 1 つです。
+  </p>
+  <p>ノートは取り込みの後、ときにはかなり遅れて書かれるので、新しいトレースの一覧が空でも正常です。</p>
+
+  <h2>マスキング、保持、アクセス</h2>
+  <p>
+    ノートはモデルが読んだ内容を繰り返すことがあるので、mcpd はプロンプトや回答と同じように扱います。入るときにマスキングし、トレースとともに期限が切れ、個人を消去すると一緒に消えます。
+  </p>
+  <p>
+    ノートを読むには読み取りキーが必要で、読むたびに監査ログに記録されます。<a href={urlFor('/docs/privacy', code)} class="link">マスキングと保持</a>と<a href={urlFor('/docs/security', code)} class="link">セキュリティ</a>を参照してください。
+  </p>
+
+  <h2>次に読むもの</h2>
+  <ul>
+    <li>言い回しでまとめたノート：<a href="/docs/themes" class="link">テーマとスナップショット</a>。</li>
+    <li>文ではなく数値：<a href={urlFor('/docs/evaluation', code)} class="link">スコアとフィードバック</a>。</li>
+    <li>観点、ノート、テーマのすべての項目：<a href="/docs/reference/data-model" class="link">データモデル</a>。</li>
+  </ul>
+</Doc>

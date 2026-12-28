@@ -1,0 +1,124 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import PipelineDiagram from '@/components/PipelineDiagram.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+/*
+ * The session is written from the shapes the specification publishes and from
+ * nothing else: the catalogue's own field names, the `aspect_notes` array on an
+ * ingest batch, the counts `IngestResult` returns, and the note fields
+ * `GET /v1/api/traces/{trace_id}/aspects` hands back. A transcript that invents
+ * a field teaches a reader to look for one that is not there, which is the
+ * failure mode a documented example has that a code sample does not.
+ */
+const session = [
+  { cmd: 'curl -s "$MCPD/v1/api/aspects?project=support"' },
+  { out: '"aspects": [' },
+  { out: '  { "name": "goal",      "derived": false, "enabled": true  },' },
+  { out: '  { "name": "sentiment", "derived": false, "enabled": false },' },
+  { out: '  { "name": "behaviour", "derived": false, "enabled": true  },' },
+  { out: '  { "name": "outcome",   "derived": true,  "enabled": true  }],' },
+  { out: '"limits": { "min_notes_to_cluster": 50, "max_notes_per_pass": 20000 }' },
+  { cmd: '# 你的 worker 读取指令，调用你的模型，提交这句话' },
+  { cmd: 'curl -s "$MCPD/v1/ingest" -H "Authorization: Bearer $INGEST_KEY" -d @batch.json' },
+  { out: '{ "accepted": 1, "rejected": 0, "duplicate": 0 }', tone: 'ok' },
+  { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE/aspects"' },
+  { out: '"notes": [ { "aspect": "goal", "definition_version": 3,' },
+  { out: '             "model": "gpt-4o-mini",' },
+  { out: '             "text": "The customer wanted a refund on a late order." } ]' },
+]
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="方面注释"
+  description="mcpd 中的方面注释：用你自己的模型和密钥，为一次已结束的运行写下的一句话；内置的四个方面；以及由守护进程自己写入的 outcome 方面。"
+  lede="方面注释是关于一次已结束运行的一句话，例如用户想要什么，或者结果如何。大多数注释由你的进程用你的模型和密钥写入，outcome 注释由守护进程写入。"
+  og="docs"
+>
+  <h2>方面与注释</h2>
+  <p><strong>方面</strong>是描述一次运行的一个角度：用户想要什么，或者交互如何结束。<strong>方面注释</strong>是针对一条追踪、一个方面写下的一句话。</p>
+  <p>方面有名称、显示标签、一行说明；如果由模型写句子，还有给该模型的指令。注释包含这句话、它所描述的追踪、写入时使用的定义版本，以及写下它的模型。</p>
+  <p>
+    如果你需要能绘图和告警的数字，请改为记录评分：见<a href={urlFor('/docs/evaluation', code)} class="link">评分与反馈</a>。
+  </p>
+
+  <h2>写入注释</h2>
+  <p>mcpd 存储方面的指令，并在请求时返回。你自己的进程获取指令，在运行结束后用它调用你的模型，再提交得到的句子。mcpd 不会为此调用模型，也不在你的智能体的请求路径上。</p>
+  <p>
+    用摄取密钥把注释放在批次的 <code>aspect_notes</code> 数组中，发送到 <code>/v1/ingest</code>。它可以与同一条追踪的 span、日志、指标、评分和反馈一起发送，使用同一个幂等键。超时后重发的批次不会改变任何内容，仍然返回 200，所以 worker 可以重发。
+  </p>
+
+  <PipelineDiagram class="not-prose my-8" />
+
+  <p>描述运行的模型可能会重复它读到的地址或卡号。注释在存储前会经过与其他信号相同的脱敏。</p>
+
+  <TerminalCast class="not-prose my-8" title="记录一条注释" lines={session} />
+
+  <h2>内置方面</h2>
+  <p>守护进程自带四个方面。<code>GET /v1/api/aspects</code> 列出它们，以及一次聚类所受的限制。</p>
+
+  <table>
+    <thead>
+      <tr><th>方面</th><th>描述什么</th><th>由谁写句子</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>goal</code></td> <td>用户想要什么。</td> <td>你的进程，用你的模型。</td>
+      </tr>
+      <tr>
+        <td><code>sentiment</code></td> <td>用户表达的语气。</td> <td>你的进程，用你的模型。</td>
+      </tr>
+      <tr>
+        <td><code>behaviour</code></td> <td>智能体做了什么。</td> <td>你的进程，用你的模型。</td>
+      </tr>
+      <tr>
+        <td><code>outcome</code></td> <td>交互如何结束。</td> <td>守护进程，不用模型。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>每个项目的列表都相同。该路由还会返回 <code>max_aspects</code>，即一个项目最多可有多少个方面，固定为 32。</p>
+
+  <h2>outcome 注释</h2>
+  <p>
+    守护进程根据运行的状态、失败步骤的错误类别、原因报告中的 <code>silent_producer</code> 标志和偏离监控，自己写入 <code>outcome</code> 注释。它不需要模型、端点或密钥。写入发生在分析过程中，所以只有在配置文件里启用 <code>aspects.enabled</code> 时才会写入。
+  </p>
+  <p>只要这一项设置，就会有一个方面由你已有的运行填充，所以你可以在接入模型之前先试用这个功能。</p>
+  <p>
+    在目录中，<code>outcome</code> 设有 <code>derived</code>，没有 <code>instruction</code>，它的注释也没有 <code>model</code>。
+  </p>
+
+  <h2>关闭一个方面</h2>
+  <p>
+    在配置文件的 <code>aspects</code> 块中，把方面的名称列入 <code>disabled</code>。它在所有项目中都会关闭。目录的每一行都带有由此得出的 <code>enabled</code> 标志，没有端点可以更改它。
+  </p>
+  <p>
+    已关闭的方面不会再聚类，也不计入就绪状态；对于 <code>outcome</code>，守护进程会停止写入注释。已存储的注释仍可读取，方面也仍在目录中。它不能被删除，因为已存储的注释引用了它。
+  </p>
+
+  <h2>定义版本</h2>
+  <p>
+    每条注释都记录写入时的 <code>definition_version</code>，目录则给出每个方面的 <code>version</code>。内置方面的版本为 1。你的进程提交的注释带有它自己填写的版本。
+  </p>
+  <p>如果同一方面的两条注释像是在回答不同的问题，请先比较它们的版本。</p>
+
+  <h2>读取一次运行的注释</h2>
+  <p><code>GET /v1/api/traces/{'{trace_id}'}/aspects</code> 按目录顺序返回一条追踪的所有注释，每个方面最多一条。</p>
+  <p>注释在摄取之后写入，有时会晚很多，所以新近的追踪返回空列表是正常的。</p>
+
+  <h2>脱敏、保留期与访问</h2>
+  <p>注释可能重复模型读到的任何内容，所以 mcpd 像对待提示词或回答一样对待它。它在进入时脱敏，随追踪一起过期，按人删除时也会被删除。</p>
+  <p>
+    读取注释需要读取密钥，每次读取都会记入审计日志。见<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留期</a>和<a href={urlFor('/docs/security', code)} class="link">安全</a>。
+  </p>
+
+  <h2>下一步</h2>
+  <ul>
+    <li>按措辞分组的注释：<a href="/docs/themes" class="link">主题与快照</a>。</li>
+    <li>用数字代替句子：<a href={urlFor('/docs/evaluation', code)} class="link">评分与反馈</a>。</li>
+    <li>方面、注释和主题的所有字段：<a href="/docs/reference/data-model" class="link">数据模型</a>。</li>
+  </ul>
+</Doc>
