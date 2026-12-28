@@ -70,15 +70,13 @@ const serverless = `def handler(event, context):
 <Doc
   title="Python"
   description="The mcpd SDK for Python: sync and async context managers, contextvars propagation, no required dependencies, and instrumentation that never raises."
-  lede="Context managers for sync and async code, a contextvars-based active span, and no required dependencies at all."
+  lede="Record spans, logs, metrics, scores and feedback from sync and async Python. The package has no required dependencies."
   og="docs"
 >
   <h2>Install</h2>
   <p>
-    Python 3.9 or newer. There are no required dependencies, deliberately: the
-    exporter runs on <code>urllib</code> and <code>gzip</code> from the standard
-    library, so installing mcpd adds nothing to a lockfile and cannot conflict
-    with what your agent already depends on.
+    Python 3.9 or newer. The exporter uses only <code>urllib</code> and
+    <code>gzip</code> from the standard library.
   </p>
 
   <Command
@@ -87,15 +85,11 @@ const serverless = `def handler(event, context):
     secondary={[{ label: 'With the httpx extra', command: 'pip install "mcpd-sdk[httpx]"' }]}
   />
 
-  <p>
-    The <code>httpx</code> extra adds connection reuse and nothing else. The SDK
-    behaves identically without it.
-  </p>
+  <p>The <code>httpx</code> extra adds connection reuse.</p>
 
-  <h2>Construct the client</h2>
+  <h2>Create the client</h2>
   <p>
-    One client per process. Every argument also reads an environment variable, so
-    the same code runs in development and in production without an edit.
+    Create one client per process. Every argument also reads an environment variable.
     <code>Mcpd()</code> with no arguments talks to a daemon on
     <code>http://localhost:4317</code>.
   </p>
@@ -127,32 +121,27 @@ const serverless = `def handler(event, context):
   </table>
 
   <p>
-    <code>enabled=False</code> makes every recording call a no-op that still
-    returns valid objects, so you can disable mcpd in tests without changing the
-    code under test. <code>capture_payloads=False</code> keeps prompts and
-    completions in the process: spans are still recorded with their timing,
-    status, usage, model, model parameters, correlation and errors, and <code>input</code> and
-    <code>output</code> are dropped before they reach the queue. A span can say
-    otherwise for itself with <code>capture_payloads=True</code> in its start
-    fields, and the other way round.
+    <code>enabled=False</code> makes every recording call do nothing and still return
+    valid objects, so you can disable mcpd in tests. <code>capture_payloads=False</code>
+    keeps prompts and completions in the process: spans are still recorded with their
+    timing, status, usage, model, model parameters, correlation and errors, and
+    <code>input</code> and <code>output</code> are dropped before they reach the queue.
+    A span can override this for itself with <code>capture_payloads=True</code> in its
+    start fields.
   </p>
 
   <h2>Record a run</h2>
   <p>
-    <code>mcpd.trace(name)</code> starts a run and <code>mcpd.span(name)</code>
-    starts a step under whatever is currently active. Both are context managers:
-    the block ends the span on the way out and records the exception if it
-    raised, then lets that exception through unchanged. Your own error handling
-    is not altered by being observed.
+    <code>mcpd.trace(name)</code> starts a run and <code>mcpd.span(name)</code> starts a
+    step under whatever is active. Both are context managers: the block ends the span,
+    records an exception if it raised, and lets that exception through unchanged.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="trace" title="record a run" />
 
   <p>
-    Without a <code>with</code> block, call <code>run.end()</code> yourself. The
-    span is exported when it starts either way, so a span that never ends is
-    visible as a span that never ended, which is usually the one you are looking
-    for.
+    Without a <code>with</code> block, call <code>run.end()</code> yourself. The span is
+    exported when it starts either way, so you can see a span that never ended.
   </p>
 
   <CodeSwitcher
@@ -165,8 +154,7 @@ const serverless = `def handler(event, context):
   <p>
     The active span is a <code>contextvars.ContextVar</code>. It follows an
     <code>await</code> into a task and does not leak between threads, so a helper
-    three frames down opens a child of the right parent without any caller
-    threading an argument through it.
+    several calls down opens a child of the right parent.
   </p>
 
   <CodeSwitcher
@@ -175,15 +163,14 @@ const serverless = `def handler(event, context):
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: nesting }]}
   />
 
-  <p>What comes out is the tree, with the timings and the payloads attached.</p>
+  <p>The result is a tree with timings and payloads:</p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    Between services, context travels in a W3C <code>traceparent</code> header.
-    A malformed header starts a new trace rather than failing the request that
-    carried it. An inbound decision not to sample is obeyed, because a trace that
-    some services keep and others drop is not a trace.
+    Between services, context travels in a W3C <code>traceparent</code> header. A
+    malformed header starts a new trace, and an inbound decision not to sample is
+    obeyed.
   </p>
 
   <CodeSwitcher
@@ -194,23 +181,18 @@ const serverless = `def handler(event, context):
 
   <h2>Model, usage and errors</h2>
   <p>
-    Token counts are what mcpd prices at ingest, so the cost on the trace is the
-    cost you were billed. Report what the provider told you.
-    <code>set_error</code> accepts a string or an exception, sets
-    <code>status</code> to <code>error</code> in the same move, and always
-    populates a message: "something failed" is not actionable.
+    mcpd prices token counts at ingest, so report the counts your provider returned.
+    <code>set_error</code> accepts a string or an exception, sets <code>status</code> to
+    <code>error</code>, and always records a message.
   </p>
   <p>
-    <code>set_model_parameters</code> records the settings the call was made
-    with: <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
+    <code>set_model_parameters</code> records the settings the call was made with:
+    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
     <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code> and
-    <code>has_response_format</code>. They are settings rather than payload, so
-    they survive <code>capture_payloads=False</code>, which is the case that
-    matters: they are what somebody reproducing the run has to match. An
-    argument you leave out is absent and one you pass is kept whatever it is,
-    so <code>seed=0</code> is a seed. The schema behind
-    <code>has_response_format</code> is not recorded, only whether one was in
-    force.
+    <code>has_response_format</code>. They stay on the span when payload capture is off,
+    so someone can reproduce the run. <code>has_response_format</code> records only
+    whether a schema was in force, not the schema. A field you leave out is absent, and
+    a zero is kept: <code>seed=0</code> is a seed.
   </p>
 
   <CodeSwitcher
@@ -281,69 +263,58 @@ const serverless = `def handler(event, context):
   <CodeSwitcher class="not-prose my-6" only={['python']} region="testing" title="a unit test" />
 
   <p>
-    <code>mcpd.record(span)</code> queues a <code>SpanRecord</code> that
-    already ended, ids, parent and times as you hold them: what an adapter for
-    another tracing system or a batch import has. It is never re-parented,
-    re-timed or re-sampled, and a malformed record is dropped and counted in
-    <code>stats().rejected</code>, never raised.
+    <code>mcpd.record(span)</code> queues a <code>SpanRecord</code> that already ended,
+    with its ids, parent and times as you hold them, for an adapter or an import. A
+    malformed record is dropped and counted in <code>stats().rejected</code>.
   </p>
 
   <h2>Durable runs</h2>
   <p>
-    The same client serves the daemon's durable runs. <code>workflow()</code>
-    builds the definition and keeps the step bodies, as calls or as
-    decorators; a <code>Worker</code> registers it, long-polls for leases on a
-    thread pool and serves each one, and <code>mcpd.runs</code>,
-    <code>mcpd.events</code> and <code>mcpd.definitions</code> mirror the run
-    surface one for one. A body raises <code>StepFailure</code> with
-    <code>class_="retryable"</code> to be retried within the step's budget, and
-    records spans under its step through the <code>StepContext</code>. What
-    those spans spend is the step's usage: tokens are summed as each span ends
-    and the last model seen wins, so the daemon prices the step from what the
-    trace shows; <code>ctx.set_usage</code> overrides it field by field.
-    <code>Worker</code> takes four hooks beside <code>on_error</code>
-    (<code>on_lease</code>, <code>on_step_start</code>,
-    <code>on_step_end</code>, <code>on_conflict</code>), and
-    <code>worker.stats()</code> counts leases claimed, bodies in flight,
-    completed, failed by class, conflicts by reason and unservable leases.
+    <code>workflow()</code> builds the definition and keeps the step bodies, as calls or
+    as decorators. A <code>Worker</code> registers it, long-polls for leases on a thread
+    pool and serves each one. <code>mcpd.runs</code>, <code>mcpd.events</code> and
+    <code>mcpd.definitions</code> call the run endpoints. A body raises
+    <code>StepFailure</code> with <code>class_="retryable"</code> to be retried within
+    the step's budget, and records spans under its step through the
+    <code>StepContext</code>. The usage of those spans is added to the step's;
+    <code>ctx.set_usage</code> overrides it field by field. The hooks
+    <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>,
+    <code>on_conflict</code> and <code>on_error</code> report what the worker does, and
+    <code>worker.stats()</code> counts leases claimed, bodies in flight, completed,
+    failed by class, conflicts by reason and unservable leases.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['python']} example="workflow" region="workflow" title="a workflow" />
   <p>
-    What each construct does, the lease protocol and the run API are on
-    <a href="/docs/workflows" class="link">Workflows</a>,
-    <a href="/docs/workers" class="link">Workers</a> and
-    <a href="/docs/runs" class="link">Runs</a>.
+    <a href="/docs/workflows" class="link">Workflows</a>, <a href="/docs/workers"
+    class="link">Workers</a> and <a href="/docs/runs" class="link">Runs</a> cover the
+    constructs, the lease protocol and the run API.
   </p>
 
   <h2>Scores and feedback</h2>
   <p>
-    <code>min</code> and <code>max</code> are keyword-only and have no defaults.
-    A bare number with no declared scale cannot be compared to anything, so the
-    scale is enforced at the call site rather than guessed later. Feedback is a
-    person's judgement and stays separate from a score: the two answer different
-    questions and must never be averaged together.
+    <code>min</code> and <code>max</code> are required, because a score without a scale
+    cannot be compared with another. Feedback is a person's judgement and is stored
+    separately from scores.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="score" title="score and feedback" />
 
   <p>
-    Both attach to the active span's trace when you do not name one. Logs and
-    metrics do the same, so a spike on a chart opens the run that caused it.
+    Both attach to the active span's trace when you do not name one, and so do logs and
+    metrics.
   </p>
 
   <h2>Flush and shutdown</h2>
   <p>
-    Recording appends to an in-memory queue and returns; a daemon thread does the
-    HTTP. <code>flush()</code> sends what is waiting and returns
-    <code>False</code> if it could not do so within its timeout.
-    <code>shutdown()</code> flushes, stops the worker and releases the transport.
-    Both are idempotent. Inside an event loop call <code>aflush()</code> and
-    <code>ashutdown()</code>, which do the same work without blocking the loop.
+    A daemon thread sends the queue. <code>flush()</code> sends what is waiting and
+    returns <code>False</code> if it could not do so within its timeout.
+    <code>shutdown()</code> flushes, stops the worker and releases the transport. Both
+    are safe to call twice. Inside an event loop call <code>aflush()</code> and
+    <code>ashutdown()</code>, which do not block the loop.
   </p>
   <p>
-    In a serverless function this matters more than anywhere else. The runtime
-    freezes the process the moment your handler returns, and the worker thread
-    never runs again, so a batch that was still queued is lost.
+    In a serverless function, flush before your handler returns. The runtime freezes the
+    process after it, and a batch still in the queue is lost.
   </p>
 
   <CodeSwitcher
@@ -353,45 +324,38 @@ const serverless = `def handler(event, context):
   />
 
   <p>
-    A client also registers an <code>atexit</code> hook, so an ordinary script
-    that forgets to shut down still gets its last batch. That hook does not run
-    on <code>os._exit()</code> or on a fatal signal, so it is a safety net and
-    not a replacement.
+    A client also registers an <code>atexit</code> hook, which sends the last batch of
+    an ordinary script. It does not run on <code>os._exit()</code> or on a fatal signal,
+    so still call <code>shutdown()</code>.
   </p>
 
-  <h2>What you can rely on</h2>
+  <h2>Guarantees</h2>
   <ul>
     <li>
-      Instrumentation never raises. Every recording call is guarded; a failure is
-      logged at most once per interval and swallowed. Observability must never
-      take down the thing it observes. Read calls are the exception and do raise,
-      because a query you are waiting on is different.
+      Instrumentation never raises. A failure is logged at most once per interval. Read
+      calls do raise.
     </li>
     <li>
-      Recording does not block. Your agent's latency never depends on mcpd being
-      fast, or up.
+      Recording does not block. A background worker does the network work, so your
+      agent's latency does not depend on mcpd.
     </li>
     <li>
-      Memory is bounded. <code>max_queue</code> signals, 8192 by default. When it
-      is full the oldest are dropped, <code>mcpd.dropped</code> counts them and
-      one warning is logged per interval. An unbounded buffer turns a network
-      outage into an out-of-memory kill.
+      Memory is bounded. The queue holds <code>max_queue</code> signals, 8192 by
+      default. When it is full the oldest are dropped, <code>mcpd.dropped</code> counts
+      them and one warning is logged per interval.
     </li>
     <li>
       The sampling decision is made once, at the root, from the trace id, and
       inherited by every child. An inbound <code>traceparent</code> always wins.
     </li>
     <li>
-      A span is exported when it starts and updated when it ends, so a run that
-      crashes mid-flight is still visible.
+      A span is exported when it starts and updated when it ends, so a run that crashes
+      is still visible.
     </li>
-    <li>
-      Timestamps come from <code>time.time_ns()</code> and go on the wire as UTC
-      with nine digits. Local time makes a distributed trace unreadable.
-    </li>
+    <li>Timestamps come from <code>time.time_ns()</code> and are sent as UTC with nine digits.</li>
   </ul>
 
-  <h2>Reading it back</h2>
+  <h2>Reading data</h2>
   <p>
     The read methods mirror the HTTP API and return the generated types. They are
     synchronous and raise <code>McpdError</code> on failure. <code>from_</code>
