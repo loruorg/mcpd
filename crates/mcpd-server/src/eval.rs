@@ -534,6 +534,7 @@ async fn keep(
         return Ok(());
     }
     state.store.ingest(Batch { scores: scores.clone(), spans, ..Batch::default() }).await?;
+    crate::billing::count(state, project, u32::try_from(scores.len()).unwrap_or(u32::MAX));
     result.scores_written =
         result.scores_written.saturating_add(u32::try_from(scores.len()).unwrap_or(u32::MAX));
     result.scores.extend(scores);

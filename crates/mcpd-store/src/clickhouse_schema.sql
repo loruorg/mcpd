@@ -404,7 +404,48 @@ CREATE TABLE IF NOT EXISTS mcpd.leases (
     updated_at DateTime64(9,'UTC')
 ) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (job, holder);
 
--- Version 6: what a span says about itself in its attributes, and the rest of
+-- What a project saved and edits in place: monitors, dashboards, settings.
+-- A write appends the next version. Where two landed under one version, the
+-- one with the smallest (landed_at, writer) is the one every reader takes.
+CREATE TABLE IF NOT EXISTS mcpd.project_documents (
+    project LowCardinality(String), kind LowCardinality(String), id String,
+    version UInt32, body String, created_at DateTime64(9,'UTC'),
+    updated_at DateTime64(9,'UTC'), updated_by String, writer String,
+    landed_at DateTime64(9,'UTC') DEFAULT now64(9)
+) ENGINE = MergeTree ORDER BY (kind, project, id, version, landed_at, writer);
+
+-- Notifications on their way out, and what became of them. An update is a
+-- newer copy of the row.
+CREATE TABLE IF NOT EXISTS mcpd.deliveries (
+    project LowCardinality(String), id String, destination_id String,
+    address String, event String, state LowCardinality(String), attempts UInt32,
+    next_attempt_at DateTime64(9,'UTC'), last_error String,
+    created_at DateTime64(9,'UTC'), updated_at DateTime64(9,'UTC')
+) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (project, id);
+-- Schemas on a dataset, turns, tool mocks and scorers on a case, the pinned
+-- version and the pass marks of an experiment. `dataset_version` is 0 when
+-- none is pinned.
+ALTER TABLE mcpd.datasets ADD COLUMN IF NOT EXISTS input_schema String DEFAULT '';
+ALTER TABLE mcpd.datasets ADD COLUMN IF NOT EXISTS expected_schema String DEFAULT '';
+ALTER TABLE mcpd.dataset_items ADD COLUMN IF NOT EXISTS turns String DEFAULT '';
+ALTER TABLE mcpd.dataset_items ADD COLUMN IF NOT EXISTS tool_mocks String DEFAULT '';
+ALTER TABLE mcpd.dataset_items ADD COLUMN IF NOT EXISTS scorers String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS dataset_version UInt32 DEFAULT 0;
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS scorers String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS config String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS pass_marks String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS verdict String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS workflow String DEFAULT '';
+
+-- Every change to a dataset case, with the case as it stood after it.
+CREATE TABLE IF NOT EXISTS mcpd.dataset_item_changes (
+    change_id String, dataset_id String, item_id String,
+    change LowCardinality(String), item String, source_trace_id String,
+    changed_by String, changed_at DateTime64(9,'UTC'),
+    INDEX idx_source source_trace_id TYPE bloom_filter GRANULARITY 4
+) ENGINE = ReplacingMergeTree ORDER BY (dataset_id, item_id, changed_at, change_id);
+
+-- Version 8: what a span says about itself in its attributes, and the rest of
 -- the correlation, the root's metadata and the outcome on a run.
 --
 -- The span columns carry the rule as their default. A part written before the

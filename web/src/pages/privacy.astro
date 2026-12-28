@@ -1,0 +1,160 @@
+---
+import Legal from '@/layouts/Legal.astro'
+import { PLANS } from '@/lib/plans'
+
+const days = (id: string) => PLANS.find((p) => p.id === id)!.retention_days
+---
+
+<Legal
+  title="Privacy policy"
+  description="What mcpd.sh stores about you and in your traces, why, who else processes it, how long it is kept, and how to export it or have it erased."
+  updated="2026-12-28"
+>
+  <p>
+    mcpd is a product of Internet Technology Services LLC ("we"). This policy covers the website mcpd.sh and the hosted
+    service at mcpd.sh/app and api.mcpd.sh. Write to <a href="mailto:hi@mcpd.sh">hi@mcpd.sh</a> about anything in it.
+  </p>
+  <p>
+    If you run mcpd yourself, none of this applies. That daemon sends us nothing: it has no telemetry, no licence check
+    and no account with us.
+  </p>
+
+  <h2>Two kinds of data</h2>
+  <p>
+    <strong>Your account.</strong> We decide what is collected and why, so we are the controller of it.
+  </p>
+  <p>
+    <strong>What your agents send.</strong> Traces, logs, metrics, scores, feedback, prompts, datasets and workflow
+    data belong to you. We store and show them on your instructions, so you are the controller and we are the
+    processor. If you send personal data about other people, you need the right to do so. We sign a data processing
+    agreement on request.
+  </p>
+
+  <h2>What we store and why</h2>
+  <table>
+    <thead><tr><th>Data</th><th>Why</th><th>Until</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Email address, an Argon2id hash of your password, the secret for two-step log-in when you turn it on, and your roles</td>
+        <td>To give you an account and keep others out of it</td>
+        <td>You delete the account</td>
+      </tr>
+      <tr>
+        <td>Each session: when it began, its IP address and browser name</td>
+        <td>So you can see where you are logged in and end a session</td>
+        <td>It ends or expires</td>
+      </tr>
+      <tr>
+        <td>Digests of your API keys, and when each was last used</td>
+        <td>To check a key. We never store the key itself</td>
+        <td>You revoke the key</td>
+      </tr>
+      <tr>
+        <td>What your agents send, as they send it, after redaction</td>
+        <td>To provide the service you asked for</td>
+        <td>
+          The retention of your plan ends ({days('free')} days on Free, {days('pro')} on Pro, {days('scale')} on
+          Scale), or sooner if you set a shorter time or delete it
+        </td>
+      </tr>
+      <tr>
+        <td>An audit log of who read, changed or deleted stored data, without the data itself</td>
+        <td>To answer the question "who saw this?", and to prove a deletion</td>
+        <td>Kept while the service runs</td>
+      </tr>
+      <tr>
+        <td>How many events each organisation stored in each hour</td>
+        <td>To apply the plan and to bill</td>
+        <td>400 days</td>
+      </tr>
+      <tr>
+        <td>Plan, Stripe customer number and subscription state</td>
+        <td>To know what you have paid for. Stripe holds the card, and we never see its number</td>
+        <td>The organisation is deleted. Stripe keeps invoices for as long as tax law requires</td>
+      </tr>
+      <tr>
+        <td>Mail you write to us</td>
+        <td>To answer it</td>
+        <td>You ask us to delete it</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    The legal bases under the GDPR are the contract with you for the service, our legitimate interest in keeping it
+    secure for sessions and the audit log, and legal obligation for invoices.
+  </p>
+
+  <h2>Redaction</h2>
+  <p>
+    mcpd removes values that look like passwords, tokens, keys and other secrets before it writes anything. The <a href="/docs/privacy">redaction page</a> lists the rules. No rule
+    recognises every secret or every personal detail, so do not send what must not be stored. The SDKs can leave
+    prompts and completions out before they reach the network.
+  </p>
+
+  <h2>What we do not do</h2>
+  <p>
+    We do not sell data, show advertising, or train any model on what you send. We read your traces only when you ask us
+    to help with a problem, when we must to stop abuse or fix a fault, or when the law compels us.
+  </p>
+
+  <h2>Cookies and analytics</h2>
+  <p>
+    The site sets no cookies. Your browser's own storage keeps your theme, your language and, after you log in, your
+    session token. We count page views with Micaforge, our own analytics product. It uses no cookies and does not follow
+    you to other sites.
+  </p>
+
+  <h2>Who else processes data</h2>
+  <table>
+    <thead><tr><th>Company</th><th>What for</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>netcup GmbH</td><td>The servers that run the service and hold its database</td><td>Germany</td></tr>
+      <tr><td>Backblaze, Inc.</td><td>Backups</td><td>European Union</td></tr>
+      <tr><td>Cloudflare, Inc.</td><td>The website, traffic to the API, and account mail</td><td>Worldwide</td></tr>
+      <tr><td>Stripe, Inc.</td><td>Payments, when you buy a plan</td><td>United States and Ireland</td></tr>
+      <tr><td>Zoho Corporation</td><td>Mail you send to us</td><td>United States</td></tr>
+    </tbody>
+  </table>
+  <p>
+    Data also goes where you send it: to a forwarding destination, a webhook, or the model endpoint you configure for
+    evaluation. Those companies act for you, not for us. For transfers out of the European Economic Area and the United
+    Kingdom we rely on the standard contractual clauses in our contracts with these companies. We post a change to this
+    list here at least 14 days before it takes effect.
+  </p>
+
+  <h2>Backups</h2>
+  <p>
+    We back the service up every day and keep each copy for 14 days. Data you delete stays in those copies until they
+    expire, and we use them only to restore the service.
+  </p>
+
+  <h2>Your rights</h2>
+  <p>
+    You can read and export everything through the interface and the <a href="/docs/reference/api">API</a>, correct your
+    address on the Account screen, and delete your account there, which erases its own project and everything in it. An
+    admin can erase every signal about one person with <a href="/docs/privacy">one call</a>. For anything else, such as a
+    copy of your account data, an objection or a restriction, write to
+    <a href="mailto:hi@mcpd.sh">hi@mcpd.sh</a>. We answer within 30 days.
+  </p>
+  <p>
+    If a trace somewhere else holds data about you, ask the organisation that sent it, because it decides what happens
+    to it. We pass on requests that reach us. You may also complain to your data protection authority.
+  </p>
+
+  <h2>Security</h2>
+  <p>
+    Traffic is encrypted. Passwords are hashed, keys are stored as digests, and each organisation's data is reached only
+    through its own members and keys. Report a vulnerability as <a href="https://github.com/loruorg/mcpd/blob/main/SECURITY.md">the
+    security policy</a> says. If personal data you hold with us is exposed, we tell you without undue delay and within
+    72 hours of knowing.
+  </p>
+
+  <h2>Children</h2>
+  <p>The service is for people who build software. It is not for anyone under 16.</p>
+
+  <h2>Changes</h2>
+  <p>
+    The date above says when this page last changed, and <a href="https://github.com/loruorg/mcpd/commits/main/web/src/pages/privacy.astro">its
+    history</a> is public. We mail organisation owners before a change that reduces your rights.
+  </p>
+</Legal>

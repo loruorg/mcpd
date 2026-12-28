@@ -272,6 +272,27 @@ async fn migrate_moves_a_traces_table_from_the_old_sort_key_to_the_current_one()
     let before = run(format!("SELECT count() FROM {db}.traces FINAL")).await;
     assert_eq!(before.trim(), "2", "the old key does not fold the two rows, which is the defect");
 
+    // The dataset tables as they were before version 6 added columns to them.
+    for sql in [
+        format!(
+            "CREATE TABLE {db}.datasets (
+                dataset_id String, name String, description String, item_count UInt32,
+                created_at DateTime64(9,'UTC'), project LowCardinality(String),
+                environment LowCardinality(String)
+            ) ENGINE = ReplacingMergeTree ORDER BY (project, dataset_id)"
+        ),
+        format!(
+            "CREATE TABLE {db}.dataset_items (
+                item_id String, dataset_id String, input String, expected String,
+                metadata String, source_trace_id String
+            ) ENGINE = ReplacingMergeTree ORDER BY (dataset_id, item_id)"
+        ),
+        format!("INSERT INTO {db}.datasets VALUES ('d', 'old set', '', 0, now64(9), 'p', '')"),
+        format!("INSERT INTO {db}.dataset_items VALUES ('i', 'd', '\"q\"', '', '', '')"),
+    ] {
+        run(sql).await;
+    }
+
     let store = ClickHouseStore::new(ClickHouseConfig {
         url: url.clone(),
         database: db.clone(),
@@ -279,6 +300,11 @@ async fn migrate_moves_a_traces_table_from_the_old_sort_key_to_the_current_one()
     })
     .expect("build the store");
     store.migrate().await.expect("migrate");
+
+    let set = store.list_datasets("p").await.expect("the old dataset reads").remove(0);
+    assert_eq!((set.name.as_str(), set.item_count, set.input_schema), ("old set", 1, None));
+    let case = store.list_dataset_items("d", 10).await.expect("the old case reads").remove(0);
+    assert_eq!((case.input, case.turns), (serde_json::json!("q"), None));
 
     let key = run(format!(
         "SELECT sorting_key FROM system.tables WHERE database = '{db}' AND name = 'traces'"

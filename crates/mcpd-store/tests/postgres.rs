@@ -880,6 +880,55 @@ async fn a_start_with_nothing_to_apply_issues_no_ddl() {
     );
 }
 
+/// A database written by version 8 keeps its prompts and gains the table for
+/// monitors and settings. In a database of its own, like the version 4 test.
+#[tokio::test]
+async fn a_version_8_database_gains_project_documents() {
+    use mcpd_store::{
+        DocKind, Expected, ProjectDocumentKind, ProjectDocumentWrite, ProjectDocuments,
+    };
+    let Some(url) = endpoint() else {
+        eprintln!("MCPD_TEST_POSTGRES_URL not set, skipping");
+        return;
+    };
+    let name = format!(
+        "mcpd_v8_{}_{}",
+        std::process::id(),
+        OffsetDateTime::now_utc().unix_timestamp_nanos()
+    );
+    let admin = catalogue(&url).await;
+    admin.batch_execute(&format!("CREATE DATABASE {name}")).await.expect("a scratch database");
+    let (base, _) = url.rsplit_once('/').expect("the URL names a database");
+    let scratch = format!("{base}/{name}");
+    {
+        let c = catalogue(&scratch).await;
+        c.batch_execute(include_str!("fixtures/postgres-schema-v8.sql")).await.unwrap();
+        c.batch_execute(
+            "INSERT INTO schema_version (version, applied_at) VALUES (8, 0);
+             INSERT INTO documents (project, kind, id, version, body, created_at)
+             VALUES ('default', 'prompt', 'greet', 1, '{}', 0);",
+        )
+        .await
+        .unwrap();
+    }
+    let s = PostgresStore::new(PostgresConfig { url: scratch, ..Default::default() }).unwrap();
+    s.migrate().await.expect("migrate from version 8");
+    let prompts = s.list_documents("default", DocKind::Prompt, None).await.unwrap();
+    assert_eq!(prompts.len(), 1, "the prompt stored by version 8 must still be there");
+    let write = ProjectDocumentWrite {
+        project: "default".into(),
+        kind: ProjectDocumentKind::Monitor,
+        id: "m".into(),
+        body: json!({}),
+        expected: Expected::Absent,
+        at: OffsetDateTime::now_utc(),
+        by: None,
+    };
+    assert_eq!(s.put_project_document(&write).await.expect("the new table is there").version, 1);
+    drop(s);
+    admin.batch_execute(&format!("DROP DATABASE {name} WITH (FORCE)")).await.expect("clean up");
+}
+
 /// A database written by schema version 4, where `traces` was keyed by the
 /// trace id alone, gains one projection per project when a newer daemon opens
 /// it.
@@ -924,8 +973,23 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
     // holding the one merged row version 4 would have written.
     {
         let c = catalogue(&scratch).await;
-        c.batch_execute("DROP TABLE traces").await.unwrap();
+        // The three tables version 9 adds columns to go back with it, as every
+        // version before it wrote them, with a row each.
+        c.batch_execute(
+            "DROP TABLE traces; DROP TABLE datasets; DROP TABLE dataset_items;
+             DROP TABLE experiments; DROP TABLE dataset_item_changes;",
+        )
+        .await
+        .unwrap();
         c.batch_execute(include_str!("fixtures/postgres-schema-v4.sql")).await.unwrap();
+        c.batch_execute(
+            r#"INSERT INTO datasets VALUES ('d', 'old set', NULL, 1, 7, 'pg-test', NULL);
+               INSERT INTO dataset_items VALUES ('i', 'd', '"q"', '"a"', NULL, NULL);
+               INSERT INTO experiments VALUES ('e', 'old run', 'd', 'succeeded', 1, 2, 1,
+                   NULL, NULL, NULL, NULL, NULL, 'pg-test', NULL);"#,
+        )
+        .await
+        .unwrap();
         c.execute(
             "INSERT INTO traces (trace_id, name, kind, status, start_time, span_count, project,
                                  received_at)
@@ -960,6 +1024,16 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
         "each project's run must be rebuilt from its own spans, not kept from the merged row"
     );
     assert_ne!(upstream.trace.name, "merged", "the merged row must not survive the rebuild");
+    // Version 9 keeps the old datasets, cases and experiments, and what it adds
+    // can be written to them.
+    let set = s.list_datasets("pg-test").await.unwrap().remove(0);
+    assert_eq!((set.name.as_str(), set.item_count, set.input_schema), ("old set", 1, None));
+    let mut case = s.list_dataset_items("d", 10).await.unwrap().remove(0);
+    case.scorers = Some(vec!["answered".into()]);
+    s.add_dataset_items("d", std::slice::from_ref(&case), None).await.unwrap();
+    assert_eq!(s.list_dataset_items("d", 10).await.unwrap(), [case]);
+    let run = s.list_experiments("pg-test").await.unwrap().remove(0);
+    assert_eq!((run.name.as_str(), run.dataset_version, run.verdict), ("old run", None, None));
     s.migrate().await.expect("a second start must be a no-op");
     drop(s);
 

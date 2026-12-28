@@ -1,0 +1,209 @@
+---
+/**
+ * Pricing. Every number comes from the file the daemon enforces, through
+ * `lib/plans`, and the worked examples are computed from it.
+ */
+import Base from '@/layouts/Base.astro'
+import { SITE } from '@/lib/site'
+import { dollars, EVENT_RULE, monthlyCost, number, PLANS } from '@/lib/plans'
+
+const [free, pro, scale] = PLANS
+const kept = (days: number | null) =>
+  days === null ? 'As agreed' : days === 365 ? '1 year' : `${days} days`
+const limit = (n: number | null) => (n === null ? 'No limit' : number(n))
+const price = (cents: number | null) => (cents === null ? 'By contract' : dollars(cents))
+
+const rows: { label: string; cells: (string | boolean)[] }[] = [
+  { label: 'Events included in a month', cells: PLANS.map((p) => (p.events_included === null ? 'As agreed' : number(p.events_included))) },
+  {
+    label: 'Each million events after that',
+    cells: PLANS.map((p) =>
+      p.overage_cents_per_million !== null ? dollars(p.overage_cents_per_million) : p.events_included === null ? 'As agreed' : 'Storing stops',
+    ),
+  },
+  { label: 'Data kept', cells: PLANS.map((p) => kept(p.retention_days)) },
+  { label: 'Members', cells: PLANS.map((p) => limit(p.seats)) },
+  { label: 'Projects', cells: PLANS.map((p) => limit(p.projects)) },
+  { label: 'Traces, logs, metrics, evaluations, prompts, workflows', cells: PLANS.map(() => true) },
+  { label: 'Roles on one project', cells: PLANS.map((p) => p.project_roles) },
+  { label: 'Single sign-on', cells: PLANS.map((p) => p.sso) },
+  { label: 'SCIM provisioning', cells: PLANS.map((p) => p.scim) },
+  { label: 'Audit log', cells: PLANS.map((p) => p.audit_log) },
+  { label: 'Support', cells: PLANS.map((p) => p.support) },
+]
+
+const examples = [50_000, 1_000_000, 10_000_000].map((events) => {
+  const costs = PLANS.map((p) => ({ plan: p, cents: monthlyCost(p, events) })).filter((c) => c.cents !== null)
+  const best = costs.reduce((a, b) => (b.cents! < a.cents! ? b : a))
+  return { events, plan: best.plan.name, cents: best.cents! }
+})
+// Above this many events a month Scale is the cheaper plan, whatever else it adds.
+const crossover =
+  ((scale.monthly_cents! - pro.monthly_cents! +
+    (pro.events_included! * pro.overage_cents_per_million! - scale.events_included! * scale.overage_cents_per_million!) / 1e6) /
+    (pro.overage_cents_per_million! - scale.overage_cents_per_million!)) *
+  1e6
+
+const faq = [
+  {
+    q: 'What is an event?',
+    a: EVENT_RULE,
+  },
+  {
+    q: `What happens when the ${free.name} plan runs out of events?`,
+    a: `New signals are refused until the next month begins. Your agents keep running, because the SDKs drop what is refused, and everything already stored stays readable. New workflow runs are refused too, and runs that have started are carried to their end.`,
+  },
+  {
+    q: 'Can I stop the bill at an amount?',
+    a: `Yes. On ${pro.name} and ${scale.name} an owner can set the number of events at which storing stops in each period. Owners also get a mail at 80% and 100% of it.`,
+  },
+  {
+    q: 'Is the self-hosted version limited?',
+    a: `No. It is the same binary under ${SITE.licence}, with single sign-on, SCIM, the audit log and every other feature, and no licence key. The plans pay for running it: the database, the backups, the upgrades and the person who answers your mail.`,
+  },
+  {
+    q: 'Can I move between the two?',
+    a: 'Yes. Both speak the same API, so moving is a change of endpoint and key in your agent. Forwarding can send a copy of new traces to the other one while you switch.',
+  },
+  {
+    q: 'How do I pay, change plan or cancel?',
+    a: 'Stripe takes the payment by card. Choose, change and cancel on the Account screen. A change of plan applies at once and credits the unused part of the old one. A cancelled plan runs to the end of the period you paid for.',
+  },
+]
+
+const title = 'Pricing'
+const description = `Hosted mcpd costs nothing up to ${number(free.events_included!)} events a month, then ${dollars(pro.monthly_cents!)} for ${number(pro.events_included!)}. Self-hosting is free with every feature.`
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    '@id': `${SITE.url}/#software`,
+    name: SITE.name,
+    description: SITE.description,
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'Linux, macOS',
+    url: SITE.url,
+    offers: PLANS.filter((p) => p.monthly_cents !== null).map((p) => ({
+      '@type': 'Offer',
+      name: p.name,
+      price: String(p.monthly_cents! / 100),
+      priceCurrency: 'USD',
+      url: `${SITE.url}/pricing`,
+    })),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+  },
+].map((d) => JSON.stringify(d))
+---
+
+<Base title={title} description={description} schema={schema}>
+  <div class="mx-auto max-w-[86rem] px-5 py-14 sm:px-8 lg:py-20">
+    <h1 class="display max-w-[20ch] text-[clamp(2.25rem,4.6vw,3.5rem)]">One price for events. Members are free.</h1>
+    <p class="mt-5 max-w-[56ch] text-[1.0625rem] leading-relaxed text-ink-2">
+      Traces, evaluations and workflows on hosted mcpd count as the same events. Self-hosting costs nothing and has every
+      feature.
+    </p>
+
+    <div class="mt-12 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+      {PLANS.map((p) => (
+        <div>
+          <h2 class="text-[1.125rem] font-semibold text-ink">{p.name}</h2>
+          <p class="mt-2 text-[2rem] font-semibold leading-none text-ink">
+            {price(p.monthly_cents)}
+            {p.monthly_cents !== null && <span class="text-[0.9375rem] font-normal text-ink-2"> a month</span>}
+          </p>
+          <p class="mt-4 min-h-[3.25rem] text-[0.9375rem] leading-relaxed text-ink-2">
+            {p.events_included === null
+              ? 'Your own daemon, run by us, with the retention and response time you agree.'
+              : `${number(p.events_included)} events, kept ${kept(p.retention_days)}${p.overage_cents_per_million ? `. More at ${dollars(p.overage_cents_per_million)} a million.` : '.'}`}
+          </p>
+          <a
+            href={p.monthly_cents === null ? 'mailto:hi@mcpd.sh?subject=Enterprise%20plan' : '/app?screen=account'}
+            class:list={['btn mt-5', p.id === 'pro' ? 'btn-primary' : 'btn-secondary']}
+          >{p.monthly_cents === null ? 'Write to us' : p.monthly_cents === 0 ? 'Start free' : `Choose ${p.name}`}</a>
+        </div>
+      ))}
+    </div>
+
+    <div class="scroll-x mt-16">
+      <table class="w-full min-w-[46rem] text-left text-[0.9375rem]">
+        <caption class="sr-only">What each plan includes</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="py-3 pl-3 pr-6 font-normal text-ink-3">What you get</th>
+            {PLANS.map((p) => <th scope="col" class="py-3 pr-6 font-semibold text-ink">{p.name}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr class="align-top odd:bg-panel-1">
+              <th scope="row" class="py-3 pl-3 pr-6 font-normal text-ink">{r.label}</th>
+              {r.cells.map((c) => <td class="py-3 pr-6 text-ink-2">{c === true ? 'Yes' : c === false ? 'No' : c}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mt-20 grid gap-12 lg:grid-cols-2 lg:gap-20">
+      <section>
+        <h2 class="display text-[1.75rem]">What a month comes to</h2>
+        <p class="mt-4 max-w-[52ch] text-[1rem] leading-relaxed text-ink-2">
+          An agent run with ten steps is about ten events. These are the cheapest plans for three amounts:
+        </p>
+        <table class="mt-5 w-full max-w-[30rem] text-left text-[0.9375rem]">
+          <thead>
+            <tr>
+              <th scope="col" class="py-2 pr-6 font-normal text-ink-3">Events a month</th>
+              <th scope="col" class="py-2 pr-6 font-normal text-ink-3">Plan</th>
+              <th scope="col" class="py-2 font-normal text-ink-3">Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {examples.map((e) => (
+              <tr>
+                <td class="py-2 pr-6 text-ink">{number(e.events)}</td>
+                <td class="py-2 pr-6 text-ink-2">{e.plan}</td>
+                <td class="py-2 text-ink">{dollars(e.cents)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="mt-4 max-w-[52ch] text-[1rem] leading-relaxed text-ink-2">
+          {pro.name} is the cheaper plan up to {number(Math.round(crossover))} events a month. {scale.name} is for teams
+          that need single sign-on, SCIM, the audit log, a year of data or a faster answer.
+        </p>
+      </section>
+      <section>
+        <h2 class="display text-[1.75rem]">Run it yourself instead</h2>
+        <p class="mt-4 max-w-[52ch] text-[1rem] leading-relaxed text-ink-2">
+          The daemon is one static binary under {SITE.licence}. It has every feature in the table above, no event limit,
+          no licence key and no telemetry. It keeps data in a file, in Postgres or in ClickHouse.
+        </p>
+        <p class="mt-6 flex flex-wrap gap-3">
+          <a href="/deploy" class="btn btn-secondary">Deploy it</a>
+          <a href={SITE.repo} rel="noopener" class="btn btn-secondary">Read the source</a>
+        </p>
+      </section>
+    </div>
+
+    <section class="mt-20">
+      <h2 class="display text-[1.75rem]">Questions</h2>
+      <dl class="mt-6 grid gap-x-20 gap-y-8 lg:grid-cols-2">
+        {faq.map((f) => (
+          <div>
+            <dt class="text-[1rem] font-medium text-ink">{f.q}</dt>
+            <dd class="mt-2 max-w-[60ch] text-[0.9375rem] leading-relaxed text-ink-2">{f.a}</dd>
+          </div>
+        ))}
+      </dl>
+      <p class="mt-10 text-[0.9375rem] text-ink-2">
+        Prices are in US dollars, without tax. See the <a href="/terms" class="link">terms</a> and the
+        <a href="/privacy" class="link">privacy policy</a>.
+      </p>
+    </section>
+  </div>
+</Base>

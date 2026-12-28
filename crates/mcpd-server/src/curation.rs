@@ -1,9 +1,7 @@
-//! Human curation: the review queue, and frozen dataset versions.
+//! The review queue.
 //!
-//! Both are versioned documents. A review item's every change is a new
-//! version, so who assigned it, who reviewed it and what they wrote is kept in
-//! order. A dataset version is a copy of the cases at one moment, so an
-//! experiment can name the exact cases it ran against.
+//! An item is a versioned document. Its every change is a new version, so who
+//! assigned it, who reviewed it and what they wrote is kept in order.
 
 use crate::auth::{authorize, principal, Scope};
 use crate::error::{ApiError, ApiResult};
@@ -13,17 +11,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use mcpd_core::{
-    CreateDatasetVersionRequest, CreateReviewItemRequest, DatasetItem, DatasetVersion, ReviewItem,
-    ReviewQueueResponse, ReviewStatus, UpdateReviewItemRequest,
+    CreateReviewItemRequest, ReviewItem, ReviewQueueResponse, ReviewStatus, UpdateReviewItemRequest,
 };
 use mcpd_store::{DocKind, Include, NewDocument, StoredDocument};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use time::OffsetDateTime;
-
-/// The most cases one dataset version freezes.
-pub const MAX_VERSION_ITEMS: u32 = 5000;
 
 /// The query of the review queue routes.
 #[derive(Debug, Default, Deserialize)]
@@ -177,101 +171,4 @@ pub async fn update_review_item(
         })
         .await?;
     Ok(Json(to_item(&doc)))
-}
-
-// ------------------------------------------------------- dataset versions ---
-
-/// The project that owns a dataset, refusing a key that does not reach it the
-/// same way the item routes do, so this cannot test which ids exist.
-async fn owner(state: &AppState, grant: &crate::auth::Grant, id: &str) -> ApiResult<String> {
-    match state.store.dataset_project(id).await? {
-        Some(owner) if grant.covers(&owner) => Ok(owner),
-        Some(_) => Err(ApiError::Forbidden(format!(
-            "that key does not reach the project that owns dataset {id}"
-        ))),
-        None => Err(ApiError::NotFound(format!("no dataset with id {id}"))),
-    }
-}
-
-fn to_version(doc: &StoredDocument) -> DatasetVersion {
-    DatasetVersion {
-        dataset_id: doc.id.clone(),
-        version: doc.version,
-        item_count: doc
-            .body
-            .get("items")
-            .and_then(Value::as_array)
-            .map_or(0, |a| u32::try_from(a.len()).unwrap_or(u32::MAX)),
-        note: doc.note.clone(),
-        created_by: doc.created_by.clone(),
-        created_at: doc.created_at,
-    }
-}
-
-/// `POST /v1/api/datasets/{dataset_id}/versions`
-pub async fn create_dataset_version(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-    Json(req): Json<CreateDatasetVersionRequest>,
-) -> ApiResult<Json<DatasetVersion>> {
-    let grant = authorize(&state, &headers, Scope::Write)?;
-    let project = owner(&state, &grant, &id).await?;
-    let mut items = state.store.list_dataset_items(&id, MAX_VERSION_ITEMS + 1).await?;
-    if items.len() > MAX_VERSION_ITEMS as usize {
-        return Err(ApiError::BadRequest(format!(
-            "dataset {id} holds more than {MAX_VERSION_ITEMS} cases, the most one version freezes; \
-             split it into smaller datasets"
-        )));
-    }
-    // A stable order, so freezing the same cases twice is the same body and
-    // confirms the version rather than storing a copy.
-    items.sort_by(|a, b| a.item_id.cmp(&b.item_id));
-    let (doc, _) = state
-        .store
-        .put_document(&NewDocument {
-            project,
-            kind: DocKind::DatasetVersion,
-            id: id.clone(),
-            body: json!({ "items": items }),
-            note: req.note.clone().filter(|n| !n.trim().is_empty()),
-            created_by: Some(principal(&headers)),
-            created_at: OffsetDateTime::now_utc(),
-        })
-        .await?;
-    Ok(Json(to_version(&doc)))
-}
-
-/// `GET /v1/api/datasets/{dataset_id}/versions`
-pub async fn list_dataset_versions(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> ApiResult<Json<Vec<DatasetVersion>>> {
-    let grant = authorize(&state, &headers, Scope::Read)?;
-    let project = owner(&state, &grant, &id).await?;
-    let docs = state.store.list_documents(&project, DocKind::DatasetVersion, Some(&id)).await?;
-    Ok(Json(docs.iter().map(to_version).collect()))
-}
-
-/// The cases a frozen version holds, for the item list.
-///
-/// # Errors
-/// A version that does not exist.
-pub async fn version_items(
-    state: &AppState,
-    project: &str,
-    id: &str,
-    version: u32,
-    limit: u32,
-) -> ApiResult<Vec<DatasetItem>> {
-    let doc = state
-        .store
-        .get_document(project, DocKind::DatasetVersion, id, Some(version))
-        .await?
-        .ok_or_else(|| ApiError::NotFound(format!("dataset {id} has no version {version}")))?;
-    let items: Vec<DatasetItem> =
-        serde_json::from_value(doc.body.get("items").cloned().unwrap_or(Value::Null))
-            .unwrap_or_default();
-    Ok(items.into_iter().take(limit as usize).collect())
 }

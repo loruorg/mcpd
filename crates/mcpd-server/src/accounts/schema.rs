@@ -212,8 +212,45 @@ INSERT INTO org_projects (project, org_id, created_at)
     SELECT project, 'org_' || substr(id, 6), created_at FROM accounts WHERE project IS NOT NULL;
 ";
 
+/// Version 3: plans, metered usage, and when a key was used and stops working.
+///
+/// `subscribed_hour` is where billing starts for `billed_subscription`: hours
+/// before it were stored on the free plan and are never sent to Stripe.
+const MIGRATION_V3: &str = "
+CREATE TABLE org_billing (
+    org_id               TEXT PRIMARY KEY REFERENCES orgs(id) ON DELETE CASCADE,
+    plan                 TEXT,
+    granted              INTEGER NOT NULL DEFAULT 0,
+    customer_id          TEXT UNIQUE,
+    subscription_id      TEXT UNIQUE,
+    status               TEXT,
+    period_start         INTEGER,
+    period_end           INTEGER,
+    cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+    billed_subscription  TEXT,
+    subscribed_hour      INTEGER,
+    event_limit          INTEGER,
+    mail_off             INTEGER NOT NULL DEFAULT 0,
+    mailed_period        INTEGER,
+    mailed_level         INTEGER,
+    updated_at           INTEGER NOT NULL
+);
+CREATE TABLE org_usage_hours (
+    org_id      TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    hour        INTEGER NOT NULL,
+    events      INTEGER NOT NULL,
+    reported_at INTEGER,
+    PRIMARY KEY (org_id, hour)
+) WITHOUT ROWID;
+ALTER TABLE account_keys ADD COLUMN expires_at INTEGER;
+ALTER TABLE account_keys ADD COLUMN last_used_at INTEGER;
+";
+
+/// Each step, with the version it brings the file to.
+const MIGRATIONS: [(i64, &str); 2] = [(2, MIGRATION_V2), (3, MIGRATION_V3)];
+
 /// The version this build writes.
-pub(super) const VERSION: i64 = 2;
+pub(super) const VERSION: i64 = 3;
 
 /// Create or bring up to date. Foreign keys are switched off around the
 /// rebuild, as SQLite's own procedure for changing a table requires: with them
@@ -228,7 +265,9 @@ pub(super) fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
     let result = (|| {
         let tx = conn.transaction()?;
-        tx.execute_batch(MIGRATION_V2)?;
+        for (_, step) in MIGRATIONS.iter().filter(|(to, _)| *to > version) {
+            tx.execute_batch(step)?;
+        }
         // A broken reference here would be a key or a session pointing at an
         // account that is not there; refusing is better than carrying it.
         let broken: i64 =

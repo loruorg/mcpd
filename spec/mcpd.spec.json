@@ -1313,6 +1313,87 @@
           "doc": "A person looked at it and it needed nothing."
         }
       ]
+    },
+    "PlanId": {
+      "doc": "A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one.",
+      "values": [
+        {
+          "name": "free",
+          "doc": "No price. Ingest stops at the included events until the next month."
+        },
+        {
+          "name": "pro",
+          "doc": "A monthly price and a price for each event past the included ones."
+        },
+        {
+          "name": "scale",
+          "doc": "More events, a year of data, single sign-on, SCIM and the audit log."
+        },
+        {
+          "name": "enterprise",
+          "doc": "Agreed by contract and set by the operator."
+        }
+      ]
+    },
+    "DatasetItemChangeKind": {
+      "doc": "What happened to a dataset case.",
+      "values": [
+        {
+          "name": "created",
+          "doc": "The case was added."
+        },
+        {
+          "name": "updated",
+          "doc": "The case was replaced or edited."
+        },
+        {
+          "name": "deleted",
+          "doc": "The case was deleted from the dataset. Its history stays."
+        }
+      ]
+    },
+    "ImportFormat": {
+      "doc": "How an imported file is written.",
+      "values": [
+        {
+          "name": "csv",
+          "doc": "Comma-separated values with a header row. A quoted value may hold commas, quotes and line breaks."
+        },
+        {
+          "name": "jsonl",
+          "doc": "One JSON object per line."
+        }
+      ]
+    },
+    "VerdictStatus": {
+      "doc": "What an experiment's pass marks say.",
+      "values": [
+        {
+          "name": "passed",
+          "doc": "Every gate and every threshold holds."
+        },
+        {
+          "name": "failed",
+          "doc": "At least one gate or threshold does not hold."
+        },
+        {
+          "name": "scored",
+          "doc": "The experiment has scores and no pass marks, so nothing decides whether it is good enough."
+        }
+      ]
+    },
+    "PassMarkKind": {
+      "doc": "Which kind of pass mark a result is for.",
+      "values": [
+        {
+          "name": "gate",
+          "doc": "Every score must be perfect."
+        },
+        {
+          "name": "threshold",
+          "doc": "The mean must be inside the limits."
+        }
+      ]
     }
   },
   "types": {
@@ -4589,6 +4670,16 @@
           "name": "created_by",
           "type": "string?",
           "doc": "The email of the account that created the key. Set in an organisation's key list, so an admin can see whose key it is."
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamp?",
+          "doc": "When the key stops working. Absent for a key that does not expire."
+        },
+        {
+          "name": "last_used_at",
+          "type": "timestamp?",
+          "doc": "When the key last authorised a request, to within a minute. Absent when it never has."
         }
       ]
     },
@@ -4609,6 +4700,11 @@
           "name": "project",
           "type": "string?",
           "doc": "The project the key reaches. Defaults to the account's own project. Your role on the project must allow the scope."
+        },
+        {
+          "name": "expires_in_days",
+          "type": "u32?",
+          "doc": "Days until the key stops working, 1 to 3650. Absent for a key that does not expire."
         }
       ]
     },
@@ -5982,6 +6078,612 @@
           "doc": "What changed since the version before."
         }
       ]
+    },
+    "BillingPlan": {
+      "doc": "What a plan costs and allows. A limit that is absent is no limit.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "PlanId",
+          "doc": "Which plan."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name."
+        },
+        {
+          "name": "monthly_cents",
+          "type": "u32?",
+          "doc": "The price of a month in US cents. Absent when the price is agreed by contract."
+        },
+        {
+          "name": "events_included",
+          "type": "u64?",
+          "doc": "Events a period includes."
+        },
+        {
+          "name": "overage_cents_per_million",
+          "type": "u32?",
+          "doc": "The price in US cents of a million events past the included ones. Absent when ingest stops there instead."
+        },
+        {
+          "name": "retention_days",
+          "type": "u32?",
+          "doc": "How long data is kept, in days."
+        },
+        {
+          "name": "seats",
+          "type": "u32?",
+          "doc": "Members the organisation may have, waiting invitations included."
+        },
+        {
+          "name": "projects",
+          "type": "u32?",
+          "doc": "Projects the organisation may own."
+        },
+        {
+          "name": "project_roles",
+          "type": "bool",
+          "doc": "Whether a member may have a role on one project."
+        },
+        {
+          "name": "sso",
+          "type": "bool",
+          "doc": "Whether single sign-on can be set up."
+        },
+        {
+          "name": "scim",
+          "type": "bool",
+          "doc": "Whether SCIM provisioning can be set up."
+        },
+        {
+          "name": "audit_log",
+          "type": "bool",
+          "doc": "Whether admins can read the organisation's audit log."
+        },
+        {
+          "name": "support",
+          "type": "string",
+          "doc": "Who answers, and how fast."
+        }
+      ]
+    },
+    "OrgBilling": {
+      "doc": "An organisation's plan and what it has used in the current period.",
+      "fields": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation."
+        },
+        {
+          "name": "plan",
+          "type": "BillingPlan",
+          "doc": "The plan in force."
+        },
+        {
+          "name": "plans",
+          "type": "BillingPlan[]",
+          "doc": "Every plan, cheapest first."
+        },
+        {
+          "name": "granted",
+          "type": "bool",
+          "doc": "The operator set the plan, so there is no subscription behind it."
+        },
+        {
+          "name": "status",
+          "type": "string?",
+          "doc": "The subscription's status in Stripe, such as `active` or `past_due`. Absent without a subscription."
+        },
+        {
+          "name": "cancel_at_period_end",
+          "type": "bool",
+          "doc": "The subscription ends with the current period."
+        },
+        {
+          "name": "period_start",
+          "type": "timestamp",
+          "doc": "When the current period began. A calendar month in UTC without a subscription."
+        },
+        {
+          "name": "period_end",
+          "type": "timestamp",
+          "doc": "When it ends and the count starts again."
+        },
+        {
+          "name": "events_used",
+          "type": "u64",
+          "doc": "Events stored in the current period. One event is one span, log line, metric point, score, feedback record or aspect note. A durable run and each attempt of a step write one span each. Metrics mcpd derives are not counted."
+        },
+        {
+          "name": "event_limit",
+          "type": "u64?",
+          "doc": "Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops."
+        },
+        {
+          "name": "overage_cents",
+          "type": "u64",
+          "doc": "What the events past the included ones cost so far, in US cents."
+        },
+        {
+          "name": "members",
+          "type": "u32",
+          "doc": "Members and waiting invitations."
+        },
+        {
+          "name": "projects",
+          "type": "u32",
+          "doc": "Projects."
+        },
+        {
+          "name": "usage_mail",
+          "type": "bool",
+          "doc": "Whether owners get a mail when usage reaches 80% and 100%."
+        }
+      ]
+    },
+    "CheckoutRequest": {
+      "doc": "Which plan to buy.",
+      "fields": [
+        {
+          "name": "plan",
+          "type": "PlanId",
+          "doc": "`pro` or `scale`."
+        }
+      ]
+    },
+    "BillingLink": {
+      "doc": "A page at Stripe to open.",
+      "fields": [
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "Where to send the browser. It works once and expires."
+        }
+      ]
+    },
+    "UpdateBillingRequest": {
+      "doc": "Billing settings an owner can change. An absent field is left as it is.",
+      "fields": [
+        {
+          "name": "event_limit",
+          "type": "u64?",
+          "doc": "Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan."
+        },
+        {
+          "name": "usage_mail",
+          "type": "bool?",
+          "doc": "Whether owners get a mail when usage reaches 80% and 100%."
+        }
+      ]
+    },
+    "DatasetTurn": {
+      "doc": "One turn of a multi-turn case: what the user says, and what the answer to it should be.",
+      "fields": [
+        {
+          "name": "input",
+          "type": "json",
+          "doc": "What to send on this turn."
+        },
+        {
+          "name": "expected",
+          "type": "json?",
+          "doc": "The reference answer to this turn, when there is one."
+        },
+        {
+          "name": "scorers",
+          "type": "string[]?",
+          "doc": "Scorers to run on this turn's answer, as well as the experiment's and the case's own."
+        }
+      ]
+    },
+    "ToolMock": {
+      "doc": "A recorded answer for one tool, so a case runs with no real side effect. An SDK's experiment runner answers from these and refuses a tool the case does not declare.",
+      "fields": [
+        {
+          "name": "tool",
+          "type": "string",
+          "doc": "The tool's name."
+        },
+        {
+          "name": "input",
+          "type": "json?",
+          "doc": "Answer only a call with exactly these arguments. Absent answers any call to the tool. A mock with arguments that match is chosen before one without."
+        },
+        {
+          "name": "output",
+          "type": "json?",
+          "doc": "What the tool returns."
+        },
+        {
+          "name": "error",
+          "type": "string?",
+          "doc": "Fail the call with this message instead of returning `output`."
+        }
+      ]
+    },
+    "ScoreThreshold": {
+      "doc": "The limits a scorer's mean has to stay inside. Name at least one of them.",
+      "fields": [
+        {
+          "name": "scorer_id",
+          "type": "string",
+          "doc": "The scorer."
+        },
+        {
+          "name": "min",
+          "type": "f64?",
+          "doc": "The lowest mean that passes."
+        },
+        {
+          "name": "max",
+          "type": "f64?",
+          "doc": "The highest mean that passes. Use it for a scorer where lower is better, such as `toxicity`."
+        }
+      ]
+    },
+    "PassMarks": {
+      "doc": "What an experiment has to reach to be good enough, decided from its own scores with no baseline.",
+      "fields": [
+        {
+          "name": "gates",
+          "type": "string[]",
+          "doc": "Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower is better. A run the scorer should have marked and did not also fails the gate."
+        },
+        {
+          "name": "thresholds",
+          "type": "ScoreThreshold[]",
+          "doc": "Scorers whose mean must stay inside limits."
+        }
+      ]
+    },
+    "PassMarkResult": {
+      "doc": "How one pass mark came out.",
+      "fields": [
+        {
+          "name": "scorer_id",
+          "type": "string",
+          "doc": "The scorer."
+        },
+        {
+          "name": "kind",
+          "type": "PassMarkKind",
+          "doc": "A gate or a threshold."
+        },
+        {
+          "name": "passed",
+          "type": "bool",
+          "doc": "Whether it holds."
+        },
+        {
+          "name": "min",
+          "type": "f64?",
+          "doc": "The lowest mean that passes, for a threshold that has one."
+        },
+        {
+          "name": "max",
+          "type": "f64?",
+          "doc": "The highest mean that passes, for a threshold that has one."
+        },
+        {
+          "name": "mean",
+          "type": "f64?",
+          "doc": "The scorer's mean over the experiment. Absent when it produced no score."
+        },
+        {
+          "name": "n",
+          "type": "u64",
+          "doc": "How many scores it produced."
+        },
+        {
+          "name": "missing",
+          "type": "u32",
+          "doc": "How many runs it should have marked and did not."
+        },
+        {
+          "name": "reason",
+          "type": "string",
+          "doc": "What decided it, in a sentence."
+        }
+      ]
+    },
+    "ExperimentVerdict": {
+      "doc": "Whether an experiment reached its pass marks.",
+      "fields": [
+        {
+          "name": "status",
+          "type": "VerdictStatus",
+          "doc": "`passed`, `failed` or `scored`."
+        },
+        {
+          "name": "marks",
+          "type": "PassMarkResult[]",
+          "doc": "One row per pass mark, gates first."
+        },
+        {
+          "name": "decided_at",
+          "type": "timestamp",
+          "doc": "When it was decided."
+        }
+      ]
+    },
+    "ExperimentWorkflow": {
+      "doc": "The workflow definition an experiment runs its cases through.",
+      "fields": [
+        {
+          "name": "definition_id",
+          "type": "string",
+          "doc": "Which definition."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "Which version of it. Every case runs on this one."
+        },
+        {
+          "name": "concurrency",
+          "type": "u32",
+          "doc": "How many cases run at once."
+        }
+      ]
+    },
+    "UpdateDatasetRequest": {
+      "doc": "A change to a dataset. Absent fields keep their value.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string?",
+          "doc": "The new name."
+        },
+        {
+          "name": "description",
+          "type": "string?",
+          "doc": "The new description. An empty string removes it."
+        },
+        {
+          "name": "input_schema",
+          "type": "json?",
+          "doc": "A JSON Schema every case's input must satisfy. An empty object removes it. Cases already stored are checked, and the change is refused when one does not satisfy it."
+        },
+        {
+          "name": "expected_schema",
+          "type": "json?",
+          "doc": "The same for the expected answer. A case with no expected answer is not checked."
+        }
+      ]
+    },
+    "UpdateDatasetItemRequest": {
+      "doc": "A change to one case. Absent fields keep their value, and `null` removes one.",
+      "fields": [
+        {
+          "name": "input",
+          "type": "json?",
+          "doc": "The new input."
+        },
+        {
+          "name": "expected",
+          "type": "json?",
+          "doc": "The new expected answer."
+        },
+        {
+          "name": "metadata",
+          "type": "json?",
+          "doc": "The new metadata, replacing all of the old."
+        },
+        {
+          "name": "turns",
+          "type": "DatasetTurn[]?",
+          "doc": "The new turns."
+        },
+        {
+          "name": "tool_mocks",
+          "type": "ToolMock[]?",
+          "doc": "The new tool mocks."
+        },
+        {
+          "name": "scorers",
+          "type": "string[]?",
+          "doc": "The new scorers for this case."
+        }
+      ]
+    },
+    "DatasetItemChange": {
+      "doc": "One change to a dataset case, with the case as it stood after it.",
+      "fields": [
+        {
+          "name": "change_id",
+          "type": "string",
+          "doc": "Unique id."
+        },
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "Which dataset."
+        },
+        {
+          "name": "item_id",
+          "type": "string",
+          "doc": "Which case."
+        },
+        {
+          "name": "change",
+          "type": "DatasetItemChangeKind",
+          "doc": "What happened."
+        },
+        {
+          "name": "item",
+          "type": "DatasetItem",
+          "doc": "The case after the change. For a deletion, the case as it was."
+        },
+        {
+          "name": "changed_by",
+          "type": "string?",
+          "doc": "Which key or account made it."
+        },
+        {
+          "name": "changed_at",
+          "type": "timestamp",
+          "doc": "When."
+        }
+      ]
+    },
+    "ImportMapping": {
+      "doc": "Which columns of an imported file fill which part of a case. A name is a CSV column, or a top-level key of a JSON line.",
+      "fields": [
+        {
+          "name": "input",
+          "type": "string[]",
+          "doc": "The columns that make the input. One column is the input itself. Several become an object keyed by column. Empty means the column called `input`."
+        },
+        {
+          "name": "expected",
+          "type": "string[]",
+          "doc": "The same for the expected answer. Empty means the column called `expected`, when there is one."
+        },
+        {
+          "name": "metadata",
+          "type": "string[]",
+          "doc": "Columns to keep as metadata, keyed by column. Empty keeps every column nothing else uses."
+        },
+        {
+          "name": "item_id",
+          "type": "string?",
+          "doc": "The column that holds each case's id. A row with the id of a stored case replaces it. Absent means the column called `item_id`, when there is one."
+        }
+      ]
+    },
+    "ImportDatasetRequest": {
+      "doc": "A file to import into a dataset.",
+      "fields": [
+        {
+          "name": "format",
+          "type": "ImportFormat",
+          "doc": "How the file is written."
+        },
+        {
+          "name": "content",
+          "type": "string",
+          "doc": "The file's text."
+        },
+        {
+          "name": "mapping",
+          "type": "ImportMapping?",
+          "doc": "Which columns fill which part of a case."
+        },
+        {
+          "name": "dry_run",
+          "type": "bool",
+          "doc": "Store nothing. The answer shows the cases the file would add and every row that cannot be imported.",
+          "default": false
+        }
+      ]
+    },
+    "ImportError": {
+      "doc": "One row of an imported file that cannot be stored.",
+      "fields": [
+        {
+          "name": "line",
+          "type": "u32",
+          "doc": "The line the row starts on, from 1."
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "What is wrong with it."
+        }
+      ]
+    },
+    "ImportDatasetResult": {
+      "doc": "What an import did, or would do for a dry run.",
+      "fields": [
+        {
+          "name": "rows",
+          "type": "u32",
+          "doc": "How many rows the file holds."
+        },
+        {
+          "name": "imported",
+          "type": "u32",
+          "doc": "How many cases were stored. Zero for a dry run."
+        },
+        {
+          "name": "columns",
+          "type": "string[]",
+          "doc": "The file's columns, in the order they first appear."
+        },
+        {
+          "name": "sample",
+          "type": "DatasetItem[]",
+          "doc": "The first five cases the file makes."
+        },
+        {
+          "name": "errors",
+          "type": "ImportError[]",
+          "doc": "Rows that cannot be stored, up to 100. A file with one stores nothing."
+        }
+      ]
+    },
+    "DatasetItemDiff": {
+      "doc": "One case that differs between two versions of a dataset.",
+      "fields": [
+        {
+          "name": "item_id",
+          "type": "string",
+          "doc": "Which case."
+        },
+        {
+          "name": "before",
+          "type": "DatasetItem",
+          "doc": "The case in the older version."
+        },
+        {
+          "name": "after",
+          "type": "DatasetItem",
+          "doc": "The case in the newer one."
+        }
+      ]
+    },
+    "DatasetDiff": {
+      "doc": "What changed between two versions of a dataset.",
+      "fields": [
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "The dataset."
+        },
+        {
+          "name": "from",
+          "type": "u32",
+          "doc": "The version compared from."
+        },
+        {
+          "name": "to",
+          "type": "u32?",
+          "doc": "The version compared to. Absent means the cases as they are now."
+        },
+        {
+          "name": "added",
+          "type": "DatasetItem[]",
+          "doc": "Cases only the newer side has."
+        },
+        {
+          "name": "removed",
+          "type": "DatasetItem[]",
+          "doc": "Cases only the older side has."
+        },
+        {
+          "name": "changed",
+          "type": "DatasetItemDiff[]",
+          "doc": "Cases both sides have, with different content."
+        },
+        {
+          "name": "unchanged",
+          "type": "u32",
+          "doc": "How many cases are the same on both sides."
+        }
+      ]
     }
   },
   "entities": {
@@ -6779,6 +7481,16 @@
           "doc": "How many items it holds."
         },
         {
+          "name": "input_schema",
+          "type": "json?",
+          "doc": "A JSON Schema every case's input must satisfy. A case that does not is refused when it is written."
+        },
+        {
+          "name": "expected_schema",
+          "type": "json?",
+          "doc": "A JSON Schema every expected answer must satisfy. A case with no expected answer is not checked."
+        },
+        {
           "name": "created_at",
           "type": "timestamp",
           "doc": "When it was created."
@@ -6818,6 +7530,21 @@
           "doc": "The reference answer, when there is one. Absent for open-ended cases judged by a scorer."
         },
         {
+          "name": "turns",
+          "type": "DatasetTurn[]?",
+          "doc": "For a multi-turn case, what the user says on each turn, in order. An experiment runner sends the turns one after another on one thread id. `input` is then not sent."
+        },
+        {
+          "name": "tool_mocks",
+          "type": "ToolMock[]?",
+          "doc": "Recorded tool answers for this case. When present, even empty, a runner answers tools from them and refuses any other tool."
+        },
+        {
+          "name": "scorers",
+          "type": "string[]?",
+          "doc": "Scorers to run on this case as well as the experiment's."
+        },
+        {
           "name": "metadata",
           "type": "json?",
           "doc": "Anything else, such as a difficulty label or a source citation."
@@ -6852,6 +7579,11 @@
           "doc": "What it ran against."
         },
         {
+          "name": "dataset_version",
+          "type": "u32?",
+          "doc": "The frozen dataset version it ran against. Name one to run it. When a dataset is named with no version, the daemon freezes the cases as they are and records that version. Absent when the dataset had no case, or more cases than one version holds."
+        },
+        {
           "name": "status",
           "type": "ExperimentStatus",
           "doc": "Where it got to."
@@ -6872,9 +7604,34 @@
           "doc": "Cases attempted."
         },
         {
+          "name": "scorers",
+          "type": "string[]?",
+          "doc": "The scorers it runs on every case."
+        },
+        {
+          "name": "config",
+          "type": "ScorerConfig?",
+          "doc": "The settings those scorers run with."
+        },
+        {
+          "name": "pass_marks",
+          "type": "PassMarks?",
+          "doc": "What it has to reach. When present, scoring the experiment also decides its verdict."
+        },
+        {
+          "name": "verdict",
+          "type": "ExperimentVerdict?",
+          "doc": "Whether it reached its pass marks. Written by the daemon, and ignored in a request."
+        },
+        {
+          "name": "workflow",
+          "type": "ExperimentWorkflow?",
+          "doc": "The workflow definition that answered the cases, for an experiment the daemon ran. Written by the daemon."
+        },
+        {
           "name": "summary",
           "type": "json?",
-          "doc": "Aggregate score per scorer, with mean, standard deviation and count."
+          "doc": "The mean of each scorer, keyed by scorer id."
         },
         {
           "name": "baseline_id",
@@ -9499,6 +10256,57 @@
       "auth": "write"
     },
     {
+      "id": "update_dataset",
+      "tag": "Datasets",
+      "method": "PATCH",
+      "path": "/v1/api/datasets/{dataset_id}",
+      "summary": "Change a dataset",
+      "doc": "Renames a dataset, or sets the JSON Schemas its cases must satisfy. A schema is checked against the cases already stored, and refused when one of them does not satisfy it.",
+      "params": [
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "Which dataset."
+        }
+      ],
+      "request": {
+        "type": "UpdateDatasetRequest"
+      },
+      "response": {
+        "type": "Dataset"
+      },
+      "responses": {
+        "404": {
+          "doc": "No dataset with that id."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "delete_dataset",
+      "tag": "Datasets",
+      "method": "DELETE",
+      "path": "/v1/api/datasets/{dataset_id}",
+      "summary": "Delete a dataset",
+      "doc": "Deletes the dataset, its cases, their history and every frozen version. Experiments that ran against it keep their runs and scores, and no longer show an expected answer. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "Which dataset."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No dataset with that id."
+        }
+      },
+      "auth": "write"
+    },
+    {
       "id": "list_dataset_items",
       "tag": "Datasets",
       "method": "GET",
@@ -9549,6 +10357,137 @@
       },
       "response": {
         "type": "ItemsAdded"
+      },
+      "auth": "write"
+    },
+    {
+      "id": "update_dataset_item",
+      "tag": "Datasets",
+      "method": "PATCH",
+      "path": "/v1/api/datasets/{dataset_id}/items/{item_id}",
+      "summary": "Change one case",
+      "doc": "Changes the fields the body names and keeps the rest. A field set to `null` is removed. The change is added to the case's history.",
+      "params": [
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "Which dataset."
+        },
+        {
+          "name": "item_id",
+          "type": "string",
+          "doc": "Which case."
+        }
+      ],
+      "request": {
+        "type": "UpdateDatasetItemRequest"
+      },
+      "response": {
+        "type": "DatasetItem"
+      },
+      "responses": {
+        "404": {
+          "doc": "No such dataset, or no such case in it."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "delete_dataset_item",
+      "tag": "Datasets",
+      "method": "DELETE",
+      "path": "/v1/api/datasets/{dataset_id}/items/{item_id}",
+      "summary": "Delete one case",
+      "doc": "Deletes the case from the dataset. Its history and the frozen versions that hold it stay, so an experiment that ran against it still reads the same. With `purge` the history goes too and the case is emptied in every frozen version. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "Which dataset."
+        },
+        {
+          "name": "item_id",
+          "type": "string",
+          "doc": "Which case."
+        }
+      ],
+      "query": [
+        {
+          "name": "purge",
+          "type": "bool?",
+          "doc": "Also delete the case's history and empty it in every frozen version."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No such dataset, or no such case in it."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "list_dataset_item_changes",
+      "tag": "Datasets",
+      "method": "GET",
+      "path": "/v1/api/datasets/{dataset_id}/items/{item_id}/history",
+      "summary": "Read a case's history",
+      "doc": "Every change to one case, newest first, with the case as it stood after each. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "Which dataset."
+        },
+        {
+          "name": "item_id",
+          "type": "string",
+          "doc": "Which case."
+        }
+      ],
+      "query": [
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "How many, 1 to 500. Default 100."
+        }
+      ],
+      "response": {
+        "type": "DatasetItemChange[]"
+      },
+      "responses": {
+        "404": {
+          "doc": "No dataset with that id."
+        }
+      },
+      "auth": "read"
+    },
+    {
+      "id": "import_dataset_items",
+      "tag": "Datasets",
+      "method": "POST",
+      "path": "/v1/api/datasets/{dataset_id}/import",
+      "summary": "Import a CSV or JSONL file",
+      "doc": "Turns each row of a file into a case. A value that is a JSON object or array is read as one; any other CSV value stays text. A file with a row that cannot be stored stores nothing and lists the rows in `errors`. Send `dry_run` first to see what a mapping makes. At most 5,000 rows.",
+      "params": [
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "Which dataset."
+        }
+      ],
+      "request": {
+        "type": "ImportDatasetRequest"
+      },
+      "response": {
+        "type": "ImportDatasetResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No dataset with that id."
+        }
       },
       "auth": "write"
     },
@@ -9628,6 +10567,42 @@
       "responses": {
         "404": {
           "doc": "No dataset with that id."
+        }
+      },
+      "auth": "read"
+    },
+    {
+      "id": "diff_dataset_versions",
+      "tag": "Datasets",
+      "method": "GET",
+      "path": "/v1/api/datasets/{dataset_id}/versions/diff",
+      "summary": "Compare two versions",
+      "doc": "The cases added, removed and changed between two frozen versions, or between one version and the cases as they are now. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "Which dataset."
+        }
+      ],
+      "query": [
+        {
+          "name": "from",
+          "type": "u32",
+          "doc": "The version to compare from."
+        },
+        {
+          "name": "to",
+          "type": "u32?",
+          "doc": "The version to compare to. Absent compares with the cases as they are now."
+        }
+      ],
+      "response": {
+        "type": "DatasetDiff"
+      },
+      "responses": {
+        "404": {
+          "doc": "No such dataset or version."
         }
       },
       "auth": "read"
@@ -11890,6 +12865,174 @@
       }
     },
     {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "get_org_billing",
+      "method": "GET",
+      "path": "/v1/api/orgs/{org_id}/billing",
+      "summary": "Read the plan and usage",
+      "doc": "The organisation's plan, what it has used in the current period and every plan on sale. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "response": {
+        "type": "OrgBilling"
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "update_org_billing",
+      "method": "PATCH",
+      "path": "/v1/api/orgs/{org_id}/billing",
+      "summary": "Set the event limit",
+      "doc": "Sets the number of events at which ingest stops, and whether usage mail is sent. Owner. Audited as `billing_update`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "request": {
+        "type": "UpdateBillingRequest"
+      },
+      "response": {
+        "type": "OrgBilling"
+      },
+      "responses": {
+        "402": {
+          "doc": "The free plan already stops at its included events."
+        },
+        "403": {
+          "doc": "Only an owner may change billing."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "create_checkout",
+      "method": "POST",
+      "path": "/v1/api/orgs/{org_id}/billing/checkout",
+      "summary": "Buy a plan",
+      "doc": "Opens a Stripe Checkout page for a plan. The plan is in force when Stripe confirms the subscription. Owner. Audited as `billing_checkout`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "request": {
+        "type": "CheckoutRequest"
+      },
+      "response": {
+        "type": "BillingLink"
+      },
+      "responses": {
+        "403": {
+          "doc": "Only an owner may change billing."
+        },
+        "409": {
+          "doc": "The organisation already has a subscription; change its plan instead."
+        },
+        "503": {
+          "doc": "Stripe did not answer."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "change_plan",
+      "method": "PUT",
+      "path": "/v1/api/orgs/{org_id}/billing/plan",
+      "summary": "Change the plan",
+      "doc": "Moves the subscription to another paid plan now. The period ends and is invoiced with its usage, the unused part of the old price is credited, and a new period starts. To go back to the free plan, cancel in the portal. Owner. Audited as `billing_plan_change`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "request": {
+        "type": "CheckoutRequest"
+      },
+      "response": {
+        "type": "OrgBilling"
+      },
+      "responses": {
+        "403": {
+          "doc": "Only an owner may change billing."
+        },
+        "409": {
+          "doc": "The organisation has no subscription, or is on that plan already."
+        },
+        "503": {
+          "doc": "Stripe did not answer."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "create_billing_portal",
+      "method": "POST",
+      "path": "/v1/api/orgs/{org_id}/billing/portal",
+      "summary": "Open the billing portal",
+      "doc": "Opens Stripe's page for the card, the invoices, the tax details and cancelling. Owner. Audited as `billing_portal`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "response": {
+        "type": "BillingLink"
+      },
+      "responses": {
+        "403": {
+          "doc": "Only an owner may change billing."
+        },
+        "409": {
+          "doc": "The organisation has never bought a plan."
+        },
+        "503": {
+          "doc": "Stripe did not answer."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "none",
+      "id": "stripe_webhook",
+      "method": "POST",
+      "path": "/v1/billing/stripe",
+      "summary": "Receive a Stripe event",
+      "doc": "Where Stripe reports a subscription. The `Stripe-Signature` header is checked against the endpoint's signing secret, and the subscription is then read back from Stripe, so an event that arrives late or twice changes nothing. Answers 404 when the daemon sells no plans.",
+      "request": {
+        "type": "json"
+      },
+      "response": {
+        "type": "json"
+      },
+      "responses": {
+        "400": {
+          "doc": "The signature does not match, or the body is not a Stripe event."
+        },
+        "503": {
+          "doc": "Stripe did not answer when the subscription was read back; Stripe sends the event again."
+        }
+      }
+    },
+    {
       "tag": "Organisations",
       "auth": "session",
       "id": "get_group_roles",
@@ -12405,7 +13548,7 @@
       "method": "POST",
       "path": "/mcp/admin",
       "summary": "The admin MCP server",
-      "doc": "A Model Context Protocol server over streamable HTTP, for an agent that sets up products on this daemon. Each POST carries one JSON-RPC message or a batch, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. Its tools act as the account `--operator-account` names: overview, list_orgs, list_projects, get_project, create_project, update_project, delete_project, create_project_key, rotate_project_key, revoke_project_key and list_audit. No tool returns a key's secret: a key tool answers with the key's id, its prefix and the pickup URL below. Every tool call is audited as `operator_<tool>` under the account's organisation. Answers 404 when the daemon has no operator token.",
+      "doc": "A Model Context Protocol server over streamable HTTP, for an agent that sets up products on this daemon. Each POST carries one JSON-RPC message or a batch, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. Its tools act as the account `--operator-account` names: overview, list_orgs, list_projects, get_project, create_project, update_project, delete_project, create_project_key, rotate_project_key, revoke_project_key, set_org_plan and list_audit. No tool returns a key's secret: a key tool answers with the key's id, its prefix and the pickup URL below. Every tool call is audited as `operator_<tool>` under the account's organisation. Answers 404 when the daemon has no operator token.",
       "request": {
         "type": "json"
       },

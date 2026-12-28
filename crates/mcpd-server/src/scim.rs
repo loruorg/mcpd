@@ -608,6 +608,7 @@ async fn reconcile_ids(
 }
 
 fn limit(state: &AppState, org: &str) -> Result<(), ScimError> {
+    crate::billing::need(state, org, crate::billing::Feature::Scim)?;
     state.account_guards.scim.hit(org).map_err(|s| {
         ScimError::from(accounts::limited(s, "too many SCIM requests for this organisation"))
     })

@@ -25,7 +25,7 @@ use crate::{
 };
 use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, AuditResult, Correlation, Cost, Dataset, DatasetItem,
-    EntityKind, ErasureResult, Experiment, ExperimentStatus, Feedback, FeedbackKind, IngestResult,
+    DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult,
     LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse,
     Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme,
     ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
@@ -35,6 +35,10 @@ use serde_json::{json, Value};
 use std::str::FromStr;
 use std::time::Duration;
 use time::OffsetDateTime;
+
+mod datasets;
+mod deliveries;
+mod project_documents;
 
 const SCHEMA: &str = include_str!("clickhouse_schema.sql");
 
@@ -79,7 +83,7 @@ impl Default for ClickHouseConfig {
 /// Recorded in `mcpd.schema_version` beside a fingerprint of the statements
 /// that produced it, so `migrate` can tell "already applied" from "changed"
 /// without reading every table's definition.
-const SCHEMA_VERSION: u32 = 6;
+const SCHEMA_VERSION: u32 = 8;
 
 // 4 adds `aspect_notes`, `theme_snapshots`, `themes` and `theme_members`. The
 // fingerprint above covers the schema file, so appending the four tables is
@@ -87,12 +91,17 @@ const SCHEMA_VERSION: u32 = 6;
 //
 // 5 adds `documents` and `document_labels` the same way.
 //
-// 6 adds the columns `mcpd_core::facts` fills to `spans`, whose defaults read
+// 6 adds `dataset_item_changes`, and columns to `datasets`, `dataset_items` and
+// `experiments`.
+//
+// 7 adds `project_documents` and `deliveries`.
+//
+// 8 adds the columns `mcpd_core::facts` fills to `spans`, whose defaults read
 // the attributes of the rows already stored, and seven columns to `traces`,
 // which `migrate` then projects again.
 
 /// The first version whose `traces` rows carry every column they do now.
-const TRACES_REBUILT: u32 = 6;
+const TRACES_REBUILT: u32 = 8;
 
 /// A ClickHouse-backed store.
 pub struct ClickHouseStore {
@@ -110,6 +119,9 @@ pub struct ClickHouseStore {
     /// The version of the last lease row this process wrote, in nanoseconds.
     /// See `write_lease`.
     lease_version: std::sync::atomic::AtomicI64,
+    /// Held while this process writes a project document, because the server
+    /// has no compare-and-set to order two of them.
+    document_writes: tokio::sync::Mutex<()>,
 }
 
 impl ClickHouseStore {
@@ -128,6 +140,7 @@ impl ClickHouseStore {
             http,
             day_partitioned: std::sync::atomic::AtomicBool::new(true),
             lease_version: std::sync::atomic::AtomicI64::new(0),
+            document_writes: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -1644,11 +1657,6 @@ impl Store for ClickHouseStore {
         struct SpanIdRow {
             span_id: String,
         }
-        #[derive(Deserialize)]
-        struct ItemRow {
-            item_id: String,
-            dataset_id: String,
-        }
 
         let (p, u) = (quote(project), quote(user_id));
 
@@ -1822,52 +1830,8 @@ impl Store for ClickHouseStore {
             }
         }
 
-        // A captured case keeps a verbatim copy of a production input, so
-        // erasing the run and leaving the copy would leave the subject's words
-        // in the dataset. The case is emptied rather than deleted: somebody put
-        // it there to keep a bug from coming back, and destroying it silently
-        // is its own harm.
-        //
-        // Emptied by writing the row again under the same key, which is what a
-        // ReplacingMergeTree is for. An `ALTER TABLE ... UPDATE` would be a
-        // mutation that rewrites whole parts in the background, and the old
-        // text would stay readable until it finished.
-        let (mut dataset_items, mut datasets) = (0_u32, Vec::new());
-        if !in_list.is_empty() {
-            let items: Vec<ItemRow> = self
-                .select(&format!(
-                    "SELECT item_id, dataset_id FROM {items} FINAL
-                     WHERE source_trace_id IN ({in_list})
-                     AND dataset_id IN (
-                       SELECT dataset_id FROM {sets} FINAL WHERE project = {p})",
-                    items = self.table("dataset_items"),
-                    sets = self.table("datasets"),
-                ))
-                .await?;
-            if !items.is_empty() {
-                let body = items
-                    .iter()
-                    .map(|i| {
-                        json!({
-                            "item_id": i.item_id, "dataset_id": i.dataset_id,
-                            "input": ERASED_ITEM, "expected": "",
-                            "metadata": ERASED_ITEM, "source_trace_id": "",
-                        })
-                        .to_string()
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                self.post(
-                    &format!("INSERT INTO {} FORMAT JSONEachRow", self.table("dataset_items")),
-                    Some(body),
-                )
-                .await?;
-                dataset_items = u32::try_from(items.len()).unwrap_or(u32::MAX);
-                datasets = items.iter().map(|i| i.dataset_id.clone()).collect();
-                datasets.sort();
-                datasets.dedup();
-            }
-        }
+        let runs = targets.into_iter().map(|t| t.trace_id).collect();
+        let (dataset_items, datasets) = self.ch_erase_captured(project, runs).await?;
 
         let identifiers = self.probe_identifiers(project, user_id).await?;
 
@@ -2654,19 +2618,72 @@ impl Store for ClickHouseStore {
     }
 
     async fn put_dataset(&self, d: &Dataset) -> Result<()> {
-        let row = json!({
-            "dataset_id": d.dataset_id, "name": d.name,
-            "description": d.description.clone().unwrap_or_default(),
-            "item_count": d.item_count, "created_at": ts_str(d.created_at),
-            "project": d.correlation.project,
-            "environment": d.correlation.environment.clone().unwrap_or_default(),
-        });
-        self.post(
-            &format!("INSERT INTO {} FORMAT JSONEachRow", self.table("datasets")),
-            Some(row.to_string()),
-        )
-        .await
-        .map(|_| ())
+        self.ch_put_dataset(d).await
+    }
+
+    async fn list_datasets(&self, project: &str) -> Result<Vec<Dataset>> {
+        self.ch_list_datasets(project).await
+    }
+
+    async fn add_dataset_items(
+        &self,
+        dataset_id: &str,
+        items: &[DatasetItem],
+        by: Option<&str>,
+    ) -> Result<u32> {
+        self.ch_add_items(dataset_id, items, by).await
+    }
+
+    async fn list_dataset_items(&self, dataset_id: &str, limit: u32) -> Result<Vec<DatasetItem>> {
+        self.ch_list_items(dataset_id, limit).await
+    }
+
+    async fn get_dataset_item(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+    ) -> Result<Option<DatasetItem>> {
+        self.ch_item(dataset_id, item_id).await
+    }
+
+    async fn delete_dataset_item(
+        &self,
+        project: &str,
+        dataset_id: &str,
+        item_id: &str,
+        purge: bool,
+        by: Option<&str>,
+    ) -> Result<bool> {
+        self.ch_delete_item(project, dataset_id, item_id, purge, by).await
+    }
+
+    async fn list_dataset_item_changes(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+        limit: u32,
+    ) -> Result<Vec<DatasetItemChange>> {
+        self.ch_list_changes(dataset_id, item_id, limit).await
+    }
+
+    async fn delete_dataset(&self, project: &str, dataset_id: &str) -> Result<Option<u32>> {
+        self.ch_delete_dataset(project, dataset_id).await
+    }
+
+    async fn put_experiment(&self, e: &Experiment) -> Result<()> {
+        self.ch_put_experiment(e).await
+    }
+
+    async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
+        self.ch_list_experiments(project).await
+    }
+
+    async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {
+        self.ch_delete_experiment(project, experiment_id).await
+    }
+
+    async fn erase_project_records(&self, project: &str) -> Result<()> {
+        self.ch_erase_project_records(project).await
     }
 
     async fn dataset_project(&self, dataset_id: &str) -> Result<Option<String>> {
@@ -2712,186 +2729,6 @@ impl Store for ClickHouseStore {
             )));
         }
         Ok(rows.into_iter().next().map(|r| r.project))
-    }
-
-    async fn list_datasets(&self, project: &str) -> Result<Vec<Dataset>> {
-        #[derive(Deserialize)]
-        struct Row {
-            dataset_id: String,
-            name: String,
-            description: String,
-            item_count: u32,
-            created_at: String,
-            project: String,
-            environment: String,
-        }
-        let rows: Vec<Row> = self
-            .select(&format!(
-                "SELECT * FROM {} FINAL WHERE project = {} ORDER BY created_at DESC",
-                self.table("datasets"),
-                quote(project)
-            ))
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| Dataset {
-                dataset_id: r.dataset_id,
-                name: r.name,
-                description: opt(r.description),
-                item_count: r.item_count,
-                created_at: parse_ts(&r.created_at),
-                correlation: Correlation {
-                    project: r.project,
-                    environment: opt(r.environment),
-                    service_name: None,
-                    service_version: None,
-                    session_id: None,
-                    thread_id: None,
-                    user_id: None,
-                    resource_id: None,
-                    run_id: None,
-                    request_id: None,
-                    experiment_id: None,
-                    release: None,
-                },
-            })
-            .collect())
-    }
-
-    async fn add_dataset_items(&self, dataset_id: &str, items: &[DatasetItem]) -> Result<u32> {
-        if items.is_empty() {
-            return Ok(0);
-        }
-        let body = items
-            .iter()
-            .map(|i| {
-                json!({
-                    "item_id": i.item_id, "dataset_id": dataset_id,
-                    "input": serde_json::to_string(&i.input).unwrap_or_default(),
-                    "expected": json_text(&i.expected),
-                    "metadata": json_text(&i.metadata),
-                    "source_trace_id": i.source_trace_id.clone().unwrap_or_default(),
-                })
-                .to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        self.post(
-            &format!("INSERT INTO {} FORMAT JSONEachRow", self.table("dataset_items")),
-            Some(body),
-        )
-        .await?;
-        Ok(items.len() as u32)
-    }
-
-    async fn list_dataset_items(&self, dataset_id: &str, limit: u32) -> Result<Vec<DatasetItem>> {
-        #[derive(Deserialize)]
-        struct Row {
-            item_id: String,
-            dataset_id: String,
-            input: String,
-            expected: String,
-            metadata: String,
-            source_trace_id: String,
-        }
-        let rows: Vec<Row> = self
-            .select(&format!(
-                "SELECT * FROM {} FINAL WHERE dataset_id = {} LIMIT {}",
-                self.table("dataset_items"),
-                quote(dataset_id),
-                limit.clamp(1, 5000)
-            ))
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| DatasetItem {
-                item_id: r.item_id,
-                dataset_id: r.dataset_id,
-                input: parse_json(&r.input).unwrap_or(Value::Null),
-                expected: parse_json(&r.expected),
-                metadata: parse_json(&r.metadata),
-                source_trace_id: opt(r.source_trace_id),
-            })
-            .collect())
-    }
-
-    async fn put_experiment(&self, e: &Experiment) -> Result<()> {
-        let row = json!({
-            "experiment_id": e.experiment_id, "name": e.name, "dataset_id": e.dataset_id,
-            "status": e.status.as_str(),
-            "started_at": e.started_at.map(ts_str), "finished_at": e.finished_at.map(ts_str),
-            "item_count": e.item_count, "summary": json_text(&e.summary),
-            "baseline_id": e.baseline_id.clone().unwrap_or_default(),
-            "cost_json": e.cost.as_ref().map(|c| serde_json::to_string(c).unwrap_or_default()).unwrap_or_default(),
-            "error": e.error.clone().unwrap_or_default(),
-            "metadata": json_text(&e.metadata),
-            "project": e.correlation.project,
-            "environment": e.correlation.environment.clone().unwrap_or_default(),
-        });
-        self.post(
-            &format!("INSERT INTO {} FORMAT JSONEachRow", self.table("experiments")),
-            Some(row.to_string()),
-        )
-        .await
-        .map(|_| ())
-    }
-
-    async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
-        #[derive(Deserialize)]
-        struct Row {
-            experiment_id: String,
-            name: String,
-            dataset_id: String,
-            status: String,
-            started_at: Option<String>,
-            finished_at: Option<String>,
-            item_count: u32,
-            summary: String,
-            baseline_id: String,
-            cost_json: String,
-            error: String,
-            metadata: String,
-            project: String,
-            environment: String,
-        }
-        let rows: Vec<Row> = self
-            .select(&format!(
-                "SELECT * FROM {} FINAL WHERE project = {} ORDER BY started_at DESC",
-                self.table("experiments"),
-                quote(project)
-            ))
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| Experiment {
-                experiment_id: r.experiment_id,
-                name: r.name,
-                dataset_id: r.dataset_id,
-                status: ExperimentStatus::from_str(&r.status).unwrap_or(ExperimentStatus::Pending),
-                started_at: r.started_at.as_deref().map(parse_ts),
-                finished_at: r.finished_at.as_deref().map(parse_ts),
-                item_count: r.item_count,
-                summary: parse_json(&r.summary),
-                baseline_id: opt(r.baseline_id),
-                cost: parse_json(&r.cost_json).and_then(|v| serde_json::from_value(v).ok()),
-                error: opt(r.error),
-                metadata: parse_json(&r.metadata),
-                correlation: Correlation {
-                    project: r.project,
-                    environment: opt(r.environment),
-                    service_name: None,
-                    service_version: None,
-                    session_id: None,
-                    thread_id: None,
-                    user_id: None,
-                    resource_id: None,
-                    run_id: None,
-                    request_id: None,
-                    experiment_id: None,
-                    release: None,
-                },
-            })
-            .collect())
     }
 
     // ------------------------------------------------- versioned documents

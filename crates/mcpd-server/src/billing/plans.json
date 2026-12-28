@@ -1,0 +1,65 @@
+{
+  "event": "One event is one stored span, log line, metric point, score, feedback record or aspect note. A durable run is one event and each attempt of a step is one event. Waits, timers and the metrics mcpd derives are free.",
+  "plans": [
+    {
+      "id": "free",
+      "name": "Free",
+      "monthly_cents": 0,
+      "events_included": 100000,
+      "overage_cents_per_million": null,
+      "retention_days": 14,
+      "seats": 3,
+      "projects": 2,
+      "project_roles": false,
+      "sso": false,
+      "scim": false,
+      "audit_log": false,
+      "support": "Community, on GitHub"
+    },
+    {
+      "id": "pro",
+      "name": "Pro",
+      "monthly_cents": 4900,
+      "events_included": 500000,
+      "overage_cents_per_million": 5000,
+      "retention_days": 90,
+      "seats": null,
+      "projects": 20,
+      "project_roles": true,
+      "sso": false,
+      "scim": false,
+      "audit_log": false,
+      "support": "Email, within 2 working days"
+    },
+    {
+      "id": "scale",
+      "name": "Scale",
+      "monthly_cents": 39900,
+      "events_included": 5000000,
+      "overage_cents_per_million": 4000,
+      "retention_days": 365,
+      "seats": null,
+      "projects": 100,
+      "project_roles": true,
+      "sso": true,
+      "scim": true,
+      "audit_log": true,
+      "support": "Email, within 1 working day"
+    },
+    {
+      "id": "enterprise",
+      "name": "Enterprise",
+      "monthly_cents": null,
+      "events_included": null,
+      "overage_cents_per_million": null,
+      "retention_days": null,
+      "seats": null,
+      "projects": null,
+      "project_roles": true,
+      "sso": true,
+      "scim": true,
+      "audit_log": true,
+      "support": "A named engineer and an agreed response time"
+    }
+  ]
+}

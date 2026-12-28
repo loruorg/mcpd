@@ -125,7 +125,7 @@ CREATE INDEX IF NOT EXISTS spans_search ON spans USING GIN (search);
 -- Keyed by project and trace id together. A trace id crosses service
 -- boundaries by design, so two projects that call each other hold spans of the
 -- same trace, and each gets its own row built from its own spans. Before
--- schema version 5 the key was the trace id alone, and before version 9 the
+-- schema version 5 the key was the trace id alone, and before version 11 the
 -- columns from `service_version` to `outcome` below did not exist. `migrate`
 -- drops and rebuilds an older table, which it can do because every column here
 -- is derived.
@@ -431,6 +431,43 @@ CREATE TABLE IF NOT EXISTS document_labels (
     PRIMARY KEY (project, kind, id, label)
 );
 
+-- What a project saved and edits in place: monitors, dashboards, settings.
+-- `version` counts the writes, and a write names the one it replaces.
+CREATE TABLE IF NOT EXISTS project_documents (
+    project    TEXT    NOT NULL,
+    kind       TEXT    NOT NULL,
+    id         TEXT    NOT NULL,
+    version    BIGINT  NOT NULL,
+    body       TEXT    NOT NULL,
+    created_at BIGINT  NOT NULL,
+    updated_at BIGINT  NOT NULL,
+    updated_by TEXT,
+    PRIMARY KEY (project, kind, id)
+);
+
+CREATE INDEX IF NOT EXISTS project_documents_kind ON project_documents (kind, project, id);
+
+-- Notifications on their way out, and what became of them. The due index is
+-- partial, so a pass that finds nothing to send reads nothing.
+CREATE TABLE IF NOT EXISTS deliveries (
+    project         TEXT    NOT NULL,
+    id              TEXT    NOT NULL,
+    destination_id  TEXT,
+    address         TEXT    NOT NULL,
+    event           TEXT    NOT NULL,
+    state           TEXT    NOT NULL,
+    attempts        BIGINT  NOT NULL,
+    next_attempt_at BIGINT  NOT NULL,
+    last_error      TEXT,
+    created_at      BIGINT  NOT NULL,
+    updated_at      BIGINT  NOT NULL,
+    PRIMARY KEY (project, id)
+);
+
+CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries (next_attempt_at, id)
+    WHERE state = 'pending';
+CREATE INDEX IF NOT EXISTS deliveries_listed ON deliveries (project, created_at DESC, id DESC);
+
 -- The audit log: who read a payload, and who deleted one.
 --
 -- Not covered by the retention pass, on purpose. A log that deleted itself on
@@ -599,7 +636,37 @@ CREATE TABLE IF NOT EXISTS leases (
     progress   TEXT
 );
 
--- Version 9: what a span says about itself in its attributes, read at ingest.
+-- Version 9: schemas on a dataset, turns, tool mocks and scorers on a case,
+-- the pinned version and the pass marks of an experiment, and every change to
+-- a case. `source_trace_id` repeats what the case names, so erasing a run
+-- finds each copy made from it without reading every body.
+ALTER TABLE datasets ADD COLUMN IF NOT EXISTS input_schema TEXT;
+ALTER TABLE datasets ADD COLUMN IF NOT EXISTS expected_schema TEXT;
+ALTER TABLE dataset_items ADD COLUMN IF NOT EXISTS turns TEXT;
+ALTER TABLE dataset_items ADD COLUMN IF NOT EXISTS tool_mocks TEXT;
+ALTER TABLE dataset_items ADD COLUMN IF NOT EXISTS scorers TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS dataset_version BIGINT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS scorers TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS config TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS pass_marks TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS verdict TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS workflow TEXT;
+CREATE TABLE IF NOT EXISTS dataset_item_changes (
+    change_id       TEXT   PRIMARY KEY,
+    dataset_id      TEXT   NOT NULL,
+    item_id         TEXT   NOT NULL,
+    change          TEXT   NOT NULL,
+    item            TEXT   NOT NULL,
+    source_trace_id TEXT,
+    changed_by      TEXT,
+    changed_at      BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS dataset_item_changes_item ON dataset_item_changes
+    (dataset_id, item_id, changed_at DESC);
+CREATE INDEX IF NOT EXISTS dataset_item_changes_trace ON dataset_item_changes (source_trace_id)
+    WHERE source_trace_id IS NOT NULL;
+
+-- Version 11: what a span says about itself in its attributes, read at ingest.
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS ttft_ms DOUBLE PRECISION;
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS finish_reason TEXT;
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS outcome TEXT;

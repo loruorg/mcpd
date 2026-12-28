@@ -182,8 +182,51 @@ impl Store for Bare {
         &self,
         dataset_id: &str,
         items: &[mcpd_core::DatasetItem],
+        by: Option<&str>,
     ) -> mcpd_store::Result<u32> {
-        self.0.add_dataset_items(dataset_id, items).await
+        self.0.add_dataset_items(dataset_id, items, by).await
+    }
+    async fn get_dataset_item(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+    ) -> mcpd_store::Result<Option<mcpd_core::DatasetItem>> {
+        self.0.get_dataset_item(dataset_id, item_id).await
+    }
+    async fn delete_dataset_item(
+        &self,
+        project: &str,
+        dataset_id: &str,
+        item_id: &str,
+        purge: bool,
+        by: Option<&str>,
+    ) -> mcpd_store::Result<bool> {
+        self.0.delete_dataset_item(project, dataset_id, item_id, purge, by).await
+    }
+    async fn list_dataset_item_changes(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+        limit: u32,
+    ) -> mcpd_store::Result<Vec<mcpd_core::DatasetItemChange>> {
+        self.0.list_dataset_item_changes(dataset_id, item_id, limit).await
+    }
+    async fn delete_dataset(
+        &self,
+        project: &str,
+        dataset_id: &str,
+    ) -> mcpd_store::Result<Option<u32>> {
+        self.0.delete_dataset(project, dataset_id).await
+    }
+    async fn delete_experiment(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> mcpd_store::Result<bool> {
+        self.0.delete_experiment(project, experiment_id).await
+    }
+    async fn erase_project_records(&self, project: &str) -> mcpd_store::Result<()> {
+        self.0.erase_project_records(project).await
     }
     async fn list_dataset_items(
         &self,
@@ -255,6 +298,81 @@ impl Store for Bare {
         now: time::OffsetDateTime,
     ) -> mcpd_store::Result<()> {
         self.0.release_lease(job, holder, now).await
+    }
+}
+
+#[async_trait::async_trait]
+impl mcpd_store::ProjectDocuments for Bare {
+    async fn put_project_document(
+        &self,
+        write: &mcpd_store::ProjectDocumentWrite,
+    ) -> mcpd_store::Result<mcpd_store::ProjectDocument> {
+        self.0.put_project_document(write).await
+    }
+    async fn get_project_document(
+        &self,
+        project: &str,
+        kind: mcpd_store::ProjectDocumentKind,
+        id: &str,
+    ) -> mcpd_store::Result<Option<mcpd_store::ProjectDocument>> {
+        self.0.get_project_document(project, kind, id).await
+    }
+    async fn list_project_documents(
+        &self,
+        project: &str,
+        kind: mcpd_store::ProjectDocumentKind,
+    ) -> mcpd_store::Result<Vec<mcpd_store::ProjectDocument>> {
+        self.0.list_project_documents(project, kind).await
+    }
+    async fn scan_project_documents(
+        &self,
+        kind: mcpd_store::ProjectDocumentKind,
+    ) -> mcpd_store::Result<Vec<mcpd_store::ProjectDocument>> {
+        self.0.scan_project_documents(kind).await
+    }
+    async fn delete_project_document(
+        &self,
+        project: &str,
+        kind: mcpd_store::ProjectDocumentKind,
+        id: &str,
+    ) -> mcpd_store::Result<bool> {
+        self.0.delete_project_document(project, kind, id).await
+    }
+}
+
+#[async_trait::async_trait]
+impl mcpd_store::Deliveries for Bare {
+    async fn enqueue_delivery(&self, d: &mcpd_store::Delivery) -> mcpd_store::Result<bool> {
+        self.0.enqueue_delivery(d).await
+    }
+    async fn due_deliveries(
+        &self,
+        now: time::OffsetDateTime,
+        limit: u32,
+    ) -> mcpd_store::Result<Vec<mcpd_store::Delivery>> {
+        self.0.due_deliveries(now, limit).await
+    }
+    async fn update_delivery(&self, d: &mcpd_store::Delivery) -> mcpd_store::Result<()> {
+        self.0.update_delivery(d).await
+    }
+    async fn get_delivery(
+        &self,
+        project: &str,
+        id: &str,
+    ) -> mcpd_store::Result<Option<mcpd_store::Delivery>> {
+        self.0.get_delivery(project, id).await
+    }
+    async fn list_deliveries(
+        &self,
+        q: &mcpd_store::DeliveryQuery,
+    ) -> mcpd_store::Result<Vec<mcpd_store::Delivery>> {
+        self.0.list_deliveries(q).await
+    }
+    async fn pending_deliveries(&self, project: &str) -> mcpd_store::Result<u64> {
+        self.0.pending_deliveries(project).await
+    }
+    async fn prune_deliveries(&self, before: time::OffsetDateTime) -> mcpd_store::Result<u64> {
+        self.0.prune_deliveries(before).await
     }
 }
 

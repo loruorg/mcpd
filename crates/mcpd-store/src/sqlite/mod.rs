@@ -22,10 +22,11 @@ use crate::{
 };
 use mcpd_core::filter::Filter;
 use mcpd_core::{
-    AnalyticsSummary, AuditEvent, Correlation, Cost, Dataset, DatasetItem, ErasureResult,
-    Experiment, Feedback, FeedbackKind, IngestResult, LatencyStats, LogLevel, LogRecord,
-    MetricSeries, MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span, SpanError,
-    SpanKind, SpanLink, SpanOutcome, SpanStatus, ThemeSnapshot, TokenUsage, Trace, TraceDetail,
+    AnalyticsSummary, AuditEvent, Correlation, Cost, Dataset, DatasetItem, DatasetItemChange,
+    ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult, LatencyStats, LogLevel,
+    LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span,
+    SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, ThemeSnapshot, TokenUsage, Trace,
+    TraceDetail,
 };
 use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension, ToSql};
 use serde_json::Value;
@@ -36,12 +37,16 @@ use time::OffsetDateTime;
 
 mod aspects;
 mod convert;
+mod datasets;
+mod deliveries;
 mod documents;
 mod leases;
+mod project_documents;
 mod queries;
 mod runner;
 use aspects::*;
 use convert::*;
+use datasets::*;
 use queries::*;
 use runner::{bound, within_deadline};
 
@@ -83,11 +88,17 @@ use runner::{bound, within_deadline};
 ///
 /// 8 adds `leases`, one new table and additive in the same sense.
 ///
-/// 9 adds the five columns `mcpd_core::facts` fills to `spans`, by `ALTER
+/// 9 adds `dataset_item_changes`, and nullable columns to `datasets`,
+/// `dataset_items` and `experiments`, by `ALTER TABLE` as 6 does.
+///
+/// 10 adds `project_documents` and `deliveries`, two new tables and additive in
+/// the sense of 2 to 4.
+///
+/// 11 adds the five columns `mcpd_core::facts` fills to `spans`, by `ALTER
 /// TABLE`, and reads them out of the attributes of every stored span. It also
 /// rebuilds `traces`, which gains the rest of the correlation, the root's
 /// metadata, the outcome and the number of tripped guardrails.
-const SCHEMA_VERSION: u32 = 9;
+const SCHEMA_VERSION: u32 = 11;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.
@@ -103,16 +114,11 @@ const LOG_CORRELATION_COLUMNS: [&str; 7] = [
 
 /// The version that last changed the `traces` table. An older one is dropped and
 /// built again from the spans.
-const TRACES_REBUILT: u32 = 9;
+const TRACES_REBUILT: u32 = 11;
 
-/// The columns version 9 adds to `spans`, with their types.
-const SPAN_FACT_COLUMNS: [(&str, &str); 5] = [
-    ("ttft_ms", "REAL"),
-    ("finish_reason", "TEXT"),
-    ("outcome", "TEXT"),
-    ("tool_version", "TEXT"),
-    ("mcp_server", "TEXT"),
-];
+/// The columns version 11 adds to `spans`.
+const SPAN_FACT_COLUMNS: [&str; 5] =
+    ["ttft_ms REAL", "finish_reason TEXT", "outcome TEXT", "tool_version TEXT", "mcp_server TEXT"];
 
 const SCHEMA: &str = include_str!("schema.sql");
 
@@ -373,6 +379,18 @@ impl SqliteStore {
         })
         .await
         .map_err(|e| Error::Backend(format!("read task failed: {e}")))?
+    }
+}
+
+/// Add one column in a migration step.
+///
+/// A column that is already there is the expected answer on a database a
+/// crashed start half migrated, so that one error is not a failure.
+fn add_column(conn: &Connection, version: u32, table: &str, column: &str) -> Result<()> {
+    match conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {column}"), []) {
+        Ok(_) => Ok(()),
+        Err(e) if e.to_string().contains("duplicate column name") => Ok(()),
+        Err(e) => Err(Error::Migration { version, reason: e.to_string() }),
     }
 }
 
@@ -642,38 +660,14 @@ fn erase_rows_sync(
         false,
     )?;
 
-    // A captured case keeps a verbatim copy of a production input, so
-    // erasing the run and leaving the copy would leave the subject's
-    // words in the dataset. The case is emptied rather than deleted:
-    // somebody put it there to keep a bug from coming back, and
-    // destroying it silently is its own harm. `source_trace_id` is
-    // cleared with the payload, which is also what makes a repeat
-    // erasure a no-op instead of reporting the same cases again.
-    //
-    // Only datasets in this project are reached. The tenancy guard is
-    // absolute here as everywhere else, so a case captured into another
-    // project's dataset is out of scope and the caller is told the
-    // erasure was bounded to one project.
-    let owned = "dataset_id IN (SELECT dataset_id FROM datasets WHERE project = ?1)";
-    let captured = format!("source_trace_id IN (SELECT trace_id FROM erasure_targets) AND {owned}");
-    let mut stmt = tx
-        .prepare(&format!("SELECT DISTINCT dataset_id FROM dataset_items WHERE {captured}"))
-        .map_err(be)?;
-    let datasets: Vec<String> = stmt
-        .query_map(rusqlite::params![&p], |r| r.get(0))
+    let runs = tx
+        .prepare("SELECT trace_id FROM erasure_targets")
         .map_err(be)?
-        .collect::<std::result::Result<Vec<String>, _>>()
+        .query_map([], |r| r.get(0))
+        .map_err(be)?
+        .collect::<rusqlite::Result<_>>()
         .map_err(be)?;
-    drop(stmt);
-    let dataset_items = count(
-        &format!(
-            "UPDATE dataset_items
-                SET input = '{ERASED_ITEM}', expected = NULL,
-                    metadata = '{ERASED_ITEM}', source_trace_id = NULL
-              WHERE {captured}"
-        ),
-        false,
-    )?;
+    let (dataset_items, datasets) = erase_captured(&tx, p, &runs)?;
 
     tx.execute_batch(
         "DROP TABLE IF EXISTS temp.erasure_targets;
@@ -822,20 +816,7 @@ fn read_schema_version(conn: &Connection) -> Result<Option<u32>> {
         .map(Option::flatten)
 }
 
-/// Add a column to a table a released database already has.
-///
-/// A column that is already there is the expected answer on a database a
-/// crashed start half migrated, so that one error is not a failure. Every other
-/// one is.
-fn add_column(conn: &Connection, version: u32, table: &str, col: &str, kind: &str) -> Result<()> {
-    match conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {col} {kind}"), []) {
-        Ok(_) => Ok(()),
-        Err(e) if e.to_string().contains("duplicate column name") => Ok(()),
-        Err(e) => Err(Error::Migration { version, reason: e.to_string() }),
-    }
-}
-
-/// Fill the version 9 columns of every span stored before them.
+/// Fill the version 11 columns of every span stored before them.
 ///
 /// The spans whose attributes name something `mcpd_core::facts` reads go
 /// through the same code as a new span, a page at a time, and each page commits
@@ -977,10 +958,13 @@ impl Store for SqliteStore {
             conn.execute_batch(SCHEMA)
                 .map_err(|e| Error::Migration { version: SCHEMA_VERSION, reason: e.to_string() })?;
             for col in LOG_CORRELATION_COLUMNS {
-                add_column(conn, 6, "logs", col, "TEXT")?;
+                add_column(conn, 6, "logs", &format!("{col} TEXT"))?;
             }
-            for (col, kind) in SPAN_FACT_COLUMNS {
-                add_column(conn, 9, "spans", col, kind)?;
+            for (table, column) in COLUMNS_V9 {
+                add_column(conn, 9, table, column)?;
+            }
+            for column in SPAN_FACT_COLUMNS {
+                add_column(conn, 11, "spans", column)?;
             }
             conn.execute_batch(
                 "CREATE INDEX IF NOT EXISTS logs_thread ON logs (project, thread_id, timestamp)
@@ -995,10 +979,10 @@ impl Store for SqliteStore {
                  CREATE INDEX IF NOT EXISTS spans_finish ON spans
                      (project, finish_reason, start_time DESC) WHERE finish_reason IS NOT NULL;",
             )
-            .map_err(|e| Error::Migration { version: 9, reason: e.to_string() })?;
+            .map_err(|e| Error::Migration { version: 11, reason: e.to_string() })?;
             if rebuild {
                 fill_span_facts(conn)
-                    .map_err(|e| Error::Migration { version: 9, reason: e.to_string() })?;
+                    .map_err(|e| Error::Migration { version: 11, reason: e.to_string() })?;
                 let rebuilt = rebuild_traces(conn).map_err(|e| Error::Migration {
                     version: TRACES_REBUILT,
                     reason: e.to_string(),
@@ -1300,9 +1284,67 @@ impl Store for SqliteStore {
         .await
     }
 
-    async fn add_dataset_items(&self, dataset_id: &str, items: &[DatasetItem]) -> Result<u32> {
-        let (id, items) = (dataset_id.to_owned(), items.to_vec());
-        self.with_write(move |conn| add_items_sync(conn, &id, &items)).await
+    async fn add_dataset_items(
+        &self,
+        dataset_id: &str,
+        items: &[DatasetItem],
+        by: Option<&str>,
+    ) -> Result<u32> {
+        let (id, items, by) = (dataset_id.to_owned(), items.to_vec(), by.map(str::to_owned));
+        self.with_write(move |conn| {
+            add_items_sync(conn, &id, &items, by.as_deref(), OffsetDateTime::now_utc())
+        })
+        .await
+    }
+
+    async fn get_dataset_item(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+    ) -> Result<Option<DatasetItem>> {
+        let (d, i) = (dataset_id.to_owned(), item_id.to_owned());
+        self.with_read(move |conn| item_sync(conn, &d, &i)).await
+    }
+
+    async fn delete_dataset_item(
+        &self,
+        project: &str,
+        dataset_id: &str,
+        item_id: &str,
+        purge: bool,
+        by: Option<&str>,
+    ) -> Result<bool> {
+        let (p, d, i) = (project.to_owned(), dataset_id.to_owned(), item_id.to_owned());
+        let by = by.map(str::to_owned);
+        self.with_write(move |conn| {
+            delete_item_sync(conn, &p, &d, &i, purge, by.as_deref(), OffsetDateTime::now_utc())
+        })
+        .await
+    }
+
+    async fn list_dataset_item_changes(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+        limit: u32,
+    ) -> Result<Vec<DatasetItemChange>> {
+        let (d, i) = (dataset_id.to_owned(), item_id.to_owned());
+        self.with_read(move |conn| list_changes_sync(conn, &d, &i, limit)).await
+    }
+
+    async fn delete_dataset(&self, project: &str, dataset_id: &str) -> Result<Option<u32>> {
+        let (p, d) = (project.to_owned(), dataset_id.to_owned());
+        self.with_write(move |conn| delete_dataset_sync(conn, &p, &d)).await
+    }
+
+    async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {
+        let (p, e) = (project.to_owned(), experiment_id.to_owned());
+        self.with_write(move |conn| delete_experiment_sync(conn, &p, &e)).await
+    }
+
+    async fn erase_project_records(&self, project: &str) -> Result<()> {
+        let p = project.to_owned();
+        self.with_write(move |conn| erase_project_records_sync(conn, &p)).await
     }
 
     async fn list_dataset_items(&self, dataset_id: &str, limit: u32) -> Result<Vec<DatasetItem>> {

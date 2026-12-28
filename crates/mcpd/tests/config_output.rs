@@ -57,7 +57,8 @@ fn config_file(name: &str, json: &str) -> String {
 }
 
 /// Every secret the invocations below carry. None may appear in the output.
-const SECRETS: [&str; 9] = [
+const SECRETS: [&str; 10] = [
+    "secret-key-value-0123456789abcdef",
     "pg-password-one",
     "pg-password-two",
     "ch-url-password",
@@ -126,6 +127,7 @@ fn no_password_appears_in_the_output_in_any_form_it_can_be_given() {
             "--forward-header",
             "Authorization: Bearer forward-header-token",
         ]),
+        config(&["--secret-key", "secret-key-value-0123456789abcdef"]),
     ];
     for out in &outputs {
         for secret in SECRETS {
@@ -141,6 +143,7 @@ fn no_password_appears_in_the_output_in_any_form_it_can_be_given() {
         "storage         clickhouse at http://clickhouse.invalid:8123 (database mcpd, user mcpd, \
          password set)"
     );
+    assert_eq!(line(&outputs[5], "saved secrets"), "saved secrets   encrypted with --secret-key");
 }
 
 #[test]

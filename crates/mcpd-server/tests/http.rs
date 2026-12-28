@@ -168,6 +168,8 @@ async fn app_and_store_with_data(config: ServerConfig) -> (Router, Arc<SqliteSto
             name: "fixture cases".to_owned(),
             description: None,
             item_count: 0,
+            input_schema: None,
+            expected_schema: None,
             created_at: time::OffsetDateTime::UNIX_EPOCH,
             correlation: correlation_for("default"),
         })
