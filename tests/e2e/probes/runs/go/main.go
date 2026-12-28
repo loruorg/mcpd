@@ -37,7 +37,8 @@ func main() {
 	ctx := context.Background()
 	m := mcpd.New(mcpd.WithEndpoint(os.Getenv("MCPD_ENDPOINT")), mcpd.WithProject(os.Getenv("MCPD_PROJECT")))
 
-	wf := mcpd.NewWorkflow(canonical.DefinitionID).
+	wf := mcpd.NewWorkflow(canonical.DefinitionID,
+		mcpd.WithConcurrency(mcpd.ConcurrencyRule{Limit: 50, Key: "${input.ticket}"}), mcpd.WithPriority(5)).
 		Step("classify", func(ctx context.Context, step *mcpd.StepContext) (any, error) {
 			var input struct {
 				Ticket string `json:"ticket"`

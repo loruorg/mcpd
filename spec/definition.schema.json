@@ -13,6 +13,17 @@
       "$ref": "#/$defs/Limits",
       "description": "The ceilings on the run. Every one is optional."
     },
+    "concurrency": {
+      "$ref": "#/$defs/Concurrency",
+      "description": "How many runs of this definition, or how many of their steps, may be under way at once."
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": -100,
+      "maximum": 100,
+      "default": 0,
+      "description": "Which runs are offered to workers first: the higher. A start request can name another."
+    },
     "steps": {
       "type": "array",
       "items": {
@@ -311,6 +322,34 @@
           "description": "How much the run tree may spend, as priced by the daemon's price book from the usage workers report."
         }
       },
+      "additionalProperties": false
+    },
+    "Concurrency": {
+      "type": "object",
+      "description": "A limit on what is under way at once. The claim enforces it, so a step without room stays pending and is offered when room appears.",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most at once."
+        },
+        "key": {
+          "type": "string",
+          "description": "A template rendered when the run starts, such as `${input.customer}`. It can read `input` and `run`. Runs that render the same text share the limit. Absent, every run of the definition shares one."
+        },
+        "per": {
+          "type": "string",
+          "enum": [
+            "run",
+            "step"
+          ],
+          "default": "run",
+          "description": "What is counted. `run` counts runs, from the first claimed step to the end. `step` counts the steps workers hold."
+        }
+      },
+      "required": [
+        "limit"
+      ],
       "additionalProperties": false
     },
     "ClaimableNode": {

@@ -84,6 +84,30 @@ data class Limits(
 }
 
 /**
+ * How many runs of a workflow, or how many of their steps, may be under way at
+ * once.
+ *
+ * @property limit The most at once.
+ * @property key A template rendered when the run starts, such as `${input.customer}`.
+ *   Runs that render the same text share the limit. Null, every run does.
+ * @property perStep Count the steps workers hold. False counts runs, from their
+ *   first step to their end.
+ */
+data class Concurrency(
+    val limit: Int,
+    val key: String? = null,
+    val perStep: Boolean = false,
+) {
+    internal fun wire(): JsonObject = JsonObject(
+        buildMap {
+            put("limit", JsonPrimitive(limit))
+            key?.let { put("key", JsonPrimitive(it)) }
+            if (perStep) put("per", JsonPrimitive("step"))
+        },
+    )
+}
+
+/**
  * What a node accepts. Each field says which constructs read it; the others
  * ignore it.
  *
@@ -183,6 +207,8 @@ class Workflow(
     private val inputSchema: Any? = null,
     /** The ceilings. */
     private val limits: Limits? = null,
+    private val concurrency: Concurrency? = null,
+    private val priority: Int? = null,
 ) {
     private val nodes = mutableListOf<JsonObject>()
     private val handlers = mutableMapOf<String, StepHandler>()
@@ -297,6 +323,8 @@ class Workflow(
             put("steps", JsonArray(nodes))
             inputSchema?.let { put("input_schema", toJsonElement(it)) }
             limits?.let { put("limits", it.wire()) }
+            concurrency?.let { put("concurrency", it.wire()) }
+            priority?.let { put("priority", JsonPrimitive(it)) }
             if (hasOutput) put("output", toJsonElement(output))
         }
         return DefinitionDocument(id = id, body = JsonObject(body), kind = DefinitionKind.WORKFLOW, version = version)

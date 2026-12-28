@@ -34,6 +34,8 @@ pub struct StartRun {
     pub correlation: Option<Correlation>,
     /// Unique per project while held: a retry of this call returns the same run.
     pub idempotency_key: Option<String>,
+    /// From -100 to 100. `None` takes the definition's.
+    pub priority: Option<i64>,
     /// Which project. Needed only when the key reaches several.
     pub project: Option<String>,
 }
@@ -63,6 +65,13 @@ impl StartRun {
     #[must_use]
     pub fn idempotency_key(mut self, key: impl Into<String>) -> Self {
         self.idempotency_key = Some(key.into());
+        self
+    }
+
+    /// Which runs are offered to workers first: the higher, from -100 to 100.
+    #[must_use]
+    pub fn priority(mut self, priority: i64) -> Self {
+        self.priority = Some(priority);
         self
     }
 
@@ -344,6 +353,7 @@ impl Mcpd {
             version: req.version,
             input: req.input,
             correlation,
+            priority: req.priority,
             idempotency_key: req.idempotency_key,
         };
         self.post("/v1/api/runs", NO_PARAMS, &body).await

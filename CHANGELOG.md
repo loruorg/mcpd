@@ -67,6 +67,13 @@ rather than every commit.
   returned. Wire contract: four `/v1/api/model-settings` endpoints.
 - **`score_mean` counts scores.** A monitor's `min_samples` is the number of
   scores in the window for this watch, not the number of runs.
+- **Limits by key, and priority.** A definition can say how many of its runs, or
+  how many of their steps, are under way at once, for each value of a key such
+  as the customer. The claim enforces it, so it holds across replicas. A
+  `priority` on the definition or on one start says which runs workers get
+  first. Wire contract: `StartRunRequest.priority`, `Run.priority`,
+  `Run.concurrency_key` and `Run.slot_at` added; `concurrency` and `priority` in
+  the definition schema.
 - **The definition as a graph.** An open run shows its steps and how far each
   one has got, live. A new Definitions view draws every stored definition and
   lists what changed between two versions.
@@ -435,6 +442,9 @@ rather than every commit.
 
 ### Fixed
 
+- A claim read only as many waiting steps as it asked for, so a `foreach` at its
+  own concurrency could keep a worker from every other run in the project. A
+  claim now looks past the steps it cannot offer.
 - **Metric charts work on ClickHouse.** Every `GET /v1/api/metrics` request
   there failed with a 500.
 - **Metadata with an escaped NUL no longer breaks filters on Postgres.** One

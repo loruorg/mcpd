@@ -134,6 +134,8 @@ type StartRun struct {
 	Input any
 	// Correlation carries session, user and the other fields the run's spans record.
 	Correlation *Correlation
+	// Priority says which runs are offered to workers first: the higher, from -100 to 100. Nil takes the definition's.
+	Priority *int64
 	// IdempotencyKey is unique per project while held: a retry of this call returns the same run.
 	IdempotencyKey string
 	// Project is which project. Needed only when the key reaches several.
@@ -150,6 +152,7 @@ func (c *Client) StartRun(ctx context.Context, req StartRun) (*Run, error) {
 		Project:      c.projectOrDefault(req.Project),
 		DefinitionID: req.Definition,
 		Input:        input,
+		Priority:     req.Priority,
 	}
 	if req.Version > 0 {
 		body.Version = &req.Version

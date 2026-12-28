@@ -68,6 +68,8 @@ skips its guard.
 {
   "input_schema": { "...": "optional JSON Schema; a run start that fails it is a 400" },
   "limits": { "max_steps": 200, "run_timeout_ms": 900000, "max_cost_usd": 2.5 },
+  "concurrency": { "limit": 2, "key": "${input.customer}", "per": "run" },
+  "priority": 0,
   "steps": [ "...Node, in order..." ],
   "output": { "text": "${steps.reply.output.text}" }
 }
@@ -75,7 +77,8 @@ skips its guard.
 
 `steps` is an ordered sequence walked in array order. `limits` are all
 optional. `output` is an optional template rendered when the run reaches the
-end of the graph, stored on the run.
+end of the graph, stored on the run. `concurrency` and `priority` are optional;
+section 5.4 says what they do.
 
 ### 3.1 Node
 
@@ -365,6 +368,37 @@ any start.
 
 It needs the scope `execute` and is audited as `rerun_run`.
 
+### 5.4 How many at once, and which first
+
+`concurrency` is `{ "limit": integer, "key": template string?, "per": "run" | "step" }`.
+Runs of one definition whose `key` renders to the same text share the limit,
+whatever version they walk. Each run is held to the limit of its own version.
+`key` is rendered once, at the start, and can read `input` and `run`. Without a
+`key` every run of the definition shares one limit.
+
+- `per: "run"`, the default: at most `limit` of those runs are under way. A run
+  takes a slot when its first step is claimed and gives it back when it ends. It
+  keeps the slot through a sleep or a wait.
+- `per: "step"`: at most `limit` steps of those runs are held by workers at one
+  moment. A run that sleeps or waits holds nothing.
+
+The rule is enforced by the claim, in the transaction that hands out the lease,
+so it holds across replicas. A step without room stays `pending` and is offered
+when room appears. The run is `running` all the while and its `run_timeout_ms`
+counts. A child run is held to its own definition's rule. When an ancestor has
+the same definition and key, the child has no rule of its own: it works in its
+ancestor's slot, because an ancestor that waits for a child that waits for the
+ancestor's slot would never end.
+
+`priority` is an integer from -100 to 100, default 0. A claim offers the steps of
+the higher priority first, and within one priority the older run first. The
+start request can name another. A child has its parent's priority and a rerun its
+source's. It is strict: low priority work waits for as long as higher work keeps
+the workers busy.
+
+A claim looks past every step it cannot offer, so a limit that is reached, or a
+`foreach` at its `concurrency`, never hides another run's work.
+
 ## 6. Events and waits
 
 `POST /v1/api/events` with `{ project?, event, key, payload?, event_id? }`.
@@ -442,8 +476,9 @@ stop answers empty at once. An empty answer always means reissue.
 
 A step is runnable when it has a `pending` attempt whose retry timer, if any,
 has fired, its run is `running`, its root is `running`, no other attempt of the
-same step is live or inside its reclaim window, and neither the run nor its
-root has spent `max_steps` or `max_cost_usd`. A run refused for a spent
+same step is live or inside its reclaim window, and the run has room under its
+`concurrency` rule, and neither the run nor its root has spent `max_steps` or
+`max_cost_usd`. A run refused for a spent
 ceiling is ended `failed` with an error naming the ceiling.
 
 The lease:

@@ -7,6 +7,8 @@
   "state": { "drafted": true },
   "model": { "name": "claude-sonnet-4", "provider": "anthropic", "input_tokens": 120, "output_tokens": 40 },
   "definition_body": {
+    "concurrency": { "limit": 50, "key": "${input.ticket}" },
+    "priority": 5,
     "steps": [
       { "kind": "task", "id": "classify" },
       { "kind": "agent", "id": "draft", "input": { "kind": "${steps.classify.output.kind}" } },

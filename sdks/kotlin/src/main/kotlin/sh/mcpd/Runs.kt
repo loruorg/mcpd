@@ -82,7 +82,8 @@ suspend fun Mcpd.listDefinitions(id: String? = null, project: String = config.pr
  * Start a run. The response is the run as stored, with its trace id.
  *
  * [idempotencyKey] is unique per project while held: a retry of this call
- * returns the same run.
+ * returns the same run. [priority], from -100 to 100, says which runs are
+ * offered to workers first; null takes the definition's.
  */
 suspend fun Mcpd.startRun(
     definition: String,
@@ -90,6 +91,7 @@ suspend fun Mcpd.startRun(
     version: Int? = null,
     correlation: Correlation? = null,
     idempotencyKey: String? = null,
+    priority: Long? = null,
     project: String = config.project,
 ): Run {
     val body = StartRunRequest(
@@ -98,6 +100,7 @@ suspend fun Mcpd.startRun(
         version = version,
         input = input?.let { toJsonElement(it) },
         correlation = correlation?.let { if (it.project.isEmpty()) it.copy(project = project) else it },
+        priority = priority,
         idempotencyKey = idempotencyKey,
     )
     return transport.postJson("/v1/api/runs", emptyList(), json.encodeToString(StartRunRequest.serializer(), body), Run.serializer())

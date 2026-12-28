@@ -1081,6 +1081,17 @@ pub struct Definition {
     pub created_at: OffsetDateTime,
 }
 
+/// A definition's concurrency rule as one run is held to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldTo {
+    /// What its key rendered to. Empty when the definition has no key.
+    pub key: String,
+    /// The most at once.
+    pub limit: u32,
+    /// What is counted.
+    pub per: crate::graph::Per,
+}
+
 /// A run header.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Run {
@@ -1121,6 +1132,12 @@ pub struct Run {
     pub rerun_of: Option<RunId>,
     /// The top-level step it started from. None means from the start.
     pub rerun_from: Option<String>,
+    /// Which runs are offered to workers first: the higher.
+    pub priority: i64,
+    /// The concurrency rule it is held to, when its definition has one.
+    pub concurrency: Option<HeldTo>,
+    /// When it took its slot, under a rule that counts runs.
+    pub slot_at: Option<OffsetDateTime>,
     /// Every `subworkflow` step's pinned version, keyed by step id:
     /// `{ "<step id>": { "definition_id": ..., "version": n } }`.
     pub bindings: Value,

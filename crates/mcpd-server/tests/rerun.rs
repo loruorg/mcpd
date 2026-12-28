@@ -39,6 +39,30 @@ async fn failed_run(app: &Router) -> String {
     run_id
 }
 
+#[tokio::test]
+async fn a_run_says_what_it_is_held_to_and_whether_it_has_its_slot() {
+    let (app, _) = app(keyed()).await;
+    let doc = json!({ "id": "sync", "body": {
+        "concurrency": { "limit": 1, "key": "${input.shop}" }, "priority": 2,
+        "steps": [{ "kind": "task", "id": "pull" }]
+    } });
+    assert_eq!(post(&app, WRITE_KEY, "/v1/api/definitions", doc).await.0, StatusCode::OK);
+    let start = |priority: Value| json!({ "definition_id": "sync", "input": { "shop": "a" }, "priority": priority });
+    let (_, first) = post(&app, EXECUTE_KEY, "/v1/api/runs", start(json!(null))).await;
+    assert_eq!((&first["priority"], &first["concurrency_key"]), (&json!(2), &json!("a")));
+    let (_, urgent) = post(&app, EXECUTE_KEY, "/v1/api/runs", start(json!(9))).await;
+    let ask = json!({ "worker_id": "w", "max": 5, "wait_ms": 0 });
+    let (_, body) = post(&app, WORKER_KEY, "/v1/api/steps/claim", ask).await;
+    assert_eq!(body["leases"].as_array().map(Vec::len), Some(1), "{body}");
+    assert_eq!(body["leases"][0]["run_id"], urgent["run_id"]);
+    let (_, list) = call(&app, "GET", "/v1/api/runs", Some(READ_KEY), None).await;
+    for run in list["runs"].as_array().expect("runs") {
+        assert_eq!(run["slot_at"].is_string(), run["run_id"] == urgent["run_id"], "{run}");
+    }
+    let (status, body) = post(&app, EXECUTE_KEY, "/v1/api/runs", start(json!(500))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
 async fn claim(app: &Router, run_id: &str) -> Value {
     let ask = json!({ "worker_id": "w", "run_id": run_id, "max": 1, "wait_ms": 0 });
     let (status, body) = post(app, WORKER_KEY, "/v1/api/steps/claim", ask).await;

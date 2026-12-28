@@ -68,7 +68,8 @@ defmodule Mcpd.Runs do
 
   Options: `input`, `version`, `correlation` (a map of the correlation fields),
   `idempotency_key` (unique per project while held: a retry of this call
-  returns the same run) and `project`.
+  returns the same run), `priority` (from -100 to 100, default the
+  definition's) and `project`.
   """
   @spec start_run(client(), String.t() | Workflow.t(), keyword()) :: result(Mcpd.Run.t())
   def start_run(client, definition, opts \\ []) do
@@ -83,6 +84,7 @@ defmodule Mcpd.Runs do
         |> put_if("input", opts[:input])
         |> put_if("correlation", opts[:correlation] && Map.merge(%{"project" => project}, stringify(opts[:correlation])))
         |> put_if("idempotency_key", opts[:idempotency_key])
+        |> put_if("priority", opts[:priority])
 
       post(config, "/runs", body, Mcpd.Run)
     end)

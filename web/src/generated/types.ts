@@ -3231,8 +3231,8 @@ export interface DefinitionDocument {
    */
   version?: number
   /**
-   * The document itself: `input_schema`, `limits`, `steps` and `output`. The definition
-   * schema names every field.
+   * The document itself: `input_schema`, `limits`, `concurrency`, `priority`, `steps`
+   * and `output`. The definition schema names every field.
    */
   body: unknown
 }
@@ -3752,6 +3752,11 @@ export interface StartRunRequest {
    * `project` and `run_id` inside it are ignored: the run's own values win.
    */
   correlation?: Correlation
+  /**
+   * From -100 to 100. Steps of the higher priority are offered to workers first. Absent
+   * takes the definition's `priority`, which is 0 unless it says otherwise.
+   */
+  priority?: number
   /**
    * Makes the start idempotent per project for 24 hours: a repost returns the same run
    * and starts nothing, and two simultaneous posts of one key produce one run.
@@ -8877,6 +8882,23 @@ export interface Run {
    * before that step was copied from `rerun_of`.
    */
   rerun_from?: string
+  /**
+   * Which runs are offered to workers first: the higher. From the start request, or the
+   * definition.
+   */
+  priority: number
+  /**
+   * What the definition's `concurrency.key` rendered to, when it declares `concurrency`.
+   * Runs of the definition with the same key share the limit. Empty when the rule has no
+   * key.
+   */
+  concurrency_key?: string
+  /**
+   * When it took its slot, under a `concurrency` rule that counts runs. A running run
+   * with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts
+   * steps.
+   */
+  slot_at?: string
   /**
    * The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
    * a root.

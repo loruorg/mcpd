@@ -1004,6 +1004,9 @@ and the worker calls under `steps`, each mirroring its endpoint one for one.
 Run calls throw, like reads. A 409 from a worker call is thrown as a typed
 conflict carrying the daemon's reason.
 
+`start` takes a `priority`, and the workflow builder takes `priority` and
+`concurrency` (`limit`, `key`, `per`) and writes them beside `limits`.
+
 `rerun` takes a run id and `from_step`, `input`, `version`,
 `repeat_at_most_once` and `idempotency_key`, all optional, and sends only what
 it was given. The 409 `would_repeat` is a typed failure that holds the step

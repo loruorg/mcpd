@@ -87,6 +87,16 @@ export function RunInspector({
           value={run.cost_usd > 0 ? money(run.cost_usd) : 'nothing priced'}
           muted={run.cost_usd === 0}
         />
+        {run.priority !== 0 && <Fact label="Priority" value={String(run.priority)} />}
+        {run.concurrency_key !== undefined && (
+          <Fact
+            label="Concurrency"
+            value={
+              (run.concurrency_key || 'all runs') +
+              (running && !run.slot_at && counts(definition) === 'run' ? ', waiting for a slot' : '')
+            }
+          />
+        )}
         {run.schedule_id && <Fact label="Schedule" value={run.schedule_id} />}
         {run.rerun_of && (
           <Fact label="Started again" value={run.rerun_from ? `from ${run.rerun_from}` : 'from the first step'} />
@@ -218,6 +228,12 @@ export function RunInspector({
       )}
     </>
   )
+}
+
+/** What a definition's concurrency rule counts. */
+const counts = (d: Definition | undefined): string | undefined => {
+  const rule = (d?.body as { concurrency?: { per?: string } } | undefined)?.concurrency
+  return rule && (rule.per ?? 'run')
 }
 
 /** Whether a box is the chosen one, or inside it. */

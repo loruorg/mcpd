@@ -109,6 +109,28 @@ class Limits:
         return out
 
 
+@dataclass
+class Concurrency:
+    """How many runs, or how many of their steps, may be under way at once."""
+
+    #: The most at once.
+    limit: int
+    #: A template rendered when the run starts, such as `${input.customer}`.
+    #: Runs that render the same text share the limit. None: every run does.
+    key: Optional[str] = None
+    #: What is counted: `run`, from its first step to its end, or `step`, the
+    #: steps workers hold. None means `run`.
+    per: Optional[str] = None
+
+    def to_wire(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"limit": self.limit}
+        if self.key is not None:
+            out["key"] = self.key
+        if self.per is not None:
+            out["per"] = self.per
+        return out
+
+
 # --------------------------------------------------------------------------- #
 # The document
 # --------------------------------------------------------------------------- #
@@ -187,11 +209,15 @@ class Workflow:
     """A workflow under construction. Steps run in the order they are added."""
 
     def __init__(self, id: str, *, version: Optional[int] = None, input_schema: Any = None,
-                 limits: Optional[Union[Limits, Mapping[str, Any]]] = None) -> None:
+                 limits: Optional[Union[Limits, Mapping[str, Any]]] = None,
+                 concurrency: Optional[Union[Concurrency, Mapping[str, Any]]] = None,
+                 priority: Optional[int] = None) -> None:
         self.id = _check_id(id)
         self.version = version
         self._input_schema = input_schema
         self._limits = limits
+        self._concurrency = concurrency
+        self._priority = priority
         self._nodes: List[Dict[str, Any]] = []
         self._handlers: Dict[str, StepHandler] = {}
         # The body id a foreach or loop root maps to, so a lease's key finds its handler.
@@ -333,6 +359,11 @@ class Workflow:
         if self._limits is not None:
             body["limits"] = (self._limits.to_wire() if isinstance(self._limits, Limits)
                               else dict(self._limits))
+        if self._concurrency is not None:
+            body["concurrency"] = (self._concurrency.to_wire() if isinstance(self._concurrency, Concurrency)
+                                   else dict(self._concurrency))
+        if self._priority is not None:
+            body["priority"] = self._priority
         if self._output is not _MISSING:
             body["output"] = self._output
         return DefinitionDocument(id=self.id, body=body, kind=DefinitionKind.WORKFLOW, version=self.version)
@@ -365,6 +396,9 @@ class Workflow:
 
 
 def workflow(id: str, *, version: Optional[int] = None, input_schema: Any = None,
-             limits: Optional[Union[Limits, Mapping[str, Any]]] = None) -> Workflow:
+             limits: Optional[Union[Limits, Mapping[str, Any]]] = None,
+             concurrency: Optional[Union[Concurrency, Mapping[str, Any]]] = None,
+             priority: Optional[int] = None) -> Workflow:
     """Start building a workflow."""
-    return Workflow(id, version=version, input_schema=input_schema, limits=limits)
+    return Workflow(id, version=version, input_schema=input_schema, limits=limits,
+                    concurrency=concurrency, priority=priority)

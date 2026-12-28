@@ -40,6 +40,7 @@ func TestTheDocumentSpellsEveryConstructTheWayTheDaemonReadsIt(t *testing.T) {
 	w := NewWorkflow("support",
 		WithVersion(2),
 		WithInputSchema(map[string]any{"type": "object", "required": []string{"ticket"}}),
+		WithConcurrency(ConcurrencyRule{Limit: 2, Key: "${input.customer}", PerStep: true}), WithPriority(10),
 		WithLimits(Limits{MaxSteps: 50, RunTimeout: time.Minute, MaxCostUSD: 2}),
 	).
 		Step("classify", noop,
@@ -74,6 +75,8 @@ func TestTheDocumentSpellsEveryConstructTheWayTheDaemonReadsIt(t *testing.T) {
 	}
 	want := asJSON(t, map[string]any{
 		"input_schema": map[string]any{"type": "object", "required": []string{"ticket"}},
+		"concurrency":  map[string]any{"limit": 2, "key": "${input.customer}", "per": "step"},
+		"priority":     10,
 		"limits":       map[string]any{"max_steps": 50, "run_timeout_ms": 60_000, "max_cost_usd": 2},
 		"output":       map[string]any{"answer": "${steps.draft.output}"},
 		"steps": []any{

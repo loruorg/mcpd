@@ -41,6 +41,8 @@ pub struct StartRun {
     pub idempotency_key: Option<String>,
     /// The schedule this start is a fire of.
     pub schedule_id: Option<String>,
+    /// Its priority, or none for the definition's.
+    pub priority: Option<i64>,
 }
 
 /// Start again from an ended run. Section 5.3 of the contract.

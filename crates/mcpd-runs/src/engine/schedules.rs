@@ -291,6 +291,7 @@ fn start_for(
         correlation: doc.correlation.clone(),
         idempotency_key,
         schedule_id: Some(doc.schedule_id.clone()),
+        priority: None,
     };
     start_in(tx, &req, cfg, now)
 }

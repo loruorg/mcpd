@@ -241,6 +241,29 @@ const langs = exampleLanguages('workflow')
     are the same problem to the daemon, and the same flag stops both.
   </p>
 
+  <h2 id="concurrency">How many at once</h2>
+  <p>
+    <code>concurrency</code> limits how many runs of a definition are under way
+    at one moment. <code>{'{ "limit": 2, "key": "${input.customer}" }'}</code>
+    lets each customer have two. The key is rendered when the run starts, from
+    its input, and runs with the same key share the limit. Leave the key out and
+    every run of the definition shares it.
+  </p>
+  <p>
+    A run takes its slot when a worker claims its first step and gives it back
+    when it ends, so it keeps the slot while it sleeps or waits for an
+    approval. If that is too long, set <code>per</code> to
+    <code>step</code>: the limit then counts the steps workers hold, which is
+    what you want in front of a provider that allows a few calls at a time. A run
+    without room stays <code>running</code>, its steps stay
+    <code>pending</code>, and its timeout goes on counting.
+  </p>
+  <p>
+    <code>priority</code>, from -100 to 100, says which runs workers get first.
+    A start can name its own. The order is strict, so low priority runs wait for
+    as long as higher ones keep the workers busy.
+  </p>
+
   <h2>What the daemon keeps</h2>
   <p>
     A run's input, its state, its output and every step's input and output are

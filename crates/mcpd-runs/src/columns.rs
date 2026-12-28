@@ -15,7 +15,6 @@ use crate::db::Dialect;
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Holds {
     Text,
-    #[allow(dead_code)]
     Int,
 }
 
@@ -56,6 +55,10 @@ const fn text(table: &'static str, column: &'static str) -> Added {
     Added { table, column, holds: Holds::Text }
 }
 
+const fn int(table: &'static str, column: &'static str) -> Added {
+    Added { table, column, holds: Holds::Int }
+}
+
 /// Every column added since the first schema each backend shipped, oldest
 /// first.
 pub(crate) const ADDED: &[Added] = &[
@@ -66,4 +69,9 @@ pub(crate) const ADDED: &[Added] = &[
     text("runs", "rerun_from"),
     text("step_attempts", "state_patch"),
     text("step_attempts", "copied_from"),
+    int("runs", "priority"),
+    text("runs", "concurrency_key"),
+    int("runs", "concurrency_limit"),
+    text("runs", "concurrency_per"),
+    int("runs", "slot_at"),
 ];

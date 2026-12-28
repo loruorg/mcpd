@@ -4657,6 +4657,7 @@ defmodule Mcpd.StartRunRequest do
           version: non_neg_integer() | nil,
           input: term() | nil,
           correlation: Mcpd.Correlation.t() | nil,
+          priority: integer() | nil,
           idempotency_key: String.t() | nil
         }
 
@@ -4667,6 +4668,7 @@ defmodule Mcpd.StartRunRequest do
     version: nil,
     input: nil,
     correlation: nil,
+    priority: nil,
     idempotency_key: nil,
   ]
 end
@@ -8703,6 +8705,7 @@ defmodule Mcpd.Run do
           trace_id: String.t(),
           steps_used: non_neg_integer(),
           cost_usd: float(),
+          priority: integer(),
           root_run_id: String.t(),
           depth: non_neg_integer(),
           created_at: DateTime.t(),
@@ -8718,12 +8721,14 @@ defmodule Mcpd.Run do
           schedule_id: String.t() | nil,
           rerun_of: String.t() | nil,
           rerun_from: String.t() | nil,
+          concurrency_key: String.t() | nil,
+          slot_at: DateTime.t() | nil,
           parent_run_id: String.t() | nil,
           parent_step_key: String.t() | nil,
           ended_at: DateTime.t() | nil
         }
 
-  @enforce_keys [:run_id, :project, :definition_id, :definition_version, :status, :cursor, :correlation, :trace_id, :steps_used, :cost_usd, :root_run_id, :depth, :created_at, :updated_at]
+  @enforce_keys [:run_id, :project, :definition_id, :definition_version, :status, :cursor, :correlation, :trace_id, :steps_used, :cost_usd, :priority, :root_run_id, :depth, :created_at, :updated_at]
   defstruct [
     run_id: nil,
     project: nil,
@@ -8735,6 +8740,7 @@ defmodule Mcpd.Run do
     trace_id: nil,
     steps_used: nil,
     cost_usd: nil,
+    priority: nil,
     root_run_id: nil,
     depth: nil,
     created_at: nil,
@@ -8750,6 +8756,8 @@ defmodule Mcpd.Run do
     schedule_id: nil,
     rerun_of: nil,
     rerun_from: nil,
+    concurrency_key: nil,
+    slot_at: nil,
     parent_run_id: nil,
     parent_step_key: nil,
     ended_at: nil,
