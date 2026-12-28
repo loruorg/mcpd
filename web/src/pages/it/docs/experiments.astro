@@ -1,0 +1,282 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import DurableRun from '@/components/DurableRun.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* I link interni restano scritti come route inglesi e vengono localizzati qui.
+   Una route senza pagina italiana porta alla pagina inglese. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+
+const langs = exampleLanguages('experiment')
+---
+
+<Doc
+  title="Esperimenti"
+  description="Fai girare un dataset con il tuo codice o con un workflow, valuta ogni risposta rispetto al suo caso, confronta il risultato con le soglie e metti a confronto due versioni."
+  lede="Fai girare il tuo agente su ogni caso di un dataset, valuta le risposte e confronta due versioni."
+  og="docs"
+>
+  <h2>Eseguire un esperimento dal codice</h2>
+  <p>
+    Ogni SDK ha un runner per gli esperimenti. Dagli un dataset e una tua funzione:
+    registra un esperimento, chiama la funzione una volta per caso dentro un’esecuzione
+    che nomina l’esperimento e il caso, valuta ogni risposta rispetto a quella attesa
+    del caso, e restituisce i risultati caso per caso con una media per scorer.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="experiment"
+    only={langs}
+    title="far girare un dataset con il tuo codice"
+  />
+
+  <p>
+    Girano insieme quattro casi, a meno che tu non passi un altro
+    <code>concurrency</code>. Un caso la cui funzione solleva un errore si registra come
+    esecuzione fallita con il suo errore, e i casi successivi girano comunque. Gli span
+    aperti dalla tua funzione si annidano sotto il caso, quindi un caso fallito si apre
+    nella cascata come ogni altra esecuzione. Quando è il runner a non poter finire,
+    l’esperimento è segnato <code>failed</code> con il motivo.
+  </p>
+  <p>
+    L’esperimento registra la <a href={url('/docs/datasets')} class="link">versione del
+    dataset</a> che ha usato. Passa <code>dataset_version</code> per usarne una
+    precedente.
+  </p>
+
+  <h2>Eseguire un esperimento con un workflow</h2>
+  <p>
+    Quando il tuo agente è una <a href={url('/docs/workflows')} class="link">definizione
+    di workflow</a>, il daemon può far girare il dataset per te. Avvia un’esecuzione
+    durevole per caso, i tuoi worker servono i passi, e l’output dell’esecuzione è la
+    risposta. Avvialo nella schermata Datasets, o con una richiesta.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="far girare un dataset con una definizione"
+    command={`curl -X POST localhost:4317/v1/api/experiments/run \\
+  -H 'content-type: application/json' \\
+  -d '{"dataset_id": "regressions", "definition_id": "support_agent",
+       "scorers": ["exact_match", "no_errors"], "concurrency": 8,
+       "pass_marks": {"gates": ["no_errors"],
+                      "thresholds": [{"scorer_id": "exact_match", "min": 0.8}]}}'`}
+  />
+
+  <DurableRun class="not-prose my-8" />
+
+  <p>
+    La richiesta risponde subito con l’esperimento, <code>running</code>. L’input di
+    ogni caso è l’input di un’esecuzione. Un’esecuzione che fallisce è un caso fallito,
+    e le altre proseguono. Quando finisce l’ultima, il daemon valuta le risposte, decide
+    il verdetto e segna l’esperimento <code>succeeded</code>. Un riavvio del daemon o di
+    un worker non perde nulla. Imposta lo stato su <code>cancelled</code> con
+    <code>PATCH /v1/api/experiments/{'{id}'}</code> per fermare l’esperimento e le
+    esecuzioni in corso.
+  </p>
+  <p>
+    La chiave richiede gli ambiti <code>write</code> ed <code>execute</code>, e il
+    dataset può avere al massimo 5.000 casi.
+  </p>
+
+  <h2>Conversazioni</h2>
+  <p>
+    Un caso con <code>turns</code> è una conversazione. Ogni turno ha il suo
+    <code>input</code>, e può avere una propria risposta <code>expected</code> e propri
+    <code>scorers</code>. Il runner invia i turni uno dopo l’altro, ognuno come
+    esecuzione a sé, su un solo thread id. La tua funzione tiene la conversazione dove
+    la tiene sempre, sotto quel thread id: il caso e il turno a cui si sta rispondendo
+    sono in <code>current_case</code>. Un turno che fallisce chiude la conversazione.
+  </p>
+  <p>
+    Ogni turno si valuta sulla propria risposta. Uno scorer che legge una conversazione,
+    come <code>conversation_completeness</code>, gira una volta su tutti i turni e
+    sull’<code>expected</code> del caso, e il suo punteggio va sull’ultimo turno. Vedi
+    <a href={url('/docs/testing')} class="link">Test di regressione</a> per l’elenco.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="aggiungere un caso con due turni"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/items \\
+  -H 'content-type: application/json' \\
+  -d '[{"item_id": "late-order", "dataset_id": "", "input": null, "turns": [
+        {"input": "Where is order 7?", "expected": "It left Leeds on Tuesday."},
+        {"input": "Can I still cancel it?", "scorers": ["not_a_refusal"]}]}]'`}
+  />
+
+  <h2>Strumenti simulati</h2>
+  <p>
+    Quando un caso farebbe chiamare al tuo agente uno strumento reale, come un rimborso,
+    dai al caso dei <code>tool_mocks</code> e chiama i tuoi strumenti con il
+    <code>call_tool</code> dell’SDK.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="tools"
+    only={langs}
+    title="uno strumento a cui può rispondere un esperimento"
+  />
+
+  <ul>
+    <li>
+      Un mock nomina un <code>tool</code> e che cosa restituisce, in
+      <code>output</code>, oppure un <code>error</code> con cui fallire.
+    </li>
+    <li>
+      Un mock con un <code>input</code> risponde solo a una chiamata con esattamente
+      quegli argomenti, e viene scelto prima di uno senza.
+    </li>
+    <li>
+      Uno strumento per cui il caso non ha un mock viene rifiutato con un errore, e
+      quello reale non viene chiamato. Un elenco vuoto non ammette nessuno strumento.
+    </li>
+    <li>Un caso senza <code>tool_mocks</code> usa gli strumenti reali.</li>
+  </ul>
+  <p>
+    Ogni chiamata è uno span <code>tool_call</code>, con <code>mcpd.tool_mocked</code>
+    quando ha risposto un mock. I mock funzionano nel runner dell’SDK. In un esperimento
+    eseguito dal daemon, gli strumenti sono nei tuoi worker e girano davvero.
+  </p>
+
+  <h2>Scorer per un solo caso</h2>
+  <p>
+    Un caso può nominare <code>scorers</code> propri. Girano su quel caso insieme a
+    quelli dell’esperimento, quindi un controllo che ha senso per una domanda non deve
+    valere per tutte.
+  </p>
+
+  <h2>Leggere i risultati</h2>
+  <p>
+    Apri un esperimento nella schermata Datasets per vedere i suoi scorer e ogni caso:
+    l’input, la risposta, quella attesa, ogni punteggio e un link all’esecuzione.
+    <code>GET /v1/api/experiments/{'{id}'}/results</code> restituisce lo stesso. Ogni
+    scorer dice anche a quante esecuzioni manca (<code>missing</code>) un punteggio che
+    avrebbe dovuto dare, per esempio a un’esecuzione fallita prima di rispondere.
+  </p>
+
+  <h2>Soglie di superamento</h2>
+  <p>Le soglie decidono se un esperimento è superato, senza un secondo con cui confrontarlo.</p>
+  <ul>
+    <li>
+      Un <strong>gate</strong> è rispettato quando ogni punteggio è perfetto: 1, o 0 per
+      uno scorer in cui meno è meglio. Un’esecuzione senza punteggio non lo rispetta.
+    </li>
+    <li>
+      Una <strong>threshold</strong> è rispettata quando la media dello scorer è almeno
+      <code>min</code>, al massimo <code>max</code>, o entrambe le cose.
+    </li>
+  </ul>
+  <p>
+    Il verdetto è <code>passed</code> quando ogni soglia è rispettata,
+    <code>failed</code> quando una non lo è, e <code>scored</code> quando l’esperimento
+    non ne ha. È archiviato sull’esperimento con un motivo per soglia. Indica le soglie
+    quando crei l’esperimento e la valutazione decide il verdetto, o impostale dopo
+    nella sua pagina.
+  </p>
+  <p>
+    Una threshold legge la media dei punteggi che ci sono. Un’esecuzione fallita non ha
+    una risposta da valutare, quindi metti accanto un gate su <code>no_errors</code>.
+  </p>
+
+  <h3>In un test</h3>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="gate"
+    only={langs}
+    title="far fallire il test se non è abbastanza buono"
+  />
+
+  <h3>In CI</h3>
+
+  <Command
+    class="not-prose my-6"
+    title="far fallire la build se non è abbastanza buono"
+    command={'mcpd eval --experiment "$EXPERIMENT" --gate no_errors --min faithfulness=0.7 --max toxicity=0.1'}
+  />
+
+  <p>
+    Senza <code>--gate</code>, <code>--min</code> o <code>--max</code>, l’esperimento si
+    confronta con le soglie archiviate su di esso. Il verdetto viene archiviato, il che
+    richiede una chiave di scrittura. Con <code>--no-store</code> basta una chiave di
+    lettura.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Codice di uscita</th><th>Significato</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>0</td><td>Ogni soglia è rispettata, o nessuno scorer è peggiorato.</td></tr>
+      <tr><td>1</td><td>Una soglia non è rispettata, o uno scorer è peggiorato.</td></tr>
+      <tr><td>2</td><td>Non si è deciso nulla: il daemon non ha risposto, la chiave è stata rifiutata, o l’esperimento non ha punteggi o soglie.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Confrontare due versioni</h2>
+  <p>
+    Fai girare un esperimento per ogni versione, poi chiedi a mcpd la differenza.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="il nuovo prompt ha aiutato?"
+    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
+  />
+
+  <p>
+    La risposta è una differenza per scorer con la dimensione del campione da ogni lato,
+    un intervallo di confidenza del 95% sulla differenza (<code>ci_low</code>,
+    <code>ci_high</code>) e un <code>p_value</code> bilaterale, entrambi dal test t di
+    Welch, che non presuppone che le due versioni varino allo stesso modo. Sotto venti
+    osservazioni per lato, <code>decidable</code> è false e nulla viene chiamato
+    regressione.
+  </p>
+  <p>
+    Uno scorer è <code>regressed</code> quando si può decidere e l’intero intervallo sta
+    dal lato peggiore dello zero. Il lato peggiore dipende dalla <code>direction</code>
+    dello scorer: un calo di <code>faithfulness</code> è una regressione, un calo di
+    <code>toxicity</code> è un miglioramento.
+  </p>
+
+  <p>
+    <code>mcpd eval --baseline v3 --candidate v4</code> chiede lo stesso confronto ed
+    esce con i codici qui sopra. Con <code>--require-decidable</code> esce con 1 anche
+    quando uno scorer ha meno di venti osservazioni per lato. Stampa una tabella, o JSON
+    con <code>--json</code>, e legge <code>MCPD_ENDPOINT</code> e
+    <code>MCPD_API_KEY</code> come gli SDK.
+  </p>
+
+  <h2>Modificare ed eliminare</h2>
+  <p>
+    <code>PATCH /v1/api/experiments/{'{id}'}</code> rinomina un esperimento o ne cambia
+    riferimento, metadati o soglie. <code>DELETE</code> toglie il record. Le sue
+    esecuzioni e i loro punteggi restano nel progetto.
+  </p>
+
+  <h2>Prossimi passi</h2>
+  <ul>
+    <li>
+      I casi: <a href={url('/docs/datasets')} class="link">Dataset</a>.
+    </li>
+    <li>
+      Ogni scorer, e il judge: <a href={url('/docs/testing')} class="link">Test di
+      regressione</a>.
+    </li>
+    <li>
+      Una pull request che fallisce quando le risposte peggiorano: <a
+      href={url('/docs/guides/llm-regression-tests-github-actions')} class="link">Test
+      di regressione in GitHub Actions</a>.
+    </li>
+  </ul>
+</Doc>
