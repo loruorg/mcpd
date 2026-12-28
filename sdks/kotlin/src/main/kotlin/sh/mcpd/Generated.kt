@@ -1513,6 +1513,84 @@ enum class PlanId(val wire: String) {
     }
 }
 
+/** What happened to a dataset case. */
+@Serializable
+enum class DatasetItemChangeKind(val wire: String) {
+    /** The case was added. */
+    @SerialName("created") CREATED("created"),
+    /** The case was replaced or edited. */
+    @SerialName("updated") UPDATED("updated"),
+    /** The case was deleted from the dataset. Its history stays. */
+    @SerialName("deleted") DELETED("deleted"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): DatasetItemChangeKind? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** How an imported file is written. */
+@Serializable
+enum class ImportFormat(val wire: String) {
+    /**
+     * Comma-separated values with a header row. A quoted value may hold commas, quotes
+     * and line breaks.
+     */
+    @SerialName("csv") CSV("csv"),
+    /** One JSON object per line. */
+    @SerialName("jsonl") JSONL("jsonl"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): ImportFormat? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** What an experiment's pass marks say. */
+@Serializable
+enum class VerdictStatus(val wire: String) {
+    /** Every gate and every threshold holds. */
+    @SerialName("passed") PASSED("passed"),
+    /** At least one gate or threshold does not hold. */
+    @SerialName("failed") FAILED("failed"),
+    /**
+     * The experiment has scores and no pass marks, so nothing decides whether it is
+     * good enough.
+     */
+    @SerialName("scored") SCORED("scored"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): VerdictStatus? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** Which kind of pass mark a result is for. */
+@Serializable
+enum class PassMarkKind(val wire: String) {
+    /** Every score must be perfect. */
+    @SerialName("gate") GATE("gate"),
+    /** The mean must be inside the limits. */
+    @SerialName("threshold") THRESHOLD("threshold"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): PassMarkKind? = entries.firstOrNull { it.wire == s }
+    }
+}
+
 /**
  * Input tokens broken down by how the provider billed them. Every field is
  * optional; absent means the provider did not report it, which is different from
@@ -4960,6 +5038,284 @@ data class UpdateBillingRequest(
 }
 
 /**
+ * One turn of a multi-turn case: what the user says, and what the answer to it
+ * should be.
+ */
+@Serializable
+data class DatasetTurn(
+    /** What to send on this turn. */
+    @SerialName("input") val input: JsonElement,
+    /** The reference answer to this turn, when there is one. */
+    @SerialName("expected") val expected: JsonElement? = null,
+    /**
+     * Scorers to run on this turn's answer, as well as the experiment's and the case's
+     * own.
+     */
+    @SerialName("scorers") val scorers: List<String>? = null
+) {
+}
+
+/**
+ * A recorded answer for one tool, so a case runs with no real side effect. An
+ * SDK's experiment runner answers from these and refuses a tool the case does not
+ * declare.
+ */
+@Serializable
+data class ToolMock(
+    /** The tool's name. */
+    @SerialName("tool") val tool: String,
+    /**
+     * Answer only a call with exactly these arguments. Absent answers any call to the
+     * tool. A mock with arguments that match is chosen before one without.
+     */
+    @SerialName("input") val input: JsonElement? = null,
+    /** What the tool returns. */
+    @SerialName("output") val output: JsonElement? = null,
+    /** Fail the call with this message instead of returning `output`. */
+    @SerialName("error") val error: String? = null
+) {
+}
+
+/** The limits a scorer's mean has to stay inside. Name at least one of them. */
+@Serializable
+data class ScoreThreshold(
+    /** The scorer. */
+    @SerialName("scorer_id") val scorerId: String,
+    /** The lowest mean that passes. */
+    @SerialName("min") val min: Double? = null,
+    /**
+     * The highest mean that passes. Use it for a scorer where lower is better, such as
+     * `toxicity`.
+     */
+    @SerialName("max") val max: Double? = null
+) {
+}
+
+/**
+ * What an experiment has to reach to be good enough, decided from its own scores
+ * with no baseline.
+ */
+@Serializable
+data class PassMarks(
+    /**
+     * Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower
+     * is better. A run the scorer should have marked and did not also fails the gate.
+     */
+    @SerialName("gates") val gates: List<String>,
+    /** Scorers whose mean must stay inside limits. */
+    @SerialName("thresholds") val thresholds: List<ScoreThreshold>
+) {
+}
+
+/** How one pass mark came out. */
+@Serializable
+data class PassMarkResult(
+    /** The scorer. */
+    @SerialName("scorer_id") val scorerId: String,
+    /** A gate or a threshold. */
+    @SerialName("kind") val kind: PassMarkKind,
+    /** Whether it holds. */
+    @SerialName("passed") val passed: Boolean,
+    /** How many scores it produced. */
+    @SerialName("n") val n: Long,
+    /** How many runs it should have marked and did not. */
+    @SerialName("missing") val missing: Int,
+    /** What decided it, in a sentence. */
+    @SerialName("reason") val reason: String,
+    /** The lowest mean that passes, for a threshold that has one. */
+    @SerialName("min") val min: Double? = null,
+    /** The highest mean that passes, for a threshold that has one. */
+    @SerialName("max") val max: Double? = null,
+    /** The scorer's mean over the experiment. Absent when it produced no score. */
+    @SerialName("mean") val mean: Double? = null
+) {
+}
+
+/** Whether an experiment reached its pass marks. */
+@Serializable
+data class ExperimentVerdict(
+    /** `passed`, `failed` or `scored`. */
+    @SerialName("status") val status: VerdictStatus,
+    /** One row per pass mark, gates first. */
+    @SerialName("marks") val marks: List<PassMarkResult>,
+    /** When it was decided. */
+    @SerialName("decided_at") val decidedAt: Instant
+) {
+}
+
+/** The workflow definition an experiment runs its cases through. */
+@Serializable
+data class ExperimentWorkflow(
+    /** Which definition. */
+    @SerialName("definition_id") val definitionId: String,
+    /** Which version of it. Every case runs on this one. */
+    @SerialName("version") val version: Int,
+    /** How many cases run at once. */
+    @SerialName("concurrency") val concurrency: Int
+) {
+}
+
+/** A change to a dataset. Absent fields keep their value. */
+@Serializable
+data class UpdateDatasetRequest(
+    /** The new name. */
+    @SerialName("name") val name: String? = null,
+    /** The new description. An empty string removes it. */
+    @SerialName("description") val description: String? = null,
+    /**
+     * A JSON Schema every case's input must satisfy. An empty object removes it. Cases
+     * already stored are checked, and the change is refused when one does not satisfy
+     * it.
+     */
+    @SerialName("input_schema") val inputSchema: JsonElement? = null,
+    /** The same for the expected answer. A case with no expected answer is not checked. */
+    @SerialName("expected_schema") val expectedSchema: JsonElement? = null
+) {
+}
+
+/** A change to one case. Absent fields keep their value, and `null` removes one. */
+@Serializable
+data class UpdateDatasetItemRequest(
+    /** The new input. */
+    @SerialName("input") val input: JsonElement? = null,
+    /** The new expected answer. */
+    @SerialName("expected") val expected: JsonElement? = null,
+    /** The new metadata, replacing all of the old. */
+    @SerialName("metadata") val metadata: JsonElement? = null,
+    /** The new turns. */
+    @SerialName("turns") val turns: List<DatasetTurn>? = null,
+    /** The new tool mocks. */
+    @SerialName("tool_mocks") val toolMocks: List<ToolMock>? = null,
+    /** The new scorers for this case. */
+    @SerialName("scorers") val scorers: List<String>? = null
+) {
+}
+
+/** One change to a dataset case, with the case as it stood after it. */
+@Serializable
+data class DatasetItemChange(
+    /** Unique id. */
+    @SerialName("change_id") val changeId: String,
+    /** Which dataset. */
+    @SerialName("dataset_id") val datasetId: String,
+    /** Which case. */
+    @SerialName("item_id") val itemId: String,
+    /** What happened. */
+    @SerialName("change") val change: DatasetItemChangeKind,
+    /** The case after the change. For a deletion, the case as it was. */
+    @SerialName("item") val item: DatasetItem,
+    /** When. */
+    @SerialName("changed_at") val changedAt: Instant,
+    /** Which key or account made it. */
+    @SerialName("changed_by") val changedBy: String? = null
+) {
+}
+
+/**
+ * Which columns of an imported file fill which part of a case. A name is a CSV
+ * column, or a top-level key of a JSON line.
+ */
+@Serializable
+data class ImportMapping(
+    /**
+     * The columns that make the input. One column is the input itself. Several become
+     * an object keyed by column. Empty means the column called `input`.
+     */
+    @SerialName("input") val input: List<String>,
+    /**
+     * The same for the expected answer. Empty means the column called `expected`, when
+     * there is one.
+     */
+    @SerialName("expected") val expected: List<String>,
+    /**
+     * Columns to keep as metadata, keyed by column. Empty keeps every column nothing
+     * else uses.
+     */
+    @SerialName("metadata") val metadata: List<String>,
+    /**
+     * The column that holds each case's id. A row with the id of a stored case
+     * replaces it. Absent means the column called `item_id`, when there is one.
+     */
+    @SerialName("item_id") val itemId: String? = null
+) {
+}
+
+/** A file to import into a dataset. */
+@Serializable
+data class ImportDatasetRequest(
+    /** How the file is written. */
+    @SerialName("format") val format: ImportFormat,
+    /** The file's text. */
+    @SerialName("content") val content: String,
+    /**
+     * Store nothing. The answer shows the cases the file would add and every row that
+     * cannot be imported.
+     */
+    @SerialName("dry_run") val dryRun: Boolean = false,
+    /** Which columns fill which part of a case. */
+    @SerialName("mapping") val mapping: ImportMapping? = null
+) {
+}
+
+/** One row of an imported file that cannot be stored. */
+@Serializable
+data class ImportError(
+    /** The line the row starts on, from 1. */
+    @SerialName("line") val line: Int,
+    /** What is wrong with it. */
+    @SerialName("message") val message: String
+) {
+}
+
+/** What an import did, or would do for a dry run. */
+@Serializable
+data class ImportDatasetResult(
+    /** How many rows the file holds. */
+    @SerialName("rows") val rows: Int,
+    /** How many cases were stored. Zero for a dry run. */
+    @SerialName("imported") val imported: Int,
+    /** The file's columns, in the order they first appear. */
+    @SerialName("columns") val columns: List<String>,
+    /** The first five cases the file makes. */
+    @SerialName("sample") val sample: List<DatasetItem>,
+    /** Rows that cannot be stored, up to 100. A file with one stores nothing. */
+    @SerialName("errors") val errors: List<ImportError>
+) {
+}
+
+/** One case that differs between two versions of a dataset. */
+@Serializable
+data class DatasetItemDiff(
+    /** Which case. */
+    @SerialName("item_id") val itemId: String,
+    /** The case in the older version. */
+    @SerialName("before") val before: DatasetItem,
+    /** The case in the newer one. */
+    @SerialName("after") val after: DatasetItem
+) {
+}
+
+/** What changed between two versions of a dataset. */
+@Serializable
+data class DatasetDiff(
+    /** The dataset. */
+    @SerialName("dataset_id") val datasetId: String,
+    /** The version compared from. */
+    @SerialName("from") val from: Int,
+    /** Cases only the newer side has. */
+    @SerialName("added") val added: List<DatasetItem>,
+    /** Cases only the older side has. */
+    @SerialName("removed") val removed: List<DatasetItem>,
+    /** Cases both sides have, with different content. */
+    @SerialName("changed") val changed: List<DatasetItemDiff>,
+    /** How many cases are the same on both sides. */
+    @SerialName("unchanged") val unchanged: Int,
+    /** The version compared to. Absent means the cases as they are now. */
+    @SerialName("to") val to: Int? = null
+) {
+}
+
+/**
  * One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and
  * feedback all hang off a span or a trace. Stored in the `spans` table.
  */
@@ -5348,7 +5704,17 @@ data class Dataset(
     /** Which project owns it. */
     @SerialName("correlation") val correlation: Correlation,
     /** What this dataset is for. */
-    @SerialName("description") val description: String? = null
+    @SerialName("description") val description: String? = null,
+    /**
+     * A JSON Schema every case's input must satisfy. A case that does not is refused
+     * when it is written.
+     */
+    @SerialName("input_schema") val inputSchema: JsonElement? = null,
+    /**
+     * A JSON Schema every expected answer must satisfy. A case with no expected answer
+     * is not checked.
+     */
+    @SerialName("expected_schema") val expectedSchema: JsonElement? = null
 ) {
     companion object {
         /** The storage table this entity lives in. */
@@ -5370,6 +5736,19 @@ data class DatasetItem(
      * scorer.
      */
     @SerialName("expected") val expected: JsonElement? = null,
+    /**
+     * For a multi-turn case, what the user says on each turn, in order. An experiment
+     * runner sends the turns one after another on one thread id. `input` is then not
+     * sent.
+     */
+    @SerialName("turns") val turns: List<DatasetTurn>? = null,
+    /**
+     * Recorded tool answers for this case. When present, even empty, a runner answers
+     * tools from them and refuses any other tool.
+     */
+    @SerialName("tool_mocks") val toolMocks: List<ToolMock>? = null,
+    /** Scorers to run on this case as well as the experiment's. */
+    @SerialName("scorers") val scorers: List<String>? = null,
     /** Anything else, such as a difficulty label or a source citation. */
     @SerialName("metadata") val metadata: JsonElement? = null,
     /**
@@ -5402,11 +5781,37 @@ data class Experiment(
     @SerialName("item_count") val itemCount: Int,
     /** Which project owns it. */
     @SerialName("correlation") val correlation: Correlation,
+    /**
+     * The frozen dataset version it ran against. Name one to run it. When a dataset is
+     * named with no version, the daemon freezes the cases as they are and records that
+     * version. Absent when the dataset had no case, or more cases than one version
+     * holds.
+     */
+    @SerialName("dataset_version") val datasetVersion: Int? = null,
     /** When it began. */
     @SerialName("started_at") val startedAt: Instant? = null,
     /** When it ended. */
     @SerialName("finished_at") val finishedAt: Instant? = null,
-    /** Aggregate score per scorer, with mean, standard deviation and count. */
+    /** The scorers it runs on every case. */
+    @SerialName("scorers") val scorers: List<String>? = null,
+    /** The settings those scorers run with. */
+    @SerialName("config") val config: ScorerConfig? = null,
+    /**
+     * What it has to reach. When present, scoring the experiment also decides its
+     * verdict.
+     */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null,
+    /**
+     * Whether it reached its pass marks. Written by the daemon, and ignored in a
+     * request.
+     */
+    @SerialName("verdict") val verdict: ExperimentVerdict? = null,
+    /**
+     * The workflow definition that answered the cases, for an experiment the daemon
+     * ran. Written by the daemon.
+     */
+    @SerialName("workflow") val workflow: ExperimentWorkflow? = null,
+    /** The mean of each scorer, keyed by scorer id. */
     @SerialName("summary") val summary: JsonElement? = null,
     /** The experiment this one is compared against. */
     @SerialName("baseline_id") val baselineId: String? = null,

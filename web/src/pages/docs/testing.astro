@@ -49,15 +49,9 @@ const experimentLangs = exampleLanguages('experiment')
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>Freezing a dataset</h2>
   <p>
-    A dataset grows as runs are captured into it. To compare two versions of
-    an agent on the same cases, freeze it first:
-    <code>POST /v1/api/datasets/{'{id}'}/versions</code> copies the current
-    cases into a numbered version that never changes, and freezing the same
-    cases again confirms that version rather than making a copy. Read a
-    version&rsquo;s cases with <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code>,
-    and list the versions with <code>GET /v1/api/datasets/{'{id}'}/versions</code>.
+    Cases can also be written by hand, imported from a file, edited and
+    frozen as a version. See <a href="/docs/datasets" class="link">Datasets</a>.
   </p>
 
   <h2>The run's own answer is not the expected answer</h2>
@@ -75,7 +69,7 @@ const experimentLangs = exampleLanguages('experiment')
 
   <h2>The built-in scorers</h2>
   <p>
-    mcpd ships twenty-two deterministic scorers: ordinary code that reads a stored
+    mcpd ships twenty-three deterministic scorers: ordinary code that reads a stored
     run and returns a number. They cost nothing, they never call a model, and
     they give the same answer twice, which is the property a regression test
     needs and a judge model does not have.

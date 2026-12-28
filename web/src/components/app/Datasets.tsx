@@ -9,8 +9,9 @@
  */
 
 import { useEffect, useState } from 'react'
-import type { Dataset, DatasetItem, DatasetVersion, Experiment, ExperimentComparison } from '@/generated/types'
-import { request } from '@/lib/api'
+import type { Dataset, Experiment, ExperimentComparison } from '@/generated/types'
+import { DatasetForm } from './datasets/DatasetForm'
+import { DatasetPanel } from './datasets/DatasetPanel'
 import { Disconnected } from './Explorer'
 import { useConnection } from './shell'
 import { Empty, Failure, fixed, message, more, Section, Toolbar, when } from './screen-kit'
@@ -21,7 +22,8 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
   const [datasets, setDatasets] = useState<Dataset[] | null>(null)
   const [experiments, setExperiments] = useState<Experiment[] | null>(null)
   const [open, setOpen] = useState<string | null>(null)
-  const [items, setItems] = useState<DatasetItem[] | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [tick, setTick] = useState(0)
   const [baseline, setBaseline] = useState('')
   const [candidate, setCandidate] = useState('')
   const [comparison, setComparison] = useState<ExperimentComparison | null>(null)
@@ -45,16 +47,7 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
         if ((e as Error).name !== 'AbortError') setError(message(e))
       })
     return () => ac.abort()
-  }, [conn.state, endpoint, project])
-
-  useEffect(() => {
-    if (!open) return
-    setItems(null)
-    more
-      .datasetItems(open, { endpoint })
-      .then(setItems)
-      .catch((e) => setError(message(e)))
-  }, [open, endpoint])
+  }, [conn.state, endpoint, project, tick])
 
   useEffect(() => {
     if (!baseline || !candidate || baseline === candidate) {
@@ -71,6 +64,7 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
     return <Disconnected conn={conn} endpoint={endpoint} onEndpoint={onEndpoint} onRetry={retry} />
   }
 
+  const selected = datasets?.find((d) => d.dataset_id === open)
   return (
     <div className="min-h-[calc(100vh-11rem)]">
       <Toolbar
@@ -84,11 +78,36 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
       <div className="mx-auto max-w-[86rem] px-4 py-6 sm:px-6">
         {error && <Failure title="Query failed" error={error} />}
 
-        <Section title="Datasets">
+        <Section
+          title="Datasets"
+          aside={
+            <button
+              type="button"
+              className="link text-[0.8125rem]"
+              aria-expanded={creating}
+              onClick={() => setCreating((c) => !c)}
+            >
+              new dataset
+            </button>
+          }
+        >
+          {creating && (
+            <div className="mb-4">
+              <DatasetForm
+                endpoint={endpoint}
+                project={project}
+                onSaved={(d) => {
+                  setCreating(false)
+                  setOpen(d.dataset_id)
+                  setTick((n) => n + 1)
+                }}
+              />
+            </div>
+          )}
           {datasets && datasets.length === 0 ? (
             <Empty>
-              No dataset in this project. Create one with <code>POST /v1/api/datasets</code>, then capture runs
-              into it from the run list.
+              No dataset in this project. Create one here, then add cases, import a file, or capture runs from the
+              run list.
             </Empty>
           ) : (
             <div className="panel overflow-x-auto">
@@ -125,43 +144,18 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
           )}
         </Section>
 
-        {open && (
-          <Section title="Cases" aside={<Versions endpoint={endpoint} datasetId={open} />}>
-            {items === null ? (
-              <Empty>Reading…</Empty>
-            ) : items.length === 0 ? (
-              <Empty>This dataset holds no case yet.</Empty>
-            ) : (
-              <div className="panel overflow-x-auto">
-                <table className="w-full text-left text-[0.8125rem]">
-                  <thead className="legend text-ink-3">
-                    <tr>
-                      <th className="px-3 py-2">Input</th>
-                      <th className="px-3 py-2">Expected</th>
-                      <th className="px-3 py-2">From run</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map((it) => (
-                      <tr key={it.item_id} className="border-t border-scribe align-top">
-                        <td className="data max-w-[32rem] px-3 py-1.5 break-words">{preview(it.input)}</td>
-                        <td className="data max-w-[32rem] px-3 py-1.5 break-words text-ink-2">
-                          {it.expected == null ? 'open-ended' : preview(it.expected)}
-                        </td>
-                        <td className="px-3 py-1.5">
-                          {it.source_trace_id && (
-                            <button type="button" className="link" onClick={() => onOpenTrace(it.source_trace_id!)}>
-                              open
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
+        {selected && (
+          <DatasetPanel
+            key={selected.dataset_id}
+            endpoint={endpoint}
+            dataset={selected}
+            onChanged={() => setTick((n) => n + 1)}
+            onDeleted={() => {
+              setOpen(null)
+              setTick((n) => n + 1)
+            }}
+            onOpenTrace={onOpenTrace}
+          />
         )}
 
         <Section title="Experiments">
@@ -283,42 +277,5 @@ function Comparison({ c }: { c: ExperimentComparison }) {
         </table>
       </div>
     </div>
-  )
-}
-
-function preview(v: unknown): string {
-  const s = typeof v === 'string' ? v : JSON.stringify(v)
-  return s.length > 300 ? `${s.slice(0, 300)}…` : s
-}
-
-/** A dataset's frozen versions, and the control that freezes the current cases. */
-function Versions({ endpoint, datasetId }: { endpoint: string; datasetId: string }) {
-  const [versions, setVersions] = useState<DatasetVersion[] | null>(null)
-  const [note, setNote] = useState<string | null>(null)
-  const path = `/v1/api/datasets/${encodeURIComponent(datasetId)}/versions`
-  useEffect(() => {
-    request<DatasetVersion[]>(path, { endpoint })
-      .then(setVersions)
-      .catch(() => setVersions([]))
-  }, [path, endpoint])
-  const freeze = () =>
-    request<DatasetVersion>(path, { endpoint }, {})
-      .then((v) => {
-        setNote(`Frozen as version ${v.version}, ${v.item_count} cases.`)
-        return request<DatasetVersion[]>(path, { endpoint }).then(setVersions)
-      })
-      .catch((e) => setNote(message(e)))
-  return (
-    <span className="flex flex-wrap items-baseline gap-3 text-[0.75rem] text-ink-3">
-      {versions && versions.length > 0 && (
-        <span className="data">
-          versions: {versions.map((v) => `v${v.version} (${v.item_count})`).join(', ')}
-        </span>
-      )}
-      {note && <span>{note}</span>}
-      <button type="button" className="link" onClick={freeze}>
-        freeze a version
-      </button>
-    </span>
   )
 }

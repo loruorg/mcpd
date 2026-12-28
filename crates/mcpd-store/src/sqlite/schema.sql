@@ -590,3 +590,22 @@ CREATE TABLE IF NOT EXISTS leases (
     expires_at INTEGER NOT NULL,
     progress   TEXT
 ) WITHOUT ROWID;
+
+-- Version 9: every change to a dataset case, with the case as it stood after
+-- it. `source_trace_id` repeats what the case names, so erasing a run finds
+-- each copy made from it without reading every body.
+CREATE TABLE IF NOT EXISTS dataset_item_changes (
+    change_id       TEXT    PRIMARY KEY,
+    dataset_id      TEXT    NOT NULL,
+    item_id         TEXT    NOT NULL,
+    change          TEXT    NOT NULL,
+    item            TEXT    NOT NULL,
+    source_trace_id TEXT,
+    changed_by      TEXT,
+    changed_at      INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS dataset_item_changes_item ON dataset_item_changes
+    (dataset_id, item_id, changed_at DESC);
+CREATE INDEX IF NOT EXISTS dataset_item_changes_trace ON dataset_item_changes (source_trace_id)
+    WHERE source_trace_id IS NOT NULL;
