@@ -40,6 +40,7 @@ use crate::accounts::{
 use crate::auth::authorize_session;
 use crate::error::{ApiError, ApiResult};
 use crate::orgs::member_of;
+use crate::outbound::{CustomerClient, Reach};
 use crate::query::{audited_as, Peer};
 use crate::state::AppState;
 use axum::extract::{Path, State};
@@ -53,7 +54,7 @@ use mcpd_core::{
 };
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 
@@ -154,56 +155,27 @@ fn sso_failed(why: impl Into<String>) -> ApiError {
     ApiError::BadParam { field: "code".to_owned(), message: why.into() }
 }
 
-/// Whether a URL may be fetched as an issuer. `https` only, and not an address
-/// on a private, loopback or link-local network, unless the configuration
-/// allows it: on a shared daemon an organisation admin chooses this URL, and
-/// the daemon must not become a way to reach its own internal network.
-async fn check_issuer(state: &AppState, issuer: &str, trusted: bool) -> ApiResult<()> {
-    let bad = |m: String| ApiError::BadParam { field: "issuer".to_owned(), message: m };
-    let parsed = url::Url::parse(issuer).map_err(|_| bad(format!("{issuer:?} is not a URL")))?;
-    let private_ok = trusted || state.config.account_settings.allow_private_issuers;
-    if parsed.scheme() != "https" && !(private_ok && parsed.scheme() == "http") {
-        return Err(bad("the issuer must be an https URL".to_owned()));
+/// The client for an organisation's provider.
+///
+/// An organisation admin chooses the issuer, and the issuer's own document
+/// then names the addresses of its keys and its token endpoint. All of them go
+/// through this client, so none can lead a shared daemon into its own network.
+/// A provider from the configuration file is the operator's choice, and may be
+/// private.
+fn idp(state: &AppState, trusted: bool) -> &'static CustomerClient {
+    static PUBLIC: OnceLock<CustomerClient> = OnceLock::new();
+    static ANY: OnceLock<CustomerClient> = OnceLock::new();
+    if trusted || state.config.account_settings.allow_private_issuers {
+        ANY.get_or_init(|| CustomerClient::with_reach(Reach::Anywhere))
+    } else {
+        PUBLIC.get_or_init(|| CustomerClient::with_reach(Reach::PublicOnly))
     }
-    let Some(host) = parsed.host_str() else {
-        return Err(bad("the issuer has no host".to_owned()));
-    };
-    if private_ok {
-        return Ok(());
-    }
-    let port = parsed.port_or_known_default().unwrap_or(443);
-    let addrs = tokio::net::lookup_host((host, port))
-        .await
-        .map_err(|_| bad(format!("the issuer host {host:?} does not resolve")))?;
-    for a in addrs {
-        let ip = a.ip();
-        let private = match ip {
-            std::net::IpAddr::V4(v) => {
-                v.is_private()
-                    || v.is_loopback()
-                    || v.is_link_local()
-                    || v.is_unspecified()
-                    || v.is_broadcast()
-                    || v.octets()[0] == 100 && (v.octets()[1] & 0xc0) == 64
-            }
-            std::net::IpAddr::V6(v) => {
-                v.is_loopback()
-                    || v.is_unspecified()
-                    || (v.segments()[0] & 0xfe00) == 0xfc00
-                    || (v.segments()[0] & 0xffc0) == 0xfe80
-                    || v.to_ipv4_mapped().is_some_and(|m| m.is_private() || m.is_loopback())
-            }
-        };
-        if private {
-            return Err(bad(format!("the issuer host {host:?} is on a private network")));
-        }
-    }
-    Ok(())
 }
 
 /// The provider's discovery document and keys, from the cache or the network.
 async fn provider(
     state: &AppState,
+    client: &CustomerClient,
     issuer: &str,
     fresh: bool,
 ) -> ApiResult<(Discovery, jsonwebtoken::jwk::JwkSet)> {
@@ -215,7 +187,7 @@ async fn provider(
     }
     let url = format!("{}/.well-known/openid-configuration", issuer.trim_end_matches('/'));
     let fetch = |u: String| async move {
-        let r = state.outbound.get(&u).send().await.map_err(crate::outbound_error)?;
+        let r = client.open(&u)?.get(&u).send().await.map_err(crate::outbound_error)?;
         if !r.status().is_success() {
             return Err(format!("answered {}", r.status()));
         }
@@ -387,7 +359,7 @@ pub(crate) async fn validate_settings(
             let i = req.issuer.as_deref().map(str::trim).filter(|i| !i.is_empty()).ok_or_else(
                 || bad("issuer", "an OpenID Connect provider needs its issuer URL".to_owned()),
             )?;
-            check_issuer(state, i, trusted).await?;
+            idp(state, trusted).check("issuer", i).await?;
             Some(i.trim_end_matches('/').to_owned())
         }
     };
@@ -442,7 +414,7 @@ pub(crate) async fn validate_settings(
     // log-in. Not for the configuration file: a provider that is down while
     // the daemon starts must not stop it starting.
     if let (Some(i), false) = (&issuer, trusted) {
-        provider_for(state, i, true).await?;
+        self::provider(state, idp(state, false), i, true).await?;
     }
     Ok(SsoSettings {
         org_id: org_id.to_owned(),
@@ -457,14 +429,6 @@ pub(crate) async fn validate_settings(
         config_managed: trusted,
         updated_at: 0,
     })
-}
-
-async fn provider_for(
-    state: &AppState,
-    issuer: &str,
-    fresh: bool,
-) -> ApiResult<(Discovery, jsonwebtoken::jwk::JwkSet)> {
-    provider(state, issuer, fresh).await
 }
 
 /// Store settings: domains checked against other organisations, and password
@@ -698,7 +662,7 @@ pub async fn sso_start(
         url::Url::parse(GITHUB_AUTHORIZE).map_err(|e| ApiError::Internal(e.to_string()))?
     } else {
         let issuer = settings.issuer.clone().unwrap_or_default();
-        let (d, _) = provider(&state, &issuer, false).await?;
+        let (d, _) = provider(&state, idp(&state, settings.config_managed), &issuer, false).await?;
         url::Url::parse(&d.authorization_endpoint)
             .map_err(|_| sso_failed("the issuer's authorization endpoint is not a URL"))?
     };
@@ -799,9 +763,11 @@ async fn identify(
         });
     }
     let issuer = s.issuer.clone().unwrap_or_default();
-    let (d, mut keys) = provider(state, &issuer, false).await?;
-    let r = state
-        .outbound
+    let client = idp(state, s.config_managed);
+    let (d, mut keys) = provider(state, client, &issuer, false).await?;
+    let r = client
+        .open(&d.token_endpoint)
+        .map_err(|e| sso_failed(format!("the provider's token endpoint cannot be used: {e}")))?
         .post(&d.token_endpoint)
         .basic_auth(
             url::form_urlencoded::byte_serialize(s.client_id.as_bytes()).collect::<String>(),
@@ -836,7 +802,7 @@ async fn identify(
     let kid = jsonwebtoken::decode_header(id_token).ok().and_then(|h| h.kid);
     if kid.as_deref().is_some_and(|k| keys.find(k).is_none()) {
         state.account_runtime.providers.forget(&issuer);
-        keys = provider(state, &issuer, true).await?.1;
+        keys = provider(state, client, &issuer, true).await?.1;
     }
     verify_id_token(id_token, &keys, &issuer, &s.client_id, &data.nonce, s.groups_claim.as_deref())
 }
