@@ -73,6 +73,7 @@ impl Harness {
                     input: Some(input),
                     correlation: None,
                     idempotency_key: None,
+                    ..Default::default()
                 },
                 t0(),
             )

@@ -751,6 +751,11 @@ func (c *Client) postJSON(ctx context.Context, path string, values url.Values, i
 // open for hold before it answers, so the request outlives the configured
 // timeout by that much.
 func (c *Client) postJSONHeld(ctx context.Context, path string, values url.Values, in any, out any, hold time.Duration) error {
+	return c.sendJSON(ctx, http.MethodPost, path, values, in, out, hold)
+}
+
+// sendJSON is every request with a JSON body, by method.
+func (c *Client) sendJSON(ctx context.Context, method, path string, values url.Values, in any, out any, hold time.Duration) error {
 	body := []byte("{}")
 	if in != nil {
 		encoded, err := json.Marshal(in)
@@ -759,7 +764,7 @@ func (c *Client) postJSONHeld(ctx context.Context, path string, values url.Value
 		}
 		body = encoded
 	}
-	raw, err := c.doRequest(ctx, http.MethodPost, path, values, body, "", hold)
+	raw, err := c.doRequest(ctx, method, path, values, body, "", hold)
 	if err != nil {
 		return err
 	}

@@ -677,6 +677,10 @@
         {
           "name": "wait",
           "doc": "A suspension the daemon resumes on an event or ends on a deadline. Never offered to a worker."
+        },
+        {
+          "name": "subworkflow",
+          "doc": "What a child run returned, kept as one row in a run that was started again from a later step. Never offered to a worker. A run that starts its own child has the child run in place of a row."
         }
       ]
     },
@@ -776,7 +780,7 @@
       "values": [
         {
           "name": "run_started",
-          "doc": "The run was created. Payload: `definition_id`, `definition_version`."
+          "doc": "The run was created. Payload: `definition_id`, `definition_version`, and `rerun_of` and `from_step` when it was started again from another run."
         },
         {
           "name": "run_cursor",
@@ -924,6 +928,87 @@
         {
           "name": "continue",
           "doc": "The wait ends and the run moves on to the next node."
+        }
+      ]
+    },
+    "ScheduleOverlap": {
+      "doc": "What a schedule does when a fire comes due while a run it started is still running. Default `skip`.",
+      "values": [
+        {
+          "name": "skip",
+          "doc": "Start nothing, and record the fire as `skipped`."
+        },
+        {
+          "name": "cancel_previous",
+          "doc": "Cancel the running runs, then start."
+        },
+        {
+          "name": "allow",
+          "doc": "Start beside them."
+        }
+      ]
+    },
+    "ScheduleMissed": {
+      "doc": "What the fires that passed while no daemon was running come to. A fire handled more than 60 seconds after its time was missed. Default `run_once`.",
+      "values": [
+        {
+          "name": "run_once",
+          "doc": "One catch-up run, for the latest of them."
+        },
+        {
+          "name": "skip",
+          "doc": "Nothing is started."
+        }
+      ]
+    },
+    "ScheduleState": {
+      "doc": "Where a schedule is.",
+      "values": [
+        {
+          "name": "active",
+          "doc": "It will fire again, at `next_fire_at`."
+        },
+        {
+          "name": "paused",
+          "doc": "It fires nothing until it is resumed."
+        },
+        {
+          "name": "finished",
+          "doc": "It has nothing left to fire: its `run_at` or its `end_at` passed."
+        }
+      ]
+    },
+    "FireTrigger": {
+      "doc": "What asked for a fire.",
+      "values": [
+        {
+          "name": "schedule",
+          "doc": "Its time came."
+        },
+        {
+          "name": "manual",
+          "doc": "Somebody asked for a run now."
+        }
+      ]
+    },
+    "FireOutcome": {
+      "doc": "What became of a fire.",
+      "values": [
+        {
+          "name": "started",
+          "doc": "It started the run in `run_id`."
+        },
+        {
+          "name": "skipped",
+          "doc": "A run of the schedule was still running and `overlap` is `skip`."
+        },
+        {
+          "name": "missed",
+          "doc": "No daemon was running at its time. The row stands for every fire from `fire_time` to `until` that started no run of its own."
+        },
+        {
+          "name": "failed",
+          "doc": "The run could not be started. `message` says why."
         }
       ]
     },
@@ -3277,6 +3362,11 @@
           "doc": "How many runs attributed to this person were left untouched because a run in their tree has not ended. Removing a live run would corrupt the workflow it is part of, so these are counted rather than skipped in silence, and `note` names the root runs. Cancel them, or let them end, then send the erasure again. Absent when this daemon does not serve runs."
         },
         {
+          "name": "schedules_erased",
+          "type": "u32?",
+          "doc": "How many schedules were deleted because the `user_id` in their correlation is this person. Their input is data about the person. Not part of `deleted`. Absent when this daemon does not serve runs."
+        },
+        {
           "name": "aspect_notes_erased",
           "type": "u32?",
           "doc": "How many aspect notes were removed, matched by the run they describe and by the person stamped on them. Not part of `deleted`. Absent only from a store that holds no notes."
@@ -3503,6 +3593,246 @@
         }
       ]
     },
+    "ScheduleDocument": {
+      "doc": "A schedule as you store it: which definition to run, and when. Exactly one of `cron` and `run_at` is given.",
+      "fields": [
+        {
+          "name": "definition_id",
+          "type": "string",
+          "doc": "Which definition each fire runs."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Which version. Absent runs the highest stored version at each fire."
+        },
+        {
+          "name": "input",
+          "type": "json?",
+          "doc": "The input of each run. A template that can read `${fire_time}`, the time the fire was for, and `${schedule_id}`. Checked against the definition's `input_schema` when it is stored and again at each fire."
+        },
+        {
+          "name": "correlation",
+          "type": "Correlation?",
+          "doc": "Context for each run, as on a started one. `project` and `run_id` inside it are ignored."
+        },
+        {
+          "name": "cron",
+          "type": "string?",
+          "doc": "Five fields: minute, hour, day of month, month and day of week, with lists, ranges, steps and month and day names. Or one of `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly`. When both day fields are restricted, a day that matches either one matches."
+        },
+        {
+          "name": "timezone",
+          "type": "string?",
+          "doc": "The IANA name of the timezone `cron` is read in, such as `Europe/Rome`. Default `UTC`. A local time the clock skips fires when the clock lands, and one it repeats fires once, unless the hour field is `*`."
+        },
+        {
+          "name": "run_at",
+          "type": "timestamp?",
+          "doc": "Fire once, at this instant. It has to be in the future when the schedule is new."
+        },
+        {
+          "name": "end_at",
+          "type": "timestamp?",
+          "doc": "No fire is later than this."
+        },
+        {
+          "name": "overlap",
+          "type": "ScheduleOverlap?",
+          "doc": "What a fire does while a run of this schedule is still running. Default `skip`."
+        },
+        {
+          "name": "missed",
+          "type": "ScheduleMissed?",
+          "doc": "What the fires that passed while no daemon was running come to. Default `run_once`."
+        }
+      ]
+    },
+    "ScheduleFire": {
+      "doc": "One row of a schedule's history. Kept for 90 days, or for the project's retention window when that is shorter.",
+      "fields": [
+        {
+          "name": "fire_id",
+          "type": "string",
+          "doc": "Its identifier."
+        },
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "Which schedule."
+        },
+        {
+          "name": "fire_time",
+          "type": "timestamp",
+          "doc": "The time it was for."
+        },
+        {
+          "name": "until",
+          "type": "timestamp?",
+          "doc": "On a `missed` row, the last of the fire times it stands for."
+        },
+        {
+          "name": "trigger",
+          "type": "FireTrigger",
+          "doc": "What asked for it."
+        },
+        {
+          "name": "outcome",
+          "type": "FireOutcome",
+          "doc": "What became of it."
+        },
+        {
+          "name": "run_id",
+          "type": "string?",
+          "doc": "The run it started."
+        },
+        {
+          "name": "message",
+          "type": "string?",
+          "doc": "Why it started none."
+        },
+        {
+          "name": "at",
+          "type": "timestamp",
+          "doc": "When the daemon handled it."
+        }
+      ]
+    },
+    "Schedule": {
+      "doc": "A stored schedule and where it is. Each fire is claimed in the transaction that starts its run, so one fire is one run however many daemons share the store.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "Which project owns it."
+        },
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "Its name, unique within the project."
+        },
+        {
+          "name": "definition_id",
+          "type": "string",
+          "doc": "Which definition each fire runs."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Which version, when it is pinned."
+        },
+        {
+          "name": "input",
+          "type": "json?",
+          "doc": "The input of each run, as stored."
+        },
+        {
+          "name": "correlation",
+          "type": "Correlation?",
+          "doc": "Context for each run."
+        },
+        {
+          "name": "cron",
+          "type": "string?",
+          "doc": "The cron expression, on a schedule that repeats."
+        },
+        {
+          "name": "timezone",
+          "type": "string?",
+          "doc": "The timezone `cron` is read in."
+        },
+        {
+          "name": "run_at",
+          "type": "timestamp?",
+          "doc": "The one instant, on a schedule that fires once."
+        },
+        {
+          "name": "end_at",
+          "type": "timestamp?",
+          "doc": "The last instant it may fire at."
+        },
+        {
+          "name": "overlap",
+          "type": "ScheduleOverlap",
+          "doc": "What a fire does while a run of this schedule is still running."
+        },
+        {
+          "name": "missed",
+          "type": "ScheduleMissed",
+          "doc": "What an outage comes to."
+        },
+        {
+          "name": "state",
+          "type": "ScheduleState",
+          "doc": "Where it is."
+        },
+        {
+          "name": "next_fire_at",
+          "type": "timestamp?",
+          "doc": "When it fires next. Absent when it is paused or finished."
+        },
+        {
+          "name": "upcoming",
+          "type": "timestamp[]",
+          "doc": "The next five fire times, the first of them `next_fire_at`."
+        },
+        {
+          "name": "last_fire",
+          "type": "ScheduleFire?",
+          "doc": "The latest row of its history."
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp",
+          "doc": "When it was first stored."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp",
+          "doc": "When it was last changed."
+        }
+      ]
+    },
+    "ScheduleListResponse": {
+      "doc": "A page of schedules.",
+      "fields": [
+        {
+          "name": "schedules",
+          "type": "Schedule[]",
+          "doc": "The schedules, by id."
+        },
+        {
+          "name": "page",
+          "type": "Page",
+          "doc": "The cursor for the next page."
+        }
+      ]
+    },
+    "ScheduleFireListResponse": {
+      "doc": "A page of a schedule's history.",
+      "fields": [
+        {
+          "name": "fires",
+          "type": "ScheduleFire[]",
+          "doc": "The rows, newest first."
+        },
+        {
+          "name": "page",
+          "type": "Page",
+          "doc": "The cursor for the next page."
+        }
+      ]
+    },
+    "RunScheduleRequest": {
+      "doc": "A request to run a schedule now.",
+      "fields": [
+        {
+          "name": "idempotency_key",
+          "type": "string?",
+          "doc": "Makes the call idempotent per project for 24 hours, as on a started run."
+        }
+      ]
+    },
     "RunEventPage": {
       "doc": "A page of a run's event log.",
       "fields": [
@@ -3640,6 +3970,56 @@
           "name": "idempotency_key",
           "type": "string?",
           "doc": "Makes the start idempotent per project for 24 hours: a repost returns the same run and starts nothing, and two simultaneous posts of one key produce one run."
+        }
+      ]
+    },
+    "RerunRequest": {
+      "doc": "A request to start a new run from one that has ended. An empty body starts the same run again.",
+      "fields": [
+        {
+          "name": "from_step",
+          "type": "string?",
+          "doc": "The id of a top-level step to start at. Everything before it is copied from the ended run and does not run again. Absent starts at the first step and copies nothing."
+        },
+        {
+          "name": "input",
+          "type": "json?",
+          "doc": "The new run's input, checked against the `input_schema`. Absent keeps the ended run's."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Which version of the definition. Absent keeps the ended run's. With `from_step`, every step before it must be the same in both versions."
+        },
+        {
+          "name": "repeat_at_most_once",
+          "type": "bool?",
+          "doc": "Say `true` to run again an `at_most_once` step that already started. Absent refuses with a 409 that lists the steps."
+        },
+        {
+          "name": "idempotency_key",
+          "type": "string?",
+          "doc": "As on a start: a repost within 24 hours returns the same run and starts nothing."
+        }
+      ]
+    },
+    "WouldRepeat": {
+      "doc": "The body of a 409 from a rerun. An `at_most_once` step that already started would run again.",
+      "fields": [
+        {
+          "name": "error",
+          "type": "string",
+          "doc": "Always `would_repeat`."
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "doc": "The reason, in words."
+        },
+        {
+          "name": "steps",
+          "type": "string[]",
+          "doc": "The steps that would run again. A step of a child run is written after the step that started the child: `billing > charge`."
         }
       ]
     },
@@ -9209,6 +9589,21 @@
           "doc": "The key the start request carried, when it carried one. A repost of it within 24 hours returns this run."
         },
         {
+          "name": "schedule_id",
+          "type": "string?",
+          "doc": "The schedule that started it, when one did."
+        },
+        {
+          "name": "rerun_of",
+          "type": "string?",
+          "doc": "The ended run this one was started again from, when it was."
+        },
+        {
+          "name": "rerun_from",
+          "type": "string?",
+          "doc": "The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`."
+        },
+        {
           "name": "root_run_id",
           "type": "string",
           "doc": "The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root."
@@ -9293,6 +9688,11 @@
           "doc": "What the worker returned on `complete`, or the event payload on a resumed wait."
         },
         {
+          "name": "state",
+          "type": "json?",
+          "doc": "The object the worker sent as `state` on `complete`, merged into the run's own."
+        },
+        {
           "name": "error",
           "type": "StepError?",
           "doc": "Why it failed, when it did."
@@ -9351,6 +9751,11 @@
           "name": "created_at",
           "type": "timestamp",
           "doc": "When the row was written."
+        },
+        {
+          "name": "copied_from",
+          "type": "string?",
+          "doc": "The run this row was copied from, when its run was started again from a later step. The body did not run here."
         }
       ],
       "primaryKey": [
@@ -13071,6 +13476,11 @@
           "doc": "Only runs of this definition."
         },
         {
+          "name": "rerun_of",
+          "type": "string?",
+          "doc": "Only runs started again from this run."
+        },
+        {
           "name": "limit",
           "type": "u32?",
           "doc": "Page size, 1 to 500.",
@@ -13131,6 +13541,40 @@
       "responses": {
         "404": {
           "doc": "No run with that id in a project the key reaches."
+        }
+      },
+      "auth": "execute"
+    },
+    {
+      "id": "rerun_run",
+      "tag": "Runs",
+      "method": "POST",
+      "path": "/v1/api/runs/{run_id}/rerun",
+      "summary": "Run a run again",
+      "doc": "Starts a new run from one that has ended, from its first step or from a later one. The ended run does not change. The new run has its own trace, starts its ceilings from zero, keeps the correlation, and names its source in `rerun_of`. With `from_step`, the attempts and outputs of every step before it are copied, so later steps read them as before. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "run_id",
+          "type": "string",
+          "doc": "The run to start again. It must have ended."
+        }
+      ],
+      "request": {
+        "type": "RerunRequest"
+      },
+      "response": {
+        "type": "Run"
+      },
+      "responses": {
+        "400": {
+          "doc": "The run is still going, it never reached `from_step`, `from_step` is inside another step, a step before it differs between the two versions, or the input does not satisfy the `input_schema`. The message says which."
+        },
+        "404": {
+          "doc": "No run with that id in a project the key reaches, or no such version."
+        },
+        "409": {
+          "type": "WouldRepeat",
+          "doc": "An `at_most_once` step that already started would run again. Nothing was started. Send `repeat_at_most_once` to run it all the same."
         }
       },
       "auth": "execute"
@@ -13294,6 +13738,281 @@
           "doc": "Runs are waiting on the key and none of them accepts the payload, by the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent."
         }
       }
+    },
+    {
+      "id": "put_schedule",
+      "tag": "Schedules",
+      "method": "PUT",
+      "path": "/v1/api/schedules/{schedule_id}",
+      "summary": "Store a schedule",
+      "doc": "Creates a schedule or replaces it whole, so a deploy can store the same document every time. Replacing keeps a paused schedule paused. Timing that did not change keeps the fire it was waiting for, so a deploy after an outage does not step over a missed fire and does not run a one-time schedule twice.",
+      "params": [
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "ScheduleDocument"
+      },
+      "response": {
+        "type": "Schedule"
+      },
+      "responses": {
+        "400": {
+          "doc": "The timing cannot be read or never fires, or the input does not satisfy the definition's `input_schema`. The message names the field."
+        },
+        "404": {
+          "doc": "No definition with that id, or none at the named version."
+        }
+      },
+      "auth": "execute"
+    },
+    {
+      "id": "list_schedules",
+      "tag": "Schedules",
+      "method": "GET",
+      "path": "/v1/api/schedules",
+      "summary": "List schedules",
+      "doc": "The schedules of the project, by id, each with its next five fire times and the latest row of its history.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        },
+        {
+          "name": "definition_id",
+          "type": "string?",
+          "doc": "Only schedules of this definition."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 500.",
+          "default": 50
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "Opaque cursor from a previous page."
+        }
+      ],
+      "response": {
+        "type": "ScheduleListResponse"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "get_schedule",
+      "tag": "Schedules",
+      "method": "GET",
+      "path": "/v1/api/schedules/{schedule_id}",
+      "summary": "Get one schedule",
+      "doc": "One schedule and where it is.",
+      "params": [
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Schedule"
+      },
+      "responses": {
+        "404": {
+          "doc": "No schedule with that id in the project."
+        }
+      },
+      "auth": "read"
+    },
+    {
+      "id": "delete_schedule",
+      "tag": "Schedules",
+      "method": "DELETE",
+      "path": "/v1/api/schedules/{schedule_id}",
+      "summary": "Delete a schedule",
+      "doc": "Deletes a schedule and its history. The runs it started stay.",
+      "params": [
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No schedule with that id in the project."
+        }
+      },
+      "auth": "execute"
+    },
+    {
+      "id": "pause_schedule",
+      "tag": "Schedules",
+      "method": "POST",
+      "path": "/v1/api/schedules/{schedule_id}/pause",
+      "summary": "Pause a schedule",
+      "doc": "Stops the fires until the schedule is resumed. Pausing a paused schedule changes nothing.",
+      "params": [
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Schedule"
+      },
+      "responses": {
+        "404": {
+          "doc": "No schedule with that id in the project."
+        }
+      },
+      "auth": "execute"
+    },
+    {
+      "id": "resume_schedule",
+      "tag": "Schedules",
+      "method": "POST",
+      "path": "/v1/api/schedules/{schedule_id}/resume",
+      "summary": "Resume a schedule",
+      "doc": "Starts the fires again, from the first one after this moment. Times that passed while the schedule was paused are not missed fires and start nothing.",
+      "params": [
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Schedule"
+      },
+      "responses": {
+        "400": {
+          "doc": "Its `run_at` passed while it was paused."
+        },
+        "404": {
+          "doc": "No schedule with that id in the project."
+        }
+      },
+      "auth": "execute"
+    },
+    {
+      "id": "run_schedule",
+      "tag": "Schedules",
+      "method": "POST",
+      "path": "/v1/api/schedules/{schedule_id}/run",
+      "summary": "Run a schedule now",
+      "doc": "Starts one run at once with the schedule's definition, input and correlation, whatever `overlap` says and also while it is paused. Recorded in the history with the trigger `manual`. The next fire does not move.",
+      "params": [
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "RunScheduleRequest"
+      },
+      "response": {
+        "type": "Run"
+      },
+      "responses": {
+        "404": {
+          "doc": "No schedule with that id in the project."
+        }
+      },
+      "auth": "execute"
+    },
+    {
+      "id": "list_schedule_fires",
+      "tag": "Schedules",
+      "method": "GET",
+      "path": "/v1/api/schedules/{schedule_id}/fires",
+      "summary": "List a schedule's fires",
+      "doc": "The history of a schedule, newest first: every fire that started a run, was skipped, was missed or failed.",
+      "params": [
+        {
+          "name": "schedule_id",
+          "type": "string",
+          "doc": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 500.",
+          "default": 50
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "Opaque cursor from a previous page."
+        }
+      ],
+      "response": {
+        "type": "ScheduleFireListResponse"
+      },
+      "responses": {
+        "404": {
+          "doc": "No schedule with that id in the project."
+        }
+      },
+      "auth": "read"
     },
     {
       "id": "register_worker",

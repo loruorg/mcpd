@@ -130,6 +130,7 @@ live piece of real UI:
 | `Waterfall` | The failing `mcpd demo` run, replayed bar by bar from real timings. |
 | `DurableRun` | A worker dies mid-step; the lease expires; another worker finishes it; a wait holds with no process alive. |
 | `MonitorChart` | A monitor fires on a threshold, stays firing through silence, resolves on a real reading. The latch is computed by the daemon's rule. |
+| `ScheduleOutage` | An hourly schedule runs through an outage under both `missed` rules. The lanes are worked out by the daemon's rule. |
 | `SignalFlow` | Six signals land on one run's timeline, keyed by one trace id. |
 | `PipelineDiagram` | A payload rides the ingest pipeline; its credential is redacted before storage, then it is priced and stored. |
 | `SamplingGate` | Trace ids hash to a number; every service makes the same keep or drop decision. |

@@ -459,12 +459,14 @@
         "enum": [
           "task",
           "agent",
-          "wait"
+          "wait",
+          "subworkflow"
         ],
         "x-enumDescriptions": {
           "task": "Claimable work. The worker runs whatever code it registered under this step id.",
           "agent": "Claimable work whose body is the worker's own agent loop. Identical on the wire to `task`; the kind is recorded so the trace and the interface can tell an agent turn from a plain step.",
-          "wait": "A suspension the daemon resumes on an event or ends on a deadline. Never offered to a worker."
+          "wait": "A suspension the daemon resumes on an event or ends on a deadline. Never offered to a worker.",
+          "subworkflow": "What a child run returned, kept as one row in a run that was started again from a later step. Never offered to a worker. A run that starts its own child has the child run in place of a row."
         }
       },
       "ConstructKind": {
@@ -545,7 +547,7 @@
           "run_ended"
         ],
         "x-enumDescriptions": {
-          "run_started": "The run was created. Payload: `definition_id`, `definition_version`.",
+          "run_started": "The run was created. Payload: `definition_id`, `definition_version`, and `rerun_of` and `from_step` when it was started again from another run.",
           "run_cursor": "The cursor moved. Payload: `index`, `construct`, and `step_key` when the construct has one.",
           "step_leased": "A worker claimed an attempt. Payload: `step_key`, `attempt`, `worker_id`.",
           "step_started": "A worker posted `started`. Payload: `step_key`, `attempt`.",
@@ -649,6 +651,74 @@
         "x-enumDescriptions": {
           "fail": "The node fails. Its `on_error` decides what the run does next.",
           "continue": "The wait ends and the run moves on to the next node."
+        }
+      },
+      "ScheduleOverlap": {
+        "type": "string",
+        "description": "What a schedule does when a fire comes due while a run it started is still running. Default `skip`.",
+        "enum": [
+          "skip",
+          "cancel_previous",
+          "allow"
+        ],
+        "x-enumDescriptions": {
+          "skip": "Start nothing, and record the fire as `skipped`.",
+          "cancel_previous": "Cancel the running runs, then start.",
+          "allow": "Start beside them."
+        }
+      },
+      "ScheduleMissed": {
+        "type": "string",
+        "description": "What the fires that passed while no daemon was running come to. A fire handled more than 60 seconds after its time was missed. Default `run_once`.",
+        "enum": [
+          "run_once",
+          "skip"
+        ],
+        "x-enumDescriptions": {
+          "run_once": "One catch-up run, for the latest of them.",
+          "skip": "Nothing is started."
+        }
+      },
+      "ScheduleState": {
+        "type": "string",
+        "description": "Where a schedule is.",
+        "enum": [
+          "active",
+          "paused",
+          "finished"
+        ],
+        "x-enumDescriptions": {
+          "active": "It will fire again, at `next_fire_at`.",
+          "paused": "It fires nothing until it is resumed.",
+          "finished": "It has nothing left to fire: its `run_at` or its `end_at` passed."
+        }
+      },
+      "FireTrigger": {
+        "type": "string",
+        "description": "What asked for a fire.",
+        "enum": [
+          "schedule",
+          "manual"
+        ],
+        "x-enumDescriptions": {
+          "schedule": "Its time came.",
+          "manual": "Somebody asked for a run now."
+        }
+      },
+      "FireOutcome": {
+        "type": "string",
+        "description": "What became of a fire.",
+        "enum": [
+          "started",
+          "skipped",
+          "missed",
+          "failed"
+        ],
+        "x-enumDescriptions": {
+          "started": "It started the run in `run_id`.",
+          "skipped": "A run of the schedule was still running and `overlap` is `skip`.",
+          "missed": "No daemon was running at its time. The row stands for every fire from `fire_time` to `until` that started no run of its own.",
+          "failed": "The run could not be started. `message` says why."
         }
       },
       "ValueKind": {
@@ -3145,6 +3215,12 @@
             "minimum": 0,
             "description": "How many runs attributed to this person were left untouched because a run in their tree has not ended. Removing a live run would corrupt the workflow it is part of, so these are counted rather than skipped in silence, and `note` names the root runs. Cancel them, or let them end, then send the erasure again. Absent when this daemon does not serve runs."
           },
+          "schedules_erased": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many schedules were deleted because the `user_id` in their correlation is this person. Their input is data about the person. Not part of `deleted`. Absent when this daemon does not serve runs."
+          },
           "aspect_notes_erased": {
             "type": "integer",
             "format": "int32",
@@ -3426,6 +3502,262 @@
           "page"
         ]
       },
+      "ScheduleDocument": {
+        "type": "object",
+        "description": "A schedule as you store it: which definition to run, and when. Exactly one of `cron` and `run_at` is given.",
+        "properties": {
+          "definition_id": {
+            "type": "string",
+            "description": "Which definition each fire runs."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Which version. Absent runs the highest stored version at each fire."
+          },
+          "input": {
+            "description": "The input of each run. A template that can read `${fire_time}`, the time the fire was for, and `${schedule_id}`. Checked against the definition's `input_schema` when it is stored and again at each fire."
+          },
+          "correlation": {
+            "$ref": "#/components/schemas/Correlation",
+            "description": "Context for each run, as on a started one. `project` and `run_id` inside it are ignored."
+          },
+          "cron": {
+            "type": "string",
+            "description": "Five fields: minute, hour, day of month, month and day of week, with lists, ranges, steps and month and day names. Or one of `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly`. When both day fields are restricted, a day that matches either one matches."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The IANA name of the timezone `cron` is read in, such as `Europe/Rome`. Default `UTC`. A local time the clock skips fires when the clock lands, and one it repeats fires once, unless the hour field is `*`."
+          },
+          "run_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Fire once, at this instant. It has to be in the future when the schedule is new."
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "No fire is later than this."
+          },
+          "overlap": {
+            "$ref": "#/components/schemas/ScheduleOverlap",
+            "description": "What a fire does while a run of this schedule is still running. Default `skip`."
+          },
+          "missed": {
+            "$ref": "#/components/schemas/ScheduleMissed",
+            "description": "What the fires that passed while no daemon was running come to. Default `run_once`."
+          }
+        },
+        "required": [
+          "definition_id"
+        ]
+      },
+      "ScheduleFire": {
+        "type": "object",
+        "description": "One row of a schedule's history. Kept for 90 days, or for the project's retention window when that is shorter.",
+        "properties": {
+          "fire_id": {
+            "type": "string",
+            "description": "Its identifier."
+          },
+          "schedule_id": {
+            "type": "string",
+            "description": "Which schedule."
+          },
+          "fire_time": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The time it was for."
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "On a `missed` row, the last of the fire times it stands for."
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/FireTrigger",
+            "description": "What asked for it."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/FireOutcome",
+            "description": "What became of it."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "The run it started."
+          },
+          "message": {
+            "type": "string",
+            "description": "Why it started none."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the daemon handled it."
+          }
+        },
+        "required": [
+          "fire_id",
+          "schedule_id",
+          "fire_time",
+          "trigger",
+          "outcome",
+          "at"
+        ]
+      },
+      "Schedule": {
+        "type": "object",
+        "description": "A stored schedule and where it is. Each fire is claimed in the transaction that starts its run, so one fire is one run however many daemons share the store.",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Which project owns it."
+          },
+          "schedule_id": {
+            "type": "string",
+            "description": "Its name, unique within the project."
+          },
+          "definition_id": {
+            "type": "string",
+            "description": "Which definition each fire runs."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Which version, when it is pinned."
+          },
+          "input": {
+            "description": "The input of each run, as stored."
+          },
+          "correlation": {
+            "$ref": "#/components/schemas/Correlation",
+            "description": "Context for each run."
+          },
+          "cron": {
+            "type": "string",
+            "description": "The cron expression, on a schedule that repeats."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "The timezone `cron` is read in."
+          },
+          "run_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The one instant, on a schedule that fires once."
+          },
+          "end_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The last instant it may fire at."
+          },
+          "overlap": {
+            "$ref": "#/components/schemas/ScheduleOverlap",
+            "description": "What a fire does while a run of this schedule is still running."
+          },
+          "missed": {
+            "$ref": "#/components/schemas/ScheduleMissed",
+            "description": "What an outage comes to."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ScheduleState",
+            "description": "Where it is."
+          },
+          "next_fire_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it fires next. Absent when it is paused or finished."
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "The next five fire times, the first of them `next_fire_at`."
+          },
+          "last_fire": {
+            "$ref": "#/components/schemas/ScheduleFire",
+            "description": "The latest row of its history."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was first stored."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last changed."
+          }
+        },
+        "required": [
+          "project",
+          "schedule_id",
+          "definition_id",
+          "overlap",
+          "missed",
+          "state",
+          "upcoming",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "ScheduleListResponse": {
+        "type": "object",
+        "description": "A page of schedules.",
+        "properties": {
+          "schedules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Schedule"
+            },
+            "description": "The schedules, by id."
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page",
+            "description": "The cursor for the next page."
+          }
+        },
+        "required": [
+          "schedules",
+          "page"
+        ]
+      },
+      "ScheduleFireListResponse": {
+        "type": "object",
+        "description": "A page of a schedule's history.",
+        "properties": {
+          "fires": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleFire"
+            },
+            "description": "The rows, newest first."
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page",
+            "description": "The cursor for the next page."
+          }
+        },
+        "required": [
+          "fires",
+          "page"
+        ]
+      },
+      "RunScheduleRequest": {
+        "type": "object",
+        "description": "A request to run a schedule now.",
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "description": "Makes the call idempotent per project for 24 hours, as on a started run."
+          }
+        }
+      },
       "RunEventPage": {
         "type": "object",
         "description": "A page of a run's event log.",
@@ -3581,6 +3913,59 @@
         },
         "required": [
           "definition_id"
+        ]
+      },
+      "RerunRequest": {
+        "type": "object",
+        "description": "A request to start a new run from one that has ended. An empty body starts the same run again.",
+        "properties": {
+          "from_step": {
+            "type": "string",
+            "description": "The id of a top-level step to start at. Everything before it is copied from the ended run and does not run again. Absent starts at the first step and copies nothing."
+          },
+          "input": {
+            "description": "The new run's input, checked against the `input_schema`. Absent keeps the ended run's."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Which version of the definition. Absent keeps the ended run's. With `from_step`, every step before it must be the same in both versions."
+          },
+          "repeat_at_most_once": {
+            "type": "boolean",
+            "description": "Say `true` to run again an `at_most_once` step that already started. Absent refuses with a 409 that lists the steps."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "As on a start: a repost within 24 hours returns the same run and starts nothing."
+          }
+        }
+      },
+      "WouldRepeat": {
+        "type": "object",
+        "description": "The body of a 409 from a rerun. An `at_most_once` step that already started would run again.",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Always `would_repeat`."
+          },
+          "message": {
+            "type": "string",
+            "description": "The reason, in words."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The steps that would run again. A step of a child run is written after the step that started the child: `billing > charge`."
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "steps"
         ]
       },
       "ClaimRequest": {
@@ -9614,6 +9999,18 @@
             "type": "string",
             "description": "The key the start request carried, when it carried one. A repost of it within 24 hours returns this run."
           },
+          "schedule_id": {
+            "type": "string",
+            "description": "The schedule that started it, when one did."
+          },
+          "rerun_of": {
+            "type": "string",
+            "description": "The ended run this one was started again from, when it was."
+          },
+          "rerun_from": {
+            "type": "string",
+            "description": "The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`."
+          },
           "root_run_id": {
             "type": "string",
             "description": "The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root."
@@ -9702,6 +10099,9 @@
           "output": {
             "description": "What the worker returned on `complete`, or the event payload on a resumed wait."
           },
+          "state": {
+            "description": "The object the worker sent as `state` on `complete`, merged into the run's own."
+          },
           "error": {
             "$ref": "#/components/schemas/StepError",
             "description": "Why it failed, when it did."
@@ -9758,6 +10158,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the row was written."
+          },
+          "copied_from": {
+            "type": "string",
+            "description": "The run this row was copied from, when its run was started again from a later step. The body did not run here."
           }
         },
         "required": [
@@ -17062,6 +17466,15 @@
             }
           },
           {
+            "name": "rerun_of",
+            "in": "query",
+            "required": false,
+            "description": "Only runs started again from this run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -17199,6 +17612,76 @@
           },
           "404": {
             "description": "No run with that id in a project the key reaches."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/runs/{run_id}/rerun": {
+      "post": {
+        "operationId": "rerun_run",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Run a run again",
+        "description": "Starts a new run from one that has ended, from its first step or from a later one. The ended run does not change. The new run has its own trace, starts its ceilings from zero, keeps the correlation, and names its source in `rerun_of`. With `from_step`, the attempts and outputs of every step before it are copied, so later steps read them as before. Recorded in the audit log.",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "description": "The run to start again. It must have ended.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RerunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The run is still going, it never reached `from_step`, `from_step` is inside another step, a step before it differs between the two versions, or the input does not satisfy the `input_schema`. The message says which."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No run with that id in a project the key reaches, or no such version."
+          },
+          "409": {
+            "description": "An `at_most_once` step that already started would run again. Nothing was started. Send `repeat_at_most_once` to run it all the same.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WouldRepeat"
+                }
+              }
+            }
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."
@@ -17526,6 +18009,533 @@
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/schedules/{schedule_id}": {
+      "put": {
+        "operationId": "put_schedule",
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Store a schedule",
+        "description": "Creates a schedule or replaces it whole, so a deploy can store the same document every time. Replacing keeps a paused schedule paused. Timing that did not change keeps the fire it was waiting for, so a deploy after an outage does not step over a missed fire and does not run a one-time schedule twice.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "description": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleDocument"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The timing cannot be read or never fires, or the input does not satisfy the definition's `input_schema`. The message names the field."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No definition with that id, or none at the named version."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "get_schedule",
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Get one schedule",
+        "description": "One schedule and where it is.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "description": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No schedule with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_schedule",
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Delete a schedule",
+        "description": "Deletes a schedule and its history. The runs it started stay.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "description": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No schedule with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/schedules": {
+      "get": {
+        "operationId": "list_schedules",
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "List schedules",
+        "description": "The schedules of the project, by id, each with its next five fire times and the latest row of its history.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "definition_id",
+            "in": "query",
+            "required": false,
+            "description": "Only schedules of this definition.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 500.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from a previous page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/schedules/{schedule_id}/pause": {
+      "post": {
+        "operationId": "pause_schedule",
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Pause a schedule",
+        "description": "Stops the fires until the schedule is resumed. Pausing a paused schedule changes nothing.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "description": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No schedule with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/schedules/{schedule_id}/resume": {
+      "post": {
+        "operationId": "resume_schedule",
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Resume a schedule",
+        "description": "Starts the fires again, from the first one after this moment. Times that passed while the schedule was paused are not missed fires and start nothing.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "description": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Its `run_at` passed while it was paused."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No schedule with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/schedules/{schedule_id}/run": {
+      "post": {
+        "operationId": "run_schedule",
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Run a schedule now",
+        "description": "Starts one run at once with the schedule's definition, input and correlation, whatever `overlap` says and also while it is paused. Recorded in the history with the trigger `manual`. The next fire does not move.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "description": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunScheduleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No schedule with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/schedules/{schedule_id}/fires": {
+      "get": {
+        "operationId": "list_schedule_fires",
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "List a schedule's fires",
+        "description": "The history of a schedule, newest first: every fire that started a run, was skipped, was missed or failed.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "description": "The schedule. 1 to 128 letters, digits, `_`, `-` and `.`, starting with a letter or a digit.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 500.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from a previous page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleFireListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No schedule with that id in the project."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

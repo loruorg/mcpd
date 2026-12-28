@@ -210,18 +210,10 @@ func (c *Client) SetPromptLabel(ctx context.Context, name, label string, version
 	if version == 0 {
 		return nil, errors.New("mcpd: SetPromptLabel needs a version; versions start at 1")
 	}
-	body, err := json.Marshal(PromptLabelRequest{Version: version})
-	if err != nil {
-		return nil, fmt.Errorf("mcpd: request could not be encoded: %w", err)
-	}
 	path := "/v1/api/prompts/" + url.PathEscape(name) + "/labels/" + url.PathEscape(label)
-	raw, err := c.doRequest(ctx, http.MethodPut, path, c.projectValues(""), body, "", 0)
-	if err != nil {
-		return nil, err
-	}
 	out := &Prompt{}
-	if err := json.Unmarshal(raw, out); err != nil {
-		return nil, decodeError(err)
+	if err := c.sendJSON(ctx, http.MethodPut, path, c.projectValues(""), PromptLabelRequest{Version: version}, out, 0); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

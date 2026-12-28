@@ -181,6 +181,8 @@ export class DaemonError extends Error {
       message?: string
       field?: string
       capability?: string
+      /** The steps a refused rerun would run a second time. */
+      steps?: string[]
     },
   ) {
     super(body.message ?? `mcpd returned ${status}`)

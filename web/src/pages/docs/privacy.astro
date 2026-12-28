@@ -348,6 +348,11 @@ import TerminalCast from '@/components/TerminalCast.astro'
       named in <code>note</code>, so you can cancel it, or let it end, and send
       the request again.
     </li>
+    <li>
+      Every schedule whose correlation carries the <code>user_id</code>, with
+      its history, because its input is data about the person and it would start
+      more runs for them.
+    </li>
   </ul>
   <p>
     The run store is erased first. A run's spans wait in its outbox until they
@@ -382,6 +387,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
       { out: '  "deleted": 6,' },
       { out: '  "runs_erased": 1,', tone: 'note' },
       { out: '  "runs_in_flight": 0,' },
+      { out: '  "schedules_erased": 0,' },
       { out: '  "dataset_items_erased": 1,', tone: 'warn' },
       { out: '  "aspect_notes_erased": 0,' },
       { out: '  "datasets": [' },
@@ -417,6 +423,14 @@ import TerminalCast from '@/components/TerminalCast.astro'
             The person's durable runs left whole because they have not ended.
             <code>note</code> names the runs to cancel. Absent when the daemon
             serves no runs
+          </td>
+        </tr>
+        <tr>
+          <td><code>schedules_erased</code></td>
+          <td>
+            Schedules deleted because they start runs for the person. Not
+            counted in <code>deleted</code>. Absent when the daemon serves no
+            runs
           </td>
         </tr>
         <tr>

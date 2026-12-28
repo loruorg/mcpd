@@ -2431,6 +2431,7 @@ impl Store for PostgresStore {
                 // The run store's, filled in by the server when it has one.
                 runs_erased: None,
                 runs_in_flight: None,
+                schedules_erased: None,
                 // The rest of the reply, filled in by the server from the outcome.
                 aspect_notes_erased: None,
                 dataset_items_erased: None,

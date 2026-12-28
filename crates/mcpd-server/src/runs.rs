@@ -6,7 +6,8 @@
 //! language, claims a step, runs it and reports back. Nothing here calls a
 //! model or holds a provider key.
 //!
-//! Events, signals and open waits are in [`crate::waits`].
+//! Events, signals and open waits are in [`crate::waits`], and schedules in
+//! [`crate::schedules`].
 //!
 //! Two background loops live here as well. The tick fires due deadlines and
 //! repairs stalled runs, and the outbox drain writes the spans every run
@@ -28,8 +29,8 @@ use axum::Json;
 use futures::StreamExt;
 use mcpd_core as wire;
 use mcpd_runs::{
-    Attempt, Definition, DefinitionDocument, Lease, RunFilter, RunStore, StartRun, StepCompletion,
-    StepError, Timer,
+    Attempt, Definition, DefinitionDocument, Lease, Rerun, RunFilter, RunStore, StartRun,
+    StepCompletion, StepError, Timer,
 };
 use serde::Deserialize;
 use std::str::FromStr;
@@ -144,6 +145,17 @@ pub(crate) fn map_err(err: mcpd_runs::Error) -> ApiError {
                 Err(e) => e,
             }
         }
+        mcpd_runs::Error::WouldRepeat { steps } => {
+            ApiError::WouldRepeat(Box::new(wire::WouldRepeat {
+                error: "would_repeat".to_owned(),
+                message: format!(
+                    "running again would repeat {}, which is at_most_once and already started; \
+                     start from a later step, or send repeat_at_most_once",
+                    steps.join(", ")
+                ),
+                steps,
+            }))
+        }
         mcpd_runs::Error::Backend(message) => ApiError::Internal(format!("run store: {message}")),
         mcpd_runs::Error::Retry(message) => ApiError::Internal(format!("run store: {message}")),
     }
@@ -177,7 +189,11 @@ fn empty_correlation(project: &str) -> wire::Correlation {
     }
 }
 
-fn correlation_of(value: &serde_json::Value, project: &str, run_id: &str) -> wire::Correlation {
+pub(crate) fn correlation_of(
+    value: &serde_json::Value,
+    project: &str,
+    run_id: Option<&str>,
+) -> wire::Correlation {
     let mut c: wire::Correlation = match value {
         serde_json::Value::Object(map) => {
             let mut with_project = map.clone();
@@ -190,14 +206,27 @@ fn correlation_of(value: &serde_json::Value, project: &str, run_id: &str) -> wir
         _ => empty_correlation(project),
     };
     c.project = project.to_owned();
-    c.run_id = Some(run_id.to_owned());
+    c.run_id = run_id.map(str::to_owned);
     c
 }
 
-fn to_run(r: mcpd_runs::Run) -> ApiResult<wire::Run> {
+/// A correlation as a start carries it. `project` and `run_id` inside it are
+/// the daemon's to set.
+pub(crate) fn start_correlation(c: Option<wire::Correlation>) -> Option<serde_json::Value> {
+    c.map(|c| {
+        let mut v = serde_json::to_value(c).unwrap_or_default();
+        if let serde_json::Value::Object(map) = &mut v {
+            map.remove("project");
+            map.remove("run_id");
+        }
+        v
+    })
+}
+
+pub(crate) fn to_run(r: mcpd_runs::Run) -> ApiResult<wire::Run> {
     let ended_at = r.status.is_terminal().then_some(r.updated_at);
     Ok(wire::Run {
-        correlation: correlation_of(&r.correlation, &r.project, &r.run_id),
+        correlation: correlation_of(&r.correlation, &r.project, Some(&r.run_id)),
         cursor: wire::RunCursor {
             index: u32::try_from(r.cursor.index).unwrap_or(u32::MAX),
             construct: parse_wire(r.cursor.at.kind().as_str())?,
@@ -219,6 +248,9 @@ fn to_run(r: mcpd_runs::Run) -> ApiResult<wire::Run> {
         max_cost_usd: r.max_cost_usd,
         deadline_at: r.deadline_at,
         idempotency_key: r.idempotency_key,
+        schedule_id: r.schedule_id,
+        rerun_of: r.rerun_of,
+        rerun_from: r.rerun_from,
         root_run_id: r.root_run_id,
         parent_run_id: r.parent_run_id,
         parent_step_key: r.parent_step_key,
@@ -250,6 +282,7 @@ fn to_attempt(a: Attempt) -> ApiResult<wire::StepAttempt> {
         attempt: u32::try_from(a.attempt).unwrap_or(u32::MAX),
         input: a.input,
         output: a.output,
+        state: a.state,
         cost_usd: a.cost_usd,
         span_id: a.span_id,
         lease_owner: a.lease_owner,
@@ -260,6 +293,7 @@ fn to_attempt(a: Attempt) -> ApiResult<wire::StepAttempt> {
         attempts_left: None,
         ended_at: a.ended_at,
         created_at: a.created_at,
+        copied_from: a.copied_from,
     })
 }
 
@@ -295,7 +329,7 @@ fn to_definition(d: Definition) -> ApiResult<wire::Definition> {
 
 fn to_lease(l: Lease) -> ApiResult<wire::StepLease> {
     Ok(wire::StepLease {
-        correlation: correlation_of(&l.correlation, &l.project, &l.run_id),
+        correlation: correlation_of(&l.correlation, &l.project, Some(&l.run_id)),
         kind: parse_wire(l.kind.as_str())?,
         effect: parse_wire(l.effect.as_str())?,
         lease_id: l.lease_id,
@@ -424,15 +458,6 @@ pub async fn start_run(
     let project = select_project(&state, &grant, req.project.as_deref())?;
     crate::billing::need_events(&state, &project)?;
     let store = runs(&state)?;
-    // `project` and `run_id` inside the correlation are the daemon's to set.
-    let correlation = req.correlation.map(|c| {
-        let mut v = serde_json::to_value(c).unwrap_or_default();
-        if let serde_json::Value::Object(map) = &mut v {
-            map.remove("project");
-            map.remove("run_id");
-        }
-        v
-    });
     let run = store
         .start_run(
             StartRun {
@@ -440,8 +465,9 @@ pub async fn start_run(
                 definition_id: req.definition_id,
                 definition_version: req.version,
                 input: req.input,
-                correlation,
+                correlation: start_correlation(req.correlation),
                 idempotency_key: req.idempotency_key.filter(|k| !k.trim().is_empty()),
+                schedule_id: None,
             },
             OffsetDateTime::now_utc(),
         )
@@ -460,6 +486,8 @@ pub struct RunListQuery {
     pub status: Option<String>,
     /// Only runs of this definition.
     pub definition_id: Option<String>,
+    /// Only runs started again from this run.
+    pub rerun_of: Option<String>,
     /// Page size, 1 to 500.
     pub limit: Option<u32>,
     /// The cursor a previous page handed back.
@@ -490,7 +518,12 @@ pub async fn list_runs(
     let limit = usize::try_from(q.limit.unwrap_or(50).clamp(1, 500)).unwrap_or(50);
     let page = store
         .list_runs(
-            RunFilter { project, status, definition_id: q.definition_id.filter(|d| !d.is_empty()) },
+            RunFilter {
+                project,
+                status,
+                definition_id: q.definition_id.filter(|d| !d.is_empty()),
+                rerun_of: q.rerun_of.filter(|r| !r.is_empty()),
+            },
             limit,
             cursor,
         )
@@ -692,6 +725,42 @@ pub async fn cancel_run(
     )
     .await?;
     let run = store.cancel(&run_id, OffsetDateTime::now_utc()).await.map_err(map_err)?;
+    Ok(Json(to_run(run)?))
+}
+
+/// `POST /v1/api/runs/{run_id}/rerun`: a new run from one that has ended.
+pub async fn rerun_run(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    peer: Peer,
+    Path(run_id): Path<String>,
+    Json(req): Json<wire::RerunRequest>,
+) -> ApiResult<Json<wire::Run>> {
+    let store = runs(&state)?;
+    // Audited: it carries a run's recorded outputs into a new run, and it
+    // answers with the input and the state.
+    let (source, ()) = audited_run(
+        &state,
+        &headers,
+        peer.0,
+        authorize(&state, &headers, Scope::Execute),
+        || Ok(()),
+        "rerun_run",
+        store.as_ref(),
+        &run_id,
+    )
+    .await?;
+    crate::billing::need_events(&state, &source.project)?;
+    let rerun = Rerun {
+        run_id,
+        from_step: req.from_step.filter(|s| !s.is_empty()),
+        input: req.input,
+        version: req.version,
+        repeat_at_most_once: req.repeat_at_most_once.unwrap_or(false),
+        idempotency_key: req.idempotency_key.filter(|k| !k.trim().is_empty()),
+    };
+    let run = store.rerun(rerun, OffsetDateTime::now_utc()).await.map_err(map_err)?;
+    state.metrics.runs_started.fetch_add(1, Ordering::Relaxed);
     Ok(Json(to_run(run)?))
 }
 
@@ -1154,6 +1223,7 @@ pub fn spawn(state: Arc<AppState>) {
     // check stayed green.
     {
         let store = Arc::clone(&store);
+        let fires = Arc::clone(&state);
         let mut passes: u64 = 0;
         crate::spawn_loop(
             &state,
@@ -1164,8 +1234,10 @@ pub fn spawn(state: Arc<AppState>) {
                 passes += 1;
                 let reconcile = passes.is_multiple_of(30);
                 let store = Arc::clone(&store);
+                let state = Arc::clone(&fires);
                 async move {
                     let now = OffsetDateTime::now_utc();
+                    fire_schedules(&state, store.as_ref(), now).await;
                     if let Err(e) = store.run_due_timers(now).await {
                         tracing::error!(error = %e, "the run store's deadline tick failed");
                     }
@@ -1219,6 +1291,29 @@ pub fn spawn(state: Arc<AppState>) {
                 }
             }
         });
+    }
+}
+
+/// Fire every schedule that is due. Every replica runs this pass: the store
+/// gives each fire to one of them.
+async fn fire_schedules(state: &AppState, store: &dyn RunStore, now: OffsetDateTime) {
+    match store.schedules().run_due(now).await {
+        Ok(report) => {
+            state.metrics.runs_started.fetch_add(report.started as u64, Ordering::Relaxed);
+            if report.missed > 0 {
+                tracing::warn!(
+                    schedules = report.missed,
+                    "schedules had fires that passed while no daemon was running"
+                );
+            }
+            if report.failed > 0 {
+                tracing::warn!(
+                    schedules = report.failed,
+                    "schedules could not start a run; their history says why"
+                );
+            }
+        }
+        Err(e) => tracing::error!(error = %e, "the due schedules could not be read"),
     }
 }
 

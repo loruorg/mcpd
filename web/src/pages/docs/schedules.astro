@@ -1,0 +1,163 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import ScheduleOutage from '@/components/ScheduleOutage.astro'
+import { exampleLanguages } from '@/lib/snippets'
+
+const langs = exampleLanguages('workflow')
+---
+
+<Doc
+  title="Schedules"
+  description="Start runs on a cron expression or once: timezones and clock changes, what happens when a run is still running, what happens to fires the daemon missed, and the history of each fire."
+  lede="A schedule starts runs of one definition at times the daemon works out. Nothing else has to be running at that time, and no fire starts two runs."
+  og="docs"
+>
+  <h2>Storing one</h2>
+  <p>
+    A schedule has a name of your own, and storing it replaces what is held
+    under that name. So a deploy can store the same schedule every time.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="every weekday at nine" />
+
+  <p>
+    The <a href="/app?screen=workflows&view=schedules" class="link">Schedules view</a>
+    of the interface does the same with a form, and shows the next five fire
+    times and what each fire did. The API is
+    <code>PUT /v1/api/schedules/{'{id}'}</code>, and it needs a key with the
+    <code>execute</code> scope, because a schedule starts runs.
+  </p>
+  <p>
+    The definition and the input are checked when the schedule is stored. The
+    input is a template that can read <code>{'${fire_time}'}</code>, the time
+    the run is for, and <code>{'${schedule_id}'}</code>. Without a
+    <code>version</code> each fire runs the highest stored version, so a
+    schedule follows your deploys. A fire whose definition is gone, or whose
+    input the newer version refuses, is recorded as <code>failed</code> and the
+    next one is tried as usual.
+  </p>
+
+  <h2>When it fires</h2>
+  <p>
+    <code>cron</code> has five fields: minute, hour, day of month, month and
+    day of week. A field takes a list, a range, a step such as
+    <code>*/15</code>, and names such as <code>mon-fri</code> and
+    <code>jan</code>. <code>@hourly</code>, <code>@daily</code>,
+    <code>@weekly</code>, <code>@monthly</code> and <code>@yearly</code> work
+    too. When both day fields are restricted, a day that matches either one
+    matches. An expression that names a day that never comes, such as 30
+    February, is refused.
+  </p>
+  <p>
+    <code>run_at</code> takes the place of <code>cron</code> and fires once.
+    <code>end_at</code> is the last instant a fire may be at. A schedule with
+    nothing left to fire is <code>finished</code>, and stays with its history
+    until you delete it.
+  </p>
+  <p>
+    <code>timezone</code> is an IANA name such as <code>Europe/Rome</code>, and
+    the default is UTC. The timezone database is part of the binary, so a
+    minimal image needs no timezone files. When the clock changes:
+  </p>
+  <ul>
+    <li>
+      A time the clock skips fires when the clock lands. Half past two on the
+      night that goes from two to three fires at three.
+    </li>
+    <li>
+      A time the clock repeats fires once, the first time. If the hour field is
+      <code>*</code> it fires both times, so an hourly schedule runs every
+      hour of a 25-hour day.
+    </li>
+  </ul>
+
+  <h2>When a run is still running</h2>
+  <p><code>overlap</code> says what a fire does while a run of the same schedule has not ended.</p>
+  <table>
+    <thead>
+      <tr><th>Value</th><th>What the fire does</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>skip</code></td><td>Starts nothing and is recorded as <code>skipped</code>. The default.</td></tr>
+      <tr><td><code>cancel_previous</code></td><td>Cancels the running runs, then starts.</td></tr>
+      <tr><td><code>allow</code></td><td>Starts beside them.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>When the daemon was down</h2>
+  <p>
+    A fire that is handled more than 60 seconds after its time was missed.
+    <code>missed</code> says what the fires of one outage come to.
+    <code>run_once</code>, the default, starts one run for the latest of them.
+    <code>skip</code> starts nothing. Either way the history has a row that
+    names the first and the last fire time that started no run.
+  </p>
+
+  <ScheduleOutage class="not-prose my-8" />
+
+  <p>
+    Each fire is claimed in the database transaction that starts its run, with
+    the idempotency key <code>schedule_id:fire_time</code>. A daemon that stops
+    between two fires loses neither, and replicas that share a Postgres run
+    store start one run for one fire.
+  </p>
+  <p>
+    Storing a schedule again with the same timing keeps the fire it was waiting
+    for. So a deploy after an outage does not step over a missed fire, and a
+    one-time schedule that has fired does not fire again.
+  </p>
+
+  <h2>Pausing, running now, deleting</h2>
+
+  <Command
+    class="not-prose my-6"
+    label="pause a schedule"
+    command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
+  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  />
+
+  <p>
+    A paused schedule fires nothing, and storing it again keeps it paused.
+    <code>/resume</code> starts it from the next fire time after that moment:
+    times that pass during a pause are not missed fires. <code>/run</code>
+    starts one run at once, whatever <code>overlap</code> says and also while
+    the schedule is paused, and the next fire does not move.
+    <code>DELETE</code> removes the schedule and its history, and the runs it
+    started stay.
+  </p>
+
+  <h2>What each fire did</h2>
+  <p>
+    <code>GET /v1/api/schedules/{'{id}'}/fires</code> is the history, newest
+    first: the time each fire was for, whether it <code>started</code>, was
+    <code>skipped</code>, was <code>missed</code> or <code>failed</code>, the
+    run it started, and why it started none. It is kept for 90 days, or for the
+    project's retention window when that is shorter. A run that a schedule
+    started carries its <code>schedule_id</code>.
+  </p>
+  <p>
+    A schedule whose <code>correlation</code> names a <code>user_id</code> is
+    data about that person. <a href="/docs/privacy" class="link">Erasing the
+    person</a> deletes it, and the reply counts it in
+    <code>schedules_erased</code>. Every schedule call is recorded in the audit
+    log.
+  </p>
+
+  <h2>Next</h2>
+  <ul>
+    <li>
+      What a definition can say:
+      <a href="/docs/workflows" class="link">Workflows</a>.
+    </li>
+    <li>
+      Following the runs a schedule starts:
+      <a href="/docs/runs" class="link">Runs</a>.
+    </li>
+    <li>
+      Every schedule endpoint, generated from the specification:
+      <a href="/docs/reference/api#schedules" class="link">HTTP API, Schedules</a>.
+    </li>
+  </ul>
+</Doc>

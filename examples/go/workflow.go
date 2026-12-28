@@ -97,6 +97,21 @@ func workflowExample() {
 	fmt.Println(detail.Run.Status, string(detail.Run.Output))
 	// #endregion run
 
+	// #region schedule
+	// Start a run every weekday at nine in Rome. Storing it again replaces it,
+	// so this belongs in the same place as your deploy.
+	daily, err := m.PutSchedule(ctx, "daily_check", mcpd.ScheduleSpec{
+		Definition: "support_ticket",
+		Cron:       "0 9 * * mon-fri",
+		Timezone:   "Europe/Rome",
+		Input:      map[string]any{"ticket": "Q: what is still open at ${fire_time}?"},
+	})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("next:", daily.NextFireAt)
+	// #endregion schedule
+
 	worker.Stop()
 	_ = m.Shutdown(ctx)
 }

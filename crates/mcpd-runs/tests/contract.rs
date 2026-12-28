@@ -372,6 +372,7 @@ async fn a_reposted_idempotency_key_returns_the_same_run() {
         input: None,
         correlation: None,
         idempotency_key: Some(key.into()),
+        ..Default::default()
     };
     let first = h.store.start_run(start("ticket-1"), t0()).await.expect("first");
     let second = h.store.start_run(start("ticket-1"), at(1)).await.expect("second");
@@ -405,6 +406,7 @@ async fn two_simultaneous_posts_of_one_key_produce_one_run() {
                         input: None,
                         correlation: None,
                         idempotency_key: Some("race".into()),
+                        ..Default::default()
                     },
                     t0(),
                 )
@@ -537,6 +539,7 @@ async fn an_input_that_fails_the_schema_is_refused_before_a_run_exists() {
                 input: Some(json!({ "order": 7 })),
                 correlation: None,
                 idempotency_key: None,
+                ..Default::default()
             },
             t0(),
         )
@@ -592,7 +595,7 @@ async fn runs_are_listed_newest_first_with_a_cursor_and_filters() {
             RunFilter {
                 project: "shop".into(),
                 status: Some(RunStatus::Succeeded),
-                definition_id: None,
+                ..Default::default()
             },
             10,
             None,
@@ -603,7 +606,11 @@ async fn runs_are_listed_newest_first_with_a_cursor_and_filters() {
     let twos = h
         .store
         .list_runs(
-            RunFilter { project: "shop".into(), status: None, definition_id: Some("two".into()) },
+            RunFilter {
+                project: "shop".into(),
+                definition_id: Some("two".into()),
+                ..Default::default()
+            },
             10,
             None,
         )

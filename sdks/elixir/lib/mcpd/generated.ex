@@ -1074,12 +1074,13 @@ defmodule Mcpd.StepKind do
   What a step attempt is an attempt at. `task` and `agent` are claimable. A `wait` row is written by the event that resumes it or the deadline that ends it, so a wait's output and status read like any other step's.
   """
 
-  @type t :: :task | :agent | :wait
+  @type t :: :task | :agent | :wait | :subworkflow
 
   @values [
     :task,
     :agent,
     :wait,
+    :subworkflow,
   ]
 
   @doc "Every value, in declaration order."
@@ -1091,6 +1092,7 @@ defmodule Mcpd.StepKind do
   def to_wire(:task), do: "task"
   def to_wire(:agent), do: "agent"
   def to_wire(:wait), do: "wait"
+  def to_wire(:subworkflow), do: "subworkflow"
 
   @doc """
   Parse a wire value.
@@ -1103,6 +1105,7 @@ defmodule Mcpd.StepKind do
   def from_wire("task"), do: {:ok, :task}
   def from_wire("agent"), do: {:ok, :agent}
   def from_wire("wait"), do: {:ok, :wait}
+  def from_wire("subworkflow"), do: {:ok, :subworkflow}
   def from_wire(_), do: :error
 end
 
@@ -1582,6 +1585,188 @@ defmodule Mcpd.WaitTimeout do
   @spec from_wire(String.t()) :: {:ok, t()} | :error
   def from_wire("fail"), do: {:ok, :fail}
   def from_wire("continue"), do: {:ok, :continue}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.ScheduleOverlap do
+  @moduledoc """
+  What a schedule does when a fire comes due while a run it started is still running. Default `skip`.
+  """
+
+  @type t :: :skip | :cancel_previous | :allow
+
+  @values [
+    :skip,
+    :cancel_previous,
+    :allow,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:skip), do: "skip"
+  def to_wire(:cancel_previous), do: "cancel_previous"
+  def to_wire(:allow), do: "allow"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("skip"), do: {:ok, :skip}
+  def from_wire("cancel_previous"), do: {:ok, :cancel_previous}
+  def from_wire("allow"), do: {:ok, :allow}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.ScheduleMissed do
+  @moduledoc """
+  What the fires that passed while no daemon was running come to. A fire handled more than 60 seconds after its time was missed. Default `run_once`.
+  """
+
+  @type t :: :run_once | :skip
+
+  @values [
+    :run_once,
+    :skip,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:run_once), do: "run_once"
+  def to_wire(:skip), do: "skip"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("run_once"), do: {:ok, :run_once}
+  def from_wire("skip"), do: {:ok, :skip}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.ScheduleState do
+  @moduledoc """
+  Where a schedule is.
+  """
+
+  @type t :: :active | :paused | :finished
+
+  @values [
+    :active,
+    :paused,
+    :finished,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:active), do: "active"
+  def to_wire(:paused), do: "paused"
+  def to_wire(:finished), do: "finished"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("active"), do: {:ok, :active}
+  def from_wire("paused"), do: {:ok, :paused}
+  def from_wire("finished"), do: {:ok, :finished}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.FireTrigger do
+  @moduledoc """
+  What asked for a fire.
+  """
+
+  @type t :: :schedule | :manual
+
+  @values [
+    :schedule,
+    :manual,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:schedule), do: "schedule"
+  def to_wire(:manual), do: "manual"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("schedule"), do: {:ok, :schedule}
+  def from_wire("manual"), do: {:ok, :manual}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.FireOutcome do
+  @moduledoc """
+  What became of a fire.
+  """
+
+  @type t :: :started | :skipped | :missed | :failed
+
+  @values [
+    :started,
+    :skipped,
+    :missed,
+    :failed,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:started), do: "started"
+  def to_wire(:skipped), do: "skipped"
+  def to_wire(:missed), do: "missed"
+  def to_wire(:failed), do: "failed"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("started"), do: {:ok, :started}
+  def from_wire("skipped"), do: {:ok, :skipped}
+  def from_wire("missed"), do: {:ok, :missed}
+  def from_wire("failed"), do: {:ok, :failed}
   def from_wire(_), do: :error
 end
 
@@ -4029,6 +4214,7 @@ defmodule Mcpd.ErasureResult do
           datasets: [String.t()],
           runs_erased: non_neg_integer() | nil,
           runs_in_flight: non_neg_integer() | nil,
+          schedules_erased: non_neg_integer() | nil,
           aspect_notes_erased: non_neg_integer() | nil,
           dataset_items_erased: non_neg_integer() | nil,
           deletes_pending: boolean() | nil,
@@ -4049,6 +4235,7 @@ defmodule Mcpd.ErasureResult do
     datasets: [],
     runs_erased: nil,
     runs_in_flight: nil,
+    schedules_erased: nil,
     aspect_notes_erased: nil,
     dataset_items_erased: nil,
     deletes_pending: nil,
@@ -4223,6 +4410,167 @@ defmodule Mcpd.WaitListResponse do
   ]
 end
 
+defmodule Mcpd.ScheduleDocument do
+  @moduledoc """
+  A schedule as you store it: which definition to run, and when. Exactly one of `cron` and `run_at` is given.
+  """
+
+  @type t :: %__MODULE__{
+          definition_id: String.t(),
+          version: non_neg_integer() | nil,
+          input: term() | nil,
+          correlation: Mcpd.Correlation.t() | nil,
+          cron: String.t() | nil,
+          timezone: String.t() | nil,
+          run_at: DateTime.t() | nil,
+          end_at: DateTime.t() | nil,
+          overlap: Mcpd.ScheduleOverlap.t() | nil,
+          missed: Mcpd.ScheduleMissed.t() | nil
+        }
+
+  @enforce_keys [:definition_id]
+  defstruct [
+    definition_id: nil,
+    version: nil,
+    input: nil,
+    correlation: nil,
+    cron: nil,
+    timezone: nil,
+    run_at: nil,
+    end_at: nil,
+    overlap: nil,
+    missed: nil,
+  ]
+end
+
+defmodule Mcpd.ScheduleFire do
+  @moduledoc """
+  One row of a schedule's history. Kept for 90 days, or for the project's retention window when that is shorter.
+  """
+
+  @type t :: %__MODULE__{
+          fire_id: String.t(),
+          schedule_id: String.t(),
+          fire_time: DateTime.t(),
+          trigger: Mcpd.FireTrigger.t(),
+          outcome: Mcpd.FireOutcome.t(),
+          at: DateTime.t(),
+          until: DateTime.t() | nil,
+          run_id: String.t() | nil,
+          message: String.t() | nil
+        }
+
+  @enforce_keys [:fire_id, :schedule_id, :fire_time, :trigger, :outcome, :at]
+  defstruct [
+    fire_id: nil,
+    schedule_id: nil,
+    fire_time: nil,
+    trigger: nil,
+    outcome: nil,
+    at: nil,
+    until: nil,
+    run_id: nil,
+    message: nil,
+  ]
+end
+
+defmodule Mcpd.Schedule do
+  @moduledoc """
+  A stored schedule and where it is. Each fire is claimed in the transaction that starts its run, so one fire is one run however many daemons share the store.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t(),
+          schedule_id: String.t(),
+          definition_id: String.t(),
+          overlap: Mcpd.ScheduleOverlap.t(),
+          missed: Mcpd.ScheduleMissed.t(),
+          state: Mcpd.ScheduleState.t(),
+          upcoming: [DateTime.t()],
+          created_at: DateTime.t(),
+          updated_at: DateTime.t(),
+          version: non_neg_integer() | nil,
+          input: term() | nil,
+          correlation: Mcpd.Correlation.t() | nil,
+          cron: String.t() | nil,
+          timezone: String.t() | nil,
+          run_at: DateTime.t() | nil,
+          end_at: DateTime.t() | nil,
+          next_fire_at: DateTime.t() | nil,
+          last_fire: Mcpd.ScheduleFire.t() | nil
+        }
+
+  @enforce_keys [:project, :schedule_id, :definition_id, :overlap, :missed, :state, :upcoming, :created_at, :updated_at]
+  defstruct [
+    project: nil,
+    schedule_id: nil,
+    definition_id: nil,
+    overlap: nil,
+    missed: nil,
+    state: nil,
+    upcoming: [],
+    created_at: nil,
+    updated_at: nil,
+    version: nil,
+    input: nil,
+    correlation: nil,
+    cron: nil,
+    timezone: nil,
+    run_at: nil,
+    end_at: nil,
+    next_fire_at: nil,
+    last_fire: nil,
+  ]
+end
+
+defmodule Mcpd.ScheduleListResponse do
+  @moduledoc """
+  A page of schedules.
+  """
+
+  @type t :: %__MODULE__{
+          schedules: [Mcpd.Schedule.t()],
+          page: Mcpd.Page.t()
+        }
+
+  @enforce_keys [:schedules, :page]
+  defstruct [
+    schedules: [],
+    page: nil,
+  ]
+end
+
+defmodule Mcpd.ScheduleFireListResponse do
+  @moduledoc """
+  A page of a schedule's history.
+  """
+
+  @type t :: %__MODULE__{
+          fires: [Mcpd.ScheduleFire.t()],
+          page: Mcpd.Page.t()
+        }
+
+  @enforce_keys [:fires, :page]
+  defstruct [
+    fires: [],
+    page: nil,
+  ]
+end
+
+defmodule Mcpd.RunScheduleRequest do
+  @moduledoc """
+  A request to run a schedule now.
+  """
+
+  @type t :: %__MODULE__{
+          idempotency_key: String.t() | nil
+        }
+
+  defstruct [
+    idempotency_key: nil,
+  ]
+end
+
 defmodule Mcpd.RunEventPage do
   @moduledoc """
   A page of a run's event log.
@@ -4320,6 +4668,47 @@ defmodule Mcpd.StartRunRequest do
     input: nil,
     correlation: nil,
     idempotency_key: nil,
+  ]
+end
+
+defmodule Mcpd.RerunRequest do
+  @moduledoc """
+  A request to start a new run from one that has ended. An empty body starts the same run again.
+  """
+
+  @type t :: %__MODULE__{
+          from_step: String.t() | nil,
+          input: term() | nil,
+          version: non_neg_integer() | nil,
+          repeat_at_most_once: boolean() | nil,
+          idempotency_key: String.t() | nil
+        }
+
+  defstruct [
+    from_step: nil,
+    input: nil,
+    version: nil,
+    repeat_at_most_once: nil,
+    idempotency_key: nil,
+  ]
+end
+
+defmodule Mcpd.WouldRepeat do
+  @moduledoc """
+  The body of a 409 from a rerun. An `at_most_once` step that already started would run again.
+  """
+
+  @type t :: %__MODULE__{
+          error: String.t(),
+          message: String.t(),
+          steps: [String.t()]
+        }
+
+  @enforce_keys [:error, :message, :steps]
+  defstruct [
+    error: nil,
+    message: nil,
+    steps: [],
   ]
 end
 
@@ -8326,6 +8715,9 @@ defmodule Mcpd.Run do
           max_cost_usd: float() | nil,
           deadline_at: DateTime.t() | nil,
           idempotency_key: String.t() | nil,
+          schedule_id: String.t() | nil,
+          rerun_of: String.t() | nil,
+          rerun_from: String.t() | nil,
           parent_run_id: String.t() | nil,
           parent_step_key: String.t() | nil,
           ended_at: DateTime.t() | nil
@@ -8355,6 +8747,9 @@ defmodule Mcpd.Run do
     max_cost_usd: nil,
     deadline_at: nil,
     idempotency_key: nil,
+    schedule_id: nil,
+    rerun_of: nil,
+    rerun_from: nil,
     parent_run_id: nil,
     parent_step_key: nil,
     ended_at: nil,
@@ -8387,6 +8782,7 @@ defmodule Mcpd.StepAttempt do
           created_at: DateTime.t(),
           input: term() | nil,
           output: term() | nil,
+          state: term() | nil,
           error: Mcpd.StepError.t() | nil,
           usage: Mcpd.StepUsage.t() | nil,
           cost_usd: float() | nil,
@@ -8396,7 +8792,8 @@ defmodule Mcpd.StepAttempt do
           orphaned_at: DateTime.t() | nil,
           reclaim_until: DateTime.t() | nil,
           attempts_left: non_neg_integer() | nil,
-          ended_at: DateTime.t() | nil
+          ended_at: DateTime.t() | nil,
+          copied_from: String.t() | nil
         }
 
   @enforce_keys [:run_id, :step_key, :attempt, :kind, :effect, :status, :span_id, :created_at]
@@ -8411,6 +8808,7 @@ defmodule Mcpd.StepAttempt do
     created_at: nil,
     input: nil,
     output: nil,
+    state: nil,
     error: nil,
     usage: nil,
     cost_usd: nil,
@@ -8421,6 +8819,7 @@ defmodule Mcpd.StepAttempt do
     reclaim_until: nil,
     attempts_left: nil,
     ended_at: nil,
+    copied_from: nil,
   ]
 
   @doc "The storage table this entity lives in."

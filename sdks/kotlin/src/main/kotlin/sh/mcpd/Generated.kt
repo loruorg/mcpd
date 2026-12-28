@@ -697,6 +697,12 @@ enum class StepKind(val wire: String) {
      * to a worker.
      */
     @SerialName("wait") WAIT("wait"),
+    /**
+     * What a child run returned, kept as one row in a run that was started again from
+     * a later step. Never offered to a worker. A run that starts its own child has the
+     * child run in place of a row.
+     */
+    @SerialName("subworkflow") SUBWORKFLOW("subworkflow"),
     ;
 
     override fun toString(): String = wire
@@ -836,7 +842,10 @@ enum class TimerKind(val wire: String) {
  */
 @Serializable
 enum class RunEventKind(val wire: String) {
-    /** The run was created. Payload: `definition_id`, `definition_version`. */
+    /**
+     * The run was created. Payload: `definition_id`, `definition_version`, and
+     * `rerun_of` and `from_step` when it was started again from another run.
+     */
     @SerialName("run_started") RUN_STARTED("run_started"),
     /**
      * The cursor moved. Payload: `index`, `construct`, and `step_key` when the
@@ -1047,6 +1056,108 @@ enum class WaitTimeout(val wire: String) {
     companion object {
         /** Parse a wire value, or null when this version of the spec does not define it. */
         fun fromWire(s: String): WaitTimeout? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/**
+ * What a schedule does when a fire comes due while a run it started is still
+ * running. Default `skip`.
+ */
+@Serializable
+enum class ScheduleOverlap(val wire: String) {
+    /** Start nothing, and record the fire as `skipped`. */
+    @SerialName("skip") SKIP("skip"),
+    /** Cancel the running runs, then start. */
+    @SerialName("cancel_previous") CANCEL_PREVIOUS("cancel_previous"),
+    /** Start beside them. */
+    @SerialName("allow") ALLOW("allow"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): ScheduleOverlap? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/**
+ * What the fires that passed while no daemon was running come to. A fire handled
+ * more than 60 seconds after its time was missed. Default `run_once`.
+ */
+@Serializable
+enum class ScheduleMissed(val wire: String) {
+    /** One catch-up run, for the latest of them. */
+    @SerialName("run_once") RUN_ONCE("run_once"),
+    /** Nothing is started. */
+    @SerialName("skip") SKIP("skip"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): ScheduleMissed? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** Where a schedule is. */
+@Serializable
+enum class ScheduleState(val wire: String) {
+    /** It will fire again, at `next_fire_at`. */
+    @SerialName("active") ACTIVE("active"),
+    /** It fires nothing until it is resumed. */
+    @SerialName("paused") PAUSED("paused"),
+    /** It has nothing left to fire: its `run_at` or its `end_at` passed. */
+    @SerialName("finished") FINISHED("finished"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): ScheduleState? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** What asked for a fire. */
+@Serializable
+enum class FireTrigger(val wire: String) {
+    /** Its time came. */
+    @SerialName("schedule") SCHEDULE("schedule"),
+    /** Somebody asked for a run now. */
+    @SerialName("manual") MANUAL("manual"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): FireTrigger? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** What became of a fire. */
+@Serializable
+enum class FireOutcome(val wire: String) {
+    /** It started the run in `run_id`. */
+    @SerialName("started") STARTED("started"),
+    /** A run of the schedule was still running and `overlap` is `skip`. */
+    @SerialName("skipped") SKIPPED("skipped"),
+    /**
+     * No daemon was running at its time. The row stands for every fire from
+     * `fire_time` to `until` that started no run of its own.
+     */
+    @SerialName("missed") MISSED("missed"),
+    /** The run could not be started. `message` says why. */
+    @SerialName("failed") FAILED("failed"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): FireOutcome? = entries.firstOrNull { it.wire == s }
     }
 }
 
@@ -3086,6 +3197,12 @@ data class ErasureResult(
      */
     @SerialName("runs_in_flight") val runsInFlight: Int? = null,
     /**
+     * How many schedules were deleted because the `user_id` in their correlation is
+     * this person. Their input is data about the person. Not part of `deleted`. Absent
+     * when this daemon does not serve runs.
+     */
+    @SerialName("schedules_erased") val schedulesErased: Int? = null,
+    /**
      * How many aspect notes were removed, matched by the run they describe and by the
      * person stamped on them. Not part of `deleted`. Absent only from a store that
      * holds no notes.
@@ -3259,6 +3376,154 @@ data class WaitListResponse(
 ) {
 }
 
+/**
+ * A schedule as you store it: which definition to run, and when. Exactly one of
+ * `cron` and `run_at` is given.
+ */
+@Serializable
+data class ScheduleDocument(
+    /** Which definition each fire runs. */
+    @SerialName("definition_id") val definitionId: String,
+    /** Which version. Absent runs the highest stored version at each fire. */
+    @SerialName("version") val version: Int? = null,
+    /**
+     * The input of each run. A template that can read `${fire_time}`, the time the
+     * fire was for, and `${schedule_id}`. Checked against the definition's
+     * `input_schema` when it is stored and again at each fire.
+     */
+    @SerialName("input") val input: JsonElement? = null,
+    /**
+     * Context for each run, as on a started one. `project` and `run_id` inside it are
+     * ignored.
+     */
+    @SerialName("correlation") val correlation: Correlation? = null,
+    /**
+     * Five fields: minute, hour, day of month, month and day of week, with lists,
+     * ranges, steps and month and day names. Or one of `@hourly`, `@daily`, `@weekly`,
+     * `@monthly` and `@yearly`. When both day fields are restricted, a day that
+     * matches either one matches.
+     */
+    @SerialName("cron") val cron: String? = null,
+    /**
+     * The IANA name of the timezone `cron` is read in, such as `Europe/Rome`. Default
+     * `UTC`. A local time the clock skips fires when the clock lands, and one it
+     * repeats fires once, unless the hour field is `*`.
+     */
+    @SerialName("timezone") val timezone: String? = null,
+    /** Fire once, at this instant. It has to be in the future when the schedule is new. */
+    @SerialName("run_at") val runAt: Instant? = null,
+    /** No fire is later than this. */
+    @SerialName("end_at") val endAt: Instant? = null,
+    /** What a fire does while a run of this schedule is still running. Default `skip`. */
+    @SerialName("overlap") val overlap: ScheduleOverlap? = null,
+    /**
+     * What the fires that passed while no daemon was running come to. Default
+     * `run_once`.
+     */
+    @SerialName("missed") val missed: ScheduleMissed? = null
+) {
+}
+
+/**
+ * One row of a schedule's history. Kept for 90 days, or for the project's
+ * retention window when that is shorter.
+ */
+@Serializable
+data class ScheduleFire(
+    /** Its identifier. */
+    @SerialName("fire_id") val fireId: String,
+    /** Which schedule. */
+    @SerialName("schedule_id") val scheduleId: String,
+    /** The time it was for. */
+    @SerialName("fire_time") val fireTime: Instant,
+    /** What asked for it. */
+    @SerialName("trigger") val trigger: FireTrigger,
+    /** What became of it. */
+    @SerialName("outcome") val outcome: FireOutcome,
+    /** When the daemon handled it. */
+    @SerialName("at") val at: Instant,
+    /** On a `missed` row, the last of the fire times it stands for. */
+    @SerialName("until") val until: Instant? = null,
+    /** The run it started. */
+    @SerialName("run_id") val runId: String? = null,
+    /** Why it started none. */
+    @SerialName("message") val message: String? = null
+) {
+}
+
+/**
+ * A stored schedule and where it is. Each fire is claimed in the transaction that
+ * starts its run, so one fire is one run however many daemons share the store.
+ */
+@Serializable
+data class Schedule(
+    /** Which project owns it. */
+    @SerialName("project") val project: String,
+    /** Its name, unique within the project. */
+    @SerialName("schedule_id") val scheduleId: String,
+    /** Which definition each fire runs. */
+    @SerialName("definition_id") val definitionId: String,
+    /** What a fire does while a run of this schedule is still running. */
+    @SerialName("overlap") val overlap: ScheduleOverlap,
+    /** What an outage comes to. */
+    @SerialName("missed") val missed: ScheduleMissed,
+    /** Where it is. */
+    @SerialName("state") val state: ScheduleState,
+    /** The next five fire times, the first of them `next_fire_at`. */
+    @SerialName("upcoming") val upcoming: List<Instant> = emptyList(),
+    /** When it was first stored. */
+    @SerialName("created_at") val createdAt: Instant,
+    /** When it was last changed. */
+    @SerialName("updated_at") val updatedAt: Instant,
+    /** Which version, when it is pinned. */
+    @SerialName("version") val version: Int? = null,
+    /** The input of each run, as stored. */
+    @SerialName("input") val input: JsonElement? = null,
+    /** Context for each run. */
+    @SerialName("correlation") val correlation: Correlation? = null,
+    /** The cron expression, on a schedule that repeats. */
+    @SerialName("cron") val cron: String? = null,
+    /** The timezone `cron` is read in. */
+    @SerialName("timezone") val timezone: String? = null,
+    /** The one instant, on a schedule that fires once. */
+    @SerialName("run_at") val runAt: Instant? = null,
+    /** The last instant it may fire at. */
+    @SerialName("end_at") val endAt: Instant? = null,
+    /** When it fires next. Absent when it is paused or finished. */
+    @SerialName("next_fire_at") val nextFireAt: Instant? = null,
+    /** The latest row of its history. */
+    @SerialName("last_fire") val lastFire: ScheduleFire? = null
+) {
+}
+
+/** A page of schedules. */
+@Serializable
+data class ScheduleListResponse(
+    /** The schedules, by id. */
+    @SerialName("schedules") val schedules: List<Schedule> = emptyList(),
+    /** The cursor for the next page. */
+    @SerialName("page") val page: Page
+) {
+}
+
+/** A page of a schedule's history. */
+@Serializable
+data class ScheduleFireListResponse(
+    /** The rows, newest first. */
+    @SerialName("fires") val fires: List<ScheduleFire> = emptyList(),
+    /** The cursor for the next page. */
+    @SerialName("page") val page: Page
+) {
+}
+
+/** A request to run a schedule now. */
+@Serializable
+data class RunScheduleRequest(
+    /** Makes the call idempotent per project for 24 hours, as on a started run. */
+    @SerialName("idempotency_key") val idempotencyKey: String? = null
+) {
+}
+
 /** A page of a run's event log. */
 @Serializable
 data class RunEventPage(
@@ -3399,6 +3664,56 @@ data class StartRunRequest(
      * run and starts nothing, and two simultaneous posts of one key produce one run.
      */
     @SerialName("idempotency_key") val idempotencyKey: String? = null
+) {
+}
+
+/**
+ * A request to start a new run from one that has ended. An empty body starts the
+ * same run again.
+ */
+@Serializable
+data class RerunRequest(
+    /**
+     * The id of a top-level step to start at. Everything before it is copied from the
+     * ended run and does not run again. Absent starts at the first step and copies
+     * nothing.
+     */
+    @SerialName("from_step") val fromStep: String? = null,
+    /**
+     * The new run's input, checked against the `input_schema`. Absent keeps the ended
+     * run's.
+     */
+    @SerialName("input") val input: JsonElement? = null,
+    /**
+     * Which version of the definition. Absent keeps the ended run's. With `from_step`,
+     * every step before it must be the same in both versions.
+     */
+    @SerialName("version") val version: Int? = null,
+    /**
+     * Say `true` to run again an `at_most_once` step that already started. Absent
+     * refuses with a 409 that lists the steps.
+     */
+    @SerialName("repeat_at_most_once") val repeatAtMostOnce: Boolean? = null,
+    /** As on a start: a repost within 24 hours returns the same run and starts nothing. */
+    @SerialName("idempotency_key") val idempotencyKey: String? = null
+) {
+}
+
+/**
+ * The body of a 409 from a rerun. An `at_most_once` step that already started
+ * would run again.
+ */
+@Serializable
+data class WouldRepeat(
+    /** Always `would_repeat`. */
+    @SerialName("error") val error: String,
+    /** The reason, in words. */
+    @SerialName("message") val message: String,
+    /**
+     * The steps that would run again. A step of a child run is written after the step
+     * that started the child: `billing > charge`.
+     */
+    @SerialName("steps") val steps: List<String> = emptyList()
 ) {
 }
 
@@ -7239,6 +7554,15 @@ data class Run(
      * hours returns this run.
      */
     @SerialName("idempotency_key") val idempotencyKey: String? = null,
+    /** The schedule that started it, when one did. */
+    @SerialName("schedule_id") val scheduleId: String? = null,
+    /** The ended run this one was started again from, when it was. */
+    @SerialName("rerun_of") val rerunOf: String? = null,
+    /**
+     * The top-level step it started at, when it was started again from one. What came
+     * before that step was copied from `rerun_of`.
+     */
+    @SerialName("rerun_from") val rerunFrom: String? = null,
     /** The run whose `subworkflow` step started this one. */
     @SerialName("parent_run_id") val parentRunId: String? = null,
     /** The step in the parent that this run is the body of. */
@@ -7288,6 +7612,8 @@ data class StepAttempt(
     @SerialName("input") val input: JsonElement? = null,
     /** What the worker returned on `complete`, or the event payload on a resumed wait. */
     @SerialName("output") val output: JsonElement? = null,
+    /** The object the worker sent as `state` on `complete`, merged into the run's own. */
+    @SerialName("state") val state: JsonElement? = null,
     /** Why it failed, when it did. */
     @SerialName("error") val error: StepError? = null,
     /** The token usage the worker reported on `complete`. */
@@ -7310,7 +7636,12 @@ data class StepAttempt(
     /** How many attempts the node's retry budget still allows after this one. */
     @SerialName("attempts_left") val attemptsLeft: Int? = null,
     /** When it reached a terminal status. */
-    @SerialName("ended_at") val endedAt: Instant? = null
+    @SerialName("ended_at") val endedAt: Instant? = null,
+    /**
+     * The run this row was copied from, when its run was started again from a later
+     * step. The body did not run here.
+     */
+    @SerialName("copied_from") val copiedFrom: String? = null
 ) {
     companion object {
         /** The storage table this entity lives in. */

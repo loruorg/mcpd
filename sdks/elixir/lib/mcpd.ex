@@ -592,7 +592,7 @@ defmodule Mcpd do
 
   # ------------------------------------------------------------- runs -------
 
-  # The run surface, in full in `Mcpd.Runs`; every call is reachable from here
+  # The run surface, in full in `Mcpd.Runs` and `Mcpd.Schedules`; every call is reachable from here
   # so a caller needs one module.
   defdelegate put_definition(client, doc, opts \\ []), to: Mcpd.Runs
   defdelegate get_definition(client, id, opts \\ []), to: Mcpd.Runs
@@ -601,10 +601,19 @@ defmodule Mcpd do
   defdelegate get_run(client, run_id), to: Mcpd.Runs
   defdelegate list_runs(client, filters \\ []), to: Mcpd.Runs
   defdelegate cancel_run(client, run_id), to: Mcpd.Runs
+  defdelegate rerun_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate run_events(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate watch_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate wait_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate start_run_and_wait(client, definition, opts \\ []), to: Mcpd.Runs
+  defdelegate put_schedule(client, id, definition, opts), to: Mcpd.Schedules
+  defdelegate get_schedule(client, id, opts \\ []), to: Mcpd.Schedules
+  defdelegate list_schedules(client, filters \\ []), to: Mcpd.Schedules
+  defdelegate delete_schedule(client, id, opts \\ []), to: Mcpd.Schedules
+  defdelegate pause_schedule(client, id, opts \\ []), to: Mcpd.Schedules
+  defdelegate resume_schedule(client, id, opts \\ []), to: Mcpd.Schedules
+  defdelegate run_schedule(client, id, opts \\ []), to: Mcpd.Schedules
+  defdelegate list_schedule_fires(client, id, opts \\ []), to: Mcpd.Schedules
   defdelegate list_waits(client, filters \\ []), to: Mcpd.Runs
   defdelegate signal_run(client, run_id, event, opts \\ []), to: Mcpd.Runs
   defdelegate publish_event(client, event, key, opts \\ []), to: Mcpd.Runs

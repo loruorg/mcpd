@@ -1,0 +1,121 @@
+---
+/**
+ * An hourly schedule through an outage, under both `missed` rules.
+ *
+ * The two lanes are worked out here by the rule the daemon uses: a fire
+ * handled within a minute of its time starts, and the fires an outage passed
+ * are answered by one run for the latest of them, or by none. The markup is
+ * the finished drawing, and playing only reveals it hour by hour.
+ */
+interface Props {
+  class?: string
+}
+const { class: className = '' } = Astro.props
+
+/** Hours on the clock. The daemon is down between the two. */
+const HOURS = 9
+const DOWN = 2.3
+const BACK = 5.6
+
+interface Mark {
+  /** The time the fire was for. */
+  fire: number
+  /** When the daemon handled it, which is when a reader could see it. */
+  at: number
+  started: boolean
+}
+
+function lane(catchUp: boolean): Mark[] {
+  const fires = Array.from({ length: HOURS }, (_, h) => h)
+  const missed = fires.filter((h) => h > DOWN && h < BACK)
+  const last = missed[missed.length - 1]
+  return fires.map((fire) => {
+    const wasMissed = missed.includes(fire)
+    return { fire, at: wasMissed ? BACK : fire, started: !wasMissed || (catchUp && fire === last) }
+  })
+}
+const LANES = [
+  { rule: 'run_once', marks: lane(true) },
+  { rule: 'skip', marks: lane(false) },
+]
+
+const W = 640
+const LEFT = 78
+const RIGHT = 14
+const ROW = 46
+const TOP = 26
+const H = TOP + ROW * LANES.length + 26
+const x = (h: number) => LEFT + (h / (HOURS - 1)) * (W - LEFT - RIGHT)
+const y = (i: number) => TOP + ROW * i + ROW / 2
+const clock = (h: number) => `${String(h).padStart(2, '0')}:00`
+const text = 'font-family:var(--font-data);font-size:11px'
+---
+
+<figure class={`fig ${className}`} data-motion data-outage data-from={x(0)} data-to={x(HOURS - 1)} data-hours={HOURS - 1}>
+  <div class="fig-head">
+    <span class="legend">An hourly schedule</span>
+    <span class="data ml-auto text-[0.75rem] text-ink-3">0 * * * *</span>
+  </div>
+  <div class="px-3 py-3">
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      class="block h-auto w-full"
+      role="img"
+      aria-label={`The daemon is down for the fires at ${LANES[0]!.marks.filter((m) => m.at === BACK).map((m) => clock(m.fire)).join(', ')}. With run_once it starts one run for the last of them when it is back. With skip it starts none.`}
+    >
+      <defs>
+        <pattern id="outage-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="0" y1="0" x2="0" y2="6" stroke="var(--color-ink-4)" stroke-width="1" opacity="0.5" />
+        </pattern>
+      </defs>
+      <rect x={x(DOWN)} y={TOP - 8} width={x(BACK) - x(DOWN)} height={ROW * LANES.length + 12} fill="url(#outage-hatch)" />
+      <text x={(x(DOWN) + x(BACK)) / 2} y={12} text-anchor="middle" fill="var(--color-ink-3)" style={text}>no daemon</text>
+      {LANES.map((l, i) => (
+        <g>
+          <text x={0} y={y(i)} dominant-baseline="central" fill="var(--color-ink-2)" style={text}>{l.rule}</text>
+          <line x1={x(0)} x2={x(HOURS - 1)} y1={y(i)} y2={y(i)} stroke="var(--color-scribe)" />
+          {l.marks.map((m) => (
+            <g class="outage-mark" data-at={m.at}>
+              {m.at !== m.fire && m.started && (
+                <line x1={x(m.fire) + 5} x2={x(m.at) - 6} y1={y(i)} y2={y(i)} stroke="var(--color-ink)" stroke-width="1.5" />
+              )}
+              {m.at !== m.fire && (
+                <circle cx={x(m.fire)} cy={y(i)} r="4" fill="var(--color-panel-2)" stroke="var(--color-amber)" stroke-width="1.5" />
+              )}
+              {m.started && <circle cx={x(m.at)} cy={y(i)} r="5" fill="var(--color-ink)" />}
+            </g>
+          ))}
+        </g>
+      ))}
+      {Array.from({ length: HOURS }, (_, h) => (
+        <text x={x(h)} y={H - 6} text-anchor="middle" fill="var(--color-ink-3)" style={text}>{clock(h)}</text>
+      ))}
+      <line class="outage-pen" x1="0" x2="0" y1={TOP - 8} y2={H - 22} stroke="var(--color-accent)" opacity="0" />
+    </svg>
+  </div>
+  <figcaption class="fig-foot">
+    A filled mark is a run that started. A hollow one is a fire that passed while no daemon was running.
+  </figcaption>
+</figure>
+
+<script>
+  import { animate, each } from '@/lib/motion'
+
+  each('[data-outage]', (fig) => {
+    const from = Number(fig.dataset.from)
+    const to = Number(fig.dataset.to)
+    const hours = Number(fig.dataset.hours)
+    const pen = fig.querySelector<SVGLineElement>('.outage-pen')!
+    const marks = [...fig.querySelectorAll<SVGGElement>('.outage-mark')]
+    const SECONDS_PER_HOUR = 0.8
+    const DRAW = hours * SECONDS_PER_HOUR
+    const CYCLE = DRAW + 4
+    animate(fig, (time) => {
+      const k = time % CYCLE
+      const hour = Math.min(hours, k / SECONDS_PER_HOUR)
+      pen.style.transform = `translateX(${from + (hour / hours) * (to - from)}px)`
+      pen.style.opacity = k < DRAW ? '0.9' : '0'
+      for (const m of marks) m.style.opacity = Number(m.dataset.at) <= hour ? '1' : '0'
+    })
+  })
+</script>

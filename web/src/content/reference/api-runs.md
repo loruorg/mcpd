@@ -116,6 +116,7 @@ Runs in the project, newest first.
 | `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
 | `status` | `RunStatus` | · | Only runs in this status. |
 | `definition_id` | `string` | · | Only runs of this definition. |
+| `rerun_of` | `string` | · | Only runs started again from this run. |
 | `limit` | `u32` | `50` | Page size, 1 to 500. |
 | `cursor` | `string` | · | Opaque cursor from a previous page. |
 
@@ -168,6 +169,34 @@ Ends the run and every child under it as `cancelled`: their deadlines and waits 
 | Status | Body | When |
 | --- | --- | --- |
 | `404` | · | No run with that id in a project the key reaches. |
+
+**Authentication:** an API key with `execute` scope.
+
+---
+
+## Run a run again
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/runs/{run_id}/rerun</code></div>
+
+Starts a new run from one that has ended, from its first step or from a later one. The ended run does not change. The new run has its own trace, starts its ceilings from zero, keeps the correlation, and names its source in `rerun_of`. With `from_step`, the attempts and outputs of every step before it are copied, so later steps read them as before. Recorded in the audit log.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `run_id` | `string` | The run to start again. It must have ended. |
+
+**Request body:** `RerunRequest`
+
+**Response:** `Run`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `400` | · | The run is still going, it never reached `from_step`, `from_step` is inside another step, a step before it differs between the two versions, or the input does not satisfy the `input_schema`. The message says which. |
+| `404` | · | No run with that id in a project the key reaches, or no such version. |
+| `409` | `WouldRepeat` | An `at_most_once` step that already started would run again. Nothing was started. Send `repeat_at_most_once` to run it all the same. |
 
 **Authentication:** an API key with `execute` scope.
 

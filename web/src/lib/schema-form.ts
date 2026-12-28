@@ -105,8 +105,10 @@ export function fieldsOf(schema: unknown): Field[] | null {
   return [...fields.filter((f) => f.required), ...fields.filter((f) => !f.required)]
 }
 
-export function draftOf(fields: Field[]): Draft {
-  return Object.fromEntries(fields.map((f) => [f.name, f.initial]))
+/** What the controls open on: the value being edited, or the schema's defaults. */
+export function draftOf(fields: Field[], value?: unknown): Draft {
+  const held = value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : undefined
+  return Object.fromEntries(fields.map((f) => [f.name, held ? shown(f.kind, held[f.name]) : f.initial]))
 }
 
 /** The value one field holds, `undefined` when it was left out. */

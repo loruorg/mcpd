@@ -30,6 +30,7 @@ import type {
   WaitListResponse,
   WorkerRegistered,
   WorkerRegistration,
+  WouldRepeat,
 } from './generated.js'
 import type { QueryValue, Transport } from './transport.js'
 import { McpdError, fromWire } from './transport.js'
@@ -51,20 +52,34 @@ export class StepConflictError extends McpdError {
   }
 }
 
-/** Rethrow a 409 as a typed conflict, and anything else unchanged. */
+/** A rerun refused because an `at_most_once` step that already started would run again. */
+export class WouldRepeatError extends McpdError {
+  /** The steps that would run again. */
+  readonly steps: string[]
+
+  constructor(refusal: WouldRepeat, cause: McpdError) {
+    super(refusal.message, { status: 409, retryable: false, body: cause.body, cause })
+    this.name = 'WouldRepeatError'
+    this.steps = refusal.steps
+  }
+}
+
+/** The 409 as the typed error its body describes, or as it came. */
+function refusal(error: McpdError): McpdError {
+  try {
+    const body = fromWire<Partial<StepConflict & WouldRepeat> | null>(JSON.parse(error.body ?? ''))
+    if (body?.reason) return new StepConflictError(body as StepConflict, error)
+    if (body?.error === 'would_repeat') return new WouldRepeatError(body as WouldRepeat, error)
+  } catch {
+    // A body that is not JSON came from something in front of the daemon.
+  }
+  return error
+}
+
+/** Rethrow a 409 as a typed refusal, and anything else unchanged. */
 function typed<T>(promise: Promise<T>): Promise<T> {
   return promise.catch((error: unknown) => {
-    if (error instanceof McpdError && error.status === 409 && error.body) {
-      try {
-        const parsed = fromWire<StepConflict>(JSON.parse(error.body))
-        if (parsed && typeof parsed === 'object' && 'reason' in parsed) {
-          throw new StepConflictError(parsed, error)
-        }
-      } catch (inner) {
-        if (inner instanceof StepConflictError) throw inner
-      }
-    }
-    throw error
+    throw error instanceof McpdError && error.status === 409 ? refusal(error) : error
   })
 }
 
@@ -124,6 +139,20 @@ export interface StartRunOptions extends Scoped {
   idempotencyKey?: string
 }
 
+/** What `runs.rerun` takes. Leave everything out to start the same run again. */
+export interface RerunOptions {
+  /** The top-level step to start at. What came before it is copied and does not run again. */
+  fromStep?: string
+  /** The new run's input. Absent keeps the ended run's. */
+  input?: unknown
+  /** Which version. Absent keeps the ended run's. The steps before `fromStep` must not differ. */
+  version?: number
+  /** Run an `at_most_once` step again although it already started. */
+  repeatAtMostOnce?: boolean
+  /** Unique per project while held: a retry of this call returns the same run. */
+  idempotencyKey?: string
+}
+
 /** Definitions: the immutable, versioned documents the daemon walks. */
 export class DefinitionsApi {
   readonly #transport: Transport
@@ -159,7 +188,7 @@ export class DefinitionsApi {
   }
 }
 
-/** Runs: start, read, watch, cancel, signal. */
+/** Runs: start, read, watch, cancel, run again, signal. */
 export class RunsApi {
   readonly #transport: Transport
   readonly #project: string
@@ -191,12 +220,19 @@ export class RunsApi {
 
   /** Runs in the project, most recently updated first. */
   async list(
-    options: { status?: RunStatus; definitionId?: string; limit?: number; cursor?: string } & Scoped = {},
+    options: {
+      status?: RunStatus
+      definitionId?: string
+      rerunOf?: string
+      limit?: number
+      cursor?: string
+    } & Scoped = {},
   ): Promise<RunListResponse> {
     return await this.#transport.get<RunListResponse>('/v1/api/runs', {
       project: options.project ?? this.#project,
       status: options.status,
       definitionId: options.definitionId,
+      rerunOf: options.rerunOf,
       limit: options.limit,
       cursor: options.cursor,
     })
@@ -205,6 +241,17 @@ export class RunsApi {
   /** End a run and every child run under it. Cancelling an ended run changes nothing. */
   async cancel(runId: string): Promise<Run> {
     return await this.#transport.post<Run>(`/v1/api/runs/${encodeURIComponent(runId)}/cancel`, {})
+  }
+
+  /**
+   * Start a new run from one that has ended, from its first step or from
+   * `fromStep`. The ended run does not change. Throws `WouldRepeatError` when
+   * an `at_most_once` step that already started would run again.
+   */
+  async rerun(runId: string, options: RerunOptions = {}): Promise<Run> {
+    return await typed(
+      this.#transport.post<Run>(`/v1/api/runs/${encodeURIComponent(runId)}/rerun`, { ...options }),
+    )
   }
 
   /** A page of the run's journal, from `after` exclusive. */

@@ -17,6 +17,7 @@ pub mod filter;
 pub mod generated;
 pub mod histogram;
 pub mod ids;
+pub mod instants;
 pub mod jaeger;
 pub mod judged;
 pub mod metrics;

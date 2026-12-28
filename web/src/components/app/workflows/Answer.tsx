@@ -25,7 +25,9 @@ export function Answer({ wait, endpoint, onAnswered }: { wait: RunWait; endpoint
     [schema],
   )
   const [asJson, setAsJson] = useState(false)
-  const form = useJsonForm(asJson ? undefined : schema, asksApproval && !asJson ? APPROVED : undefined)
+  const form = useJsonForm(asJson ? undefined : schema, {
+    omit: asksApproval && !asJson ? APPROVED : undefined,
+  })
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // One id for this answer, so two clicks are one event. A refused payload

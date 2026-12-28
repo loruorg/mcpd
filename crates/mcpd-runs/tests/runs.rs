@@ -82,6 +82,7 @@ impl Harness {
                     input,
                     correlation: None,
                     idempotency_key: None,
+                    ..Default::default()
                 },
                 now,
             )
@@ -1190,6 +1191,7 @@ async fn a_run_carries_its_input_its_definition_and_a_gapless_event_stream() {
                 input: Some(json!({"order": 7})),
                 correlation: None,
                 idempotency_key: None,
+                ..Default::default()
             },
             t0(),
         )
