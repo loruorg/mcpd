@@ -24,6 +24,27 @@ rather than every commit.
   project saves in the daemon, such as a Slack webhook URL, a webhook's signing
   secret or a model API key. Without it the daemon runs as before and refuses
   to save one. The chart takes it as `keys.secret`.
+- **Plans for the hosted version.** mcpd.sh has a free plan and paid ones,
+  billed by stored events through Stripe. An owner sees usage, buys, changes and
+  cancels on the Account screen, and can set a number of events at which storing
+  stops. A daemon that you run yourself has no plans and no limits from one.
+  Wire contract: six billing endpoints and the `PlanId` enum added.
+- **API keys can expire, and say when they were last used.** `expires_in_days`
+  when you create one, `expires_at` and `last_used_at` when you list them.
+- **`mcpd healthcheck`**, which the container image uses for its health check.
+- **An install script** for Linux and macOS at <https://mcpd.sh/install.sh>.
+- **Dataset editing, import and history.** Create, edit and delete datasets
+  and cases on the Datasets screen or over the API. Import a CSV or JSONL file
+  with a column mapping and a dry run that shows every row it cannot store.
+  Give a dataset JSON Schemas for its inputs and expected answers, checked
+  when a case is written. Each change to a case is kept with who made it, and
+  two versions can be compared. Deletions and history reads are in the audit
+  log. Wire-contract change: seven endpoints, and fields on `Dataset`,
+  `DatasetItem` and `Experiment`.
+- **Experiments pin their dataset version.** An experiment records the frozen
+  version it ran against, in `dataset_version`. Name one to run it, or the
+  daemon freezes the cases when the experiment is created. Results are read
+  from that version, so a later edit to a case does not change them.
 - **An admin MCP server for the operator, with `--operator-account` and
   `--operator-token-sha256`.** One bearer token acts as one account at
   `POST /mcp/admin`: an agent can create a project for a new product, rename
@@ -153,6 +174,10 @@ rather than every commit.
 
 ### Changed
 
+- **The container image has no operating system in it.** It is the binary and a
+  certificate bundle, so there is no shell for `docker exec`. To use your own
+  certificate authority, mount a bundle over
+  `/etc/ssl/certs/ca-certificates.crt`.
 - **Package names and links.** The TypeScript SDK is `mcpd-sdk` on npm, the
   Python SDK is `mcpd-sdk` on PyPI and still imports as `mcpd`, and the Kotlin
   SDK is `sh.mcpd:mcpd-kotlin`, package `sh.mcpd`. The Go module, the image and
@@ -250,6 +275,13 @@ rather than every commit.
 
 ### Fixed
 
+- Adding a dataset case with the id of a stored one now replaces it on every
+  backend. Postgres kept the old case and reported nothing added.
+- Erasing a person also empties the cases captured from their runs in frozen
+  dataset versions. Only the live case was emptied before.
+- Deleting a project also deletes its datasets, experiments, prompts, scorer
+  definitions, rules and review items. They were left behind before.
+- ClickHouse reports how many cases a dataset holds. It reported 0.
 - **Every screen of the interface reads the project you are on.** Spend,
   Workflows, Evaluations, Monitors, Logs, Threads and Metrics opened on
   `default` whatever the daemon held, so on a daemon with one project of

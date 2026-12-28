@@ -571,6 +571,55 @@ Where an item in the review queue has got to.
 | `reviewed` | A person looked at it and recorded what they found. |
 | `dismissed` | A person looked at it and it needed nothing. |
 
+### PlanId
+
+A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one.
+
+| Value | Meaning |
+| --- | --- |
+| `free` | No price. Ingest stops at the included events until the next month. |
+| `pro` | A monthly price and a price for each event past the included ones. |
+| `scale` | More events, a year of data, single sign-on, SCIM and the audit log. |
+| `enterprise` | Agreed by contract and set by the operator. |
+
+### DatasetItemChangeKind
+
+What happened to a dataset case.
+
+| Value | Meaning |
+| --- | --- |
+| `created` | The case was added. |
+| `updated` | The case was replaced or edited. |
+| `deleted` | The case was deleted from the dataset. Its history stays. |
+
+### ImportFormat
+
+How an imported file is written.
+
+| Value | Meaning |
+| --- | --- |
+| `csv` | Comma-separated values with a header row. A quoted value may hold commas, quotes and line breaks. |
+| `jsonl` | One JSON object per line. |
+
+### VerdictStatus
+
+What an experiment's pass marks say.
+
+| Value | Meaning |
+| --- | --- |
+| `passed` | Every gate and every threshold holds. |
+| `failed` | At least one gate or threshold does not hold. |
+| `scored` | The experiment has scores and no pass marks, so nothing decides whether it is good enough. |
+
+### PassMarkKind
+
+Which kind of pass mark a result is for.
+
+| Value | Meaning |
+| --- | --- |
+| `gate` | Every score must be perfect. |
+| `threshold` | The mean must be inside the limits. |
+
 ## Entities
 
 ### InputTokenDetails
@@ -1801,6 +1850,8 @@ One API key an account holds. The secret is not part of it: the daemon keeps onl
 | `prefix` | `string` <span class="req">required</span> | The first characters of the secret, so you can tell which key a process holds without the daemon storing the secret. |
 | `created_at` | `timestamp` <span class="req">required</span> | When the key was created. |
 | `created_by` | `string` | The email of the account that created the key. Set in an organisation's key list, so an admin can see whose key it is. |
+| `expires_at` | `timestamp` | When the key stops working. Absent for a key that does not expire. |
+| `last_used_at` | `timestamp` | When the key last authorised a request, to within a minute. Absent when it never has. |
 
 ### CreateAccountKeyRequest
 
@@ -1811,6 +1862,7 @@ A request for a new API key.
 | `scope` | [`KeyScope`](#keyscope) <span class="req">required</span> | What the key may do. One scope per key. |
 | `name` | `string` | A label for the key, such as the service that will hold it. At most 100 characters. |
 | `project` | `string` | The project the key reaches. Defaults to the account's own project. Your role on the project must allow the scope. |
+| `expires_in_days` | `u32` | Days until the key stops working, 1 to 3650. Absent for a key that does not expire. |
 
 ### CreatedAccountKey
 
@@ -2416,6 +2468,253 @@ Freeze the dataset's current cases as a new version.
 | --- | --- | --- |
 | `note` | `string` | What changed since the version before. |
 
+### BillingPlan
+
+What a plan costs and allows. A limit that is absent is no limit.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | [`PlanId`](#planid) <span class="req">required</span> | Which plan. |
+| `name` | `string` <span class="req">required</span> | Its name. |
+| `monthly_cents` | `u32` | The price of a month in US cents. Absent when the price is agreed by contract. |
+| `events_included` | `u64` | Events a period includes. |
+| `overage_cents_per_million` | `u32` | The price in US cents of a million events past the included ones. Absent when ingest stops there instead. |
+| `retention_days` | `u32` | How long data is kept, in days. |
+| `seats` | `u32` | Members the organisation may have, waiting invitations included. |
+| `projects` | `u32` | Projects the organisation may own. |
+| `project_roles` | `bool` <span class="req">required</span> | Whether a member may have a role on one project. |
+| `sso` | `bool` <span class="req">required</span> | Whether single sign-on can be set up. |
+| `scim` | `bool` <span class="req">required</span> | Whether SCIM provisioning can be set up. |
+| `audit_log` | `bool` <span class="req">required</span> | Whether admins can read the organisation's audit log. |
+| `support` | `string` <span class="req">required</span> | Who answers, and how fast. |
+
+### OrgBilling
+
+An organisation's plan and what it has used in the current period.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `org_id` | `string` <span class="req">required</span> | The organisation. |
+| `plan` | [`BillingPlan`](#billingplan) <span class="req">required</span> | The plan in force. |
+| `plans` | [`BillingPlan`](#billingplan)[] <span class="req">required</span> | Every plan, cheapest first. |
+| `granted` | `bool` <span class="req">required</span> | The operator set the plan, so there is no subscription behind it. |
+| `status` | `string` | The subscription's status in Stripe, such as `active` or `past_due`. Absent without a subscription. |
+| `cancel_at_period_end` | `bool` <span class="req">required</span> | The subscription ends with the current period. |
+| `period_start` | `timestamp` <span class="req">required</span> | When the current period began. A calendar month in UTC without a subscription. |
+| `period_end` | `timestamp` <span class="req">required</span> | When it ends and the count starts again. |
+| `events_used` | `u64` <span class="req">required</span> | Events stored in the current period. One event is one span, log line, metric point, score, feedback record or aspect note. A durable run and each attempt of a step write one span each. Metrics mcpd derives are not counted. |
+| `event_limit` | `u64` | Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops. |
+| `overage_cents` | `u64` <span class="req">required</span> | What the events past the included ones cost so far, in US cents. |
+| `members` | `u32` <span class="req">required</span> | Members and waiting invitations. |
+| `projects` | `u32` <span class="req">required</span> | Projects. |
+| `usage_mail` | `bool` <span class="req">required</span> | Whether owners get a mail when usage reaches 80% and 100%. |
+
+### CheckoutRequest
+
+Which plan to buy.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `plan` | [`PlanId`](#planid) <span class="req">required</span> | `pro` or `scale`. |
+
+### BillingLink
+
+A page at Stripe to open.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `url` | `string` <span class="req">required</span> | Where to send the browser. It works once and expires. |
+
+### UpdateBillingRequest
+
+Billing settings an owner can change. An absent field is left as it is.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `event_limit` | `u64` | Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan. |
+| `usage_mail` | `bool` | Whether owners get a mail when usage reaches 80% and 100%. |
+
+### DatasetTurn
+
+One turn of a multi-turn case: what the user says, and what the answer to it should be.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `input` | `json` <span class="req">required</span> | What to send on this turn. |
+| `expected` | `json` | The reference answer to this turn, when there is one. |
+| `scorers` | `string`[] | Scorers to run on this turn's answer, as well as the experiment's and the case's own. |
+
+### ToolMock
+
+A recorded answer for one tool, so a case runs with no real side effect. An SDK's experiment runner answers from these and refuses a tool the case does not declare.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `tool` | `string` <span class="req">required</span> | The tool's name. |
+| `input` | `json` | Answer only a call with exactly these arguments. Absent answers any call to the tool. A mock with arguments that match is chosen before one without. |
+| `output` | `json` | What the tool returns. |
+| `error` | `string` | Fail the call with this message instead of returning `output`. |
+
+### ScoreThreshold
+
+The limits a scorer's mean has to stay inside. Name at least one of them.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `scorer_id` | `string` <span class="req">required</span> | The scorer. |
+| `min` | `f64` | The lowest mean that passes. |
+| `max` | `f64` | The highest mean that passes. Use it for a scorer where lower is better, such as `toxicity`. |
+
+### PassMarks
+
+What an experiment has to reach to be good enough, decided from its own scores with no baseline.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `gates` | `string`[] <span class="req">required</span> | Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower is better. A run the scorer should have marked and did not also fails the gate. |
+| `thresholds` | [`ScoreThreshold`](#scorethreshold)[] <span class="req">required</span> | Scorers whose mean must stay inside limits. |
+
+### PassMarkResult
+
+How one pass mark came out.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `scorer_id` | `string` <span class="req">required</span> | The scorer. |
+| `kind` | [`PassMarkKind`](#passmarkkind) <span class="req">required</span> | A gate or a threshold. |
+| `passed` | `bool` <span class="req">required</span> | Whether it holds. |
+| `min` | `f64` | The lowest mean that passes, for a threshold that has one. |
+| `max` | `f64` | The highest mean that passes, for a threshold that has one. |
+| `mean` | `f64` | The scorer's mean over the experiment. Absent when it produced no score. |
+| `n` | `u64` <span class="req">required</span> | How many scores it produced. |
+| `missing` | `u32` <span class="req">required</span> | How many runs it should have marked and did not. |
+| `reason` | `string` <span class="req">required</span> | What decided it, in a sentence. |
+
+### ExperimentVerdict
+
+Whether an experiment reached its pass marks.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status` | [`VerdictStatus`](#verdictstatus) <span class="req">required</span> | `passed`, `failed` or `scored`. |
+| `marks` | [`PassMarkResult`](#passmarkresult)[] <span class="req">required</span> | One row per pass mark, gates first. |
+| `decided_at` | `timestamp` <span class="req">required</span> | When it was decided. |
+
+### ExperimentWorkflow
+
+The workflow definition an experiment runs its cases through.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `definition_id` | `string` <span class="req">required</span> | Which definition. |
+| `version` | `u32` <span class="req">required</span> | Which version of it. Every case runs on this one. |
+| `concurrency` | `u32` <span class="req">required</span> | How many cases run at once. |
+
+### UpdateDatasetRequest
+
+A change to a dataset. Absent fields keep their value.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | The new name. |
+| `description` | `string` | The new description. An empty string removes it. |
+| `input_schema` | `json` | A JSON Schema every case's input must satisfy. An empty object removes it. Cases already stored are checked, and the change is refused when one does not satisfy it. |
+| `expected_schema` | `json` | The same for the expected answer. A case with no expected answer is not checked. |
+
+### UpdateDatasetItemRequest
+
+A change to one case. Absent fields keep their value, and `null` removes one.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `input` | `json` | The new input. |
+| `expected` | `json` | The new expected answer. |
+| `metadata` | `json` | The new metadata, replacing all of the old. |
+| `turns` | [`DatasetTurn`](#datasetturn)[] | The new turns. |
+| `tool_mocks` | [`ToolMock`](#toolmock)[] | The new tool mocks. |
+| `scorers` | `string`[] | The new scorers for this case. |
+
+### DatasetItemChange
+
+One change to a dataset case, with the case as it stood after it.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `change_id` | `string` <span class="req">required</span> | Unique id. |
+| `dataset_id` | `string` <span class="req">required</span> | Which dataset. |
+| `item_id` | `string` <span class="req">required</span> | Which case. |
+| `change` | [`DatasetItemChangeKind`](#datasetitemchangekind) <span class="req">required</span> | What happened. |
+| `item` | [`DatasetItem`](#datasetitem) <span class="req">required</span> | The case after the change. For a deletion, the case as it was. |
+| `changed_by` | `string` | Which key or account made it. |
+| `changed_at` | `timestamp` <span class="req">required</span> | When. |
+
+### ImportMapping
+
+Which columns of an imported file fill which part of a case. A name is a CSV column, or a top-level key of a JSON line.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `input` | `string`[] <span class="req">required</span> | The columns that make the input. One column is the input itself. Several become an object keyed by column. Empty means the column called `input`. |
+| `expected` | `string`[] <span class="req">required</span> | The same for the expected answer. Empty means the column called `expected`, when there is one. |
+| `metadata` | `string`[] <span class="req">required</span> | Columns to keep as metadata, keyed by column. Empty keeps every column nothing else uses. |
+| `item_id` | `string` | The column that holds each case's id. A row with the id of a stored case replaces it. Absent means the column called `item_id`, when there is one. |
+
+### ImportDatasetRequest
+
+A file to import into a dataset.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `format` | [`ImportFormat`](#importformat) <span class="req">required</span> | How the file is written. |
+| `content` | `string` <span class="req">required</span> | The file's text. |
+| `mapping` | [`ImportMapping`](#importmapping) | Which columns fill which part of a case. |
+| `dry_run` | `bool` <span class="req">required</span> | Store nothing. The answer shows the cases the file would add and every row that cannot be imported. |
+
+### ImportError
+
+One row of an imported file that cannot be stored.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `line` | `u32` <span class="req">required</span> | The line the row starts on, from 1. |
+| `message` | `string` <span class="req">required</span> | What is wrong with it. |
+
+### ImportDatasetResult
+
+What an import did, or would do for a dry run.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `rows` | `u32` <span class="req">required</span> | How many rows the file holds. |
+| `imported` | `u32` <span class="req">required</span> | How many cases were stored. Zero for a dry run. |
+| `columns` | `string`[] <span class="req">required</span> | The file's columns, in the order they first appear. |
+| `sample` | [`DatasetItem`](#datasetitem)[] <span class="req">required</span> | The first five cases the file makes. |
+| `errors` | [`ImportError`](#importerror)[] <span class="req">required</span> | Rows that cannot be stored, up to 100. A file with one stores nothing. |
+
+### DatasetItemDiff
+
+One case that differs between two versions of a dataset.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `item_id` | `string` <span class="req">required</span> | Which case. |
+| `before` | [`DatasetItem`](#datasetitem) <span class="req">required</span> | The case in the older version. |
+| `after` | [`DatasetItem`](#datasetitem) <span class="req">required</span> | The case in the newer one. |
+
+### DatasetDiff
+
+What changed between two versions of a dataset.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `dataset_id` | `string` <span class="req">required</span> | The dataset. |
+| `from` | `u32` <span class="req">required</span> | The version compared from. |
+| `to` | `u32` | The version compared to. Absent means the cases as they are now. |
+| `added` | [`DatasetItem`](#datasetitem)[] <span class="req">required</span> | Cases only the newer side has. |
+| `removed` | [`DatasetItem`](#datasetitem)[] <span class="req">required</span> | Cases only the older side has. |
+| `changed` | [`DatasetItemDiff`](#datasetitemdiff)[] <span class="req">required</span> | Cases both sides have, with different content. |
+| `unchanged` | `u32` <span class="req">required</span> | How many cases are the same on both sides. |
+
 ### Span
 
 One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.
@@ -2647,6 +2946,8 @@ Stored in the `datasets` table.
 | `name` | `string` <span class="req">required</span> | Display name. |
 | `description` | `string` | What this dataset is for. |
 | `item_count` | `u32` <span class="req">required</span> | How many items it holds. |
+| `input_schema` | `json` | A JSON Schema every case's input must satisfy. A case that does not is refused when it is written. |
+| `expected_schema` | `json` | A JSON Schema every expected answer must satisfy. A case with no expected answer is not checked. |
 | `created_at` | `timestamp` <span class="req">required</span> | When it was created. |
 | `correlation` | [`Correlation`](#correlation) <span class="req">required</span> | Which project owns it. |
 
@@ -2664,6 +2965,9 @@ Stored in the `dataset_items` table.
 | `dataset_id` | `string` <span class="req">required</span> | Which dataset this belongs to. |
 | `input` | `json` <span class="req">required</span> | What to feed the system under test. |
 | `expected` | `json` | The reference answer, when there is one. Absent for open-ended cases judged by a scorer. |
+| `turns` | [`DatasetTurn`](#datasetturn)[] | For a multi-turn case, what the user says on each turn, in order. An experiment runner sends the turns one after another on one thread id. `input` is then not sent. |
+| `tool_mocks` | [`ToolMock`](#toolmock)[] | Recorded tool answers for this case. When present, even empty, a runner answers tools from them and refuses any other tool. |
+| `scorers` | `string`[] | Scorers to run on this case as well as the experiment's. |
 | `metadata` | `json` | Anything else, such as a difficulty label or a source citation. |
 | `source_trace_id` | `string` | The production trace this case was captured from, when it was. This is how a bug report becomes a permanent regression test. |
 
@@ -2680,11 +2984,17 @@ Stored in the `experiments` table.
 | `experiment_id` | `string` <span class="req">required</span> | Stable identifier. |
 | `name` | `string` <span class="req">required</span> | Display name. |
 | `dataset_id` | `string` <span class="req">required</span> | What it ran against. |
+| `dataset_version` | `u32` | The frozen dataset version it ran against. Name one to run it. When a dataset is named with no version, the daemon freezes the cases as they are and records that version. Absent when the dataset had no case, or more cases than one version holds. |
 | `status` | [`ExperimentStatus`](#experimentstatus) <span class="req">required</span> | Where it got to. |
 | `started_at` | `timestamp` | When it began. |
 | `finished_at` | `timestamp` | When it ended. |
 | `item_count` | `u32` <span class="req">required</span> | Cases attempted. |
-| `summary` | `json` | Aggregate score per scorer, with mean, standard deviation and count. |
+| `scorers` | `string`[] | The scorers it runs on every case. |
+| `config` | [`ScorerConfig`](#scorerconfig) | The settings those scorers run with. |
+| `pass_marks` | [`PassMarks`](#passmarks) | What it has to reach. When present, scoring the experiment also decides its verdict. |
+| `verdict` | [`ExperimentVerdict`](#experimentverdict) | Whether it reached its pass marks. Written by the daemon, and ignored in a request. |
+| `workflow` | [`ExperimentWorkflow`](#experimentworkflow) | The workflow definition that answered the cases, for an experiment the daemon ran. Written by the daemon. |
+| `summary` | `json` | The mean of each scorer, keyed by scorer id. |
 | `baseline_id` | `string` | The experiment this one is compared against. |
 | `cost` | [`Cost`](#cost) | What the whole run cost. |
 | `error` | `string` | Why it failed, when it did. |

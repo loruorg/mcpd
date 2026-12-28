@@ -1095,6 +1095,87 @@ export type ReviewStatus = typeof ReviewStatus[keyof typeof ReviewStatus]
 export const ALL_REVIEW_STATUS: readonly ReviewStatus[] = ['pending', 'reviewed', 'dismissed']
 
 /**
+  * A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from
+  * one. */
+export const PlanId = {
+  // No price. Ingest stops at the included events until the next month.
+  Free: 'free',
+  // A monthly price and a price for each event past the included ones.
+  Pro: 'pro',
+  // More events, a year of data, single sign-on, SCIM and the audit log.
+  Scale: 'scale',
+  // Agreed by contract and set by the operator.
+  Enterprise: 'enterprise',
+} as const
+
+export type PlanId = typeof PlanId[keyof typeof PlanId]
+
+/** Every `PlanId` value, in declaration order. */
+export const ALL_PLAN_ID: readonly PlanId[] = ['free', 'pro', 'scale', 'enterprise']
+
+/**
+  * What happened to a dataset case. */
+export const DatasetItemChangeKind = {
+  // The case was added.
+  Created: 'created',
+  // The case was replaced or edited.
+  Updated: 'updated',
+  // The case was deleted from the dataset. Its history stays.
+  Deleted: 'deleted',
+} as const
+
+export type DatasetItemChangeKind = typeof DatasetItemChangeKind[keyof typeof DatasetItemChangeKind]
+
+/** Every `DatasetItemChangeKind` value, in declaration order. */
+export const ALL_DATASET_ITEM_CHANGE_KIND: readonly DatasetItemChangeKind[] = ['created', 'updated', 'deleted']
+
+/**
+  * How an imported file is written. */
+export const ImportFormat = {
+  // Comma-separated values with a header row. A quoted value may hold commas, quotes and
+  // line breaks.
+  Csv: 'csv',
+  // One JSON object per line.
+  Jsonl: 'jsonl',
+} as const
+
+export type ImportFormat = typeof ImportFormat[keyof typeof ImportFormat]
+
+/** Every `ImportFormat` value, in declaration order. */
+export const ALL_IMPORT_FORMAT: readonly ImportFormat[] = ['csv', 'jsonl']
+
+/**
+  * What an experiment's pass marks say. */
+export const VerdictStatus = {
+  // Every gate and every threshold holds.
+  Passed: 'passed',
+  // At least one gate or threshold does not hold.
+  Failed: 'failed',
+  // The experiment has scores and no pass marks, so nothing decides whether it is good
+  // enough.
+  Scored: 'scored',
+} as const
+
+export type VerdictStatus = typeof VerdictStatus[keyof typeof VerdictStatus]
+
+/** Every `VerdictStatus` value, in declaration order. */
+export const ALL_VERDICT_STATUS: readonly VerdictStatus[] = ['passed', 'failed', 'scored']
+
+/**
+  * Which kind of pass mark a result is for. */
+export const PassMarkKind = {
+  // Every score must be perfect.
+  Gate: 'gate',
+  // The mean must be inside the limits.
+  Threshold: 'threshold',
+} as const
+
+export type PassMarkKind = typeof PassMarkKind[keyof typeof PassMarkKind]
+
+/** Every `PassMarkKind` value, in declaration order. */
+export const ALL_PASS_MARK_KIND: readonly PassMarkKind[] = ['gate', 'threshold']
+
+/**
  * Input tokens broken down by how the provider billed them. Every field is optional;
  * absent means the provider did not report it, which is different from zero.
  */
@@ -4173,6 +4254,15 @@ export interface AccountKey {
    * an admin can see whose key it is.
    */
   created_by?: string
+  /**
+   * When the key stops working. Absent for a key that does not expire.
+   */
+  expires_at?: string
+  /**
+   * When the key last authorised a request, to within a minute. Absent when it never
+   * has.
+   */
+  last_used_at?: string
 }
 
 /**
@@ -4192,6 +4282,10 @@ export interface CreateAccountKeyRequest {
    * project must allow the scope.
    */
   project?: string
+  /**
+   * Days until the key stops working, 1 to 3650. Absent for a key that does not expire.
+   */
+  expires_in_days?: number
 }
 
 /**
@@ -5447,6 +5541,557 @@ export interface CreateDatasetVersionRequest {
 }
 
 /**
+ * What a plan costs and allows. A limit that is absent is no limit.
+ */
+export interface BillingPlan {
+  /**
+   * Which plan.
+   */
+  id: PlanId
+  /**
+   * Its name.
+   */
+  name: string
+  /**
+   * The price of a month in US cents. Absent when the price is agreed by contract.
+   */
+  monthly_cents?: number
+  /**
+   * Events a period includes.
+   */
+  events_included?: number
+  /**
+   * The price in US cents of a million events past the included ones. Absent when ingest
+   * stops there instead.
+   */
+  overage_cents_per_million?: number
+  /**
+   * How long data is kept, in days.
+   */
+  retention_days?: number
+  /**
+   * Members the organisation may have, waiting invitations included.
+   */
+  seats?: number
+  /**
+   * Projects the organisation may own.
+   */
+  projects?: number
+  /**
+   * Whether a member may have a role on one project.
+   */
+  project_roles: boolean
+  /**
+   * Whether single sign-on can be set up.
+   */
+  sso: boolean
+  /**
+   * Whether SCIM provisioning can be set up.
+   */
+  scim: boolean
+  /**
+   * Whether admins can read the organisation's audit log.
+   */
+  audit_log: boolean
+  /**
+   * Who answers, and how fast.
+   */
+  support: string
+}
+
+/**
+ * An organisation's plan and what it has used in the current period.
+ */
+export interface OrgBilling {
+  /**
+   * The organisation.
+   */
+  org_id: string
+  /**
+   * The plan in force.
+   */
+  plan: BillingPlan
+  /**
+   * Every plan, cheapest first.
+   */
+  plans: BillingPlan[]
+  /**
+   * The operator set the plan, so there is no subscription behind it.
+   */
+  granted: boolean
+  /**
+   * The subscription's status in Stripe, such as `active` or `past_due`. Absent without
+   * a subscription.
+   */
+  status?: string
+  /**
+   * The subscription ends with the current period.
+   */
+  cancel_at_period_end: boolean
+  /**
+   * When the current period began. A calendar month in UTC without a subscription.
+   */
+  period_start: string
+  /**
+   * When it ends and the count starts again.
+   */
+  period_end: string
+  /**
+   * Events stored in the current period. One event is one span, log line, metric point,
+   * score, feedback record or aspect note. A durable run and each attempt of a step
+   * write one span each. Metrics mcpd derives are not counted.
+   */
+  events_used: number
+  /**
+   * Where ingest stops in the current period: the plan's included events on the free
+   * plan, or the limit an owner set. Absent when ingest never stops.
+   */
+  event_limit?: number
+  /**
+   * What the events past the included ones cost so far, in US cents.
+   */
+  overage_cents: number
+  /**
+   * Members and waiting invitations.
+   */
+  members: number
+  /**
+   * Projects.
+   */
+  projects: number
+  /**
+   * Whether owners get a mail when usage reaches 80% and 100%.
+   */
+  usage_mail: boolean
+}
+
+/**
+ * Which plan to buy.
+ */
+export interface CheckoutRequest {
+  /**
+   * `pro` or `scale`.
+   */
+  plan: PlanId
+}
+
+/**
+ * A page at Stripe to open.
+ */
+export interface BillingLink {
+  /**
+   * Where to send the browser. It works once and expires.
+   */
+  url: string
+}
+
+/**
+ * Billing settings an owner can change. An absent field is left as it is.
+ */
+export interface UpdateBillingRequest {
+  /**
+   * Stop ingest after this many events in a period, so a bill cannot pass a number you
+   * chose. `0` removes the limit. Only on a paid plan.
+   */
+  event_limit?: number
+  /**
+   * Whether owners get a mail when usage reaches 80% and 100%.
+   */
+  usage_mail?: boolean
+}
+
+/**
+ * One turn of a multi-turn case: what the user says, and what the answer to it should
+ * be.
+ */
+export interface DatasetTurn {
+  /**
+   * What to send on this turn.
+   */
+  input: unknown
+  /**
+   * The reference answer to this turn, when there is one.
+   */
+  expected?: unknown
+  /**
+   * Scorers to run on this turn's answer, as well as the experiment's and the case's
+   * own.
+   */
+  scorers?: string[]
+}
+
+/**
+ * A recorded answer for one tool, so a case runs with no real side effect. An SDK's
+ * experiment runner answers from these and refuses a tool the case does not declare.
+ */
+export interface ToolMock {
+  /**
+   * The tool's name.
+   */
+  tool: string
+  /**
+   * Answer only a call with exactly these arguments. Absent answers any call to the
+   * tool. A mock with arguments that match is chosen before one without.
+   */
+  input?: unknown
+  /**
+   * What the tool returns.
+   */
+  output?: unknown
+  /**
+   * Fail the call with this message instead of returning `output`.
+   */
+  error?: string
+}
+
+/**
+ * The limits a scorer's mean has to stay inside. Name at least one of them.
+ */
+export interface ScoreThreshold {
+  /**
+   * The scorer.
+   */
+  scorer_id: string
+  /**
+   * The lowest mean that passes.
+   */
+  min?: number
+  /**
+   * The highest mean that passes. Use it for a scorer where lower is better, such as
+   * `toxicity`.
+   */
+  max?: number
+}
+
+/**
+ * What an experiment has to reach to be good enough, decided from its own scores with
+ * no baseline.
+ */
+export interface PassMarks {
+  /**
+   * Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower is
+   * better. A run the scorer should have marked and did not also fails the gate.
+   */
+  gates: string[]
+  /**
+   * Scorers whose mean must stay inside limits.
+   */
+  thresholds: ScoreThreshold[]
+}
+
+/**
+ * How one pass mark came out.
+ */
+export interface PassMarkResult {
+  /**
+   * The scorer.
+   */
+  scorer_id: string
+  /**
+   * A gate or a threshold.
+   */
+  kind: PassMarkKind
+  /**
+   * Whether it holds.
+   */
+  passed: boolean
+  /**
+   * The lowest mean that passes, for a threshold that has one.
+   */
+  min?: number
+  /**
+   * The highest mean that passes, for a threshold that has one.
+   */
+  max?: number
+  /**
+   * The scorer's mean over the experiment. Absent when it produced no score.
+   */
+  mean?: number
+  /**
+   * How many scores it produced.
+   */
+  n: number
+  /**
+   * How many runs it should have marked and did not.
+   */
+  missing: number
+  /**
+   * What decided it, in a sentence.
+   */
+  reason: string
+}
+
+/**
+ * Whether an experiment reached its pass marks.
+ */
+export interface ExperimentVerdict {
+  /**
+   * `passed`, `failed` or `scored`.
+   */
+  status: VerdictStatus
+  /**
+   * One row per pass mark, gates first.
+   */
+  marks: PassMarkResult[]
+  /**
+   * When it was decided.
+   */
+  decided_at: string
+}
+
+/**
+ * The workflow definition an experiment runs its cases through.
+ */
+export interface ExperimentWorkflow {
+  /**
+   * Which definition.
+   */
+  definition_id: string
+  /**
+   * Which version of it. Every case runs on this one.
+   */
+  version: number
+  /**
+   * How many cases run at once.
+   */
+  concurrency: number
+}
+
+/**
+ * A change to a dataset. Absent fields keep their value.
+ */
+export interface UpdateDatasetRequest {
+  /**
+   * The new name.
+   */
+  name?: string
+  /**
+   * The new description. An empty string removes it.
+   */
+  description?: string
+  /**
+   * A JSON Schema every case's input must satisfy. An empty object removes it. Cases
+   * already stored are checked, and the change is refused when one does not satisfy it.
+   */
+  input_schema?: unknown
+  /**
+   * The same for the expected answer. A case with no expected answer is not checked.
+   */
+  expected_schema?: unknown
+}
+
+/**
+ * A change to one case. Absent fields keep their value, and `null` removes one.
+ */
+export interface UpdateDatasetItemRequest {
+  /**
+   * The new input.
+   */
+  input?: unknown
+  /**
+   * The new expected answer.
+   */
+  expected?: unknown
+  /**
+   * The new metadata, replacing all of the old.
+   */
+  metadata?: unknown
+  /**
+   * The new turns.
+   */
+  turns?: DatasetTurn[]
+  /**
+   * The new tool mocks.
+   */
+  tool_mocks?: ToolMock[]
+  /**
+   * The new scorers for this case.
+   */
+  scorers?: string[]
+}
+
+/**
+ * One change to a dataset case, with the case as it stood after it.
+ */
+export interface DatasetItemChange {
+  /**
+   * Unique id.
+   */
+  change_id: string
+  /**
+   * Which dataset.
+   */
+  dataset_id: string
+  /**
+   * Which case.
+   */
+  item_id: string
+  /**
+   * What happened.
+   */
+  change: DatasetItemChangeKind
+  /**
+   * The case after the change. For a deletion, the case as it was.
+   */
+  item: DatasetItem
+  /**
+   * Which key or account made it.
+   */
+  changed_by?: string
+  /**
+   * When.
+   */
+  changed_at: string
+}
+
+/**
+ * Which columns of an imported file fill which part of a case. A name is a CSV column,
+ * or a top-level key of a JSON line.
+ */
+export interface ImportMapping {
+  /**
+   * The columns that make the input. One column is the input itself. Several become an
+   * object keyed by column. Empty means the column called `input`.
+   */
+  input: string[]
+  /**
+   * The same for the expected answer. Empty means the column called `expected`, when
+   * there is one.
+   */
+  expected: string[]
+  /**
+   * Columns to keep as metadata, keyed by column. Empty keeps every column nothing else
+   * uses.
+   */
+  metadata: string[]
+  /**
+   * The column that holds each case's id. A row with the id of a stored case replaces
+   * it. Absent means the column called `item_id`, when there is one.
+   */
+  item_id?: string
+}
+
+/**
+ * A file to import into a dataset.
+ */
+export interface ImportDatasetRequest {
+  /**
+   * How the file is written.
+   */
+  format: ImportFormat
+  /**
+   * The file's text.
+   */
+  content: string
+  /**
+   * Which columns fill which part of a case.
+   */
+  mapping?: ImportMapping
+  /**
+   * Store nothing. The answer shows the cases the file would add and every row that
+   * cannot be imported.
+   */
+  dry_run: boolean
+}
+
+/** Spec-declared defaults for `ImportDatasetRequest`. Spread these when constructing one. */
+export const importDatasetRequestDefaults = {
+  dry_run: false,
+} satisfies Partial<ImportDatasetRequest>
+
+/**
+ * One row of an imported file that cannot be stored.
+ */
+export interface ImportError {
+  /**
+   * The line the row starts on, from 1.
+   */
+  line: number
+  /**
+   * What is wrong with it.
+   */
+  message: string
+}
+
+/**
+ * What an import did, or would do for a dry run.
+ */
+export interface ImportDatasetResult {
+  /**
+   * How many rows the file holds.
+   */
+  rows: number
+  /**
+   * How many cases were stored. Zero for a dry run.
+   */
+  imported: number
+  /**
+   * The file's columns, in the order they first appear.
+   */
+  columns: string[]
+  /**
+   * The first five cases the file makes.
+   */
+  sample: DatasetItem[]
+  /**
+   * Rows that cannot be stored, up to 100. A file with one stores nothing.
+   */
+  errors: ImportError[]
+}
+
+/**
+ * One case that differs between two versions of a dataset.
+ */
+export interface DatasetItemDiff {
+  /**
+   * Which case.
+   */
+  item_id: string
+  /**
+   * The case in the older version.
+   */
+  before: DatasetItem
+  /**
+   * The case in the newer one.
+   */
+  after: DatasetItem
+}
+
+/**
+ * What changed between two versions of a dataset.
+ */
+export interface DatasetDiff {
+  /**
+   * The dataset.
+   */
+  dataset_id: string
+  /**
+   * The version compared from.
+   */
+  from: number
+  /**
+   * The version compared to. Absent means the cases as they are now.
+   */
+  to?: number
+  /**
+   * Cases only the newer side has.
+   */
+  added: DatasetItem[]
+  /**
+   * Cases only the older side has.
+   */
+  removed: DatasetItem[]
+  /**
+   * Cases both sides have, with different content.
+   */
+  changed: DatasetItemDiff[]
+  /**
+   * How many cases are the same on both sides.
+   */
+  unchanged: number
+}
+
+/**
  * One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
  * all hang off a span or a trace.
  * Stored in the `spans` table.
@@ -5988,6 +6633,16 @@ export interface Dataset {
    */
   item_count: number
   /**
+   * A JSON Schema every case's input must satisfy. A case that does not is refused when
+   * it is written.
+   */
+  input_schema?: unknown
+  /**
+   * A JSON Schema every expected answer must satisfy. A case with no expected answer is
+   * not checked.
+   */
+  expected_schema?: unknown
+  /**
    * When it was created.
    */
   created_at: string
@@ -6020,6 +6675,20 @@ export interface DatasetItem {
    */
   expected?: unknown
   /**
+   * For a multi-turn case, what the user says on each turn, in order. An experiment
+   * runner sends the turns one after another on one thread id. `input` is then not sent.
+   */
+  turns?: DatasetTurn[]
+  /**
+   * Recorded tool answers for this case. When present, even empty, a runner answers
+   * tools from them and refuses any other tool.
+   */
+  tool_mocks?: ToolMock[]
+  /**
+   * Scorers to run on this case as well as the experiment's.
+   */
+  scorers?: string[]
+  /**
    * Anything else, such as a difficulty label or a source citation.
    */
   metadata?: unknown
@@ -6049,6 +6718,12 @@ export interface Experiment {
    */
   dataset_id: string
   /**
+   * The frozen dataset version it ran against. Name one to run it. When a dataset is
+   * named with no version, the daemon freezes the cases as they are and records that
+   * version. Absent when the dataset had no case, or more cases than one version holds.
+   */
+  dataset_version?: number
+  /**
    * Where it got to.
    */
   status: ExperimentStatus
@@ -6065,7 +6740,28 @@ export interface Experiment {
    */
   item_count: number
   /**
-   * Aggregate score per scorer, with mean, standard deviation and count.
+   * The scorers it runs on every case.
+   */
+  scorers?: string[]
+  /**
+   * The settings those scorers run with.
+   */
+  config?: ScorerConfig
+  /**
+   * What it has to reach. When present, scoring the experiment also decides its verdict.
+   */
+  pass_marks?: PassMarks
+  /**
+   * Whether it reached its pass marks. Written by the daemon, and ignored in a request.
+   */
+  verdict?: ExperimentVerdict
+  /**
+   * The workflow definition that answered the cases, for an experiment the daemon ran.
+   * Written by the daemon.
+   */
+  workflow?: ExperimentWorkflow
+  /**
+   * The mean of each scorer, keyed by scorer id.
    */
   summary?: unknown
   /**

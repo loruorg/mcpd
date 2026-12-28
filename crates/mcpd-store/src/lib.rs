@@ -21,15 +21,16 @@
 #![recursion_limit = "512"]
 
 use mcpd_core::{
-    AnalyticsSummary, AspectNote, AuditEvent, CostBreakdown, Dataset, DatasetItem, EntityKind,
-    ErasureResult, Experiment, Feedback, IngestResult, LogLevel, LogRecord, MetricPoint,
-    MetricSeriesResponse, Score, ScoreSource, Span, SpanKind, SpanStatus, Theme, ThemeSnapshot,
-    Trace, TraceDetail,
+    AnalyticsSummary, AspectNote, AuditEvent, CostBreakdown, Dataset, DatasetItem,
+    DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback, IngestResult, LogLevel,
+    LogRecord, MetricPoint, MetricSeriesResponse, Score, ScoreSource, Span, SpanKind, SpanStatus,
+    Theme, ThemeSnapshot, Trace, TraceDetail,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
 
+mod cases;
 #[cfg(feature = "clickhouse")]
 pub mod clickhouse;
 #[cfg(feature = "sqlite")]
@@ -52,11 +53,6 @@ pub use project_documents::{
     DocumentBody, Expected, ProjectDocument, ProjectDocumentKind, ProjectDocumentWrite,
     ProjectDocuments, Saved,
 };
-
-/// Every table that holds what a project saved rather than what it sent, by
-/// the name all three backends give it. Deleting a project empties each.
-const SAVED_DOCUMENT_TABLES: [&str; 4] =
-    ["documents", "document_labels", "project_documents", "deliveries"];
 
 /// Anything that can go wrong talking to storage.
 #[derive(Debug, thiserror::Error)]
@@ -1359,6 +1355,30 @@ pub(crate) fn foreign(owner: Option<&str>, project: &str) -> bool {
     owner.is_some_and(|o| o != project)
 }
 
+/// A correlation carrying only the two fields these tables store.
+///
+/// `Correlation` has no `Default`, deliberately: `project` is required, and a
+/// backend that could omit it would write rows nobody can scope.
+pub(crate) fn correlation_of(
+    project: String,
+    environment: Option<String>,
+) -> mcpd_core::Correlation {
+    mcpd_core::Correlation {
+        project,
+        environment,
+        service_name: None,
+        service_version: None,
+        session_id: None,
+        thread_id: None,
+        user_id: None,
+        resource_id: None,
+        run_id: None,
+        request_id: None,
+        experiment_id: None,
+        release: None,
+    }
+}
+
 /// The refusal for an experiment id another project already holds.
 pub(crate) fn experiment_taken(id: &str) -> Error {
     Error::Conflict(format!(
@@ -2095,17 +2115,72 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
     /// without holding a grant for it.
     async fn dataset_project(&self, dataset_id: &str) -> Result<Option<String>>;
 
-    /// Add cases to a dataset. Replaces an item with the same id.
-    async fn add_dataset_items(&self, dataset_id: &str, items: &[DatasetItem]) -> Result<u32>;
+    /// Add cases to a dataset. A case with the id of a stored one replaces it,
+    /// and each case that is new or different adds a row to its history.
+    ///
+    /// Returns how many cases the call stored, which is every one it was given.
+    ///
+    /// # Errors
+    /// [`Error::Conflict`] when another dataset holds one of the ids.
+    async fn add_dataset_items(
+        &self,
+        dataset_id: &str,
+        items: &[DatasetItem],
+        by: Option<&str>,
+    ) -> Result<u32>;
 
-    /// Read a dataset's cases.
+    /// Read a dataset's cases, ordered by id.
     async fn list_dataset_items(&self, dataset_id: &str, limit: u32) -> Result<Vec<DatasetItem>>;
+
+    /// One case, or `None` when the dataset holds no such case.
+    async fn get_dataset_item(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+    ) -> Result<Option<DatasetItem>>;
+
+    /// Delete one case. `false` when the dataset holds no such case.
+    ///
+    /// Its history gains a `deleted` row and frozen versions keep their copy.
+    /// With `purge` the history goes as well and the case is emptied in every
+    /// frozen version, and `true` also means that something of it was left to
+    /// remove after an earlier deletion.
+    async fn delete_dataset_item(
+        &self,
+        project: &str,
+        dataset_id: &str,
+        item_id: &str,
+        purge: bool,
+        by: Option<&str>,
+    ) -> Result<bool>;
+
+    /// One case's history, newest first.
+    async fn list_dataset_item_changes(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+        limit: u32,
+    ) -> Result<Vec<DatasetItemChange>>;
+
+    /// Delete a dataset with its cases, their history and its frozen versions.
+    /// Returns how many cases it held, or `None` when there is no such dataset
+    /// in the project.
+    async fn delete_dataset(&self, project: &str, dataset_id: &str) -> Result<Option<u32>>;
 
     /// Create or replace an experiment.
     async fn put_experiment(&self, experiment: &Experiment) -> Result<()>;
 
     /// Every experiment in a project, newest first.
     async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>>;
+
+    /// Delete an experiment's record. Its runs and their scores stay. `false`
+    /// when the project has no such experiment.
+    async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool>;
+
+    /// Delete everything a project keeps outside its signals: datasets, their
+    /// cases, history and versions, experiments, and every stored document
+    /// with its labels. For a project that is being deleted.
+    async fn erase_project_records(&self, project: &str) -> Result<()>;
 
     // ------------------------------------------------------ versioned documents
 

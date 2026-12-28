@@ -56,9 +56,9 @@ const chartValues = [
   <h2>Un contenedor</h2>
   <SourceBuild class="not-prose my-6" />
   <p>
-    La forma más rápida de empezar es la versión alojada gratuita en
-    <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a>, con todas las
-    funciones incluidas. Esta página es para ejecutar mcpd por tu cuenta.
+    La forma más rápida de empezar es la versión alojada en
+    <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a>, gratis hasta
+    100.000 eventos al mes. Esta página es para ejecutar mcpd por tu cuenta.
   </p>
   <p>
     mcpd es un único proceso con su almacenamiento compilado dentro. No hay
@@ -149,8 +149,8 @@ const chartValues = [
     parecen olvidos. El puerto se publica en <code>127.0.0.1</code>, así que
     nada de fuera del host puede alcanzarlo mientras todavía estás fijando
     claves. Y el archivo no tiene healthcheck porque la imagen ya trae uno:
-    pide <code>/healthz</code> cada 30 segundos con el <code>wget</code> de
-    busybox que lleva la imagen, en el puerto de <code>MCPD_LISTEN</code>, y
+    <code>mcpd healthcheck</code> pide <code>/healthz</code> cada 30 segundos en el
+    puerto de <code>MCPD_LISTEN</code>, y
     <code>docker compose ps</code> muestra el resultado. Docker no reinicia un
     contenedor por no estar sano; la política de reinicio actúa cuando el
     proceso sale.

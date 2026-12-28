@@ -134,20 +134,4 @@ impl ProjectDocuments for SqliteStore {
         })
         .await
     }
-
-    async fn erase_saved_documents(&self, project: &str) -> Result<u64> {
-        let p = project.to_owned();
-        self.with_write(move |conn| {
-            let tx = conn.transaction().map_err(be)?;
-            let mut n = 0;
-            for table in crate::SAVED_DOCUMENT_TABLES {
-                n += tx
-                    .execute(&format!("DELETE FROM {table} WHERE project = ?1"), [&p])
-                    .map_err(be)? as u64;
-            }
-            tx.commit().map_err(be)?;
-            Ok(n)
-        })
-        .await
-    }
 }

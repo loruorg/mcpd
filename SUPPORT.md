@@ -1,8 +1,9 @@
 # Support
 
-mcpd is free and open-source software, maintained by Internet Technology
-Services LLC. There is no paid tier, no hosted version, and no support contract
-to buy. Everything below is what exists.
+mcpd is open-source software, maintained by Internet Technology Services LLC.
+Support for a daemon that you run yourself is this page. The
+[paid plans](https://mcpd.sh/pricing) of the hosted version come with answers by
+email, sent from the address on your account to hi@mcpd.sh.
 
 ## Start here
 

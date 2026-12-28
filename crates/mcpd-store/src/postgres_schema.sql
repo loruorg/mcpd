@@ -618,3 +618,33 @@ CREATE TABLE IF NOT EXISTS leases (
     expires_at BIGINT NOT NULL,
     progress   TEXT
 );
+
+-- Version 9: schemas on a dataset, turns, tool mocks and scorers on a case,
+-- the pinned version and the pass marks of an experiment, and every change to
+-- a case. `source_trace_id` repeats what the case names, so erasing a run
+-- finds each copy made from it without reading every body.
+ALTER TABLE datasets ADD COLUMN IF NOT EXISTS input_schema TEXT;
+ALTER TABLE datasets ADD COLUMN IF NOT EXISTS expected_schema TEXT;
+ALTER TABLE dataset_items ADD COLUMN IF NOT EXISTS turns TEXT;
+ALTER TABLE dataset_items ADD COLUMN IF NOT EXISTS tool_mocks TEXT;
+ALTER TABLE dataset_items ADD COLUMN IF NOT EXISTS scorers TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS dataset_version BIGINT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS scorers TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS config TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS pass_marks TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS verdict TEXT;
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS workflow TEXT;
+CREATE TABLE IF NOT EXISTS dataset_item_changes (
+    change_id       TEXT   PRIMARY KEY,
+    dataset_id      TEXT   NOT NULL,
+    item_id         TEXT   NOT NULL,
+    change          TEXT   NOT NULL,
+    item            TEXT   NOT NULL,
+    source_trace_id TEXT,
+    changed_by      TEXT,
+    changed_at      BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS dataset_item_changes_item ON dataset_item_changes
+    (dataset_id, item_id, changed_at DESC);
+CREATE INDEX IF NOT EXISTS dataset_item_changes_trace ON dataset_item_changes (source_trace_id)
+    WHERE source_trace_id IS NOT NULL;

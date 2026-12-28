@@ -503,9 +503,6 @@ mod tests {
             ) -> mcpd_store::Result<bool> {
                 unimplemented!()
             }
-            async fn erase_saved_documents(&self, _: &str) -> mcpd_store::Result<u64> {
-                unimplemented!()
-            }
         }
         #[async_trait::async_trait]
         impl mcpd_store::Deliveries for Null {
@@ -661,7 +658,42 @@ mod tests {
                 &self,
                 _: &str,
                 _: &[mcpd_core::DatasetItem],
+                _: Option<&str>,
             ) -> mcpd_store::Result<u32> {
+                unimplemented!()
+            }
+            async fn get_dataset_item(
+                &self,
+                _: &str,
+                _: &str,
+            ) -> mcpd_store::Result<Option<mcpd_core::DatasetItem>> {
+                unimplemented!()
+            }
+            async fn delete_dataset_item(
+                &self,
+                _: &str,
+                _: &str,
+                _: &str,
+                _: bool,
+                _: Option<&str>,
+            ) -> mcpd_store::Result<bool> {
+                unimplemented!()
+            }
+            async fn list_dataset_item_changes(
+                &self,
+                _: &str,
+                _: &str,
+                _: u32,
+            ) -> mcpd_store::Result<Vec<mcpd_core::DatasetItemChange>> {
+                unimplemented!()
+            }
+            async fn delete_dataset(&self, _: &str, _: &str) -> mcpd_store::Result<Option<u32>> {
+                unimplemented!()
+            }
+            async fn delete_experiment(&self, _: &str, _: &str) -> mcpd_store::Result<bool> {
+                unimplemented!()
+            }
+            async fn erase_project_records(&self, _: &str) -> mcpd_store::Result<()> {
                 unimplemented!()
             }
             async fn list_dataset_items(

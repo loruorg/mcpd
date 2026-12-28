@@ -165,13 +165,4 @@ impl ProjectDocuments for ClickHouseStore {
             format!("kind = {}{}", quote(kind.as_str()), Self::one_document(project, id));
         Ok(self.count_then_delete_now("project_documents", &predicate).await? > 0)
     }
-
-    async fn erase_saved_documents(&self, project: &str) -> Result<u64> {
-        let predicate = format!("project = {}", quote(project));
-        let mut n = 0;
-        for table in crate::SAVED_DOCUMENT_TABLES {
-            n += u64::from(self.count_then_delete_now(table, &predicate).await?);
-        }
-        Ok(n)
-    }
 }

@@ -27,9 +27,11 @@ pub enum ProjectDocumentKind {
     Monitor,
     /// A service level objective made in the product.
     Slo,
-    /// Where a monitor or an objective stands, so a restart does not announce
-    /// the same alert again.
-    AlertState,
+    /// Where a monitor stands, so a restart does not announce the same alert
+    /// again.
+    MonitorState,
+    /// Where an objective stands, for the same reason.
+    SloState,
     /// Somewhere an alert is sent.
     Destination,
     /// The model endpoint a project's judges and playground use.
@@ -40,10 +42,11 @@ pub enum ProjectDocumentKind {
 
 impl ProjectDocumentKind {
     /// Every kind, in the order they are declared.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Monitor,
         Self::Slo,
-        Self::AlertState,
+        Self::MonitorState,
+        Self::SloState,
         Self::Destination,
         Self::ModelSettings,
         Self::Dashboard,
@@ -55,7 +58,8 @@ impl ProjectDocumentKind {
         match self {
             Self::Monitor => "monitor",
             Self::Slo => "slo",
-            Self::AlertState => "alert_state",
+            Self::MonitorState => "monitor_state",
+            Self::SloState => "slo_state",
             Self::Destination => "destination",
             Self::ModelSettings => "model_settings",
             Self::Dashboard => "dashboard",
@@ -194,10 +198,6 @@ pub trait ProjectDocuments: Send + Sync {
         kind: ProjectDocumentKind,
         id: &str,
     ) -> Result<bool>;
-
-    /// Delete everything a deleted project had saved: these documents, and its
-    /// prompts, scorer definitions, rules and their labels.
-    async fn erase_saved_documents(&self, project: &str) -> Result<u64>;
 }
 
 /// A type stored as a project document, and the one kind it is stored under.

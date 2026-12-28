@@ -31,10 +31,10 @@ use crate::{
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime};
 use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, Correlation, Cost, CostBreakdown, CostBucket,
-    Dataset, DatasetItem, EntityKind, ErasureResult, Experiment, Feedback, FeedbackKind,
-    GroupedStat, IngestResult, LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint,
-    MetricSeriesResponse, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanStatus,
-    Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
+    Dataset, DatasetItem, DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback,
+    FeedbackKind, GroupedStat, IngestResult, LatencyStats, LogLevel, LogRecord, MetricSeries,
+    MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span, SpanError, SpanKind,
+    SpanLink, SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
 };
 use serde_json::Value;
 use std::str::FromStr;
@@ -43,6 +43,7 @@ use tokio_postgres::config::SslMode;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{NoTls, Row};
 
+mod datasets;
 mod deliveries;
 mod project_documents;
 
@@ -229,8 +230,11 @@ const MIGRATION_LOCK: i64 = 0x6d63_7064_0001;
 ///
 /// 8 adds `leases`, one new table.
 ///
-/// 9 adds `project_documents`, one new table.
-const SCHEMA_VERSION: i32 = 9;
+/// 9 adds `dataset_item_changes`, and nullable columns to `datasets`,
+/// `dataset_items` and `experiments`.
+///
+/// 10 adds `project_documents` and `deliveries`, two new tables.
+const SCHEMA_VERSION: i32 = 10;
 
 /// The first version whose `traces` table is keyed by project as well.
 const TRACES_BY_PROJECT: i32 = 5;
@@ -554,27 +558,6 @@ impl Where {
 fn search_text(raw: &str) -> Option<String> {
     let t = raw.trim();
     (!t.is_empty()).then(|| t.to_owned())
-}
-
-/// A correlation carrying only the two fields these tables store.
-///
-/// `Correlation` has no `Default`, deliberately: `project` is required, and a
-/// backend that could omit it would write rows nobody can scope.
-fn correlation_of(project: String, environment: Option<String>) -> Correlation {
-    Correlation {
-        project,
-        environment,
-        service_name: None,
-        service_version: None,
-        session_id: None,
-        thread_id: None,
-        user_id: None,
-        resource_id: None,
-        run_id: None,
-        request_id: None,
-        experiment_id: None,
-        release: None,
-    }
 }
 
 fn kind_of(s: &str) -> SpanKind {
@@ -2468,38 +2451,7 @@ impl Store for PostgresStore {
             .map_err(be)?,
         );
 
-        // A captured case keeps a verbatim copy of a production input, so
-        // erasing the run and leaving the copy would leave the subject's words
-        // in the dataset. The case is emptied rather than deleted: somebody put
-        // it there to keep a bug from coming back, and destroying it silently
-        // is its own harm. `source_trace_id` is cleared with the payload, which
-        // is also what makes a repeat erasure a no-op instead of reporting the
-        // same cases again.
-        const CAPTURED: &str = "source_trace_id IN (SELECT trace_id FROM erasure_targets)
-             AND dataset_id IN (SELECT dataset_id FROM datasets WHERE project = $1)";
-        let datasets: Vec<String> = tx
-            .query(
-                &format!("SELECT DISTINCT dataset_id FROM dataset_items WHERE {CAPTURED}"),
-                &[&project],
-            )
-            .await
-            .map_err(be)?
-            .iter()
-            .map(|r| r.get::<_, String>(0))
-            .collect();
-        let dataset_items = count(
-            tx.execute(
-                &format!(
-                    "UPDATE dataset_items
-                        SET input = '{ERASED_ITEM}', expected = NULL,
-                            metadata = '{ERASED_ITEM}', source_trace_id = NULL
-                      WHERE {CAPTURED}"
-                ),
-                &[&project],
-            )
-            .await
-            .map_err(be)?,
-        );
+        let (dataset_items, datasets) = datasets::erase_captured(&tx, project).await?;
 
         tx.commit().await.map_err(be)?;
 
@@ -3450,27 +3402,72 @@ impl Store for PostgresStore {
     }
 
     async fn put_dataset(&self, d: &Dataset) -> Result<()> {
-        let conn = self.conn().await?;
-        conn.execute(
-            "INSERT INTO datasets (dataset_id, name, description, item_count, created_at,
-                project, environment)
-             VALUES ($1,$2,$3,$4,$5,$6,$7)
-             ON CONFLICT (dataset_id) DO UPDATE SET
-                name = EXCLUDED.name, description = EXCLUDED.description,
-                project = EXCLUDED.project, environment = EXCLUDED.environment",
-            &[
-                &d.dataset_id,
-                &d.name,
-                &d.description,
-                &i64::from(d.item_count),
-                &to_nanos(d.created_at),
-                &d.correlation.project,
-                &d.correlation.environment,
-            ],
-        )
-        .await
-        .map_err(be)?;
-        Ok(())
+        self.pg_put_dataset(d).await
+    }
+
+    async fn list_datasets(&self, project: &str) -> Result<Vec<Dataset>> {
+        self.pg_list_datasets(project).await
+    }
+
+    async fn add_dataset_items(
+        &self,
+        dataset_id: &str,
+        items: &[DatasetItem],
+        by: Option<&str>,
+    ) -> Result<u32> {
+        self.pg_add_items(dataset_id, items, by).await
+    }
+
+    async fn list_dataset_items(&self, dataset_id: &str, limit: u32) -> Result<Vec<DatasetItem>> {
+        self.pg_list_items(dataset_id, limit).await
+    }
+
+    async fn get_dataset_item(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+    ) -> Result<Option<DatasetItem>> {
+        self.pg_item(dataset_id, item_id).await
+    }
+
+    async fn delete_dataset_item(
+        &self,
+        project: &str,
+        dataset_id: &str,
+        item_id: &str,
+        purge: bool,
+        by: Option<&str>,
+    ) -> Result<bool> {
+        self.pg_delete_item(project, dataset_id, item_id, purge, by).await
+    }
+
+    async fn list_dataset_item_changes(
+        &self,
+        dataset_id: &str,
+        item_id: &str,
+        limit: u32,
+    ) -> Result<Vec<DatasetItemChange>> {
+        self.pg_list_changes(dataset_id, item_id, limit).await
+    }
+
+    async fn delete_dataset(&self, project: &str, dataset_id: &str) -> Result<Option<u32>> {
+        self.pg_delete_dataset(project, dataset_id).await
+    }
+
+    async fn put_experiment(&self, e: &Experiment) -> Result<()> {
+        self.pg_put_experiment(e).await
+    }
+
+    async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
+        self.pg_list_experiments(project).await
+    }
+
+    async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {
+        self.pg_delete_experiment(project, experiment_id).await
+    }
+
+    async fn erase_project_records(&self, project: &str) -> Result<()> {
+        self.pg_erase_project_records(project).await
     }
 
     async fn dataset_project(&self, dataset_id: &str) -> Result<Option<String>> {
@@ -3480,176 +3477,6 @@ impl Store for PostgresStore {
             .await
             .map_err(be)?
             .map(|r| r.get(0)))
-    }
-
-    async fn list_datasets(&self, project: &str) -> Result<Vec<Dataset>> {
-        let conn = self.conn().await?;
-        Ok(conn
-            .query(
-                "SELECT dataset_id, name, description, item_count, created_at, project,
-                        environment
-                 FROM datasets WHERE project = $1 ORDER BY created_at DESC",
-                &[&project],
-            )
-            .await
-            .map_err(be)?
-            .iter()
-            .map(|r| Dataset {
-                dataset_id: r.get(0),
-                name: r.get(1),
-                description: r.get(2),
-                item_count: r.get::<_, i64>(3).max(0) as u32,
-                created_at: from_nanos(r.get(4)),
-                correlation: correlation_of(r.get(5), r.get(6)),
-            })
-            .collect())
-    }
-
-    async fn add_dataset_items(&self, dataset_id: &str, items: &[DatasetItem]) -> Result<u32> {
-        let mut conn = self.conn().await?;
-        let tx = conn.transaction().await.map_err(be)?;
-        // An item id another dataset holds is refused before anything is
-        // written. `DO NOTHING` below kept the other dataset's row, but answered
-        // as if the request had nothing new in it, which is not what happened.
-        let ids: Vec<&str> = items.iter().map(|it| it.item_id.as_str()).collect();
-        let held = tx
-            .query_opt(
-                "SELECT item_id FROM dataset_items
-                 WHERE item_id = ANY($1) AND dataset_id <> $2 LIMIT 1",
-                &[&ids, &dataset_id],
-            )
-            .await
-            .map_err(be)?;
-        if let Some(row) = held {
-            return Err(crate::item_taken(&row.get::<_, String>(0)));
-        }
-        let mut added = 0_u32;
-        for it in items {
-            added += u32::try_from(
-                tx.execute(
-                    "INSERT INTO dataset_items (item_id, dataset_id, input, expected, metadata,
-                        source_trace_id)
-                     VALUES ($1,$2,$3,$4,$5,$6)
-                     ON CONFLICT (item_id) DO NOTHING",
-                    &[
-                        &it.item_id,
-                        &dataset_id,
-                        &serde_json::to_string(&it.input).unwrap_or_else(|_| "null".to_owned()),
-                        &json_out(&it.expected),
-                        &json_out(&it.metadata),
-                        &it.source_trace_id,
-                    ],
-                )
-                .await
-                .map_err(be)?,
-            )
-            .unwrap_or(0);
-        }
-        // Recomputed rather than incremented, for the same reason the trace
-        // projection is: a retried capture must not double the count.
-        tx.execute(
-            "UPDATE datasets SET item_count =
-                (SELECT COUNT(*) FROM dataset_items WHERE dataset_id = $1)
-             WHERE dataset_id = $1",
-            &[&dataset_id],
-        )
-        .await
-        .map_err(be)?;
-        tx.commit().await.map_err(be)?;
-        Ok(added)
-    }
-
-    async fn list_dataset_items(&self, dataset_id: &str, limit: u32) -> Result<Vec<DatasetItem>> {
-        let conn = self.conn().await?;
-        Ok(conn
-            .query(
-                "SELECT item_id, dataset_id, input, expected, metadata, source_trace_id
-                 FROM dataset_items WHERE dataset_id = $1 ORDER BY item_id LIMIT $2",
-                &[&dataset_id, &i64::from(limit.clamp(1, 5000))],
-            )
-            .await
-            .map_err(be)?
-            .iter()
-            .map(|r| DatasetItem {
-                item_id: r.get(0),
-                dataset_id: r.get(1),
-                input: json_in(r.get(2)).unwrap_or(Value::Null),
-                expected: json_in(r.get(3)),
-                metadata: json_in(r.get(4)),
-                source_trace_id: r.get(5),
-            })
-            .collect())
-    }
-
-    async fn put_experiment(&self, e: &Experiment) -> Result<()> {
-        let conn = self.conn().await?;
-        let stored = conn
-            .execute(
-                "INSERT INTO experiments (experiment_id, name, dataset_id, status, started_at,
-                finished_at, item_count, summary, baseline_id, cost_json, error, metadata,
-                project, environment)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-             ON CONFLICT (experiment_id) DO UPDATE SET
-                name = EXCLUDED.name, status = EXCLUDED.status,
-                finished_at = EXCLUDED.finished_at, item_count = EXCLUDED.item_count,
-                summary = EXCLUDED.summary, cost_json = EXCLUDED.cost_json,
-                error = EXCLUDED.error, metadata = EXCLUDED.metadata
-             WHERE experiments.project = EXCLUDED.project",
-                &[
-                    &e.experiment_id,
-                    &e.name,
-                    &e.dataset_id,
-                    &e.status.as_str(),
-                    &e.started_at.map(to_nanos),
-                    &e.finished_at.map(to_nanos),
-                    &i64::from(e.item_count),
-                    &json_out(&e.summary),
-                    &e.baseline_id,
-                    &enc(&e.cost),
-                    &e.error,
-                    &json_out(&e.metadata),
-                    &e.correlation.project,
-                    &e.correlation.environment,
-                ],
-            )
-            .await
-            .map_err(be)?;
-        if stored == 0 {
-            return Err(crate::experiment_taken(&e.experiment_id));
-        }
-        Ok(())
-    }
-
-    async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
-        let conn = self.conn().await?;
-        Ok(conn
-            .query(
-                "SELECT experiment_id, name, dataset_id, status, started_at, finished_at,
-                        item_count, summary, baseline_id, cost_json, error, metadata, project,
-                        environment
-                 FROM experiments WHERE project = $1 ORDER BY started_at DESC NULLS LAST",
-                &[&project],
-            )
-            .await
-            .map_err(be)?
-            .iter()
-            .map(|r| Experiment {
-                experiment_id: r.get(0),
-                name: r.get(1),
-                dataset_id: r.get(2),
-                status: mcpd_core::ExperimentStatus::from_str(r.get::<_, &str>(3))
-                    .unwrap_or(mcpd_core::ExperimentStatus::Running),
-                started_at: r.get::<_, Option<i64>>(4).map(from_nanos),
-                finished_at: r.get::<_, Option<i64>>(5).map(from_nanos),
-                item_count: r.get::<_, i64>(6).max(0) as u32,
-                summary: json_in(r.get(7)),
-                baseline_id: r.get(8),
-                cost: dec::<Cost>(r.get(9)),
-                error: r.get(10),
-                metadata: json_in(r.get(11)),
-                correlation: correlation_of(r.get(12), r.get(13)),
-            })
-            .collect())
     }
 
     // ------------------------------------------------- versioned documents

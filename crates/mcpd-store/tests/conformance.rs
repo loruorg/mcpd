@@ -605,6 +605,10 @@ fn documented_answers() -> Answers {
     e.insert("a label reads back", "production:1".into());
     e.insert("a moved label points at its new version", "production:2".into());
     e.insert("a removed label is gone", "true,false,".into());
+    e.insert(
+        "a case written again replaces the stored one",
+        "stored=1,1 held=\"second\"/false count=1".into(),
+    );
     e.insert("spans filter on the prompt they used, and its version", "3,2,0".into());
 
     // Project documents: written in place, one version ahead of what was read.
@@ -617,7 +621,7 @@ fn documented_answers() -> Answers {
     e.insert("a deleted project document is gone", "true,false,none".into());
     e.insert("a deleted id can be used again", "1".into());
     e.insert("many edits keep the newest", "41:40".into());
-    e.insert("erasing a project keeps the others' documents", "0,0,1".into());
+    e.insert("erasing a project keeps the others' documents", "0,0,0,1".into());
 
     // The outbox: written once, sent when due, listed after it ended.
     e.insert("a delivery is queued once", "true,false".into());
@@ -1478,6 +1482,12 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
         experiment_id: id("experiment"),
         name: name.to_owned(),
         dataset_id: String::new(),
+        dataset_version: None,
+        scorers: None,
+        config: None,
+        pass_marks: None,
+        verdict: None,
+        workflow: None,
         status: mcpd_core::ExperimentStatus::Running,
         started_at: Some(now),
         finished_at: None,
@@ -1512,6 +1522,8 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
         name: which.to_owned(),
         description: None,
         item_count: 0,
+        input_schema: None,
+        expected_schema: None,
         created_at: now,
         correlation: only_project(project),
     };
@@ -1520,15 +1532,19 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
         dataset_id: dataset_id.to_owned(),
         input: json!({ "q": "a question" }),
         expected: None,
+        turns: None,
+        tool_mocks: None,
+        scorers: None,
         metadata: None,
         source_trace_id: None,
     };
     let (da, db) = (dataset(&a, "ds-a"), dataset(&b, "ds-b"));
     let _ = store.put_dataset(&da).await;
     let _ = store.put_dataset(&db).await;
-    let _ = store.add_dataset_items(&da.dataset_id, &[item(&da.dataset_id)]).await;
-    let r =
-        refusal(store.add_dataset_items(&db.dataset_id, &[item(&db.dataset_id)]).await.map(|_| ()));
+    let _ = store.add_dataset_items(&da.dataset_id, &[item(&da.dataset_id)], None).await;
+    let r = refusal(
+        store.add_dataset_items(&db.dataset_id, &[item(&db.dataset_id)], None).await.map(|_| ()),
+    );
     let count = |d: String| async move {
         store.list_dataset_items(&d, 100).await.map_or(usize::MAX, |v| v.len())
     };
@@ -1540,6 +1556,56 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
     );
 
     out
+}
+
+/// A case written again under its own id, the way an import or an edit does.
+async fn observe_cases(store: &dyn Store, project: String) -> Answers {
+    let mut a = Answers::new();
+    let id = format!("{project}-cases");
+    let _ = store
+        .put_dataset(&mcpd_core::Dataset {
+            dataset_id: id.clone(),
+            name: "cases".into(),
+            description: None,
+            item_count: 0,
+            input_schema: None,
+            expected_schema: None,
+            created_at: OffsetDateTime::now_utc(),
+            correlation: only_project(&project),
+        })
+        .await;
+    let item = |q: &str| mcpd_core::DatasetItem {
+        item_id: format!("{id}-1"),
+        dataset_id: id.clone(),
+        input: json!(q),
+        expected: Some(json!("an answer")),
+        turns: None,
+        tool_mocks: None,
+        scorers: None,
+        metadata: None,
+        source_trace_id: None,
+    };
+    let mut stored = Vec::new();
+    for i in [item("first"), mcpd_core::DatasetItem { expected: None, ..item("second") }] {
+        stored.push(match store.add_dataset_items(&id, &[i], None).await {
+            Ok(n) => n.to_string(),
+            Err(e) => format!("error: {e}"),
+        });
+    }
+    let held = store.list_dataset_items(&id, 10).await.expect("read the cases");
+    let count = store.list_datasets(&project).await.expect("list")[0].item_count;
+    a.insert(
+        "a case written again replaces the stored one",
+        format!(
+            "stored={} held={} count={count}",
+            stored.join(","),
+            held.iter()
+                .map(|i| format!("{}/{}", i.input, i.expected.is_some()))
+                .collect::<Vec<_>>()
+                .join(";")
+        ),
+    );
+    a
 }
 
 /* --------------------------------------------------------------- discovery -- */
@@ -2420,8 +2486,23 @@ async fn observe_project_documents(store: &dyn Store, project: String, other: St
         created_at: start,
     };
     store.put_document(&prompt).await.expect("put a prompt");
-    store.erase_saved_documents(&project).await.expect("erase");
+    let waiting = mcpd_store::Delivery {
+        project: project.clone(),
+        id: "d".into(),
+        destination_id: None,
+        address: json!({}),
+        event: json!({}),
+        state: mcpd_store::DeliveryState::Pending,
+        attempts: 0,
+        next_attempt_at: start + Duration::days(1),
+        last_error: None,
+        created_at: start,
+        updated_at: start,
+    };
+    store.enqueue_delivery(&waiting).await.expect("queue");
+    store.erase_project_records(&project).await.expect("erase");
     let left = [
+        store.pending_deliveries(&project).await.expect("count") as usize,
         store.list_project_documents(&project, Kind::Dashboard).await.expect("list").len(),
         store.list_documents(&project, DocKind::Prompt, None).await.expect("list").len(),
         store.list_project_documents(&other, Kind::Dashboard).await.expect("list").len(),
@@ -3279,6 +3360,7 @@ async fn every_backend_gives_the_documented_answer_to_the_same_question() {
             )
             .await,
         );
+        answers.extend(observe_cases(store.as_ref(), unique(&format!("case-{name}"))).await);
         answers.extend(observe_documents(store.as_ref(), unique(&format!("doc-{name}"))).await);
         answers.extend(observe_trace_filters(store.as_ref(), unique(&format!("tf-{name}"))).await);
         answers

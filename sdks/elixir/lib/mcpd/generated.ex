@@ -2121,6 +2121,188 @@ defmodule Mcpd.ReviewStatus do
   def from_wire(_), do: :error
 end
 
+defmodule Mcpd.PlanId do
+  @moduledoc """
+  A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one.
+  """
+
+  @type t :: :free | :pro | :scale | :enterprise
+
+  @values [
+    :free,
+    :pro,
+    :scale,
+    :enterprise,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:free), do: "free"
+  def to_wire(:pro), do: "pro"
+  def to_wire(:scale), do: "scale"
+  def to_wire(:enterprise), do: "enterprise"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("free"), do: {:ok, :free}
+  def from_wire("pro"), do: {:ok, :pro}
+  def from_wire("scale"), do: {:ok, :scale}
+  def from_wire("enterprise"), do: {:ok, :enterprise}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.DatasetItemChangeKind do
+  @moduledoc """
+  What happened to a dataset case.
+  """
+
+  @type t :: :created | :updated | :deleted
+
+  @values [
+    :created,
+    :updated,
+    :deleted,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:created), do: "created"
+  def to_wire(:updated), do: "updated"
+  def to_wire(:deleted), do: "deleted"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("created"), do: {:ok, :created}
+  def from_wire("updated"), do: {:ok, :updated}
+  def from_wire("deleted"), do: {:ok, :deleted}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.ImportFormat do
+  @moduledoc """
+  How an imported file is written.
+  """
+
+  @type t :: :csv | :jsonl
+
+  @values [
+    :csv,
+    :jsonl,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:csv), do: "csv"
+  def to_wire(:jsonl), do: "jsonl"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("csv"), do: {:ok, :csv}
+  def from_wire("jsonl"), do: {:ok, :jsonl}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.VerdictStatus do
+  @moduledoc """
+  What an experiment's pass marks say.
+  """
+
+  @type t :: :passed | :failed | :scored
+
+  @values [
+    :passed,
+    :failed,
+    :scored,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:passed), do: "passed"
+  def to_wire(:failed), do: "failed"
+  def to_wire(:scored), do: "scored"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("passed"), do: {:ok, :passed}
+  def from_wire("failed"), do: {:ok, :failed}
+  def from_wire("scored"), do: {:ok, :scored}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.PassMarkKind do
+  @moduledoc """
+  Which kind of pass mark a result is for.
+  """
+
+  @type t :: :gate | :threshold
+
+  @values [
+    :gate,
+    :threshold,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:gate), do: "gate"
+  def to_wire(:threshold), do: "threshold"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("gate"), do: {:ok, :gate}
+  def from_wire("threshold"), do: {:ok, :threshold}
+  def from_wire(_), do: :error
+end
+
 defmodule Mcpd.InputTokenDetails do
   @moduledoc """
   Input tokens broken down by how the provider billed them. Every field is optional; absent means the provider did not report it, which is different from zero.
@@ -4449,7 +4631,9 @@ defmodule Mcpd.AccountKey do
           prefix: String.t(),
           created_at: DateTime.t(),
           name: String.t() | nil,
-          created_by: String.t() | nil
+          created_by: String.t() | nil,
+          expires_at: DateTime.t() | nil,
+          last_used_at: DateTime.t() | nil
         }
 
   @enforce_keys [:id, :scope, :project, :prefix, :created_at]
@@ -4461,6 +4645,8 @@ defmodule Mcpd.AccountKey do
     created_at: nil,
     name: nil,
     created_by: nil,
+    expires_at: nil,
+    last_used_at: nil,
   ]
 end
 
@@ -4472,7 +4658,8 @@ defmodule Mcpd.CreateAccountKeyRequest do
   @type t :: %__MODULE__{
           scope: Mcpd.KeyScope.t(),
           name: String.t() | nil,
-          project: String.t() | nil
+          project: String.t() | nil,
+          expires_in_days: non_neg_integer() | nil
         }
 
   @enforce_keys [:scope]
@@ -4480,6 +4667,7 @@ defmodule Mcpd.CreateAccountKeyRequest do
     scope: nil,
     name: nil,
     project: nil,
+    expires_in_days: nil,
   ]
 end
 
@@ -5630,6 +5818,476 @@ defmodule Mcpd.CreateDatasetVersionRequest do
   ]
 end
 
+defmodule Mcpd.BillingPlan do
+  @moduledoc """
+  What a plan costs and allows. A limit that is absent is no limit.
+  """
+
+  @type t :: %__MODULE__{
+          id: Mcpd.PlanId.t(),
+          name: String.t(),
+          project_roles: boolean(),
+          sso: boolean(),
+          scim: boolean(),
+          audit_log: boolean(),
+          support: String.t(),
+          monthly_cents: non_neg_integer() | nil,
+          events_included: non_neg_integer() | nil,
+          overage_cents_per_million: non_neg_integer() | nil,
+          retention_days: non_neg_integer() | nil,
+          seats: non_neg_integer() | nil,
+          projects: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:id, :name, :project_roles, :sso, :scim, :audit_log, :support]
+  defstruct [
+    id: nil,
+    name: nil,
+    project_roles: nil,
+    sso: nil,
+    scim: nil,
+    audit_log: nil,
+    support: nil,
+    monthly_cents: nil,
+    events_included: nil,
+    overage_cents_per_million: nil,
+    retention_days: nil,
+    seats: nil,
+    projects: nil,
+  ]
+end
+
+defmodule Mcpd.OrgBilling do
+  @moduledoc """
+  An organisation's plan and what it has used in the current period.
+  """
+
+  @type t :: %__MODULE__{
+          org_id: String.t(),
+          plan: Mcpd.BillingPlan.t(),
+          plans: [Mcpd.BillingPlan.t()],
+          granted: boolean(),
+          cancel_at_period_end: boolean(),
+          period_start: DateTime.t(),
+          period_end: DateTime.t(),
+          events_used: non_neg_integer(),
+          overage_cents: non_neg_integer(),
+          members: non_neg_integer(),
+          projects: non_neg_integer(),
+          usage_mail: boolean(),
+          status: String.t() | nil,
+          event_limit: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:org_id, :plan, :plans, :granted, :cancel_at_period_end, :period_start, :period_end, :events_used, :overage_cents, :members, :projects, :usage_mail]
+  defstruct [
+    org_id: nil,
+    plan: nil,
+    plans: [],
+    granted: nil,
+    cancel_at_period_end: nil,
+    period_start: nil,
+    period_end: nil,
+    events_used: nil,
+    overage_cents: nil,
+    members: nil,
+    projects: nil,
+    usage_mail: nil,
+    status: nil,
+    event_limit: nil,
+  ]
+end
+
+defmodule Mcpd.CheckoutRequest do
+  @moduledoc """
+  Which plan to buy.
+  """
+
+  @type t :: %__MODULE__{
+          plan: Mcpd.PlanId.t()
+        }
+
+  @enforce_keys [:plan]
+  defstruct [
+    plan: nil,
+  ]
+end
+
+defmodule Mcpd.BillingLink do
+  @moduledoc """
+  A page at Stripe to open.
+  """
+
+  @type t :: %__MODULE__{
+          url: String.t()
+        }
+
+  @enforce_keys [:url]
+  defstruct [
+    url: nil,
+  ]
+end
+
+defmodule Mcpd.UpdateBillingRequest do
+  @moduledoc """
+  Billing settings an owner can change. An absent field is left as it is.
+  """
+
+  @type t :: %__MODULE__{
+          event_limit: non_neg_integer() | nil,
+          usage_mail: boolean() | nil
+        }
+
+  defstruct [
+    event_limit: nil,
+    usage_mail: nil,
+  ]
+end
+
+defmodule Mcpd.DatasetTurn do
+  @moduledoc """
+  One turn of a multi-turn case: what the user says, and what the answer to it should be.
+  """
+
+  @type t :: %__MODULE__{
+          input: term(),
+          expected: term() | nil,
+          scorers: [String.t()] | nil
+        }
+
+  @enforce_keys [:input]
+  defstruct [
+    input: nil,
+    expected: nil,
+    scorers: [],
+  ]
+end
+
+defmodule Mcpd.ToolMock do
+  @moduledoc """
+  A recorded answer for one tool, so a case runs with no real side effect. An SDK's experiment runner answers from these and refuses a tool the case does not declare.
+  """
+
+  @type t :: %__MODULE__{
+          tool: String.t(),
+          input: term() | nil,
+          output: term() | nil,
+          error: String.t() | nil
+        }
+
+  @enforce_keys [:tool]
+  defstruct [
+    tool: nil,
+    input: nil,
+    output: nil,
+    error: nil,
+  ]
+end
+
+defmodule Mcpd.ScoreThreshold do
+  @moduledoc """
+  The limits a scorer's mean has to stay inside. Name at least one of them.
+  """
+
+  @type t :: %__MODULE__{
+          scorer_id: String.t(),
+          min: float() | nil,
+          max: float() | nil
+        }
+
+  @enforce_keys [:scorer_id]
+  defstruct [
+    scorer_id: nil,
+    min: nil,
+    max: nil,
+  ]
+end
+
+defmodule Mcpd.PassMarks do
+  @moduledoc """
+  What an experiment has to reach to be good enough, decided from its own scores with no baseline.
+  """
+
+  @type t :: %__MODULE__{
+          gates: [String.t()],
+          thresholds: [Mcpd.ScoreThreshold.t()]
+        }
+
+  @enforce_keys [:gates, :thresholds]
+  defstruct [
+    gates: [],
+    thresholds: [],
+  ]
+end
+
+defmodule Mcpd.PassMarkResult do
+  @moduledoc """
+  How one pass mark came out.
+  """
+
+  @type t :: %__MODULE__{
+          scorer_id: String.t(),
+          kind: Mcpd.PassMarkKind.t(),
+          passed: boolean(),
+          n: non_neg_integer(),
+          missing: non_neg_integer(),
+          reason: String.t(),
+          min: float() | nil,
+          max: float() | nil,
+          mean: float() | nil
+        }
+
+  @enforce_keys [:scorer_id, :kind, :passed, :n, :missing, :reason]
+  defstruct [
+    scorer_id: nil,
+    kind: nil,
+    passed: nil,
+    n: nil,
+    missing: nil,
+    reason: nil,
+    min: nil,
+    max: nil,
+    mean: nil,
+  ]
+end
+
+defmodule Mcpd.ExperimentVerdict do
+  @moduledoc """
+  Whether an experiment reached its pass marks.
+  """
+
+  @type t :: %__MODULE__{
+          status: Mcpd.VerdictStatus.t(),
+          marks: [Mcpd.PassMarkResult.t()],
+          decided_at: DateTime.t()
+        }
+
+  @enforce_keys [:status, :marks, :decided_at]
+  defstruct [
+    status: nil,
+    marks: [],
+    decided_at: nil,
+  ]
+end
+
+defmodule Mcpd.ExperimentWorkflow do
+  @moduledoc """
+  The workflow definition an experiment runs its cases through.
+  """
+
+  @type t :: %__MODULE__{
+          definition_id: String.t(),
+          version: non_neg_integer(),
+          concurrency: non_neg_integer()
+        }
+
+  @enforce_keys [:definition_id, :version, :concurrency]
+  defstruct [
+    definition_id: nil,
+    version: nil,
+    concurrency: nil,
+  ]
+end
+
+defmodule Mcpd.UpdateDatasetRequest do
+  @moduledoc """
+  A change to a dataset. Absent fields keep their value.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t() | nil,
+          description: String.t() | nil,
+          input_schema: term() | nil,
+          expected_schema: term() | nil
+        }
+
+  defstruct [
+    name: nil,
+    description: nil,
+    input_schema: nil,
+    expected_schema: nil,
+  ]
+end
+
+defmodule Mcpd.UpdateDatasetItemRequest do
+  @moduledoc """
+  A change to one case. Absent fields keep their value, and `null` removes one.
+  """
+
+  @type t :: %__MODULE__{
+          input: term() | nil,
+          expected: term() | nil,
+          metadata: term() | nil,
+          turns: [Mcpd.DatasetTurn.t()] | nil,
+          tool_mocks: [Mcpd.ToolMock.t()] | nil,
+          scorers: [String.t()] | nil
+        }
+
+  defstruct [
+    input: nil,
+    expected: nil,
+    metadata: nil,
+    turns: [],
+    tool_mocks: [],
+    scorers: [],
+  ]
+end
+
+defmodule Mcpd.DatasetItemChange do
+  @moduledoc """
+  One change to a dataset case, with the case as it stood after it.
+  """
+
+  @type t :: %__MODULE__{
+          change_id: String.t(),
+          dataset_id: String.t(),
+          item_id: String.t(),
+          change: Mcpd.DatasetItemChangeKind.t(),
+          item: Mcpd.DatasetItem.t(),
+          changed_at: DateTime.t(),
+          changed_by: String.t() | nil
+        }
+
+  @enforce_keys [:change_id, :dataset_id, :item_id, :change, :item, :changed_at]
+  defstruct [
+    change_id: nil,
+    dataset_id: nil,
+    item_id: nil,
+    change: nil,
+    item: nil,
+    changed_at: nil,
+    changed_by: nil,
+  ]
+end
+
+defmodule Mcpd.ImportMapping do
+  @moduledoc """
+  Which columns of an imported file fill which part of a case. A name is a CSV column, or a top-level key of a JSON line.
+  """
+
+  @type t :: %__MODULE__{
+          input: [String.t()],
+          expected: [String.t()],
+          metadata: [String.t()],
+          item_id: String.t() | nil
+        }
+
+  @enforce_keys [:input, :expected, :metadata]
+  defstruct [
+    input: [],
+    expected: [],
+    metadata: [],
+    item_id: nil,
+  ]
+end
+
+defmodule Mcpd.ImportDatasetRequest do
+  @moduledoc """
+  A file to import into a dataset.
+  """
+
+  @type t :: %__MODULE__{
+          format: Mcpd.ImportFormat.t(),
+          content: String.t(),
+          dry_run: boolean(),
+          mapping: Mcpd.ImportMapping.t() | nil
+        }
+
+  @enforce_keys [:format, :content]
+  defstruct [
+    format: nil,
+    content: nil,
+    dry_run: false,
+    mapping: nil,
+  ]
+end
+
+defmodule Mcpd.ImportError do
+  @moduledoc """
+  One row of an imported file that cannot be stored.
+  """
+
+  @type t :: %__MODULE__{
+          line: non_neg_integer(),
+          message: String.t()
+        }
+
+  @enforce_keys [:line, :message]
+  defstruct [
+    line: nil,
+    message: nil,
+  ]
+end
+
+defmodule Mcpd.ImportDatasetResult do
+  @moduledoc """
+  What an import did, or would do for a dry run.
+  """
+
+  @type t :: %__MODULE__{
+          rows: non_neg_integer(),
+          imported: non_neg_integer(),
+          columns: [String.t()],
+          sample: [Mcpd.DatasetItem.t()],
+          errors: [Mcpd.ImportError.t()]
+        }
+
+  @enforce_keys [:rows, :imported, :columns, :sample, :errors]
+  defstruct [
+    rows: nil,
+    imported: nil,
+    columns: [],
+    sample: [],
+    errors: [],
+  ]
+end
+
+defmodule Mcpd.DatasetItemDiff do
+  @moduledoc """
+  One case that differs between two versions of a dataset.
+  """
+
+  @type t :: %__MODULE__{
+          item_id: String.t(),
+          before: Mcpd.DatasetItem.t(),
+          after: Mcpd.DatasetItem.t()
+        }
+
+  @enforce_keys [:item_id, :before, :after]
+  defstruct [
+    item_id: nil,
+    before: nil,
+    after: nil,
+  ]
+end
+
+defmodule Mcpd.DatasetDiff do
+  @moduledoc """
+  What changed between two versions of a dataset.
+  """
+
+  @type t :: %__MODULE__{
+          dataset_id: String.t(),
+          from: non_neg_integer(),
+          added: [Mcpd.DatasetItem.t()],
+          removed: [Mcpd.DatasetItem.t()],
+          changed: [Mcpd.DatasetItemDiff.t()],
+          unchanged: non_neg_integer(),
+          to: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:dataset_id, :from, :added, :removed, :changed, :unchanged]
+  defstruct [
+    dataset_id: nil,
+    from: nil,
+    added: [],
+    removed: [],
+    changed: [],
+    unchanged: nil,
+    to: nil,
+  ]
+end
+
 defmodule Mcpd.Span do
   @moduledoc """
   One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.
@@ -6022,7 +6680,9 @@ defmodule Mcpd.Dataset do
           item_count: non_neg_integer(),
           created_at: DateTime.t(),
           correlation: Mcpd.Correlation.t(),
-          description: String.t() | nil
+          description: String.t() | nil,
+          input_schema: term() | nil,
+          expected_schema: term() | nil
         }
 
   @enforce_keys [:dataset_id, :name, :item_count, :created_at, :correlation]
@@ -6033,6 +6693,8 @@ defmodule Mcpd.Dataset do
     created_at: nil,
     correlation: nil,
     description: nil,
+    input_schema: nil,
+    expected_schema: nil,
   ]
 
   @doc "The storage table this entity lives in."
@@ -6056,6 +6718,9 @@ defmodule Mcpd.DatasetItem do
           dataset_id: String.t(),
           input: term(),
           expected: term() | nil,
+          turns: [Mcpd.DatasetTurn.t()] | nil,
+          tool_mocks: [Mcpd.ToolMock.t()] | nil,
+          scorers: [String.t()] | nil,
           metadata: term() | nil,
           source_trace_id: String.t() | nil
         }
@@ -6066,6 +6731,9 @@ defmodule Mcpd.DatasetItem do
     dataset_id: nil,
     input: nil,
     expected: nil,
+    turns: [],
+    tool_mocks: [],
+    scorers: [],
     metadata: nil,
     source_trace_id: nil,
   ]
@@ -6093,8 +6761,14 @@ defmodule Mcpd.Experiment do
           status: Mcpd.ExperimentStatus.t(),
           item_count: non_neg_integer(),
           correlation: Mcpd.Correlation.t(),
+          dataset_version: non_neg_integer() | nil,
           started_at: DateTime.t() | nil,
           finished_at: DateTime.t() | nil,
+          scorers: [String.t()] | nil,
+          config: Mcpd.ScorerConfig.t() | nil,
+          pass_marks: Mcpd.PassMarks.t() | nil,
+          verdict: Mcpd.ExperimentVerdict.t() | nil,
+          workflow: Mcpd.ExperimentWorkflow.t() | nil,
           summary: term() | nil,
           baseline_id: String.t() | nil,
           cost: Mcpd.Cost.t() | nil,
@@ -6110,8 +6784,14 @@ defmodule Mcpd.Experiment do
     status: nil,
     item_count: nil,
     correlation: nil,
+    dataset_version: nil,
     started_at: nil,
     finished_at: nil,
+    scorers: [],
+    config: nil,
+    pass_marks: nil,
+    verdict: nil,
+    workflow: nil,
     summary: nil,
     baseline_id: nil,
     cost: nil,

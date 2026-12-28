@@ -135,18 +135,4 @@ impl ProjectDocuments for PostgresStore {
             .map(|n| n > 0)
             .map_err(be)
     }
-
-    async fn erase_saved_documents(&self, project: &str) -> Result<u64> {
-        let mut conn = self.conn().await?;
-        let tx = conn.transaction().await.map_err(be)?;
-        let mut n = 0;
-        for table in crate::SAVED_DOCUMENT_TABLES {
-            n += tx
-                .execute(&format!("DELETE FROM {table} WHERE project = $1"), &[&project])
-                .await
-                .map_err(be)?;
-        }
-        tx.commit().await.map_err(be)?;
-        Ok(n)
-    }
 }

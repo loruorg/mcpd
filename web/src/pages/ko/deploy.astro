@@ -59,8 +59,8 @@ const chartValues = [
   <SourceBuild class="not-prose my-6" />
   <p>
     가장 빠르게 시작하는 방법은 <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a>의
-    무료 호스팅 버전입니다. 모든 기능이 들어 있습니다. 이 페이지는 mcpd를 직접
-    운영하기 위한 것입니다.
+    호스팅 버전입니다. 한 달 100,000개 이벤트까지 무료입니다. 이 페이지는
+    mcpd를 직접 운영하기 위한 것입니다.
   </p>
   <p>
     mcpd는 스토리지를 함께 컴파일해 넣은 프로세스 하나입니다. 옆에서 돌릴
@@ -149,8 +149,8 @@ const chartValues = [
     이 파일에서 설명할 값이 있는 결정이 둘 있습니다. 둘 다 빠뜨린 것처럼 보이기
     때문입니다. 포트는 <code>127.0.0.1</code>에 게시되므로, 아직 키를
     설정하는 동안 호스트 밖에서는 아무것도 닿을 수 없습니다. 그리고 이 파일에
-    헬스체크가 없는 것은 이미지에 이미 있기 때문입니다. 이미지 안의 busybox
-    <code>wget</code>으로 <code>MCPD_LISTEN</code>의 포트에 30초마다
+    헬스체크가 없는 것은 이미지에 이미 있기 때문입니다.
+    <code>mcpd healthcheck</code>가 <code>MCPD_LISTEN</code>의 포트에 30초마다
     <code>/healthz</code>를 요청하고, 그 결과는 <code>docker compose ps</code>에
     나옵니다. Docker는 unhealthy라는 이유로 컨테이너를 다시 시작하지 않습니다.
     재시작 정책은 프로세스가 끝났을 때 동작합니다.

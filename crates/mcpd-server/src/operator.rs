@@ -19,7 +19,8 @@
 //! The token is configured, not stored: `--operator-token-sha256` holds its
 //! SHA-256 and `--operator-account` names the account it acts as, by id. The token acts
 //! with that account's roles, so it reaches the account's organisations and
-//! nothing else, and a daemon without both flags answers 404 on both doors.
+//! nothing else. The one exception is `set_org_plan`, which sets the plan of any
+//! organisation and reads nothing from it. A daemon without both flags answers 404 on both doors.
 //!
 //! Every tool call and every pickup is written to the audit log under the
 //! operator account's organisation, as `operator_<tool>`, with the arguments in
@@ -567,6 +568,21 @@ const TOOLS: &[Tool] = &[
         read_only: false,
     },
     Tool {
+        name: "set_org_plan",
+        description: "Set the plan of any organisation on this daemon by hand: an enterprise contract, or an organisation of your own. The plan holds until it is set again, whatever its Stripe subscription does. Pass plan \"subscription\" to hand it back to its subscription, which is the free plan when there is none.",
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "org_id": { "type": "string", "description": "The organisation's id, such as org_0123456789abcdef01234567." },
+                "plan": { "type": "string", "enum": ["free", "pro", "scale", "enterprise", "subscription"] },
+            },
+            "required": ["org_id", "plan"],
+            "additionalProperties": false,
+        }),
+        destructive: false,
+        read_only: false,
+    },
+    Tool {
         name: "list_audit",
         description: "The newest operator calls from the audit log: when, which tool, its arguments and whether it was allowed.",
         schema: || json!({
@@ -641,6 +657,7 @@ fn key_json(k: &AccountKey) -> Value {
         "prefix": k.prefix,
         "created_at": rfc3339(k.created_at),
         "created_by": k.created_by,
+        "last_used_at": k.last_used_at.map(rfc3339),
     })
 }
 
@@ -713,6 +730,7 @@ async fn call(ctx: &Ctx<'_>, name: &str, args: &Value) -> ApiResult<Value> {
         "create_project_key" => mint(ctx, args, false).await,
         "rotate_project_key" => mint(ctx, args, true).await,
         "revoke_project_key" => revoke(ctx, args).await,
+        "set_org_plan" => set_org_plan(ctx, args).await,
         "list_audit" => list_audit(ctx, args).await,
         other => Err(ApiError::NotFound(format!("there is no tool {other:?}"))),
     }
@@ -756,6 +774,27 @@ async fn overview(ctx: &Ctx<'_>) -> ApiResult<Value> {
 
 async fn list_orgs(ctx: &Ctx<'_>) -> ApiResult<Value> {
     Ok(json!({ "orgs": orgs_json(ctx).await? }))
+}
+
+async fn set_org_plan(ctx: &Ctx<'_>, args: &Value) -> ApiResult<Value> {
+    let billing = ctx.state.billing.as_ref().ok_or_else(|| {
+        ApiError::NotFound("this daemon sells no plans, so there is none to set".to_owned())
+    })?;
+    let org = need_str(args, "org_id")?.to_owned();
+    let plan = match need_str(args, "plan")? {
+        "subscription" => None,
+        p => Some(mcpd_core::PlanId::from_str(p).map_err(|()| {
+            bad("plan", format!("{p:?} is not free, pro, scale, enterprise or subscription"))
+        })?),
+    };
+    let (a, o) = (Arc::clone(&ctx.op.accounts), org.clone());
+    if !blocking(move || a.grant_plan(&o, plan)).await? {
+        return Err(ApiError::NotFound(format!("there is no organisation {org:?}")));
+    }
+    billing.sync();
+    let (a, o) = (Arc::clone(&ctx.op.accounts), org.clone());
+    let now_on = blocking(move || a.billing(&o)).await?;
+    Ok(json!({ "org_id": org, "plan": now_on.plan().id.as_str(), "granted": now_on.granted }))
 }
 
 /// Every project the operator reaches, with its organisation.
@@ -968,12 +1007,13 @@ async fn mint(ctx: &Ctx<'_>, args: &Value, rotate: bool) -> ApiResult<Value> {
     // key limit) leaves the product with the keys it had rather than none.
     let a = Arc::clone(&ctx.op.accounts);
     let (id, p) = (ctx.op.account_id.clone(), project.clone());
-    let created = blocking(move || a.create_key(&id, &p, held, name)).await?.ok_or_else(|| {
-        ApiError::Conflict(format!(
-            "the operator account already holds {} keys; revoke one first",
-            accounts::MAX_KEYS_PER_ACCOUNT
-        ))
-    })?;
+    let created =
+        blocking(move || a.create_key(&id, &p, held, name, None)).await?.ok_or_else(|| {
+            ApiError::Conflict(format!(
+                "the operator account already holds {} keys; revoke one first",
+                accounts::MAX_KEYS_PER_ACCOUNT
+            ))
+        })?;
     let mut revoked = Vec::new();
     for key_id in old {
         let a = Arc::clone(&ctx.op.accounts);
