@@ -1,0 +1,243 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import QueryDemo from '@/components/QueryDemo.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { snippetSet } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
+const filter = snippetSet('filter', undefined, 'search')
+const analytics = snippetSet('analytics', undefined, 'search')
+
+const answer = [
+  {
+    lang: 'curl' as const,
+    label: '200 OK',
+    shiki: 'json',
+    code: `{
+  "from": "2026-12-14T09:00:00Z",
+  "to": "2026-12-21T09:00:00Z",
+  "groups": [
+    { "group": { "release": "2.4.0" },
+      "values": { "count": 19, "p95": 8420.0 },
+      "previous": { "count": 4, "p95": 3110.0 } },
+    { "group": { "release": null },
+      "values": { "count": 2, "p95": 900.5 },
+      "previous": { "count": 0, "p95": null } }
+  ],
+  "truncated": false
+}`,
+  },
+]
+---
+
+<Doc
+  title="Requêtes et tableaux de bord"
+  description="Trouvez exécutions et étapes d’agents avec un filtre qui combine and, or et not, comptez-les par champ et dans le temps, lisez plusieurs projets et gardez les réponses sur un tableau de bord."
+>
+  <p>
+    Les listes de <a href={href('/docs/searching')} class="link">Retrouver une
+    exécution</a> prennent des paramètres qui doivent tous correspondre. Une question sur
+    votre agent demande souvent plus : les exécutions de clients payants qui ont échoué ou
+    ont été bloquées, et où un certain outil a été appelé. Cette page décrit le filtre qui
+    le dit, et tout ce qui accepte le même filtre.
+  </p>
+
+  <QueryDemo class="not-prose my-8" />
+
+  <h2>Un filtre</h2>
+  <p>
+    Une condition nomme un champ, un opérateur et une valeur. Les conditions se combinent
+    avec <code>and</code>, <code>or</code> et <code>not</code>, et un quatrième : sur les
+    exécutions, <code>some_span</code> demande qu’au moins une étape corresponde au filtre
+    qu’il contient. Chaque SDK a des fonctions qui écrivent ce document, pour ne pas taper
+    ses accolades.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={filter} title="trouver les exécutions" />
+
+  <p>
+    <code>POST /v1/api/spans/query</code> fait la même chose pour les étapes, et
+    <code>in_trace</code> y porte sur l’exécution à laquelle une étape appartient. Les
+    listes d’exécutions, d’étapes et de fils acceptent aussi ce document dans leur
+    paramètre <code>filter</code>, à côté des autres. Dans l’écran Runs, « advanced »
+    ouvre un éditeur pour lui, et le copie en JSON pour votre code.
+  </p>
+
+  <h3>Champs</h3>
+  <table>
+    <thead><tr><th>Sur</th><th>Champs</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>exécutions et étapes</td>
+        <td>
+          <code>trace_id</code>, <code>name</code>, <code>kind</code>,
+          <code>status</code>, <code>outcome</code>, <code>start_time</code>,
+          <code>duration_ms</code>, <code>cost</code>, <code>input_tokens</code>,
+          <code>output_tokens</code>, <code>total_tokens</code>, <code>tag</code>,
+          <code>metadata.&lt;key&gt;</code>, <code>text</code>,
+          <code>project</code>, <code>environment</code>,
+          <code>service_name</code>, <code>service_version</code>,
+          <code>session_id</code>, <code>thread_id</code>, <code>user_id</code>,
+          <code>resource_id</code>, <code>run_id</code>, <code>request_id</code>,
+          <code>experiment_id</code>, <code>release</code>
+        </td>
+      </tr>
+      <tr>
+        <td>exécutions</td>
+        <td>
+          <code>span_count</code>, <code>error_count</code>,
+          <code>blocked_count</code>, <code>model_count</code>,
+          <code>tool_count</code>, <code>min_score</code>,
+          <code>is_complete</code>
+        </td>
+      </tr>
+      <tr>
+        <td>étapes</td>
+        <td>
+          <code>span_id</code>, <code>parent_span_id</code>,
+          <code>finish_reason</code>, <code>time_to_first_token_ms</code>,
+          <code>entity_kind</code>, <code>entity_id</code>,
+          <code>entity_name</code>, <code>tool_version</code>,
+          <code>mcp_server</code>, <code>model</code>, <code>provider</code>,
+          <code>is_root</code>, <code>is_event</code>,
+          <code>attributes.&lt;key&gt;</code>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Ce qui suit <code>metadata.</code> ou <code>attributes.</code> est une seule clé de
+    premier niveau, points compris : <code>attributes.gen_ai.request.model</code> lit
+    l’attribut de ce nom. Un champ que le signal n’a pas est refusé avec la liste de ceux
+    qu’il a.
+  </p>
+
+  <h3>Opérateurs</h3>
+  <table>
+    <thead><tr><th>Opérateur</th><th>S’applique à</th></tr></thead>
+    <tbody>
+      <tr><td><code>eq</code>, <code>ne</code></td><td>
+        Tout sauf une heure. Sur une étiquette, si la liste la contient. Sur
+        <code>text</code>, si chaque mot est trouvé.
+      </td></tr>
+      <tr><td><code>in</code>, <code>not_in</code></td><td>Une liste de 100 valeurs au plus.</td></tr>
+      <tr><td><code>gt</code>, <code>gte</code>, <code>lt</code>, <code>lte</code></td><td>
+        Les nombres, les heures et les valeurs de métadonnées qui sont des nombres. Une
+        heure peut être relative, comme <code>-24h</code>.
+      </td></tr>
+      <tr><td><code>contains</code>, <code>starts_with</code></td><td>
+        Le texte, en tenant compte de la casse.
+      </td></tr>
+      <tr><td><code>exists</code></td><td>
+        S’il y a une valeur, avec <code>true</code> ou <code>false</code>.
+      </td></tr>
+    </tbody>
+  </table>
+  <p>
+    Une condition sur une valeur absente est fausse. <code>ne</code>, <code>not_in</code>
+    et <code>not</code> correspondent donc à une exécution qui n’a aucune valeur :
+    <code>metadata.tier ne gold</code> trouve aussi les exécutions sans tier. Ajoutez
+    <code>exists</code> pour les écarter.
+  </p>
+  <p>
+    Un <code>user_id</code> est stocké sous forme d’empreinte, et le vôtre est haché de la
+    même façon avant la comparaison : envoyez donc l’identifiant en clair. Seule l’égalité
+    a un sens ici.
+  </p>
+  <p>
+    Un filtre s’imbrique sur 8 niveaux au plus et peut coûter 200 au plus : 1 pour un
+    champ simple, 4 pour une clé de métadonnées, une étiquette ou un
+    <code>contains</code>, 20 pour une recherche de texte, et pour une question sur les
+    étapes 10 plus le double de ce qu’elle contient. Le refus dit combien coûte le vôtre.
+    Une requête qui tourne 20 secondes est arrêtée avec un 400.
+  </p>
+
+  <h2>Compter et faire des moyennes</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> répond par des nombres au lieu de lignes.
+    <code>source</code> vaut <code>traces</code>, <code>spans</code>, <code>scores</code>,
+    <code>feedback</code> ou <code>metrics</code>.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={analytics} title="compter les mêmes exécutions" />
+  <CodeSwitcher class="not-prose my-6" samples={answer} title="la réponse" />
+
+  <p>
+    Une mesure est une fonction et, pour la plupart, un champ : <code>count</code>,
+    <code>count_distinct</code>, <code>sum</code>, <code>mean</code>, <code>min</code>,
+    <code>max</code>, <code>p50</code>, <code>p90</code>, <code>p95</code>,
+    <code>p99</code>, et <code>share</code>, la part des lignes qui correspondent au
+    <code>filter</code> propre à la mesure. Une requête en prend dix au plus, et la
+    première classe les groupes. Les centiles sont exacts et interpolés, et les trois
+    stockages donnent le même nombre.
+  </p>
+  <ul>
+    <li>
+      <code>group_by</code> prend quatre champs au plus. Une exécution qui a deux
+      étiquettes compte dans les deux groupes, et les lignes sans valeur forment le groupe
+      <code>null</code>.
+    </li>
+    <li>
+      <code>bucket</code> ajoute une série : <code>5m</code>, <code>1h</code>,
+      <code>1d</code>, ou <code>auto</code> pour une soixantaine de points. Un intervalle
+      vide est omis.
+    </li>
+    <li>
+      <code>compare_previous</code> ajoute les mêmes nombres pour la fenêtre de même durée
+      juste avant celle-ci.
+    </li>
+    <li>
+      <code>limit</code> est le nombre de groupes renvoyés, 20 si vous ne dites rien, et
+      <code>truncated</code> dit s’il y en avait plus.
+    </li>
+  </ul>
+  <p>
+    Pour les utilisateurs différents de la semaine, demandez <code>count_distinct</code>
+    sur <code>user_id</code>. Pour la part d’exécutions arrêtées par un garde-fou,
+    demandez <code>share</code> avec le filtre <code>outcome eq blocked</code>.
+  </p>
+
+  <h2>Plusieurs projets à la fois</h2>
+  <p>
+    Là où une liste, une recherche ou un appel d’analyse prend un <code>project</code>,
+    vous pouvez en nommer plusieurs, séparés par des virgules, ou donner <code>*</code>
+    pour tous les projets que la clé atteint, jusqu’à 100. La clé est vérifiée pour
+    chacun, et une lecture soumise à l’audit est inscrite dans le journal de chaque projet
+    lu. Chaque ligne dit de quel projet elle vient, et <code>project</code> est un champ
+    sur lequel filtrer et regrouper. Dans l’interface, choisissez « all projects » dans
+    l’écran Runs, Threads, Logs ou Spend.
+  </p>
+
+  <h2>Tableaux de bord</h2>
+  <p>
+    Un tableau de bord est une page de widgets, et un widget est une requête d’analyse
+    avec un titre et une forme : un nombre, une ligne dans le temps, des groupes en barres
+    ou un tableau. Créez-en un dans l’écran Dashboards à partir des nombres habituels ou
+    de rien. Pendant que vous écrivez un widget, le résultat qu’il montrera s’affiche à
+    côté du formulaire.
+  </p>
+  <p>
+    Un tableau de bord appartient au projet. Quiconque peut lire le projet peut l’ouvrir,
+    et « Copy the link » donne une adresse qui s’ouvre sur le même tableau et la même
+    fenêtre. Il stocke les questions et aucune réponse : c’est la clé de chaque lecteur
+    qui les pose, donc un tableau de bord ne montre à personne ce qu’il ne pourrait pas
+    lire. Le modifier demande la portée write, et deux personnes qui le modifient en même
+    temps ne s’écrasent pas : la seconde est prévenue qu’il a changé.
+  </p>
+  <p>
+    « Create a monitor » sur un widget ouvre le formulaire de <a
+    href={href('/docs/alerting')} class="link">moniteur</a> avec le nombre et le filtre du
+    widget déjà remplis. Donnez-lui la limite à ne pas franchir.
+  </p>
+  <p>
+    En HTTP, un tableau de bord est un document JSON sous <a
+    href="/docs/reference/api#dashboards" class="link"><code>/v1/api/dashboards</code></a>
+    : vous pouvez donc en garder un dans votre dépôt et l’envoyer à chaque projet. Chaque
+    widget est vérifié comme la requête qu’il lancera, et un widget impossible à dessiner
+    est refusé avec sa position dans le document. Un projet stocke 100 tableaux de bord au
+    plus, de 24 widgets au plus.
+  </p>
+</Doc>

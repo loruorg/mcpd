@@ -1,0 +1,172 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import ScheduleOutage from '@/components/ScheduleOutage.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
+const langs = exampleLanguages('workflow')
+---
+
+<Doc
+  title="Planifications"
+  description="Démarrez des exécutions sur une expression cron ou une seule fois : fuseaux horaires et changements d’heure, exécutions qui se chevauchent, déclenchements manqués et historique."
+  lede="Démarrez les exécutions d’un workflow sur une expression cron ou à une heure donnée. Le daemon gère l’horaire : rien d’autre n’a besoin de tourner."
+  og="docs"
+>
+  <h2>Créer une planification</h2>
+  <p>
+    Une planification a un nom que vous choisissez. La stocker de nouveau sous ce nom la
+    remplace : un déploiement peut donc stocker la même planification à chaque fois.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="chaque jour ouvré à neuf heures" />
+
+  <p>
+    La <a href="/app?screen=workflows&view=schedules" class="link">vue Schedules</a> de
+    l’interface fait la même chose avec un formulaire, et montre les cinq prochains
+    déclenchements et ce qu’a fait chacun des précédents. L’API est
+    <code>{'PUT /v1/api/schedules/{id}'}</code>, et demande une clé de portée
+    <code>execute</code>, car une planification démarre des exécutions.
+  </p>
+  <p>
+    La définition et l’entrée sont vérifiées quand la planification est stockée. L’entrée
+    est un modèle qui peut lire <code>{'${fire_time}'}</code>, l’heure que vise
+    l’exécution, et <code>{'${schedule_id}'}</code>. Sans <code>version</code>, chaque
+    déclenchement utilise la plus haute version stockée : une planification suit donc vos
+    déploiements. Un déclenchement dont la définition n’existe plus, ou dont la nouvelle
+    version refuse l’entrée, est enregistré comme <code>failed</code> et le suivant est
+    tenté normalement.
+  </p>
+
+  <h2>Heures de déclenchement</h2>
+  <p>
+    <code>cron</code> a cinq champs : minute, heure, jour du mois, mois et jour de la
+    semaine. Un champ accepte une liste, un intervalle, un pas comme <code>*/15</code>, et
+    des noms comme <code>mon-fri</code> et <code>jan</code>. <code>@hourly</code>,
+    <code>@daily</code>, <code>@weekly</code>, <code>@monthly</code> et
+    <code>@yearly</code> fonctionnent aussi. Quand les deux champs de jour sont
+    restreints, un jour qui correspond à l’un ou l’autre convient. Une expression qui
+    nomme un jour qui n’existe jamais, comme le 30 février, est refusée.
+  </p>
+  <p>
+    <code>run_at</code> remplace <code>cron</code> et se déclenche une fois.
+    <code>end_at</code> est le dernier instant possible d’un déclenchement. Une
+    planification qui n’a plus rien à déclencher est <code>finished</code>, et reste avec
+    son historique jusqu’à ce que vous la supprimiez.
+  </p>
+  <p>
+    <code>timezone</code> est un nom IANA comme <code>Europe/Rome</code>, et le défaut est
+    UTC. La base des fuseaux est dans le binaire : une image minimale n’a donc besoin
+    d’aucun fichier de fuseaux. Au changement d’heure :
+  </p>
+  <ul>
+    <li>
+      Une heure que l’horloge saute se déclenche quand l’horloge arrive. Deux heures et
+      demie, la nuit qui passe de deux à trois, se déclenche à trois heures.
+    </li>
+    <li>
+      Une heure que l’horloge répète se déclenche une fois, la première. Si le champ des
+      heures est <code>*</code>, elle se déclenche les deux fois : une planification
+      horaire tourne donc à chaque heure d’un jour de 25 heures.
+    </li>
+  </ul>
+
+  <h2>Exécutions qui se chevauchent</h2>
+  <p>
+    <code>overlap</code> dit ce que fait un déclenchement tant qu’une exécution de la même
+    planification n’est pas terminée.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Valeur</th><th>Ce que fait le déclenchement</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>skip</code></td><td>
+        Ne démarre rien et est enregistré comme <code>skipped</code>. C’est le défaut.
+      </td></tr>
+      <tr><td><code>cancel_previous</code></td><td>
+        Annule les exécutions en cours, puis démarre.
+      </td></tr>
+      <tr><td><code>allow</code></td><td>Démarre à côté d’elles.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Déclenchements manqués</h2>
+  <p>
+    Un déclenchement traité plus de 60 secondes après son heure est manqué.
+    <code>missed</code> dit ce qui se passe après une panne. <code>run_once</code>, le
+    défaut, démarre une exécution pour le dernier déclenchement manqué. <code>skip</code>
+    ne démarre rien. Dans les deux cas, l’historique a une ligne qui donne la première et
+    la dernière heure qui n’ont démarré aucune exécution.
+  </p>
+
+  <ScheduleOutage class="not-prose my-8" />
+
+  <p>
+    Chaque déclenchement est réclamé dans la transaction qui démarre son exécution, avec
+    la clé d’idempotence <code>schedule_id:fire_time</code>. Les répliques qui partagent
+    un stockage d’exécutions Postgres démarrent donc une seule exécution par
+    déclenchement, et un daemon qui redémarre n’en perd aucun.
+  </p>
+  <p>
+    Stocker de nouveau une planification avec le même horaire garde le déclenchement
+    qu’elle attendait. Un déploiement après une panne ne saute donc pas un déclenchement
+    manqué, et une planification unique déjà déclenchée ne se déclenche pas de nouveau.
+  </p>
+
+  <h2>Mettre en pause, lancer et supprimer</h2>
+
+  <Command
+    class="not-prose my-6"
+    label="mettre une planification en pause"
+    command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
+  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  />
+
+  <p>
+    Une planification en pause ne déclenche rien, et la stocker de nouveau la garde en
+    pause. <code>/resume</code> la reprend au prochain déclenchement après cet instant :
+    les heures passées pendant une pause ne sont pas des déclenchements manqués.
+    <code>/run</code> démarre une exécution tout de suite, quoi que dise
+    <code>overlap</code> et même en pause, et le prochain déclenchement ne bouge pas.
+    <code>DELETE</code> retire la planification et son historique, et les exécutions
+    qu’elle a démarrées restent.
+  </p>
+
+  <h2>Historique d’une planification</h2>
+  <p>
+    <code>{'GET /v1/api/schedules/{id}/fires'}</code> est l’historique, du plus récent au
+    plus ancien : l’heure visée par chaque déclenchement, s’il est <code>started</code>,
+    <code>skipped</code>, <code>missed</code> ou <code>failed</code>, l’exécution
+    démarrée, et pourquoi il n’en a démarré aucune. Il est gardé 90 jours, ou la durée de
+    conservation du projet si elle est plus courte. Une exécution démarrée par une
+    planification porte son <code>schedule_id</code>.
+  </p>
+  <p>
+    Une planification dont la <code>correlation</code> nomme un <code>user_id</code> est
+    une donnée sur cette personne. <a href={href('/docs/privacy')} class="link">Effacer la
+    personne</a> la supprime, et la réponse la compte dans <code>schedules_erased</code>.
+    Chaque appel sur les planifications est inscrit dans le journal d’audit.
+  </p>
+
+  <h2>Suite</h2>
+  <ul>
+    <li>
+      Ce qu’une définition peut dire : <a href={href('/docs/workflows')}
+      class="link">Workflows</a>.
+    </li>
+    <li>
+      Suivre les exécutions qu’une planification démarre : <a href={href('/docs/runs')}
+      class="link">Exécutions</a>.
+    </li>
+    <li>
+      Tous les endpoints des planifications, générés depuis la spécification : <a
+      href="/docs/reference/api#schedules" class="link">API HTTP, Schedules</a>.
+    </li>
+  </ul>
+</Doc>
