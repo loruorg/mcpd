@@ -66,5 +66,52 @@ func experimentExample() {
 	}
 	// #endregion experiment
 
+	if text, err := refund(ctx, m, "ord_1"); err == nil {
+		fmt.Println(text)
+	}
+
 	_ = m.Shutdown(ctx)
 }
+
+// #region gate
+// In a test: fail it unless the experiment is good enough on its own scores.
+// The failure names each mark that does not hold.
+func assertGoodEnough(ctx context.Context, t mcpd.TestingT, m *mcpd.Client, experimentID string) {
+	marks := mcpd.NewPassMarks(
+		mcpd.Gate("no_errors"),
+		mcpd.MinScore("exact_match", 0.8),
+		mcpd.MinScore("similarity", 0.9),
+	)
+	m.AssertPassed(ctx, t, experimentID, &marks)
+}
+
+// #endregion gate
+
+type refundRequest struct {
+	Order string `json:"order"`
+}
+
+type refundAnswer struct {
+	Refunded bool `json:"refunded"`
+}
+
+func refundInStripe(_ context.Context, in refundRequest) (refundAnswer, error) {
+	return refundAnswer{Refunded: in.Order != ""}, nil
+}
+
+// #region tools
+// Your agent calls its tools through CallTool. In production it runs the real
+// one. In an experiment, a case with tool mocks answers from them, and a tool
+// the case does not declare is refused, so no real refund is made.
+func refund(ctx context.Context, m *mcpd.Client, order string) (string, error) {
+	answer, err := mcpd.CallTool(ctx, m, "refund", refundRequest{Order: order}, refundInStripe)
+	if err != nil {
+		return "", err
+	}
+	if !answer.Refunded {
+		return "We could not refund this order.", nil
+	}
+	return "Refunded.", nil
+}
+
+// #endregion tools

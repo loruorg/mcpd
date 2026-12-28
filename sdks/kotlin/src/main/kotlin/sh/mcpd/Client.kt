@@ -20,10 +20,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
@@ -842,13 +844,13 @@ class Mcpd(
         )
 
     /**
-     * The cases of a dataset. Sends [limit] only: the daemon finds the project
-     * from the dataset.
+     * The cases of a dataset, or of one frozen [version] of it. Sends no
+     * project: the daemon finds it from the dataset.
      */
-    suspend fun listDatasetItems(datasetId: String, limit: Int? = null): List<DatasetItem> =
+    suspend fun listDatasetItems(datasetId: String, limit: Int? = null, version: Int? = null): List<DatasetItem> =
         transport.getJson(
             "/v1/api/datasets/${segment(datasetId)}/items",
-            query("limit" to limit),
+            query("limit" to limit, "version" to version),
             ListSerializer(DatasetItem.serializer()),
         )
 
@@ -870,8 +872,10 @@ class Mcpd(
 
     /**
      * Score every run of an experiment, each against the expected answer of
-     * the dataset case it names. No [scorers] runs the code scorers that need
-     * no settings.
+     * the dataset case it names. No [scorers] runs the ones the experiment was
+     * created with, or the code scorers that need no settings. When the runs do
+     * not fit in one request this sends as many as it takes and adds the
+     * answers up.
      */
     suspend fun scoreExperiment(
         experimentId: String,
@@ -885,13 +889,85 @@ class Mcpd(
             put("scorers", JsonArray(scorers.map(::JsonPrimitive)))
             if (config != null) put("config", json.encodeToJsonElement(ScorerConfig.serializer(), config))
         }
+        var total = ScoreRunResult(tracesScored = 0, scoresWritten = 0, skipped = emptyList(), scores = emptyList())
+        var cursor: String? = null
+        do {
+            val sent = cursor?.let { body + ("cursor" to JsonPrimitive(it)) } ?: body
+            val page = transport.postJson(
+                "/v1/api/experiments/${segment(experimentId)}/score",
+                query("project" to project),
+                json.encodeToString(JsonObject.serializer(), JsonObject(sent)),
+                ScoreRunResult.serializer(),
+            )
+            total = total.copy(
+                tracesScored = total.tracesScored + page.tracesScored,
+                scoresWritten = total.scoresWritten + page.scoresWritten,
+                skipped = total.skipped + page.skipped,
+                scores = total.scores + page.scores,
+            )
+            cursor = page.nextCursor
+        } while (cursor != null)
+        return total
+    }
+
+    /**
+     * Hold an experiment's scores to pass marks and store the verdict. With no
+     * [marks], the ones stored on the experiment are used. See [passMarks].
+     */
+    suspend fun decideVerdict(
+        experimentId: String,
+        marks: PassMarks? = null,
+        project: String = config.project,
+    ): ExperimentVerdict {
+        val body = marks?.let { mapOf("pass_marks" to json.encodeToJsonElement(PassMarks.serializer(), it)) }.orEmpty()
         return transport.postJson(
-            "/v1/api/experiments/${segment(experimentId)}/score",
+            "/v1/api/experiments/${segment(experimentId)}/verdict",
             query("project" to project),
             json.encodeToString(JsonObject.serializer(), JsonObject(body)),
-            ScoreRunResult.serializer(),
+            ExperimentVerdict.serializer(),
         )
     }
+
+    /**
+     * [decideVerdict] for a test: returns the verdict when the experiment
+     * passes, and throws an [AssertionError] that names each mark that does not
+     * hold.
+     */
+    suspend fun assertPassed(
+        experimentId: String,
+        marks: PassMarks? = null,
+        project: String = config.project,
+    ): ExperimentVerdict {
+        val verdict = decideVerdict(experimentId, marks, project)
+        if (verdict.status != VerdictStatus.PASSED) throw ExperimentNotPassedError(experimentId, verdict)
+        return verdict
+    }
+
+    /** The dataset case an experiment's target is answering, or null outside one. */
+    suspend fun currentCase(): CurrentCase? = currentCoroutineContext()[CaseContext]?.current
+
+    /**
+     * Call a tool inside a `tool_call` span that records its input and output.
+     *
+     * In an experiment, a case with `tool_mocks` answers from them, and a tool
+     * it does not declare throws [UndeclaredToolException] without calling
+     * [tool]. Anywhere else [tool] is called with [input]. The answer is JSON
+     * either way, so what [tool] returns is encoded as the span's output is.
+     */
+    suspend fun callTool(name: String, input: Any?, tool: suspend (Any?) -> Any?): JsonElement =
+        span(name, kind = SpanKind.TOOL_CALL, input = input) { span ->
+            val item = currentCase()?.item
+            val output = if (item?.toolMocks == null) {
+                toJsonElement(tool(input))
+            } else {
+                val mock = mockFor(item, name, input)
+                span.setAttribute(TOOL_MOCKED_ATTRIBUTE, true)
+                mock.error?.let { throw ToolMockException(it) }
+                mock.output ?: JsonNull
+            }
+            span.setOutput(output)
+            output
+        }
 
     /** An experiment case by case, with a summary per scorer. */
     suspend fun experimentResults(experimentId: String, project: String = config.project): ExperimentResults =
@@ -914,7 +990,13 @@ class Mcpd(
      * `failed` and the error is thrown.
      *
      * [name] defaults to the dataset id. [metadata] is kept with the
-     * experiment, such as the prompt version under test.
+     * experiment, such as the prompt version under test. [datasetVersion] runs
+     * a frozen version of the dataset; by default the daemon freezes the cases
+     * as they are. With [passMarks] the results carry the experiment's verdict,
+     * and [baselineId] names the experiment it is compared with.
+     *
+     * A case with `turns` calls [target] once per turn, in order, on one thread
+     * id. [currentCase] says which one is being answered.
      */
     suspend fun runExperiment(
         datasetId: String,
@@ -923,8 +1005,15 @@ class Mcpd(
         config: ScorerConfig? = null,
         concurrency: Int = 4,
         metadata: Map<String, Any?>? = null,
+        datasetVersion: Int? = null,
+        passMarks: PassMarks? = null,
+        baselineId: String? = null,
         target: ExperimentTarget,
-    ): ExperimentResults = ExperimentRunner(this).run(datasetId, name, scorers, config, concurrency, metadata, target)
+    ): ExperimentResults = ExperimentRunner(this).run(
+        datasetId, name, scorers, config, concurrency,
+        ExperimentExtras(metadata, datasetVersion, passMarks, baselineId),
+        target,
+    )
 
     // ------------------------------------------------------------ lifecycle --
 

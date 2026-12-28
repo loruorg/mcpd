@@ -2377,7 +2377,7 @@ defmodule Mcpd.ModelParameters do
     top_k: nil,
     max_tokens: nil,
     seed: nil,
-    stop_sequences: [],
+    stop_sequences: nil,
   ]
 end
 
@@ -2499,12 +2499,12 @@ defmodule Mcpd.IngestBatch do
         }
 
   defstruct [
-    spans: [],
-    logs: [],
-    metrics: [],
-    scores: [],
-    feedback: [],
-    aspect_notes: [],
+    spans: nil,
+    logs: nil,
+    metrics: nil,
+    scores: nil,
+    feedback: nil,
+    aspect_notes: nil,
     ingest_key: nil,
   ]
 end
@@ -2545,7 +2545,7 @@ defmodule Mcpd.IngestResult do
     accepted: nil,
     rejected: nil,
     duplicate: nil,
-    errors: [],
+    errors: nil,
   ]
 end
 
@@ -2583,9 +2583,9 @@ defmodule Mcpd.TraceDetail do
   defstruct [
     trace: nil,
     spans: [],
-    logs: [],
-    scores: [],
-    feedback: [],
+    logs: nil,
+    scores: nil,
+    feedback: nil,
   ]
 end
 
@@ -2881,7 +2881,7 @@ defmodule Mcpd.AnalyticsSummary do
     output_tokens: nil,
     total_cost: nil,
     currency: "USD",
-    groups: [],
+    groups: nil,
   ]
 end
 
@@ -2929,7 +2929,7 @@ defmodule Mcpd.CostBreakdown do
     total_cost: nil,
     groups: [],
     currency: "USD",
-    series: [],
+    series: nil,
   ]
 end
 
@@ -4112,9 +4112,9 @@ defmodule Mcpd.DeltaResponse do
     signal: nil,
     cursor: nil,
     has_more: nil,
-    traces: [],
-    spans: [],
-    logs: [],
+    traces: nil,
+    spans: nil,
+    logs: nil,
   ]
 end
 
@@ -5069,7 +5069,7 @@ defmodule Mcpd.CreateInviteRequest do
   defstruct [
     email: nil,
     role: nil,
-    project_roles: [],
+    project_roles: nil,
   ]
 end
 
@@ -5396,7 +5396,7 @@ defmodule Mcpd.CreatePromptRequest do
     messages: nil,
     config: nil,
     note: nil,
-    labels: [],
+    labels: nil,
   ]
 end
 
@@ -5507,7 +5507,7 @@ defmodule Mcpd.CreateEvaluationRuleRequest do
     name: nil,
     kind: nil,
     environment: nil,
-    tags: [],
+    tags: nil,
     status: nil,
     config: nil,
     max_judged_per_minute: nil,
@@ -5799,7 +5799,7 @@ defmodule Mcpd.DatasetTurn do
   defstruct [
     input: nil,
     expected: nil,
-    scorers: [],
+    scorers: nil,
   ]
 end
 
@@ -5967,9 +5967,9 @@ defmodule Mcpd.UpdateDatasetItemRequest do
     input: nil,
     expected: nil,
     metadata: nil,
-    turns: [],
-    tool_mocks: [],
-    scorers: [],
+    turns: nil,
+    tool_mocks: nil,
+    scorers: nil,
   ]
 end
 
@@ -6268,8 +6268,8 @@ defmodule Mcpd.Span do
     cost: nil,
     model_parameters: nil,
     error: nil,
-    links: [],
-    tags: [],
+    links: nil,
+    tags: nil,
     model: nil,
     provider: nil,
     ingest_key: nil,
@@ -6337,7 +6337,7 @@ defmodule Mcpd.Trace do
     cost: nil,
     input_preview: nil,
     output_preview: nil,
-    tags: [],
+    tags: nil,
     score_summary: nil,
     feedback_summary: nil,
   ]
@@ -6644,9 +6644,9 @@ defmodule Mcpd.DatasetItem do
     dataset_id: nil,
     input: nil,
     expected: nil,
-    turns: [],
-    tool_mocks: [],
-    scorers: [],
+    turns: nil,
+    tool_mocks: nil,
+    scorers: nil,
     metadata: nil,
     source_trace_id: nil,
   ]
@@ -6700,7 +6700,7 @@ defmodule Mcpd.Experiment do
     dataset_version: nil,
     started_at: nil,
     finished_at: nil,
-    scorers: [],
+    scorers: nil,
     config: nil,
     pass_marks: nil,
     verdict: nil,

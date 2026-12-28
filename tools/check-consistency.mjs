@@ -150,7 +150,7 @@ function checkExamples() {
   checkExampleSet(EXAMPLES, REQUIRED_REGIONS, 'LANGUAGES')
   checkExampleSet(SDK_EXAMPLES, SDK_REGIONS, 'the SDK pages')
   checkExampleSet(WORKFLOW_EXAMPLES, WORKFLOW_REGIONS, 'the workflow pages')
-  checkExampleSet(EXPERIMENT_EXAMPLES, ['experiment'], 'the testing page')
+  checkExampleSet(EXPERIMENT_EXAMPLES, ['experiment', 'gate', 'tools'], 'the experiments page')
   notes.push(`examples: ${Object.keys(EXAMPLES).length} quickstart and ${Object.keys(WORKFLOW_EXAMPLES).length} workflow programs present with all regions`)
 }
 
@@ -1663,7 +1663,10 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/scim.rs',
     'crates/mcpd-server/src/prompts.rs',
     'crates/mcpd-server/src/definitions.rs',
-    'crates/mcpd-server/src/experiments.rs',
+    'crates/mcpd-server/src/experiments/mod.rs',
+    'crates/mcpd-server/src/experiments/results.rs',
+    'crates/mcpd-server/src/experiments/scoring.rs',
+    'crates/mcpd-server/src/experiments/workflow.rs',
     'crates/mcpd-server/src/datasets/mod.rs',
     'crates/mcpd-server/src/curation.rs',
     'crates/mcpd-server/src/operator.rs',
@@ -1706,7 +1709,7 @@ function checkEndpointScopes() {
   const routePaths = new Map()
   for (const src of [routerSrc, ...present.map(read)]) {
     for (const m of src.matchAll(
-      /\.route\(\s*"([^"]+)"\s*,\s*(get|post|put|patch|delete)\(\s*(?:\w+::)?(\w+)\s*\)/g,
+      /\.route\(\s*"([^"]+)"\s*,\s*(get|post|put|patch|delete)\(\s*(?:\w+::)*(\w+)\s*,?\s*\)/g,
     )) {
       const key = `${m[2].toUpperCase()} ${shape(m[1])}`
       routes.set(key, m[3])

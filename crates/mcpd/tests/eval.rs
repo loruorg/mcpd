@@ -123,7 +123,8 @@ async fn an_experiment_is_gated_on_its_own_scores() {
         .collect();
     d.post("/v1/ingest", json!({ "spans": spans })).await;
 
-    let (code, text) = told(&d.eval("writer", &["--experiment", "exp", "--gate", "contains"]));
+    let early = ["--experiment", "exp", "--gate", "contains", "--no-store"];
+    let (code, text) = told(&d.eval("reader", &early));
     assert_eq!(code, Some(2), "nothing is scored yet: {text}");
     d.post(
         "/v1/api/experiments/exp/score",

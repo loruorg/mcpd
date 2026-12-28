@@ -572,6 +572,21 @@ defmodule Mcpd do
   @doc "An experiment case by case. See `Mcpd.Experiments.experiment_results/2`."
   defdelegate experiment_results(client, experiment_id), to: Mcpd.Experiments
 
+  @doc "Hold an experiment to pass marks. See `Mcpd.Experiments.decide_verdict/3`."
+  defdelegate decide_verdict(client, experiment_id, marks \\ nil), to: Mcpd.Experiments
+
+  @doc "Fail a test unless an experiment passes. See `Mcpd.Experiments.assert_passed/3`."
+  defdelegate assert_passed(client, experiment_id, marks \\ nil), to: Mcpd.Experiments
+
+  @doc "What an experiment has to reach. See `Mcpd.Cases.pass_marks/1`."
+  defdelegate pass_marks(opts), to: Mcpd.Cases
+
+  @doc "The case an experiment's target is answering. See `Mcpd.Cases.current_case/0`."
+  defdelegate current_case(), to: Mcpd.Cases
+
+  @doc "Call a tool, or its mock inside an experiment. See `Mcpd.Cases.call_tool/4`."
+  defdelegate call_tool(client, name, input, fun), to: Mcpd.Cases
+
   @doc "Run a function over a dataset and score it. See `Mcpd.Experiments.run_experiment/4`."
   defdelegate run_experiment(client, dataset_id, target, opts \\ []), to: Mcpd.Experiments
 
@@ -727,6 +742,9 @@ defmodule Mcpd do
       # word when it gave one, the client's otherwise (contract section 2.1).
       capture: Keyword.get(opts, :capture_payloads, config == nil or config.capture_payloads) == true,
       correlation: correlation(config, opts, parent),
+      # The dataset case this span answers, inside an experiment. A child
+      # inherits it, so a tool three calls down finds its mocks.
+      case: opts[:case] || (parent && parent[:case]),
       opts: opts
     }
   rescue
