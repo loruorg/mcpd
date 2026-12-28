@@ -1641,10 +1641,13 @@ const (
 	// One of the daemon's code scorers, named in `builtin`, with the settings in `config`
 	// fixed. Free, and gives the same answer twice.
 	ScorerDefinitionKindCode ScorerDefinitionKind = "code"
+	// The configured judge model marks the answer against each criterion in `rubric`. The
+	// score is the weighted share that is met, and 0 when a required one is not.
+	ScorerDefinitionKindRubric ScorerDefinitionKind = "rubric"
 )
 
 // AllScorerDefinitionKinds lists every ScorerDefinitionKind value, in declaration order.
-var AllScorerDefinitionKinds = []ScorerDefinitionKind{ScorerDefinitionKindJudge, ScorerDefinitionKindCode}
+var AllScorerDefinitionKinds = []ScorerDefinitionKind{ScorerDefinitionKindJudge, ScorerDefinitionKindCode, ScorerDefinitionKindRubric}
 
 // String returns the wire representation.
 func (v ScorerDefinitionKind) String() string { return string(v) }
@@ -1821,6 +1824,33 @@ func (v PassMarkKind) String() string { return string(v) }
 // Valid reports whether v is a value this version of the spec defines.
 func (v PassMarkKind) Valid() bool {
 	for _, c := range AllPassMarkKinds {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What a scorer reads.
+type ScorerScope string
+
+const (
+	// One run.
+	ScorerScopeRun ScorerScope = "run"
+	// A whole conversation: the runs of one thread, oldest first. A run scored alone is
+	// read as a conversation of one turn.
+	ScorerScopeThread ScorerScope = "thread"
+)
+
+// AllScorerScopes lists every ScorerScope value, in declaration order.
+var AllScorerScopes = []ScorerScope{ScorerScopeRun, ScorerScopeThread}
+
+// String returns the wire representation.
+func (v ScorerScope) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v ScorerScope) Valid() bool {
+	for _, c := range AllScorerScopes {
 		if c == v {
 			return true
 		}
@@ -2366,6 +2396,8 @@ type ScorerInfo struct {
 	Kind ScorerKind `json:"kind"`
 	// Which way its value is better.
 	Direction ScoreDirection `json:"direction"`
+	// Whether it reads one run or a whole conversation.
+	Scope ScorerScope `json:"scope"`
 	// The `ScorerConfig` settings it reads. Empty when it needs none.
 	ConfigKeys []string `json:"config_keys"`
 	// Whether this daemon can run it now. A judged scorer is unavailable until a `judge`
@@ -2434,6 +2466,11 @@ type ScorerConfig struct {
 	// When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans
 	// are used.
 	Context []string `json:"context"`
+	// What the answer is held to, for `rubric`.
+	Rubric []RubricCriterion `json:"rubric"`
+	// The tools the agent could have called, for `tool_choice`. When empty, the judge sees
+	// only the tools the run called.
+	AvailableTools []string `json:"available_tools"`
 	// Case sensitivity for text comparisons.
 	CaseSensitive bool `json:"case_sensitive"`
 }
@@ -2464,6 +2501,10 @@ type ScoreRunRequest struct {
 	Scorers []string `json:"scorers"`
 	// Settings for the scorers that need them.
 	Config *ScorerConfig `json:"config,omitempty"`
+	// Score each step this matches, up to 20 a run, instead of the run. A step is read as
+	// a run of its own: its input is the question, its output the answer, and the steps
+	// under it are its steps.
+	Span *SpanTarget `json:"span,omitempty"`
 	// What to record as the origin of these scores.
 	Source *ScoreSource `json:"source,omitempty"`
 	// Report what would happen and store nothing.
@@ -4212,6 +4253,11 @@ type CreateScorerDefinitionRequest struct {
 	Direction *ScoreDirection `json:"direction,omitempty"`
 	// For `judge`: the criterion.
 	Prompt *string `json:"prompt,omitempty"`
+	// For `rubric`: what the answer is held to.
+	Rubric []RubricCriterion `json:"rubric,omitempty"`
+	// For `judge`: whether the prompt is about one run or a whole conversation. Defaults
+	// to `run`.
+	Scope *ScorerScope `json:"scope,omitempty"`
 	// For `code`: the code scorer to run.
 	Builtin *string `json:"builtin,omitempty"`
 	// For `code`: its settings.
@@ -4252,6 +4298,8 @@ type CreateEvaluationRuleRequest struct {
 	Status *SpanStatus `json:"status,omitempty"`
 	// Settings for the code scorers that need them.
 	Config *ScorerConfig `json:"config,omitempty"`
+	// Score each step this matches instead of the run.
+	Span *SpanTarget `json:"span,omitempty"`
 	// The most judged scores per minute. Defaults to 30.
 	MaxJudgedPerMinute *uint32 `json:"max_judged_per_minute,omitempty"`
 	// What changed.
@@ -4334,6 +4382,10 @@ type ExperimentItemResult struct {
 	TraceID string `json:"trace_id"`
 	// The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute.
 	ItemID *string `json:"item_id,omitempty"`
+	// Which turn of the case the run answered, from 1, for a case with turns.
+	Turn *uint32 `json:"turn,omitempty"`
+	// The conversation the run is part of.
+	ThreadID *string `json:"thread_id,omitempty"`
 	// How the run ended.
 	Status SpanStatus `json:"status"`
 	// How long the run took.
@@ -4812,6 +4864,51 @@ type RunExperimentRequest struct {
 	Concurrency *uint32 `json:"concurrency,omitempty"`
 	// Anything to keep with it, such as a git revision.
 	Metadata json.RawMessage `json:"metadata,omitempty"`
+}
+
+// One thing a rubric asks of an answer.
+type RubricCriterion struct {
+	// What has to be true, such as `The answer names the refund policy it relies on.`
+	Text string `json:"text"`
+	// Whether the whole rubric scores 0 when this one is not met.
+	Required bool `json:"required"`
+	// How much it counts next to the others.
+	Weight float64 `json:"weight"`
+}
+
+// NewRubricCriterion returns a RubricCriterion with every spec-declared default applied.
+func NewRubricCriterion() RubricCriterion {
+	return RubricCriterion{
+		Required: false,
+		Weight:   1,
+	}
+}
+
+// Which steps of a run to score, instead of the run as a whole. Name a kind, a name or
+// both.
+type SpanTarget struct {
+	// Only steps of this kind.
+	Kind *SpanKind `json:"kind,omitempty"`
+	// Only steps with exactly this name.
+	Name *string `json:"name,omitempty"`
+}
+
+// Which scorers to run over a conversation.
+type ThreadScoreRequest struct {
+	// The scorers. Those that read a conversation get every run of the thread. Any other
+	// reads the last run.
+	Scorers []string `json:"scorers"`
+	// Settings for them. `expected` is what the conversation should have ended with.
+	Config *ScorerConfig `json:"config,omitempty"`
+	// Store nothing; report what would be stored.
+	DryRun bool `json:"dry_run"`
+}
+
+// NewThreadScoreRequest returns a ThreadScoreRequest with every spec-declared default applied.
+func NewThreadScoreRequest() ThreadScoreRequest {
+	return ThreadScoreRequest{
+		DryRun: false,
+	}
 }
 
 // One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
@@ -5682,6 +5779,10 @@ type ScorerDefinition struct {
 	// answer cites the refund policy by section number.` The daemon adds the run's input
 	// and output and asks for a value from 0 to 1 with a one-sentence reason.
 	Prompt *string `json:"prompt,omitempty"`
+	// For a `rubric` definition: what the answer is held to.
+	Rubric []RubricCriterion `json:"rubric,omitempty"`
+	// Whether it reads one run or a whole conversation.
+	Scope ScorerScope `json:"scope"`
 	// For a `code` definition: the code scorer it runs, such as `keyword_coverage`.
 	Builtin *string `json:"builtin,omitempty"`
 	// For a `code` definition: the settings the code scorer runs with.
@@ -5729,6 +5830,8 @@ type EvaluationRule struct {
 	Status *SpanStatus `json:"status,omitempty"`
 	// Settings for the code scorers that need them.
 	Config *ScorerConfig `json:"config,omitempty"`
+	// Score each step this matches instead of the run.
+	Span *SpanTarget `json:"span,omitempty"`
 	// The most judged scores the rule may produce in one minute, across the daemon. Each
 	// one is a model call, so this caps what the rule can spend. Runs over it are skipped,
 	// not queued.

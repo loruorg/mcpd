@@ -476,10 +476,10 @@ async fn score(
             + Duration::from_secs(judge_window.saturating_mul(grader.judged_calls().max(1)) + 1);
         let graded = futures::future::join_all(batch.iter().map(|(case, answer)| {
             let done = have.get(&case.trace_id).unwrap_or(&none);
-            let grader = &grader;
+            let (grader, all) = (&grader, found.as_slice());
             async move {
                 match answer {
-                    Some(a) => grader.grade(a, done, false, judge_by).await.map(|_| ()),
+                    Some(a) => grader.grade(a, all, done, false, judge_by).await.map(|_| ()),
                     None => Ok(()),
                 }
             }

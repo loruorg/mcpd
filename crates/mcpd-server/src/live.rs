@@ -16,7 +16,7 @@
 use crate::definitions::to_rule;
 use crate::eval::{plan, score_trace, Pass};
 use crate::state::AppState;
-use mcpd_core::{EvaluationRule, ScoreSource, Trace};
+use mcpd_core::{EvaluationRule, ScoreSource, SpanKind, Trace};
 use mcpd_store::{DocKind, TraceQuery};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -265,6 +265,8 @@ async fn run_rule(
             source: ScoreSource::Live,
             dry_run: false,
             judge_by,
+            span: rule.span.as_ref(),
+            thread: None,
         };
         let mut result = crate::eval::nothing_scored();
         if let Err(e) = score_trace(state, &pass, &chosen, &trace.trace_id, &mut result).await {
@@ -289,9 +291,13 @@ fn judged_window(state: &AppState, judged: u32) -> Duration {
 }
 
 /// Whether a run is one a rule asks for.
+///
+/// Never a judge's own call: a rule with a judged scorer would then score the
+/// calls it makes, each of which is one more call to score.
 #[must_use]
 pub fn matches(rule: &EvaluationRule, trace: &Trace) -> bool {
-    rule.name.as_ref().is_none_or(|n| *n == trace.name)
+    trace.kind != SpanKind::ScorerRun
+        && rule.name.as_ref().is_none_or(|n| *n == trace.name)
         && rule.kind.is_none_or(|k| k == trace.kind)
         && rule.status.is_none_or(|s| s == trace.status)
         && rule

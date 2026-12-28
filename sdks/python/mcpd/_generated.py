@@ -665,6 +665,8 @@ class ScorerDefinitionKind(str, Enum):
     """The configured judge model grades the run against the definition's `prompt`, in one call."""
     CODE = "code"
     """One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice."""
+    RUBRIC = "rubric"
+    """The configured judge model marks the answer against each criterion in `rubric`. The score is the weighted share that is met, and 0 when a required one is not."""
 
 class ReviewStatus(str, Enum):
     """Where an item in the review queue has got to."""
@@ -723,6 +725,14 @@ class PassMarkKind(str, Enum):
     """Every score must be perfect."""
     THRESHOLD = "threshold"
     """The mean must be inside the limits."""
+
+class ScorerScope(str, Enum):
+    """What a scorer reads."""
+
+    RUN = "run"
+    """One run."""
+    THREAD = "thread"
+    """A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."""
 
 @dataclass(**_SLOTS)
 class InputTokenDetails:
@@ -1245,6 +1255,8 @@ class ScorerInfo:
     """How the scorer reaches its answer."""
     direction: ScoreDirection
     """Which way its value is better."""
+    scope: ScorerScope
+    """Whether it reads one run or a whole conversation."""
     config_keys: list[str] = field(default_factory=list)
     """The `ScorerConfig` settings it reads. Empty when it needs none."""
     available: bool = True
@@ -1265,6 +1277,10 @@ class ScorerConfig:
     """Tools the run must not call, for `tool_not_called`."""
     context: list[str] = field(default_factory=list)
     """The passages the answer should rest on, for the judged scorers that read context. When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans are used."""
+    rubric: list[RubricCriterion] = field(default_factory=list)
+    """What the answer is held to, for `rubric`."""
+    available_tools: list[str] = field(default_factory=list)
+    """The tools the agent could have called, for `tool_choice`. When empty, the judge sees only the tools the run called."""
     case_sensitive: bool = False
     """Case sensitivity for text comparisons."""
     needle: str | None = None
@@ -1317,6 +1333,8 @@ Scoring reads stored runs rather than running inline, so an evaluation can never
     """Most runs to score in one request, newest first, when `trace_ids` is empty. Unset, it is 100 for deterministic scorers, and for a pass with a judged scorer it is as many runs as fit in the request deadline. A judged pass that names more runs than fit, through `limit` or `trace_ids`, is refused with the cap."""
     config: ScorerConfig | None = None
     """Settings for the scorers that need them."""
+    span: SpanTarget | None = None
+    """Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."""
     source: ScoreSource | None = None
     """What to record as the origin of these scores."""
 
@@ -2953,6 +2971,10 @@ class CreateScorerDefinitionRequest:
     """Which way is better. Defaults to `higher_is_better`."""
     prompt: str | None = None
     """For `judge`: the criterion."""
+    rubric: list[RubricCriterion] | None = None
+    """For `rubric`: what the answer is held to."""
+    scope: ScorerScope | None = None
+    """For `judge`: whether the prompt is about one run or a whole conversation. Defaults to `run`."""
     builtin: str | None = None
     """For `code`: the code scorer to run."""
     config: ScorerConfig | None = None
@@ -2995,6 +3017,8 @@ class CreateEvaluationRuleRequest:
     """Only runs with this outcome."""
     config: ScorerConfig | None = None
     """Settings for the code scorers that need them."""
+    span: SpanTarget | None = None
+    """Score each step this matches instead of the run."""
     max_judged_per_minute: int | None = None
     """The most judged scores per minute. Defaults to 30."""
     note: str | None = None
@@ -3077,6 +3101,10 @@ class ExperimentItemResult:
     """The mean value per scorer for this run, keyed by scorer id."""
     item_id: str | None = None
     """The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute."""
+    turn: int | None = None
+    """Which turn of the case the run answered, from 1, for a case with turns."""
+    thread_id: str | None = None
+    """The conversation the run is part of."""
     duration_ns: int | None = None
     """How long the run took."""
     cost: float | None = None
@@ -3573,6 +3601,40 @@ class RunExperimentRequest:
     """How many cases run at once, 1 to 100. Default 4."""
     metadata: Any | None = None
     """Anything to keep with it, such as a git revision."""
+
+@dataclass(**_SLOTS)
+class RubricCriterion:
+    """One thing a rubric asks of an answer.
+    """
+
+    text: str
+    """What has to be true, such as `The answer names the refund policy it relies on.`"""
+    required: bool = False
+    """Whether the whole rubric scores 0 when this one is not met."""
+    weight: float = 1
+    """How much it counts next to the others."""
+
+@dataclass(**_SLOTS)
+class SpanTarget:
+    """Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.
+    """
+
+    kind: SpanKind | None = None
+    """Only steps of this kind."""
+    name: str | None = None
+    """Only steps with exactly this name."""
+
+@dataclass(**_SLOTS)
+class ThreadScoreRequest:
+    """Which scorers to run over a conversation.
+    """
+
+    scorers: list[str] = field(default_factory=list)
+    """The scorers. Those that read a conversation get every run of the thread. Any other reads the last run."""
+    dry_run: bool = False
+    """Store nothing; report what would be stored."""
+    config: ScorerConfig | None = None
+    """Settings for them. `expected` is what the conversation should have ended with."""
 
 @dataclass(**_SLOTS)
 class Span:
@@ -4321,10 +4383,14 @@ class ScorerDefinition:
     """What it measures, in a sentence. Shown in the scorer catalogue."""
     direction: ScoreDirection
     """Which way is better. Comparisons and live alerts read it."""
+    scope: ScorerScope
+    """Whether it reads one run or a whole conversation."""
     created_at: datetime
     """When this version was stored."""
     prompt: str | None = None
     """For a `judge` definition: the criterion the model grades against, such as `The answer cites the refund policy by section number.` The daemon adds the run's input and output and asks for a value from 0 to 1 with a one-sentence reason."""
+    rubric: list[RubricCriterion] | None = None
+    """For a `rubric` definition: what the answer is held to."""
     builtin: str | None = None
     """For a `code` definition: the code scorer it runs, such as `keyword_coverage`."""
     config: ScorerConfig | None = None
@@ -4371,6 +4437,8 @@ class EvaluationRule:
     """Only runs with this outcome."""
     config: ScorerConfig | None = None
     """Settings for the code scorers that need them."""
+    span: SpanTarget | None = None
+    """Score each step this matches instead of the run."""
     note: str | None = None
     """What changed in this version."""
     created_by: str | None = None

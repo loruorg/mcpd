@@ -2055,11 +2055,12 @@ defmodule Mcpd.ScorerDefinitionKind do
   How a stored scorer definition reaches its answer.
   """
 
-  @type t :: :judge | :code
+  @type t :: :judge | :code | :rubric
 
   @values [
     :judge,
     :code,
+    :rubric,
   ]
 
   @doc "Every value, in declaration order."
@@ -2070,6 +2071,7 @@ defmodule Mcpd.ScorerDefinitionKind do
   @spec to_wire(t()) :: String.t()
   def to_wire(:judge), do: "judge"
   def to_wire(:code), do: "code"
+  def to_wire(:rubric), do: "rubric"
 
   @doc """
   Parse a wire value.
@@ -2081,6 +2083,7 @@ defmodule Mcpd.ScorerDefinitionKind do
   @spec from_wire(String.t()) :: {:ok, t()} | :error
   def from_wire("judge"), do: {:ok, :judge}
   def from_wire("code"), do: {:ok, :code}
+  def from_wire("rubric"), do: {:ok, :rubric}
   def from_wire(_), do: :error
 end
 
@@ -2300,6 +2303,40 @@ defmodule Mcpd.PassMarkKind do
   @spec from_wire(String.t()) :: {:ok, t()} | :error
   def from_wire("gate"), do: {:ok, :gate}
   def from_wire("threshold"), do: {:ok, :threshold}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.ScorerScope do
+  @moduledoc """
+  What a scorer reads.
+  """
+
+  @type t :: :run | :thread
+
+  @values [
+    :run,
+    :thread,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:run), do: "run"
+  def to_wire(:thread), do: "thread"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("run"), do: {:ok, :run}
+  def from_wire("thread"), do: {:ok, :thread}
   def from_wire(_), do: :error
 end
 
@@ -3030,17 +3067,19 @@ defmodule Mcpd.ScorerInfo do
           needs_config: boolean(),
           kind: Mcpd.ScorerKind.t(),
           direction: Mcpd.ScoreDirection.t(),
+          scope: Mcpd.ScorerScope.t(),
           config_keys: [String.t()],
           available: boolean()
         }
 
-  @enforce_keys [:id, :description, :needs_config, :kind, :direction, :config_keys]
+  @enforce_keys [:id, :description, :needs_config, :kind, :direction, :scope, :config_keys]
   defstruct [
     id: nil,
     description: nil,
     needs_config: nil,
     kind: nil,
     direction: nil,
+    scope: nil,
     config_keys: [],
     available: true,
   ]
@@ -3057,6 +3096,8 @@ defmodule Mcpd.ScorerConfig do
           expected_tools: [String.t()],
           forbidden_tools: [String.t()],
           context: [String.t()],
+          rubric: [Mcpd.RubricCriterion.t()],
+          available_tools: [String.t()],
           case_sensitive: boolean(),
           needle: String.t() | nil,
           expected: String.t() | nil,
@@ -3074,13 +3115,15 @@ defmodule Mcpd.ScorerConfig do
           json_schema: term() | nil
         }
 
-  @enforce_keys [:forbidden, :keywords, :expected_tools, :forbidden_tools, :context]
+  @enforce_keys [:forbidden, :keywords, :expected_tools, :forbidden_tools, :context, :rubric, :available_tools]
   defstruct [
     forbidden: [],
     keywords: [],
     expected_tools: [],
     forbidden_tools: [],
     context: [],
+    rubric: [],
+    available_tools: [],
     case_sensitive: false,
     needle: nil,
     expected: nil,
@@ -3114,6 +3157,7 @@ defmodule Mcpd.ScoreRunRequest do
           from: DateTime.t() | nil,
           limit: non_neg_integer() | nil,
           config: Mcpd.ScorerConfig.t() | nil,
+          span: Mcpd.SpanTarget.t() | nil,
           source: Mcpd.ScoreSource.t() | nil
         }
 
@@ -3126,6 +3170,7 @@ defmodule Mcpd.ScoreRunRequest do
     from: nil,
     limit: nil,
     config: nil,
+    span: nil,
     source: nil,
   ]
 end
@@ -5516,6 +5561,8 @@ defmodule Mcpd.CreateScorerDefinitionRequest do
           description: String.t(),
           direction: Mcpd.ScoreDirection.t() | nil,
           prompt: String.t() | nil,
+          rubric: [Mcpd.RubricCriterion.t()] | nil,
+          scope: Mcpd.ScorerScope.t() | nil,
           builtin: String.t() | nil,
           config: Mcpd.ScorerConfig.t() | nil,
           note: String.t() | nil
@@ -5528,6 +5575,8 @@ defmodule Mcpd.CreateScorerDefinitionRequest do
     description: nil,
     direction: nil,
     prompt: nil,
+    rubric: nil,
+    scope: nil,
     builtin: nil,
     config: nil,
     note: nil,
@@ -5567,6 +5616,7 @@ defmodule Mcpd.CreateEvaluationRuleRequest do
           tags: [String.t()] | nil,
           status: Mcpd.SpanStatus.t() | nil,
           config: Mcpd.ScorerConfig.t() | nil,
+          span: Mcpd.SpanTarget.t() | nil,
           max_judged_per_minute: non_neg_integer() | nil,
           note: String.t() | nil
         }
@@ -5583,6 +5633,7 @@ defmodule Mcpd.CreateEvaluationRuleRequest do
     tags: nil,
     status: nil,
     config: nil,
+    span: nil,
     max_judged_per_minute: nil,
     note: nil,
   ]
@@ -5683,6 +5734,8 @@ defmodule Mcpd.ExperimentItemResult do
           status: Mcpd.SpanStatus.t(),
           scores: term(),
           item_id: String.t() | nil,
+          turn: non_neg_integer() | nil,
+          thread_id: String.t() | nil,
           duration_ns: non_neg_integer() | nil,
           cost: float() | nil,
           input_preview: String.t() | nil,
@@ -5696,6 +5749,8 @@ defmodule Mcpd.ExperimentItemResult do
     status: nil,
     scores: nil,
     item_id: nil,
+    turn: nil,
+    thread_id: nil,
     duration_ns: nil,
     cost: nil,
     input_preview: nil,
@@ -6397,6 +6452,60 @@ defmodule Mcpd.RunExperimentRequest do
     baseline_id: nil,
     concurrency: nil,
     metadata: nil,
+  ]
+end
+
+defmodule Mcpd.RubricCriterion do
+  @moduledoc """
+  One thing a rubric asks of an answer.
+  """
+
+  @type t :: %__MODULE__{
+          text: String.t(),
+          required: boolean(),
+          weight: float()
+        }
+
+  @enforce_keys [:text]
+  defstruct [
+    text: nil,
+    required: false,
+    weight: 1.0,
+  ]
+end
+
+defmodule Mcpd.SpanTarget do
+  @moduledoc """
+  Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.
+  """
+
+  @type t :: %__MODULE__{
+          kind: Mcpd.SpanKind.t() | nil,
+          name: String.t() | nil
+        }
+
+  defstruct [
+    kind: nil,
+    name: nil,
+  ]
+end
+
+defmodule Mcpd.ThreadScoreRequest do
+  @moduledoc """
+  Which scorers to run over a conversation.
+  """
+
+  @type t :: %__MODULE__{
+          scorers: [String.t()],
+          dry_run: boolean(),
+          config: Mcpd.ScorerConfig.t() | nil
+        }
+
+  @enforce_keys [:scorers]
+  defstruct [
+    scorers: [],
+    dry_run: false,
+    config: nil,
   ]
 end
 
@@ -7402,15 +7511,17 @@ defmodule Mcpd.ScorerDefinition do
           kind: Mcpd.ScorerDefinitionKind.t(),
           description: String.t(),
           direction: Mcpd.ScoreDirection.t(),
+          scope: Mcpd.ScorerScope.t(),
           created_at: DateTime.t(),
           prompt: String.t() | nil,
+          rubric: [Mcpd.RubricCriterion.t()] | nil,
           builtin: String.t() | nil,
           config: Mcpd.ScorerConfig.t() | nil,
           note: String.t() | nil,
           created_by: String.t() | nil
         }
 
-  @enforce_keys [:project, :id, :version, :kind, :description, :direction, :created_at]
+  @enforce_keys [:project, :id, :version, :kind, :description, :direction, :scope, :created_at]
   defstruct [
     project: nil,
     id: nil,
@@ -7418,8 +7529,10 @@ defmodule Mcpd.ScorerDefinition do
     kind: nil,
     description: nil,
     direction: nil,
+    scope: nil,
     created_at: nil,
     prompt: nil,
+    rubric: nil,
     builtin: nil,
     config: nil,
     note: nil,
@@ -7457,6 +7570,7 @@ defmodule Mcpd.EvaluationRule do
           environment: String.t() | nil,
           status: Mcpd.SpanStatus.t() | nil,
           config: Mcpd.ScorerConfig.t() | nil,
+          span: Mcpd.SpanTarget.t() | nil,
           note: String.t() | nil,
           created_by: String.t() | nil
         }
@@ -7477,6 +7591,7 @@ defmodule Mcpd.EvaluationRule do
     environment: nil,
     status: nil,
     config: nil,
+    span: nil,
     note: nil,
     created_by: nil,
   ]

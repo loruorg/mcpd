@@ -1460,6 +1460,11 @@ enum class ScorerDefinitionKind(val wire: String) {
      * `config` fixed. Free, and gives the same answer twice.
      */
     @SerialName("code") CODE("code"),
+    /**
+     * The configured judge model marks the answer against each criterion in `rubric`.
+     * The score is the weighted share that is met, and 0 when a required one is not.
+     */
+    @SerialName("rubric") RUBRIC("rubric"),
     ;
 
     override fun toString(): String = wire
@@ -1588,6 +1593,26 @@ enum class PassMarkKind(val wire: String) {
     companion object {
         /** Parse a wire value, or null when this version of the spec does not define it. */
         fun fromWire(s: String): PassMarkKind? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** What a scorer reads. */
+@Serializable
+enum class ScorerScope(val wire: String) {
+    /** One run. */
+    @SerialName("run") RUN("run"),
+    /**
+     * A whole conversation: the runs of one thread, oldest first. A run scored alone
+     * is read as a conversation of one turn.
+     */
+    @SerialName("thread") THREAD("thread"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): ScorerScope? = entries.firstOrNull { it.wire == s }
     }
 }
 
@@ -2237,6 +2262,8 @@ data class ScorerInfo(
     @SerialName("kind") val kind: ScorerKind,
     /** Which way its value is better. */
     @SerialName("direction") val direction: ScoreDirection,
+    /** Whether it reads one run or a whole conversation. */
+    @SerialName("scope") val scope: ScorerScope,
     /** The `ScorerConfig` settings it reads. Empty when it needs none. */
     @SerialName("config_keys") val configKeys: List<String>,
     /**
@@ -2273,6 +2300,13 @@ data class ScorerConfig(
      * `rag_vector_operation` spans are used.
      */
     @SerialName("context") val context: List<String>,
+    /** What the answer is held to, for `rubric`. */
+    @SerialName("rubric") val rubric: List<RubricCriterion>,
+    /**
+     * The tools the agent could have called, for `tool_choice`. When empty, the judge
+     * sees only the tools the run called.
+     */
+    @SerialName("available_tools") val availableTools: List<String>,
     /** Case sensitivity for text comparisons. */
     @SerialName("case_sensitive") val caseSensitive: Boolean = false,
     /** Text the answer must contain, for `contains`. */
@@ -2354,6 +2388,12 @@ data class ScoreRunRequest(
     @SerialName("limit") val limit: Int? = null,
     /** Settings for the scorers that need them. */
     @SerialName("config") val config: ScorerConfig? = null,
+    /**
+     * Score each step this matches, up to 20 a run, instead of the run. A step is read
+     * as a run of its own: its input is the question, its output the answer, and the
+     * steps under it are its steps.
+     */
+    @SerialName("span") val span: SpanTarget? = null,
     /** What to record as the origin of these scores. */
     @SerialName("source") val source: ScoreSource? = null
 ) {
@@ -4702,6 +4742,13 @@ data class CreateScorerDefinitionRequest(
     @SerialName("direction") val direction: ScoreDirection? = null,
     /** For `judge`: the criterion. */
     @SerialName("prompt") val prompt: String? = null,
+    /** For `rubric`: what the answer is held to. */
+    @SerialName("rubric") val rubric: List<RubricCriterion>? = null,
+    /**
+     * For `judge`: whether the prompt is about one run or a whole conversation.
+     * Defaults to `run`.
+     */
+    @SerialName("scope") val scope: ScorerScope? = null,
     /** For `code`: the code scorer to run. */
     @SerialName("builtin") val builtin: String? = null,
     /** For `code`: its settings. */
@@ -4750,6 +4797,8 @@ data class CreateEvaluationRuleRequest(
     @SerialName("status") val status: SpanStatus? = null,
     /** Settings for the code scorers that need them. */
     @SerialName("config") val config: ScorerConfig? = null,
+    /** Score each step this matches instead of the run. */
+    @SerialName("span") val span: SpanTarget? = null,
     /** The most judged scores per minute. Defaults to 30. */
     @SerialName("max_judged_per_minute") val maxJudgedPerMinute: Int? = null,
     /** What changed. */
@@ -4851,6 +4900,10 @@ data class ExperimentItemResult(
      * attribute.
      */
     @SerialName("item_id") val itemId: String? = null,
+    /** Which turn of the case the run answered, from 1, for a case with turns. */
+    @SerialName("turn") val turn: Int? = null,
+    /** The conversation the run is part of. */
+    @SerialName("thread_id") val threadId: String? = null,
     /** How long the run took. */
     @SerialName("duration_ns") val durationNs: Long? = null,
     /** What the run cost. */
@@ -5425,6 +5478,46 @@ data class RunExperimentRequest(
     @SerialName("concurrency") val concurrency: Int? = null,
     /** Anything to keep with it, such as a git revision. */
     @SerialName("metadata") val metadata: JsonElement? = null
+) {
+}
+
+/** One thing a rubric asks of an answer. */
+@Serializable
+data class RubricCriterion(
+    /** What has to be true, such as `The answer names the refund policy it relies on.` */
+    @SerialName("text") val text: String,
+    /** Whether the whole rubric scores 0 when this one is not met. */
+    @SerialName("required") val required: Boolean = false,
+    /** How much it counts next to the others. */
+    @SerialName("weight") val weight: Double = 1.0
+) {
+}
+
+/**
+ * Which steps of a run to score, instead of the run as a whole. Name a kind, a
+ * name or both.
+ */
+@Serializable
+data class SpanTarget(
+    /** Only steps of this kind. */
+    @SerialName("kind") val kind: SpanKind? = null,
+    /** Only steps with exactly this name. */
+    @SerialName("name") val name: String? = null
+) {
+}
+
+/** Which scorers to run over a conversation. */
+@Serializable
+data class ThreadScoreRequest(
+    /**
+     * The scorers. Those that read a conversation get every run of the thread. Any
+     * other reads the last run.
+     */
+    @SerialName("scorers") val scorers: List<String>,
+    /** Store nothing; report what would be stored. */
+    @SerialName("dry_run") val dryRun: Boolean = false,
+    /** Settings for them. `expected` is what the conversation should have ended with. */
+    @SerialName("config") val config: ScorerConfig? = null
 ) {
 }
 
@@ -6547,6 +6640,8 @@ data class ScorerDefinition(
     @SerialName("description") val description: String,
     /** Which way is better. Comparisons and live alerts read it. */
     @SerialName("direction") val direction: ScoreDirection,
+    /** Whether it reads one run or a whole conversation. */
+    @SerialName("scope") val scope: ScorerScope,
     /** When this version was stored. */
     @SerialName("created_at") val createdAt: Instant,
     /**
@@ -6555,6 +6650,8 @@ data class ScorerDefinition(
      * input and output and asks for a value from 0 to 1 with a one-sentence reason.
      */
     @SerialName("prompt") val prompt: String? = null,
+    /** For a `rubric` definition: what the answer is held to. */
+    @SerialName("rubric") val rubric: List<RubricCriterion>? = null,
     /** For a `code` definition: the code scorer it runs, such as `keyword_coverage`. */
     @SerialName("builtin") val builtin: String? = null,
     /** For a `code` definition: the settings the code scorer runs with. */
@@ -6617,6 +6714,8 @@ data class EvaluationRule(
     @SerialName("status") val status: SpanStatus? = null,
     /** Settings for the code scorers that need them. */
     @SerialName("config") val config: ScorerConfig? = null,
+    /** Score each step this matches instead of the run. */
+    @SerialName("span") val span: SpanTarget? = null,
     /** What changed in this version. */
     @SerialName("note") val note: String? = null,
     /** Which key or account stored it. */

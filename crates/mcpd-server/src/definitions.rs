@@ -15,11 +15,11 @@ use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
-use mcpd_core::judged::Judged;
+use mcpd_core::judged::{check_rubric, Judged};
 use mcpd_core::scoring::{Builtin, ScorerConfig};
 use mcpd_core::{
     CreateEvaluationRuleRequest, CreateScorerDefinitionRequest, EvaluationRule, ScoreDirection,
-    ScorerDefinition, ScorerDefinitionKind, ScorerDefinitionVersions,
+    ScorerDefinition, ScorerDefinitionKind, ScorerDefinitionVersions, ScorerScope, SpanKind,
 };
 use mcpd_store::{DocKind, NewDocument, StoredDocument};
 use serde::Deserialize;
@@ -88,6 +88,8 @@ pub fn to_definition(doc: &StoredDocument) -> ScorerDefinition {
             .and_then(|d| d.parse().ok())
             .unwrap_or(ScoreDirection::HigherIsBetter),
         prompt: opt_str(b, "prompt"),
+        rubric: b.get("rubric").cloned().and_then(|r| serde_json::from_value(r).ok()),
+        scope: opt_str(b, "scope").and_then(|s| s.parse().ok()).unwrap_or(ScorerScope::Run),
         builtin: opt_str(b, "builtin"),
         config: config_of(b),
         note: doc.note.clone(),
@@ -127,6 +129,15 @@ pub fn planned_from(doc: &StoredDocument, judge: Option<&JudgeConfig>) -> ApiRes
             version: format!("{}:{}", d.version, judge.map(|j| j.model.as_str()).unwrap_or("")),
             id: d.id,
             text: d.prompt.unwrap_or_default(),
+            scope: d.scope,
+        }),
+        ScorerDefinitionKind::Rubric => Ok(Planned::Rubric {
+            id: d.id,
+            version: d.version,
+            config: Box::new(ScorerConfig {
+                rubric: d.rubric.unwrap_or_default(),
+                ..ScorerConfig::default()
+            }),
         }),
     }
 }
@@ -158,6 +169,23 @@ fn definition_body(state: &AppState, req: &CreateScorerDefinitionRequest) -> Api
         "description": req.description.trim(),
         "direction": req.direction.unwrap_or(ScoreDirection::HigherIsBetter).as_str(),
     });
+    // A field another kind reads would be stored and never used, and whoever
+    // sent it would believe it was.
+    let stray = [
+        ("prompt", req.prompt.is_some(), ScorerDefinitionKind::Judge),
+        ("scope", req.scope.is_some(), ScorerDefinitionKind::Judge),
+        ("builtin", req.builtin.is_some(), ScorerDefinitionKind::Code),
+        ("config", req.config.is_some(), ScorerDefinitionKind::Code),
+        ("rubric", req.rubric.is_some(), ScorerDefinitionKind::Rubric),
+    ]
+    .into_iter()
+    .find(|(_, given, of)| *given && *of != req.kind);
+    if let Some((field, _, of)) = stray {
+        return Err(bad(
+            field,
+            format!("a {} definition takes no `{field}`; a {of} definition does", req.kind),
+        ));
+    }
     match req.kind {
         ScorerDefinitionKind::Judge => {
             let prompt = req.prompt.as_deref().map(str::trim).unwrap_or_default();
@@ -167,13 +195,17 @@ fn definition_body(state: &AppState, req: &CreateScorerDefinitionRequest) -> Api
                     "a judge definition needs a `prompt`: the criterion the model grades against",
                 ));
             }
-            if req.builtin.is_some() || req.config.is_some() {
-                return Err(bad(
-                    "builtin",
-                    "a judge definition takes a `prompt`, not `builtin` or `config`",
-                ));
-            }
             body["prompt"] = Value::String(prompt.to_owned());
+            // Left out for the ordinary case, so a definition stored before
+            // there was a choice and posted again is still the same body.
+            if req.scope == Some(ScorerScope::Thread) {
+                body["scope"] = Value::String(ScorerScope::Thread.as_str().to_owned());
+            }
+        }
+        ScorerDefinitionKind::Rubric => {
+            let rubric = req.rubric.clone().unwrap_or_default();
+            check_rubric(&rubric).map_err(|m| bad("rubric", m))?;
+            body["rubric"] = serde_json::to_value(&rubric).unwrap_or(Value::Null);
         }
         ScorerDefinitionKind::Code => {
             let name = req.builtin.as_deref().unwrap_or_default();
@@ -184,12 +216,6 @@ fn definition_body(state: &AppState, req: &CreateScorerDefinitionRequest) -> Api
                     format!("no code scorer called {name:?}; available: {}", known.join(", ")),
                 )
             })?;
-            if req.prompt.is_some() {
-                return Err(bad(
-                    "prompt",
-                    "a code definition takes `builtin` and `config`, not a `prompt`",
-                ));
-            }
             let config = req.config.clone().unwrap_or_default();
             builtin.check_config(&config).map_err(|m| bad("config", format!("{name}: {m}")))?;
             if builtin.needs_config() && config == ScorerConfig::default() {
@@ -307,6 +333,7 @@ pub fn to_rule(doc: &StoredDocument) -> EvaluationRule {
         tags: strings("tags"),
         status: opt_str(b, "status").and_then(|k| k.parse().ok()),
         config: config_of(b),
+        span: b.get("span").cloned().and_then(|s| serde_json::from_value(s).ok()),
         max_judged_per_minute: b
             .get("max_judged_per_minute")
             .and_then(Value::as_u64)
@@ -347,15 +374,19 @@ pub async fn create_evaluation_rule(
     if !(0.0..=1.0).contains(&rate) || !rate.is_finite() {
         return Err(bad("sample_rate", format!("sample_rate must be between 0 and 1, got {rate}")));
     }
+    if req.kind == Some(SpanKind::ScorerRun) {
+        return Err(bad("kind", "a scorer_run is a judge's own call, which no rule scores"));
+    }
+    if let Some(span) = &req.span {
+        crate::eval::check_span_target(span)?;
+    }
     // Every scorer is resolved now, so a rule that could never run is refused
     // when it is written rather than skipped in the background for ever.
     let planned = crate::eval::plan(&state, &project, &req.scorers).await?;
     let config = req.config.clone().unwrap_or_default();
+    crate::eval::check_settings(&planned, &config, false)?;
     for p in &planned {
         if let Planned::Code { builtin, config: None, .. } = p {
-            builtin
-                .check_config(&config)
-                .map_err(|m| bad("config", format!("{}: {m}", builtin.id())))?;
             if builtin.needs_config() && config == ScorerConfig::default() {
                 return Err(bad(
                     "config",
@@ -386,6 +417,9 @@ pub async fn create_evaluation_rule(
     }
     if let Some(v) = req.status {
         body["status"] = Value::String(v.as_str().to_owned());
+    }
+    if let Some(s) = &req.span {
+        body["span"] = serde_json::to_value(s).unwrap_or(Value::Null);
     }
     if let Some(c) = &req.config {
         body["config"] = serde_json::to_value(c).unwrap_or(Value::Null);

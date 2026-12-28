@@ -5,15 +5,16 @@ use super::answers::{answers, Answer};
 use super::results::decide;
 use super::{cases, experiment, ProjectOnly};
 use crate::auth::{authorize, Scope};
+use crate::conversations::spans_of;
 use crate::error::{ApiError, ApiResult};
-use crate::eval::{judged_deadline, plan, score_trace, Pass, Planned};
+use crate::eval::{check_settings, judged_deadline, plan, score_trace, Pass, Planned, Thread};
 use crate::runs::select_project;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use mcpd_core::scoring::ScorerConfig;
-use mcpd_core::{DatasetItem, ExperimentScoreRequest, ScoreRunResult, ScoreSource};
+use mcpd_core::{DatasetItem, ExperimentScoreRequest, ScoreRunResult, ScoreSource, ScorerScope};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -72,18 +73,8 @@ impl<'a> Grader<'a> {
                 extra.extend(one.pop().map(|p| (id.clone(), p)));
             }
         }
-        for p in common.iter().chain(extra.values()) {
-            if let Planned::Code { builtin, config: None, .. } = p {
-                // `expected` comes from each case, so a scorer that needs only
-                // it is not refused for lacking it here.
-                if builtin.config_keys() != ["expected"] {
-                    builtin.check_config(&base).map_err(|message| ApiError::BadParam {
-                        field: "config".to_owned(),
-                        message: format!("{}: {message}", builtin.id()),
-                    })?;
-                }
-            }
-        }
+        let all: Vec<Planned> = common.iter().chain(extra.values()).cloned().collect();
+        check_settings(&all, &base, true)?;
         Ok(Self { state, project, items, base, common, extra })
     }
 
@@ -113,31 +104,61 @@ impl<'a> Grader<'a> {
 
     /// Score one run, leaving out the scorers in `done`.
     ///
+    /// `all` is every run of the experiment. A turn is marked against its own
+    /// reference, and the last turn of a conversation is also what the scorers
+    /// that read a whole one are given, with the turns before it and the
+    /// case's own expected answer.
+    ///
     /// # Errors
     /// A storage failure. A scorer declining is a row in `skipped`.
     pub async fn grade(
         &self,
         answer: &Answer,
+        all: &[Answer],
         done: &HashSet<String>,
         dry_run: bool,
         judge_by: Instant,
     ) -> ApiResult<ScoreRunResult> {
         let item = answer.item(self.items);
-        let mut config = self.base.clone();
-        if let Some(expected) = item.and_then(|i| answer.expected(i)) {
-            config.expected = Some(expected_text(expected));
-        }
+        let expecting = |expected: Option<&Value>| {
+            let mut config = self.base.clone();
+            if let Some(expected) = expected {
+                config.expected = Some(expected_text(expected));
+            }
+            config
+        };
         let mut chosen = self.chosen(answer, item);
         chosen.retain(|p| !done.contains(&p.id()));
+        let (whole, single): (Vec<Planned>, Vec<Planned>) =
+            chosen.into_iter().partition(|p| p.scope() == ScorerScope::Thread);
+
+        let config = expecting(item.and_then(|i| answer.expected(i)));
         let pass = Pass {
             project: self.project,
             config: &config,
             source: ScoreSource::Experiment,
             dry_run,
             judge_by,
+            span: None,
+            thread: None,
         };
         let mut out = crate::eval::nothing_scored();
-        score_trace(self.state, &pass, &chosen, &answer.run.trace_id, &mut out).await?;
+        score_trace(self.state, &pass, &single, &answer.run.trace_id, &mut out).await?;
+        let ends = item.is_none_or(|i| i.turns.is_none() || answer.ends_conversation(i));
+        if whole.is_empty() || !ends {
+            return Ok(out);
+        }
+        let mut before: Vec<&Answer> =
+            all.iter().filter(|a| a.item_id == answer.item_id && a.turn < answer.turn).collect();
+        before.sort_by_key(|a| a.turn);
+        let earlier = spans_of(self.state, self.project, before.iter().map(|a| &a.run)).await?;
+        let config = expecting(item.and_then(|i| i.expected.as_ref()));
+        let id = answer.run.correlation.thread_id.as_deref().unwrap_or_default();
+        let pass = Pass { config: &config, thread: Some(Thread { id, earlier: &earlier }), ..pass };
+        let mut read = crate::eval::nothing_scored();
+        score_trace(self.state, &pass, &whole, &answer.run.trace_id, &mut read).await?;
+        read.traces_scored = 0;
+        add(&mut out, read);
         Ok(out)
     }
 }
@@ -173,7 +194,8 @@ pub async fn score_experiment(
     let scorers = e.scorers.clone().unwrap_or_default();
     let grader = Grader::new(&state, &project, &scorers, e.config.as_ref(), &items).await?;
 
-    let mut left = answers(&state, &project, &e).await?;
+    let all = answers(&state, &project, &e).await?;
+    let mut left = all.as_slice();
     if let Some(cursor) = req.cursor.as_deref().filter(|c| !c.is_empty()) {
         let at = left.iter().position(|a| a.run.trace_id == cursor).ok_or_else(|| {
             ApiError::BadParam {
@@ -181,7 +203,7 @@ pub async fn score_experiment(
                 message: format!("{cursor:?} is not a run of this experiment"),
             }
         })?;
-        left.drain(..=at);
+        left = &left[at + 1..];
     }
 
     // The request deadline cancels a handler where it stands, so this stops
@@ -197,7 +219,7 @@ pub async fn score_experiment(
             break;
         }
         let graded = futures::future::join_all(
-            batch.iter().map(|a| grader.grade(a, &done, req.dry_run, judge_by)),
+            batch.iter().map(|a| grader.grade(a, &all, &done, req.dry_run, judge_by)),
         )
         .await;
         for one in graded {
