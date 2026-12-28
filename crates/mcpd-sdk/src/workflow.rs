@@ -150,6 +150,49 @@ impl Limits {
     }
 }
 
+/// How many runs of a workflow, or how many of their steps, may be under way at
+/// once.
+#[derive(Debug, Clone)]
+pub struct Concurrency {
+    limit: u32,
+    key: Option<String>,
+    per_step: bool,
+}
+
+impl Concurrency {
+    /// At most `limit` runs at once, from their first step to their end.
+    #[must_use]
+    pub fn runs(limit: u32) -> Self {
+        Self { limit, key: None, per_step: false }
+    }
+
+    /// At most `limit` steps held by workers at once.
+    #[must_use]
+    pub fn steps(limit: u32) -> Self {
+        Self { limit, key: None, per_step: true }
+    }
+
+    /// Give each text this template renders a limit of its own, such as
+    /// `${input.customer}`. It is rendered when the run starts.
+    #[must_use]
+    pub fn by_key(mut self, template: impl Into<String>) -> Self {
+        self.key = Some(template.into());
+        self
+    }
+
+    fn wire(&self) -> Value {
+        let mut out = Map::new();
+        out.insert("limit".into(), self.limit.into());
+        if let Some(key) = &self.key {
+            out.insert("key".into(), key.clone().into());
+        }
+        if self.per_step {
+            out.insert("per".into(), "step".into());
+        }
+        Value::Object(out)
+    }
+}
+
 /// What a node accepts. Each field says which constructs read it; the others
 /// ignore it.
 #[derive(Debug, Clone, Default)]
@@ -435,6 +478,8 @@ pub struct Workflow {
     version: Option<u32>,
     input_schema: Option<Value>,
     limits: Option<Limits>,
+    concurrency: Option<Concurrency>,
+    priority: Option<i64>,
     nodes: Vec<Value>,
     handlers: HashMap<String, StepHandler>,
     /// The body id a foreach or loop root maps to, so a lease's key finds its handler.
@@ -464,6 +509,8 @@ impl Workflow {
             version: None,
             input_schema: None,
             limits: None,
+            concurrency: None,
+            priority: None,
             nodes: Vec::new(),
             handlers: HashMap::new(),
             body_of: HashMap::new(),
@@ -491,6 +538,22 @@ impl Workflow {
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = Some(limits);
+        self
+    }
+
+    /// Limit how many runs, or how many of their steps, may be under way at
+    /// once.
+    #[must_use]
+    pub fn with_concurrency(mut self, rule: Concurrency) -> Self {
+        self.concurrency = Some(rule);
+        self
+    }
+
+    /// Which runs are offered to workers first: the higher, from -100 to 100.
+    /// The daemon's default is 0.
+    #[must_use]
+    pub fn with_priority(mut self, priority: i64) -> Self {
+        self.priority = Some(priority);
         self
     }
 
@@ -742,6 +805,12 @@ impl Workflow {
         }
         if let Some(l) = &self.limits {
             body.insert("limits".into(), l.wire());
+        }
+        if let Some(c) = &self.concurrency {
+            body.insert("concurrency".into(), c.wire());
+        }
+        if let Some(p) = self.priority {
+            body.insert("priority".into(), p.into());
         }
         if let Some(o) = &self.output {
             body.insert("output".into(), o.clone());

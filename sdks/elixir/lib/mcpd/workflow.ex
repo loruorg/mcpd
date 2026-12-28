@@ -36,6 +36,8 @@ defmodule Mcpd.Workflow do
           version: non_neg_integer() | nil,
           input_schema: term(),
           limits: map() | nil,
+          concurrency: map() | nil,
+          priority: integer() | nil,
           nodes: [map()],
           handlers: %{optional(String.t()) => handler()},
           body_of: %{optional(String.t()) => String.t()},
@@ -46,6 +48,8 @@ defmodule Mcpd.Workflow do
             version: nil,
             input_schema: nil,
             limits: nil,
+            concurrency: nil,
+            priority: nil,
             nodes: [],
             handlers: %{},
             body_of: %{},
@@ -92,7 +96,11 @@ defmodule Mcpd.Workflow do
 
   Options: `version` names the version this document owns (absent, the daemon
   assigns one); `input_schema` is a JSON Schema the run's input must satisfy;
-  `limits` is a keyword or map of `max_steps`, `run_timeout_ms`, `max_cost_usd`.
+  `limits` is a keyword or map of `max_steps`, `run_timeout_ms`, `max_cost_usd`;
+  `concurrency` is one of `limit`, `key` (a template such as
+  `${input.customer}`: runs that render the same text share the limit) and
+  `per` (`"run"` default, or `"step"`); `priority`, from -100 to 100, says which
+  runs are offered to workers first.
   """
   @spec new(String.t(), keyword()) :: t()
   def new(id, opts \\ []) do
@@ -100,7 +108,9 @@ defmodule Mcpd.Workflow do
       id: check_id!(id),
       version: opts[:version],
       input_schema: opts[:input_schema],
-      limits: opts[:limits] && Map.new(opts[:limits], fn {k, v} -> {to_string(k), v} end)
+      limits: opts[:limits] && Map.new(opts[:limits], fn {k, v} -> {to_string(k), v} end),
+      concurrency: opts[:concurrency] && Map.new(opts[:concurrency], fn {k, v} -> {to_string(k), plain(v)} end),
+      priority: opts[:priority]
     }
   end
 
@@ -234,6 +244,8 @@ defmodule Mcpd.Workflow do
       %{"steps" => wf.nodes}
       |> put_if("input_schema", wf.input_schema)
       |> put_if("limits", wf.limits)
+      |> put_if("concurrency", wf.concurrency)
+      |> put_if("priority", wf.priority)
       |> then(fn b -> if wf.output == :none, do: b, else: Map.put(b, "output", wf.output) end)
 
     %DefinitionDocument{id: wf.id, kind: :workflow, version: wf.version, body: body}

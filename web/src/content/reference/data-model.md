@@ -1476,7 +1476,7 @@ A definition as you post it: the graph, and the id and version to store it under
 | `id` | `string` <span class="req">required</span> | The definition's identifier within its project. Matches `^[a-z][a-z0-9_]*$`. |
 | `kind` | [`DefinitionKind`](#definitionkind) | What kind of definition. Absent means `workflow`, the only kind version 1 serves. |
 | `version` | `u32` | The version to store the body under. Absent asks the daemon to choose: the version whose stored body is identical, or one past the highest stored. A named version that is free is taken; one held by an identical body is confirmed; one held by a different body is a 409, because a stored version never changes. |
-| `body` | `json` <span class="req">required</span> | The document itself: `input_schema`, `limits`, `steps` and `output`. The definition schema names every field. |
+| `body` | `json` <span class="req">required</span> | The document itself: `input_schema`, `limits`, `concurrency`, `priority`, `steps` and `output`. The definition schema names every field. |
 
 ### DefinitionVersion
 
@@ -1688,6 +1688,7 @@ A request to start a run.
 | `version` | `u32` | Which version. Absent pins the highest stored version at this moment, and the run records it. |
 | `input` | `json` | The run's input. Validated against the definition's `input_schema` when it declares one; a failure is a 400. |
 | `correlation` | [`Correlation`](#correlation) | Context to store on the run and copy onto every span the daemon writes for it. `project` and `run_id` inside it are ignored: the run's own values win. |
+| `priority` | `i64` | From -100 to 100. Steps of the higher priority are offered to workers first. Absent takes the definition's `priority`, which is 0 unless it says otherwise. |
 | `idempotency_key` | `string` | Makes the start idempotent per project for 24 hours: a repost returns the same run and starts nothing, and two simultaneous posts of one key produce one run. |
 
 ### RerunRequest
@@ -3844,6 +3845,9 @@ Stored in the `runs` table.
 | `schedule_id` | `string` | The schedule that started it, when one did. |
 | `rerun_of` | `string` | The ended run this one was started again from, when it was. |
 | `rerun_from` | `string` | The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`. |
+| `priority` | `i64` | Which runs are offered to workers first: the higher. From the start request, or the definition. |
+| `concurrency_key` | `string` | What the definition's `concurrency.key` rendered to, when it declares `concurrency`. Runs of the definition with the same key share the limit. Empty when the rule has no key. |
+| `slot_at` | `timestamp` | When it took its slot, under a `concurrency` rule that counts runs. A running run with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts steps. |
 | `root_run_id` | `string` <span class="req">required</span> | The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root. |
 | `parent_run_id` | `string` | The run whose `subworkflow` step started this one. |
 | `parent_step_key` | `string` | The step in the parent that this run is the body of. |

@@ -12,7 +12,9 @@ defmodule Mcpd.WorkflowTest do
       Workflow.new("support",
         version: 2,
         input_schema: %{"type" => "object", "required" => ["ticket"]},
-        limits: [max_steps: 50, run_timeout_ms: 60_000, max_cost_usd: 2]
+        limits: [max_steps: 50, run_timeout_ms: 60_000, max_cost_usd: 2],
+        concurrency: [limit: 2, key: "${input.customer}", per: :step],
+        priority: 10
       )
       |> Workflow.step("classify", &body/3,
         input: %{"ticket" => "${input.ticket}"},
@@ -58,6 +60,8 @@ defmodule Mcpd.WorkflowTest do
 
     assert doc.body == %{
              "input_schema" => %{"type" => "object", "required" => ["ticket"]},
+             "concurrency" => %{"limit" => 2, "key" => "${input.customer}", "per" => "step"},
+             "priority" => 10,
              "limits" => %{"max_steps" => 50, "run_timeout_ms" => 60_000, "max_cost_usd" => 2},
              "output" => %{"answer" => "${steps.draft.output}"},
              "steps" => [

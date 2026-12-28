@@ -251,6 +251,9 @@ pub(crate) fn to_run(r: mcpd_runs::Run) -> ApiResult<wire::Run> {
         schedule_id: r.schedule_id,
         rerun_of: r.rerun_of,
         rerun_from: r.rerun_from,
+        priority: Some(r.priority),
+        concurrency_key: r.concurrency.map(|held| held.key),
+        slot_at: r.slot_at,
         root_run_id: r.root_run_id,
         parent_run_id: r.parent_run_id,
         parent_step_key: r.parent_step_key,
@@ -468,6 +471,7 @@ pub async fn start_run(
                 correlation: start_correlation(req.correlation),
                 idempotency_key: req.idempotency_key.filter(|k| !k.trim().is_empty()),
                 schedule_id: None,
+                priority: req.priority,
             },
             OffsetDateTime::now_utc(),
         )

@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use mcpd_sdk::{
-    all, any, exists, not, when, Backoff, Branch, Limits, OnError, RetryPolicy, StepContext,
-    StepFailure, StepOptions, WaitTimeout, Workflow,
+    all, any, exists, not, when, Backoff, Branch, Concurrency, Limits, OnError, RetryPolicy,
+    StepContext, StepFailure, StepOptions, WaitTimeout, Workflow,
 };
 use serde_json::{json, Value};
 
@@ -18,6 +18,8 @@ fn the_document_spells_every_construct_the_way_the_daemon_reads_it() {
     let wf = Workflow::new("support")
         .with_version(2)
         .with_input_schema(json!({"type": "object", "required": ["ticket"]}))
+        .with_concurrency(Concurrency::steps(2).by_key("${input.customer}"))
+        .with_priority(10)
         .with_limits(Limits {
             max_steps: Some(50),
             run_timeout: Some(Duration::from_secs(60)),
@@ -102,6 +104,8 @@ fn the_document_spells_every_construct_the_way_the_daemon_reads_it() {
         doc.body,
         json!({
             "input_schema": {"type": "object", "required": ["ticket"]},
+            "concurrency": {"limit": 2, "key": "${input.customer}", "per": "step"},
+            "priority": 10,
             "limits": {"max_steps": 50, "run_timeout_ms": 60_000, "max_cost_usd": 2.0},
             "output": {"answer": "${steps.draft.output}"},
             "steps": [

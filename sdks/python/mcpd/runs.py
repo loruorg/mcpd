@@ -161,11 +161,12 @@ class RunsApi:
 
     def start(self, definition: Union[str, Workflow], *, version: Optional[int] = None, input: Any = None,
               correlation: Optional[Mapping[str, Any]] = None, idempotency_key: Optional[str] = None,
-              project: Optional[str] = None) -> Run:
+              priority: Optional[int] = None, project: Optional[str] = None) -> Run:
         """Start a run. The response is the run as stored, with its trace id.
 
         `idempotency_key` is unique per project while held: a retry of this
-        call returns the same run.
+        call returns the same run. `priority`, from -100 to 100, says which
+        runs are offered to workers first; None takes the definition's.
         """
         project = project or self._project
         request = StartRunRequest(
@@ -175,6 +176,7 @@ class RunsApi:
             input=input,
             correlation=Correlation(**{"project": project, **dict(correlation)}) if correlation is not None else None,
             idempotency_key=idempotency_key,
+            priority=priority,
         )
         return decode(Run, self._transport.post("/v1/api/runs", request))
 

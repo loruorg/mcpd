@@ -135,6 +135,8 @@ export interface StartRunOptions extends Scoped {
   input?: unknown
   /** Session, user and the other correlation fields the run's spans carry. */
   correlation?: Partial<Correlation>
+  /** From -100 to 100. Higher runs are offered to workers first. Absent takes the definition's. */
+  priority?: number
   /** Unique per project while held: a retry of this call returns the same run. */
   idempotencyKey?: string
 }
@@ -237,6 +239,7 @@ export class RunsApi {
     if (options.correlation !== undefined) {
       body['correlation'] = { project: options.project ?? this.#project, ...options.correlation }
     }
+    if (options.priority !== undefined) body['priority'] = options.priority
     if (options.idempotencyKey !== undefined) body['idempotencyKey'] = options.idempotencyKey
     return await this.#transport.post<Run>('/v1/api/runs', body)
   }

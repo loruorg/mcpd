@@ -2,7 +2,7 @@
 
 import unittest
 
-from mcpd import Limits, RetryPolicy, all_of, any_of, not_, when, workflow
+from mcpd import Concurrency, Limits, RetryPolicy, all_of, any_of, not_, when, workflow
 from mcpd.transport import encode
 
 
@@ -14,7 +14,8 @@ class DocumentTest(unittest.TestCase):
     def test_every_construct_is_spelled_the_way_the_daemon_reads_it(self):
         wf = (
             workflow("support", version=2, input_schema={"type": "object", "required": ["ticket"]},
-                     limits=Limits(max_steps=50, run_timeout_ms=60_000, max_cost_usd=2))
+                     limits=Limits(max_steps=50, run_timeout_ms=60_000, max_cost_usd=2),
+                     concurrency=Concurrency(limit=2, key="${input.customer}", per="step"), priority=10)
             .step("classify", body, input={"ticket": "${input.ticket}"}, effect="at_most_once",
                   step_timeout_ms=5_000,
                   retry=RetryPolicy(max_attempts=3, backoff="exponential", initial_ms=100, max_ms=1_000))
@@ -40,6 +41,7 @@ class DocumentTest(unittest.TestCase):
             "body": {
                 "input_schema": {"type": "object", "required": ["ticket"]},
                 "limits": {"max_steps": 50, "run_timeout_ms": 60_000, "max_cost_usd": 2},
+                "concurrency": {"limit": 2, "key": "${input.customer}", "per": "step"}, "priority": 10,
                 "output": {"answer": "${steps.draft.output}"},
                 "steps": [
                     {"kind": "task", "id": "classify", "input": {"ticket": "${input.ticket}"},

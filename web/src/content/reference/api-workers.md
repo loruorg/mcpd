@@ -32,7 +32,7 @@ Stores the definitions a worker serves and tells it the lease timings. Nothing a
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/steps/claim</code></div>
 
-Long-polls for runnable steps, up to `wait_ms`. A step is runnable when it has a `pending` attempt whose retry timer, if any, has fired, its run and its root are `running`, no other attempt of the same step is live or inside its reclaim window, and neither the run nor its root has spent `max_steps` or `max_cost_usd`. A run refused for a spent ceiling is ended `failed` with an error naming the ceiling.
+Long-polls for runnable steps, up to `wait_ms`. A step is runnable when it has a `pending` attempt whose retry timer, if any, has fired, its run and its root are `running`, no other attempt of the same step is live or inside its reclaim window, the run has room under its definition's `concurrency`, and neither the run nor its root has spent `max_steps` or `max_cost_usd`. A run refused for a spent ceiling is ended `failed` with an error naming the ceiling. Steps of the higher `priority` come first, then those of the older run.
 
 **Request body:** `ClaimRequest`
 

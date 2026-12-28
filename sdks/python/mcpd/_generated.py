@@ -1856,7 +1856,7 @@ class DefinitionDocument:
     id: str
     """The definition's identifier within its project. Matches `^[a-z][a-z0-9_]*$`."""
     body: Any
-    """The document itself: `input_schema`, `limits`, `steps` and `output`. The definition schema names every field."""
+    """The document itself: `input_schema`, `limits`, `concurrency`, `priority`, `steps` and `output`. The definition schema names every field."""
     kind: DefinitionKind | None = None
     """What kind of definition. Absent means `workflow`, the only kind version 1 serves."""
     version: int | None = None
@@ -2147,6 +2147,8 @@ class StartRunRequest:
     """The run's input. Validated against the definition's `input_schema` when it declares one; a failure is a 400."""
     correlation: Correlation | None = None
     """Context to store on the run and copy onto every span the daemon writes for it. `project` and `run_id` inside it are ignored: the run's own values win."""
+    priority: int | None = None
+    """From -100 to 100. Steps of the higher priority are offered to workers first. Absent takes the definition's `priority`, which is 0 unless it says otherwise."""
     idempotency_key: str | None = None
     """Makes the start idempotent per project for 24 hours: a repost returns the same run and starts nothing, and two simultaneous posts of one key produce one run."""
 
@@ -5039,6 +5041,12 @@ class Run:
     """The ended run this one was started again from, when it was."""
     rerun_from: str | None = None
     """The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`."""
+    priority: int | None = None
+    """Which runs are offered to workers first: the higher. From the start request, or the definition."""
+    concurrency_key: str | None = None
+    """What the definition's `concurrency.key` rendered to, when it declares `concurrency`. Runs of the definition with the same key share the limit. Empty when the rule has no key."""
+    slot_at: datetime | None = None
+    """When it took its slot, under a `concurrency` rule that counts runs. A running run with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts steps."""
     parent_run_id: str | None = None
     """The run whose `subworkflow` step started this one."""
     parent_step_key: str | None = None

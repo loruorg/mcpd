@@ -93,7 +93,8 @@ pub use span::Span;
 pub use stream::{RecordedStream, STREAM_MAX_TOOL_CALLS, STREAM_TEXT_BUDGET};
 pub use worker::{StepContext, StepFailure, StepOutcome, Worker, WorkerBuilder, WorkerStats};
 pub use workflow::{
-    all, any, exists, not, when, Branch, Limits, Predicate, RetryPolicy, StepOptions, Workflow,
+    all, any, exists, not, when, Branch, Concurrency, Limits, Predicate, RetryPolicy, StepOptions,
+    Workflow,
 };
 
 /// The generated data model, shared by the server, the store and every SDK.

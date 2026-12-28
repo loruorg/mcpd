@@ -66,6 +66,13 @@ Each GitHub release also lists the merged pull requests.
   returned. Wire contract: four `/v1/api/model-settings` endpoints.
 - **`score_mean` counts scores.** A monitor's `min_samples` is the number of
   scores in the window for this watch, not the number of runs.
+- **Limits by key, and priority.** A definition can say how many of its runs, or
+  how many of their steps, are under way at once, for each value of a key such
+  as the customer. The claim enforces it, so it holds across replicas. A
+  `priority` on the definition or on one start says which runs workers get
+  first. Wire contract: `StartRunRequest.priority`, `Run.priority`,
+  `Run.concurrency_key` and `Run.slot_at` added; `concurrency` and `priority` in
+  the definition schema.
 - **The definition as a graph.** An open run shows its steps and how far each
   one has got, live. A new Definitions view draws every stored definition and
   lists what changed between two versions.
@@ -195,6 +202,240 @@ Each GitHub release also lists the merged pull requests.
   version it ran against, in `dataset_version`. Name one to run it, or the
   daemon freezes the cases when the experiment is created. Results are read
   from that version, so a later edit to a case does not change them.
+- **An admin MCP server for the operator, with `--operator-account` and
+  `--operator-token-sha256`.** One bearer token acts as one account at
+  `POST /mcp/admin`: an agent can create a project for a new product, rename
+  or delete it, and mint or rotate its keys. A key's secret never appears in a
+  tool answer; `GET /v1/admin/keys/{key_id}/secret` hands it to a shell
+  pipeline once. Every call is audited as `operator_*`. Wire contract: two
+  endpoints and the `operator` auth kind added.
+
+- **Mail over HTTPS, with `--mail-http-url` and `--mail-http-token`.** The
+  daemon posts each mail as JSON to an endpoint, such as a Cloudflare Email
+  Worker, for hosts where SMTP ports are closed.
+- **One replica per background job.** Replicas that share a store take turns
+  through a lease in it, on SQLite, Postgres and ClickHouse alike. Live
+  scoring and tail sampling run on one replica at a time, so each judged call
+  is made and paid for once, and only one replica posts a monitor or
+  objective webhook. The holder renews the lease on every pass and gives it up
+  on shutdown; if it stops, another replica takes over within three passes and
+  continues live scoring from where the last holder stopped.
+- **`--skip-email-verification`.** Sign-up opens the account at once, with no
+  confirmation mail, for a daemon without a mail server.
+- **Prompt management.** Store prompts as numbered versions, text or chat
+  messages with `{{variable}}` placeholders and model settings, and point
+  labels such as `production` and `staging` at a version. Releasing or rolling
+  back a prompt is moving a label; no deploy is needed. An identical body is
+  not stored twice. The span list filters on the prompt a step used
+  (`prompt`, `prompt_version`), and the new Prompts screen shows each
+  version, what changed from the one before, its labels, and the steps that
+  ran it. Prompts are stored on SQLite, Postgres and ClickHouse. Wire-contract
+  change: the `Prompt` entity and six `/v1/api/prompts` endpoints.
+- **More trace filters and list previews.** `GET /v1/api/traces` also filters
+  on `max_duration_ms`, `max_cost`, `min_tokens`, `score_above` (with
+  `has_score`, and between two bounds with `score_below`) and `has_feedback`.
+  With `preview=true` each listed trace carries `input_preview` and
+  `output_preview`, the start of the root step's input and output as plain
+  text, and the run list shows them as Input and Output columns. A list read
+  with previews is recorded in the audit log as `list_traces`. Wire-contract
+  change: two `Trace` fields and six query parameters.
+- **Live scoring, scorer definitions and judge runs.** Evaluation rules
+  (`/v1/api/evaluation-rules`) score runs as they finish, in the background,
+  with the scorers they name, on a sampled share of the runs they match, with
+  a cap on model calls a minute; their scores have source `live`. Projects
+  store their own scorers (`/v1/api/scorer-definitions`): judge prompts and
+  code scorers with fixed settings, versioned, named as `id` or `id@3`,
+  with the version on every score. Every judged score now names the run of
+  its own model call in `score_trace_id`, a `scorer_run` span with the
+  prompt, the reply, the tokens and the cost. The Evaluations screen manages
+  rules and definitions. Wire-contract change: two entities, six endpoints,
+  the `custom` scorer kind and a `project` parameter on
+  `GET /v1/api/scorers`.
+- **Trajectories and experiments case by case.** `GET /v1/api/traces/{id}/trajectory`
+  reads a run as the tool calls, model generations and handoffs its agent
+  took, and the `trajectory` scorer marks that path against
+  `expected_tools` (`strict`, `ordered` or `unordered`) and
+  `max_steps`. `POST /v1/api/experiments/{id}/score` scores every run of an
+  experiment against the expected answer of the dataset case it names in
+  `mcpd.dataset_item_id`, and `GET /v1/api/experiments/{id}/results` reads
+  it back case by case with a summary per scorer. The trace list filters on
+  `experiment_id`. Wire-contract change: four types, three endpoints, two
+  `ScorerConfig` fields.
+- **A review queue, frozen dataset versions and tail sampling.** Queue a run
+  for a person with `POST /v1/api/review-queue`, assign it and mark it
+  reviewed or dismissed; every change is kept. The Review screen works
+  through the queue, and the run panel queues a run. `POST
+  /v1/api/datasets/{id}/versions` freezes a dataset's cases into a numbered
+  version that `GET /v1/api/datasets/{id}/items?version=` reads back. A
+  project's `tail_sampling` block in the config file keeps finished runs
+  that failed, were slow, cost too much, scored low or got feedback, keeps
+  the rest at a rate, and deletes what it drops. Wire-contract change: two
+  entities, four types and five endpoints.
+- **Experiments from code in every SDK.** `run_experiment` runs your own
+  function over every case of a dataset, a few at a time, each case in a run
+  that names the experiment and the case; a case that raises is recorded as a
+  failed run and the rest carry on. It then scores the answers against each
+  case's expected answer, marks the experiment `succeeded` with a mean per
+  scorer, and returns the results case by case. The SDKs also read
+  trajectories, dataset cases and experiment results, write experiments, and
+  filter the trace list on `experiment_id` with optional previews.
+- **Streamed model calls and a test client in every SDK.** Wrap a provider's
+  OpenAI- or Anthropic-shaped stream with `record_stream` and read the
+  wrapper: every chunk passes through unchanged, and the span gets the time to
+  first token, the text, tool calls, usage, response id and finish reason when
+  the stream ends, fails or is left early. A test client (`TestClient`,
+  `mcpdtest`, `Mcpd.Testing`) records into memory through the same pipeline as
+  a real client, so your unit tests read back spans, trees, logs, scores and
+  feedback with no daemon.
+- **Durable runs in Postgres.** `--runs-data postgres://...` keeps the
+  definitions, the step journal, deadlines and waits in Postgres instead of an
+  embedded file, so several replicas serve runs from one store. It can be the
+  same database as `--postgres-url`, and reads TLS settings the same way. Every
+  run store transaction is serializable, so replicas claiming steps or firing
+  deadlines at once behave as one daemon would. The schema is created on start.
+  `mcpd config` prints the line as `postgres at` the server, without the
+  password. In the Helm chart, set `runs.store=postgres` and
+  `runs.postgresUrl`, and `replicaCount` above 1 is accepted with runs on.
+
+- **Organisations, roles, single sign-on and SCIM.** An account can create
+  organisations, which own projects, invite members by email and give each a
+  role (owner, admin, member or viewer, optionally replaced on one project)
+  that maps onto the six key scopes. API keys can belong to any project of an
+  organisation, and stop working when their maker's role stops allowing them.
+  Organisations log in with any OpenID Connect provider or GitHub, can claim
+  email domains and enforce single sign-on for them, and can provision users
+  and groups over SCIM 2.0, with groups mapped onto roles. Membership, role,
+  project, single sign-on and SCIM changes are written to the audit log. See
+  the new accounts page.
+- **`--accounts`** turns all of that on without public sign-up, so a
+  self-hosted deployment gets single sign-on and roles on its own cluster.
+  Organisations, their owners, projects, single sign-on and SCIM token can be
+  declared in the `accounts` block of the config file. Configured keys keep
+  working.
+- **The account lifecycle.** Address confirmation, password reset, password and
+  address changes, session list and revoke, two-step log-in with recovery
+  codes, and account deletion, which erases the projects of organisations the
+  account was the only member of. Mail goes through `--smtp-host`,
+  `--smtp-port`, `--smtp-user`, `--smtp-password`, `--smtp-from` and
+  `--smtp-tls`; links start at `--public-url`.
+- **Per-organisation quotas.** An organisation's projects share one ceiling on
+  signals per minute, `--org-quota-per-minute` (60000 with `--signup`), and a
+  retention default, `--org-retention-days`. Usage is shown in the interface.
+- **A themes screen in the interface.** Pick an agent, workflow or tool and
+  read how far each aspect has got towards a snapshot, the themes the latest
+  pass found with their share and how each moved over recent snapshots, and the
+  flow of runs across two to four aspects. A theme opens its history and the
+  notes behind it, each linked to its run, and the run panel lists the aspect
+  notes written about that run. `mcpd demo` now seeds notes and four snapshots
+  so the screen has something to show.
+
+### Changed
+
+- **The container image has no operating system in it.** It is the binary and a
+  certificate bundle, so there is no shell for `docker exec`. To use your own
+  certificate authority, mount a bundle over
+  `/etc/ssl/certs/ca-certificates.crt`.
+- **Package names and links.** The TypeScript SDK is `mcpd-sdk` on npm, the
+  Python SDK is `mcpd-sdk` on PyPI and still imports as `mcpd`, and the Kotlin
+  SDK is `sh.mcpd:mcpd-kotlin`, package `sh.mcpd`. The Go module, the image and
+  the chart live under `loruorg`.
+- **Go enum lists have correct plurals**, such as `AllSpanStatuses`.
+- **Wire contract: sign-up answers the same way whether or not the address is
+  in use.** `POST /v1/api/account/signup` returns `AccountNotice` and mails a
+  link; `POST /v1/api/account/verify` confirms the address and returns the
+  session. It no longer answers 409. `Account.project` and
+  `AccountSession.project` are optional, `AccountKey` carries `project`, and
+  `HealthStatus` carries `accounts` and `sso`. The new endpoints are tagged
+  Accounts, Organisations, SSO and SCIM.
+
+### Security
+
+- **A trace id two projects share is a run in each.** A trace id crosses
+  service boundaries by design, so a service in one project that calls a
+  service in another exports spans under the caller's id. Every backend folded
+  those spans into one run, owned by whichever project wrote the earliest span.
+  That project's key could then read the other project's logs, scores and
+  feedback through the run, on Postgres its span inputs and outputs as well,
+  and delete them. A key that learned another project's trace id could cause
+  the same thing with one span. Each project now holds its own run under the
+  id, built from its own spans, and every read and delete of a run names the
+  project.
+
+  SQLite and Postgres databases are rebuilt on the first start of this version
+  (schema version 5). Only the run list is rebuilt, from the spans, which are
+  not touched, and it is one statement, so a large store does not hold the start
+  past its probe. On ClickHouse a run that two projects share is corrected when
+  it next receives a span.
+
+  **Upgrading Postgres:** stop every replica of the previous build before the
+  first replica of this one starts. A replica of the previous build cannot
+  write runs once the new key is in place, and going back to it needs the
+  database restored from before the upgrade.
+
+- **An id another project holds is refused.** A sender chooses the id of every
+  span, log line, metric point, score, piece of feedback and aspect note, and a
+  span id travels to every downstream service in `traceparent`. On SQLite a
+  record that reused another project's id replaced that project's row, and on
+  Postgres it changed it. Both now refuse the record, count it as rejected and
+  name the id in the response. On ClickHouse the record is stored apart in the
+  sender's project, and the other project's row is not touched. An experiment
+  id or a dataset item id that another project or dataset holds is refused with
+  409 `id_taken`.
+
+- **A note took its agent from another project's run on ClickHouse**, when the
+  two projects shared a trace id, which put one project's agent name on the
+  other's entity list.
+
+- **An empty key no longer opens a scope.** An empty environment variable,
+  such as `MCPD_EXECUTE_KEYS=` in a compose file, made a key list hold one
+  blank entry, and a request with an empty `x-mcpd-key` header then matched it.
+  A key list that is set but holds no key, in a flag, a variable or a project,
+  now stops the daemon at start and names the flag and variable; a blank entry
+  beside a real key, such as a trailing comma, is dropped; and an empty header
+  counts as no key.
+- **mcpd refuses to start with a placeholder key** from the example files, in
+  any scope, in any project, or as `--redact-key`. The raw Kubernetes Secret
+  is now `deploy/k8s/secret.yaml.example`; create the Secret with generated
+  keys, as the deploy page shows.
+- **mcpd warns when the ingest keys also start runs and claim steps**, which
+  they do when no write, execute or worker key is set. `mcpd doctor` reports it
+  too. Set `--execute-key` and `--worker-key` to separate them.
+- **The audit log records every read of a stored payload, and only reads that
+  were served.** A request answered with 400 no longer leaves a row saying it
+  was allowed. Reading, listing, following, explaining or cancelling a durable
+  run is recorded under the run's project, and so are the aspect notes of a
+  trace (every answer, refusals included), a theme, the theme flow and a
+  theme's history, because a theme's label is the text of a note. Eighteen
+  actions are recorded. A refused key on a run id that does not exist is
+  recorded too, and on the embedded store the row is written even when ingest
+  has filled the write queue.
+- **A monitor or objective returns only the host of its webhook**, because a
+  webhook URL is often its own credential. `mcpd config`, the start-up log,
+  `mcpd doctor` and the forwarding log lines no longer print a password, a
+  token in a query, or a Postgres `key=value` password, including a password
+  that holds `/`, `?`, `#` or `@`. A failed outbound request, to a webhook, a
+  judge or a forwarding destination, is logged without its URL.
+- **The OTLP doors check the ingest key before they read the request body**, so
+  a client with no key can no longer make the daemon buffer a full body.
+- **The durable run store is now inside erasure, retention and the audit
+  log.** `DELETE /v1/api/subjects/{user_id}` erases ended runs started for that
+  `user_id`, with everything stored for them, and reports `runs_erased` and
+  `runs_in_flight`; a run still going is counted and named, never cut short, so
+  you can cancel it and send the request again. Retention deletes run trees
+  that ended before each project's cutoff. The run store keeps run input,
+  output and state as the workers sent them, without redaction, because a later
+  step may need a value; the copy of each run in the trace store is redacted.
+  The documentation now says so. Erasing a person waits for a span drain in
+  progress, so a span queued before the erasure cannot land after it, and it
+  works through run trees a batch at a time, so leases and readiness do not
+  stall behind a large one.
+
+### Fixed
+
+- A claim read only as many waiting steps as it asked for, so a `foreach` at its
+  own concurrency could keep a worker from every other run in the project. A
+  claim now looks past the steps it cannot offer.
+
 - **Metric charts work on ClickHouse.** Every `GET /v1/api/metrics` request
   there failed with a 500.
 - **Metadata with an escaped NUL no longer breaks filters on Postgres.** One

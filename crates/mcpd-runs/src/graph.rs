@@ -26,7 +26,7 @@ use crate::model::{
 use crate::predicate::Predicate;
 use crate::template::{render_string, resolve};
 use crate::{after_ms, new_span_id, Error, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
@@ -111,6 +111,53 @@ pub struct Limits {
     #[serde(default)]
     pub max_cost_usd: Option<f64>,
 }
+
+/// What a [`Concurrency`] rule counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Per {
+    /// Runs, from their first claimed step to their end.
+    #[default]
+    Run,
+    /// Steps held by a worker.
+    Step,
+}
+
+impl Per {
+    /// Its wire and storage spelling.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Per::Run => "run",
+            Per::Step => "step",
+        }
+    }
+
+    /// Read the storage spelling.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        [Per::Run, Per::Step].into_iter().find(|p| p.as_str() == s)
+    }
+}
+
+/// How many runs of a definition, or how many of their steps, may be under way
+/// at once. Section 5.4.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Concurrency {
+    /// The most at once.
+    pub limit: u32,
+    /// A template. Runs that render the same text share the limit; absent,
+    /// every run of the definition does.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// What is counted.
+    #[serde(default)]
+    pub per: Per,
+}
+
+/// The lowest and the highest priority a run may have.
+pub const PRIORITY: std::ops::RangeInclusive<i64> = -100..=100;
 
 /// One node of a graph. Section 3.1.
 #[derive(Debug, Clone, Deserialize)]
@@ -477,6 +524,12 @@ pub struct Graph {
     /// The ceilings.
     #[serde(default)]
     pub limits: Limits,
+    /// How many may be under way at once.
+    #[serde(default)]
+    pub concurrency: Option<Concurrency>,
+    /// Which runs are offered to workers first: the higher.
+    #[serde(default)]
+    pub priority: i64,
     /// The steps, in order.
     pub steps: Vec<Node>,
     /// A template rendered when the run reaches the end of the graph.

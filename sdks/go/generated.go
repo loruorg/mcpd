@@ -3377,8 +3377,8 @@ type DefinitionDocument struct {
 	// is free is taken; one held by an identical body is confirmed; one held by a
 	// different body is a 409, because a stored version never changes.
 	Version *uint32 `json:"version,omitempty"`
-	// The document itself: `input_schema`, `limits`, `steps` and `output`. The definition
-	// schema names every field.
+	// The document itself: `input_schema`, `limits`, `concurrency`, `priority`, `steps`
+	// and `output`. The definition schema names every field.
 	Body json.RawMessage `json:"body"`
 }
 
@@ -3679,6 +3679,9 @@ type StartRunRequest struct {
 	// Context to store on the run and copy onto every span the daemon writes for it.
 	// `project` and `run_id` inside it are ignored: the run's own values win.
 	Correlation *Correlation `json:"correlation,omitempty"`
+	// From -100 to 100. Steps of the higher priority are offered to workers first. Absent
+	// takes the definition's `priority`, which is 0 unless it says otherwise.
+	Priority *int64 `json:"priority,omitempty"`
 	// Makes the start idempotent per project for 24 hours: a repost returns the same run
 	// and starts nothing, and two simultaneous posts of one key produce one run.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
@@ -6701,6 +6704,17 @@ type Run struct {
 	// The top-level step it started at, when it was started again from one. What came
 	// before that step was copied from `rerun_of`.
 	RerunFrom *string `json:"rerun_from,omitempty"`
+	// Which runs are offered to workers first: the higher. From the start request, or the
+	// definition.
+	Priority *int64 `json:"priority,omitempty"`
+	// What the definition's `concurrency.key` rendered to, when it declares `concurrency`.
+	// Runs of the definition with the same key share the limit. Empty when the rule has no
+	// key.
+	ConcurrencyKey *string `json:"concurrency_key,omitempty"`
+	// When it took its slot, under a `concurrency` rule that counts runs. A running run
+	// with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts
+	// steps.
+	SlotAt *time.Time `json:"slot_at,omitempty"`
 	// The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
 	// a root.
 	RootRunID string `json:"root_run_id"`

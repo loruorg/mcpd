@@ -3251,8 +3251,8 @@ data class DefinitionDocument(
     /** The definition's identifier within its project. Matches `^[a-z][a-z0-9_]*$`. */
     @SerialName("id") val id: String,
     /**
-     * The document itself: `input_schema`, `limits`, `steps` and `output`. The
-     * definition schema names every field.
+     * The document itself: `input_schema`, `limits`, `concurrency`, `priority`,
+     * `steps` and `output`. The definition schema names every field.
      */
     @SerialName("body") val body: JsonElement,
     /**
@@ -3664,6 +3664,11 @@ data class StartRunRequest(
      * `project` and `run_id` inside it are ignored: the run's own values win.
      */
     @SerialName("correlation") val correlation: Correlation? = null,
+    /**
+     * From -100 to 100. Steps of the higher priority are offered to workers first.
+     * Absent takes the definition's `priority`, which is 0 unless it says otherwise.
+     */
+    @SerialName("priority") val priority: Long? = null,
     /**
      * Makes the start idempotent per project for 24 hours: a repost returns the same
      * run and starts nothing, and two simultaneous posts of one key produce one run.
@@ -7587,6 +7592,23 @@ data class Run(
      * before that step was copied from `rerun_of`.
      */
     @SerialName("rerun_from") val rerunFrom: String? = null,
+    /**
+     * Which runs are offered to workers first: the higher. From the start request, or
+     * the definition.
+     */
+    @SerialName("priority") val priority: Long? = null,
+    /**
+     * What the definition's `concurrency.key` rendered to, when it declares
+     * `concurrency`. Runs of the definition with the same key share the limit. Empty
+     * when the rule has no key.
+     */
+    @SerialName("concurrency_key") val concurrencyKey: String? = null,
+    /**
+     * When it took its slot, under a `concurrency` rule that counts runs. A running
+     * run with a `concurrency_key` and no `slot_at` is waiting for one, unless the
+     * rule counts steps.
+     */
+    @SerialName("slot_at") val slotAt: Instant? = null,
     /** The run whose `subworkflow` step started this one. */
     @SerialName("parent_run_id") val parentRunId: String? = null,
     /** The step in the parent that this run is the body of. */

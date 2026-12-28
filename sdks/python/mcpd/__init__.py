@@ -158,6 +158,7 @@ from .transport import McpdError, TransportError
 from .worker import RetryableError, StepContext, StepFailure, StepOutcome, Worker, WorkerStats
 from .workflow import (
     BranchBuilder,
+    Concurrency,
     Limits,
     RetryPolicy,
     Workflow,
@@ -222,6 +223,7 @@ __all__ = [
     "BranchBuilder",
     "DefinitionsApi",
     "EventsApi",
+    "Concurrency",
     "Limits",
     "RetryPolicy",
     "RetryableError",

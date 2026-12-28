@@ -1,4 +1,4 @@
--- The durable run core, in Postgres. Schema version 4.
+-- The durable run core, in Postgres. Schema version 5.
 --
 -- The same tables, columns and keys as `schema.sql`, which carries the reasons
 -- for each of them. Three things differ, and each keeps the two backends
@@ -67,8 +67,18 @@ CREATE TABLE IF NOT EXISTS runs (
     updated_at         BIGINT           NOT NULL,
     schedule_id        TEXT COLLATE "C",
     rerun_of           TEXT COLLATE "C",
-    rerun_from         TEXT COLLATE "C"
+    rerun_from         TEXT COLLATE "C",
+    -- Which runs are offered first: the higher. NULL reads as 0.
+    priority           BIGINT,
+    -- The rule it is held to: its rendered key, the limit, what is counted.
+    concurrency_key    TEXT COLLATE "C",
+    concurrency_limit  BIGINT,
+    concurrency_per    TEXT COLLATE "C",
+    -- When it took its slot, under a rule that counts runs.
+    slot_at            BIGINT
 );
+CREATE INDEX IF NOT EXISTS runs_concurrency ON runs (project, definition_id, concurrency_key)
+    WHERE concurrency_key IS NOT NULL AND status = 'running';
 CREATE INDEX IF NOT EXISTS runs_rerun ON runs (rerun_of) WHERE rerun_of IS NOT NULL;
 CREATE INDEX IF NOT EXISTS runs_open   ON runs (status, updated_at);
 CREATE INDEX IF NOT EXISTS runs_parent ON runs (parent_run_id);

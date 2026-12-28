@@ -82,7 +82,8 @@ suspend fun Mcpd.listDefinitions(id: String? = null, project: String = config.pr
  * Start a run. The response is the run as stored, with its trace id.
  *
  * [idempotencyKey] is unique per project while held: a retry of this call
- * returns the same run.
+ * returns the same run. [priority], from -100 to 100, says which runs are
+ * offered to workers first; null takes the definition's.
  */
 suspend fun Mcpd.startRun(
     definition: String,
@@ -91,6 +92,7 @@ suspend fun Mcpd.startRun(
     correlation: Correlation? = null,
     idempotencyKey: String? = null,
     project: String = config.project,
+    priority: Long? = null,
 ): Run {
     val body = StartRunRequest(
         definitionId = definition,
@@ -98,6 +100,7 @@ suspend fun Mcpd.startRun(
         version = version,
         input = input?.let { toJsonElement(it) },
         correlation = correlation?.let { if (it.project.isEmpty()) it.copy(project = project) else it },
+        priority = priority,
         idempotencyKey = idempotencyKey,
     )
     return transport.postJson("/v1/api/runs", emptyList(), json.encodeToString(StartRunRequest.serializer(), body), Run.serializer())
@@ -115,6 +118,9 @@ suspend fun Mcpd.getRun(runId: String): RunDetail =
 suspend fun Mcpd.listRuns(
     status: RunStatus? = null,
     definitionId: String? = null,
+    limit: Int? = null,
+    cursor: String? = null,
+    project: String = config.project,
     userId: String? = null,
     sessionId: String? = null,
     resourceId: String? = null,
@@ -123,9 +129,6 @@ suspend fun Mcpd.listRuns(
     parentRunId: String? = null,
     scheduleId: String? = null,
     rerunOf: String? = null,
-    limit: Int? = null,
-    cursor: String? = null,
-    project: String = config.project,
 ): RunListResponse = transport.getJson(
     "/v1/api/runs",
     listOf(
@@ -246,8 +249,9 @@ suspend fun Mcpd.startRunAndWait(
     project: String = config.project,
     timeout: Duration? = null,
     poll: Duration = 500.milliseconds,
+    priority: Long? = null,
 ): RunResult {
-    val run = startRun(definition, input, version, correlation, idempotencyKey, project)
+    val run = startRun(definition, input, version, correlation, idempotencyKey, project, priority)
     return waitRun(run.runId, timeout = timeout, poll = poll)
 }
 

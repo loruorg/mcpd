@@ -18,10 +18,11 @@ use crate::context::{context_for, parse_key, steps_root, ChildRun, Journal, Scop
 use crate::db::{
     params, params_from_iter, Arg, Conn, DbError, DbExt, DbResult, Dialect, OptionalExtension, Row,
 };
+use crate::graph::Per;
 use crate::graph::{Graph, Node, Refusal};
 use crate::model::{
     Attempt, AttemptStatus, ConflictReason, Construct, Cursor, Definition, DefinitionKind,
-    Delivery, Effect, EventOutcome, InboundEvent, Lease, OnError, OutboxRow, Run, RunEvent,
+    Delivery, Effect, EventOutcome, HeldTo, InboundEvent, Lease, OnError, OutboxRow, Run, RunEvent,
     RunEventKind, RunStatus, Slot, StepErrorClass, StepKind, Timer, TimerKind, Wait, WaitTimeout,
 };
 use crate::requirements::{
@@ -35,6 +36,7 @@ use crate::store::{
     WaitPage,
 };
 use crate::template::render;
+use crate::validate::check_priority;
 use crate::validate::{schema_violation, validate};
 use crate::{after_ms, new_id, new_span_id, new_trace_id, Error, Result};
 use async_trait::async_trait;
@@ -45,6 +47,7 @@ use time::OffsetDateTime;
 use tokio::sync::Notify;
 
 mod listing;
+mod queue;
 mod rerun;
 mod schedules;
 mod waits;
@@ -108,7 +111,8 @@ const RUN_COLUMNS: &str =
         output, error, error_class, trace_id, root_span_id, state, correlation, idempotency_key,
         bindings, version, steps_used, max_steps, cost_usd, max_cost_usd, deadline_at,
         root_run_id, parent_run_id, parent_step_key, depth, created_at, updated_at,
-        schedule_id, rerun_of, rerun_from";
+        schedule_id, rerun_of, rerun_from, COALESCE(priority, 0), concurrency_key,
+        concurrency_limit, concurrency_per, slot_at";
 
 /// An instant as the integer nanoseconds a column holds.
 ///
@@ -338,6 +342,15 @@ fn bad_column(col: usize, what: String) -> DbError {
     DbError::Conversion(format!("column {col}: {what}"))
 }
 
+/// The concurrency rule in a run's row. The three columns are written together.
+fn held_to(r: &Row) -> DbResult<Option<HeldTo>> {
+    let (key, limit, per): (Option<String>, Option<i64>, Option<String>) =
+        (r.get(32)?, r.get(33)?, r.get(34)?);
+    let (Some(key), Some(limit), Some(per)) = (key, limit, per) else { return Ok(None) };
+    let per = Per::parse(&per).ok_or_else(|| bad_column(34, format!("unknown rule {per}")))?;
+    Ok(Some(HeldTo { key, limit: u32::try_from(limit).unwrap_or(u32::MAX), per }))
+}
+
 fn row_to_run(r: &Row) -> DbResult<Run> {
     let status: String = r.get(4)?;
     let cursor: String = r.get(5)?;
@@ -377,6 +390,9 @@ fn row_to_run(r: &Row) -> DbResult<Run> {
         schedule_id: r.get(28)?,
         rerun_of: r.get(29)?,
         rerun_from: r.get(30)?,
+        priority: r.get(31)?,
+        concurrency: held_to(r)?,
+        slot_at: r.get::<_, Option<i64>>(35)?.map(at),
     })
 }
 
@@ -1329,6 +1345,9 @@ fn start_child(
         schedule_id: None,
         rerun_of: None,
         rerun_from: None,
+        priority: parent.priority,
+        concurrency: None,
+        slot_at: None,
         bindings: pin_bindings(tx, &parent.project, &graph)?,
         version: 0,
         steps_used: 0,
@@ -1343,6 +1362,8 @@ fn start_child(
         created_at: now,
         updated_at: now,
     };
+
+    child.concurrency = queue::rule_of(tx, &graph, &child)?;
 
     let first = graph.start(&child, &Journal::default(), now);
     if let Ok(cursor) = &first {
@@ -1874,6 +1895,8 @@ fn begin(
     if let Some(message) = input_violation(&graph, req.input.as_ref()) {
         return Err(Error::Invalid(format!("input does not satisfy input_schema: {message}")));
     }
+    let priority = req.priority.unwrap_or(graph.priority);
+    check_priority(priority)?;
     let run_id = new_id("run");
     let (rerun_of, rerun_from, position, copied, state) = match lineage {
         Some(l) => (Some(l.rerun_of), l.rerun_from, l.position, l.attempts, l.state),
@@ -1906,6 +1929,9 @@ fn begin(
         schedule_id: req.schedule_id.clone(),
         rerun_of,
         rerun_from,
+        priority,
+        concurrency: None,
+        slot_at: None,
         bindings: pin_bindings(tx, &req.project, &graph)?,
         version: 0,
         steps_used: 0,
@@ -1920,6 +1946,7 @@ fn begin(
         created_at: now,
         updated_at: now,
     };
+    run.concurrency = queue::rule_of(tx, &graph, &run)?;
     let journal = Journal { attempts: copied, children: Vec::new() };
     let first = graph.resolve(position, 0, &run, &journal, now);
     if let Ok(cursor) = &first {
@@ -2005,9 +2032,10 @@ fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
                            correlation, idempotency_key, bindings, version, next_event_seq,
                            steps_used, max_steps, cost_usd, max_cost_usd, deadline_at,
                            root_run_id, parent_run_id, parent_step_key, depth, created_at,
-                           updated_at, schedule_id, rerun_of, rerun_from)
+                           updated_at, schedule_id, rerun_of, rerun_from, priority,
+                           concurrency_key, concurrency_limit, concurrency_per)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,0,0,0,?17,0,?18,?19,
-                 ?20,?21,?22,?23,?24,?24,?25,?26,?27)",
+                 ?20,?21,?22,?23,?24,?24,?25,?26,?27,?28,?29,?30,?31)",
         params![
             r.run_id,
             r.project,
@@ -2035,7 +2063,11 @@ fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
             ns(r.created_at),
             r.schedule_id,
             r.rerun_of,
-            r.rerun_from
+            r.rerun_from,
+            r.priority,
+            r.concurrency.as_ref().map(|c| &c.key),
+            r.concurrency.as_ref().map(|c| c.limit),
+            r.concurrency.as_ref().map(|c| c.per.as_str())
         ],
     )
     .map_err(be)?;
@@ -3019,48 +3051,19 @@ impl<B: Backend> RunStore for Engine<B> {
         let (leases, refused_any) = self
             .with_write(move |conn| {
                 let tx = conn.transaction().map_err(be)?;
-                // The runnable set: a slot on disk, a live run under a live root,
-                // no other attempt of the same step held or inside its reclaim
-                // window, and no retry timer still counting down. `orphaned` is in
-                // that exclusion list on purpose, which is what makes the window a
-                // safety property of one `WHERE` clause rather than a promise. The
-                // ceilings and the fan-out concurrency are decided below, because
-                // a ceiling that refuses a lease also ends the run.
-                let mut stmt = tx
-                    .prepare(
-                        "SELECT a.run_id, a.step_key, a.attempt
-                       FROM step_attempts a
-                       JOIN runs r    ON r.run_id = a.run_id
-                       JOIN runs root ON root.run_id = r.root_run_id
-                      WHERE a.status = 'pending'
-                        AND a.kind IN ('task','agent')
-                        AND r.status = 'running'
-                        AND root.status = 'running'
-                        AND r.project = ?1
-                        AND (CAST(?2 AS TEXT) IS NULL OR a.run_id = ?2)
-                        AND NOT EXISTS (SELECT 1 FROM step_attempts b
-                                         WHERE b.run_id = a.run_id
-                                           AND b.step_key = a.step_key
-                                           AND b.status IN ('leased','started','orphaned'))
-                        AND NOT EXISTS (SELECT 1 FROM timers t
-                                         WHERE t.run_id = a.run_id AND t.step_key = a.step_key
-                                           AND t.kind = 'retry')
-                      ORDER BY r.created_at, a.run_id, a.step_key
-                      LIMIT ?3",
-                    )
-                    .map_err(be)?;
-                let candidates: Vec<(String, String, i64)> = stmt
-                    .query_map(params![project, scope, limit.max(1) as i64], |r| {
-                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-                    })
-                    .map_err(be)?
-                    .collect::<std::result::Result<_, _>>()
-                    .map_err(be)?;
-                drop(stmt);
-
+                let mut queue = queue::Queue::new(&project, scope.as_deref(), limit);
+                let mut page = queue.next(&tx)?.into_iter();
                 let mut out = Vec::new();
                 let mut refused_any = false;
-                for (run_id, step_key, attempt) in candidates {
+                while out.len() < limit.max(1) {
+                    let Some(candidate) = page.next() else {
+                        page = queue.next(&tx)?.into_iter();
+                        if page.len() == 0 {
+                            break;
+                        }
+                        continue;
+                    };
+                    let queue::Candidate { run_id, step_key, attempt, .. } = candidate;
                     let run = load_run(&tx, &run_id)?;
                     if run.status.is_terminal() {
                         continue;
@@ -3139,6 +3142,10 @@ impl<B: Backend> RunStore for Engine<B> {
                                 continue;
                             }
                         }
+                    }
+
+                    if !queue::take_place(&tx, &run, now)? {
+                        continue;
                     }
 
                     let lease_id = new_id("lse");
