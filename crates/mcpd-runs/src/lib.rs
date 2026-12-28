@@ -80,9 +80,9 @@ pub use cause::{CauseLink, StepCause, ValueKind};
 pub use graph::{Graph, Limits, Node, Placed, Refusal, Retry, Site};
 pub use model::{
     Attempt, AttemptStatus, Backoff, ConflictReason, Construct, ConstructKind, Cursor, Definition,
-    DefinitionKind, Delivery, Effect, EventOutcome, InboundEvent, Lease, OnError, OutboxRow, Run,
-    RunEvent, RunEventKind, RunId, RunStatus, Slot, StepErrorClass, StepKey, StepKind, Timer,
-    TimerKind, Wait, WaitTimeout,
+    DefinitionKind, Delivery, Effect, EventOutcome, InboundEvent, Lease, OnError, OutboxRow,
+    Resume, Run, RunEvent, RunEventKind, RunId, RunStatus, Slot, StepErrorClass, StepKey, StepKind,
+    Timer, TimerKind, Wait, WaitTimeout,
 };
 #[cfg(feature = "postgres")]
 pub use postgres::PostgresRunStore;
@@ -94,8 +94,8 @@ pub use sqlite::SqliteRunStore;
 pub use store::{
     CompleteOutcome, DefinitionDocument, EventPage, FailOutcome, LeaseAck, NodeAttempts,
     ReconcileReport, Rerun, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal,
-    StartRun, StepCompletion, StepError, SubjectErasure, TickReport, TimerReport, WaitCursor,
-    WaitFilter, WaitPage,
+    StartRun, StepCompletion, StepError, SubjectErasure, Suspension, Then, TickReport, TimerReport,
+    WaitCursor, WaitFilter, WaitPage,
 };
 pub use tick::tick;
 

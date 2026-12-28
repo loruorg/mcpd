@@ -337,10 +337,14 @@ defmodule Mcpd.Runs do
   @spec step_heartbeat(client(), String.t()) :: result(Mcpd.LeaseState.t())
   def step_heartbeat(client, lease_id), do: with_config(client, &post(&1, "/steps/#{lease_id}/heartbeat", %{}, Mcpd.LeaseState))
 
-  @doc "Finish the step. Options: `output`, `state`, `usage`."
+  @doc """
+  Finish the step. Options: `output`, `state`, `usage`, and one of `end_run`
+  (true ends the whole run) and `wait` (a map that suspends the step).
+  """
   @spec complete_step(client(), String.t(), keyword()) :: result(Mcpd.StepAck.t())
   def complete_step(client, lease_id, opts \\ []) do
     body = %{} |> put_if("output", opts[:output]) |> put_if("state", opts[:state]) |> put_if("usage", opts[:usage])
+    body = body |> put_if("end_run", opts[:end_run]) |> put_if("wait", opts[:wait])
     with_config(client, &post(&1, "/steps/#{lease_id}/complete", body, Mcpd.StepAck))
   end
 

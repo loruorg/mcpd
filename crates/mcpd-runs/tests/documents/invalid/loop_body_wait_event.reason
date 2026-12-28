@@ -1,0 +1,1 @@
+A `loop` body is a `task`, an `agent` or a `subworkflow`. A `wait_event` is a branch or a position of its own.

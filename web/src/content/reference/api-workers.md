@@ -96,7 +96,7 @@ Extends the lease. Post it every `heartbeat_ms` while the body runs, whether or 
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/steps/{lease_id}/complete</code></div>
 
-Ends an attempt with an output. In one transaction the attempt becomes `succeeded`, `state` is merged shallowly into the run, `usage` is priced and charged to the attempt, the run and the root, the step's deadlines are deleted, the closing span is enqueued, and once every slot the cursor requires has ended the cursor advances and everything the next position requires is written.
+Ends an attempt with an output, or suspends it with `wait`, or ends the whole run with `end_run`. In one transaction the attempt becomes `succeeded`, `state` is merged shallowly into the run, `usage` is priced and charged to the attempt, the run and the root, the step's deadlines are deleted, the closing span is enqueued, and once every slot the cursor requires has ended the cursor advances and everything the next position requires is written.
 
 **Path parameters**
 
@@ -112,6 +112,7 @@ Ends an attempt with an output. In one transaction the attempt becomes `succeede
 
 | Status | Body | When |
 | --- | --- | --- |
+| `400` | · | `end_run` and `wait` are both set, `state` is not an object, or the `wait` cannot be kept. The message names the field. Nothing is written and the lease is still held. |
 | `404` | · | No lease with that id. |
 | `409` | `StepConflict` | The lease is no longer the one that may act on this attempt, or the run has ended. `reason` says which, and what to do next. |
 

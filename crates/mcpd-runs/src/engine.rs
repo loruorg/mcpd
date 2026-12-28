@@ -18,12 +18,12 @@ use crate::context::{context_for, parse_key, steps_root, ChildRun, Journal, Scop
 use crate::db::{
     params, params_from_iter, Arg, Conn, DbError, DbExt, DbResult, Dialect, OptionalExtension, Row,
 };
-use crate::graph::Per;
-use crate::graph::{Graph, Node, Refusal};
+use crate::graph::{Graph, Node, Per, Refusal};
 use crate::model::{
-    Attempt, AttemptStatus, ConflictReason, Construct, Cursor, Definition, DefinitionKind,
-    Delivery, Effect, EventOutcome, HeldTo, InboundEvent, Lease, OnError, OutboxRow, Run, RunEvent,
-    RunEventKind, RunStatus, Slot, StepErrorClass, StepKind, Timer, TimerKind, Wait, WaitTimeout,
+    Attempt, AttemptStatus, Body, ChildRef, ConflictReason, Construct, Cursor, Definition,
+    DefinitionKind, Delivery, Effect, EventOutcome, HeldTo, InboundEvent, Lease, OnError,
+    OutboxRow, Resume, Run, RunEvent, RunEventKind, RunId, RunStatus, Slot, StepErrorClass,
+    StepKind, Timer, TimerKind, Wait, WaitTimeout,
 };
 use crate::requirements::{
     attempt_requirements, cursor_requirements, settles_on_arrival, Requirement, Requirements,
@@ -32,27 +32,33 @@ use crate::schedule::ScheduleStore;
 use crate::store::{
     CompleteOutcome, DefinitionDocument, EventPage, FailOutcome, LeaseAck, NodeAttempts,
     ReconcileReport, Rerun, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal,
-    StartRun, StepCompletion, StepError, SubjectErasure, TimerReport, WaitCursor, WaitFilter,
-    WaitPage,
+    StartRun, StepCompletion, StepError, SubjectErasure, Suspension, Then, TimerReport, WaitCursor,
+    WaitFilter, WaitPage,
 };
 use crate::template::render;
-use crate::validate::check_priority;
-use crate::validate::{schema_violation, validate};
+use crate::validate::{check_priority, check_suspension, schema_violation, validate};
 use crate::{after_ms, new_id, new_span_id, new_trace_id, Error, Result};
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Arc;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 
+mod children;
 mod listing;
 mod queue;
 mod rerun;
 mod schedules;
 mod waits;
 
-use waits::{load_wait, open_wait, route_event, settle_wait, take_parked, Target, WaitRow};
+use children::{child_ended, parent_step_span, start_child};
+use waits::{
+    load_wait, open_wait, route_event, settle_wait, suspend, take_parked, Target, WaitRow,
+};
 
 /// A connection or a transaction, as the engine's functions take it.
 type Connection<'a> = dyn crate::db::Db + 'a;
@@ -104,7 +110,7 @@ const ATTEMPT_COLUMNS: &str =
     "run_id, step_key, attempt, kind, effect, status, input, output, error,
         error_class, error_details, usage, cost_usd, span_id, deadline_ms, budget_spent,
         lease_id, lease_owner, lease_until, leased_at, started_at, orphaned_at, reclaim_until,
-        ended_at, ended_by_lease_id, created_at, state_patch, copied_from";
+        ended_at, ended_by_lease_id, created_at, state_patch, copied_from, resume";
 
 const RUN_COLUMNS: &str =
     "run_id, project, definition_id, definition_version, status, cursor, input,
@@ -193,15 +199,6 @@ enum Move {
     Advance,
     /// The cursor is already there and only the rows it requires are missing.
     Repair,
-}
-
-/// What applying a set of requirements did.
-#[derive(Debug, Default)]
-struct Applied {
-    rows: usize,
-    /// An event was already on the shelf when the run reached the wait, so the
-    /// wait is over inside this same commit and the cursor has to move again.
-    delivered: bool,
 }
 
 /// What happens to a step after its failure is recorded.
@@ -337,6 +334,37 @@ impl<B: Backend> Engine<B> {
 // ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------
+
+/// One transaction's walk over a run tree: the timings it runs under, and the
+/// runs whose cursor it is in the middle of filling.
+///
+/// A child can end in the very call that starts it. It then finds its parent
+/// here, leaves it alone, and the parent, which looks at every slot once it has
+/// written them all, sees that the child is over. Without this the parent would
+/// be moved from inside its own move, once for each such child, one call deeper
+/// each time.
+struct Walk {
+    cfg: RunConfig,
+    filling: RefCell<Vec<RunId>>,
+}
+
+impl Walk {
+    fn new(cfg: RunConfig) -> Self {
+        Self { cfg, filling: RefCell::default() }
+    }
+
+    fn is_filling(&self, run_id: &str) -> bool {
+        self.filling.borrow().iter().any(|id| id == run_id)
+    }
+}
+
+impl std::ops::Deref for Walk {
+    type Target = RunConfig;
+
+    fn deref(&self) -> &RunConfig {
+        &self.cfg
+    }
+}
 
 fn bad_column(col: usize, what: String) -> DbError {
     DbError::Conversion(format!("column {col}: {what}"))
@@ -483,6 +511,7 @@ fn row_to_attempt(r: &Row) -> DbResult<Attempt> {
         created_at: at(r.get(25)?),
         state: unjson(r.get(26)?),
         copied_from: r.get(27)?,
+        resume: unjson(r.get(28)?).and_then(|v| serde_json::from_value(v).ok()),
     })
 }
 
@@ -825,7 +854,7 @@ fn close_step_span(tx: &Connection, run: &Run, a: &Attempt, now: OffsetDateTime)
         open_step_span(tx, run, a, start, now)?;
     }
     let (status, error) = match a.status {
-        AttemptStatus::Succeeded => ("ok", None),
+        AttemptStatus::Succeeded | AttemptStatus::Suspended => ("ok", None),
         AttemptStatus::Failed | AttemptStatus::TimedOut => (
             "error",
             Some(json!({
@@ -1032,6 +1061,7 @@ fn write_attempt(
     graph: &Graph,
     slot: &Slot,
     attempt: i64,
+    resume: Option<&Resume>,
     now: OffsetDateTime,
 ) -> Result<bool> {
     let journal = load_journal(tx, &run.run_id)?;
@@ -1047,10 +1077,11 @@ fn write_attempt(
         .execute(
             "INSERT INTO step_attempts
                  (run_id, step_key, attempt, kind, effect, status, input, span_id, deadline_ms,
-                  budget_spent, ended_at, created_at)
+                  budget_spent, ended_at, created_at, resume)
              SELECT CAST(?1 AS TEXT), CAST(?2 AS TEXT), CAST(?3 AS BIGINT), CAST(?4 AS TEXT),
                     CAST(?5 AS TEXT), CAST(?6 AS TEXT), CAST(?7 AS TEXT), CAST(?8 AS TEXT),
-                    CAST(?9 AS BIGINT), 0, CAST(?10 AS BIGINT), CAST(?11 AS BIGINT)
+                    CAST(?9 AS BIGINT), 0, CAST(?10 AS BIGINT), CAST(?11 AS BIGINT),
+                    CAST(?12 AS TEXT)
               WHERE NOT EXISTS (SELECT 1 FROM step_attempts
                                  WHERE run_id = ?1 AND step_key = ?2 AND attempt = ?3)",
             params![
@@ -1065,6 +1096,7 @@ fn write_attempt(
                 deadline_ms,
                 slot.skipped.then(|| ns(now)),
                 ns(now),
+                resume.map(serde_json::to_string).transpose().map_err(be)?,
             ],
         )
         .map_err(be)?;
@@ -1089,6 +1121,7 @@ fn requeue(
     graph: &Graph,
     step_key: &str,
     attempt: i64,
+    resume: Option<&Resume>,
     now: OffsetDateTime,
 ) -> Result<()> {
     let Some(policy) = graph.policy(step_key) else {
@@ -1106,8 +1139,9 @@ fn requeue(
         item_index: if parts.sub.is_none() { parts.index } else { None },
         iteration: parts.sub.and(parts.index).map(|i| i as u32),
         skipped: false,
+        body: Body::Claim,
     };
-    write_attempt(tx, run, graph, &slot, attempt, now)?;
+    write_attempt(tx, run, graph, &slot, attempt, resume, now)?;
     if let Some(due_at) = slot.step_deadline {
         tx.execute(
             "INSERT INTO timers (run_id, step_key, kind, due_at, created_at)
@@ -1124,6 +1158,43 @@ fn requeue(
 // The one place requirements are applied
 // ---------------------------------------------------------------------------
 
+/// Whether a requirement belongs to a step that has already ended. The deadline
+/// and the wait of a branch that is over are gone for good, and a position is
+/// asked for again while its other branches go on.
+fn is_over(tx: &Connection, run: &Run, req: &Requirement) -> Result<bool> {
+    let step_key = match req {
+        Requirement::Wait { step_key, .. }
+        | Requirement::ParkedLookup { step_key, .. }
+        | Requirement::Timer {
+            step_key,
+            kind: TimerKind::StepTimeout | TimerKind::WaitTimeout,
+            ..
+        } => step_key,
+        Requirement::Timer { .. }
+        | Requirement::AttemptSlot { .. }
+        | Requirement::ChildRun { .. }
+        | Requirement::Skipped { .. }
+        | Requirement::Terminal { .. } => return Ok(false),
+    };
+    let last = attempts_of_step(tx, &run.run_id, step_key)?.pop();
+    Ok(last.is_some_and(|a| a.status.is_terminal() || a.status == AttemptStatus::Suspended))
+}
+
+/// Where each child of a run is.
+fn child_statuses(tx: &Connection, run_id: &str) -> Result<HashMap<RunId, RunStatus>> {
+    let mut stmt =
+        tx.prepare("SELECT run_id, status FROM runs WHERE parent_run_id = ?1").map_err(be)?;
+    let rows = stmt
+        .query_map(params![run_id], |r| {
+            let status: String = r.get(1)?;
+            let status = RunStatus::parse(&status)
+                .ok_or_else(|| bad_column(1, format!("unknown run status {status}")))?;
+            Ok((r.get(0)?, status))
+        })
+        .map_err(be)?;
+    rows.collect::<DbResult<_>>().map_err(be)
+}
+
 /// Write every row `reqs` names that is not already there, and count the ones
 /// that were not.
 ///
@@ -1134,15 +1205,19 @@ fn apply(
     tx: &Connection,
     run: &Run,
     reqs: &Requirements,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
-) -> Result<Applied> {
-    let mut out = Applied::default();
+) -> Result<usize> {
+    let mut rows = 0;
     let mut graph: Option<Graph> = None;
+    let mut children: Option<HashMap<RunId, RunStatus>> = None;
     for req in &reqs.0 {
+        if is_over(tx, run, req)? {
+            continue;
+        }
         match req {
             Requirement::Timer { step_key, kind, due_at } => {
-                out.rows += tx
+                rows += tx
                     .execute(
                         "INSERT INTO timers (run_id, step_key, kind, due_at, created_at)
                          VALUES (?1,?2,?3,?4,?5)
@@ -1168,21 +1243,17 @@ fn apply(
                     created_at: now,
                     message: message.clone(),
                     payload_schema: payload_schema.clone(),
+                    on_timeout: None,
                 };
-                out.rows += open_wait(tx, run, &wait, now)?;
+                rows += open_wait(tx, run, &wait, now)?;
             }
             Requirement::ParkedLookup { step_key, event, correlation_key, payload_schema } => {
-                if take_parked(
-                    tx,
-                    run,
-                    step_key,
-                    event,
-                    correlation_key,
-                    payload_schema.as_ref(),
-                    now,
-                )? {
-                    out.rows += 1;
-                    out.delivered = true;
+                let found =
+                    take_parked(tx, run, event, correlation_key, payload_schema.as_ref(), now)?;
+                if let Some((event_id, payload)) = found {
+                    let status = AttemptStatus::Succeeded;
+                    settle_wait(tx, run, step_key, status, payload, None, Some(&event_id), now)?;
+                    rows += 1;
                 }
             }
             Requirement::AttemptSlot { slot } => {
@@ -1199,32 +1270,28 @@ fn apply(
                         graph = Some(load_graph(tx, run)?);
                     }
                     if let Some(g) = &graph {
-                        if write_attempt(tx, run, g, slot, 0, now)? {
-                            out.rows += 1;
+                        if write_attempt(tx, run, g, slot, 0, None, now)? {
+                            rows += 1;
                         }
                     }
                 }
             }
-            Requirement::ChildRun {
-                step_key,
-                child_run_id,
-                definition_id,
-                definition_version,
-                span_id,
-            } => {
-                out.rows += start_child(
-                    tx,
-                    run,
-                    &ChildSpec {
-                        step_key,
-                        child_run_id,
-                        definition_id,
-                        definition_version: *definition_version,
-                        span_id,
-                    },
-                    cfg,
-                    now,
-                )?;
+            Requirement::ChildRun { step_key, child, at_once } => {
+                // Read once: a fan-out over children asks for each of them.
+                let held = match &mut children {
+                    Some(held) => held,
+                    None => children.insert(child_statuses(tx, &run.run_id)?),
+                };
+                let going = held.values().filter(|s| !s.is_terminal()).count();
+                if held.contains_key(&child.child_run_id) || going >= *at_once {
+                    continue;
+                }
+                rows += start_child(tx, run, step_key, child, cfg, now)?;
+                held.insert(child.child_run_id.clone(), load_run(tx, &child.child_run_id)?.status);
+                // One that ended at once may have ended this run with it.
+                if load_run(tx, &run.run_id)?.status.is_terminal() {
+                    return Ok(rows);
+                }
             }
             Requirement::Skipped { step_key, kind } => {
                 let changed = tx
@@ -1241,7 +1308,7 @@ fn apply(
                     )
                     .map_err(be)?;
                 if changed > 0 {
-                    out.rows += changed;
+                    rows += changed;
                     emit(
                         tx,
                         &run.run_id,
@@ -1253,147 +1320,11 @@ fn apply(
                 }
             }
             Requirement::Terminal { status } => {
-                out.rows += finish(tx, run, *status, cfg, now)?;
+                rows += finish(tx, run, *status, cfg, now)?;
             }
         }
     }
-    Ok(out)
-}
-
-/// The identity of a child run, minted by the parent's transaction.
-struct ChildSpec<'a> {
-    step_key: &'a str,
-    child_run_id: &'a str,
-    definition_id: &'a str,
-    definition_version: u32,
-    span_id: &'a str,
-}
-
-fn start_child(
-    tx: &Connection,
-    parent: &Run,
-    spec: &ChildSpec<'_>,
-    cfg: &RunConfig,
-    now: OffsetDateTime,
-) -> Result<usize> {
-    let already: Option<String> = tx
-        .query_row("SELECT run_id FROM runs WHERE run_id = ?1", params![spec.child_run_id], |r| {
-            r.get(0)
-        })
-        .optional()
-        .map_err(be)?;
-    if already.is_some() {
-        return Ok(0);
-    }
-    let parent_graph = load_graph(tx, parent)?;
-    let journal = load_journal(tx, &parent.run_id)?;
-    let input_template = parent_graph.steps.iter().find_map(|n| match n {
-        Node::Subworkflow { id, input, .. } if id == spec.step_key => Some(input.clone()),
-        Node::Subworkflow { .. }
-        | Node::Task { .. }
-        | Node::Agent { .. }
-        | Node::Sleep { .. }
-        | Node::SleepUntil { .. }
-        | Node::WaitEvent { .. }
-        | Node::Parallel { .. }
-        | Node::Foreach { .. }
-        | Node::Loop { .. } => None,
-    });
-    let input =
-        input_template.flatten().map(|t| render(&t, &context_for(parent, &journal, &Scope::top())));
-
-    let depth = parent.depth + 1;
-    let definition =
-        load_definition(tx, &parent.project, spec.definition_id, spec.definition_version)?;
-    let graph = Graph::parse(&definition.body)?;
-
-    // What stops the child before it starts. Each one is a child row that
-    // ends `failed` at once rather than a parent transaction that errors, so
-    // the parent step fails through its own `on_error` and a worker's
-    // `complete` is never refused for a document it did not write.
-    let refusal = if depth > cfg.max_depth {
-        Some((
-            format!(
-                "run tree is deeper than max_depth {}: step \"{}\" of run {} would be depth {depth}",
-                cfg.max_depth, spec.step_key, parent.run_id
-            ),
-            StepErrorClass::Fatal,
-        ))
-    } else {
-        input_violation(&graph, input.as_ref()).map(|m| (m, StepErrorClass::InvalidInput))
-    };
-
-    let mut child = Run {
-        run_id: spec.child_run_id.to_string(),
-        project: parent.project.clone(),
-        definition_id: spec.definition_id.to_string(),
-        definition_version: spec.definition_version,
-        status: RunStatus::Running,
-        cursor: Cursor {
-            index: 0,
-            at: Construct::End { status: RunStatus::Succeeded },
-            skipped: false,
-        },
-        input,
-        output: None,
-        error: None,
-        error_class: None,
-        trace_id: parent.trace_id.clone(),
-        root_span_id: new_span_id(),
-        state: Value::Object(Map::new()),
-        correlation: correlation_with(&parent.correlation, &parent.project, spec.child_run_id),
-        idempotency_key: None,
-        schedule_id: None,
-        rerun_of: None,
-        rerun_from: None,
-        priority: parent.priority,
-        concurrency: None,
-        slot_at: None,
-        on_end: None,
-        bindings: pin_bindings(tx, &parent.project, &graph)?,
-        version: 0,
-        steps_used: 0,
-        max_steps: graph.limits.max_steps,
-        cost_usd: 0.0,
-        max_cost_usd: graph.limits.max_cost_usd,
-        deadline_at: graph.limits.run_timeout_ms.map(|ms| after_ms(now, ms)),
-        root_run_id: parent.root_run_id.clone(),
-        parent_run_id: Some(parent.run_id.clone()),
-        parent_step_key: Some(spec.step_key.to_string()),
-        depth,
-        created_at: now,
-        updated_at: now,
-    };
-
-    child.concurrency = queue::rule_of(tx, &graph, &child)?;
-
-    let first = graph.start(&child, &Journal::default(), now);
-    if let Ok(cursor) = &first {
-        child.cursor = cursor.clone();
-    }
-    insert_run(tx, &child)?;
-    emit(
-        tx,
-        spec.child_run_id,
-        RunEventKind::RunStarted,
-        json!({ "definition_id": spec.definition_id, "definition_version": spec.definition_version }),
-        now,
-    )?;
-    sub_span(tx, parent, spec.step_key, spec.span_id, &child, "open", now, now)?;
-    open_root_span(tx, &child, Some(spec.span_id), now)?;
-
-    let child_rows = match (refusal, first) {
-        (Some((message, class)), _) => {
-            fail_run(tx, spec.child_run_id, &message, class, cfg, now)?;
-            0
-        }
-        (None, Err(Refusal(message))) => {
-            fail_run(tx, spec.child_run_id, &message, StepErrorClass::Fatal, cfg, now)?;
-            0
-        }
-        (None, Ok(cursor)) => materialise(tx, spec.child_run_id, cursor, Move::Repair, cfg, now)?,
-    };
-    Ok(1 + child_rows)
+    Ok(rows)
 }
 
 fn correlation_with(base: &Value, project: &str, run_id: &str) -> Value {
@@ -1418,8 +1349,8 @@ fn input_violation(graph: &Graph, input: Option<&Value>) -> Option<String> {
 /// redeploy mid-run cannot change a child graph under a running parent.
 fn pin_bindings(tx: &Connection, project: &str, graph: &Graph) -> Result<Value> {
     let mut bindings = Map::new();
-    for node in &graph.steps {
-        if let Node::Subworkflow { id, definition, version, .. } = node {
+    for placed in graph.nodes().values() {
+        if let Node::Subworkflow { id, definition, version, .. } = placed.node {
             let pinned = match version {
                 Some(v) => {
                     load_definition(tx, project, definition, *v)?;
@@ -1482,7 +1413,7 @@ fn finish(
     tx: &Connection,
     run: &Run,
     status: RunStatus,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<usize> {
     let changed = tx
@@ -1498,7 +1429,19 @@ fn finish(
     let mut rows = changed;
 
     // The output template is rendered once, here, against the whole journal.
-    if status == RunStatus::Succeeded {
+    let ended_by = match &run.cursor.at {
+        Construct::End { by, .. } => by.clone(),
+        _ => None,
+    };
+    if let Some(step_key) = &ended_by {
+        // The body that ended the run said what the run answers.
+        let output = attempts_of_step(tx, &run.run_id, step_key)?.pop().and_then(|a| a.output);
+        tx.execute(
+            "UPDATE runs SET output = ?1 WHERE run_id = ?2",
+            params![json(&output), run.run_id],
+        )
+        .map_err(be)?;
+    } else if status == RunStatus::Succeeded {
         let graph = load_graph(tx, run)?;
         if let Some(template) = &graph.output {
             let journal = load_journal(tx, &run.run_id)?;
@@ -1539,13 +1482,11 @@ fn finish(
     rows += tx.execute("DELETE FROM waits WHERE run_id = ?1", params![run.run_id]).map_err(be)?;
     rows += tx.execute("DELETE FROM timers WHERE run_id = ?1", params![run.run_id]).map_err(be)?;
 
-    emit(
-        tx,
-        &run.run_id,
-        RunEventKind::RunEnded,
-        json!({ "status": status.as_str(), "error": run.error }),
-        now,
-    )?;
+    let mut ended = json!({ "status": status.as_str(), "error": run.error });
+    if let Some(step_key) = ended_by {
+        ended["ended_by"] = json!(step_key);
+    }
+    emit(tx, &run.run_id, RunEventKind::RunEnded, ended, now)?;
     if run.on_end.is_some() {
         tx.execute(
             "UPDATE runs SET notify_at = ?2 WHERE run_id = ?1",
@@ -1562,101 +1503,8 @@ fn finish(
         rows += cancel_tree(tx, &child_id, cfg, now)?;
     }
 
-    // A terminal child moves the parent past its `subworkflow` step, or fails
-    // that step, which then follows the step's own `on_error`.
-    if let (Some(parent_id), Some(parent_step)) = (&run.parent_run_id, &run.parent_step_key) {
-        let parent = load_run(tx, parent_id)?;
-        if !parent.status.is_terminal() {
-            // Listed out rather than closed with a catch-all: a construct
-            // that can also hold a child run has to be decided here, not
-            // defaulted to "no".
-            let at_this_step = match &parent.cursor.at {
-                Construct::Subworkflow { step, span_id, .. } if step == parent_step => {
-                    Some(span_id.clone())
-                }
-                Construct::Subworkflow { .. }
-                | Construct::Task { .. }
-                | Construct::Agent { .. }
-                | Construct::Sleep { .. }
-                | Construct::SleepUntil { .. }
-                | Construct::WaitEvent { .. }
-                | Construct::Parallel { .. }
-                | Construct::Foreach { .. }
-                | Construct::Loop { .. }
-                | Construct::End { .. } => None,
-            };
-            if let Some(span_id) = at_this_step {
-                sub_span(tx, &parent, parent_step, &span_id, &run, "close", run.created_at, now)?;
-                let graph = load_graph(tx, &parent)?;
-                match status {
-                    RunStatus::Succeeded => {
-                        rows += advance_run(tx, &parent, &graph, cfg, now)?;
-                    }
-                    RunStatus::Running => {}
-                    RunStatus::Failed | RunStatus::TimedOut | RunStatus::Cancelled => {
-                        let class = run.error_class.unwrap_or(match status {
-                            RunStatus::Cancelled => StepErrorClass::Cancelled,
-                            RunStatus::Running
-                            | RunStatus::Succeeded
-                            | RunStatus::Failed
-                            | RunStatus::TimedOut => StepErrorClass::Fatal,
-                        });
-                        let message = format!(
-                            "step \"{parent_step}\" failed: child run {} {}: {}",
-                            run.run_id,
-                            status.as_str(),
-                            run.error.clone().unwrap_or_default()
-                        );
-                        emit(
-                            tx,
-                            parent_id,
-                            RunEventKind::StepFailed,
-                            json!({
-                                "step_key": parent_step, "attempt": 0, "class": class.as_str(),
-                                "message": message, "attempts_left": 0,
-                            }),
-                            now,
-                        )?;
-                        match graph.on_error_of(parent_step).unwrap_or_default() {
-                            OnError::FailRun => {
-                                fail_run(tx, parent_id, &message, class, cfg, now)?;
-                            }
-                            OnError::Continue => {
-                                rows += advance_run(tx, &parent, &graph, cfg, now)?;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    rows += child_ended(tx, &run, cfg, now)?;
     Ok(rows)
-}
-
-/// The parent step's span a child's root span nests under.
-fn parent_step_span(tx: &Connection, run: &Run) -> Result<Option<String>> {
-    let Some(parent_id) = &run.parent_run_id else {
-        return Ok(None);
-    };
-    let parent = load_run(tx, parent_id)?;
-    let span = match &parent.cursor.at {
-        Construct::Subworkflow { step, span_id, .. }
-            if Some(step) == run.parent_step_key.as_ref() =>
-        {
-            Some(span_id.clone())
-        }
-        Construct::Subworkflow { .. }
-        | Construct::Task { .. }
-        | Construct::Agent { .. }
-        | Construct::Sleep { .. }
-        | Construct::SleepUntil { .. }
-        | Construct::WaitEvent { .. }
-        | Construct::Parallel { .. }
-        | Construct::Foreach { .. }
-        | Construct::Loop { .. }
-        | Construct::End { .. } => None,
-    };
-    Ok(span.or(Some(parent.root_span_id)))
 }
 
 /// Move a run past its current cursor.
@@ -1664,7 +1512,7 @@ fn advance_run(
     tx: &Connection,
     run: &Run,
     graph: &Graph,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<usize> {
     let run = load_run(tx, &run.run_id)?;
@@ -1683,12 +1531,7 @@ fn advance_run(
 
 /// Cancel one run and every run under it, top down, so a child's finish
 /// finds its parent already terminal.
-fn cancel_tree(
-    tx: &Connection,
-    run_id: &str,
-    cfg: &RunConfig,
-    now: OffsetDateTime,
-) -> Result<usize> {
+fn cancel_tree(tx: &Connection, run_id: &str, cfg: &Walk, now: OffsetDateTime) -> Result<usize> {
     let run = load_run(tx, run_id)?;
     if run.status.is_terminal() {
         return Ok(0);
@@ -1702,7 +1545,7 @@ fn cancel_tree(
     .map_err(be)?;
     let cursor = Cursor {
         index: run.cursor.index,
-        at: Construct::End { status: RunStatus::Cancelled },
+        at: Construct::end(RunStatus::Cancelled),
         skipped: false,
     };
     materialise(tx, run_id, cursor, Move::Advance, cfg, now)
@@ -1712,16 +1555,27 @@ fn cancel_tree(
 // The cursor
 // ---------------------------------------------------------------------------
 
-/// Whether every slot the cursor requires has a terminal latest attempt with
-/// no retry on the way, and there is at least one slot. A position with no
-/// slots is decided by `settles_on_arrival` instead.
+/// Whether everything the cursor waits for is over: each claim has a terminal
+/// latest attempt with no retry on the way, each child run has ended, each wait
+/// was answered or expired. A position that waits for nothing is decided by
+/// `settles_on_arrival` or by its timer instead.
 fn all_slots_settled(tx: &Connection, run: &Run, cursor: &Cursor) -> Result<bool> {
-    let reqs = cursor_requirements(run.deadline_at, cursor);
-    let slots: Vec<&Slot> = reqs.attempt_slots().collect();
+    let slots = cursor.at.slots();
     if slots.is_empty() {
         return Ok(false);
     }
+    let children = if slots.iter().any(|s| matches!(s.body, Body::Child(_))) {
+        child_statuses(tx, &run.run_id)?
+    } else {
+        HashMap::new()
+    };
     for slot in slots {
+        if let (Body::Child(child), false) = (&slot.body, slot.skipped) {
+            match children.get(&child.child_run_id) {
+                Some(status) if status.is_terminal() => continue,
+                Some(_) | None => return Ok(false),
+            }
+        }
         let Some(last) = attempts_of_step(tx, &run.run_id, &slot.step_key)?.pop() else {
             return Ok(false);
         };
@@ -1754,7 +1608,7 @@ fn materialise(
     run_id: &str,
     cursor: Cursor,
     mode: Move,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<usize> {
     let mut cursor = cursor;
@@ -1799,20 +1653,18 @@ fn materialise(
 
         let run = load_run(tx, run_id)?;
         let reqs = cursor_requirements(run.deadline_at, &cursor);
-        let applied = apply(tx, &run, &reqs, cfg, now)?;
-        rows += applied.rows;
+        cfg.filling.borrow_mut().push(run_id.to_string());
+        let applied = apply(tx, &run, &reqs, cfg, now);
+        cfg.filling.borrow_mut().pop();
+        rows += applied?;
         let run = load_run(tx, run_id)?;
         if run.status.is_terminal() {
             return Ok(rows);
         }
-        // Either an event was already on the shelf, so the wait is over inside
-        // this same commit and the run never enters `waiting` at all, or the
-        // position is one nothing will ever move because it asked for no work,
-        // or every slot it asked for is already over.
-        if !applied.delivered
-            && !settles_on_arrival(&cursor)
-            && !all_slots_settled(tx, &run, &cursor)?
-        {
+        // Either the position is one nothing will ever move because it asked
+        // for no work, or everything it asked for is already over: an event was
+        // on the shelf, a child ended where it started, every guard was false.
+        if !settles_on_arrival(&cursor) && !all_slots_settled(tx, &run, &cursor)? {
             return Ok(rows);
         }
         let graph = load_graph(tx, &run)?;
@@ -1871,7 +1723,7 @@ fn held_run(tx: &Connection, project: &str, key: Option<&str>) -> Result<Option<
 ///
 /// A start that is refused, for a definition that is not there or an input the
 /// schema does not take, is refused before anything is written.
-fn start_in(tx: &Connection, req: &StartRun, cfg: &RunConfig, now: OffsetDateTime) -> Result<Run> {
+fn start_in(tx: &Connection, req: &StartRun, cfg: &Walk, now: OffsetDateTime) -> Result<Run> {
     match held_run(tx, &req.project, req.idempotency_key.as_deref())? {
         Some(run) => Ok(run),
         None => begin(tx, req, None, cfg, now),
@@ -1895,7 +1747,7 @@ fn begin(
     tx: &Connection,
     req: &StartRun,
     lineage: Option<Lineage>,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<Run> {
     let version = resolve_version(tx, &req.project, &req.definition_id, req.definition_version)?;
@@ -1917,11 +1769,7 @@ fn begin(
         definition_id: req.definition_id.clone(),
         definition_version: version,
         status: RunStatus::Running,
-        cursor: Cursor {
-            index: 0,
-            at: Construct::End { status: RunStatus::Succeeded },
-            skipped: false,
-        },
+        cursor: Cursor { index: 0, at: Construct::end(RunStatus::Succeeded), skipped: false },
         input: req.input.clone(),
         output: None,
         error: None,
@@ -2131,7 +1979,7 @@ fn owner_of_record(tx: &Connection, lease_id: &str) -> Result<(Attempt, Run)> {
             ),
         ));
     }
-    if a.status.is_terminal() {
+    if a.status.is_terminal() || a.status == AttemptStatus::Suspended {
         let reason = if a.ended_by_lease_id.as_deref() == Some(lease_id) {
             ConflictReason::AlreadyApplied
         } else {
@@ -2160,7 +2008,7 @@ fn restore(
     tx: &Connection,
     a: &Attempt,
     declare_started: bool,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<LeaseAck> {
     let started_at = if declare_started { Some(a.started_at.unwrap_or(now)) } else { a.started_at };
@@ -2208,7 +2056,7 @@ fn clear_step_timers(tx: &Connection, run_id: &str, step_key: &str) -> Result<()
 fn advance_if_settled(
     tx: &Connection,
     run_id: &str,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<()> {
     let run = load_run(tx, run_id)?;
@@ -2229,7 +2077,7 @@ fn fail_run(
     run_id: &str,
     message: &str,
     class: StepErrorClass,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<()> {
     let run = load_run(tx, run_id)?;
@@ -2241,11 +2089,8 @@ fn fail_run(
         params![message, class.as_str(), run_id],
     )
     .map_err(be)?;
-    let cursor = Cursor {
-        index: run.cursor.index,
-        at: Construct::End { status: RunStatus::Failed },
-        skipped: false,
-    };
+    let cursor =
+        Cursor { index: run.cursor.index, at: Construct::end(RunStatus::Failed), skipped: false };
     materialise(tx, run_id, cursor, Move::Advance, cfg, now)?;
     Ok(())
 }
@@ -2308,7 +2153,7 @@ fn trip_repeat_breaker(
     tx: &Connection,
     run: &Run,
     a: &Attempt,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<bool> {
     if cfg.max_step_repeats == 0 {
@@ -2340,7 +2185,7 @@ fn record_failure(
     error: &StepError,
     ended_by_lease_id: Option<&str>,
     disposition: Disposition,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<u32> {
     let graph = load_graph(tx, run)?;
@@ -2442,7 +2287,7 @@ fn record_failure(
         },
         Disposition::RequeueFree => {
             if !repeating()? {
-                requeue(tx, run, &graph, &a.step_key, a.attempt + 1, now)?;
+                requeue(tx, run, &graph, &a.step_key, a.attempt + 1, a.resume.as_ref(), now)?;
             }
         }
         Disposition::FailRun => {
@@ -2478,7 +2323,7 @@ fn runnable_in_tree(tx: &Connection, root_run_id: &str) -> Result<bool> {
 ///
 /// The match is exhaustive with no catch-all. An eighth `TimerKind` stops this
 /// file compiling until somebody says what fires.
-fn fire(tx: &Connection, t: &Timer, cfg: &RunConfig, now: OffsetDateTime) -> Result<()> {
+fn fire(tx: &Connection, t: &Timer, cfg: &Walk, now: OffsetDateTime) -> Result<()> {
     let created_at: Option<i64> = tx
         .query_row(
             "SELECT created_at FROM timers WHERE run_id = ?1 AND step_key = ?2 AND kind = ?3",
@@ -2603,7 +2448,7 @@ fn fire(tx: &Connection, t: &Timer, cfg: &RunConfig, now: OffsetDateTime) -> Res
             .map_err(be)?;
             let cursor = Cursor {
                 index: run.cursor.index,
-                at: Construct::End { status: RunStatus::TimedOut },
+                at: Construct::end(RunStatus::TimedOut),
                 skipped: false,
             };
             materialise(tx, &t.run_id, cursor, Move::Advance, cfg, now)?;
@@ -2634,48 +2479,8 @@ fn fire(tx: &Connection, t: &Timer, cfg: &RunConfig, now: OffsetDateTime) -> Res
         TimerKind::WaitTimeout => {
             // Still present means the wait expired. Absent means an event
             // already landed, so the deleted row was a no-op.
-            if load_wait(tx, &t.run_id, &t.step_key)?.is_some() {
-                settle_wait(
-                    tx,
-                    &run,
-                    &t.step_key,
-                    AttemptStatus::TimedOut,
-                    None,
-                    Some("wait expired"),
-                    None,
-                    now,
-                )?;
-                let on_timeout = match &run.cursor.at {
-                    Construct::WaitEvent { step, on_timeout, .. } if *step == t.step_key => {
-                        *on_timeout
-                    }
-                    Construct::WaitEvent { .. }
-                    | Construct::Task { .. }
-                    | Construct::Agent { .. }
-                    | Construct::Sleep { .. }
-                    | Construct::SleepUntil { .. }
-                    | Construct::Parallel { .. }
-                    | Construct::Foreach { .. }
-                    | Construct::Loop { .. }
-                    | Construct::Subworkflow { .. }
-                    | Construct::End { .. } => WaitTimeout::Continue,
-                };
-                match on_timeout {
-                    WaitTimeout::Fail => {
-                        fail_run(
-                            tx,
-                            &t.run_id,
-                            &format!("step \"{}\" timed out waiting for its event", t.step_key),
-                            StepErrorClass::Fatal,
-                            cfg,
-                            now,
-                        )?;
-                    }
-                    WaitTimeout::Continue => {
-                        let graph = load_graph(tx, &run)?;
-                        advance_run(tx, &run, &graph, cfg, now)?;
-                    }
-                }
+            if let Some(wait) = load_wait(tx, &t.run_id, &t.step_key)? {
+                waits::expire(tx, &run, &wait, cfg, now)?;
             }
         }
         TimerKind::Retry => {
@@ -2690,7 +2495,15 @@ fn fire(tx: &Connection, t: &Timer, cfg: &RunConfig, now: OffsetDateTime) -> Res
                 .any(|s| s.step_key == t.step_key);
             if at_this_step {
                 let graph = load_graph(tx, &run)?;
-                requeue(tx, &run, &graph, &t.step_key, last.attempt + 1, now)?;
+                requeue(
+                    tx,
+                    &run,
+                    &graph,
+                    &t.step_key,
+                    last.attempt + 1,
+                    last.resume.as_ref(),
+                    now,
+                )?;
             }
         }
     }
@@ -2706,7 +2519,7 @@ fn fire(tx: &Connection, t: &Timer, cfg: &RunConfig, now: OffsetDateTime) -> Res
 fn store_definition(
     tx: &Connection,
     def: &DefinitionDocument,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<(u32, bool)> {
     let graph = Graph::parse(&def.body)?;
@@ -2791,7 +2604,8 @@ fn awaiting_retry(tx: &Connection, run: &Run, graph: &Graph, step_key: &str) -> 
             | AttemptStatus::Started
             | AttemptStatus::Orphaned
             | AttemptStatus::Succeeded
-            | AttemptStatus::Skipped,
+            | AttemptStatus::Skipped
+            | AttemptStatus::Suspended,
             _,
         ) => false,
     })
@@ -2872,12 +2686,7 @@ fn delete_tree(tx: &Connection, root: &str) -> Result<(usize, usize)> {
 
 /// Re-derive what one stalled run's cursor requires, and answer whether
 /// anything was written and how many rows.
-fn repair(
-    tx: &Connection,
-    run_id: &str,
-    cfg: &RunConfig,
-    now: OffsetDateTime,
-) -> Result<(bool, usize)> {
+fn repair(tx: &Connection, run_id: &str, cfg: &Walk, now: OffsetDateTime) -> Result<(bool, usize)> {
     let run = load_run(tx, run_id)?;
     // The materialiser's own function, against the cursor the
     // run already has. There is no second list of rows here.
@@ -2896,7 +2705,7 @@ fn repair(
         )?;
         for a in live {
             let reqs = attempt_requirements(&a.step_key, a.status, a.lease_until, a.reclaim_until);
-            rows += apply(tx, &run, &reqs, cfg, now)?.rows;
+            rows += apply(tx, &run, &reqs, cfg, now)?;
         }
         // And the retry a lost timer would have written.
         let graph = load_graph(tx, &run)?;
@@ -2970,7 +2779,7 @@ impl<B: Backend> RunStore for Engine<B> {
         let cfg = self.config;
         self.with_write(move |conn| {
             let tx = conn.transaction().map_err(be)?;
-            let out = store_definition(&tx, &def, &cfg, OffsetDateTime::now_utc())?;
+            let out = store_definition(&tx, &def, &Walk::new(cfg), OffsetDateTime::now_utc())?;
             tx.commit().map_err(be)?;
             Ok(out)
         })
@@ -3019,7 +2828,7 @@ impl<B: Backend> RunStore for Engine<B> {
         let cfg = self.config;
         self.with_write_waking(Wake::Workers, move |conn| {
             let tx = conn.transaction().map_err(be)?;
-            let run = start_in(&tx, &req, &cfg, now)?;
+            let run = start_in(&tx, &req, &Walk::new(cfg), now)?;
             tx.commit().map_err(be)?;
             Ok(run)
         })
@@ -3029,7 +2838,7 @@ impl<B: Backend> RunStore for Engine<B> {
     async fn rerun(&self, req: Rerun, now: OffsetDateTime) -> Result<Run> {
         let cfg = self.config;
         self.with_write_waking(Wake::Workers, move |conn| {
-            in_tx(conn, |tx| rerun::rerun(tx, &req, &cfg, now))
+            in_tx(conn, |tx| rerun::rerun(tx, &req, &Walk::new(cfg), now))
         })
         .await
     }
@@ -3097,7 +2906,7 @@ impl<B: Backend> RunStore for Engine<B> {
                                 &candidate.run_id,
                                 "run exceeded max_steps",
                                 StepErrorClass::Fatal,
-                                &cfg,
+                                &Walk::new(cfg),
                                 now,
                             )?;
                             refused = true;
@@ -3109,7 +2918,7 @@ impl<B: Backend> RunStore for Engine<B> {
                                 &candidate.run_id,
                                 "run exceeded max_cost_usd",
                                 StepErrorClass::Fatal,
-                                &cfg,
+                                &Walk::new(cfg),
                                 now,
                             )?;
                             refused = true;
@@ -3188,7 +2997,7 @@ impl<B: Backend> RunStore for Engine<B> {
                         Some(lease_until),
                         None,
                     );
-                    apply(&tx, &run, &reqs, &cfg, now)?;
+                    apply(&tx, &run, &reqs, &Walk::new(cfg), now)?;
                     emit(
                         &tx,
                         &run_id,
@@ -3222,6 +3031,7 @@ impl<B: Backend> RunStore for Engine<B> {
                         trace_id: run.trace_id.clone(),
                         span_id: a.span_id.clone(),
                         parent_span_id: run.root_span_id.clone(),
+                        resume: a.resume.clone(),
                     });
                 }
                 tx.commit().map_err(be)?;
@@ -3250,7 +3060,7 @@ impl<B: Backend> RunStore for Engine<B> {
             let tx = conn.transaction().map_err(be)?;
             let (a, run) = owner_of_record(&tx, &lease_id)?;
             let first = a.started_at.is_none();
-            let ack = restore(&tx, &a, true, &cfg, now)?;
+            let ack = restore(&tx, &a, true, &Walk::new(cfg), now)?;
             if first {
                 emit(
                     &tx,
@@ -3276,7 +3086,7 @@ impl<B: Backend> RunStore for Engine<B> {
         self.with_write_waking(Wake::Nobody, move |conn| {
             let tx = conn.transaction().map_err(be)?;
             let (a, _run) = owner_of_record(&tx, &lease_id)?;
-            let ack = restore(&tx, &a, false, &cfg, now)?;
+            let ack = restore(&tx, &a, false, &Walk::new(cfg), now)?;
             tx.commit().map_err(be)?;
             Ok(ack)
         })
@@ -3308,11 +3118,18 @@ impl<B: Backend> RunStore for Engine<B> {
             if completion.state.as_ref().is_some_and(|s| !s.is_object()) {
                 return Err(Error::Invalid("state must be a JSON object".into()));
             }
+            let status = match &completion.then {
+                Then::Next | Then::EndRun => AttemptStatus::Succeeded,
+                Then::Suspend(suspension) => {
+                    check_suspension(suspension)?;
+                    AttemptStatus::Suspended
+                }
+            };
             let cost = completion.cost_usd.unwrap_or(0.0);
             tx.execute(
                 "UPDATE step_attempts
-                    SET status = 'succeeded', output = ?1, usage = ?2, cost_usd = ?3,
-                        ended_at = ?4, ended_by_lease_id = ?5, budget_spent = 1,
+                    SET status = ?10, output = ?1, usage = ?2, cost_usd = ?3,
+                        ended_at = ?4, ended_by_lease_id = ?5, budget_spent = ?11,
                         state_patch = ?9
                   WHERE run_id = ?6 AND step_key = ?7 AND attempt = ?8",
                 params![
@@ -3324,7 +3141,10 @@ impl<B: Backend> RunStore for Engine<B> {
                     a.run_id,
                     a.step_key,
                     a.attempt,
-                    json(&completion.state)
+                    json(&completion.state),
+                    status.as_str(),
+                    // A suspension is not a try that failed.
+                    i64::from(status == AttemptStatus::Succeeded)
                 ],
             )
             .map_err(be)?;
@@ -3356,15 +3176,8 @@ impl<B: Backend> RunStore for Engine<B> {
                 )
                 .map_err(be)?;
             }
-            emit(
-                &tx,
-                &run.run_id,
-                RunEventKind::StepFinished,
-                json!({ "step_key": a.step_key, "attempt": a.attempt }),
-                now,
-            )?;
             let ended = Attempt {
-                status: AttemptStatus::Succeeded,
+                status,
                 output: completion.output.clone(),
                 usage: completion.usage.clone(),
                 cost_usd: completion.cost_usd,
@@ -3372,7 +3185,31 @@ impl<B: Backend> RunStore for Engine<B> {
                 ..a.clone()
             };
             close_step_span(&tx, &run, &ended, now)?;
-            advance_if_settled(&tx, &a.run_id, &cfg, now)?;
+            let walk = Walk::new(cfg);
+            if let Then::Suspend(suspension) = &completion.then {
+                suspend(&tx, &run, &ended, suspension, now)?;
+            } else {
+                emit(
+                    &tx,
+                    &run.run_id,
+                    RunEventKind::StepFinished,
+                    json!({ "step_key": a.step_key, "attempt": a.attempt }),
+                    now,
+                )?;
+                if completion.then == Then::EndRun {
+                    let cursor = Cursor {
+                        index: run.cursor.index,
+                        at: Construct::End {
+                            status: RunStatus::Succeeded,
+                            by: Some(a.step_key.clone()),
+                        },
+                        skipped: false,
+                    };
+                    materialise(&tx, &a.run_id, cursor, Move::Advance, &walk, now)?;
+                } else {
+                    advance_if_settled(&tx, &a.run_id, &walk, now)?;
+                }
+            }
             let after = load_run(&tx, &a.run_id)?;
             let next_runnable = runnable_in_tree(&tx, &after.root_run_id)?;
             tx.commit().map_err(be)?;
@@ -3411,7 +3248,7 @@ impl<B: Backend> RunStore for Engine<B> {
                 &error,
                 Some(&lease_id),
                 Disposition::Policy { retry_after_ms: error.retry_after_ms },
-                &cfg,
+                &Walk::new(cfg),
                 now,
             )?;
             let after = load_run(&tx, &a.run_id)?;
@@ -3427,7 +3264,7 @@ impl<B: Backend> RunStore for Engine<B> {
         let cfg = self.config;
         self.with_write_waking(Wake::Workers, move |conn| {
             let tx = conn.transaction().map_err(be)?;
-            cancel_tree(&tx, &run_id, &cfg, now)?;
+            cancel_tree(&tx, &run_id, &Walk::new(cfg), now)?;
             let run = load_run(&tx, &run_id)?;
             tx.commit().map_err(be)?;
             Ok(run)
@@ -3475,7 +3312,7 @@ impl<B: Backend> RunStore for Engine<B> {
                 for t in due {
                     // One transaction per deadline. A run whose graph has gone
                     // missing should cost its own timer, not the whole tick.
-                    match in_tx(conn, |tx| fire(tx, &t, &cfg, now)) {
+                    match in_tx(conn, |tx| fire(tx, &t, &Walk::new(cfg), now)) {
                         Ok(()) => {
                             report.fired += 1;
                         }
@@ -3550,7 +3387,8 @@ impl<B: Backend> RunStore for Engine<B> {
 
                 let mut report = ReconcileReport::default();
                 for run_id in stalled {
-                    let (repaired, rows) = in_tx(conn, |tx| repair(tx, &run_id, &cfg, now))?;
+                    let (repaired, rows) =
+                        in_tx(conn, |tx| repair(tx, &run_id, &Walk::new(cfg), now))?;
                     if repaired {
                         report.runs_repaired += 1;
                         report.rows_repaired += rows;
@@ -3592,7 +3430,7 @@ impl<B: Backend> RunStore for Engine<B> {
         let cfg = self.config;
         self.with_write_waking(Wake::Workers, move |conn| {
             let tx = conn.transaction().map_err(be)?;
-            let outcome = route_event(&tx, &event, Target::Key, &cfg, now)?;
+            let outcome = route_event(&tx, &event, Target::Key, &Walk::new(cfg), now)?;
             tx.commit().map_err(be)?;
             Ok(outcome)
         })
@@ -3603,7 +3441,7 @@ impl<B: Backend> RunStore for Engine<B> {
         let cfg = self.config;
         self.with_write_waking(Wake::Workers, move |conn| {
             let tx = conn.transaction().map_err(be)?;
-            let outcome = waits::signal(&tx, &signal, &cfg, now)?;
+            let outcome = waits::signal(&tx, &signal, &Walk::new(cfg), now)?;
             tx.commit().map_err(be)?;
             Ok(outcome)
         })

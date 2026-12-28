@@ -42,35 +42,25 @@ for (const h of headings) {
 
 <Doc
   title="Data model"
-  description="Every entity, field and enumerated value mcpd stores, generated from spec/mcpd.spec.json so it cannot drift from the running server."
-  lede="Every entity, field and enumerated value the daemon stores. Generated from the same specification the server, the OpenAPI document and all six SDKs are built from."
+  description="Every entity, field and enumerated value mcpd stores, generated from spec/mcpd.spec.json."
+  lede="Every entity, field and enumerated value the daemon stores."
   og="docs"
 >
   <div class="not-prose well max-w-[68ch] px-4 py-3.5">
     <p class="legend text-ink-3">Generated file</p>
     <p class="mt-1.5 max-w-[62ch] text-[0.875rem] leading-relaxed text-ink-2">
-      Everything below this page's introduction is produced by
-      <span class="data text-ink">tools/codegen</span> from
-      <span class="data text-ink">spec/mcpd.spec.json</span>. Do not edit it by
-      hand. Change the spec, run <span class="data text-ink">make gen</span>, and
-      the server, the SDKs and this page all move together.
-      <span class="data text-ink">make check</span> fails the build when any of them drift apart.
+      This page comes from <span class="data text-ink">spec/mcpd.spec.json</span>, like
+      the server, the SDKs and the OpenAPI document. To change it, edit the spec and run
+      <span class="data text-ink">make gen</span>.
     </p>
   </div>
 
+  <h2>Reading the entries</h2>
   <p>
-    A hand-written reference describes the code as it was on the day somebody
-    typed it out. This one is emitted from the specification the server's Rust
-    types are compiled from, so a field can only appear here if it exists in the
-    build you are running.
-  </p>
-
-  <h2>How to read it</h2>
-  <p>
-    There are {spec.counts.enums} enumerations and {spec.counts.types + spec.counts.entities}
-    object shapes. The enumerations come first: closed sets of values, such as the
-    {spec.counts.spanKinds} kinds a span can be, or the four values a span's status can
-    take. Everything after them is an object.
+    There are {spec.counts.enums} enumerations and {spec.counts.types +
+    spec.counts.entities} object shapes. The enumerations come first: closed sets of
+    values, such as the {spec.counts.spanKinds} kinds a span can be, or the four values
+    a span's status can take.
   </p>
   <ul>
     <li>
@@ -83,27 +73,20 @@ for (const h of headings) {
     </li>
     <li>
       A field's type links to the type it names. A field marked
-      <strong>required</strong> must be present; everything else may be omitted,
-      and an omitted field is absent rather than empty.
+      <strong>required</strong> must be present. Everything else may be omitted.
     </li>
   </ul>
 
-  <h2>Why one model, not six</h2>
+  <h2>How the signals connect</h2>
   <p>
-    Spans, logs, metrics, scores, feedback and aspect notes are stored
-    separately, but every one of them carries the trace identifier of the run it
-    belongs to, and most of them the span identifier of the step as well. That is
-    the reason they are one model. Without those identifiers you have six
-    separate stores: a log line nothing ties to the run that emitted it, a cost
-    figure that leads back to no prompt, a low score with nothing to read
-    underneath it, a sentence about a run you cannot open. Correlation is what
-    makes the rest of this page worth having.
+    Spans, logs, metrics, scores, feedback and aspect notes are stored separately. Every
+    one carries the trace identifier of the run it belongs to, and most of them the span
+    identifier of the step as well.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <h2>Index</h2>
-  <p>The document is long. This is a jump table into it.</p>
 
   <nav class="not-prose reference-index panel my-6 overflow-hidden" aria-label="Data model contents">
     {

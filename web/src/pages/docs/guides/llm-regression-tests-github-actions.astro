@@ -108,10 +108,10 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
   related={['collect-user-feedback', 'slack-alerts', 'read-traces-in-claude-code']}
 >
   <p>
-    When you finish, a pull request that makes your agent's answers worse turns
-    its check red, with a table of what moved. You need an mcpd daemon that GitHub's
-    runners can reach, a key for it, a set of test questions with the answers you
-    expect, and the mcpd SDK in the language of your agent.
+    A pull request that makes your agent's answers worse fails its check, with a table
+    of what moved. You need an mcpd daemon that GitHub's runners can reach, a key for
+    it, a set of test questions with the answers you expect, and the mcpd SDK in the
+    language of your agent.
   </p>
 
   <h2>Build a dataset</h2>
@@ -123,9 +123,8 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
   </p>
   <CodeSwitcher class="not-prose my-6" title="create the dataset" samples={[{ lang: 'curl', label: 'cURL', shiki: 'bash', code: dataset }]} />
   <p>
-    Use at least 20 cases. mcpd calls a change a regression only when each side
-    has 20 or more scored runs; below that, the comparison is reported but never
-    fails.
+    Use at least 20 cases. mcpd calls a change a regression only when each side has 20
+    or more scored runs. Below that, the comparison is reported but never fails.
   </p>
 
   <h2>Write the experiment script</h2>
@@ -144,10 +143,9 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
     ]}
   />
   <p>
-    <code>exact_match</code> and <code>similarity</code> are two of mcpd's 23
-    built-in scorers. They are deterministic and call no model, so a test run costs
-    only your agent's own model calls. Pick the ones that fit your answers from the
-    list on <a href="/docs/testing" class="link">Regression testing</a>.
+    <code>exact_match</code> and <code>similarity</code> are built-in scorers. They are
+    deterministic and call no model, so a test run costs only your agent's own model
+    calls. <a href="/docs/testing" class="link">Regression testing</a> lists the others.
   </p>
 
   <h2>Store the keys and a baseline</h2>
@@ -199,9 +197,8 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
     </tbody>
   </table>
   <p>
-    "Worse" follows each scorer's direction, so a rise in a lower-is-better scorer
-    is the regression. A mean that moved inside its own noise is reported but does
-    not fail the job.
+    "Worse" follows each scorer's direction, so a rise in a lower-is-better scorer is
+    the regression.
   </p>
 
   <h2>Troubleshooting</h2>

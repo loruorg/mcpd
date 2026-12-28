@@ -6,79 +6,68 @@ import SignalFlow from '@/components/SignalFlow.astro'
 
 <Doc
   title="Concepts"
-  description="The vocabulary mcpd uses: traces and spans, span kinds, root and event spans, the six signals, correlation, and the model hierarchy from generation down to chunk."
-  lede="A handful of words carry the whole data model. The rest of the documentation assumes you know them, so this page defines each one and says what it is for."
+  description="The terms mcpd uses: traces and spans, span kinds, root and event spans, the model hierarchy, the six signals, correlation and links."
+  lede="The terms the rest of the documentation uses, starting with spans and traces."
   og="docs"
 >
-  <h2>Span</h2>
+  <h2>Spans</h2>
   <p>
     A span is one unit of work. It has a name, a kind, a start time, usually an
     end time, and a status. It can carry what went in, what came out, how many
     tokens it used, what it cost, and an error if it failed.
   </p>
   <p>
-    Keep the name low-cardinality. <code>search_docs</code> is a name;
-    <code>search_docs(query=hello)</code> is a name and a value glued together,
-    and it makes grouping by name useless the moment you have two runs.
+    Use a name that stays the same between runs, so you can group by it.
+    <code>search_docs</code> works. <code>search_docs(query=hello)</code> does not: put
+    the value in the input.
   </p>
 
-  <h2>Trace</h2>
+  <h2>Traces</h2>
   <p>
-    A trace is every span from one run, joined by a 128-bit trace id. Inside the
-    trace, <code>parent_span_id</code> gives the tree its shape: a tool call made
-    inside a model step is a child of that step, so the nesting on screen is the
-    nesting that actually happened.
+    A trace is every span from one run, joined by a 128-bit trace id.
+    <code>parent_span_id</code> gives the tree its shape: a tool call made inside a
+    model step is a child of that step.
   </p>
   <p>
-    Ids are OpenTelemetry-shaped, 32 lowercase hex characters for a trace and 16
-    for a span. That is not decoration. It is what lets a trace that started in
-    your web tier and ended in your agent stay one trace across both, and what
-    lets mcpd sit beside whatever else already reads your telemetry.
+    Ids are OpenTelemetry-shaped, 32 lowercase hex characters for a trace and 16 for a
+    span, so a trace that starts in your web tier and ends in your agent stays one
+    trace.
   </p>
   <p>
-    A span whose parent came from a foreign tracing system carries it in
-    <code>external_parent_span_id</code> instead. mcpd keeps that value for
-    correlation but never builds its tree from it, because a parent id that
-    names a span mcpd never received would hang the whole subtree under nothing.
+    A span whose parent came from another tracing system carries it in
+    <code>external_parent_span_id</code>. mcpd keeps that value for correlation and does
+    not use it to build the tree.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    mcpd also stores a projection of each trace: the span count, the error
-    count, total tokens, total cost, how many model calls and how many tool
-    calls. That row is recomputed from the spans on every write rather than
-    incremented, because spans arrive out of order, get retried and get updated
-    in place. A counter drifts under all three, and a span count that is visibly
-    wrong in the list makes a reader distrust every other number on the page.
+    mcpd also stores a summary row for each trace: the span count, the error count,
+    total tokens, total cost, how many model calls and how many tool calls. It
+    recomputes the row from the spans on every write, so late, retried and updated spans
+    are counted correctly.
   </p>
 
   <h2>Root spans and event spans</h2>
   <p>
-    A root span is one with no parent inside the trace. It is normally an
-    <code>agent_run</code> or a <code>workflow_run</code>, and it is where the
-    trace gets its name, its tags and its correlation. Tags are only meaningful
-    on a root, where they label the whole run.
+    A root span has no parent inside the trace. It is normally an <code>agent_run</code>
+    or a <code>workflow_run</code>, and the trace takes its name, tags and correlation
+    from it. Set tags on the root, where they label the whole run.
   </p>
   <p>
-    An event span is a point in time rather than a duration, so it has no end
-    and no duration. A streamed chunk is the usual case. The distinction is
-    stored rather than inferred from a missing end time, because "this never
-    had an end" and "this has not finished yet" are different facts and only
-    one of them is a problem.
+    An event span is a point in time, such as a streamed chunk, with no end and no
+    duration. mcpd stores that fact, so it can tell an event from a span that has not
+    finished.
   </p>
   <p>
-    A trace is complete once its root has ended and no span is still open. Until
-    then it is still listed, with the best name available, rather than hidden
-    until it finishes. The run that never finished is often the one you came to
-    look at.
+    A trace is complete once its root has ended and no span is still open. Until then it
+    is listed with the best name available, so you can open a run that never finished.
   </p>
 
   <h2>Span kind</h2>
   <p>
-    The kind says what an operation <em>is</em>. It decides how the span is drawn,
-    which attributes mean anything on it, and whether cost accounting looks at
-    it. mcpd defines 33 kinds, in families:
+    The kind says what an operation <em>is</em>. It decides how the span is drawn, which
+    attributes apply to it, and whether it can have a cost. The kinds come in families:
   </p>
   <div class="scroll-x">
     <table>
@@ -146,20 +135,15 @@ import SignalFlow from '@/components/SignalFlow.astro'
   </table>
   </div>
   <p>
-    Four kinds bill tokens: <code>model_generation</code>,
-    <code>model_step</code>, <code>model_inference</code> and
-    <code>rag_embedding</code>. Those are the spans cost accounting reads.
-    <code>generic</code> is always valid and never inferred, so a span of an
-    unrecognised kind is labelled <code>generic</code> rather than guessed at.
-    <a href="/docs/reference/data-model" class="link">The data model</a> lists
-    every kind with what it means.
+    Four kinds bill tokens: <code>model_generation</code>, <code>model_step</code>,
+    <code>model_inference</code> and <code>rag_embedding</code>. A span of an
+    unrecognised kind is labelled <code>generic</code>. <a
+    href="/docs/reference/data-model" class="link">The data model</a> lists every kind
+    with what it means.
   </p>
 
-  <h2>The model hierarchy</h2>
-  <p>
-    Four of those kinds nest inside each other, and the nesting is the most
-    useful thing in the model:
-  </p>
+  <h2>Model spans</h2>
+  <p>Four of those kinds nest inside each other:</p>
   <ul>
     <li>
       <code>model_generation</code> is one logical generation: everything from
@@ -178,61 +162,46 @@ import SignalFlow from '@/components/SignalFlow.astro'
     </li>
   </ul>
   <p>
-    The reason for four levels rather than one is that "the model call was slow"
-    is almost never true as stated. One call from your code is not one HTTP
-    round trip once tools are involved: it is a request, a tool, another
-    request, a guardrail, another request. Collapse that into a single span and
-    a run that spent six seconds in your own retry loop looks identical to one
-    that spent six seconds waiting on a provider. Separating inference from step
-    from generation is what makes the difference readable, and the first chunk
-    event is what gives you time to first token.
+    Use the levels to see where time goes. One model call from your code can be a
+    request, a tool, another request, a guardrail and another request. With separate
+    spans you can tell six seconds in your own retry loop from six seconds waiting on a
+    provider. The first chunk event gives you the time to first token.
   </p>
   <p>
-    Record token usage <strong>once</strong>, on the span that made the provider
-    call. The trace projection sums input and output tokens across every span in
-    the trace, so the same counts attached to a generation and again to each of
-    its steps will double the token total and double the cost on screen. The
-    hierarchy is for timing; the tokens belong to whichever level actually spoke
-    to the provider.
+    Record token usage <strong>once</strong>, on the span that made the provider call.
+    mcpd sums the tokens of every span in the trace, so the same counts on a generation
+    and again on its steps double the total and the cost.
   </p>
 
   <h2>The six signals</h2>
   <p>
-    Spans are one of six things mcpd stores. Logs are the lines a run emitted.
-    Metrics are numeric observations, as counters, gauges or histograms. Scores
-    are a machine's evaluation of a span or a trace. Feedback is a person's. An
-    aspect note is one sentence about a run, written after it finished. A model
-    writes most of them. The daemon writes the <code>outcome</code> notes, from
-    the run's status and other facts it already holds.
+    Spans are one of six things mcpd stores. Logs are the lines a run emitted. Metrics
+    are numeric observations, as counters, gauges or histograms. Scores are a machine's
+    evaluation of a span or a trace, and feedback is a person's. An aspect note is one
+    sentence about a run, written after it finished. A model writes most of them. The
+    daemon writes the <code>outcome</code> notes, from the run's status and other facts
+    it already holds.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <p>
-    All six carry the trace id they belong to, most of them the span id as well,
-    and all six pass through the same redaction pipeline before anything is
-    written. A secret leaks out of a log line exactly as well as out of a
-    prompt.
+    All six carry the trace id they belong to, most of them the span id as well, and all
+    six are redacted before anything is written.
   </p>
   <p>
-    A score always declares its scale: the value, and the minimum and maximum it
-    sits between. Every SDK requires both at the call site, because a bare 0.7
-    with no scale attached cannot be compared with anything, including the same
-    scorer's output last week.
+    A score declares its scale: the value, and the minimum and maximum it sits between.
+    Every SDK requires both, because a bare 0.7 cannot be compared with anything.
   </p>
   <p>
-    Feedback is kept in a separate place from scores, and never averaged with
-    them. It comes in five shapes: <code>thumbs</code>, <code>rating</code>,
-    <code>correction</code>, <code>tag</code> and <code>comment</code>. A
-    correction is the most valuable of the five, because it is the only signal
-    that carries the right answer.
+    Feedback is stored separately from scores and never averaged with them. Its kinds
+    are <code>thumbs</code>, <code>rating</code>, <code>correction</code>,
+    <code>tag</code>, <code>comment</code> and <code>annotation</code>. A correction
+    carries the right answer.
   </p>
 
   <h2>Correlation</h2>
-  <p>
-    Correlation is the context a signal belongs to. It is the difference between
-    a pile of runs and a set you can slice.
-  </p>
+  <p>Correlation fields say what a signal belongs to. Use them to filter and group runs.</p>
   <div class="scroll-x">
     <table>
     <thead>
@@ -255,15 +224,12 @@ import SignalFlow from '@/components/SignalFlow.astro'
   </table>
   </div>
   <p>
-    <code>project</code> is the only required field. When a sender does not name
-    one, the daemon files the signal under its <code>--project</code> default, so
-    nothing is ever stored with nowhere to belong.
+    <code>project</code> is the only required field. When a sender does not name one,
+    the daemon uses its <code>--project</code> default.
   </p>
   <p>
-    Set <code>session_id</code> even when it looks redundant. One agent run is a
-    trace, but a complaint is almost always about a conversation, and without a
-    session id there is nothing that turns eleven separate traces back into the
-    exchange the person actually had.
+    Set <code>session_id</code> on every run of a conversation. A complaint is usually
+    about a conversation, and without the session id you cannot find its other runs.
   </p>
   <p>
     The trace list filters on <code>environment</code>,
@@ -275,15 +241,10 @@ import SignalFlow from '@/components/SignalFlow.astro'
 
   <h2>Links</h2>
   <p>
-    A span has one parent and any number of links. A link points at another span
-    or another trace and says why: <code>follows_from</code>,
-    <code>retry_of</code>, <code>replay_of</code>, or whatever you name it.
-  </p>
-  <p>
-    Links exist because parentage cannot express fan-in. A batch job caused by
-    twenty requests has twenty links and one parent. Forcing that into the tree
-    would either invent nineteen duplicate subtrees or throw nineteen of the
-    causes away.
+    A span has one parent and any number of links. A link points at another span or
+    another trace and says why: <code>follows_from</code>, <code>retry_of</code>,
+    <code>replay_of</code>, or whatever you name it. For example, a batch job caused by
+    twenty requests has one parent and twenty links.
   </p>
 
   <h2>Next</h2>

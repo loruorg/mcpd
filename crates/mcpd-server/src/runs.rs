@@ -29,8 +29,8 @@ use axum::Json;
 use futures::StreamExt;
 use mcpd_core as wire;
 use mcpd_runs::{
-    Attempt, Definition, DefinitionDocument, Lease, Rerun, RunFilter, RunStore, StartRun,
-    StepCompletion, StepError, Timer,
+    Attempt, Definition, DefinitionDocument, Lease, Rerun, Resume, RunFilter, RunStore, StartRun,
+    StepCompletion, StepError, Suspension, Then, Timer,
 };
 use serde::Deserialize;
 use std::str::FromStr;
@@ -300,6 +300,7 @@ fn to_attempt(a: Attempt) -> ApiResult<wire::StepAttempt> {
         ended_at: a.ended_at,
         created_at: a.created_at,
         copied_from: a.copied_from,
+        resume: a.resume.map(to_resume),
     })
 }
 
@@ -354,6 +355,7 @@ fn to_lease(l: Lease) -> ApiResult<wire::StepLease> {
         trace_id: l.trace_id,
         span_id: l.span_id,
         parent_span_id: l.parent_span_id,
+        resume: l.resume.map(to_resume),
     })
 }
 
@@ -1164,12 +1166,13 @@ pub async fn complete_step(
                 .to_owned(),
         });
     }
+    let then = what_follows(req.end_run.unwrap_or(false), req.wait)?;
     let cost_usd = req.usage.as_ref().and_then(|u| price(&state, u));
     let usage = req.usage.as_ref().map(|u| serde_json::to_value(u).unwrap_or_default());
     let outcome = store
         .complete_step(
             &lease_id,
-            StepCompletion { output: req.output, state: req.state, usage, cost_usd },
+            StepCompletion { output: req.output, state: req.state, usage, cost_usd, then },
             OffsetDateTime::now_utc(),
         )
         .await
@@ -1180,6 +1183,39 @@ pub async fn complete_step(
         next: if outcome.next_runnable { "claim" } else { "idle" }.to_owned(),
         attempts_left: None,
     }))
+}
+
+/// What a completion asks for beyond the step's own end.
+fn what_follows(end_run: bool, wait: Option<wire::StepWait>) -> ApiResult<Then> {
+    let Some(wait) = wait else {
+        return Ok(if end_run { Then::EndRun } else { Then::Next });
+    };
+    if end_run {
+        return Err(ApiError::BadParam {
+            field: "wait".to_owned(),
+            message: "a step ends the run or waits for an answer, not both".to_owned(),
+        });
+    }
+    let on_timeout = wait.on_timeout.unwrap_or(wire::WaitTimeout::Fail);
+    Ok(Then::Suspend(Suspension {
+        event: wait.event,
+        key: wait.key,
+        timeout_ms: i64::try_from(wait.timeout_ms).unwrap_or(i64::MAX),
+        message: wait.message,
+        payload_schema: wait.payload_schema,
+        accept_parked: wait.accept_parked.unwrap_or(true),
+        on_timeout: mcpd_runs::WaitTimeout::parse(on_timeout.as_str())
+            .unwrap_or(mcpd_runs::WaitTimeout::Fail),
+    }))
+}
+
+fn to_resume(r: Resume) -> wire::StepResume {
+    wire::StepResume {
+        payload: r.payload,
+        event_id: r.event_id,
+        timed_out: r.timed_out,
+        output: r.output,
+    }
 }
 
 /// `POST /v1/api/steps/{lease_id}/fail`: fail a step.

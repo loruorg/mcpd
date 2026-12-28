@@ -76,15 +76,13 @@ curl -s --get http://localhost:4317/v1/api/analytics/summary \\
 
 <Guide
   slug="trace-chat-conversations"
-  lede="A chat is many requests. Record each turn as its own run and give every turn of one conversation the same session id. mcpd then lists, measures and filters the conversation as one thing."
+  lede="Record each turn of a chat as its own run and give every turn of one conversation the same session id. You can then list, filter and cost the whole conversation in mcpd."
   related={['log-openai-api-calls', 'llm-cost-per-user', 'collect-user-feedback']}
 >
   <p>
-    When you finish, you can open every turn of one conversation in order, see
-    what the whole conversation cost, and find the conversations where something
-    failed. You need an agent that already sends runs to mcpd, through an
-    <a href="/docs/integrating" class="link">mcpd SDK</a> or
-    <a href="/docs/opentelemetry" class="link">OpenTelemetry</a>.
+    You need an agent that already sends runs to mcpd, through an <a
+    href="/docs/integrating" class="link">mcpd SDK</a> or <a href="/docs/opentelemetry"
+    class="link">OpenTelemetry</a>.
   </p>
 
   <h2>Choose the ids</h2>
@@ -151,17 +149,16 @@ curl -s --get http://localhost:4317/v1/api/analytics/summary \\
     ]}
   />
   <p>
-    The match is exact, and it composes with every other filter on the list:
-    add <code>status=error</code> to see only the turns that failed, or
-    <code>q</code> to search the text of this conversation alone.
-    <a href="/docs/searching" class="link">Finding a run</a> lists them all.
+    The match is exact, and it combines with every other filter on the list: add
+    <code>status=error</code> to see only the turns that failed, or <code>q</code> to
+    search the text of this conversation. <a href="/docs/searching" class="link">Finding
+    a run</a> lists them all.
   </p>
   <RunViews class="not-prose my-8" />
   <p>
-    The <strong>Conversation</strong> screen shows a run as the messages that
-    were said rather than as spans. Runs that carry a <code>thread_id</code> are grouped on the
-    <strong>Threads</strong> screen, where the previous and next controls walk the
-    thread turn by turn.
+    The <strong>Conversation</strong> screen shows a run as messages. Runs that carry a
+    <code>thread_id</code> are grouped on the <strong>Threads</strong> screen, where the
+    previous and next controls walk the thread turn by turn.
   </p>
 
   <h2>Measure every conversation</h2>

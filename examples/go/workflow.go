@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -62,10 +63,44 @@ func workflowExample() {
 		Output(map[string]any{"sent": "${steps.send.output.sent}"})
 	// #endregion workflow
 
+	// #region suspend
+	// A body that finds out only while it runs that a person has to decide. The
+	// answer runs it again from the first line, so it reads the answer first.
+	refunds := mcpd.NewWorkflow("refund").
+		Step("refund", func(ctx context.Context, step *mcpd.StepContext) (any, error) {
+			var input struct {
+				Order  string
+				Amount float64
+			}
+			if err := step.Input(&input); err != nil {
+				return nil, err
+			}
+			if input.Amount <= 100 {
+				return map[string]any{"refunded": true}, nil
+			}
+			if step.Resume() == nil {
+				return nil, step.Suspend(mcpd.Suspension{
+					Message: fmt.Sprintf("Refund %.2f for %s?", input.Amount, input.Order),
+					Timeout: 24 * time.Hour,
+					PayloadSchema: map[string]any{"type": "object", "required": []string{"approved"},
+						"properties": map[string]any{"approved": map[string]any{"type": "boolean"}}},
+				})
+			}
+			var answer struct{ Approved bool }
+			if err := json.Unmarshal(step.Resume().Payload, &answer); err != nil {
+				return nil, err
+			}
+			if !answer.Approved {
+				step.EndRun() // the run ends here, succeeded, with this output
+			}
+			return map[string]any{"refunded": answer.Approved}, nil
+		})
+	// #endregion suspend
+
 	// #region worker
 	// Serve step bodies for as long as this process lives: register, long-poll
 	// for leases, heartbeat while a body runs, answer every 409 by its reason.
-	worker := mcpd.NewWorker(m, mcpd.WorkerConcurrency(8)).Register(support)
+	worker := mcpd.NewWorker(m, mcpd.WorkerConcurrency(8)).Register(support, refunds)
 	go func() { _ = worker.Serve(ctx) }()
 	// #endregion worker
 

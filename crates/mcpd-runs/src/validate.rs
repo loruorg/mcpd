@@ -10,6 +10,7 @@
 
 use crate::graph::{Graph, Node, PRIORITY};
 use crate::predicate::Predicate;
+use crate::store::Suspension;
 use crate::template;
 use crate::{Error, Result, MAX_DURATION_MS};
 use serde_json::Value;
@@ -239,9 +240,10 @@ fn check_node(
             }
             for (i, branch) in branches.iter().enumerate() {
                 let branch_at = format!("{at}.branches[{i}]");
-                if branch.claimable().is_none() {
+                if !(may_be_a_body(branch) || matches!(branch, Node::WaitEvent { .. })) {
                     return Err(invalid(format!(
-                        "{branch_at}.kind: a parallel branch must be a task or an agent, got {}",
+                        "{branch_at}.kind: a parallel branch is a task, an agent, a subworkflow \
+                         or a wait_event, got {}",
                         branch.kind_name()
                     )));
                 }
@@ -272,9 +274,9 @@ fn check_node(
             if *max_items == 0 {
                 return Err(invalid(format!("{at}.max_items: must be at least 1")));
             }
-            if body.claimable().is_none() {
+            if !may_be_a_body(body) {
                 return Err(invalid(format!(
-                    "{at}.body.kind: a foreach body must be a task or an agent, got {}",
+                    "{at}.body.kind: a foreach body is a task, an agent or a subworkflow, got {}",
                     body.kind_name()
                 )));
             }
@@ -297,9 +299,9 @@ fn check_node(
             if let Some(until) = until {
                 check_predicate(until, &format!("{at}.until"), RootScope::LoopBody)?;
             }
-            if body.claimable().is_none() {
+            if !may_be_a_body(body) {
                 return Err(invalid(format!(
-                    "{at}.body.kind: a loop body must be a task or an agent, got {}",
+                    "{at}.body.kind: a loop body is a task, an agent or a subworkflow, got {}",
                     body.kind_name()
                 )));
             }
@@ -412,6 +414,25 @@ pub fn validate(graph: &Graph, definition_id: &str, materialise_budget: usize) -
         }
     }
     Ok(())
+}
+
+/// Whether a node can be the body of a fan-out: one step, or a child run.
+fn may_be_a_body(node: &Node) -> bool {
+    node.claimable().is_some() || matches!(node, Node::Subworkflow { .. })
+}
+
+/// What a body may ask to wait for. Section 7.9.
+pub(crate) fn check_suspension(s: &Suspension) -> Result<()> {
+    for (field, value) in [("event", &s.event), ("key", &s.key), ("message", &s.message)] {
+        if value.as_ref().is_some_and(String::is_empty) {
+            return Err(invalid(format!("wait.{field}: must not be empty")));
+        }
+    }
+    if s.timeout_ms <= 0 {
+        return Err(invalid("wait.timeout_ms: must be positive".into()));
+    }
+    check_upper("wait.timeout_ms", s.timeout_ms)?;
+    s.payload_schema.as_ref().map_or(Ok(()), |schema| check_schema(schema, "wait.payload_schema"))
 }
 
 /// Whether a position is over the moment it is reached, as far as the

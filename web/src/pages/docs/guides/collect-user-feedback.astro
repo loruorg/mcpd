@@ -102,11 +102,9 @@ curl -s "http://localhost:4317/v1/api/traces?project=support&has_feedback=true" 
   related={['trace-chat-conversations', 'llm-regression-tests-github-actions', 'read-traces-in-claude-code']}
 >
   <p>
-    When you finish, every vote in your product is a feedback record in mcpd,
-    attached to the run it judges, and you have a query that lists the runs people
-    voted down. You need runs in mcpd from your chat or answer endpoint, sent with
-    an <a href="/docs/integrating" class="link">mcpd SDK</a>, and a backend that
-    serves your front end.
+    You need runs in mcpd from your chat or answer endpoint, sent with an <a
+    href="/docs/integrating" class="link">mcpd SDK</a>, and a backend that serves your
+    front end.
   </p>
 
   <h2>Return the trace id with each answer</h2>
@@ -125,17 +123,16 @@ curl -s "http://localhost:4317/v1/api/traces?project=support&has_feedback=true" 
 
   <h2>Add the buttons</h2>
   <p>
-    The buttons post the vote to your own backend, never to mcpd. A key in a
-    browser is a public key, and mcpd answers no cross-origin browser request
-    unless it runs with <code>--cors-origin</code>.
+    Post the vote to your own backend, not to mcpd. A key in a browser is public, and
+    mcpd answers no cross-origin browser request unless it runs with
+    <code>--cors-origin</code>.
   </p>
   <CodeSwitcher class="not-prose my-6" title="the buttons" samples={[{ lang: 'typescript', label: 'HTML', shiki: 'html', code: buttons }]} />
 
   <h2>Record the vote from your backend</h2>
   <p>
-    Your backend checks the vote and records it with the SDK. The SDK sends it in
-    its next batch, through the same door as your spans, with the ingest key it
-    already has.
+    Your backend checks the vote and records it with the SDK, which sends it with your
+    spans and the ingest key it already has.
   </p>
   <CodeSwitcher
     class="not-prose my-6"

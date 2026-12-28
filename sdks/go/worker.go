@@ -87,6 +87,7 @@ type StepContext struct {
 
 	client *Client
 	mu     sync.Mutex
+	endRun bool
 	state  map[string]any
 	usage  *StepUsage
 	// acc is what the spans under this step reported when they ended.
@@ -128,6 +129,83 @@ func decodeRaw(raw json.RawMessage, v any, what string) error {
 		}
 	}
 	return nil
+}
+
+// Resume is the answer, when an earlier attempt of this step suspended, and nil
+// otherwise.
+func (s *StepContext) Resume() *StepResume { return s.Lease.Resume }
+
+// Suspension is what a body waits for.
+type Suspension struct {
+	// Timeout is how long to wait.
+	Timeout time.Duration
+	// Message is what is being asked, for whoever answers.
+	Message string
+	// PayloadSchema is the JSON Schema an answer has to satisfy.
+	PayloadSchema any
+	// Keep is what this attempt keeps for the next one, read back as Resume().Output.
+	Keep any
+	// Event and Key let an event find the step. Empty, only an answer addressed to the run does.
+	Event string
+	Key   string
+	// IgnoreParked leaves out an event that arrived before.
+	IgnoreParked bool
+	// OnTimeout is what the deadline does: fail the step, the default, or run it again with
+	// Resume().TimedOut set.
+	OnTimeout WaitTimeout
+}
+
+// suspended is the error Suspend returns and the worker reads.
+type suspended struct{ on Suspension }
+
+func (s *suspended) Error() string {
+	return "mcpd: the step waits for an answer; return this error from the body"
+}
+
+// Suspend stops the step until somebody answers. Return its error from the
+// body: the attempt ends, no worker is held, and the answer runs the body from
+// its first line again with Resume set, so read that first.
+//
+//	if step.Resume() == nil {
+//		return nil, step.Suspend(mcpd.Suspension{Message: "Refund 240?", Timeout: 24 * time.Hour})
+//	}
+func (s *StepContext) Suspend(on Suspension) error { return &suspended{on} }
+
+func (s *suspended) wire() (*StepWait, json.RawMessage, error) {
+	keep, err := rawJSON(s.on.Keep)
+	if err != nil {
+		return nil, nil, err
+	}
+	schema, err := rawJSON(s.on.PayloadSchema)
+	if err != nil {
+		return nil, nil, err
+	}
+	wait := &StepWait{TimeoutMs: uint64(ms(s.on.Timeout)), PayloadSchema: schema}
+	for _, f := range []struct {
+		value string
+		to    **string
+	}{{s.on.Message, &wait.Message}, {s.on.Event, &wait.Event}, {s.on.Key, &wait.Key}} {
+		if f.value != "" {
+			value := f.value
+			*f.to = &value
+		}
+	}
+	if s.on.IgnoreParked {
+		no := false
+		wait.AcceptParked = &no
+	}
+	if s.on.OnTimeout != "" {
+		wait.OnTimeout = &s.on.OnTimeout
+	}
+	return wait, keep, nil
+}
+
+// EndRun ends the run when this body returns, succeeded, with what it returns
+// as the run's output.
+func (s *StepContext) EndRun() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.endRun = true
 }
 
 // SetState merges keys into the run's state when the step completes.
@@ -295,7 +373,7 @@ func (s *StepContext) collected() (json.RawMessage, *StepUsage, error) {
 
 // StepOutcome is how a body finished, handed to the WorkerOnStepEnd hook.
 type StepOutcome struct {
-	// Status is StepOutcomeCompleted or StepOutcomeFailed.
+	// Status is StepOutcomeCompleted, StepOutcomeSuspended or StepOutcomeFailed.
 	Status string
 	// Class is the error class when the body failed.
 	Class StepErrorClass
@@ -303,9 +381,11 @@ type StepOutcome struct {
 	Message string
 }
 
-// The two ways a body finishes.
+// The ways a body finishes.
 const (
 	StepOutcomeCompleted = "completed"
+	// StepOutcomeSuspended is a body that waits for an answer.
+	StepOutcomeSuspended = "suspended"
 	StepOutcomeFailed    = "failed"
 )
 
@@ -808,11 +888,18 @@ func (w *Worker) serve(ctx context.Context, lease StepLease) {
 		})
 		w.ended(step, StepOutcome{Status: StepOutcomeFailed, Class: failure.Class, Message: failure.Message})
 	}
-	if err != nil {
+	var asked *suspended
+	if err != nil && !errors.As(err, &asked) {
 		fail(toFailure(err))
 		return
 	}
-	raw, encodeErr := rawJSON(output)
+	var result StepResult
+	var encodeErr error
+	if asked != nil {
+		result.Wait, result.Output, encodeErr = asked.wire()
+	} else {
+		result.Output, encodeErr = rawJSON(output)
+	}
 	if encodeErr != nil {
 		fail(StepError{Class: StepErrorClassFatal, Message: encodeErr.Error()})
 		return
@@ -822,10 +909,18 @@ func (w *Worker) serve(ctx context.Context, lease StepLease) {
 		fail(StepError{Class: StepErrorClassFatal, Message: "the step's state could not be encoded: " + stateErr.Error()})
 		return
 	}
+	result.State, result.Usage = state, usage
+	if asked == nil && step.endRun {
+		result.EndRun = &step.endRun
+	}
 	w.report(lease, func() error {
-		_, err := c.CompleteStep(ctx, lease.LeaseID, StepResult{Output: raw, State: state, Usage: usage})
+		_, err := c.CompleteStep(ctx, lease.LeaseID, result)
 		return err
 	})
+	if asked != nil {
+		w.ended(step, StepOutcome{Status: StepOutcomeSuspended})
+		return
+	}
 	w.ended(step, StepOutcome{Status: StepOutcomeCompleted})
 }
 

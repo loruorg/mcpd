@@ -838,7 +838,7 @@ sleep(id, ms)                   held by the daemon
 sleep_until(id, at_template)    held by the daemon
 wait_for(id, event, key_template, timeout_ms, on_timeout?, accept_parked?,
          message?, payload_schema?)
-parallel(id, branches)          one claimable step per branch
+parallel(id, branches)          a step, a child run or a wait per branch
 foreach(id, over, max_items, concurrency?, body)
 loop(id, max_iterations, until?, body)
 subworkflow(id, definition, version?, input?)
@@ -878,6 +878,11 @@ A `Worker(client, options)` takes `worker_id`, `concurrency`, `project`,
 3. Per lease: `started` before the body, always; a heartbeat every
    `heartbeat_ms` while the body runs; then `complete` with the output, the
    merged state patch and the usage, or `fail` with the error's class.
+   A body that suspends is reported with `complete` too: `wait` holds what it
+   asked for, `output` what it keeps, and the state and usage it had collected
+   go with it. It counts as neither completed nor failed, and `on_step_end`
+   hears `suspended`. A body that asked to end the run completes with
+   `end_run: true`, which is left out otherwise.
 4. A lease for a definition, version or step key the worker does not hold is
    failed with class `unservable` and the body never runs.
 5. A lease that carries `deadline_ms` starts a local deadline at `started`.
@@ -958,6 +963,14 @@ the step `invalid_input` with the message
 own exception: the value was rendered by the daemon from a template, so a
 shape the body did not expect is a template mistake.
 
+The context carries `resume`, the answer to an earlier attempt's question or
+nothing, and offers `suspend` and `end_run`. `suspend` takes a timeout and,
+optionally, a message, a payload schema, a value to keep, an event with its
+key, whether a parked event counts, and what the deadline does. It stops the
+body the way the language stops one: it throws in TypeScript, Python, Kotlin
+(`suspendStep`) and Elixir, past the body's own broad catch where the language
+has a way to say so, and in Go and Rust it gives the error the body returns.
+
 ### 7.4 The run API
 
 `runs.start`, `runs.get`, `runs.list`, `runs.cancel`, `runs.rerun`, `runs.events`,
@@ -1006,6 +1019,8 @@ error. `start_and_wait` is the two in one call.
 - A decoder that refuses the input: the step fails `invalid_input`.
 - `wait`: the output once the run ends, the typed failure for a run that did
   not succeed, the timeout while it is still going, and `start_and_wait`.
+- A body that suspends: the `complete` it posts, the outcome the hook hears, and
+  the counters. One that is resumed: the answer it reads. One that ends the run.
 - `rerun`: the body with every option and with none, and the steps of a
   `would_repeat`.
 - Usage accumulation: a body that sets usage on two spans under the context

@@ -786,7 +786,7 @@ async fn seed_run(
         let cost_usd = usage.as_ref().map(|_| 0.0016);
         runs.complete_step(
             &lease.lease_id,
-            StepCompletion { output: Some(output), state: None, usage, cost_usd },
+            StepCompletion { output: Some(output), usage, cost_usd, ..Default::default() },
             clock,
         )
         .await?;

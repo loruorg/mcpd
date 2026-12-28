@@ -659,8 +659,9 @@ enum class RunStatus(val wire: String) {
 }
 
 /**
- * Where one attempt at one step is. Four states are live and four are terminal,
- * and the daemon never shows a live attempt on an ended run.
+ * Where one attempt at one step is. Four states are live, four say how the step
+ * ended, and `suspended` is between the two. The daemon never shows a live attempt
+ * on an ended run.
  */
 @Serializable
 enum class AttemptStatus(val wire: String) {
@@ -688,6 +689,11 @@ enum class AttemptStatus(val wire: String) {
     @SerialName("timed_out") TIMED_OUT("timed_out"),
     /** Never ran, because the step's `when` guard was false. */
     @SerialName("skipped") SKIPPED("skipped"),
+    /**
+     * Its body asked to wait. The attempt is over, holds no worker, and an answer
+     * writes the next one.
+     */
+    @SerialName("suspended") SUSPENDED("suspended"),
     ;
 
     override fun toString(): String = wire
@@ -752,18 +758,18 @@ enum class ConstructKind(val wire: String) {
     /** A suspension addressed by an event name and a key rendered per run. */
     @SerialName("wait_event") WAIT_EVENT("wait_event"),
     /**
-     * A fixed fan-out over named branches, each branch one claimable step. Done when
-     * every branch has ended.
+     * A fixed fan-out over named branches, each branch one step, a child run or a
+     * wait. Done when every branch has ended.
      */
     @SerialName("parallel") PARALLEL("parallel"),
     /**
-     * A fan-out over the items of an array, each item one claimable step, with at most
-     * `concurrency` of them offerable at once.
+     * A fan-out over the items of an array, each item one step or one child run, with
+     * at most `concurrency` of them offerable or going at once.
      */
     @SerialName("foreach") FOREACH("foreach"),
     /**
-     * A bounded loop whose body is one claimable step per iteration, ended by `until`
-     * or by `max_iterations`.
+     * A bounded loop whose body is one step or one child run per iteration, ended by
+     * `until` or by `max_iterations`.
      */
     @SerialName("loop") LOOP("loop"),
     /**
@@ -887,15 +893,15 @@ enum class RunEventKind(val wire: String) {
     /** A `when` guard was false. Payload: `step_key`. */
     @SerialName("step_skipped") STEP_SKIPPED("step_skipped"),
     /**
-     * The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
-     * `message` when the definition has one.
+     * The run reached a wait, or a body asked for one. Payload: `step_key`, `event`,
+     * `key`, `expires_at`, and `message` when there is one.
      */
     @SerialName("run_waiting") RUN_WAITING("run_waiting"),
     /** An event resumed a waiting run. Payload: `step_key`, `event_id`. */
     @SerialName("run_resumed") RUN_RESUMED("run_resumed"),
     /**
-     * The run reached a terminal status. Payload: `status`, and `error` when there is
-     * one.
+     * The run reached a terminal status. Payload: `status`, `error` when there is one,
+     * and `ended_by`, the step key, when a body ended the run.
      */
     @SerialName("run_ended") RUN_ENDED("run_ended"),
     ;
@@ -1060,15 +1066,15 @@ enum class Backoff(val wire: String) {
     }
 }
 
-/**
- * What a `wait_event` node does when its deadline passes with no event. Default
- * `fail`.
- */
+/** What a wait does when its deadline passes with no event. Default `fail`. */
 @Serializable
 enum class WaitTimeout(val wire: String) {
     /** The node fails. Its `on_error` decides what the run does next. */
     @SerialName("fail") FAIL("fail"),
-    /** The wait ends and the run moves on to the next node. */
+    /**
+     * The wait ends and the run moves on to the next node. A step that suspended runs
+     * again, with `timed_out` set.
+     */
     @SerialName("continue") CONTINUE("continue"),
     ;
 
@@ -3415,7 +3421,8 @@ data class RunCursor(
     @SerialName("construct") val construct: ConstructKind,
     /**
      * The step this position belongs to, when the construct has one. A fan-out names
-     * its parent step; the branch and item keys are on the attempts.
+     * its parent step; the branch and item keys are on the attempts. At `end` it is
+     * the step whose body ended the run, when one did.
      */
     @SerialName("step_key") val stepKey: String? = null
 ) {
@@ -4000,7 +4007,12 @@ data class StepLease(
      */
     @SerialName("input") val input: JsonElement? = null,
     /** The run's state object as it stands. */
-    @SerialName("state") val state: JsonElement? = null
+    @SerialName("state") val state: JsonElement? = null,
+    /**
+     * The answer, when an earlier attempt of this step suspended. The body runs from
+     * its first line again and reads it.
+     */
+    @SerialName("resume") val resume: StepResume? = null
 ) {
 }
 
@@ -4056,7 +4068,62 @@ data class StepResult(
     /** An object to merge shallowly into the run's state. */
     @SerialName("state") val state: JsonElement? = null,
     /** Token usage to price and charge. */
-    @SerialName("usage") val usage: StepUsage? = null
+    @SerialName("usage") val usage: StepUsage? = null,
+    /**
+     * End the run here, succeeded, with this `output` as the run's. Whatever is still
+     * going is ended. In a child run it ends the child and the parent goes on. Not
+     * together with `wait`.
+     */
+    @SerialName("end_run") val endRun: Boolean? = null,
+    /**
+     * Suspend the step until somebody answers. The attempt ends as `suspended`,
+     * `output` is what it keeps, and the answer offers the step again with `resume` on
+     * the lease. Not together with `end_run`.
+     */
+    @SerialName("wait") val wait: StepWait? = null
+) {
+}
+
+/**
+ * What a suspended step waits for. It is an open wait like that of a `wait_event`:
+ * listed, answered, checked and expired in the same way.
+ */
+@Serializable
+data class StepWait(
+    /** How long to wait, in milliseconds. */
+    @SerialName("timeout_ms") val timeoutMs: Long,
+    /** What is being asked, for whoever answers. */
+    @SerialName("message") val message: String? = null,
+    /** The JSON Schema an answer has to satisfy. */
+    @SerialName("payload_schema") val payloadSchema: JsonElement? = null,
+    /** The event name. Absent means `resume`. */
+    @SerialName("event") val event: String? = null,
+    /**
+     * The key an event is routed by. Absent means `<run_id>:<step_key>`, which an
+     * answer addressed to the run does not need to know.
+     */
+    @SerialName("key") val key: String? = null,
+    /** Whether an event that arrived before counts. Absent means true. */
+    @SerialName("accept_parked") val acceptParked: Boolean? = null,
+    /**
+     * What the deadline does. `fail`, the default, fails the step. `continue` runs it
+     * again with `timed_out` set.
+     */
+    @SerialName("on_timeout") val onTimeout: WaitTimeout? = null
+) {
+}
+
+/** The answer to what an earlier attempt of the step asked. */
+@Serializable
+data class StepResume(
+    /** Whether the deadline passed with no answer. */
+    @SerialName("timed_out") val timedOut: Boolean,
+    /** What the event carried. */
+    @SerialName("payload") val payload: JsonElement? = null,
+    /** The event. Absent when the deadline passed. */
+    @SerialName("event_id") val eventId: String? = null,
+    /** What the suspended attempt kept. */
+    @SerialName("output") val output: JsonElement? = null
 ) {
 }
 
@@ -7861,7 +7928,9 @@ data class StepAttempt(
      * The run this row was copied from, when its run was started again from a later
      * step. The body did not run here.
      */
-    @SerialName("copied_from") val copiedFrom: String? = null
+    @SerialName("copied_from") val copiedFrom: String? = null,
+    /** The answer it went on with, when the attempt before it suspended. */
+    @SerialName("resume") val resume: StepResume? = null
 ) {
     companion object {
         /** The storage table this entity lives in. */

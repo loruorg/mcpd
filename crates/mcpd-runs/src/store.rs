@@ -14,7 +14,7 @@
 use crate::cause::StepCause;
 use crate::model::{
     Attempt, Definition, DefinitionKind, Delivery, InboundEvent, Lease, OutboxRow, Run, RunEvent,
-    RunId, RunStatus, StepErrorClass, Timer, Wait,
+    RunId, RunStatus, StepErrorClass, Timer, Wait, WaitTimeout,
 };
 use crate::schedule::ScheduleStore;
 use crate::{Error, Result};
@@ -208,6 +208,39 @@ pub struct StepCompletion {
     /// What the server priced that usage at. The store charges it; it does
     /// not hold a price book.
     pub cost_usd: Option<f64>,
+    /// What happens after it.
+    pub then: Then,
+}
+
+/// What follows a `complete`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Then {
+    /// The step has succeeded and the walk goes on.
+    #[default]
+    Next,
+    /// The run ends here, succeeded, with the step's output. Section 7.10.
+    EndRun,
+    /// The step waits for an answer and then runs again. Section 7.9.
+    Suspend(Suspension),
+}
+
+/// What a suspended step waits for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suspension {
+    /// The event name, or none for `resume`.
+    pub event: Option<String>,
+    /// The key, or none for one that is this step's alone.
+    pub key: Option<String>,
+    /// How long to wait.
+    pub timeout_ms: i64,
+    /// What is being asked.
+    pub message: Option<String>,
+    /// What an answer has to satisfy.
+    pub payload_schema: Option<Value>,
+    /// Whether an event that arrived before counts.
+    pub accept_parked: bool,
+    /// What the deadline passing does.
+    pub on_timeout: WaitTimeout,
 }
 
 /// What a worker sends with `fail`. Section 7.6.

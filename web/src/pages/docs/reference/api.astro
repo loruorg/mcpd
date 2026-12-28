@@ -80,46 +80,36 @@ const sections = await Promise.all(
 
 <Doc
   title="HTTP API"
-  description="Every endpoint in spec/mcpd.spec.json: ingest, traces, spans, logs, metrics, evaluation, analytics and operations, with parameters, response types and required scope."
-  lede="The whole HTTP surface on one page. Generated from the specification the server routes are built from, so an endpoint documented here is an endpoint that exists."
+  description="Every mcpd HTTP endpoint: ingest, traces, spans, logs, metrics, evaluation, analytics, runs and operations, with parameters, response types and required scope."
+  lede="Every endpoint of the daemon, with its parameters, response and key scope."
   og="docs"
 >
   <div class="not-prose well max-w-[68ch] px-4 py-3.5">
     <p class="legend text-ink-3">Generated file</p>
     <p class="mt-1.5 max-w-[62ch] text-[0.875rem] leading-relaxed text-ink-2">
-      Every endpoint section on this page is produced by
-      <span class="data text-ink">tools/codegen</span> from
-      <span class="data text-ink">spec/mcpd.spec.json</span>. Do not edit it by
-      hand. Change the spec, run <span class="data text-ink">make gen</span>, and
-      the server, the SDKs, the OpenAPI document and this page all move together.
-      <span class="data text-ink">make check</span> fails the build when any of
-      them drift apart.
+      This page comes from <span class="data text-ink">spec/mcpd.spec.json</span>, like
+      the server, the SDKs and the OpenAPI document. To change it, edit the spec and run
+      <span class="data text-ink">make gen</span>.
     </p>
   </div>
 
   <p>
-    There are {spec.counts.endpoints} endpoints under specification
-    {spec.specVersion}. {capitalise(spell(ingestCount), code)} of
-    them accept signals, {spell(operationsCount)} answer a Kubernetes probe or a
-    Prometheus scrape, and the other {spell(restCount)} read back what was
-    stored, attach a judgement to it, or delete it. If you would rather generate
-    a client than read this, <span class="data">spec/openapi.json</span> is
-    emitted from the same file.
+    There are {spec.counts.endpoints} endpoints under specification {spec.specVersion}.
+    {capitalise(spell(ingestCount), code)} of them accept signals,
+    {spell(operationsCount)} answer a Kubernetes probe or a Prometheus scrape, and the
+    other {spell(restCount)} read back what was stored, attach a judgement to it, or
+    delete it. To generate a client, use <span class="data">spec/openapi.json</span>,
+    which comes from the same file.
   </p>
 
-  <h2>Before the endpoints</h2>
-  <p>
-    Four things are true of the API as a whole, so they are stated here once
-    rather than repeated under every endpoint below.
-  </p>
+  <h2>Using the API</h2>
 
   <h3>Address</h3>
   <p>
-    There is no hosted API and no base URL to look up. The API is served by your
-    own daemon on whatever address it listens on, which is
-    <span class="data">0.0.0.0:4317</span> unless you set
-    <span class="data">--listen</span>. The operator interface is served from the
-    same port, so the address in your browser is the address your client uses.
+    Your own daemon serves the API on the address it listens on, which is <span
+    class="data">0.0.0.0:4317</span> unless you set <span class="data">--listen</span>.
+    The interface is on the same port. The hosted API is at <span
+    class="data">https://api.mcpd.sh</span>.
   </p>
 
   <Command
@@ -130,72 +120,53 @@ const sections = await Promise.all(
 
   <h3>Keys and scope</h3>
   <p>
-    Present a key as <span class="data">Authorization: Bearer &lt;key&gt;</span>,
-    or as the <span class="data">x-mcpd-key</span> header if a proxy has taken
-    the first one. There are six scopes, and each endpoint below names the one
-    it takes. <span class="data">ingest</span> writes signals and reads nothing.
-    <span class="data">read</span> reads stored signals, which is where the
-    prompts are. <span class="data">write</span> changes stored data: scores,
-    feedback, datasets, experiments and acknowledgements.
-    <span class="data">execute</span> starts, cancels and signals runs.
-    <span class="data">worker</span> claims steps and reports what happened to
-    them. <span class="data">admin</span> deletes, and reads the audit log. Handing a
-    fleet of agents a key that can also read back every stored prompt is the
-    mistake the split exists to prevent.
+    Send a key as <span class="data">Authorization: Bearer &lt;key&gt;</span>, or as the
+    <span class="data">x-mcpd-key</span> header if a proxy uses the first one. There are
+    six scopes, and each endpoint below names the one it takes. <span
+    class="data">ingest</span> writes signals and reads nothing. <span
+    class="data">read</span> reads stored signals. <span class="data">write</span>
+    changes stored data: scores, feedback, datasets, experiments and acknowledgements.
+    <span class="data">execute</span> starts, cancels and signals runs. <span
+    class="data">worker</span> claims steps and reports what happened to them. <span
+    class="data">admin</span> deletes, and reads the audit log.
   </p>
   <p>
-    Configure them with <span class="data">--ingest-key</span>,
-    <span class="data">--read-key</span>, <span class="data">--write-key</span>,
-    <span class="data">--admin-key</span>,
-    <span class="data">--execute-key</span> and
-    <span class="data">--worker-key</span>. Four of them fall back: an unset
-    write list accepts the ingest keys, an unset admin list accepts the read
-    keys, and unset execute and worker lists accept the write keys, so a
-    deployment configured before the narrower scopes existed keeps the reach it
-    had. With no keys set at all, every scope is open: that is what
-    makes the first run take five minutes, and it is also why the daemon warns
-    at startup when it is listening on anything other than loopback with a
-    scope open. <a href="/docs/security" class="link">Security</a> has the
-    full table.
+    On your own daemon, configure them with <span class="data">--ingest-key</span>,
+    <span class="data">--read-key</span>, <span class="data">--write-key</span>, <span
+    class="data">--admin-key</span>, <span class="data">--execute-key</span> and <span
+    class="data">--worker-key</span>. Four of them fall back when unset: write accepts
+    the ingest keys, admin accepts the read keys, and execute and worker accept the
+    write keys. With no keys set at all, every scope is open, and the daemon warns at
+    startup when it listens on anything other than loopback. <a href="/docs/security"
+    class="link">Security</a> has the full table.
   </p>
 
-  <h3>Failures</h3>
+  <h3>Errors</h3>
   <p>
-    Every non-2xx response is JSON with the same three fields: a stable
-    <span class="data">error</span> code to branch on, a
-    <span class="data">message</span> written for whoever has to fix it, and
-    <span class="data">field</span> when one parameter is at fault. A response
-    that only says 500 costs the reader an hour, so nothing here returns one
-    without saying what happened.
+    A non-2xx response is JSON with a stable <span class="data">error</span> code to
+    branch on, a <span class="data">message</span> for whoever has to fix it, and <span
+    class="data">field</span> when one parameter is at fault. A body that cannot be
+    decoded is the exception: it gets a 4xx in plain text, as <a
+    href="/docs/integrating" class="link">Integrating</a> explains.
   </p>
 
   <h3>Paging</h3>
   <p>
-    Lists page by cursor, never by offset. A response carries
-    <span class="data">next_cursor</span> until the last page, and you pass it
-    back as <span class="data">cursor</span>. Offsets skip and repeat rows when
-    new traces arrive between two requests, which on an ingest path that is
-    always writing is most of the time. Cursors are opaque: read them, do not
-    build them.
+    A list response carries <span class="data">next_cursor</span> until the last page,
+    and you pass it back as <span class="data">cursor</span>. New traces that arrive
+    between two requests do not make you skip or repeat rows. Do not build or change a
+    cursor.
   </p>
 
-  <h2>What a write goes through</h2>
+  <h2>The ingest pipeline</h2>
   <p>
-    The four ingest endpoints differ only in what they decode. After that they
-    share one pipeline, and its order is the part worth knowing: redaction runs
-    before storage, not as a cleanup job afterwards. A value a rule matches is
-    never written down, so there is no window in which it existed on disk and no
-    job that has to find it again.
+    The four ingest endpoints decode different formats and then share one pipeline.
+    Redaction runs before storage, so a value a rule matches is never written to disk.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
-  <h2>The endpoints</h2>
-  <p>
-    Grouped as the specification groups them. A method takes its colour from
-    what the request does to your data: a read is nominal, a write asks for
-    attention, a delete destroys.
-  </p>
+  <h2>Endpoints</h2>
 
   {/* Two columns of the panel's own surface, divided by scribed rules rather
       than laid on a dark grid. Eleven groups on a `gap-px` grid left the

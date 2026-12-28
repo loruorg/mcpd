@@ -3,6 +3,8 @@
   "input": { "ticket": "Q-41" },
   "correlation": { "session_id": "sess-runs", "user_id": "user-41" },
   "event": { "name": "approved", "key": "Q-41", "payload": { "by": "ops" }, "event_id": "conformance-approval" },
+  "child_definition_id": "conformance_child",
+  "confirm": { "name": "confirmed", "payload": { "by": "ops" }, "event_id": "conformance-confirm" },
   "output": { "answer": "an answer to a question", "sent": true, "by": "ops" },
   "state": { "drafted": true },
   "model": { "name": "claude-sonnet-4", "provider": "anthropic", "input_tokens": 120, "output_tokens": 40 },
@@ -28,7 +30,21 @@
         "input": { "text": "${steps.draft.output}", "by": "${steps.approval.output.by}" },
         "effect": "at_most_once",
         "retry": { "max_attempts": 2, "backoff": "fixed", "initial_ms": 100 }
-      }
+      },
+      {
+        "kind": "parallel",
+        "id": "close",
+        "branches": [
+          { "kind": "subworkflow", "id": "archive", "definition": "conformance_child", "input": { "text": "${steps.draft.output}" } },
+          { "kind": "wait_event", "id": "filed", "event": "filed", "key": "${input.ticket}", "timeout_ms": 60000, "when": { "path": "input.file", "op": "exists" } }
+        ]
+      },
+      {
+        "kind": "task",
+        "id": "confirm",
+        "input": { "answer": "${steps.draft.output}", "sent": "${steps.send.output.sent}", "archived": "${steps.close.archive.output}" }
+      },
+      { "kind": "task", "id": "never" }
     ],
     "output": {
       "answer": "${steps.draft.output}",

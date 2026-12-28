@@ -102,23 +102,21 @@ const answerPy = `mcpd.events.publish("refund_reviewed", "T-1042",
 
 <Guide
   slug="human-approval-step"
-  lede="Some actions need a person to say yes first: a refund, an email to a customer, a change in production. A durable run in mcpd can stop before the action, wait days for the decision, and continue from the same step."
+  lede="Stop an agent before a refund, an email to a customer or a change in production, wait days for a person to decide, and continue from the same step."
   related={['slack-alerts', 'collect-user-feedback', 'read-traces-in-claude-code']}
 >
   <p>
-    When you finish, your agent drafts an action, the run waits for a reviewer
-    with no process kept alive, and the action runs only if the reviewer approves.
-    A rejection or a timeout skips it. You need a running mcpd daemon and the mcpd
-    SDK for <a href="/docs/sdks/typescript" class="link">TypeScript</a> or
-    <a href="/docs/sdks/python" class="link">Python</a>.
+    Your agent drafts an action, the run waits for a reviewer, and the action runs only
+    if the reviewer approves. A rejection or a timeout skips it. You need a running mcpd
+    daemon and the mcpd SDK for <a href="/docs/sdks/typescript"
+    class="link">TypeScript</a> or <a href="/docs/sdks/python" class="link">Python</a>.
   </p>
 
   <h2>Define the workflow with a wait</h2>
   <p>
-    A workflow is a definition that mcpd stores and walks. Three steps: the agent
-    drafts, a <code>wait_event</code> step holds the run for the review, and the
-    action runs under a guard. The event's payload becomes the wait step's output,
-    which is what the guard reads.
+    The workflow has three steps: the agent drafts, a <code>wait_event</code> step holds
+    the run for the review, and the action runs under a guard. The event's payload
+    becomes the wait step's output, which the guard reads.
   </p>
   <CodeSwitcher
     class="not-prose my-6"
@@ -140,18 +138,17 @@ const answerPy = `mcpd.events.publish("refund_reviewed", "T-1042",
     </tbody>
   </table>
   <p>
-    <code>effect: 'at_most_once'</code> is for a step with an effect outside the
-    run. If a worker loses the step after it started, the attempt fails rather
-    than runs again, so the refund is not paid twice.
-    <a href="/docs/workflows" class="link">Workflows</a> explains effects and
-    retries.
+    Use <code>effect: 'at_most_once'</code> for a step with an effect outside the run.
+    If a worker loses the step after it started, the attempt fails and does not run
+    again, so the refund is not paid twice. <a href="/docs/workflows"
+    class="link">Workflows</a> explains effects and retries.
   </p>
 
   <h2>Serve the steps with a worker</h2>
   <p>
-    The draft and the refund run in your process. A worker registers the
-    definition, claims those steps when they are due, and reports each result. The
-    wait itself is the daemon's: no worker is busy while it waits.
+    The draft and the refund run in your process. A worker registers the definition,
+    claims those steps when they are due, and reports each result. The daemon holds the
+    wait, so no worker is busy during it.
   </p>
   <CodeSwitcher
     class="not-prose my-6"

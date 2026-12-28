@@ -9,22 +9,14 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
 <Doc
   title="Integrating"
-  description="Three ways to use a running mcpd: the HTTP API on its own, one of the six SDKs, or as an MCP server an agent can call. What each one costs you and what it gives back."
-  lede="A daemon is running somewhere. Here are the three ways anything else reaches it, and how to choose between them."
+  description="Connect your code or an agent to a running mcpd: the HTTP API on its own, one of the six SDKs, or the MCP server."
+  lede="Send data to a running mcpd and read it back over the HTTP API, through an SDK, or from an AI agent over MCP."
   og="docs"
 >
-  <p>
-    mcpd has one door and three ways through it. Everything below talks to the
-    same HTTP surface: the SDKs are a convenience over it, and the MCP server is
-    a client of it.
-  </p>
+  <p>The SDKs and the MCP server both use the HTTP API, so every route reaches the same data.</p>
 
-  <h2>One port, five surfaces</h2>
-  <p>
-    A single process serves all of it on one port, 4317 by default. There is no
-    sidecar, no collector to run beside it and no static-file server for the
-    interface.
-  </p>
+  <h2>Paths and keys</h2>
+  <p>One process serves all of these on one port, 4317 by default.</p>
   <table>
     <thead>
       <tr><th>Path</th><th>What it is</th><th>Key</th></tr>
@@ -41,9 +33,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
         <td>Ingest</td>
       </tr>
       <tr>
-        <td><code>/v1/api/…</code></td>
-        <td>The query API. The interface and the SDKs both read through this and nothing else.</td>
-        <td>Read, write, admin, execute or worker, declared per endpoint</td>
+        <td><code>/v1/api/…</code></td> <td>The query API, which the interface and the SDKs read through.</td> <td>Read, write, admin, execute or worker, declared per endpoint</td>
       </tr>
       <tr>
         <td><code>/mcp</code></td>
@@ -58,9 +48,8 @@ import TerminalCast from '@/components/TerminalCast.astro'
     </tbody>
   </table>
   <p>
-    Two more paths, <code>/healthz</code> and <code>/readyz</code>, are
-    unauthenticated so a probe can reach them. Start there when you are working
-    out whether an endpoint is reachable at all:
+    <code>/healthz</code> and <code>/readyz</code> need no key. Use them to check
+    whether an endpoint is reachable:
   </p>
 
   <TerminalCast
@@ -78,26 +67,19 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
   <h2>The HTTP API, with no SDK</h2>
   <p>
-    If your language has an HTTP client, it can talk to mcpd. There is nothing
-    to register, no project to create up front and no handshake. Every SDK is a
-    convenience over the requests below, and choosing this route costs you
-    batching, retry and id generation, which you then do yourself.
+    Any language with an HTTP client can talk to mcpd. You do not have to create a
+    project first. Without an SDK, you do the batching, retries and id generation
+    yourself.
   </p>
 
   <h3>Writing a run</h3>
   <p>
     <code>POST /v1/ingest</code> takes one batch. A batch may carry spans, logs,
-    metrics, scores, feedback and aspect notes together, which is the reason the
-    native door exists alongside the OTLP one: the six signals share trace and
-    span ids, so sending them in one request keeps them correlated with no
-    second lookup.
+    metrics, scores, feedback and aspect notes together. They share trace and span ids,
+    so they stay correlated.
   </p>
 
-  <p>
-    Three shapes reach that endpoint, and the content type says which. Nothing
-    is worked out from the bytes, so adding a newline inside a string can never
-    change what a body means.
-  </p>
+  <p>The endpoint takes three shapes of body, and the content type says which.</p>
   <div class="scroll-x">
     <table>
       <thead>
@@ -120,11 +102,10 @@ import TerminalCast from '@/components/TerminalCast.astro'
     </table>
   </div>
   <p>
-    Each element is the batch it is: it is stored in its own transaction when it
-    carries an <code>ingest_key</code>, so a resent stream is recognised line by
-    line rather than as one lump, and elements with no key are stored together.
-    The whole request is refused, with nothing stored, if any line cannot be
-    read or if the request as a whole is over either bound. The reply is one
+    Each element that carries an <code>ingest_key</code> is stored in its own
+    transaction, so a resent stream is recognised line by line. Elements with no key are
+    stored together. If any line cannot be read, or the request is over either bound,
+    the whole request is refused and nothing is stored. The reply is one
     <code>IngestResult</code> covering all of it.
   </p>
 
@@ -132,72 +113,58 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="trace" title="one batch" />
 
-  <p>Four things the request has to get right:</p>
+  <p>Rules for a request:</p>
   <ul>
     <li>
-      <strong>Ids are OpenTelemetry-shaped.</strong> 32 lowercase hex characters
-      for a trace, 16 for a span, never all zero. Anything else breaks
-      correlation with every other tool you run.
+      Use OpenTelemetry ids: 32 lowercase hex characters for a trace, 16 for a span,
+      never all zero.
     </li>
     <li>
-      <strong><code>ingest_key</code> makes a retry safe.</strong> It is an
-      idempotency key that is stable for a batch, so a resend is recognised and
-      counted as a duplicate rather than written twice.
+      Set <code>ingest_key</code> to an idempotency key that is stable for the batch. A
+      resend is then counted as a duplicate and not written twice.
     </li>
     <li>
-      <strong>The key goes in a header.</strong>
-      <code>Authorization: Bearer …</code>, or <code>X-Mcpd-Key</code>. Ingest
-      needs an ingest key, and only when the daemon has any configured.
+      Send your ingest key as <code>Authorization: Bearer …</code> or
+      <code>X-Mcpd-Key</code>. It is needed only when the daemon has keys configured.
     </li>
     <li>
-      <strong>Batches have bounds.</strong> 32 MiB of body and 10,000 signals by
-      default, both settable with <code>--max-body-bytes</code> and
-      <code>--max-batch-signals</code>. The signal bound counts the whole
-      request, so splitting the same signals over lines does not get past it.
-      Send <code>content-encoding: gzip</code> for anything large.
+      Keep a request within 32 MiB of body and 10,000 signals, the defaults of
+      <code>--max-body-bytes</code> and <code>--max-batch-signals</code>. The signal
+      bound counts the whole request, over all its lines. Send <code>content-encoding:
+      gzip</code> for anything large.
     </li>
   </ul>
   <p>
-    The response reports what happened per signal:
+    The response counts what happened to the signals:
     <code>{'{"accepted":2,"rejected":0,"duplicate":0}'}</code>, with an
-    <code>errors</code> array naming the index and the reason for anything
-    refused. The OTLP endpoints answer in OTLP's own shape instead, with a
-    <code>partialSuccess</code> object carrying the rejected count, because that
-    is what an OpenTelemetry sender reads.
+    <code>errors</code> array naming the index and the reason for anything refused. The
+    OTLP endpoints answer with OTLP's own <code>partialSuccess</code> object, which
+    carries the rejected count.
   </p>
 
   <h3>Reading it back</h3>
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="query" title="read" />
 
   <p>
-    Filters compose, paging is by cursor, and <code>project</code> defaults to
-    the daemon's default project when you leave it out. Full-text search over
-    stored payloads is the <code>q</code> parameter, which is what makes
-    "find the run where the model said this" a query rather than a grep.
+    Filters combine, paging is by cursor, and <code>project</code> defaults to the
+    daemon's default project. The <code>q</code> parameter searches the text of stored
+    payloads.
   </p>
   <p>
-    A failure mcpd itself raises comes back as JSON with a stable
-    machine-readable <code>error</code> code, a <code>message</code> written for
-    whoever has to fix it, and a <code>field</code> when one parameter is at
-    fault. Branch on the code, show the message.
+    An error from mcpd is JSON with a stable <code>error</code> code, a
+    <code>message</code> for whoever has to fix it, and a <code>field</code> when one
+    parameter is at fault. Branch on the code and show the message.
   </p>
   <p>
-    One class of failure does not have that shape, and a client that assumes it
-    does will fail to parse the reply. A request body that cannot be decoded
-    into the type the endpoint expects is refused by the web framework before
-    any mcpd code runs, so it answers <code>422</code> with
-    <code>content-type: text/plain</code> and a message like
-    <code>missing field `scorer_id`</code>. Body syntax that is not JSON at all
-    answers <code>400</code>, also as text. There is no <code>error</code> code
-    to branch on in either case. This covers every endpoint that takes a typed
-    body:
-    <code>POST /v1/api/scores</code>, <code>/v1/api/feedback</code>,
-    <code>/v1/api/score</code>, <code>/v1/api/datasets</code>, its
-    <code>items</code> and <code>capture</code> routes, and
-    <code>/v1/api/experiments</code>. The ingest doors read the body themselves,
-    so <code>/v1/ingest</code> and the OTLP routes do return the JSON shape.
-    Treat a non-JSON body on a 4xx as a malformed request from your own code,
-    and read it as text.
+    Some errors are plain text instead. When an endpoint with a typed body cannot decode
+    it, the answer is <code>422</code> with <code>content-type: text/plain</code> and a
+    message like <code>missing field `scorer_id`</code>. A body that is not JSON at all
+    gives <code>400</code>, also as text. This covers <code>POST /v1/api/scores</code>,
+    <code>/v1/api/feedback</code>, <code>/v1/api/score</code>,
+    <code>/v1/api/datasets</code>, its <code>items</code> and <code>capture</code>
+    routes, and <code>/v1/api/experiments</code>. <code>/v1/ingest</code> and the OTLP
+    routes always return JSON. Treat a non-JSON 4xx as a malformed request from your own
+    code.
   </p>
 
   <h3>The API from a shell</h3>
@@ -227,60 +194,50 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
   <h2>The SDKs</h2>
   <p>
-    Six languages: <a href="/docs/sdks/typescript" class="link">TypeScript</a>,
-    <a href="/docs/sdks/python" class="link">Python</a>,
-    <a href="/docs/sdks/rust" class="link">Rust</a>,
-    <a href="/docs/sdks/go" class="link">Go</a>,
-    <a href="/docs/sdks/kotlin" class="link">Kotlin</a> and
-    <a href="/docs/sdks/elixir" class="link">Elixir</a>. Each is idiomatic where
-    it can be and identical where it matters. A user who has read the TypeScript
-    quickstart can predict the Kotlin one.
+    There are six: <a href="/docs/sdks/typescript" class="link">TypeScript</a>, <a
+    href="/docs/sdks/python" class="link">Python</a>, <a href="/docs/sdks/rust"
+    class="link">Rust</a>, <a href="/docs/sdks/go" class="link">Go</a>, <a
+    href="/docs/sdks/kotlin" class="link">Kotlin</a> and <a href="/docs/sdks/elixir"
+    class="link">Elixir</a>. Each follows its language's conventions, and all six behave
+    the same.
   </p>
-  <p>What you get over raw HTTP:</p>
+  <p>An SDK adds:</p>
   <ul>
-    <li>Batching and a background worker, so recording a span appends to a queue and returns.</li>
+    <li>Batching on a background worker, so recording a span appends to a queue and returns.</li>
     <li>Retry with backoff on 429 and the 5xx codes worth retrying, and never on a 4xx that will stay malformed.</li>
     <li>Id generation, context propagation, and W3C <code>traceparent</code> parsed on the way in and emitted on the way out, so a trace survives a service boundary.</li>
-    <li>Types generated from the same specification as the daemon's, so a field cannot mean one thing in the SDK and another in the store.</li>
+    <li>Types generated from the same specification as the daemon's.</li>
   </ul>
   <p>
-    Three promises hold in every language, and they are the reason an SDK is
-    safe to put in a hot path. Instrumentation never throws: an unreachable
-    daemon is logged at most once an interval and swallowed. It never blocks:
-    network work happens on the worker, so your agent's latency does not depend
-    on mcpd being up. And its queue is bounded: when it fills, the oldest spans
-    are dropped and a counter goes up, because an unbounded buffer turns a
-    network outage into an out-of-memory kill.
+    Instrumentation never throws: an unreachable daemon is logged at most once an
+    interval. It never blocks, because the worker does the network work. Its queue is
+    bounded: when it fills, the oldest spans are dropped and a counter goes up.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="connect" />
 
   <p>
-    A client built with no arguments works against a local daemon. Everything is
-    settable in code or by environment variable, with code winning, and the
-    variable names are the same in every language so a value copied between two
-    services keeps working when they are written in different ones:
-    <code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code>,
+    A client built with no arguments talks to a local daemon. You can set everything in
+    code or by environment variable, and code wins. The variable names are the same in
+    every language: <code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code>,
     <code>MCPD_PROJECT</code>, <code>MCPD_ENVIRONMENT</code>,
     <code>MCPD_SERVICE_NAME</code>, <code>MCPD_SERVICE_VERSION</code>,
-    <code>MCPD_SAMPLE</code> and <code>MCPD_ENABLED</code>. Setting
-    <code>MCPD_ENABLED=false</code> turns every call into a no-op that still
-    returns valid objects, so a test suite can switch mcpd off without touching
-    any code.
+    <code>MCPD_SAMPLE</code> and <code>MCPD_ENABLED</code>. With
+    <code>MCPD_ENABLED=false</code> every call does nothing and still returns valid
+    objects, so a test suite can switch mcpd off without a code change.
   </p>
 
   <h3>Recording a model call</h3>
   <p>
     Hand a provider's response to the span and the SDK reads the rest:
-    <code>recordResponse</code> in TypeScript and Kotlin,
-    <code>record_response</code> in Python and Rust,
-    <code>RecordResponse</code> in Go, and <code>Mcpd.ModelCall.options/2</code>
-    in Elixir. It takes an OpenAI chat-completions or responses-API response,
-    or an Anthropic messages response, and records the model, the provider,
-    the token usage with its cache and reasoning meters, and the response id,
-    finish reasons and service tier. It never records the text, which stays
-    yours to keep or not. <code>usage_from_openai</code> and
-    <code>usage_from_anthropic</code> do the token mapping alone.
+    <code>recordResponse</code> in TypeScript and Kotlin, <code>record_response</code>
+    in Python and Rust, <code>RecordResponse</code> in Go, and
+    <code>Mcpd.ModelCall.options/2</code> in Elixir. It takes an OpenAI chat-completions
+    or responses-API response, or an Anthropic messages response, and records the model,
+    the provider, the token usage with its cache and reasoning meters, and the response
+    id, finish reasons and service tier. It never records the text.
+    <code>usage_from_openai</code> and <code>usage_from_anthropic</code> do the token
+    mapping alone.
   </p>
   <p>
     <code>mark_first_token</code> records the time to the first streamed token
@@ -289,14 +246,13 @@ import TerminalCast from '@/components/TerminalCast.astro'
     tripped, and why.
   </p>
   <p>
-    A streamed call is one wrapper: <code>recordStream</code> in TypeScript
-    and Kotlin, <code>record_stream</code> in Python and Rust,
-    <code>RecordStream</code> in Go, and
-    <code>Mcpd.ModelCall.record_stream</code> in Elixir. You read the wrapper
-    in place of the provider's stream, and every chunk comes through
-    unchanged. When the stream ends, fails or is left early, the span gets
-    what <code>record_response</code> would have recorded for the same call
-    unstreamed, the time to first token and the text as its output.
+    To record a streamed call, wrap the provider's stream: <code>recordStream</code> in
+    TypeScript and Kotlin, <code>record_stream</code> in Python and Rust,
+    <code>RecordStream</code> in Go, and <code>Mcpd.ModelCall.record_stream</code> in
+    Elixir. Read the wrapper in place of the stream, and every chunk comes through
+    unchanged. When the stream ends, fails or is left early, the span gets what
+    <code>record_response</code> would have recorded, the time to first token and the
+    text as its output.
   </p>
 
   <CodeSwitcher
@@ -308,13 +264,11 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
   <h3>Testing your instrumentation</h3>
   <p>
-    Each SDK ships a test client: <code>TestClient</code> in TypeScript,
-    Python, Kotlin and Rust, <code>mcpdtest</code> in Go and
-    <code>Mcpd.Testing</code> in Elixir. It is a real client that records into
-    memory, so the spans, logs, scores and feedback your code produces go
-    through sampling, payload capture and redaction as they would on the way
-    to a daemon. Your unit test reads them back by name or kind, or as each
-    run's tree, with no daemon and no port.
+    Each SDK ships a test client: <code>TestClient</code> in TypeScript, Python, Kotlin
+    and Rust, <code>mcpdtest</code> in Go and <code>Mcpd.Testing</code> in Elixir. It is
+    a real client that records into memory, with the same sampling, payload capture and
+    redaction. Your unit test reads the spans, logs, scores and feedback back by name or
+    kind, or as each run's tree, with no daemon and no port.
   </p>
 
   <CodeSwitcher
@@ -331,41 +285,32 @@ import TerminalCast from '@/components/TerminalCast.astro'
     client's stats count it.
   </p>
 
-  <h3>They are interchangeable, and that is tested</h3>
+  <h3>Conformance between SDKs</h3>
   <p>
-    Unit tests prove each SDK does what its own authors meant. They prove
-    nothing about whether the six agree. So the conformance suite writes one
-    canonical run through each language against one live daemon, plus a seventh
-    channel that sends the same run with nothing but <code>curl</code>, and
-    asserts that what comes back is structurally identical:
+    A conformance suite writes the same run through each language, and once more with
+    only <code>curl</code>, against one live daemon. It asserts that what comes back is
+    structurally identical, so a new service in another language gives you the same
+    traces:
   </p>
 
   <Conformance class="not-prose my-8" />
 
+  <h3>Other languages</h3>
   <p>
-    If you are choosing a language for a new service, this is the answer to
-    "will the traces look the same as the ones we already have".
+    Point an OpenTelemetry SDK at <code>/v1/traces</code>. mcpd reads both the
+    OpenTelemetry <code>gen_ai.*</code> convention and the OpenInference
+    <code>llm.*</code> one, so instrumentation you already have needs no change. See <a
+    href="/docs/opentelemetry" class="link">OpenTelemetry</a>.
   </p>
 
-  <h3>If your language is not one of the six</h3>
+  <h2>The MCP server</h2>
   <p>
-    Point an OpenTelemetry SDK at <code>/v1/traces</code> and send no new code.
-    mcpd is an OTLP receiver, and it maps both the OpenTelemetry
-    <code>gen_ai.*</code> convention and the OpenInference
-    <code>llm.*</code> one, so instrumentation you already have lands correctly.
-    See <a href="/docs/opentelemetry" class="link">OpenTelemetry</a>.
+    Over the Model Context Protocol, a coding or support agent can read traces and
+    answer a question about them, such as "Why did the last run fail" or "what did this
+    session cost".
   </p>
 
-  <h2>From an AI agent, over MCP</h2>
-  <p>
-    The third route is for an agent rather than a service: instead of your code
-    reading traces, a coding or support agent reads them on your behalf and
-    answers a question about them. "Why did the last run fail", "show me the
-    runs a scorer marked down this week", "what did this session cost". mcpd
-    exposes that through the Model Context Protocol.
-  </p>
-
-  <h3>The tools</h3>
+  <h3>Tools</h3>
   <table>
     <thead>
       <tr><th>Tool</th><th>What it answers</th></tr>
@@ -429,9 +374,8 @@ import TerminalCast from '@/components/TerminalCast.astro'
   </table>
 
   <p>
-    Every tool only reads. Results are text, because forty span objects are
-    mostly punctuation and the same run drawn as a waterfall is a few hundred
-    tokens.
+    Every tool only reads. Results are text, which uses far fewer tokens than the same
+    run as JSON.
   </p>
   <p>
     A tool reads through the HTTP API with the key you gave the client, so it
@@ -510,27 +454,21 @@ import TerminalCast from '@/components/TerminalCast.astro'
     ]}
   />
 
-  <p>Three things to hold on to when you issue that key.</p>
+  <p>When you issue that key:</p>
   <ul>
-    <li>
-      Give the agent a <code>read</code> key, not an <code>ingest</code> key.
-      The scopes exist so that a credential for writing spans is not also a
-      credential for every stored prompt.
-    </li>
+    <li>Give the agent a <code>read</code> key, not an <code>ingest</code> key.</li>
     <li>
       Scope it to a project. A key configured at the top level reaches every
       project on the daemon.
     </li>
     <li>
-      Know that a read key also deletes traces until you configure an
-      <code>admin</code> list, because the admin scope falls back to the read
-      list when it is unset. An agent holding a read key on a daemon that has
-      never been given an admin list can delete a run.
+      Configure an <code>admin</code> list on the daemon. Without one, the admin scope
+      falls back to the read list, and an agent with a read key can delete traces.
     </li>
   </ul>
-  <p>All three are on <a href="/docs/security" class="link">Security</a>.</p>
+  <p><a href="/docs/security" class="link">Security</a> covers the scopes.</p>
 
-  <h2>Bringing the history you have</h2>
+  <h2>Importing from Langfuse or LangSmith</h2>
   <p>
     <code>mcpd import</code> copies the traces, scores and feedback you have in
     Langfuse or LangSmith into a running daemon. It reads their public API and
@@ -602,15 +540,14 @@ import TerminalCast from '@/components/TerminalCast.astro'
     because a score is a number.
   </p>
   <p>
-    Imported records count towards your plan like any others.
-    <a href="/docs/privacy" class="link">Retention</a> counts a trace from the
-    day it arrives in mcpd, and a score or feedback from the day it was given, so
-    one older than your window is removed again. Prompts, datasets and the scores of experiments are not
-    imported. Import a source into one project of a daemon: a span id belongs to
-    one project, so a second import into another project takes the spans there.
+    Imported records count towards your plan like any others. <a href="/docs/privacy"
+    class="link">Retention</a> uses the original dates, so a pass removes anything older
+    than your window. Prompts, datasets and the scores of experiments are not imported.
+    Import a source into one project of a daemon: a span id belongs to one project, so a
+    second import into another project takes the spans there.
   </p>
 
-  <h2>Which one to use</h2>
+  <h2>Choosing a route</h2>
   <table>
     <thead>
       <tr><th>Route</th><th>Use it when</th></tr>
@@ -621,23 +558,19 @@ import TerminalCast from '@/components/TerminalCast.astro'
         <td>Your language has no SDK, you are sending from a shell or a job, or you want no dependency at all.</td>
       </tr>
       <tr>
-        <td>An SDK</td>
-        <td>You are instrumenting an application, where batching, retry and never throwing are worth more than the dependency.</td>
+        <td>An SDK</td> <td>You are instrumenting an application and want batching, retries and calls that never throw.</td>
       </tr>
       <tr>
-        <td>OpenTelemetry</td>
-        <td>You already emit OTel and would rather change a URL than add a library.</td>
+        <td>OpenTelemetry</td> <td>You already emit OTel and would rather change a URL than add a library.</td>
       </tr>
       <tr>
-        <td>MCP</td>
-        <td>A person is asking an agent questions about stored runs, rather than code reading them on a schedule.</td>
+        <td>MCP</td> <td>A person asks an agent questions about stored runs.</td>
       </tr>
     </tbody>
   </table>
   <p>
-    They mix. A fleet that emits through the TypeScript SDK, a nightly job that
-    posts scores with <code>curl</code>, and an agent reading it all back over
-    MCP is one deployment, not three.
+    You can mix them in one deployment: a fleet that uses the TypeScript SDK, a nightly
+    job that posts scores with <code>curl</code>, and an agent that reads over MCP.
   </p>
 
   <h2>Next</h2>

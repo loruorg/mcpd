@@ -21,7 +21,8 @@
 
 use crate::context::{context_for, parse_key, Journal, Scope};
 use crate::model::{
-    Backoff, Construct, Cursor, Effect, OnError, Run, RunStatus, Slot, StepKind, WaitTimeout,
+    Backoff, Body, ChildRef, Construct, Cursor, Effect, OnError, Run, RunStatus, Slot, StepKind,
+    WaitFor, WaitTimeout,
 };
 use crate::predicate::Predicate;
 use crate::template::{render_string, resolve};
@@ -275,7 +276,7 @@ pub enum Node {
         /// Accepted on every node; see the module comment.
         #[serde(default)]
         on_error: OnError,
-        /// One claimable node per branch.
+        /// One node per branch: a claimable one, a child run or a wait.
         branches: Vec<Node>,
     },
     /// A fan-out over items.
@@ -290,7 +291,7 @@ pub enum Node {
         on_error: OnError,
         /// A path that must resolve to an array.
         over: String,
-        /// The one claimable node run per item.
+        /// The one node run per item: a claimable one or a child run.
         body: Box<Node>,
         /// How many items may be claimable at once.
         #[serde(default = "concurrency_default")]
@@ -309,7 +310,7 @@ pub enum Node {
         /// Accepted on every node; see the module comment.
         #[serde(default)]
         on_error: OnError,
-        /// The one claimable node run per iteration.
+        /// The one node run per iteration: a claimable one or a child run.
         body: Box<Node>,
         /// The bound. Required, because an unbounded loop is a run that never
         /// ends and no ceiling above it is cheaper than this one.
@@ -741,21 +742,37 @@ impl Graph {
         scope: &Scope,
         now: OffsetDateTime,
     ) -> Result<Slot, Refusal> {
+        let ctx = context_for(run, journal, scope);
+        let skipped = body.when().is_some_and(|guard| !guard.eval(&ctx));
+        let item_index = scope.item.as_ref().map(|(_, i)| *i);
+        let of = |body| Slot { item_index, iteration: scope.iteration, skipped, ..body };
+        match body {
+            Node::Subworkflow { .. } => {
+                return Ok(of(Slot::of(&step_key, Body::Child(child_of(body, run)?))));
+            }
+            Node::WaitEvent { .. } => {
+                return Ok(of(Slot::of(&step_key, Body::Wait(wait_of(body, &ctx, now)?))));
+            }
+            Node::Task { .. }
+            | Node::Agent { .. }
+            | Node::Sleep { .. }
+            | Node::SleepUntil { .. }
+            | Node::Parallel { .. }
+            | Node::Foreach { .. }
+            | Node::Loop { .. } => {}
+        }
         let policy = body
             .claimable()
-            .ok_or_else(|| Refusal(format!("step \"{step_key}\" is not a task or an agent")))?;
-        let skipped = match policy.when {
-            Some(guard) => !guard.eval(&context_for(run, journal, scope)),
-            None => false,
-        };
+            .ok_or_else(|| Refusal(format!("step \"{step_key}\" cannot be the body of another")))?;
         Ok(Slot {
             step_key,
             kind: policy.kind,
             effect: policy.effect,
             step_deadline: policy.step_timeout_ms.map(|ms| after_ms(now, ms)),
-            item_index: scope.item.as_ref().map(|(_, i)| *i),
+            item_index,
             iteration: scope.iteration,
             skipped,
+            body: Body::Claim,
         })
     }
 
@@ -774,11 +791,7 @@ impl Graph {
         now: OffsetDateTime,
     ) -> Result<Cursor, Refusal> {
         let Some(node) = self.steps.get(index) else {
-            return Ok(Cursor {
-                index,
-                at: Construct::End { status: RunStatus::Succeeded },
-                skipped: false,
-            });
+            return Ok(Cursor { index, at: Construct::end(RunStatus::Succeeded), skipped: false });
         };
         let ctx = context_for(run, journal, &Scope::top());
         let skipped = node.when().is_some_and(|guard| !guard.eval(&ctx));
@@ -804,27 +817,9 @@ impl Graph {
                         })?;
                 Construct::SleepUntil { step: id.clone(), due_at }
             }
-            Node::WaitEvent {
-                id,
-                event,
-                key,
-                timeout_ms,
-                accept_parked,
-                on_timeout,
-                message,
-                payload_schema,
-                when: _,
-                on_error: _,
-            } => Construct::WaitEvent {
-                step: id.clone(),
-                event: event.clone(),
-                correlation_key: render_string(key, &ctx),
-                expires_at: after_ms(now, *timeout_ms),
-                accept_parked: *accept_parked,
-                on_timeout: *on_timeout,
-                message: message.as_ref().map(|m| render_string(m, &ctx)),
-                payload_schema: payload_schema.clone(),
-            },
+            Node::WaitEvent { id, .. } => {
+                Construct::WaitEvent { step: id.clone(), wait: wait_of(node, &ctx, now)? }
+            }
             Node::Parallel { id, branches, .. } => {
                 let mut slots = Vec::with_capacity(branches.len());
                 for branch in branches {
@@ -887,29 +882,8 @@ impl Graph {
                     max_iterations: *max_iterations,
                 }
             }
-            Node::Subworkflow { id, definition, version, .. } => {
-                let pinned = run
-                    .bindings
-                    .get(id)
-                    .and_then(|b| b.get("version"))
-                    .and_then(Value::as_u64)
-                    .map(|v| v as u32)
-                    .or(*version)
-                    .ok_or_else(|| {
-                        Refusal(format!(
-                            "steps[{index}].version: no version of \"{definition}\" was pinned for step \"{id}\" at start"
-                        ))
-                    })?;
-                Construct::Subworkflow {
-                    step: id.clone(),
-                    // Minted here rather than at the child's own start, so the
-                    // parent's cursor and the child row it names commit
-                    // together.
-                    child_run_id: crate::new_id("run"),
-                    definition_id: definition.clone(),
-                    definition_version: pinned,
-                    span_id: new_span_id(),
-                }
+            Node::Subworkflow { id, .. } => {
+                Construct::Subworkflow { step: id.clone(), child: child_of(node, run)? }
             }
         };
 
@@ -978,6 +952,59 @@ impl Graph {
     ) -> Result<Cursor, Refusal> {
         self.resolve(0, 0, run, journal, now)
     }
+}
+
+/// The child run a `subworkflow` node stands for, at the version pinned when
+/// `run` started. Its ids are minted here rather than at the child's own start,
+/// so the parent's cursor and the child row it names commit together.
+fn child_of(node: &Node, run: &Run) -> Result<ChildRef, Refusal> {
+    let Node::Subworkflow { id, definition, version, .. } = node else {
+        return Err(Refusal(format!("step \"{}\" is not a subworkflow", node.id())));
+    };
+    let pinned = run
+        .bindings
+        .get(id)
+        .and_then(|b| b.get("version"))
+        .and_then(Value::as_u64)
+        .map(|v| v as u32)
+        .or(*version)
+        .ok_or_else(|| {
+            Refusal(format!("no version of \"{definition}\" was pinned for step \"{id}\" at start"))
+        })?;
+    Ok(ChildRef {
+        child_run_id: crate::new_id("run"),
+        definition_id: definition.clone(),
+        definition_version: pinned,
+        span_id: new_span_id(),
+    })
+}
+
+/// What a `wait_event` node waits for, its templates rendered against `ctx`.
+fn wait_of(node: &Node, ctx: &Value, now: OffsetDateTime) -> Result<WaitFor, Refusal> {
+    let Node::WaitEvent {
+        event,
+        key,
+        timeout_ms,
+        accept_parked,
+        on_timeout,
+        message,
+        payload_schema,
+        id: _,
+        when: _,
+        on_error: _,
+    } = node
+    else {
+        return Err(Refusal(format!("step \"{}\" is not a wait_event", node.id())));
+    };
+    Ok(WaitFor {
+        event: event.clone(),
+        correlation_key: render_string(key, ctx),
+        expires_at: after_ms(now, *timeout_ms),
+        accept_parked: *accept_parked,
+        on_timeout: *on_timeout,
+        message: message.as_ref().map(|m| render_string(m, ctx)),
+        payload_schema: payload_schema.clone(),
+    })
 }
 
 fn json_type(v: &Value) -> &'static str {
