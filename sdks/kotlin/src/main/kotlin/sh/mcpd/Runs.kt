@@ -25,6 +25,12 @@ class StepConflictException internal constructor(
     val conflict: StepConflict,
 ) : McpdException("${conflict.reason.wire}: ${conflict.message}")
 
+/** A rerun refused because an `at_most_once` step that already started would run again. */
+class WouldRepeatException internal constructor(refusal: WouldRepeat) : McpdException(refusal.message, status = 409) {
+    /** The steps that would run again. */
+    val steps: List<String> = refusal.steps
+}
+
 /** A run that ended failed, timed out or cancelled, thrown by [waitRun] with the run attached. */
 class RunFailedException internal constructor(
     /** The run as it ended. */
@@ -104,6 +110,7 @@ suspend fun Mcpd.getRun(runId: String): RunDetail =
 suspend fun Mcpd.listRuns(
     status: RunStatus? = null,
     definitionId: String? = null,
+    rerunOf: String? = null,
     limit: Int? = null,
     cursor: String? = null,
     project: String = config.project,
@@ -111,7 +118,7 @@ suspend fun Mcpd.listRuns(
     "/v1/api/runs",
     listOf(
         "project" to project, "status" to status?.wire, "definition_id" to definitionId,
-        "limit" to limit?.toString(), "cursor" to cursor,
+        "rerun_of" to rerunOf, "limit" to limit?.toString(), "cursor" to cursor,
     ),
     RunListResponse.serializer(),
 )
@@ -119,6 +126,34 @@ suspend fun Mcpd.listRuns(
 /** End a run and every child run under it. Cancelling an ended run changes nothing. */
 suspend fun Mcpd.cancelRun(runId: String): Run =
     transport.postJson("/v1/api/runs/$runId/cancel", emptyList(), "{}", Run.serializer())
+
+/**
+ * Start a new run from one that has ended, from its first step or from
+ * [fromStep]. The ended run does not change. [input] and [version] default to
+ * its own.
+ *
+ * Throws [WouldRepeatException] when an `at_most_once` step that already
+ * started would run again; [repeatAtMostOnce] runs it all the same.
+ */
+suspend fun Mcpd.rerunRun(
+    runId: String,
+    fromStep: String? = null,
+    input: Any? = null,
+    version: Int? = null,
+    repeatAtMostOnce: Boolean = false,
+    idempotencyKey: String? = null,
+): Run {
+    val body = RerunRequest(
+        fromStep = fromStep,
+        input = input?.let { toJsonElement(it) },
+        version = version,
+        repeatAtMostOnce = repeatAtMostOnce.takeIf { it },
+        idempotencyKey = idempotencyKey,
+    )
+    return transport.postJson(
+        "/v1/api/runs/$runId/rerun", emptyList(), json.encodeToString(RerunRequest.serializer(), body), Run.serializer(),
+    )
+}
 
 /** A page of the run's journal, from [after] exclusive. Pass -1 to start at the beginning. */
 suspend fun Mcpd.runEvents(runId: String, after: Long = -1, limit: Int? = null): RunEventPage =

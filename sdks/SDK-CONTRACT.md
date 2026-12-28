@@ -995,7 +995,7 @@ right thing to charge for it.
 
 ### 7.4 The run API
 
-`runs.start`, `runs.get`, `runs.list`, `runs.cancel`, `runs.events`,
+`runs.start`, `runs.get`, `runs.list`, `runs.cancel`, `runs.rerun`, `runs.events`,
 `runs.watch` (every event from `after` exclusive until `run_ended`, by polling
 or the SSE stream), `runs.wait`, `runs.start_and_wait`, `runs.signal` (with an
 optional `step_key`), `runs.waits` (the open waits of the project),
@@ -1003,6 +1003,12 @@ optional `step_key`), `runs.waits` (the open waits of the project),
 and the worker calls under `steps`, each mirroring its endpoint one for one.
 Run calls throw, like reads. A 409 from a worker call is thrown as a typed
 conflict carrying the daemon's reason.
+
+`rerun` takes a run id and `from_step`, `input`, `version`,
+`repeat_at_most_once` and `idempotency_key`, all optional, and sends only what
+it was given. The 409 `would_repeat` is a typed failure that holds the step
+keys (`WouldRepeatError`, `Error::WouldRepeat`, `*WouldRepeatError`,
+`WouldRepeatException`, `{:error, {:would_repeat, steps}}`).
 
 `wait` follows the journal to `run_ended` and answers a run result: the
 status, the output, the cost, the steps used, the trace id and the run in
@@ -1030,6 +1036,8 @@ error. `start_and_wait` is the two in one call.
 - A decoder that refuses the input: the step fails `invalid_input`.
 - `wait`: the output once the run ends, the typed failure for a run that did
   not succeed, the timeout while it is still going, and `start_and_wait`.
+- `rerun`: the body with every option and with none, and the steps of a
+  `would_repeat`.
 - Usage accumulation: a body that sets usage on two spans under the context
   and none on the context completes with the sum on the wire and the last
   model seen; a body that also calls `set_usage` completes with what it set.
@@ -1039,6 +1047,25 @@ error. `start_and_wait` is the two in one call.
 - A live test that registers a workflow, starts a run, serves it, and reads
   the run, its events and its trace back, plus a wait answered by `publish`
   and a run ended by `cancel`.
+
+### 7.6 Schedules
+
+`schedules.put(id, definition, options)`, `schedules.get`, `schedules.list`,
+`schedules.delete`, `schedules.pause`, `schedules.resume`, `schedules.run` and
+`schedules.fires`, each mirroring its endpoint one for one. In the languages
+whose run calls are methods of the client they are named `put_schedule`,
+`get_schedule` and so on.
+
+`put` takes one kind of time and never both: a cron expression with its
+timezone, or one instant. The type says so where the language can express it,
+and the call refuses the rest before anything is sent. The input goes to the
+daemon as written, with its `${fire_time}` and `${schedule_id}` unrendered. An
+SDK computes no fire time: `next_fire_at` and `upcoming` are the daemon's.
+
+Tests every SDK carries: the stored document on the wire for a cron schedule
+and for a one-time one, a schedule with no time or two refused where the type
+does not already, the fire times read back as the language's own instant, and
+each call named by its method and path.
 
 ## 8. What every SDK ships
 

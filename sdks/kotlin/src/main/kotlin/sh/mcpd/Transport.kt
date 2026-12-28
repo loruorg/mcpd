@@ -193,8 +193,8 @@ internal class Transport(
      * No retry: a worker call that is retried blindly can land twice, and the
      * daemon's own 409 table is how the caller learns what happened. A 409
      * carrying one of the four closed reasons is thrown as
-     * [StepConflictException]; anything else that is not 2xx is an
-     * [McpdException].
+     * [StepConflictException] and a refused rerun as [WouldRepeatException];
+     * anything else that is not 2xx is an [McpdException].
      *
      * [wait] is how long the daemon may hold the request open before it
      * answers, as it does for a long poll. The request's timeout is that plus
@@ -216,6 +216,19 @@ internal class Transport(
         body: String,
         deserializer: DeserializationStrategy<T>,
     ): T = sendJson("PUT", path, params, body, deserializer, Duration.ZERO)
+
+    /** DELETE a resource and decode the answer, on the same terms as [postJson]. */
+    suspend fun <T> deleteJson(
+        path: String,
+        params: List<Pair<String, String?>>,
+        deserializer: DeserializationStrategy<T>,
+    ): T = sendJson("DELETE", path, params, "{}", deserializer, Duration.ZERO)
+
+    private fun <T> decodeOrNull(deserializer: DeserializationStrategy<T>, body: String): T? = try {
+        json.decodeFromString(deserializer, body)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
 
     private suspend fun <T> sendJson(
         method: String,
@@ -242,12 +255,8 @@ internal class Transport(
         }
         val code = response.statusCode()
         if (code == 409) {
-            val conflict = try {
-                json.decodeFromString(StepConflict.serializer(), response.body())
-            } catch (e: Exception) {
-                null
-            }
-            if (conflict != null) throw StepConflictException(conflict)
+            decodeOrNull(StepConflict.serializer(), response.body())?.let { throw StepConflictException(it) }
+            decodeOrNull(WouldRepeat.serializer(), response.body())?.takeIf { it.error == "would_repeat" }?.let { throw WouldRepeatException(it) }
         }
         if (code !in 200..299) {
             throw McpdException("mcpd answered HTTP $code for $path: ${excerpt(response.body())}", status = code)

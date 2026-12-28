@@ -90,6 +90,7 @@ impl Harness {
                     input: Some(input),
                     correlation: Some(json!({ "session_id": "sess_1", "user_id": "u_7" })),
                     idempotency_key: None,
+                    ..Default::default()
                 },
                 now,
             )

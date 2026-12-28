@@ -1,7 +1,7 @@
 ---
 title: "SSO"
 description: "The sso endpoints of the mcpd HTTP API."
-order: 22
+order: 23
 generated: true
 ---
 

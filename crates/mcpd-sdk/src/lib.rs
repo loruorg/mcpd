@@ -54,6 +54,7 @@ pub mod model_call;
 pub mod prompts;
 mod queue;
 pub mod runs;
+pub mod schedules;
 pub mod search;
 pub mod sink;
 pub mod span;
@@ -82,7 +83,10 @@ pub use prompts::{
     render_prompt, GetPrompt, PromptFallback, PromptRenderError, Rendered, DEFAULT_PROMPT_LABEL,
     DEFAULT_PROMPT_TTL,
 };
-pub use runs::{ClaimSteps, PublishEvent, RunFilter, RunResult, Signal, StartRun, WaitFilter};
+pub use runs::{
+    ClaimSteps, PublishEvent, Rerun, RunFilter, RunResult, Signal, StartRun, WaitFilter,
+};
+pub use schedules::{FireFilter, ScheduleFilter, ScheduleSpec};
 pub use search::ThreadFilter;
 pub use sink::{ConsoleSink, RecordingSink, Sink};
 pub use span::Span;
@@ -101,6 +105,7 @@ pub use mcpd_core::{
     OnError, PassMarks, Prompt, PromptKind, Run, RunDetail, RunEvent, RunEventKind, RunStatus,
     ScoreSource, ScorerConfig, SpanError, SpanKind, SpanStatus, StepAttempt, StepConflict,
     StepError, StepErrorClass, StepKind, StepLease, StepUsage, TokenUsage, Trajectory, WaitTimeout,
+    WouldRepeat,
 };
 
 use std::sync::{Arc, Mutex};
@@ -144,6 +149,11 @@ pub enum Error {
     /// The reason says what to do next; see the run contract's 409 table.
     #[error("mcpd refused the step call: {}", .0.message)]
     Conflict(Box<mcpd_core::StepConflict>),
+
+    /// A rerun refused because an `at_most_once` step that already started
+    /// would run again. Set `repeat_at_most_once` to run it all the same.
+    #[error("{}", .0.message)]
+    WouldRepeat(Box<mcpd_core::WouldRepeat>),
 
     /// A run that ended `failed`, `timed_out` or `cancelled`, from
     /// [`Mcpd::wait_run`], carrying the run as it ended.

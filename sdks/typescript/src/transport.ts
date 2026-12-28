@@ -417,6 +417,11 @@ export class Transport {
     })
   }
 
+  /** A request that removes a resource. */
+  async delete<T>(path: string): Promise<T> {
+    return await this.#send<T>('DELETE', path)
+  }
+
   async #send<T>(
     method: string,
     path: string,

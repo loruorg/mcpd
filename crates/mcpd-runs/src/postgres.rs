@@ -42,7 +42,7 @@ const SCHEMA: &str = include_str!("postgres_schema.sql");
 /// `migrate` skips the DDL when the recorded version matches, so a change to
 /// `postgres_schema.sql`, an index included, has to raise this as well or no
 /// existing database gains it.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// The advisory-lock key migration takes. Distinct from the signal store's, so
 /// the two schemas can migrate in one database without waiting on each other.

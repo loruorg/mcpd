@@ -1,7 +1,7 @@
 ---
 title: "Accounts"
 description: "The accounts endpoints of the mcpd HTTP API."
-order: 19
+order: 20
 generated: true
 ---
 

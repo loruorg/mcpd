@@ -52,7 +52,7 @@ function checkDocsNav() {
 const MOTION = [
   'LiveTrace', 'RunViews', 'Waterfall', 'SignalFlow', 'PipelineDiagram',
   'SearchDemo', 'TerminalCast', 'MonitorChart', 'DurableRun', 'LeaseProtocol',
-  'SamplingGate', 'PromptLabels',
+  'SamplingGate', 'PromptLabels', 'ScheduleOutage',
 ]
 
 function walk(dir, out = []) {
@@ -124,8 +124,8 @@ const EXAMPLES = {
   curl: 'examples/curl/quickstart.sh',
 }
 
-/** The durable-run programs, read by the workflow, worker and run pages. */
-const WORKFLOW_REGIONS = ['workflow', 'worker', 'run']
+/** The durable-run programs, read by the workflow, worker, run and schedule pages. */
+const WORKFLOW_REGIONS = ['workflow', 'worker', 'run', 'schedule']
 const WORKFLOW_EXAMPLES = {
   typescript: 'examples/typescript/workflow.ts',
   python: 'examples/python/workflow.py',
@@ -1667,6 +1667,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/ingest.rs',
     'crates/mcpd-server/src/runs.rs',
     'crates/mcpd-server/src/waits.rs',
+    'crates/mcpd-server/src/schedules.rs',
     'crates/mcpd-server/src/accounts.rs',
     'crates/mcpd-server/src/grpc.rs',
     'crates/mcpd-server/src/orgs.rs',

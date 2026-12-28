@@ -104,12 +104,18 @@ defmodule Mcpd.Http do
     e -> {:error, {:encode, Exception.message(e)}}
   end
 
+  @doc "DELETE a resource and decode the answer. Not retried, for the reason `post_json/3` gives."
+  @spec delete_json(String.t(), keyword()) :: {:ok, term()} | {:error, term()}
+  def delete_json(url, opts \\ []), do: bodiless(:delete, url, opts)
+
   @doc "GET a JSON document and decode it. Reads are not retried: a caller waiting on an answer would rather have the failure than the delay."
   @spec get_json(String.t(), keyword()) :: {:ok, term()} | {:error, term()}
-  def get_json(url, opts \\ []) do
+  def get_json(url, opts \\ []), do: bodiless(:get, url, opts)
+
+  defp bodiless(method, url, opts) do
     headers = auth_headers(opts[:api_key]) ++ common_headers()
 
-    case request(:get, {to_charlist(url), headers}, opts) do
+    case request(method, {to_charlist(url), headers}, opts) do
       {:ok, body} -> decode(body)
       other -> other
     end

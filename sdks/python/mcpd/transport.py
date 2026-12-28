@@ -368,6 +368,11 @@ class Transport:
         body = json.dumps(encode(value), separators=(",", ":")).encode("utf-8")
         return self.request("POST", path, body=body, headers={"content-type": "application/json"}, hold=hold)
 
+    def put(self, path: str, value: Any) -> Any:
+        """PUT a record that replaces the one stored and return the decoded JSON."""
+        body = json.dumps(encode(value), separators=(",", ":")).encode("utf-8")
+        return self.request("PUT", path, body=body, headers={"content-type": "application/json"})
+
     def request(self, method: str, path: str, body: Optional[bytes] = None,
                 headers: Optional[Mapping[str, str]] = None, hold: float = 0.0) -> Any:
         """One request, retried per the contract, returning decoded JSON."""

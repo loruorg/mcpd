@@ -183,6 +183,16 @@ const TITLES: Record<string, Row> = {
     tr: 'Çalıştırmalar',
     pt: 'Execuções',
   },
+  '/docs/schedules': {
+    fr: 'Planifications',
+    es: 'Programaciones',
+    zh: '定时计划',
+    ja: 'スケジュール',
+    ko: '예약',
+    it: 'Pianificazioni',
+    tr: 'Zamanlamalar',
+    pt: 'Agendamentos',
+  },
   '/docs/integrating': {
     fr: 'Intégration',
     es: 'Integración',

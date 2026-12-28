@@ -768,6 +768,7 @@ async fn seed_run(
                     "session_id": "sess-demo-3", "user_id": "demo-user"
                 })),
                 idempotency_key: Some(format!("demo-{id}")),
+                schedule_id: None,
             },
             clock,
         )

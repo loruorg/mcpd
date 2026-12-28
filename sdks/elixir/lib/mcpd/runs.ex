@@ -92,7 +92,7 @@ defmodule Mcpd.Runs do
   @spec get_run(client(), String.t()) :: result(Mcpd.RunDetail.t())
   def get_run(client, run_id), do: with_config(client, &get(&1, "/runs/#{run_id}", Mcpd.RunDetail))
 
-  @doc "Runs in the project, most recently updated first. Filters: `status`, `definition_id`, `limit`, `cursor`, `project`."
+  @doc "Runs in the project, most recently updated first. Filters: `status`, `definition_id`, `rerun_of`, `limit`, `cursor`, `project`."
   @spec list_runs(client(), keyword()) :: result(Mcpd.RunListResponse.t())
   def list_runs(client, filters \\ []) do
     with_config(client, fn config ->
@@ -103,6 +103,27 @@ defmodule Mcpd.Runs do
   @doc "End a run and every child run under it. Cancelling an ended run changes nothing."
   @spec cancel_run(client(), String.t()) :: result(Mcpd.Run.t())
   def cancel_run(client, run_id), do: with_config(client, &post(&1, "/runs/#{run_id}/cancel", %{}, Mcpd.Run))
+
+  @doc """
+  Start a new run from one that has ended, from its first step or from
+  `from_step`. The ended run does not change.
+
+  Options: `from_step` (what came before it is copied and does not run again),
+  `input` and `version` (default: the ended run's), `repeat_at_most_once` and
+  `idempotency_key`. Answers `{:error, {:would_repeat, steps}}` when an
+  `at_most_once` step that already started would run again and
+  `repeat_at_most_once` is not true.
+  """
+  @spec rerun_run(client(), String.t(), keyword()) :: result(Mcpd.Run.t())
+  def rerun_run(client, run_id, opts \\ []) do
+    body =
+      opts
+      |> Keyword.take([:from_step, :input, :version, :repeat_at_most_once, :idempotency_key])
+      |> Enum.reject(fn {_key, value} -> value == nil end)
+      |> stringify()
+
+    with_config(client, &post(&1, "/runs/#{run_id}/rerun", body, Mcpd.Run))
+  end
 
   @doc "A page of the run's journal, from `after:` exclusive (default -1, the beginning)."
   @spec run_events(client(), String.t(), keyword()) :: result(Mcpd.RunEventPage.t())
@@ -336,6 +357,28 @@ defmodule Mcpd.Runs do
     end
   end
 
+  @doc false
+  # One call of the run surface for the modules beside this one: `method`, the
+  # path under the API root, the query, the body and the struct the answer is.
+  def call(client, method, path, params, body, module) do
+    with_config(client, fn config ->
+      url = Config.api_url(config, path <> "?" <> query(Keyword.put_new(params, :project, config.project)))
+
+      answer =
+        case method do
+          :get -> Http.get_json(url, http_opts(config))
+          :delete -> Http.delete_json(url, http_opts(config))
+          :post -> Http.post_json(url, wire(body), http_opts(config))
+          :put -> Http.put_json(url, wire(body), http_opts(config))
+        end
+
+      case answer do
+        {:ok, decoded} -> {:ok, Codec.decode(module, decoded)}
+        failure -> failure
+      end
+    end)
+  end
+
   defp get(config, path, module) do
     case Http.get_json(Config.api_url(config, path), http_opts(config)) do
       {:ok, body} -> {:ok, Codec.decode(module, body)}
@@ -354,6 +397,7 @@ defmodule Mcpd.Runs do
   defp conflict(text, failure) do
     case :json.decode(text) do
       %{"reason" => _} = map -> {:error, {:conflict, Codec.decode(Mcpd.StepConflict, map)}}
+      %{"error" => "would_repeat", "steps" => steps} -> {:error, {:would_repeat, steps}}
       _ -> failure
     end
   rescue

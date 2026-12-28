@@ -155,6 +155,11 @@ pub enum ApiError {
     #[error("{}", .0.message)]
     StepConflict(Box<mcpd_core::StepConflict>),
 
+    /// A rerun that would run an `at_most_once` step a second time. The body
+    /// lists the steps, so a caller can show them before it insists.
+    #[error("{}", .0.message)]
+    WouldRepeat(Box<mcpd_core::WouldRepeat>),
+
     /// A named definition version is already held by a different body.
     #[error("{0}")]
     VersionTaken(String),
@@ -244,6 +249,9 @@ impl IntoResponse for ApiError {
         if let Self::StepConflict(conflict) = self {
             return (StatusCode::CONFLICT, Json(*conflict)).into_response();
         }
+        if let Self::WouldRepeat(refusal) = self {
+            return (StatusCode::CONFLICT, Json(*refusal)).into_response();
+        }
         let (status, code, field, capability) = match &self {
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request", None, None),
             Self::BadParam { field, .. } => {
@@ -263,6 +271,7 @@ impl IntoResponse for ApiError {
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict", None, None),
             Self::Timeout(_) => (StatusCode::SERVICE_UNAVAILABLE, "timeout", None, None),
             Self::StepConflict(_) => (StatusCode::CONFLICT, "conflict", None, None),
+            Self::WouldRepeat(_) => (StatusCode::CONFLICT, "would_repeat", None, None),
             Self::VersionTaken(_) => (StatusCode::CONFLICT, "version_taken", None, None),
             Self::SampledOut(_) => (StatusCode::UNPROCESSABLE_ENTITY, "sampled_out", None, None),
             Self::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", None, None),

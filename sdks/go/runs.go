@@ -34,18 +34,36 @@ func (e *StepConflictError) Error() string {
 // Unwrap returns the underlying *APIError.
 func (e *StepConflictError) Unwrap() error { return e.api }
 
-// typedConflict turns a 409 with a conflict body into a *StepConflictError
-// and leaves every other error as it is.
+// WouldRepeatError is a rerun refused because an at_most_once step that
+// already started would run again. Unwrap yields the *APIError it came from.
+type WouldRepeatError struct {
+	// Steps are the steps that would run again.
+	Steps   []string
+	message string
+	api     *APIError
+}
+
+func (e *WouldRepeatError) Error() string { return "mcpd: " + e.message }
+
+// Unwrap returns the underlying *APIError.
+func (e *WouldRepeatError) Unwrap() error { return e.api }
+
+// typedConflict turns a 409 whose body describes a typed refusal into that
+// refusal and leaves every other error as it is.
 func typedConflict(err error) error {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || len(apiErr.Body) == 0 {
 		return err
 	}
 	var conflict StepConflict
-	if json.Unmarshal(apiErr.Body, &conflict) != nil || conflict.Reason == "" {
-		return err
+	if json.Unmarshal(apiErr.Body, &conflict) == nil && conflict.Reason != "" {
+		return &StepConflictError{Conflict: conflict, api: apiErr}
 	}
-	return &StepConflictError{Conflict: conflict, api: apiErr}
+	var repeat WouldRepeat
+	if json.Unmarshal(apiErr.Body, &repeat) == nil && repeat.Error == "would_repeat" {
+		return &WouldRepeatError{Steps: repeat.Steps, message: repeat.Message, api: apiErr}
+	}
+	return err
 }
 
 func rawJSON(value any) (json.RawMessage, error) {
@@ -168,8 +186,10 @@ type RunQuery struct {
 	Project      string
 	Status       RunStatus
 	DefinitionID string
-	Limit        int
-	Cursor       string
+	// RerunOf keeps the runs started again from this run.
+	RerunOf string
+	Limit   int
+	Cursor  string
 }
 
 // ListRuns reads runs in the project, most recently updated first.
@@ -177,6 +197,7 @@ func (c *Client) ListRuns(ctx context.Context, query RunQuery) (*RunListResponse
 	values := c.projectValues(query.Project)
 	setString(values, "status", string(query.Status))
 	setString(values, "definition_id", query.DefinitionID)
+	setString(values, "rerun_of", query.RerunOf)
 	setInt(values, "limit", query.Limit)
 	setString(values, "cursor", query.Cursor)
 	out := &RunListResponse{}
@@ -192,6 +213,48 @@ func (c *Client) CancelRun(ctx context.Context, runID string) (*Run, error) {
 	out := &Run{}
 	if err := c.postJSON(ctx, "/v1/api/runs/"+url.PathEscape(runID)+"/cancel", nil, nil, out); err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// Rerun is what RerunRun takes. The zero value starts the same run again.
+type Rerun struct {
+	// FromStep is the top-level step to start at. What came before it is copied and does not run again.
+	FromStep string
+	// Input is the new run's input. Nil keeps the ended run's.
+	Input any
+	// Version pins one; zero keeps the ended run's. The steps before FromStep must not differ.
+	Version uint32
+	// RepeatAtMostOnce runs an at_most_once step again although it already started.
+	RepeatAtMostOnce bool
+	// IdempotencyKey is unique per project while held: a retry of this call returns the same run.
+	IdempotencyKey string
+}
+
+// RerunRun starts a new run from one that has ended, which does not change. It
+// is a *WouldRepeatError when an at_most_once step that already started would
+// run again.
+func (c *Client) RerunRun(ctx context.Context, runID string, req Rerun) (*Run, error) {
+	input, err := rawJSON(req.Input)
+	if err != nil {
+		return nil, err
+	}
+	body := RerunRequest{Input: input}
+	if req.FromStep != "" {
+		body.FromStep = &req.FromStep
+	}
+	if req.Version > 0 {
+		body.Version = &req.Version
+	}
+	if req.RepeatAtMostOnce {
+		body.RepeatAtMostOnce = &req.RepeatAtMostOnce
+	}
+	if req.IdempotencyKey != "" {
+		body.IdempotencyKey = &req.IdempotencyKey
+	}
+	out := &Run{}
+	if err := c.postJSON(ctx, "/v1/api/runs/"+url.PathEscape(runID)+"/rerun", nil, body, out); err != nil {
+		return nil, typedConflict(err)
 	}
 	return out, nil
 }

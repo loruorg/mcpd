@@ -4,11 +4,17 @@ import { request } from '@/lib/api'
 import type { ClientOptions } from '@/lib/api'
 import type {
   Definition,
+  DeleteResult,
   EventReceipt,
+  RerunRequest,
   Run,
   RunDetail,
   RunEventPage,
   RunListResponse,
+  Schedule,
+  ScheduleDocument,
+  ScheduleFireListResponse,
+  ScheduleListResponse,
   SignalRequest,
   StartRunRequest,
   WaitListResponse,
@@ -27,6 +33,7 @@ export interface RunQuery {
   project: string
   status?: string
   definition_id?: string
+  rerun_of?: string
   limit?: number
   cursor?: string
 }
@@ -36,6 +43,8 @@ export const runsApi = {
   get: (id: string, o?: ClientOptions) => request<RunDetail>(`/v1/api/runs/${seg(id)}`, o),
   start: (body: StartRunRequest, o?: ClientOptions) => request<Run>('/v1/api/runs', o, body),
   cancel: (id: string, o?: ClientOptions) => request<Run>(`/v1/api/runs/${seg(id)}/cancel`, o, {}),
+  rerun: (id: string, body: RerunRequest, o?: ClientOptions) =>
+    request<Run>(`/v1/api/runs/${seg(id)}/rerun`, o, body),
   signal: (id: string, body: SignalRequest, o?: ClientOptions) =>
     request<EventReceipt>(`/v1/api/runs/${seg(id)}/signal`, o, body),
   events: (id: string, q: { after?: number; limit?: number }, o?: ClientOptions) =>
@@ -48,6 +57,25 @@ export const definitionsApi = {
   /** Every version of every definition, the highest version first within an id. */
   list: (project: string, o?: ClientOptions) =>
     request<Definition[]>(`/v1/api/definitions${qs({ project })}`, o),
+}
+
+const schedulePath = (project: string, id: string, call = '') => `/v1/api/schedules/${seg(id)}${call}${qs({ project })}`
+
+export const schedulesApi = {
+  list: (q: { project: string; limit?: number; cursor?: string }, o?: ClientOptions) =>
+    request<ScheduleListResponse>(`/v1/api/schedules${qs({ ...q })}`, o),
+  get: (project: string, id: string, o?: ClientOptions) => request<Schedule>(schedulePath(project, id), o),
+  put: (project: string, id: string, doc: ScheduleDocument, o?: ClientOptions) =>
+    request<Schedule>(schedulePath(project, id), o, doc, 'PUT'),
+  delete: (project: string, id: string, o?: ClientOptions) =>
+    request<DeleteResult>(schedulePath(project, id), o, undefined, 'DELETE'),
+  pause: (project: string, id: string, o?: ClientOptions) =>
+    request<Schedule>(schedulePath(project, id, '/pause'), o, {}),
+  resume: (project: string, id: string, o?: ClientOptions) =>
+    request<Schedule>(schedulePath(project, id, '/resume'), o, {}),
+  run: (project: string, id: string, o?: ClientOptions) => request<Run>(schedulePath(project, id, '/run'), o, {}),
+  fires: (project: string, id: string, q: { limit?: number; cursor?: string }, o?: ClientOptions) =>
+    request<ScheduleFireListResponse>(`/v1/api/schedules/${seg(id)}/fires${qs({ project, ...q })}`, o),
 }
 
 /** Where a run's event stream is, for a reader that has seen `after`. */

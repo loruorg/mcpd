@@ -20,6 +20,24 @@ rather than every commit.
 
 ### Added
 
+- **Schedules.** Start runs of a definition on a cron expression, in a
+  timezone, or once at an instant. A schedule says what a fire does while a run
+  is still running and what happens to fires that passed while the daemon was
+  down: one catch-up run, or none. Each fire is claimed in the transaction
+  that starts its run, so replicas start one run for one fire. Pause, resume,
+  run now and read the history over the API, in all six SDKs and in the new
+  Schedules view. The timezone database is compiled in. Wire contract: eight
+  `/v1/api/schedules` endpoints, `Run.schedule_id` and
+  `ErasureResult.schedules_erased` added.
+- **Run a run again.** Start a new run from one that has ended, from its first
+  step or from a later one, with the same or a new input and version. The
+  attempts and outputs before the chosen step are copied, so nothing before it
+  runs twice. A version whose earlier steps differ is refused, and so is a rerun
+  that would run a started `at_most_once` step again, until the caller says
+  so. In all six SDKs, over the API and on the run itself in the interface.
+  Wire contract: `POST /v1/api/runs/{run_id}/rerun`, `Run.rerun_of`,
+  `Run.rerun_from`, `StepAttempt.state`, `StepAttempt.copied_from`, the step
+  kind `subworkflow` and the `rerun_of` filter of the run list added.
 - **Bring the history you have.** `mcpd import langfuse --since 30d` and
   `mcpd import langsmith` copy traces, scores and feedback into a running
   daemon. `--dry-run` counts without storing, `--resume` goes on after a stop,

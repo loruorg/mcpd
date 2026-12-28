@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use mcpd_sdk::{
-    when, Mcpd, PublishEvent, RetryPolicy, SpanKind, StartRun, StepContext, StepFailure,
-    StepOptions, Worker, Workflow,
+    when, Mcpd, PublishEvent, RetryPolicy, ScheduleSpec, SpanKind, StartRun, StepContext,
+    StepFailure, StepOptions, Worker, Workflow,
 };
 use serde_json::{json, Value};
 
@@ -103,6 +103,16 @@ async fn main() -> Result<(), mcpd_sdk::Error> {
     let detail = mcpd.get_run(&run.run_id).await?;
     println!("{:?} {:?}", detail.run.status, detail.run.output);
     // #endregion run
+
+    // #region schedule
+    // Start a run every weekday at nine in Rome. Storing it again replaces it,
+    // so this belongs in the same place as your deploy.
+    let weekdays = ScheduleSpec::cron("support_ticket", "0 9 * * mon-fri")
+        .timezone("Europe/Rome")
+        .input(json!({ "ticket": "Q: what is still open at ${fire_time}?" }));
+    let daily = mcpd.put_schedule("daily_check", weekdays).await?;
+    println!("next: {:?}", daily.next_fire_at);
+    // #endregion schedule
 
     worker.stop();
     let _ = serving.await;

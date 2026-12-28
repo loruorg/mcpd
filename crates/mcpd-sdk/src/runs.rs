@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use mcpd_core::{
     ClaimRequest, ClaimResponse, Correlation, Definition, DefinitionDocument, DefinitionVersion,
-    EventReceipt, LeaseState, PublishEventRequest, Run, RunDetail, RunEvent, RunEventKind,
-    RunEventPage, RunListResponse, RunStatus, SignalRequest, StartRunRequest, StepAck, StepError,
-    StepFailure, StepResult, WaitListResponse, WorkerRegistered, WorkerRegistration,
+    EventReceipt, LeaseState, PublishEventRequest, RerunRequest, Run, RunDetail, RunEvent,
+    RunEventKind, RunEventPage, RunListResponse, RunStatus, SignalRequest, StartRunRequest,
+    StepAck, StepError, StepFailure, StepResult, WaitListResponse, WorkerRegistered,
+    WorkerRegistration,
 };
 use serde_json::Value;
 
@@ -73,6 +74,32 @@ impl StartRun {
     }
 }
 
+/// What [`Mcpd::rerun_run`] takes. The default starts the same run again.
+#[derive(Debug, Clone, Default)]
+pub struct Rerun {
+    /// The top-level step to start at. What came before it is copied and does
+    /// not run again.
+    pub from_step: Option<String>,
+    /// The new run's input. `None` keeps the ended run's.
+    pub input: Option<Value>,
+    /// Which version. `None` keeps the ended run's. The steps before
+    /// `from_step` must not differ.
+    pub version: Option<u32>,
+    /// Run an `at_most_once` step again although it already started.
+    pub repeat_at_most_once: bool,
+    /// Unique per project while held: a retry of this call returns the same
+    /// run.
+    pub idempotency_key: Option<String>,
+}
+
+impl Rerun {
+    /// Start at a top-level step and keep what came before it.
+    #[must_use]
+    pub fn from_step(step: impl Into<String>) -> Self {
+        Self { from_step: Some(step.into()), ..Self::default() }
+    }
+}
+
 /// What [`Mcpd::list_runs`] takes.
 #[derive(Debug, Clone, Default)]
 pub struct RunFilter {
@@ -82,6 +109,8 @@ pub struct RunFilter {
     pub status: Option<RunStatus>,
     /// Only runs of this definition.
     pub definition_id: Option<String>,
+    /// Only runs started again from this run.
+    pub rerun_of: Option<String>,
     /// Page size.
     pub limit: Option<u32>,
     /// The cursor from the previous page.
@@ -227,7 +256,7 @@ pub struct ClaimSteps {
 }
 
 impl Mcpd {
-    fn project_param(&self, project: Option<&str>) -> Vec<(&'static str, String)> {
+    pub(crate) fn project_param(&self, project: Option<&str>) -> Vec<(&'static str, String)> {
         vec![("project", project.unwrap_or(self.project()).to_owned())]
     }
 
@@ -327,6 +356,9 @@ impl Mcpd {
         if let Some(d) = &filter.definition_id {
             params.push(("definition_id", d.clone()));
         }
+        if let Some(r) = &filter.rerun_of {
+            params.push(("rerun_of", r.clone()));
+        }
         if let Some(l) = filter.limit {
             params.push(("limit", l.to_string()));
         }
@@ -348,6 +380,23 @@ impl Mcpd {
             &Value::Object(Default::default()),
         )
         .await
+    }
+
+    /// Start a new run from one that has ended, from its first step or from a
+    /// later one. The ended run does not change.
+    ///
+    /// # Errors
+    /// [`Error::WouldRepeat`] when an `at_most_once` step that already started
+    /// would run again, and as [`Mcpd::start_run`].
+    pub async fn rerun_run(&self, run_id: &str, req: Rerun) -> Result<Run, Error> {
+        let body = RerunRequest {
+            from_step: req.from_step,
+            input: req.input,
+            version: req.version,
+            repeat_at_most_once: req.repeat_at_most_once.then_some(true),
+            idempotency_key: req.idempotency_key,
+        };
+        self.post(&format!("/v1/api/runs/{run_id}/rerun"), NO_PARAMS, &body).await
     }
 
     /// A page of the run's journal, from `after` exclusive. Pass -1 to start

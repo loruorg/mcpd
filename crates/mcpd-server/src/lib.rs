@@ -53,6 +53,7 @@ pub mod prompts;
 pub mod query;
 pub mod relay;
 pub mod runs;
+pub mod schedules;
 pub mod scim;
 pub mod sealed;
 pub mod search;
@@ -322,10 +323,19 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/runs", get(runs::list_runs))
         .route("/v1/api/runs/{run_id}", get(runs::get_run))
         .route("/v1/api/runs/{run_id}/cancel", post(runs::cancel_run))
+        .route("/v1/api/runs/{run_id}/rerun", post(runs::rerun_run))
         .route("/v1/api/runs/{run_id}/events", get(runs::list_run_events))
         .route("/v1/api/runs/{run_id}/cause", get(runs::get_step_cause))
         .route("/v1/api/runs/{run_id}/signal", post(waits::signal_run))
         .route("/v1/api/waits", get(waits::list_waits))
+        .route("/v1/api/schedules", get(schedules::list_schedules))
+        .route("/v1/api/schedules/{schedule_id}", put(schedules::put_schedule))
+        .route("/v1/api/schedules/{schedule_id}", get(schedules::get_schedule))
+        .route("/v1/api/schedules/{schedule_id}", delete(schedules::delete_schedule))
+        .route("/v1/api/schedules/{schedule_id}/pause", post(schedules::pause_schedule))
+        .route("/v1/api/schedules/{schedule_id}/resume", post(schedules::resume_schedule))
+        .route("/v1/api/schedules/{schedule_id}/run", post(schedules::run_schedule))
+        .route("/v1/api/schedules/{schedule_id}/fires", get(schedules::list_schedule_fires))
         .route("/v1/api/events", post(waits::publish_event))
         .route("/v1/api/workers/register", post(runs::register_worker))
         .route("/v1/api/steps/claim", post(runs::claim_steps))

@@ -15,7 +15,7 @@
 //!   bad request into a self-inflicted flood.
 
 use crate::{Config, Error};
-use mcpd_core::{IngestBatch, IngestResult, StepConflict};
+use mcpd_core::{IngestBatch, IngestResult, StepConflict, WouldRepeat};
 use rand::RngExt;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -243,18 +243,35 @@ impl Transport {
         self.decode(response).await
     }
 
+    /// DELETE a resource and decode the answer. Not retried, like a POST.
+    pub(crate) async fn delete<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<T, Error> {
+        let response = self.request(reqwest::Method::DELETE, path).query(params).send().await?;
+        self.decode(response).await
+    }
+
     async fn decode<T: DeserializeOwned>(&self, response: reqwest::Response) -> Result<T, Error> {
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.ok();
             if status == reqwest::StatusCode::CONFLICT {
                 // The run surface answers a refused worker call with a closed
-                // reason. Anything else that is 409 (a version already taken)
-                // has no `reason` and stays an API error.
-                if let Some(conflict) =
-                    text.as_deref().and_then(|t| serde_json::from_str::<StepConflict>(t).ok())
-                {
+                // reason, and a refused rerun with the steps it would repeat.
+                // Anything else that is 409 (a version already taken) has
+                // neither and stays an API error.
+                let body = text.as_deref().unwrap_or_default();
+                if let Ok(conflict) = serde_json::from_str::<StepConflict>(body) {
                     return Err(Error::Conflict(Box::new(conflict)));
+                }
+                // `steps` reads as empty when it is absent, so the word decides.
+                if let Some(refusal) = serde_json::from_str::<WouldRepeat>(body)
+                    .ok()
+                    .filter(|refusal| refusal.error == "would_repeat")
+                {
+                    return Err(Error::WouldRepeat(Box::new(refusal)));
                 }
             }
             return Err(Error::Api { status: status.as_u16(), message: describe(status, text) });

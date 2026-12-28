@@ -650,6 +650,7 @@ async fn start_run(
             input: Some(serde_json::json!({ "items": vec![1; items] })),
             correlation: None,
             idempotency_key: None,
+            schedule_id: None,
         },
         at,
     )
@@ -869,6 +870,7 @@ async fn start_of(
             input,
             correlation: None,
             idempotency_key: None,
+            schedule_id: None,
         },
         at,
     )
