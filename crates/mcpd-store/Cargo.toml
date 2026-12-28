@@ -32,7 +32,7 @@ tracing.workspace = true
 tokio.workspace = true
 hex.workspace = true
 async-trait = "0.1"
-rusqlite = { version = "0.40", features = ["bundled", "serde_json", "time", "backup"], optional = true }
+rusqlite = { version = "0.44", features = ["bundled", "serde_json", "time", "backup"], optional = true }
 reqwest = { workspace = true, optional = true, features = ["query"] }
 tokio-postgres = { workspace = true, optional = true }
 deadpool-postgres = { workspace = true, optional = true }

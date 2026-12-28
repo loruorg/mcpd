@@ -13,7 +13,7 @@ use crate::engine::{retries_spent, Backend, Engine, CAS_RETRIES};
 use crate::store::RunConfig;
 use crate::{Error, Result};
 use async_trait::async_trait;
-use rusqlite::types::{ToSqlOutput, ValueRef};
+use rusqlite::types::{Assign, ValueRef};
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -110,13 +110,14 @@ fn now_ns() -> i64 {
 }
 
 impl rusqlite::ToSql for Arg<'_> {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(match *self {
-            Arg::Null => ToSqlOutput::Borrowed(ValueRef::Null),
-            Arg::Int(i) => ToSqlOutput::Borrowed(ValueRef::Integer(i)),
-            Arg::Real(f) => ToSqlOutput::Borrowed(ValueRef::Real(f)),
-            Arg::Text(s) => ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes())),
-        })
+    fn to_sql(&self, to: Assign<'_>) -> rusqlite::Result<()> {
+        match *self {
+            Arg::Null => ValueRef::Null,
+            Arg::Int(i) => ValueRef::Integer(i),
+            Arg::Real(f) => ValueRef::Real(f),
+            Arg::Text(s) => ValueRef::Text(s.as_bytes()),
+        }
+        .to_sql(to)
     }
 }
 
