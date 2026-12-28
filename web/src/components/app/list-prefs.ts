@@ -122,6 +122,13 @@ function statusCell(t: Trace): Cell {
   if (!t.is_complete) {
     return { text: 'running', tone: 'text-amber', title: 'A step in this run has not ended yet' }
   }
+  if (t.outcome === 'blocked') {
+    return {
+      text: 'blocked',
+      tone: 'text-amber',
+      title: `${t.blocked_count} ${t.blocked_count === 1 ? 'guardrail' : 'guardrails'} tripped`,
+    }
+  }
   if (t.status === 'ok') return { text: 'ok', tone: 'text-olive', title: 'Every step ended cleanly' }
   if (t.status === 'cancelled') {
     return { text: 'cancelled', tone: 'text-ink-2', title: 'The run was cancelled' }

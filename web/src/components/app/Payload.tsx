@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Images } from './Images'
 import { Action, CopyValue, Highlight, SearchField, countMatches } from './trace-ui'
 
 /** How much of a payload is rendered before the reader asks for more. */
@@ -230,6 +231,8 @@ export function Payload({
           }
         />
       )}
+
+      <Images payload={value} />
 
       {active === 'messages' && messages ? (
         <div ref={pre} className={`mt-2 ${tall ? 'max-h-[80vh]' : 'max-h-80'} overflow-y-auto pr-1`}>

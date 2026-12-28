@@ -755,7 +755,7 @@ function Advanced({
   return (
     <FieldGroup label="advanced" onRemove={() => onWhere(null)}>
       {dialog(
-        <button type="button" title={said} className="data max-w-[28rem] truncate text-[0.8125rem] text-ink hover:underline">
+        <button type="button" title={said} className="data min-w-0 max-w-[28rem] truncate text-[0.8125rem] text-ink hover:underline">
           {said}
         </button>,
       )}

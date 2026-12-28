@@ -80,10 +80,20 @@ export function kindLabel(kind: string): string {
 
 /* --------------------------------------------------------------- tree --- */
 
+/** Which try of one model call a step was. */
+export interface Attempt {
+  n: number
+  of: number
+  /** The model the try before it called, when this one called another. */
+  after?: string
+}
+
 export interface TreeNode {
   span: Span
   depth: number
   children: TreeNode[]
+  /** Set on a model call that was tried more than once. */
+  attempt?: Attempt
 }
 
 /** One line of the waterfall, in the order it is drawn. */
@@ -94,6 +104,7 @@ export interface Row {
   /** How many spans hang below this one, at any depth. */
   descendants: number
   parentId?: string
+  attempt?: Attempt
 }
 
 /**
@@ -106,6 +117,10 @@ export interface Row {
  *
  * Children keep the order the daemon sent them in, which is start time then
  * depth, so the waterfall does not re-sort a run it was handed in order.
+ *
+ * The failed tries of a model call are the one exception to the parent chain:
+ * they sit under the try that settled it, so a call that took three goes is one
+ * step with its history inside rather than three steps.
  */
 export function buildTree(spans: Span[]): TreeNode[] {
   const byId = new Map(spans.map((s) => [s.span_id, s]))
@@ -127,12 +142,68 @@ export function buildTree(spans: Span[]): TreeNode[] {
     }
   }
 
+  // Every list is grouped as the spans had it before any try moves, or a try
+  // that moved would be grouped a second time inside its new parent.
+  const failed = new Map<TreeNode, TreeNode[]>()
+  for (const n of nodes.values()) n.children = groupAttempts(n.children, failed)
+  const grouped = groupAttempts(roots, failed)
+  for (const [last, tries] of failed) last.children = [...tries, ...last.children]
+
   const setDepth = (n: TreeNode, d: number) => {
     n.depth = d
     for (const c of n.children) setDepth(c, d + 1)
   }
-  for (const r of roots) setDepth(r, 0)
-  return roots
+  for (const r of grouped) setDepth(r, 0)
+  return grouped
+}
+
+/** Whether two payloads are the same, as far as either was recorded. */
+function sameInput(a: Span, b: Span): boolean {
+  if (a.input == null || b.input == null) return a.name === b.name
+  return JSON.stringify(a.input) === JSON.stringify(b.input)
+}
+
+/**
+ * The siblings without the failed tries of a model call, which are written to
+ * `failed` under the try that came last.
+ *
+ * Two siblings are tries of one call when both are the same kind of model step,
+ * the first failed, the second started after it ended, and they were given the
+ * same input. A producer that records no input has only the name to say so.
+ */
+function groupAttempts(siblings: TreeNode[], failed: Map<TreeNode, TreeNode[]>): TreeNode[] {
+  if (siblings.length < 2) return siblings
+  const out: TreeNode[] = []
+  let tries: TreeNode[] = []
+  const settle = () => {
+    const last = tries[tries.length - 1]
+    if (!last) return
+    if (tries.length > 1) {
+      tries.forEach((t, i) => {
+        const before = tries[i - 1]?.span.model
+        t.attempt = { n: i + 1, of: tries.length, after: before && before !== t.span.model ? before : undefined }
+      })
+      failed.set(last, tries.slice(0, -1))
+    }
+    out.push(last)
+    tries = []
+  }
+  for (const node of siblings) {
+    const before = tries[tries.length - 1]?.span
+    const s = node.span
+    const again =
+      before !== undefined &&
+      before.status === 'error' &&
+      before.kind === s.kind &&
+      kindColour(s.kind) === MODEL &&
+      before.end_time !== undefined &&
+      new Date(before.end_time).getTime() <= new Date(s.start_time).getTime() &&
+      sameInput(before, s)
+    if (!again) settle()
+    tries.push(node)
+  }
+  settle()
+  return out
 }
 
 /** Whether `candidate` already sits under `id`, walking up from the candidate. */
@@ -208,6 +279,7 @@ export function flatten(
       hasChildren: kids.length > 0,
       descendants: counted.get(n.span.span_id) ?? 0,
       parentId,
+      attempt: n.attempt,
     })
     if (collapsed.has(n.span.span_id)) return
     for (const c of kids) walk(c, n.span.span_id)

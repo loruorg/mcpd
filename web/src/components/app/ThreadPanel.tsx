@@ -80,6 +80,9 @@ function ThreadRuns({
                 {t.status === 'error' && (
                   <span className="data shrink-0 text-[0.625rem] text-oxide">fault</span>
                 )}
+                {t.outcome === 'blocked' && (
+                  <span className="data shrink-0 text-[0.625rem] text-amber">blocked</span>
+                )}
                 <span className="data ml-auto shrink-0 text-[0.6875rem] text-ink-3" title={t.start_time}>
                   {ago(t.start_time)}
                 </span>

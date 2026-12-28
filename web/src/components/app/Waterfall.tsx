@@ -14,7 +14,7 @@
 import { useEffect, useRef } from 'react'
 import { costBlank, duration, money } from '@/lib/api'
 import { barOf, kindColour, kindLabel, stopReason } from './trace-tree'
-import type { Extent, Row } from './trace-tree'
+import type { Attempt, Extent, Row } from './trace-tree'
 import { Highlight, PAYLOAD_TINT, RowMenu, Wedge } from './trace-ui'
 
 /**
@@ -187,6 +187,16 @@ function WaterfallRow({
             <Highlight text={s.name} query={query} />
           </span>
           {stop?.atLimit && <LimitMark />}
+          {s.outcome === 'blocked' && (
+            <span className="data shrink-0 text-[0.625rem] text-amber" title="This guardrail tripped">
+              blocked
+            </span>
+          )}
+          {row.attempt && (
+            <span className="data shrink-0 text-[0.625rem] text-ink-3" title={attemptTitle(row.attempt)}>
+              {row.attempt.n < row.attempt.of ? `try ${row.attempt.n}` : `${row.attempt.of} tries`}
+            </span>
+          )}
           {!open && row.hasChildren && (
             <span className="data shrink-0 text-[0.625rem] text-ink-3" title={`${row.descendants} steps folded away`}>
               +{row.descendants}
@@ -250,6 +260,12 @@ function WaterfallRow({
       )}
     </li>
   )
+}
+
+/** What a try was, in a sentence. The last one stands for the call. */
+export function attemptTitle({ n, of, after }: Attempt): string {
+  const which = n < of ? `Try ${n} of ${of}. It failed.` : `The call was tried ${of} times. This is the last one.`
+  return after ? `${which} The try before it called ${after}.` : which
 }
 
 /**
