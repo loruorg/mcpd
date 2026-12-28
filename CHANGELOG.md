@@ -67,6 +67,13 @@ rather than every commit.
   returned. Wire contract: four `/v1/api/model-settings` endpoints.
 - **`score_mean` counts scores.** A monitor's `min_samples` is the number of
   scores in the window for this watch, not the number of runs.
+- **The definition as a graph.** An open run shows its steps and how far each
+  one has got, live. A new Definitions view draws every stored definition and
+  lists what changed between two versions.
+- **Find a run by who it was for.** The run list also filters by user, session,
+  resource, when a run started, its parent run and its schedule. Wire contract:
+  `user_id`, `session_id`, `resource_id`, `from`, `to`, `parent_run_id` and
+  `schedule_id` on `GET /v1/api/runs` added.
 - **Prompts made of parts.** Write `{{> tone@production}}` in a prompt and a
   reader gets the text of the prompt `tone` in its place, so moving one label
   releases a shared rule to every prompt that names it. The daemon puts parts in

@@ -64,6 +64,8 @@ jobs:
           # above cannot quietly turn three checks back into notes.
           MCPD_REQUIRE_BINARY: '1'
         run: node tools/check-consistency.mjs
+      - name: what the interface computes
+        run: node --test web/tests/*.test.*
       - name: THIRD_PARTY.md matches the lock files
         run: node tools/third-party.mjs --check
 
