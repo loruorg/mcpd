@@ -176,6 +176,68 @@ enum class SpanOutcome(val wire: String) {
     }
 }
 
+/** Which stored signal a query reads. */
+@Serializable
+enum class QuerySource(val wire: String) {
+    /** Whole runs, one row each. */
+    @SerialName("traces") TRACES("traces"),
+    /** Steps. */
+    @SerialName("spans") SPANS("spans"),
+    /** Machine evaluations. */
+    @SerialName("scores") SCORES("scores"),
+    /** Human judgements. */
+    @SerialName("feedback") FEEDBACK("feedback"),
+    /** Metric points, as they were recorded. */
+    @SerialName("metrics") METRICS("metrics"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): QuerySource? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/**
+ * What a filter condition asks of its field. A condition on a field with no value
+ * is false, so `ne` and `not_in`, which are its opposites, match a row that has
+ * none.
+ */
+@Serializable
+enum class FilterOp(val wire: String) {
+    /** Equal. On a tag, the run carries it. On `text`, every word is found. */
+    @SerialName("eq") EQ("eq"),
+    /** Not equal, or no value. */
+    @SerialName("ne") NE("ne"),
+    /** One of a list, up to 100 values. */
+    @SerialName("in") IN("in"),
+    /** None of a list, or no value. */
+    @SerialName("not_in") NOT_IN("not_in"),
+    /** Greater than, on a number or later on a time. */
+    @SerialName("gt") GT("gt"),
+    /** At least. */
+    @SerialName("gte") GTE("gte"),
+    /** Less than, or earlier on a time. */
+    @SerialName("lt") LT("lt"),
+    /** At most. */
+    @SerialName("lte") LTE("lte"),
+    /** The text holds the value anywhere, case included. */
+    @SerialName("contains") CONTAINS("contains"),
+    /** The text starts with the value, case included. */
+    @SerialName("starts_with") STARTS_WITH("starts_with"),
+    /** There is a value. With `false`, there is none. */
+    @SerialName("exists") EXISTS("exists"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): FilterOp? = entries.firstOrNull { it.wire == s }
+    }
+}
+
 /**
  * The six signals mcpd stores. Every one of them is correlated by trace id, most
  * of them by span id as well, and every one of them passes through the same

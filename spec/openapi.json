@@ -127,6 +127,54 @@
           "blocked": "A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."
         }
       },
+      "QuerySource": {
+        "type": "string",
+        "description": "Which stored signal a query reads.",
+        "enum": [
+          "traces",
+          "spans",
+          "scores",
+          "feedback",
+          "metrics"
+        ],
+        "x-enumDescriptions": {
+          "traces": "Whole runs, one row each.",
+          "spans": "Steps.",
+          "scores": "Machine evaluations.",
+          "feedback": "Human judgements.",
+          "metrics": "Metric points, as they were recorded."
+        }
+      },
+      "FilterOp": {
+        "type": "string",
+        "description": "What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.",
+        "enum": [
+          "eq",
+          "ne",
+          "in",
+          "not_in",
+          "gt",
+          "gte",
+          "lt",
+          "lte",
+          "contains",
+          "starts_with",
+          "exists"
+        ],
+        "x-enumDescriptions": {
+          "eq": "Equal. On a tag, the run carries it. On `text`, every word is found.",
+          "ne": "Not equal, or no value.",
+          "in": "One of a list, up to 100 values.",
+          "not_in": "None of a list, or no value.",
+          "gt": "Greater than, on a number or later on a time.",
+          "gte": "At least.",
+          "lt": "Less than, or earlier on a time.",
+          "lte": "At most.",
+          "contains": "The text holds the value anywhere, case included.",
+          "starts_with": "The text starts with the value, case included.",
+          "exists": "There is a value. With `false`, there is none."
+        }
+      },
       "SignalType": {
         "type": "string",
         "description": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
@@ -8398,6 +8446,24 @@
             }
           },
           {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "description": "Only runs that ended this way. `blocked` finds the runs a guardrail stopped.",
+            "schema": {
+              "$ref": "#/components/schemas/SpanOutcome"
+            }
+          },
+          {
+            "name": "finish_reason",
+            "in": "query",
+            "required": false,
+            "description": "Only runs in which a model call stopped for this reason, such as `length`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "kind",
             "in": "query",
             "required": false,
@@ -8452,6 +8518,69 @@
             "in": "query",
             "required": false,
             "description": "Every trace for one end user. Stored ids are hashed, and this value is hashed the same way before matching, so pass the plain id you sent.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs for this resource, the owner a memory thread belongs to.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs recorded under this workflow run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs for this request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "service_name",
+            "in": "query",
+            "required": false,
+            "description": "Only runs from this service.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "service_version",
+            "in": "query",
+            "required": false,
+            "description": "Only runs from this version of a service.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "release",
+            "in": "query",
+            "required": false,
+            "description": "Only runs from this release.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metadata",
+            "in": "query",
+            "required": false,
+            "description": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the root step's metadata, as text, so `3` matches the number 3.",
             "schema": {
               "type": "string"
             }
@@ -9098,6 +9227,24 @@
             }
           },
           {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "description": "Only steps that ended this way. `blocked` finds the guardrails that tripped.",
+            "schema": {
+              "$ref": "#/components/schemas/SpanOutcome"
+            }
+          },
+          {
+            "name": "finish_reason",
+            "in": "query",
+            "required": false,
+            "description": "Only model calls that stopped for this reason, such as `length`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "name",
             "in": "query",
             "required": false,
@@ -9116,10 +9263,163 @@
             }
           },
           {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "description": "Only spans against this provider.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entity_name",
+            "in": "query",
+            "required": false,
+            "description": "Only steps of this agent, tool or workflow.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tool_version",
+            "in": "query",
+            "required": false,
+            "description": "Only calls to this version of a tool.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mcp_server",
+            "in": "query",
+            "required": false,
+            "description": "Only calls to this MCP server.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "description": "Only spans carrying all of these tags, comma separated. Tags are usually set on the root.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "trace_id",
             "in": "query",
             "required": false,
             "description": "Restrict to one trace.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one environment.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "service_name",
+            "in": "query",
+            "required": false,
+            "description": "Only spans from this service.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "service_version",
+            "in": "query",
+            "required": false,
+            "description": "Only spans from this version of a service.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one conversation.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "thread_id",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one thread.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one end user.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one resource.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one workflow run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one request.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "experiment_id",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one experiment.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "release",
+            "in": "query",
+            "required": false,
+            "description": "Restrict to one release.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metadata",
+            "in": "query",
+            "required": false,
+            "description": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the step's metadata, as text, so `3` matches the number 3.",
             "schema": {
               "type": "string"
             }
@@ -9169,6 +9469,17 @@
             "in": "query",
             "required": false,
             "description": "Only spans at least this slow.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "max_duration_ms",
+            "in": "query",
+            "required": false,
+            "description": "Only spans at most this slow.",
             "schema": {
               "type": "integer",
               "format": "int64",
@@ -10433,7 +10744,7 @@
             "name": "group_by",
             "in": "query",
             "required": false,
-            "description": "Split by `model`, `entity_name`, `environment`, `status` or `session_id`.",
+            "description": "Split by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups.",
             "schema": {
               "type": "string"
             }
@@ -10509,7 +10820,7 @@
             "name": "group_by",
             "in": "query",
             "required": false,
-            "description": "`model`, `provider`, `entity_name`, `environment`, `status`, `session_id`, `user_id`, `service_name` or `name`.",
+            "description": "Split the cost by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups.",
             "schema": {
               "type": "string",
               "default": "model"

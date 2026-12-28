@@ -269,6 +269,121 @@ defmodule Mcpd.SpanOutcome do
   def from_wire(_), do: :error
 end
 
+defmodule Mcpd.QuerySource do
+  @moduledoc """
+  Which stored signal a query reads.
+  """
+
+  @type t :: :traces | :spans | :scores | :feedback | :metrics
+
+  @values [
+    :traces,
+    :spans,
+    :scores,
+    :feedback,
+    :metrics,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:traces), do: "traces"
+  def to_wire(:spans), do: "spans"
+  def to_wire(:scores), do: "scores"
+  def to_wire(:feedback), do: "feedback"
+  def to_wire(:metrics), do: "metrics"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("traces"), do: {:ok, :traces}
+  def from_wire("spans"), do: {:ok, :spans}
+  def from_wire("scores"), do: {:ok, :scores}
+  def from_wire("feedback"), do: {:ok, :feedback}
+  def from_wire("metrics"), do: {:ok, :metrics}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.FilterOp do
+  @moduledoc """
+  What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+  """
+
+  @type t ::
+          :eq |
+          :ne |
+          :in |
+          :not_in |
+          :gt |
+          :gte |
+          :lt |
+          :lte |
+          :contains |
+          :starts_with |
+          :exists
+
+  @values [
+    :eq,
+    :ne,
+    :in,
+    :not_in,
+    :gt,
+    :gte,
+    :lt,
+    :lte,
+    :contains,
+    :starts_with,
+    :exists,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:eq), do: "eq"
+  def to_wire(:ne), do: "ne"
+  def to_wire(:in), do: "in"
+  def to_wire(:not_in), do: "not_in"
+  def to_wire(:gt), do: "gt"
+  def to_wire(:gte), do: "gte"
+  def to_wire(:lt), do: "lt"
+  def to_wire(:lte), do: "lte"
+  def to_wire(:contains), do: "contains"
+  def to_wire(:starts_with), do: "starts_with"
+  def to_wire(:exists), do: "exists"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("eq"), do: {:ok, :eq}
+  def from_wire("ne"), do: {:ok, :ne}
+  def from_wire("in"), do: {:ok, :in}
+  def from_wire("not_in"), do: {:ok, :not_in}
+  def from_wire("gt"), do: {:ok, :gt}
+  def from_wire("gte"), do: {:ok, :gte}
+  def from_wire("lt"), do: {:ok, :lt}
+  def from_wire("lte"), do: {:ok, :lte}
+  def from_wire("contains"), do: {:ok, :contains}
+  def from_wire("starts_with"), do: {:ok, :starts_with}
+  def from_wire("exists"), do: {:ok, :exists}
+  def from_wire(_), do: :error
+end
+
 defmodule Mcpd.SignalType do
   @moduledoc """
   The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.

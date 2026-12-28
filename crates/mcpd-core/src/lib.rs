@@ -12,6 +12,7 @@
 
 pub mod cost;
 pub mod facts;
+pub mod filter;
 pub mod generated;
 pub mod histogram;
 pub mod ids;

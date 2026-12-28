@@ -18,23 +18,26 @@
 //! natively would silently round every span's start time and make two spans a
 //! few hundred nanoseconds apart sort arbitrarily.
 
+use crate::sql::{too_slow, Bind, Cell, Column, Flavour, Runner, Sql, DEADLINE};
 use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
-    unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
-    AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, DocKind,
-    DocumentLabel, ErasureOutcome, Error, IdentifierProbe, Include, LogQuery, MetricQuery,
-    NewDocument, Order, Paged, Partitioning, PolledSignal, Result, RetentionOutcome,
-    RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store,
-    StoreCapabilities, StoredDocument, StoredNote, StoredTheme, TextSearch, ThemeLineage,
-    ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
+    unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
+    AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
+    Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, IdentifierProbe,
+    Include, LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal,
+    Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite,
+    SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote, StoredTheme,
+    TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort,
+    ERASED_ITEM,
 };
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime};
+use mcpd_core::filter::Filter;
 use mcpd_core::{
-    AnalyticsSummary, AspectNote, AuditEvent, Correlation, Cost, CostBreakdown, CostBucket,
-    Dataset, DatasetItem, EntityKind, ErasureResult, Experiment, Feedback, FeedbackKind,
-    GroupedStat, IngestResult, LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint,
-    MetricSeriesResponse, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome,
-    SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
+    AnalyticsSummary, AspectNote, AuditEvent, Correlation, Cost, Dataset, DatasetItem, EntityKind,
+    ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult, LatencyStats, LogLevel,
+    LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span,
+    SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme, ThemeSnapshot, ThemeState,
+    TokenUsage, Trace, TraceDetail,
 };
 use serde_json::Value;
 use std::str::FromStr;
@@ -513,6 +516,13 @@ impl Where {
 
     fn bind<T: ToSql + Sync + Send + 'static>(&mut self, v: T) {
         self.binds.push(Box::new(v));
+    }
+
+    /// Add a typed filter over the table called `alias`.
+    fn filter(&mut self, filter: &Filter, project: &str, alias: &str) {
+        let mut sql = Sql::new(Flavour::Postgres, self.binds.len());
+        self.clauses.push(sql.filter(filter, &Projects::one(project), alias));
+        self.binds.extend(sql.binds.into_iter().map(bound));
     }
 
     fn sql(&self) -> String {
@@ -1120,95 +1130,67 @@ const PROJECTED: [&str; 34] = [
     "received_at",
 ];
 
-/// The columns a caller may group by, and the table each one describes.
-///
-/// An allowlist, because this is the one value in this file that cannot be a
-/// bind parameter: a column name is part of the statement, not data in it.
-///
-/// The table is the point. Model, provider and entity belong to a step, so a
-/// run that called two models falls in both groups. The other six describe the
-/// whole run, and `GroupedStat::count` is specified as how many runs fell in a
-/// group, so they are read from `traces`. Reading them from `spans` counted
-/// steps, which is how a deployment on Postgres reported three times as many
-/// production runs as the same data on the other two backends.
-fn group_column(dim: &str) -> Result<(&'static str, &'static str)> {
-    Ok(match dim {
-        "model" => ("model", "spans"),
-        "provider" => ("provider", "spans"),
-        "entity_name" => ("entity_name", "spans"),
-        "environment" => ("environment", "traces"),
-        "status" => ("status", "traces"),
-        "session_id" => ("session_id", "traces"),
-        "user_id" => ("user_id", "traces"),
-        "service_name" => ("service_name", "traces"),
-        "name" => ("name", "traces"),
-        other => {
-            return Err(Error::InvalidQuery(format!(
-                "cannot group by {other:?}; supported: model, provider, entity_name, \
-                 environment, status, session_id, user_id, service_name, name"
-            )))
-        }
-    })
-}
-
 /// Nanoseconds to milliseconds, keeping absence as absence.
 fn ms(v: Option<f64>) -> Option<f64> {
     v.map(|n| n / 1_000_000.0)
 }
 
-impl PostgresStore {
-    /// Per-group totals over a window, counted in runs for a run dimension and
-    /// in steps for a step dimension, by [`group_column`].
-    async fn grouped(
+/// A bound value as the driver takes it.
+fn bound(v: Bind) -> Box<dyn ToSql + Sync + Send> {
+    match v {
+        Bind::Text(s) => Box::new(s),
+        Bind::Int(n) => Box::new(n),
+        Bind::Num(n) => Box::new(n),
+    }
+}
+
+/// The server's word for a statement it stopped at `statement_timeout`.
+fn slow(e: tokio_postgres::Error) -> Error {
+    if e.code() == Some(&tokio_postgres::error::SqlState::QUERY_CANCELED) {
+        too_slow()
+    } else {
+        be(e)
+    }
+}
+
+#[async_trait::async_trait]
+impl Runner for PostgresStore {
+    fn flavour(&self) -> Flavour {
+        Flavour::Postgres
+    }
+
+    async fn rows(
         &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        dim: &str,
-    ) -> Result<Vec<GroupedStat>> {
-        let (col, table) = group_column(dim)?;
-        // A step that names no value for a step dimension is left out, as the
-        // other two backends leave it out. Counting it as a group called
-        // `(none)` put every tool call into a breakdown by model.
-        let named =
-            if table == "spans" { format!("AND coalesce({col}, '') <> ''") } else { String::new() };
-        let conn = self.conn().await?;
-        let rows = conn
-            .query(
-                &format!(
-                    "SELECT COALESCE(NULLIF({col}, ''), '(none)') AS k, COUNT(*)::bigint,
-                            COUNT(*) FILTER (WHERE status = 'error')::bigint,
-                            COALESCE(SUM(total_cost), 0)::double precision,
-                            COALESCE(SUM(input_tokens), 0)::bigint,
-                            COALESCE(SUM(output_tokens), 0)::bigint,
-                            AVG(duration_ns)::double precision,
-                            MAX(duration_ns)::double precision
-                     FROM {table}
-                     WHERE project = $1 AND start_time >= $2 AND start_time < $3 {named}
-                     GROUP BY k ORDER BY 2 DESC LIMIT 100"
-                ),
-                &[&project, &to_nanos(from), &to_nanos(to)],
-            )
+        sql: String,
+        binds: Vec<Bind>,
+        columns: Vec<Column>,
+    ) -> Result<Vec<Vec<Cell>>> {
+        let mut conn = self.conn().await?;
+        let tx = conn.transaction().await.map_err(be)?;
+        // For this transaction only, so the connection goes back to the pool as
+        // it came.
+        tx.batch_execute(&format!("SET LOCAL statement_timeout = {}", DEADLINE.as_millis()))
             .await
             .map_err(be)?;
-
+        let binds: Vec<Box<dyn ToSql + Sync + Send>> = binds.into_iter().map(bound).collect();
+        let params: Vec<&(dyn ToSql + Sync)> =
+            binds.iter().map(|b| &**b as &(dyn ToSql + Sync)).collect();
+        let rows = tx.query(&sql, &params).await.map_err(slow)?;
+        tx.commit().await.map_err(be)?;
         Ok(rows
             .iter()
-            .map(|r| GroupedStat {
-                key: r.get(0),
-                count: r.get::<_, i64>(1).max(0) as u64,
-                error_count: r.get::<_, i64>(2).max(0) as u64,
-                total_cost: Some(r.get(3)),
-                input_tokens: Some(r.get::<_, i64>(4).max(0) as u64),
-                output_tokens: Some(r.get::<_, i64>(5).max(0) as u64),
-                latency: Some(LatencyStats {
-                    p50: None,
-                    p90: None,
-                    p95: None,
-                    p99: None,
-                    mean: ms(r.get(6)),
-                    max: ms(r.get(7)),
-                }),
+            .map(|r| {
+                columns
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| match c {
+                        Column::Text => {
+                            r.get::<_, Option<String>>(i).map_or(Cell::Null, Cell::Text)
+                        }
+                        Column::Int => r.get::<_, Option<i64>>(i).map_or(Cell::Null, Cell::Int),
+                        Column::Num => r.get::<_, Option<f64>>(i).map_or(Cell::Null, Cell::Num),
+                    })
+                    .collect()
             })
             .collect())
     }
@@ -1995,6 +1977,10 @@ impl Store for PostgresStore {
             w.push_raw(clause);
         }
 
+        if let Some(f) = &q.filter {
+            w.filter(f, &q.project, "t");
+        }
+
         // The score sort reads `min_score`, which the projection maintains as
         // scores arrive, so ordering by quality costs no join. COALESCE is what
         // makes an unscored run rank as a zero rather than sorting to whichever
@@ -2532,6 +2518,9 @@ impl Store for PostgresStore {
         if let Some(text) = q.q.as_deref().and_then(search_text) {
             w.push("search @@ plainto_tsquery('simple', {})", text);
         }
+        if let Some(f) = &q.filter {
+            w.filter(f, &q.project, "spans");
+        }
         // Both alternatives to `start_time` are nullable, and Postgres and
         // SQLite put a NULL at opposite ends of the same ORDER BY. COALESCE
         // decides it here instead, so the two backends answer the same question
@@ -2966,7 +2955,7 @@ impl Store for PostgresStore {
         let error_count = row.get::<_, i64>(2).max(0) as u64;
 
         let groups = match group_by {
-            Some(dim) => Some(self.grouped(project, from, to, dim).await?),
+            Some(dim) => Some(crate::breakdown::groups(self, project, from, to, dim).await?),
             None => None,
         };
 
@@ -2993,77 +2982,8 @@ impl Store for PostgresStore {
         })
     }
 
-    async fn analytics_cost(
-        &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        group_by: &str,
-        bucket_seconds: Option<u32>,
-    ) -> Result<CostBreakdown> {
-        let conn = self.conn().await?;
-        let (f, t) = (to_nanos(from), to_nanos(to));
-
-        let mut groups = self.grouped(project, from, to, group_by).await?;
-        groups.sort_by(|a, b| {
-            b.total_cost
-                .unwrap_or(0.0)
-                .partial_cmp(&a.total_cost.unwrap_or(0.0))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        let total = groups.iter().filter_map(|g| g.total_cost).sum();
-
-        let series = match bucket_seconds.filter(|b| *b > 0) {
-            Some(bucket) => {
-                // The same table as the totals above, so the bars and the table
-                // beside them count the same thing.
-                let (col, table) = group_column(group_by)?;
-                let named = if table == "spans" {
-                    format!("AND coalesce({col}, '') <> ''")
-                } else {
-                    String::new()
-                };
-                let bucket_ns = i64::from(bucket).saturating_mul(1_000_000_000);
-                let rows = conn
-                    .query(
-                        &format!(
-                            "SELECT (start_time / {bucket_ns}) * {bucket_ns} AS b,
-                                    COALESCE(NULLIF({col}, ''), '(none)') AS k,
-                                    COALESCE(SUM(total_cost), 0)::double precision,
-                                    COALESCE(SUM(input_tokens), 0)::bigint,
-                                    COALESCE(SUM(output_tokens), 0)::bigint
-                             FROM {table}
-                             WHERE project = $1 AND start_time >= $2 AND start_time < $3
-                               {named}
-                             GROUP BY b, k ORDER BY b ASC LIMIT 5000"
-                        ),
-                        &[&project, &f, &t],
-                    )
-                    .await
-                    .map_err(be)?;
-                Some(
-                    rows.iter()
-                        .map(|r| CostBucket {
-                            timestamp: from_nanos(r.get(0)),
-                            key: r.get(1),
-                            total_cost: r.get(2),
-                            input_tokens: Some(r.get::<_, i64>(3).max(0) as u64),
-                            output_tokens: Some(r.get::<_, i64>(4).max(0) as u64),
-                        })
-                        .collect(),
-                )
-            }
-            None => None,
-        };
-
-        Ok(CostBreakdown {
-            from,
-            to,
-            currency: "USD".to_owned(),
-            total_cost: total,
-            groups,
-            series,
-        })
+    async fn aggregate(&self, q: &AggregateQuery) -> Result<Aggregates> {
+        crate::sql::aggregate::run(self, q).await
     }
 
     async fn discover(&self, q: &DiscoveryQuery) -> Result<Vec<Discovered>> {

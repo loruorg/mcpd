@@ -11,23 +11,24 @@
 //! driver, no connection pool to tune, and a wire format anyone can reproduce
 //! with `curl` while debugging.
 
+use crate::sql::{too_slow, Bind, Cell, Column, Flavour, Runner, Sql, DEADLINE};
 use crate::{
-    decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
-    unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
-    AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, DocKind,
-    DocumentLabel, ErasureOutcome, Error, IdentifierProbe, Include, LogQuery, MetricQuery,
-    NewDocument, Order, Paged, Partitioning, PolledSignal, Result, RetentionOutcome,
-    RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store,
-    StoreCapabilities, StoredDocument, StoredNote, StoredTheme, TextSearch, ThemeLineage,
-    ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
+    decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier, is_replacing,
+    unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
+    AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
+    Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, IdentifierProbe,
+    Include, LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal,
+    Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite,
+    SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote, StoredTheme,
+    TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort,
+    ERASED_ITEM,
 };
 use mcpd_core::{
-    AnalyticsSummary, AspectNote, AuditEvent, AuditResult, Correlation, Cost, CostBreakdown,
-    CostBucket, Dataset, DatasetItem, EntityKind, ErasureResult, Experiment, ExperimentStatus,
-    Feedback, FeedbackKind, GroupedStat, IngestResult, LatencyStats, LogLevel, LogRecord,
-    MetricSeries, MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span, SpanError,
-    SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage,
-    Trace, TraceDetail,
+    AnalyticsSummary, AspectNote, AuditEvent, AuditResult, Correlation, Cost, Dataset, DatasetItem,
+    EntityKind, ErasureResult, Experiment, ExperimentStatus, Feedback, FeedbackKind, IngestResult,
+    LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse,
+    Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme,
+    ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -137,14 +138,18 @@ impl ClickHouseStore {
 
     /// Execute a query and return the raw response body.
     async fn post(&self, sql: &str, body: Option<String>) -> Result<String> {
-        self.post_within(sql, body, self.config.timeout, 30).await
+        self.post_within(sql, &[], body, self.config.timeout, 30).await
     }
 
     /// The same, with its own bound on how long the statement may take. Only a
     /// migration step needs more than the bound every query runs under.
+    ///
+    /// `params` are the values of the statement's `{name:Type}` placeholders,
+    /// which the server substitutes after it has parsed the statement.
     async fn post_within(
         &self,
         sql: &str,
+        params: &[(String, String)],
         body: Option<String>,
         timeout: Duration,
         max_seconds: u32,
@@ -154,6 +159,7 @@ impl ClickHouseStore {
             .post(&self.config.url)
             .timeout(timeout)
             .query(&[("query", sql)])
+            .query(params)
             // Never let a runaway query take the server down with it.
             .query(&[("max_execution_time", max_seconds)])
             // ClickHouse renders 64-bit integers as JSON strings by default, to
@@ -195,15 +201,27 @@ impl ClickHouseStore {
 
     /// Run a `SELECT` and deserialise each row from `JSONEachRow`.
     async fn select<T: for<'de> Deserialize<'de>>(&self, sql: &str) -> Result<Vec<T>> {
-        let body = self.post(&format!("{sql} FORMAT JSONEachRow"), None).await?;
-        let mut out = Vec::new();
-        for line in body.lines().filter(|l| !l.trim().is_empty()) {
-            out.push(
-                serde_json::from_str(line)
-                    .map_err(|e| Error::Backend(format!("unreadable row: {e}: {line}")))?,
-            );
-        }
-        Ok(out)
+        rows_of(&self.post(&format!("{sql} FORMAT JSONEachRow"), None).await?)
+    }
+
+    /// [`select`](Self::select), with bound values.
+    async fn select_bound<T: for<'de> Deserialize<'de>>(
+        &self,
+        sql: &str,
+        binds: &[Bind],
+    ) -> Result<Vec<T>> {
+        let deadline = DEADLINE.as_secs() as u32;
+        let body = self
+            .post_within(
+                &format!("{sql} FORMAT JSONEachRow"),
+                &params(binds),
+                None,
+                self.config.timeout,
+                deadline,
+            )
+            .await
+            .map_err(slow)?;
+        rows_of(&body)
     }
 
     fn table(&self, name: &str) -> String {
@@ -395,6 +413,90 @@ impl ClickHouseStore {
     }
 }
 
+/// Read one JSON value per line.
+fn rows_of<T: for<'de> Deserialize<'de>>(body: &str) -> Result<Vec<T>> {
+    body.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|line| {
+            serde_json::from_str(line)
+                .map_err(|e| Error::Backend(format!("unreadable row: {e}: {line}")))
+        })
+        .collect()
+}
+
+/// Bound values as the `param_p1=...` the HTTP interface reads, numbered from
+/// one as [`Sql`] writes them.
+///
+/// The server reads each through its tab-separated format, so the characters
+/// that end a field there are escaped. Nothing in a value can end the
+/// parameter, let alone the statement.
+fn params(binds: &[Bind]) -> Vec<(String, String)> {
+    binds
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let v = match v {
+                Bind::Text(s) => s
+                    .replace('\\', "\\\\")
+                    .replace('\t', "\\t")
+                    .replace('\n', "\\n")
+                    .replace('\r', "\\r"),
+                Bind::Int(n) => n.to_string(),
+                Bind::Num(n) => format!("{n:?}"),
+            };
+            (format!("param_p{}", i + 1), v)
+        })
+        .collect()
+}
+
+/// The server's word for a statement it stopped at `max_execution_time`.
+fn slow(e: Error) -> Error {
+    match e {
+        Error::Backend(m) if m.contains("TIMEOUT_EXCEEDED") => too_slow(),
+        e => e,
+    }
+}
+
+#[async_trait::async_trait]
+impl Runner for ClickHouseStore {
+    fn flavour(&self) -> Flavour {
+        Flavour::ClickHouse(self.config.database.clone())
+    }
+
+    async fn rows(
+        &self,
+        sql: String,
+        binds: Vec<Bind>,
+        columns: Vec<Column>,
+    ) -> Result<Vec<Vec<Cell>>> {
+        let body = self
+            .post_within(
+                &format!("{sql} FORMAT JSONCompactEachRow"),
+                &params(&binds),
+                None,
+                self.config.timeout,
+                DEADLINE.as_secs() as u32,
+            )
+            .await
+            .map_err(slow)?;
+        let rows: Vec<Vec<Value>> = rows_of(&body)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                r.into_iter()
+                    .zip(&columns)
+                    .map(|(v, c)| match (v, c) {
+                        (Value::String(s), Column::Text) => Cell::Text(s),
+                        (v, Column::Int) => v.as_i64().map_or(Cell::Null, Cell::Int),
+                        (v, Column::Num) => v.as_f64().map_or(Cell::Null, Cell::Num),
+                        (_, Column::Text) => Cell::Null,
+                    })
+                    .collect()
+            })
+            .collect())
+    }
+}
+
 /// The four columns that name a person. A column missing from this list is a
 /// person the identifier probe cannot see.
 const ATTRIBUTING_COLUMNS: [(&str, &str); 4] =
@@ -483,27 +585,6 @@ fn without_leading_comments(sql: &str) -> &str {
         rest = after.split_once('\n').map_or("", |(_, tail)| tail).trim_start();
     }
     rest
-}
-
-/// Whether a table is a ReplacingMergeTree, and so needs `FINAL` to be counted.
-///
-/// Taken from `clickhouse_schema.sql`. Keep the two in step: a table that
-/// becomes replacing and is not named here is counted with its duplicates, and
-/// the count of an erasure is the one number a person is told.
-fn is_replacing(table: &str) -> bool {
-    matches!(
-        table,
-        "spans"
-            | "traces"
-            | "scores"
-            | "feedback"
-            | "datasets"
-            | "dataset_items"
-            | "aspect_notes"
-            | "theme_snapshots"
-            | "themes"
-            | "theme_members"
-    )
 }
 
 /// Remove a `TTL ...` clause from a `CREATE TABLE` statement.
@@ -973,37 +1054,74 @@ fn trace_where(q: &TraceQuery, spans_table: &str) -> String {
     w.join(" AND ")
 }
 
-fn order_by(sort: TraceSort, order: Order) -> String {
-    // `min_score` is Nullable, and ClickHouse puts a NULL last whichever way it
-    // is sorting. ifNull decides where an unscored run ranks here instead, so
-    // this backend answers the same question as the other two.
-    let col = match sort {
+/// What a trace list sorts on.
+///
+/// `min_score` and `duration_ns` are Nullable, and ClickHouse puts a NULL last
+/// whichever way it is sorting. `ifNull` decides where a run without one ranks
+/// instead, so this backend answers the same question as the other two.
+const fn trace_sort_key(sort: TraceSort) -> &'static str {
+    match sort {
         TraceSort::StartTime => "start_time",
-        TraceSort::Duration => "duration_ns",
+        TraceSort::Duration => "ifNull(duration_ns, 0)",
         TraceSort::Cost => "total_cost",
         TraceSort::SpanCount => "span_count",
         TraceSort::Tokens => "(input_tokens + output_tokens)",
         TraceSort::Score => "ifNull(min_score, 0)",
-    };
-    let dir = match order {
-        Order::Asc => "ASC",
-        Order::Desc => "DESC",
-    };
-    format!("{col} {dir}, trace_id {dir}")
+    }
 }
 
-fn span_order_by(sort: SpanSort, order: Order) -> String {
-    let col = match sort {
+const fn span_sort_key(sort: SpanSort) -> &'static str {
+    match sort {
         SpanSort::StartTime => "start_time",
         SpanSort::Duration => "ifNull(duration_ns, 0)",
         SpanSort::Cost => "ifNull(total_cost, 0)",
         SpanSort::TimeToFirstToken => "ifNull(ttft_ms, 0)",
-    };
-    let dir = match order {
+    }
+}
+
+const fn direction(order: Order) -> &'static str {
+    match order {
         Order::Asc => "ASC",
         Order::Desc => "DESC",
+    }
+}
+
+fn order_by(sort: TraceSort, order: Order) -> String {
+    let dir = direction(order);
+    format!("{} {dir}, trace_id {dir}", trace_sort_key(sort))
+}
+
+fn span_order_by(sort: SpanSort, order: Order) -> String {
+    let dir = direction(order);
+    format!("{} {dir}, span_id {dir}", span_sort_key(sort))
+}
+
+/// The predicate that carries a page on from the row its cursor names.
+fn resume(
+    key: &str,
+    id: &str,
+    order: Order,
+    cursor: &str,
+    decimal: bool,
+    instant: bool,
+) -> Result<String> {
+    let bad = || Error::InvalidQuery("malformed cursor".into());
+    let raw = hex::decode(cursor).ok().and_then(|b| String::from_utf8(b).ok()).ok_or_else(bad)?;
+    let (value, after) = raw.split_once('|').ok_or_else(bad)?;
+    // Parsed and written again, so what reaches the statement is a number.
+    let value = if decimal {
+        let v: f64 = value.parse().ok().filter(|v: &f64| v.is_finite()).ok_or_else(bad)?;
+        format!("toFloat64({v:?})")
+    } else {
+        let v: i64 = value.parse().map_err(|_| bad())?;
+        if instant {
+            nanos_literal(v)
+        } else {
+            v.to_string()
+        }
     };
-    format!("{col} {dir}, span_id {dir}")
+    let cmp = if order == Order::Asc { '>' } else { '<' };
+    Ok(format!("({key}, {id}) {cmp} ({value}, {})", quote(after)))
 }
 
 #[async_trait::async_trait]
@@ -1340,19 +1458,41 @@ impl Store for ClickHouseStore {
             ));
         }
 
-        let rows: Vec<TraceRow> = self
-            .select(&format!(
-                "SELECT * FROM {} FINAL WHERE {where_sql} ORDER BY {} LIMIT {limit}",
-                self.table("traces"),
-                order_by(q.sort, q.order),
-            ))
-            .await?;
+        let mut sql = Sql::new(self.flavour(), 0);
+        if let Some(f) = &q.filter {
+            let clause = sql.filter(f, &Projects::one(&q.project), "traces");
+            where_sql.push_str(&format!(" AND {clause}"));
+        }
+        if let Some(c) = &q.cursor {
+            let decimal = matches!(q.sort, TraceSort::Cost | TraceSort::Score);
+            let instant = q.sort == TraceSort::StartTime;
+            let after = resume(trace_sort_key(q.sort), "trace_id", q.order, c, decimal, instant)?;
+            where_sql.push_str(&format!(" AND {after}"));
+        }
 
+        let mut rows: Vec<TraceRow> = self
+            .select_bound(
+                &format!(
+                    "SELECT * FROM {} AS traces FINAL WHERE {where_sql} ORDER BY {} LIMIT {}",
+                    self.table("traces"),
+                    order_by(q.sort, q.order),
+                    limit + 1
+                ),
+                &sql.binds,
+            )
+            .await?;
+        let more = rows.len() > limit as usize;
+        rows.truncate(limit as usize);
+        let lowest = rows.last().and_then(|r| r.min_score).unwrap_or(0.0);
         let mut items: Vec<Trace> = rows.into_iter().map(Into::into).collect();
+        let next_cursor = items
+            .last()
+            .filter(|_| more)
+            .map(|t| hex::encode(format!("{}|{}", q.sort.cursor_value(t, lowest), t.trace_id)));
         if q.previews {
             self.fill_previews(&q.project, &mut items).await?;
         }
-        Ok(Paged { items, next_cursor: None, total: None })
+        Ok(Paged { items, next_cursor, total: None })
     }
 
     async fn get_trace(
@@ -1818,20 +1958,35 @@ impl Store for ClickHouseStore {
                 w.push(text_match_any(&["input", "output", "name"], term));
             }
         }
+        let mut sql = Sql::new(self.flavour(), 0);
+        if let Some(f) = &q.filter {
+            w.push(sql.filter(f, &Projects::one(&q.project), "spans"));
+        }
+        if let Some(c) = &q.cursor {
+            let instant = q.sort == SpanSort::StartTime;
+            let key = span_sort_key(q.sort);
+            w.push(resume(key, "span_id", q.order, c, q.sort.is_decimal(), instant)?);
+        }
+        let limit = q.limit.clamp(1, 500);
         let rows: Vec<SpanRow> = self
-            .select(&format!(
-                "SELECT * FROM {} FINAL WHERE {} ORDER BY {} LIMIT {}",
-                self.table("spans"),
-                w.join(" AND "),
-                span_order_by(q.sort, q.order),
-                q.limit.clamp(1, 500)
-            ))
+            .select_bound(
+                &format!(
+                    "SELECT * FROM {} AS spans FINAL WHERE {} ORDER BY {} LIMIT {}",
+                    self.table("spans"),
+                    w.join(" AND "),
+                    span_order_by(q.sort, q.order),
+                    limit + 1
+                ),
+                &sql.binds,
+            )
             .await?;
-        Ok(Paged {
-            items: rows.into_iter().map(Into::into).collect(),
-            next_cursor: None,
-            total: None,
-        })
+        let more = rows.len() > limit as usize;
+        let items: Vec<Span> = rows.into_iter().take(limit as usize).map(Into::into).collect();
+        let next_cursor = items
+            .last()
+            .filter(|_| more)
+            .map(|s| hex::encode(format!("{}|{}", q.sort.cursor_value(s), s.span_id)));
+        Ok(Paged { items, next_cursor, total: None })
     }
 
     async fn list_logs(&self, q: &LogQuery) -> Result<Paged<LogRecord>> {
@@ -2168,7 +2323,7 @@ impl Store for ClickHouseStore {
 
         let r = rows.into_iter().next().ok_or_else(|| Error::Backend("empty summary".into()))?;
         let groups = match group_by {
-            Some(dim) => Some(self.grouped(project, from, to, dim).await?),
+            Some(dim) => Some(crate::breakdown::groups(self, project, from, to, dim).await?),
             None => None,
         };
 
@@ -2195,75 +2350,8 @@ impl Store for ClickHouseStore {
         })
     }
 
-    async fn analytics_cost(
-        &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        group_by: &str,
-        bucket_seconds: Option<u32>,
-    ) -> Result<CostBreakdown> {
-        let mut groups = self.grouped(project, from, to, group_by).await?;
-        groups.sort_by(|a, b| {
-            b.total_cost
-                .unwrap_or(0.0)
-                .partial_cmp(&a.total_cost.unwrap_or(0.0))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        let total = groups.iter().filter_map(|g| g.total_cost).sum();
-
-        let series = match bucket_seconds.filter(|b| *b > 0) {
-            Some(bucket) => {
-                // The same branch the totals above take, for the same reason.
-                // A series built over `spans` for a run-scoped dimension drew
-                // bars that did not add up to the table beside them, because
-                // the table counted runs and the bars counted steps.
-                let (col, table) = group_column(group_by)?;
-                let scope = group_scope(col, table);
-                #[derive(Deserialize)]
-                struct Row {
-                    bucket: String,
-                    k: String,
-                    c: f64,
-                    tin: u64,
-                    tout: u64,
-                }
-                let rows: Vec<Row> = self
-                    .select(&format!(
-                        "SELECT toString(toStartOfInterval(start_time, INTERVAL {bucket} SECOND)) AS bucket,
-                                coalesce(nullIf({col}, ''), '(none)') AS k,
-                                sum(coalesce(total_cost, 0)) AS c,
-                                sum(coalesce(input_tokens, 0)) AS tin,
-                                sum(coalesce(output_tokens, 0)) AS tout
-                         FROM {} FINAL
-                         WHERE project = {} AND start_time >= {} AND start_time < {}{scope}
-                         GROUP BY bucket, k ORDER BY bucket ASC LIMIT 5000",
-                        self.table(table), quote(project), ts(from), ts(to)
-                    ))
-                    .await?;
-                Some(
-                    rows.into_iter()
-                        .map(|r| CostBucket {
-                            timestamp: parse_ts(&format!("{}.000000000", r.bucket)),
-                            key: r.k,
-                            total_cost: r.c,
-                            input_tokens: Some(r.tin),
-                            output_tokens: Some(r.tout),
-                        })
-                        .collect(),
-                )
-            }
-            None => None,
-        };
-
-        Ok(CostBreakdown {
-            from,
-            to,
-            currency: "USD".to_owned(),
-            total_cost: total,
-            groups,
-            series,
-        })
+    async fn aggregate(&self, q: &AggregateQuery) -> Result<Aggregates> {
+        crate::sql::aggregate::run(self, q).await
     }
 
     async fn discover(&self, q: &DiscoveryQuery) -> Result<Vec<Discovered>> {
@@ -3691,133 +3779,7 @@ fn nanos_literal(nanos: i64) -> String {
     )
 }
 
-/// Map a caller-supplied dimension to a column and the table that answers it.
-///
-/// An allowlist, exactly as in the embedded backend: `group_by` arrives from a
-/// query string, and ClickHouse's HTTP interface has no bind parameters, so an
-/// unchecked value here would be an injection.
-///
-/// The table is half the answer, not an implementation detail. Six of these
-/// nine dimensions describe the run, and `GroupedStat::count` is specified as
-/// how many runs fell in the group, so they are read from `traces`, which holds
-/// one row per run. Every dimension used to be read from the denormalised
-/// `spans` table, which holds one row per step, so a run of forty steps landed
-/// forty times in its own `environment` group while the same response reported
-/// `trace_count` beside it. Group by `status` and the groups did not add up to
-/// the total in the payload they arrived in.
-///
-/// The other three describe a step. A run that called two models belongs to
-/// both, so those are read from `spans`.
-///
-/// `name` is where the disagreement needed no arithmetic to see: on `traces` it
-/// is the run's name, on `spans` it is the step's, so the same request answered
-/// with a list of runs on one backend and a list of step names on another.
-fn group_column(dim: &str) -> Result<(&'static str, &'static str)> {
-    Ok(match dim {
-        "model" => ("model", "spans"),
-        "provider" => ("provider", "spans"),
-        "entity_name" => ("entity_name", "spans"),
-        "environment" => ("environment", "traces"),
-        "status" => ("status", "traces"),
-        "session_id" => ("session_id", "traces"),
-        "user_id" => ("user_id", "traces"),
-        "service_name" => ("service_name", "traces"),
-        "name" => ("name", "traces"),
-        other => {
-            return Err(Error::InvalidQuery(format!(
-                "cannot group by {other:?}; supported: model, provider, entity_name, \
-                 environment, status, session_id, user_id, service_name, name"
-            )))
-        }
-    })
-}
-
-/// The extra predicate a span-scoped dimension needs, and nothing for a
-/// run-scoped one.
-///
-/// A step that names no model is not a model. The embedded backend drops those
-/// rows with `IS NOT NULL`; ClickHouse writes the same absence as an empty
-/// string, so the test is against the empty string. Without it a cost
-/// breakdown by model carried a `(none)` row holding every tool call in the
-/// window, which is spend no model was responsible for.
-///
-/// A run-scoped dimension keeps its empty values and reports them as `(none)`,
-/// again matching the embedded backend: a run really did happen in no named
-/// environment, and dropping it would lose that run from a total the caller
-/// expects to add up.
-fn group_scope(col: &str, table: &str) -> String {
-    if table == "traces" {
-        String::new()
-    } else {
-        format!(" AND {col} != ''")
-    }
-}
-
 impl ClickHouseStore {
-    async fn grouped(
-        &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        dim: &str,
-    ) -> Result<Vec<GroupedStat>> {
-        let (col, table) = group_column(dim)?;
-        #[derive(Deserialize)]
-        struct Row {
-            k: String,
-            n: u64,
-            errs: u64,
-            cost: f64,
-            tin: u64,
-            tout: u64,
-            // `duration_ns` is nullable, and `avg` over a group whose rows are
-            // all null answers null, not zero. Read into `f64` that was not a
-            // wrong number, it was a deserialisation failure that took the
-            // whole request with it, and one group holding nothing but event
-            // spans is enough to produce it. The embedded backend reports
-            // absence as absence, so this does too.
-            mean: Option<f64>,
-            mx: Option<f64>,
-        }
-        let scope = group_scope(col, table);
-        let rows: Vec<Row> = self
-            .select(&format!(
-                "SELECT coalesce(nullIf({col}, ''), '(none)') AS k, count() AS n,
-                        countIf(status = 'error') AS errs,
-                        sum(coalesce(total_cost, 0)) AS cost,
-                        sum(coalesce(input_tokens, 0)) AS tin,
-                        sum(coalesce(output_tokens, 0)) AS tout,
-                        avg(duration_ns)/1e6 AS mean, max(duration_ns)/1e6 AS mx
-                 FROM {} FINAL
-                 WHERE project = {} AND start_time >= {} AND start_time < {}{scope}
-                 GROUP BY k ORDER BY n DESC LIMIT 100",
-                self.table(table),
-                quote(project),
-                ts(from),
-                ts(to)
-            ))
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| GroupedStat {
-                key: r.k,
-                count: r.n,
-                error_count: r.errs,
-                total_cost: Some(r.cost),
-                input_tokens: Some(r.tin),
-                output_tokens: Some(r.tout),
-                latency: Some(LatencyStats {
-                    p50: None,
-                    p90: None,
-                    p95: None,
-                    p99: None,
-                    mean: r.mean,
-                    max: r.mx,
-                }),
-            })
-            .collect())
-    }
-
     /// Move a `traces` table created under the old sort key on to the current
     /// one.
     ///
@@ -4244,7 +4206,7 @@ impl ClickHouseStore {
         const STEP: Duration = Duration::from_secs(600);
         for slice in 0..SLICES {
             let sql = self.projection_sql(&format!("cityHash64(trace_id) % {SLICES} = {slice}"));
-            self.post_within(&sql, None, STEP, STEP.as_secs() as u32)
+            self.post_within(&sql, &[], None, STEP, STEP.as_secs() as u32)
                 .await
                 .map_err(|e| Error::Migration { version: TRACES_REBUILT, reason: e.to_string() })?;
         }
@@ -4417,6 +4379,7 @@ struct TraceRow {
     release: String,
     score_summary: String,
     feedback_summary: String,
+    min_score: Option<f64>,
     is_complete: u8,
     received_at: String,
     service_version: String,
@@ -4732,39 +4695,19 @@ mod tests {
     }
 
     #[test]
-    fn group_by_is_an_allowlist() {
-        assert!(group_column("model").is_ok());
-        assert!(group_column("1) OR 1=1--").is_err());
-        assert!(group_column("password").is_err());
+    fn a_bound_value_cannot_end_its_parameter() {
+        let got = params(&[Bind::Text("a\\b\tc\n'; DROP".into()), Bind::Int(-3), Bind::Num(1e-7)]);
+        let want = [("param_p1", "a\\\\b\\tc\\n'; DROP"), ("param_p2", "-3"), ("param_p3", "1e-7")];
+        assert_eq!(got, want.map(|(k, v)| (k.to_owned(), v.to_owned())));
     }
 
     #[test]
-    fn every_dimension_is_read_from_the_table_that_makes_its_count_mean_runs() {
-        // All nine, not one. The bug this replaces was that the three that
-        // happened to be right were the three anybody checked.
-        let expected = [
-            ("model", ("model", "spans")),
-            ("provider", ("provider", "spans")),
-            ("entity_name", ("entity_name", "spans")),
-            ("environment", ("environment", "traces")),
-            ("status", ("status", "traces")),
-            ("session_id", ("session_id", "traces")),
-            ("user_id", ("user_id", "traces")),
-            ("service_name", ("service_name", "traces")),
-            ("name", ("name", "traces")),
-        ];
-        for (dim, want) in expected {
-            assert_eq!(group_column(dim).expect("an allowed dimension"), want, "dimension {dim}");
-        }
-    }
-
-    #[test]
-    fn only_a_span_dimension_drops_the_rows_that_do_not_name_one() {
-        // A run with no environment is still a run and still holds spend. A
-        // step with no model is not a model, and counting it as `(none)` put
-        // every tool call in the window into a cost-by-model breakdown.
-        assert_eq!(group_scope("environment", "traces"), "");
-        assert_eq!(group_scope("model", "spans"), " AND model != \'\'");
+    fn a_cursor_reaches_the_statement_as_a_number_and_a_quoted_id() {
+        let c = hex::encode("12|x') OR 1=1 --");
+        let sql = resume("span_count", "trace_id", Order::Desc, &c, false, false).expect("valid");
+        assert_eq!(sql, "(span_count, trace_id) < (12, 'x\\') OR 1=1 --')");
+        let c = hex::encode("1 OR 1=1|x");
+        assert!(resume("span_count", "trace_id", Order::Desc, &c, false, false).is_err());
     }
 
     #[test]

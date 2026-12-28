@@ -171,13 +171,33 @@ export const COST_GROUPS: GroupDimension[] = [
   { id: 'model', label: 'model', unit: 'step' },
   { id: 'provider', label: 'provider', unit: 'step' },
   { id: 'entity_name', label: 'step name', unit: 'step' },
+  { id: 'tool_version', label: 'tool version', unit: 'step' },
+  { id: 'mcp_server', label: 'MCP server', unit: 'step' },
+  { id: 'finish_reason', label: 'finish reason', unit: 'step' },
   { id: 'name', label: 'run name', unit: 'run' },
   { id: 'environment', label: 'environment', unit: 'run' },
+  { id: 'tag', label: 'tag', unit: 'run' },
   { id: 'service_name', label: 'service', unit: 'run' },
+  { id: 'service_version', label: 'service version', unit: 'run' },
+  { id: 'release', label: 'release', unit: 'run' },
   { id: 'session_id', label: 'session', unit: 'run' },
+  { id: 'thread_id', label: 'thread', unit: 'run' },
   { id: 'user_id', label: 'user', unit: 'run' },
-  { id: 'status', label: 'outcome', unit: 'run' },
+  { id: 'resource_id', label: 'resource', unit: 'run' },
+  { id: 'status', label: 'status', unit: 'run' },
+  { id: 'outcome', label: 'outcome', unit: 'run' },
 ]
+
+/** The breakdown whose key the reader names: `metadata.<key>`. */
+export const METADATA_GROUP = 'metadata.'
+
+/** The dimension an id stands for, a metadata key included. */
+export function groupDimension(id: string): GroupDimension {
+  if (id.startsWith(METADATA_GROUP) && id.length > METADATA_GROUP.length) {
+    return { id, label: `metadata ${id.slice(METADATA_GROUP.length)}`, unit: 'run' }
+  }
+  return COST_GROUPS.find((g) => g.id === id) ?? COST_GROUPS[0]
+}
 
 /** A clock time for a log line. The date is carried by the day divider. */
 export function clock(iso: string): string {

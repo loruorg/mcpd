@@ -2,7 +2,7 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 48,
+    "enums": 50,
     "types": 156,
     "entities": 23,
     "endpoints": 160,

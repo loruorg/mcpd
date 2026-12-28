@@ -121,6 +121,46 @@ class SpanOutcome(str, Enum):
     BLOCKED = "blocked"
     """A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."""
 
+class QuerySource(str, Enum):
+    """Which stored signal a query reads."""
+
+    TRACES = "traces"
+    """Whole runs, one row each."""
+    SPANS = "spans"
+    """Steps."""
+    SCORES = "scores"
+    """Machine evaluations."""
+    FEEDBACK = "feedback"
+    """Human judgements."""
+    METRICS = "metrics"
+    """Metric points, as they were recorded."""
+
+class FilterOp(str, Enum):
+    """What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none."""
+
+    EQ = "eq"
+    """Equal. On a tag, the run carries it. On `text`, every word is found."""
+    NE = "ne"
+    """Not equal, or no value."""
+    IN = "in"
+    """One of a list, up to 100 values."""
+    NOT_IN = "not_in"
+    """None of a list, or no value."""
+    GT = "gt"
+    """Greater than, on a number or later on a time."""
+    GTE = "gte"
+    """At least."""
+    LT = "lt"
+    """Less than, or earlier on a time."""
+    LTE = "lte"
+    """At most."""
+    CONTAINS = "contains"
+    """The text holds the value anywhere, case included."""
+    STARTS_WITH = "starts_with"
+    """The text starts with the value, case included."""
+    EXISTS = "exists"
+    """There is a value. With `false`, there is none."""
+
 class SignalType(str, Enum):
     """The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline."""
 

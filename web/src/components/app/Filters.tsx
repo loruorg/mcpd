@@ -1,9 +1,7 @@
 /**
  * The property filters on the run list.
  *
- * The daemon declares twenty-six query parameters on `GET /v1/api/traces` and
- * this interface used to send six of them. Every dimension below is one of those
- * parameters: nothing here filters in the browser, so what the list shows is
+ * Every dimension below is a query parameter of `GET /v1/api/traces`: nothing here filters in the browser, so what the list shows is
  * always what the daemon matched, and a count is a count of the whole projection
  * rather than of the page that happened to be loaded.
  *
@@ -16,7 +14,7 @@
 
 import { useMemo, useState } from 'react'
 import type { Facet } from '@/generated/types'
-import { ALL_SPAN_KIND } from '@/generated/types'
+import { ALL_SPAN_KIND, ALL_SPAN_OUTCOME } from '@/generated/types'
 import { CrossMark, FieldGroup, Menu, useDiscovery, ValueField } from './list-ui'
 import type { Discovered, MenuItem } from './list-ui'
 
@@ -42,25 +40,47 @@ export interface FilterDef {
   unit?: string
   /** Several values at once, sent comma separated, as the daemon reads them. */
   multi?: boolean
+  /** What stands between them in the filter map, where a value may hold a comma. */
+  separator?: string
   placeholder?: string
   width?: string
 }
 
+/** One dimension that stands for many parameters: `metadata.<key>`, one per key. */
+const METADATA = 'metadata'
+
+/** `key=value` as the daemon's own parameter, or null until it is both. */
+function metadataParam(entry: string): [string, string] | null {
+  const at = entry.indexOf('=')
+  const key = entry.slice(0, at).trim()
+  const value = entry.slice(at + 1).trim()
+  return at > 0 && key && value ? [`${METADATA}.${key}`, value] : null
+}
+
 /**
  * The dimensions, in the order they appear in the add menu.
- *
- * Two facets the daemon can discover are missing on purpose. `service_name` and
- * `entity_kind` are answered by `GET /v1/api/discovery`, but `GET /v1/api/traces`
- * takes no parameter for either, so a control for them would be a control that
- * changes nothing. Service is a column instead.
  */
 export const FILTERS: FilterDef[] = [
   {
     id: 'status',
-    label: 'outcome',
-    help: 'The run’s outcome. A run is an error when any step in it failed.',
+    label: 'status',
+    help: 'The run’s status. A run is an error when any step in it failed.',
     options: ['ok', 'error', 'unset', 'cancelled'],
     width: 'w-[5rem]',
+  },
+  {
+    id: 'outcome',
+    label: 'outcome',
+    help: 'How the run ended. blocked is a run in which a guardrail tripped and nothing failed.',
+    options: ALL_SPAN_OUTCOME,
+    width: 'w-[6rem]',
+  },
+  {
+    id: 'finish_reason',
+    label: 'model stopped for',
+    help: 'Runs in which a model call ended for this reason, such as length for an answer that was cut off.',
+    placeholder: 'length',
+    width: 'w-[7rem]',
   },
   {
     id: 'name',
@@ -92,6 +112,34 @@ export const FILTERS: FilterDef[] = [
     width: 'w-[7rem]',
   },
   {
+    id: 'service_name',
+    label: 'service',
+    help: 'Runs reported by one service.',
+    facet: 'service_name',
+    width: 'w-[8rem]',
+  },
+  {
+    id: 'service_version',
+    label: 'service version',
+    help: 'Runs reported by one version of a service.',
+    width: 'w-[6rem]',
+  },
+  {
+    id: 'release',
+    label: 'release',
+    help: 'Runs from one release.',
+    width: 'w-[6rem]',
+  },
+  {
+    id: METADATA,
+    label: 'metadata',
+    help: 'A key of the root step’s metadata and its value, written key=value. Several must all match.',
+    multi: true,
+    separator: '\n',
+    placeholder: 'key=value',
+    width: 'w-[9rem]',
+  },
+  {
     id: 'model',
     label: 'model',
     help: 'Runs in which a step called this model.',
@@ -113,6 +161,24 @@ export const FILTERS: FilterDef[] = [
     id: 'user_id',
     label: 'user',
     help: 'Every run for one end user. Stored ids are hashed and your value is hashed the same way before matching, so pass the plain id you sent.',
+    width: 'w-[9rem]',
+  },
+  {
+    id: 'resource_id',
+    label: 'resource',
+    help: 'Every run for one resource, the owner a memory thread belongs to.',
+    width: 'w-[9rem]',
+  },
+  {
+    id: 'run_id',
+    label: 'workflow run',
+    help: 'The runs recorded under one workflow run.',
+    width: 'w-[9rem]',
+  },
+  {
+    id: 'request_id',
+    label: 'request',
+    help: 'The runs for one request.',
     width: 'w-[9rem]',
   },
   {
@@ -198,6 +264,13 @@ export function toParams(v: FilterValues): Record<string, string | number | unde
   for (const [k, raw] of Object.entries(v)) {
     const value = raw.trim()
     if (!value) continue
+    if (k === METADATA) {
+      for (const entry of value.split('\n')) {
+        const p = metadataParam(entry)
+        if (p) out[p[0]] = p[1]
+      }
+      continue
+    }
     if (NUMERIC.has(k)) {
       const n = Number(value)
       if (Number.isFinite(n)) out[k] = n
@@ -234,7 +307,7 @@ export function anyApplied(v: FilterValues): boolean {
 
 /** The filters as a phrase, for saying what came back empty. */
 export function filterPhrase(v: FilterValues): string {
-  const parts = applied(v).map((id) => `${FILTER_BY_ID.get(id)?.label ?? id} ${v[id].trim()}`)
+  const parts = applied(v).map((id) => `${FILTER_BY_ID.get(id)?.label ?? id} ${v[id].trim().replaceAll('\n', ', ')}`)
   if (!parts.length) return ''
   if (parts.length === 1) return parts[0]
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
@@ -360,7 +433,8 @@ function Applied({
   const source = def.facet ? found : options
 
   if (def.multi) {
-    const chosen = value.split(',').map((s) => s.trim()).filter(Boolean)
+    const between = def.separator ?? ','
+    const chosen = value.split(between).map((s) => s.trim()).filter(Boolean)
     return (
       <FieldGroup label={def.label} title={def.help} onRemove={onRemove}>
         {chosen.map((tag) => (
@@ -368,9 +442,9 @@ function Applied({
             <span className="data text-[0.8125rem] text-ink">{tag}</span>
             <button
               type="button"
-              onClick={() => onSet(def.id, chosen.filter((t) => t !== tag).join(','))}
-              aria-label={`Remove the tag ${tag}`}
-              title={`Remove the tag ${tag}`}
+              onClick={() => onSet(def.id, chosen.filter((t) => t !== tag).join(between))}
+              aria-label={`Remove ${tag}`}
+              title={`Remove ${tag}`}
               className="grid h-4 w-4 place-items-center text-ink-3 transition-colors hover:text-oxide"
             >
               <CrossMark size={7} />
@@ -382,13 +456,13 @@ function Applied({
           clearAfter
           onCommit={(v) => {
             const t = v.trim()
-            if (!t || chosen.includes(t)) return
-            onSet(def.id, [...chosen, t].join(','))
+            if (!t || chosen.includes(t) || (def.id === METADATA && !metadataParam(t))) return
+            onSet(def.id, [...chosen, t].join(between))
             setTyped('')
           }}
           onTyping={setTyped}
           label={`Add a ${def.label} value`}
-          placeholder={chosen.length ? 'and' : 'tag'}
+          placeholder={chosen.length ? 'and' : (def.placeholder ?? 'tag')}
           discovery={source}
           width={def.width ?? 'w-[6rem]'}
           autoFocus={!chosen.length}

@@ -76,6 +76,36 @@ How a step or a run ended, as one word to filter and count by. mcpd derives it f
 | `cancelled` | Abandoned deliberately, by a caller or a timeout. |
 | `blocked` | A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed. |
 
+### QuerySource
+
+Which stored signal a query reads.
+
+| Value | Meaning |
+| --- | --- |
+| `traces` | Whole runs, one row each. |
+| `spans` | Steps. |
+| `scores` | Machine evaluations. |
+| `feedback` | Human judgements. |
+| `metrics` | Metric points, as they were recorded. |
+
+### FilterOp
+
+What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+
+| Value | Meaning |
+| --- | --- |
+| `eq` | Equal. On a tag, the run carries it. On `text`, every word is found. |
+| `ne` | Not equal, or no value. |
+| `in` | One of a list, up to 100 values. |
+| `not_in` | None of a list, or no value. |
+| `gt` | Greater than, on a number or later on a time. |
+| `gte` | At least. |
+| `lt` | Less than, or earlier on a time. |
+| `lte` | At most. |
+| `contains` | The text holds the value anywhere, case included. |
+| `starts_with` | The text starts with the value, case included. |
+| `exists` | There is a value. With `false`, there is none. |
+
 ### SignalType
 
 The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.

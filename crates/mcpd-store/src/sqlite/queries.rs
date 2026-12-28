@@ -709,6 +709,10 @@ pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Page
         }
     }
 
+    if let Some(f) = &q.filter {
+        w.filter(f, &q.project, "t");
+    }
+
     // The score sort reads `min_score`, which the projection maintains as
     // scores arrive, so ordering by quality costs no join. COALESCE is what
     // makes an unscored run rank as a zero rather than sorting to whichever
@@ -955,6 +959,9 @@ pub(super) fn list_spans_sync(conn: &Connection, q: &SpanQuery) -> Result<Paged<
             w.binds.push(Box::new(fts));
             w.binds.push(Box::new(q.project.clone()));
         }
+    }
+    if let Some(f) = &q.filter {
+        w.filter(f, &q.project, "spans");
     }
     // Both alternatives to `start_time` are nullable, and SQLite and Postgres
     // put a NULL at opposite ends of the same ORDER BY. COALESCE decides it
@@ -1287,7 +1294,6 @@ pub(super) fn summary_sync(
     project: &str,
     from: OffsetDateTime,
     to: OffsetDateTime,
-    group_by: Option<&str>,
 ) -> Result<AnalyticsSummary> {
     let (f, t) = (to_nanos(from), to_nanos(to));
     let where_sql = " WHERE project = ?1 AND start_time >= ?2 AND start_time < ?3";
@@ -1344,11 +1350,6 @@ pub(super) fn summary_sync(
         max: max_ns.map(|n| n as f64 / 1_000_000.0),
     };
 
-    let groups = match group_by {
-        Some(dim) => Some(grouped(conn, project, f, t, dim)?),
-        None => None,
-    };
-
     Ok(AnalyticsSummary {
         from,
         to,
@@ -1361,175 +1362,8 @@ pub(super) fn summary_sync(
         output_tokens: out_tok.max(0) as u64,
         total_cost: cost,
         currency: "USD".to_owned(),
-        groups,
+        groups: None,
     })
-}
-
-/// Map a caller-supplied dimension to a column.
-///
-/// An allowlist, not string interpolation: `group_by` comes straight off the
-/// query string, and anything that reaches SQL unchecked is an injection.
-fn group_column(dim: &str) -> Result<(&'static str, &'static str)> {
-    Ok(match dim {
-        "model" => ("s.model", "spans"),
-        "provider" => ("s.provider", "spans"),
-        "entity_name" => ("s.entity_name", "spans"),
-        "environment" => ("t.environment", "traces"),
-        "status" => ("t.status", "traces"),
-        "session_id" => ("t.session_id", "traces"),
-        "user_id" => ("t.user_id", "traces"),
-        "service_name" => ("t.service_name", "traces"),
-        "name" => ("t.name", "traces"),
-        other => {
-            return Err(Error::InvalidQuery(format!(
-                "cannot group by {other:?}; supported: model, provider, entity_name, \
-                 environment, status, session_id, user_id, service_name, name"
-            )))
-        }
-    })
-}
-
-fn grouped(
-    conn: &Connection,
-    project: &str,
-    from: i64,
-    to: i64,
-    dim: &str,
-) -> Result<Vec<GroupedStat>> {
-    let (col, table) = group_column(dim)?;
-    let sql = if table == "traces" {
-        format!(
-            "SELECT COALESCE({col}, '(none)'), COUNT(*),
-                    SUM(CASE WHEN t.status = 'error' THEN 1 ELSE 0 END),
-                    SUM(t.total_cost), SUM(t.input_tokens), SUM(t.output_tokens),
-                    AVG(t.duration_ns), MAX(t.duration_ns)
-             FROM traces t
-             WHERE t.project = ?1 AND t.start_time >= ?2 AND t.start_time < ?3
-             GROUP BY 1 ORDER BY 2 DESC LIMIT 100"
-        )
-    } else {
-        format!(
-            "SELECT COALESCE({col}, '(none)'), COUNT(*),
-                    SUM(CASE WHEN s.status = 'error' THEN 1 ELSE 0 END),
-                    SUM(COALESCE(s.total_cost, 0)),
-                    SUM(COALESCE(s.input_tokens, 0)), SUM(COALESCE(s.output_tokens, 0)),
-                    AVG(s.duration_ns), MAX(s.duration_ns)
-             FROM spans s
-             WHERE s.project = ?1 AND s.start_time >= ?2 AND s.start_time < ?3
-               AND {col} IS NOT NULL
-             GROUP BY 1 ORDER BY 2 DESC LIMIT 100"
-        )
-    };
-    let mut stmt = conn.prepare(&sql).map_err(be)?;
-    let rows = stmt
-        .query_map(rusqlite::params![project, from, to], |r| {
-            let mean: Option<f64> = r.get(6)?;
-            let max: Option<i64> = r.get(7)?;
-            Ok(GroupedStat {
-                key: r.get(0)?,
-                count: r.get::<_, i64>(1)?.max(0) as u64,
-                error_count: r.get::<_, Option<i64>>(2)?.unwrap_or(0).max(0) as u64,
-                total_cost: r.get::<_, Option<f64>>(3)?,
-                input_tokens: r.get::<_, Option<i64>>(4)?.map(|v| v.max(0) as u64),
-                output_tokens: r.get::<_, Option<i64>>(5)?.map(|v| v.max(0) as u64),
-                latency: Some(LatencyStats {
-                    p50: None,
-                    p90: None,
-                    p95: None,
-                    p99: None,
-                    mean: mean.map(|n| n / 1_000_000.0),
-                    max: max.map(|n| n as f64 / 1_000_000.0),
-                }),
-            })
-        })
-        .map_err(be)?
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(be)?;
-    Ok(rows)
-}
-
-pub(super) fn cost_sync(
-    conn: &Connection,
-    project: &str,
-    from: OffsetDateTime,
-    to: OffsetDateTime,
-    group_by: &str,
-    bucket_seconds: Option<u32>,
-) -> Result<CostBreakdown> {
-    let (f, t) = (to_nanos(from), to_nanos(to));
-    let mut groups = grouped(conn, project, f, t, group_by)?;
-    groups.sort_by(|a, b| {
-        b.total_cost
-            .unwrap_or(0.0)
-            .partial_cmp(&a.total_cost.unwrap_or(0.0))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let total: f64 = groups.iter().filter_map(|g| g.total_cost).sum();
-
-    let series = match bucket_seconds.filter(|b| *b > 0) {
-        Some(bucket) => {
-            // Branch on the table the dimension lives in, exactly as `grouped`
-            // does ten lines up.
-            //
-            // This did not branch. It interpolated the column from
-            // `group_column` into one query that always read `FROM spans s`,
-            // and six of the nine dimensions resolve to a `t.` column, so
-            // `/v1/api/analytics/cost` with a `bucket` answered HTTP 500 with
-            // "no such column: t.environment" for environment, status,
-            // session_id, user_id, service_name and name. The three span
-            // dimensions worked, which is why it read as a working endpoint.
-            //
-            // Branching also keeps the series and the totals counting the same
-            // thing. `grouped` counts runs for a trace dimension and steps for
-            // a span one, so a series built over spans for a trace dimension
-            // would have drawn bars that did not add up to the table beside
-            // them.
-            let (col, table) = group_column(group_by)?;
-            let width = i64::from(bucket) * 1_000_000_000;
-            let sql = if table == "traces" {
-                format!(
-                    "SELECT (t.start_time / {width}) * {width} AS bucket,
-                            COALESCE({col}, '(none)') AS k,
-                            SUM(COALESCE(t.total_cost, 0)),
-                            SUM(COALESCE(t.input_tokens, 0)),
-                            SUM(COALESCE(t.output_tokens, 0))
-                     FROM traces t
-                     WHERE t.project = ?1 AND t.start_time >= ?2 AND t.start_time < ?3
-                     GROUP BY bucket, k ORDER BY bucket ASC LIMIT 5000"
-                )
-            } else {
-                format!(
-                    "SELECT (s.start_time / {width}) * {width} AS bucket,
-                            COALESCE({col}, '(none)') AS k,
-                            SUM(COALESCE(s.total_cost, 0)),
-                            SUM(COALESCE(s.input_tokens, 0)),
-                            SUM(COALESCE(s.output_tokens, 0))
-                     FROM spans s
-                     WHERE s.project = ?1 AND s.start_time >= ?2 AND s.start_time < ?3
-                       AND {col} IS NOT NULL
-                     GROUP BY bucket, k ORDER BY bucket ASC LIMIT 5000"
-                )
-            };
-            let mut stmt = conn.prepare(&sql).map_err(be)?;
-            let rows = stmt
-                .query_map(rusqlite::params![project, f, t], |r| {
-                    Ok(CostBucket {
-                        timestamp: from_nanos(r.get(0)?),
-                        key: r.get(1)?,
-                        total_cost: r.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
-                        input_tokens: r.get::<_, Option<i64>>(3)?.map(|v| v.max(0) as u64),
-                        output_tokens: r.get::<_, Option<i64>>(4)?.map(|v| v.max(0) as u64),
-                    })
-                })
-                .map_err(be)?
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(be)?;
-            Some(rows)
-        }
-        None => None,
-    };
-
-    Ok(CostBreakdown { from, to, currency: "USD".to_owned(), total_cost: total, groups, series })
 }
 
 pub(super) fn query_metrics_sync(

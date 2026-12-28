@@ -22,7 +22,7 @@ import { Disconnected } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
 import { TracePanel } from './TracePanel'
 import { Action, CopyValue, SearchField } from './trace-ui'
-import type { TraceQuery } from './Messages'
+import type { TraceQuery } from '@/lib/api'
 
 /** How many recent runs the thread index is built from. */
 const SAMPLE = 200

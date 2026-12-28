@@ -545,14 +545,10 @@ mod tests {
             ) -> mcpd_store::Result<mcpd_core::AnalyticsSummary> {
                 unimplemented!()
             }
-            async fn analytics_cost(
+            async fn aggregate(
                 &self,
-                _: &str,
-                _: time::OffsetDateTime,
-                _: time::OffsetDateTime,
-                _: &str,
-                _: Option<u32>,
-            ) -> mcpd_store::Result<mcpd_core::CostBreakdown> {
+                _: &mcpd_store::AggregateQuery,
+            ) -> mcpd_store::Result<mcpd_store::Aggregates> {
                 unimplemented!()
             }
             async fn enforce_retention(

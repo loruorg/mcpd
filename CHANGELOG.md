@@ -20,6 +20,15 @@ rather than every commit.
 
 ### Added
 
+- **Filter runs and steps on what you recorded with them.**
+  `GET /v1/api/traces` and `GET /v1/api/spans` take `metadata.<key>=<value>`,
+  `resource_id`, `run_id`, `request_id`, `service_name`, `service_version`,
+  `release`, `outcome` and `finish_reason`. Spans also take `tool_version`,
+  `mcp_server`, `entity_name`, `provider`, `tags`, `max_duration_ms` and the
+  rest of the correlation. Cost and analytics break down by tag, tool version,
+  MCP server, finish reason, outcome, release, resource and any metadata key.
+  The run list and the Cost screen offer all of them. Wire-contract change:
+  query parameters, and the `QuerySource` and `FilterOp` enums.
 - **Time to first token.** The daemon reads how long a streamed model call took
   to answer from the SDKs' `mcpd.time_to_first_token_ms` or OpenTelemetry's
   `gen_ai.response.time_to_first_chunk`. Spans filter on
@@ -258,6 +267,10 @@ rather than every commit.
 
 ### Fixed
 
+- **Run and span lists page on ClickHouse.** They returned the first page, of
+  at most 500 rows, and no cursor for the next.
+- **Scores show on runs stored in ClickHouse.** The run list carried no score
+  summary there, and every run sorted as if it had scored zero.
 - **Every screen of the interface reads the project you are on.** Spend,
   Workflows, Evaluations, Monitors, Logs, Threads and Metrics opened on
   `default` whatever the daemon held, so on a daemon with one project of

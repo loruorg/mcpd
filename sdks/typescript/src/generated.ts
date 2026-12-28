@@ -143,6 +143,59 @@ export type SpanOutcome = typeof SpanOutcome[keyof typeof SpanOutcome]
 export const ALL_SPAN_OUTCOME: readonly SpanOutcome[] = ['running', 'succeeded', 'failed', 'cancelled', 'blocked']
 
 /**
+  * Which stored signal a query reads. */
+export const QuerySource = {
+  // Whole runs, one row each.
+  Traces: 'traces',
+  // Steps.
+  Spans: 'spans',
+  // Machine evaluations.
+  Scores: 'scores',
+  // Human judgements.
+  Feedback: 'feedback',
+  // Metric points, as they were recorded.
+  Metrics: 'metrics',
+} as const
+
+export type QuerySource = typeof QuerySource[keyof typeof QuerySource]
+
+/** Every `QuerySource` value, in declaration order. */
+export const ALL_QUERY_SOURCE: readonly QuerySource[] = ['traces', 'spans', 'scores', 'feedback', 'metrics']
+
+/**
+  * What a filter condition asks of its field. A condition on a field with no value is
+  * false, so `ne` and `not_in`, which are its opposites, match a row that has none. */
+export const FilterOp = {
+  // Equal. On a tag, the run carries it. On `text`, every word is found.
+  Eq: 'eq',
+  // Not equal, or no value.
+  Ne: 'ne',
+  // One of a list, up to 100 values.
+  In: 'in',
+  // None of a list, or no value.
+  NotIn: 'not_in',
+  // Greater than, on a number or later on a time.
+  Gt: 'gt',
+  // At least.
+  Gte: 'gte',
+  // Less than, or earlier on a time.
+  Lt: 'lt',
+  // At most.
+  Lte: 'lte',
+  // The text holds the value anywhere, case included.
+  Contains: 'contains',
+  // The text starts with the value, case included.
+  StartsWith: 'starts_with',
+  // There is a value. With `false`, there is none.
+  Exists: 'exists',
+} as const
+
+export type FilterOp = typeof FilterOp[keyof typeof FilterOp]
+
+/** Every `FilterOp` value, in declaration order. */
+export const ALL_FILTER_OP: readonly FilterOp[] = ['eq', 'ne', 'in', 'not_in', 'gt', 'gte', 'lt', 'lte', 'contains', 'starts_with', 'exists']
+
+/**
   * The six signals mcpd stores. Every one of them is correlated by trace id, most of
   * them by span id as well, and every one of them passes through the same redaction
   * pipeline. */

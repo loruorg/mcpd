@@ -285,6 +285,21 @@ while True:
         </td>
       </tr>
       <tr>
+        <td><code>outcome</code></td>
+        <td>
+          <code>running</code>, <code>succeeded</code>, <code>failed</code>,
+          <code>cancelled</code> or <code>blocked</code>, which is a run in which
+          a guardrail tripped and no step failed.
+        </td>
+      </tr>
+      <tr>
+        <td><code>finish_reason</code></td>
+        <td>
+          Runs in which a model call stopped for this reason, such as
+          <code>length</code> for an answer that was cut off.
+        </td>
+      </tr>
+      <tr>
         <td><code>kind</code></td>
         <td>
           The kind of the run's root span, such as <code>agent_run</code> or
@@ -305,6 +320,23 @@ while True:
       <tr><td><code>session_id</code></td><td>Every run in one conversation.</td></tr>
       <tr><td><code>thread_id</code></td><td>Every run in one thread.</td></tr>
       <tr><td><code>user_id</code></td><td>Every run for one end user.</td></tr>
+      <tr>
+        <td><code>resource_id</code>, <code>run_id</code>, <code>request_id</code></td>
+        <td>Every run for one resource, one workflow run or one request.</td>
+      </tr>
+      <tr>
+        <td><code>metadata.&lt;key&gt;</code></td>
+        <td>
+          Runs whose root span has this value under this top-level metadata key:
+          <code>metadata.tier=gold</code>. The value is compared as text, so
+          <code>metadata.seats=3</code> matches the number 3. Several keys must
+          all match.
+        </td>
+      </tr>
+      <tr>
+        <td><code>service_name</code>, <code>service_version</code>, <code>release</code></td>
+        <td>Runs one service, one version of it, or one release reported.</td>
+      </tr>
       <tr><td><code>environment</code></td><td>One environment, such as <code>production</code>.</td></tr>
       <tr>
         <td><code>model</code></td>
@@ -366,7 +398,7 @@ while True:
         <td><code>sort</code></td>
         <td>
           <code>start_time</code>, <code>duration</code>, <code>cost</code>,
-          <code>span_count</code> or <code>score</code>. Defaults to
+          <code>span_count</code>, <code>tokens</code> or <code>score</code>. Defaults to
           <code>start_time</code>. <code>score</code> orders runs by the lowest
           score any scorer gave them, so ascending puts the worst run first; a
           run with no score ranks as zero.
@@ -400,6 +432,59 @@ while True:
     on a name, use <code>q</code>: span names are in the text index too.
   </p>
 
+  <h2>Narrowing a step list</h2>
+  <p>
+    <code>GET /v1/api/spans</code> searches steps across every run. It takes
+    <code>q</code>, <code>kind</code>, <code>status</code>,
+    <code>outcome</code>, <code>name</code>, <code>tags</code>,
+    <code>model</code>, <code>provider</code>, <code>trace_id</code>, the window
+    and the paging parameters, the correlation ids from the table above and
+    <code>metadata.&lt;key&gt;</code>, which here reads the step&rsquo;s own
+    metadata. These are only on steps:
+  </p>
+  <table>
+    <thead>
+      <tr><th>Parameter</th><th>What it selects</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>finish_reason</code></td>
+        <td>Model calls that stopped for this reason.</td>
+      </tr>
+      <tr>
+        <td><code>min_time_to_first_token_ms</code>, <code>max_time_to_first_token_ms</code></td>
+        <td>
+          Streamed model calls whose first token took at least, or at most, this
+          long. Sort with <code>sort=time_to_first_token</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>entity_name</code></td>
+        <td>Steps of one agent, tool or workflow.</td>
+      </tr>
+      <tr>
+        <td><code>tool_version</code></td>
+        <td>
+          Calls to one version of a tool, read from the
+          <code>mcpd.tool.version</code> or <code>gen_ai.tool.version</code>
+          attribute.
+        </td>
+      </tr>
+      <tr>
+        <td><code>mcp_server</code></td>
+        <td>
+          Calls to one MCP server, read from <code>mcpd.mcp.server</code>,
+          <code>mcp.server.name</code> or, on an MCP tool call,
+          <code>server.address</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>prompt</code>, <code>prompt_version</code></td>
+        <td>Steps that ran one stored prompt, or one version of it.</td>
+      </tr>
+    </tbody>
+  </table>
+
   <h2>What a list row costs</h2>
   <p>
     There is no second, lighter run list, because the first one is already
@@ -415,8 +500,8 @@ while True:
   <p>
     Measured on one realistic run, an eight-step support agent that retrieves
     three policy documents, calls two tools and makes two model calls with real
-    prompts and completions: the list row is <strong>577 bytes</strong> and the
-    whole run is <strong>10,717 bytes</strong>, a <strong>94.6% reduction</strong>.
+    prompts and completions: the list row is <strong>617 bytes</strong> and the
+    whole run is <strong>10,956 bytes</strong>, a <strong>94.3% reduction</strong>.
     That is this daemon, on that run, over the real HTTP surface. Your runs will
     differ, and the direction is what matters: the saving grows with the size of
     the prompts, because the part that grows is the part the list does not
@@ -442,21 +527,6 @@ while True:
     A client that sends a filter only a newer daemon understands gets a 400 from
     an older one, naming the parameter, rather than a wider result set.
   </p>
-  <p>
-    Some refusals say more than "unknown". mcpd records
-    <code>service_name</code>, <code>service_version</code>,
-    <code>resource_id</code>, <code>run_id</code>, <code>request_id</code>,
-    <code>experiment_id</code> and <code>release</code> on every trace, and you
-    read them on the run itself rather than filter the run list by them. Of the
-    seven, only
-    <code>service_name</code> is a
-    <a href="#filling-a-filter-box" class="link">discovery</a> facet, so
-    discovery lists its values and none of the others'. Those seven are refused
-    with a message that says so, because <code>service_name=checkout-api</code>
-    is not a typo and telling somebody it is an unknown parameter sends them
-    hunting a spelling mistake that is not there.
-  </p>
-
   <p>
     The rule is not the run list's alone. <code>GET /v1/api/spans</code>,
     <code>/v1/api/logs</code>, <code>/v1/api/scores</code>,

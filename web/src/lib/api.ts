@@ -285,6 +285,16 @@ export interface TraceQuery {
   score_below?: number
   score_above?: number
   has_feedback?: string
+  /** `metadata.<key>`, one parameter per key. */
+  [metadata: `metadata.${string}`]: string | undefined
+  outcome?: string
+  finish_reason?: string
+  resource_id?: string
+  run_id?: string
+  request_id?: string
+  service_name?: string
+  service_version?: string
+  release?: string
   /** `true` to fill each run's input and output previews. Recorded in the audit log. */
   preview?: string
   sort?: string

@@ -12,12 +12,13 @@ use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
+use mcpd_core::filter::{Filter, FilterError};
 use mcpd_core::{
     AnalyticsSummary, AuditEvent, AuditResult, CostBreakdown, DeleteResult, DeltaResponse,
     DeltaSignal, DiscoveredValue, DiscoveryResponse, EntityKind, ErasureResult, Facet, Feedback,
-    FeedbackListResponse, HealthStatus, LogLevel, LogListResponse, MetricSeriesResponse, Page,
-    Partitioning, Score, ScoreListResponse, ScoreSource, SpanKind, SpanListResponse, SpanStatus,
-    StoreCapabilities, TextSearch, TraceDetail, TraceListResponse,
+    FeedbackListResponse, FilterOp, HealthStatus, LogLevel, LogListResponse, MetricSeriesResponse,
+    Page, Partitioning, QuerySource, Score, ScoreListResponse, ScoreSource, SpanKind,
+    SpanListResponse, SpanStatus, StoreCapabilities, TextSearch, TraceDetail, TraceListResponse,
 };
 use mcpd_store::{
     Aggregation, AuditQuery, Batch, ErasureOutcome, Include, LogQuery, MetricQuery, Order, Paged,
@@ -168,12 +169,21 @@ pub const TRACE_PARAMS: &[&str] = &[
     "project",
     "q",
     "status",
+    "outcome",
+    "finish_reason",
     "kind",
     "name",
     "tags",
     "session_id",
     "thread_id",
     "user_id",
+    "resource_id",
+    "run_id",
+    "request_id",
+    "service_name",
+    "service_version",
+    "release",
+    "metadata",
     "environment",
     "experiment_id",
     "model",
@@ -201,14 +211,34 @@ pub const SPAN_PARAMS: &[&str] = &[
     "q",
     "kind",
     "status",
+    "outcome",
+    "finish_reason",
     "name",
     "model",
+    "provider",
+    "entity_name",
+    "tool_version",
+    "mcp_server",
+    "tags",
     "trace_id",
+    "environment",
+    "service_name",
+    "service_version",
+    "session_id",
+    "thread_id",
+    "user_id",
+    "resource_id",
+    "run_id",
+    "request_id",
+    "experiment_id",
+    "release",
+    "metadata",
     "prompt",
     "prompt_version",
     "from",
     "to",
     "min_duration_ms",
+    "max_duration_ms",
     "min_time_to_first_token_ms",
     "max_time_to_first_token_ms",
     "sort",
@@ -271,26 +301,78 @@ pub const METRIC_POINT_PARAMS: &[&str] =
 pub const FEEDBACK_PARAMS: &[&str] =
     &["project", "trace_id", "limit", "span_id", "kind", "author_kind", "from", "to", "cursor"];
 
-/// Values mcpd records on every trace and cannot yet filter a list by.
-///
-/// Kept apart from an unknown parameter because the answer a caller needs is a
-/// different one. `service_name=api` is not a typo: the value is on the row,
-/// `GET /v1/api/discovery` offers it as a filter dimension, and there is every
-/// reason to expect the filter to apply. Answering "unknown parameter" would
-/// send somebody hunting a spelling mistake that is not there.
-///
-/// Each entry is a correlation field carried on the stored trace projection.
-/// The gap is the query, not the data, which is why the message says where the
-/// value can still be seen.
-const TRACE_RECORDED_NOT_FILTERED: &[&str] = &[
+/// The trace parameters that are one equality on the field of the same name.
+const TRACE_EQUALS: &[&str] = &[
+    "outcome",
+    "resource_id",
+    "run_id",
+    "request_id",
     "service_name",
     "service_version",
+    "release",
+];
+
+/// The span parameters that are one equality on the field of the same name.
+const SPAN_EQUALS: &[&str] = &[
+    "outcome",
+    "finish_reason",
+    "provider",
+    "entity_name",
+    "tool_version",
+    "mcp_server",
+    "environment",
+    "service_name",
+    "service_version",
+    "session_id",
+    "thread_id",
+    "user_id",
     "resource_id",
     "run_id",
     "request_id",
     "experiment_id",
     "release",
 ];
+
+/// The filter the query string of a list spells out: one equality for each
+/// name in `equals` that is set, and one for each `metadata.<key>`.
+///
+/// Person identifiers are hashed here, as every filter's are before it reaches
+/// a store.
+fn simple_filter(
+    p: &Params,
+    state: &AppState,
+    source: QuerySource,
+    equals: &[&str],
+) -> ApiResult<Filter> {
+    let now = OffsetDateTime::now_utc();
+    // Sorted, so a request with two mistakes names the same one every time.
+    let mut wanted: Vec<(&str, &str)> = p
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .filter(|(k, v)| !v.is_empty() && (equals.contains(k) || is_metadata(k)))
+        .collect();
+    wanted.sort_unstable();
+    let mut filter = Filter::new(source);
+    for (field, value) in wanted {
+        filter = filter
+            .and(field, FilterOp::Eq, &value.into(), now)
+            .map_err(|e| ApiError::BadParam { field: field.to_owned(), message: e.message })?;
+    }
+    hash_people(&mut filter, state);
+    Ok(filter)
+}
+
+/// Hash the person identifiers in a filter the way the stored ones were.
+pub(crate) fn hash_people(filter: &mut Filter, state: &AppState) {
+    filter.hash_identifiers(&|v| {
+        state.redactor.hash_identifier(Some(v)).unwrap_or_else(|| v.to_owned())
+    });
+}
+
+/// `metadata.<key>`, or `metadata` alone, which is refused with what to write.
+fn is_metadata(key: &str) -> bool {
+    key == "metadata" || key.starts_with("metadata.")
+}
 
 /// Refuse a parameter this endpoint does not apply, by name.
 ///
@@ -304,14 +386,11 @@ const TRACE_RECORDED_NOT_FILTERED: &[&str] = &[
 /// Offenders are sorted before one is reported. A map has no order, so without
 /// that a request with two unknown parameters names a different one on each
 /// call and the same mistake produces two different error messages.
-fn only(
-    p: &Params,
-    endpoint: &str,
-    accepted: &[&str],
-    recorded_not_filtered: &[&str],
-) -> ApiResult<()> {
-    let mut unknown: Vec<&str> =
-        p.keys().map(String::as_str).filter(|k| !accepted.contains(k)).collect();
+fn only(p: &Params, endpoint: &str, accepted: &[&str]) -> ApiResult<()> {
+    let known = |k: &str| {
+        accepted.contains(&k) || (k.starts_with("metadata.") && accepted.contains(&"metadata"))
+    };
+    let mut unknown: Vec<&str> = p.keys().map(String::as_str).filter(|k| !known(k)).collect();
     if unknown.is_empty() {
         return Ok(());
     }
@@ -325,21 +404,12 @@ fn only(
     } else {
         String::new()
     };
-    let message = if recorded_not_filtered.contains(&field) {
-        format!(
-            "{endpoint} does not filter on {field:?}. mcpd records it on every trace, and \
-             GET /v1/api/discovery lists the values it takes where that dimension is one it \
-             offers, but no filter is applied to it here. Accepting it and ignoring it would \
-             answer a different question from the one asked.{also}"
-        )
-    } else {
-        format!(
-            "{field:?} is not a parameter of {endpoint}. It takes: {}. A parameter that was \
-             accepted and then ignored would answer a different question from the one asked, \
-             so it is refused instead.{also}",
-            accepted.join(", ")
-        )
-    };
+    let message = format!(
+        "{field:?} is not a parameter of {endpoint}. It takes: {}. A parameter that was accepted \
+         and then ignored would answer a different question from the one asked, so it is refused \
+         instead.{also}",
+        accepted.join(", ")
+    );
     Err(ApiError::BadParam { field: field.to_owned(), message })
 }
 
@@ -590,11 +660,24 @@ pub async fn list_traces(
     // Before anything is read, and after the key is checked. A refusal that
     // named the vocabulary before authorising would tell an anonymous caller
     // what this daemon serves.
-    only(&p, "GET /v1/api/traces", TRACE_PARAMS, TRACE_RECORDED_NOT_FILTERED)?;
+    only(&p, "GET /v1/api/traces", TRACE_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
 
+    let mut filter = simple_filter(&p, &state, QuerySource::Traces, TRACE_EQUALS)?;
+    if let Some(reason) = get(&p, "finish_reason") {
+        // A run has no finish reason of its own: a model call in it does.
+        let now = OffsetDateTime::now_utc();
+        filter = Filter::new(QuerySource::Spans)
+            .and("finish_reason", FilterOp::Eq, &reason.into(), now)
+            .and_then(|spans| filter.and_some_span(spans))
+            .map_err(|e| ApiError::BadParam {
+                field: "finish_reason".to_owned(),
+                message: e.message,
+            })?;
+    }
     let q = TraceQuery {
         project: project.clone(),
+        filter: (!filter.is_empty()).then_some(filter),
         q: get(&p, "q").map(str::to_owned),
         status: parse_enum::<SpanStatus>(&p, "status", "unset, ok, error, cancelled")?,
         kind: parse_enum::<SpanKind>(&p, "kind", &kind_names())?,
@@ -753,7 +836,7 @@ pub async fn list_spans(
             // belong to the run. The reference has always said so, and the
             // door silently accepted and dropped all three, so a search
             // narrowed by session returned every span in the project.
-            only(&p, "GET /v1/api/spans", SPAN_PARAMS, TRACE_RECORDED_NOT_FILTERED)?;
+            only(&p, "GET /v1/api/spans", SPAN_PARAMS)?;
             let sort = match get(&p, "sort") {
                 Some("duration") => SpanSort::Duration,
                 Some("cost") => SpanSort::Cost,
@@ -769,8 +852,27 @@ pub async fn list_spans(
                     })
                 }
             };
+            let mut filter = simple_filter(&p, &state, QuerySource::Spans, SPAN_EQUALS)?;
+            let now = OffsetDateTime::now_utc();
+            let named = |field: &str, e: FilterError| ApiError::BadParam {
+                field: field.to_owned(),
+                message: e.message,
+            };
+            for tag in get(&p, "tags").into_iter().flat_map(|s| s.split(',')) {
+                if !tag.trim().is_empty() {
+                    filter = filter
+                        .and("tag", FilterOp::Eq, &tag.trim().into(), now)
+                        .map_err(|e| named("tags", e))?;
+                }
+            }
+            if let Some(ms) = parse::<u64>(&p, "max_duration_ms")? {
+                filter = filter
+                    .and("duration_ms", FilterOp::Lte, &ms.into(), now)
+                    .map_err(|e| named("max_duration_ms", e))?;
+            }
             Ok(SpanQuery {
                 project: project.clone(),
+                filter: (!filter.is_empty()).then_some(filter),
                 q: get(&p, "q").map(str::to_owned),
                 kind: parse_enum::<SpanKind>(&p, "kind", &kind_names())?,
                 status: parse_enum::<SpanStatus>(&p, "status", "unset, ok, error, cancelled")?,
@@ -816,7 +918,7 @@ pub async fn list_logs(
         peer.0,
         authorize_project(&state, &headers, Scope::Read, &project),
         || {
-            only(&p, "GET /v1/api/logs", LOG_PARAMS, &[])?;
+            only(&p, "GET /v1/api/logs", LOG_PARAMS)?;
             Ok(LogQuery {
                 project: project.clone(),
                 q: get(&p, "q").map(str::to_owned),
@@ -866,7 +968,7 @@ pub async fn query_metrics(
 ) -> ApiResult<Json<MetricSeriesResponse>> {
     let project = project(&p, &state, &headers);
     authorize_project(&state, &headers, Scope::Read, &project)?;
-    only(&p, "GET /v1/api/metrics", METRIC_PARAMS, &[])?;
+    only(&p, "GET /v1/api/metrics", METRIC_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
 
     let name = get(&p, "name").ok_or_else(|| ApiError::BadParam {
@@ -952,7 +1054,7 @@ pub async fn metric_histogram(
 ) -> ApiResult<Json<mcpd_core::MetricHistogram>> {
     let project = project(&p, &state, &headers);
     authorize_project(&state, &headers, Scope::Read, &project)?;
-    only(&p, "GET /v1/api/metrics/histogram", HISTOGRAM_PARAMS, &[])?;
+    only(&p, "GET /v1/api/metrics/histogram", HISTOGRAM_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let name = get(&p, "name").ok_or_else(|| ApiError::BadParam {
         field: "name".to_owned(),
@@ -1031,7 +1133,7 @@ pub async fn list_metric_points(
 ) -> ApiResult<Json<mcpd_core::MetricPointListResponse>> {
     let project = project(&p, &state, &headers);
     authorize_project(&state, &headers, Scope::Read, &project)?;
-    only(&p, "GET /v1/api/metrics/points", METRIC_POINT_PARAMS, &[])?;
+    only(&p, "GET /v1/api/metrics/points", METRIC_POINT_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let q = mcpd_store::MetricPointQuery {
         project,
@@ -1087,7 +1189,7 @@ pub async fn list_scores(
 ) -> ApiResult<Json<ScoreListResponse>> {
     let project = project(&p, &state, &headers);
     authorize_project(&state, &headers, Scope::Read, &project)?;
-    only(&p, "GET /v1/api/scores", SCORE_PARAMS, &[])?;
+    only(&p, "GET /v1/api/scores", SCORE_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let q = ScoreQuery {
         project: project.clone(),
@@ -1246,7 +1348,7 @@ pub async fn list_feedback(
         peer.0,
         authorize_project(&state, &headers, Scope::Read, &project),
         || {
-            only(&p, "GET /v1/api/feedback", FEEDBACK_PARAMS, &[])?;
+            only(&p, "GET /v1/api/feedback", FEEDBACK_PARAMS)?;
             let kind = parse_enum::<mcpd_core::FeedbackKind>(
                 &p,
                 "kind",
@@ -1412,7 +1514,7 @@ pub async fn list_scorers(
     headers: HeaderMap,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<Vec<crate::eval::ScorerInfo>>> {
-    only(&p, "GET /v1/api/scorers", &["project"], &[])?;
+    only(&p, "GET /v1/api/scorers", &["project"])?;
     let defined = match get(&p, "project") {
         Some(project) => {
             authorize_project(&state, &headers, Scope::Read, project)?;
@@ -2365,7 +2467,7 @@ pub async fn discover(
         "it keeps no distinct-value list, so there is nothing to read a filter box from without \
          scanning every signal in the retention window",
     )?;
-    only(&p, "GET /v1/api/discovery", DISCOVERY_PARAMS, &[])?;
+    only(&p, "GET /v1/api/discovery", DISCOVERY_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
 
     let facet: Facet =
@@ -2429,7 +2531,7 @@ pub async fn poll_deltas(
         state.store.capabilities().delta_polling,
         "it has no arrival-ordered read, so a list refreshes by running its query again",
     )?;
-    only(&p, "GET /v1/api/deltas", DELTA_PARAMS, &[])?;
+    only(&p, "GET /v1/api/deltas", DELTA_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
 
     let signal: DeltaSignal =
@@ -2916,7 +3018,7 @@ pub async fn list_trace_aspect_notes(
     Path(trace_id): Path<String>,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<mcpd_core::TraceAspectNotes>> {
-    only(&p, "GET /v1/api/traces/{trace_id}/aspects", &["project"], &[])?;
+    only(&p, "GET /v1/api/traces/{trace_id}/aspects", &["project"])?;
     let named = get(&p, "project").map(str::to_owned);
     let decision = match &named {
         Some(project) => authorize_project(&state, &headers, Scope::Read, project),

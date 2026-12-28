@@ -192,6 +192,80 @@
         }
       ]
     },
+    "QuerySource": {
+      "doc": "Which stored signal a query reads.",
+      "values": [
+        {
+          "name": "traces",
+          "doc": "Whole runs, one row each."
+        },
+        {
+          "name": "spans",
+          "doc": "Steps."
+        },
+        {
+          "name": "scores",
+          "doc": "Machine evaluations."
+        },
+        {
+          "name": "feedback",
+          "doc": "Human judgements."
+        },
+        {
+          "name": "metrics",
+          "doc": "Metric points, as they were recorded."
+        }
+      ]
+    },
+    "FilterOp": {
+      "doc": "What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.",
+      "values": [
+        {
+          "name": "eq",
+          "doc": "Equal. On a tag, the run carries it. On `text`, every word is found."
+        },
+        {
+          "name": "ne",
+          "doc": "Not equal, or no value."
+        },
+        {
+          "name": "in",
+          "doc": "One of a list, up to 100 values."
+        },
+        {
+          "name": "not_in",
+          "doc": "None of a list, or no value."
+        },
+        {
+          "name": "gt",
+          "doc": "Greater than, on a number or later on a time."
+        },
+        {
+          "name": "gte",
+          "doc": "At least."
+        },
+        {
+          "name": "lt",
+          "doc": "Less than, or earlier on a time."
+        },
+        {
+          "name": "lte",
+          "doc": "At most."
+        },
+        {
+          "name": "contains",
+          "doc": "The text holds the value anywhere, case included."
+        },
+        {
+          "name": "starts_with",
+          "doc": "The text starts with the value, case included."
+        },
+        {
+          "name": "exists",
+          "doc": "There is a value. With `false`, there is none."
+        }
+      ]
+    },
     "SignalType": {
       "doc": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
       "values": [
@@ -7799,6 +7873,16 @@
           "doc": "Only traces with this outcome."
         },
         {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "Only runs that ended this way. `blocked` finds the runs a guardrail stopped."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Only runs in which a model call stopped for this reason, such as `length`."
+        },
+        {
           "name": "kind",
           "type": "SpanKind?",
           "doc": "Only traces whose root is this kind."
@@ -7827,6 +7911,41 @@
           "name": "user_id",
           "type": "string?",
           "doc": "Every trace for one end user. Stored ids are hashed, and this value is hashed the same way before matching, so pass the plain id you sent."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Only runs for this resource, the owner a memory thread belongs to."
+        },
+        {
+          "name": "run_id",
+          "type": "string?",
+          "doc": "Only runs recorded under this workflow run."
+        },
+        {
+          "name": "request_id",
+          "type": "string?",
+          "doc": "Only runs for this request."
+        },
+        {
+          "name": "service_name",
+          "type": "string?",
+          "doc": "Only runs from this service."
+        },
+        {
+          "name": "service_version",
+          "type": "string?",
+          "doc": "Only runs from this version of a service."
+        },
+        {
+          "name": "release",
+          "type": "string?",
+          "doc": "Only runs from this release."
+        },
+        {
+          "name": "metadata",
+          "type": "string?",
+          "doc": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the root step's metadata, as text, so `3` matches the number 3."
         },
         {
           "name": "environment",
@@ -8140,6 +8259,16 @@
           "doc": "Only this outcome."
         },
         {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "Only steps that ended this way. `blocked` finds the guardrails that tripped."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Only model calls that stopped for this reason, such as `length`."
+        },
+        {
           "name": "name",
           "type": "string?",
           "doc": "Exact span name."
@@ -8150,9 +8279,94 @@
           "doc": "Only spans against this model."
         },
         {
+          "name": "provider",
+          "type": "string?",
+          "doc": "Only spans against this provider."
+        },
+        {
+          "name": "entity_name",
+          "type": "string?",
+          "doc": "Only steps of this agent, tool or workflow."
+        },
+        {
+          "name": "tool_version",
+          "type": "string?",
+          "doc": "Only calls to this version of a tool."
+        },
+        {
+          "name": "mcp_server",
+          "type": "string?",
+          "doc": "Only calls to this MCP server."
+        },
+        {
+          "name": "tags",
+          "type": "string?",
+          "doc": "Only spans carrying all of these tags, comma separated. Tags are usually set on the root."
+        },
+        {
           "name": "trace_id",
           "type": "string?",
           "doc": "Restrict to one trace."
+        },
+        {
+          "name": "environment",
+          "type": "string?",
+          "doc": "Restrict to one environment."
+        },
+        {
+          "name": "service_name",
+          "type": "string?",
+          "doc": "Only spans from this service."
+        },
+        {
+          "name": "service_version",
+          "type": "string?",
+          "doc": "Only spans from this version of a service."
+        },
+        {
+          "name": "session_id",
+          "type": "string?",
+          "doc": "Restrict to one conversation."
+        },
+        {
+          "name": "thread_id",
+          "type": "string?",
+          "doc": "Restrict to one thread."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "Restrict to one end user."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Restrict to one resource."
+        },
+        {
+          "name": "run_id",
+          "type": "string?",
+          "doc": "Restrict to one workflow run."
+        },
+        {
+          "name": "request_id",
+          "type": "string?",
+          "doc": "Restrict to one request."
+        },
+        {
+          "name": "experiment_id",
+          "type": "string?",
+          "doc": "Restrict to one experiment."
+        },
+        {
+          "name": "release",
+          "type": "string?",
+          "doc": "Restrict to one release."
+        },
+        {
+          "name": "metadata",
+          "type": "string?",
+          "doc": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the step's metadata, as text, so `3` matches the number 3."
         },
         {
           "name": "prompt",
@@ -8178,6 +8392,11 @@
           "name": "min_duration_ms",
           "type": "u64?",
           "doc": "Only spans at least this slow."
+        },
+        {
+          "name": "max_duration_ms",
+          "type": "u64?",
+          "doc": "Only spans at most this slow."
         },
         {
           "name": "min_time_to_first_token_ms",
@@ -8776,7 +8995,7 @@
         {
           "name": "group_by",
           "type": "string?",
-          "doc": "Split by `model`, `entity_name`, `environment`, `status` or `session_id`."
+          "doc": "Split by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups."
         }
       ],
       "response": {
@@ -8810,7 +9029,7 @@
         {
           "name": "group_by",
           "type": "string?",
-          "doc": "`model`, `provider`, `entity_name`, `environment`, `status`, `session_id`, `user_id`, `service_name` or `name`.",
+          "doc": "Split the cost by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups.",
           "default": "model"
         },
         {

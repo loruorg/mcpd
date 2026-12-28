@@ -9,21 +9,23 @@
 //! reader connections. That is exactly what WAL is designed for, and it keeps
 //! the ingest path from ever being blocked by a slow dashboard query.
 
+use crate::sql::{fts_query, too_slow, Flavour, Sql};
 use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_glob, is_hashed_identifier,
-    unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
-    AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, ErasureOutcome,
-    Error, IdentifierProbe, Include, LogQuery, MetricQuery, Order, Paged, Partitioning,
-    PolledSignal, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery,
-    SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredNote, StoredTheme,
-    TextSearch, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
+    unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
+    AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
+    Discovered, DiscoveryQuery, ErasureOutcome, Error, IdentifierProbe, Include, LogQuery,
+    MetricQuery, Order, Paged, Partitioning, PolledSignal, Projects, Result, RetentionOutcome,
+    RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store,
+    StoreCapabilities, StoredNote, StoredTheme, TextSearch, ThemeMember, ThemeMemberQuery,
+    ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
 };
+use mcpd_core::filter::Filter;
 use mcpd_core::{
-    AnalyticsSummary, AuditEvent, Correlation, Cost, CostBreakdown, CostBucket, Dataset,
-    DatasetItem, ErasureResult, Experiment, Feedback, FeedbackKind, GroupedStat, IngestResult,
-    LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse,
-    Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus,
-    ThemeSnapshot, TokenUsage, Trace, TraceDetail,
+    AnalyticsSummary, AuditEvent, Correlation, Cost, Dataset, DatasetItem, ErasureResult,
+    Experiment, Feedback, FeedbackKind, IngestResult, LatencyStats, LogLevel, LogRecord,
+    MetricSeries, MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span, SpanError,
+    SpanKind, SpanLink, SpanOutcome, SpanStatus, ThemeSnapshot, TokenUsage, Trace, TraceDetail,
 };
 use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension, ToSql};
 use serde_json::Value;
@@ -37,9 +39,11 @@ mod convert;
 mod documents;
 mod leases;
 mod queries;
+mod runner;
 use aspects::*;
 use convert::*;
 use queries::*;
+use runner::{bound, within_deadline};
 
 /// The current schema version. Bumping this and adding a migration is the only
 /// supported way to change the tables.
@@ -241,6 +245,7 @@ impl SqliteStore {
                 .unwrap_or_else(PoisonError::into_inner)
                 .execute_batch("PRAGMA busy_timeout = 5000;")
                 .map_err(be)?;
+            runner::teach(&r.lock().unwrap_or_else(PoisonError::into_inner))?;
         }
 
         Ok(Self {
@@ -337,16 +342,34 @@ impl SqliteStore {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T> + Send + 'static,
     {
+        self.with_reader(move |conn| f(conn)).await
+    }
+
+    /// The same, for a query whose shape a caller chose: it is stopped when it
+    /// runs too long.
+    async fn with_bounded_read<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        self.with_reader(move |conn| within_deadline(conn, f)).await
+    }
+
+    async fn with_reader<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    {
         let readers = Arc::clone(&self.readers);
         tokio::task::spawn_blocking(move || {
             // Take the first free reader; fall back to waiting on the first.
             for r in readers.iter() {
-                if let Ok(guard) = r.try_lock() {
-                    return f(&guard);
+                if let Ok(mut guard) = r.try_lock() {
+                    return f(&mut guard);
                 }
             }
-            let guard = readers[0].lock().unwrap_or_else(PoisonError::into_inner);
-            f(&guard)
+            let mut guard = readers[0].lock().unwrap_or_else(PoisonError::into_inner);
+            f(&mut guard)
         })
         .await
         .map_err(|e| Error::Backend(format!("read task failed: {e}")))?
@@ -354,6 +377,10 @@ impl SqliteStore {
 }
 
 fn be(e: rusqlite::Error) -> Error {
+    // Only `within_deadline` ever interrupts a statement.
+    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) {
+        return too_slow();
+    }
     Error::Backend(e.to_string())
 }
 
@@ -369,6 +396,12 @@ impl Where {
     fn push(&mut self, clause: &str, value: impl ToSql + Send + 'static) {
         self.clauses.push(clause.to_owned());
         self.binds.push(Box::new(value));
+    }
+    /// Add a typed filter over the table called `alias`.
+    fn filter(&mut self, filter: &Filter, project: &str, alias: &str) {
+        let mut sql = Sql::new(Flavour::Sqlite, self.binds.len());
+        self.clauses.push(sql.filter(filter, &Projects::one(project), alias));
+        self.binds.extend(sql.binds.into_iter().map(bound));
     }
     fn sql(&self) -> String {
         if self.clauses.is_empty() {
@@ -415,21 +448,6 @@ fn decode_cursor_f64(cursor: &str) -> Result<(f64, String)> {
     let (v, id) = cursor_parts(cursor)?;
     let v = v.parse().map_err(|_| Error::InvalidQuery("malformed cursor".into()))?;
     Ok((v, id))
-}
-
-/// Turn a user's search words into an FTS5 query.
-///
-/// User input goes nowhere near FTS5 syntax: a stray quote or `NEAR` would
-/// otherwise be a syntax error rather than a search. Each word is quoted and
-/// the terms are ANDed, which is what a person typing two words expects.
-fn fts_query(raw: &str) -> Option<String> {
-    let terms: Vec<String> = raw
-        .split_whitespace()
-        .map(|w| w.replace('"', ""))
-        .filter(|w| !w.is_empty())
-        .map(|w| format!("\"{w}\""))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" AND "))
 }
 
 /// Delete every row this erasure reaches, and empty the cases it captured.
@@ -1032,7 +1050,7 @@ impl Store for SqliteStore {
 
     async fn list_traces(&self, q: &TraceQuery) -> Result<Paged<Trace>> {
         let q = q.clone();
-        self.with_read(move |conn| list_traces_sync(conn, &q)).await
+        self.with_bounded_read(move |conn| list_traces_sync(conn, &q)).await
     }
 
     async fn get_trace(
@@ -1118,7 +1136,7 @@ impl Store for SqliteStore {
 
     async fn list_spans(&self, q: &SpanQuery) -> Result<Paged<Span>> {
         let q = q.clone();
-        self.with_read(move |conn| list_spans_sync(conn, &q)).await
+        self.with_bounded_read(move |conn| list_spans_sync(conn, &q)).await
     }
 
     async fn list_logs(&self, q: &LogQuery) -> Result<Paged<LogRecord>> {
@@ -1156,20 +1174,16 @@ impl Store for SqliteStore {
         to: OffsetDateTime,
         group_by: Option<&str>,
     ) -> Result<AnalyticsSummary> {
-        let (p, g) = (project.to_owned(), group_by.map(str::to_owned));
-        self.with_read(move |conn| summary_sync(conn, &p, from, to, g.as_deref())).await
+        let p = project.to_owned();
+        let mut s = self.with_read(move |conn| summary_sync(conn, &p, from, to)).await?;
+        if let Some(dim) = group_by {
+            s.groups = Some(crate::breakdown::groups(self, project, from, to, dim).await?);
+        }
+        Ok(s)
     }
 
-    async fn analytics_cost(
-        &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        group_by: &str,
-        bucket_seconds: Option<u32>,
-    ) -> Result<CostBreakdown> {
-        let (p, g) = (project.to_owned(), group_by.to_owned());
-        self.with_read(move |conn| cost_sync(conn, &p, from, to, &g, bucket_seconds)).await
+    async fn aggregate(&self, q: &AggregateQuery) -> Result<Aggregates> {
+        crate::sql::aggregate::run(self, q).await
     }
 
     async fn discover(&self, q: &DiscoveryQuery) -> Result<Vec<Discovered>> {

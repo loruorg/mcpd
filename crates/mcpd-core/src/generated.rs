@@ -332,6 +332,148 @@ impl std::fmt::Display for SpanOutcome {
     }
 }
 
+/// Which stored signal a query reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuerySource {
+    /// Whole runs, one row each.
+    Traces,
+    /// Steps.
+    Spans,
+    /// Machine evaluations.
+    Scores,
+    /// Human judgements.
+    Feedback,
+    /// Metric points, as they were recorded.
+    Metrics,
+}
+
+impl QuerySource {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Traces => "traces",
+            Self::Spans => "spans",
+            Self::Scores => "scores",
+            Self::Feedback => "feedback",
+            Self::Metrics => "metrics",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] =
+        &[Self::Traces, Self::Spans, Self::Scores, Self::Feedback, Self::Metrics];
+}
+
+impl std::str::FromStr for QuerySource {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "traces" => Ok(Self::Traces),
+            "spans" => Ok(Self::Spans),
+            "scores" => Ok(Self::Scores),
+            "feedback" => Ok(Self::Feedback),
+            "metrics" => Ok(Self::Metrics),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for QuerySource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a filter condition asks of its field. A condition on a field with no value is
+/// false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterOp {
+    /// Equal. On a tag, the run carries it. On `text`, every word is found.
+    Eq,
+    /// Not equal, or no value.
+    Ne,
+    /// One of a list, up to 100 values.
+    In,
+    /// None of a list, or no value.
+    NotIn,
+    /// Greater than, on a number or later on a time.
+    Gt,
+    /// At least.
+    Gte,
+    /// Less than, or earlier on a time.
+    Lt,
+    /// At most.
+    Lte,
+    /// The text holds the value anywhere, case included.
+    Contains,
+    /// The text starts with the value, case included.
+    StartsWith,
+    /// There is a value. With `false`, there is none.
+    Exists,
+}
+
+impl FilterOp {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Eq => "eq",
+            Self::Ne => "ne",
+            Self::In => "in",
+            Self::NotIn => "not_in",
+            Self::Gt => "gt",
+            Self::Gte => "gte",
+            Self::Lt => "lt",
+            Self::Lte => "lte",
+            Self::Contains => "contains",
+            Self::StartsWith => "starts_with",
+            Self::Exists => "exists",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[
+        Self::Eq,
+        Self::Ne,
+        Self::In,
+        Self::NotIn,
+        Self::Gt,
+        Self::Gte,
+        Self::Lt,
+        Self::Lte,
+        Self::Contains,
+        Self::StartsWith,
+        Self::Exists,
+    ];
+}
+
+impl std::str::FromStr for FilterOp {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "eq" => Ok(Self::Eq),
+            "ne" => Ok(Self::Ne),
+            "in" => Ok(Self::In),
+            "not_in" => Ok(Self::NotIn),
+            "gt" => Ok(Self::Gt),
+            "gte" => Ok(Self::Gte),
+            "lt" => Ok(Self::Lt),
+            "lte" => Ok(Self::Lte),
+            "contains" => Ok(Self::Contains),
+            "starts_with" => Ok(Self::StartsWith),
+            "exists" => Ok(Self::Exists),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for FilterOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The six signals mcpd stores. Every one of them is correlated by trace id, most of
 /// them by span id as well, and every one of them passes through the same redaction
 /// pipeline.

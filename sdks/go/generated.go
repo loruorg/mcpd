@@ -187,6 +187,83 @@ func (v SpanOutcome) Valid() bool {
 	return false
 }
 
+// Which stored signal a query reads.
+type QuerySource string
+
+const (
+	// Whole runs, one row each.
+	QuerySourceTraces QuerySource = "traces"
+	// Steps.
+	QuerySourceSpans QuerySource = "spans"
+	// Machine evaluations.
+	QuerySourceScores QuerySource = "scores"
+	// Human judgements.
+	QuerySourceFeedback QuerySource = "feedback"
+	// Metric points, as they were recorded.
+	QuerySourceMetrics QuerySource = "metrics"
+)
+
+// AllQuerySources lists every QuerySource value, in declaration order.
+var AllQuerySources = []QuerySource{QuerySourceTraces, QuerySourceSpans, QuerySourceScores, QuerySourceFeedback, QuerySourceMetrics}
+
+// String returns the wire representation.
+func (v QuerySource) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v QuerySource) Valid() bool {
+	for _, c := range AllQuerySources {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What a filter condition asks of its field. A condition on a field with no value is
+// false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+type FilterOp string
+
+const (
+	// Equal. On a tag, the run carries it. On `text`, every word is found.
+	FilterOpEq FilterOp = "eq"
+	// Not equal, or no value.
+	FilterOpNe FilterOp = "ne"
+	// One of a list, up to 100 values.
+	FilterOpIn FilterOp = "in"
+	// None of a list, or no value.
+	FilterOpNotIn FilterOp = "not_in"
+	// Greater than, on a number or later on a time.
+	FilterOpGt FilterOp = "gt"
+	// At least.
+	FilterOpGte FilterOp = "gte"
+	// Less than, or earlier on a time.
+	FilterOpLt FilterOp = "lt"
+	// At most.
+	FilterOpLte FilterOp = "lte"
+	// The text holds the value anywhere, case included.
+	FilterOpContains FilterOp = "contains"
+	// The text starts with the value, case included.
+	FilterOpStartsWith FilterOp = "starts_with"
+	// There is a value. With `false`, there is none.
+	FilterOpExists FilterOp = "exists"
+)
+
+// AllFilterOps lists every FilterOp value, in declaration order.
+var AllFilterOps = []FilterOp{FilterOpEq, FilterOpNe, FilterOpIn, FilterOpNotIn, FilterOpGt, FilterOpGte, FilterOpLt, FilterOpLte, FilterOpContains, FilterOpStartsWith, FilterOpExists}
+
+// String returns the wire representation.
+func (v FilterOp) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v FilterOp) Valid() bool {
+	for _, c := range AllFilterOps {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // The six signals mcpd stores. Every one of them is correlated by trace id, most of
 // them by span id as well, and every one of them passes through the same redaction
 // pipeline.

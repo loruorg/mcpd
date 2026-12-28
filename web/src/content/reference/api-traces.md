@@ -21,12 +21,21 @@ The trace list. Filter on status, kind, name, tags, session, thread, user, envir
 | `project` | `string` | **required** | Which project to read. Required. |
 | `q` | `string` | · | Full-text search across span names, prompts and completions. This is the field that answers 'find the run where the model said that'. |
 | `status` | `SpanStatus` | · | Only traces with this outcome. |
+| `outcome` | `SpanOutcome` | · | Only runs that ended this way. `blocked` finds the runs a guardrail stopped. |
+| `finish_reason` | `string` | · | Only runs in which a model call stopped for this reason, such as `length`. |
 | `kind` | `SpanKind` | · | Only traces whose root is this kind. |
 | `name` | `string` | · | Exact root span name. |
 | `tags` | `string[]` | · | Traces carrying all of these tags. |
 | `session_id` | `string` | · | Every trace in one conversation. |
 | `thread_id` | `string` | · | Every trace in one thread. |
 | `user_id` | `string` | · | Every trace for one end user. Stored ids are hashed, and this value is hashed the same way before matching, so pass the plain id you sent. |
+| `resource_id` | `string` | · | Only runs for this resource, the owner a memory thread belongs to. |
+| `run_id` | `string` | · | Only runs recorded under this workflow run. |
+| `request_id` | `string` | · | Only runs for this request. |
+| `service_name` | `string` | · | Only runs from this service. |
+| `service_version` | `string` | · | Only runs from this version of a service. |
+| `release` | `string` | · | Only runs from this release. |
+| `metadata` | `string` | · | Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the root step's metadata, as text, so `3` matches the number 3. |
 | `environment` | `string` | · | Restrict to one environment. |
 | `experiment_id` | `string` | · | Only runs recorded under this experiment. |
 | `model` | `string` | · | Traces that used this model. |
