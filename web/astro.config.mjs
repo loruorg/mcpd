@@ -4,6 +4,7 @@ import { defineConfig } from 'astro/config'
 import react from '@astrojs/react'
 import sitemap from '@astrojs/sitemap'
 import tailwind from '@tailwindcss/vite'
+import { lastmod } from './src/lib/lastmod.mjs'
 import { SHIKI_THEMES } from './src/lib/shiki-theme'
 import { LOCALES, LOCALE_CODES, DEFAULT_LOCALE } from './src/lib/locales'
 
@@ -60,6 +61,7 @@ export default defineConfig({
         if (path === '/app' || path.startsWith('/app/') || path.endsWith('/404')) return false
         return blogHasPosts || path !== '/blog'
       },
+      serialize: (item) => ({ ...item, lastmod: lastmod(item.url) }),
       // Emits the xhtml:link alternates. The integration builds each group from
       // the pages that were actually built, so a route translated into three
       // locales lists three alternates and never points at a page nobody wrote.
