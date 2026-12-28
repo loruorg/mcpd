@@ -6,20 +6,20 @@ import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (href: string) => urlFor(href, code)
+const href = (route: string) => urlFor(route, code)
 
 const scoped = `ctx, span := m.Start(ctx, "retrieve_docs", mcpd.WithSpanKind(mcpd.SpanKindRetrieval))
 defer span.End()
 
-// Tout ce qui prend ce ctx à partir d’ici devient un enfant du span, et End est
-// idempotent, si bien qu’un defer et un appel explicite ne peuvent pas se
-// contredire sur la durée.`
+// Everything that takes this ctx from here down becomes a child of the span,
+// and End is idempotent, so a defer and an explicit call cannot disagree about
+// the duration.`
 
 const nesting = `func handle(ctx context.Context, m *mcpd.Client, q string) string {
     ctx, run := m.Start(ctx, "support_agent", mcpd.WithSpanKind(mcpd.SpanKindAgentRun))
     defer run.End()
 
-    // draft reçoit le ctx, pas le span. Tout le mécanisme est là.
+    // draft is handed the ctx, not the span. That is the whole mechanism.
     return draft(ctx, m, q)
 }
 
@@ -29,11 +29,11 @@ func draft(ctx context.Context, m *mcpd.Client, q string) string {
     return "..."
 }`
 
-const propagation = `// En sortie, écrivez le contexte de trace actif sur la requête.
+const propagation = `// Outbound: write the active trace context onto the request.
 req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 mcpd.Inject(ctx, req.Header)
 
-// En entrée, relisez-le et continuez la même trace.
+// Inbound: read it back and continue the same trace.
 func handler(w http.ResponseWriter, r *http.Request) {
     ctx, span := m.Start(mcpd.Extract(r.Context(), r.Header), "handle_request")
     defer span.End()
@@ -42,21 +42,21 @@ func handler(w http.ResponseWriter, r *http.Request) {
 const payload = `span.SetModel("gpt-4o-mini", "openai")
 span.SetTokens(812, 96)
 
-// Comment le modèle a été appelé. Des réglages, pas du payload, gardés même sans capture.
+// How the model was called. Settings, not payload: kept with capture off.
 span.SetModelParameters(mcpd.ModelParameters{
     Temperature: ptr(0.0),
     Seed:        ptr(int64(0)),
     MaxTokens:   ptr(uint64(1024)),
 })
 
-// Ou le détail complet, pour qu’un prompt en cache soit tarifé comme tel.
+// Or the full breakdown, so a cached prompt is priced as a cached prompt.
 span.SetUsage(mcpd.TokenUsage{
     InputTokens:  ptr(uint64(812)),
     OutputTokens: ptr(uint64(96)),
     InputDetails: &mcpd.InputTokenDetails{CacheRead: ptr(uint64(640))},
 })
 
-// RecordError prend une error, donc un échec enregistré porte toujours un message.
+// RecordError takes an error, so a recorded failure always has a message.
 span.RecordError(err,
     mcpd.ErrorKind("SMTPTemporaryFailure"),
     mcpd.ErrorRetryable(true),
@@ -69,8 +69,8 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     run.SetOutput(answer)
     run.End()
 
-    // Le lot est encore en mémoire ici. Le runtime gèle ce processus dès que le
-    // handler rend la main, et la goroutine de fond ne tourne plus jamais.
+    // The batch is still in memory here. The runtime freezes this process the
+    // moment the handler returns, and the worker goroutine never runs again.
     if err := m.Flush(ctx); err != nil {
         log.Printf("mcpd flush: %v", err)
     }
@@ -80,45 +80,42 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 
 <Doc
   title="Go"
-  description="Le SDK mcpd pour Go : context.Context de bout en bout, la bibliothèque standard seule, et une instrumentation qui ne renvoie aucune erreur et reste sûre sur un client nil."
-  lede="context.Context porte le span actif, comme le fait toute autre bibliothèque Go. Aucune dépendance tierce, et aucun appel d’enregistrement susceptible d’échouer."
+  description="Le SDK mcpd pour Go : context.Context partout, la bibliothèque standard seule, et une instrumentation qui ne renvoie pas d’erreur et supporte un client nil."
+  lede="Enregistrez spans, logs, métriques, scores et retours depuis Go. Le span actif voyage dans `context.Context`, et le module n’a aucune dépendance tierce."
   og="docs"
 >
   <h2>Installation</h2>
   <p>
-    Go 1.21 ou plus récent. Il n’y a aucune dépendance tierce : le transport est
-    <code>net/http</code> et <code>compress/gzip</code> de la bibliothèque
-    standard, si bien qu’ajouter mcpd n’ajoute rien d’autre à votre graphe de
-    modules.
+    Go 1.21 ou plus récent. Le transport utilise <code>net/http</code> et
+    <code>compress/gzip</code> de la bibliothèque standard.
   </p>
 
   <Command command="go get github.com/loruorg/mcpd/sdks/go" />
 
-  <h2>Construire le client</h2>
+  <h2>Créer le client</h2>
   <p>
-    Un client par processus. Chaque réglage a une option et une variable
-    d’environnement, si bien que le même code tourne en développement et en
-    production sans la moindre modification. <code>mcpd.New()</code>, sans
-    aucune option, fonctionne face à un daemon local.
+    Créez un client par processus. Chaque réglage a une option et une variable
+    d’environnement. <code>mcpd.New()</code> sans option parle à un daemon local.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="init" title="se connecter" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="init" title="connexion" />
 
-  <p>
-    Le code l’emporte sur l’environnement, et l’environnement l’emporte sur la
-    valeur par défaut.
-  </p>
+  <p>Le code l’emporte sur l’environnement, et l’environnement sur la valeur par défaut.</p>
 
   <table>
     <thead>
-      <tr><th>Option</th><th>Environnement</th><th>Par défaut</th></tr>
+      <tr><th>Option</th><th>Environnement</th><th>Défaut</th></tr>
     </thead>
     <tbody>
       <tr><td><code>WithEndpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
-      <tr><td><code>WithAPIKey</code></td><td><code>MCPD_API_KEY</code></td><td>aucune</td></tr>
+      <tr><td><code>WithAPIKey</code></td><td><code>MCPD_API_KEY</code></td><td>aucun</td></tr>
       <tr><td><code>WithProject</code></td><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
-      <tr><td><code>WithEnvironment</code></td><td><code>MCPD_ENVIRONMENT</code></td><td>aucun</td></tr>
-      <tr><td><code>WithService</code></td><td><code>MCPD_SERVICE_NAME</code>, <code>MCPD_SERVICE_VERSION</code></td><td>aucun</td></tr>
+      <tr><td><code>WithEnvironment</code></td><td><code>MCPD_ENVIRONMENT</code></td><td>
+        aucun
+      </td></tr>
+      <tr><td><code>WithService</code></td><td><code>MCPD_SERVICE_NAME</code>, <code>MCPD_SERVICE_VERSION</code></td><td>
+        aucun
+      </td></tr>
       <tr><td><code>WithSampleRate</code></td><td><code>MCPD_SAMPLE</code></td><td><code>1.0</code></td></tr>
       <tr><td><code>WithBatchSize</code></td><td><code>MCPD_BATCH_SIZE</code></td><td><code>128</code></td></tr>
       <tr><td><code>WithFlushInterval</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td><code>2s</code></td></tr>
@@ -131,66 +128,53 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   </table>
 
   <p>
-    <code>WithEnabled(false)</code> transforme l’enregistrement en une opération
-    sans effet qui renvoie quand même des spans et des identifiants valides : un
-    test peut donc désactiver mcpd sans modifier un seul site d’appel. Les
-    méthodes de lecture continuent de fonctionner, car couper l’instrumentation
-    ne doit pas transformer discrètement une requête en réponse vide.
+    <code>WithEnabled(false)</code> coupe l’enregistrement et renvoie quand même des spans
+    et des identifiants valides : vous pouvez donc désactiver mcpd dans les tests. Les
+    méthodes de lecture continuent de fonctionner.
   </p>
 
   <p>
-    <code>WithCapturePayloads(false)</code> garde les prompts et les complétions
-    dans le processus : les spans portent toujours leurs temps, leur statut,
-    leur consommation, leur modèle, leurs paramètres de modèle, leur
-    corrélation et leurs erreurs, et <code>input</code> et <code>output</code>
-    sont écartés avant d’atteindre la
-    file d’attente. Un span peut décider autrement pour lui-même avec
-    <code>WithSpanCapturePayloads</code>, dans un sens comme dans l’autre.
+    <code>WithCapturePayloads(false)</code> garde les prompts et les complétions dans le
+    processus : les spans portent toujours leurs durées, leur statut, leur consommation,
+    leur modèle, leurs paramètres de modèle, leur corrélation et leurs erreurs, et
+    <code>input</code> et <code>output</code> sont retirés avant la file. Un span peut
+    faire exception pour lui-même avec <code>WithSpanCapturePayloads</code>.
   </p>
 
   <p>
-    <code>WithSink</code> change la destination des lots. Un
-    <code>RecordingSink</code> les garde en mémoire : un test vérifie ainsi ce
-    que l’instrumentation a enregistré sans serveur. Un <code>ConsoleSink</code>
-    écrit une ligne JSON par signal. Un sink qui échoue est compté dans
-    <code>Stats()</code> et n’atteint jamais le code qui a enregistré les
-    signaux. <code>Record</code> met en file un span déjà terminé, identifiants
-    et temps compris, tel quel ; un span mal formé est refusé et compté, jamais
-    renvoyé comme une erreur. <code>WithExternalParent</code> porte le parent
-    venu d’un autre système de tracing, pour la seule corrélation.
+    <code>WithSink</code> change la destination des lots. Un <code>RecordingSink</code>
+    les garde en mémoire pour un test, et un <code>ConsoleSink</code> écrit une ligne JSON
+    par signal. Un sink qui échoue est compté dans <code>Stats()</code>.
+    <code>Record</code> met en file un span déjà terminé, tel quel, identifiants et heures
+    compris ; un span mal formé est refusé et compté. <code>WithExternalParent</code>
+    porte le parent d’un autre système de tracing, pour la corrélation seulement.
   </p>
 
   <p>
-    Pour vos propres tests unitaires, <code>mcpdtest.New</code> prend les
-    options que prend <code>mcpd.New</code> et renvoie un enregistreur dont le
-    champ <code>Client</code> est un <code>*mcpd.Client</code> qui enregistre en
-    mémoire. Passez ce client partout où votre code en prend un, puis relisez ce
-    qu’il a enregistré : <code>Spans</code> par nom ou par type,
-    <code>Span(name)</code> pour le span qui doit exister
-    (<code>MustSpan(t, name)</code> fait échouer le test pour vous),
-    <code>Trees</code> pour chaque exécution sous forme d’arbre,
-    <code>Logs</code>, <code>Metrics</code>, <code>Scores</code>,
-    <code>RecordedFeedback</code> et <code>Reset</code>. Chaque accesseur fait
-    d’abord un flush. Ce qu’il détient est passé par l’échantillonnage, la
-    capture des payloads et <code>WithRedact</code> comme en route vers un
-    daemon, et il reste actif quand <code>MCPD_ENABLED=false</code> est posé
-    pour l’exécution des tests.
+    Pour vos propres tests unitaires, <code>mcpdtest.New</code> prend les options de
+    <code>mcpd.New</code> et renvoie un enregistreur dont le champ <code>Client</code> est
+    un <code>*mcpd.Client</code> qui enregistre en mémoire. Passez ce client partout où
+    votre code en prend un, puis relisez ce qu’il a enregistré : <code>Spans</code> par
+    nom ou par type, <code>Span(name)</code> pour le seul span qui doit exister
+    (<code>MustSpan(t, name)</code> fait échouer le test pour vous), <code>Trees</code>
+    pour chaque exécution sous forme d’arbre, <code>Logs</code>, <code>Metrics</code>,
+    <code>Scores</code>, <code>RecordedFeedback</code> et <code>Reset</code>. Chaque
+    accesseur vide d’abord la file. Son contenu est passé par l’échantillonnage, la
+    capture des contenus et <code>WithRedact</code> comme sur le chemin d’un daemon, et il
+    reste actif quand <code>MCPD_ENABLED=false</code> est défini pour les tests.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="testing" title="un test unitaire" />
 
   <h2>Enregistrer une exécution</h2>
   <p>
-    <code>Start</code> renvoie un nouveau contexte et un span, et
-    <code>defer span.End()</code> le referme. Cette paire est la forme à portée
-    délimitée en Go : le <code>defer</code> s’exécute sur un retour anticipé
-    comme sur une panique, si bien qu’un span ne peut pas rester ouvert à cause
-    d’un chemin d’exécution auquel vous n’aviez pas pensé.
+    <code>Start</code> renvoie un nouveau contexte et un span, et <code>defer
+    span.End()</code> le ferme, y compris sur un retour anticipé ou une panique.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="la forme à portée délimitée"
+    title="la forme avec portée"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: scoped }]}
   />
 
@@ -198,12 +182,9 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 
   <h2>Contexte</h2>
   <p>
-    <code>Start</code> fait un enfant du span présent dans le contexte, et une
-    racine quand il n’y en a pas. <code>Trace</code> démarre toujours une
-    racine, et <code>span.Child(ctx, name)</code> démarre un enfant d’un span
-    précis quand vous ne le transportez pas dans un contexte. Rien ici n’invente
-    un second mécanisme de propagation : le parent est dans le
-    <code>ctx</code> que vous passiez déjà.
+    <code>Start</code> crée un enfant du span présent dans le contexte, et une racine s’il
+    n’y en a pas. <code>Trace</code> commence toujours une racine, et
+    <code>span.Child(ctx, name)</code> un enfant d’un span précis.
   </p>
 
   <CodeSwitcher
@@ -213,40 +194,33 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   />
 
   <p>
-    D’un service à l’autre, <code>Inject</code> écrit un <code>traceparent</code>
-    W3C sur les en-têtes sortants et <code>Extract</code> en lit un depuis les
-    en-têtes entrants vers un contexte. Des en-têtes qui n’en portent pas sont
-    renvoyés tels quels : un en-tête illisible démarre donc une nouvelle trace
-    au lieu de faire échouer la requête qui le transportait. La décision
-    d’échantillonnage amont est héritée, si bien que les deux moitiés d’une
-    trace s’accordent.
+    Entre deux services, <code>Inject</code> écrit un <code>traceparent</code> W3C dans
+    les en-têtes sortants et <code>Extract</code> en lit un dans les en-têtes entrants
+    vers un contexte. Sans en-tête lisible, une nouvelle trace commence. La décision
+    d’échantillonnage de l’amont est héritée.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="d’un service à l’autre"
+    title="entre deux services"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: propagation }]}
   />
 
   <h2>Modèle, consommation et erreurs</h2>
   <p>
-    mcpd tarife les décomptes de tokens à l’ingestion : le coût porté par la
-    trace est donc celui qui vous a été facturé. <code>RecordError</code> prend
-    une <code>error</code> plutôt qu’une chaîne, ce qui garantit qu’un échec
-    enregistré porte un message. <code>End</code> inscrit ensuite
-    <code>error</code> comme statut, et non <code>ok</code>.
+    mcpd calcule le prix des tokens à l’ingestion : donnez donc les nombres renvoyés par
+    votre fournisseur. <code>RecordError</code> prend une <code>error</code> : un échec
+    enregistré a donc toujours un message. <code>End</code> enregistre ensuite
+    <code>error</code> comme statut.
   </p>
   <p>
-    <code>SetModelParameters</code> enregistre les réglages avec lesquels
-    l’appel a été fait : <code>Temperature</code>, <code>TopP</code>,
-    <code>TopK</code>, <code>MaxTokens</code>, <code>Seed</code>,
-    <code>StopSequences</code> et <code>HasResponseFormat</code>. Ce sont des
-    réglages et non du payload, ils survivent donc à
-    <code>WithCapturePayloads(false)</code>, et c’est le cas qui compte : ce
-    sont eux que doit reproduire quiconque rejoue l’exécution. Un champ nil est
-    absent et un pointeur vers zéro est une valeur, donc un <code>Seed</code> à
-    zéro est une graine. Le schéma derrière <code>HasResponseFormat</code>
-    n’est pas enregistré, seulement le fait qu’un schéma était en vigueur.
+    <code>SetModelParameters</code> enregistre les réglages de l’appel :
+    <code>Temperature</code>, <code>TopP</code>, <code>TopK</code>,
+    <code>MaxTokens</code>, <code>Seed</code>, <code>StopSequences</code> et
+    <code>HasResponseFormat</code>. Ils restent sur le span quand la capture des contenus
+    est désactivée, pour que l’exécution puisse être reproduite.
+    <code>HasResponseFormat</code> enregistre seulement si un schéma était imposé, pas le
+    schéma. Un champ nil est absent, et un pointeur vers zéro est une valeur.
   </p>
 
   <CodeSwitcher
@@ -256,103 +230,88 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   />
 
   <p>
-    Les autres méthodes du span sont <code>SetInput</code>,
-    <code>SetOutput</code>, <code>SetMetadata</code>,
-    <code>SetAttributes</code>, <code>SetTags</code>, <code>SetStatus</code>,
-    <code>SetSession</code>, <code>SetThread</code>, <code>SetUser</code>,
-    <code>Event</code> et <code>EndWithStatus</code>. Les mêmes champs peuvent
-    être renseignés au démarrage du span par les options <code>With...</code>.
+    Les autres méthodes d’un span sont <code>SetInput</code>, <code>SetOutput</code>,
+    <code>SetMetadata</code>, <code>SetAttributes</code>, <code>SetTags</code>,
+    <code>SetStatus</code>, <code>SetSession</code>, <code>SetThread</code>,
+    <code>SetUser</code>, <code>Event</code> et <code>EndWithStatus</code>. Les mêmes
+    champs peuvent être définis au démarrage du span par les options <code>With...</code>.
   </p>
 
   <h3>Appels en streaming</h3>
   <p>
-    Passez le span et le flux du fournisseur à <code>mcpd.RecordStream</code>
-    et lisez à la place le flux qu’il renvoie. Il a les mêmes méthodes
-    <code>Next</code>, <code>Current</code>, <code>Err</code> et
-    <code>Close</code> que le <code>ssestream.Stream</code> que renvoient les
-    SDK Go officiels d’OpenAI et d’Anthropic, il accepte les fragments
-    chat-completion d’OpenAI et les événements de message d’Anthropic, et chaque
-    fragment passe sans changement. Le premier fragment qui porte du texte ou un
-    appel d’outil marque le délai jusqu’au premier token. Quand
-    <code>Next</code> renvoie false, ou que vous appelez <code>Close</code>
-    avant la fin, le span reçoit ce que <code>RecordResponse</code> aurait
-    enregistré pour le même appel sans streaming, avec le texte comme sortie,
-    puis se termine. Une erreur du flux marque le span et vous parvient sans
-    changement par <code>Err</code>. Le texte conservé est plafonné à
-    32 768 caractères, et <code>mcpd.stream.truncated</code> est posé quand le
-    plafond a été atteint.
+    Passez le span et le flux du fournisseur à <code>mcpd.RecordStream</code> et lisez le
+    flux renvoyé à la place. Il a les mêmes méthodes <code>Next</code>,
+    <code>Current</code>, <code>Err</code> et <code>Close</code> que le
+    <code>ssestream.Stream</code> des SDK Go officiels d’OpenAI et d’Anthropic, il accepte
+    les fragments chat-completion d’OpenAI et les événements message d’Anthropic, et
+    chaque fragment passe sans changement. Le premier fragment qui a du texte ou un appel
+    d’outil marque le délai jusqu’au premier token. Quand <code>Next</code> renvoie false,
+    ou que vous appelez <code>Close</code> avant la fin, le span reçoit ce que
+    <code>RecordResponse</code> aurait enregistré pour le même appel sans streaming, le
+    texte comme sortie, et se termine. Une erreur du flux marque le span et vous parvient
+    sans changement par <code>Err</code>. Le texte gardé est limité à 32 768 caractères,
+    et <code>mcpd.stream.truncated</code> est défini quand la limite est atteinte.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="stream" title="un appel en streaming" />
 
   <h2>Exécutions durables</h2>
   <p>
-    Le même client dessert les exécutions durables du daemon.
-    <code>NewWorkflow</code> construit la définition et retient le corps des
-    étapes ; un <code>Worker</code> l’enregistre, attend des leases en long
-    polling et sert chacun d’eux sur une goroutine, et <code>StartRun</code>,
-    <code>WatchRun</code>, <code>PublishEvent</code> et les autres reprennent un
-    pour un la surface des exécutions. Un corps d’étape renvoie
-    <code>mcpd.Retryable(err, wait)</code> pour être réessayé dans le budget de
-    l’étape, et un span démarré depuis le <code>ctx</code> du handler se place
-    sous son étape dans la trace de l’exécution. Ce qu’un tel span a dépensé est
-    la consommation de l’étape : les décomptes sont additionnés à la fin des
-    spans, le dernier modèle vu l’emporte, et <code>SetUsage</code> remplace les
-    champs qu’il renseigne. Le worker s’observe de l’intérieur avec
+    <code>NewWorkflow</code> construit la définition et garde le corps des étapes. Un
+    <code>Worker</code> l’enregistre, attend des baux en long polling et sert chacun dans
+    une goroutine. <code>StartRun</code>, <code>WatchRun</code>, <code>PublishEvent</code>
+    et les autres appellent les endpoints d’exécution. Un corps renvoie
+    <code>mcpd.Retryable(err, wait)</code> pour être relancé dans la limite du budget de
+    l’étape, et un span démarré depuis le <code>ctx</code> du handler se place sous son
+    étape dans la trace de l’exécution. La consommation de ces spans s’ajoute à celle de
+    l’étape ; <code>SetUsage</code> remplace les champs qu’il définit.
     <code>WorkerOnLease</code>, <code>WorkerOnStepStart</code>,
     <code>WorkerOnStepEnd</code>, <code>WorkerOnConflict</code> et
-    <code>worker.Stats()</code>.
+    <code>worker.Stats()</code> disent ce que fait le worker.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['go']} example="workflow" region="workflow" title="un workflow" />
   <p>
-    Ce que fait chaque construction, le protocole de lease et l’API des
-    exécutions sont décrits dans
-    <a href={linkTo('/docs/workflows')} class="link">Workflows</a>,
-    <a href={linkTo('/docs/workers')} class="link">Workers</a> et
-    <a href={linkTo('/docs/runs')} class="link">Exécutions</a>.
+    <a href={href('/docs/workflows')} class="link">Workflows</a>, <a
+    href={href('/docs/workers')} class="link">Workers</a> et <a href={href('/docs/runs')}
+    class="link">Exécutions</a> décrivent les constructions, le protocole de bail et l’API
+    des exécutions.
   </p>
 
-  <h2>Scores et feedback</h2>
+  <h2>Scores et retours</h2>
   <p>
-    <code>Score</code> prend <code>min</code> et <code>max</code> comme de
-    simples arguments positionnels : l’échelle ne peut donc pas être omise. Un
-    0.86 tout nu ne veut rien dire tant que vous ignorez l’intervalle sur lequel
-    il se place. Le feedback est le jugement d’une personne et reste distinct
-    d’un score, car les deux répondent à des questions différentes et ne doivent
-    jamais être moyennés ensemble.
+    <code>min</code> et <code>max</code> sont obligatoires, car un score sans échelle ne
+    peut pas être comparé à un autre. Un retour est le jugement d’une personne et est
+    stocké à part des scores.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="score" title="score et feedback" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="score" title="score et retour" />
 
   <p>
     Passez <code>mcpd.TraceTarget(id)</code> ou <code>mcpd.SpanTarget(id, spanID)</code>
-    pour nommer ce qui est jugé, ou un <code>mcpd.Target&#123;&#125;</code> vide pour
-    prendre le span présent dans le contexte.
+    pour nommer ce qui est jugé, ou un <code>{'mcpd.Target{}'}</code> vide pour prendre le
+    span du contexte.
   </p>
 
-  <h2>Les cinq signaux, un seul jeu d’identifiants</h2>
+  <h2>Identifiants de trace partagés</h2>
   <p>
-    <code>Log</code>, <code>Metric</code>, <code>Score</code> et
-    <code>Feedback</code> prennent tous le contexte, si bien que les cinq
-    signaux portent les mêmes identifiants de trace et de span. C’est ce qui
-    permet à un pic sur un graphique d’ouvrir l’exécution qui l’a causé.
+    <code>Log</code>, <code>Metric</code>, <code>Score</code> et <code>Feedback</code>
+    prennent tous le contexte : ils portent donc les mêmes identifiants de trace et de
+    span que les spans, et vous pouvez ouvrir l’exécution derrière un pic sur un
+    graphique.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>Flush et arrêt</h2>
+  <h2>Vidage et arrêt</h2>
   <p>
-    <code>Start</code> et <code>End</code> ajoutent à une file d’attente en
-    mémoire et rendent la main ; une goroutine de fond regroupe et envoie.
-    <code>Flush(ctx)</code> envoie ce qui est en file sans rien arrêter.
-    <code>Shutdown(ctx)</code> vide la file, arrête le worker et est idempotent,
-    ce qui fait de <code>defer m.Shutdown(ctx)</code> à côté de
-    <code>New</code> la bonne habitude.
+    Une goroutine en arrière-plan envoie la file. <code>Flush(ctx)</code> envoie ce qui
+    attend. <code>Shutdown(ctx)</code> vide la file, arrête le worker et peut être appelé
+    deux fois sans risque : placez donc <code>defer m.Shutdown(ctx)</code> juste après
+    <code>New</code>.
   </p>
   <p>
-    Dans une fonction serverless, le runtime gèle le processus dès que le
-    handler rend la main, et la goroutine de fond ne tourne plus jamais : un lot
-    encore en file est donc perdu. Videz la file avant de rendre la main.
+    Dans une fonction serverless, videz la file avant que le handler se termine. Le
+    runtime gèle le processus ensuite, et un lot encore en file est perdu.
   </p>
 
   <CodeSwitcher
@@ -361,56 +320,45 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: serverless }]}
   />
 
-  <h2>Ce sur quoi vous pouvez compter</h2>
+  <h2>Garanties</h2>
   <ul>
     <li>
-      Aucune méthode qui enregistre quoi que ce soit ne renvoie d’erreur ni ne
-      panique, y compris sur un client nil. Un export en échec est journalisé au
-      plus une fois par intervalle de flush, puis abandonné. L’observabilité ne
-      doit jamais faire tomber ce qu’elle observe.
+      Aucune méthode d’enregistrement ne renvoie d’erreur ni ne panique, même sur un
+      client nil. Un export en échec est écrit dans les logs au plus une fois par
+      intervalle de vidage, puis abandonné.
     </li>
     <li>
-      L’enregistrement ne bloque pas : la latence de votre agent ne dépend donc
-      jamais de la vitesse de mcpd, ni de sa disponibilité.
+      Enregistrer ne bloque pas. Un worker en arrière-plan fait le travail réseau : la
+      latence de votre agent ne dépend donc pas de mcpd.
     </li>
     <li>
-      La mémoire est bornée. La file contient <code>WithMaxQueue</code> signaux ;
-      au-delà, les plus anciens sont écartés et comptés, visibles dans
-      <code>Stats()</code> à côté de ce qui a été exporté, de ce qui a été
-      abandonné et de ce que <code>Record</code> a refusé. Un tampon sans limite
-      transforme une panne réseau en arrêt pour mémoire épuisée.
+      La mémoire est bornée. La file contient <code>WithMaxQueue</code> signaux. Au-delà,
+      les plus anciens sont abandonnés et comptés dans <code>Stats()</code>.
     </li>
     <li>
-      La décision d’échantillonnage est prise une seule fois, à la racine, en
-      hachant l’identifiant de trace, puis héritée par chaque enfant. Tous les
-      processus d’une flotte prennent donc la même décision sur la même trace.
+      La décision d’échantillonnage est prise une fois, à la racine, par un hachage de
+      l’identifiant de trace : tous les processus prennent donc la même décision pour une
+      même trace.
     </li>
     <li>
-      Un span inachevé est exporté quand même. Les spans de longue durée partent
-      à leur démarrage et sont mis à jour à leur fin, si bien qu’une exécution
-      qui plante en plein vol reste visible. Un span qui se termine avant le
-      flush suivant est envoyé une seule fois, terminé.
+      Un span de longue durée part à son début et est mis à jour à sa fin : une exécution
+      qui plante est donc visible. Un span qui se termine avant l’envoi suivant n’est
+      envoyé qu’une fois.
     </li>
-    <li>
-      Une valeur qui refuse de s’encoder est écartée et journalisée plutôt que
-      de faire échouer votre appel, car une erreur de sérialisation dans un
-      payload ne doit pas ressortir comme une panne de votre agent.
-    </li>
+    <li>Une valeur impossible à encoder est abandonnée et signalée dans les logs.</li>
   </ul>
 
-  <h2>Relire ce qui a été enregistré</h2>
+  <h2>Lire les données</h2>
   <p>
-    Les méthodes de lecture reflètent l’API HTTP et renvoient les types générés.
-    Ce sont les seules méthodes qui renvoient des erreurs, parce que l’appelant
-    attend une réponse.
+    Les méthodes de lecture appellent l’API HTTP et renvoient les types générés. Ce sont
+    les seules qui renvoient des erreurs.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="query" title="rechercher et analyser" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="query" title="chercher et analyser" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">Retrouver une exécution</a>
-    couvre les filtres en détail.
-    <a href={linkTo('/docs/reference/data-model')} class="link">Le modèle de données</a>
-    liste chaque champ que ces types portent.
+    <a href={href('/docs/searching')} class="link">Retrouver une exécution</a> décrit tous
+    les filtres. Le <a href="/docs/reference/data-model" class="link">modèle de
+    données</a> liste tous les champs de ces types.
   </p>
 </Doc>

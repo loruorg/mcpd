@@ -5,14 +5,14 @@ import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (href: string) => urlFor(href, code)
+const href = (route: string) => urlFor(route, code)
 
 const install = `dependencies {
     implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }`
 
-const scoped = `// La valeur du bloc est celle de span, si bien que l’instrumentation ne vous
-// oblige pas à restructurer le code autour d’elle.
+const scoped = `// The block's value is the value of span, so instrumentation does not force
+// you to restructure the code around it.
 val answer = mcpd.span("retrieve_context", SpanKind.RETRIEVAL) { span ->
     span.setInput(query)
     val docs = index.search(query)
@@ -31,8 +31,8 @@ try {
 }`
 
 const nesting = `mcpd.span("support_agent", SpanKind.AGENT_RUN) { run ->
-    // draft ne reçoit rien. Il retrouve l’exécution par le contexte de
-    // coroutine, quel que soit le nombre d’appels suspend franchis.
+    // draft is handed nothing. It finds the run through the coroutine context,
+    // however many suspend calls down it is.
     run.setOutput(draft(question))
 }
 
@@ -42,10 +42,10 @@ suspend fun draft(question: String): String =
         "..."
     }`
 
-const propagation = `// En sortie, passez l’en-tête au service suivant.
+const propagation = `// Outgoing: hand the header to the next service.
 request.header("traceparent", span.traceparent())
 
-// En entrée, continuez cette trace au lieu d’en démarrer une nouvelle.
+// Incoming: continue that trace instead of starting a new one.
 mcpd.span("checkout", traceparent = headers["traceparent"]) { span ->
     charge(span)
 }`
@@ -53,25 +53,26 @@ mcpd.span("checkout", traceparent = headers["traceparent"]) { span ->
 const payload = `generation.setModel("gpt-4o", provider = "openai")
 generation.setUsage(inputTokens = 1_180, outputTokens = 96)
 
-// setError prend le throwable que vous détenez déjà, si bien que le message,
-// la classe et la pile en sont tous tirés.
+// How the model was called. Settings, not payload: kept with capture off.
+generation.setModelParameters(temperature = 0.0, seed = 0, maxTokens = 1_024)
+
+// setError takes the throwable you are already holding, so the message, the
+// class and the stack all come off it.
 tool.setError(e, retryable = true)
 
-// Ou un message directement, qui est de toute façon obligatoire.
+// Or a message directly, which is required either way.
 tool.setError("the shipping service returned 503")`
 
-const surface = `// Garder les prompts et les complétions dans le processus. Le span porte
-// toujours ses temps, son statut, sa consommation, son modèle, sa corrélation
-// et ses erreurs.
+const surface = `// Keep prompts and completions in the process: the span still carries its
+// timing, status, usage, model, model parameters, correlation and errors.
 val quiet = Mcpd(McpdConfig(capturePayloads = false))
-quiet.span("draft_answer", input = question, capturePayloads = true) { }  // celui-ci, conservé
+quiet.span("draft_answer", input = question, capturePayloads = true) { }  // this one, kept
 
-// Un span qu’un autre traceur a déjà terminé, mis en file tel quel, jamais
-// re-parenté, re-daté ni ré-échantillonné. Un identifiant mal formé est écarté
-// et compté, jamais levé.
+// A span another tracer already finished, queued as given: never re-parented,
+// re-timed or re-sampled. A malformed id is dropped and counted, never thrown.
 mcpd.record(finishedSpan)
 
-// Prouver ce qui a été enregistré, sans serveur.
+// Prove what was recorded without a server.
 val recorder = RecordingSink()
 val local = Mcpd(McpdConfig(sink = recorder))
 local.span("support_agent") { run -> run.setUsage(inputTokens = 12, outputTokens = 3) }
@@ -81,10 +82,10 @@ check(recorder.spans.single().usage?.inputTokens == 12L)
 // queued, dropped, capacity, exported, failed, rejected.
 val stats = local.stats()`
 
-const shutdown = `// Un service JVM, arrêté en sortant.
+const shutdown = `// A JVM service: shut down on the way out.
 Runtime.getRuntime().addShutdownHook(Thread { mcpd.close() })
 
-// Un worker de courte durée. Avec use, il s’arrête à l’accolade fermante.
+// A short-lived worker: use, and it shuts down at the closing brace.
 Mcpd(McpdConfig(project = "batch")).use { mcpd ->
     mcpd.span("reindex") { run -> reindex(run) }
 }`
@@ -92,16 +93,14 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
 
 <Doc
   title="Kotlin"
-  description="Le SDK mcpd pour Kotlin : un span actif porté par le contexte de coroutine, la concurrence structurée et l’annulation traitées correctement, une instrumentation qui ne lève jamais d’exception."
-  lede="Les coroutines d’abord. Le span actif vit dans le contexte de coroutine, une annulation est enregistrée comme une annulation et non comme un échec, et rien ici ne lève d’exception dans votre agent."
+  description="Le SDK mcpd pour Kotlin : le span actif dans le contexte de coroutine, la concurrence structurée et l’annulation bien gérées, et une instrumentation qui ne lève jamais d’exception."
+  lede="Enregistrez spans, logs, métriques, scores et retours depuis Kotlin. Le span actif est dans le contexte de coroutine, et une coroutine annulée est enregistrée comme annulée, pas en échec."
   og="docs"
 >
   <h2>Installation</h2>
   <p>
-    Compilé avec Kotlin 2.4, pour une JVM 17 ou plus récente. Les seules
-    dépendances sont kotlinx coroutines et serialization. Le HTTP passe par le
-    client du JDK, si bien que rien n’est ajouté à un service qui a déjà son
-    idée sur la question.
+    Construit avec Kotlin 2.4, pour JVM 17 ou plus récent. Les seules dépendances sont
+    kotlinx coroutines et serialization. HTTP passe par le client du JDK.
   </p>
 
   <CodeSwitcher
@@ -110,33 +109,30 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
     samples={[{ lang: 'kotlin', label: 'Gradle', shiki: 'kotlin', code: install }]}
   />
 
-  <h2>Construire le client</h2>
+  <h2>Créer le client</h2>
   <p>
-    Une instance par processus. Chaque champ de <code>McpdConfig</code> lit une
-    variable d’environnement comme valeur par défaut et se règle dans le code,
-    si bien que le même code tourne en développement et en production sans la
-    moindre modification. <code>Mcpd()</code> sans argument fonctionne face à un
-    mcpd local.
+    Créez une instance par processus. Chaque champ de <code>McpdConfig</code> prend sa
+    valeur par défaut dans une variable d’environnement. <code>Mcpd()</code> sans argument
+    parle à un mcpd local.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="init" title="se connecter" />
+  <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="init" title="connexion" />
 
-  <p>
-    Le code l’emporte sur l’environnement, et l’environnement l’emporte sur la
-    valeur par défaut.
-  </p>
+  <p>Le code l’emporte sur l’environnement, et l’environnement sur la valeur par défaut.</p>
 
   <table>
     <thead>
-      <tr><th>Champ</th><th>Environnement</th><th>Par défaut</th></tr>
+      <tr><th>Champ</th><th>Environnement</th><th>Défaut</th></tr>
     </thead>
     <tbody>
       <tr><td><code>endpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
-      <tr><td><code>apiKey</code></td><td><code>MCPD_API_KEY</code></td><td>aucune</td></tr>
+      <tr><td><code>apiKey</code></td><td><code>MCPD_API_KEY</code></td><td>aucun</td></tr>
       <tr><td><code>project</code></td><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
       <tr><td><code>environment</code></td><td><code>MCPD_ENVIRONMENT</code></td><td>aucun</td></tr>
       <tr><td><code>serviceName</code></td><td><code>MCPD_SERVICE_NAME</code></td><td>aucun</td></tr>
-      <tr><td><code>serviceVersion</code></td><td><code>MCPD_SERVICE_VERSION</code></td><td>aucune</td></tr>
+      <tr><td><code>serviceVersion</code></td><td><code>MCPD_SERVICE_VERSION</code></td><td>
+        aucun
+      </td></tr>
       <tr><td><code>sample</code></td><td><code>MCPD_SAMPLE</code></td><td><code>1.0</code></td></tr>
       <tr><td><code>enabled</code></td><td><code>MCPD_ENABLED</code></td><td><code>true</code></td></tr>
       <tr><td><code>capturePayloads</code></td><td><code>MCPD_CAPTURE_PAYLOADS</code></td><td><code>true</code></td></tr>
@@ -149,41 +145,32 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   </table>
 
   <p>
-    <code>enabled = false</code> fait de chaque appel d’enregistrement une
-    opération sans effet qui renvoie quand même des spans valides : mcpd peut
-    donc être coupé dans les tests sans toucher au code testé. Les lectures vont
-    toujours au serveur : une requête est une chose que l’appelant attend, et
-    une réponse vide serait un mensonge.
+    Avec <code>enabled = false</code>, chaque appel d’enregistrement ne fait rien et
+    renvoie quand même des spans valides : vous pouvez donc couper mcpd dans les tests.
+    Les lectures vont toujours au serveur.
   </p>
 
   <h2>Enregistrer une exécution</h2>
   <p>
-    <code>span</code> est la forme idiomatique. Elle termine le span, en fait le
-    span actif pour tout ce que le bloc appelle, et renvoie ce que le bloc a
-    renvoyé. Un bloc qui lève une exception laisse un span en
-    <code>error</code> porteur de l’exception et la relance telle quelle.
+    <code>span</code> rend le span actif pour tout ce que le bloc appelle, le termine et
+    renvoie ce que le bloc a renvoyé. Un bloc qui lève une exception laisse un span
+    <code>error</code> avec l’exception et la relance sans changement.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="la forme à portée délimitée"
+    title="la forme avec portée"
     samples={[{ lang: 'kotlin', label: 'Kotlin', shiki: 'kotlin', code: scoped }]}
   />
 
   <p>
-    Un bloc annulé est autre chose, et il est enregistré autrement. Une
-    coroutine abandonnée par son appelant ou par un délai dépassé termine le
-    span en <code>cancelled</code> plutôt qu’en <code>error</code>, car un
-    abandon délibéré n’est pas un échec de l’opération et ne doit pas se lire
-    comme tel dans la liste des traces.
+    Une coroutine annulée par son appelant ou par un délai dépassé termine le span à
+    <code>cancelled</code>, pas à <code>error</code>.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="trace" title="enregistrer une exécution" />
 
-  <p>
-    Quand un bloc n’est pas la bonne forme, démarrez et terminez le span
-    vous-même.
-  </p>
+  <p>Sans bloc, démarrez et terminez le span vous-même :</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -193,12 +180,11 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
 
   <h2>Contexte</h2>
   <p>
-    Le span actif est un élément du contexte de coroutine : il suit donc la
-    coroutine et non le thread. Une fonction suspend située plusieurs couches
-    plus bas ouvre un enfant du bon parent sans qu’aucun appelant lui en passe
-    un, et deux exécutions sur le même dispatcher ne voient jamais les spans
-    l’une de l’autre. Lisez-le avec <code>mcpd.currentSpan()</code>, et
-    obtenez son en-tête avec <code>mcpd.traceparent()</code>.
+    Le span actif est un élément du contexte de coroutine : il suit donc la coroutine et
+    non le thread. Une fonction suspend plusieurs appels plus bas ouvre un enfant du bon
+    parent, et des exécutions simultanées restent séparées. Lisez le span avec
+    <code>mcpd.currentSpan()</code>, et obtenez son en-tête avec
+    <code>mcpd.traceparent()</code>.
   </p>
 
   <CodeSwitcher
@@ -208,39 +194,31 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    Entre services, le contexte voyage dans un en-tête W3C
-    <code>traceparent</code>, qui emporte avec lui la décision
-    d’échantillonnage : une trace n’est donc jamais enregistrée à moitié. Un
-    en-tête mal formé démarre une nouvelle trace plutôt que de faire échouer la
-    requête qui le transportait.
+    Entre services, le contexte voyage dans un en-tête W3C <code>traceparent</code>, avec
+    la décision d’échantillonnage. Un en-tête mal formé commence une nouvelle trace.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="d’un service à l’autre"
+    title="entre deux services"
     samples={[{ lang: 'kotlin', label: 'Kotlin', shiki: 'kotlin', code: propagation }]}
   />
 
   <h2>Modèle, consommation et erreurs</h2>
   <p>
-    mcpd convertit les décomptes de tokens en coût à l’ingestion : le montant
-    porté par la trace est donc celui qui vous a été facturé. Enregistrer une
-    erreur place du même geste le statut du span sur <code>error</code>, et un
-    message est toujours présent : « quelque chose a échoué » ne dit pas quoi
-    faire.
+    mcpd calcule le prix des tokens à l’ingestion : donnez donc les nombres renvoyés par
+    votre fournisseur. Enregistrer une erreur met le statut du span à <code>error</code>,
+    et un message est toujours présent.
   </p>
   <p>
-    <code>setModelParameters</code> enregistre les réglages avec lesquels
-    l’appel a été fait : <code>temperature</code>, <code>topP</code>,
-    <code>topK</code>, <code>maxTokens</code>, <code>seed</code>,
-    <code>stopSequences</code> et <code>hasResponseFormat</code>. Ce sont des
-    réglages et non du payload, ils survivent donc à
-    <code>capturePayloads = false</code>, et c’est le cas qui compte : ce sont
-    eux que doit reproduire quiconque rejoue l’exécution. Un argument que vous
-    omettez est absent et un argument que vous passez est gardé quelle que soit
-    sa valeur, donc <code>seed = 0</code> est une graine. Le schéma derrière
-    <code>hasResponseFormat</code> n’est pas enregistré, seulement le fait
-    qu’un schéma était en vigueur.
+    <code>setModelParameters</code> enregistre les réglages de l’appel :
+    <code>temperature</code>, <code>topP</code>, <code>topK</code>,
+    <code>maxTokens</code>, <code>seed</code>, <code>stopSequences</code> et
+    <code>hasResponseFormat</code>. Ils restent sur le span quand la capture des contenus
+    est désactivée, pour que l’exécution puisse être reproduite.
+    <code>hasResponseFormat</code> enregistre seulement si un schéma était imposé, pas le
+    schéma. Un champ omis est absent, et un zéro est gardé : <code>seed = 0</code> est une
+    graine.
   </p>
 
   <CodeSwitcher
@@ -251,46 +229,40 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
 
   <p>
     Les autres sont <code>setInput</code>, <code>setOutput</code>,
-    <code>setMetadata</code>, <code>setAttribute</code>,
-    <code>setAttributes</code>, <code>setTags</code>,
-    <code>setCorrelation</code> et <code>addLink</code>, plus
-    <code>child</code> pour un enfant explicite et <code>event</code> pour un
-    point dans le temps. Chacune peut être appelée depuis n’importe quel thread
-    et aucune ne lève d’exception. Un span qui appartient à l’arbre d’un autre
-    traceur le nomme avec <code>externalParentSpanId</code>, porté pour la
-    corrélation et jamais utilisé comme parent dans l’arbre propre à mcpd.
+    <code>setMetadata</code>, <code>setAttribute</code>, <code>setAttributes</code>,
+    <code>setTags</code>, <code>setCorrelation</code> et <code>addLink</code>, plus
+    <code>child</code> pour un enfant explicite et <code>event</code> pour un instant.
+    Tous peuvent être appelés depuis n’importe quel thread et aucun ne lève d’exception.
+    Un span qui appartient à l’arbre d’un autre traceur le nomme avec
+    <code>externalParentSpanId</code>, gardé pour la corrélation et jamais utilisé comme
+    parent dans l’arbre de mcpd.
   </p>
 
   <h3>Appels en streaming</h3>
   <p>
-    Passez le <code>Flow</code> du fournisseur à <code>span.recordStream</code>
-    et collectez à sa place le flow qu’il renvoie. Il accepte les fragments
-    chat-completion d’OpenAI et les événements de message d’Anthropic, sous
-    forme de <code>JsonElement</code> ou de <code>Map</code>, et chaque
-    fragment passe sans changement. Le premier fragment qui porte du texte ou
-    un appel d’outil marque le délai jusqu’au premier token. Quand le flow se
-    termine, lève une exception ou que vous vous arrêtez plus tôt avec
-    <code>take</code>, <code>first</code> ou une annulation, le span reçoit ce
-    que <code>recordResponse</code> aurait enregistré pour le même appel sans
-    streaming, avec le texte comme sortie, puis se termine. Une exception du
-    flow marque le span et vous parvient sans changement. Le texte conservé est
-    plafonné à 32 768 caractères, et <code>mcpd.stream.truncated</code> est
-    posé quand le plafond a été atteint.
+    Passez le <code>Flow</code> du fournisseur à <code>span.recordStream</code> et
+    collectez le flow renvoyé à la place. Il accepte les fragments chat-completion
+    d’OpenAI et les événements message d’Anthropic, sous forme de <code>JsonElement</code>
+    ou de <code>Map</code>, et chaque fragment passe sans changement. Le premier fragment
+    qui a du texte ou un appel d’outil marque le délai jusqu’au premier token. Quand le
+    flow se termine, lève une exception, ou que vous l’arrêtez avant la fin avec
+    <code>take</code>, <code>first</code> ou une annulation, le span reçoit ce que
+    <code>recordResponse</code> aurait enregistré pour le même appel sans streaming, le
+    texte comme sortie, et se termine. Une exception du flow marque le span et vous
+    parvient sans changement. Le texte gardé est limité à 32 768 caractères, et
+    <code>mcpd.stream.truncated</code> est défini quand la limite est atteinte.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="stream" title="un appel en streaming" />
 
-  <h2>Payloads, sinks et spans terminés</h2>
+  <h2>Contenus, sinks et spans terminés</h2>
   <p>
-    <code>capturePayloads = false</code> garde <code>input</code> et
-    <code>output</code> dans le processus : ils sont écartés avant que
-    l’enregistrement n’atteigne la file d’attente, si bien que rien de sensible
-    ne sort lors d’un flush, et un span peut décider autrement pour lui-même.
-    L’exporter remet chaque lot à un <code>Sink</code> : le transport HTTP
-    par défaut, un <code>RecordingSink</code> qui garde les lots en mémoire pour
-    un test, ou un <code>ConsoleSink</code> qui écrit une ligne JSON par signal.
-    Un sink qui lève une exception donne un lot en échec, signalé une fois par
-    intervalle et jamais relancé chez l’appelant.
+    <code>capturePayloads = false</code> garde <code>input</code> et <code>output</code>
+    dans le processus, et un span peut faire exception pour lui-même. L’exporteur donne
+    chaque lot à un <code>Sink</code> : le transport HTTP par défaut, un
+    <code>RecordingSink</code> qui garde les lots en mémoire pour un test, ou un
+    <code>ConsoleSink</code> qui écrit une ligne JSON par signal. Un sink qui lève une
+    exception est un lot en échec, signalé une fois par intervalle.
   </p>
 
   <CodeSwitcher
@@ -301,96 +273,78 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
 
   <p>
     <code>sh.mcpd.testing.TestClient</code> enregistre en mémoire, et son
-    <code>client</code> est un <code>Mcpd</code>. Passez-le partout où votre
-    code prend un client, puis relisez ce qu’il a enregistré :
-    <code>spans()</code> par nom ou par type, <code>span(name)</code> pour le
-    span qui doit exister, <code>trees()</code> pour chaque exécution sous
-    forme d’arbre, <code>logs()</code>, <code>metrics()</code>,
-    <code>scores()</code>, <code>recordedFeedback()</code> et
-    <code>reset()</code>. Chaque accesseur fait d’abord un flush. Ce qu’il
-    détient est passé par l’échantillonnage, la capture des payloads et
-    <code>redact</code> comme en route vers un daemon, et il reste actif quand
-    <code>MCPD_ENABLED=false</code> est posé pour l’exécution des tests.
+    <code>client</code> est un <code>Mcpd</code>. Passez-le partout où votre code prend un
+    client, puis relisez ce qu’il a enregistré : <code>spans()</code> par nom ou par type,
+    <code>span(name)</code> pour le seul span qui doit exister, <code>trees()</code> pour
+    chaque exécution sous forme d’arbre, <code>logs()</code>, <code>metrics()</code>,
+    <code>scores()</code>, <code>recordedFeedback()</code> et <code>reset()</code>. Chaque
+    accesseur vide d’abord la file. Son contenu est passé par l’échantillonnage, la
+    capture des contenus et <code>redact</code> comme sur le chemin d’un daemon, et il
+    reste actif quand <code>MCPD_ENABLED=false</code> est défini pour les tests.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="testing" title="un test unitaire" />
 
   <h2>Exécutions durables</h2>
   <p>
-    Le même client dessert les exécutions durables du daemon.
-    <code>Workflow</code> construit la définition et retient le corps des étapes
-    sous forme de lambdas suspendues ; un <code>Worker</code> l’enregistre,
-    attend des leases en long polling et sert chacun d’eux sur une coroutine, et
-    <code>startRun</code>, <code>watchRun</code>, <code>publishEvent</code> et
-    les autres sont des extensions du client qui reprennent un pour un la
-    surface des exécutions. Un corps d’étape lève
-    <code>RetryableException</code> pour être réessayé dans le budget de
-    l’étape, et enregistre des spans sous son étape via le
-    <code>StepContext</code>. Chaque span ouvert via le contexte ajoute sa
-    consommation à celle de l’étape quand il se termine : un corps qui
-    enregistre ses appels de modèle ne totalise donc jamais les tokens à la
-    main ; <code>setUsage</code> remplace ce que les spans ont additionné. Un
-    <code>Worker</code> accepte quatre hooks facultatifs à côté de
-    <code>onError</code> (<code>onLease</code>, <code>onStepStart</code>,
-    <code>onStepEnd</code>, <code>onConflict</code>) et répond à
-    <code>stats()</code> : leases prises, corps en cours, achèvements, échecs
-    par classe, conflits par motif et leases non servables.
+    <code>Workflow</code> construit la définition et garde le corps des étapes sous forme
+    de lambdas suspend. Un <code>Worker</code> l’enregistre, attend des baux en long
+    polling et sert chacun dans une coroutine. <code>startRun</code>,
+    <code>watchRun</code>, <code>publishEvent</code> et les autres sont des extensions du
+    client qui appellent les endpoints d’exécution. Un corps lève
+    <code>RetryableException</code> pour être relancé dans la limite du budget de l’étape,
+    et enregistre des spans sous son étape par le <code>StepContext</code>. La
+    consommation de ces spans s’ajoute à celle de l’étape ; <code>setUsage</code> la
+    remplace. Les hooks <code>onLease</code>, <code>onStepStart</code>,
+    <code>onStepEnd</code>, <code>onConflict</code> et <code>onError</code> disent ce que
+    fait le worker, et <code>stats()</code> compte les réclamations, les corps en cours,
+    les fins, les échecs par classe, les conflits par raison et les baux impossibles à
+    servir.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} example="workflow" region="workflow" title="un workflow" />
   <p>
-    Ce que fait chaque construction, le protocole de lease et l’API des
-    exécutions sont décrits dans
-    <a href={linkTo('/docs/workflows')} class="link">Workflows</a>,
-    <a href={linkTo('/docs/workers')} class="link">Workers</a> et
-    <a href={linkTo('/docs/runs')} class="link">Exécutions</a>.
+    <a href={href('/docs/workflows')} class="link">Workflows</a>, <a
+    href={href('/docs/workers')} class="link">Workers</a> et <a href={href('/docs/runs')}
+    class="link">Exécutions</a> décrivent les constructions, le protocole de bail et l’API
+    des exécutions.
   </p>
 
-  <h2>Scores et feedback</h2>
+  <h2>Scores et retours</h2>
   <p>
-    <code>min</code> et <code>max</code> sont des paramètres obligatoires. Sept,
-    c’est excellent sur dix et médiocre sur cent : un nombre sans échelle
-    déclarée ne peut donc être comparé à rien. Le feedback est le jugement d’une
-    personne et reste distinct d’un score, car les deux répondent à des
-    questions différentes et ne doivent jamais être moyennés ensemble.
+    <code>min</code> et <code>max</code> sont obligatoires, car un score sans échelle ne
+    peut pas être comparé à un autre. Un retour est le jugement d’une personne et est
+    stocké à part des scores.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="score" title="score et feedback" />
+  <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="score" title="score et retour" />
 
   <p>
-    Les logs et les métriques se rattachent au span actif, si bien qu’un pic sur
-    un graphique ouvre l’exécution qui l’a causé.
+    Les logs et les métriques s’attachent au span actif : un pic sur un graphique ouvre
+    donc l’exécution qui l’a causé.
   </p>
 
-  <h2>Flush et arrêt</h2>
+  <h2>Vidage et arrêt</h2>
   <p>
-    Enregistrer ajoute à une file d’attente bornée en mémoire et rend la main ;
-    une coroutine worker regroupe, compresse et envoie. <code>flush()</code>
-    envoie ce qui est en file et attend. <code>shutdown()</code> arrête le
-    worker, envoie ce qui reste, et peut être appelé deux fois sans risque.
-    L’export final s’exécute sans pouvoir être annulé, car on arrive
-    généralement à l’arrêt depuis un <code>finally</code> pendant une
-    annulation, et le dernier lot est celui qui explique pourquoi le processus
-    s’en va.
+    Une coroutine worker envoie la file. <code>flush()</code> envoie ce qui attend et en
+    attend la fin. <code>shutdown()</code> arrête le worker, envoie ce qui reste, même
+    pendant une annulation, et peut être appelé deux fois sans risque.
   </p>
   <p>
-    <code>Mcpd</code> est <code>AutoCloseable</code> : <code>use</code> et un
-    hook d’arrêt fonctionnent donc tous les deux. Une fonction serverless ou un
-    worker de courte durée qui n’appelle ni l’un ni l’autre perd son dernier
-    lot, car le runtime cesse d’ordonnancer dès que le handler rend la main.
+    <code>Mcpd</code> est <code>AutoCloseable</code> : <code>use</code> et un hook d’arrêt
+    conviennent donc tous deux. Une fonction serverless ou un worker de courte durée qui
+    n’appelle ni l’un ni l’autre perd son dernier lot.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="arrêt propre"
+    title="arrêt"
     samples={[{ lang: 'kotlin', label: 'Kotlin', shiki: 'kotlin', code: shutdown }]}
   />
 
-  <h2>Ce que vous récupérez</h2>
+  <h2>Lire les données</h2>
   <p>
-    Les méthodes de lecture reflètent l’API HTTP une pour une et renvoient les
-    types générés. Ce sont les seules méthodes qui lèvent une exception, et
-    elles lèvent <code>McpdException</code> : une requête que vous attendez
-    n’est pas quelque chose à avaler.
+    Les méthodes de lecture appellent l’API HTTP et renvoient les types générés. Ce sont
+    les seules qui lèvent une exception, <code>McpdException</code>.
   </p>
 
   <TerminalCast
@@ -407,52 +361,42 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
     ]}
   />
 
-  <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="query" title="rechercher et analyser" />
+  <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="query" title="chercher et analyser" />
 
-  <h2>Ce sur quoi vous pouvez compter</h2>
+  <h2>Garanties</h2>
   <ul>
     <li>
-      L’instrumentation ne lève jamais d’exception. Un export en échec, un
-      serveur injoignable ou une valeur qui refuse de se sérialiser sont
-      signalés au plus une fois toutes les 30 secondes via
-      <code>java.util.logging</code>, et avalés le reste du temps.
-      L’observabilité ne doit jamais faire tomber ce qu’elle observe.
+      L’instrumentation ne lève jamais d’exception. Un échec est signalé au plus une fois
+      toutes les 30 secondes par <code>java.util.logging</code>.
     </li>
     <li>
-      L’enregistrement ne bloque pas : la latence de votre service ne dépend
-      donc jamais de la vitesse de mcpd, ni de sa disponibilité.
+      Enregistrer ne bloque pas. Un worker en arrière-plan fait le travail réseau : la
+      latence de votre agent ne dépend donc pas de mcpd.
     </li>
     <li>
-      La mémoire est bornée. La file contient <code>maxQueue</code> signaux ;
-      au-delà, les plus anciens sont écartés et comptés, lisibles dans
-      <code>droppedSignals</code> et dans <code>stats()</code>. Un tampon sans
-      limite transforme une panne réseau en arrêt pour mémoire épuisée.
+      La mémoire est bornée. La file contient <code>maxQueue</code> signaux. Au-delà, les
+      plus anciens sont abandonnés et comptés, dans <code>droppedSignals</code> et dans
+      <code>stats()</code>.
     </li>
     <li>
-      La décision d’échantillonnage est prise une seule fois, à la racine, puis
-      héritée.
+      La décision d’échantillonnage est prise une fois, à la racine, et héritée.
     </li>
     <li>
-      Un span est exporté quand il démarre et de nouveau quand il se termine, si
-      bien qu’une exécution qui a planté en plein vol reste visible. Quand un
-      span se termine avant que son enregistrement de début ne soit parti,
-      l’enregistrement est mis à jour sur place et un seul est envoyé.
+      Un span est exporté à son début puis à sa fin : une exécution qui plante reste donc
+      visible. Quand un span se termine avant l’envoi de son enregistrement de début, un
+      seul enregistrement est envoyé.
     </li>
     <li>
-      Les lots sont compressés en gzip au-delà de 1 KiB et portent une clé
-      d’idempotence qui survit à un nouvel essai, si bien qu’une requête ayant
-      expiré après que le serveur l’a stockée ne peut pas compter deux fois.
+      Les lots sont compressés en gzip au-dessus de 1 KiB et portent une clé d’idempotence
+      qui survit à une nouvelle tentative : une requête renvoyée n’est donc pas comptée
+      deux fois.
     </li>
-    <li>
-      Les durées sont mesurées sur une horloge monotone : un saut NTP ne peut
-      donc pas en produire une négative.
-    </li>
+    <li>Les durées sont mesurées avec une horloge monotone.</li>
   </ul>
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">Retrouver une exécution</a>
-    couvre les filtres en détail.
-    <a href={linkTo('/docs/reference/data-model')} class="link">Le modèle de données</a>
-    liste chaque champ que ces types portent.
+    <a href={href('/docs/searching')} class="link">Retrouver une exécution</a> décrit tous
+    les filtres. Le <a href="/docs/reference/data-model" class="link">modèle de
+    données</a> liste tous les champs de ces types.
   </p>
 </Doc>
