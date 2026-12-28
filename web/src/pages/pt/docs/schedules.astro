@@ -1,0 +1,168 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import ScheduleOutage from '@/components/ScheduleOutage.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
+const langs = exampleLanguages('workflow')
+---
+
+<Doc
+  title="Agendamentos"
+  description="Inicie execuções com uma expressão cron ou uma única vez: fusos horários e mudanças de horário, execuções sobrepostas, disparos perdidos e o histórico de cada disparo."
+  lede="Inicie execuções de um workflow com uma expressão cron ou em um horário definido. O daemon cuida do horário, então nada mais precisa estar rodando."
+  og="docs"
+>
+  <h2>Criar um agendamento</h2>
+  <p>
+    Um agendamento tem um nome que você escolhe. Armazená-lo de novo com esse nome o
+    substitui, então um deploy pode armazenar o mesmo agendamento toda vez.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="todo dia útil às nove" />
+
+  <p>
+    A <a href="/app?screen=workflows&view=schedules" class="link">visão Schedules</a> da
+    interface faz o mesmo com um formulário e mostra os cinco próximos horários de disparo
+    e o que cada disparo fez. A API é <code>{'PUT /v1/api/schedules/{id}'}</code>, e exige
+    uma chave com o escopo <code>execute</code>, porque um agendamento inicia execuções.
+  </p>
+  <p>
+    A definição e a entrada são conferidas quando o agendamento é armazenado. A entrada é
+    um modelo que pode ler <code>{'${fire_time}'}</code>, o horário a que a execução se
+    refere, e <code>{'${schedule_id}'}</code>. Sem uma <code>version</code>, cada disparo
+    usa a versão armazenada mais alta, então um agendamento acompanha os seus deploys. Um
+    disparo cuja definição não existe mais, ou cuja entrada a versão nova recusa, é
+    registrado como <code>failed</code> e o próximo é tentado normalmente.
+  </p>
+
+  <h2>Horários de disparo</h2>
+  <p>
+    <code>cron</code> tem cinco campos: minuto, hora, dia do mês, mês e dia da semana. Um
+    campo aceita uma lista, um intervalo, um passo como <code>*/15</code> e nomes como
+    <code>mon-fri</code> e <code>jan</code>. <code>@hourly</code>, <code>@daily</code>,
+    <code>@weekly</code>, <code>@monthly</code> e <code>@yearly</code> também funcionam.
+    Quando os dois campos de dia estão restritos, vale um dia que atenda a qualquer um
+    deles. Uma expressão com um dia que nunca chega, como 30 de fevereiro, é recusada.
+  </p>
+  <p>
+    <code>run_at</code> fica no lugar de <code>cron</code> e dispara uma vez.
+    <code>end_at</code> é o último instante em que pode haver um disparo. Um agendamento
+    sem mais nada para disparar fica como <code>finished</code>, e continua com o
+    histórico até você apagá-lo.
+  </p>
+  <p>
+    <code>timezone</code> é um nome IANA como <code>Europe/Rome</code>, e o padrão é UTC.
+    O banco de fusos horários faz parte do binário, então uma imagem mínima não precisa de
+    arquivos de fuso. Quando o relógio muda:
+  </p>
+  <ul>
+    <li>
+      Um horário que o relógio pula dispara quando o relógio chega. Duas e meia, na noite
+      que vai das duas para as três, dispara às três.
+    </li>
+    <li>
+      Um horário que o relógio repete dispara uma vez, na primeira. Se o campo da hora é
+      <code>*</code>, dispara nas duas vezes, então um agendamento de hora em hora roda em
+      toda hora de um dia de 25 horas.
+    </li>
+  </ul>
+
+  <h2>Execuções sobrepostas</h2>
+  <p>
+    <code>overlap</code> diz o que um disparo faz enquanto uma execução do mesmo
+    agendamento não terminou.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Valor</th><th>O que o disparo faz</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>skip</code></td><td>
+        Não inicia nada e é registrado como <code>skipped</code>. É o padrão.
+      </td></tr>
+      <tr><td><code>cancel_previous</code></td><td>
+        Cancela as execuções em andamento e depois inicia.
+      </td></tr>
+      <tr><td><code>allow</code></td><td>Inicia ao lado delas.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Disparos perdidos</h2>
+  <p>
+    Um disparo atendido mais de 60 segundos depois do horário foi perdido.
+    <code>missed</code> diz o que acontece depois de uma queda. <code>run_once</code>, o
+    padrão, inicia uma execução para o último disparo perdido. <code>skip</code> não
+    inicia nada. Nos dois casos o histórico tem uma linha com o primeiro e o último
+    horário de disparo que não iniciaram nenhuma execução.
+  </p>
+
+  <ScheduleOutage class="not-prose my-8" />
+
+  <p>
+    Cada disparo é reivindicado na transação do banco que inicia a execução dele, com a
+    chave de idempotência <code>schedule_id:fire_time</code>. Por isso, réplicas que
+    compartilham um armazenamento de execuções no Postgres iniciam uma só execução por
+    disparo, e um daemon que reinicia não perde nenhum.
+  </p>
+  <p>
+    Armazenar de novo um agendamento com o mesmo horário mantém o disparo que ele
+    esperava. Assim, um deploy depois de uma queda não pula um disparo perdido, e um
+    agendamento de uma só vez que já disparou não dispara de novo.
+  </p>
+
+  <h2>Pausar, iniciar e apagar</h2>
+
+  <Command
+    class="not-prose my-6"
+    label="pausar um agendamento"
+    command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
+  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  />
+
+  <p>
+    Um agendamento pausado não dispara nada, e armazená-lo de novo o mantém pausado.
+    <code>/resume</code> o retoma no próximo horário de disparo depois daquele momento: os
+    horários que passam durante uma pausa não são disparos perdidos. <code>/run</code>
+    inicia uma execução na hora, diga <code>overlap</code> o que disser e também com o
+    agendamento pausado, e o próximo disparo não muda. <code>DELETE</code> remove o
+    agendamento e o histórico dele, e as execuções que ele iniciou ficam.
+  </p>
+
+  <h2>Histórico de um agendamento</h2>
+  <p>
+    <code>{'GET /v1/api/schedules/{id}/fires'}</code> é o histórico, do mais recente para
+    o mais antigo: o horário a que cada disparo se referia, se ficou <code>started</code>,
+    <code>skipped</code>, <code>missed</code> ou <code>failed</code>, a execução que ele
+    iniciou e por que não iniciou nenhuma. Ele é mantido por 90 dias, ou pelo prazo de
+    retenção do projeto quando este é menor. Uma execução iniciada por um agendamento leva
+    o <code>schedule_id</code> dele.
+  </p>
+  <p>
+    Um agendamento cuja <code>correlation</code> cita um <code>user_id</code> é um dado
+    sobre essa pessoa. <a href={href('/docs/privacy')} class="link">Apagar a pessoa</a> o
+    apaga, e a resposta o conta em <code>schedules_erased</code>. Toda chamada de
+    agendamento é registrada no log de auditoria.
+  </p>
+
+  <h2>Próximos passos</h2>
+  <ul>
+    <li>
+      O que uma definição pode dizer: <a href={href('/docs/workflows')}
+      class="link">Workflows</a>.
+    </li>
+    <li>
+      Acompanhar as execuções que um agendamento inicia: <a href={href('/docs/runs')}
+      class="link">Execuções</a>.
+    </li>
+    <li>
+      Todos os endpoints de agendamentos, gerados a partir da especificação: <a
+      href="/docs/reference/api#schedules" class="link">API HTTP, Schedules</a>.
+    </li>
+  </ul>
+</Doc>
