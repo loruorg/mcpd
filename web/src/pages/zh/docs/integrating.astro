@@ -8,88 +8,74 @@ import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
-  title="集成"
-  description="使用运行中的 mcpd 的三种方式：单独调用 HTTP API、使用六个 SDK 之一，或作为智能体可以调用的 MCP 服务器。每一种要你付出什么，又给回你什么。"
-  lede="某处有一个守护进程正在运行。这里讲的是其他东西到达它的三种方式，以及怎么在其中做选择。"
+  title="接入"
+  description="把你的代码或智能体连接到运行中的 mcpd：直接使用 HTTP API、六个 SDK 之一，或 MCP 服务器。"
+  lede="通过 HTTP API、SDK，或由 AI 智能体经 MCP，向运行中的 mcpd 发送数据并读回。"
   og="docs"
 >
-  <p>
-    mcpd 只有一道门，进这道门有三种走法。下面讲到的一切都在和同一套 HTTP
-    接口对话：SDK 是它之上的一层便利封装，MCP 服务器则是它的一个客户端。
-  </p>
+  <p>SDK 和 MCP 服务器都使用 HTTP API，所以每种方式访问的都是同样的数据。</p>
 
-  <h2>一个端口，四类接口</h2>
-  <p>
-    单个进程在一个端口上提供全部服务，默认是 4317。不需要 sidecar，不需要在旁边
-    再跑一个 collector，也不需要为界面单独跑一个静态文件服务器。
-  </p>
+  <h2>路径与密钥</h2>
+  <p>以下内容都由一个进程在一个端口上提供，默认为 4317。</p>
   <table>
     <thead>
-      <tr><th>路径</th><th>是什么</th><th>密钥</th></tr>
+      <tr><th>路径</th><th>用途</th><th>密钥</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>/v1/traces</code>、<code>/v1/logs</code>、<code>/v1/metrics</code></td>
-        <td>OpenTelemetry 摄取入口。任何 OTel SDK 都可以用，你的应用里不需要写任何 mcpd 专有的代码。</td>
+        <td>OpenTelemetry 摄取。任何 OTel SDK 都可以使用，应用中不需要 mcpd 专用的代码。</td>
         <td>ingest</td>
       </tr>
       <tr>
         <td><code>/v1/ingest</code></td>
-        <td>原生摄取入口。一个批次可以任意混合六种信号，覆盖整个数据模型；一个请求可以携带一串批次。</td>
+        <td>原生摄取。一个批次可以包含六种信号的任意组合和完整的数据模型，一个请求可以包含一连串批次。</td>
         <td>ingest</td>
       </tr>
       <tr>
         <td><code>/v1/api/…</code></td>
-        <td>查询 API。界面和 SDK 都只通过它读取数据，没有别的通道。</td>
-        <td>read、write、admin、execute 或 worker，由每个端点各自声明</td>
+        <td>查询 API，界面和 SDK 都通过它读取。</td>
+        <td>read、write、admin、execute 或 worker，由各端点声明</td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>MCP 服务器：智能体用来读取自己运行的工具。</td>
+        <td>读取</td>
       </tr>
       <tr>
         <td><code>/</code></td>
-        <td>运维界面，已编译进这个二进制文件。</td>
-        <td>页面本身不需要；它的数据走查询 API</td>
+        <td>操作界面，已编译在二进制文件中。</td>
+        <td>页面代码不需要；它的数据通过查询 API 获取</td>
       </tr>
     </tbody>
   </table>
-  <p>
-    还有两个路径，<code>/healthz</code> 和 <code>/readyz</code>，不需要认证，
-    这样探针才能访问到它们。当你要弄清一个端点到底通不通时，先从这里开始：
-  </p>
+  <p><code>/healthz</code> 和 <code>/readyz</code> 不需要密钥。用它们检查端点是否可达：</p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="它在不在"
+    title="是否可达"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
       { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
-      { out: '# readyz 会访问存储，所以这里返回 503 表示守护进程是活的，' },
-      { out: '# 而它背后的数据库不是。' },
+      { out: '# readyz touches the store, so a 503 here means the daemon is up' },
+      { out: '# and the database behind it is not.' },
     ]}
   />
 
-  <h2>不用 SDK，直接调 HTTP API</h2>
-  <p>
-    只要你的语言有 HTTP 客户端，它就能和 mcpd 通信。没有什么要注册，不用事先创建
-    项目，也没有握手。每个 SDK 都只是下面这些请求之上的一层便利封装；选这条路，
-    你付出的是批处理、重试和 id 生成，这些之后要你自己做。
-  </p>
+  <h2>不用 SDK，直接使用 HTTP API</h2>
+  <p>任何有 HTTP 客户端的语言都能与 mcpd 通信。你不需要先创建项目。不使用 SDK 时，批处理、重试和 id 生成要自己完成。</p>
 
   <h3>写入一次运行</h3>
   <p>
-    <code>POST /v1/ingest</code> 接收一个批次。一个批次可以同时携带 span、日志、
-    指标、评分、反馈和方面注释，这也是原生入口要和 OTLP 入口并存的原因：
-    这六种信号共用 trace id 和 span id，把它们放在一个请求里发送，它们的关联就不需要再查一次。
+    <code>POST /v1/ingest</code> 接受一个批次。一个批次可以同时包含 span、日志、指标、评分、反馈和方面注释。它们共用追踪 id 和 span id，所以始终相互关联。
   </p>
 
-  <p>
-    有三种形态可以送到这个端点，由 content type 说明是哪一种。没有任何东西是从
-    字节里猜出来的，所以在字符串里加一个换行，绝不会改变一个请求体的含义。
-  </p>
+  <p>该端点接受三种格式的请求体，由 content type 说明是哪一种。</p>
   <div class="scroll-x">
     <table>
       <thead>
@@ -98,375 +84,350 @@ const linkTo = (route: string) => urlFor(route, code)
       <tbody>
         <tr>
           <td><code>application/json</code></td>
-          <td>一个批次对象，每个 SDK 发的都是这个</td>
+          <td>一个批次对象，每个 SDK 都发送这种格式</td>
         </tr>
         <tr>
           <td><code>application/json</code></td>
-          <td>一个批次对象的数组，给手上攒了好几个批次的发送方用</td>
+          <td>批次对象的数组，供手上有多个批次的发送方使用</td>
         </tr>
         <tr>
           <td><code>application/x-ndjson</code></td>
-          <td>每行一个批次，请求体边到达边读，不必整个收完再处理。<code>application/jsonl</code> 是同一个意思</td>
+          <td>每行一个批次，边到达边读取，不会整个放入内存。<code>application/jsonl</code> 含义相同</td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    每个元素就是它自己的那个批次：带 <code>ingest_key</code> 的元素会用自己的
-    事务存储，所以重发的流是逐行识别的，而不是当成一整块；没有键的元素则一起
-    存储。只要有任何一行读不出来，或者整个请求超过了任一上限，整个请求都会被
-    拒绝，一条也不存。响应是一个 <code>IngestResult</code>，覆盖全部内容。
+    带有 <code>ingest_key</code> 的每个元素在各自的事务中存储，所以重发的流可以逐行识别。没有键的元素一起存储。只要有一行无法读取，或请求超出任一上限，整个请求就会被拒绝，不存储任何内容。响应是一个涵盖全部内容的 <code>IngestResult</code>。
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="trace" title="一个批次" />
 
-  <p>这个请求必须做对四件事：</p>
+  <p>请求的规则：</p>
   <ul>
+    <li>使用 OpenTelemetry 的 id：追踪为 32 个小写十六进制字符，span 为 16 个，不能全为零。</li>
+    <li>把 <code>ingest_key</code> 设为对该批次固定不变的幂等键。这样重发会计为重复，不会写入两次。</li>
     <li>
-      <strong>id 是 OpenTelemetry 的形状。</strong>trace 是 32 个小写十六进制
-      字符，span 是 16 个，且都不能全为零。别的写法会破坏它和你在跑的其他每一个
-      工具之间的关联。
+      用 <code>Authorization: Bearer …</code> 或 <code>X-Mcpd-Key</code> 发送 ingest 密钥。只有守护进程配置了密钥时才需要。
     </li>
     <li>
-      <strong><code>ingest_key</code> 让重试变得安全。</strong>它是一个在批次内
-      保持稳定的幂等键，重发会被识别出来并计为重复，而不是写入两次。
-    </li>
-    <li>
-      <strong>密钥放在请求头里。</strong>
-      <code>Authorization: Bearer …</code>，或者 <code>X-Mcpd-Key</code>。摄取
-      需要一把 ingest 密钥，而且只在守护进程配置了密钥时才需要。
-    </li>
-    <li>
-      <strong>批次有上限。</strong>默认是 32 MiB 请求体和 10,000 个信号，两者
-      分别用 <code>--max-body-bytes</code> 和 <code>--max-batch-signals</code>
-      设置。信号上限统计的是整个请求，所以把同样的信号拆到多行上并绕不过去。
-      数据量大时请带上 <code>content-encoding: gzip</code>。
+      请求不要超过 32 MiB 的请求体和 10,000 个信号，即 <code>--max-body-bytes</code> 和 <code>--max-batch-signals</code> 的默认值。信号上限按整个请求的所有行计算。内容较大时请发送 <code>content-encoding: gzip</code>。
     </li>
   </ul>
   <p>
-    响应会逐个信号地报告结果：
-    <code>{'{"accepted":2,"rejected":0,"duplicate":0}'}</code>，其中的
-    <code>errors</code> 数组会给出每个被拒绝项的下标和原因。OTLP 端点则按 OTLP
-    自己的形状回答，用一个 <code>partialSuccess</code> 对象带上被拒绝的数量，
-    因为这才是 OpenTelemetry 发送方要读的东西。
+    响应给出各信号的结果计数：<code>{'{"accepted":2,"rejected":0,"duplicate":0}'}</code>，并用 <code>errors</code> 数组列出每个被拒绝项的索引和原因。OTLP 端点返回 OTLP 自己的 <code>partialSuccess</code> 对象，其中带有被拒绝的数量。
   </p>
 
-  <h3>把它读回来</h3>
+  <h3>读回数据</h3>
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="query" title="读取" />
 
+  <p>过滤器可以组合，分页使用游标，<code>project</code> 默认为守护进程的默认项目。<code>q</code> 参数搜索已存储载荷的文本。</p>
   <p>
-    过滤条件可以叠加，翻页用游标；省略 <code>project</code> 时取守护进程的默认
-    项目。对已存储载荷做全文检索的是 <code>q</code> 参数，正是它让“找出模型说过
-    这句话的那次运行”成为一次查询，而不是一次 grep。
+    mcpd 的错误是 JSON，包含稳定的 <code>error</code> 代码、供修复者阅读的 <code>message</code>，以及某个参数有问题时的 <code>field</code>。请按代码做分支，并显示消息。
   </p>
   <p>
-    mcpd 自己抛出的失败会以 JSON 返回：一个稳定的、机器可读的 <code>error</code>
-    码，一条写给要去修它的人看的 <code>message</code>，以及在某一个参数出错时
-    给出的 <code>field</code>。按码分支，把消息展示出来。
-  </p>
-  <p>
-    有一类失败不是这个形状，假定它是的客户端会解析不了这个响应。如果请求体无法
-    解码成端点期望的类型，Web 框架会在任何 mcpd 代码运行之前就拒绝它，于是返回
-    <code>422</code>，带 <code>content-type: text/plain</code> 和一条形如
-    <code>missing field `scorer_id`</code> 的消息。请求体在语法上根本不是 JSON
-    时返回 <code>400</code>，同样是纯文本。这两种情况都没有 <code>error</code>
-    码可以拿来分支。所有接收带类型请求体的端点都是如此：
-    <code>POST /v1/api/scores</code>、<code>/v1/api/feedback</code>、
-    <code>/v1/api/score</code>、<code>/v1/api/datasets</code> 及其
-    <code>items</code> 和 <code>capture</code> 路由，还有
-    <code>/v1/api/experiments</code>。摄取入口自己读取请求体，所以
-    <code>/v1/ingest</code> 和 OTLP 路由确实会返回 JSON 形状。遇到 4xx 而响应体
-    不是 JSON 时，把它当成你自己代码发出的畸形请求，按纯文本读。
+    有些错误是纯文本。请求体有固定类型的端点无法解码时，会返回 <code>422</code>、<code>content-type: text/plain</code>，以及类似 <code>missing field `scorer_id`</code> 的消息。完全不是 JSON 的请求体会返回 <code>400</code>，也是文本。这适用于 <code>POST /v1/api/scores</code>、<code>/v1/api/feedback</code>、<code>/v1/api/score</code>、<code>/v1/api/datasets</code> 及其 <code>items</code> 和 <code>capture</code> 路由，以及 <code>/v1/api/experiments</code>。<code>/v1/ingest</code> 和 OTLP 路由始终返回 JSON。请把不是 JSON 的 4xx 视为你自己的代码发出了格式错误的请求。
   </p>
 
-  <h2>那些 SDK</h2>
+  <h3 id="the-api-from-a-shell">在 shell 中使用 API</h3>
   <p>
-    六种语言：<a href={linkTo('/docs/sdks/typescript')} class="link">TypeScript</a>、
-    <a href={linkTo('/docs/sdks/python')} class="link">Python</a>、
-    <a href={linkTo('/docs/sdks/rust')} class="link">Rust</a>、
-    <a href={linkTo('/docs/sdks/go')} class="link">Go</a>、
-    <a href={linkTo('/docs/sdks/kotlin')} class="link">Kotlin</a> 和
-    <a href={linkTo('/docs/sdks/elixir')} class="link">Elixir</a>。每一个在可以
-    地道的地方都地道，在要紧的地方则完全一致。读过 TypeScript 快速开始的人，
-    能猜出 Kotlin 的那一份长什么样。
+    <code>mcpd api</code> 按 id 调用任何端点。参数是一个 JSON 对象，其中每一项会按端点的要求放入路径、查询或请求体。守护进程和密钥取自 <code>MCPD_ENDPOINT</code> 和 <code>MCPD_API_KEY</code>。
   </p>
-  <p>相比裸 HTTP，你得到的是：</p>
+
+  <Command
+    class="not-prose my-6"
+    label="最近一小时失败的运行"
+    command={`mcpd api list_traces '{"status": "error", "from": "-1h", "limit": 5}'`}
+    primaryLabel="调用"
+    secondary={[
+      { label: '列出全部', command: 'mcpd api --list' },
+      { label: '查看一个', command: 'mcpd api --list list_traces' },
+      { label: '从文件读取', command: 'mcpd api create_prompt - < prompt.json' },
+    ]}
+  />
+
+  <p>响应以 JSON 打印。被拒绝时会打印守护进程给出的原因，命令以 1 退出，所以脚本会在此停止。</p>
+
+  <h2>SDK</h2>
+  <p>
+    共有六个：<a href={urlFor('/docs/sdks/typescript', code)} class="link">TypeScript</a>、<a href={urlFor('/docs/sdks/python', code)} class="link">Python</a>、<a href={urlFor('/docs/sdks/rust', code)} class="link">Rust</a>、<a href={urlFor('/docs/sdks/go', code)} class="link">Go</a>、<a href={urlFor('/docs/sdks/kotlin', code)} class="link">Kotlin</a> 和 <a href={urlFor('/docs/sdks/elixir', code)} class="link">Elixir</a>。每个都遵循所用语言的惯例，六个的行为都相同。
+  </p>
+  <p>SDK 增加了：</p>
   <ul>
-    <li>批处理和一个后台 worker，所以记录一个 span 只是往队列里追加一条然后返回。</li>
-    <li>对 429 和值得重试的那些 5xx 码做带退避的重试，对注定还是畸形的 4xx 则从不重试。</li>
-    <li>id 生成、上下文传播，以及进来时解析、出去时写出的 W3C <code>traceparent</code>，让一条 trace 跨过服务边界后仍然成立。</li>
-    <li>类型和守护进程的类型由同一份规范生成，所以一个字段不可能在 SDK 里是一个意思，在存储里是另一个意思。</li>
+    <li>由后台 worker 批量发送，所以记录 span 只是追加到队列便返回。</li>
+    <li>对 429 和值得重试的 5xx 状态码做退避重试，对格式错误、重试也不会成功的 4xx 从不重试。</li>
+    <li>id 生成、上下文传播，以及入站时解析、出站时发送 W3C <code>traceparent</code>，所以追踪可以跨越服务边界。</li>
+    <li>与守护进程由同一份规范生成的类型。</li>
   </ul>
-  <p>
-    有三条承诺在每种语言里都成立，它们是把 SDK 放进热路径也安全的原因。接入代码
-    从不抛异常：守护进程不可达时，每个间隔最多记一条日志，然后把错误吞掉。它
-    从不阻塞：网络工作发生在 worker 上，所以你的智能体的延迟不取决于 mcpd 是不是
-    活着。它的队列有上限：队列满时最旧的 span 会被丢弃，同时一个计数器加一，因为
-    一个没有上限的缓冲区会把一次网络故障变成一次内存耗尽被杀。
-  </p>
+  <p>埋点从不抛出错误：无法访问守护进程时，每个间隔最多记录一次日志。它从不阻塞，因为网络工作由 worker 完成。它的队列有上限：写满时丢弃最旧的 span，并增加计数器。</p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="连接" />
 
   <p>
-    不带参数构造的客户端就能连上本地的守护进程。所有设置都可以在代码里给，也可以
-    用环境变量给，代码优先；变量名在每种语言里都一样，所以一个值在两个服务之间
-    抄过去，即使两者是用不同语言写的也照样管用：
-    <code>MCPD_ENDPOINT</code>、<code>MCPD_API_KEY</code>、
-    <code>MCPD_PROJECT</code>、<code>MCPD_ENVIRONMENT</code>、
-    <code>MCPD_SERVICE_NAME</code>、<code>MCPD_SERVICE_VERSION</code>、
-    <code>MCPD_SAMPLE</code> 和 <code>MCPD_ENABLED</code>。设置
-    <code>MCPD_ENABLED=false</code> 会让每次调用都变成空操作，但仍然返回合法的
-    对象，于是一个测试套件不用碰任何代码就能把 mcpd 关掉。
+    不带参数创建的客户端会连接本地的守护进程。所有设置都可以在代码中或用环境变量给出，以代码为准。各语言的变量名相同：<code>MCPD_ENDPOINT</code>、<code>MCPD_API_KEY</code>、<code>MCPD_PROJECT</code>、<code>MCPD_ENVIRONMENT</code>、<code>MCPD_SERVICE_NAME</code>、<code>MCPD_SERVICE_VERSION</code>、<code>MCPD_SAMPLE</code> 和 <code>MCPD_ENABLED</code>。设置 <code>MCPD_ENABLED=false</code> 时，每个调用什么都不做，但仍返回有效的对象，所以测试套件不用改代码就能关闭 mcpd。
   </p>
 
-  <h3>记录一次模型调用</h3>
+  <h3>记录模型调用</h3>
   <p>
-    把供应商的响应交给 span，其余的由 SDK 读取：TypeScript 和 Kotlin 里是
-    <code>recordResponse</code>，Python 和 Rust 里是 <code>record_response</code>，
-    Go 里是 <code>RecordResponse</code>，Elixir 里是
-    <code>Mcpd.ModelCall.options/2</code>。它接受 OpenAI 的 chat-completions 或
-    responses API 响应，或者 Anthropic 的 messages 响应，记录模型、供应商、带缓存
-    和推理计量的 token 用量，以及响应 id、结束原因和服务等级。它从不记录文本，
-    文本留不留由你决定。<code>usage_from_openai</code> 和
-    <code>usage_from_anthropic</code> 只做 token 映射。
+    把提供商的响应交给 span，其余由 SDK 读取：TypeScript 和 Kotlin 中为 <code>recordResponse</code>，Python 和 Rust 中为 <code>record_response</code>，Go 中为 <code>RecordResponse</code>，Elixir 中为 <code>Mcpd.ModelCall.options/2</code>。它接受 OpenAI chat-completions 或 responses API 的响应，或 Anthropic messages 的响应，并记录模型、提供商、包含缓存和推理计费项的 token 用量，以及响应 id、结束原因和服务等级。它从不记录文本。<code>usage_from_openai</code> 和 <code>usage_from_anthropic</code> 只做 token 的映射。
   </p>
   <p>
-    <code>mark_first_token</code> 把首个流式 token 的时间记为
-    <code>mcpd.time_to_first_token_ms</code>，只记一次，所以它可以放在流式循环
-    里面。<code>set_guardrail</code> 记录护栏是否触发，以及原因。
+    <code>mark_first_token</code> 把首个流式 token 的时间记录为 <code>mcpd.time_to_first_token_ms</code>，只记录一次，所以可以放在流式循环中。<code>set_guardrail</code> 记录护栏是否触发以及原因。
   </p>
   <p>
-    流式调用只需要一个包装：TypeScript 和 Kotlin 里是 <code>recordStream</code>，
-    Python 和 Rust 里是 <code>record_stream</code>，Go 里是
-    <code>RecordStream</code>，Elixir 里是
-    <code>Mcpd.ModelCall.record_stream</code>。你读这个包装，代替读供应商的流，
-    每一个分片都原样通过。流结束、失败或被提前放下时，span 会得到
-    <code>record_response</code> 对同一次非流式调用会记录的内容，加上首个 token
-    的时间，以及作为输出的文本。
+    要记录流式调用，请包装提供商的流：TypeScript 和 Kotlin 中为 <code>recordStream</code>，Python 和 Rust 中为 <code>record_stream</code>，Go 中为 <code>RecordStream</code>，Elixir 中为 <code>Mcpd.ModelCall.record_stream</code>。用包装后的对象代替原来的流读取，每个分块都会原样传出。流结束、失败或提前退出时，span 会得到 <code>record_response</code> 本会记录的内容、首个 token 的时间，以及作为输出的文本。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
     only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
     region="stream"
-    title="一次流式调用"
+    title="流式调用"
   />
 
-  <h3>测试你的接入代码</h3>
+  <h3>测试你的埋点</h3>
   <p>
-    每个 SDK 都带一个测试客户端：TypeScript、Python、Kotlin 和 Rust 里是
-    <code>TestClient</code>，Go 里是 <code>mcpdtest</code>，Elixir 里是
-    <code>Mcpd.Testing</code>。它是一个真正的客户端，只是记录到内存里，所以你的
-    代码产生的 span、日志、评分和反馈，会像发往守护进程时一样经过采样、载荷采集
-    和脱敏。你的单元测试按名称或类型把它们读回来，或者按每次运行的树读回来，不需要
-    守护进程，也不需要端口。
+    每个 SDK 都带有测试客户端：TypeScript、Python、Kotlin 和 Rust 中为 <code>TestClient</code>，Go 中为 <code>mcpdtest</code>，Elixir 中为 <code>Mcpd.Testing</code>。它是真实的客户端，只是记录到内存中，采样、载荷采集和脱敏都相同。单元测试可以按名称或类型读回 span、日志、评分和反馈，也可以读取每次运行的树，不需要守护进程，也不需要端口。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
     only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
     region="testing"
-    title="一个单元测试"
+    title="单元测试"
   />
   <p>
-    客户端选项 <code>redact</code> 是一个函数，在任何东西入队之前，作用于每个
-    span 的 input、output、attributes 和 metadata，以及每行日志的 fields，所以你
-    遮蔽的值从不离开进程。抛出异常的脱敏函数会丢掉这个字段，而不是发送原值，
-    客户端的统计会把它计入。
+    客户端选项 <code>redact</code> 是一个函数，在内容进入队列之前应用于每个 span 的输入、输出、属性和元数据，以及每行日志的字段，所以被你遮盖的值绝不会离开进程。脱敏函数抛出错误时，会丢弃该字段而不是发送原值，并计入客户端的统计。
   </p>
 
-  <h3>它们可以互换，而且这一点有测试</h3>
+  <h3>SDK 之间的一致性</h3>
   <p>
-    单元测试能证明每个 SDK 做的是它自己的作者想做的事，却证明不了这六个彼此一致。
-    所以一致性套件用每种语言向同一个在线的守护进程写入同一次标准运行，再加上
-    第七条通道，只用 <code>curl</code> 发送同样的这次运行，然后断言取回来的东西
-    在结构上完全相同：
+    一致性测试套件对同一个运行中的守护进程，用每种语言写入同样的运行，再只用 <code>curl</code> 写一次，并断言读回的内容结构完全相同。所以用另一种语言编写的新服务会给你同样的追踪：
   </p>
 
   <Conformance class="not-prose my-8" />
 
+  <h3>其他语言</h3>
   <p>
-    如果你正在为一个新服务挑语言，这就是对“这些 trace 会不会和我们已经有的那些
-    长得一样”的回答。
+    把 OpenTelemetry SDK 指向 <code>/v1/traces</code>。mcpd 同时读取 OpenTelemetry 的 <code>gen_ai.*</code> 约定和 OpenInference 的 <code>llm.*</code> 约定，所以已有的埋点不用修改。见 <a href={urlFor('/docs/opentelemetry', code)} class="link">OpenTelemetry</a>。
   </p>
 
-  <h3>如果你的语言不在这六种里</h3>
-  <p>
-    把一个 OpenTelemetry SDK 指向 <code>/v1/traces</code>，不用写新代码。mcpd
-    是一个 OTLP 接收端，它同时映射 OpenTelemetry 的 <code>gen_ai.*</code> 约定和
-    OpenInference 的 <code>llm.*</code> 约定，所以你已经有的接入代码会正确落地。
-    参见 <a href={linkTo('/docs/opentelemetry')} class="link">OpenTelemetry</a>。
-  </p>
+  <h2>MCP 服务器</h2>
+  <p>通过 Model Context Protocol，编码或客服智能体可以读取追踪并回答相关问题，例如“上一次运行为什么失败”或“这个会话花了多少钱”。</p>
 
-  <h2>通过 MCP，从 AI 智能体访问</h2>
-  <p>
-    第三条路是给智能体的，不是给服务的：不是你的代码去读 trace，而是一个编码
-    智能体或客服智能体替你去读，并回答关于它们的问题。“上一次运行为什么失败”，
-    “把这周被某个评分器打低分的运行给我列出来”，“这次会话花了多少钱”。mcpd 通过
-    Model Context Protocol 把这件事暴露出来。
-  </p>
-
-  <h3>三个工具</h3>
-  <p>
-    是三个，不是三十个。它们是一次排查的三个动作：是哪一次运行，那次运行里面
-    发生了什么，以及这是一次运行的事还是所有运行的事。
-  </p>
-
+  <h3>工具</h3>
   <table>
     <thead>
-      <tr><th>工具</th><th>它回答什么</th></tr>
+      <tr><th>工具</th><th>回答什么</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>find_runs</code></td>
-        <td>
-          是哪一次运行。每次一行：id、距今多久、状态、耗时、成本、步骤数。
-          可以按状态、模型、用户、会话或自由文本过滤；按耗时排序就拿到最慢的
-          那几次。默认查最近 24 小时。
-        </td>
+        <td>是哪次运行。每次一行：id、多久以前、状态、耗时、成本、步骤数。可按状态、模型、用户、会话或自由文本过滤。默认为最近 24 小时。</td>
       </tr>
       <tr>
         <td><code>get_run</code></td>
-        <td>
-          发生了什么。瀑布图、失败的那一步以及失败的原因、提示词和补全、日志、
-          评分。载荷有上限，所以一次运行填不满一个上下文窗口。
-        </td>
+        <td>运行中发生了什么：瀑布图、失败的步骤及原因、提示词和回答、日志、评分。载荷有上限，所以一次运行不会占满上下文窗口。</td>
       </tr>
       <tr>
         <td><code>run_stats</code></td>
-        <td>
-          一次运行，还是全部运行。一个时间窗口内的成本、失败率、延迟和 token
-          数，可按模型、名称、状态、环境或用户分组。40% 的失败率说明你正在看的
-          这次运行不是问题所在。
-        </td>
+        <td>是一次运行的问题还是所有运行的问题：一个窗口内的成本、失败率、延迟和 token，按模型、名称、状态或用户分组。</td>
+      </tr>
+      <tr>
+        <td><code>find_spans</code></td>
+        <td>所有运行中的单个步骤，例如某个工具每次失败的调用。</td>
+      </tr>
+      <tr>
+        <td><code>find_scores</code></td>
+        <td>评估分数，附有评判模型的原因和所评的运行。</td>
+      </tr>
+      <tr>
+        <td><code>experiments</code></td>
+        <td>实验列表、某个实验的结果，或两个实验的比较。</td>
+      </tr>
+      <tr>
+        <td><code>workflow_runs</code></td>
+        <td>持久工作流运行，以及其中一次运行的每次步骤尝试。</td>
+      </tr>
+      <tr>
+        <td><code>step_cause</code></td>
+        <td>工作流步骤因某个输入而失败时，是哪个更早的步骤给出了它。</td>
+      </tr>
+      <tr>
+        <td><code>prompts</code></td>
+        <td>已存储的提示词、它们的标签，以及某个版本的文本。</td>
+      </tr>
+      <tr>
+        <td><code>search_docs</code></td>
+        <td>本文档，版本与响应的守护进程一致。不需要访问互联网。</td>
       </tr>
     </tbody>
   </table>
 
+  <p>所有工具都只读。结果为文本，比同一次运行的 JSON 少用很多 token。</p>
+  <p>工具使用你给客户端的密钥，通过 HTTP API 读取，所以它能访问的就是该密钥能访问的项目，审计日志会记录它读取了什么。</p>
+
+  <h3>通过 HTTP 连接</h3>
   <p>
-    结果以文本返回，而不是 JSON，这是一个关于这件事花的是谁的上下文的有意选择。
-    四十个 span 对象里大半是标点；同一次运行画成一张瀑布图只有几百个 token，
-    而且智能体能看出它的形状。
+    守护进程在 <code>POST /mcp</code> 提供这些工具，使用 streamable HTTP 传输。把 URL 和作为 bearer token 的 read 密钥交给客户端即可，不需要安装任何东西。
   </p>
 
-  <h3>它长什么样</h3>
-  <p>
-    MCP 服务器是同一个二进制文件的一个子命令，而不是第二个服务。它以
-    <code>mcpd mcp</code> 运行，在标准输入和标准输出上讲 JSON-RPC，自己不持有
-    任何数据。没有端口要开，没有进程要保活，也没有东西要部署：智能体宿主在一次
-    对话需要它的时候把它作为子进程启动，用完就停掉。
-  </p>
-  <p>
-    它确实持有的，是一条通向某个守护进程的连接。每一次工具调用都会变成一次对
-    上面那套查询 API 的请求，用的是同一把读取密钥、同一套项目范围，所以智能体够不到
-    它拿到的那把密钥够不到的项目。把这个服务器交给一个智能体，影响范围恰好等于
-    把那把密钥交给它的影响范围，这也是你在配置它之前要核对的那条性质。
-  </p>
-  <p>
-    工具集是有意做小的。接口面一大，模型就会选错；而关于一个智能体的行为的大多数
-    问题，都可以归结为列出运行、打开其中一次，以及在一个时间窗口上问一个数值
-    问题。客户端用协议自己的 <code>tools/list</code> 调用来发现当前这一组工具，
-    而不是靠这里写下的、可能会过时的一份清单。
-  </p>
+  <Command
+    class="not-prose my-6"
+    label="Claude Code"
+    command={'claude mcp add --transport http mcpd https://mcpd.internal/mcp --header "Authorization: Bearer $READ"'}
+  />
 
-  <h3>配置一个客户端</h3>
-  <p>
-    MCP 宿主用一条命令、一些参数和一份环境变量来启动服务器。具体是哪个文件、哪个
-    配置键，是宿主的事，不是 mcpd 的事，所以请查它的文档；而它要从你这里拿到的
-    三个值，在哪里都一样。
-  </p>
+  <p>读取 JSON 文件的客户端使用同样的两个值：</p>
+
+  <pre is:raw><code>{
+  "mcpServers": {
+    "mcpd": {
+      "type": "http",
+      "url": "https://mcpd.internal/mcp",
+      "headers": { "Authorization": "Bearer YOUR_READ_KEY" }
+    }
+  }
+}</code></pre>
+
+  <h3>通过 stdio 连接</h3>
+  <p>对于会启动程序的客户端，<code>mcpd mcp</code> 通过标准输入和输出提供同样的工具。它不保存数据，而是向你指定的守护进程查询。</p>
+
   <table>
     <thead>
       <tr><th>宿主需要什么</th><th>值</th></tr>
     </thead>
     <tbody>
-      <tr><td>命令</td><td><code>mcpd</code> 二进制文件，放在宿主能执行到的路径上。</td></tr>
+      <tr><td>命令</td><td><code>mcpd</code> 二进制文件，位于宿主可以运行的路径。</td></tr>
       <tr>
         <td>参数</td>
-        <td>
-          <code>mcp</code> 子命令。它接受 <code>--endpoint</code>，也就是要查询的
-          守护进程，以及 <code>--api-key</code>，也就是它的一把读取密钥，给那些传
-          参数比传环境变量更方便的宿主用。
-        </td>
+        <td><code>mcp</code> 子命令。它接受 <code>--endpoint</code>（要查询的守护进程）和 <code>--api-key</code>（该守护进程的 read 密钥），供更便于传递参数而不是环境变量的宿主使用。</td>
       </tr>
       <tr>
         <td>环境变量</td>
-        <td>
-          同样这两个值，写成 <code>MCPD_ENDPOINT</code> 和
-          <code>MCPD_API_KEY</code>。端点默认是
-          <code>http://127.0.0.1:4317</code>；守护进程没有设置密钥时，密钥可以
-          不给。
-        </td>
+        <td>同样的两个值：<code>MCPD_ENDPOINT</code> 和 <code>MCPD_API_KEY</code>。端点默认为 <code>http://127.0.0.1:4317</code>；守护进程没有设置密钥时可以省略密钥。</td>
       </tr>
     </tbody>
   </table>
 
   <Command
     class="not-prose my-6"
-    label="宿主实际运行的命令"
+    label="宿主运行的命令"
     command="MCPD_ENDPOINT=https://mcpd.internal MCPD_API_KEY=$READ mcpd mcp"
     primaryLabel="用环境变量"
     secondary={[
-      { label: '用命令行参数', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
-      { label: '从 Docker', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
+      { label: '用参数', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
+      { label: '用 Docker', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
     ]}
   />
 
-  <p>签发那把密钥时要记住三件事。</p>
+  <p>发放这个密钥时：</p>
   <ul>
-    <li>
-      给智能体一把 <code>read</code> 密钥，不要给 <code>ingest</code> 密钥。
-      作用域之所以存在，就是为了让写入 span 的凭据不同时成为读取每一条已存
-      提示词的凭据。
-    </li>
-    <li>
-      把它限定到一个项目。在顶层配置的密钥能够到这个守护进程上的每一个项目。
-    </li>
-    <li>
-      要知道，在你配置 <code>admin</code> 列表之前，一把读取密钥同样能删除 trace，
-      因为 admin 作用域在未设置时会回退到 read 列表。在一个从来没有给过 admin
-      列表的守护进程上，一个持有读取密钥的智能体可以删掉一次运行。
-    </li>
+    <li>给智能体 <code>读取</code> 密钥，不要给 <code>ingest</code> 密钥。</li>
+    <li>把它限定在一个项目内。在顶层配置的密钥能访问守护进程上的所有项目。</li>
+    <li>在守护进程上配置 <code>admin</code> 列表。没有它时，admin 作用域会使用 read 列表，持有 read 密钥的智能体就能删除追踪。</li>
   </ul>
-  <p>这三点都在<a href={linkTo('/docs/security')} class="link">安全</a>页上。</p>
+  <p>作用域见<a href={urlFor('/docs/security', code)} class="link">安全</a>。</p>
 
-  <h2>该用哪一种</h2>
+  <h2 id="import">从 Langfuse 或 LangSmith 导入</h2>
+  <p>
+    <code>mcpd import</code> 把 Langfuse 或 LangSmith 中的追踪、评分和反馈复制到运行中的守护进程。它读取对方的公开 API，并通过 <code>/v1/ingest</code> 写入，所以导入的运行会像其他运行一样脱敏、采样和计数。请先使用 <code>--dry-run</code>，它会读取全部内容而不存储。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="一个 Langfuse 项目最近 30 天的数据"
+    command="mcpd import langfuse --since 30d --dry-run"
+    primaryLabel="试运行"
+    secondary={[
+      { label: '导入', command: 'mcpd import langfuse --since 30d' },
+      { label: '中断后继续', command: 'mcpd import langfuse --resume' },
+      { label: '从 LangSmith', command: 'mcpd import langsmith --tracing-project support --since 30d' },
+    ]}
+  />
+
+  <p>用环境变量提供密钥，这样它们不会出现在 shell 历史中：</p>
+  <div class="scroll-x">
+    <table>
+      <thead>
+        <tr>
+          <th>变量</th>
+          <th>用途</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>LANGFUSE_PUBLIC_KEY</code>、<code>LANGFUSE_SECRET_KEY</code></td>
+          <td>要读取的 Langfuse 项目的密钥</td>
+        </tr>
+        <tr>
+          <td><code>LANGFUSE_BASE_URL</code></td>
+          <td>你的 Langfuse 部署，当它不是 <code>https://cloud.langfuse.com</code> 时</td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_API_KEY</code></td>
+          <td>能读取该工作区的 LangSmith 密钥</td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_ENDPOINT</code></td>
+          <td>你的 LangSmith 部署，当它不是 <code>https://api.smith.langchain.com</code> 时</td>
+        </tr>
+        <tr>
+          <td><code>MCPD_ENDPOINT</code>、<code>MCPD_API_KEY</code>、<code>MCPD_PROJECT</code></td>
+          <td>守护进程、带有 <code>ingest</code> 作用域的密钥，以及要导入到的项目</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    保留期从运行开始的时间算起。早于项目保留期的运行会在导入后一小时内删除，所以请先延长保留期，或用 <code>--since</code> 只导入这段时间的内容。托管方案保留 30、90 或 365 天。
+  </p>
+  <p>
+    遇到任何一方限流时，导入会等待。每读完一页，它都会把进度记录到 <code>mcpd-import-langfuse.json</code>，或 <code>--state</code> 指定的文件；<code>--resume</code> 从那里继续。该文件不含密钥，结束时会删除。你也可以重新运行整个导入：span、评分和反馈的 id 都来自来源，所以第二份会替换第一份。
+  </p>
+  <p>
+    追踪的 id 是 UUID 或 32 个十六进制字符时会保留，所以两边都能查到。原来的 id，以及 mcpd 没有对应列的字段，都保存在 span 元数据的 <code>imported_from</code> 下。来源记录的价格会保留，没有价格的调用按 mcpd 自己的价目表定价。用文字表示的判定（例如类别）会成为反馈，因为评分必须是数字。
+  </p>
+  <p>
+    导入的记录与其他记录一样计入你的方案用量。<a href={urlFor('/docs/privacy', code)} class="link">保留期</a>使用原来的日期，所以清理会删除超出期限的内容。提示词、数据集和实验的评分不会导入。请把一个来源只导入到守护进程的一个项目：一个 span id 只属于一个项目，所以再导入到另一个项目时，span 会移到那里。
+  </p>
+
+  <h2>选择方式</h2>
   <table>
     <thead>
-      <tr><th>路线</th><th>什么时候用</th></tr>
+      <tr><th>方式</th><th>适用情况</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>HTTP</td>
-        <td>你的语言没有 SDK，你是从一个 shell 或一个任务里发送的，或者你一个依赖都不想加。</td>
+        <td>你的语言没有 SDK，从 shell 或作业中发送，或不想要任何依赖。</td>
       </tr>
       <tr>
-        <td>某个 SDK</td>
-        <td>你在给一个应用做接入，这时批处理、重试和从不抛异常比多一个依赖更值。</td>
+        <td>SDK</td>
+        <td>为应用埋点，并且需要批处理、重试和从不抛出错误的调用。</td>
       </tr>
       <tr>
         <td>OpenTelemetry</td>
-        <td>你已经在发 OTel 数据，宁可改一个 URL，也不想再加一个库。</td>
+        <td>你已经输出 OTel，只想改一个 URL，不想添加库。</td>
       </tr>
       <tr>
         <td>MCP</td>
-        <td>是人在向一个智能体提关于已存运行的问题，而不是代码按计划去读它们。</td>
+        <td>有人向智能体询问已存储的运行。</td>
       </tr>
     </tbody>
   </table>
-  <p>
-    它们可以混用。一批通过 TypeScript SDK 发送数据的服务、一个每晚用
-    <code>curl</code> 提交评分的任务，加上一个通过 MCP 把这一切读回来的智能体，
-    这是一套部署，不是三套。
-  </p>
+  <p>一个部署中可以混合使用：一组使用 TypeScript SDK 的服务，一个用 <code>curl</code> 提交评分的夜间作业，以及一个通过 MCP 读取的智能体。</p>
 
-  <h2>接下来</h2>
+  <h2>下一步</h2>
   <ul>
-    <li>存了什么、谁能读：<a href={linkTo('/docs/security')} class="link">安全</a>。</li>
-    <li>把已有的 OTel 配置指向 mcpd：<a href={linkTo('/docs/opentelemetry')} class="link">OpenTelemetry</a>。</li>
-    <li>每一个端点，都由规范生成：<a href={linkTo('/docs/reference/api')} class="link">HTTP API</a>。</li>
-    <li>值得知道的那些查询：<a href={linkTo('/docs/searching')} class="link">查找一次运行</a>。</li>
+    <li>存储什么，谁能读取：<a href={urlFor('/docs/security', code)} class="link">安全</a>。</li>
+    <li>
+      把现有的 OTel 设置指向 mcpd：<a href={urlFor('/docs/opentelemetry', code)} class="link">OpenTelemetry</a>。
+    </li>
+    <li>由规范生成的所有端点：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
+    <li>值得了解的查询：<a href={urlFor('/docs/searching', code)} class="link">查找运行</a>。</li>
   </ul>
 </Doc>
