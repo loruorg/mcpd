@@ -1,0 +1,136 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import PromptLabels from '@/components/PromptLabels.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="İstemler"
+  description="production ve staging gibi etiketleri olan sürümlü istemler. SDK'lar bunları alıp doldurur, süreç içinde önbelleğe alır ve kullanan adımlara bağlar."
+  lede="İstemlerinizi mcpd'de saklayın, dağıtım yapmadan yeni bir sürüm yayımlayın ve her yanıtı hangi sürümün yazdığını görün."
+  og="docs"
+>
+  <h2>Sürümler ve etiketler</h2>
+  <p>
+    Bir istem, bir ad ve bir sürüm listesidir. Sürüm, <code>{'{{variable}}'}</code> yer
+    tutucuları ve yanında saklamak istediğiniz model ayarlarıyla birlikte bir metin
+    şablonu ya da bir sohbet mesajları listesidir. Saklanan bir sürüm hiç değişmez; yeni
+    içerik yeni bir sürümdür ve numarasını daemon verir. En son sürümle aynı içeriği
+    göndermek hiçbir şey saklamaz; bu yüzden bir dağıtım istemlerini her başlangıçta
+    gönderebilir.
+  </p>
+  <p>
+    Etiket tek bir sürümü gösterir. Kodunuz istemi etiketle, genellikle
+    <code>production</code> ile alır. Bir istemi yayımlamak için etiketi yeni sürüme,
+    geri dönmek için eskisine taşıyın. <code>latest</code> ayrılmış bir etikettir ve her
+    zaman en yeni sürümü gösterir.
+  </p>
+
+  <PromptLabels class="not-prose my-8" />
+
+  <Command
+    class="not-prose my-6"
+    title="bir sürüm saklayın, sonra yayımlayın"
+    command={`curl -X POST localhost:4317/v1/api/prompts \\
+  -H 'content-type: application/json' \\
+  -d '{"name": "support/reply", "messages": [{"role": "system", "content": "Answer {{customer}} briefly."}]}'
+curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
+  -H 'content-type: application/json' -d '{"version": 1}'`}
+  />
+
+  <h2>İstemler arasında metin paylaşma</h2>
+  <p>
+    Bir metin istemi başka istemlerin parçası olabilir. Şablonda ya da mesajda, metnin
+    geleceği yere <code>{'{{> tone@production}}'}</code> yazın. Biri istemi okuduğunda
+    daemon, etiketin gösterdiği <code>tone</code> metnini yerine koyar. Etiket yoksa bu
+    en yeni sürümdür.
+  </p>
+  <p>
+    <code>tone</code> üzerindeki <code>production</code> etiketini taşıyın; onu kullanan
+    her istem, hiçbirinin yeni sürümü olmadan değişir. Yanıt, kullanılan sürümleri
+    <code>parts</code> içinde listeler; böylece bir trace'ten metnin aslına
+    ulaşabilirsiniz.
+  </p>
+  <p>
+    Bir parça başka parçaları beş düzeye kadar içerebilir. Var olmayan bir parçayı, bir
+    sohbet istemini ya da başkaları üzerinden kendisini içeren istem, saklanırken
+    reddedilir. Bir parça sonradan bozulursa, örneğin etiketi kaldırıldığı için, istemi
+    okumak nedeniyle birlikte 409 döner ve istemi daha önce almış bir SDK elindeki
+    kopyayla devam eder.
+  </p>
+
+  <h2>Alma ve doldurma</h2>
+  <p>
+    Her SDK bir istemi adı ve etiketiyle alır ve değişkenlerinizi süreç içinde
+    yerleştirir; bunu daemon hiçbir zaman yapmaz. Etiket ve sürüm verilmezse SDK
+    <code>production</code> etiketini ister, hiçbir sürümde yoksa en son sürümü
+    kullanır. İstemde geçen ama vermediğiniz bir değişken, adını söyleyen bir hatadır.
+  </p>
+  <p>
+    Alınan istemler varsayılan olarak 60 saniye önbellekte kalır. Ardından SDK yeniden
+    ister; daemon yanıt vermezse elindeki kopyayı kullanmayı sürdürür. Henüz hiçbir şey
+    alınmamışken yapılan ilk başlangıç için bir yedek şablon verin.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
+    region="prompt"
+    title="al, doldur, bağla"
+  />
+
+  <h2>Bir sürümü deneme</h2>
+  <p>
+    Prompts ekranında bir istem açın ve bir sürümünü yazdığınız değerlerle ya da bir
+    veri kümesinin ilk örnekleriyle çalıştırın. İkinci bir sürüm seçerseniz iki yanıtı,
+    her birinin token'ları, maliyeti ve süresiyle yan yana görürsünüz. Worker ya da kod
+    gerekmez.
+  </p>
+  <p>
+    Çağrılar, bir yöneticinin Evaluations ekranındaki <strong>Judge model</strong>
+    altında proje için ayarladığı modele gider. İstemin ayarlarındaki <code>model</code>
+    de aynı adresten istenir. Daemon'ı hesaplar olmadan çalıştırıyorsanız yapılandırma
+    dosyasındaki <code>judge</code> modeli de kullanılabilir.
+  </p>
+  <p>
+    Her çağrı, <code>playground</code> etiketli ve sürüme bağlı bir çalıştırma olarak
+    kaydedilir; yalnızca ajanlarınızı göstermesi gereken bir grafikte bu etiketi süzün.
+    Uç nokta <code>POST /v1/api/prompts/{'{name}'}/run</code> adresidir.
+  </p>
+
+  <h2>Bir adımı istemine bağlama</h2>
+  <p>
+    Model span'ini kullandığı isteme bağlayın; span <code>mcpd.prompt.name</code> ve
+    <code>mcpd.prompt.version</code> taşır. <code>GET
+    /v1/api/spans?prompt=support/reply&amp;prompt_version=2</code>, 2. sürümü kullanan
+    her adımı listeler; böylece bir gerilemeyi ona yol açan istem değişikliğine kadar
+    izleyebilirsiniz.
+  </p>
+
+  <h2>Uygulamada</h2>
+  <p>
+    Prompts ekranı her istemi en son sürümüyle listeler. Birini açıp her sürümü,
+    öncekinden farkını, etiketlerini ve onu kullanan adımları okuyabilir, bir etiketi
+    taşıyabilir ve yeni bir sürüm saklayabilirsiniz.
+  </p>
+
+  <h2>Uç noktalar</h2>
+  <ul>
+    <li><code>GET /v1/api/prompts</code>: her istemin en son sürümü.</li>
+    <li><code>POST /v1/api/prompts</code>: bir sürüm saklar.</li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}</code>: <code>label</code> ya da
+      <code>version</code> ile tek bir sürüm.
+    </li>
+    <li><code>GET /v1/api/prompts/{'{name}'}/versions</code>: her sürüm, en yenisi önce.</li>
+    <li>
+      <code>PUT</code> ve <code>DELETE
+      /v1/api/prompts/{'{name}'}/labels/{'{label}'}</code>: bir etiketi taşır ya da
+      kaldırır.
+    </li>
+  </ul>
+</Doc>

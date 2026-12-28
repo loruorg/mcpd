@@ -1,0 +1,92 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import PromptLabels from '@/components/PromptLabels.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="提示词"
+  description="带版本和标签（如 production、staging）的提示词，由 SDK 获取并渲染，在进程内缓存，并关联到使用它们的步骤。"
+  lede="把提示词存放在 mcpd 中，不用部署就能发布新版本，并查看每个回答由哪个版本写出。"
+  og="docs"
+>
+  <h2>版本与标签</h2>
+  <p>
+    提示词由一个名称和一组版本组成。版本是一个文本模板或一组聊天消息，带有 <code>{'{{variable}}'}</code> 占位符，以及你想一起保存的模型设置。已存储的版本不会改变；新的内容就是新版本，由守护进程编号。提交与最新版本相同的内容不会存储任何东西，所以部署可以在每次启动时提交提示词。
+  </p>
+  <p>
+    标签指向一个版本。你的代码按标签获取提示词，通常是 <code>production</code>。要发布提示词，把标签移到新版本；要回滚，把标签移回旧版本。<code>latest</code> 是保留标签，始终指最新版本。
+  </p>
+
+  <PromptLabels class="not-prose my-8" />
+
+  <Command
+    class="not-prose my-6"
+    title="存储一个版本，然后发布"
+    command={`curl -X POST localhost:4317/v1/api/prompts \\
+  -H 'content-type: application/json' \\
+  -d '{"name": "support/reply", "messages": [{"role": "system", "content": "Answer {{customer}} briefly."}]}'
+curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
+  -H 'content-type: application/json' -d '{"version": 1}'`}
+  />
+
+  <h2>在提示词之间共享文本</h2>
+  <p>
+    文本提示词可以成为其他提示词的一部分。在模板或消息中需要的位置写 <code>{'{{> tone@production}}'}</code>。有人读取提示词时，守护进程会填入标签所指的 <code>tone</code> 文本。不写标签时使用最新版本。
+  </p>
+  <p>
+    移动 <code>tone</code> 上的 <code>production</code>，所有引用它的提示词都会随之改变，而不需要为它们创建新版本。响应的 <code>parts</code> 列出所用的版本，所以你可以从追踪找到确切的文本。
+  </p>
+  <p>
+    部分也可以引用其他部分，最多五层。如果提示词引用了不存在的部分、聊天提示词，或通过其他部分引用了自己，存储时会被拒绝。如果某个部分后来失效，例如标签被移除，读取该提示词会返回 409 和原因，而已经获取过它的 SDK 会继续使用自己的副本。
+  </p>
+
+  <h2>获取与渲染</h2>
+  <p>
+    每个 SDK 都按名称和标签获取提示词，并在进程内用你的变量渲染；守护进程不做渲染。没有指定标签和版本时，SDK 请求 <code>production</code>；没有版本带这个标签时，使用最新版本。提示词用到而你没有传入的变量会报错，并指出变量名。
+  </p>
+  <p>获取的提示词默认缓存 60 秒。之后 SDK 会重新获取；如果守护进程没有响应，就继续使用现有副本。请为首次启动、尚未获取任何内容的情况传入一个备用模板。</p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
+    region="prompt"
+    title="获取、渲染、关联"
+  />
+
+  <h2>测试一个版本</h2>
+  <p>
+    在 Prompts 界面打开提示词，用你输入的值或数据集的前几个用例运行某个版本。选择第二个版本，就能并排查看两个回答，以及各自的 token、成本和耗时。不需要 worker，也不需要代码。
+  </p>
+  <p>
+    调用会发送到管理员在 Evaluations 界面的 <strong>Judge model</strong> 下为项目设置的模型。提示词设置中的 <code>model</code> 也向同一地址请求。如果你运行的守护进程没有启用账户，也可以使用配置文件中的 <code>judge</code> 模型。
+  </p>
+  <p>
+    每次调用都会记录为一次带 <code>playground</code> 标签并关联到该版本的运行，所以在只应显示你的智能体的图表中，请过滤掉这个标签。端点是 <code>POST /v1/api/prompts/{'{name}'}/run</code>。
+  </p>
+
+  <h2>把步骤关联到提示词</h2>
+  <p>
+    把模型 span 关联到它使用的提示词，span 就会带有 <code>mcpd.prompt.name</code> 和 <code>mcpd.prompt.version</code>。<code>GET /v1/api/spans?prompt=support/reply&amp;prompt_version=2</code> 列出使用版本 2 的每个步骤，所以你可以查出是哪次提示词改动造成了退化。
+  </p>
+
+  <h2>在应用中</h2>
+  <p>Prompts 界面列出每个提示词的最新版本。打开一个提示词，可以阅读每个版本、与上一版本的差异、它的标签和使用它的步骤，也可以移动标签和存储新版本。</p>
+
+  <h2>端点</h2>
+  <ul>
+    <li><code>GET /v1/api/prompts</code>：每个提示词的最新版本。</li>
+    <li><code>POST /v1/api/prompts</code>：存储一个版本。</li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}</code>：按 <code>label</code> 或 <code>version</code> 读取一个版本。
+    </li>
+    <li><code>GET /v1/api/prompts/{'{name}'}/versions</code>：所有版本，最新的在前。</li>
+    <li>
+      <code>PUT</code> 和 <code>DELETE /v1/api/prompts/{'{name}'}/labels/{'{label}'}</code>：移动或移除标签。
+    </li>
+  </ul>
+</Doc>

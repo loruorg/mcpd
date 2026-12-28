@@ -1,0 +1,139 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import PromptLabels from '@/components/PromptLabels.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="Prompts"
+  description="Prompts con versiones y etiquetas como production y staging, que los SDK obtienen y rellenan, guardan en caché en el proceso y enlazan a los pasos que los usaron."
+  lede="Guarda tus prompts en mcpd, publica una versión nueva sin desplegar y mira qué versión escribió cada respuesta."
+  og="docs"
+>
+  <h2>Versiones y etiquetas</h2>
+  <p>
+    Un prompt es un nombre y una lista de versiones. Una versión es una plantilla de
+    texto o una lista de mensajes de chat, con variables <code>{'{{variable}}'}</code> y
+    los ajustes del modelo que quieras guardar junto a ella. Una versión guardada nunca
+    cambia; un contenido nuevo es una versión nueva, numerada por el daemon. Enviar un
+    contenido idéntico a la última versión no guarda nada, así que un despliegue puede
+    enviar sus prompts en cada arranque.
+  </p>
+  <p>
+    Una etiqueta apunta a una versión. Tu código obtiene el prompt por etiqueta,
+    normalmente <code>production</code>. Para publicar un prompt, mueve la etiqueta a la
+    versión nueva. Para volver atrás, muévela a la anterior. <code>latest</code> está
+    reservada y siempre es la versión más reciente.
+  </p>
+
+  <PromptLabels class="not-prose my-8" />
+
+  <Command
+    class="not-prose my-6"
+    title="guardar una versión y publicarla"
+    command={`curl -X POST localhost:4317/v1/api/prompts \\
+  -H 'content-type: application/json' \\
+  -d '{"name": "support/reply", "messages": [{"role": "system", "content": "Answer {{customer}} briefly."}]}'
+curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
+  -H 'content-type: application/json' -d '{"version": 1}'`}
+  />
+
+  <h2>Compartir texto entre prompts</h2>
+  <p>
+    Un prompt de texto puede formar parte de otros. Escribe
+    <code>{'{{> tone@production}}'}</code> donde va su texto, en una plantilla o en un
+    mensaje. Cuando alguien lee el prompt, el daemon inserta el texto de
+    <code>tone</code> al que apunta la etiqueta. Sin etiqueta, es la versión más
+    reciente.
+  </p>
+  <p>
+    Mueve <code>production</code> en <code>tone</code> y cambia cada prompt que lo
+    nombra, sin una versión nueva de ninguno. La respuesta indica en <code>parts</code>
+    las versiones usadas, así que puedes llegar desde una traza hasta el texto exacto.
+  </p>
+  <p>
+    Una parte puede nombrar otras partes, hasta cinco niveles. Al guardarlo se rechaza
+    un prompt que nombra una parte que no existe, un prompt de chat, o a sí mismo a
+    través de otros. Si una parte se rompe después, por ejemplo porque se quitó su
+    etiqueta, leer el prompt responde 409 con el motivo, y un SDK que ya lo había
+    obtenido sigue con su copia.
+  </p>
+
+  <h2>Obtener y rellenar</h2>
+  <p>
+    Cada SDK obtiene un prompt por nombre y etiqueta y lo rellena con tus variables
+    dentro del proceso; el daemon nunca lo hace. Sin etiqueta ni versión, el SDK pide
+    <code>production</code>, y usa la última versión cuando ninguna lleva esa etiqueta.
+    Una variable que el prompt nombra y tú no pasaste es un error que dice cuál es.
+  </p>
+  <p>
+    Los prompts obtenidos se guardan en caché 60 segundos por defecto. Después el SDK
+    los vuelve a pedir, y si el daemon no responde sigue usando su copia. Pasa una
+    plantilla de reserva para el primer arranque, antes de haber obtenido nada.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
+    region="prompt"
+    title="obtener, rellenar, enlazar"
+  />
+
+  <h2>Probar una versión</h2>
+  <p>
+    Abre un prompt en la pantalla Prompts y ejecuta una versión, con valores que
+    escribas o con los primeros casos de un conjunto de datos. Elige una segunda versión
+    para ver las dos respuestas juntas, con los tokens, el coste y el tiempo de cada
+    una. No necesitas ni worker ni código.
+  </p>
+  <p>
+    Las llamadas van al modelo que un administrador definió para el proyecto, en
+    <strong>Judge model</strong> de la pantalla Evaluations. Un <code>model</code> en
+    los ajustes del prompt se pide a la misma dirección. Si ejecutas el daemon sin
+    cuentas, también sirve el modelo <code>judge</code> de su archivo de configuración.
+  </p>
+  <p>
+    Cada llamada se registra como una ejecución con la etiqueta <code>playground</code>
+    y enlazada a la versión, así que excluye esa etiqueta en un gráfico que solo deba
+    mostrar tus agentes. El endpoint es <code>POST
+    /v1/api/prompts/{'{name}'}/run</code>.
+  </p>
+
+  <h2>Enlazar un paso con su prompt</h2>
+  <p>
+    Enlaza el span del modelo con el prompt que usó, y el span lleva
+    <code>mcpd.prompt.name</code> y <code>mcpd.prompt.version</code>. <code>GET
+    /v1/api/spans?prompt=support/reply&amp;prompt_version=2</code> lista cada paso que
+    usó la versión 2, así que puedes relacionar una regresión con el cambio de prompt
+    que la causó.
+  </p>
+
+  <h2>En la aplicación</h2>
+  <p>
+    La pantalla Prompts lista cada prompt en su última versión. Abre uno para leer cada
+    versión, qué cambió desde la anterior, sus etiquetas y los pasos que la usaron, para
+    mover una etiqueta y para guardar una versión nueva.
+  </p>
+
+  <h2>Endpoints</h2>
+  <ul>
+    <li><code>GET /v1/api/prompts</code>: cada prompt en su última versión.</li>
+    <li><code>POST /v1/api/prompts</code>: guardar una versión.</li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}</code>: una versión, por <code>label</code> o
+      <code>version</code>.
+    </li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}/versions</code>: cada versión, la más
+      reciente primero.
+    </li>
+    <li>
+      <code>PUT</code> y <code>DELETE
+      /v1/api/prompts/{'{name}'}/labels/{'{label}'}</code>: mover o quitar una etiqueta.
+    </li>
+  </ul>
+</Doc>
