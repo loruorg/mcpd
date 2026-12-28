@@ -676,6 +676,42 @@ class ReviewStatus(str, Enum):
     DISMISSED = "dismissed"
     """A person looked at it and it needed nothing."""
 
+class DatasetItemChangeKind(str, Enum):
+    """What happened to a dataset case."""
+
+    CREATED = "created"
+    """The case was added."""
+    UPDATED = "updated"
+    """The case was replaced or edited."""
+    DELETED = "deleted"
+    """The case was deleted from the dataset. Its history stays."""
+
+class ImportFormat(str, Enum):
+    """How an imported file is written."""
+
+    CSV = "csv"
+    """Comma-separated values with a header row. A quoted value may hold commas, quotes and line breaks."""
+    JSONL = "jsonl"
+    """One JSON object per line."""
+
+class VerdictStatus(str, Enum):
+    """What an experiment's pass marks say."""
+
+    PASSED = "passed"
+    """Every gate and every threshold holds."""
+    FAILED = "failed"
+    """At least one gate or threshold does not hold."""
+    SCORED = "scored"
+    """The experiment has scores and no pass marks, so nothing decides whether it is good enough."""
+
+class PassMarkKind(str, Enum):
+    """Which kind of pass mark a result is for."""
+
+    GATE = "gate"
+    """Every score must be perfect."""
+    THRESHOLD = "threshold"
+    """The mean must be inside the limits."""
+
 @dataclass(**_SLOTS)
 class InputTokenDetails:
     """Input tokens broken down by how the provider billed them. Every field is optional; absent means the provider did not report it, which is different from zero.
@@ -3109,6 +3145,240 @@ class CreateDatasetVersionRequest:
     """What changed since the version before."""
 
 @dataclass(**_SLOTS)
+class DatasetTurn:
+    """One turn of a multi-turn case: what the user says, and what the answer to it should be.
+    """
+
+    input: Any
+    """What to send on this turn."""
+    expected: Any | None = None
+    """The reference answer to this turn, when there is one."""
+    scorers: list[str] | None = None
+    """Scorers to run on this turn's answer, as well as the experiment's and the case's own."""
+
+@dataclass(**_SLOTS)
+class ToolMock:
+    """A recorded answer for one tool, so a case runs with no real side effect. An SDK's experiment runner answers from these and refuses a tool the case does not declare.
+    """
+
+    tool: str
+    """The tool's name."""
+    input: Any | None = None
+    """Answer only a call with exactly these arguments. Absent answers any call to the tool. A mock with arguments that match is chosen before one without."""
+    output: Any | None = None
+    """What the tool returns."""
+    error: str | None = None
+    """Fail the call with this message instead of returning `output`."""
+
+@dataclass(**_SLOTS)
+class ScoreThreshold:
+    """The limits a scorer's mean has to stay inside. Name at least one of them.
+    """
+
+    scorer_id: str
+    """The scorer."""
+    min: float | None = None
+    """The lowest mean that passes."""
+    max: float | None = None
+    """The highest mean that passes. Use it for a scorer where lower is better, such as `toxicity`."""
+
+@dataclass(**_SLOTS)
+class PassMarks:
+    """What an experiment has to reach to be good enough, decided from its own scores with no baseline.
+    """
+
+    gates: list[str] = field(default_factory=list)
+    """Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower is better. A run the scorer should have marked and did not also fails the gate."""
+    thresholds: list[ScoreThreshold] = field(default_factory=list)
+    """Scorers whose mean must stay inside limits."""
+
+@dataclass(**_SLOTS)
+class PassMarkResult:
+    """How one pass mark came out.
+    """
+
+    scorer_id: str
+    """The scorer."""
+    kind: PassMarkKind
+    """A gate or a threshold."""
+    passed: bool
+    """Whether it holds."""
+    n: int
+    """How many scores it produced."""
+    missing: int
+    """How many runs it should have marked and did not."""
+    reason: str
+    """What decided it, in a sentence."""
+    min: float | None = None
+    """The lowest mean that passes, for a threshold that has one."""
+    max: float | None = None
+    """The highest mean that passes, for a threshold that has one."""
+    mean: float | None = None
+    """The scorer's mean over the experiment. Absent when it produced no score."""
+
+@dataclass(**_SLOTS)
+class ExperimentVerdict:
+    """Whether an experiment reached its pass marks.
+    """
+
+    status: VerdictStatus
+    """`passed`, `failed` or `scored`."""
+    decided_at: datetime
+    """When it was decided."""
+    marks: list[PassMarkResult] = field(default_factory=list)
+    """One row per pass mark, gates first."""
+
+@dataclass(**_SLOTS)
+class ExperimentWorkflow:
+    """The workflow definition an experiment runs its cases through.
+    """
+
+    definition_id: str
+    """Which definition."""
+    version: int
+    """Which version of it. Every case runs on this one."""
+    concurrency: int
+    """How many cases run at once."""
+
+@dataclass(**_SLOTS)
+class UpdateDatasetRequest:
+    """A change to a dataset. Absent fields keep their value.
+    """
+
+    name: str | None = None
+    """The new name."""
+    description: str | None = None
+    """The new description. An empty string removes it."""
+    input_schema: Any | None = None
+    """A JSON Schema every case's input must satisfy. An empty object removes it. Cases already stored are checked, and the change is refused when one does not satisfy it."""
+    expected_schema: Any | None = None
+    """The same for the expected answer. A case with no expected answer is not checked."""
+
+@dataclass(**_SLOTS)
+class UpdateDatasetItemRequest:
+    """A change to one case. Absent fields keep their value, and `null` removes one.
+    """
+
+    input: Any | None = None
+    """The new input."""
+    expected: Any | None = None
+    """The new expected answer."""
+    metadata: Any | None = None
+    """The new metadata, replacing all of the old."""
+    turns: list[DatasetTurn] | None = None
+    """The new turns."""
+    tool_mocks: list[ToolMock] | None = None
+    """The new tool mocks."""
+    scorers: list[str] | None = None
+    """The new scorers for this case."""
+
+@dataclass(**_SLOTS)
+class DatasetItemChange:
+    """One change to a dataset case, with the case as it stood after it.
+    """
+
+    change_id: str
+    """Unique id."""
+    dataset_id: str
+    """Which dataset."""
+    item_id: str
+    """Which case."""
+    change: DatasetItemChangeKind
+    """What happened."""
+    item: DatasetItem
+    """The case after the change. For a deletion, the case as it was."""
+    changed_at: datetime
+    """When."""
+    changed_by: str | None = None
+    """Which key or account made it."""
+
+@dataclass(**_SLOTS)
+class ImportMapping:
+    """Which columns of an imported file fill which part of a case. A name is a CSV column, or a top-level key of a JSON line.
+    """
+
+    input: list[str] = field(default_factory=list)
+    """The columns that make the input. One column is the input itself. Several become an object keyed by column. Empty means the column called `input`."""
+    expected: list[str] = field(default_factory=list)
+    """The same for the expected answer. Empty means the column called `expected`, when there is one."""
+    metadata: list[str] = field(default_factory=list)
+    """Columns to keep as metadata, keyed by column. Empty keeps every column nothing else uses."""
+    item_id: str | None = None
+    """The column that holds each case's id. A row with the id of a stored case replaces it. Absent means the column called `item_id`, when there is one."""
+
+@dataclass(**_SLOTS)
+class ImportDatasetRequest:
+    """A file to import into a dataset.
+    """
+
+    format: ImportFormat
+    """How the file is written."""
+    content: str
+    """The file's text."""
+    dry_run: bool = False
+    """Store nothing. The answer shows the cases the file would add and every row that cannot be imported."""
+    mapping: ImportMapping | None = None
+    """Which columns fill which part of a case."""
+
+@dataclass(**_SLOTS)
+class ImportError:
+    """One row of an imported file that cannot be stored.
+    """
+
+    line: int
+    """The line the row starts on, from 1."""
+    message: str
+    """What is wrong with it."""
+
+@dataclass(**_SLOTS)
+class ImportDatasetResult:
+    """What an import did, or would do for a dry run.
+    """
+
+    rows: int
+    """How many rows the file holds."""
+    imported: int
+    """How many cases were stored. Zero for a dry run."""
+    columns: list[str] = field(default_factory=list)
+    """The file's columns, in the order they first appear."""
+    sample: list[DatasetItem] = field(default_factory=list)
+    """The first five cases the file makes."""
+    errors: list[ImportError] = field(default_factory=list)
+    """Rows that cannot be stored, up to 100. A file with one stores nothing."""
+
+@dataclass(**_SLOTS)
+class DatasetItemDiff:
+    """One case that differs between two versions of a dataset.
+    """
+
+    item_id: str
+    """Which case."""
+    before: DatasetItem
+    """The case in the older version."""
+    after: DatasetItem
+    """The case in the newer one."""
+
+@dataclass(**_SLOTS)
+class DatasetDiff:
+    """What changed between two versions of a dataset.
+    """
+
+    dataset_id: str
+    """The dataset."""
+    from_: int
+    """The version compared from."""
+    unchanged: int
+    """How many cases are the same on both sides."""
+    added: list[DatasetItem] = field(default_factory=list)
+    """Cases only the newer side has."""
+    removed: list[DatasetItem] = field(default_factory=list)
+    """Cases only the older side has."""
+    changed: list[DatasetItemDiff] = field(default_factory=list)
+    """Cases both sides have, with different content."""
+    to: int | None = None
+    """The version compared to. Absent means the cases as they are now."""
+
+@dataclass(**_SLOTS)
 class Span:
     """One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.
 
@@ -3415,6 +3685,10 @@ class Dataset:
     """Which project owns it."""
     description: str | None = None
     """What this dataset is for."""
+    input_schema: Any | None = None
+    """A JSON Schema every case's input must satisfy. A case that does not is refused when it is written."""
+    expected_schema: Any | None = None
+    """A JSON Schema every expected answer must satisfy. A case with no expected answer is not checked."""
 
     TABLE = "datasets"
 
@@ -3433,6 +3707,12 @@ class DatasetItem:
     """What to feed the system under test."""
     expected: Any | None = None
     """The reference answer, when there is one. Absent for open-ended cases judged by a scorer."""
+    turns: list[DatasetTurn] | None = None
+    """For a multi-turn case, what the user says on each turn, in order. An experiment runner sends the turns one after another on one thread id. `input` is then not sent."""
+    tool_mocks: list[ToolMock] | None = None
+    """Recorded tool answers for this case. When present, even empty, a runner answers tools from them and refuses any other tool."""
+    scorers: list[str] | None = None
+    """Scorers to run on this case as well as the experiment's."""
     metadata: Any | None = None
     """Anything else, such as a difficulty label or a source citation."""
     source_trace_id: str | None = None
@@ -3459,12 +3739,24 @@ class Experiment:
     """Cases attempted."""
     correlation: Correlation
     """Which project owns it."""
+    dataset_version: int | None = None
+    """The frozen dataset version it ran against. Name one to run it. When a dataset is named with no version, the daemon freezes the cases as they are and records that version. Absent when the dataset had no case, or more cases than one version holds."""
     started_at: datetime | None = None
     """When it began."""
     finished_at: datetime | None = None
     """When it ended."""
+    scorers: list[str] | None = None
+    """The scorers it runs on every case."""
+    config: ScorerConfig | None = None
+    """The settings those scorers run with."""
+    pass_marks: PassMarks | None = None
+    """What it has to reach. When present, scoring the experiment also decides its verdict."""
+    verdict: ExperimentVerdict | None = None
+    """Whether it reached its pass marks. Written by the daemon, and ignored in a request."""
+    workflow: ExperimentWorkflow | None = None
+    """The workflow definition that answered the cases, for an experiment the daemon ran. Written by the daemon."""
     summary: Any | None = None
-    """Aggregate score per scorer, with mean, standard deviation and count."""
+    """The mean of each scorer, keyed by scorer id."""
     baseline_id: str | None = None
     """The experiment this one is compared against."""
     cost: Cost | None = None

@@ -40,7 +40,7 @@ obligations of both licences do not extend to mcpd's release artefacts.
 That is the project's reading, recorded here so the question has an answer
 on file; it is not legal advice.
 
-## Rust crates (349 crates, 28 licence expressions)
+## Rust crates (351 crates, 28 licence expressions)
 
 Reachable from a workspace member through a normal or build dependency,
 with every Cargo feature on, on every target. A crate that is only used on
@@ -462,10 +462,12 @@ one platform is still listed.
 - zerovec 0.11.9 (https://github.com/unicode-org/icu4x)
 - zerovec-derive 0.11.7 (https://github.com/unicode-org/icu4x)
 
-### Unlicense OR MIT (3)
+### Unlicense OR MIT (5)
 
 - aho-corasick 1.1.5 (https://github.com/BurntSushi/aho-corasick)
 - byteorder 1.5.1 (https://github.com/BurntSushi/byteorder)
+- csv 1.4.0 (https://github.com/BurntSushi/rust-csv)
+- csv-core 0.1.13 (https://github.com/BurntSushi/rust-csv)
 - memchr 2.8.4 (https://github.com/BurntSushi/memchr)
 
 ### Zlib (2)

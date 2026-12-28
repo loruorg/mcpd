@@ -40,6 +40,56 @@ A dataset is a named set of cases to run a version of an agent against. Leave `d
 
 ---
 
+## Change a dataset
+
+<div class="endpoint"><span class="method method--patch">PATCH</span><code>/v1/api/datasets/{dataset_id}</code></div>
+
+Renames a dataset, or sets the JSON Schemas its cases must satisfy. A schema is checked against the cases already stored, and refused when one of them does not satisfy it.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `dataset_id` | `string` | Which dataset. |
+
+**Request body:** `UpdateDatasetRequest`
+
+**Response:** `Dataset`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No dataset with that id. |
+
+**Authentication:** an API key with `write` scope.
+
+---
+
+## Delete a dataset
+
+<div class="endpoint"><span class="method method--delete">DELETE</span><code>/v1/api/datasets/{dataset_id}</code></div>
+
+Deletes the dataset, its cases, their history and every frozen version. Experiments that ran against it keep their runs and scores, and no longer show an expected answer. Recorded in the audit log.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `dataset_id` | `string` | Which dataset. |
+
+**Response:** `DeleteResult`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No dataset with that id. |
+
+**Authentication:** an API key with `write` scope.
+
+---
+
 ## List the cases in a dataset
 
 <div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/datasets/{dataset_id}/items</code></div>
@@ -80,6 +130,121 @@ Adds cases written by hand or exported from somewhere else. Leave each `item_id`
 **Request body:** `DatasetItem`
 
 **Response:** `ItemsAdded`
+
+**Authentication:** an API key with `write` scope.
+
+---
+
+## Change one case
+
+<div class="endpoint"><span class="method method--patch">PATCH</span><code>/v1/api/datasets/{dataset_id}/items/{item_id}</code></div>
+
+Changes the fields the body names and keeps the rest. A field set to `null` is removed. The change is added to the case's history.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `dataset_id` | `string` | Which dataset. |
+| `item_id` | `string` | Which case. |
+
+**Request body:** `UpdateDatasetItemRequest`
+
+**Response:** `DatasetItem`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No such dataset, or no such case in it. |
+
+**Authentication:** an API key with `write` scope.
+
+---
+
+## Delete one case
+
+<div class="endpoint"><span class="method method--delete">DELETE</span><code>/v1/api/datasets/{dataset_id}/items/{item_id}</code></div>
+
+Deletes the case from the dataset. Its history and the frozen versions that hold it stay, so an experiment that ran against it still reads the same. With `purge` the history goes too and the case is emptied in every frozen version. Recorded in the audit log.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `dataset_id` | `string` | Which dataset. |
+| `item_id` | `string` | Which case. |
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `purge` | `bool` | · | Also delete the case's history and empty it in every frozen version. |
+
+**Response:** `DeleteResult`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No such dataset, or no such case in it. |
+
+**Authentication:** an API key with `write` scope.
+
+---
+
+## Read a case's history
+
+<div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/datasets/{dataset_id}/items/{item_id}/history</code></div>
+
+Every change to one case, newest first, with the case as it stood after each. Recorded in the audit log.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `dataset_id` | `string` | Which dataset. |
+| `item_id` | `string` | Which case. |
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `limit` | `u32` | · | How many, 1 to 500. Default 100. |
+
+**Response:** `DatasetItemChange`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No dataset with that id. |
+
+**Authentication:** an API key with `read` scope.
+
+---
+
+## Import a CSV or JSONL file
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/datasets/{dataset_id}/import</code></div>
+
+Turns each row of a file into a case. A value that is a JSON object or array is read as one; any other CSV value stays text. A file with a row that cannot be stored stores nothing and lists the rows in `errors`. Send `dry_run` first to see what a mapping makes. At most 5,000 rows.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `dataset_id` | `string` | Which dataset. |
+
+**Request body:** `ImportDatasetRequest`
+
+**Response:** `ImportDatasetResult`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No dataset with that id. |
 
 **Authentication:** an API key with `write` scope.
 
@@ -156,6 +321,37 @@ Every frozen version of the dataset, newest first.
 | Status | Body | When |
 | --- | --- | --- |
 | `404` | · | No dataset with that id. |
+
+**Authentication:** an API key with `read` scope.
+
+---
+
+## Compare two versions
+
+<div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/datasets/{dataset_id}/versions/diff</code></div>
+
+The cases added, removed and changed between two frozen versions, or between one version and the cases as they are now. Recorded in the audit log.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `dataset_id` | `string` | Which dataset. |
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `from` | `u32` | **required** | The version to compare from. |
+| `to` | `u32` | · | The version to compare to. Absent compares with the cases as they are now. |
+
+**Response:** `DatasetDiff`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No such dataset or version. |
 
 **Authentication:** an API key with `read` scope.
 

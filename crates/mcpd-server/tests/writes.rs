@@ -257,6 +257,8 @@ async fn seeded_with_state(config: ServerConfig) -> (Router, Arc<AppState>, Arc<
             name: "captured regressions".to_owned(),
             description: None,
             item_count: 0,
+            input_schema: None,
+            expected_schema: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
             correlation: correlation_for("default"),
         })
@@ -1970,6 +1972,8 @@ async fn a_dataset_id_cannot_be_taken_over_by_recreating_it_in_another_project()
             name: "team b cases".to_owned(),
             description: None,
             item_count: 0,
+            input_schema: None,
+            expected_schema: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
             correlation: correlation_for("team-b"),
         })
@@ -1995,6 +1999,8 @@ async fn an_experiment_cannot_point_at_another_teams_dataset() {
             name: "team b cases".to_owned(),
             description: None,
             item_count: 0,
+            input_schema: None,
+            expected_schema: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
             correlation: correlation_for("team-b"),
         })

@@ -1289,6 +1289,21 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
             [t],
         )
         .unwrap();
+        // The three tables version 9 adds columns to, as every version before
+        // it wrote them, with a row each.
+        conn.execute_batch(
+            "DROP TABLE datasets; DROP TABLE dataset_items; DROP TABLE experiments;
+             DROP TABLE dataset_item_changes;",
+        )
+        .unwrap();
+        conn.execute_batch(include_str!("fixtures/sqlite-schema-v4.sql")).unwrap();
+        conn.execute_batch(
+            r#"INSERT INTO datasets VALUES ('d', 'old set', NULL, 1, 7, 'default', NULL);
+               INSERT INTO dataset_items VALUES ('i', 'd', '"q"', '"a"', NULL, NULL);
+               INSERT INTO experiments VALUES ('e', 'old run', 'd', 'succeeded', 1, 2, 1,
+                   NULL, NULL, NULL, NULL, NULL, 'default', NULL);"#,
+        )
+        .unwrap();
         conn.execute("DELETE FROM schema_version", []).unwrap();
         conn.execute("INSERT INTO schema_version (version, applied_at) VALUES (4, 0)", []).unwrap();
         let key: i64 = conn
@@ -1310,7 +1325,20 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
     );
     assert_ne!(upstream.trace.name, "merged", "the merged row must not survive the rebuild");
 
-    // A second start finds version 5 recorded and changes nothing.
+    // Version 9 keeps the old datasets, cases and experiments, and what it adds
+    // can be written to them.
+    let mut set = s.list_datasets("default").await.unwrap().remove(0);
+    assert_eq!((set.name.as_str(), set.item_count, set.input_schema.take()), ("old set", 1, None));
+    let mut case = s.list_dataset_items("d", 10).await.unwrap().remove(0);
+    assert_eq!((&case.input, &case.turns), (&serde_json::json!("q"), &None));
+    case.scorers = Some(vec!["answered".into()]);
+    s.add_dataset_items("d", &[case.clone()], None).await.unwrap();
+    assert_eq!(s.list_dataset_items("d", 10).await.unwrap(), [case.clone()]);
+    assert_eq!(s.list_dataset_item_changes("d", "i", 10).await.unwrap().len(), 1);
+    let run = s.list_experiments("default").await.unwrap().remove(0);
+    assert_eq!((run.name.as_str(), run.dataset_version, run.verdict), ("old run", None, None));
+
+    // A second start finds the current version recorded and changes nothing.
     s.migrate().await.expect("a second start must be a no-op");
     let again = s.get_trace("downstream", t, &Include::default()).await.unwrap();
     assert_eq!(again.trace.span_count, 1);

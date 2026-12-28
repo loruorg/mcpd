@@ -328,6 +328,16 @@ const TITLES: Record<string, Row> = {
     tr: 'İstemler',
     pt: 'Prompts',
   },
+  '/docs/datasets': {
+    fr: 'Jeux de données',
+    es: 'Conjuntos de datos',
+    zh: '数据集',
+    ja: 'データセット',
+    ko: '데이터셋',
+    it: 'Dataset',
+    tr: 'Veri kümeleri',
+    pt: 'Conjuntos de dados',
+  },
   '/docs/testing': {
     fr: 'Tests de régression',
     es: 'Pruebas de regresión',

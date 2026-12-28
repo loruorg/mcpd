@@ -22,6 +22,7 @@ pub mod accounts;
 pub mod aspects;
 pub mod auth;
 pub mod curation;
+pub mod datasets;
 pub mod definitions;
 pub mod derive;
 pub mod error;
@@ -201,19 +202,29 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         )
         .route("/v1/api/evaluation-rules", get(definitions::list_evaluation_rules))
         .route("/v1/api/evaluation-rules", post(definitions::create_evaluation_rule))
-        .route("/v1/api/experiments/compare", get(query::compare_experiments))
-        .route("/v1/api/datasets", get(query::list_datasets))
-        .route("/v1/api/datasets", post(query::create_dataset))
-        .route("/v1/api/datasets/{id}/items", get(query::list_dataset_items))
-        .route("/v1/api/datasets/{id}/items", post(query::add_dataset_items))
-        .route("/v1/api/datasets/{id}/capture", post(query::capture_into_dataset))
-        .route("/v1/api/datasets/{id}/versions", post(curation::create_dataset_version))
-        .route("/v1/api/datasets/{id}/versions", get(curation::list_dataset_versions))
+        .route("/v1/api/experiments/compare", get(experiments::compare_experiments))
+        .route("/v1/api/datasets", get(datasets::list_datasets))
+        .route("/v1/api/datasets", post(datasets::create_dataset))
+        .route("/v1/api/datasets/{id}", patch(datasets::update_dataset))
+        .route("/v1/api/datasets/{id}", delete(datasets::delete_dataset))
+        .route("/v1/api/datasets/{id}/items", get(datasets::list_dataset_items))
+        .route("/v1/api/datasets/{id}/items", post(datasets::add_dataset_items))
+        .route("/v1/api/datasets/{id}/items/{item}", patch(datasets::update_dataset_item))
+        .route("/v1/api/datasets/{id}/items/{item}", delete(datasets::delete_dataset_item))
+        .route(
+            "/v1/api/datasets/{id}/items/{item}/history",
+            get(datasets::list_dataset_item_changes),
+        )
+        .route("/v1/api/datasets/{id}/import", post(datasets::import_dataset_items))
+        .route("/v1/api/datasets/{id}/capture", post(datasets::capture_into_dataset))
+        .route("/v1/api/datasets/{id}/versions", post(datasets::create_dataset_version))
+        .route("/v1/api/datasets/{id}/versions", get(datasets::list_dataset_versions))
+        .route("/v1/api/datasets/{id}/versions/diff", get(datasets::diff_dataset_versions))
         .route("/v1/api/review-queue", get(curation::list_review_items))
         .route("/v1/api/review-queue", post(curation::create_review_item))
         .route("/v1/api/review-queue/{id}", patch(curation::update_review_item))
-        .route("/v1/api/experiments", get(query::list_experiments))
-        .route("/v1/api/experiments", post(query::create_experiment))
+        .route("/v1/api/experiments", get(experiments::list_experiments))
+        .route("/v1/api/experiments", post(experiments::create_experiment))
         .route("/v1/api/experiments/{id}/score", post(experiments::score_experiment))
         .route("/v1/api/experiments/{id}/results", get(experiments::get_experiment_results))
         .route("/v1/api/prompts", get(prompts::list_prompts))

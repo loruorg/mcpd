@@ -2714,6 +2714,176 @@ impl std::fmt::Display for ReviewStatus {
     }
 }
 
+/// What happened to a dataset case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatasetItemChangeKind {
+    /// The case was added.
+    Created,
+    /// The case was replaced or edited.
+    Updated,
+    /// The case was deleted from the dataset. Its history stays.
+    Deleted,
+}
+
+impl DatasetItemChangeKind {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Created => "created",
+            Self::Updated => "updated",
+            Self::Deleted => "deleted",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Created, Self::Updated, Self::Deleted];
+}
+
+impl std::str::FromStr for DatasetItemChangeKind {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "created" => Ok(Self::Created),
+            "updated" => Ok(Self::Updated),
+            "deleted" => Ok(Self::Deleted),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for DatasetItemChangeKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// How an imported file is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportFormat {
+    /// Comma-separated values with a header row. A quoted value may hold commas, quotes and
+    /// line breaks.
+    Csv,
+    /// One JSON object per line.
+    Jsonl,
+}
+
+impl ImportFormat {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Csv => "csv",
+            Self::Jsonl => "jsonl",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Csv, Self::Jsonl];
+}
+
+impl std::str::FromStr for ImportFormat {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "csv" => Ok(Self::Csv),
+            "jsonl" => Ok(Self::Jsonl),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ImportFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What an experiment's pass marks say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerdictStatus {
+    /// Every gate and every threshold holds.
+    Passed,
+    /// At least one gate or threshold does not hold.
+    Failed,
+    /// The experiment has scores and no pass marks, so nothing decides whether it is good
+    /// enough.
+    Scored,
+}
+
+impl VerdictStatus {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+            Self::Scored => "scored",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Passed, Self::Failed, Self::Scored];
+}
+
+impl std::str::FromStr for VerdictStatus {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "passed" => Ok(Self::Passed),
+            "failed" => Ok(Self::Failed),
+            "scored" => Ok(Self::Scored),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for VerdictStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Which kind of pass mark a result is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PassMarkKind {
+    /// Every score must be perfect.
+    Gate,
+    /// The mean must be inside the limits.
+    Threshold,
+}
+
+impl PassMarkKind {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Gate => "gate",
+            Self::Threshold => "threshold",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Gate, Self::Threshold];
+}
+
+impl std::str::FromStr for PassMarkKind {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "gate" => Ok(Self::Gate),
+            "threshold" => Ok(Self::Threshold),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for PassMarkKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Input tokens broken down by how the provider billed them. Every field is optional;
 /// absent means the provider did not report it, which is different from zero.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -6048,6 +6218,313 @@ impl Default for CreateDatasetVersionRequest {
     }
 }
 
+/// One turn of a multi-turn case: what the user says, and what the answer to it should
+/// be.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DatasetTurn {
+    /// What to send on this turn.
+    pub input: serde_json::Value,
+    /// The reference answer to this turn, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<serde_json::Value>,
+    /// Scorers to run on this turn's answer, as well as the experiment's and the case's
+    /// own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scorers: Option<Vec<String>>,
+}
+
+/// A recorded answer for one tool, so a case runs with no real side effect. An SDK's
+/// experiment runner answers from these and refuses a tool the case does not declare.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolMock {
+    /// The tool's name.
+    pub tool: String,
+    /// Answer only a call with exactly these arguments. Absent answers any call to the
+    /// tool. A mock with arguments that match is chosen before one without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<serde_json::Value>,
+    /// What the tool returns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<serde_json::Value>,
+    /// Fail the call with this message instead of returning `output`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The limits a scorer's mean has to stay inside. Name at least one of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScoreThreshold {
+    /// The scorer.
+    pub scorer_id: String,
+    /// The lowest mean that passes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// The highest mean that passes. Use it for a scorer where lower is better, such as
+    /// `toxicity`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+}
+
+/// What an experiment has to reach to be good enough, decided from its own scores with
+/// no baseline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PassMarks {
+    /// Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower is
+    /// better. A run the scorer should have marked and did not also fails the gate.
+    #[serde(default)]
+    pub gates: Vec<String>,
+    /// Scorers whose mean must stay inside limits.
+    #[serde(default)]
+    pub thresholds: Vec<ScoreThreshold>,
+}
+
+impl Default for PassMarks {
+    fn default() -> Self {
+        Self { gates: Vec::new(), thresholds: Vec::new() }
+    }
+}
+
+/// How one pass mark came out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PassMarkResult {
+    /// The scorer.
+    pub scorer_id: String,
+    /// A gate or a threshold.
+    pub kind: PassMarkKind,
+    /// Whether it holds.
+    pub passed: bool,
+    /// The lowest mean that passes, for a threshold that has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// The highest mean that passes, for a threshold that has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// The scorer's mean over the experiment. Absent when it produced no score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean: Option<f64>,
+    /// How many scores it produced.
+    pub n: u64,
+    /// How many runs it should have marked and did not.
+    pub missing: u32,
+    /// What decided it, in a sentence.
+    pub reason: String,
+}
+
+/// Whether an experiment reached its pass marks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentVerdict {
+    /// `passed`, `failed` or `scored`.
+    pub status: VerdictStatus,
+    /// One row per pass mark, gates first.
+    #[serde(default)]
+    pub marks: Vec<PassMarkResult>,
+    /// When it was decided.
+    #[serde(with = "time::serde::rfc3339")]
+    pub decided_at: time::OffsetDateTime,
+}
+
+/// The workflow definition an experiment runs its cases through.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentWorkflow {
+    /// Which definition.
+    pub definition_id: String,
+    /// Which version of it. Every case runs on this one.
+    pub version: u32,
+    /// How many cases run at once.
+    pub concurrency: u32,
+}
+
+/// A change to a dataset. Absent fields keep their value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateDatasetRequest {
+    /// The new name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The new description. An empty string removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// A JSON Schema every case's input must satisfy. An empty object removes it. Cases
+    /// already stored are checked, and the change is refused when one does not satisfy it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_schema: Option<serde_json::Value>,
+    /// The same for the expected answer. A case with no expected answer is not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_schema: Option<serde_json::Value>,
+}
+
+impl Default for UpdateDatasetRequest {
+    fn default() -> Self {
+        Self { name: None, description: None, input_schema: None, expected_schema: None }
+    }
+}
+
+/// A change to one case. Absent fields keep their value, and `null` removes one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateDatasetItemRequest {
+    /// The new input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<serde_json::Value>,
+    /// The new expected answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<serde_json::Value>,
+    /// The new metadata, replacing all of the old.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
+    /// The new turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<Vec<DatasetTurn>>,
+    /// The new tool mocks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_mocks: Option<Vec<ToolMock>>,
+    /// The new scorers for this case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scorers: Option<Vec<String>>,
+}
+
+impl Default for UpdateDatasetItemRequest {
+    fn default() -> Self {
+        Self {
+            input: None,
+            expected: None,
+            metadata: None,
+            turns: None,
+            tool_mocks: None,
+            scorers: None,
+        }
+    }
+}
+
+/// One change to a dataset case, with the case as it stood after it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DatasetItemChange {
+    /// Unique id.
+    pub change_id: String,
+    /// Which dataset.
+    pub dataset_id: String,
+    /// Which case.
+    pub item_id: String,
+    /// What happened.
+    pub change: DatasetItemChangeKind,
+    /// The case after the change. For a deletion, the case as it was.
+    pub item: DatasetItem,
+    /// Which key or account made it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_by: Option<String>,
+    /// When.
+    #[serde(with = "time::serde::rfc3339")]
+    pub changed_at: time::OffsetDateTime,
+}
+
+/// Which columns of an imported file fill which part of a case. A name is a CSV column,
+/// or a top-level key of a JSON line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportMapping {
+    /// The columns that make the input. One column is the input itself. Several become an
+    /// object keyed by column. Empty means the column called `input`.
+    #[serde(default)]
+    pub input: Vec<String>,
+    /// The same for the expected answer. Empty means the column called `expected`, when
+    /// there is one.
+    #[serde(default)]
+    pub expected: Vec<String>,
+    /// Columns to keep as metadata, keyed by column. Empty keeps every column nothing else
+    /// uses.
+    #[serde(default)]
+    pub metadata: Vec<String>,
+    /// The column that holds each case's id. A row with the id of a stored case replaces
+    /// it. Absent means the column called `item_id`, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+}
+
+impl Default for ImportMapping {
+    fn default() -> Self {
+        Self { input: Vec::new(), expected: Vec::new(), metadata: Vec::new(), item_id: None }
+    }
+}
+
+/// A file to import into a dataset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportDatasetRequest {
+    /// How the file is written.
+    pub format: ImportFormat,
+    /// The file's text.
+    pub content: String,
+    /// Which columns fill which part of a case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapping: Option<ImportMapping>,
+    /// Store nothing. The answer shows the cases the file would add and every row that
+    /// cannot be imported.
+    #[serde(default = "import_dataset_request_default_dry_run")]
+    pub dry_run: bool,
+}
+
+/// Spec-declared default for [`ImportDatasetRequest::dry_run`].
+fn import_dataset_request_default_dry_run() -> bool {
+    false
+}
+
+/// One row of an imported file that cannot be stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportError {
+    /// The line the row starts on, from 1.
+    pub line: u32,
+    /// What is wrong with it.
+    pub message: String,
+}
+
+/// What an import did, or would do for a dry run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportDatasetResult {
+    /// How many rows the file holds.
+    pub rows: u32,
+    /// How many cases were stored. Zero for a dry run.
+    pub imported: u32,
+    /// The file's columns, in the order they first appear.
+    #[serde(default)]
+    pub columns: Vec<String>,
+    /// The first five cases the file makes.
+    #[serde(default)]
+    pub sample: Vec<DatasetItem>,
+    /// Rows that cannot be stored, up to 100. A file with one stores nothing.
+    #[serde(default)]
+    pub errors: Vec<ImportError>,
+}
+
+/// One case that differs between two versions of a dataset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DatasetItemDiff {
+    /// Which case.
+    pub item_id: String,
+    /// The case in the older version.
+    pub before: DatasetItem,
+    /// The case in the newer one.
+    pub after: DatasetItem,
+}
+
+/// What changed between two versions of a dataset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DatasetDiff {
+    /// The dataset.
+    pub dataset_id: String,
+    /// The version compared from.
+    pub from: u32,
+    /// The version compared to. Absent means the cases as they are now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<u32>,
+    /// Cases only the newer side has.
+    #[serde(default)]
+    pub added: Vec<DatasetItem>,
+    /// Cases only the older side has.
+    #[serde(default)]
+    pub removed: Vec<DatasetItem>,
+    /// Cases both sides have, with different content.
+    #[serde(default)]
+    pub changed: Vec<DatasetItemDiff>,
+    /// How many cases are the same on both sides.
+    pub unchanged: u32,
+}
+
 /// One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
 /// all hang off a span or a trace.
 /// Stored in the `spans` table.
@@ -6482,6 +6959,14 @@ pub struct Dataset {
     pub description: Option<String>,
     /// How many items it holds.
     pub item_count: u32,
+    /// A JSON Schema every case's input must satisfy. A case that does not is refused when
+    /// it is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_schema: Option<serde_json::Value>,
+    /// A JSON Schema every expected answer must satisfy. A case with no expected answer is
+    /// not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_schema: Option<serde_json::Value>,
     /// When it was created.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: time::OffsetDateTime,
@@ -6510,6 +6995,17 @@ pub struct DatasetItem {
     /// scorer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<serde_json::Value>,
+    /// For a multi-turn case, what the user says on each turn, in order. An experiment
+    /// runner sends the turns one after another on one thread id. `input` is then not sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<Vec<DatasetTurn>>,
+    /// Recorded tool answers for this case. When present, even empty, a runner answers
+    /// tools from them and refuses any other tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_mocks: Option<Vec<ToolMock>>,
+    /// Scorers to run on this case as well as the experiment's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scorers: Option<Vec<String>>,
     /// Anything else, such as a difficulty label or a source citation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<serde_json::Value>,
@@ -6537,6 +7033,11 @@ pub struct Experiment {
     pub name: String,
     /// What it ran against.
     pub dataset_id: String,
+    /// The frozen dataset version it ran against. Name one to run it. When a dataset is
+    /// named with no version, the daemon freezes the cases as they are and records that
+    /// version. Absent when the dataset had no case, or more cases than one version holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_version: Option<u32>,
     /// Where it got to.
     pub status: ExperimentStatus,
     /// When it began.
@@ -6549,7 +7050,23 @@ pub struct Experiment {
     pub finished_at: Option<time::OffsetDateTime>,
     /// Cases attempted.
     pub item_count: u32,
-    /// Aggregate score per scorer, with mean, standard deviation and count.
+    /// The scorers it runs on every case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scorers: Option<Vec<String>>,
+    /// The settings those scorers run with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ScorerConfig>,
+    /// What it has to reach. When present, scoring the experiment also decides its verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_marks: Option<PassMarks>,
+    /// Whether it reached its pass marks. Written by the daemon, and ignored in a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<ExperimentVerdict>,
+    /// The workflow definition that answered the cases, for an experiment the daemon ran.
+    /// Written by the daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<ExperimentWorkflow>,
+    /// The mean of each scorer, keyed by scorer id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<serde_json::Value>,
     /// The experiment this one is compared against.

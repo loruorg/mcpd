@@ -1,0 +1,145 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import Waterfall from '@/components/Waterfall.astro'
+---
+
+<Doc
+  title="Datasets"
+  description="Build the set of cases an agent has to pass: capture production runs, import a CSV or JSONL file, check cases against a JSON Schema, edit them with their history kept, and freeze versions."
+  lede="The cases an agent has to pass, and everything that has happened to them."
+  og="docs"
+>
+  <h2>What a case holds</h2>
+  <p>
+    A case has an <code>input</code>, which is what your agent is given, and an
+    optional <code>expected</code> answer. Both are text or any JSON.
+    <code>metadata</code> is yours. A case captured from a run also keeps
+    <code>source_trace_id</code>, so you can open the run it came from.
+  </p>
+  <p>
+    Create a dataset on the Datasets screen, or with
+    <code>POST /v1/api/datasets</code>, and add cases one at a time, from a
+    file, or from stored runs.
+  </p>
+
+  <Waterfall class="not-prose my-8" />
+
+  <h2>Importing a file</h2>
+  <p>
+    A CSV with a header row, or a JSONL file with one object per line, becomes
+    one case per row. Columns called <code>input</code>, <code>expected</code>
+    and <code>item_id</code> are used by name, and every other column is kept
+    as metadata. For other names, send a mapping. Several input columns become
+    one object.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="see what a file makes, then import it"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+  -H 'content-type: application/json' \\
+  -d '{"format": "csv", "dry_run": true,
+       "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",
+       "mapping": {"input": ["question"], "expected": ["answer"], "item_id": "id"}}'`}
+  />
+
+  <p>
+    <code>dry_run</code> stores nothing. The answer has the file&rsquo;s
+    columns, the first five cases, and each row that cannot be stored with its
+    line. A file with a bad row stores nothing, so you never have half of one.
+    The Datasets screen shows the same preview before it imports.
+  </p>
+  <ul>
+    <li>
+      A CSV value that is a JSON object or array is read as one. Every other
+      value stays text, so <code>007</code> is not turned into 7.
+    </li>
+    <li>
+      A row with the id of a stored case replaces it. Import the same file
+      again and nothing is duplicated.
+    </li>
+    <li>
+      A JSONL line with the fields of a case, such as the output of
+      <code>GET /v1/api/datasets/{'{id}'}/items</code>, imports back whole.
+    </li>
+    <li>One import reads at most 5,000 rows.</li>
+  </ul>
+
+  <h2>Checking cases against a schema</h2>
+  <p>
+    Give a dataset an <code>input_schema</code>, an
+    <code>expected_schema</code> or both, each a JSON Schema. A case that does
+    not satisfy them is refused when it is written, whichever way it arrives,
+    with the field at fault. A case with no expected answer is not checked
+    against the second. When you change a schema, the stored cases are checked
+    first, and the change is refused if one of them would not pass.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="every input needs a question"
+    command={`curl -X PATCH localhost:4317/v1/api/datasets/regressions \\
+  -H 'content-type: application/json' \\
+  -d '{"input_schema": {"type": "object", "required": ["question"]}}'`}
+  />
+
+  <h2>Editing a case</h2>
+  <p>
+    <code>PATCH /v1/api/datasets/{'{id}'}/items/{'{item_id}'}</code> changes
+    the fields you send and keeps the rest. Send <code>null</code> to remove
+    one. Each change is kept, with who made it, under
+    <code>/items/{'{item_id}'}/history</code>.
+  </p>
+  <p>
+    <code>DELETE</code> on the same path removes the case and keeps its
+    history. Add <code>?purge=true</code> to delete the history as well and to
+    empty the case in every frozen version, for content that must not be kept
+    anywhere.
+  </p>
+
+  <h2>Versions</h2>
+  <p>
+    A version is a copy of the cases at one moment, with a number, and it does
+    not change when the dataset does. Freeze one with
+    <code>POST /v1/api/datasets/{'{id}'}/versions</code>. Freezing the same
+    cases again confirms the latest version and makes no copy.
+  </p>
+  <p>
+    An experiment always records the version it ran against. Name one in
+    <code>dataset_version</code> to run it, or leave it out and the cases are
+    frozen when the experiment starts. Its results are read from that version,
+    so a case you edit next week does not change what an old answer was marked
+    against. A version holds at most 5,000 cases; an experiment on a larger
+    dataset records none.
+  </p>
+  <p>
+    <code>GET /v1/api/datasets/{'{id}'}/versions/diff?from=1&amp;to=2</code>
+    lists the cases added, removed and changed between two versions. Leave out
+    <code>to</code> to compare with the cases as they are now. Read one
+    version&rsquo;s cases with
+    <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code>.
+  </p>
+
+  <h2>Deleting a dataset</h2>
+  <p>
+    <code>DELETE /v1/api/datasets/{'{id}'}</code> removes the dataset, its
+    cases, their history and every version. Experiments that ran against it
+    keep their runs and scores, and show no expected answer from then on.
+    Erasing a person empties the cases captured from their runs, in the
+    dataset, in its history and in its versions. See
+    <a href="/docs/privacy" class="link">Redaction and retention</a>.
+  </p>
+
+  <h2>Next</h2>
+  <ul>
+    <li>
+      Scoring runs and comparing two versions of an agent:
+      <a href="/docs/testing" class="link">Regression testing</a>.
+    </li>
+    <li>
+      Every endpoint and field:
+      <a href="/docs/reference/api" class="link">HTTP API</a>.
+    </li>
+  </ul>
+</Doc>

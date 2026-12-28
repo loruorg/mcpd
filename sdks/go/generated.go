@@ -1686,6 +1686,116 @@ func (v ReviewStatus) Valid() bool {
 	return false
 }
 
+// What happened to a dataset case.
+type DatasetItemChangeKind string
+
+const (
+	// The case was added.
+	DatasetItemChangeKindCreated DatasetItemChangeKind = "created"
+	// The case was replaced or edited.
+	DatasetItemChangeKindUpdated DatasetItemChangeKind = "updated"
+	// The case was deleted from the dataset. Its history stays.
+	DatasetItemChangeKindDeleted DatasetItemChangeKind = "deleted"
+)
+
+// AllDatasetItemChangeKinds lists every DatasetItemChangeKind value, in declaration order.
+var AllDatasetItemChangeKinds = []DatasetItemChangeKind{DatasetItemChangeKindCreated, DatasetItemChangeKindUpdated, DatasetItemChangeKindDeleted}
+
+// String returns the wire representation.
+func (v DatasetItemChangeKind) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v DatasetItemChangeKind) Valid() bool {
+	for _, c := range AllDatasetItemChangeKinds {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// How an imported file is written.
+type ImportFormat string
+
+const (
+	// Comma-separated values with a header row. A quoted value may hold commas, quotes and
+	// line breaks.
+	ImportFormatCsv ImportFormat = "csv"
+	// One JSON object per line.
+	ImportFormatJsonl ImportFormat = "jsonl"
+)
+
+// AllImportFormats lists every ImportFormat value, in declaration order.
+var AllImportFormats = []ImportFormat{ImportFormatCsv, ImportFormatJsonl}
+
+// String returns the wire representation.
+func (v ImportFormat) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v ImportFormat) Valid() bool {
+	for _, c := range AllImportFormats {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What an experiment's pass marks say.
+type VerdictStatus string
+
+const (
+	// Every gate and every threshold holds.
+	VerdictStatusPassed VerdictStatus = "passed"
+	// At least one gate or threshold does not hold.
+	VerdictStatusFailed VerdictStatus = "failed"
+	// The experiment has scores and no pass marks, so nothing decides whether it is good
+	// enough.
+	VerdictStatusScored VerdictStatus = "scored"
+)
+
+// AllVerdictStatuses lists every VerdictStatus value, in declaration order.
+var AllVerdictStatuses = []VerdictStatus{VerdictStatusPassed, VerdictStatusFailed, VerdictStatusScored}
+
+// String returns the wire representation.
+func (v VerdictStatus) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v VerdictStatus) Valid() bool {
+	for _, c := range AllVerdictStatuses {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// Which kind of pass mark a result is for.
+type PassMarkKind string
+
+const (
+	// Every score must be perfect.
+	PassMarkKindGate PassMarkKind = "gate"
+	// The mean must be inside the limits.
+	PassMarkKindThreshold PassMarkKind = "threshold"
+)
+
+// AllPassMarkKinds lists every PassMarkKind value, in declaration order.
+var AllPassMarkKinds = []PassMarkKind{PassMarkKindGate, PassMarkKindThreshold}
+
+// String returns the wire representation.
+func (v PassMarkKind) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v PassMarkKind) Valid() bool {
+	for _, c := range AllPassMarkKinds {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // Input tokens broken down by how the provider billed them. Every field is optional;
 // absent means the provider did not report it, which is different from zero.
 type InputTokenDetails struct {
@@ -4260,6 +4370,229 @@ type CreateDatasetVersionRequest struct {
 	Note *string `json:"note,omitempty"`
 }
 
+// One turn of a multi-turn case: what the user says, and what the answer to it should
+// be.
+type DatasetTurn struct {
+	// What to send on this turn.
+	Input json.RawMessage `json:"input"`
+	// The reference answer to this turn, when there is one.
+	Expected json.RawMessage `json:"expected,omitempty"`
+	// Scorers to run on this turn's answer, as well as the experiment's and the case's
+	// own.
+	Scorers []string `json:"scorers,omitempty"`
+}
+
+// A recorded answer for one tool, so a case runs with no real side effect. An SDK's
+// experiment runner answers from these and refuses a tool the case does not declare.
+type ToolMock struct {
+	// The tool's name.
+	Tool string `json:"tool"`
+	// Answer only a call with exactly these arguments. Absent answers any call to the
+	// tool. A mock with arguments that match is chosen before one without.
+	Input json.RawMessage `json:"input,omitempty"`
+	// What the tool returns.
+	Output json.RawMessage `json:"output,omitempty"`
+	// Fail the call with this message instead of returning `output`.
+	Error *string `json:"error,omitempty"`
+}
+
+// The limits a scorer's mean has to stay inside. Name at least one of them.
+type ScoreThreshold struct {
+	// The scorer.
+	ScorerID string `json:"scorer_id"`
+	// The lowest mean that passes.
+	Min *float64 `json:"min,omitempty"`
+	// The highest mean that passes. Use it for a scorer where lower is better, such as
+	// `toxicity`.
+	Max *float64 `json:"max,omitempty"`
+}
+
+// What an experiment has to reach to be good enough, decided from its own scores with
+// no baseline.
+type PassMarks struct {
+	// Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower is
+	// better. A run the scorer should have marked and did not also fails the gate.
+	Gates []string `json:"gates"`
+	// Scorers whose mean must stay inside limits.
+	Thresholds []ScoreThreshold `json:"thresholds"`
+}
+
+// How one pass mark came out.
+type PassMarkResult struct {
+	// The scorer.
+	ScorerID string `json:"scorer_id"`
+	// A gate or a threshold.
+	Kind PassMarkKind `json:"kind"`
+	// Whether it holds.
+	Passed bool `json:"passed"`
+	// The lowest mean that passes, for a threshold that has one.
+	Min *float64 `json:"min,omitempty"`
+	// The highest mean that passes, for a threshold that has one.
+	Max *float64 `json:"max,omitempty"`
+	// The scorer's mean over the experiment. Absent when it produced no score.
+	Mean *float64 `json:"mean,omitempty"`
+	// How many scores it produced.
+	N uint64 `json:"n"`
+	// How many runs it should have marked and did not.
+	Missing uint32 `json:"missing"`
+	// What decided it, in a sentence.
+	Reason string `json:"reason"`
+}
+
+// Whether an experiment reached its pass marks.
+type ExperimentVerdict struct {
+	// `passed`, `failed` or `scored`.
+	Status VerdictStatus `json:"status"`
+	// One row per pass mark, gates first.
+	Marks []PassMarkResult `json:"marks"`
+	// When it was decided.
+	DecidedAt time.Time `json:"decided_at"`
+}
+
+// The workflow definition an experiment runs its cases through.
+type ExperimentWorkflow struct {
+	// Which definition.
+	DefinitionID string `json:"definition_id"`
+	// Which version of it. Every case runs on this one.
+	Version uint32 `json:"version"`
+	// How many cases run at once.
+	Concurrency uint32 `json:"concurrency"`
+}
+
+// A change to a dataset. Absent fields keep their value.
+type UpdateDatasetRequest struct {
+	// The new name.
+	Name *string `json:"name,omitempty"`
+	// The new description. An empty string removes it.
+	Description *string `json:"description,omitempty"`
+	// A JSON Schema every case's input must satisfy. An empty object removes it. Cases
+	// already stored are checked, and the change is refused when one does not satisfy it.
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	// The same for the expected answer. A case with no expected answer is not checked.
+	ExpectedSchema json.RawMessage `json:"expected_schema,omitempty"`
+}
+
+// A change to one case. Absent fields keep their value, and `null` removes one.
+type UpdateDatasetItemRequest struct {
+	// The new input.
+	Input json.RawMessage `json:"input,omitempty"`
+	// The new expected answer.
+	Expected json.RawMessage `json:"expected,omitempty"`
+	// The new metadata, replacing all of the old.
+	Metadata json.RawMessage `json:"metadata,omitempty"`
+	// The new turns.
+	Turns []DatasetTurn `json:"turns,omitempty"`
+	// The new tool mocks.
+	ToolMocks []ToolMock `json:"tool_mocks,omitempty"`
+	// The new scorers for this case.
+	Scorers []string `json:"scorers,omitempty"`
+}
+
+// One change to a dataset case, with the case as it stood after it.
+type DatasetItemChange struct {
+	// Unique id.
+	ChangeID string `json:"change_id"`
+	// Which dataset.
+	DatasetID string `json:"dataset_id"`
+	// Which case.
+	ItemID string `json:"item_id"`
+	// What happened.
+	Change DatasetItemChangeKind `json:"change"`
+	// The case after the change. For a deletion, the case as it was.
+	Item DatasetItem `json:"item"`
+	// Which key or account made it.
+	ChangedBy *string `json:"changed_by,omitempty"`
+	// When.
+	ChangedAt time.Time `json:"changed_at"`
+}
+
+// Which columns of an imported file fill which part of a case. A name is a CSV column,
+// or a top-level key of a JSON line.
+type ImportMapping struct {
+	// The columns that make the input. One column is the input itself. Several become an
+	// object keyed by column. Empty means the column called `input`.
+	Input []string `json:"input"`
+	// The same for the expected answer. Empty means the column called `expected`, when
+	// there is one.
+	Expected []string `json:"expected"`
+	// Columns to keep as metadata, keyed by column. Empty keeps every column nothing else
+	// uses.
+	Metadata []string `json:"metadata"`
+	// The column that holds each case's id. A row with the id of a stored case replaces
+	// it. Absent means the column called `item_id`, when there is one.
+	ItemID *string `json:"item_id,omitempty"`
+}
+
+// A file to import into a dataset.
+type ImportDatasetRequest struct {
+	// How the file is written.
+	Format ImportFormat `json:"format"`
+	// The file's text.
+	Content string `json:"content"`
+	// Which columns fill which part of a case.
+	Mapping *ImportMapping `json:"mapping,omitempty"`
+	// Store nothing. The answer shows the cases the file would add and every row that
+	// cannot be imported.
+	DryRun bool `json:"dry_run"`
+}
+
+// NewImportDatasetRequest returns a ImportDatasetRequest with every spec-declared default applied.
+func NewImportDatasetRequest() ImportDatasetRequest {
+	return ImportDatasetRequest{
+		DryRun: false,
+	}
+}
+
+// One row of an imported file that cannot be stored.
+type ImportError struct {
+	// The line the row starts on, from 1.
+	Line uint32 `json:"line"`
+	// What is wrong with it.
+	Message string `json:"message"`
+}
+
+// What an import did, or would do for a dry run.
+type ImportDatasetResult struct {
+	// How many rows the file holds.
+	Rows uint32 `json:"rows"`
+	// How many cases were stored. Zero for a dry run.
+	Imported uint32 `json:"imported"`
+	// The file's columns, in the order they first appear.
+	Columns []string `json:"columns"`
+	// The first five cases the file makes.
+	Sample []DatasetItem `json:"sample"`
+	// Rows that cannot be stored, up to 100. A file with one stores nothing.
+	Errors []ImportError `json:"errors"`
+}
+
+// One case that differs between two versions of a dataset.
+type DatasetItemDiff struct {
+	// Which case.
+	ItemID string `json:"item_id"`
+	// The case in the older version.
+	Before DatasetItem `json:"before"`
+	// The case in the newer one.
+	After DatasetItem `json:"after"`
+}
+
+// What changed between two versions of a dataset.
+type DatasetDiff struct {
+	// The dataset.
+	DatasetID string `json:"dataset_id"`
+	// The version compared from.
+	From uint32 `json:"from"`
+	// The version compared to. Absent means the cases as they are now.
+	To *uint32 `json:"to,omitempty"`
+	// Cases only the newer side has.
+	Added []DatasetItem `json:"added"`
+	// Cases only the older side has.
+	Removed []DatasetItem `json:"removed"`
+	// Cases both sides have, with different content.
+	Changed []DatasetItemDiff `json:"changed"`
+	// How many cases are the same on both sides.
+	Unchanged uint32 `json:"unchanged"`
+}
+
 // One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
 // all hang off a span or a trace.
 // Stored in the spans table.
@@ -4582,6 +4915,12 @@ type Dataset struct {
 	Description *string `json:"description,omitempty"`
 	// How many items it holds.
 	ItemCount uint32 `json:"item_count"`
+	// A JSON Schema every case's input must satisfy. A case that does not is refused when
+	// it is written.
+	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	// A JSON Schema every expected answer must satisfy. A case with no expected answer is
+	// not checked.
+	ExpectedSchema json.RawMessage `json:"expected_schema,omitempty"`
 	// When it was created.
 	CreatedAt time.Time `json:"created_at"`
 	// Which project owns it.
@@ -4603,6 +4942,14 @@ type DatasetItem struct {
 	// The reference answer, when there is one. Absent for open-ended cases judged by a
 	// scorer.
 	Expected json.RawMessage `json:"expected,omitempty"`
+	// For a multi-turn case, what the user says on each turn, in order. An experiment
+	// runner sends the turns one after another on one thread id. `input` is then not sent.
+	Turns []DatasetTurn `json:"turns,omitempty"`
+	// Recorded tool answers for this case. When present, even empty, a runner answers
+	// tools from them and refuses any other tool.
+	ToolMocks []ToolMock `json:"tool_mocks,omitempty"`
+	// Scorers to run on this case as well as the experiment's.
+	Scorers []string `json:"scorers,omitempty"`
 	// Anything else, such as a difficulty label or a source citation.
 	Metadata json.RawMessage `json:"metadata,omitempty"`
 	// The production trace this case was captured from, when it was. This is how a bug
@@ -4623,6 +4970,10 @@ type Experiment struct {
 	Name string `json:"name"`
 	// What it ran against.
 	DatasetID string `json:"dataset_id"`
+	// The frozen dataset version it ran against. Name one to run it. When a dataset is
+	// named with no version, the daemon freezes the cases as they are and records that
+	// version. Absent when the dataset had no case, or more cases than one version holds.
+	DatasetVersion *uint32 `json:"dataset_version,omitempty"`
 	// Where it got to.
 	Status ExperimentStatus `json:"status"`
 	// When it began.
@@ -4631,7 +4982,18 @@ type Experiment struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	// Cases attempted.
 	ItemCount uint32 `json:"item_count"`
-	// Aggregate score per scorer, with mean, standard deviation and count.
+	// The scorers it runs on every case.
+	Scorers []string `json:"scorers,omitempty"`
+	// The settings those scorers run with.
+	Config *ScorerConfig `json:"config,omitempty"`
+	// What it has to reach. When present, scoring the experiment also decides its verdict.
+	PassMarks *PassMarks `json:"pass_marks,omitempty"`
+	// Whether it reached its pass marks. Written by the daemon, and ignored in a request.
+	Verdict *ExperimentVerdict `json:"verdict,omitempty"`
+	// The workflow definition that answered the cases, for an experiment the daemon ran.
+	// Written by the daemon.
+	Workflow *ExperimentWorkflow `json:"workflow,omitempty"`
+	// The mean of each scorer, keyed by scorer id.
 	Summary json.RawMessage `json:"summary,omitempty"`
 	// The experiment this one is compared against.
 	BaselineID *string `json:"baseline_id,omitempty"`

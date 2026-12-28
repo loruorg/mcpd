@@ -59,6 +59,11 @@ lettre = { version = "0.11", default-features = false, features = ["smtp-transpo
 # The enrolment code for two-step log-in, as SVG. No image dependencies.
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 url = "2"
+# The schemas a dataset puts on its cases. The same validator the run engine
+# checks a run's input with, and like there it resolves no remote reference.
+jsonschema = { version = "0.56", default-features = false }
+# An imported dataset file.
+csv = "1"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }

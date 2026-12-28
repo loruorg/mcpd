@@ -2,18 +2,19 @@
 //!
 //! Every assertion in this file runs against each backend the build can reach:
 //! SQLite always, and Postgres too when `MCPD_TEST_POSTGRES_URL` names a server,
-//! the same gate `postgres.rs` uses. The two backends were written from
-//! different statements for these six methods, so a behaviour proved on one of
-//! them is not proved.
+//! the same gate `postgres.rs` uses. The backends were written from different
+//! statements, so a behaviour proved on one of them is not proved.
 //!
-//! Ownership is proved on a third. `dataset_project` decides which tenant may
-//! read a dataset, so it is checked against ClickHouse as well when
-//! `MCPD_TEST_CLICKHOUSE_URL` names a server, and it is the only thing here
-//! that is: see [`owner_backends`] for why the rest cannot be yet.
+//! ClickHouse is the third, when `MCPD_TEST_CLICKHOUSE_URL` names a server.
 
-use mcpd_core::{Correlation, Cost, Dataset, DatasetItem, Experiment, ExperimentStatus};
+use mcpd_core::{
+    Correlation, Cost, Dataset, DatasetItem, DatasetItemChangeKind, DatasetTurn, Experiment,
+    ExperimentStatus, ExperimentVerdict, ExperimentWorkflow, PassMarks, ScorerConfig, Span,
+    VerdictStatus,
+};
 use mcpd_store::{
-    ClickHouseConfig, ClickHouseStore, PostgresConfig, PostgresStore, SqliteStore, Store,
+    Batch, ClickHouseConfig, ClickHouseStore, DocKind, NewDocument, PostgresConfig, PostgresStore,
+    SqliteStore, Store,
 };
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
@@ -43,6 +44,9 @@ async fn backends() -> Vec<Backend> {
         pg.migrate().await.expect("migrate postgres");
         out.push(("postgres", Box::new(pg)));
     }
+    if let Some(ch) = clickhouse_store().await {
+        out.push(("clickhouse", Box::new(ch)));
+    }
     out
 }
 
@@ -64,22 +68,6 @@ async fn clickhouse_store() -> Option<ClickHouseStore> {
     .expect("build the clickhouse store");
     ch.migrate().await.expect("migrate clickhouse");
     Some(ch)
-}
-
-/// Every backend that can be asked who owns a dataset.
-///
-/// Wider than [`backends`] on purpose. ClickHouse cannot join that list yet:
-/// it does not recompute `item_count` when cases are added, so
-/// `adding_the_same_item_twice_does_not_double_the_item_count` fails against
-/// it, and that is a gap in the backend rather than in the test. Ownership does
-/// not depend on any of that, and it is the answer that decides who may read a
-/// dataset, so it is proved on all three now rather than waiting for the rest.
-async fn owner_backends() -> Vec<Backend> {
-    let mut out = backends().await;
-    if let Some(ch) = clickhouse_store().await {
-        out.push(("clickhouse", Box::new(ch)));
-    }
-    out
 }
 
 /// Fail rather than skip when a job that started a service loses the variable
@@ -160,6 +148,8 @@ fn dataset(id: &str, project: &str) -> Dataset {
         name: "Refunds a person marked wrong".into(),
         description: Some("Captured from production, one case per complaint".into()),
         item_count: 0,
+        input_schema: Some(json!({ "type": "object" })),
+        expected_schema: None,
         created_at: created(),
         correlation: corr(project),
     }
@@ -171,6 +161,13 @@ fn item(dataset_id: &str, n: u32) -> DatasetItem {
         dataset_id: dataset_id.to_owned(),
         input: json!({ "question": format!("where is order {n}") }),
         expected: Some(json!({ "text": "it shipped on Tuesday" })),
+        turns: Some(vec![DatasetTurn {
+            input: json!("and the refund?"),
+            expected: Some(json!("on its way")),
+            scorers: Some(vec!["contains".into()]),
+        }]),
+        tool_mocks: Some(Vec::new()),
+        scorers: Some(vec!["answered".into()]),
         metadata: Some(json!({ "difficulty": "hard" })),
         source_trace_id: Some(format!("{:032x}", 0x00c0_ffee_u64 + u64::from(n))),
     }
@@ -224,7 +221,7 @@ async fn adding_the_same_item_twice_does_not_double_the_item_count() {
         store.put_dataset(&dataset(&id, &project)).await.expect("put the dataset");
 
         let first: Vec<DatasetItem> = (0..3).map(|n| item(&id, n)).collect();
-        let added = store.add_dataset_items(&id, &first).await.expect("add three cases");
+        let added = store.add_dataset_items(&id, &first, None).await.expect("add three cases");
         assert_eq!(added, 3, "{backend} did not report three cases added");
 
         let after_first = find_dataset(
@@ -237,7 +234,7 @@ async fn adding_the_same_item_twice_does_not_double_the_item_count() {
         // The count is recomputed rather than incremented for exactly this
         // case: a capture that is retried, or an item edited in place, must not
         // inflate the number the dataset page shows.
-        store.add_dataset_items(&id, &first).await.expect("add the same three again");
+        store.add_dataset_items(&id, &first, None).await.expect("add the same three again");
         let after_repeat = find_dataset(
             &store.list_datasets(&project).await.expect("list datasets"),
             &id,
@@ -257,7 +254,7 @@ async fn adding_the_same_item_twice_does_not_double_the_item_count() {
         // total, which an implementation that only skipped duplicates would
         // also pass, and one that incremented by the batch size would not.
         store
-            .add_dataset_items(&id, &[item(&id, 1), item(&id, 9)])
+            .add_dataset_items(&id, &[item(&id, 1), item(&id, 9)], None)
             .await
             .expect("add one repeat and one new case");
         let after_mixed = find_dataset(
@@ -277,7 +274,7 @@ async fn listing_dataset_items_stops_at_the_limit_and_keeps_the_source_trace() {
 
     for (backend, store) in backends().await {
         store.put_dataset(&dataset(&id, &project)).await.expect("put the dataset");
-        store.add_dataset_items(&id, &items).await.expect("add five cases");
+        store.add_dataset_items(&id, &items, None).await.expect("add five cases");
 
         let page = store.list_dataset_items(&id, 2).await.expect("read a short page");
         assert_eq!(page.len(), 2, "{backend} returned more than the limit asked for");
@@ -321,10 +318,24 @@ async fn an_experiment_comes_back_whole_including_one_that_never_started() {
         experiment_id: ran_id.clone(),
         name: "gpt-4o against the refund set".into(),
         dataset_id: dataset_id.clone(),
+        dataset_version: Some(3),
         status: ExperimentStatus::Succeeded,
         started_at: Some(created()),
         finished_at: Some(created() + Duration::minutes(4)),
         item_count: 42,
+        scorers: Some(vec!["exact_match".into()]),
+        config: Some(ScorerConfig { max_ms: Some(900.0), ..Default::default() }),
+        pass_marks: Some(PassMarks { gates: vec!["no_errors".into()], thresholds: Vec::new() }),
+        verdict: Some(ExperimentVerdict {
+            status: VerdictStatus::Passed,
+            marks: Vec::new(),
+            decided_at: created(),
+        }),
+        workflow: Some(ExperimentWorkflow {
+            definition_id: "refunds".into(),
+            version: 2,
+            concurrency: 4,
+        }),
         summary: Some(json!({ "exact_match": { "mean": 0.75, "count": 42 } })),
         baseline_id: Some("baseline-7".into()),
         cost: Some(Cost {
@@ -345,10 +356,16 @@ async fn an_experiment_comes_back_whole_including_one_that_never_started() {
         experiment_id: pending_id.clone(),
         name: "queued rerun".into(),
         dataset_id: dataset_id.clone(),
+        dataset_version: None,
         status: ExperimentStatus::Pending,
         started_at: None,
         finished_at: None,
         item_count: 0,
+        scorers: None,
+        config: None,
+        pass_marks: None,
+        verdict: None,
+        workflow: None,
         summary: None,
         baseline_id: None,
         cost: None,
@@ -415,10 +432,16 @@ async fn an_experiment_in_one_project_is_never_listed_under_another() {
         experiment_id: id.to_owned(),
         name: "nightly".into(),
         dataset_id: "shared-dataset".into(),
+        dataset_version: None,
         status: ExperimentStatus::Running,
         started_at: Some(created()),
         finished_at: None,
         item_count: 3,
+        scorers: None,
+        config: None,
+        pass_marks: None,
+        verdict: None,
+        workflow: None,
         summary: None,
         baseline_id: None,
         cost: None,
@@ -453,7 +476,7 @@ async fn a_dataset_id_resolves_to_its_own_project_and_an_unknown_one_to_nothing(
     let id = unique("dataset");
     let never_written = unique("dataset");
 
-    for (backend, store) in owner_backends().await {
+    for (backend, store) in backends().await {
         // Asked before the row exists. A backend that answers this one with a
         // project has invented an owner, which is the failure that matters most
         // here: it authorises a read of something that is not there.
@@ -523,4 +546,248 @@ async fn clickhouse_refuses_a_dataset_id_that_two_projects_claim() {
         !message.contains(&project_a) && !message.contains(&project_b),
         "the refusal leaked a project name: {message}"
     );
+}
+
+/// Freeze `items` as the dataset's next version, the way the server does.
+async fn freeze(store: &dyn Store, project: &str, id: &str) {
+    let items = store.list_dataset_items(id, 5000).await.expect("read the cases to freeze");
+    store
+        .put_document(&NewDocument {
+            project: project.to_owned(),
+            kind: DocKind::DatasetVersion,
+            id: id.to_owned(),
+            body: json!({ "items": items }),
+            note: None,
+            created_by: None,
+            created_at: OffsetDateTime::now_utc(),
+        })
+        .await
+        .expect("freeze a version");
+}
+
+async fn frozen_inputs(store: &dyn Store, project: &str, id: &str) -> Vec<serde_json::Value> {
+    let doc = store
+        .get_document(project, DocKind::DatasetVersion, id, Some(1))
+        .await
+        .expect("read the version")
+        .expect("the version is still there");
+    doc.body["items"].as_array().expect("items").iter().map(|i| i["input"].clone()).collect()
+}
+
+#[tokio::test]
+async fn a_case_written_again_is_replaced_and_its_history_says_so() {
+    let project = unique("project");
+    let id = unique("dataset");
+    for (backend, store) in backends().await {
+        store.put_dataset(&dataset(&id, &project)).await.expect("put the dataset");
+        let first = item(&id, 1);
+        store.add_dataset_items(&id, &[first.clone()], Some("alice")).await.expect("add");
+        store.add_dataset_items(&id, &[first.clone()], Some("alice")).await.expect("repeat");
+        let edited = DatasetItem { input: json!("edited"), expected: None, ..first.clone() };
+        let n = store.add_dataset_items(&id, &[edited.clone()], Some("bob")).await.expect("edit");
+        assert_eq!(n, 1, "{backend} did not count a replaced case as stored");
+        let held = store.list_dataset_items(&id, 10).await.expect("read");
+        assert_eq!(held, [edited.clone()], "{backend} kept the old case");
+        let one = store.get_dataset_item(&id, &first.item_id).await.expect("read one");
+        assert_eq!(one, Some(edited.clone()), "{backend} reads one case differently");
+        let elsewhere = store.get_dataset_item("another", &first.item_id).await.expect("read one");
+        assert_eq!(elsewhere, None, "{backend} read a case through another dataset");
+
+        let history =
+            store.list_dataset_item_changes(&id, &first.item_id, 10).await.expect("history");
+        let told: Vec<_> =
+            history.iter().map(|c| (c.change, c.changed_by.as_deref(), &c.item)).collect();
+        assert_eq!(
+            told,
+            [
+                (DatasetItemChangeKind::Updated, Some("bob"), &edited),
+                (DatasetItemChangeKind::Created, Some("alice"), &first),
+            ],
+            "{backend} tells a different history"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_deleted_case_keeps_its_history_and_a_purged_one_leaves_nothing() {
+    let project = unique("project");
+    let id = unique("dataset");
+    for (backend, store) in backends().await {
+        let store = store.as_ref();
+        store.put_dataset(&dataset(&id, &project)).await.expect("put the dataset");
+        let (one, two) = (item(&id, 1), item(&id, 2));
+        store.add_dataset_items(&id, &[one.clone(), two.clone()], None).await.expect("add");
+        freeze(store, &project, &id).await;
+
+        let del = |item: String, purge: bool| {
+            let (p, d) = (project.clone(), id.clone());
+            async move {
+                store.delete_dataset_item(&p, &d, &item, purge, Some("k")).await.expect("delete")
+            }
+        };
+        assert!(del(one.item_id.clone(), false).await, "{backend} found no case to delete");
+        assert!(!del(one.item_id.clone(), false).await, "{backend} deleted a case twice");
+        let count = find_dataset(&store.list_datasets(&project).await.unwrap(), &id, backend);
+        assert_eq!(count.item_count, 1, "{backend} did not count the deletion");
+        let history = store.list_dataset_item_changes(&id, &one.item_id, 10).await.unwrap();
+        assert_eq!(history[0].change, DatasetItemChangeKind::Deleted, "{backend}");
+        assert_eq!(history[0].item, one, "{backend} lost what was deleted");
+        assert_eq!(
+            frozen_inputs(store, &project, &id).await,
+            [one.input.clone(), two.input.clone()],
+            "{backend} changed a frozen version on an ordinary deletion"
+        );
+
+        assert!(del(one.item_id.clone(), true).await, "{backend} had nothing left to purge");
+        assert!(!del(one.item_id.clone(), true).await, "{backend} purged a case twice");
+        let history = store.list_dataset_item_changes(&id, &one.item_id, 10).await.unwrap();
+        assert!(history.is_empty(), "{backend} kept a purged history");
+        assert_eq!(
+            frozen_inputs(store, &project, &id).await,
+            [json!({ "erased": true }), two.input.clone()],
+            "{backend} kept a purged case in a frozen version, or emptied its neighbour"
+        );
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_dataset_takes_everything_it_held_and_nothing_else() {
+    let project = unique("project");
+    let (id, other) = (unique("dataset"), unique("dataset"));
+    for (backend, store) in backends().await {
+        let store = store.as_ref();
+        for d in [&id, &other] {
+            store.put_dataset(&dataset(d, &project)).await.expect("put");
+            store.add_dataset_items(d, &[item(d, 1), item(d, 2)], None).await.expect("add");
+            freeze(store, &project, d).await;
+        }
+        assert_eq!(
+            store.delete_dataset("somebody-else", &id).await.unwrap(),
+            None,
+            "{backend} deleted another project's dataset"
+        );
+        assert_eq!(store.delete_dataset(&project, &id).await.unwrap(), Some(2), "{backend}");
+        assert_eq!(store.delete_dataset(&project, &id).await.unwrap(), None, "{backend}");
+        assert_eq!(store.dataset_project(&id).await.unwrap(), None, "{backend}");
+        assert!(store.list_dataset_items(&id, 10).await.unwrap().is_empty(), "{backend}");
+        let gone = store.list_dataset_item_changes(&id, &item(&id, 1).item_id, 10).await.unwrap();
+        assert!(gone.is_empty(), "{backend} kept the history");
+        let versions = store.list_documents(&project, DocKind::DatasetVersion, Some(&id)).await;
+        assert!(versions.unwrap().is_empty(), "{backend} kept the versions");
+        assert_eq!(store.list_dataset_items(&other, 10).await.unwrap().len(), 2, "{backend}");
+        assert_eq!(frozen_inputs(store, &project, &other).await.len(), 2, "{backend}");
+    }
+}
+
+#[tokio::test]
+async fn erasing_a_person_empties_every_copy_of_a_captured_case() {
+    let project = unique("project");
+    let id = unique("dataset");
+    let user = unique("user");
+    let trace = format!("{:032x}", OffsetDateTime::now_utc().unix_timestamp_nanos());
+    let span: Span = serde_json::from_value(json!({
+        "trace_id": trace, "span_id": "00f067aa0ba902b7", "name": "agent", "kind": "agent_run",
+        "status": "ok", "is_root": true, "is_event": false,
+        "start_time": "2026-10-01T00:00:00Z", "received_at": "2026-10-01T00:00:00Z",
+        "correlation": { "project": project, "user_id": user }
+    }))
+    .expect("a span");
+    for (backend, store) in backends().await {
+        let store = store.as_ref();
+        store.ingest(Batch { spans: vec![span.clone()], ..Batch::default() }).await.unwrap();
+        store.put_dataset(&dataset(&id, &project)).await.unwrap();
+        let mine = DatasetItem { source_trace_id: Some(trace.clone()), ..item(&id, 1) };
+        let theirs = item(&id, 2);
+        store.add_dataset_items(&id, &[mine.clone(), theirs.clone()], None).await.unwrap();
+        freeze(store, &project, &id).await;
+        let edited = DatasetItem { input: json!("still their words"), ..mine.clone() };
+        store.add_dataset_items(&id, &[edited], None).await.unwrap();
+
+        let out = store.erase_subject(&project, &user).await.expect("erase");
+        assert_eq!(out.dataset_items, 1, "{backend} miscounted the emptied cases");
+        assert_eq!(out.datasets, [id.clone()], "{backend}");
+        let erased = json!({ "erased": true });
+        let held = store.list_dataset_items(&id, 10).await.unwrap();
+        assert_eq!(held[0].input, erased, "{backend} kept the case");
+        assert!(held[0].turns.is_none(), "{backend} kept the turns");
+        assert_eq!(held[1], theirs, "{backend} changed a case nobody asked about");
+        let history = store.list_dataset_item_changes(&id, &mine.item_id, 10).await.unwrap();
+        assert_eq!(history.len(), 2, "{backend}");
+        assert!(history.iter().all(|c| c.item.input == erased), "{backend} kept a history row");
+        assert_eq!(
+            frozen_inputs(store, &project, &id).await,
+            [erased, theirs.input],
+            "{backend} kept the words in a frozen version"
+        );
+        let again = store.erase_subject(&project, &user).await.expect("erase again");
+        assert_eq!(again.dataset_items, 0, "{backend} emptied the same case twice");
+    }
+}
+
+#[tokio::test]
+async fn an_experiment_is_replaced_whole_and_deleted_in_its_own_project() {
+    let project = unique("project");
+    let id = unique("experiment");
+    let first = Experiment {
+        experiment_id: id.clone(),
+        name: "first".into(),
+        dataset_id: "a".into(),
+        dataset_version: Some(1),
+        status: ExperimentStatus::Running,
+        started_at: None,
+        finished_at: None,
+        item_count: 0,
+        scorers: None,
+        config: None,
+        pass_marks: None,
+        verdict: None,
+        workflow: None,
+        summary: None,
+        baseline_id: None,
+        cost: None,
+        error: None,
+        metadata: None,
+        correlation: corr(&project),
+    };
+    let second = Experiment {
+        name: "second".into(),
+        dataset_id: "b".into(),
+        dataset_version: Some(2),
+        started_at: Some(created()),
+        baseline_id: Some("base".into()),
+        ..first.clone()
+    };
+    for (backend, store) in backends().await {
+        store.put_experiment(&first).await.expect("put");
+        store.put_experiment(&second).await.expect("replace");
+        let held = store.list_experiments(&project).await.expect("list");
+        assert_eq!(held, [second.clone()], "{backend} kept part of the old record");
+        assert!(!store.delete_experiment("somebody-else", &id).await.unwrap(), "{backend}");
+        assert!(store.delete_experiment(&project, &id).await.unwrap(), "{backend}");
+        assert!(!store.delete_experiment(&project, &id).await.unwrap(), "{backend}");
+        assert!(store.list_experiments(&project).await.unwrap().is_empty(), "{backend}");
+    }
+}
+
+#[tokio::test]
+async fn erasing_a_project_leaves_no_record_of_it() {
+    let (project, other) = (unique("project"), unique("project"));
+    for (backend, store) in backends().await {
+        let store = store.as_ref();
+        for p in [&project, &other] {
+            let id = format!("{p}-set");
+            store.put_dataset(&dataset(&id, p)).await.unwrap();
+            store.add_dataset_items(&id, &[item(&id, 1)], None).await.unwrap();
+            freeze(store, p, &id).await;
+        }
+        store.erase_project_records(&project).await.expect("erase the project");
+        assert!(store.list_datasets(&project).await.unwrap().is_empty(), "{backend}");
+        let id = format!("{project}-set");
+        assert!(store.list_dataset_items(&id, 10).await.unwrap().is_empty(), "{backend}");
+        let docs = store.list_documents(&project, DocKind::DatasetVersion, None).await.unwrap();
+        assert!(docs.is_empty(), "{backend}");
+        assert_eq!(store.list_datasets(&other).await.unwrap().len(), 1, "{backend}");
+        let docs = store.list_documents(&other, DocKind::DatasetVersion, None).await.unwrap();
+        assert_eq!(docs.len(), 1, "{backend} erased another project's version");
+    }
 }
