@@ -41,6 +41,7 @@ from ._generated import (
     StepResult,
     WaitListResponse,
     StepUsage,
+    StepWait,
     WorkerRegistered,
     WorkerRegistration,
     WouldRepeat,
@@ -364,9 +365,10 @@ class StepsApi:
         return _typed(lambda: decode(LeaseState, self._transport.post(f"/v1/api/steps/{lease_id}/heartbeat", {})))
 
     def complete(self, lease_id: str, *, output: Any = None, state: Any = None,
-                 usage: Optional[StepUsage] = None) -> StepAck:
-        """Finish the step."""
-        result = StepResult(output=output, state=state, usage=usage)
+                 usage: Optional[StepUsage] = None, end_run: Optional[bool] = None,
+                 wait: Optional[StepWait] = None) -> StepAck:
+        """Finish the step, or suspend it with `wait`, or end the whole run with `end_run`."""
+        result = StepResult(output=output, state=state, usage=usage, end_run=end_run, wait=wait)
         return _typed(lambda: decode(StepAck, self._transport.post(f"/v1/api/steps/{lease_id}/complete", result)))
 
     def fail(self, lease_id: str, *, class_: Union[StepErrorClass, str], message: str, details: Any = None,

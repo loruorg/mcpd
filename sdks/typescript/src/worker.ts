@@ -20,7 +20,9 @@ import type {
   Correlation,
   StepErrorClass,
   StepLease,
+  StepResume,
   StepUsage,
+  WaitTimeout,
 } from './generated.js'
 import { StepConflictError } from './runs.js'
 import type { SpanOptions, UsageReport } from './span.js'
@@ -78,6 +80,7 @@ export class StepContext {
   /** The step's span, which the daemon opened; record your own spans under it. */
   readonly parent: SpanContext
   readonly #mcpd: Mcpd
+  #endRun = false
   #state: Record<string, unknown> | undefined
   #usage: StepUsage | undefined
   #accumulated: StepUsage | undefined
@@ -116,6 +119,29 @@ export class StepContext {
   /** The run's state, checked by `decode`. Same rule as `input`. */
   stateAs<T>(decode: (value: unknown) => T): T {
     return decodeOr(this.lease.state, decode, 'state')
+  }
+
+  /** The answer, when an earlier attempt of this step suspended. */
+  get resume(): StepResume | undefined {
+    return this.lease.resume
+  }
+
+  /**
+   * Stop here until somebody answers. Never returns: the attempt ends, no
+   * worker is held, and the answer runs the body from its first line again
+   * with `ctx.resume` set, so read that first.
+   *
+   * ```ts
+   * const answer = ctx.resume ?? ctx.suspend({ message: 'Refund 240?', timeoutMs: 86_400_000 })
+   * ```
+   */
+  suspend(on: Suspension): never {
+    throw new Suspended(on)
+  }
+
+  /** End the run when this body returns, succeeded, with what it returns as the run's output. */
+  endRun(): void {
+    this.#endRun = true
   }
 
   /** Merge keys into the run's state when the step completes. Top-level keys replace. */
@@ -176,12 +202,12 @@ export class StepContext {
    * What the body accumulated, read by the worker when it completes: the
    * state patch, and the spans' usage with the explicit override on top.
    */
-  collected(): { state: Record<string, unknown> | undefined; usage: StepUsage | undefined } {
+  collected(): { state: Record<string, unknown> | undefined; usage: StepUsage | undefined; endRun: boolean } {
     let usage: StepUsage | undefined
     if (this.#accumulated !== undefined || this.#usage !== undefined) {
       usage = { ...(this.#accumulated ?? {}), ...(this.#usage ?? {}) }
     }
-    return { state: this.#state, usage }
+    return { state: this.#state, usage, endRun: this.#endRun }
   }
 
   /** Sum a span's usage into the step's: tokens add, the last model seen wins. */
@@ -215,9 +241,38 @@ function decodeOr<T>(value: unknown, decode: (value: unknown) => T, what: string
   }
 }
 
+/** What a body waits for when it suspends. */
+export interface Suspension {
+  /** How long to wait, in milliseconds. */
+  timeoutMs: number
+  /** What is being asked, for whoever answers. */
+  message?: string
+  /** The JSON Schema an answer has to satisfy. */
+  payloadSchema?: unknown
+  /** What this attempt keeps for the next one, read back as `ctx.resume.output`. */
+  keep?: unknown
+  /** The event name. Absent, only an answer addressed to the run arrives. */
+  event?: string
+  /** The key an event is routed by, such as an order id. */
+  key?: string
+  /** Whether an event that arrived before counts. Default true. */
+  acceptParked?: boolean
+  /** What the deadline does: fail the step, or run it again with `timedOut` set. Default `fail`. */
+  onTimeout?: WaitTimeout
+}
+
+/** Thrown by `ctx.suspend` and caught by the worker. A body lets it pass. */
+class Suspended extends Error {
+  constructor(readonly on: Suspension) {
+    super('the step waits for an answer; let this pass through any catch in the body')
+    this.name = 'Suspended'
+  }
+}
+
 /** How a step body finished, as `onStepEnd` sees it. */
 export type StepOutcome =
   | { status: 'completed' }
+  | { status: 'suspended' }
   | { status: 'failed'; class: StepErrorClass; message: string }
 
 /** What the worker has done since it was built. */
@@ -560,6 +615,10 @@ export class Worker {
         output = outcome.value
       } catch (error) {
         if (abort.signal.aborted) return
+        if (error instanceof Suspended) {
+          await this.#suspended(ctx, error.on)
+          return
+        }
         const failure = toFailure(error)
         this.#failed(ctx, failure.class, failure.message)
         await this.#report(lease, () =>
@@ -577,18 +636,29 @@ export class Worker {
       if (abort.signal.aborted) return
       this.#counts.completed++
       this.#hook('onStepEnd', () => this.#hooks.onStepEnd?.(ctx, { status: 'completed' }))
-      const { state, usage } = ctx.collected()
+      const { state, usage, endRun } = ctx.collected()
       await this.#report(lease, () =>
         steps.complete(lease.leaseId, {
           output: output === undefined ? null : output,
           state,
           usage,
+          ...(endRun && { endRun }),
         }),
       )
     } finally {
       clearInterval(beat)
       if (deadline !== undefined) clearTimeout(deadline)
     }
+  }
+
+  /** Report a body that waits. What it had collected is taken as at any end. */
+  async #suspended(ctx: StepContext, on: Suspension): Promise<void> {
+    const { keep, ...wait } = on
+    const { state, usage } = ctx.collected()
+    this.#hook('onStepEnd', () => this.#hooks.onStepEnd?.(ctx, { status: 'suspended' }))
+    await this.#report(ctx.lease, () =>
+      this.#mcpd.steps.complete(ctx.lease.leaseId, { output: keep, state, usage, wait }),
+    )
   }
 
   /**

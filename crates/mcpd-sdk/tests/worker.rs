@@ -9,7 +9,8 @@ use std::time::Duration;
 use common::{FakeMcpd, Reply};
 use mcpd_sdk::{
     ClaimSteps, Config, Error, Mcpd, PublishEvent, Signal, SpanKind, StartRun, StepContext,
-    StepErrorClass, StepFailure, StepOptions, WaitFilter, Worker, Workflow,
+    StepErrorClass, StepFailure, StepOptions, StepOutcome, Suspension, WaitFilter, Worker,
+    Workflow,
 };
 use serde_json::{json, Value};
 
@@ -1223,4 +1224,101 @@ async fn without_on_error_one_line_per_kind_of_failure_per_interval_whatever_the
     claim_and_drain(&worker, 3).await;
     assert_eq!(h.paths().iter().filter(|p| p.ends_with("/fail")).count(), 3);
     assert_eq!(hits.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn a_body_suspends_with_what_it_asks_keeps_and_collected() {
+    let h = Harness::new(vec![claimed(vec![lease(json!({}))]), started(), acked()], vec![]).await;
+    let ends = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&ends);
+    let wf = Workflow::new("support").step(
+        "classify",
+        |ctx: StepContext| async move {
+            ctx.set_state(json!({ "asked": true }));
+            Err::<(), _>(
+                ctx.suspend(
+                    Suspension::new(Duration::from_secs(60))
+                        .message("Pay 9?")
+                        .payload_schema(json!({ "type": "object" }))
+                        .keep(json!({ "q": 1 }))
+                        .event("paid", "o1")
+                        .ignore_parked()
+                        .continue_on_timeout(),
+                ),
+            )
+        },
+        StepOptions::new(),
+    );
+    let worker = Worker::builder(&h.mcpd)
+        .id("w-1")
+        .wait(Duration::ZERO)
+        .on_step_end(move |_, outcome| seen.lock().unwrap().push(outcome.clone()))
+        .register(wf)
+        .build();
+    claim_and_drain(&worker, 1).await;
+    assert_eq!(
+        h.body(2),
+        json!({ "output": { "q": 1 }, "state": { "asked": true }, "wait": {
+            "message": "Pay 9?", "timeout_ms": 60000, "payload_schema": { "type": "object" },
+            "event": "paid", "key": "o1", "accept_parked": false, "on_timeout": "continue"
+        } })
+    );
+    assert_eq!(*ends.lock().unwrap(), [StepOutcome::Suspended]);
+    assert_eq!((worker.stats().completed, worker.stats().failed.len()), (0, 0));
+}
+
+#[tokio::test]
+async fn a_body_goes_on_with_the_answer_and_ends_the_run() {
+    let resume = json!({ "payload": { "by": "ann" }, "event_id": "e1", "timed_out": false,
+                         "output": 7 });
+    let leases = vec![lease(json!({ "attempt": 1, "resume": resume }))];
+    let h = Harness::new(vec![claimed(leases), started(), acked()], vec![]).await;
+    let wf = Workflow::new("support").step(
+        "classify",
+        |ctx: StepContext| async move {
+            let Some(answer) = ctx.resume() else {
+                return Err(ctx.suspend(Suspension::new(Duration::from_secs(1))));
+            };
+            ctx.end_run();
+            Ok(json!([answer.payload, answer.output, answer.timed_out]))
+        },
+        StepOptions::new(),
+    );
+    claim_and_drain(&h.worker(wf), 1).await;
+    assert_eq!(h.body(2), json!({ "output": [{ "by": "ann" }, 7, false], "end_run": true }));
+}
+
+#[tokio::test]
+async fn child_runs_and_waits_are_branches_and_bodies() {
+    let doc = Workflow::new("w")
+        .parallel(
+            "all",
+            |b| {
+                b.subworkflow("legal", "review", StepOptions::new().input(json!("${input}")))
+                    .wait_for("sign", "signed", "k", Duration::from_millis(5), StepOptions::new());
+            },
+            StepOptions::new(),
+        )
+        .foreach(
+            "each",
+            "input.items",
+            9,
+            |b| {
+                b.subworkflow("one", "item", StepOptions::new());
+            },
+            StepOptions::new(),
+        )
+        .document()
+        .expect("a document");
+    assert_eq!(
+        doc.body["steps"],
+        json!([
+            { "kind": "parallel", "id": "all", "branches": [
+                { "kind": "subworkflow", "id": "legal", "definition": "review", "input": "${input}" },
+                { "kind": "wait_event", "id": "sign", "event": "signed", "key": "k", "timeout_ms": 5 }
+            ] },
+            { "kind": "foreach", "id": "each", "over": "input.items", "max_items": 9,
+              "body": { "kind": "subworkflow", "id": "one", "definition": "item" } }
+        ])
+    );
 }

@@ -78,10 +78,12 @@ export type {
   RetryPolicy,
   StepHandler,
   StepOptions,
+  SubworkflowOptions,
+  WaitOptions,
   WorkflowOptions,
 } from './workflow.js'
 export { RetryableError, StepContext, StepFailure, Worker } from './worker.js'
-export type { StepOutcome, WorkerOptions, WorkerStats } from './worker.js'
+export type { StepOutcome, Suspension, WorkerOptions, WorkerStats } from './worker.js'
 export { DefinitionsApi, EventsApi, RunsApi, StepConflictError, RunFailedError, StepsApi, WouldRepeatError } from './runs.js'
 export type { RerunOptions, RunFilter, Scoped, StartRunOptions, RunResult } from './runs.js'
 export { SchedulesApi } from './schedules.js'

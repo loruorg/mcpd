@@ -1313,8 +1313,9 @@ impl std::fmt::Display for RunStatus {
     }
 }
 
-/// Where one attempt at one step is. Four states are live and four are terminal, and
-/// the daemon never shows a live attempt on an ended run.
+/// Where one attempt at one step is. Four states are live, four say how the step ended,
+/// and `suspended` is between the two. The daemon never shows a live attempt on an
+/// ended run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AttemptStatus {
@@ -1338,6 +1339,9 @@ pub enum AttemptStatus {
     TimedOut,
     /// Never ran, because the step's `when` guard was false.
     Skipped,
+    /// Its body asked to wait. The attempt is over, holds no worker, and an answer writes
+    /// the next one.
+    Suspended,
 }
 
 impl AttemptStatus {
@@ -1352,6 +1356,7 @@ impl AttemptStatus {
             Self::Failed => "failed",
             Self::TimedOut => "timed_out",
             Self::Skipped => "skipped",
+            Self::Suspended => "suspended",
         }
     }
 
@@ -1365,6 +1370,7 @@ impl AttemptStatus {
         Self::Failed,
         Self::TimedOut,
         Self::Skipped,
+        Self::Suspended,
     ];
 }
 
@@ -1380,6 +1386,7 @@ impl std::str::FromStr for AttemptStatus {
             "failed" => Ok(Self::Failed),
             "timed_out" => Ok(Self::TimedOut),
             "skipped" => Ok(Self::Skipped),
+            "suspended" => Ok(Self::Suspended),
             _ => Err(()),
         }
     }
@@ -1675,12 +1682,13 @@ pub enum RunEventKind {
     StepFailed,
     /// A `when` guard was false. Payload: `step_key`.
     StepSkipped,
-    /// The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
-    /// `message` when the definition has one.
+    /// The run reached a wait, or a body asked for one. Payload: `step_key`, `event`,
+    /// `key`, `expires_at`, and `message` when there is one.
     RunWaiting,
     /// An event resumed a waiting run. Payload: `step_key`, `event_id`.
     RunResumed,
-    /// The run reached a terminal status. Payload: `status`, and `error` when there is one.
+    /// The run reached a terminal status. Payload: `status`, `error` when there is one, and
+    /// `ended_by`, the step key, when a body ended the run.
     RunEnded,
 }
 
@@ -2015,14 +2023,14 @@ impl std::fmt::Display for Backoff {
     }
 }
 
-/// What a `wait_event` node does when its deadline passes with no event. Default
-/// `fail`.
+/// What a wait does when its deadline passes with no event. Default `fail`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WaitTimeout {
     /// The node fails. Its `on_error` decides what the run does next.
     Fail,
-    /// The wait ends and the run moves on to the next node.
+    /// The wait ends and the run moves on to the next node. A step that suspended runs
+    /// again, with `timed_out` set.
     Continue,
 }
 
@@ -5405,7 +5413,8 @@ pub struct RunCursor {
     /// What is at that position.
     pub construct: ConstructKind,
     /// The step this position belongs to, when the construct has one. A fan-out names its
-    /// parent step; the branch and item keys are on the attempts.
+    /// parent step; the branch and item keys are on the attempts. At `end` it is the step
+    /// whose body ended the run, when one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_key: Option<String>,
 }
@@ -5955,6 +5964,10 @@ pub struct StepLease {
     pub span_id: String,
     /// The run's root span, which this attempt's span hangs off.
     pub parent_span_id: String,
+    /// The answer, when an earlier attempt of this step suspended. The body runs from its
+    /// first line again and reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<StepResume>,
 }
 
 /// What a claim answered.
@@ -6035,12 +6048,66 @@ pub struct StepResult {
     /// Token usage to price and charge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<StepUsage>,
+    /// End the run here, succeeded, with this `output` as the run's. Whatever is still
+    /// going is ended. In a child run it ends the child and the parent goes on. Not
+    /// together with `wait`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_run: Option<bool>,
+    /// Suspend the step until somebody answers. The attempt ends as `suspended`, `output`
+    /// is what it keeps, and the answer offers the step again with `resume` on the lease.
+    /// Not together with `end_run`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<StepWait>,
 }
 
 impl Default for StepResult {
     fn default() -> Self {
-        Self { output: None, state: None, usage: None }
+        Self { output: None, state: None, usage: None, end_run: None, wait: None }
     }
+}
+
+/// What a suspended step waits for. It is an open wait like that of a `wait_event`:
+/// listed, answered, checked and expired in the same way.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepWait {
+    /// How long to wait, in milliseconds.
+    pub timeout_ms: u64,
+    /// What is being asked, for whoever answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The JSON Schema an answer has to satisfy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_schema: Option<serde_json::Value>,
+    /// The event name. Absent means `resume`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    /// The key an event is routed by. Absent means `<run_id>:<step_key>`, which an answer
+    /// addressed to the run does not need to know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Whether an event that arrived before counts. Absent means true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accept_parked: Option<bool>,
+    /// What the deadline does. `fail`, the default, fails the step. `continue` runs it
+    /// again with `timed_out` set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_timeout: Option<WaitTimeout>,
+}
+
+/// The answer to what an earlier attempt of the step asked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepResume {
+    /// What the event carried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
+    /// The event. Absent when the deadline passed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<String>,
+    /// Whether the deadline passed with no answer.
+    pub timed_out: bool,
+    /// What the suspended attempt kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<serde_json::Value>,
 }
 
 /// Why a step failed, as the worker reports it.
@@ -9874,6 +9941,9 @@ pub struct StepAttempt {
     /// The body did not run here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied_from: Option<String>,
+    /// The answer it went on with, when the attempt before it suspended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<StepResume>,
 }
 
 impl StepAttempt {

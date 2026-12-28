@@ -35,11 +35,35 @@ wf =
     effect: :at_most_once,
     retry: [max_attempts: 2, backoff: :fixed, initial_ms: 100]
   )
+  |> Workflow.parallel("close", fn b ->
+    b
+    |> Workflow.subworkflow("archive", canonical["child_definition_id"], input: %{"text" => "${steps.draft.output}"})
+    |> Workflow.wait_for("filed", event: "filed", key: "${input.ticket}", timeout_ms: 60_000, when: Workflow.exists("input.file"))
+  end)
+  |> Workflow.step(
+    "confirm",
+    fn ctx, input, _prior ->
+      answer =
+        StepContext.resume(ctx) ||
+          StepContext.suspend(ctx, message: "Close Q-41?", timeout_ms: 60_000, keep: %{"archived" => input["archived"]},
+            event: canonical["confirm"]["name"], key: canonical["event"]["key"])
+
+      StepContext.end_run(ctx)
+      %{"answer" => input["answer"], "sent" => input["sent"], "by" => answer.payload["by"]}
+    end,
+    input: %{"answer" => "${steps.draft.output}", "sent" => "${steps.send.output.sent}", "archived" => "${steps.close.archive.output}"}
+  )
+  |> Workflow.step("never", fn _ctx, _input, _prior -> "the run ended before this" end)
   |> Workflow.output(%{"answer" => "${steps.draft.output}", "sent" => "${steps.send.output.sent}", "by" => "${steps.send.output.by}"})
+
+child =
+  Workflow.new(canonical["child_definition_id"])
+  |> Workflow.step("count", fn _ctx, input, _prior -> String.length(input["text"]) end)
+  |> Workflow.output("${steps.count.output}")
 
 {:ok, worker} =
   StepWorker.start_link(mcpd,
-    workflows: [wf],
+    workflows: [child, wf],
     worker_id: "probe-elixir",
     wait_ms: 1_000,
     on_error: fn message, reason -> raise "#{message}: #{inspect(reason)}" end
@@ -51,13 +75,15 @@ wf =
 event = canonical["event"]
 {:ok, first} = Mcpd.publish_event(mcpd, event["name"], event["key"], payload: event["payload"], event_id: event["event_id"])
 {:ok, second} = Mcpd.publish_event(mcpd, event["name"], event["key"], payload: event["payload"], event_id: event["event_id"])
+confirm = canonical["confirm"]
+{:ok, _} = Mcpd.publish_event(mcpd, confirm["name"], event["key"], payload: confirm["payload"], event_id: confirm["event_id"])
 
 {:ok, detail} = Mcpd.get_run(mcpd, run.run_id)
 
 detail =
   Enum.reduce_while(1..60, detail, fn _, detail ->
     if detail.run.status == :running do
-      {:ok, _} = StepWorker.claim(worker, max: 4, run_id: run.run_id)
+      {:ok, _} = StepWorker.claim(worker, max: 4)
       :ok = StepWorker.drain(worker, 30_000)
       {:ok, detail} = Mcpd.get_run(mcpd, run.run_id)
       if detail.run.status == :running, do: Process.sleep(100)

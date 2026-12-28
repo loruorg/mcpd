@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use mcpd_core::{
     ConflictReason, DefinitionDocument, SpanKind, StepError, StepErrorClass, StepLease, StepResult,
-    StepUsage, TokenUsage,
+    StepResume, StepUsage, StepWait, TokenUsage,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -177,10 +177,83 @@ struct ContextInner {
     state: Mutex<Option<Map<String, Value>>>,
     /// What `set_usage` was given: the explicit override.
     explicit: Mutex<Option<StepUsage>>,
+    /// What [`StepContext::suspend`] was given.
+    suspended: Mutex<Option<Suspension>>,
+    end_run: AtomicBool,
     /// What the spans under this step reported. Shared with the usage sink
     /// each span holds, and nothing else, so a span never keeps the context
     /// alive.
     accumulated: Arc<Mutex<Accumulated>>,
+}
+
+/// What a body waits for when it suspends. See [`StepContext::suspend`].
+#[derive(Debug, Clone)]
+pub struct Suspension {
+    wait: StepWait,
+    keep: Option<Value>,
+}
+
+impl Suspension {
+    /// Wait this long for an answer.
+    #[must_use]
+    pub fn new(timeout: Duration) -> Self {
+        let wait = StepWait {
+            timeout_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
+            message: None,
+            payload_schema: None,
+            event: None,
+            key: None,
+            accept_parked: None,
+            on_timeout: None,
+        };
+        Self { wait, keep: None }
+    }
+
+    /// What is being asked, for whoever answers.
+    #[must_use]
+    pub fn message(mut self, message: impl Into<String>) -> Self {
+        self.wait.message = Some(message.into());
+        self
+    }
+
+    /// The JSON Schema an answer has to satisfy.
+    #[must_use]
+    pub fn payload_schema(mut self, schema: Value) -> Self {
+        self.wait.payload_schema = Some(schema);
+        self
+    }
+
+    /// What this attempt keeps for the next one, read back as
+    /// `resume().output`.
+    #[must_use]
+    pub fn keep(mut self, value: Value) -> Self {
+        self.keep = Some(value);
+        self
+    }
+
+    /// Let an event of this name and key answer. Without it only an answer
+    /// addressed to the run does.
+    #[must_use]
+    pub fn event(mut self, name: impl Into<String>, key: impl Into<String>) -> Self {
+        self.wait.event = Some(name.into());
+        self.wait.key = Some(key.into());
+        self
+    }
+
+    /// Leave out an event that arrived before.
+    #[must_use]
+    pub fn ignore_parked(mut self) -> Self {
+        self.wait.accept_parked = Some(false);
+        self
+    }
+
+    /// When the deadline passes, run the step again with `timed_out` set
+    /// instead of failing it.
+    #[must_use]
+    pub fn continue_on_timeout(mut self) -> Self {
+        self.wait.on_timeout = Some(mcpd_core::WaitTimeout::Continue);
+        self
+    }
 }
 
 /// What a step body is handed: the lease, the run's state, and the means to
@@ -211,6 +284,8 @@ impl StepContext {
                 cancelled: AtomicBool::new(false),
                 cancel_reason: Mutex::new(None),
                 cancel: Notify::new(),
+                suspended: Mutex::new(None),
+                end_run: AtomicBool::new(false),
                 state: Mutex::new(None),
                 explicit: Mutex::new(None),
                 accumulated: Arc::new(Mutex::new(Accumulated::default())),
@@ -224,6 +299,34 @@ impl StepContext {
         Arc::new(move |usage, model, provider| {
             accumulated.lock().unwrap_or_else(|e| e.into_inner()).add(usage, model, provider);
         })
+    }
+
+    /// The answer, when an earlier attempt of this step suspended.
+    #[must_use]
+    pub fn resume(&self) -> Option<&StepResume> {
+        self.inner.lease.resume.as_ref()
+    }
+
+    /// Stop here until somebody answers. Return what this gives as the body's
+    /// error: the attempt ends, no worker is held, and the answer runs the body
+    /// from its first line again with [`StepContext::resume`] set, so read that
+    /// first.
+    ///
+    /// ```ignore
+    /// let Some(answer) = ctx.resume() else {
+    ///     return Err(ctx.suspend(Suspension::new(DAY).message("Refund 240?")));
+    /// };
+    /// ```
+    #[must_use = "return it as the body's error"]
+    pub fn suspend(&self, on: Suspension) -> StepFailure {
+        *self.inner.suspended.lock().unwrap_or_else(|e| e.into_inner()) = Some(on);
+        StepFailure::fatal("the step waits for an answer; return this from the body")
+    }
+
+    /// End the run when this body returns, succeeded, with what it returns as
+    /// the run's output.
+    pub fn end_run(&self) {
+        self.inner.end_run.store(true, Ordering::Relaxed);
     }
 
     /// The lease, in full.
@@ -424,6 +527,8 @@ impl StepContext {
 pub enum StepOutcome {
     /// The body returned an output and `complete` is being posted.
     Completed,
+    /// The body waits for an answer and `complete` is being posted.
+    Suspended,
     /// The body failed, or the worker failed it, and `fail` is being posted.
     Failed {
         /// How the daemon reads it.
@@ -1012,7 +1117,16 @@ impl Worker {
         let Some(result) = result.filter(|_| !ctx.is_cancelled()) else {
             return;
         };
+        let asked = ctx.inner.suspended.lock().unwrap_or_else(|e| e.into_inner()).take();
         match result {
+            Err(_) if asked.is_some() => {
+                self.ended(&ctx, &StepOutcome::Suspended);
+                let (state, usage) = ctx.collected();
+                let (wait, output) = asked.map(|on| (on.wait, on.keep)).unzip();
+                let output = output.flatten();
+                let result = StepResult { output, state, usage, end_run: None, wait };
+                self.report(&lease, mcpd.complete_step(&lease.lease_id, &result)).await;
+            }
             Err(failure) => {
                 self.ended(
                     &ctx,
@@ -1023,7 +1137,8 @@ impl Worker {
             Ok(output) => {
                 self.ended(&ctx, &StepOutcome::Completed);
                 let (state, usage) = ctx.collected();
-                let result = StepResult { output: Some(output), state, usage };
+                let end_run = ctx.inner.end_run.load(Ordering::Relaxed).then_some(true);
+                let result = StepResult { output: Some(output), state, usage, end_run, wait: None };
                 self.report(&lease, mcpd.complete_step(&lease.lease_id, &result)).await;
             }
         }
@@ -1036,6 +1151,7 @@ impl Worker {
             StepOutcome::Completed => {
                 inner.counters.completed.fetch_add(1, Ordering::Relaxed);
             }
+            StepOutcome::Suspended => {}
             StepOutcome::Failed { class, .. } => bump(&inner.counters.failed, &serde_plain(class)),
         }
         if let Some(hook) = &inner.hooks.on_step_end {

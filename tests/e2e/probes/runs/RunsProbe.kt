@@ -9,6 +9,8 @@ import sh.mcpd.RetryableException
 import sh.mcpd.RunStatus
 import sh.mcpd.SpanKind
 import sh.mcpd.StepOptions
+import sh.mcpd.Suspension
+import sh.mcpd.exists
 import sh.mcpd.Worker
 import sh.mcpd.Concurrency
 import sh.mcpd.Workflow
@@ -29,6 +31,13 @@ fun main() = runBlocking {
     val canonical = Json.parseToJsonElement(File("tests/e2e/probes/runs/canonical.json").readText()).jsonObject
     val definitionId = canonical["definition_id"]!!.jsonPrimitive.content
     val mcpd = Mcpd(McpdConfig(endpoint = System.getenv("MCPD_ENDPOINT"), project = System.getenv("MCPD_PROJECT")))
+
+    val childId = canonical["child_definition_id"]!!.jsonPrimitive.content
+    val confirm = canonical["confirm"]!!.jsonObject
+    val eventKey = canonical["event"]!!.jsonObject["key"]!!.jsonPrimitive.content
+    val child = Workflow(childId)
+        .step("count") { ctx -> ctx.input<JsonObject>()["text"]!!.jsonPrimitive.content.length }
+        .output("\${steps.count.output}")
 
     val wf = Workflow(definitionId, concurrency = Concurrency(50, "\${input.ticket}"), priority = 5)
         .step("classify") { ctx ->
@@ -57,9 +66,25 @@ fun main() = runBlocking {
             if (ctx.attempt == 0) throw RetryableException("relay busy", retryAfter = 100.milliseconds)
             mapOf("sent" to true, "by" to ctx.input<JsonObject>()["by"]!!.jsonPrimitive.content)
         }
+        .parallel("close") {
+            subworkflow("archive", childId, StepOptions(input = mapOf("text" to "\${steps.draft.output}")))
+            waitFor("filed", "filed", "\${input.ticket}", 60.seconds, StepOptions(guard = exists("input.file")))
+        }
+        .step(
+            "confirm",
+            StepOptions(input = mapOf("answer" to "\${steps.draft.output}", "sent" to "\${steps.send.output.sent}", "archived" to "\${steps.close.archive.output}")),
+        ) { ctx ->
+            val input = ctx.input<JsonObject>()
+            val answer = ctx.resume ?: ctx.suspendStep(
+                Suspension(60.seconds, message = "Close Q-41?", keep = mapOf("archived" to input["archived"]), event = confirm["name"]!!.jsonPrimitive.content, key = eventKey),
+            )
+            ctx.endRun()
+            mapOf("answer" to input["answer"], "sent" to input["sent"], "by" to answer.payload!!.jsonObject["by"])
+        }
+        .step("never") { "the run ended before this" }
         .output(mapOf("answer" to "\${steps.draft.output}", "sent" to "\${steps.send.output.sent}", "by" to "\${steps.send.output.by}"))
 
-    val worker = Worker(mcpd, workerId = "probe-kotlin", wait = 1.seconds, onError = { m, e -> throw IllegalStateException("$m: $e") }).register(wf)
+    val worker = Worker(mcpd, workerId = "probe-kotlin", wait = 1.seconds, onError = { m, e -> throw IllegalStateException("$m: $e") }).register(child, wf)
     worker.registerDefinitions()
 
     val correlation = canonical["correlation"]!!.jsonObject
@@ -71,11 +96,12 @@ fun main() = runBlocking {
     val event = canonical["event"]!!.jsonObject
     val first = mcpd.publishEvent(event["name"]!!.jsonPrimitive.content, event["key"]!!.jsonPrimitive.content, payload = event["payload"], eventId = event["event_id"]!!.jsonPrimitive.content)
     val second = mcpd.publishEvent(event["name"]!!.jsonPrimitive.content, event["key"]!!.jsonPrimitive.content, payload = event["payload"], eventId = event["event_id"]!!.jsonPrimitive.content)
+    mcpd.publishEvent(confirm["name"]!!.jsonPrimitive.content, eventKey, payload = confirm["payload"], eventId = confirm["event_id"]!!.jsonPrimitive.content)
 
     var detail = mcpd.getRun(run.runId)
     repeat(60) {
         if (detail.run.status != RunStatus.RUNNING) return@repeat
-        worker.claim(4, run.runId)
+        worker.claim(4)
         worker.drain()
         detail = mcpd.getRun(run.runId)
         if (detail.run.status == RunStatus.RUNNING) delay(100)

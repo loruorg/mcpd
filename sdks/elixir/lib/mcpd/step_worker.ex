@@ -428,6 +428,7 @@ defmodule Mcpd.StepWorker do
         e in StepException -> {:failed, e}
         e -> {:failed, %StepException{message: Exception.message(e), class: :fatal}}
       catch
+        :throw, {:mcpd_suspend, on} -> {:suspended, on}
         kind, reason -> {:failed, %StepException{message: Exception.format_exit({kind, reason}), class: :fatal}}
       end
 
@@ -473,9 +474,17 @@ defmodule Mcpd.StepWorker do
               counted(settings, {:failed, to_string(f.class)})
               {:failed, f.class, f.message}
 
+            {:suspended, on} ->
+              {state, usage} = StepContext.collected(ctx)
+              {keep, wait} = Keyword.pop(on, :keep)
+              wait = wait |> Enum.reject(fn {_k, v} -> v == nil end) |> Map.new()
+              report(settings, lease, Runs.complete_step(client, lease.lease_id, output: keep, state: state, usage: usage, wait: wait))
+              :suspended
+
             {:ok, output} ->
               {state, usage} = StepContext.collected(ctx)
-              report(settings, lease, Runs.complete_step(client, lease.lease_id, output: output, state: state, usage: usage))
+              end_run = if StepContext.ends_run?(ctx), do: true
+              report(settings, lease, Runs.complete_step(client, lease.lease_id, output: output, state: state, usage: usage, end_run: end_run))
               counted(settings, :completed)
               :completed
           end
