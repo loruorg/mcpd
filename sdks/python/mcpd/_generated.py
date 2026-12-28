@@ -380,7 +380,7 @@ class RunEventKind(str, Enum):
     STEP_SKIPPED = "step_skipped"
     """A `when` guard was false. Payload: `step_key`."""
     RUN_WAITING = "run_waiting"
-    """The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`."""
+    """The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one."""
     RUN_RESUMED = "run_resumed"
     """An event resumed a waiting run. Payload: `step_key`, `event_id`."""
     RUN_ENDED = "run_ended"
@@ -1469,14 +1469,22 @@ class RunWait:
 
     run_id: str
     """Which run."""
+    definition_id: str
+    """Which definition the run is of."""
     step_key: str
-    """The `wait_event` step that is waiting."""
+    """The step that is waiting."""
     event: str
     """The event name an inbound event must match."""
     key: str
     """The rendered key that picks this run out of every run waiting on that event."""
+    created_at: datetime
+    """When the run reached the wait."""
     expires_at: datetime
     """When waiting stops and the node's `on_timeout` applies."""
+    message: str | None = None
+    """What is being asked, when the definition says: its `message` template, rendered when the run reached the wait."""
+    payload_schema: Any | None = None
+    """The JSON Schema an answer has to satisfy, when the definition declares one. A payload that does not is a 400 and the wait stays open."""
 
 @dataclass(**_SLOTS)
 class RunDetail:
@@ -1501,6 +1509,16 @@ class RunListResponse:
     """Cursor and totals."""
     runs: list[Run] = field(default_factory=list)
     """The matching runs, newest first."""
+
+@dataclass(**_SLOTS)
+class WaitListResponse:
+    """A page of open waits.
+    """
+
+    page: Page
+    """The cursor for the next page."""
+    waits: list[RunWait] = field(default_factory=list)
+    """The waits that can still be answered, the one expiring soonest first."""
 
 @dataclass(**_SLOTS)
 class RunEventPage:
@@ -1769,8 +1787,10 @@ class SignalRequest:
 
     event: str
     """The event name. The run must hold an open wait on it."""
+    step_key: str | None = None
+    """Which wait, when the run holds several on the event. Absent takes the one that expires soonest."""
     payload: Any | None = None
-    """Becomes the waiting step's output."""
+    """Becomes the waiting step's output. Checked against the wait's `payload_schema` when it has one."""
     event_id: str | None = None
     """Your own id for this event, deduplicated as on a published event."""
 

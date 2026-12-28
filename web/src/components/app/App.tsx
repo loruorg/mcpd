@@ -135,7 +135,18 @@ export default function App() {
     if (where.thread) p.set('thread', where.thread)
     else p.delete('thread')
     p.delete('run')
+    p.delete('view')
     history.pushState({ screen: next, ...where }, '', `${location.pathname}?${p}`)
+  }, [])
+
+  /* A run that is open is in the address, so a reload or a shared link opens
+     on it. */
+  const openRun = useCallback((next: string | undefined) => {
+    setRoute((r) => ({ ...r, run: next }))
+    const p = new URLSearchParams(location.search)
+    if (next) p.set('run', next)
+    else p.delete('run')
+    history.replaceState(history.state, '', `${location.pathname}?${p}`)
   }, [])
 
   useEffect(() => {
@@ -260,7 +271,8 @@ export default function App() {
               project={project}
               onProject={setProject}
               onOpenTrace={(id) => go('runs', { trace: id })}
-              initialRun={run}
+              run={run}
+              onRun={openRun}
             />
           )}
           {screen === 'account' && session && (

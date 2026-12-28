@@ -650,7 +650,7 @@ describe('the run api', () => {
     const fake = fakeFetch([receipt, receipt])
     const mcpd = client(fake.fetch)
     await mcpd.events.publish({ event: 'approved', key: 'T-1', payload: { by: 'ops' }, eventId: 'evt-1' })
-    await mcpd.runs.signal('run-1', { event: 'approved', payload: { by: 'ops' }, eventId: 'evt-2' })
+    await mcpd.runs.signal('run-1', { event: 'approved', stepKey: 'approval', payload: { by: 'ops' }, eventId: 'evt-2' })
     expect(fake.calls[0]?.url).toBe('http://daemon.test/v1/api/events')
     expect(fake.calls[0]?.body).toEqual({
       project: 'test',
@@ -660,7 +660,33 @@ describe('the run api', () => {
       event_id: 'evt-1',
     })
     expect(fake.calls[1]?.url).toBe('http://daemon.test/v1/api/runs/run-1/signal')
-    expect(fake.calls[1]?.body).toEqual({ event: 'approved', payload: { by: 'ops' }, event_id: 'evt-2' })
+    expect(fake.calls[1]?.body).toEqual({
+      event: 'approved',
+      step_key: 'approval',
+      payload: { by: 'ops' },
+      event_id: 'evt-2',
+    })
+    await mcpd.shutdown()
+  })
+
+  it('lists the open waits, with the schema of an answer left as it was written', async () => {
+    const wait = {
+      run_id: 'run-1',
+      definition_id: 'refund',
+      step_key: 'approval',
+      event: 'approved',
+      key: 'T-1',
+      message: 'Refund T-1?',
+      payload_schema: { properties: { max_amount: { type: 'number' } } },
+      created_at: '2026-01-01T00:00:00Z',
+      expires_at: '2026-01-02T00:00:00Z',
+    }
+    const fake = fakeFetch([{ status: 200, body: { waits: [wait], page: { has_more: false } } }])
+    const mcpd = client(fake.fetch)
+    const page = await mcpd.runs.waits({ event: 'approved', limit: 5 })
+    expect(fake.calls[0]?.url).toBe('http://daemon.test/v1/api/waits?project=test&event=approved&limit=5')
+    expect(page.waits[0]?.message).toBe('Refund T-1?')
+    expect(page.waits[0]?.payloadSchema).toEqual(wait.payload_schema)
     await mcpd.shutdown()
   })
 

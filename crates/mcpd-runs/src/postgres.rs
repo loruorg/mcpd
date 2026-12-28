@@ -22,6 +22,7 @@
 //! (`COLLATE "C"`), as in SQLite, so a page cursor or an ordering written on one
 //! backend means the same thing on the other.
 
+use crate::columns::ADDED;
 use crate::db::{Arg, Conn, Db, DbError, DbResult, Dialect, Row, Tx, Val};
 use crate::engine::{retries_spent, Backend, Engine};
 use crate::store::RunConfig;
@@ -41,7 +42,7 @@ const SCHEMA: &str = include_str!("postgres_schema.sql");
 /// `migrate` skips the DDL when the recorded version matches, so a change to
 /// `postgres_schema.sql`, an index included, has to raise this as well or no
 /// existing database gains it.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// The advisory-lock key migration takes. Distinct from the signal store's, so
 /// the two schemas can migrate in one database without waiting on each other.
@@ -155,6 +156,10 @@ impl Backend for Postgres {
         tx.execute("SELECT pg_advisory_xact_lock($1)", &[&MIGRATION_LOCK]).await.map_err(be)?;
         if schema_is_current(&tx).await? {
             return Ok(());
+        }
+        // The columns first: an index in the schema file may name one.
+        for added in ADDED {
+            tx.batch_execute(&added.statement(Dialect::Postgres)).await.map_err(be)?;
         }
         tx.batch_execute(SCHEMA).await.map_err(be)?;
         let now = i64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos())

@@ -147,7 +147,10 @@ defmodule Mcpd.Workflow do
   The daemon holds the deadline and the mailbox; the key is rendered per run,
   so `${input.order_id}` addresses this run and no other. Options: `event`,
   `key`, `timeout_ms` (all required), `accept_parked`, `on_timeout`
-  (`:fail` default, `:continue`), `when`, `on_error`.
+  (`:fail` default, `:continue`), `message` (a template saying what is asked of
+  whoever answers), `payload_schema` (the JSON Schema the daemon holds an answer
+  to: a payload that does not satisfy it is refused and the wait stays open),
+  `when`, `on_error`.
   """
   @spec wait_for(t(), String.t(), keyword()) :: t()
   def wait_for(%__MODULE__{} = wf, id, opts) do
@@ -161,6 +164,8 @@ defmodule Mcpd.Workflow do
       fields
       |> put_if("accept_parked", opts[:accept_parked])
       |> put_if("on_timeout", plain(opts[:on_timeout]))
+      |> put_if("message", opts[:message])
+      |> put_if("payload_schema", opts[:payload_schema])
 
     push(wf, node("wait_event", check_id!(id), fields, opts))
   end

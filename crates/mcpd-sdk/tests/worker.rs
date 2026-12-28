@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use common::{FakeMcpd, Reply};
 use mcpd_sdk::{
-    ClaimSteps, Config, Error, Mcpd, PublishEvent, SpanKind, StartRun, StepContext, StepErrorClass,
-    StepFailure, StepOptions, Worker, Workflow,
+    ClaimSteps, Config, Error, Mcpd, PublishEvent, Signal, SpanKind, StartRun, StepContext,
+    StepErrorClass, StepFailure, StepOptions, WaitFilter, Worker, Workflow,
 };
 use serde_json::{json, Value};
 
@@ -726,7 +726,13 @@ async fn publish_and_signal_carry_the_ids_the_caller_supplied() {
         .await
         .expect("publish");
     h.mcpd
-        .signal_run("run-1", "approved", Some(json!({"by": "ops"})), Some("evt-2"))
+        .signal_run(
+            "run-1",
+            Signal::new("approved")
+                .step_key("approval")
+                .payload(json!({"by": "ops"}))
+                .event_id("evt-2"),
+        )
         .await
         .expect("signal");
     let requests = h.server.requests();
@@ -738,8 +744,26 @@ async fn publish_and_signal_carry_the_ids_the_caller_supplied() {
     assert_eq!(requests[1].path(), "/v1/api/runs/run-1/signal");
     assert_eq!(
         requests[1].json(),
-        json!({"event": "approved", "payload": {"by": "ops"}, "event_id": "evt-2"})
+        json!({"event": "approved", "step_key": "approval", "payload": {"by": "ops"},
+               "event_id": "evt-2"})
     );
+}
+
+#[tokio::test]
+async fn the_open_waits_are_listed_with_what_they_ask() {
+    let page = ok(json!({
+        "waits": [{"run_id": "run-1", "definition_id": "refund", "step_key": "approval", "event": "approved", "key": "T-1",
+                   "message": "Refund T-1?", "payload_schema": {"max_length": 1},
+                   "created_at": "2026-01-01T00:00:00Z", "expires_at": "2026-01-02T00:00:00Z"}],
+        "page": {"has_more": false},
+    }));
+    let h = Harness::new(vec![page], vec![]).await;
+    let filter =
+        WaitFilter { event: Some("approved".into()), limit: Some(5), ..WaitFilter::default() };
+    let page = h.mcpd.list_waits(&filter).await.expect("waits");
+    assert_eq!(h.server.requests()[0].path(), "/v1/api/waits");
+    assert_eq!(page.waits[0].message.as_deref(), Some("Refund T-1?"));
+    assert_eq!(page.waits[0].payload_schema, Some(json!({"max_length": 1})));
 }
 
 #[tokio::test]

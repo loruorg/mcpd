@@ -3229,19 +3229,27 @@ defmodule Mcpd.RunWait do
 
   @type t :: %__MODULE__{
           run_id: String.t(),
+          definition_id: String.t(),
           step_key: String.t(),
           event: String.t(),
           key: String.t(),
-          expires_at: DateTime.t()
+          created_at: DateTime.t(),
+          expires_at: DateTime.t(),
+          message: String.t() | nil,
+          payload_schema: term() | nil
         }
 
-  @enforce_keys [:run_id, :step_key, :event, :key, :expires_at]
+  @enforce_keys [:run_id, :definition_id, :step_key, :event, :key, :created_at, :expires_at]
   defstruct [
     run_id: nil,
+    definition_id: nil,
     step_key: nil,
     event: nil,
     key: nil,
+    created_at: nil,
     expires_at: nil,
+    message: nil,
+    payload_schema: nil,
   ]
 end
 
@@ -3279,6 +3287,23 @@ defmodule Mcpd.RunListResponse do
   @enforce_keys [:runs, :page]
   defstruct [
     runs: [],
+    page: nil,
+  ]
+end
+
+defmodule Mcpd.WaitListResponse do
+  @moduledoc """
+  A page of open waits.
+  """
+
+  @type t :: %__MODULE__{
+          waits: [Mcpd.RunWait.t()],
+          page: Mcpd.Page.t()
+        }
+
+  @enforce_keys [:waits, :page]
+  defstruct [
+    waits: [],
     page: nil,
   ]
 end
@@ -3660,6 +3685,7 @@ defmodule Mcpd.SignalRequest do
 
   @type t :: %__MODULE__{
           event: String.t(),
+          step_key: String.t() | nil,
           payload: term() | nil,
           event_id: String.t() | nil
         }
@@ -3667,6 +3693,7 @@ defmodule Mcpd.SignalRequest do
   @enforce_keys [:event]
   defstruct [
     event: nil,
+    step_key: nil,
     payload: nil,
     event_id: nil,
   ]

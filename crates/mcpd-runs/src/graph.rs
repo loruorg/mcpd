@@ -211,6 +211,12 @@ pub enum Node {
         /// What the deadline passing does.
         #[serde(default)]
         on_timeout: WaitTimeout,
+        /// A template telling whoever answers what is being asked.
+        #[serde(default)]
+        message: Option<String>,
+        /// A JSON Schema the event's payload must satisfy to be delivered.
+        #[serde(default)]
+        payload_schema: Option<Value>,
     },
     /// A fixed fan-out.
     Parallel {
@@ -745,16 +751,27 @@ impl Graph {
                         })?;
                 Construct::SleepUntil { step: id.clone(), due_at }
             }
-            Node::WaitEvent { id, event, key, timeout_ms, accept_parked, on_timeout, .. } => {
-                Construct::WaitEvent {
-                    step: id.clone(),
-                    event: event.clone(),
-                    correlation_key: render_string(key, &ctx),
-                    expires_at: after_ms(now, *timeout_ms),
-                    accept_parked: *accept_parked,
-                    on_timeout: *on_timeout,
-                }
-            }
+            Node::WaitEvent {
+                id,
+                event,
+                key,
+                timeout_ms,
+                accept_parked,
+                on_timeout,
+                message,
+                payload_schema,
+                when: _,
+                on_error: _,
+            } => Construct::WaitEvent {
+                step: id.clone(),
+                event: event.clone(),
+                correlation_key: render_string(key, &ctx),
+                expires_at: after_ms(now, *timeout_ms),
+                accept_parked: *accept_parked,
+                on_timeout: *on_timeout,
+                message: message.as_ref().map(|m| render_string(m, &ctx)),
+                payload_schema: payload_schema.clone(),
+            },
             Node::Parallel { id, branches, .. } => {
                 let mut slots = Vec::with_capacity(branches.len());
                 for branch in branches {

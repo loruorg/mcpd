@@ -656,14 +656,35 @@ func TestPublishAndSignalCarryTheIDsTheCallerSupplied(t *testing.T) {
 	if _, err := h.client.PublishEvent(ctx, PublishEvent{Event: "approved", Key: "T-1", Payload: map[string]any{"by": "ops"}, EventID: "evt-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.client.SignalRun(ctx, "run-1", "approved", map[string]any{"by": "ops"}, "evt-2"); err != nil {
+	if _, err := h.client.SignalRun(ctx, "run-1", Signal{Event: "approved", StepKey: "approval", Payload: map[string]any{"by": "ops"}, EventID: "evt-2"}); err != nil {
 		t.Fatal(err)
 	}
 	equalJSON(t, h.daemon.call(0).body, map[string]any{"project": "test", "event": "approved", "key": "T-1", "payload": map[string]any{"by": "ops"}, "event_id": "evt-1"})
 	if p := h.daemon.call(1).path; p != "/v1/api/runs/run-1/signal" {
 		t.Fatalf("path: %s", p)
 	}
-	equalJSON(t, h.daemon.call(1).body, map[string]any{"event": "approved", "payload": map[string]any{"by": "ops"}, "event_id": "evt-2"})
+	equalJSON(t, h.daemon.call(1).body, map[string]any{"event": "approved", "step_key": "approval", "payload": map[string]any{"by": "ops"}, "event_id": "evt-2"})
+}
+
+func TestTheOpenWaitsAreListedWithWhatTheyAsk(t *testing.T) {
+	wait := map[string]any{
+		"run_id": "run-1", "definition_id": "refund", "step_key": "approval", "event": "approved", "key": "T-1",
+		"message": "Refund T-1?", "payload_schema": map[string]any{"type": "object"},
+		"created_at": "2026-01-01T00:00:00Z", "expires_at": "2026-01-02T00:00:00Z",
+	}
+	page := reply{http.StatusOK, map[string]any{"waits": []any{wait}, "page": map[string]any{"has_more": false}}}
+	h := newHarness(t, map[string][]reply{"/v1/api/waits": {page}})
+	got, err := h.client.ListWaits(context.Background(), WaitQuery{Event: "approved", Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := h.daemon.call(0).query; q != "event=approved&limit=5&project=test" {
+		t.Fatalf("query: %s", q)
+	}
+	if len(got.Waits) != 1 || got.Waits[0].Message == nil || *got.Waits[0].Message != "Refund T-1?" {
+		t.Fatalf("waits: %+v", got.Waits)
+	}
+	equalJSON(t, got.Waits[0].PayloadSchema, map[string]any{"type": "object"})
 }
 
 func TestA409FromAWorkerCallIsATypedConflictAndAnyOther409IsItself(t *testing.T) {

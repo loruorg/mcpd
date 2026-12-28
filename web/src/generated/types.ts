@@ -541,7 +541,8 @@ export const RunEventKind = {
   StepFailed: 'step_failed',
   // A `when` guard was false. Payload: `step_key`.
   StepSkipped: 'step_skipped',
-  // The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`.
+  // The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+  // `message` when the definition has one.
   RunWaiting: 'run_waiting',
   // An event resumed a waiting run. Payload: `step_key`, `event_id`.
   RunResumed: 'run_resumed',
@@ -2551,7 +2552,11 @@ export interface RunWait {
    */
   run_id: string
   /**
-   * The `wait_event` step that is waiting.
+   * Which definition the run is of.
+   */
+  definition_id: string
+  /**
+   * The step that is waiting.
    */
   step_key: string
   /**
@@ -2562,6 +2567,20 @@ export interface RunWait {
    * The rendered key that picks this run out of every run waiting on that event.
    */
   key: string
+  /**
+   * What is being asked, when the definition says: its `message` template, rendered when
+   * the run reached the wait.
+   */
+  message?: string
+  /**
+   * The JSON Schema an answer has to satisfy, when the definition declares one. A
+   * payload that does not is a 400 and the wait stays open.
+   */
+  payload_schema?: unknown
+  /**
+   * When the run reached the wait.
+   */
+  created_at: string
   /**
    * When waiting stops and the node's `on_timeout` applies.
    */
@@ -2600,6 +2619,20 @@ export interface RunListResponse {
   runs: Run[]
   /**
    * Cursor and totals.
+   */
+  page: Page
+}
+
+/**
+ * A page of open waits.
+ */
+export interface WaitListResponse {
+  /**
+   * The waits that can still be answered, the one expiring soonest first.
+   */
+  waits: RunWait[]
+  /**
+   * The cursor for the next page.
    */
   page: Page
 }
@@ -3098,7 +3131,13 @@ export interface SignalRequest {
    */
   event: string
   /**
-   * Becomes the waiting step's output.
+   * Which wait, when the run holds several on the event. Absent takes the one that
+   * expires soonest.
+   */
+  step_key?: string
+  /**
+   * Becomes the waiting step's output. Checked against the wait's `payload_schema` when
+   * it has one.
    */
   payload?: unknown
   /**

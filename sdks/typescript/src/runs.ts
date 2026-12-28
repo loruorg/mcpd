@@ -27,6 +27,7 @@ import type {
   StepConflict,
   StepFailure as StepFailureBody,
   StepResult,
+  WaitListResponse,
   WorkerRegistered,
   WorkerRegistration,
 } from './generated.js'
@@ -290,12 +291,31 @@ export class RunsApi {
     return await this.wait(run.runId, { timeoutMs, pollMs })
   }
 
-  /** Deliver an event to one run through its own open wait. */
+  /**
+   * What the project's running runs are waiting for, the wait that expires
+   * soonest first, each with its message and the schema of an answer.
+   */
+  async waits(
+    options: { event?: string; limit?: number; cursor?: string } & Scoped = {},
+  ): Promise<WaitListResponse> {
+    return await this.#transport.get<WaitListResponse>('/v1/api/waits', {
+      project: options.project ?? this.#project,
+      event: options.event,
+      limit: options.limit,
+      cursor: options.cursor,
+    })
+  }
+
+  /**
+   * Deliver an event to one run through its own open wait. `stepKey` names the
+   * wait when the run holds several on the event.
+   */
   async signal(
     runId: string,
-    options: { event: string; payload?: unknown; eventId?: string },
+    options: { event: string; stepKey?: string; payload?: unknown; eventId?: string },
   ): Promise<EventReceipt> {
     const body: Record<string, unknown> = { event: options.event }
+    if (options.stepKey !== undefined) body['stepKey'] = options.stepKey
     if (options.payload !== undefined) body['payload'] = options.payload
     if (options.eventId !== undefined) body['eventId'] = options.eventId
     return await this.#transport.post<EventReceipt>(

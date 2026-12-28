@@ -19,15 +19,10 @@ import type {
   CostBreakdown,
   DeltaResponse,
   DeltaSignal,
-  Definition,
   DiscoveryResponse,
   Facet,
   HealthStatus,
   LogListResponse,
-  Run,
-  RunDetail,
-  RunEventPage,
-  RunListResponse,
   Span,
   StoreCapabilities,
   TokenUsage,
@@ -194,6 +189,18 @@ export interface ClientOptions {
   signal?: AbortSignal
 }
 
+/**
+ * What a request to `endpoint` authenticates with: a key the caller names,
+ * then the logged-in session, then the key pasted for this daemon. Every call
+ * goes through here, so no screen has to know about accounts, and a key pasted
+ * on one works on all.
+ */
+export function authorization(endpoint: string, apiKey?: string): Record<string, string> {
+  const at = endpoint.replace(/\/$/, '')
+  const credential = apiKey || sessionFor(at) || storedKey(at)
+  return credential ? { authorization: `Bearer ${credential}` } : {}
+}
+
 export async function request<T>(
   path: string,
   opts: ClientOptions = {},
@@ -201,12 +208,10 @@ export async function request<T>(
   method?: 'GET' | 'POST' | 'DELETE' | 'PATCH' | 'PUT',
 ): Promise<T> {
   const endpoint = (opts.endpoint ?? DEFAULT_ENDPOINT).replace(/\/$/, '')
-  const headers: Record<string, string> = { accept: 'application/json' }
-  // A key the caller names wins, then the logged-in session, then the key
-  // pasted for this daemon. Every screen goes through here, so none of them
-  // has to know about accounts, and a key pasted on one works on all.
-  const credential = opts.apiKey || sessionFor(endpoint) || storedKey(endpoint)
-  if (credential) headers.authorization = `Bearer ${credential}`
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    ...authorization(endpoint, opts.apiKey),
+  }
   if (body !== undefined) headers['content-type'] = 'application/json'
 
   let res: Response
@@ -318,22 +323,6 @@ export const api = {
     params: { project: string; from: string; to: string; group_by?: string; bucket?: string },
     o?: ClientOptions,
   ) => request<CostBreakdown>(`/v1/api/analytics/cost${qs(params)}`, o),
-
-  /* The run surface: durable runs, their journal, and the definitions they run. */
-  runs: (
-    params: { project: string; status?: string; definition_id?: string; limit?: number; cursor?: string },
-    o?: ClientOptions,
-  ) => request<RunListResponse>(`/v1/api/runs${qs(params)}`, o),
-
-  run: (id: string, o?: ClientOptions) => request<RunDetail>(`/v1/api/runs/${id}`, o),
-
-  runEvents: (id: string, params: { after?: number; limit?: number }, o?: ClientOptions) =>
-    request<RunEventPage>(`/v1/api/runs/${id}/events${qs(params)}`, o),
-
-  cancelRun: (id: string, o?: ClientOptions) => request<Run>(`/v1/api/runs/${id}/cancel`, o, {}),
-
-  definitions: (params: { project: string; id?: string }, o?: ClientOptions) =>
-    request<Definition[]>(`/v1/api/definitions${qs(params)}`, o),
 
   /* What this deployment's storage backend can answer. Read once per endpoint
      and shared, because it is a property of the deployment rather than of a

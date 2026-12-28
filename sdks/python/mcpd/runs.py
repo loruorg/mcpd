@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator, List, Mapping, Optional, Sequence, TypeVar, Union
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, TypeVar, Union
 
 from ._generated import (
     ClaimRequest,
@@ -37,6 +37,7 @@ from ._generated import (
     StepErrorClass,
     StepFailure as StepFailureBody,
     StepResult,
+    WaitListResponse,
     StepUsage,
     WorkerRegistered,
     WorkerRegistration,
@@ -239,10 +240,26 @@ class RunsApi:
         run = self.start(definition, **start)
         return self.wait(run.run_id, timeout=timeout, poll=poll)
 
-    def signal(self, run_id: str, event: str, *, payload: Any = None,
+    def waits(self, *, event: Optional[str] = None, limit: Optional[int] = None, cursor: Optional[str] = None,
+              project: Optional[str] = None) -> WaitListResponse:
+        """What the project's running runs are waiting for.
+
+        The wait that expires soonest comes first, each with its message and
+        the schema of an answer.
+        """
+        return decode(WaitListResponse, self._transport.get("/v1/api/waits", {
+            "project": project or self._project, "event": event, "limit": limit, "cursor": cursor,
+        }))
+
+    def signal(self, run_id: str, event: str, *, payload: Any = None, step_key: Optional[str] = None,
                event_id: Optional[str] = None) -> EventReceipt:
-        """Deliver an event to one run through its own open wait."""
-        body = {"event": event}
+        """Deliver an event to one run through its own open wait.
+
+        `step_key` names the wait when the run holds several on the event.
+        """
+        body: Dict[str, Any] = {"event": event}
+        if step_key is not None:
+            body["step_key"] = step_key
         if payload is not None:
             body["payload"] = payload
         if event_id is not None:

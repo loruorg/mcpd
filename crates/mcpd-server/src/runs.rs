@@ -1,10 +1,12 @@
 //! The run surface: definitions, runs, events and the worker protocol.
 //!
-//! Sixteen endpoints over `mcpd_runs::RunStore`, the binding text for which is
+//! The endpoints over `mcpd_runs::RunStore`, the binding text for which is
 //! `internal/run-contract-v1.md`. The daemon owns the run between steps and
 //! never runs a step body: a worker, which is the user's own process in any
 //! language, claims a step, runs it and reports back. Nothing here calls a
 //! model or holds a provider key.
+//!
+//! Events, signals and open waits are in [`crate::waits`].
 //!
 //! Two background loops live here as well. The tick fires due deadlines and
 //! repairs stalled runs, and the outbox drain writes the spans every run
@@ -26,8 +28,8 @@ use axum::Json;
 use futures::StreamExt;
 use mcpd_core as wire;
 use mcpd_runs::{
-    Attempt, Definition, DefinitionDocument, InboundEvent, Lease, RunFilter, RunStore, StartRun,
-    StepCompletion, StepError, Timer, Wait,
+    Attempt, Definition, DefinitionDocument, Lease, RunFilter, RunStore, StartRun, StepCompletion,
+    StepError, Timer,
 };
 use serde::Deserialize;
 use std::str::FromStr;
@@ -53,7 +55,7 @@ const DRAIN_BATCH: usize = 256;
 // ---------------------------------------------------------------- helpers ---
 
 /// The run store, or the 503 that says this daemon does not serve runs.
-fn runs(state: &AppState) -> ApiResult<Arc<dyn RunStore>> {
+pub(crate) fn runs(state: &AppState) -> ApiResult<Arc<dyn RunStore>> {
     state.runs.clone().ok_or_else(|| {
         ApiError::Unavailable(
             "this daemon is not serving runs; start it with --runs-data to turn the run \
@@ -105,7 +107,7 @@ fn reach(grant: &Grant, project: &str) -> ApiResult<()> {
 }
 
 /// Map a run store failure onto the HTTP answer the contract gives it.
-fn map_err(err: mcpd_runs::Error) -> ApiError {
+pub(crate) fn map_err(err: mcpd_runs::Error) -> ApiError {
     match err {
         mcpd_runs::Error::NotFound { kind, id } => {
             ApiError::NotFound(format!("{kind} {id} not found"))
@@ -145,7 +147,7 @@ fn map_err(err: mcpd_runs::Error) -> ApiError {
 /// Both sides spell every value from the contract's table, and a test in this
 /// module walks every value of every enum through this function, so a value
 /// that stops parsing is a test failure here rather than a 500 in production.
-fn parse_wire<T: FromStr>(s: &str) -> ApiResult<T> {
+pub(crate) fn parse_wire<T: FromStr>(s: &str) -> ApiResult<T> {
     T::from_str(s).map_err(|_| {
         ApiError::Internal(format!("the run store spelled {s:?}, which the wire does not know"))
     })
@@ -261,16 +263,6 @@ fn to_timer(t: Timer) -> ApiResult<wire::RunTimer> {
         kind: parse_wire(t.kind.as_str())?,
         due_at: t.due_at,
     })
-}
-
-fn to_wait(w: Wait) -> wire::RunWait {
-    wire::RunWait {
-        run_id: w.run_id,
-        step_key: w.step_key,
-        event: w.event,
-        key: w.correlation_key,
-        expires_at: w.expires_at,
-    }
 }
 
 fn to_event(e: mcpd_runs::RunEvent) -> ApiResult<wire::RunEvent> {
@@ -474,50 +466,15 @@ pub async fn list_runs(
     Query(q): Query<RunListQuery>,
 ) -> ApiResult<Json<wire::RunListResponse>> {
     // Audited, unlike the trace list: every row here carries the run's input,
-    // output and state as they were sent. The decision recorded is the last
-    // one, whether the key reaches the project the request selects, and a
-    // refusal is filed under the project that was asked for.
-    let asked = q
-        .project
-        .as_deref()
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map_or_else(|| state.config.default_project.clone(), str::to_owned);
-    let (decision, project) = match authorize(&state, &headers, Scope::Read) {
-        Err(e) => (Err(e), asked),
-        Ok(grant) => match select_project(&state, &grant, q.project.as_deref()) {
-            Ok(project) => (Ok(grant), project),
-            Err(e) => (Err(e), asked),
-        },
-    };
-    // The status and the cursor are read before the row, so a request answered
-    // with 400 is not recorded as a read that was served.
-    let (status, cursor) = crate::query::audited_valid(
+    // output and state as they were sent.
+    let (project, (status, cursor)) = audited_project(
         &state,
         &headers,
         peer.0,
-        decision,
-        || {
-            let status = match q.status.as_deref().filter(|s| !s.is_empty()) {
-                None => None,
-                Some(s) => {
-                    Some(mcpd_runs::RunStatus::parse(s).ok_or_else(|| ApiError::BadParam {
-                        field: "status".to_owned(),
-                        message: format!(
-                            "{s:?} is not a run status; expected one of: {}",
-                            mcpd_runs::RunStatus::ALL
-                                .iter()
-                                .map(|s| s.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ),
-                    })?)
-                }
-            };
-            Ok((status, run_cursor(q.cursor.as_deref())?))
-        },
+        authorize(&state, &headers, Scope::Read),
+        q.project.as_deref(),
+        || Ok((run_status(q.status.as_deref())?, run_cursor(q.cursor.as_deref())?)),
         "list_runs",
-        &project,
         q.definition_id.as_deref().filter(|d| !d.is_empty()),
     )
     .await?;
@@ -541,6 +498,18 @@ pub async fn list_runs(
     }))
 }
 
+/// The run list's `status`, or the 400 that names the values there are.
+fn run_status(raw: Option<&str>) -> ApiResult<Option<mcpd_runs::RunStatus>> {
+    let Some(s) = raw.filter(|s| !s.is_empty()) else { return Ok(None) };
+    mcpd_runs::RunStatus::parse(s).map(Some).ok_or_else(|| ApiError::BadParam {
+        field: "status".to_owned(),
+        message: format!(
+            "{s:?} is not a run status; expected one of: {}",
+            mcpd_runs::RunStatus::ALL.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+        ),
+    })
+}
+
 /// The run list's `cursor`, refused here when the run store could not have
 /// written it.
 ///
@@ -557,19 +526,39 @@ fn run_cursor(raw: Option<&str>) -> ApiResult<Option<String>> {
     }
 }
 
-/// Load a run and check the key reaches its project. Worded so a missing run
-/// and an unreachable one read the same, which keeps run ids from being an
-/// oracle for another project's activity.
-async fn reachable_run(
+/// Authorise a request about one project and record it in the audit log,
+/// whichever way it went, and answer the project it selected.
+///
+/// The decision recorded is the last one, whether the key reaches the project
+/// the request selects, and a refusal is filed under the project that was asked
+/// for. `validate` runs between the decision and the row, as in
+/// [`audited_run`], so a request answered with 400 is not recorded as a read
+/// that was served.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn audited_project<T>(
     state: &AppState,
-    grant: &Grant,
-    store: &dyn RunStore,
-    run_id: &str,
-) -> ApiResult<mcpd_runs::Run> {
-    let _ = state;
-    let run = store.get_run(run_id).await.map_err(map_err)?;
-    reach(grant, &run.project)?;
-    Ok(run)
+    headers: &HeaderMap,
+    peer: Option<std::net::SocketAddr>,
+    decision: ApiResult<Grant>,
+    requested: Option<&str>,
+    validate: impl FnOnce() -> ApiResult<T>,
+    action: &str,
+    resource: Option<&str>,
+) -> ApiResult<(String, T)> {
+    let asked = requested
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map_or_else(|| state.config.default_project.clone(), str::to_owned);
+    let (decision, project) =
+        match decision.and_then(|g| select_project(state, &g, requested).map(|p| (g, p))) {
+            Ok((grant, project)) => (Ok(grant), project),
+            Err(e) => (Err(e), asked),
+        };
+    let valid = crate::query::audited_valid(
+        state, headers, peer, decision, validate, action, &project, resource,
+    )
+    .await?;
+    Ok((project, valid))
 }
 
 /// Authorise a request about one run and record it in the audit log, whichever
@@ -598,7 +587,7 @@ async fn reachable_run(
 /// names the scope it requires in its own body, where a reader and the
 /// consistency check both look for it.
 #[allow(clippy::too_many_arguments)]
-async fn audited_run<T>(
+pub(crate) async fn audited_run<T>(
     state: &AppState,
     headers: &HeaderMap,
     peer: Option<std::net::SocketAddr>,
@@ -669,7 +658,7 @@ pub async fn get_run(
         run: to_run(run)?,
         attempts: attempts.into_iter().map(to_attempt).collect::<ApiResult<Vec<_>>>()?,
         timers: timers.into_iter().map(to_timer).collect::<ApiResult<Vec<_>>>()?,
-        waits: waits.into_iter().map(to_wait).collect(),
+        waits: waits.into_iter().map(crate::waits::to_wait).collect(),
     }))
 }
 
@@ -892,73 +881,6 @@ pub async fn get_step_cause(
     let max_depth = q.max_depth.unwrap_or(MAX_CAUSE_DEPTH).min(MAX_CAUSE_DEPTH);
     let cause = store.step_cause(&run_id, step, max_depth).await.map_err(map_err)?;
     Ok(Json(to_cause(cause)?))
-}
-
-/// `POST /v1/api/runs/{run_id}/signal`: deliver an event to one run.
-pub async fn signal_run(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(run_id): Path<String>,
-    Json(req): Json<wire::SignalRequest>,
-) -> ApiResult<Json<wire::EventReceipt>> {
-    let grant = authorize(&state, &headers, Scope::Execute)?;
-    let store = runs(&state)?;
-    reachable_run(&state, &grant, store.as_ref(), &run_id).await?;
-    let delivery = store
-        .signal(
-            &run_id,
-            &req.event,
-            req.payload,
-            req.event_id.filter(|id| !id.trim().is_empty()),
-            OffsetDateTime::now_utc(),
-        )
-        .await
-        .map_err(map_err)?;
-    Ok(Json(wire::EventReceipt {
-        outcome: parse_wire(delivery.outcome.as_str())?,
-        event_id: delivery.event_id,
-    }))
-}
-
-/// `POST /v1/api/events`: route an event by name and key.
-pub async fn publish_event(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Json(req): Json<wire::PublishEventRequest>,
-) -> ApiResult<Json<wire::EventReceipt>> {
-    let grant = authorize(&state, &headers, Scope::Execute)?;
-    let project = select_project(&state, &grant, req.project.as_deref())?;
-    let store = runs(&state)?;
-    if req.event.trim().is_empty() {
-        return Err(ApiError::BadParam {
-            field: "event".to_owned(),
-            message: "an event needs a name".to_owned(),
-        });
-    }
-    let (event_id, id_is_derived) = match req.event_id.filter(|id| !id.trim().is_empty()) {
-        Some(id) => (id, false),
-        None => {
-            (InboundEvent::derived_id(&project, &req.event, &req.key, req.payload.as_ref()), true)
-        }
-    };
-    let delivery = store
-        .deliver_event(
-            InboundEvent {
-                project,
-                event: req.event,
-                correlation_key: req.key,
-                event_id,
-                id_is_derived,
-                payload: req.payload,
-            },
-            OffsetDateTime::now_utc(),
-        )
-        .await
-        .map_err(map_err)?;
-    Ok(Json(wire::EventReceipt {
-        outcome: parse_wire(delivery.outcome.as_str())?,
-        event_id: delivery.event_id,
-    }))
 }
 
 // ---------------------------------------------------------------- workers ---

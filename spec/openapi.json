@@ -454,7 +454,7 @@
           "step_finished": "An attempt succeeded. Payload: `step_key`, `attempt`.",
           "step_failed": "An attempt failed. Payload: `step_key`, `attempt`, `class`, `message`, `attempts_left`.",
           "step_skipped": "A `when` guard was false. Payload: `step_key`.",
-          "run_waiting": "The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`.",
+          "run_waiting": "The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one.",
           "run_resumed": "An event resumed a waiting run. Payload: `step_key`, `event_id`.",
           "run_ended": "The run reached a terminal status. Payload: `status`, and `error` when there is one."
         }
@@ -2648,9 +2648,13 @@
             "type": "string",
             "description": "Which run."
           },
+          "definition_id": {
+            "type": "string",
+            "description": "Which definition the run is of."
+          },
           "step_key": {
             "type": "string",
-            "description": "The `wait_event` step that is waiting."
+            "description": "The step that is waiting."
           },
           "event": {
             "type": "string",
@@ -2660,6 +2664,18 @@
             "type": "string",
             "description": "The rendered key that picks this run out of every run waiting on that event."
           },
+          "message": {
+            "type": "string",
+            "description": "What is being asked, when the definition says: its `message` template, rendered when the run reached the wait."
+          },
+          "payload_schema": {
+            "description": "The JSON Schema an answer has to satisfy, when the definition declares one. A payload that does not is a 400 and the wait stays open."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the run reached the wait."
+          },
           "expires_at": {
             "type": "string",
             "format": "date-time",
@@ -2668,9 +2684,11 @@
         },
         "required": [
           "run_id",
+          "definition_id",
           "step_key",
           "event",
           "key",
+          "created_at",
           "expires_at"
         ]
       },
@@ -2729,6 +2747,27 @@
         },
         "required": [
           "runs",
+          "page"
+        ]
+      },
+      "WaitListResponse": {
+        "type": "object",
+        "description": "A page of open waits.",
+        "properties": {
+          "waits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunWait"
+            },
+            "description": "The waits that can still be answered, the one expiring soonest first."
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page",
+            "description": "The cursor for the next page."
+          }
+        },
+        "required": [
+          "waits",
           "page"
         ]
       },
@@ -3277,8 +3316,12 @@
             "type": "string",
             "description": "The event name. The run must hold an open wait on it."
           },
+          "step_key": {
+            "type": "string",
+            "description": "Which wait, when the run holds several on the event. Absent takes the one that expires soonest."
+          },
           "payload": {
-            "description": "Becomes the waiting step's output."
+            "description": "Becomes the waiting step's output. Checked against the wait's `payload_schema` when it has one."
           },
           "event_id": {
             "type": "string",
@@ -12831,7 +12874,7 @@
           "Runs"
         ],
         "summary": "Deliver an event to one run",
-        "description": "Delivers an event to one run by id. The daemon reads the run's open wait on `event`, takes its key, and routes the event as the publish endpoint would, with the same deduplication.",
+        "description": "Delivers an event to one run by id. The daemon reads the run's open wait on `event`, takes its key, and routes the event as the publish endpoint would, with the same deduplication. Recorded in the audit log, because it is how an approval is given.",
         "parameters": [
           {
             "name": "run_id",
@@ -12865,13 +12908,90 @@
             }
           },
           "400": {
-            "description": "The request was malformed. The body names the field and the problem."
+            "description": "The payload does not satisfy the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent, so the corrected payload can be sent under the same id."
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
           },
           "404": {
             "description": "No run with that id, or the run holds no open wait on that event."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/waits": {
+      "get": {
+        "operationId": "list_waits",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "List open waits",
+        "description": "Every wait of the project that can still be answered, across its running runs, the one expiring soonest first. Each carries what is being asked and the schema of an answer, which is enough to draw an approval form. Answer one with the signal endpoint. Recorded in the audit log.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "event",
+            "in": "query",
+            "required": false,
+            "description": "Only waits on this event.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 500.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from a previous page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."
@@ -12914,7 +13034,7 @@
             }
           },
           "400": {
-            "description": "The request was malformed. The body names the field and the problem."
+            "description": "Runs are waiting on the key and none of them accepts the payload, by the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent."
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."

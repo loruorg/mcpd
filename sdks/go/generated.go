@@ -810,7 +810,8 @@ const (
 	RunEventKindStepFailed RunEventKind = "step_failed"
 	// A `when` guard was false. Payload: `step_key`.
 	RunEventKindStepSkipped RunEventKind = "step_skipped"
-	// The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`.
+	// The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+	// `message` when the definition has one.
 	RunEventKindRunWaiting RunEventKind = "run_waiting"
 	// An event resumed a waiting run. Payload: `step_key`, `event_id`.
 	RunEventKindRunResumed RunEventKind = "run_resumed"
@@ -2560,12 +2561,22 @@ type RunTimer struct {
 type RunWait struct {
 	// Which run.
 	RunID string `json:"run_id"`
-	// The `wait_event` step that is waiting.
+	// Which definition the run is of.
+	DefinitionID string `json:"definition_id"`
+	// The step that is waiting.
 	StepKey string `json:"step_key"`
 	// The event name an inbound event must match.
 	Event string `json:"event"`
 	// The rendered key that picks this run out of every run waiting on that event.
 	Key string `json:"key"`
+	// What is being asked, when the definition says: its `message` template, rendered when
+	// the run reached the wait.
+	Message *string `json:"message,omitempty"`
+	// The JSON Schema an answer has to satisfy, when the definition declares one. A
+	// payload that does not is a 400 and the wait stays open.
+	PayloadSchema json.RawMessage `json:"payload_schema,omitempty"`
+	// When the run reached the wait.
+	CreatedAt time.Time `json:"created_at"`
 	// When waiting stops and the node's `on_timeout` applies.
 	ExpiresAt time.Time `json:"expires_at"`
 }
@@ -2587,6 +2598,14 @@ type RunListResponse struct {
 	// The matching runs, newest first.
 	Runs []Run `json:"runs"`
 	// Cursor and totals.
+	Page Page `json:"page"`
+}
+
+// A page of open waits.
+type WaitListResponse struct {
+	// The waits that can still be answered, the one expiring soonest first.
+	Waits []RunWait `json:"waits"`
+	// The cursor for the next page.
 	Page Page `json:"page"`
 }
 
@@ -2883,7 +2902,11 @@ type EventReceipt struct {
 type SignalRequest struct {
 	// The event name. The run must hold an open wait on it.
 	Event string `json:"event"`
-	// Becomes the waiting step's output.
+	// Which wait, when the run holds several on the event. Absent takes the one that
+	// expires soonest.
+	StepKey *string `json:"step_key,omitempty"`
+	// Becomes the waiting step's output. Checked against the wait's `payload_schema` when
+	// it has one.
 	Payload json.RawMessage `json:"payload,omitempty"`
 	// Your own id for this event, deduplicated as on a published event.
 	EventID *string `json:"event_id,omitempty"`

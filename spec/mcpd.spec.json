@@ -652,7 +652,7 @@
         },
         {
           "name": "run_waiting",
-          "doc": "The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`."
+          "doc": "The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one."
         },
         {
           "name": "run_resumed",
@@ -2677,9 +2677,14 @@
           "doc": "Which run."
         },
         {
+          "name": "definition_id",
+          "type": "string",
+          "doc": "Which definition the run is of."
+        },
+        {
           "name": "step_key",
           "type": "string",
-          "doc": "The `wait_event` step that is waiting."
+          "doc": "The step that is waiting."
         },
         {
           "name": "event",
@@ -2690,6 +2695,21 @@
           "name": "key",
           "type": "string",
           "doc": "The rendered key that picks this run out of every run waiting on that event."
+        },
+        {
+          "name": "message",
+          "type": "string?",
+          "doc": "What is being asked, when the definition says: its `message` template, rendered when the run reached the wait."
+        },
+        {
+          "name": "payload_schema",
+          "type": "json?",
+          "doc": "The JSON Schema an answer has to satisfy, when the definition declares one. A payload that does not is a 400 and the wait stays open."
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp",
+          "doc": "When the run reached the wait."
         },
         {
           "name": "expires_at",
@@ -2735,6 +2755,21 @@
           "name": "page",
           "type": "Page",
           "doc": "Cursor and totals."
+        }
+      ]
+    },
+    "WaitListResponse": {
+      "doc": "A page of open waits.",
+      "fields": [
+        {
+          "name": "waits",
+          "type": "RunWait[]",
+          "doc": "The waits that can still be answered, the one expiring soonest first."
+        },
+        {
+          "name": "page",
+          "type": "Page",
+          "doc": "The cursor for the next page."
         }
       ]
     },
@@ -3237,9 +3272,14 @@
           "doc": "The event name. The run must hold an open wait on it."
         },
         {
+          "name": "step_key",
+          "type": "string?",
+          "doc": "Which wait, when the run holds several on the event. Absent takes the one that expires soonest."
+        },
+        {
           "name": "payload",
           "type": "json?",
-          "doc": "Becomes the waiting step's output."
+          "doc": "Becomes the waiting step's output. Checked against the wait's `payload_schema` when it has one."
         },
         {
           "name": "event_id",
@@ -9800,7 +9840,7 @@
       "method": "POST",
       "path": "/v1/api/runs/{run_id}/signal",
       "summary": "Deliver an event to one run",
-      "doc": "Delivers an event to one run by id. The daemon reads the run's open wait on `event`, takes its key, and routes the event as the publish endpoint would, with the same deduplication.",
+      "doc": "Delivers an event to one run by id. The daemon reads the run's open wait on `event`, takes its key, and routes the event as the publish endpoint would, with the same deduplication. Recorded in the audit log, because it is how an approval is given.",
       "params": [
         {
           "name": "run_id",
@@ -9815,11 +9855,49 @@
         "type": "EventReceipt"
       },
       "responses": {
+        "400": {
+          "doc": "The payload does not satisfy the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent, so the corrected payload can be sent under the same id."
+        },
         "404": {
           "doc": "No run with that id, or the run holds no open wait on that event."
         }
       },
       "auth": "execute"
+    },
+    {
+      "id": "list_waits",
+      "tag": "Runs",
+      "method": "GET",
+      "path": "/v1/api/waits",
+      "summary": "List open waits",
+      "doc": "Every wait of the project that can still be answered, across its running runs, the one expiring soonest first. Each carries what is being asked and the schema of an answer, which is enough to draw an approval form. Answer one with the signal endpoint. Recorded in the audit log.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        },
+        {
+          "name": "event",
+          "type": "string?",
+          "doc": "Only waits on this event."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 500.",
+          "default": 50
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "Opaque cursor from a previous page."
+        }
+      ],
+      "response": {
+        "type": "WaitListResponse"
+      },
+      "auth": "read"
     },
     {
       "id": "publish_event",
@@ -9834,7 +9912,12 @@
       "response": {
         "type": "EventReceipt"
       },
-      "auth": "execute"
+      "auth": "execute",
+      "responses": {
+        "400": {
+          "doc": "Runs are waiting on the key and none of them accepts the payload, by the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent."
+        }
+      }
     },
     {
       "id": "register_worker",

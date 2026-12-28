@@ -1328,7 +1328,8 @@ pub enum RunEventKind {
     StepFailed,
     /// A `when` guard was false. Payload: `step_key`.
     StepSkipped,
-    /// The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`.
+    /// The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+    /// `message` when the definition has one.
     RunWaiting,
     /// An event resumed a waiting run. Payload: `step_key`, `event_id`.
     RunResumed,
@@ -3927,12 +3928,25 @@ pub struct RunTimer {
 pub struct RunWait {
     /// Which run.
     pub run_id: String,
-    /// The `wait_event` step that is waiting.
+    /// Which definition the run is of.
+    pub definition_id: String,
+    /// The step that is waiting.
     pub step_key: String,
     /// The event name an inbound event must match.
     pub event: String,
     /// The rendered key that picks this run out of every run waiting on that event.
     pub key: String,
+    /// What is being asked, when the definition says: its `message` template, rendered when
+    /// the run reached the wait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The JSON Schema an answer has to satisfy, when the definition declares one. A
+    /// payload that does not is a 400 and the wait stays open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_schema: Option<serde_json::Value>,
+    /// When the run reached the wait.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
     /// When waiting stops and the node's `on_timeout` applies.
     #[serde(with = "time::serde::rfc3339")]
     pub expires_at: time::OffsetDateTime,
@@ -3961,6 +3975,16 @@ pub struct RunListResponse {
     #[serde(default)]
     pub runs: Vec<Run>,
     /// Cursor and totals.
+    pub page: Page,
+}
+
+/// A page of open waits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WaitListResponse {
+    /// The waits that can still be answered, the one expiring soonest first.
+    #[serde(default)]
+    pub waits: Vec<RunWait>,
+    /// The cursor for the next page.
     pub page: Page,
 }
 
@@ -4335,7 +4359,12 @@ pub struct EventReceipt {
 pub struct SignalRequest {
     /// The event name. The run must hold an open wait on it.
     pub event: String,
-    /// Becomes the waiting step's output.
+    /// Which wait, when the run holds several on the event. Absent takes the one that
+    /// expires soonest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_key: Option<String>,
+    /// Becomes the waiting step's output. Checked against the wait's `payload_schema` when
+    /// it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload: Option<serde_json::Value>,
     /// Your own id for this event, deduplicated as on a published event.

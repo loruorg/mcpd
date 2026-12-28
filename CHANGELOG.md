@@ -20,6 +20,17 @@ rather than every commit.
 
 ### Added
 
+- **Start and answer runs from the interface.** The Workflows screen starts a
+  run with a form made from the definition's `input_schema`, and answers an
+  open wait with Approve and Reject buttons or a form. A new Waiting view lists
+  every open wait of the project. A `wait_event` takes a `message`, which says
+  what is asked, and a `payload_schema`: an answer that does not satisfy it is
+  refused with a 400 and the wait stays open. A signal can name the
+  `step_key` it answers, and signals are now recorded in the audit log.
+  Wire contract: `GET /v1/api/waits`, four `RunWait` fields and
+  `SignalRequest.step_key` added. In Go and Rust, `SignalRun` and `signal_run`
+  now take a `Signal`.
+
 - **An admin MCP server for the operator, with `--operator-account` and
   `--operator-token-sha256`.** One bearer token acts as one account at
   `POST /mcp/admin`: an agent can create a project for a new product, rename
@@ -246,6 +257,13 @@ rather than every commit.
 
 ### Fixed
 
+- **The journal of a running run updates as it happens.** The Workflows screen
+  listened for unnamed stream events and the daemon names each one, so the
+  journal stood still until the run was opened again. It also sends the key or
+  session now, so it works on a daemon with keys.
+- **A link with `?run=` opens the project that owns the run.** The list beside
+  it showed another project's runs when the link named none, and the open run
+  was not in the address.
 - **Every screen of the interface reads the project you are on.** Spend,
   Workflows, Evaluations, Monitors, Logs, Threads and Metrics opened on
   `default` whatever the daemon held, so on a daemon with one project of

@@ -243,7 +243,7 @@ The step key is a query parameter rather than a path segment because a key may c
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/runs/{run_id}/signal</code></div>
 
-Delivers an event to one run by id. The daemon reads the run's open wait on `event`, takes its key, and routes the event as the publish endpoint would, with the same deduplication.
+Delivers an event to one run by id. The daemon reads the run's open wait on `event`, takes its key, and routes the event as the publish endpoint would, with the same deduplication. Recorded in the audit log, because it is how an approval is given.
 
 **Path parameters**
 
@@ -259,9 +259,31 @@ Delivers an event to one run by id. The daemon reads the run's open wait on `eve
 
 | Status | Body | When |
 | --- | --- | --- |
+| `400` | · | The payload does not satisfy the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent, so the corrected payload can be sent under the same id. |
 | `404` | · | No run with that id, or the run holds no open wait on that event. |
 
 **Authentication:** an API key with `execute` scope.
+
+---
+
+## List open waits
+
+<div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/waits</code></div>
+
+Every wait of the project that can still be answered, across its running runs, the one expiring soonest first. Each carries what is being asked and the schema of an answer, which is enough to draw an approval form. Answer one with the signal endpoint. Recorded in the audit log.
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+| `event` | `string` | · | Only waits on this event. |
+| `limit` | `u32` | `50` | Page size, 1 to 500. |
+| `cursor` | `string` | · | Opaque cursor from a previous page. |
+
+**Response:** `WaitListResponse`
+
+**Authentication:** an API key with `read` scope.
 
 ---
 
@@ -274,6 +296,12 @@ Delivers an event to whichever run is waiting for it, matched on project, event 
 **Request body:** `PublishEventRequest`
 
 **Response:** `EventReceipt`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `400` | · | Runs are waiting on the key and none of them accepts the payload, by the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent. |
 
 **Authentication:** an API key with `execute` scope.
 

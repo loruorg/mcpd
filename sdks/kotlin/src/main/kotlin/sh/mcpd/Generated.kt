@@ -722,8 +722,8 @@ enum class RunEventKind(val wire: String) {
     /** A `when` guard was false. Payload: `step_key`. */
     @SerialName("step_skipped") STEP_SKIPPED("step_skipped"),
     /**
-     * The run reached a `wait_event`. Payload: `step_key`, `event`, `key`,
-     * `expires_at`.
+     * The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+     * `message` when the definition has one.
      */
     @SerialName("run_waiting") RUN_WAITING("run_waiting"),
     /** An event resumed a waiting run. Payload: `step_key`, `event_id`. */
@@ -2543,14 +2543,28 @@ data class RunTimer(
 data class RunWait(
     /** Which run. */
     @SerialName("run_id") val runId: String,
-    /** The `wait_event` step that is waiting. */
+    /** Which definition the run is of. */
+    @SerialName("definition_id") val definitionId: String,
+    /** The step that is waiting. */
     @SerialName("step_key") val stepKey: String,
     /** The event name an inbound event must match. */
     @SerialName("event") val event: String,
     /** The rendered key that picks this run out of every run waiting on that event. */
     @SerialName("key") val key: String,
+    /** When the run reached the wait. */
+    @SerialName("created_at") val createdAt: Instant,
     /** When waiting stops and the node's `on_timeout` applies. */
-    @SerialName("expires_at") val expiresAt: Instant
+    @SerialName("expires_at") val expiresAt: Instant,
+    /**
+     * What is being asked, when the definition says: its `message` template, rendered
+     * when the run reached the wait.
+     */
+    @SerialName("message") val message: String? = null,
+    /**
+     * The JSON Schema an answer has to satisfy, when the definition declares one. A
+     * payload that does not is a 400 and the wait stays open.
+     */
+    @SerialName("payload_schema") val payloadSchema: JsonElement? = null
 ) {
 }
 
@@ -2574,6 +2588,16 @@ data class RunListResponse(
     /** The matching runs, newest first. */
     @SerialName("runs") val runs: List<Run>,
     /** Cursor and totals. */
+    @SerialName("page") val page: Page
+) {
+}
+
+/** A page of open waits. */
+@Serializable
+data class WaitListResponse(
+    /** The waits that can still be answered, the one expiring soonest first. */
+    @SerialName("waits") val waits: List<RunWait>,
+    /** The cursor for the next page. */
     @SerialName("page") val page: Page
 ) {
 }
@@ -2994,7 +3018,15 @@ data class EventReceipt(
 data class SignalRequest(
     /** The event name. The run must hold an open wait on it. */
     @SerialName("event") val event: String,
-    /** Becomes the waiting step's output. */
+    /**
+     * Which wait, when the run holds several on the event. Absent takes the one that
+     * expires soonest.
+     */
+    @SerialName("step_key") val stepKey: String? = null,
+    /**
+     * Becomes the waiting step's output. Checked against the wait's `payload_schema`
+     * when it has one.
+     */
     @SerialName("payload") val payload: JsonElement? = null,
     /** Your own id for this event, deduplicated as on a published event. */
     @SerialName("event_id") val eventId: String? = null

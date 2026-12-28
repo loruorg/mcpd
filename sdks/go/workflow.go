@@ -111,6 +111,8 @@ type stepConfig struct {
 	onError      OnError
 	acceptParked *bool
 	onTimeout    WaitTimeout
+	message      string
+	payload      any
 	concurrency  int
 	until        Predicate
 	version      uint32
@@ -171,6 +173,18 @@ func AcceptParked() StepOption {
 // OnTimeout says what a WaitFor does when its deadline passes. Default fail.
 func OnTimeout(timeout WaitTimeout) StepOption {
 	return func(c *stepConfig) { c.onTimeout = timeout }
+}
+
+// Asking is a template saying what a WaitFor asks of whoever answers it, such
+// as "Refund ${input.order_id}?".
+func Asking(message string) StepOption {
+	return func(c *stepConfig) { c.message = message }
+}
+
+// PayloadSchema is the JSON Schema the daemon holds a WaitFor's answer to. A
+// payload that does not satisfy it is refused and the wait stays open.
+func PayloadSchema(schema any) StepOption {
+	return func(c *stepConfig) { c.payload = schema }
 }
 
 // Concurrency bounds how many ForEach items run at once.
@@ -393,6 +407,12 @@ func (w *Workflow) WaitFor(id string, event, key string, timeout time.Duration, 
 	}
 	if cfg.onTimeout != "" {
 		n["on_timeout"] = cfg.onTimeout
+	}
+	if cfg.message != "" {
+		n["message"] = cfg.message
+	}
+	if cfg.payload != nil {
+		n["payload_schema"] = cfg.payload
 	}
 	w.nodes = append(w.nodes, n)
 	return w

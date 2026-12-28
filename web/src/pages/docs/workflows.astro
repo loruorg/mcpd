@@ -157,6 +157,35 @@ const langs = exampleLanguages('workflow')
     fit the clock the daemon stores it on.
   </p>
 
+  <h2 id="approvals">Asking a person</h2>
+  <p>
+    A <code>wait_event</code> can say what it asks. <code>message</code> is a
+    template rendered when the run reaches the wait, such as
+    <code>{'Refund ${input.amount} for ${input.order_id}?'}</code>, and
+    <code>payload_schema</code> is the JSON Schema of an answer. The daemon
+    checks each answer before it delivers it: a payload that does not satisfy
+    the schema is refused with a 400 naming the step and the field, the wait
+    stays open, and the event id is not spent, so the corrected payload can be
+    sent under the same id. The step after the wait therefore reads the shape
+    you declared.
+  </p>
+  <p>
+    The <a href="/app?screen=workflows&view=waiting" class="link">Waiting view</a>
+    of the interface lists every open wait of the project, the one that expires
+    soonest first, with a form made from its schema. A schema with a boolean
+    <code>approved</code> gets two buttons, Approve and Reject, which set it to
+    true and false. So does a wait with no schema. A guard on
+    <code>steps.&lt;id&gt;.output.approved</code> then takes the run one way or
+    the other. The same list is
+    <code>GET /v1/api/waits</code>, for a console of your own.
+  </p>
+  <p>
+    An event that arrives before any run waits for it is parked unchecked,
+    because there is no schema to check it against yet. The run that reaches
+    the wait takes the oldest parked event its schema accepts and leaves the
+    others.
+  </p>
+
   <h2>Retries, effects and failure</h2>
   <p>
     A body that fails tells the daemon how, with a class. <code>retryable</code>

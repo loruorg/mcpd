@@ -575,13 +575,6 @@ defmodule Mcpd do
   @doc "Run a function over a dataset and score it. See `Mcpd.Experiments.run_experiment/4`."
   defdelegate run_experiment(client, dataset_id, target, opts \\ []), to: Mcpd.Experiments
 
-  @doc """
-  Whether the daemon is alive, and which spec version it implements.
-
-  Compare `spec_version` with `Mcpd.Spec.spec_version/0` at connect time. A
-  mismatch caught there names the problem; the same mismatch found later shows
-  up as a field missing for no visible reason.
-  """
   # ------------------------------------------------------------- runs -------
 
   # The run surface, in full in `Mcpd.Runs`; every call is reachable from here
@@ -597,6 +590,7 @@ defmodule Mcpd do
   defdelegate watch_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate wait_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate start_run_and_wait(client, definition, opts \\ []), to: Mcpd.Runs
+  defdelegate list_waits(client, filters \\ []), to: Mcpd.Runs
   defdelegate signal_run(client, run_id, event, opts \\ []), to: Mcpd.Runs
   defdelegate publish_event(client, event, key, opts \\ []), to: Mcpd.Runs
   defdelegate register_worker(client, worker_id, definitions, opts \\ []), to: Mcpd.Runs
@@ -606,6 +600,13 @@ defmodule Mcpd do
   defdelegate complete_step(client, lease_id, opts \\ []), to: Mcpd.Runs
   defdelegate fail_step(client, lease_id, error), to: Mcpd.Runs
 
+  @doc """
+  Whether the daemon is alive, and which spec version it implements.
+
+  Compare `spec_version` with `Mcpd.Spec.spec_version/0` at connect time. A
+  mismatch caught there names the problem; the same mismatch found later shows
+  up as a field missing for no visible reason.
+  """
   @spec health(pid()) :: {:ok, Mcpd.HealthStatus.t()} | {:error, term()}
   def health(client) do
     case Worker.config(client) do
