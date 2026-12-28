@@ -5,7 +5,8 @@ import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 
 const scoped = `# Sync and async are the same object. Both end the span on the way out and
 # record the exception if the block raised.
@@ -72,106 +73,100 @@ const serverless = `def handler(event, context):
 
 <Doc
   title="Python"
-  description="El SDK de mcpd para Python: gestores de contexto sync y async, propagación con contextvars, sin dependencias obligatorias e instrumentación que nunca lanza."
-  lede="Gestores de contexto para código sync y async, un span activo basado en contextvars, y ninguna dependencia obligatoria."
+  description="El SDK de mcpd para Python: gestores de contexto síncronos y asíncronos, propagación con contextvars, sin dependencias obligatorias e instrumentación que nunca lanza excepciones."
+  lede="Registra spans, logs, métricas, puntuaciones y feedback desde Python síncrono y asíncrono. El paquete no tiene dependencias obligatorias."
   og="docs"
 >
   <h2>Instalación</h2>
   <p>
-    Python 3.9 o posterior. No hay dependencias obligatorias, y es a propósito:
-    el exportador funciona con <code>urllib</code> y <code>gzip</code> de la
-    biblioteca estándar, así que instalar mcpd no añade nada a un lockfile y no
-    puede entrar en conflicto con lo que tu agente ya usa.
+    Python 3.9 o posterior. El exportador usa solo <code>urllib</code> y <code>gzip</code>
+    de la biblioteca estándar.
   </p>
 
   <Command
     command="pip install mcpd-sdk"
-    primaryLabel="Solo biblioteca estándar"
+    primaryLabel="Solo la biblioteca estándar"
     secondary={[{ label: 'Con el extra httpx', command: 'pip install "mcpd-sdk[httpx]"' }]}
   />
 
-  <p>
-    El extra <code>httpx</code> añade reutilización de conexiones y nada más. El
-    SDK se comporta igual sin él.
-  </p>
+  <p>El extra <code>httpx</code> añade la reutilización de conexiones.</p>
 
-  <h2>Construir el cliente</h2>
+  <h2>Crear el cliente</h2>
   <p>
-    Un cliente por proceso. Cada argumento lee también una variable de entorno,
-    así que el mismo código corre en desarrollo y en producción sin ninguna
-    edición. <code>Mcpd()</code> sin argumentos habla con un daemon en
+    Crea un cliente por proceso. Cada argumento se lee también de una variable de entorno.
+    <code>Mcpd()</code> sin argumentos habla con un daemon en
     <code>http://localhost:4317</code>.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="init" title="conectar" />
 
-  <p>El código gana al entorno, y el entorno gana al valor por defecto.</p>
+  <p>El código tiene prioridad sobre el entorno, y el entorno sobre el valor por defecto.</p>
 
   <table>
     <thead>
-      <tr><th>Argumento</th><th>Entorno</th><th>Por defecto</th></tr>
+      <tr><th>Argumento</th><th>Entorno</th><th>Valor por defecto</th></tr>
     </thead>
     <tbody>
       <tr><td><code>endpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
       <tr><td><code>api_key</code></td><td><code>MCPD_API_KEY</code></td><td>ninguno</td></tr>
       <tr><td><code>project</code></td><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
       <tr><td><code>environment</code></td><td><code>MCPD_ENVIRONMENT</code></td><td>ninguno</td></tr>
-      <tr><td><code>service_name</code></td><td><code>MCPD_SERVICE_NAME</code></td><td>ninguno</td></tr>
-      <tr><td><code>service_version</code></td><td><code>MCPD_SERVICE_VERSION</code></td><td>ninguno</td></tr>
+      <tr><td><code>service_name</code></td><td><code>MCPD_SERVICE_NAME</code></td><td>
+        ninguno
+      </td></tr>
+      <tr><td><code>service_version</code></td><td><code>MCPD_SERVICE_VERSION</code></td><td>
+        ninguno
+      </td></tr>
       <tr><td><code>sample</code></td><td><code>MCPD_SAMPLE</code></td><td><code>1.0</code></td></tr>
       <tr><td><code>enabled</code></td><td><code>MCPD_ENABLED</code></td><td><code>true</code></td></tr>
       <tr><td><code>capture_payloads</code></td><td><code>MCPD_CAPTURE_PAYLOADS</code></td><td><code>true</code></td></tr>
       <tr><td><code>log_level</code></td><td><code>MCPD_LOG_LEVEL</code></td><td><code>debug</code></td></tr>
       <tr><td><code>batch_size</code></td><td><code>MCPD_BATCH_SIZE</code></td><td><code>128</code></td></tr>
-      <tr><td><code>flush_interval</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td><code>2.0</code> segundos</td></tr>
+      <tr><td><code>flush_interval</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td>
+        <code>2.0</code> segundos
+      </td></tr>
       <tr><td><code>max_queue</code></td><td><code>MCPD_MAX_QUEUE</code></td><td><code>8192</code></td></tr>
-      <tr><td><code>timeout</code></td><td><code>MCPD_TIMEOUT_MS</code></td><td><code>10.0</code> segundos</td></tr>
+      <tr><td><code>timeout</code></td><td><code>MCPD_TIMEOUT_MS</code></td><td>
+        <code>10.0</code> segundos
+      </td></tr>
     </tbody>
   </table>
 
   <p>
-    <code>enabled=False</code> convierte cada llamada de registro en una
-    operación vacía que sigue devolviendo objetos válidos, así que puedes
-    desactivar mcpd en las pruebas sin cambiar el código bajo prueba.
-    <code>capture_payloads=False</code> mantiene los prompts y las completions
-    dentro del proceso: los spans se siguen registrando con sus tiempos, su
-    estado, su uso, su modelo, su correlación y sus errores, y
-    <code>input</code> y <code>output</code> se descartan antes de llegar a la
-    cola. Un span puede decir lo contrario para sí mismo con
-    <code>capture_payloads=True</code> en sus campos de inicio, y también al
-    revés.
+    Con <code>enabled=False</code>, cada llamada de registro no hace nada y aun así
+    devuelve objetos válidos, así que puedes desactivar mcpd en las pruebas.
+    <code>capture_payloads=False</code> deja los prompts y las respuestas en el proceso:
+    los spans se siguen registrando con sus tiempos, estado, uso, modelo, parámetros del
+    modelo, correlación y errores, y <code>input</code> y <code>output</code> se quitan
+    antes de llegar a la cola. Un span puede cambiarlo para sí mismo con
+    <code>capture_payloads=True</code> en sus campos de inicio.
   </p>
 
   <h2>Registrar una ejecución</h2>
   <p>
-    <code>mcpd.trace(name)</code> inicia una ejecución y
-    <code>mcpd.span(name)</code> inicia un paso bajo lo que esté activo en ese
-    momento. Los dos son gestores de contexto: el bloque cierra el span al salir
-    y registra la excepción si la hubo, y después deja pasar esa excepción sin
-    cambios. Tu propio manejo de errores no cambia por estar observado.
+    <code>mcpd.trace(name)</code> inicia una ejecución y <code>mcpd.span(name)</code> un
+    paso bajo lo que esté activo. Los dos son gestores de contexto: el bloque termina el
+    span, registra una excepción si la lanzó y la deja pasar sin cambios.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="trace" title="registrar una ejecución" />
 
   <p>
-    Sin un bloque <code>with</code>, llama tú mismo a <code>run.end()</code>. En
-    cualquiera de los dos casos el span se exporta al empezar, así que un span
-    que nunca termina se ve como un span que nunca terminó, que suele ser justo
-    el que buscas.
+    Sin un bloque <code>with</code>, llama tú a <code>run.end()</code>. En los dos casos
+    el span se exporta cuando empieza, así que puedes ver un span que nunca terminó.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="sync y async"
+    title="síncrono y asíncrono"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: scoped }]}
   />
 
   <h2>Contexto</h2>
   <p>
-    El span activo es un <code>contextvars.ContextVar</code>. Sigue a un
-    <code>await</code> dentro de una tarea y no se filtra entre hilos, así que
-    una función auxiliar tres marcos más abajo abre un hijo del padre correcto
-    sin que ningún llamador le pase un argumento.
+    El span activo es una <code>contextvars.ContextVar</code>. Sigue un <code>await</code>
+    hasta una tarea y no se filtra entre hilos, así que una función varias llamadas más
+    abajo abre un hijo del padre correcto.
   </p>
 
   <CodeSwitcher
@@ -180,91 +175,80 @@ const serverless = `def handler(event, context):
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: nesting }]}
   />
 
-  <p>Lo que sale es el árbol, con los tiempos y los payloads adjuntos.</p>
+  <p>El resultado es un árbol con tiempos y contenido:</p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    Entre servicios, el contexto viaja en una cabecera <code>traceparent</code>
-    de W3C. Una cabecera mal formada inicia una traza nueva en vez de hacer
-    fallar la solicitud que la traía. Se respeta la decisión entrante de no
-    muestrear, porque una traza que unos servicios guardan y otros descartan no
-    es una traza.
+    Entre servicios, el contexto viaja en una cabecera W3C <code>traceparent</code>. Una
+    cabecera mal formada empieza una traza nueva, y se respeta una decisión entrante de no
+    muestrear.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="a través de un límite de servicio"
+    title="entre dos servicios"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: propagation }]}
   />
 
   <h2>Modelo, uso y errores</h2>
   <p>
-    mcpd calcula el precio a partir de los recuentos de tokens en la ingesta,
-    así que el costo que ves en la traza es el costo que te facturaron. Informa
-    lo que te dijo el proveedor. <code>set_error</code> acepta una cadena o una
-    excepción, pone <code>status</code> en <code>error</code> en el mismo
-    movimiento y siempre rellena un mensaje: «algo falló» no sirve para actuar.
+    mcpd pone precio a los tokens en la ingesta, así que da los recuentos que devolvió tu
+    proveedor. <code>set_error</code> acepta una cadena o una excepción, pone
+    <code>status</code> en <code>error</code> y registra siempre un mensaje.
   </p>
   <p>
-    <code>set_model_parameters</code> registra los ajustes con los que se hizo
-    la llamada: <code>temperature</code>, <code>top_p</code>,
-    <code>top_k</code>, <code>max_tokens</code>, <code>seed</code>,
-    <code>stop_sequences</code> y <code>has_response_format</code>. Son
-    ajustes y no payload, así que sobreviven a
-    <code>capture_payloads=False</code>, que es el caso que importa: son lo que
-    tiene que igualar quien reproduzca la ejecución. Un argumento que omites
-    está ausente y uno que pasas se guarda sea cual sea, así que
-    <code>seed=0</code> es una semilla. El esquema que hay detrás de
-    <code>has_response_format</code> no se registra, solo si había uno en
-    vigor.
+    <code>set_model_parameters</code> registra los ajustes con que se hizo la llamada:
+    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
+    <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code> y
+    <code>has_response_format</code>. Se quedan en el span aunque la captura de contenido
+    esté desactivada, para que alguien pueda reproducir la ejecución.
+    <code>has_response_format</code> registra solo si había un esquema, no el esquema. Un
+    campo que omites queda ausente, y un cero se conserva: <code>seed=0</code> es una
+    semilla.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="qué lleva un span"
+    title="lo que lleva un span"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: payload }]}
   />
 
   <p>
     Los demás setters son <code>set_input</code>, <code>set_output</code>,
-    <code>set_metadata</code>, <code>set_attributes</code>,
-    <code>set_tags</code>, <code>set_entity</code>, <code>set_cost</code>,
-    <code>set_status</code> y <code>add_link</code>. Todos devuelven el span, y
-    cualquiera de ellos se puede pasar también como argumento con nombre cuando
-    el span empieza. <code>external_parent_span_id=</code> nombra un padre de un
-    sistema de trazas que no es mcpd, que se lleva para correlacionar y nunca se
-    usa para anidar.
+    <code>set_metadata</code>, <code>set_attributes</code>, <code>set_tags</code>,
+    <code>set_entity</code>, <code>set_cost</code>, <code>set_status</code> y
+    <code>add_link</code>. Todos devuelven el span, y cualquiera se puede pasar también
+    como argumento con nombre al iniciar el span. <code>external_parent_span_id=</code>
+    nombra un padre de un sistema de trazas que no es mcpd, que se lleva para correlación
+    y nunca se usa como padre.
   </p>
 
   <h3>Llamadas en streaming</h3>
   <p>
-    Pasa el stream del proveedor a <code>span.record_stream</code> y lee en su
-    lugar el envoltorio: un generador para un iterador, un generador asíncrono
-    para un iterador asíncrono. Acepta fragmentos de chat completion de OpenAI
-    y eventos de mensaje de Anthropic, como dicts o como los propios objetos
-    del SDK del proveedor, y cada fragmento pasa sin cambios. El primer
-    fragmento con texto o con una llamada a herramienta marca el tiempo hasta
-    el primer token. Cuando el stream termina, lanza una excepción o se
-    abandona con un <code>break</code>, el span recibe lo que
-    <code>record_response</code> habría registrado para la misma llamada sin
-    streaming, con el texto como su salida, y termina. Un error del stream
-    marca el span y te llega sin cambios. El texto que se guarda tiene un tope
-    de 32,768 caracteres, y <code>mcpd.stream.truncated</code> se fija cuando
-    se llegó al tope.
+    Pasa el flujo del proveedor a <code>span.record_stream</code> y lee el envoltorio en
+    su lugar: un generador para un iterador, un generador asíncrono para un iterador
+    asíncrono. Acepta los fragmentos chat-completion de OpenAI y los eventos message de
+    Anthropic, como dicts o como los objetos del SDK del proveedor, y cada fragmento llega
+    sin cambios. El primer fragmento con texto o una llamada a una herramienta marca el
+    tiempo hasta el primer token. Cuando el flujo termina, lanza una excepción o se
+    abandona con un <code>break</code>, el span recibe lo que <code>record_response</code>
+    habría registrado para la misma llamada sin streaming, el texto como salida, y
+    termina. Un error del flujo marca el span y te llega sin cambios. El texto que se
+    guarda está limitado a 32 768 caracteres, y <code>mcpd.stream.truncated</code> se
+    activa cuando se alcanzó el límite.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="stream" title="una llamada en streaming" />
 
-  <h2>Payloads, sinks y spans ya terminados</h2>
+  <h2>Contenido, sinks y spans terminados</h2>
   <p>
-    Un sink es adonde va un lote vaciado. El transporte HTTP es el valor por
-    defecto. Un <code>RecordingSink</code> guarda cada lote en memoria, así que
-    una prueba comprueba lo que registró la instrumentación sin servidor; un
-    <code>ConsoleSink</code> imprime una línea JSON por señal en stderr. Un sink
-    que lanza es un lote fallido, contado e informado, nunca una excepción en tu
-    código. <code>stats()</code> responde qué ha hecho el cliente desde que se
-    construyó.
+    Un sink es adonde va un lote que sale de la cola. El transporte HTTP es el valor por
+    defecto. Un <code>RecordingSink</code> guarda todos los lotes en memoria, así que una
+    prueba comprueba lo que registró la instrumentación sin un servidor; un
+    <code>ConsoleSink</code> imprime una línea JSON por señal en stderr. Un sink que lanza
+    una excepción es un lote fallido, contado y comunicado, nunca una excepción en tu
+    código. <code>stats()</code> dice qué ha hecho el cliente desde que se creó.
   </p>
 
   <CodeSwitcher
@@ -274,93 +258,75 @@ const serverless = `def handler(event, context):
   />
 
   <p>
-    <code>TestClient</code> de <code>mcpd.testing</code> es un
-    <code>Mcpd</code> que registra en memoria. Pásalo allí donde tu código
-    acepte un cliente, y luego vuelve a leer lo que registró:
-    <code>spans()</code> por nombre o por tipo, <code>recorded_span(name)</code>
-    para el único span que tiene que existir, <code>trees()</code> para cada
-    ejecución como un árbol, <code>logs()</code>, <code>metrics()</code>,
-    <code>scores()</code>, <code>recorded_feedback()</code> y
-    <code>reset()</code>. Cada accesor hace flush primero. Lo que guarda pasó
-    por el muestreo, la captura de payloads y <code>redact</code> igual que de
-    camino a un daemon, y sigue activo cuando se fija
-    <code>MCPD_ENABLED=false</code> para la ejecución de las pruebas.
-    <code>recorded_span</code> lanza <code>AssertionError</code>, así que un
-    span que falta hace fallar la prueba con los nombres que sí vio.
+    <code>TestClient</code>, de <code>mcpd.testing</code>, es un <code>Mcpd</code> que
+    registra en memoria. Pásalo donde tu código reciba un cliente y después lee lo que
+    registró: <code>spans()</code> por nombre o tipo, <code>recorded_span(name)</code>
+    para el único span que debe existir, <code>trees()</code> para cada ejecución como un
+    árbol, <code>logs()</code>, <code>metrics()</code>, <code>scores()</code>,
+    <code>recorded_feedback()</code> y <code>reset()</code>. Cada accesor vacía antes la
+    cola. Lo que contiene pasó por el muestreo, la captura de contenido y
+    <code>redact</code> igual que de camino a un daemon, y sigue activo cuando
+    <code>MCPD_ENABLED=false</code> está definido para las pruebas.
+    <code>recorded_span</code> lanza <code>AssertionError</code>, así que un span que
+    falta hace fallar la prueba con los nombres que sí vio.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="testing" title="una prueba unitaria" />
 
   <p>
-    <code>mcpd.record(span)</code> encola un <code>SpanRecord</code> que ya
-    terminó, con los ids, el padre y los tiempos tal como los tienes: lo que
-    trae un adaptador de otro sistema de trazas o una importación por lotes.
-    Nunca se le cambia el padre, ni los tiempos, ni el muestreo, y un registro
-    mal formado se descarta y se cuenta en <code>stats().rejected</code>, nunca
-    se lanza.
+    <code>mcpd.record(span)</code> encola un <code>SpanRecord</code> que ya terminó, con
+    sus ids, padre y horas tal como los tienes, para un adaptador o una importación. Un
+    registro mal formado se descarta y se cuenta en <code>stats().rejected</code>.
   </p>
 
-  <h2>Ejecuciones duraderas</h2>
+  <h2>Ejecuciones durables</h2>
   <p>
-    El mismo cliente sirve las ejecuciones duraderas del daemon.
-    <code>workflow()</code> construye la definición y guarda los cuerpos de los
-    pasos, como llamadas o como decoradores; un <code>Worker</code> la registra,
-    hace long polling para obtener leases sobre un pool de hilos y atiende cada
-    uno, y <code>mcpd.runs</code>, <code>mcpd.events</code> y
-    <code>mcpd.definitions</code> reflejan la superficie de ejecuciones una a
-    una. Un cuerpo lanza <code>StepFailure</code> con
-    <code>class_="retryable"</code> para que se reintente dentro del presupuesto
-    del paso, y registra spans bajo su paso a través del
-    <code>StepContext</code>. Lo que gastan esos spans es el uso del paso: los
-    tokens se suman según termina cada span y gana el último modelo visto, de
-    modo que el daemon cobra el paso a partir de lo que muestra la traza;
-    <code>ctx.set_usage</code> lo anula campo a campo. <code>Worker</code>
-    acepta cuatro hooks junto a <code>on_error</code> (<code>on_lease</code>,
-    <code>on_step_start</code>, <code>on_step_end</code>,
-    <code>on_conflict</code>), y <code>worker.stats()</code> cuenta leases
-    tomados, cuerpos en vuelo, completados, fallidos por clase, conflictos por
-    motivo y leases que no se pueden atender.
+    <code>workflow()</code> construye la definición y guarda los cuerpos de los pasos,
+    como llamadas o como decoradores. Un <code>Worker</code> la registra, espera leases
+    con long polling en un pool de hilos y atiende cada uno. <code>mcpd.runs</code>,
+    <code>mcpd.events</code> y <code>mcpd.definitions</code> llaman a los endpoints de
+    ejecución. Un cuerpo lanza <code>StepFailure</code> con
+    <code>class_="retryable"</code> para que se reintente dentro del presupuesto del paso,
+    y registra spans bajo su paso con el <code>StepContext</code>. El uso de esos spans se
+    suma al del paso; <code>ctx.set_usage</code> lo sustituye campo a campo. Los hooks
+    <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>,
+    <code>on_conflict</code> y <code>on_error</code> informan de lo que hace el worker, y
+    <code>worker.stats()</code> cuenta leases reclamados, cuerpos en curso, completados,
+    fallidos por clase, conflictos por motivo y leases que no puede atender.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['python']} example="workflow" region="workflow" title="un workflow" />
   <p>
-    Qué hace cada construcción, el protocolo de leases y la API de ejecuciones
-    están en <a href={urlFor('/docs/workflows', locale)} class="link">Workflows</a>,
-    <a href={urlFor('/docs/workers', locale)} class="link">Workers</a> y
-    <a href={urlFor('/docs/runs', locale)} class="link">Ejecuciones</a>.
+    <a href={href('/docs/workflows')} class="link">Workflows</a>, <a
+    href={href('/docs/workers')} class="link">Workers</a> y <a href={href('/docs/runs')}
+    class="link">Ejecuciones</a> explican las construcciones, el protocolo de leases y la
+    API de ejecuciones.
   </p>
 
   <h2>Puntuaciones y feedback</h2>
   <p>
-    <code>min</code> y <code>max</code> son solo por nombre y no tienen valor
-    por defecto. Un número suelto sin escala declarada no se puede comparar con
-    nada, así que la escala se exige en el punto de llamada en vez de adivinarse
-    después. El feedback es el juicio de una persona y se mantiene aparte de una
-    puntuación: los dos responden preguntas distintas y nunca se deben promediar
-    juntos.
+    <code>min</code> y <code>max</code> son obligatorios, porque una puntuación sin escala
+    no se puede comparar con otra. El feedback es el juicio de una persona y se guarda
+    aparte de las puntuaciones.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="score" title="puntuación y feedback" />
 
   <p>
-    Los dos se adjuntan a la traza del span activo cuando no nombras ninguna.
-    Los logs y las métricas hacen lo mismo, así que un pico en un gráfico abre
-    la ejecución que lo causó.
+    Los dos se adjuntan a la traza del span activo cuando no nombras una, igual que los
+    logs y las métricas.
   </p>
 
-  <h2>Flush y apagado</h2>
+  <h2>Vaciado y cierre</h2>
   <p>
-    Registrar añade a una cola en memoria y vuelve; un hilo daemon hace el HTTP.
-    <code>flush()</code> envía lo que está esperando y devuelve
-    <code>False</code> si no lo consiguió dentro de su tiempo límite.
-    <code>shutdown()</code> hace flush, detiene el worker y libera el
-    transporte. Los dos son idempotentes. Dentro de un bucle de eventos, llama a
-    <code>aflush()</code> y <code>ashutdown()</code>, que hacen el mismo trabajo
-    sin bloquear el bucle.
+    Un hilo daemon envía la cola. <code>flush()</code> envía lo que espera y devuelve
+    <code>False</code> si no pudo hacerlo dentro de su plazo. <code>shutdown()</code>
+    vacía la cola, detiene el worker y libera el transporte. Los dos se pueden llamar dos
+    veces sin riesgo. Dentro de un bucle de eventos llama a <code>aflush()</code> y
+    <code>ashutdown()</code>, que no bloquean el bucle.
   </p>
   <p>
-    En una función serverless esto importa más que en ningún otro sitio. El
-    runtime congela el proceso en cuanto tu handler devuelve, y el hilo del
-    worker no vuelve a correr, así que se pierde el lote que seguía en la cola.
+    En una función serverless, haz un flush antes de que vuelva tu handler. El runtime
+    congela el proceso después, y un lote que siga en la cola se pierde.
   </p>
 
   <CodeSwitcher
@@ -370,63 +336,55 @@ const serverless = `def handler(event, context):
   />
 
   <p>
-    El cliente también registra un hook <code>atexit</code>, así que un script
-    normal que se olvida de apagarlo aún recibe su último lote. Ese hook no se
-    ejecuta con <code>os._exit()</code> ni con una señal fatal, así que es una
-    red de seguridad y no un sustituto.
+    Un cliente también registra un hook <code>atexit</code>, que envía el último lote de
+    un script normal. No se ejecuta con <code>os._exit()</code> ni con una señal fatal,
+    así que llama igualmente a <code>shutdown()</code>.
   </p>
 
-  <h2>Con qué puedes contar</h2>
+  <h2>Garantías</h2>
   <ul>
     <li>
-      La instrumentación nunca lanza. Cada llamada de registro está protegida;
-      un fallo se anota como mucho una vez por intervalo y se traga. La
-      observabilidad nunca debe tumbar aquello que observa. Las llamadas de
-      lectura son la excepción y sí lanzan, porque una consulta que estás
-      esperando es otra cosa.
+      La instrumentación nunca lanza excepciones. Un fallo se anota en los logs como mucho
+      una vez por intervalo. Las llamadas de lectura sí las lanzan.
     </li>
     <li>
-      Registrar no bloquea. La latencia de tu agente nunca depende de que mcpd
-      sea rápido, ni de que esté en pie.
+      Registrar no bloquea. Un worker en segundo plano hace el trabajo de red, así que la
+      latencia de tu agente no depende de mcpd.
     </li>
     <li>
-      La memoria está acotada. <code>max_queue</code> señales, 8192 por defecto.
-      Cuando está llena se descartan las más antiguas, <code>mcpd.dropped</code>
-      las cuenta y se anota un aviso por intervalo. Un búfer sin límite
-      convierte una caída de red en una muerte por falta de memoria.
+      La memoria es limitada. La cola contiene <code>max_queue</code> señales, 8192 por
+      defecto. Cuando está llena se descartan las más antiguas, <code>mcpd.dropped</code>
+      las cuenta y se registra un aviso por intervalo.
     </li>
     <li>
-      La decisión de muestreo se toma una vez, en la raíz, a partir del id de
-      traza, y la hereda cada hijo. Un <code>traceparent</code> entrante siempre
-      gana.
+      La decisión de muestreo se toma una vez, en la raíz, a partir del id de traza, y la
+      heredan todos los hijos. Un <code>traceparent</code> entrante siempre tiene
+      prioridad.
     </li>
     <li>
-      Un span se exporta cuando empieza y se actualiza cuando termina, así que
-      una ejecución que se cae a mitad de vuelo sigue siendo visible.
+      Un span se exporta cuando empieza y se actualiza cuando termina, así que una
+      ejecución que se cae sigue siendo visible.
     </li>
     <li>
-      Las marcas de tiempo salen de <code>time.time_ns()</code> y viajan por el
-      cable en UTC con nueve dígitos. La hora local hace ilegible una traza
-      distribuida.
+      Las marcas de tiempo vienen de <code>time.time_ns()</code> y se envían en UTC con
+      nueve dígitos.
     </li>
   </ul>
 
-  <h2>Volver a leerlo</h2>
+  <h2>Leer los datos</h2>
   <p>
-    Los métodos de lectura reflejan la API HTTP y devuelven los tipos generados.
-    Son síncronos y lanzan <code>McpdError</code> cuando fallan.
-    <code>from_</code> y <code>to</code> aceptan un <code>datetime</code> o una
-    forma abreviada como <code>-15m</code>, <code>-1h</code> o <code>-7d</code>.
-    En código async, ejecútalos fuera del bucle con
-    <code>asyncio.to_thread</code>.
+    Los métodos de lectura siguen la API HTTP y devuelven los tipos generados. Son
+    síncronos y lanzan <code>McpdError</code> cuando fallan. <code>from_</code> y
+    <code>to</code> aceptan un <code>datetime</code> o una forma abreviada como
+    <code>-15m</code>, <code>-1h</code> o <code>-7d</code>. En código asíncrono,
+    ejecútalos fuera del bucle con <code>asyncio.to_thread</code>.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="query" title="buscar y analizar" />
 
   <p>
-    <a href={urlFor('/docs/searching', locale)} class="link">Encontrar una ejecución</a>
-    cubre los filtros por completo.
-    <a href={urlFor('/docs/reference/data-model', locale)} class="link">El modelo de datos</a>
-    lista todos los campos que llevan estos tipos.
+    <a href={href('/docs/searching')} class="link">Encontrar una ejecución</a> explica
+    todos los filtros. El <a href="/docs/reference/data-model" class="link">modelo de
+    datos</a> lista todos los campos de estos tipos.
   </p>
 </Doc>

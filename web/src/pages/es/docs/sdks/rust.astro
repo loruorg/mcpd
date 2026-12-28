@@ -5,7 +5,8 @@ import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 
 const guard = `let run = mcpd.trace("support agent");
 {
@@ -77,16 +78,14 @@ async fn main() {
 
 <Doc
   title="Rust"
-  description="El SDK de mcpd para Rust: un guard RAII de span que termina al soltarse, un task-local de tokio para el contexto, e instrumentación que no devuelve errores ni hace panic."
-  lede="Un span es un guard que termina cuando se suelta, así que un retorno temprano o un error no puede dejar ninguno abierto. El contexto viaja en un task-local de tokio."
+  description="El SDK de mcpd para Rust: una guarda de span RAII que termina con el drop, un task-local de tokio para el contexto e instrumentación que no devuelve errores ni entra en pánico."
+  lede="Registra spans, logs, métricas, puntuaciones y feedback desde Rust. Un span es una guarda que termina cuando se libera, y el contexto viaja en un task-local de tokio."
   og="docs"
 >
   <h2>Instalación</h2>
   <p>
-    El SDK exporta en una tarea de tokio en segundo plano, así que espera
-    encontrar un runtime. Funciona sin él, y entonces no se envía nada hasta que
-    llamas a <code>flush()</code>, que es el comportamiento correcto para una
-    herramienta síncrona pero no lo que quiere un servicio de larga vida.
+    El SDK exporta en una tarea de tokio en segundo plano. Sin un runtime no se envía nada
+    hasta que llames a <code>flush()</code>.
   </p>
 
   <Command
@@ -95,30 +94,35 @@ async fn main() {
     secondary={[{ label: 'Un runtime, si el crate no tiene ninguno', command: 'cargo add tokio --features macros,rt-multi-thread' }]}
   />
 
-  <h2>Construir el cliente</h2>
+  <h2>Crear el cliente</h2>
   <p>
-    Un cliente por proceso. <code>Mcpd::new()</code> lee el entorno y habla con
-    un mcpd local sin que haya nada configurado. La construcción nunca falla:
-    una configuración que mcpd no puede usar desactiva el cliente y deja anotado
-    por qué, porque una llamada de observabilidad no es algo de lo que un
-    programa deba tener que gestionar un error.
+    Crea un cliente por proceso. <code>Mcpd::new()</code> lee el entorno, y habla con un
+    mcpd local cuando no hay nada definido. La construcción nunca falla: una configuración
+    que mcpd no puede usar desactiva el cliente y los logs dicen por qué.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="init" title="conectar" />
 
-  <p>Todo lo que se asigne en el builder después de <code>Config::from_env()</code> gana al entorno.</p>
+  <p>
+    Todo lo que se define en el builder después de <code>Config::from_env()</code> tiene
+    prioridad sobre el entorno.
+  </p>
 
   <table>
     <thead>
-      <tr><th>Campo</th><th>Entorno</th><th>Por defecto</th></tr>
+      <tr><th>Campo</th><th>Entorno</th><th>Valor por defecto</th></tr>
     </thead>
     <tbody>
       <tr><td><code>endpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
       <tr><td><code>api_key</code></td><td><code>MCPD_API_KEY</code></td><td>ninguno</td></tr>
       <tr><td><code>project</code></td><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
       <tr><td><code>environment</code></td><td><code>MCPD_ENVIRONMENT</code></td><td>ninguno</td></tr>
-      <tr><td><code>service_name</code></td><td><code>MCPD_SERVICE_NAME</code></td><td>ninguno</td></tr>
-      <tr><td><code>service_version</code></td><td><code>MCPD_SERVICE_VERSION</code></td><td>ninguno</td></tr>
+      <tr><td><code>service_name</code></td><td><code>MCPD_SERVICE_NAME</code></td><td>
+        ninguno
+      </td></tr>
+      <tr><td><code>service_version</code></td><td><code>MCPD_SERVICE_VERSION</code></td><td>
+        ninguno
+      </td></tr>
       <tr><td><code>sample</code></td><td><code>MCPD_SAMPLE</code></td><td><code>1.0</code></td></tr>
       <tr><td><code>batch_size</code></td><td><code>MCPD_BATCH_SIZE</code></td><td><code>128</code></td></tr>
       <tr><td><code>flush_interval</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td><code>2s</code></td></tr>
@@ -131,26 +135,20 @@ async fn main() {
   </table>
 
   <p>
-    Un ajuste que no se puede parsear se omite con un aviso y se usa el valor
-    por defecto, porque una errata en el entorno de un despliegue no debe
-    detener el programa. <code>enabled = false</code> convierte cada llamada en
-    una operación vacía que sigue devolviendo objetos válidos; los ids siguen
-    estando bien formados y <code>traceparent</code> se sigue propagando, así
-    que una prueba puede apagar mcpd sin tocar el código bajo prueba.
+    Un ajuste que no se puede leer se omite con un aviso y se usa el valor por defecto.
+    Con <code>enabled = false</code> cada llamada no hace nada y aun así devuelve objetos
+    válidos con ids bien formados, y <code>traceparent</code> se sigue propagando.
   </p>
 
   <h2>Registrar una ejecución</h2>
   <p>
-    <code>Span</code> es un guard RAII. Termina cuando se suelta, que es la
-    forma con ámbito en Rust: un bloque, un ámbito o el final de la función.
-    Llamar tú mismo a <code>end()</code> hace lo mismo, y el guard está para que
-    un retorno temprano o un panic no puedan dejar un span abierto y sin
-    terminar.
+    <code>Span</code> es una guarda RAII. Termina cuando se libera, también en un retorno
+    anticipado o un pánico. También puedes llamar tú a <code>end()</code>.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="un span es un guard"
+    title="un span es una guarda"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: guard }]}
   />
 
@@ -158,13 +156,11 @@ async fn main() {
 
   <h2>Contexto</h2>
   <p>
-    Dentro de un proceso, el contexto viaja en un task-local de tokio. Tener un
-    span no lo convierte en el actual: <code>Span::scope</code> asigna el
-    task-local para un future y <code>Span::sync_scope</code> lo hace para un
-    closure. Dentro de cualquiera de los dos, <code>Mcpd::span</code> se engancha
-    a la ejecución en curso, así que una función auxiliar varias capas más abajo
-    se anida bien sin recibir el padre. <code>Span::child_of</code> es la
-    alternativa explícita cuando ya tienes el padre en la mano.
+    Dentro de un proceso, el contexto viaja en un task-local de tokio. Tener un span no lo
+    hace activo: <code>Span::scope</code> define el task-local para un future y
+    <code>Span::sync_scope</code> para una closure. Dentro de cualquiera de los dos,
+    <code>Mcpd::span</code> se une a la ejecución en curso. Cuando tienes el padre, puedes
+    usar <code>Span::child_of</code> en su lugar.
   </p>
 
   <CodeSwitcher
@@ -174,186 +170,161 @@ async fn main() {
   />
 
   <p>
-    Entre procesos, el contexto viaja en una cabecera <code>traceparent</code>
-    de W3C. La marca de muestreo va con ella, así que las dos mitades de una
-    traza coinciden sobre si la traza se está guardando.
+    Entre procesos, el contexto viaja en una cabecera W3C <code>traceparent</code>, con el
+    indicador de muestreo.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="a través de un límite de servicio"
+    title="entre dos servicios"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: propagation }]}
   />
 
   <h2>Modelo, uso y errores</h2>
   <p>
-    mcpd calcula el precio a partir de los recuentos de tokens en la ingesta,
-    así que el costo que ves en la traza es el costo que te facturaron.
-    Registrar un error pone el estado del span en <code>error</code> en el mismo
-    movimiento, así que los dos nunca pueden discrepar, y el mensaje es un
-    argumento obligatorio y no una opción.
+    mcpd pone precio a los tokens en la ingesta, así que da los recuentos que devolvió tu
+    proveedor. Registrar un error necesita un mensaje y pone el estado del span en
+    <code>error</code>.
   </p>
   <p>
-    <code>set_model_parameters</code> registra los ajustes con los que se hizo
-    la llamada: <code>temperature</code>, <code>top_p</code>,
-    <code>top_k</code>, <code>max_tokens</code>, <code>seed</code>,
-    <code>stop_sequences</code> y <code>has_response_format</code>. Son
-    ajustes y no payload, así que sobreviven a
-    <code>with_capture_payloads(false)</code>, que es el caso que importa: son
-    lo que tiene que igualar quien reproduzca la ejecución. <code>None</code>
-    está ausente y <code>Some(0)</code> es un valor, así que una semilla a cero
-    es una semilla. El esquema que hay detrás de
-    <code>has_response_format</code> no se registra, solo si había uno en
-    vigor.
+    <code>set_model_parameters</code> registra los ajustes con que se hizo la llamada:
+    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
+    <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code> y
+    <code>has_response_format</code>. Se quedan en el span aunque la captura de contenido
+    esté desactivada, para que alguien pueda reproducir la ejecución.
+    <code>has_response_format</code> registra solo si había un esquema, no el esquema. Un
+    campo que omites queda ausente, y un cero se conserva: <code>Some(0)</code> es una
+    semilla.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="qué lleva un span"
+    title="lo que lleva un span"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: payload }]}
   />
 
   <p>
     Los demás setters son <code>set_input</code>, <code>set_output</code>,
-    <code>set_attributes</code>, <code>set_metadata</code>,
-    <code>set_tags</code>, <code>set_entity</code>, <code>set_session</code>,
-    <code>set_user</code>, <code>set_status</code> y
-    <code>set_error_detail</code>. Todos reciben <code>&amp;self</code>, así que
-    un span se puede rellenar desde cualquier sitio donde esté prestado.
+    <code>set_attributes</code>, <code>set_metadata</code>, <code>set_tags</code>,
+    <code>set_entity</code>, <code>set_session</code>, <code>set_user</code>,
+    <code>set_status</code> y <code>set_error_detail</code>. Todos reciben
+    <code>&amp;self</code>, así que un span se puede completar desde cualquier sitio donde
+    esté prestado.
   </p>
 
   <h3>Llamadas en streaming</h3>
   <p>
-    Pasa el stream del proveedor a <code>span.record_stream</code> y lee en su
-    lugar el stream que te devuelve. Sus elementos son <code>Result</code>, y
-    los fragmentos pueden ser fragmentos de chat completion de OpenAI o eventos
-    de mensaje de Anthropic, cada uno un <code>serde_json::Value</code> o
-    cualquier tipo que se serialice a uno. Cada elemento pasa sin cambios. El
-    primer fragmento con texto o con una llamada a herramienta marca el tiempo
-    hasta el primer token. El envoltorio es dueño del span: cuando el stream
-    termina, produce un <code>Err</code> o se suelta antes de tiempo, el span
-    recibe lo que <code>record_response</code> habría registrado para la misma
-    llamada sin streaming, con el texto como su salida, y termina. Un
-    <code>Err</code> marca el span con su texto <code>Display</code> y aun así
-    te llega. El texto que se guarda tiene un tope de 32,768 caracteres, y
-    <code>mcpd.stream.truncated</code> se fija cuando se llegó al tope.
+    Pasa el flujo del proveedor a <code>span.record_stream</code> y lee el flujo que
+    devuelve en su lugar. Sus elementos son <code>Result</code>, y los fragmentos pueden
+    ser los chat-completion de OpenAI o los eventos message de Anthropic, cada uno un
+    <code>serde_json::Value</code> o cualquier tipo que se serialice en uno. Cada elemento
+    llega sin cambios. El primer fragmento con texto o una llamada a una herramienta marca
+    el tiempo hasta el primer token. El envoltorio es dueño del span: cuando el flujo
+    termina, da un <code>Err</code> o se libera antes, el span recibe lo que
+    <code>record_response</code> habría registrado para la misma llamada sin streaming, el
+    texto como salida, y termina. Un <code>Err</code> marca el span con su texto
+    <code>Display</code> y te llega igualmente. El texto que se guarda está limitado a 32
+    768 caracteres, y <code>mcpd.stream.truncated</code> se activa cuando se alcanzó el
+    límite.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="stream" title="una llamada en streaming" />
 
-  <h2>Payloads, sinks y spans ya terminados</h2>
+  <h2>Contenido, sinks y spans terminados</h2>
   <p>
-    <code>Config::with_capture_payloads(false)</code> mantiene los prompts y las
-    completions dentro del proceso: los spans siguen llevando sus tiempos, su
-    estado, su uso, su modelo, los parámetros del modelo, su correlación y sus
-    errores, y
-    <code>input</code> y <code>output</code> se descartan antes de llegar a la
-    cola. Un span anula al cliente para sí mismo con
+    <code>Config::with_capture_payloads(false)</code> deja los prompts y las respuestas en
+    el proceso: los spans siguen llevando sus tiempos, estado, uso, modelo, parámetros del
+    modelo, correlación y errores, y <code>input</code> y <code>output</code> se quitan
+    antes de llegar a la cola. Un span lo cambia para sí mismo con
     <code>span.capture_payloads(..)</code>, en cualquiera de los dos sentidos.
   </p>
   <p>
-    El exportador entrega cada lote al sink del cliente. El transporte HTTP es
-    el valor por defecto; <code>Config::with_sink</code> acepta un
-    <code>RecordingSink</code>, que guarda los lotes en memoria para que una
-    prueba pueda comprobar lo que se registró sin servidor, o un
-    <code>ConsoleSink</code>, que imprime una línea JSON por señal. Un sink que
-    falla es una exportación fallida, informada una vez por intervalo y nunca
-    lanzada. <code>mcpd.stats()</code> responde <code>queued</code>,
-    <code>dropped</code>, <code>capacity</code>, <code>exported</code>,
-    <code>failed</code> y <code>rejected</code>.
+    El exportador entrega cada lote al sink del cliente. El transporte HTTP es el valor
+    por defecto; <code>Config::with_sink</code> acepta un <code>RecordingSink</code>, que
+    guarda los lotes en memoria para que una prueba compruebe sin servidor lo que se
+    registró, o un <code>ConsoleSink</code>, que imprime una línea JSON por señal. Un sink
+    que falla es una exportación fallida, comunicada una vez por intervalo y nunca
+    lanzada. <code>mcpd.stats()</code> devuelve <code>queued</code>, <code>dropped</code>,
+    <code>capacity</code>, <code>exported</code>, <code>failed</code> y
+    <code>rejected</code>.
   </p>
   <p>
-    <code>mcpd_sdk::testing::TestClient</code> envuelve un cliente que
-    registra en memoria. Pasa <code>test.client()</code> allí donde tu código
-    acepte un <code>&amp;Mcpd</code>, y luego vuelve a leer lo que registró:
-    <code>spans(name, kind)</code>, <code>span(name)</code> para el único span
-    que tiene que existir, <code>trees()</code> para cada ejecución como un
-    árbol, <code>logs()</code>, <code>metrics()</code>, <code>scores()</code>,
-    <code>recorded_feedback()</code> y <code>reset()</code>. Cada accesor hace
-    flush primero. Lo que guarda pasó por el muestreo, la captura de payloads y
-    <code>redact</code> igual que de camino a un daemon, y
-    <code>TestClient::new()</code> sigue activo cuando se fija
-    <code>MCPD_ENABLED=false</code> para la ejecución de las pruebas.
+    <code>mcpd_sdk::testing::TestClient</code> envuelve un cliente que registra en
+    memoria. Pasa <code>test.client()</code> donde tu código reciba un
+    <code>&amp;Mcpd</code> y después lee lo que registró: <code>spans(name, kind)</code>,
+    <code>span(name)</code> para el único span que debe existir, <code>trees()</code> para
+    cada ejecución como un árbol, <code>logs()</code>, <code>metrics()</code>,
+    <code>scores()</code>, <code>recorded_feedback()</code> y <code>reset()</code>. Cada
+    accesor vacía antes la cola. Lo que contiene pasó por el muestreo, la captura de
+    contenido y <code>redact</code> igual que de camino a un daemon, y
+    <code>TestClient::new()</code> sigue activo cuando <code>MCPD_ENABLED=false</code>
+    está definido para las pruebas.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="testing" title="una prueba unitaria" />
   <p>
-    <code>mcpd.record(span)</code> encola un span que ya terminó, con sus ids,
-    su padre, su inicio y su fin, tal como los tiene un adaptador o una
-    importación: nunca se le cambia el padre, ni los tiempos, ni el muestreo. Un
-    registro mal formado se descarta y se cuenta como <code>rejected</code>.
-    <code>span.set_external_parent</code> lleva un padre de un sistema de trazas
-    que no es mcpd, solo para correlacionar.
+    <code>mcpd.record(span)</code> encola un span que ya terminó, con sus ids, padre,
+    inicio y fin, para un adaptador o una importación. Un registro mal formado se descarta
+    y se cuenta como <code>rejected</code>. <code>span.set_external_parent</code> lleva un
+    padre de un sistema de trazas que no es mcpd, solo para correlación.
   </p>
 
-  <h2>Ejecuciones duraderas</h2>
+  <h2>Ejecuciones durables</h2>
   <p>
-    El mismo cliente sirve las ejecuciones duraderas del daemon.
-    <code>Workflow::new</code> construye la definición y guarda los cuerpos de
-    los pasos como closures async; un <code>Worker</code> la registra, hace long
-    polling para obtener leases y atiende cada uno en una tarea, y
-    <code>start_run</code>, <code>watch_run</code>, <code>publish_event</code> y
-    el resto reflejan la superficie de ejecuciones una a una. Un cuerpo devuelve
-    <code>StepFailure::retryable</code> para que se reintente dentro del
-    presupuesto del paso, y registra spans bajo su paso a través del
-    <code>StepContext</code>. Cada span abierto así, y cada span anidado bajo
-    uno de ellos, suma su uso al del paso cuando termina, de modo que el daemon
-    cobra lo que muestra la traza sin que el cuerpo sume tokens a mano;
-    <code>set_usage</code> es la anulación explícita. Los hooks
-    <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>
-    y <code>on_conflict</code> del builder y <code>worker.stats()</code> hacen
-    que el worker se pueda observar desde dentro.
+    <code>Workflow::new</code> construye la definición y guarda los cuerpos de los pasos
+    como closures asíncronas. Un <code>Worker</code> la registra, espera leases con long
+    polling y atiende cada uno en una tarea. <code>start_run</code>,
+    <code>watch_run</code>, <code>publish_event</code> y los demás llaman a los endpoints
+    de ejecución. Un cuerpo devuelve <code>StepFailure::retryable</code> para que se
+    reintente dentro del presupuesto del paso, y registra spans bajo su paso con el
+    <code>StepContext</code>. El uso de esos spans se suma al del paso;
+    <code>set_usage</code> lo sustituye. Los hooks <code>on_lease</code>,
+    <code>on_step_start</code>, <code>on_step_end</code> y <code>on_conflict</code> del
+    builder y <code>worker.stats()</code> informan de lo que hace el worker.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['rust']} example="workflow" region="workflow" title="un workflow" />
   <p>
-    Qué hace cada construcción, el protocolo de leases y la API de ejecuciones
-    están en <a href={urlFor('/docs/workflows', locale)} class="link">Workflows</a>,
-    <a href={urlFor('/docs/workers', locale)} class="link">Workers</a> y
-    <a href={urlFor('/docs/runs', locale)} class="link">Ejecuciones</a>.
+    <a href={href('/docs/workflows')} class="link">Workflows</a>, <a
+    href={href('/docs/workers')} class="link">Workers</a> y <a href={href('/docs/runs')}
+    class="link">Ejecuciones</a> explican las construcciones, el protocolo de leases y la
+    API de ejecuciones.
   </p>
 
   <h2>Puntuaciones y feedback</h2>
   <p>
-    Una <code>Scale</code> es un argumento obligatorio, no una opción. Un 0.9
-    suelto sin rango declarado no se puede comparar con nada, y para cuando
-    alguien esté leyendo el gráfico ya es tarde para preguntar qué significaba.
-    <code>Scale::UNIT</code> es la habitual, de 0.0 a 1.0. El feedback es el
-    juicio de una persona, y se mantiene aparte de una puntuación porque los dos
-    responden preguntas distintas y nunca se deben promediar juntos.
+    Los valores de <code>Scale</code> son obligatorios, porque una puntuación sin escala
+    no se puede comparar con otra. <code>Scale::UNIT</code> es la habitual, de 0.0 a 1.0.
+    El feedback es el juicio de una persona y se guarda aparte de las puntuaciones.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="score" title="puntuación y feedback" />
 
-  <h2>Flush y apagado</h2>
+  <h2>Vaciado y cierre</h2>
   <p>
-    Registrar añade a una cola en memoria y vuelve. <code>flush()</code> envía
-    lo que está en la cola; <code>shutdown()</code> hace flush, detiene el worker
-    y se puede llamar dos veces sin problema. Los dos se pueden esperar, y los
-    dos devuelven el último fallo de exportación para que lo puedas anotar.
+    <code>flush()</code> envía lo que hay en la cola. <code>shutdown()</code> vacía la
+    cola, detiene el worker y se puede llamar dos veces sin riesgo. Los dos admiten await
+    y devuelven el último fallo de exportación, para que lo anotes en tus logs.
   </p>
   <p>
-    Un proceso de vida corta tiene que llamar a uno de los dos. Un binario que
-    sale sin apagar el cliente sale con sus spans todavía en memoria, y en una
-    función serverless el runtime congela el proceso en cuanto el handler
-    devuelve, así que la tarea en segundo plano no vuelve a tener turno.
+    Llama a uno de los dos antes de que termine un proceso de corta duración y antes de
+    que vuelva un handler serverless. Si no, se pierden los spans que siguen en memoria.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="apagar el cliente"
+    title="cierre"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: shutdown }]}
   />
 
   <p>
-    Las señales que se pierden en un flush fallido no vuelven a la cola. El
-    transporte ya ha reintentado, y una cola que se rellena sola cuando falla es
-    la forma en que una caída se convierte en una muerte por falta de memoria.
+    Las señales perdidas en un flush fallido no vuelven a la cola, porque el transporte ya
+    reintentó.
   </p>
 
-  <h2>Con qué puedes contar</h2>
+  <h2>Garantías</h2>
   <p>
-    Con el daemon detenido, el ejemplo llega hasta el final, imprime lo que no
-    pudo hacer y sale con cero.
+    Con el daemon detenido, el ejemplo se ejecuta hasta el final, imprime lo que no pudo
+    hacer y termina con cero.
   </p>
 
   <TerminalCast
@@ -372,49 +343,39 @@ async fn main() {
 
   <ul>
     <li>
-      Ninguna llamada de instrumentación devuelve un error ni hace panic. Un
-      mcpd inalcanzable, un fallo de serialización o una cola llena se anotan
-      por <code>tracing</code> como mucho una vez por intervalo de flush y se
-      tragan. La observabilidad nunca debe tumbar aquello que observa.
+      Ninguna llamada de instrumentación devuelve un error ni entra en pánico. Un fallo se
+      anota con <code>tracing</code> como mucho una vez por intervalo de envío.
     </li>
     <li>
-      Registrar nunca bloquea. La exportación ocurre en una tarea de tokio en
-      segundo plano, así que la latencia de tu agente no depende de que mcpd sea
-      rápido, ni de que esté en pie.
+      Registrar no bloquea. Un worker en segundo plano hace el trabajo de red, así que la
+      latencia de tu agente no depende de mcpd.
     </li>
     <li>
-      La cola está limitada a <code>max_queue</code>. Cuando está llena se
-      descartan las señales más antiguas y <code>mcpd.stats().dropped</code> las
-      cuenta. Descartar las más antiguas es un fallo menor que una muerte por
-      falta de memoria.
+      La cola está limitada a <code>max_queue</code>. Cuando está llena, se descartan las
+      señales más antiguas y <code>mcpd.stats().dropped</code> las cuenta.
     </li>
     <li>
-      Un muestreo por debajo de 1.0 es determinista sobre el id de traza en vez
-      de aleatorio, así que todos los procesos de una flota toman la misma
-      decisión sobre la misma traza y una traza que cruza un límite de servicio
-      nunca se registra a medias.
+      Un muestreo menor que 1.0 es determinista según el id de traza, así que todos los
+      procesos toman la misma decisión sobre la misma traza.
     </li>
     <li>
-      Un span se exporta cuando empieza y se actualiza cuando termina, así que
-      una ejecución que se cae a mitad de vuelo sigue siendo legible.
+      Un span se exporta cuando empieza y se actualiza cuando termina, así que una
+      ejecución que se cae sigue siendo visible.
     </li>
   </ul>
 
-  <h2>Volver a leerlo</h2>
+  <h2>Leer los datos</h2>
   <p>
-    El mismo cliente lee. Cada método refleja un endpoint HTTP y devuelve los
-    tipos generados, que salen de la especificación pasando por
-    <code>mcpd-core</code> y se reexportan como <code>mcpd_sdk::model</code>.
-    Las lecturas devuelven un <code>Result</code>, porque una consulta que
-    esperaste y no se puede responder es una noticia.
+    Cada método de lectura llama a un endpoint HTTP y devuelve los tipos generados,
+    reexportados como <code>mcpd_sdk::model</code>. Las lecturas devuelven un
+    <code>Result</code>.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="query" title="buscar y analizar" />
 
   <p>
-    <a href={urlFor('/docs/searching', locale)} class="link">Encontrar una ejecución</a>
-    cubre los filtros por completo.
-    <a href={urlFor('/docs/reference/data-model', locale)} class="link">El modelo de datos</a>
-    lista todos los campos que llevan estos tipos.
+    <a href={href('/docs/searching')} class="link">Encontrar una ejecución</a> explica
+    todos los filtros. El <a href="/docs/reference/data-model" class="link">modelo de
+    datos</a> lista todos los campos de estos tipos.
   </p>
 </Doc>

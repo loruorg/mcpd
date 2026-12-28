@@ -5,43 +5,37 @@ import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Elixir"
-  description="El SDK de mcpd para Elixir: un worker GenServer, el árbol de spans armado desde el diccionario de proceso, y ninguna dependencia porque OTP ya trae un códec JSON y un cliente HTTP."
-  lede="Un GenServer para el worker, el proceso para el contexto, y nada añadido a tu árbol de dependencias."
+  description="El SDK de mcpd para Elixir: un worker GenServer, el span activo en el diccionario del proceso y ninguna dependencia."
+  lede="Registra spans, logs, métricas, puntuaciones y feedback desde Elixir. El paquete no tiene dependencias."
   og="docs"
 >
   <h2>Instalación</h2>
-  <p>
-    Añádelo a <code>mix.exs</code>. No trae nada consigo.
-  </p>
+  <p>Añádelo a <code>mix.exs</code>:</p>
 
   <pre><code class="language-elixir">{`defp deps do
   [{:mcpd, "~> 0.1"}]
 end`}</code></pre>
 
   <p>
-    Esa es toda la lista de dependencias, y es a propósito. OTP 27 trae un códec
-    JSON (<code>:json</code>) y un cliente HTTP (<code>:inets</code>), así que
-    una biblioteca cuyo trabajo es vigilar tu sistema no tiene por qué
-    convertirse en un motivo para que cambie la compilación de tu sistema. Los
-    otros cinco SDK hacen la misma promesa en sus propios lenguajes.
+    Necesita OTP 27, que trae el códec JSON (<code>:json</code>) y el cliente HTTP
+    (<code>:inets</code>) que usa el SDK.
   </p>
 
-  <h2>Construir el cliente</h2>
+  <h2>Crear el cliente</h2>
   <p>
-    Cada opción recurre a su variable de entorno, y el código gana.
+    Cada opción toma su variable de entorno si no la defines, y el código tiene prioridad.
     <code>Mcpd.start_link()</code> sin argumentos habla con un daemon local.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="init" title="conectar" />
 
-  <p>
-    Ponlo en tu árbol de supervisión y se comporta como cualquier otro worker:
-  </p>
+  <p>Ponlo en tu árbol de supervisión como cualquier otro worker:</p>
 
   <pre><code class="language-elixir">{`children = [
   {Mcpd, project: "support-desk", environment: "production"}
@@ -51,15 +45,15 @@ Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
 
   <h2>Registrar una ejecución</h2>
   <p>
-    <code>span</code> es una macro, así que una ejecución es un bloque y su
-    valor es el valor del bloque.
+    <code>span</code> es una macro, así que una ejecución es un bloque y su valor es el
+    del bloque.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="trace" title="registrar una ejecución" />
 
   <p>
-    Las macros se tienen que requerir antes de poder llamarlas, que es una regla
-    del lenguaje y no una decisión de aquí. <code>use Mcpd</code> lo hace por ti:
+    Una macro se tiene que requerir antes de poder llamarla. <code>use Mcpd</code> lo hace
+    por ti:
   </p>
 
   <pre><code class="language-elixir">{`defmodule MyAgent do
@@ -72,21 +66,13 @@ Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
   end
 end`}</code></pre>
 
-  <p>
-    Si el cuerpo ya es una función en vez de un bloque, llama a
-    <code>Mcpd.with_span/4</code>. Es lo mismo sin la macro.
-  </p>
+  <p>Si el cuerpo ya es una función, llama en su lugar a <code>Mcpd.with_span/4</code>.</p>
 
-  <h2>El árbol se arma solo</h2>
+  <h2>Contexto</h2>
   <p>
-    El span activo vive en el diccionario de proceso, y en Elixir en concreto
-    ese es el almacén correcto, no un atajo. Aquí el proceso es la unidad de
-    concurrencia, así que dos solicitudes atendidas a la vez no pueden ver el
-    span de la otra, y no hay que ir pasando nada por cada función para mantener
-    el árbol unido.
-  </p>
-  <p>
-    Un hijo que se abre tres llamadas más abajo encuentra su padre por su cuenta:
+    El span activo está en el diccionario del proceso, así que las peticiones simultáneas
+    quedan separadas y no tienes que pasar el span a otras funciones. Un hijo iniciado
+    tres llamadas más abajo encuentra a su padre:
   </p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "agent", kind: :agent_run do
@@ -100,66 +86,52 @@ defp plan(mcpd) do
 end`}</code></pre>
 
   <p>
-    La consecuencia que conviene saber: un span abierto dentro de
-    <code>Task.async</code> inicia una traza nueva, porque ese es otro proceso.
-    Pasa la traza al otro lado con <code>Mcpd.traceparent/0</code> y
-    <code>Mcpd.continue/2</code>, el mismo par que usarías a través de un límite
-    HTTP.
+    Un span abierto dentro de <code>Task.async</code> empieza una traza nueva, porque es
+    otro proceso. Pasa la traza con <code>Mcpd.traceparent/0</code> y
+    <code>Mcpd.continue/2</code>, como harías entre dos servicios HTTP.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>Nada bloquea, y nada lanza</h2>
+  <h2>Errores y límites</h2>
   <p>
-    Registrar un span envía un mensaje al worker y vuelve. La red ocurre en ese
-    worker, así que la latencia de tu agente nunca depende de que mcpd sea
-    rápido, ni de que esté en pie, ni de que esté corriendo siquiera.
+    Registrar no bloquea. Un worker en segundo plano hace el trabajo de red, así que la
+    latencia de tu agente no depende de mcpd.
   </p>
   <p>
-    Una excepción lanzada dentro de un bloque se registra en el span como error
-    y después se relanza sin cambios. El trabajo de mcpd es ver qué pasó, nunca
-    decidir qué hace tu código al respecto.
+    Una excepción lanzada dentro de un bloque se registra en el span como un error y se
+    vuelve a lanzar sin cambios.
   </p>
   <p>
-    La cola está acotada, y cuando se llena se descartan las señales más
-    antiguas. Esa dirección está elegida: cuando el daemon está inalcanzable,
-    las señales más nuevas describen lo que está pasando ahora, y esas son las
-    que alguien va a querer cuando vuelva. <code>Mcpd.stats/1</code> responde
-    qué ha hecho el cliente: <code>queued</code>, <code>dropped</code>,
+    La cola es limitada, y cuando se llena se descartan las señales más antiguas.
+    <code>Mcpd.stats/1</code> devuelve <code>queued</code>, <code>dropped</code>,
     <code>capacity</code>, <code>exported</code>, <code>failed</code> y
     <code>rejected</code>.
   </p>
 
   <p>
-    <code>log_level:</code>, o <code>MCPD_LOG_LEVEL</code>, pone un suelo bajo
-    <code>Mcpd.log/4</code>. El valor por defecto es <code>debug</code>, que lo
-    guarda todo. Una línea por debajo del suelo se descarta antes de construir
-    el registro, así que una línea de debug en un despliegue de producción
-    cuesta una comparación. El suelo cubre solo los logs; los spans, las
-    métricas, las puntuaciones y el feedback no se ven afectados.
+    <code>log_level:</code>, o <code>MCPD_LOG_LEVEL</code>, define el nivel más bajo que
+    registra <code>Mcpd.log/4</code>. Por defecto es <code>debug</code>, que lo conserva
+    todo. Solo afecta a los logs.
   </p>
 
-  <h2>Mantener los payloads dentro del proceso</h2>
+  <h2>Captura de contenido</h2>
   <p>
-    <code>capture_payloads: false</code>, o
-    <code>MCPD_CAPTURE_PAYLOADS=false</code>, mantiene los prompts y las
-    completions donde están. Los spans siguen saliendo con sus tiempos, su
-    estado, su uso, su modelo, los parámetros del modelo, su correlación y sus
-    errores;
-    <code>input:</code>, <code>output:</code> y el valor capturado de un bloque
-    se descartan antes de llegar a la cola, así que no se encola nada sensible y
-    nada sensible sale en un flush. Un span puede decir lo contrario para sí
-    mismo con <code>capture_payloads: true</code>.
+    <code>capture_payloads: false</code>, o <code>MCPD_CAPTURE_PAYLOADS=false</code>, deja
+    los prompts y las respuestas en el proceso. Los spans siguen saliendo con sus tiempos,
+    estado, uso, modelo, parámetros del modelo, correlación y errores;
+    <code>input:</code>, <code>output:</code> y el valor capturado de un bloque se quitan
+    antes de llegar a la cola. Un span puede cambiarlo para sí mismo con
+    <code>capture_payloads: true</code>.
   </p>
 
-  <h2>Cómo se llamó al modelo</h2>
+  <h2>Parámetros del modelo</h2>
   <p>
-    <code>model_parameters:</code> registra los ajustes con los que se hizo una
-    llamada al modelo: <code>temperature</code>, <code>top_p</code>,
-    <code>top_k</code>, <code>max_tokens</code>, <code>seed</code>,
-    <code>stop_sequences</code> y <code>has_response_format</code>. Pásale una
-    lista de palabras clave, o un
-    <code>%Mcpd.ModelParameters&#123;&#125;</code> si ya tienes uno.
+    <code>model_parameters:</code> registra los ajustes con que se hizo una llamada al
+    modelo: <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
+    <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code> y
+    <code>has_response_format</code>. Dale una keyword list, o un
+    <code>{'%Mcpd.ModelParameters{}'}</code> cuando ya tengas uno.
   </p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "answer",
@@ -169,132 +141,118 @@ end`}</code></pre>
 end`}</code></pre>
 
   <p>
-    Son ajustes y no payload, así que sobreviven a
-    <code>capture_payloads: false</code>, que es el caso que importa: son lo
-    que tiene que igualar quien reproduzca la ejecución. Un campo que omites
-    está ausente y uno que das se guarda sea cual sea, así que
-    <code>seed: 0</code> es una semilla. El esquema que hay detrás de
-    <code>has_response_format</code> no se registra, solo si había uno en
-    vigor. Es una opción y no un setter porque un span de Elixir se describe
-    por las opciones con las que se abrió, igual que ya pasa con
-    <code>model:</code>, <code>provider:</code> y <code>usage:</code>.
+    Se quedan en el span aunque la captura de contenido esté desactivada, para que alguien
+    pueda reproducir la ejecución. <code>has_response_format</code> registra solo si había
+    un esquema, no el esquema. Un campo que omites queda ausente, y un cero se conserva:
+    <code>seed: 0</code> es una semilla.
   </p>
 
   <h3>Llamadas en streaming</h3>
   <p>
-    Pasa el stream del proveedor a <code>Mcpd.ModelCall.record_stream/4</code>
-    y lee en su lugar el stream que devuelve. Acepta fragmentos de chat
-    completion de OpenAI y eventos de mensaje de Anthropic, y cada fragmento
-    pasa sin cambios. El span se abre cuando lees el stream por primera vez,
-    bajo el span activo en tu proceso, y el primer fragmento con texto o con
-    una llamada a herramienta marca el tiempo hasta el primer token. Cuando el
-    stream termina, lanza una excepción o paras antes con
+    Pasa el flujo del proveedor a <code>Mcpd.ModelCall.record_stream/4</code> y lee el
+    flujo que devuelve en su lugar. Acepta los fragmentos chat-completion de OpenAI y los
+    eventos message de Anthropic, y cada fragmento llega sin cambios. El span se abre
+    cuando lees el flujo por primera vez, bajo el span activo de tu proceso, y el primer
+    fragmento con texto o una llamada a una herramienta marca el tiempo hasta el primer
+    token. Cuando el flujo termina, lanza una excepción, o lo detienes antes con
     <code>Enum.take/2</code> o <code>Enum.find/2</code>, el span recibe lo que
-    <code>Mcpd.ModelCall.options/2</code> daría para la misma llamada sin
-    streaming, con el texto como su salida, y termina. Un error del stream
-    marca el span y te llega sin cambios. El texto que se guarda tiene un tope
-    de 32,768 caracteres, y <code>mcpd.stream.truncated</code> se fija cuando
-    se llegó al tope.
+    <code>Mcpd.ModelCall.options/2</code> daría para la misma llamada sin streaming, el
+    texto como salida, y termina. Un error del flujo marca el span y te llega sin cambios.
+    El texto que se guarda está limitado a 32 768 caracteres, y
+    <code>mcpd.stream.truncated</code> se activa cuando se alcanzó el límite.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="stream" title="una llamada en streaming" />
 
-  <h2>Comprobar lo que registraste</h2>
+  <h2>Probar tu instrumentación</h2>
   <p>
-    <code>Mcpd.Testing.start/1</code> arranca un cliente que registra en
-    memoria, enlazado a tu prueba. Pasa <code>testing.client</code> allí donde
-    tu código acepte un cliente, y luego vuelve a leer lo que registró:
-    <code>spans/2</code> por nombre o por tipo, <code>span/2</code> para el
-    único span que tiene que existir, <code>trees/1</code> para cada ejecución
-    como un árbol, <code>logs/1</code>, <code>metrics/1</code>,
-    <code>scores/1</code>, <code>recorded_feedback/1</code> y
-    <code>reset/1</code>. Cada lector hace flush primero. Lo que guarda pasó
-    por el muestreo, la captura de payloads y <code>redact</code> igual que de
-    camino a un daemon, y sigue activo cuando se fija
-    <code>MCPD_ENABLED=false</code> para la ejecución de las pruebas.
+    <code>Mcpd.Testing.start/1</code> arranca un cliente que registra en memoria, enlazado
+    a tu prueba. Pasa <code>testing.client</code> donde tu código reciba un cliente y
+    después lee lo que registró: <code>spans/2</code> por nombre o tipo,
+    <code>span/2</code> para el único span que debe existir, <code>trees/1</code> para
+    cada ejecución como un árbol, <code>logs/1</code>, <code>metrics/1</code>,
+    <code>scores/1</code>, <code>recorded_feedback/1</code> y <code>reset/1</code>. Cada
+    lectura vacía antes la cola. Lo que contiene pasó por el muestreo, la captura de
+    contenido y <code>redact</code> igual que de camino a un daemon, y sigue activo cuando
+    <code>MCPD_ENABLED=false</code> está definido para las pruebas.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="testing" title="una prueba unitaria" />
 
   <p>
-    Un sink es adonde va un lote vaciado. El transporte HTTP es el valor por
-    defecto; <code>Mcpd.Sink.Recorder</code> guarda cada lote en memoria, así
-    que una prueba vuelve a leer los spans, los logs, las métricas, las
-    puntuaciones y el feedback que registró la instrumentación sin ningún
-    daemon, y <code>Mcpd.Sink.Console</code> imprime una línea JSON por señal en
-    stderr. Un sink propio implementa <code>Mcpd.Sink</code>; uno que lanza es
-    un lote fallido, contado e informado, nunca lanzado hacia quien llama.
+    Un sink es adonde va un lote que sale de la cola. El transporte HTTP es el valor por
+    defecto; <code>Mcpd.Sink.Recorder</code> guarda todos los lotes en memoria, así que
+    una prueba lee sin daemon los spans, logs, métricas, puntuaciones y feedback que
+    registró la instrumentación, y <code>Mcpd.Sink.Console</code> imprime una línea JSON
+    por señal en stderr. Un sink propio implementa <code>Mcpd.Sink</code>; si lanza una
+    excepción, es un lote fallido, contado y comunicado, nunca lanzado a quien llama.
   </p>
   <p>
-    <code>Mcpd.record/3</code> encola un span que ya terminó, tal cual: con sus
-    propios ids, su padre, su inicio y su fin, sin que se le cambie el padre, ni
-    los tiempos, ni el muestreo. Eso es lo que tiene en la mano un adaptador de
-    otro sistema de trazas o una importación por lotes. Un registro cuyos ids no
-    tienen la forma de OpenTelemetry se rechaza y se cuenta, y nunca lanza.
-    <code>external_parent_span_id:</code> en cualquier span lleva un padre de un
-    sistema de trazas que no es mcpd, solo para correlacionar.
+    <code>Mcpd.record/3</code> encola un span que ya terminó, tal cual, con sus propios
+    ids, padre, inicio y fin, para un adaptador o una importación. Un registro cuyos ids
+    no tienen la forma de OpenTelemetry se rechaza y se cuenta.
+    <code>external_parent_span_id:</code> en cualquier span lleva un padre de un sistema
+    de trazas que no es mcpd, solo para correlación.
   </p>
 
-  <h2>Ejecuciones duraderas</h2>
+  <h2>Ejecuciones durables</h2>
   <p>
-    El mismo cliente sirve las ejecuciones duraderas del daemon.
-    <code>Mcpd.Workflow</code> construye la definición y guarda los cuerpos de
-    los pasos como funciones de aridad tres; un <code>Mcpd.StepWorker</code> la
-    registra, hace long polling para obtener leases y atiende cada uno en un
-    proceso propio, y <code>Mcpd.start_run/3</code>,
-    <code>Mcpd.watch_run/3</code>, <code>Mcpd.publish_event/4</code> y el resto
-    reflejan la superficie de ejecuciones una a una. Un cuerpo lanza
-    <code>Mcpd.StepException</code> con <code>class: :retryable</code> para que
-    se reintente dentro del presupuesto del paso, y registra spans bajo su paso
-    a través de <code>Mcpd.StepContext.span/4</code>. Cada span que cierra el
-    cuerpo suma su uso al del paso, y gana el último modelo visto, de modo que
-    el daemon cobra lo que muestra la traza; <code>set_usage/2</code> es la
-    anulación explícita. <code>on_lease</code>, <code>on_step_start</code>,
-    <code>on_step_end</code> y <code>on_conflict</code> están junto a
-    <code>on_error</code> en el worker, y <code>StepWorker.stats/1</code> cuenta
-    lo que ha tomado, completado, fallado por clase y abandonado por motivo.
+    <code>Mcpd.Workflow</code> construye la definición y guarda los cuerpos de los pasos
+    como funciones de aridad tres. Un <code>Mcpd.StepWorker</code> la registra, espera
+    leases con long polling y atiende cada uno en un proceso propio.
+    <code>Mcpd.start_run/3</code>, <code>Mcpd.watch_run/3</code>,
+    <code>Mcpd.publish_event/4</code> y los demás llaman a los endpoints de ejecución. Un
+    cuerpo lanza <code>Mcpd.StepException</code> con <code>class: :retryable</code> para
+    que se reintente dentro del presupuesto del paso, y registra spans bajo su paso con
+    <code>Mcpd.StepContext.span/4</code>. El uso de esos spans se suma al del paso;
+    <code>set_usage/2</code> lo sustituye. Los hooks <code>on_lease</code>,
+    <code>on_step_start</code>, <code>on_step_end</code>, <code>on_conflict</code> y
+    <code>on_error</code> informan de lo que hace el worker, y
+    <code>StepWorker.stats/1</code> cuenta lo que ha reclamado, completado, fallado por
+    clase y abandonado por motivo.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} example="workflow" region="workflow" title="un workflow" />
   <p>
-    Qué hace cada construcción, el protocolo de leases y la API de ejecuciones
-    están en <a href={urlFor('/docs/workflows', locale)} class="link">Workflows</a>,
-    <a href={urlFor('/docs/workers', locale)} class="link">Workers</a> y
-    <a href={urlFor('/docs/runs', locale)} class="link">Ejecuciones</a>.
+    <a href={href('/docs/workflows')} class="link">Workflows</a>, <a
+    href={href('/docs/workers')} class="link">Workers</a> y <a href={href('/docs/runs')}
+    class="link">Ejecuciones</a> explican las construcciones, el protocolo de leases y la
+    API de ejecuciones.
   </p>
 
   <h2>Puntuaciones y feedback</h2>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="score" title="puntuación y feedback" />
 
-  <h2>Volver a leerlo</h2>
+  <h2>Leer los datos</h2>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="query" title="leer la ejecución" />
 
-  <h2>Los procesos de vida corta tienen que hacer flush</h2>
+  <h2>Vaciado y cierre</h2>
   <p>
-    Un script o una tarea que sale rápido pierde todo lo que no se hubiera
-    enviado. <code>Mcpd.shutdown/1</code> hace flush y detiene el worker, y se
-    puede llamar dos veces sin problema.
+    Un script o una tarea que termina pronto pierde lo que no se ha enviado.
+    <code>Mcpd.shutdown/1</code> vacía la cola y detiene el worker, y se puede llamar dos
+    veces sin riesgo.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="ejecutar el ejemplo contra un daemon local"
+    title="ejecutar el ejemplo con un daemon local"
     command={`mcpd serve --data ./mcpd.db
 elixir examples/elixir/quickstart.exs`}
   />
 
-  <h2>A continuación</h2>
+  <h2>Siguiente</h2>
   <ul>
     <li>
-      Cada comportamiento que este SDK comparte con los otros cinco:
-      <a href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md" class="link">el contrato de los SDK</a>.
+      Todo el comportamiento que este SDK comparte con los otros cinco, en inglés: <a
+      href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md"
+      class="link">el contrato de los SDK</a>.
     </li>
     <li>
-      Qué lleva un span:
-      <a href={urlFor('/docs/reference/data-model', locale)} class="link">Modelo de datos</a>.
+      Qué lleva un span: <a href="/docs/reference/data-model" class="link">Modelo de
+      datos</a>.
     </li>
     <li>
-      Encontrar después la ejecución que te importa:
-      <a href={urlFor('/docs/searching', locale)} class="link">Encontrar una ejecución</a>.
+      Encontrar después la ejecución que te interesa: <a href={href('/docs/searching')}
+      class="link">Encontrar una ejecución</a>.
     </li>
   </ul>
 </Doc>

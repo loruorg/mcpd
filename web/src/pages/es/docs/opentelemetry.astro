@@ -6,16 +6,17 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 
-const exporterEnv = `# La URL base. Tu exportador añade /v1/traces por su cuenta.
+const exporterEnv = `# The base URL. Your exporter appends /v1/traces itself.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
-# http/protobuf, http/json y grpc funcionan todos en este mismo puerto.
+# http/protobuf, http/json and grpc all work on this one port.
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
-# Opcional. Envía gzip si tus payloads son grandes.
+# Optional. Send gzip if your payloads are large.
 export OTEL_EXPORTER_OTLP_COMPRESSION=gzip
 
-# Solo cuando mcpd se ejecuta con --ingest-key.
+# Only when mcpd runs with --ingest-key.
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`
 
 const rawPost = `curl -X POST http://localhost:4317/v1/traces \\
@@ -47,15 +48,15 @@ const rawPost = `curl -X POST http://localhost:4317/v1/traces \\
 
 # {"partialSuccess":{"rejectedSpans":0,"errorMessage":""}}`
 
-const grpcEnv = `# gRPC en el mismo puerto. Sin ruta: el exportador nombra el servicio por su cuenta.
+const grpcEnv = `# gRPC on the same port. No path: the exporter names the service itself.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 export OTEL_EXPORTER_OTLP_COMPRESSION=gzip
 
-# Solo cuando mcpd se ejecuta con --ingest-key. Las claves de metadatos de gRPC van en minúscula.
+# Only when mcpd runs with --ingest-key. gRPC metadata keys are lowercase.
 export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer YOUR_INGEST_KEY"`
 
-const collectorYaml = `# Un OpenTelemetry Collector que reenvía todo a mcpd por gRPC.
+const collectorYaml = `# An OpenTelemetry Collector that forwards everything to mcpd over gRPC.
 receivers:
   otlp:
     protocols: { grpc: {}, http: {} }
@@ -65,7 +66,7 @@ exporters:
     endpoint: mcpd.internal:4317
     compression: gzip
     tls:
-      insecure: true # mcpd sirve en texto plano; termina TLS delante de él
+      insecure: true # mcpd serves cleartext; terminate TLS in front of it
     headers:
       authorization: Bearer \${env:MCPD_INGEST_KEY}
 
@@ -75,11 +76,11 @@ service:
     logs: { receivers: [otlp], exporters: [otlp] }
     metrics: { receivers: [otlp], exporters: [otlp] }`
 
-const zipkinEnv = `# Un SDK de OpenTelemetry, exportando en el formato de Zipkin.
+const zipkinEnv = `# An OpenTelemetry SDK, exporting in Zipkin's format.
 export OTEL_TRACES_EXPORTER=zipkin
 export OTEL_EXPORTER_ZIPKIN_ENDPOINT=http://localhost:4317/api/v2/spans
 
-# Un reporter de Zipkin toma la misma URL como su endpoint, por ejemplo
+# A Zipkin reporter takes the same URL as its endpoint, for example
 #   URLConnectionSender.create("http://localhost:4317/api/v2/spans")`
 
 const zipkinPost = `curl -X POST http://localhost:4317/api/v2/spans \\
@@ -97,27 +98,24 @@ const zipkinPost = `curl -X POST http://localhost:4317/api/v2/spans \\
 
 # HTTP 202 {"accepted":1,"rejected":0,"duplicate":0}`
 
-const jaegerEnv = `# Una biblioteca cliente de Jaeger, enviando Thrift sobre HTTP.
+const jaegerEnv = `# A Jaeger client library, sending Thrift over HTTP.
 export JAEGER_ENDPOINT=http://localhost:4317/api/traces
 
-# Cualquier cosa que hable la API de colector gRPC de Jaeger, como jaeger-agent.
+# Anything that speaks Jaeger's gRPC collector API, such as jaeger-agent.
 jaeger-agent --reporter.grpc.host-port=localhost:4317`
 ---
 
 <Doc
   title="OpenTelemetry"
-  description="mcpd acepta OTLP sobre HTTP y gRPC, Zipkin v2 y Jaeger en un solo puerto, y lee las convenciones semánticas gen_ai.* de OpenTelemetry y llm.* de OpenInference. No hace falta código propio de mcpd."
-  lede="Si tu agente ya emite OpenTelemetry, Zipkin o Jaeger, mcpd es un cambio de endpoint. Esta página es todo el camino: los endpoints, las codificaciones, y cada atributo que mcpd lee."
+  description="Envía OpenTelemetry a mcpd por HTTP o gRPC, o Zipkin v2 y Jaeger, por un solo puerto. mcpd lee las convenciones gen_ai.* y llm.* de OpenInference."
+  lede="Si tu agente ya emite OpenTelemetry, Zipkin o Jaeger, cambia su endpoint por el de mcpd."
   og="docs"
 >
-  <h2>Los endpoints</h2>
+  <h2>Endpoints</h2>
   <p>
-    mcpd sirve OTLP sobre HTTP y sobre gRPC, Zipkin y Jaeger en el mismo puerto
-    que su API de consulta y su interfaz. No hay ningún colector que ejecutar
-    delante, ni un segundo contenedor, ni un puerto de recepción aparte. El
-    puerto acepta HTTP/1.1 y HTTP/2 en texto plano a la vez, y una llamada gRPC
-    es una solicitud HTTP/2, así que una sola dirección sirve todos los
-    protocolos de abajo.
+    mcpd sirve OTLP por HTTP y gRPC, Zipkin y Jaeger en el mismo puerto que su API de
+    consulta y su interfaz. El puerto acepta HTTP/1.1 y HTTP/2 sin cifrar, así que una
+    sola dirección sirve todos los protocolos de abajo.
   </p>
 
   <div class="scroll-x">
@@ -162,7 +160,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>POST /api/v2/spans</code></td>
-          <td>spans de Zipkin v2, JSON o proto3</td>
+          <td>spans de Zipkin v2, en JSON o proto3</td>
           <td><code>202</code> con <code>accepted</code> y <code>rejected</code></td>
         </tr>
         <tr>
@@ -180,19 +178,13 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   </div>
 
   <p>
-    Toda exportación OTLP correcta responde con la forma
-    <code>partialSuccess</code> del propio OTLP. Cuando algo se rechazó, lleva
-    el recuento y el motivo. Así es como un colector le dice a quien envía que
-    descartó algo, y los exportadores lo leen. La respuesta llega en la
-    codificación en que llegó la exportación: protobuf para protobuf, JSON para
-    JSON.
+    Cada exportación OTLP con éxito recibe la forma <code>partialSuccess</code> del propio
+    OTLP, en la codificación en que llegó la exportación. Cuando se rechazó algo, lleva el
+    recuento y el motivo, y los exportadores la leen.
   </p>
 
-  <h2>Apunta un exportador hacia él</h2>
-  <p>
-    Dos variables hacen el trabajo. Ponlas en el entorno del proceso que ejecuta
-    tu agente, y no cambia nada más.
-  </p>
+  <h2>Apuntar un exportador a mcpd</h2>
+  <p>Define dos variables en el entorno del proceso que ejecuta tu agente:</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -201,24 +193,23 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   />
 
   <p>
-    Vale la pena conocer dos detalles antes de ponerte a depurar un silencio.
-    Primero, <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> es una URL base y el
-    exportador le añade por su cuenta la ruta de la señal. Usa
-    <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code> si prefieres dar la URL
-    completa, ruta incluida. Segundo, en OpenTelemetry el puerto 4317 es por
-    convención el de gRPC y el 4318 el de HTTP. mcpd sirve los dos en el 4317,
-    porque lo sirve todo en un solo puerto. Un exportador configurado con
-    <code>grpc</code> lo encuentra en su puerto por defecto; un exportador HTTP
-    dejado en su puerto por defecto envía al 4318, así que nombra el puerto.
+    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> es una URL base, y el exportador le añade la
+    ruta de la señal. Para dar la URL completa, con la ruta, define en su lugar
+    <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code>. mcpd sirve HTTP y gRPC en 4317, así
+    que indica el puerto para un exportador HTTP, que si no envía a 4318.
   </p>
 
-  <h2>OTLP sobre gRPC</h2>
   <p>
-    Los tres servicios de colector de OTLP se sirven en el mismo puerto:
+    En la versión alojada, el endpoint es <code>https://api.mcpd.sh</code> y la cabecera
+    lleva una clave de ingesta de la aplicación.
+  </p>
+
+  <h2>OTLP por gRPC</h2>
+  <p>
+    Los tres servicios de colector OTLP se sirven en el mismo puerto:
     <code>opentelemetry.proto.collector.trace.v1.TraceService</code>,
-    <code>logs.v1.LogsService</code> y <code>metrics.v1.MetricsService</code>.
-    Fija el protocolo del exportador en <code>grpc</code> y conserva el
-    endpoint:
+    <code>logs.v1.LogsService</code> y <code>metrics.v1.MetricsService</code>. Pon el
+    protocolo del exportador en <code>grpc</code> y conserva el endpoint:
   </p>
 
   <CodeSwitcher
@@ -228,26 +219,23 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   />
 
   <p>
-    Una llamada gRPC sigue exactamente el camino de la puerta HTTP
-    correspondiente: la misma comprobación de clave, el mismo proyecto para la
-    clave de una cuenta, los mismos topes, muestreo, redacción y cálculo de
-    costo, y el mismo reconocimiento de una exportación reenviada. La clave va
-    en los metadatos de la llamada como <code>authorization: Bearer</code>, o
-    como <code>x-mcpd-key</code>. Una llamada rechazada termina con el estado
-    gRPC sobre el que actúa un exportador: <code>UNAUTHENTICATED</code> para una
-    clave ausente o desconocida, <code>PERMISSION_DENIED</code> para una clave
-    sin el ámbito de ingesta, <code>INVALID_ARGUMENT</code> para un mensaje que
-    no se puede decodificar, <code>RESOURCE_EXHAUSTED</code> más allá de un
-    límite, y <code>UNAVAILABLE</code> cuando el almacén no puede aceptar la
-    escritura, que los exportadores reintentan. Un método que mcpd no sirve
-    responde <code>UNIMPLEMENTED</code>.
+    Una llamada gRPC recibe el mismo trato que la petición HTTP equivalente: la misma
+    comprobación de clave, proyecto, límites, muestreo, ocultación y cálculo de coste, y
+    se reconoce igual una exportación reenviada. La clave va en los metadatos de la
+    llamada como <code>authorization: Bearer</code>, o como <code>x-mcpd-key</code>. Una
+    llamada rechazada termina con el estado gRPC que un exportador sabe tratar:
+    <code>UNAUTHENTICATED</code> para una clave ausente o desconocida,
+    <code>PERMISSION_DENIED</code> para una clave sin el ámbito de ingesta,
+    <code>INVALID_ARGUMENT</code> para un mensaje que no se puede decodificar,
+    <code>RESOURCE_EXHAUSTED</code> al superar un límite y <code>UNAVAILABLE</code> cuando
+    el almacén no puede aceptar la escritura, que los exportadores reintentan. Un método
+    que mcpd no sirve responde <code>UNIMPLEMENTED</code>.
   </p>
   <p>
-    Los mensajes pueden ir comprimidos con gzip
-    (<code>grpc-encoding: gzip</code>). El listener habla HTTP/2 en texto plano.
-    Para servir gRPC sobre TLS, termina TLS en un proxy y reenvía HTTP/2 a mcpd;
-    el proxy tiene que mantener HTTP/2 en el salto hacia el daemon, porque gRPC
-    no funciona sobre HTTP/1.1.
+    Los mensajes pueden ir comprimidos con gzip (<code>grpc-encoding: gzip</code>). El
+    puerto habla HTTP/2 sin cifrar. Para servir gRPC con TLS, termina TLS en un proxy y
+    reenvía HTTP/2 a mcpd; el proxy debe mantener HTTP/2 en el tramo hasta el daemon,
+    porque gRPC no funciona sobre HTTP/1.1.
   </p>
   <p>
     Un OpenTelemetry Collector reenvía a mcpd con su exportador OTLP:
@@ -255,58 +243,47 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="colector"
+    title="collector"
     samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: collectorYaml }]}
   />
 
-  <h2>Las dos codificaciones, para cada señal</h2>
+  <h2>Codificaciones</h2>
   <p>
-    <code>/v1/traces</code>, <code>/v1/logs</code> y <code>/v1/metrics</code>
-    leen la cabecera <code>content-type</code> y aceptan cualquiera de las dos
-    codificaciones: OTLP/protobuf cuando contiene <code>protobuf</code>, y
-    OTLP/JSON en los demás casos. Protobuf es el valor por defecto de
-    OpenTelemetry, así que un SDK sin modificar apuntado a mcpd envía las tres
-    señales y aterrizan sin ninguna configuración. La misma exportación guarda
-    los mismos registros en cualquiera de las dos codificaciones, hasta los ids
-    por los que se reconoce un reenvío.
-  </p>
-  <p>
-    Cuando no se envía ningún <code>content-type</code>, mcpd asume
-    <code>application/json</code>.
+    <code>/v1/traces</code>, <code>/v1/logs</code> y <code>/v1/metrics</code> leen la
+    cabecera <code>content-type</code>: OTLP/protobuf cuando contiene
+    <code>protobuf</code>, y OTLP/JSON en otro caso, también cuando falta la cabecera.
+    Protobuf es el formato por defecto de OpenTelemetry, así que un SDK sin modificar
+    funciona. Las dos codificaciones guardan los mismos registros.
   </p>
 
   <h2>Compresión y tamaño</h2>
   <p>
-    El cuerpo de una solicitud puede llegar con
-    <code>content-encoding: gzip</code>, con <code>identity</code>, o sin
-    cabecera de codificación. Cualquier otra cosa se rechaza por su nombre:
-    <code>content-encoding "br" is not supported; use gzip or send the
-    body uncompressed</code>. Las respuestas se comprimen por negociación de
-    contenido, así que una traza grande leída por un enlace lento también viaja
-    comprimida.
+    El cuerpo de una petición puede llegar con <code>content-encoding: gzip</code>, con
+    <code>identity</code> o sin cabecera de codificación. Cualquier otra cosa se rechaza
+    por su nombre: <code>content-encoding "br" is not supported; use gzip or send the body
+    uncompressed</code>. Las respuestas se comprimen por negociación de contenido, así que
+    una traza grande leída por un enlace lento también va comprimida.
   </p>
   <p>
-    A una misma solicitud se le aplican dos límites. El límite de cuerpo es de
-    32 MiB y se mide sobre lo que llega, así que gzip te da margen. El límite de
-    lote es de 10,000 señales, contadas después de decodificar en todas las
-    puertas de ingesta: spans en <code>/v1/traces</code>,
-    <code>/api/v2/spans</code>, <code>/api/traces</code> y sus servicios gRPC,
-    registros en <code>/v1/logs</code>, puntos de datos en
-    <code>/v1/metrics</code> y todo lo que venga en la solicitud en
-    <code>/v1/ingest</code>. Un cuerpo o mensaje gzip también queda sujeto al
-    límite de cuerpo después de descomprimirse. Un lote mayor se rechaza con <code>413 payload_too_large</code> nombrando ambos números. Los
-    dos límites son ajustes: <code>--max-body-bytes</code> y
-    <code>--max-batch-signals</code>, descritos en
-    <a href={urlFor('/docs/configuration', code)} class="link">Configuración</a>.
+    A una petición se le aplican dos límites. El del cuerpo es de 32 MiB y se mide sobre
+    lo que llega, así que gzip te da margen. El del lote es de 10 000 señales, contadas
+    después de decodificar en cada entrada de ingesta: spans en <code>/v1/traces</code>,
+    <code>/api/v2/spans</code>, <code>/api/traces</code> y sus servicios gRPC, registros
+    en <code>/v1/logs</code>, puntos de datos en <code>/v1/metrics</code> y todo lo que
+    lleva la petición en <code>/v1/ingest</code>. A un cuerpo o mensaje gzip también se le
+    aplica el límite del cuerpo después de descomprimirlo. Un lote mayor se rechaza con
+    <code>413 payload_too_large</code>, que nombra los dos números. Los dos límites son
+    ajustes: <code>--max-body-bytes</code> y <code>--max-batch-signals</code>, descritos
+    en <a href={href('/docs/configuration')} class="link">Configuración</a>.
   </p>
 
   <h2>Zipkin</h2>
   <p>
-    <code>POST /api/v2/spans</code> es el endpoint de spans v2 de Zipkin. Acepta
-    un array JSON de spans, o un <code>ListOfSpans</code> proto3 cuando el
-    <code>content-type</code> contiene <code>protobuf</code>, con gzip o sin él,
-    y responde <code>202</code>. Apunta hacia él un reporter de Zipkin o el
-    exportador Zipkin de un SDK de OpenTelemetry:
+    <code>POST /api/v2/spans</code> es el endpoint de spans v2 de Zipkin. Acepta un array
+    JSON de spans, o un <code>ListOfSpans</code> proto3 cuando el
+    <code>content-type</code> contiene <code>protobuf</code>, con gzip o sin él, y
+    responde <code>202</code>. Apunta a él un reporter de Zipkin o el exportador Zipkin de
+    un SDK de OpenTelemetry:
   </p>
 
   <CodeSwitcher
@@ -317,7 +294,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="JSON de Zipkin en crudo"
+    title="JSON de Zipkin sin procesar"
     samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: zipkinPost }]}
   />
 
@@ -330,36 +307,50 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
       </thead>
       <tbody>
-        <tr><td><code>localEndpoint.serviceName</code></td><td>el servicio, <code>service.name</code> del recurso</td></tr>
-        <tr><td><code>tags</code></td><td>atributos del span, así que las etiquetas <code>gen_ai.*</code> y <code>llm.*</code> se leen igual que en OTLP</td></tr>
-        <tr><td><code>kind</code></td><td>el atributo <code>span.kind</code>, en minúscula</td></tr>
-        <tr><td><code>annotations</code></td><td>eventos del span, cada uno nombrado por su valor</td></tr>
+        <tr><td><code>localEndpoint.serviceName</code></td><td>
+          el servicio, <code>service.name</code> del recurso
+        </td></tr>
+        <tr><td><code>tags</code></td><td>
+          atributos del span, así que los tags <code>gen_ai.*</code> y <code>llm.*</code>
+          se leen como en OTLP
+        </td></tr>
+        <tr><td><code>kind</code></td><td>el atributo <code>span.kind</code>, en minúsculas</td></tr>
+        <tr><td><code>annotations</code></td><td>
+          eventos del span, cada uno con su valor como nombre
+        </td></tr>
         <tr><td><code>remoteEndpoint</code></td><td><code>peer.service</code>, <code>network.peer.address</code>, <code>network.peer.port</code></td></tr>
-        <tr><td>etiqueta <code>error</code>, u <code>otel.status_code</code></td><td>el estado, con el valor de la etiqueta como mensaje</td></tr>
-        <tr><td><code>timestamp</code>, <code>duration</code></td><td>inicio y fin; un span sin duración no ha terminado</td></tr>
-        <tr><td><code>debug</code></td><td>el bit de muestreo, así que el muestreador conserva la traza</td></tr>
+        <tr><td>el tag <code>error</code>, u <code>otel.status_code</code></td><td>
+          el estado, con el valor del tag como mensaje
+        </td></tr>
+        <tr><td><code>timestamp</code>, <code>duration</code></td><td>
+          el inicio y el fin; un span sin duración no ha terminado
+        </td></tr>
+        <tr><td><code>debug</code></td><td>
+          el bit de muestreo, así que el muestreador conserva la traza
+        </td></tr>
         <tr><td><code>parentId</code></td><td>el padre</td></tr>
-        <tr><td><code>shared</code></td><td>una mitad de servidor, conservada junto a su mitad de cliente</td></tr>
+        <tr><td><code>shared</code></td><td>
+          una mitad de servidor, que se conserva junto a su mitad de cliente
+        </td></tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    Un id de traza de 64 bits se rellena hasta 128 bits con ceros a la
-    izquierda, que es el id que OpenTelemetry da a la misma traza. Un span de
-    servidor compartido reutiliza el id de span de su cliente; mcpd identifica
-    un span por su id, así que la mitad de servidor se guarda bajo un id
-    derivado del compartido y con él como padre, y se conservan las dos mitades.
-    Un span reenviado cae en la misma fila.
+    Un id de traza de 64 bits se completa a 128 bits con ceros a la izquierda, que es el
+    id que OpenTelemetry da a la misma traza. Un span de servidor compartido reutiliza el
+    id de span de su cliente; mcpd identifica un span por su id, así que la mitad de
+    servidor se guarda con un id derivado del compartido y como hija de él, y se conservan
+    las dos mitades. Un span reenviado cae en la misma fila.
   </p>
 
   <h2>Jaeger</h2>
   <p>
-    Se sirven dos puertas de colector de Jaeger: <code>POST /api/traces</code>,
-    que acepta un <code>jaeger.Batch</code> en el protocolo binario de Thrift
-    (<code>application/x-thrift</code>) y responde <code>202</code>, y el
-    servicio gRPC <code>jaeger.api_v2.CollectorService/PostSpans</code>. Las dos
-    asignan un span de la misma forma.
+    mcpd sirve dos endpoints de colector de Jaeger: <code>POST /api/traces</code>, que
+    acepta un <code>jaeger.Batch</code> en el protocolo binario de Thrift
+    (<code>application/x-thrift</code>) y responde <code>202</code>, y el servicio gRPC
+    <code>jaeger.api_v2.CollectorService/PostSpans</code>. Los dos convierten un span de
+    la misma forma.
   </p>
 
   <CodeSwitcher
@@ -377,61 +368,57 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
       </thead>
       <tbody>
-        <tr><td><code>serviceName</code> del proceso</td><td>el servicio, <code>service.name</code> del recurso</td></tr>
-        <tr><td>etiquetas del proceso</td><td>atributos del recurso</td></tr>
-        <tr><td>etiquetas del span</td><td>atributos del span, con los tipos que les dio Jaeger</td></tr>
-        <tr><td>logs</td><td>eventos del span, nombrados por el campo <code>event</code></td></tr>
-        <tr><td><code>parentSpanId</code>, o el primer <code>CHILD_OF</code> de la misma traza</td><td>el padre</td></tr>
-        <tr><td>cualquier otra referencia</td><td>un enlace de span, de tipo <code>child_of</code> o <code>follows_from</code></td></tr>
-        <tr><td>etiqueta <code>error</code>, u <code>otel.status_code</code></td><td>el estado</td></tr>
-        <tr><td>marca sampled o debug</td><td>el bit de muestreo</td></tr>
+        <tr><td><code>serviceName</code> del process</td><td>
+          el servicio, <code>service.name</code> del recurso
+        </td></tr>
+        <tr><td>los tags del process</td><td>atributos del recurso</td></tr>
+        <tr><td>los tags del span</td><td>atributos del span, con el tipo que les dio Jaeger</td></tr>
+        <tr><td>los logs</td><td>eventos del span, nombrados por el campo <code>event</code></td></tr>
+        <tr><td>
+          <code>parentSpanId</code>, o el primer <code>CHILD_OF</code> de la misma traza
+        </td><td>
+          el padre
+        </td></tr>
+        <tr><td>cualquier otra referencia</td><td>
+          un enlace de span, de tipo <code>child_of</code> o <code>follows_from</code>
+        </td></tr>
+        <tr><td>el tag <code>error</code>, u <code>otel.status_code</code></td><td>el estado</td></tr>
+        <tr><td>el indicador sampled o debug</td><td>el bit de muestreo</td></tr>
       </tbody>
     </table>
   </div>
 
-  <h2>Enlaces de span</h2>
+  <h2>Enlaces entre spans</h2>
   <p>
-    Un enlace dice que un span está relacionado con otro span, en esta traza o
-    en otra, sin ser su hijo. mcpd conserva los enlaces de todas las puertas:
-    los <code>links</code> de un span de OTLP en cualquiera de las dos
-    codificaciones y por cualquiera de los dos transportes, los
-    <code>links</code> de un span nativo, y las referencias de un span de Jaeger
-    que no son su padre. El tipo de un enlace sale de su atributo
-    <code>mcpd.link.kind</code>, o de <code>opentracing.ref_type</code>, que es
-    en lo que se convierte una referencia de Jaeger. Cada enlace se guarda con
-    el span y se devuelve con la traza.
+    Un enlace dice que un span está relacionado con otro, en esta traza o en otra, sin ser
+    su hijo. mcpd conserva los <code>links</code> de un span OTLP y de un span nativo, y
+    las referencias de un span de Jaeger que no son su padre. El tipo de un enlace viene
+    de su atributo <code>mcpd.link.kind</code>, o de <code>opentracing.ref_type</code>,
+    que es en lo que se convierte una referencia de Jaeger. Cada enlace se guarda con el
+    span y se devuelve con la traza.
   </p>
 
-  <h2>Qué pasa entre llegar y quedar guardado</h2>
-  <p>
-    Un span de OTLP, un span de Zipkin o Jaeger y un span nativo siguen el mismo
-    camino. Esa es la razón de compartir el pipeline: el orden de abajo no puede
-    divergir entre las puertas.
-  </p>
+  <h2>El pipeline de ingesta</h2>
+  <p>Un span OTLP, uno de Zipkin o Jaeger y uno nativo siguen el mismo camino:</p>
 
   <PipelineDiagram class="not-prose my-8" />
 
   <p>
-    Calcular el costo en la ingesta es la razón de que un span de OTLP llegue a
-    tener una cifra de costo. mcpd lo valora con el libro de precios con el que
-    este servidor está funcionando, en el momento en que llega, así que cambiar
-    tus tarifas después no puede reescribir en silencio lo que costó el mes
-    pasado. Consulta
-    <a href={urlFor('/docs/cost', code)} class="link">Contabilidad de costos</a>.
+    mcpd pone precio a un span con su tabla de tarifas cuando llega, así que un span OTLP
+    también tiene un coste. Consulta <a href={href('/docs/cost')}
+    class="link">Contabilidad de costes</a>.
   </p>
 
-  <h2>Las dos convenciones semánticas</h2>
+  <h2>Atributos que lee mcpd</h2>
   <p>
-    Hay en uso dos conjuntos rivales de nombres de atributos para los spans de
-    IA: el <code>gen_ai.*</code> del propio OpenTelemetry y el <code>llm.*</code>
-    de OpenInference con <code>openinference.span.kind</code>. mcpd lee los dos,
-    y encima sus propios nombres <code>mcpd.*</code>. Tú no renombras nada.
+    Hay dos conjuntos de nombres de atributos en uso para los spans de IA:
+    <code>gen_ai.*</code>, de OpenTelemetry, y <code>llm.*</code> con
+    <code>openinference.span.kind</code>, de OpenInference. mcpd lee los dos, y sus
+    propios nombres <code>mcpd.*</code>, así que no tienes que renombrar nada.
   </p>
   <p>
-    Cada fila de abajo se lee en orden, y gana la primera coincidencia. Un
-    atributo que ninguna fila nombra igualmente se conserva: el mapa completo de
-    atributos aplanado se guarda en el span, así que nada de lo que envías se
-    pierde por no estar mapeado.
+    En cada fila gana la primera coincidencia. Un atributo que ninguna fila nombra se
+    guarda igualmente en el span, en su mapa de atributos.
   </p>
 
   <h3>Modelo, contenido y uso</h3>
@@ -501,18 +488,14 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   </div>
 
   <p>
-    Un span sin ninguno de los tres recuentos de tokens no lleva objeto de uso en
-    absoluto, en vez de llevar uno lleno de ceros. Cero tokens de entrada y un
-    número desconocido de tokens de entrada son hechos distintos, y un informe de
-    costos construido sobre el primero cuando quería decir el segundo está
-    equivocado de una forma que nadie nota.
+    Un span sin ninguno de los tres recuentos de tokens no lleva objeto de uso, porque
+    desconocido no es cero.
   </p>
 
   <h3>Correlación</h3>
   <p>
-    Los campos de correlación son los que te permiten pedir las ejecuciones de un
-    usuario, o las de una sesión. Primero se leen los atributos del span, y luego
-    los del recurso.
+    Usa estos campos para pedir las ejecuciones de un usuario o de una sesión. Primero se
+    leen los atributos del span y después los del recurso.
   </p>
   <div class="scroll-x">
     <table>
@@ -525,11 +508,17 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <tbody>
         <tr>
           <td><code>project</code></td>
-          <td><code>mcpd.project</code> en el span, luego en el recurso, luego el <code>--project</code> del daemon</td>
+          <td>
+            <code>mcpd.project</code> en el span, después en el recurso y después el
+            <code>--project</code> del daemon
+          </td>
         </tr>
         <tr>
           <td><code>environment</code></td>
-          <td><code>mcpd.environment</code>, <code>deployment.environment.name</code> del recurso, <code>deployment.environment</code> del recurso</td>
+          <td>
+            <code>mcpd.environment</code>, <code>deployment.environment.name</code> del
+            recurso, <code>deployment.environment</code> del recurso
+          </td>
         </tr>
         <tr>
           <td><code>service_name</code></td>
@@ -565,7 +554,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>tags</code></td>
-          <td><code>mcpd.tags</code>, como un array de cadenas</td>
+          <td><code>mcpd.tags</code>, como array de cadenas</td>
         </tr>
       </tbody>
     </table>
@@ -573,28 +562,22 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
 
   <h3>Estado y errores</h3>
   <p>
-    El código de estado <code>1</code> de OTLP se convierte en <code>ok</code> y
-    el <code>2</code> en <code>error</code>. Un estado sin fijar que tiene hora
-    de fin se guarda como <code>ok</code>, porque un span que terminó sin
-    quejarse terminó bien. Un estado sin fijar y sin hora de fin se queda en
-    <code>unset</code>: el span sigue en marcha, y mcpd lo guarda así en vez de
-    inventarle un desenlace.
+    El código de estado OTLP <code>1</code> pasa a ser <code>ok</code> y <code>2</code>
+    pasa a ser <code>error</code>. Un estado sin definir con hora de fin se registra como
+    <code>ok</code>. Sin hora de fin sigue como <code>unset</code>, porque el span aún
+    está en curso.
   </p>
   <p>
-    En un span con error, el mensaje sale de <code>status.message</code>, luego
-    de <code>exception.message</code>, y si faltan los dos, de la cadena literal
-    <code>unspecified error</code>. El tipo de error sale de
-    <code>exception.type</code> y la pila de
-    <code>exception.stacktrace</code>. Un span con error siempre lleva un
-    mensaje, porque un «algo falló» sin texto no es algo sobre lo que puedas
-    actuar.
+    En un span con error, el mensaje viene de <code>status.message</code>, después de
+    <code>exception.message</code> y, si faltan los dos, del texto literal
+    <code>unspecified error</code>. El tipo de error viene de <code>exception.type</code>
+    y la pila de <code>exception.stacktrace</code>.
   </p>
 
   <h3>Tipo de span</h3>
   <p>
-    El tipo determina cómo se dibuja un span en la cascada. mcpd lo deduce por
-    orden de especificidad, y recae en <code>generic</code>, que siempre es
-    seguro. Etiquetar mal un span es peor que renunciar a etiquetarlo.
+    El tipo decide cómo se dibuja un span en la cascada. mcpd toma el primero de estos que
+    se aplica, y si no hay ninguno registra <code>generic</code>.
   </p>
   <ol>
     <li><code>mcpd.span.kind</code>, cuando nombra un tipo que mcpd conoce.</li>
@@ -608,7 +591,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <thead>
         <tr>
           <th>Valor del atributo</th>
-          <th>Tipo en mcpd</th>
+          <th>Tipo de mcpd</th>
         </tr>
       </thead>
       <tbody>
@@ -628,154 +611,128 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr><td><code>gen_ai.operation.name=execute_tool</code></td><td><code>tool_call</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
-        <tr><td>cualquiera de <code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> presente</td><td><code>model_generation</code></td></tr>
-        <tr><td><code>mcp.tool.name</code> presente</td><td><code>mcp_tool_call</code></td></tr>
-        <tr><td><code>http.request.method</code> o <code>http.method</code> presente</td><td><code>http_request</code></td></tr>
+        <tr><td>
+          está presente alguno de <code>gen_ai.system</code>, <code>llm.model_name</code>,
+          <code>llm.provider</code>
+        </td><td><code>model_generation</code></td></tr>
+        <tr><td>está presente <code>mcp.tool.name</code></td><td><code>mcp_tool_call</code></td></tr>
+        <tr><td>está presente <code>http.request.method</code> o <code>http.method</code></td><td><code>http_request</code></td></tr>
         <tr><td>cualquier otra cosa</td><td><code>generic</code></td></tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    Un tipo de span que mcpd no reconoce bajo
-    <code>openinference.span.kind</code> o <code>gen_ai.operation.name</code> cae
-    a <code>generic</code> en lugar de rechazarse. La lista completa de tipos
-    está en el
-    <a href={urlFor('/docs/reference/data-model', code)} class="link">modelo de datos</a>.
+    La lista completa de tipos está en el <a href="/docs/reference/data-model"
+    class="link">modelo de datos</a>.
   </p>
 
   <h2>Logs y métricas</h2>
   <p>
-    Los registros de log se asignan por número de severidad, tal como prescribe
-    la especificación: de 1 a 4 es trace, de 5 a 8 debug, de 9 a 12 info, de 13 a
-    16 warn, de 17 a 20 error, y cualquier cosa por encima es fatal. Sin número
-    de severidad, un registro se trata como info. El mensaje sale de
-    <code>body.stringValue</code>, el nombre del logger sale del nombre del
-    scope, y <code>traceId</code> y <code>spanId</code> se conservan cuando son
-    válidos, que es lo que pone una línea de log junto al span que la emitió.
+    Los registros de log se asignan por número de gravedad, como indica la especificación:
+    de 1 a 4 es trace, de 5 a 8 debug, de 9 a 12 info, de 13 a 16 warn, de 17 a 20 error,
+    y todo lo que está por encima es fatal. Sin número de gravedad, un registro se trata
+    como info. El mensaje viene de <code>body.stringValue</code>, el nombre del logger del
+    nombre del scope, y <code>traceId</code> y <code>spanId</code> se conservan cuando son
+    válidos, así que una línea de log aparece junto al span que la emitió.
   </p>
   <p>
-    En métricas, las sumas se convierten en contadores y los gauges en gauges.
-    Los atributos de un punto de datos se convierten en sus etiquetas, como
-    claves simples. Los histogramas se guardan con su suma, su recuento, los
-    límites de los buckets, los recuentos por bucket y su temporalidad. Los
-    exemplars se conservan, que es lo que permite que un pico en una gráfica
-    abra la ejecución que lo causó.
+    En las métricas, las sumas pasan a ser contadores y los gauges siguen siendo gauges.
+    Los atributos de un punto de datos pasan a ser sus etiquetas, como claves simples. Los
+    histogramas se registran con su suma, su recuento, los límites y los recuentos de sus
+    intervalos y su temporalidad. Los exemplars se conservan, así que puedes abrir la
+    ejecución que hay detrás de un pico en un gráfico.
   </p>
   <p>
-    <code>GET /v1/api/metrics/histogram</code> devuelve un histograma como
-    distribuciones: los buckets de todos los puntos de la ventana sumados, una
-    distribución por cada combinación de <code>group_by</code>, con p50, p90,
-    p95 y p99 interpolados dentro del bucket en el que cae el rango. Un flujo
-    acumulativo cuenta solo lo que creció a lo largo de la ventana, y un flujo
-    cuyos recuentos bajaron, un reinicio, cuenta desde su último punto. Los
-    puntos registrados de un valor en un valor, como las duraciones derivadas
-    del propio mcpd, dan cuantiles exactos y se colocan en los límites por
-    defecto de OpenTelemetry. <code>GET /v1/api/metrics/points</code> lista los
-    propios puntos guardados, los más recientes primero, con sus etiquetas y sus
-    buckets.
+    <code>GET /v1/api/metrics/histogram</code> devuelve un histograma como distribuciones:
+    suma los intervalos de todos los puntos de la ventana, con una distribución por cada
+    combinación de <code>group_by</code>, y p50, p90, p95 y p99 interpolados dentro del
+    intervalo en que cae el rango. Una serie acumulativa cuenta solo su crecimiento en la
+    ventana, y una cuyos recuentos bajaron, por un reinicio, cuenta desde su último punto.
+    Los puntos registrados valor a valor, como las duraciones que calcula mcpd, dan
+    cuantiles exactos y se colocan en los límites por defecto de OpenTelemetry. <code>GET
+    /v1/api/metrics/points</code> lista los propios puntos guardados, de lo más reciente a
+    lo más antiguo, con sus etiquetas e intervalos.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="distribución de latencia por modelo en la última hora"
+    title="distribución de la latencia por modelo en la última hora"
     command="curl 'localhost:4317/v1/api/metrics/histogram?name=gen_ai.client.operation.duration&group_by=model'"
   />
 
-  <h2>Identificadores y traceparent de W3C</h2>
+  <h2>Ids y traceparent</h2>
   <p>
-    mcpd usa exactamente las formas de identificador de OpenTelemetry: un
-    id de traza tiene 128 bits escritos como 32 caracteres
-    hexadecimales en minúscula, y uno de span 64 bits escritos como 16. Mantener
-    idéntico el formato de cable es lo que elimina la capa de traducción. El
-    identificador con todo ceros está reservado para significar «sin traza» y se
-    rechaza dondequiera que aparezca, incluso en los identificadores que genera
-    el propio mcpd.
+    mcpd usa las formas de identificador de OpenTelemetry: un id de traza son 128 bits en
+    32 caracteres hexadecimales en minúscula, y un id de span, 64 bits en 16. El id todo
+    ceros significa «sin traza» y se rechaza.
   </p>
   <p>
-    OTLP/JSON especifica hexadecimal para los campos de identificador, pero
-    varios SDK emiten base64. mcpd acepta los dos y guarda hexadecimal. Un span
-    cuyos identificadores faltan, tienen la longitud equivocada o son todo ceros
-    se omite y el resto del lote se escribe igual, porque un colector que
-    rechaza diez mil spans buenos por uno malo es un colector que la gente
-    apaga.
+    OTLP/JSON especifica hexadecimal para los ids, pero varios SDK emiten base64. mcpd
+    acepta los dos y guarda hexadecimal. Un span cuyos ids faltan, tienen una longitud
+    incorrecta o son todo ceros se omite, y el resto del lote se escribe igualmente.
   </p>
   <p>
-    Las marcas de tiempo son nanosegundos desde la época Unix. Superan
-    2<sup>53</sup>, así que OTLP/JSON las envía como cadenas, y mcpd las analiza
-    como cadenas. Leerlas como coma flotante pierde precisión, y eso se ve como
-    spans que parecen empezar con microsegundos de diferencia cuando no era así.
-    Un <code>endTimeUnixNano</code> igual a <code>0</code> o ausente significa
-    que el span no ha terminado.
+    Las marcas de tiempo son nanosegundos desde la época Unix. Superan 2<sup>53</sup>, así
+    que OTLP/JSON las envía como cadenas y mcpd las lee como cadenas, sin perder
+    precisión. Un <code>endTimeUnixNano</code> de <code>0</code> o ausente significa que
+    el span no ha terminado.
   </p>
   <p>
-    Una cabecera <code>traceparent</code> es
-    <code>version-traceid-parentid-flags</code>. mcpd la analiza con las reglas
-    que fija la especificación: la versión <code>ff</code> se rechaza, la versión
-    <code>00</code> tiene que tener exactamente cuatro campos, las versiones
-    posteriores pueden llevar más, los identificadores tienen que validar, y el
-    bit 0 del byte de flags es la marca de muestreo. Una cabecera mal formada
-    nunca es motivo para rechazar una solicitud. mcpd empieza una traza nueva en
-    su lugar.
+    Una cabecera <code>traceparent</code> es <code>version-traceid-parentid-flags</code>.
+    mcpd la lee según la especificación: la versión <code>ff</code> se rechaza, la versión
+    <code>00</code> debe tener exactamente cuatro campos, las posteriores pueden llevar
+    más, los ids deben ser válidos, y el bit 0 del byte flags es el indicador de muestreo.
+    Con una cabecera mal formada, mcpd empieza una traza nueva y no rechaza la petición.
   </p>
   <p>
-    Dónde importa esto: los SDK de mcpd leen un <code>traceparent</code> entrante
-    y emiten uno en las llamadas salientes, así que una traza sobrevive a un
-    límite de servicio. Los endpoints OTLP toman sus identificadores del cuerpo
-    del mensaje, porque tu exportador ya los ha puesto en los spans. Si una traza
-    empieza en un servicio que no instrumentas con mcpd, pasa su
-    <code>traceparent</code> adelante y las dos mitades aterrizan bajo un mismo
-    id de traza.
+    Los SDK de mcpd leen un <code>traceparent</code> entrante y emiten uno en las llamadas
+    salientes, así que una traza cruza el límite entre servicios. Los endpoints OTLP toman
+    sus ids del contenido, donde ya los puso tu exportador. Si una traza empieza en un
+    servicio que no instrumentas con mcpd, pasa su <code>traceparent</code> y las dos
+    mitades quedan con el mismo id de traza.
   </p>
 
-  <h2>Una solicitud completa</h2>
-  <p>
-    Nada de lo anterior necesita un SDK. Esta es una exportación completa y
-    válida que puedes pegar en una terminal:
-  </p>
+  <h2>Una petición completa</h2>
+  <p>Puedes pegar esta exportación en un terminal. No necesita ningún SDK:</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="OTLP/JSON en crudo"
+    title="raw OTLP/JSON"
     samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: rawPost }]}
   />
 
-  <h2>Lo que OTLP no puede llevar</h2>
+  <h2>Enviar puntuaciones y feedback</h2>
   <p>
-    OTLP tiene una forma para spans, logs y métricas. No tiene ninguna para una
-    puntuación automática, ni para el pulgar abajo de una persona, ni para una
-    nota de aspecto, ni vocabulario para el detalle de tokens que factura un
-    proveedor moderno. Hay dos maneras
-    de enviar eso:
+    OTLP lleva spans, logs y métricas. No tiene una forma para una puntuación, el feedback
+    de una persona o una nota de aspecto. Envíalos con:
   </p>
   <ul>
     <li>
-      <code>POST /v1/ingest</code>, el endpoint de lotes nativo de mcpd, que
-      lleva el modelo de datos completo en una sola solicitud.
+      <code>POST /v1/ingest</code>, el endpoint de lotes nativo de mcpd, que lleva todo el
+      modelo de datos en una petición.
     </li>
     <li>
-      <code>POST /v1/api/scores</code> y <code>POST /v1/api/feedback</code>, que
-      se enganchan a una traza que ya has enviado por OTLP.
+      <code>POST /v1/api/scores</code> y <code>POST /v1/api/feedback</code>, que se
+      adjuntan a una traza que ya enviaste por OTLP.
     </li>
   </ul>
   <p>
-    Mezclar las dos cosas es normal y está previsto. Exporta los spans con el SDK
-    de OpenTelemetry que ya ejecutas, y publica las puntuaciones desde tu trabajo
-    de evaluación. Se unen por el id de traza. Consulta
-    <a href={urlFor('/docs/evaluation', code)} class="link">Puntuaciones y feedback</a> y la
-    <a href={urlFor('/docs/reference/api', code)} class="link">API HTTP</a>.
+    Puedes exportar los spans con el SDK de OpenTelemetry que ya usas y enviar las
+    puntuaciones desde tu tarea de evaluación. Se unen por el id de traza. Consulta <a
+    href={href('/docs/evaluation')} class="link">Puntuaciones y feedback</a> y la <a
+    href="/docs/reference/api" class="link">API HTTP</a>.
   </p>
 
-  <h2>Antes de exponer el puerto</h2>
+  <h2>Definir claves</h2>
   <p>
-    Sin <code>--ingest-key</code>, cualquiera que llegue al 4317 puede escribir
-    en él, y sin <code>--read-key</code>, leer todos los prompts guardados. mcpd
-    registra una advertencia al arrancar cuando se enlaza a una dirección que no
-    es de loopback con alguna de las dos abiertas. Ponlas con la
-    <a href={urlFor('/docs/configuration', code)} class="link">configuración</a>, y luego envía
-    la clave como <code>Authorization: Bearer</code>, que es lo que hace
-    <code>OTEL_EXPORTER_OTLP_HEADERS</code> más arriba. Todas las puertas de
-    esta página leen la clave de la misma forma, metadatos de gRPC incluidos.
+    Sin <code>--ingest-key</code>, cualquiera que llegue a 4317 puede escribir, y sin
+    <code>--read-key</code>, cualquiera puede leer todos los prompts guardados. mcpd
+    registra un aviso al arrancar cuando escucha en una dirección que no es loopback con
+    alguna de las dos abierta. Define las dos y envía la clave como <code>Authorization:
+    Bearer</code>, como hace <code>OTEL_EXPORTER_OTLP_HEADERS</code> arriba. Los metadatos
+    gRPC aceptan la misma clave. Consulta <a href={href('/docs/configuration')}
+    class="link">Configuración</a>.
   </p>
 
   <Command
