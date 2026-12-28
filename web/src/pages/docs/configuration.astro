@@ -1230,7 +1230,8 @@ volumes:
     Which metrics the daemon derives from the spans it stores. Both halves are
     on when the block is absent. <code>durations</code> writes one duration
     point for every finished agent, tool, workflow, model-generation or
-    processor span. <code>tokens</code> writes up to thirteen token counters for
+    processor span, and one <code>mcpd.model.time_to_first_token</code> point
+    for every streamed model generation that recorded its first token. <code>tokens</code> writes up to thirteen token counters for
     every model-generation span that reported usage, and only the lines the
     provider reported. Set either to <code>false</code> to stop writing it; a
     field left out stays on, so <code>{'{'}"tokens": false{'}'}</code> keeps the

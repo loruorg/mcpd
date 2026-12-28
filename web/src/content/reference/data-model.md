@@ -64,6 +64,66 @@ The outcome of an operation.
 | `error` | Failed. `error` carries the detail. |
 | `cancelled` | Abandoned deliberately, by a caller or a timeout. |
 
+### SpanOutcome
+
+How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.
+
+| Value | Meaning |
+| --- | --- |
+| `running` | Not finished yet. |
+| `succeeded` | Finished, and nothing said it failed. |
+| `failed` | The status is `error`, or the step carries an `error`. For a run, at least one step failed. |
+| `cancelled` | Abandoned deliberately, by a caller or a timeout. |
+| `blocked` | A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed. |
+
+### QuerySource
+
+Which stored signal a query reads.
+
+| Value | Meaning |
+| --- | --- |
+| `traces` | Whole runs, one row each. |
+| `spans` | Steps. |
+| `scores` | Machine evaluations. |
+| `feedback` | Human judgements. |
+| `metrics` | Metric points, as they were recorded. |
+
+### FilterOp
+
+What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+
+| Value | Meaning |
+| --- | --- |
+| `eq` | Equal. On a tag, the run carries it. On `text`, every word is found. |
+| `ne` | Not equal, or no value. |
+| `in` | One of a list, up to 100 values. |
+| `not_in` | None of a list, or no value. |
+| `gt` | Greater than, on a number or later on a time. |
+| `gte` | At least. |
+| `lt` | Less than, or earlier on a time. |
+| `lte` | At most. |
+| `contains` | The text holds the value anywhere, case included. |
+| `starts_with` | The text starts with the value, case included. |
+| `exists` | There is a value. With `false`, there is none. |
+
+### AggregateFn
+
+How a measure turns the rows of a group into one number.
+
+| Value | Meaning |
+| --- | --- |
+| `count` | How many rows. Takes no field. |
+| `count_distinct` | How many different values the field takes, such as `user_id` for how many users. |
+| `sum` | The field added up. Nothing adds up to zero. |
+| `mean` | Arithmetic mean. |
+| `min` | Smallest. |
+| `max` | Largest. |
+| `p50` | Median, interpolated between the two values either side. |
+| `p90` | Ninetieth percentile. |
+| `p95` | Ninety-fifth percentile. |
+| `p99` | Ninety-ninth percentile. |
+| `share` | What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field. |
+
 ### SignalType
 
 The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -793,6 +853,70 @@ A page of traces.
 | `traces` | [`Trace`](#trace)[] <span class="req">required</span> | The matching traces, in the requested order. |
 | `page` | [`Page`](#page) <span class="req">required</span> | Cursor and totals. |
 
+### TraceSearch
+
+A list of runs, by a filter that combines conditions freely.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `filter` | `json` | Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span. |
+| `from` | `string` | Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`. |
+| `to` | `string` | Only what started before this, in the same forms. |
+| `preview` | `bool` | Fill each run's input and output previews. Recorded in the audit log. |
+| `sort` | `string` | `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`. |
+| `order` | `string` | `desc`, which is the default, or `asc`. |
+| `limit` | `u32` | Page size, 1 to 500. 50 when left out. |
+| `cursor` | `string` | The `next_cursor` of the page before. Send the same filter and sort with it. |
+
+### SpanSearch
+
+A list of steps, by a filter that combines conditions freely.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `filter` | `json` | Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace. |
+| `from` | `string` | Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`. |
+| `to` | `string` | Only what started before this, in the same forms. |
+| `sort` | `string` | `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`. |
+| `order` | `string` | `desc`, which is the default, or `asc`. |
+| `limit` | `u32` | Page size, 1 to 500. 50 when left out. |
+| `cursor` | `string` | The `next_cursor` of the page before. Send the same filter and sort with it. |
+
+### ThreadSummary
+
+One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` <span class="req">required</span> | The project the runs are in. |
+| `thread_id` | `string` <span class="req">required</span> | The thread. |
+| `run_count` | `u32` <span class="req">required</span> | How many runs. |
+| `error_count` | `u32` <span class="req">required</span> | How many of them failed. |
+| `blocked_count` | `u32` <span class="req">required</span> | How many guardrails tripped in them. |
+| `started_at` | `timestamp` <span class="req">required</span> | When the first run started. |
+| `last_active_at` | `timestamp` <span class="req">required</span> | When the last one ended, or started if it is still going. |
+| `input_tokens` | `u64` <span class="req">required</span> | Input tokens across the runs. |
+| `output_tokens` | `u64` <span class="req">required</span> | Output tokens across them. |
+| `total_cost` | `f64` | What they cost together, when any was priced. |
+| `user_count` | `u32` <span class="req">required</span> | How many different users. |
+| `user_id` | `string` | The user of the newest run, hashed as it is stored. |
+| `resource_id` | `string` | The resource of the newest run. |
+| `last_trace_id` | `string` | The newest run. |
+| `last_name` | `string` | Its name. |
+| `last_outcome` | [`SpanOutcome`](#spanoutcome) | How it ended. |
+| `last_input_preview` | `string` | The start of its input as plain text. Filled when `preview` is asked for. |
+
+### ThreadListResponse
+
+A page of threads.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `threads` | [`ThreadSummary`](#threadsummary)[] <span class="req">required</span> | The threads on this page. |
+| `page` | [`Page`](#page) <span class="req">required</span> | Where the next page is. |
+
 ### TraceDetail
 
 One trace and everything attached to it.
@@ -985,6 +1109,59 @@ Where the money went.
 | `total_cost` | `f64` <span class="req">required</span> | Total spend across the window. |
 | `groups` | [`GroupedStat`](#groupedstat)[] <span class="req">required</span> | Totals per group, largest first. |
 | `series` | [`CostBucket`](#costbucket)[] | A time series, when `bucket` was supplied. |
+
+### Measure
+
+One number to report for each group and each bucket.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `agg` | [`AggregateFn`](#aggregatefn) <span class="req">required</span> | How the rows become a number. |
+| `field` | `string` | The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`. |
+| `label` | `string` | What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`. |
+| `filter` | `json` | Count only the rows this matches, leaving the group and the window as they are. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches. |
+
+### AnalyticsQuery
+
+A question about a window of one signal.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `source` | [`QuerySource`](#querysource) <span class="req">required</span> | Which signal to read. |
+| `filter` | `json` | Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches. |
+| `from` | `string` | Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out. |
+| `to` | `string` | End of the window, in the same forms. Now when left out. |
+| `measures` | [`Measure`](#measure)[] <span class="req">required</span> | What to report, 1 to 10 of them. The first one ranks the groups. |
+| `group_by` | `string`[] | Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups. |
+| `bucket` | `string` | Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points. |
+| `compare_previous` | `bool` | Also report the same numbers for the window of the same length just before this one. |
+| `order` | `string` | `desc` for the largest groups first, which is the default, or `asc`. |
+| `limit` | `u32` | How many groups to return, 1 to 200. 20 when left out. |
+
+### AnalyticsRow
+
+The numbers of one group, or of one group in one bucket.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `timestamp` | `timestamp` | When the bucket starts. On a point of a series only. |
+| `group` | `json` | The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped. |
+| `values` | `json` <span class="req">required</span> | An object from each measure's label to its number, or to null when there was nothing to measure. |
+| `previous` | `json` | The same object for the window before, when it was asked for. |
+
+### AnalyticsResult
+
+The answer to an `AnalyticsQuery`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `from` | `timestamp` <span class="req">required</span> | Start of the window that was read. |
+| `to` | `timestamp` <span class="req">required</span> | End of it. |
+| `bucket_seconds` | `u32` | How wide each bucket of the series is. |
+| `groups` | [`AnalyticsRow`](#analyticsrow)[] <span class="req">required</span> | One row per group, ranked by the first measure. One row in all when nothing is grouped. |
+| `series` | [`AnalyticsRow`](#analyticsrow)[] | Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out. |
+| `truncated` | `bool` <span class="req">required</span> | Whether there were more groups than `limit`. |
 
 ### DeleteResult
 
@@ -2860,6 +3037,11 @@ Stored in the `spans` table.
 | `usage` | [`TokenUsage`](#tokenusage) | Token counts, on model and embedding spans. |
 | `cost` | [`Cost`](#cost) | Computed cost, on spans that consumed tokens. |
 | `model_parameters` | [`ModelParameters`](#modelparameters) | How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them. |
+| `time_to_first_token_ms` | `f64` | Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds. |
+| `finish_reason` | `string` | Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one. |
+| `outcome` | [`SpanOutcome`](#spanoutcome) | How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it. |
+| `tool_version` | `string` | The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`. |
+| `mcp_server` | `string` | The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`. |
 | `error` | [`SpanError`](#spanerror) | Failure detail, when `status` is `error`. |
 | `links` | [`SpanLink`](#spanlink)[] | Causal references to other spans or traces. |
 | `tags` | `string`[] | Free labels for filtering. Only meaningful on a root span, where they label the whole trace. |
@@ -2897,6 +3079,8 @@ Stored in the `traces` table.
 | `duration_ns` | `u64` | Wall-clock span of the whole trace. |
 | `span_count` | `u32` <span class="req">required</span> | How many spans have arrived. |
 | `error_count` | `u32` <span class="req">required</span> | How many of them failed. |
+| `blocked_count` | `u32` <span class="req">required</span> | How many guardrails tripped in the run. |
+| `outcome` | [`SpanOutcome`](#spanoutcome) | How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete. |
 | `usage` | [`TokenUsage`](#tokenusage) | Token usage summed across every model span in the trace. |
 | `cost` | [`Cost`](#cost) | Cost summed across the trace. This is the number a bill is reconciled against. |
 | `model_count` | `u32` <span class="req">required</span> | How many model calls the run made. |

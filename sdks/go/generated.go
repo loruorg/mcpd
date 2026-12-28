@@ -151,6 +151,163 @@ func (v SpanStatus) Valid() bool {
 	return false
 }
 
+// How a step or a run ended, as one word to filter and count by. mcpd derives it from
+// the status, the error, the end time and a guardrail's verdict, so a producer never
+// sends it.
+type SpanOutcome string
+
+const (
+	// Not finished yet.
+	SpanOutcomeRunning SpanOutcome = "running"
+	// Finished, and nothing said it failed.
+	SpanOutcomeSucceeded SpanOutcome = "succeeded"
+	// The status is `error`, or the step carries an `error`. For a run, at least one step
+	// failed.
+	SpanOutcomeFailed SpanOutcome = "failed"
+	// Abandoned deliberately, by a caller or a timeout.
+	SpanOutcomeCancelled SpanOutcome = "cancelled"
+	// A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped`
+	// attribute is true. For a run, a guardrail in it tripped and no step failed.
+	SpanOutcomeBlocked SpanOutcome = "blocked"
+)
+
+// AllSpanOutcomes lists every SpanOutcome value, in declaration order.
+var AllSpanOutcomes = []SpanOutcome{SpanOutcomeRunning, SpanOutcomeSucceeded, SpanOutcomeFailed, SpanOutcomeCancelled, SpanOutcomeBlocked}
+
+// String returns the wire representation.
+func (v SpanOutcome) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v SpanOutcome) Valid() bool {
+	for _, c := range AllSpanOutcomes {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// Which stored signal a query reads.
+type QuerySource string
+
+const (
+	// Whole runs, one row each.
+	QuerySourceTraces QuerySource = "traces"
+	// Steps.
+	QuerySourceSpans QuerySource = "spans"
+	// Machine evaluations.
+	QuerySourceScores QuerySource = "scores"
+	// Human judgements.
+	QuerySourceFeedback QuerySource = "feedback"
+	// Metric points, as they were recorded.
+	QuerySourceMetrics QuerySource = "metrics"
+)
+
+// AllQuerySources lists every QuerySource value, in declaration order.
+var AllQuerySources = []QuerySource{QuerySourceTraces, QuerySourceSpans, QuerySourceScores, QuerySourceFeedback, QuerySourceMetrics}
+
+// String returns the wire representation.
+func (v QuerySource) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v QuerySource) Valid() bool {
+	for _, c := range AllQuerySources {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What a filter condition asks of its field. A condition on a field with no value is
+// false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+type FilterOp string
+
+const (
+	// Equal. On a tag, the run carries it. On `text`, every word is found.
+	FilterOpEq FilterOp = "eq"
+	// Not equal, or no value.
+	FilterOpNe FilterOp = "ne"
+	// One of a list, up to 100 values.
+	FilterOpIn FilterOp = "in"
+	// None of a list, or no value.
+	FilterOpNotIn FilterOp = "not_in"
+	// Greater than, on a number or later on a time.
+	FilterOpGt FilterOp = "gt"
+	// At least.
+	FilterOpGte FilterOp = "gte"
+	// Less than, or earlier on a time.
+	FilterOpLt FilterOp = "lt"
+	// At most.
+	FilterOpLte FilterOp = "lte"
+	// The text holds the value anywhere, case included.
+	FilterOpContains FilterOp = "contains"
+	// The text starts with the value, case included.
+	FilterOpStartsWith FilterOp = "starts_with"
+	// There is a value. With `false`, there is none.
+	FilterOpExists FilterOp = "exists"
+)
+
+// AllFilterOps lists every FilterOp value, in declaration order.
+var AllFilterOps = []FilterOp{FilterOpEq, FilterOpNe, FilterOpIn, FilterOpNotIn, FilterOpGt, FilterOpGte, FilterOpLt, FilterOpLte, FilterOpContains, FilterOpStartsWith, FilterOpExists}
+
+// String returns the wire representation.
+func (v FilterOp) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v FilterOp) Valid() bool {
+	for _, c := range AllFilterOps {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// How a measure turns the rows of a group into one number.
+type AggregateFn string
+
+const (
+	// How many rows. Takes no field.
+	AggregateFnCount AggregateFn = "count"
+	// How many different values the field takes, such as `user_id` for how many users.
+	AggregateFnCountDistinct AggregateFn = "count_distinct"
+	// The field added up. Nothing adds up to zero.
+	AggregateFnSum AggregateFn = "sum"
+	// Arithmetic mean.
+	AggregateFnMean AggregateFn = "mean"
+	// Smallest.
+	AggregateFnMin AggregateFn = "min"
+	// Largest.
+	AggregateFnMax AggregateFn = "max"
+	// Median, interpolated between the two values either side.
+	AggregateFnP50 AggregateFn = "p50"
+	// Ninetieth percentile.
+	AggregateFnP90 AggregateFn = "p90"
+	// Ninety-fifth percentile.
+	AggregateFnP95 AggregateFn = "p95"
+	// Ninety-ninth percentile.
+	AggregateFnP99 AggregateFn = "p99"
+	// What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field.
+	AggregateFnShare AggregateFn = "share"
+)
+
+// AllAggregateFns lists every AggregateFn value, in declaration order.
+var AllAggregateFns = []AggregateFn{AggregateFnCount, AggregateFnCountDistinct, AggregateFnSum, AggregateFnMean, AggregateFnMin, AggregateFnMax, AggregateFnP50, AggregateFnP90, AggregateFnP95, AggregateFnP99, AggregateFnShare}
+
+// String returns the wire representation.
+func (v AggregateFn) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v AggregateFn) Valid() bool {
+	for _, c := range AllAggregateFns {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // The six signals mcpd stores. Every one of them is correlated by trace id, most of
 // them by span id as well, and every one of them passes through the same redaction
 // pipeline.
@@ -2098,6 +2255,108 @@ type TraceListResponse struct {
 	Page Page `json:"page"`
 }
 
+// A list of runs, by a filter that combines conditions freely.
+type TraceSearch struct {
+	// Which project to read. The key's own project, or the daemon's default, when left
+	// out.
+	Project *string `json:"project,omitempty"`
+	// Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
+	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+	// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+	// `{"some_span": {...}}` asks that one step of the run matches the filter in it, which
+	// is over the fields of a span.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+	// as `-7d`.
+	From *string `json:"from,omitempty"`
+	// Only what started before this, in the same forms.
+	To *string `json:"to,omitempty"`
+	// Fill each run's input and output previews. Recorded in the audit log.
+	Preview *bool `json:"preview,omitempty"`
+	// `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or
+	// `score`.
+	Sort *string `json:"sort,omitempty"`
+	// `desc`, which is the default, or `asc`.
+	Order *string `json:"order,omitempty"`
+	// Page size, 1 to 500. 50 when left out.
+	Limit *uint32 `json:"limit,omitempty"`
+	// The `next_cursor` of the page before. Send the same filter and sort with it.
+	Cursor *string `json:"cursor,omitempty"`
+}
+
+// A list of steps, by a filter that combines conditions freely.
+type SpanSearch struct {
+	// Which project to read. The key's own project, or the daemon's default, when left
+	// out.
+	Project *string `json:"project,omitempty"`
+	// Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
+	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+	// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+	// `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in
+	// it, which is over the fields of a trace.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+	// as `-7d`.
+	From *string `json:"from,omitempty"`
+	// Only what started before this, in the same forms.
+	To *string `json:"to,omitempty"`
+	// `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`.
+	Sort *string `json:"sort,omitempty"`
+	// `desc`, which is the default, or `asc`.
+	Order *string `json:"order,omitempty"`
+	// Page size, 1 to 500. 50 when left out.
+	Limit *uint32 `json:"limit,omitempty"`
+	// The `next_cursor` of the page before. Send the same filter and sort with it.
+	Cursor *string `json:"cursor,omitempty"`
+}
+
+// One conversation thread: the runs that carry its `thread_id`, added up. Totals are
+// of the runs the request asked about.
+type ThreadSummary struct {
+	// The project the runs are in.
+	Project string `json:"project"`
+	// The thread.
+	ThreadID string `json:"thread_id"`
+	// How many runs.
+	RunCount uint32 `json:"run_count"`
+	// How many of them failed.
+	ErrorCount uint32 `json:"error_count"`
+	// How many guardrails tripped in them.
+	BlockedCount uint32 `json:"blocked_count"`
+	// When the first run started.
+	StartedAt time.Time `json:"started_at"`
+	// When the last one ended, or started if it is still going.
+	LastActiveAt time.Time `json:"last_active_at"`
+	// Input tokens across the runs.
+	InputTokens uint64 `json:"input_tokens"`
+	// Output tokens across them.
+	OutputTokens uint64 `json:"output_tokens"`
+	// What they cost together, when any was priced.
+	TotalCost *float64 `json:"total_cost,omitempty"`
+	// How many different users.
+	UserCount uint32 `json:"user_count"`
+	// The user of the newest run, hashed as it is stored.
+	UserID *string `json:"user_id,omitempty"`
+	// The resource of the newest run.
+	ResourceID *string `json:"resource_id,omitempty"`
+	// The newest run.
+	LastTraceID *string `json:"last_trace_id,omitempty"`
+	// Its name.
+	LastName *string `json:"last_name,omitempty"`
+	// How it ended.
+	LastOutcome *SpanOutcome `json:"last_outcome,omitempty"`
+	// The start of its input as plain text. Filled when `preview` is asked for.
+	LastInputPreview *string `json:"last_input_preview,omitempty"`
+}
+
+// A page of threads.
+type ThreadListResponse struct {
+	// The threads on this page.
+	Threads []ThreadSummary `json:"threads"`
+	// Where the next page is.
+	Page Page `json:"page"`
+}
+
 // One trace and everything attached to it.
 type TraceDetail struct {
 	// The trace projection.
@@ -2345,6 +2604,89 @@ func NewCostBreakdown() CostBreakdown {
 	return CostBreakdown{
 		Currency: "USD",
 	}
+}
+
+// One number to report for each group and each bucket.
+type Measure struct {
+	// How the rows become a number.
+	Agg AggregateFn `json:"agg"`
+	// The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for
+	// `count_distinct`.
+	Field *string `json:"field,omitempty"`
+	// What the answer calls this number. Left out, it is the function and the field:
+	// `p95_duration_ms`, `count`.
+	Label *string `json:"label,omitempty"`
+	// Count only the rows this matches, leaving the group and the window as they are. A
+	// condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a
+	// `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`,
+	// `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one
+	// step matches.
+	Filter json.RawMessage `json:"filter,omitempty"`
+}
+
+// A question about a window of one signal.
+type AnalyticsQuery struct {
+	// Which project to read. The key's own project, or the daemon's default, when left
+	// out.
+	Project *string `json:"project,omitempty"`
+	// Which signal to read.
+	Source QuerySource `json:"source"`
+	// Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+	// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+	// runs, `{"some_span": {...}}` asks that one step matches.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A
+	// day before `to` when left out.
+	From *string `json:"from,omitempty"`
+	// End of the window, in the same forms. Now when left out.
+	To *string `json:"to,omitempty"`
+	// What to report, 1 to 10 of them. The first one ranks the groups.
+	Measures []Measure `json:"measures"`
+	// Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+	// run with two tags counts in both groups.
+	GroupBy []string `json:"group_by,omitempty"`
+	// Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for
+	// about sixty points.
+	Bucket *string `json:"bucket,omitempty"`
+	// Also report the same numbers for the window of the same length just before this one.
+	ComparePrevious *bool `json:"compare_previous,omitempty"`
+	// `desc` for the largest groups first, which is the default, or `asc`.
+	Order *string `json:"order,omitempty"`
+	// How many groups to return, 1 to 200. 20 when left out.
+	Limit *uint32 `json:"limit,omitempty"`
+}
+
+// The numbers of one group, or of one group in one bucket.
+type AnalyticsRow struct {
+	// When the bucket starts. On a point of a series only.
+	Timestamp *time.Time `json:"timestamp,omitempty"`
+	// The group, as an object from each `group_by` field to its value as text, or to null
+	// for the rows that have none. Absent when nothing is grouped.
+	Group json.RawMessage `json:"group,omitempty"`
+	// An object from each measure's label to its number, or to null when there was nothing
+	// to measure.
+	Values json.RawMessage `json:"values"`
+	// The same object for the window before, when it was asked for.
+	Previous json.RawMessage `json:"previous,omitempty"`
+}
+
+// The answer to an `AnalyticsQuery`.
+type AnalyticsResult struct {
+	// Start of the window that was read.
+	From time.Time `json:"from"`
+	// End of it.
+	To time.Time `json:"to"`
+	// How wide each bucket of the series is.
+	BucketSeconds *uint32 `json:"bucket_seconds,omitempty"`
+	// One row per group, ranked by the first measure. One row in all when nothing is
+	// grouped.
+	Groups []AnalyticsRow `json:"groups"`
+	// Those groups over time, oldest first, when a bucket was asked for. A bucket that
+	// holds nothing is left out.
+	Series []AnalyticsRow `json:"series,omitempty"`
+	// Whether there were more groups than `limit`.
+	Truncated bool `json:"truncated"`
 }
 
 // What a deletion removed.
@@ -4956,6 +5298,22 @@ type Span struct {
 	// How the model was called: the sampling settings the caller chose. Absent on a span
 	// that made no model call, and on one whose producer did not record them.
 	ModelParameters *ModelParameters `json:"model_parameters,omitempty"`
+	// Milliseconds from the start of a streamed model call to its first token. Read at
+	// ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from
+	// OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds.
+	TimeToFirstTokenMs *float64 `json:"time_to_first_token_ms,omitempty"`
+	// Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from
+	// `gen_ai.response.finish_reasons`; with several choices, the first one.
+	FinishReason *string `json:"finish_reason,omitempty"`
+	// How the step ended. Derived by the daemon at ingest, and overwritten if a producer
+	// sends it.
+	Outcome *SpanOutcome `json:"outcome,omitempty"`
+	// The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or
+	// `gen_ai.tool.version`.
+	ToolVersion *string `json:"tool_version,omitempty"`
+	// The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or
+	// `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
+	McpServer *string `json:"mcp_server,omitempty"`
 	// Failure detail, when `status` is `error`.
 	Error *SpanError `json:"error,omitempty"`
 	// Causal references to other spans or traces.
@@ -5006,6 +5364,12 @@ type Trace struct {
 	SpanCount uint32 `json:"span_count"`
 	// How many of them failed.
 	ErrorCount uint32 `json:"error_count"`
+	// How many guardrails tripped in the run.
+	BlockedCount uint32 `json:"blocked_count"`
+	// How the run ended: `failed` when any step failed, else `cancelled` when the root
+	// was, else `blocked` when a guardrail tripped, else `running` until the run is
+	// complete.
+	Outcome *SpanOutcome `json:"outcome,omitempty"`
 	// Token usage summed across every model span in the trace.
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// Cost summed across the trace. This is the number a bill is reconciled against.
@@ -5034,6 +5398,13 @@ type Trace struct {
 	IsComplete bool `json:"is_complete"`
 	// When the first span of this trace arrived.
 	ReceivedAt time.Time `json:"received_at"`
+}
+
+// NewTrace returns a Trace with every spec-declared default applied.
+func NewTrace() Trace {
+	return Trace{
+		BlockedCount: 0,
+	}
 }
 
 // Table is the storage table Trace lives in.

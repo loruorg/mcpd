@@ -45,11 +45,12 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                     usage_json, input_tokens, output_tokens, cost_json, total_cost,
                     error_json, links_json, tags, project, environment, service_name,
                     service_version, session_id, thread_id, user_id, resource_id, run_id,
-                    request_id, experiment_id, release, model, provider, received_at
+                    request_id, experiment_id, release, model, provider, received_at,
+                    ttft_ms, finish_reason, outcome, tool_version, mcp_server
                  ) VALUES (
                     ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,
                     ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,
-                    ?39,?40,?41,?42)",
+                    ?39,?40,?41,?42,?43,?44,?45,?46,?47)",
             )
             .map_err(be)?;
         let mut del_fts = tx
@@ -128,6 +129,11 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                     span.model,
                     span.provider,
                     to_nanos(span.received_at),
+                    span.time_to_first_token_ms,
+                    span.finish_reason,
+                    span.outcome.map(|o| o.as_str()),
+                    span.tool_version,
+                    span.mcp_server,
                 ])
                 .map_err(be)?;
 
@@ -432,83 +438,78 @@ pub(super) fn owner_of(
     stmt.query_row(id, |r| r.get(0)).optional().map_err(be)
 }
 
-/// The aggregates of one run's projection over its spans, in the order
-/// [`Totals`] reads them.
-///
-/// One text for the two places that build a projection, the per-run recompute
-/// on every write and the rebuild below, so they cannot count differently.
-///
-/// Every SUM is wrapped, because SUM over no rows is NULL, not zero. The
-/// recompute runs for any trace a score or a piece of feedback names, and
-/// attaching feedback before its spans have landed is an ordinary ordering in
-/// an async system, not a mistake. It used to fail the whole request with a 500.
-const TRACE_TOTALS: &str = "
-    COUNT(*),
-    COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0),
-    COALESCE(MIN(start_time), 0),
-    MAX(end_time),
-    COALESCE(SUM(COALESCE(input_tokens, 0)), 0),
-    COALESCE(SUM(COALESCE(output_tokens, 0)), 0),
-    COALESCE(SUM(CASE WHEN end_time IS NULL AND is_event = 0 THEN 1 ELSE 0 END), 0),
-    COALESCE(SUM(COALESCE(total_cost, 0)), 0.0),
-    COALESCE(SUM(CASE WHEN kind IN ('model_generation','model_inference') THEN 1 ELSE 0 END), 0),
-    COALESCE(SUM(CASE WHEN kind IN
-        ('tool_call','mcp_tool_call','client_tool_call','provider_tool_call') THEN 1 ELSE 0 END), 0)";
-
 /// Which span a run takes its name and identity from: the real root first,
-/// then the earliest span. The span id settles a tie, which two spans that
-/// started in the same nanosecond produce. Without it the choice was whatever
-/// order the engine read the rows in, and a rebuild could name a run
-/// differently from the write that first built it.
+/// then the earliest span, so a run whose root has not arrived yet is listed
+/// with the best name there is rather than missing until it does. The span id
+/// settles a tie, which two spans that started in the same nanosecond produce.
 const ROOT_ORDER: &str = "is_root DESC, start_time ASC, span_id ASC";
 
-/// The score rollup, from rows of `(scorer_id, avg_value)`. Ordered by the key
-/// so the stored text does not depend on the order the engine groups in.
-const SCORE_SUMMARY: &str = "json_group_object(scorer_id, avg_value ORDER BY scorer_id)";
-
-/// The feedback rollup, from rows of `(kind, n)`.
-const FEEDBACK_SUMMARY: &str = "json_group_object(kind, n ORDER BY kind)";
-
-/// Build the projection of every trace from its spans, one row per project and
-/// trace id. Used once, by the migration that changed the key.
+/// The statement that builds trace projections from spans, scores and feedback.
 ///
-/// One statement over the whole table, not [`recompute_trace`] once per run.
-/// The loop ran six queries a run, so a store of 500,000 runs took over a
-/// minute before the daemon could answer `/healthz`. A startup probe restarted
-/// it before it finished, and every restart began the rebuild again. This
-/// sorts the spans once and computes every column the way the recompute does:
-/// the aggregates and the root order are the same text, and the two summaries
-/// use the same JSON functions. A test compares the rows each one writes.
-pub(super) fn rebuild_traces(conn: &mut Connection) -> Result<u64> {
-    let tx = conn.transaction().map_err(be)?;
-    let sql = format!(
-        "WITH totals (project, trace_id, span_count, error_count, start_time, end_time,
-                      input_tokens, output_tokens, open, total_cost, model_count, tool_count)
-         AS (SELECT project, trace_id, {TRACE_TOTALS} FROM spans GROUP BY project, trace_id),
+/// One text for the two places that need it: every write, for the runs it
+/// touched, and the migration, for every run there is. They cannot count
+/// differently because there is one of them. `scope` narrows each read to one
+/// project and trace id, bound as `?1` and `?2`.
+///
+/// Recomputing rather than incrementing is deliberate. Spans arrive out of
+/// order, get retried, and get updated in place; an incremental counter drifts
+/// under all three, and a wrong span count in the list view destroys trust in
+/// every other number on the page.
+///
+/// One projection per project and trace id, never one per trace id. A trace id
+/// is shared across a service boundary by design, so two projects that call
+/// each other hold spans of the same trace. Folding them into one row once let
+/// the project that wrote the earliest span own the whole trace, and let it
+/// read the other project's logs, scores and feedback through it.
+///
+/// A run is failed if any span in it failed, even when the root reports
+/// success: an error that was caught and swallowed is still what you came to
+/// the trace list to find. The two summaries are ordered by their key, so the
+/// stored text does not depend on the order the engine groups in.
+fn projection_sql(scope: bool) -> String {
+    let own = if scope { "WHERE project = ?1 AND trace_id = ?2" } else { "" };
+    let named = if scope { own } else { "WHERE trace_id IS NOT NULL" };
+    format!(
+        "WITH totals AS (
+            SELECT project, trace_id,
+                   COUNT(*) AS span_count,
+                   SUM(status = 'error') AS error_count,
+                   SUM(outcome = 'blocked') AS blocked_count,
+                   MIN(start_time) AS start_time,
+                   MAX(end_time) AS end_time,
+                   SUM(COALESCE(input_tokens, 0)) AS input_tokens,
+                   SUM(COALESCE(output_tokens, 0)) AS output_tokens,
+                   SUM(COALESCE(total_cost, 0)) AS total_cost,
+                   SUM(kind IN ('model_generation','model_inference')) AS model_count,
+                   SUM(kind IN ('tool_call','mcp_tool_call','client_tool_call',
+                                'provider_tool_call')) AS tool_count,
+                   SUM(end_time IS NULL AND is_event = 0) AS open
+            FROM spans {own} GROUP BY project, trace_id),
          roots AS (
             SELECT project, trace_id, span_id, name, kind, status, tags, environment,
                    service_name, session_id, thread_id, user_id, experiment_id, release,
-                   received_at,
+                   service_version, resource_id, run_id, request_id, metadata, received_at,
                    ROW_NUMBER() OVER (PARTITION BY project, trace_id ORDER BY {ROOT_ORDER}) AS rn
-            FROM spans),
+            FROM spans {own}),
          score AS (
-            SELECT project, trace_id, {SCORE_SUMMARY} AS summary, MIN(min_value) AS min_score
+            SELECT project, trace_id,
+                   json_group_object(scorer_id, avg_value ORDER BY scorer_id) AS summary,
+                   MIN(min_value) AS min_score
             FROM (SELECT project, trace_id, scorer_id, AVG(value) AS avg_value,
                          MIN(value) AS min_value
-                  FROM scores WHERE trace_id IS NOT NULL
-                  GROUP BY project, trace_id, scorer_id)
+                  FROM scores {named} GROUP BY project, trace_id, scorer_id)
             GROUP BY project, trace_id),
          fb AS (
-            SELECT project, trace_id, {FEEDBACK_SUMMARY} AS summary
+            SELECT project, trace_id, json_group_object(kind, n ORDER BY kind) AS summary
             FROM (SELECT project, trace_id, kind, COUNT(*) AS n
-                  FROM feedback WHERE trace_id IS NOT NULL
-                  GROUP BY project, trace_id, kind)
+                  FROM feedback {named} GROUP BY project, trace_id, kind)
             GROUP BY project, trace_id)
-         INSERT INTO traces (
+         INSERT OR REPLACE INTO traces (
             trace_id, root_span_id, name, kind, status, start_time, end_time, duration_ns,
             span_count, error_count, input_tokens, output_tokens, total_cost, currency,
             model_count, tool_count, tags, project, environment, service_name, session_id,
-            thread_id, user_id, experiment_id, release, score_summary, feedback_summary,
+            thread_id, user_id, experiment_id, release, service_version, resource_id, run_id,
+            request_id, metadata, blocked_count, outcome, score_summary, feedback_summary,
             min_score, is_complete, received_at)
          SELECT t.trace_id, r.span_id, r.name, r.kind,
                 CASE WHEN t.error_count > 0 THEN 'error' ELSE r.status END,
@@ -518,17 +519,32 @@ pub(super) fn rebuild_traces(conn: &mut Connection) -> Result<u64> {
                 t.span_count, t.error_count, t.input_tokens, t.output_tokens, t.total_cost,
                 'USD', t.model_count, t.tool_count, r.tags, t.project, r.environment,
                 r.service_name, r.session_id, r.thread_id, r.user_id, r.experiment_id,
-                r.release,
-                -- The recompute aggregates over no rows when a run has no
-                -- scores, and json_group_object answers '{{}}' for that, not NULL.
+                r.release, r.service_version, r.resource_id, r.run_id, r.request_id, r.metadata,
+                t.blocked_count,
+                CASE WHEN t.error_count > 0 OR r.status = 'error' THEN 'failed'
+                     WHEN r.status = 'cancelled' THEN 'cancelled'
+                     WHEN t.blocked_count > 0 THEN 'blocked'
+                     WHEN t.open > 0 OR t.end_time IS NULL THEN 'running'
+                     ELSE 'succeeded' END,
                 COALESCE(s.summary, '{{}}'), COALESCE(f.summary, '{{}}'), s.min_score,
                 t.open = 0 AND t.end_time IS NOT NULL, r.received_at
          FROM totals t
          JOIN roots r ON r.project = t.project AND r.trace_id = t.trace_id AND r.rn = 1
          LEFT JOIN score s ON s.project = t.project AND s.trace_id = t.trace_id
          LEFT JOIN fb f ON f.project = t.project AND f.trace_id = t.trace_id"
-    );
-    let rebuilt = tx.execute(&sql, []).map_err(be)?;
+    )
+}
+
+/// Build the projection of every trace from its spans. Used once, by the
+/// migrations that changed the table.
+///
+/// One statement over the whole table, not one per run. The loop ran several
+/// queries a run, so a store of 500,000 runs took over a minute before the
+/// daemon could answer `/healthz`. A startup probe restarted it before it
+/// finished, and every restart began the rebuild again.
+pub(super) fn rebuild_traces(conn: &mut Connection) -> Result<u64> {
+    let tx = conn.transaction().map_err(be)?;
+    let rebuilt = tx.execute(&projection_sql(false), []).map_err(be)?;
     tx.commit().map_err(be)?;
     Ok(rebuilt as u64)
 }
@@ -578,215 +594,21 @@ fn searchable_text(v: &Value) -> String {
     s
 }
 
-/// Rebuild one trace's projection from its spans.
+/// Rebuild one trace's projection from what is stored about it.
 ///
-/// The aggregate row `recompute_trace` reads: counts, the time bounds, token
-/// totals and cost, in the order `TRACE_TOTALS` lists them.
-type Totals = (i64, i64, i64, Option<i64>, i64, i64, i64, f64, i64, i64);
-
-/// The identity a trace inherits from its root span: ids, name, kind, status,
-/// and every correlation field, in `SELECT` order.
-type RootRow = (
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    i64,
-);
-
-/// Recomputing rather than incrementing is deliberate. Spans arrive out of
-/// order, get retried, and get updated in place; an incremental counter drifts
-/// under all three, and a wrong span count in the list view destroys trust in
-/// every other number on the page.
-///
-/// One projection per project and trace id, never one per trace id. A trace id
-/// is shared across a service boundary by design, so two projects that call
-/// each other hold spans of the same trace. Folding them into one row once let
-/// the project that wrote the earliest span own the whole trace, and let it
-/// read the other project's logs, scores and feedback through it.
+/// A run with no span left has no projection either: the row would point at
+/// nothing. That also covers a score or a piece of feedback that arrives before
+/// the first span of its run, which is an ordinary ordering in an async system.
 fn recompute_trace(tx: &rusqlite::Transaction<'_>, project: &str, trace_id: &str) -> Result<()> {
-    let row: Option<Totals> = tx
-        .query_row(
-            &format!("SELECT {TRACE_TOTALS} FROM spans WHERE project = ?1 AND trace_id = ?2"),
-            [project, trace_id],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                    r.get(7)?,
-                    r.get(8)?,
-                    r.get(9)?,
-                ))
-            },
-        )
-        .optional()
+    let built = tx
+        .prepare_cached(&projection_sql(true))
+        .map_err(be)?
+        .execute([project, trace_id])
         .map_err(be)?;
-
-    let Some((count, errors, start, end, in_tok, out_tok, open, cost, models, tools)) = row else {
-        return Ok(());
-    };
-    if count == 0 {
-        // Every span for this trace has been deleted; drop the projection too
-        // rather than leaving a row pointing at nothing.
+    if built == 0 {
         tx.execute("DELETE FROM traces WHERE project = ?1 AND trace_id = ?2", [project, trace_id])
             .map_err(be)?;
-        return Ok(());
     }
-
-    // Prefer the real root. Falling back to the earliest span means a trace
-    // whose root has not arrived yet is still listed, with the best name we
-    // have, instead of disappearing until it does.
-    let root: Option<RootRow> = tx
-        .query_row(
-            &format!(
-                "SELECT span_id, name, kind, status, tags, environment, service_name,
-                        session_id, thread_id, user_id, experiment_id, release, received_at
-                 FROM spans WHERE project = ?1 AND trace_id = ?2
-                 ORDER BY {ROOT_ORDER} LIMIT 1"
-            ),
-            [project, trace_id],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                    r.get(7)?,
-                    r.get(8)?,
-                    r.get(9)?,
-                    r.get(10)?,
-                    r.get(11)?,
-                    r.get(12)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(be)?;
-
-    let Some((
-        span_id,
-        name,
-        kind,
-        root_status,
-        tags,
-        environment,
-        service_name,
-        session_id,
-        thread_id,
-        user_id,
-        experiment_id,
-        release,
-        received_at,
-    )) = root
-    else {
-        return Ok(());
-    };
-
-    // A trace is failed if any span in it failed, even when the root reports
-    // success — an error that was caught and swallowed is still what you came
-    // to the trace list to find.
-    let status = if errors > 0 { "error".to_owned() } else { root_status };
-    let is_complete = open == 0 && end.is_some();
-    let duration = match (end, start) {
-        (Some(e), s) => Some((e - s).max(0)),
-        _ => None,
-    };
-
-    // Score and feedback rollups, so the list can sort by quality with no join.
-    let score_summary: Option<String> = tx
-        .query_row(
-            &format!(
-                "SELECT {SCORE_SUMMARY} FROM (
-                    SELECT scorer_id, AVG(value) AS avg_value FROM scores
-                    WHERE project = ?1 AND trace_id = ?2 GROUP BY scorer_id)"
-            ),
-            [project, trace_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(be)?
-        .flatten();
-    let min_score: Option<f64> = tx
-        .query_row(
-            "SELECT MIN(value) FROM scores WHERE project = ?1 AND trace_id = ?2",
-            [project, trace_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(be)?
-        .flatten();
-    let feedback_summary: Option<String> = tx
-        .query_row(
-            &format!(
-                "SELECT {FEEDBACK_SUMMARY} FROM (
-                    SELECT kind, COUNT(*) AS n FROM feedback
-                    WHERE project = ?1 AND trace_id = ?2 GROUP BY kind)"
-            ),
-            [project, trace_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(be)?
-        .flatten();
-
-    tx.execute(
-        "INSERT OR REPLACE INTO traces (
-            trace_id, root_span_id, name, kind, status, start_time, end_time, duration_ns,
-            span_count, error_count, input_tokens, output_tokens, total_cost, currency,
-            model_count, tool_count, tags, project, environment, service_name, session_id,
-            thread_id, user_id, experiment_id, release, score_summary, feedback_summary,
-            min_score, is_complete, received_at
-         ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'USD',?14,?15,?16,?17,?18,?19,
-                   ?20,?21,?22,?23,?24,?25,?26,?27,?28,?29)",
-        rusqlite::params![
-            trace_id,
-            span_id,
-            name,
-            kind,
-            status,
-            start,
-            end,
-            duration,
-            count,
-            errors,
-            in_tok,
-            out_tok,
-            cost,
-            models,
-            tools,
-            tags,
-            project,
-            environment,
-            service_name,
-            session_id,
-            thread_id,
-            user_id,
-            experiment_id,
-            release,
-            score_summary,
-            feedback_summary,
-            min_score,
-            i64::from(is_complete),
-            received_at,
-        ],
-    )
-    .map_err(be)?;
     Ok(())
 }
 
@@ -885,6 +707,10 @@ pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Page
             w.binds.push(Box::new(fts));
             w.binds.push(Box::new(q.project.clone()));
         }
+    }
+
+    if let Some(f) = &q.filter {
+        w.filter(f, &q.project, "t");
     }
 
     // The score sort reads `min_score`, which the projection maintains as
@@ -1103,6 +929,12 @@ pub(super) fn list_spans_sync(conn: &Connection, q: &SpanQuery) -> Result<Paged<
     if let Some(d) = q.min_duration_ms {
         w.push("duration_ns >= ?", (d as i64).saturating_mul(1_000_000));
     }
+    if let Some(ms) = q.min_time_to_first_token_ms {
+        w.push("ttft_ms >= ?", ms);
+    }
+    if let Some(ms) = q.max_time_to_first_token_ms {
+        w.push("ttft_ms <= ?", ms);
+    }
     if let Some(p) = &q.prompt {
         w.push(
             &format!("json_extract(attributes, '$.\"{}\"') = ?", crate::PROMPT_NAME_ATTRIBUTE),
@@ -1128,6 +960,9 @@ pub(super) fn list_spans_sync(conn: &Connection, q: &SpanQuery) -> Result<Paged<
             w.binds.push(Box::new(q.project.clone()));
         }
     }
+    if let Some(f) = &q.filter {
+        w.filter(f, &q.project, "spans");
+    }
     // Both alternatives to `start_time` are nullable, and SQLite and Postgres
     // put a NULL at opposite ends of the same ORDER BY. COALESCE decides it
     // here instead, so the two backends answer the same question the same way.
@@ -1135,6 +970,7 @@ pub(super) fn list_spans_sync(conn: &Connection, q: &SpanQuery) -> Result<Paged<
         SpanSort::StartTime => "start_time",
         SpanSort::Duration => "COALESCE(duration_ns, 0)",
         SpanSort::Cost => "COALESCE(total_cost, 0)",
+        SpanSort::TimeToFirstToken => "COALESCE(ttft_ms, 0)",
     };
 
     if let Some(c) = &q.cursor {
@@ -1143,7 +979,7 @@ pub(super) fn list_spans_sync(conn: &Connection, q: &SpanQuery) -> Result<Paged<
         // Cost is compared as the float it is stored as, for the reason set out
         // over the trace listing: a rounded cursor either repeats a row or
         // skips one.
-        if q.sort == SpanSort::Cost {
+        if q.sort.is_decimal() {
             let (v, id) = decode_cursor_f64(c)?;
             w.binds.push(Box::new(v));
             w.binds.push(Box::new(id));
@@ -1294,6 +1130,12 @@ pub(super) fn list_feedback_sync(
     Ok(Paged { items: rows, next_cursor, total: None })
 }
 
+/// The JSON path of one label. Quoted, because a label key such as
+/// `gen_ai.model` holds a dot, and unquoted that names a key inside a key.
+fn label_path(key: &str) -> String {
+    format!("$.\"{}\"", key.replace('"', ""))
+}
+
 pub(super) fn list_metric_points_sync(
     conn: &Connection,
     q: &crate::MetricPointQuery,
@@ -1315,7 +1157,7 @@ pub(super) fn list_metric_points_sync(
     for (k, v) in &q.filter {
         // The label key is a bound JSON path, never interpolated.
         w.clauses.push("json_extract(labels, ?) = ?".to_owned());
-        w.binds.push(Box::new(format!("$.{k}")));
+        w.binds.push(Box::new(label_path(k)));
         w.binds.push(Box::new(v.clone()));
     }
     if let Some(c) = &q.cursor {
@@ -1458,7 +1300,6 @@ pub(super) fn summary_sync(
     project: &str,
     from: OffsetDateTime,
     to: OffsetDateTime,
-    group_by: Option<&str>,
 ) -> Result<AnalyticsSummary> {
     let (f, t) = (to_nanos(from), to_nanos(to));
     let where_sql = " WHERE project = ?1 AND start_time >= ?2 AND start_time < ?3";
@@ -1515,11 +1356,6 @@ pub(super) fn summary_sync(
         max: max_ns.map(|n| n as f64 / 1_000_000.0),
     };
 
-    let groups = match group_by {
-        Some(dim) => Some(grouped(conn, project, f, t, dim)?),
-        None => None,
-    };
-
     Ok(AnalyticsSummary {
         from,
         to,
@@ -1532,175 +1368,8 @@ pub(super) fn summary_sync(
         output_tokens: out_tok.max(0) as u64,
         total_cost: cost,
         currency: "USD".to_owned(),
-        groups,
+        groups: None,
     })
-}
-
-/// Map a caller-supplied dimension to a column.
-///
-/// An allowlist, not string interpolation: `group_by` comes straight off the
-/// query string, and anything that reaches SQL unchecked is an injection.
-fn group_column(dim: &str) -> Result<(&'static str, &'static str)> {
-    Ok(match dim {
-        "model" => ("s.model", "spans"),
-        "provider" => ("s.provider", "spans"),
-        "entity_name" => ("s.entity_name", "spans"),
-        "environment" => ("t.environment", "traces"),
-        "status" => ("t.status", "traces"),
-        "session_id" => ("t.session_id", "traces"),
-        "user_id" => ("t.user_id", "traces"),
-        "service_name" => ("t.service_name", "traces"),
-        "name" => ("t.name", "traces"),
-        other => {
-            return Err(Error::InvalidQuery(format!(
-                "cannot group by {other:?}; supported: model, provider, entity_name, \
-                 environment, status, session_id, user_id, service_name, name"
-            )))
-        }
-    })
-}
-
-fn grouped(
-    conn: &Connection,
-    project: &str,
-    from: i64,
-    to: i64,
-    dim: &str,
-) -> Result<Vec<GroupedStat>> {
-    let (col, table) = group_column(dim)?;
-    let sql = if table == "traces" {
-        format!(
-            "SELECT COALESCE({col}, '(none)'), COUNT(*),
-                    SUM(CASE WHEN t.status = 'error' THEN 1 ELSE 0 END),
-                    SUM(t.total_cost), SUM(t.input_tokens), SUM(t.output_tokens),
-                    AVG(t.duration_ns), MAX(t.duration_ns)
-             FROM traces t
-             WHERE t.project = ?1 AND t.start_time >= ?2 AND t.start_time < ?3
-             GROUP BY 1 ORDER BY 2 DESC LIMIT 100"
-        )
-    } else {
-        format!(
-            "SELECT COALESCE({col}, '(none)'), COUNT(*),
-                    SUM(CASE WHEN s.status = 'error' THEN 1 ELSE 0 END),
-                    SUM(COALESCE(s.total_cost, 0)),
-                    SUM(COALESCE(s.input_tokens, 0)), SUM(COALESCE(s.output_tokens, 0)),
-                    AVG(s.duration_ns), MAX(s.duration_ns)
-             FROM spans s
-             WHERE s.project = ?1 AND s.start_time >= ?2 AND s.start_time < ?3
-               AND {col} IS NOT NULL
-             GROUP BY 1 ORDER BY 2 DESC LIMIT 100"
-        )
-    };
-    let mut stmt = conn.prepare(&sql).map_err(be)?;
-    let rows = stmt
-        .query_map(rusqlite::params![project, from, to], |r| {
-            let mean: Option<f64> = r.get(6)?;
-            let max: Option<i64> = r.get(7)?;
-            Ok(GroupedStat {
-                key: r.get(0)?,
-                count: r.get::<_, i64>(1)?.max(0) as u64,
-                error_count: r.get::<_, Option<i64>>(2)?.unwrap_or(0).max(0) as u64,
-                total_cost: r.get::<_, Option<f64>>(3)?,
-                input_tokens: r.get::<_, Option<i64>>(4)?.map(|v| v.max(0) as u64),
-                output_tokens: r.get::<_, Option<i64>>(5)?.map(|v| v.max(0) as u64),
-                latency: Some(LatencyStats {
-                    p50: None,
-                    p90: None,
-                    p95: None,
-                    p99: None,
-                    mean: mean.map(|n| n / 1_000_000.0),
-                    max: max.map(|n| n as f64 / 1_000_000.0),
-                }),
-            })
-        })
-        .map_err(be)?
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(be)?;
-    Ok(rows)
-}
-
-pub(super) fn cost_sync(
-    conn: &Connection,
-    project: &str,
-    from: OffsetDateTime,
-    to: OffsetDateTime,
-    group_by: &str,
-    bucket_seconds: Option<u32>,
-) -> Result<CostBreakdown> {
-    let (f, t) = (to_nanos(from), to_nanos(to));
-    let mut groups = grouped(conn, project, f, t, group_by)?;
-    groups.sort_by(|a, b| {
-        b.total_cost
-            .unwrap_or(0.0)
-            .partial_cmp(&a.total_cost.unwrap_or(0.0))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let total: f64 = groups.iter().filter_map(|g| g.total_cost).sum();
-
-    let series = match bucket_seconds.filter(|b| *b > 0) {
-        Some(bucket) => {
-            // Branch on the table the dimension lives in, exactly as `grouped`
-            // does ten lines up.
-            //
-            // This did not branch. It interpolated the column from
-            // `group_column` into one query that always read `FROM spans s`,
-            // and six of the nine dimensions resolve to a `t.` column, so
-            // `/v1/api/analytics/cost` with a `bucket` answered HTTP 500 with
-            // "no such column: t.environment" for environment, status,
-            // session_id, user_id, service_name and name. The three span
-            // dimensions worked, which is why it read as a working endpoint.
-            //
-            // Branching also keeps the series and the totals counting the same
-            // thing. `grouped` counts runs for a trace dimension and steps for
-            // a span one, so a series built over spans for a trace dimension
-            // would have drawn bars that did not add up to the table beside
-            // them.
-            let (col, table) = group_column(group_by)?;
-            let width = i64::from(bucket) * 1_000_000_000;
-            let sql = if table == "traces" {
-                format!(
-                    "SELECT (t.start_time / {width}) * {width} AS bucket,
-                            COALESCE({col}, '(none)') AS k,
-                            SUM(COALESCE(t.total_cost, 0)),
-                            SUM(COALESCE(t.input_tokens, 0)),
-                            SUM(COALESCE(t.output_tokens, 0))
-                     FROM traces t
-                     WHERE t.project = ?1 AND t.start_time >= ?2 AND t.start_time < ?3
-                     GROUP BY bucket, k ORDER BY bucket ASC LIMIT 5000"
-                )
-            } else {
-                format!(
-                    "SELECT (s.start_time / {width}) * {width} AS bucket,
-                            COALESCE({col}, '(none)') AS k,
-                            SUM(COALESCE(s.total_cost, 0)),
-                            SUM(COALESCE(s.input_tokens, 0)),
-                            SUM(COALESCE(s.output_tokens, 0))
-                     FROM spans s
-                     WHERE s.project = ?1 AND s.start_time >= ?2 AND s.start_time < ?3
-                       AND {col} IS NOT NULL
-                     GROUP BY bucket, k ORDER BY bucket ASC LIMIT 5000"
-                )
-            };
-            let mut stmt = conn.prepare(&sql).map_err(be)?;
-            let rows = stmt
-                .query_map(rusqlite::params![project, f, t], |r| {
-                    Ok(CostBucket {
-                        timestamp: from_nanos(r.get(0)?),
-                        key: r.get(1)?,
-                        total_cost: r.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
-                        input_tokens: r.get::<_, Option<i64>>(3)?.map(|v| v.max(0) as u64),
-                        output_tokens: r.get::<_, Option<i64>>(4)?.map(|v| v.max(0) as u64),
-                    })
-                })
-                .map_err(be)?
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(be)?;
-            Some(rows)
-        }
-        None => None,
-    };
-
-    Ok(CostBreakdown { from, to, currency: "USD".to_owned(), total_cost: total, groups, series })
 }
 
 pub(super) fn query_metrics_sync(
@@ -1816,14 +1485,14 @@ pub(super) fn query_metrics_sync(
 
     let mut binds: Vec<Box<dyn ToSql>> = Vec::new();
     for k in &q.group_by {
-        binds.push(Box::new(format!("$.{k}")));
+        binds.push(Box::new(label_path(k)));
     }
     binds.push(Box::new(q.project.clone()));
     binds.push(Box::new(q.name.clone()));
     binds.push(Box::new(f));
     binds.push(Box::new(t));
     for (k, v) in &q.filter {
-        binds.push(Box::new(format!("$.{k}")));
+        binds.push(Box::new(label_path(k)));
         binds.push(Box::new(v.clone()));
     }
 

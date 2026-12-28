@@ -167,6 +167,154 @@
         }
       ]
     },
+    "SpanOutcome": {
+      "doc": "How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.",
+      "values": [
+        {
+          "name": "running",
+          "doc": "Not finished yet."
+        },
+        {
+          "name": "succeeded",
+          "doc": "Finished, and nothing said it failed."
+        },
+        {
+          "name": "failed",
+          "doc": "The status is `error`, or the step carries an `error`. For a run, at least one step failed."
+        },
+        {
+          "name": "cancelled",
+          "doc": "Abandoned deliberately, by a caller or a timeout."
+        },
+        {
+          "name": "blocked",
+          "doc": "A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."
+        }
+      ]
+    },
+    "QuerySource": {
+      "doc": "Which stored signal a query reads.",
+      "values": [
+        {
+          "name": "traces",
+          "doc": "Whole runs, one row each."
+        },
+        {
+          "name": "spans",
+          "doc": "Steps."
+        },
+        {
+          "name": "scores",
+          "doc": "Machine evaluations."
+        },
+        {
+          "name": "feedback",
+          "doc": "Human judgements."
+        },
+        {
+          "name": "metrics",
+          "doc": "Metric points, as they were recorded."
+        }
+      ]
+    },
+    "FilterOp": {
+      "doc": "What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.",
+      "values": [
+        {
+          "name": "eq",
+          "doc": "Equal. On a tag, the run carries it. On `text`, every word is found."
+        },
+        {
+          "name": "ne",
+          "doc": "Not equal, or no value."
+        },
+        {
+          "name": "in",
+          "doc": "One of a list, up to 100 values."
+        },
+        {
+          "name": "not_in",
+          "doc": "None of a list, or no value."
+        },
+        {
+          "name": "gt",
+          "doc": "Greater than, on a number or later on a time."
+        },
+        {
+          "name": "gte",
+          "doc": "At least."
+        },
+        {
+          "name": "lt",
+          "doc": "Less than, or earlier on a time."
+        },
+        {
+          "name": "lte",
+          "doc": "At most."
+        },
+        {
+          "name": "contains",
+          "doc": "The text holds the value anywhere, case included."
+        },
+        {
+          "name": "starts_with",
+          "doc": "The text starts with the value, case included."
+        },
+        {
+          "name": "exists",
+          "doc": "There is a value. With `false`, there is none."
+        }
+      ]
+    },
+    "AggregateFn": {
+      "doc": "How a measure turns the rows of a group into one number.",
+      "values": [
+        {
+          "name": "count",
+          "doc": "How many rows. Takes no field."
+        },
+        {
+          "name": "count_distinct",
+          "doc": "How many different values the field takes, such as `user_id` for how many users."
+        },
+        {
+          "name": "sum",
+          "doc": "The field added up. Nothing adds up to zero."
+        },
+        {
+          "name": "mean",
+          "doc": "Arithmetic mean."
+        },
+        {
+          "name": "min",
+          "doc": "Smallest."
+        },
+        {
+          "name": "max",
+          "doc": "Largest."
+        },
+        {
+          "name": "p50",
+          "doc": "Median, interpolated between the two values either side."
+        },
+        {
+          "name": "p90",
+          "doc": "Ninetieth percentile."
+        },
+        {
+          "name": "p95",
+          "doc": "Ninety-fifth percentile."
+        },
+        {
+          "name": "p99",
+          "doc": "Ninety-ninth percentile."
+        },
+        {
+          "name": "share",
+          "doc": "What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."
+        }
+      ]
+    },
     "SignalType": {
       "doc": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
       "values": [
@@ -1684,6 +1832,206 @@
         }
       ]
     },
+    "TraceSearch": {
+      "doc": "A list of runs, by a filter that combines conditions freely.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only the runs this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"some_span\": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."
+        },
+        {
+          "name": "from",
+          "type": "string?",
+          "doc": "Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."
+        },
+        {
+          "name": "to",
+          "type": "string?",
+          "doc": "Only what started before this, in the same forms."
+        },
+        {
+          "name": "preview",
+          "type": "bool?",
+          "doc": "Fill each run's input and output previews. Recorded in the audit log."
+        },
+        {
+          "name": "sort",
+          "type": "string?",
+          "doc": "`start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`."
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`desc`, which is the default, or `asc`."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 500. 50 when left out."
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "The `next_cursor` of the page before. Send the same filter and sort with it."
+        }
+      ]
+    },
+    "SpanSearch": {
+      "doc": "A list of steps, by a filter that combines conditions freely.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only the steps this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"in_trace\": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."
+        },
+        {
+          "name": "from",
+          "type": "string?",
+          "doc": "Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."
+        },
+        {
+          "name": "to",
+          "type": "string?",
+          "doc": "Only what started before this, in the same forms."
+        },
+        {
+          "name": "sort",
+          "type": "string?",
+          "doc": "`start_time`, which is the default, `duration`, `cost` or `time_to_first_token`."
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`desc`, which is the default, or `asc`."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 500. 50 when left out."
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "The `next_cursor` of the page before. Send the same filter and sort with it."
+        }
+      ]
+    },
+    "ThreadSummary": {
+      "doc": "One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "The project the runs are in."
+        },
+        {
+          "name": "thread_id",
+          "type": "string",
+          "doc": "The thread."
+        },
+        {
+          "name": "run_count",
+          "type": "u32",
+          "doc": "How many runs."
+        },
+        {
+          "name": "error_count",
+          "type": "u32",
+          "doc": "How many of them failed."
+        },
+        {
+          "name": "blocked_count",
+          "type": "u32",
+          "doc": "How many guardrails tripped in them."
+        },
+        {
+          "name": "started_at",
+          "type": "timestamp",
+          "doc": "When the first run started."
+        },
+        {
+          "name": "last_active_at",
+          "type": "timestamp",
+          "doc": "When the last one ended, or started if it is still going."
+        },
+        {
+          "name": "input_tokens",
+          "type": "u64",
+          "doc": "Input tokens across the runs."
+        },
+        {
+          "name": "output_tokens",
+          "type": "u64",
+          "doc": "Output tokens across them."
+        },
+        {
+          "name": "total_cost",
+          "type": "f64?",
+          "doc": "What they cost together, when any was priced."
+        },
+        {
+          "name": "user_count",
+          "type": "u32",
+          "doc": "How many different users."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "The user of the newest run, hashed as it is stored."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "The resource of the newest run."
+        },
+        {
+          "name": "last_trace_id",
+          "type": "string?",
+          "doc": "The newest run."
+        },
+        {
+          "name": "last_name",
+          "type": "string?",
+          "doc": "Its name."
+        },
+        {
+          "name": "last_outcome",
+          "type": "SpanOutcome?",
+          "doc": "How it ended."
+        },
+        {
+          "name": "last_input_preview",
+          "type": "string?",
+          "doc": "The start of its input as plain text. Filled when `preview` is asked for."
+        }
+      ]
+    },
+    "ThreadListResponse": {
+      "doc": "A page of threads.",
+      "fields": [
+        {
+          "name": "threads",
+          "type": "ThreadSummary[]",
+          "doc": "The threads on this page."
+        },
+        {
+          "name": "page",
+          "type": "Page",
+          "doc": "Where the next page is."
+        }
+      ]
+    },
     "TraceDetail": {
       "doc": "One trace and everything attached to it.",
       "fields": [
@@ -2158,6 +2506,151 @@
           "name": "series",
           "type": "CostBucket[]?",
           "doc": "A time series, when `bucket` was supplied."
+        }
+      ]
+    },
+    "Measure": {
+      "doc": "One number to report for each group and each bucket.",
+      "fields": [
+        {
+          "name": "agg",
+          "type": "AggregateFn",
+          "doc": "How the rows become a number."
+        },
+        {
+          "name": "field",
+          "type": "string?",
+          "doc": "The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`."
+        },
+        {
+          "name": "label",
+          "type": "string?",
+          "doc": "What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Count only the rows this matches, leaving the group and the window as they are. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+        }
+      ]
+    },
+    "AnalyticsQuery": {
+      "doc": "A question about a window of one signal.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+        },
+        {
+          "name": "source",
+          "type": "QuerySource",
+          "doc": "Which signal to read."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only the rows this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+        },
+        {
+          "name": "from",
+          "type": "string?",
+          "doc": "Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out."
+        },
+        {
+          "name": "to",
+          "type": "string?",
+          "doc": "End of the window, in the same forms. Now when left out."
+        },
+        {
+          "name": "measures",
+          "type": "Measure[]",
+          "doc": "What to report, 1 to 10 of them. The first one ranks the groups."
+        },
+        {
+          "name": "group_by",
+          "type": "string[]?",
+          "doc": "Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."
+        },
+        {
+          "name": "bucket",
+          "type": "string?",
+          "doc": "Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points."
+        },
+        {
+          "name": "compare_previous",
+          "type": "bool?",
+          "doc": "Also report the same numbers for the window of the same length just before this one."
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`desc` for the largest groups first, which is the default, or `asc`."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "How many groups to return, 1 to 200. 20 when left out."
+        }
+      ]
+    },
+    "AnalyticsRow": {
+      "doc": "The numbers of one group, or of one group in one bucket.",
+      "fields": [
+        {
+          "name": "timestamp",
+          "type": "timestamp?",
+          "doc": "When the bucket starts. On a point of a series only."
+        },
+        {
+          "name": "group",
+          "type": "json?",
+          "doc": "The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped."
+        },
+        {
+          "name": "values",
+          "type": "json",
+          "doc": "An object from each measure's label to its number, or to null when there was nothing to measure."
+        },
+        {
+          "name": "previous",
+          "type": "json?",
+          "doc": "The same object for the window before, when it was asked for."
+        }
+      ]
+    },
+    "AnalyticsResult": {
+      "doc": "The answer to an `AnalyticsQuery`.",
+      "fields": [
+        {
+          "name": "from",
+          "type": "timestamp",
+          "doc": "Start of the window that was read."
+        },
+        {
+          "name": "to",
+          "type": "timestamp",
+          "doc": "End of it."
+        },
+        {
+          "name": "bucket_seconds",
+          "type": "u32?",
+          "doc": "How wide each bucket of the series is."
+        },
+        {
+          "name": "groups",
+          "type": "AnalyticsRow[]",
+          "doc": "One row per group, ranked by the first measure. One row in all when nothing is grouped."
+        },
+        {
+          "name": "series",
+          "type": "AnalyticsRow[]?",
+          "doc": "Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out."
+        },
+        {
+          "name": "truncated",
+          "type": "bool",
+          "doc": "Whether there were more groups than `limit`."
         }
       ]
     },
@@ -6814,6 +7307,31 @@
           "doc": "How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them."
         },
         {
+          "name": "time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one."
+        },
+        {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it."
+        },
+        {
+          "name": "tool_version",
+          "type": "string?",
+          "doc": "The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`."
+        },
+        {
+          "name": "mcp_server",
+          "type": "string?",
+          "doc": "The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`."
+        },
+        {
           "name": "error",
           "type": "SpanError?",
           "doc": "Failure detail, when `status` is `error`."
@@ -6949,6 +7467,17 @@
           "name": "error_count",
           "type": "u32",
           "doc": "How many of them failed."
+        },
+        {
+          "name": "blocked_count",
+          "type": "u32",
+          "default": 0,
+          "doc": "How many guardrails tripped in the run."
+        },
+        {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete."
         },
         {
           "name": "usage",
@@ -8803,6 +9332,16 @@
           "doc": "Only traces with this outcome."
         },
         {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "Only runs that ended this way. `blocked` finds the runs a guardrail stopped."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Only runs in which a model call stopped for this reason, such as `length`."
+        },
+        {
           "name": "kind",
           "type": "SpanKind?",
           "doc": "Only traces whose root is this kind."
@@ -8831,6 +9370,41 @@
           "name": "user_id",
           "type": "string?",
           "doc": "Every trace for one end user. Stored ids are hashed, and this value is hashed the same way before matching, so pass the plain id you sent."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Only runs for this resource, the owner a memory thread belongs to."
+        },
+        {
+          "name": "run_id",
+          "type": "string?",
+          "doc": "Only runs recorded under this workflow run."
+        },
+        {
+          "name": "request_id",
+          "type": "string?",
+          "doc": "Only runs for this request."
+        },
+        {
+          "name": "service_name",
+          "type": "string?",
+          "doc": "Only runs from this service."
+        },
+        {
+          "name": "service_version",
+          "type": "string?",
+          "doc": "Only runs from this version of a service."
+        },
+        {
+          "name": "release",
+          "type": "string?",
+          "doc": "Only runs from this release."
+        },
+        {
+          "name": "metadata",
+          "type": "string?",
+          "doc": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the root step's metadata, as text, so `3` matches the number 3."
         },
         {
           "name": "environment",
@@ -8933,6 +9507,144 @@
       ],
       "response": {
         "type": "TraceListResponse"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "query_traces",
+      "tag": "Traces",
+      "method": "POST",
+      "path": "/v1/api/traces/query",
+      "summary": "Search runs with a combined filter",
+      "doc": "The run list, with and, or and not over every field of a run, over any metadata key, and over the steps in it. Sort and page it as the plain list. A filter has a cost limit, and one that is too much is refused with its cost.",
+      "request": {
+        "type": "TraceSearch"
+      },
+      "response": {
+        "type": "TraceListResponse"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "list_threads",
+      "tag": "Traces",
+      "method": "GET",
+      "path": "/v1/api/threads",
+      "summary": "List conversation threads",
+      "doc": "Every thread with its totals: runs, failures, tokens, cost, users and when it was last active. The filters choose which runs count, and a thread is listed when it has at least one.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read."
+        },
+        {
+          "name": "q",
+          "type": "string?",
+          "doc": "Only runs whose names, inputs or outputs hold every one of these words."
+        },
+        {
+          "name": "thread_id",
+          "type": "string?",
+          "doc": "Only this thread."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Only runs for this resource."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "Only runs for this end user, by the id you sent."
+        },
+        {
+          "name": "session_id",
+          "type": "string?",
+          "doc": "Only runs in this session."
+        },
+        {
+          "name": "name",
+          "type": "string?",
+          "doc": "Only runs with this name."
+        },
+        {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "Only runs that ended this way."
+        },
+        {
+          "name": "tags",
+          "type": "string?",
+          "doc": "Only runs carrying all of these tags, comma separated."
+        },
+        {
+          "name": "environment",
+          "type": "string?",
+          "doc": "Only runs in this environment."
+        },
+        {
+          "name": "service_name",
+          "type": "string?",
+          "doc": "Only runs from this service."
+        },
+        {
+          "name": "release",
+          "type": "string?",
+          "doc": "Only runs from this release."
+        },
+        {
+          "name": "metadata",
+          "type": "string?",
+          "doc": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the run's metadata."
+        },
+        {
+          "name": "from",
+          "type": "timestamp?",
+          "doc": "Only runs that started at or after this."
+        },
+        {
+          "name": "to",
+          "type": "timestamp?",
+          "doc": "Only runs that started before this."
+        },
+        {
+          "name": "min_runs",
+          "type": "u32?",
+          "doc": "Only threads with at least this many runs."
+        },
+        {
+          "name": "preview",
+          "type": "bool?",
+          "doc": "Fill the start of each thread's newest input. Recorded in the audit log.",
+          "default": false
+        },
+        {
+          "name": "sort",
+          "type": "string?",
+          "doc": "`last_active`, `started`, `runs`, `errors`, `cost` or `tokens`.",
+          "default": "last_active"
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`asc` or `desc`.",
+          "default": "desc"
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 200.",
+          "default": 50
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "Opaque cursor."
+        }
+      ],
+      "response": {
+        "type": "ThreadListResponse"
       },
       "auth": "read"
     },
@@ -9144,6 +9856,16 @@
           "doc": "Only this outcome."
         },
         {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "Only steps that ended this way. `blocked` finds the guardrails that tripped."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Only model calls that stopped for this reason, such as `length`."
+        },
+        {
           "name": "name",
           "type": "string?",
           "doc": "Exact span name."
@@ -9154,9 +9876,94 @@
           "doc": "Only spans against this model."
         },
         {
+          "name": "provider",
+          "type": "string?",
+          "doc": "Only spans against this provider."
+        },
+        {
+          "name": "entity_name",
+          "type": "string?",
+          "doc": "Only steps of this agent, tool or workflow."
+        },
+        {
+          "name": "tool_version",
+          "type": "string?",
+          "doc": "Only calls to this version of a tool."
+        },
+        {
+          "name": "mcp_server",
+          "type": "string?",
+          "doc": "Only calls to this MCP server."
+        },
+        {
+          "name": "tags",
+          "type": "string?",
+          "doc": "Only spans carrying all of these tags, comma separated. Tags are usually set on the root."
+        },
+        {
           "name": "trace_id",
           "type": "string?",
           "doc": "Restrict to one trace."
+        },
+        {
+          "name": "environment",
+          "type": "string?",
+          "doc": "Restrict to one environment."
+        },
+        {
+          "name": "service_name",
+          "type": "string?",
+          "doc": "Only spans from this service."
+        },
+        {
+          "name": "service_version",
+          "type": "string?",
+          "doc": "Only spans from this version of a service."
+        },
+        {
+          "name": "session_id",
+          "type": "string?",
+          "doc": "Restrict to one conversation."
+        },
+        {
+          "name": "thread_id",
+          "type": "string?",
+          "doc": "Restrict to one thread."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "Restrict to one end user."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Restrict to one resource."
+        },
+        {
+          "name": "run_id",
+          "type": "string?",
+          "doc": "Restrict to one workflow run."
+        },
+        {
+          "name": "request_id",
+          "type": "string?",
+          "doc": "Restrict to one request."
+        },
+        {
+          "name": "experiment_id",
+          "type": "string?",
+          "doc": "Restrict to one experiment."
+        },
+        {
+          "name": "release",
+          "type": "string?",
+          "doc": "Restrict to one release."
+        },
+        {
+          "name": "metadata",
+          "type": "string?",
+          "doc": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the step's metadata, as text, so `3` matches the number 3."
         },
         {
           "name": "prompt",
@@ -9184,9 +9991,24 @@
           "doc": "Only spans at least this slow."
         },
         {
+          "name": "max_duration_ms",
+          "type": "u64?",
+          "doc": "Only spans at most this slow."
+        },
+        {
+          "name": "min_time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Only model calls whose first token took at least this long. A call that recorded no first token does not match."
+        },
+        {
+          "name": "max_time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Only model calls whose first token took at most this long. A call that recorded no first token does not match."
+        },
+        {
           "name": "sort",
           "type": "string?",
-          "doc": "`start_time`, `duration` or `cost`.",
+          "doc": "`start_time`, `duration`, `cost` or `time_to_first_token`.",
           "default": "start_time"
         },
         {
@@ -9207,6 +10029,21 @@
           "doc": "Opaque cursor."
         }
       ],
+      "response": {
+        "type": "SpanListResponse"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "query_spans",
+      "tag": "Spans",
+      "method": "POST",
+      "path": "/v1/api/spans/query",
+      "summary": "Search steps with a combined filter",
+      "doc": "The step list, with and, or and not over every field of a step, over any metadata or attribute key, and over the run it belongs to. Recorded in the audit log as `list_spans`, because a step carries its input and output.",
+      "request": {
+        "type": "SpanSearch"
+      },
       "response": {
         "type": "SpanListResponse"
       },
@@ -9770,7 +10607,7 @@
         {
           "name": "group_by",
           "type": "string?",
-          "doc": "Split by `model`, `entity_name`, `environment`, `status` or `session_id`."
+          "doc": "Split by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups."
         }
       ],
       "response": {
@@ -9804,7 +10641,7 @@
         {
           "name": "group_by",
           "type": "string?",
-          "doc": "`model`, `provider`, `entity_name`, `environment`, `status`, `session_id`, `user_id`, `service_name` or `name`.",
+          "doc": "Split the cost by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups.",
           "default": "model"
         },
         {
@@ -9815,6 +10652,21 @@
       ],
       "response": {
         "type": "CostBreakdown"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "query_analytics",
+      "tag": "Analytics",
+      "method": "POST",
+      "path": "/v1/api/analytics/query",
+      "summary": "Aggregate any signal",
+      "doc": "Totals, breakdowns and series over runs, steps, scores, feedback or metric points, from one query: how a scorer trends, how many users a release reached, which tool version fails most. Groups can be compared with the window before. A query that would run for more than 20 seconds is stopped and answered with a 400. A query that groups by metadata, attributes or what people wrote as feedback returns recorded content, so it is written to the audit log.",
+      "request": {
+        "type": "AnalyticsQuery"
+      },
+      "response": {
+        "type": "AnalyticsResult"
       },
       "auth": "read"
     },

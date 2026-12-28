@@ -2,10 +2,10 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 53,
-    "types": 185,
+    "enums": 57,
+    "types": 193,
     "entities": 23,
-    "endpoints": 183,
+    "endpoints": 187,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -225,6 +225,20 @@
       "summary": "List traces"
     },
     {
+      "id": "query_traces",
+      "tag": "Traces",
+      "method": "POST",
+      "path": "/v1/api/traces/query",
+      "summary": "Search runs with a combined filter"
+    },
+    {
+      "id": "list_threads",
+      "tag": "Traces",
+      "method": "GET",
+      "path": "/v1/api/threads",
+      "summary": "List conversation threads"
+    },
+    {
       "id": "get_trace",
       "tag": "Traces",
       "method": "GET",
@@ -272,6 +286,13 @@
       "method": "GET",
       "path": "/v1/api/spans",
       "summary": "Search spans across traces"
+    },
+    {
+      "id": "query_spans",
+      "tag": "Spans",
+      "method": "POST",
+      "path": "/v1/api/spans/query",
+      "summary": "Search steps with a combined filter"
     },
     {
       "id": "list_logs",
@@ -363,6 +384,13 @@
       "method": "GET",
       "path": "/v1/api/analytics/cost",
       "summary": "Cost broken down"
+    },
+    {
+      "id": "query_analytics",
+      "tag": "Analytics",
+      "method": "POST",
+      "path": "/v1/api/analytics/query",
+      "summary": "Aggregate any signal"
     },
     {
       "id": "list_scorers",

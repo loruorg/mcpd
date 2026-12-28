@@ -18,7 +18,7 @@ use mcpd_core::{
 };
 use mcpd_server::derive::{
     derive, duration_metric_name, status_label, token_samples, DerivedMetrics, DURATION_METRICS,
-    TOKEN_METRICS,
+    TIME_TO_FIRST_TOKEN, TOKEN_METRICS,
 };
 use mcpd_server::{router, AppState, ServerConfig};
 use mcpd_store::sqlite::SqliteStore;
@@ -64,6 +64,11 @@ fn span_of(kind: SpanKind, ms: i64) -> Span {
         usage: None,
         cost: None,
         model_parameters: None,
+        time_to_first_token_ms: None,
+        finish_reason: None,
+        outcome: None,
+        tool_version: None,
+        mcp_server: None,
         error: None,
         links: None,
         tags: None,
@@ -101,6 +106,44 @@ fn value_of(span: &Span, name: &str) -> Option<f64> {
         .into_iter()
         .find(|p| p.name == name)
         .map(|p| p.value)
+}
+
+// ------------------------------------------------- the first token ---
+
+/// A streamed generation whose attributes hold `attributes`.
+fn streamed(attributes: serde_json::Value) -> Span {
+    let mut s = span_of(SpanKind::ModelGeneration, 1_200);
+    s.attributes = Some(attributes);
+    s.normalise();
+    s
+}
+
+#[test]
+fn a_streamed_call_times_its_first_token_whichever_name_it_came_under() {
+    let ours = streamed(json!({ "mcpd.time_to_first_token_ms": 312.5 }));
+    let otel = streamed(json!({ "gen_ai.response.time_to_first_chunk": 0.3125 }));
+    for s in [&ours, &otel] {
+        assert_eq!(value_of(s, TIME_TO_FIRST_TOKEN), Some(312.5));
+    }
+    let point = derive(&[ours], DerivedMetrics::default(), t0())
+        .into_iter()
+        .find(|p| p.name == TIME_TO_FIRST_TOKEN)
+        .expect("a point");
+    assert_eq!(point.unit.as_deref(), Some("ms"));
+    assert_eq!(point.labels, Some(json!({ "model": "gpt-4o", "provider": "openai" })));
+    assert!(point.trace_id.is_some(), "the exemplar opens the call behind a spike");
+}
+
+#[test]
+fn a_call_that_did_not_stream_has_no_first_token() {
+    assert_eq!(value_of(&span_of(SpanKind::ModelGeneration, 900), TIME_TO_FIRST_TOKEN), None);
+    // Only the generation. A step or an inference inside it repeats the reading.
+    let mut inner = streamed(json!({ "mcpd.time_to_first_token_ms": 10 }));
+    inner.kind = SpanKind::ModelInference;
+    assert_eq!(value_of(&inner, TIME_TO_FIRST_TOKEN), None);
+    let off = DerivedMetrics { durations: false, tokens: true };
+    let s = streamed(json!({ "mcpd.time_to_first_token_ms": 10 }));
+    assert!(derive(&[s], off, t0()).iter().all(|p| p.name != TIME_TO_FIRST_TOKEN));
 }
 
 // ------------------------------------------------- P063: the durations ---

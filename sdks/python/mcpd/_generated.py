@@ -107,6 +107,86 @@ class SpanStatus(str, Enum):
     CANCELLED = "cancelled"
     """Abandoned deliberately, by a caller or a timeout."""
 
+class SpanOutcome(str, Enum):
+    """How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it."""
+
+    RUNNING = "running"
+    """Not finished yet."""
+    SUCCEEDED = "succeeded"
+    """Finished, and nothing said it failed."""
+    FAILED = "failed"
+    """The status is `error`, or the step carries an `error`. For a run, at least one step failed."""
+    CANCELLED = "cancelled"
+    """Abandoned deliberately, by a caller or a timeout."""
+    BLOCKED = "blocked"
+    """A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."""
+
+class QuerySource(str, Enum):
+    """Which stored signal a query reads."""
+
+    TRACES = "traces"
+    """Whole runs, one row each."""
+    SPANS = "spans"
+    """Steps."""
+    SCORES = "scores"
+    """Machine evaluations."""
+    FEEDBACK = "feedback"
+    """Human judgements."""
+    METRICS = "metrics"
+    """Metric points, as they were recorded."""
+
+class FilterOp(str, Enum):
+    """What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none."""
+
+    EQ = "eq"
+    """Equal. On a tag, the run carries it. On `text`, every word is found."""
+    NE = "ne"
+    """Not equal, or no value."""
+    IN = "in"
+    """One of a list, up to 100 values."""
+    NOT_IN = "not_in"
+    """None of a list, or no value."""
+    GT = "gt"
+    """Greater than, on a number or later on a time."""
+    GTE = "gte"
+    """At least."""
+    LT = "lt"
+    """Less than, or earlier on a time."""
+    LTE = "lte"
+    """At most."""
+    CONTAINS = "contains"
+    """The text holds the value anywhere, case included."""
+    STARTS_WITH = "starts_with"
+    """The text starts with the value, case included."""
+    EXISTS = "exists"
+    """There is a value. With `false`, there is none."""
+
+class AggregateFn(str, Enum):
+    """How a measure turns the rows of a group into one number."""
+
+    COUNT = "count"
+    """How many rows. Takes no field."""
+    COUNT_DISTINCT = "count_distinct"
+    """How many different values the field takes, such as `user_id` for how many users."""
+    SUM = "sum"
+    """The field added up. Nothing adds up to zero."""
+    MEAN = "mean"
+    """Arithmetic mean."""
+    MIN = "min"
+    """Smallest."""
+    MAX = "max"
+    """Largest."""
+    P50 = "p50"
+    """Median, interpolated between the two values either side."""
+    P90 = "p90"
+    """Ninetieth percentile."""
+    P95 = "p95"
+    """Ninety-fifth percentile."""
+    P99 = "p99"
+    """Ninety-ninth percentile."""
+    SHARE = "share"
+    """What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."""
+
 class SignalType(str, Enum):
     """The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline."""
 
@@ -953,6 +1033,102 @@ class TraceListResponse:
     """The matching traces, in the requested order."""
 
 @dataclass(**_SLOTS)
+class TraceSearch:
+    """A list of runs, by a filter that combines conditions freely.
+    """
+
+    project: str | None = None
+    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    filter: Any | None = None
+    """Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."""
+    from_: str | None = None
+    """Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."""
+    to: str | None = None
+    """Only what started before this, in the same forms."""
+    preview: bool | None = None
+    """Fill each run's input and output previews. Recorded in the audit log."""
+    sort: str | None = None
+    """`start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`."""
+    order: str | None = None
+    """`desc`, which is the default, or `asc`."""
+    limit: int | None = None
+    """Page size, 1 to 500. 50 when left out."""
+    cursor: str | None = None
+    """The `next_cursor` of the page before. Send the same filter and sort with it."""
+
+@dataclass(**_SLOTS)
+class SpanSearch:
+    """A list of steps, by a filter that combines conditions freely.
+    """
+
+    project: str | None = None
+    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    filter: Any | None = None
+    """Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."""
+    from_: str | None = None
+    """Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."""
+    to: str | None = None
+    """Only what started before this, in the same forms."""
+    sort: str | None = None
+    """`start_time`, which is the default, `duration`, `cost` or `time_to_first_token`."""
+    order: str | None = None
+    """`desc`, which is the default, or `asc`."""
+    limit: int | None = None
+    """Page size, 1 to 500. 50 when left out."""
+    cursor: str | None = None
+    """The `next_cursor` of the page before. Send the same filter and sort with it."""
+
+@dataclass(**_SLOTS)
+class ThreadSummary:
+    """One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.
+    """
+
+    project: str
+    """The project the runs are in."""
+    thread_id: str
+    """The thread."""
+    run_count: int
+    """How many runs."""
+    error_count: int
+    """How many of them failed."""
+    blocked_count: int
+    """How many guardrails tripped in them."""
+    started_at: datetime
+    """When the first run started."""
+    last_active_at: datetime
+    """When the last one ended, or started if it is still going."""
+    input_tokens: int
+    """Input tokens across the runs."""
+    output_tokens: int
+    """Output tokens across them."""
+    user_count: int
+    """How many different users."""
+    total_cost: float | None = None
+    """What they cost together, when any was priced."""
+    user_id: str | None = None
+    """The user of the newest run, hashed as it is stored."""
+    resource_id: str | None = None
+    """The resource of the newest run."""
+    last_trace_id: str | None = None
+    """The newest run."""
+    last_name: str | None = None
+    """Its name."""
+    last_outcome: SpanOutcome | None = None
+    """How it ended."""
+    last_input_preview: str | None = None
+    """The start of its input as plain text. Filled when `preview` is asked for."""
+
+@dataclass(**_SLOTS)
+class ThreadListResponse:
+    """A page of threads.
+    """
+
+    page: Page
+    """Where the next page is."""
+    threads: list[ThreadSummary] = field(default_factory=list)
+    """The threads on this page."""
+
+@dataclass(**_SLOTS)
 class TraceDetail:
     """One trace and everything attached to it.
     """
@@ -1207,6 +1383,80 @@ class CostBreakdown:
     """Currency of every figure in this response."""
     series: list[CostBucket] | None = None
     """A time series, when `bucket` was supplied."""
+
+@dataclass(**_SLOTS)
+class Measure:
+    """One number to report for each group and each bucket.
+    """
+
+    agg: AggregateFn
+    """How the rows become a number."""
+    field: str | None = None
+    """The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`."""
+    label: str | None = None
+    """What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`."""
+    filter: Any | None = None
+    """Count only the rows this matches, leaving the group and the window as they are. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches."""
+
+@dataclass(**_SLOTS)
+class AnalyticsQuery:
+    """A question about a window of one signal.
+    """
+
+    source: QuerySource
+    """Which signal to read."""
+    measures: list[Measure] = field(default_factory=list)
+    """What to report, 1 to 10 of them. The first one ranks the groups."""
+    project: str | None = None
+    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    filter: Any | None = None
+    """Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches."""
+    from_: str | None = None
+    """Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out."""
+    to: str | None = None
+    """End of the window, in the same forms. Now when left out."""
+    group_by: list[str] | None = None
+    """Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."""
+    bucket: str | None = None
+    """Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points."""
+    compare_previous: bool | None = None
+    """Also report the same numbers for the window of the same length just before this one."""
+    order: str | None = None
+    """`desc` for the largest groups first, which is the default, or `asc`."""
+    limit: int | None = None
+    """How many groups to return, 1 to 200. 20 when left out."""
+
+@dataclass(**_SLOTS)
+class AnalyticsRow:
+    """The numbers of one group, or of one group in one bucket.
+    """
+
+    values: Any
+    """An object from each measure's label to its number, or to null when there was nothing to measure."""
+    timestamp: datetime | None = None
+    """When the bucket starts. On a point of a series only."""
+    group: Any | None = None
+    """The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped."""
+    previous: Any | None = None
+    """The same object for the window before, when it was asked for."""
+
+@dataclass(**_SLOTS)
+class AnalyticsResult:
+    """The answer to an `AnalyticsQuery`.
+    """
+
+    from_: datetime
+    """Start of the window that was read."""
+    to: datetime
+    """End of it."""
+    truncated: bool
+    """Whether there were more groups than `limit`."""
+    groups: list[AnalyticsRow] = field(default_factory=list)
+    """One row per group, ranked by the first measure. One row in all when nothing is grouped."""
+    bucket_seconds: int | None = None
+    """How wide each bucket of the series is."""
+    series: list[AnalyticsRow] | None = None
+    """Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out."""
 
 @dataclass(**_SLOTS)
 class DeleteResult:
@@ -3699,6 +3949,16 @@ class Span:
     """Computed cost, on spans that consumed tokens."""
     model_parameters: ModelParameters | None = None
     """How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them."""
+    time_to_first_token_ms: float | None = None
+    """Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds."""
+    finish_reason: str | None = None
+    """Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one."""
+    outcome: SpanOutcome | None = None
+    """How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it."""
+    tool_version: str | None = None
+    """The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`."""
+    mcp_server: str | None = None
+    """The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`."""
     error: SpanError | None = None
     """Failure detail, when `status` is `error`."""
     links: list[SpanLink] | None = None
@@ -3745,12 +4005,16 @@ class Trace:
     """True once the root span has ended and no span is still open."""
     received_at: datetime
     """When the first span of this trace arrived."""
+    blocked_count: int = 0
+    """How many guardrails tripped in the run."""
     root_span_id: str | None = None
     """The root span, when one has arrived."""
     end_time: datetime | None = None
     """Latest end across the trace. Absent while anything is still running."""
     duration_ns: int | None = None
     """Wall-clock span of the whole trace."""
+    outcome: SpanOutcome | None = None
+    """How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete."""
     usage: TokenUsage | None = None
     """Token usage summed across every model span in the trace."""
     cost: Cost | None = None

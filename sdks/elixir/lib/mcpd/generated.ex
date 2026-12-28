@@ -226,6 +226,236 @@ defmodule Mcpd.SpanStatus do
   def from_wire(_), do: :error
 end
 
+defmodule Mcpd.SpanOutcome do
+  @moduledoc """
+  How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.
+  """
+
+  @type t :: :running | :succeeded | :failed | :cancelled | :blocked
+
+  @values [
+    :running,
+    :succeeded,
+    :failed,
+    :cancelled,
+    :blocked,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:running), do: "running"
+  def to_wire(:succeeded), do: "succeeded"
+  def to_wire(:failed), do: "failed"
+  def to_wire(:cancelled), do: "cancelled"
+  def to_wire(:blocked), do: "blocked"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("running"), do: {:ok, :running}
+  def from_wire("succeeded"), do: {:ok, :succeeded}
+  def from_wire("failed"), do: {:ok, :failed}
+  def from_wire("cancelled"), do: {:ok, :cancelled}
+  def from_wire("blocked"), do: {:ok, :blocked}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.QuerySource do
+  @moduledoc """
+  Which stored signal a query reads.
+  """
+
+  @type t :: :traces | :spans | :scores | :feedback | :metrics
+
+  @values [
+    :traces,
+    :spans,
+    :scores,
+    :feedback,
+    :metrics,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:traces), do: "traces"
+  def to_wire(:spans), do: "spans"
+  def to_wire(:scores), do: "scores"
+  def to_wire(:feedback), do: "feedback"
+  def to_wire(:metrics), do: "metrics"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("traces"), do: {:ok, :traces}
+  def from_wire("spans"), do: {:ok, :spans}
+  def from_wire("scores"), do: {:ok, :scores}
+  def from_wire("feedback"), do: {:ok, :feedback}
+  def from_wire("metrics"), do: {:ok, :metrics}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.FilterOp do
+  @moduledoc """
+  What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+  """
+
+  @type t ::
+          :eq |
+          :ne |
+          :in |
+          :not_in |
+          :gt |
+          :gte |
+          :lt |
+          :lte |
+          :contains |
+          :starts_with |
+          :exists
+
+  @values [
+    :eq,
+    :ne,
+    :in,
+    :not_in,
+    :gt,
+    :gte,
+    :lt,
+    :lte,
+    :contains,
+    :starts_with,
+    :exists,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:eq), do: "eq"
+  def to_wire(:ne), do: "ne"
+  def to_wire(:in), do: "in"
+  def to_wire(:not_in), do: "not_in"
+  def to_wire(:gt), do: "gt"
+  def to_wire(:gte), do: "gte"
+  def to_wire(:lt), do: "lt"
+  def to_wire(:lte), do: "lte"
+  def to_wire(:contains), do: "contains"
+  def to_wire(:starts_with), do: "starts_with"
+  def to_wire(:exists), do: "exists"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("eq"), do: {:ok, :eq}
+  def from_wire("ne"), do: {:ok, :ne}
+  def from_wire("in"), do: {:ok, :in}
+  def from_wire("not_in"), do: {:ok, :not_in}
+  def from_wire("gt"), do: {:ok, :gt}
+  def from_wire("gte"), do: {:ok, :gte}
+  def from_wire("lt"), do: {:ok, :lt}
+  def from_wire("lte"), do: {:ok, :lte}
+  def from_wire("contains"), do: {:ok, :contains}
+  def from_wire("starts_with"), do: {:ok, :starts_with}
+  def from_wire("exists"), do: {:ok, :exists}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.AggregateFn do
+  @moduledoc """
+  How a measure turns the rows of a group into one number.
+  """
+
+  @type t ::
+          :count |
+          :count_distinct |
+          :sum |
+          :mean |
+          :min |
+          :max |
+          :p50 |
+          :p90 |
+          :p95 |
+          :p99 |
+          :share
+
+  @values [
+    :count,
+    :count_distinct,
+    :sum,
+    :mean,
+    :min,
+    :max,
+    :p50,
+    :p90,
+    :p95,
+    :p99,
+    :share,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:count), do: "count"
+  def to_wire(:count_distinct), do: "count_distinct"
+  def to_wire(:sum), do: "sum"
+  def to_wire(:mean), do: "mean"
+  def to_wire(:min), do: "min"
+  def to_wire(:max), do: "max"
+  def to_wire(:p50), do: "p50"
+  def to_wire(:p90), do: "p90"
+  def to_wire(:p95), do: "p95"
+  def to_wire(:p99), do: "p99"
+  def to_wire(:share), do: "share"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("count"), do: {:ok, :count}
+  def from_wire("count_distinct"), do: {:ok, :count_distinct}
+  def from_wire("sum"), do: {:ok, :sum}
+  def from_wire("mean"), do: {:ok, :mean}
+  def from_wire("min"), do: {:ok, :min}
+  def from_wire("max"), do: {:ok, :max}
+  def from_wire("p50"), do: {:ok, :p50}
+  def from_wire("p90"), do: {:ok, :p90}
+  def from_wire("p95"), do: {:ok, :p95}
+  def from_wire("p99"), do: {:ok, :p99}
+  def from_wire("share"), do: {:ok, :share}
+  def from_wire(_), do: :error
+end
+
 defmodule Mcpd.SignalType do
   @moduledoc """
   The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -2643,6 +2873,128 @@ defmodule Mcpd.TraceListResponse do
   ]
 end
 
+defmodule Mcpd.TraceSearch do
+  @moduledoc """
+  A list of runs, by a filter that combines conditions freely.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t() | nil,
+          filter: term() | nil,
+          from: String.t() | nil,
+          to: String.t() | nil,
+          preview: boolean() | nil,
+          sort: String.t() | nil,
+          order: String.t() | nil,
+          limit: non_neg_integer() | nil,
+          cursor: String.t() | nil
+        }
+
+  defstruct [
+    project: nil,
+    filter: nil,
+    from: nil,
+    to: nil,
+    preview: nil,
+    sort: nil,
+    order: nil,
+    limit: nil,
+    cursor: nil,
+  ]
+end
+
+defmodule Mcpd.SpanSearch do
+  @moduledoc """
+  A list of steps, by a filter that combines conditions freely.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t() | nil,
+          filter: term() | nil,
+          from: String.t() | nil,
+          to: String.t() | nil,
+          sort: String.t() | nil,
+          order: String.t() | nil,
+          limit: non_neg_integer() | nil,
+          cursor: String.t() | nil
+        }
+
+  defstruct [
+    project: nil,
+    filter: nil,
+    from: nil,
+    to: nil,
+    sort: nil,
+    order: nil,
+    limit: nil,
+    cursor: nil,
+  ]
+end
+
+defmodule Mcpd.ThreadSummary do
+  @moduledoc """
+  One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t(),
+          thread_id: String.t(),
+          run_count: non_neg_integer(),
+          error_count: non_neg_integer(),
+          blocked_count: non_neg_integer(),
+          started_at: DateTime.t(),
+          last_active_at: DateTime.t(),
+          input_tokens: non_neg_integer(),
+          output_tokens: non_neg_integer(),
+          user_count: non_neg_integer(),
+          total_cost: float() | nil,
+          user_id: String.t() | nil,
+          resource_id: String.t() | nil,
+          last_trace_id: String.t() | nil,
+          last_name: String.t() | nil,
+          last_outcome: Mcpd.SpanOutcome.t() | nil,
+          last_input_preview: String.t() | nil
+        }
+
+  @enforce_keys [:project, :thread_id, :run_count, :error_count, :blocked_count, :started_at, :last_active_at, :input_tokens, :output_tokens, :user_count]
+  defstruct [
+    project: nil,
+    thread_id: nil,
+    run_count: nil,
+    error_count: nil,
+    blocked_count: nil,
+    started_at: nil,
+    last_active_at: nil,
+    input_tokens: nil,
+    output_tokens: nil,
+    user_count: nil,
+    total_cost: nil,
+    user_id: nil,
+    resource_id: nil,
+    last_trace_id: nil,
+    last_name: nil,
+    last_outcome: nil,
+    last_input_preview: nil,
+  ]
+end
+
+defmodule Mcpd.ThreadListResponse do
+  @moduledoc """
+  A page of threads.
+  """
+
+  @type t :: %__MODULE__{
+          threads: [Mcpd.ThreadSummary.t()],
+          page: Mcpd.Page.t()
+        }
+
+  @enforce_keys [:threads, :page]
+  defstruct [
+    threads: [],
+    page: nil,
+  ]
+end
+
 defmodule Mcpd.TraceDetail do
   @moduledoc """
   One trace and everything attached to it.
@@ -3006,6 +3358,108 @@ defmodule Mcpd.CostBreakdown do
     total_cost: nil,
     groups: [],
     currency: "USD",
+    series: nil,
+  ]
+end
+
+defmodule Mcpd.Measure do
+  @moduledoc """
+  One number to report for each group and each bucket.
+  """
+
+  @type t :: %__MODULE__{
+          agg: Mcpd.AggregateFn.t(),
+          field: String.t() | nil,
+          label: String.t() | nil,
+          filter: term() | nil
+        }
+
+  @enforce_keys [:agg]
+  defstruct [
+    agg: nil,
+    field: nil,
+    label: nil,
+    filter: nil,
+  ]
+end
+
+defmodule Mcpd.AnalyticsQuery do
+  @moduledoc """
+  A question about a window of one signal.
+  """
+
+  @type t :: %__MODULE__{
+          source: Mcpd.QuerySource.t(),
+          measures: [Mcpd.Measure.t()],
+          project: String.t() | nil,
+          filter: term() | nil,
+          from: String.t() | nil,
+          to: String.t() | nil,
+          group_by: [String.t()] | nil,
+          bucket: String.t() | nil,
+          compare_previous: boolean() | nil,
+          order: String.t() | nil,
+          limit: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:source, :measures]
+  defstruct [
+    source: nil,
+    measures: [],
+    project: nil,
+    filter: nil,
+    from: nil,
+    to: nil,
+    group_by: nil,
+    bucket: nil,
+    compare_previous: nil,
+    order: nil,
+    limit: nil,
+  ]
+end
+
+defmodule Mcpd.AnalyticsRow do
+  @moduledoc """
+  The numbers of one group, or of one group in one bucket.
+  """
+
+  @type t :: %__MODULE__{
+          values: term(),
+          timestamp: DateTime.t() | nil,
+          group: term() | nil,
+          previous: term() | nil
+        }
+
+  @enforce_keys [:values]
+  defstruct [
+    values: nil,
+    timestamp: nil,
+    group: nil,
+    previous: nil,
+  ]
+end
+
+defmodule Mcpd.AnalyticsResult do
+  @moduledoc """
+  The answer to an `AnalyticsQuery`.
+  """
+
+  @type t :: %__MODULE__{
+          from: DateTime.t(),
+          to: DateTime.t(),
+          groups: [Mcpd.AnalyticsRow.t()],
+          truncated: boolean(),
+          bucket_seconds: non_neg_integer() | nil,
+          series: [Mcpd.AnalyticsRow.t()] | nil
+        }
+
+  @enforce_keys [:from, :to, :groups, :truncated]
+  defstruct [
+    from: nil,
+    to: nil,
+    groups: [],
+    truncated: nil,
+    bucket_seconds: nil,
     series: nil,
   ]
 end
@@ -6557,6 +7011,11 @@ defmodule Mcpd.Span do
           usage: Mcpd.TokenUsage.t() | nil,
           cost: Mcpd.Cost.t() | nil,
           model_parameters: Mcpd.ModelParameters.t() | nil,
+          time_to_first_token_ms: float() | nil,
+          finish_reason: String.t() | nil,
+          outcome: Mcpd.SpanOutcome.t() | nil,
+          tool_version: String.t() | nil,
+          mcp_server: String.t() | nil,
           error: Mcpd.SpanError.t() | nil,
           links: [Mcpd.SpanLink.t()] | nil,
           tags: [String.t()] | nil,
@@ -6591,6 +7050,11 @@ defmodule Mcpd.Span do
     usage: nil,
     cost: nil,
     model_parameters: nil,
+    time_to_first_token_ms: nil,
+    finish_reason: nil,
+    outcome: nil,
+    tool_version: nil,
+    mcp_server: nil,
     error: nil,
     links: nil,
     tags: nil,
@@ -6628,9 +7092,11 @@ defmodule Mcpd.Trace do
           correlation: Mcpd.Correlation.t(),
           is_complete: boolean(),
           received_at: DateTime.t(),
+          blocked_count: non_neg_integer(),
           root_span_id: String.t() | nil,
           end_time: DateTime.t() | nil,
           duration_ns: non_neg_integer() | nil,
+          outcome: Mcpd.SpanOutcome.t() | nil,
           usage: Mcpd.TokenUsage.t() | nil,
           cost: Mcpd.Cost.t() | nil,
           input_preview: String.t() | nil,
@@ -6654,9 +7120,11 @@ defmodule Mcpd.Trace do
     correlation: nil,
     is_complete: nil,
     received_at: nil,
+    blocked_count: 0,
     root_span_id: nil,
     end_time: nil,
     duration_ns: nil,
+    outcome: nil,
     usage: nil,
     cost: nil,
     input_preview: nil,

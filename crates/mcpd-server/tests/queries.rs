@@ -1837,3 +1837,60 @@ async fn the_trace_list_sorts_by_score_when_asked_to() {
     let res = send(&app, get("/v1/api/traces?sort=score")).await;
     assert_eq!(res.status, StatusCode::OK, "sort=score was refused: {}", res.text());
 }
+
+/// The first token's delay arrives as an attribute under two names and in two
+/// units, and is one column to filter and sort on.
+#[tokio::test]
+async fn spans_filter_and_sort_on_the_time_to_first_token() {
+    let app = app_with(ServerConfig::default()).await;
+    let call = |id: &str, attributes: Value| {
+        json!({
+            "trace_id": "aa000000000000000000000000000001", "span_id": id,
+            "name": "chat", "kind": "model_generation", "status": "ok",
+            "start_time": format!("{DAY}T00:00:00Z"), "end_time": format!("{DAY}T00:00:02Z"),
+            "is_root": true, "is_event": false, "attributes": attributes,
+            "correlation": { "project": "default" }, "received_at": format!("{DAY}T00:00:02Z")
+        })
+    };
+    let batch = json!({ "spans": [
+        call("aa00000000000001", json!({ "mcpd.time_to_first_token_ms": 80 })),
+        call("aa00000000000002", json!({ "gen_ai.response.time_to_first_chunk": 1.5 })),
+        call("aa00000000000003", json!({})),
+    ]});
+    assert_eq!(send(&app, post("/v1/ingest", batch.to_string())).await.status, StatusCode::OK);
+
+    let slowest = spans_matching(&app, "sort=time_to_first_token").await;
+    same(&slowest, &["aa00000000000002", "aa00000000000001", "aa00000000000003"], "slowest first");
+    let slow = spans_matching(&app, "min_time_to_first_token_ms=1000").await;
+    same(&slow, &["aa00000000000002"], "at least a second");
+    let fast = spans_matching(&app, "max_time_to_first_token_ms=100").await;
+    same(&fast, &["aa00000000000001"], "a call that timed nothing is not a fast one");
+
+    // The cursor of a decimal sort is a decimal, and the walk carries on from it.
+    let first =
+        send(&app, get("/v1/api/spans?project=default&sort=time_to_first_token&limit=1")).await;
+    let cursor = first.json()["page"]["next_cursor"].as_str().expect("a second page").to_owned();
+    let next =
+        spans_matching(&app, &format!("sort=time_to_first_token&limit=1&cursor={cursor}")).await;
+    same(&next, &["aa00000000000001"], "the page after the slowest");
+
+    let refused =
+        send(&app, get("/v1/api/spans?project=default&min_time_to_first_token_ms=NaN")).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+
+    // The derived metric is there to chart, from both names, with no metric sent.
+    let series = send(
+        &app,
+        get(&format!(
+            "/v1/api/metrics?project=default&name=mcpd.model.time_to_first_token&agg=max\
+             &from={DAY}T00:00:00Z&to={DAY}T01:00:00Z"
+        )),
+    )
+    .await;
+    assert_eq!(
+        series.json()["series"][0]["points"][0]["value"],
+        json!(1500.0),
+        "{}",
+        series.json()
+    );
+}

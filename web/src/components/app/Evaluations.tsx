@@ -1,17 +1,18 @@
 /**
  * The evaluations screen.
  *
- * What this daemon can score with, what it has scored, and a way to score the
- * newest runs now. The catalogue comes from `GET /v1/api/scorers`, so a scorer
+ * How scores and feedback move over a window, what this daemon can score with,
+ * and a way to score the newest runs now. The catalogue comes from `GET /v1/api/scorers`, so a scorer
  * appears here the moment the daemon offers it, and a judged one is marked
  * unavailable until a judge is configured rather than hidden.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { EvaluationRule, Score, ScoreRunResult, ScorerDefinition, ScorerInfo } from '@/generated/types'
 import { evalSetup, LiveRules, ScorerDefinitions } from './EvalSetup'
 import { Disconnected } from './Explorer'
-import { useConnection } from './shell'
+import { FeedbackTrends, ScoreTrends } from './EvalTrends'
+import { COST_WINDOWS, useConnection } from './shell'
 import { Empty, Failure, fixed, message, more, Section, Toolbar, when } from './screen-kit'
 import type { ScreenProps } from './screen-kit'
 
@@ -24,6 +25,8 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
   const [scorerFilter, setScorerFilter] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
+  const [windowId, setWindowId] = useState('7d')
+  const win = COST_WINDOWS.find((w) => w.id === windowId) ?? COST_WINDOWS[1]
 
   useEffect(() => {
     if (conn.state !== 'connected') return
@@ -48,24 +51,11 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
     return () => ac.abort()
   }, [conn.state, endpoint, project, scorerFilter, nonce])
 
-  /* The mean per scorer over what was read, for a first look before opening
-     the list. The count goes beside it: a mean of three is not a finding. */
-  const summary = useMemo(() => {
-    const by = new Map<string, { sum: number; n: number }>()
-    for (const s of scores ?? []) {
-      const e = by.get(s.scorer_id) ?? { sum: 0, n: 0 }
-      e.sum += s.value
-      e.n += 1
-      by.set(s.scorer_id, e)
-    }
-    return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-  }, [scores])
-
   if (conn.state !== 'connected') {
     return <Disconnected conn={conn} endpoint={endpoint} onEndpoint={onEndpoint} onRetry={retry} />
   }
 
-  const direction = (id: string) => scorers?.find((s) => s.id === id)?.direction
+  const scope = { endpoint, project, seconds: win.seconds, label: win.label, nonce }
 
   return (
     <div className="min-h-[calc(100vh-11rem)]">
@@ -75,8 +65,15 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
         projects={projects}
         project={project}
         onProject={onProject}
-        status={scores ? `${scores.length} scores read` : ''}
+        
       >
+        <select value={windowId} onChange={(e) => setWindowId(e.target.value)} aria-label="Window" className="field">
+          {COST_WINDOWS.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.label}
+            </option>
+          ))}
+        </select>
         <select
           value={scorerFilter}
           onChange={(e) => setScorerFilter(e.target.value)}
@@ -94,6 +91,9 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
 
       <div className="mx-auto max-w-[86rem] px-4 py-6 sm:px-6">
         {error && <Failure title="Query failed" error={error} />}
+
+        <ScoreTrends scope={scope} scorer={scorerFilter} scorers={scorers ?? []} />
+        <FeedbackTrends scope={scope} onOpenTrace={onOpenTrace} />
 
         <Section title="Score the newest runs">
           {scorers && (
@@ -129,29 +129,6 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
               scorers={scorers}
               onChanged={() => setNonce((n) => n + 1)}
             />
-          )}
-        </Section>
-
-        <Section title="Means over the scores read">
-          {summary.length === 0 ? (
-            <Empty>No score recorded in this project yet.</Empty>
-          ) : (
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4 xl:grid-cols-6">
-              {summary.map(([id, e]) => (
-                <div key={id} className="min-w-0">
-                  <dt className="legend truncate text-ink-3" title={id}>
-                    {id}
-                  </dt>
-                  <dd className="data mt-1 text-[1.0625rem] text-ink">
-                    {fixed(e.sum / e.n, 3)}
-                    <span className="ml-2 text-[0.75rem] text-ink-3">
-                      n={e.n}
-                      {direction(id) === 'lower_is_better' ? ', lower is better' : ''}
-                    </span>
-                  </dd>
-                </div>
-              ))}
-            </dl>
           )}
         </Section>
 

@@ -144,6 +144,136 @@ enum class SpanStatus(val wire: String) {
 }
 
 /**
+ * How a step or a run ended, as one word to filter and count by. mcpd derives it
+ * from the status, the error, the end time and a guardrail's verdict, so a
+ * producer never sends it.
+ */
+@Serializable
+enum class SpanOutcome(val wire: String) {
+    /** Not finished yet. */
+    @SerialName("running") RUNNING("running"),
+    /** Finished, and nothing said it failed. */
+    @SerialName("succeeded") SUCCEEDED("succeeded"),
+    /**
+     * The status is `error`, or the step carries an `error`. For a run, at least one
+     * step failed.
+     */
+    @SerialName("failed") FAILED("failed"),
+    /** Abandoned deliberately, by a caller or a timeout. */
+    @SerialName("cancelled") CANCELLED("cancelled"),
+    /**
+     * A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped`
+     * attribute is true. For a run, a guardrail in it tripped and no step failed.
+     */
+    @SerialName("blocked") BLOCKED("blocked"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): SpanOutcome? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** Which stored signal a query reads. */
+@Serializable
+enum class QuerySource(val wire: String) {
+    /** Whole runs, one row each. */
+    @SerialName("traces") TRACES("traces"),
+    /** Steps. */
+    @SerialName("spans") SPANS("spans"),
+    /** Machine evaluations. */
+    @SerialName("scores") SCORES("scores"),
+    /** Human judgements. */
+    @SerialName("feedback") FEEDBACK("feedback"),
+    /** Metric points, as they were recorded. */
+    @SerialName("metrics") METRICS("metrics"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): QuerySource? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/**
+ * What a filter condition asks of its field. A condition on a field with no value
+ * is false, so `ne` and `not_in`, which are its opposites, match a row that has
+ * none.
+ */
+@Serializable
+enum class FilterOp(val wire: String) {
+    /** Equal. On a tag, the run carries it. On `text`, every word is found. */
+    @SerialName("eq") EQ("eq"),
+    /** Not equal, or no value. */
+    @SerialName("ne") NE("ne"),
+    /** One of a list, up to 100 values. */
+    @SerialName("in") IN("in"),
+    /** None of a list, or no value. */
+    @SerialName("not_in") NOT_IN("not_in"),
+    /** Greater than, on a number or later on a time. */
+    @SerialName("gt") GT("gt"),
+    /** At least. */
+    @SerialName("gte") GTE("gte"),
+    /** Less than, or earlier on a time. */
+    @SerialName("lt") LT("lt"),
+    /** At most. */
+    @SerialName("lte") LTE("lte"),
+    /** The text holds the value anywhere, case included. */
+    @SerialName("contains") CONTAINS("contains"),
+    /** The text starts with the value, case included. */
+    @SerialName("starts_with") STARTS_WITH("starts_with"),
+    /** There is a value. With `false`, there is none. */
+    @SerialName("exists") EXISTS("exists"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): FilterOp? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** How a measure turns the rows of a group into one number. */
+@Serializable
+enum class AggregateFn(val wire: String) {
+    /** How many rows. Takes no field. */
+    @SerialName("count") COUNT("count"),
+    /** How many different values the field takes, such as `user_id` for how many users. */
+    @SerialName("count_distinct") COUNT_DISTINCT("count_distinct"),
+    /** The field added up. Nothing adds up to zero. */
+    @SerialName("sum") SUM("sum"),
+    /** Arithmetic mean. */
+    @SerialName("mean") MEAN("mean"),
+    /** Smallest. */
+    @SerialName("min") MIN("min"),
+    /** Largest. */
+    @SerialName("max") MAX("max"),
+    /** Median, interpolated between the two values either side. */
+    @SerialName("p50") P50("p50"),
+    /** Ninetieth percentile. */
+    @SerialName("p90") P90("p90"),
+    /** Ninety-fifth percentile. */
+    @SerialName("p95") P95("p95"),
+    /** Ninety-ninth percentile. */
+    @SerialName("p99") P99("p99"),
+    /** What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field. */
+    @SerialName("share") SHARE("share"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): AggregateFn? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/**
  * The six signals mcpd stores. Every one of them is correlated by trace id, most
  * of them by span id as well, and every one of them passes through the same
  * redaction pipeline.
@@ -1909,6 +2039,132 @@ data class TraceListResponse(
 ) {
 }
 
+/** A list of runs, by a filter that combines conditions freely. */
+@Serializable
+data class TraceSearch(
+    /**
+     * Which project to read. The key's own project, or the daemon's default, when left
+     * out.
+     */
+    @SerialName("project") val project: String? = null,
+    /**
+     * Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
+     * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+     * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+     * `{"some_span": {...}}` asks that one step of the run matches the filter in it,
+     * which is over the fields of a span.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Only what started at or after this: an RFC 3339 timestamp, or relative to now,
+     * such as `-7d`.
+     */
+    @SerialName("from") val from: String? = null,
+    /** Only what started before this, in the same forms. */
+    @SerialName("to") val to: String? = null,
+    /** Fill each run's input and output previews. Recorded in the audit log. */
+    @SerialName("preview") val preview: Boolean? = null,
+    /**
+     * `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens`
+     * or `score`.
+     */
+    @SerialName("sort") val sort: String? = null,
+    /** `desc`, which is the default, or `asc`. */
+    @SerialName("order") val order: String? = null,
+    /** Page size, 1 to 500. 50 when left out. */
+    @SerialName("limit") val limit: Int? = null,
+    /** The `next_cursor` of the page before. Send the same filter and sort with it. */
+    @SerialName("cursor") val cursor: String? = null
+) {
+}
+
+/** A list of steps, by a filter that combines conditions freely. */
+@Serializable
+data class SpanSearch(
+    /**
+     * Which project to read. The key's own project, or the daemon's default, when left
+     * out.
+     */
+    @SerialName("project") val project: String? = null,
+    /**
+     * Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
+     * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+     * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+     * `{"in_trace": {...}}` asks that the run the step belongs to matches the filter
+     * in it, which is over the fields of a trace.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Only what started at or after this: an RFC 3339 timestamp, or relative to now,
+     * such as `-7d`.
+     */
+    @SerialName("from") val from: String? = null,
+    /** Only what started before this, in the same forms. */
+    @SerialName("to") val to: String? = null,
+    /** `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`. */
+    @SerialName("sort") val sort: String? = null,
+    /** `desc`, which is the default, or `asc`. */
+    @SerialName("order") val order: String? = null,
+    /** Page size, 1 to 500. 50 when left out. */
+    @SerialName("limit") val limit: Int? = null,
+    /** The `next_cursor` of the page before. Send the same filter and sort with it. */
+    @SerialName("cursor") val cursor: String? = null
+) {
+}
+
+/**
+ * One conversation thread: the runs that carry its `thread_id`, added up. Totals
+ * are of the runs the request asked about.
+ */
+@Serializable
+data class ThreadSummary(
+    /** The project the runs are in. */
+    @SerialName("project") val project: String,
+    /** The thread. */
+    @SerialName("thread_id") val threadId: String,
+    /** How many runs. */
+    @SerialName("run_count") val runCount: Int,
+    /** How many of them failed. */
+    @SerialName("error_count") val errorCount: Int,
+    /** How many guardrails tripped in them. */
+    @SerialName("blocked_count") val blockedCount: Int,
+    /** When the first run started. */
+    @SerialName("started_at") val startedAt: Instant,
+    /** When the last one ended, or started if it is still going. */
+    @SerialName("last_active_at") val lastActiveAt: Instant,
+    /** Input tokens across the runs. */
+    @SerialName("input_tokens") val inputTokens: Long,
+    /** Output tokens across them. */
+    @SerialName("output_tokens") val outputTokens: Long,
+    /** How many different users. */
+    @SerialName("user_count") val userCount: Int,
+    /** What they cost together, when any was priced. */
+    @SerialName("total_cost") val totalCost: Double? = null,
+    /** The user of the newest run, hashed as it is stored. */
+    @SerialName("user_id") val userId: String? = null,
+    /** The resource of the newest run. */
+    @SerialName("resource_id") val resourceId: String? = null,
+    /** The newest run. */
+    @SerialName("last_trace_id") val lastTraceId: String? = null,
+    /** Its name. */
+    @SerialName("last_name") val lastName: String? = null,
+    /** How it ended. */
+    @SerialName("last_outcome") val lastOutcome: SpanOutcome? = null,
+    /** The start of its input as plain text. Filled when `preview` is asked for. */
+    @SerialName("last_input_preview") val lastInputPreview: String? = null
+) {
+}
+
+/** A page of threads. */
+@Serializable
+data class ThreadListResponse(
+    /** The threads on this page. */
+    @SerialName("threads") val threads: List<ThreadSummary>,
+    /** Where the next page is. */
+    @SerialName("page") val page: Page
+) {
+}
+
 /** One trace and everything attached to it. */
 @Serializable
 data class TraceDetail(
@@ -2191,6 +2447,124 @@ data class CostBreakdown(
     @SerialName("currency") val currency: String = "USD",
     /** A time series, when `bucket` was supplied. */
     @SerialName("series") val series: List<CostBucket>? = null
+) {
+}
+
+/** One number to report for each group and each bucket. */
+@Serializable
+data class Measure(
+    /** How the rows become a number. */
+    @SerialName("agg") val agg: AggregateFn,
+    /**
+     * The field to read, such as `duration_ms`, `value` or `user_id`. A number, except
+     * for `count_distinct`.
+     */
+    @SerialName("field") val field: String? = null,
+    /**
+     * What the answer calls this number. Left out, it is the function and the field:
+     * `p95_duration_ms`, `count`.
+     */
+    @SerialName("label") val label: String? = null,
+    /**
+     * Count only the rows this matches, leaving the group and the window as they are.
+     * A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op`
+     * is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and":
+     * [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}`
+     * asks that one step matches.
+     */
+    @SerialName("filter") val filter: JsonElement? = null
+) {
+}
+
+/** A question about a window of one signal. */
+@Serializable
+data class AnalyticsQuery(
+    /** Which signal to read. */
+    @SerialName("source") val source: QuerySource,
+    /** What to report, 1 to 10 of them. The first one ranks the groups. */
+    @SerialName("measures") val measures: List<Measure>,
+    /**
+     * Which project to read. The key's own project, or the daemon's default, when left
+     * out.
+     */
+    @SerialName("project") val project: String? = null,
+    /**
+     * Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+     * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+     * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+     * runs, `{"some_span": {...}}` asks that one step matches.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`.
+     * A day before `to` when left out.
+     */
+    @SerialName("from") val from: String? = null,
+    /** End of the window, in the same forms. Now when left out. */
+    @SerialName("to") val to: String? = null,
+    /**
+     * Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`.
+     * A run with two tags counts in both groups.
+     */
+    @SerialName("group_by") val groupBy: List<String>? = null,
+    /**
+     * Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto`
+     * for about sixty points.
+     */
+    @SerialName("bucket") val bucket: String? = null,
+    /**
+     * Also report the same numbers for the window of the same length just before this
+     * one.
+     */
+    @SerialName("compare_previous") val comparePrevious: Boolean? = null,
+    /** `desc` for the largest groups first, which is the default, or `asc`. */
+    @SerialName("order") val order: String? = null,
+    /** How many groups to return, 1 to 200. 20 when left out. */
+    @SerialName("limit") val limit: Int? = null
+) {
+}
+
+/** The numbers of one group, or of one group in one bucket. */
+@Serializable
+data class AnalyticsRow(
+    /**
+     * An object from each measure's label to its number, or to null when there was
+     * nothing to measure.
+     */
+    @SerialName("values") val values: JsonElement,
+    /** When the bucket starts. On a point of a series only. */
+    @SerialName("timestamp") val timestamp: Instant? = null,
+    /**
+     * The group, as an object from each `group_by` field to its value as text, or to
+     * null for the rows that have none. Absent when nothing is grouped.
+     */
+    @SerialName("group") val group: JsonElement? = null,
+    /** The same object for the window before, when it was asked for. */
+    @SerialName("previous") val previous: JsonElement? = null
+) {
+}
+
+/** The answer to an `AnalyticsQuery`. */
+@Serializable
+data class AnalyticsResult(
+    /** Start of the window that was read. */
+    @SerialName("from") val from: Instant,
+    /** End of it. */
+    @SerialName("to") val to: Instant,
+    /**
+     * One row per group, ranked by the first measure. One row in all when nothing is
+     * grouped.
+     */
+    @SerialName("groups") val groups: List<AnalyticsRow>,
+    /** Whether there were more groups than `limit`. */
+    @SerialName("truncated") val truncated: Boolean,
+    /** How wide each bucket of the series is. */
+    @SerialName("bucket_seconds") val bucketSeconds: Int? = null,
+    /**
+     * Those groups over time, oldest first, when a bucket was asked for. A bucket that
+     * holds nothing is left out.
+     */
+    @SerialName("series") val series: List<AnalyticsRow>? = null
 ) {
 }
 
@@ -5605,6 +5979,32 @@ data class Span(
      * span that made no model call, and on one whose producer did not record them.
      */
     @SerialName("model_parameters") val modelParameters: ModelParameters? = null,
+    /**
+     * Milliseconds from the start of a streamed model call to its first token. Read at
+     * ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from
+     * OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds.
+     */
+    @SerialName("time_to_first_token_ms") val timeToFirstTokenMs: Double? = null,
+    /**
+     * Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest
+     * from `gen_ai.response.finish_reasons`; with several choices, the first one.
+     */
+    @SerialName("finish_reason") val finishReason: String? = null,
+    /**
+     * How the step ended. Derived by the daemon at ingest, and overwritten if a
+     * producer sends it.
+     */
+    @SerialName("outcome") val outcome: SpanOutcome? = null,
+    /**
+     * The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version`
+     * or `gen_ai.tool.version`.
+     */
+    @SerialName("tool_version") val toolVersion: String? = null,
+    /**
+     * The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or
+     * `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
+     */
+    @SerialName("mcp_server") val mcpServer: String? = null,
     /** Failure detail, when `status` is `error`. */
     @SerialName("error") val error: SpanError? = null,
     /** Causal references to other spans or traces. */
@@ -5666,12 +6066,20 @@ data class Trace(
     @SerialName("is_complete") val isComplete: Boolean,
     /** When the first span of this trace arrived. */
     @SerialName("received_at") val receivedAt: Instant,
+    /** How many guardrails tripped in the run. */
+    @SerialName("blocked_count") val blockedCount: Int = 0,
     /** The root span, when one has arrived. */
     @SerialName("root_span_id") val rootSpanId: String? = null,
     /** Latest end across the trace. Absent while anything is still running. */
     @SerialName("end_time") val endTime: Instant? = null,
     /** Wall-clock span of the whole trace. */
     @SerialName("duration_ns") val durationNs: Long? = null,
+    /**
+     * How the run ended: `failed` when any step failed, else `cancelled` when the root
+     * was, else `blocked` when a guardrail tripped, else `running` until the run is
+     * complete.
+     */
+    @SerialName("outcome") val outcome: SpanOutcome? = null,
     /** Token usage summed across every model span in the trace. */
     @SerialName("usage") val usage: TokenUsage? = null,
     /** Cost summed across the trace. This is the number a bill is reconciled against. */

@@ -15,14 +15,16 @@
 //! factor an operator should know before turning it on:
 //!
 //! * one duration point per finished agent, tool, workflow, model-generation
-//!   or processor span, and none at all for the twenty-six other span kinds;
+//!   or processor span, and none at all for the other span kinds;
+//! * one time-to-first-token point per model-generation span that recorded it,
+//!   which only a streamed call does;
 //! * up to thirteen token points per model-generation span that reported usage,
 //!   two of which are the totals and eleven of which only appear when the
 //!   provider actually billed that line.
 //!
 //! A trace of one agent run, three generations and two tool calls is six spans
-//! and, with full usage detail on every generation, up to forty-five derived
-//! rows. That is the worst case and the ordinary one is far smaller: a provider
+//! and, with every generation streamed and full usage detail on each, up to
+//! forty-eight derived rows. That is the worst case and the ordinary one is far smaller: a provider
 //! that reports only `input_tokens` and `output_tokens` contributes two points
 //! per generation, not thirteen. [`DerivedMetrics`] is the switch, and both
 //! halves turn off separately.
@@ -56,7 +58,8 @@ use time::OffsetDateTime;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DerivedMetrics {
-    /// Emit a duration point for every finished span of a kind that has one.
+    /// Emit a duration point for every finished span of a kind that has one, and
+    /// a time-to-first-token point for every streamed model call.
     #[serde(default = "enabled")]
     pub durations: bool,
     /// Emit token counters for every model-generation span that reported usage.
@@ -101,6 +104,10 @@ pub const WORKFLOW_DURATION: &str = "mcpd.workflow.duration";
 pub const MODEL_DURATION: &str = "mcpd.model.duration";
 /// Duration of one input or output processor, in milliseconds.
 pub const PROCESSOR_DURATION: &str = "mcpd.processor.duration";
+
+/// Time from the start of a streamed model generation to its first token, in
+/// milliseconds.
+pub const TIME_TO_FIRST_TOKEN: &str = "mcpd.model.time_to_first_token";
 
 /// Total input tokens a model call was billed for.
 pub const TOTAL_INPUT_TOKENS: &str = "mcpd.model.total_input_tokens";
@@ -225,9 +232,6 @@ pub fn status_label(span: &Span) -> &'static str {
 /// nothing happened, which is most of this feature's write cost for none of its
 /// value, and it puts a flat zero line on every breakdown chart for every
 /// dimension a deployment does not use.
-///
-/// The rule is Mastra's, kept deliberately identical so a dashboard written
-/// against one reads the same against the other.
 #[must_use]
 pub fn token_samples(usage: &TokenUsage) -> Vec<(&'static str, u64)> {
     let mut out = Vec::new();
@@ -288,9 +292,8 @@ pub fn derive(spans: &[Span], settings: DerivedMetrics, now: OffsetDateTime) -> 
     let mut out = Vec::new();
     for span in spans {
         if settings.durations {
-            if let Some(point) = duration_point(span, &filter, now) {
-                out.push(point);
-            }
+            out.extend(duration_point(span, &filter, now));
+            out.extend(first_token_point(span, &filter, now));
         }
         if settings.tokens {
             token_points(span, &filter, now, &mut out);
@@ -317,6 +320,43 @@ fn duration_point(
     Some(point(span, name, ms, MetricKind::Histogram, DURATION_UNIT, labels, now))
 }
 
+/// The time-to-first-token point for one model generation that recorded it.
+///
+/// Labelled by model and provider, as the token counters are, because the
+/// question it answers is which model or provider is slow to start. A call that
+/// did not stream has no first token to time and produces nothing, rather than
+/// a zero that would read as instant.
+fn first_token_point(
+    span: &Span,
+    filter: &CardinalityFilter,
+    now: OffsetDateTime,
+) -> Option<MetricPoint> {
+    if span.kind != SpanKind::ModelGeneration {
+        return None;
+    }
+    let ms = span.time_to_first_token_ms?;
+    let labels = model_labels(span, filter);
+    Some(point(span, TIME_TO_FIRST_TOKEN, ms, MetricKind::Histogram, DURATION_UNIT, labels, now))
+}
+
+/// The model and provider of one call, as labels.
+///
+/// Both values are bounded by the provider's catalogue. The identity of the
+/// individual call is on the exemplar, which is where an unbounded value
+/// belongs.
+fn model_labels(span: &Span, filter: &CardinalityFilter) -> Option<serde_json::Value> {
+    let mut labels = serde_json::Map::new();
+    if let Some(model) = span.model.as_deref() {
+        labels.insert("model".to_owned(), json!(model));
+    }
+    if let Some(provider) = span.provider.as_deref() {
+        labels.insert("provider".to_owned(), json!(provider));
+    }
+    let mut labels = Some(serde_json::Value::Object(labels));
+    filter.filter(&mut labels);
+    labels
+}
+
 /// The token points for one span, appended in place.
 ///
 /// Only `model_generation` produces these, which is the level at which usage is
@@ -334,21 +374,9 @@ fn token_points(
         return;
     }
     let Some(usage) = span.usage.as_ref() else { return };
-    // Model and provider rather than status: a token series is read to answer
-    // "what is this model costing", and both values are bounded by the
-    // provider's catalogue. The identity of the individual call is on the
-    // exemplar below, which is where an unbounded value belongs.
-    let mut labels = serde_json::Map::new();
-    if let Some(model) = span.model.as_deref() {
-        labels.insert("model".to_owned(), json!(model));
-    }
-    if let Some(provider) = span.provider.as_deref() {
-        labels.insert("provider".to_owned(), json!(provider));
-    }
-    // Filtered once rather than once per sample: every point a generation
-    // produces carries the identical label map.
-    let mut labels = Some(serde_json::Value::Object(labels));
-    filter.filter(&mut labels);
+    // Built once rather than once per sample: every point a generation produces
+    // carries the identical label map.
+    let labels = model_labels(span, filter);
     for (name, value) in token_samples(usage) {
         let value = value as f64;
         out.push(point(span, name, value, MetricKind::Counter, TOKEN_UNIT, labels.clone(), now));
