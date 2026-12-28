@@ -1,7 +1,7 @@
 ---
 title: "MCP"
 description: "The mcp endpoints of the mcpd HTTP API."
-order: 25
+order: 26
 generated: true
 ---
 

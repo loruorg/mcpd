@@ -562,6 +562,54 @@ impl std::fmt::Display for AggregateFn {
     }
 }
 
+/// How a widget of a dashboard draws its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetKind {
+    /// One figure, with the change from the window before when it is asked for.
+    Number,
+    /// A line over time, or one line for each of the first groups.
+    Series,
+    /// The groups ranked by one number, each with a bar.
+    Breakdown,
+    /// The groups as rows, with a column for each measure.
+    Table,
+}
+
+impl WidgetKind {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Number => "number",
+            Self::Series => "series",
+            Self::Breakdown => "breakdown",
+            Self::Table => "table",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Number, Self::Series, Self::Breakdown, Self::Table];
+}
+
+impl std::str::FromStr for WidgetKind {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "number" => Ok(Self::Number),
+            "series" => Ok(Self::Series),
+            "breakdown" => Ok(Self::Breakdown),
+            "table" => Ok(Self::Table),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for WidgetKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The six signals mcpd stores. Every one of them is correlated by trace id, most of
 /// them by span id as well, and every one of them passes through the same redaction
 /// pipeline.
@@ -4760,6 +4808,91 @@ pub struct AnalyticsResult {
     pub series: Option<Vec<AnalyticsRow>>,
     /// Whether there were more groups than `limit`.
     pub truncated: bool,
+}
+
+/// One question on a dashboard and how its answer is drawn. The dashboard gives it the
+/// project and the window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Widget {
+    /// What it shows, for a reader. 1 to 200 characters.
+    pub title: String,
+    /// How the answer is drawn. A `number` takes one measure and no group, a `series` one
+    /// measure, a `breakdown` one measure and at least one group, and a `table` at least
+    /// one group.
+    pub kind: WidgetKind,
+    /// Which signal to read.
+    pub source: QuerySource,
+    /// What to report, 1 to 10 of them. The first one ranks the groups.
+    #[serde(default)]
+    pub measures: Vec<Measure>,
+    /// Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+    /// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+    /// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+    /// runs, `{"some_span": {...}}` asks that one step matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+    /// run with two tags counts in both groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<Vec<String>>,
+    /// How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for about
+    /// sixty points, which is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<String>,
+    /// On a `number` or a `series`, also show the window of the same length just before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare_previous: Option<bool>,
+    /// `desc` for the largest groups first, which is the default, or `asc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// How many groups to show, 1 to 50. 10 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Give it the whole width of the dashboard rather than half.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wide: Option<bool>,
+}
+
+/// A saved set of widgets that a project's readers share. Whoever may read the project
+/// may open it, so a link to one works for the whole team.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Dashboard {
+    /// Its identifier.
+    pub id: String,
+    /// The project it belongs to, which is the one its widgets read.
+    pub project: String,
+    /// What it is called.
+    pub name: String,
+    /// How far back it looks when it is opened, such as `-24h` or `-7d`.
+    pub window: String,
+    /// What is on it, in order.
+    #[serde(default)]
+    pub widgets: Vec<Widget>,
+    /// How many times it has been written, from 1. A change names the version it replaces.
+    pub version: u32,
+    /// When it was made.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    /// When it was last changed.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: time::OffsetDateTime,
+}
+
+/// A dashboard to create, or to replace a stored one with.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PutDashboardRequest {
+    /// What it is called. 1 to 200 characters.
+    pub name: String,
+    /// How far back it looks when it is opened, such as `-24h`. `-7d` when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    /// What is on it, in order. At most 24.
+    #[serde(default)]
+    pub widgets: Vec<Widget>,
+    /// The version this replaces. Required to change a dashboard, and not read when one is
+    /// created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
 }
 
 /// What a deletion removed.

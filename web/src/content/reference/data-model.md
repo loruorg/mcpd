@@ -124,6 +124,17 @@ How a measure turns the rows of a group into one number.
 | `p99` | Ninety-ninth percentile. |
 | `share` | What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field. |
 
+### WidgetKind
+
+How a widget of a dashboard draws its answer.
+
+| Value | Meaning |
+| --- | --- |
+| `number` | One figure, with the change from the window before when it is asked for. |
+| `series` | A line over time, or one line for each of the first groups. |
+| `breakdown` | The groups ranked by one number, each with a bar. |
+| `table` | The groups as rows, with a column for each measure. |
+
 ### SignalType
 
 The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -1275,6 +1286,50 @@ The answer to an `AnalyticsQuery`.
 | `groups` | [`AnalyticsRow`](#analyticsrow)[] <span class="req">required</span> | One row per group, ranked by the first measure. One row in all when nothing is grouped. |
 | `series` | [`AnalyticsRow`](#analyticsrow)[] | Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out. |
 | `truncated` | `bool` <span class="req">required</span> | Whether there were more groups than `limit`. |
+
+### Widget
+
+One question on a dashboard and how its answer is drawn. The dashboard gives it the project and the window.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `title` | `string` <span class="req">required</span> | What it shows, for a reader. 1 to 200 characters. |
+| `kind` | [`WidgetKind`](#widgetkind) <span class="req">required</span> | How the answer is drawn. A `number` takes one measure and no group, a `series` one measure, a `breakdown` one measure and at least one group, and a `table` at least one group. |
+| `source` | [`QuerySource`](#querysource) <span class="req">required</span> | Which signal to read. |
+| `measures` | [`Measure`](#measure)[] <span class="req">required</span> | What to report, 1 to 10 of them. The first one ranks the groups. |
+| `filter` | `json` | Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches. |
+| `group_by` | `string`[] | Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups. |
+| `bucket` | `string` | How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for about sixty points, which is the default. |
+| `compare_previous` | `bool` | On a `number` or a `series`, also show the window of the same length just before. |
+| `order` | `string` | `desc` for the largest groups first, which is the default, or `asc`. |
+| `limit` | `u32` | How many groups to show, 1 to 50. 10 when left out. |
+| `wide` | `bool` | Give it the whole width of the dashboard rather than half. |
+
+### Dashboard
+
+A saved set of widgets that a project's readers share. Whoever may read the project may open it, so a link to one works for the whole team.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` <span class="req">required</span> | Its identifier. |
+| `project` | `string` <span class="req">required</span> | The project it belongs to, which is the one its widgets read. |
+| `name` | `string` <span class="req">required</span> | What it is called. |
+| `window` | `string` <span class="req">required</span> | How far back it looks when it is opened, such as `-24h` or `-7d`. |
+| `widgets` | [`Widget`](#widget)[] <span class="req">required</span> | What is on it, in order. |
+| `version` | `u32` <span class="req">required</span> | How many times it has been written, from 1. A change names the version it replaces. |
+| `created_at` | `timestamp` <span class="req">required</span> | When it was made. |
+| `updated_at` | `timestamp` <span class="req">required</span> | When it was last changed. |
+
+### PutDashboardRequest
+
+A dashboard to create, or to replace a stored one with.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | What it is called. 1 to 200 characters. |
+| `window` | `string` | How far back it looks when it is opened, such as `-24h`. `-7d` when left out. |
+| `widgets` | [`Widget`](#widget)[] <span class="req">required</span> | What is on it, in order. At most 24. |
+| `version` | `u32` | The version this replaces. Required to change a dashboard, and not read when one is created. |
 
 ### DeleteResult
 

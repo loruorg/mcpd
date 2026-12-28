@@ -1,7 +1,7 @@
 ---
 title: "Operator"
 description: "The operator endpoints of the mcpd HTTP API."
-order: 26
+order: 27
 generated: true
 ---
 

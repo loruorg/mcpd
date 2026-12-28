@@ -1686,6 +1686,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/annotations.rs',
     'crates/mcpd-server/src/judgements.rs',
     'crates/mcpd-server/src/analytics.rs',
+    'crates/mcpd-server/src/dashboards.rs',
     'crates/mcpd-server/src/search.rs',
     'crates/mcpd-server/src/threads.rs',
     'crates/mcpd-server/src/conversations.rs',

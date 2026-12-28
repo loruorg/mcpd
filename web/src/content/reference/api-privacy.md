@@ -1,7 +1,7 @@
 ---
 title: "Privacy"
 description: "The privacy endpoints of the mcpd HTTP API."
-order: 14
+order: 15
 generated: true
 ---
 

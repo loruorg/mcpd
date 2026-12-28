@@ -78,7 +78,9 @@ pub(crate) fn select_project(
     grant: &Grant,
     requested: Option<&str>,
 ) -> ApiResult<String> {
-    match (requested.map(str::trim).filter(|p| !p.is_empty()), grant) {
+    let requested = requested.map(str::trim).filter(|p| !p.is_empty());
+    requested.map_or(Ok(()), crate::auth::one_project)?;
+    match (requested, grant) {
         (Some(p), grant) if grant.covers(p) => Ok(p.to_owned()),
         (Some(p), _) => {
             Err(ApiError::Forbidden(format!("that key does not reach the project {p:?}")))

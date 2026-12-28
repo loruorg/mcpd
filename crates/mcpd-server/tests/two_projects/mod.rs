@@ -28,6 +28,7 @@ pub async fn app() -> (Router, Arc<SqliteStore>) {
     store.migrate().await.expect("migrate the store");
     let project = |key: &str| ProjectConfig {
         read_keys: vec![format!("{key}-read"), "both-read".to_owned()],
+        write_keys: vec![format!("{key}-write")],
         ingest_keys: vec![format!("{key}-ingest")],
         ..ProjectConfig::default()
     };
@@ -74,6 +75,16 @@ fn run(project: &str, i: u32) -> Value {
 
 pub async fn post(app: &Router, path: &str, key: &str, body: &Value) -> (StatusCode, Value) {
     send(app, "POST", path, key, Body::from(body.to_string())).await
+}
+
+#[allow(dead_code)]
+pub async fn put(app: &Router, path: &str, key: &str, body: &Value) -> (StatusCode, Value) {
+    send(app, "PUT", path, key, Body::from(body.to_string())).await
+}
+
+#[allow(dead_code)]
+pub async fn delete(app: &Router, path: &str, key: &str) -> (StatusCode, Value) {
+    send(app, "DELETE", path, key, Body::empty()).await
 }
 
 #[allow(dead_code)]

@@ -228,6 +228,24 @@ export type AggregateFn = typeof AggregateFn[keyof typeof AggregateFn]
 export const ALL_AGGREGATE_FN: readonly AggregateFn[] = ['count', 'count_distinct', 'sum', 'mean', 'min', 'max', 'p50', 'p90', 'p95', 'p99', 'share']
 
 /**
+  * How a widget of a dashboard draws its answer. */
+export const WidgetKind = {
+  // One figure, with the change from the window before when it is asked for.
+  Number: 'number',
+  // A line over time, or one line for each of the first groups.
+  Series: 'series',
+  // The groups ranked by one number, each with a bar.
+  Breakdown: 'breakdown',
+  // The groups as rows, with a column for each measure.
+  Table: 'table',
+} as const
+
+export type WidgetKind = typeof WidgetKind[keyof typeof WidgetKind]
+
+/** Every `WidgetKind` value, in declaration order. */
+export const ALL_WIDGET_KIND: readonly WidgetKind[] = ['number', 'series', 'breakdown', 'table']
+
+/**
   * The six signals mcpd stores. Every one of them is correlated by trace id, most of
   * them by span id as well, and every one of them passes through the same redaction
   * pipeline. */
@@ -2660,6 +2678,126 @@ export interface AnalyticsResult {
    * Whether there were more groups than `limit`.
    */
   truncated: boolean
+}
+
+/**
+ * One question on a dashboard and how its answer is drawn. The dashboard gives it the
+ * project and the window.
+ */
+export interface Widget {
+  /**
+   * What it shows, for a reader. 1 to 200 characters.
+   */
+  title: string
+  /**
+   * How the answer is drawn. A `number` takes one measure and no group, a `series` one
+   * measure, a `breakdown` one measure and at least one group, and a `table` at least
+   * one group.
+   */
+  kind: WidgetKind
+  /**
+   * Which signal to read.
+   */
+  source: QuerySource
+  /**
+   * What to report, 1 to 10 of them. The first one ranks the groups.
+   */
+  measures: Measure[]
+  /**
+   * Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+   * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+   * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+   * runs, `{"some_span": {...}}` asks that one step matches.
+   */
+  filter?: unknown
+  /**
+   * Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+   * run with two tags counts in both groups.
+   */
+  groupBy?: string[]
+  /**
+   * How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for about
+   * sixty points, which is the default.
+   */
+  bucket?: string
+  /**
+   * On a `number` or a `series`, also show the window of the same length just before.
+   */
+  comparePrevious?: boolean
+  /**
+   * `desc` for the largest groups first, which is the default, or `asc`.
+   */
+  order?: string
+  /**
+   * How many groups to show, 1 to 50. 10 when left out.
+   */
+  limit?: number
+  /**
+   * Give it the whole width of the dashboard rather than half.
+   */
+  wide?: boolean
+}
+
+/**
+ * A saved set of widgets that a project's readers share. Whoever may read the project
+ * may open it, so a link to one works for the whole team.
+ */
+export interface Dashboard {
+  /**
+   * Its identifier.
+   */
+  id: string
+  /**
+   * The project it belongs to, which is the one its widgets read.
+   */
+  project: string
+  /**
+   * What it is called.
+   */
+  name: string
+  /**
+   * How far back it looks when it is opened, such as `-24h` or `-7d`.
+   */
+  window: string
+  /**
+   * What is on it, in order.
+   */
+  widgets: Widget[]
+  /**
+   * How many times it has been written, from 1. A change names the version it replaces.
+   */
+  version: number
+  /**
+   * When it was made.
+   */
+  createdAt: string
+  /**
+   * When it was last changed.
+   */
+  updatedAt: string
+}
+
+/**
+ * A dashboard to create, or to replace a stored one with.
+ */
+export interface PutDashboardRequest {
+  /**
+   * What it is called. 1 to 200 characters.
+   */
+  name: string
+  /**
+   * How far back it looks when it is opened, such as `-24h`. `-7d` when left out.
+   */
+  window?: string
+  /**
+   * What is on it, in order. At most 24.
+   */
+  widgets: Widget[]
+  /**
+   * The version this replaces. Required to change a dashboard, and not read when one is
+   * created.
+   */
+  version?: number
 }
 
 /**

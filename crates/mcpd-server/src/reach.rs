@@ -13,7 +13,7 @@ use axum::http::HeaderMap;
 use mcpd_store::Projects;
 
 /// Every project the key reaches.
-const EVERY: &str = "*";
+pub(crate) const EVERY: &str = "*";
 
 /// The most projects one read covers. Each is a value in every query and a row
 /// in the audit log.

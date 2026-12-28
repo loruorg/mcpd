@@ -205,6 +205,22 @@
           "share": "What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."
         }
       },
+      "WidgetKind": {
+        "type": "string",
+        "description": "How a widget of a dashboard draws its answer.",
+        "enum": [
+          "number",
+          "series",
+          "breakdown",
+          "table"
+        ],
+        "x-enumDescriptions": {
+          "number": "One figure, with the change from the window before when it is asked for.",
+          "series": "A line over time, or one line for each of the first groups.",
+          "breakdown": "The groups ranked by one number, each with a bar.",
+          "table": "The groups as rows, with a column for each measure."
+        }
+      },
       "SignalType": {
         "type": "string",
         "description": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
@@ -2614,6 +2630,155 @@
           "to",
           "groups",
           "truncated"
+        ]
+      },
+      "Widget": {
+        "type": "object",
+        "description": "One question on a dashboard and how its answer is drawn. The dashboard gives it the project and the window.",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What it shows, for a reader. 1 to 200 characters."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WidgetKind",
+            "description": "How the answer is drawn. A `number` takes one measure and no group, a `series` one measure, a `breakdown` one measure and at least one group, and a `table` at least one group."
+          },
+          "source": {
+            "$ref": "#/components/schemas/QuerySource",
+            "description": "Which signal to read."
+          },
+          "measures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Measure"
+            },
+            "description": "What to report, 1 to 10 of them. The first one ranks the groups."
+          },
+          "filter": {
+            "description": "Only the rows this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+          },
+          "group_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."
+          },
+          "bucket": {
+            "type": "string",
+            "description": "How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for about sixty points, which is the default."
+          },
+          "compare_previous": {
+            "type": "boolean",
+            "description": "On a `number` or a `series`, also show the window of the same length just before."
+          },
+          "order": {
+            "type": "string",
+            "description": "`desc` for the largest groups first, which is the default, or `asc`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many groups to show, 1 to 50. 10 when left out."
+          },
+          "wide": {
+            "type": "boolean",
+            "description": "Give it the whole width of the dashboard rather than half."
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "source",
+          "measures"
+        ]
+      },
+      "Dashboard": {
+        "type": "object",
+        "description": "A saved set of widgets that a project's readers share. Whoever may read the project may open it, so a link to one works for the whole team.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its identifier."
+          },
+          "project": {
+            "type": "string",
+            "description": "The project it belongs to, which is the one its widgets read."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called."
+          },
+          "window": {
+            "type": "string",
+            "description": "How far back it looks when it is opened, such as `-24h` or `-7d`."
+          },
+          "widgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Widget"
+            },
+            "description": "What is on it, in order."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many times it has been written, from 1. A change names the version it replaces."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was made."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last changed."
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "name",
+          "window",
+          "widgets",
+          "version",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "PutDashboardRequest": {
+        "type": "object",
+        "description": "A dashboard to create, or to replace a stored one with.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What it is called. 1 to 200 characters."
+          },
+          "window": {
+            "type": "string",
+            "description": "How far back it looks when it is opened, such as `-24h`. `-7d` when left out."
+          },
+          "widgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Widget"
+            },
+            "description": "What is on it, in order. At most 24."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version this replaces. Required to change a dashboard, and not read when one is created."
+          }
+        },
+        "required": [
+          "name",
+          "widgets"
         ]
       },
       "DeleteResult": {
@@ -14381,6 +14546,297 @@
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/dashboards": {
+      "get": {
+        "operationId": "list_dashboards",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "List dashboards",
+        "description": "The project's dashboards with their widgets, sorted by name.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Dashboard"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "create_dashboard",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "Create a dashboard",
+        "description": "Stores a dashboard. Every widget is checked as the query it will run, so one that can never answer is refused with its place in the request. A project may have 100.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutDashboardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/dashboards/{id}": {
+      "get": {
+        "operationId": "get_dashboard",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "Read a dashboard",
+        "description": "One dashboard. It holds the questions; ask them with `POST /v1/api/analytics/query`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The dashboard's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No dashboard with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "update_dashboard",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "Change a dashboard",
+        "description": "Replaces a dashboard, if it is still at the version the request names.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The dashboard's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutDashboardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No dashboard with that id in the project."
+          },
+          "409": {
+            "description": "The dashboard was changed since the version in the request."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_dashboard",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "Delete a dashboard",
+        "description": "Deletes a dashboard. Nothing it showed is touched.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The dashboard's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No dashboard with that id in the project."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

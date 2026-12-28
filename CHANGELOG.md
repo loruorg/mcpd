@@ -89,6 +89,11 @@ rather than every commit.
   retrieval steps with the passages they returned and their scores, for the
   thread or for all threads of its resource. Wire-contract change: one endpoint
   and two types.
+- **Dashboards.** The Dashboards screen holds pages of numbers, lines over time,
+  ranked groups and tables over a project's runs, steps, scores, feedback and
+  metrics. Whoever may read the project may open one, a link opens on the same
+  window, and any widget can become a monitor. Wire contract: five
+  `/v1/api/dashboards` endpoints, three types and the `WidgetKind` enum.
 - **Read several projects at once.** `project` takes a list with commas, or `*`
   for every project the key reaches, on the run, step, thread, log, score and
   feedback lists, the searches and the analytics. A key is checked against each

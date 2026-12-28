@@ -228,8 +228,8 @@ async fn a_read_covers_the_projects_the_key_reaches() {
         }
     }
     // A door that reads one run reads it from one project.
-    let (status, _) = get(&app, "/v1/api/traces/abc?project=*", "both-read").await;
-    assert_eq!(status, no);
+    let (status, r) = get(&app, "/v1/api/traces/abc?project=*", "both-read").await;
+    assert_eq!((status, &r["field"]), (StatusCode::BAD_REQUEST, &json!("project")));
 
     // Every project a read covered says so in its own log, and so does one
     // that was refused.
