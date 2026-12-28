@@ -3,14 +3,10 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
-import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+import { localeOf, urlFor } from '@/lib/i18n'
 
-/* As rotas internas continuam escritas em inglês e são localizadas aqui. Uma
-   rota cuja página em português ainda não existe leva à página em inglês, em
-   vez de a um URL português sem nada atrás. */
 const code = localeOf(Astro.url.pathname)
-const href = (route: string) =>
-  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+const href = (route: string) => urlFor(route, code)
 
 const probeYaml = `livenessProbe:
   httpGet: { path: /healthz, port: 4317 }
@@ -29,31 +25,27 @@ const scrape = `scrape_configs:
 ---
 
 <Doc
-  title="Como executar"
-  description="Operar o mcpd em produção: sondas de liveness e de readiness, as métricas Prometheus que ele exporta, o desligamento limpo, o backup do arquivo SQLite, atualizações e onde uma instância só para."
-  lede="O mcpd é um processo segurando um arquivo. Isso deixa curta a maior parte de operá-lo, e faz das poucas coisas que importam algo que vale conhecer com exatidão."
+  title="Operação"
+  description="Opere o mcpd em produção: sondas, métricas do Prometheus, encerramento, backups e restauração, atualizações, dimensionamento, Postgres e ClickHouse, e o comando doctor."
+  lede="Sondas, métricas, backups, atualizações e dimensionamento de um daemon que você mesmo opera."
   og="docs"
 >
-  <h2>O que está na porta</h2>
+  <h2>Caminhos da porta</h2>
   <p>
-    Um endereço serve tudo: a ingestão OTLP em <code>/v1/traces</code>,
-    <code>/v1/logs</code> e <code>/v1/metrics</code>, a ingestão nativa em
-    <code>/v1/ingest</code>, a API de consulta sob <code>/v1/api</code>, a
-    interface de operação em <code>/</code> e os três endpoints operacionais
-    abaixo. Não há sidecar nem proxy reverso a configurar, que é a maior razão
-    de a implantação caber em uma linha.
+    Um só endereço serve a ingestão OTLP em <code>/v1/traces</code>, <code>/v1/logs</code>
+    e <code>/v1/metrics</code>, a ingestão nativa em <code>/v1/ingest</code>, a API de
+    consulta em <code>/v1/api</code>, a interface de operação em <code>/</code> e os três
+    endpoints operacionais abaixo.
   </p>
   <p>
-    A interface é compilada dentro do binário, então não há servidor de arquivos
-    estáticos nem um segundo volume a montar. A ingestão carrega o limite de
-    corpo grande e nenhum CORS. A API de consulta carrega CORS, para que uma
-    interface servida de outra origem consiga lê-la.
+    O limite de corpo grande vale para a ingestão. Para que uma interface em outra origem
+    leia a API de consulta, informe essa origem com <code>--cors-origin</code>.
   </p>
 
-  <h2>/healthz e /readyz não são a mesma pergunta</h2>
+  <h2>Sondas de saúde</h2>
   <p>
-    Eles são separados porque respondem a consequências diferentes, e ligar os
-    dois ao mesmo handler é uma forma comum de construir um laço de reinício.
+    Use <code>/healthz</code> para liveness e <code>/readyz</code> para readiness. Uma
+    sonda de liveness que depende do armazenamento pode reiniciar o processo em loop.
   </p>
   <div class="scroll-x">
     <table>
@@ -61,49 +53,46 @@ const scrape = `scrape_configs:
         <tr>
           <th>Endpoint</th>
           <th>Toca o armazenamento</th>
-          <th>Responde</th>
+          <th>Resposta</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>GET /healthz</code></td>
           <td>Não</td>
-          <td>Sempre <code>200</code> enquanto o processo está servindo</td>
+          <td>Sempre <code>200</code> enquanto o processo atende</td>
         </tr>
         <tr>
           <td><code>GET /readyz</code></td>
           <td>Sim, uma leitura de cada armazenamento</td>
-          <td><code>200</code> quando o armazenamento de sinais e o de execuções respondem, <code>503</code> quando um não responde</td>
+          <td>
+            <code>200</code> quando o armazenamento de sinais e o de execuções respondem,
+            <code>503</code> quando um dos dois não responde
+          </td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    <code>/healthz</code> é liveness. Ele nunca toca o armazenamento, de
-    propósito: um banco lento ou travado não pode fazer o processo ser morto e
-    reiniciado, porque reiniciá-lo não conserta um disco e o laço de reinício
-    ainda custa a você os lotes em voo.
+    <code>/healthz</code> nunca toca o armazenamento, então um banco lento ou travado não
+    faz com que o processo seja morto junto com os lotes em andamento.
   </p>
   <p>
-    <code>/readyz</code> é readiness. Ele roda uma consulta trivial em uma
-    conexão de leitura, então uma instância que não consegue servir deixa de
-    receber tráfego. Quando o armazenamento está inalcançável, ele responde
-    <code>503</code> com <code>status</code> igual a <code>degraded</code> e um
-    <code>detail</code> nomeando a falha, em vez de um código de status seco que
-    você depois teria de investigar às cegas.
+    <code>/readyz</code> executa uma consulta trivial, então uma instância que não
+    consegue atender deixa de receber tráfego. Quando o armazenamento está inacessível,
+    ele responde <code>503</code> com <code>status</code> igual a <code>degraded</code> e
+    um <code>detail</code> que diz qual é a falha.
   </p>
   <p>
-    Os dois corpos carregam os mesmos campos: <code>status</code>,
-    <code>version</code>, <code>spec_version</code>,
-    <code>uptime_seconds</code>, <code>storage</code> e <code>detail</code>
-    quando algo está errado. <code>spec_version</code> é a versão do modelo de
-    dados que esta compilação implementa, que é como um cliente pode se recusar
-    a falar com um servidor que ele não entende.
+    Os dois corpos levam os mesmos campos: <code>status</code>, <code>version</code>,
+    <code>spec_version</code>, <code>uptime_seconds</code>, <code>storage</code> e, quando
+    há um problema, <code>detail</code>. <code>spec_version</code> é a versão do modelo de
+    dados que este binário implementa.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="sondando uma instância saudável"
+    title="sondar uma instância saudável"
     lines={[
       { cmd: 'curl -s localhost:4317/healthz' },
       { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",' },
@@ -119,8 +108,8 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Nenhuma das duas sondas exige chave, e <code>/metrics</code> também não. Se
-    isso não for aceitável na sua rede, restrinja o acesso a elas no seu ingress.
+    Nenhuma das sondas exige chave, e <code>/metrics</code> também não. Para
+    restringi-las, faça isso no seu ingress.
   </p>
 
   <CodeSwitcher
@@ -131,16 +120,14 @@ const scrape = `scrape_configs:
 
   <h2>Métricas</h2>
   <p>
-    O mcpd exporta os próprios contadores em <code>/metrics</code>, no formato
-    de texto do Prometheus. Eles não estão atrás de uma chave de funcionalidade:
-    uma ferramenta de observabilidade que não pode ser observada é um passivo.
+    O mcpd exporta os próprios contadores em <code>/metrics</code>, no formato de texto do
+    Prometheus.
   </p>
   <p>
-    O encaminhamento acrescenta as próprias métricas, uma série por destino,
-    listadas na página
-    <a href={href('/docs/forwarding')} class="link">Encaminhamento</a>. Um
-    relay serve outro conjunto, listado em
-    <a href={href('/docs/relay')} class="link">Relay e regiões</a>.
+    O encaminhamento acrescenta as próprias métricas, uma série por destino, listadas na
+    página <a href={href('/docs/forwarding')} class="link">Encaminhamento</a>. Um relay
+    serve um conjunto diferente, listado em <a href={href('/docs/relay')}
+    class="link">Relay e regiões</a>.
   </p>
   <div class="scroll-x">
     <table>
@@ -154,131 +141,117 @@ const scrape = `scrape_configs:
       <tbody>
         <tr>
           <td><code>mcpd_signals_accepted_total</code></td>
-          <td>counter</td>
-          <td>Sinais escritos no armazenamento</td>
+          <td>contador</td>
+          <td>Sinais gravados no armazenamento</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_rejected_total</code></td>
-          <td>counter</td>
-          <td>Sinais recusados, com um motivo devolvido ao remetente</td>
+          <td>contador</td>
+          <td>Sinais recusados, com um motivo devolvido a quem enviou</td>
         </tr>
         <tr>
           <td><code>mcpd_batches_duplicate_total</code></td>
-          <td>counter</td>
-          <td>Lotes reconhecidos como reenvio e pulados</td>
+          <td>contador</td>
+          <td>Lotes reconhecidos como reenvio e ignorados</td>
         </tr>
         <tr>
           <td><code>mcpd_traces_sampled_out_total</code></td>
-          <td>counter</td>
+          <td>contador</td>
           <td>Traces que a política de amostragem descartou</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_over_quota_total</code></td>
-          <td>counter</td>
-          <td>Sinais recusados por passarem do teto por minuto de um projeto</td>
+          <td>contador</td>
+          <td>Sinais recusados por passar do limite por minuto de um projeto</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_unbounded_total</code></td>
-          <td>counter</td>
+          <td>contador</td>
           <td>
-            Sinais que chegaram à etapa do teto para um projeto que teto nenhum
-            cobre
+            Sinais que chegaram à etapa do limite para um projeto que nenhum limite cobre
           </td>
         </tr>
         <tr>
           <td><code>mcpd_ingest_requests_total</code></td>
-          <td>counter</td>
+          <td>contador</td>
           <td>Requisições de ingestão atendidas</td>
         </tr>
         <tr>
           <td><code>mcpd_query_requests_total</code></td>
-          <td>counter</td>
+          <td>contador</td>
           <td>Requisições de consulta atendidas</td>
         </tr>
         <tr>
           <td><code>mcpd_request_errors_total</code></td>
-          <td>counter</td>
-          <td>Requisições que falharam com um erro de servidor</td>
+          <td>contador</td>
+          <td>Requisições que falharam com um erro do servidor</td>
         </tr>
         <tr>
           <td><code>mcpd_audit_write_failures_total</code></td>
-          <td>counter</td>
+          <td>contador</td>
           <td>
-            Linhas de auditoria que não puderam ser escritas; a requisição que
-            elas descrevem mesmo assim teve êxito
+            Linhas de auditoria que não puderam ser gravadas; a requisição que descrevem
+            foi concluída mesmo assim
           </td>
         </tr>
         <tr>
           <td><code>mcpd_uptime_seconds</code></td>
           <td>gauge</td>
-          <td>Segundos desde que este processo começou</td>
+          <td>Segundos desde que este processo iniciou</td>
         </tr>
         <tr>
           <td><code>mcpd_model_input_tokens_total</code>, <code>mcpd_model_output_tokens_total</code></td>
-          <td>counter</td>
+          <td>contador</td>
           <td>
-            Tokens nos spans armazenados, com os rótulos <code>provider</code> e
-            <code>model</code>. No máximo 200 séries; os spans além disso são
-            contados sob <code>other</code>
+            Tokens dos spans armazenados, rotulados por <code>provider</code> e
+            <code>model</code>. No máximo 200 séries; os spans além disso são contados em
+            <code>other</code>
           </td>
         </tr>
         <tr>
           <td><code>mcpd_model_cost_total</code></td>
-          <td>counter</td>
-          <td>Custo precificado dos spans armazenados, por provedor, modelo e <code>currency</code></td>
+          <td>contador</td>
+          <td>
+            Custo calculado dos spans armazenados, por provedor, modelo e
+            <code>currency</code>
+          </td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    Todo contador vale pelo tempo de vida do processo e volta a zero no
-    reinício, então alerte sobre uma taxa e não sobre um nível. Os dois que
-    valem acompanhar são <code>mcpd_signals_rejected_total</code>, que quer
-    dizer que remetentes estão ouvindo não e provavelmente não estão lendo a
-    resposta, e <code>mcpd_request_errors_total</code>, que é culpa do próprio
-    mcpd por definição: um 4xx é de quem chamou e nunca é contado ali.
+    Todo contador volta a zero ao reiniciar, então crie alertas sobre uma taxa. Acompanhe
+    <code>mcpd_signals_rejected_total</code>, que indica que o mcpd está recusando dados
+    de quem envia, e <code>mcpd_request_errors_total</code>, que conta as falhas do
+    próprio mcpd e nunca um 4xx.
   </p>
   <p>
-    Um <code>mcpd_traces_sampled_out_total</code> subindo não é uma falha. É o
-    número que explica uma lacuna na interface quando alguém pergunta por que a
-    execução dele sumiu.
+    Um <code>mcpd_traces_sampled_out_total</code> em alta não é uma falha. Ele explica por
+    que uma execução não aparece na interface.
   </p>
   <p>
-    <code>mcpd_signals_over_quota_total</code> é um número da mesma forma para o
-    outro motivo de um sinal não cair: um projeto bateu no teto por minuto dele.
-    Essas recusas também são contadas em
-    <code>mcpd_signals_rejected_total</code>, então acompanhe esta para
-    distinguir uma frota sendo limitada de uma frota enviando dados malformados.
-    Veja <a href={href('/docs/configuration')} class="link">Configuração</a> para
-    o que o teto cobre.
+    <code>mcpd_signals_over_quota_total</code> conta os sinais recusados porque um projeto
+    atingiu o limite por minuto. Eles também são contados em
+    <code>mcpd_signals_rejected_total</code>, então use este para distinguir uma frota
+    limitada de uma que envia dados malformados. Veja em <a
+    href={href('/docs/configuration')} class="link">Configuração</a> o que o limite cobre.
   </p>
   <p>
-    <code>mcpd_signals_unbounded_total</code> é o número oposto: sinais que
-    foram guardados porque teto nenhum cobria o projeto que eles nomearam. Tetos
-    escritos só sob <code>projects</code> limitam os projetos que nomeiam, então
-    um remetente que nomeia outra coisa passa por eles. Esses sinais são
-    contados em vez de recusados, porque recusar um projeto que ninguém anotou
-    descartaria os dados de uma implantação que atualizou sem mudar a
-    configuração. Diferente de zero quer dizer: defina um
-    <code>--quota-per-minute</code> de nível superior ao lado dos tetos por
-    projeto.
+    <code>mcpd_signals_unbounded_total</code> conta os sinais mantidos porque nenhum
+    limite cobria o projeto que eles informavam. Os limites em <code>projects</code> valem
+    só para esses projetos. Se não for zero, defina também um
+    <code>--quota-per-minute</code> geral.
   </p>
   <p>
-    O teto cobre toda porta pela qual uma linha pode entrar: os quatro endpoints
-    de ingestão, os endpoints de registro único de nota e de feedback, e
-    <code>POST /v1/api/score</code>, cujos scores são calculados e depois
-    cobrados do mesmo contador antes de serem armazenados. O que ali não couber
-    sob o teto é relatado score a score na lista <code>skipped</code> da
-    resposta, em vez de escrito por cima dele.
+    O limite cobre os quatro endpoints de ingestão, os que registram uma única nota ou um
+    único feedback e <code>POST /v1/api/score</code>, que informa na lista
+    <code>skipped</code> da resposta cada nota que não coube.
   </p>
   <p>
-    <code>mcpd_audit_write_failures_total</code> conta linhas de auditoria que
-    não puderam ser escritas. A requisição que cada linha descrevia mesmo assim
-    teve êxito e devolveu os dados dela, que é justamente o ponto: uma escrita
-    de auditoria nunca faz falhar a leitura que descreve. Diferente de zero quer
-    dizer, então, que houve leituras de payloads armazenados de que o log de
-    auditoria não consegue dar conta, então trate isso como um sinal de
-    integridade e não de disponibilidade.
+    <code>mcpd_audit_write_failures_total</code> conta as linhas de auditoria que não
+    puderam ser gravadas. As requisições que elas descrevem devolveram os dados mesmo
+    assim, então, se não for zero, alguém leu conteúdo armazenado e o log de auditoria não
+    mostra.
   </p>
 
   <CodeSwitcher
@@ -287,23 +260,20 @@ const scrape = `scrape_configs:
     samples={[{ lang: 'curl', label: 'prometheus.yml', shiki: 'yaml', code: scrape }]}
   />
 
-  <h2>Desligamento</h2>
+  <h2>Encerramento</h2>
   <p>
-    O mcpd trata <code>SIGTERM</code> e <code>SIGINT</code>. Em qualquer um dos
-    dois, ele para de aceitar conexões novas e deixa as requisições em voo
-    terminarem antes de o processo sair.
+    Com <code>SIGTERM</code> ou <code>SIGINT</code>, o mcpd para de aceitar novas conexões
+    e deixa as requisições em andamento terminarem antes de o processo encerrar.
   </p>
   <p>
-    Tratar especificamente o <code>SIGTERM</code> é o que faz isso funcionar sob
-    um orquestrador. O Kubernetes envia <code>SIGTERM</code> e espera o período
-    de graça antes do <code>SIGKILL</code>; um contêiner que só escuta
-    <code>SIGINT</code> é morto em vez de parado, e o lote que estivesse no meio
-    de uma transação se perde.
+    O Kubernetes envia <code>SIGTERM</code> e espera o período de tolerância antes do
+    <code>SIGKILL</code>. Deixe esse período maior que o timeout de requisição, que é de
+    30 segundos por padrão.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="uma parada limpa"
+    title="um encerramento limpo"
     lines={[
       { out: 'mcpd 0.1.0 listening on http://0.0.0.0:4317' },
       { out: '  storage     sqlite at /data/mcpd.db' },
@@ -314,24 +284,22 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Os spans ainda na fila de um remetente cabem ao remetente descarregar. Os
-    SDKs guardam spans em memória e os exportam em um worker, então chame
-    <code>shutdown()</code> antes de o processo sair, ou ele perde o que ainda
-    não tinha ido. Esse é o desligamento do agente a acertar, não o do
-    daemon.
+    Os SDKs guardam os spans na memória e os exportam em um worker. Chame
+    <code>shutdown()</code> antes de o processo do seu agente encerrar, ou ele perde os
+    spans que ainda não enviou.
   </p>
 
   <h2>Backups</h2>
   <p>
-    Os sinais ficam em um arquivo SQLite em <code>--data</code>, e as execuções duráveis
-    em um segundo arquivo ao lado, como <code>mcpd.runs.db</code>. Faça backup dos dois.
-    Eles funcionam em modo WAL, então você também verá arquivos <code>-wal</code> e
-    <code>-shm</code>. Não copie só um <code>.db</code> com o processo rodando, porque
-    faltará na cópia o que ainda está no log.
+    Os sinais ficam em um único arquivo SQLite em <code>--data</code>, e as execuções
+    duráveis em um segundo arquivo ao lado, como <code>mcpd.runs.db</code>. Faça backup
+    dos dois. Eles rodam em modo WAL, então você também vai encontrar arquivos
+    <code>-wal</code> e <code>-shm</code>. Não copie um <code>.db</code> sozinho com o
+    processo rodando, porque falta à cópia o que ainda está no write-ahead log.
   </p>
   <p>
-    Faça o backup pelo SQLite, que lê um retrato consistente enquanto o mcpd
-    continua escrevendo:
+    Faça o backup pelo SQLite, que lê um snapshot consistente enquanto o mcpd continua
+    gravando:
   </p>
 
   <Command
@@ -341,44 +309,35 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Parar o processo antes e copiar os três arquivos vale igualmente e não
-    precisa de um binário <code>sqlite3</code> na imagem. Agende os backups com
-    a sua ferramenta de retratos, o que os mantém fora do caminho crítico do
-    daemon.
+    Você também pode parar o processo e copiar todos os arquivos, o que não exige o
+    binário <code>sqlite3</code>.
   </p>
   <p>
-    A retenção apaga linhas mas não encolhe o arquivo. O SQLite guarda as
-    páginas liberadas e as reaproveita, então o uso de disco estabiliza em vez
-    de cair depois de um apagamento grande. Rode <code>VACUUM</code> contra uma
-    instância parada se você realmente precisar do espaço de volta.
+    A retenção apaga linhas, mas não diminui o arquivo. O SQLite mantém as páginas
+    liberadas e as reutiliza. Para recuperar o espaço, rode <code>VACUUM</code> com a
+    instância parada.
   </p>
 
   <h3>Restauração</h3>
-  <p>
-    Repor um backup são quatro passos, e a ordem importa por causa do
-    write-ahead log.
-  </p>
+  <p>Siga estes passos na ordem, para cada arquivo que restaurar:</p>
   <ol>
-    <li>
-      Pare o daemon. Uma restauração sob um processo em execução é um segundo
-      escritor no mesmo arquivo.
-    </li>
+    <li>Pare o daemon.</li>
     <li>Copie o backup por cima do arquivo em <code>--data</code>.</li>
     <li>
-      Apague os arquivos <code>-wal</code> e <code>-shm</code> ao lado dele.
-      Eles pertencem ao banco que você substituiu, e deixados ali seriam
-      reaplicados naquele que você restaurou.
+      Apague os arquivos <code>-wal</code> e <code>-shm</code> ao lado dele. Eles
+      pertencem ao banco que você substituiu, e o SQLite os aplicaria sobre o que você
+      restaurou.
     </li>
     <li>
-      Inicie o daemon e confirme que ele está lendo o arquivo restaurado:
-      <code>/readyz</code> responde 200, e uma listagem de traces do projeto
-      devolve as execuções que o backup guardava.
+      Inicie o daemon e confirme que ele lê o arquivo restaurado: <code>/readyz</code>
+      responde 200, e uma lista de traces do projeto devolve as execuções que o backup
+      tinha.
     </li>
   </ol>
 
   <TerminalCast
     class="not-prose my-8"
-    title="restauração, rodada contra um armazenamento de demonstração"
+    title="restauração, em um armazenamento de demonstração"
     lines={[
       { cmd: 'kill $(cat mcpd.pid) && cp /backup/mcpd-2026-09-01.db /data/mcpd.db' },
       { cmd: 'rm -f /data/mcpd.db-wal /data/mcpd.db-shm' },
@@ -394,76 +353,53 @@ const scrape = `scrape_configs:
   <p>
     Faça um backup, troque o binário ou a tag da imagem e inicie de novo. O esquema é
     aplicado na inicialização e não muda nada em um arquivo já atualizado. A versão
-    aplicada fica registrada em uma tabela <code>schema_version</code> no mesmo arquivo.
+    aplicada fica registrada em uma tabela <code>schema_version</code> dentro do mesmo
+    arquivo.
   </p>
   <p>
-    Duas coisas a ter em mente. Avance, não volte: um binário mais antigo não
-    promete ler um arquivo mais novo, então faça o backup antes. E confira o
-    <code>spec_version</code> em <code>/healthz</code> depois da atualização se
-    você fixa versões de SDK, porque é esse o número que um cliente compara.
+    Não há garantia de que um binário mais antigo leia um arquivo mais novo, então não
+    volte atrás sem o backup. Se você fixa versões dos SDKs, confira
+    <code>spec_version</code> em <code>/healthz</code> depois da atualização.
   </p>
 
-  <h2>Dimensionar uma instância</h2>
-  <p>
-    Dimensione uma instância com as suas próprias cargas. Estes são os fatos
-    para planejar.
-  </p>
+  <h2>Dimensionamento</h2>
   <ul>
     <li>
-      <strong>Um escritor.</strong> O armazenamento SQLite mantém uma única
-      conexão de escrita atrás de um mutex e quatro conexões de leitura. O modo
-      WAL faz com que uma consulta de painel nunca bloqueie a ingestão, que
-      seria a falha que importaria, mas todas as escritas são serializadas por
-      aquela conexão.
+      O armazenamento SQLite tem uma conexão de escrita e quatro de leitura. Uma consulta
+      de painel nunca bloqueia a ingestão, mas todas as gravações passam por essa única
+      conexão.
+    </li>
+    <li>Rode um processo mcpd por arquivo, como réplica única com um volume.</li>
+    <li>
+      Prompts e respostas ocupam kilobytes cada um, então o armazenamento cresce muito
+      mais com o volume de texto do que com o número de spans. Meça com os seus próprios
+      dados.
     </li>
     <li>
-      <strong>Uma instância por arquivo.</strong> Aponte um processo do mcpd
-      para cada arquivo. Rode como
-      uma réplica única com um volume, e não como um serviço escalado na
-      horizontal.
-    </li>
-    <li>
-      <strong>Os dois limites acima são do armazenamento embutido.</strong> Eles
-      deixam de valer no ClickHouse, que é compilado junto e tratado abaixo.
-    </li>
-    <li>
-      <strong>Os payloads são grandes.</strong> Prompts e respostas têm quilobytes,
-      não bytes, e são o que faz o mcpd valer a pena. O armazenamento cresce com
-      o volume de texto muito mais rápido que com a contagem de spans, então
-      meça com os seus próprios payloads em vez de com um número de spans por
-      segundo.
-    </li>
-    <li>
-      <strong>A retenção cobre os projetos que você anotou.</strong> A passagem
-      de hora em hora apaga de todo projeto do bloco <code>projects</code>, cada
-      um pelo próprio <code>retention_days</code> onde ele define um e pelo
-      número global onde não define, mais o projeto nomeado por
-      <code>--project</code>. Um projeto que um remetente inventou e que não
-      aparece em nenhum dos dois lugares não tem janela e nunca é aparado, o que
-      vale saber antes de você depender da retenção como controle de
-      privacidade.
+      A retenção cobre só os projetos que você nomeia: cada projeto do bloco
+      <code>projects</code>, com o próprio <code>retention_days</code> quando ele define
+      um, mais o projeto de <code>--project</code>. Um projeto que quem envia nomeia por
+      conta própria nunca é podado.
     </li>
   </ul>
   <p>
-    Quando o volume passa do tamanho da instância, as alavancas, na ordem do que
-    custam a você, são: <code>--retention-days</code>, que limita o arquivo;
-    <code>--sample</code>, que limita a entrada e é determinística, então um
-    trace guardado é guardado inteiro; e mudar para o ClickHouse, que remove o
-    escritor único e a réplica única de uma vez. Veja
-    <a href={href('/docs/sampling')} class="link">Amostragem</a> e
-    <a href={href('/docs/privacy')} class="link">Ocultação e retenção</a>.
+    Quando os dados não couberem mais na instância, reduza <code>--retention-days</code>
+    para limitar o arquivo, baixe <code>--sample</code> para limitar a entrada ou mude
+    para Postgres ou ClickHouse, o que remove o escritor único e a réplica única. Veja <a
+    href={href('/docs/sampling')} class="link">Amostragem</a> e <a
+    href={href('/docs/privacy')} class="link">Ocultação e retenção</a>.
   </p>
   <p>
-    No Postgres ou no ClickHouse, várias réplicas podem compartilhar um
-    armazenamento, em uma região ou em várias, com um relay na frente de cada
-    região. <a href={href('/docs/relay')} class="link">Relay e regiões</a>
-    trata dessa topologia e dos ajustes que mudam com ela.
+    Com Postgres ou ClickHouse, várias réplicas podem compartilhar um armazenamento, em
+    uma região ou várias, com um relay na frente de cada região. <a
+    href={href('/docs/relay')} class="link">Relay e regiões</a> descreve essa topologia e
+    as configurações que mudam com ela.
   </p>
 
-  <h2>Postgres, quando você já roda um</h2>
+  <h2>Postgres</h2>
   <p>
-    Aponte o mcpd para uma string de conexão do Postgres e ele armazena lá em
-    vez de no arquivo embutido. O esquema é criado na partida.
+    Aponte o mcpd para uma string de conexão Postgres e ele armazena lá em vez do arquivo
+    embutido. O esquema é criado na inicialização.
   </p>
 
   <Command
@@ -473,33 +409,26 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Isso remove os mesmos dois limites que o ClickHouse remove. As escritas
-    deixam de passar por uma conexão única, então o mcpd roda como várias
-    réplicas atrás de um serviço, e faz isso em um banco que a maioria dos times
-    já opera, já copia e já monitora.
+    As gravações não passam mais por uma única conexão, então o mcpd pode rodar como
+    várias réplicas atrás de um serviço.
   </p>
   <p>
-    A migração toma um advisory lock do Postgres e é pulada por inteiro quando o
-    esquema já está atual. Várias réplicas partindo ao mesmo tempo é, portanto,
-    seguro, e uma implantação gradual não toma um lock exclusivo sobre tabelas
-    em que outras réplicas estão escrevendo.
+    A migração usa um advisory lock do Postgres e é pulada quando o esquema está
+    atualizado, então várias réplicas podem iniciar ao mesmo tempo, e um rolling deploy
+    não trava tabelas em que outras réplicas estão gravando.
   </p>
   <p>
-    A busca em texto completo usa uma coluna <code>tsvector</code> gerada com um
-    índice GIN, na configuração <code>simple</code>: ela passa para minúsculas e
-    quebra nas fronteiras de palavra, mas não reduz ao radical, então buscar em
-    um prompt o token literal que você digitou faz o que você espera.
+    A busca em texto completo usa uma coluna <code>tsvector</code> gerada com um índice
+    GIN, na configuração <code>simple</code>: ela converte para minúsculas e separa nos
+    limites de palavra, mas não reduz as palavras ao radical, então a busca encontra o
+    token literal que você digitou.
   </p>
-  <p>
-    Escolha o ClickHouse em vez do Postgres quando a retenção for medida em
-    bilhões de spans. Abaixo disso, o banco que você já roda é a resposta melhor.
-  </p>
+  <p>Prefira o ClickHouse ao Postgres quando mantiver bilhões de spans.</p>
 
-  <h2>ClickHouse, quando o arquivo deixa de ter a forma certa</h2>
+  <h2>ClickHouse</h2>
   <p>
-    Aponte o mcpd para um endpoint HTTP do ClickHouse e ele armazena lá em vez
-    de no arquivo embutido. O esquema é criado na partida, então não há nada a
-    aplicar à mão.
+    Aponte o mcpd para um endpoint HTTP do ClickHouse e ele armazena lá em vez do arquivo
+    embutido. O esquema é criado na inicialização.
   </p>
 
   <Command
@@ -512,152 +441,156 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    As duas restrições acima caem de uma vez. As escritas deixam de passar por
-    uma conexão única, então o mcpd roda como várias réplicas atrás de um
-    serviço, e os spans caem em um <code>MergeTree</code> feito para a forma que
-    estes dados realmente têm: muito mais escrita que leitura, e consultas que
-    varrem um intervalo de tempo.
+    O mcpd pode rodar como várias réplicas atrás de um serviço, e os spans vão para um
+    <code>MergeTree</code>, adequado a muito mais escrita do que leitura e a consultas que
+    percorrem um intervalo de tempo.
   </p>
   <p>
-    Escolha-o quando a retenção for medida em meses de tráfego de produção, e
-    não no disco de um notebook. Em qualquer coisa menor, o arquivo embutido é
-    mais rápido de rodar, mais rápido de copiar e uma coisa a menos para operar.
-    Fique com o arquivo até ele doer.
+    Escolha-o quando mantiver meses de tráfego de produção. Para qualquer coisa menor, o
+    arquivo embutido é mais rápido de operar e de copiar.
   </p>
   <p>
-    Traces são um <code>ReplacingMergeTree</code>, porque a projeção de um trace
-    é recalculada conforme os spans dele chegam e a última escrita é a correta.
-    Spans que chegam fora de ordem, repetidos ou atualizados no lugar convergem,
-    portanto, para a resposta certa em vez de acumular duplicatas.
+    Os traces são um <code>ReplacingMergeTree</code>. A projeção de um trace é recalculada
+    conforme os spans chegam, e a última gravação é a correta, então spans atrasados,
+    reenviados ou atualizados não deixam duplicatas.
   </p>
   <p>
-    Uma garantia é mais fraca aqui que nos outros dois backends, e é justamente
-    a que você pode ter de certificar. Apagar no ClickHouse é uma mutação
-    assíncrona, então um pedido de eliminação é aceito e aplicado depois. SQLite
-    e Postgres apagam dentro da transação que respondeu. A resposta diz qual dos
-    dois aconteceu, em <code>deletes_pending</code>. Veja
-    <a href={href('/docs/privacy')} class="link">Ocultação e retenção</a>.
+    A exclusão no ClickHouse é assíncrona: um pedido de apagamento é aceito e aplicado
+    depois. SQLite e Postgres apagam antes de responder. A resposta diz qual dos dois
+    aconteceu, em <code>deletes_pending</code>. Veja <a href={href('/docs/privacy')}
+    class="link">Ocultação e retenção</a>.
   </p>
 
   <h2>Conferir uma implantação</h2>
   <p>
-    <code>mcpd doctor</code> lê a configuração e o armazenamento e relata o que
-    está errado, nomeando a opção que conserta cada coisa. Ele existe porque as
-    falhas que de fato mordem são as caladas: nada quebra, e você descobre
-    semanas depois.
+    <code>mcpd doctor</code> lê a configuração e o armazenamento e informa o que está
+    errado, com a opção que corrige cada item.
   </p>
 
   <Command
     class="my-6"
-    title="confira uma implantação sem contatar nada além do armazenamento"
+    title="conferir uma implantação sem contatar nada além do armazenamento"
     command="mcpd doctor --data /data/mcpd.db --offline"
     primaryLabel="Offline"
     secondary={[
-      { label: 'Sem escrever', command: 'mcpd doctor --data /data/mcpd.db --offline --read-only' },
+      { label: 'Sem gravar', command: 'mcpd doctor --data /data/mcpd.db --offline --read-only' },
       { label: 'Uma janela maior', command: 'mcpd doctor --data /data/mcpd.db --window-days 30' },
     ]}
   />
 
   <p>
-    Três opções são do próprio comando. <code>--offline</code> não contata nada
-    além do armazenamento, então cada destino de encaminhamento é relatado como
-    pulado em vez de contatado, e o spool dele continua sendo lido. <code>--read-only</code> não escreve nada, então
-    a verificação de armazenamento prova que o armazenamento pode ser lido e não
-    que pode ser escrito, e diz isso. <code>--window-days</code> é quantos dias
-    de histórico as verificações de atividade, de relógio e de tabela de preços
-    leem, sete a menos que você diga outra coisa, entre 1 e 36525. Todo o resto
-    que ele recebe é a configuração do próprio daemon, então ele confere a
-    invocação que você iniciaria.
+    <code>--offline</code> não contata nada além do armazenamento, então cada destino de
+    encaminhamento é pulado, mas o spool dele ainda é lido. <code>--read-only</code> não
+    grava nada, então a verificação do armazenamento cobre só a leitura.
+    <code>--window-days</code> é quantos dias de histórico as verificações de atividade,
+    de relógio e de tabela de preços leem: sete por padrão, entre 1 e 36525. O comando
+    também aceita as opções do daemon, então ele confere a mesma invocação que você usaria
+    para iniciá-lo.
   </p>
-  <p>
-    Doze grupos são conferidos, nesta ordem, e o relatório termina com uma
-    contagem de cada nível:
-  </p>
+  <p>Ele verifica estes grupos na ordem e termina com a contagem de cada nível:</p>
 
   <div class="scroll-x">
     <table>
       <thead>
-        <tr><th>Grupo</th><th>O que ele confere</th></tr>
+        <tr><th>Grupo</th><th>O que avalia</th></tr>
       </thead>
       <tbody>
         <tr>
           <td><code>storage</code></td>
-          <td>O armazenamento responde a um ping, e um span de sonda sobrevive a uma escrita, uma leitura e um apagamento</td>
+          <td>
+            O armazenamento responde a um ping, e um span de teste passa por uma gravação,
+            uma leitura e uma exclusão
+          </td>
         </tr>
         <tr>
           <td><code>runs</code></td>
-          <td>O armazenamento de execuções responde, quantas versões de definição e quantas execuções em andamento ele guarda, e se a superfície de execução precisa de chave em um endereço que outras pessoas alcançam. Só leitura: o doctor nunca reivindica uma etapa nem dispara um prazo</td>
+          <td>
+            O armazenamento de execuções responde, quantas versões de definição e
+            execuções em andamento ele tem, e se a superfície de execução precisa de uma
+            chave em um endereço que outras pessoas alcançam. Só leitura: o doctor nunca
+            reivindica uma etapa nem dispara um prazo
+          </td>
         </tr>
         <tr>
-          <td><code>keys</code></td>
-          <td>Todo escopo, com a herança dele explicitada, para que o caso em que nenhuma chave de admin está definida e toda chave de leitura também apaga fique na tela, e não na documentação</td>
+          <td><code>keys</code></td> <td>
+            Cada escopo e a lista da qual ele herda, por exemplo quando não há chave de
+            admin e, por isso, toda chave de leitura pode apagar
+          </td>
         </tr>
         <tr>
           <td><code>identity</code></td>
-          <td>O cabeçalho de sujeito da auditoria, e se a faixa autorizada a defini-lo é estreita o bastante para se acreditar nela</td>
+          <td>
+            O cabeçalho do sujeito de auditoria, e se o intervalo autorizado a defini-lo é
+            estreito o bastante para ser confiável
+          </td>
         </tr>
         <tr>
-          <td><code>projects</code></td>
-          <td>Projetos configurados contra projetos que guardam execuções. Um que nunca recebeu um span é quase sempre um erro de digitação em um nome</td>
+          <td><code>projects</code></td> <td>
+            Os projetos configurados comparados com os que têm execuções. Um que nunca
+            recebeu um span costuma ter um erro de digitação no nome
+          </td>
         </tr>
         <tr>
           <td><code>retention</code></td>
-          <td>Até quando vão para trás os dados de cada projeto, e se alguma coisa vai apagá-los algum dia</td>
+          <td>Até onde vão os dados de cada projeto, e se algo vai apagá-los algum dia</td>
         </tr>
         <tr>
           <td><code>limits</code></td>
-          <td>Os tetos de ingestão por projeto e as frações de amostragem</td>
+          <td>Os limites de ingestão por projeto e as frações de amostragem</td>
         </tr>
         <tr>
           <td><code>forwarding</code></td>
-          <td>Um resultado por destino: uma exportação vazia, enviada no protocolo do próprio destino (o Helicone não é contatado), e as entradas, os bytes, a entrada mais antiga e as entradas mortas do spool dele. Um aviso quando há entradas mortas, quando a entrada mais antiga tem mais de uma hora, ou quando um destino define <code>enabled</code> como false</td>
+          <td>
+            Um resultado por destino: uma exportação vazia, enviada no protocolo do
+            destino (o Helicone não é contatado), e as entradas do spool, os bytes, a
+            entrada mais antiga e as dead letters. Um aviso quando há dead letters, quando
+            a entrada mais antiga tem mais de uma hora ou quando um destino define
+            <code>enabled</code> como false
+          </td>
         </tr>
         <tr>
           <td><code>judge</code></td>
-          <td>O bloco do juiz, apenas como configuração</td>
+          <td>O bloco judge, só como configuração</td>
         </tr>
         <tr>
           <td><code>monitors</code></td>
-          <td>Monitores e objetivos, e os sinais que eles leem</td>
+          <td>Os monitores e objetivos, e os sinais que eles leem</td>
         </tr>
         <tr>
-          <td><code>clock</code></td>
-          <td>Execuções das duas pontas do histórico de cada projeto contra o relógio desta máquina, porque um remetente cujo relógio atrasa fica ordenado abaixo de toda execução com a hora certa e nunca apareceria em uma página das mais recentes</td>
+          <td><code>clock</code></td> <td>
+            As execuções das duas pontas do histórico de cada projeto comparadas com o
+            relógio desta máquina. As de um remetente com o relógio atrasado não aparecem
+            entre as mais recentes
+          </td>
         </tr>
         <tr>
           <td><code>pricing</code></td>
-          <td>Spans de modelo recentes contra a tabela de preços, para que um modelo que nada consegue precificar seja nomeado</td>
+          <td>
+            Os spans de modelo recentes comparados com a tabela de preços, para citar um
+            modelo que nada consegue precificar
+          </td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    <code>identity</code> e <code>limits</code> são os dois mais recentes, e os
-    dois ficavam sem conferência pela mesma razão: nada neles quebra. Um log de
-    auditoria sem sujeito anota o que foi feito e nunca quem fez. Uma fração de
-    amostragem fora de 0.0 a 1.0 é recusada para <code>--sample</code> e nunca
-    era conferida em um bloco de projeto, então um projeto podia carregar uma e
-    o daemon a executaria. Um teto definido por projeto sem um teto de nível
-    superior ao lado deixa todo projeto que ninguém anotou sem teto algum, e é o
-    remetente quem escolhe o nome do projeto.
+    <code>identity</code> avisa quando um log de auditoria não tem sujeito e, por isso,
+    nunca diz quem fez algo. <code>limits</code> informa um <code>sample</code> de projeto
+    fora de 0.0 a 1.0 e um limite definido por projeto sem um limite geral, o que deixa
+    todos os outros projetos sem limite.
   </p>
 
-  <h3>Pulado não é ok</h3>
+  <h3>Verificações puladas</h3>
   <p>
-    Uma verificação que não foi rodada diz <strong>pulada</strong>, nunca ok.
-    Essa distinção é o objetivo do comando: um subsistema ausente da
-    configuração para a qual você o apontou não é um subsistema com boa saúde, e
-    relatar os dois do mesmo jeito deixaria o doctor mais confiante exatamente
-    quando lhe tivessem entregado o arquivo errado. A linha de resumo conta as
-    verificações puladas em separado e diz isso por extenso, para que uma rodada
-    que confirmou duas das quatorze constatações não possa se ler como um
-    atestado de saúde.
+    Uma verificação que não rodou mostra <strong>skipped</strong>, nunca ok, e a linha de
+    resumo as conta à parte. Se muitas foram puladas, confirme que você passou ao comando
+    o arquivo de configuração certo.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="como termina uma rodada contra uma implantação nova"
+    title="como termina uma verificação em uma implantação nova"
     lines={[
       { cmd: 'mcpd doctor --data /data/mcpd.db | tail -4' },
       { out: '2 ok, 9 skipped, 2 warnings, 1 fault', tone: 'warn' },
@@ -667,81 +600,51 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <h3>Um armazenamento ocupado não é um armazenamento quebrado</h3>
+  <h3>Contenção no armazenamento</h3>
   <p>
-    A sonda de armazenamento é a única verificação que precisa do lock de
-    escrita. Tudo abaixo dela lê, e leitores não entram na fila atrás de um
-    escritor. Uma escrita de sonda que perde a corrida por aquele lock é
-    relatada como <strong>pulada</strong>: ela é tentada três vezes, e se as três
-    esperarem pelo lock e desistirem, o relatório diz que a escrita não foi
-    conferida e por quê.
+    A sonda do armazenamento é a única verificação que precisa do lock de escrita. Ela
+    tenta três vezes. Se a ingestão estiver com o lock em todas, o relatório mostra
+    <strong>skipped</strong> e o motivo.
   </p>
   <p>
-    Isso importa porque o armazenamento embutido aceita um escritor, e uma
-    implantação sob ingestão real segura aquele lock quase o tempo todo. Relatar
-    a disputa como falha fazia o comando reprovar uma implantação exatamente
-    quando ela estava saudável e ocupada. As falhas que a sonda existe para
-    pegar se nomeiam sozinhas e nenhuma delas diz "locked": uma montagem só de
-    leitura, um disco cheio e uma role sem <code>INSERT</code> continuam sendo
-    falhas, assim como um lock corrompido, que diz "locking protocol" e é dano
-    de verdade.
+    Uma montagem somente leitura, um disco cheio, um papel sem <code>INSERT</code> e um
+    lock corrompido continuam sendo informados como falhas.
   </p>
 
-  <h3>O código de saída</h3>
+  <h3>Código de saída</h3>
   <p>
-    Ele sai diferente de zero diante de uma falha, então pode servir de portão
-    para uma implantação. Um aviso não é uma falha: ele sai com zero e espera
-    que uma pessoa o leia. Uma configuração é falha e não aviso, e vale conhecer
-    antes de você ligar isto a um pipeline: um escopo de leitura aberto em um
-    endereço que não é loopback, o que entrega todo prompt armazenado a quem
-    alcançar a porta. Um escopo de ingestão aberto no mesmo endereço continua
-    sendo aviso, porque linhas de lixo são o que a retenção remove e a divulgação
-    não pode ser desfeita. Uma faixa de identidade confiável que contém a
-    internet inteira é tratada do mesmo jeito, pela mesma razão: qualquer endereço
-    poderia então definir o cabeçalho e ser registrado como quem ele nomear.
+    O comando sai com código diferente de zero em uma falha, então você pode usá-lo para
+    barrar um deploy. Um aviso sai com zero. Um escopo de leitura aberto em um endereço
+    que não é loopback é uma falha, porque entrega todo prompt armazenado a qualquer um
+    que alcance a porta, e um intervalo de identidade confiável que contém a internet
+    inteira também é. Um escopo de ingestão aberto no mesmo endereço é um aviso.
   </p>
 
-  <h3>O que roda sem o comando</h3>
+  <h3>Verificações na inicialização</h3>
   <p>
-    Você precisa saber que o <code>mcpd doctor</code> existe para rodá-lo, e
-    nenhum dos erros que ele encontra se anuncia, então a implantação que
-    carrega um costuma ser justamente aquela para a qual ninguém o apontou. Por
-    isso, os grupos que leem só a configuração rodam em toda partida:
-    <code>keys</code>, <code>identity</code>, <code>limits</code> e
-    <code>judge</code>. Eles não precisam de ida e volta ao armazenamento nem de
-    rede, então uma partida paga microssegundos por eles. Os outros oito ficam
-    no comando, porque cada um lê o armazenamento ou contata os destinos de
-    encaminhamento, e uma partida não pode esperar por nenhum dos dois.
+    <code>keys</code>, <code>identity</code>, <code>limits</code> e <code>judge</code>
+    leem só a configuração, então também rodam em toda inicialização. Os outros precisam
+    do armazenamento ou da rede e rodam só no comando.
   </p>
   <p>
-    Uma falha encontrada na partida para o daemon; um aviso é registrado e ele
-    segue em frente. O que separa os dois é se a configuração pede algo que não
-    pode funcionar: uma entrada de chave vazia ou com espaço em branco em uma
-    ponta, uma faixa confiável que contém a internet inteira, um
-    <code>sample</code> de projeto fora de 0.0 a 1.0, ou um juiz que nunca
-    consegue responder. Cada um desses é um recurso que você ligou e que, em
-    silêncio, não faz nada, o que é pior do que um que falha, porque ninguém vai
-    procurá-lo. Uma chave curta, uma chave que dois projetos compartilham, um
-    teto menor que um lote: esses funcionam, e podem ser o que você quis, então
-    são registrados e nunca são fatais.
+    Uma falha encontrada na inicialização para o daemon. São configurações que não podem
+    funcionar: uma chave vazia ou com espaço em uma ponta, um intervalo confiável que
+    contém a internet inteira, um <code>sample</code> de projeto fora de 0.0 a 1.0 ou um
+    juiz que nunca vai conseguir responder. Uma chave curta, uma chave que dois projetos
+    compartilham ou um limite menor que um lote vira um aviso no log.
   </p>
   <p>
-    A abertura com que o mcpd vem é a exceção. Um escopo de ingestão ou de
-    leitura aberto em um endereço que não é loopback é uma falha para o
-    <code>mcpd doctor</code>, que serve de portão para uma implantação, e um
-    aviso na partida, que não serve. Recusar ali significaria uma primeira
-    execução que nunca começa.
+    Um escopo de ingestão ou de leitura aberto em um endereço que não é loopback é só um
+    aviso na inicialização, então uma primeira execução sem chaves ainda inicia.
   </p>
   <p>
-    O <code>mcpd config</code> e o <code>mcpd doctor</code> rodam mesmo contra
-    uma configuração que uma partida recusaria. São os dois comandos que
-    existem para explicar uma configuração ruim, então nenhum deles pode ser o
-    comando que não roda.
+    <code>mcpd config</code> e <code>mcpd doctor</code> rodam mesmo com uma configuração
+    que a inicialização recusaria, então você pode usá-los para encontrar o problema.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="um juiz que nunca poderia ter produzido uma nota"
+    title="um juiz que nunca teria conseguido dar uma nota"
     lines={[
       { cmd: 'mcpd --config-file /etc/mcpd/config.json' },
       { out: 'Error: the configuration cannot do what it says, so mcpd will', tone: 'warn' },
@@ -753,14 +656,12 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <h2>Os ajustes a conferir antes de ele ficar alcançável</h2>
+  <h2>Definir chaves</h2>
   <p>
-    Quando escuta em um endereço que não é loopback, o mcpd registra na partida
-    um aviso para cada superfície aberta a quem não deveria alcançá-la, e cada
-    aviso nomeia as opções a definir. Ele avisa em vez de se recusar a iniciar,
-    porque recusar quebraria o caminho do nada até um primeiro trace. Ainda
-    assim é um aviso sobre um buraco real: uma API de leitura aberta entrega
-    todo prompt armazenado a quem alcançar a porta.
+    Uma API de leitura aberta entrega todo prompt armazenado a qualquer um que alcance a
+    porta. Quando escuta em um endereço que não é loopback, o mcpd registra na
+    inicialização um aviso para cada superfície aberta, com as opções a definir. Comece
+    com todas:
   </p>
 
   <Command
@@ -769,9 +670,8 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Sem as três últimas chaves, a chave de ingestão e a chave de leitura também
-    alcançam a superfície de execuções, e a chave de leitura também apaga. O
-    detalhe completo de cada chave, e de tudo o mais que você pode definir, está
-    em <a href={href('/docs/configuration')} class="link">Configuração</a>.
+    Sem as três últimas chaves, a chave de ingestão e a de leitura também alcançam a
+    superfície de execução, e a de leitura também apaga. Veja <a
+    href={href('/docs/configuration')} class="link">Configuração</a>.
   </p>
 </Doc>

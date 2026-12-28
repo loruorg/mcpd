@@ -4,39 +4,31 @@ import Command from '@/components/Command.astro'
 import SamplingGate from '@/components/SamplingGate.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Amostragem"
-  description="As cinco estratégias de amostragem do mcpd, por que a decisão é tomada uma vez na raiz, por que o hash determinístico faz uma frota concordar, e como as decisões de cabeça e de cauda diferem."
-  lede="Guardar uma fração dos traces, sem guardar uma fração de cada um deles."
+  description="Mantenha uma fração dos traces no mcpd: as estratégias de amostragem, como definir uma taxa, como várias instâncias concordam e em que diferem as decisões de head e de tail."
+  lede="Mantenha uma fração dos seus traces, cada um inteiro."
   og="docs"
 >
-  <h2>A decisão é tomada uma vez, na raiz</h2>
+  <h2>O que um trace amostrado mantém</h2>
   <p>
-    Um trace é guardado ou descartado por inteiro. A decisão é tomada quando o
-    span raiz começa e é herdada por todos os filhos, então uma execução nunca
-    fica registrada pela metade.
-  </p>
-  <p>
-    Essa é a regra da qual todo o resto decorre. Um trace com 30% aleatórios dos
-    seus spans faltando não se lê como um trace amostrado. Ele se lê como um
-    defeito no sistema que você está observando: uma chamada de ferramenta que
-    aparentemente nunca aconteceu, uma chamada de modelo sem pai, um vão onde a
-    recuperação deveria estar. Você vai gastar uma tarde nisso antes de concluir
-    que o vão é a sua ferramenta de observabilidade e não o seu agente.
+    Um trace é mantido ou descartado inteiro. A decisão é tomada quando o span raiz
+    começa, e todos os filhos a herdam, então uma execução nunca fica registrada pela
+    metade.
   </p>
 
-  <h2>O padrão guarda tudo</h2>
+  <h2>O padrão</h2>
   <p>
-    Sem amostragem configurada, a política é <code>always</code>, e esse é o
-    padrão certo até o volume dizer o contrário. A amostragem troca fora
-    justamente a execução que você vai querer ler. Pague isso só quando o
-    armazenamento ou a banda obrigarem.
+    O mcpd mantém tudo, a menos que você configure a amostragem. Deixe assim até que o
+    armazenamento ou a banda vire um problema, porque uma execução descartada não pode
+    mais ser lida.
   </p>
 
-  <h2>As cinco estratégias</h2>
+  <h2>Estratégias</h2>
   <table>
     <thead>
       <tr><th>Estratégia</th><th>Comportamento</th></tr>
@@ -44,115 +36,96 @@ const locale = localeOf(Astro.url.pathname)
     <tbody>
       <tr>
         <td><code>always</code></td>
-        <td>Guarda tudo. O padrão.</td>
+        <td>Mantém tudo. É o padrão.</td>
       </tr>
       <tr>
         <td><code>never</code></td>
-        <td>Não guarda nada.</td>
+        <td>Não mantém nada.</td>
       </tr>
       <tr>
         <td><code>ratio</code></td>
-        <td>Guarda uma fração fixa, sorteada uma vez por trace, na raiz.</td>
+        <td>Mantém uma fração fixa, sorteada uma vez por trace, na raiz.</td>
       </tr>
       <tr>
         <td><code>deterministic</code></td>
-        <td>Guarda uma fração fixa, decidida pelo hash do id do trace. Todo coletor chega à mesma resposta sem falar com nenhum outro.</td>
+        <td>
+          Mantém uma fração fixa, decidida por um hash do id de trace. Todos os coletores
+          chegam à mesma resposta sem falar uns com os outros.
+        </td>
       </tr>
       <tr>
         <td><code>tail</code></td>
-        <td>Adia a decisão até o trace terminar, e então guarda todo erro e toda execução lenta, seja qual for a taxa.</td>
+        <td>
+          Adia a decisão até o trace terminar e então mantém todo erro e toda execução
+          lenta, seja qual for a taxa.
+        </td>
       </tr>
     </tbody>
   </table>
 
   <h2>Definir uma taxa</h2>
   <p>
-    O <code>--sample</code>, ou <code>MCPD_SAMPLE</code>, recebe uma fração de
-    0.0 a 1.0 e configura a estratégia determinística. Um valor fora dessa faixa
-    faz o daemon parar na inicialização, com uma mensagem que diz o que você
-    passou.
-    Ele não limita o valor à faixa, porque uma taxa digitada errado que vira 1.0
-    em silêncio é descoberta um mês depois, pela conta do armazenamento.
+    <code>--sample</code>, ou <code>MCPD_SAMPLE</code>, recebe uma fração de 0.0 a 1.0 e
+    configura a estratégia determinística. Um valor fora desse intervalo interrompe o
+    daemon na inicialização, com uma mensagem que cita o que você passou.
   </p>
 
   <Command
     class="not-prose my-6"
-    label="guardar um trace em cada dez"
+    label="manter um trace em cada dez"
     command="mcpd --sample 0.1"
     primaryLabel="Como opção"
     secondary={[
-      { label: 'como ambiente', command: 'MCPD_SAMPLE=0.1 mcpd' },
-      { label: 'confirmar o que ele leu', command: 'mcpd config' },
+      { label: 'por variáveis de ambiente', command: 'MCPD_SAMPLE=0.1 mcpd' },
+      { label: 'conferir o que foi lido', command: 'mcpd config' },
     ]}
   />
 
   <p>
-    Todo SDK lê a mesma fração, como <code>sample</code> na configuração do
-    cliente ou <code>MCPD_SAMPLE</code> no ambiente. Amostrar no cliente sai
-    mais barato: um span que não foi amostrado nunca entra na fila e nunca é
-    exportado, então ele não custa banda nenhuma. Amostrar no daemon custa a ida
-    e volta, mas mantém a taxa em um lugar só, que é o que você quer quando uma
-    dúzia de serviços reporta para uma mesma instância.
+    Todos os SDKs leem a mesma fração, como <code>sample</code> na configuração do cliente
+    ou <code>MCPD_SAMPLE</code> no ambiente. Amostrar no cliente é mais barato: um span
+    que ficou de fora nunca entra na fila nem é exportado, então não gasta banda. Amostrar
+    no daemon mantém a taxa em um só lugar, o que ajuda quando uma dúzia de serviços envia
+    para uma única instância.
   </p>
   <p>
-    O daemon amostra com <code>always</code> ou
-    <code>deterministic</code>: <code>--sample</code> e o <code>sample</code>
-    de um projeto no arquivo de configuração definem, os dois, a estratégia
-    determinística.
+    O daemon amostra com <code>always</code> ou <code>deterministic</code>: tanto
+    <code>--sample</code> quanto o <code>sample</code> de um projeto no arquivo de
+    configuração definem a estratégia determinística.
   </p>
 
-  <h2>Por que o hash faz uma frota concordar</h2>
+  <h2>Como várias instâncias concordam</h2>
   <p>
-    Rode várias instâncias do mcpd atrás de um balanceador de carga e os spans
-    de um mesmo trace não chegam todos na mesma instância. Um amostrador que
-    jogasse uma moeda por instância, ou por span, guardaria parte de um trace e
-    descartaria o resto, que é justamente a falha que a primeira regra existe
-    para evitar.
+    Quando várias instâncias do mcpd rodam atrás de um balanceador de carga, os spans de
+    um trace não chegam todos à mesma. A estratégia determinística projeta o id de trace
+    sobre o intervalo completo de 64 bits e mantém o trace quando esse valor está abaixo
+    do limiar da taxa. Cada instância calcula o mesmo número a partir do mesmo id, então
+    elas concordam sem estado compartilhado, e um lote reenviado recebe a mesma resposta.
   </p>
   <p>
-    A estratégia determinística mapeia o id do trace sobre a faixa inteira de 64
-    bits e guarda o trace quando esse valor cai abaixo do limiar que a taxa
-    implica. Toda instância calcula o mesmo número a partir do mesmo id, então
-    todas concordam, sem estado compartilhado, sem protocolo de coordenação e
-    sem nada que possa sair de sincronia. O mesmo id também dá a mesma resposta
-    em uma repetição, então um lote reenviado não pode chegar pela metade.
-  </p>
-  <p>
-    Dois detalhes mantêm esse mapeamento exato. Ele lê os dezesseis caracteres
-    hexadecimais <em>finais</em> do id: o OpenTelemetry exige que ids de trace
-    sejam aleatórios, mas alguns produtores derivam os bytes iniciais de um
-    horário, e um amostrador que os lesse ficaria correlacionado com a hora do
-    dia em vez de amostrar. Quando o id não é hexadecimal, ele recua para um
-    hash de verdade, com uma mistura final, em vez de degenerar em guardar tudo,
-    de modo que a taxa efetiva fica perto da taxa que você pediu.
+    O hash lê os dezesseis caracteres hexadecimais <em>finais</em> do id, porque alguns
+    produtores derivam os primeiros bytes de um timestamp. Um id que não é hexadecimal
+    passa antes por um hash, então a taxa real fica perto da que você pediu.
   </p>
 
-  <h2>Nos SDKs, uma decisão vinda de cima vence</h2>
+  <h2>Decisões vindas do upstream</h2>
   <p>
-    Quando um SDK continua um trace a partir de um <code>traceparent</code> do
-    W3C recebido, ele herda o sinalizador de amostragem junto com os ids e não
-    aplica a própria taxa. Isso vale nos dois sentidos: o sinalizador ligado
-    guarda o trace qualquer que seja a taxa local, e o sinalizador desligado o
-    descarta qualquer que seja a taxa local.
+    Quando um SDK continua um trace a partir de um <code>traceparent</code> W3C recebido,
+    ele pega o indicador de amostragem junto com os ids e ignora a própria taxa. O
+    indicador ligado mantém o trace e o desligado o descarta, então os serviços que
+    compartilham um trace não guardam cada um uma parte diferente dele.
   </p>
   <p>
-    O daemon aplica a própria taxa. Quando um span chega por OTLP, o daemon
-    guarda o byte de trace-flags dele no atributo <code>mcpd.otlp.flags</code>,
-    e um daemon com uma taxa aplica essa taxa a todo trace, diga o sinalizador o
-    que disser.
-  </p>
-  <p>
-    A alternativa é pior do que parece. Se cada serviço aplicasse a própria
-    taxa, um trace que atravessasse quatro deles seria guardado por dois e
-    descartado por dois, e o que você teria no fim não é um trace distribuído. É
-    um conjunto de buracos com o formato de um.
+    O daemon aplica a própria taxa. A entrada OTLP dele guarda o byte trace-flags de cada
+    span no atributo <code>mcpd.otlp.flags</code>, e um daemon com uma taxa a aplica a
+    todo trace, diga o indicador o que disser.
   </p>
 
-  <h2>Decisões de cabeça e de cauda</h2>
+  <h2>Decisões de head e de tail</h2>
   <p>
-    Um amostrador de cabeça decide quando o trace começa, só a partir do id do
-    trace. Ele é barato e não segura nada em memória, e a taxa vale por igual:
-    a um décimo, ele guarda um décimo das falhas também.
+    Um amostrador de head decide quando o trace começa, só pelo id. Ele não guarda nada na
+    memória, e a taxa vale igualmente para tudo: com um décimo, ele também mantém só um
+    décimo das falhas.
   </p>
 
   {/* The pen stands 200 units in rather than at the component's default. An
@@ -163,23 +136,18 @@ const locale = localeOf(Astro.url.pathname)
   <SamplingGate class="not-prose my-8" />
 
   <p>
-    É assim que um registro de latência se parece: uma linha de base plana e um
-    punhado de excursões. A linha de base é onde está o volume, e as excursões
-    são onde estão as respostas. Uma decisão de cauda espera o trace terminar, e
-    então o guarda se qualquer coisa nele deu erro ou se ele durou mais que um
-    limiar, e caso contrário aplica o mesmo hash determinístico.
+    Uma decisão de tail espera o trace terminar. Ela mantém o trace se algo nele falhou ou
+    se ele durou mais que um limiar, e aplica o mesmo hash determinístico ao resto.
   </p>
   <p>
-    O caminho de ingestão do daemon toma a decisão de cabeça, então ele não
-    segura nenhum trace. A amostragem de cauda roda depois que a execução é
-    armazenada: quando uma execução está terminada há
-    <code>decide_after_seconds</code>, uma passada em segundo plano a guarda se
-    um passo falhou, se ela foi lenta, se custou demais, se um avaliador deu uma
-    nota baixa ou se uma pessoa deu feedback sobre ela, guarda o resto na taxa
-    <code>rate</code> por um hash do id do trace, e apaga o que descarta. Nada
-    espera em memória, toda réplica faz a mesma escolha, uma réplica de cada
-    vez roda a passada, e as métricas derivadas na ingestão continuam contando
-    toda execução. Ative por projeto no arquivo de configuração:
+    O daemon toma a decisão de head na ingestão. A amostragem de tail roda depois que a
+    execução foi armazenada: quando ela já terminou há <code>decide_after_seconds</code>,
+    uma passagem em segundo plano a mantém se uma etapa falhou, se foi lenta, se custou
+    demais, se um avaliador deu uma nota baixa ou se uma pessoa deixou feedback sobre ela.
+    O resto é mantido conforme <code>rate</code>, por um hash do id de trace, e o que é
+    descartado é apagado. Uma réplica por vez faz a passagem, e as métricas calculadas na
+    ingestão continuam contando toda execução. Ative por projeto no arquivo de
+    configuração:
   </p>
 
   <pre class="not-prose my-6"><code>{`projects:
@@ -191,33 +159,26 @@ const locale = localeOf(Astro.url.pathname)
       keep_score_below: 0.5
       decide_after_seconds: 300`}</code></pre>
 
+  <h2>Contar os traces descartados</h2>
   <p>
-    Cada execução descartada é contada em <code>mcpd_traces_sampled_out_total</code>.
+    Cada trace descartado é contado em <code>mcpd_traces_sampled_out_total</code>,
+    exportado em <code>/metrics</code> no formato de texto do Prometheus. Anote a taxa
+    onde a sua equipe possa ler, para que um trace ausente não pareça um bug.
   </p>
 
-  <h2>Saber o que foi descartado</h2>
-  <p>
-    Todo span que o amostrador descarta incrementa
-    <code>mcpd_traces_sampled_out_total</code>, exportado em
-    <code>/metrics</code> no formato de texto do Prometheus. Anote a taxa em
-    algum lugar que o seu time leia. Um trace ausente com uma taxa de amostragem
-    documentada é uma explicação; um trace ausente sem explicação é um chamado
-    de suporte, e quem abre esse chamado costuma ser você.
-  </p>
-
-  <h2>A seguir</h2>
+  <h2>Próximos passos</h2>
   <ul>
     <li>
-      O outro jeito de armazenar menos:
-      <a href={urlFor('/docs/privacy', locale)} class="link">Ocultação e retenção</a>.
+      A outra forma de armazenar menos: <a href={href('/docs/privacy')}
+      class="link">Ocultação e retenção</a>.
     </li>
     <li>
-      Cada opção e variável de ambiente:
-      <a href={urlFor('/docs/configuration', locale)} class="link">Configuração</a>.
+      Todas as opções e variáveis de ambiente: <a href={href('/docs/configuration')}
+      class="link">Configuração</a>.
     </li>
     <li>
-      Ler o <code>/metrics</code> e o resto dos sinais do próprio daemon:
-      <a href={urlFor('/docs/operations', locale)} class="link">Como executar</a>.
+      Ler <code>/metrics</code> e os outros sinais do próprio daemon: <a
+      href={href('/docs/operations')} class="link">Operação</a>.
     </li>
   </ul>
 </Doc>

@@ -1,0 +1,148 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import Waterfall from '@/components/Waterfall.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+---
+
+<Doc
+  title="Conjuntos de dados"
+  description="Monte os casos em que um agente precisa passar: capture execuções de produção, importe CSV ou JSONL, confira os casos com um JSON Schema, edite-os com histórico e congele versões."
+  lede="Reúna os casos em que o seu agente precisa passar, a partir de execuções de produção, de um arquivo ou à mão, e congele-os como versões."
+  og="docs"
+>
+  <h2>Casos</h2>
+  <p>
+    Um caso tem uma <code>input</code>, que é o que o seu agente recebe, e uma resposta
+    <code>expected</code> opcional. As duas são texto ou qualquer JSON.
+    <code>metadata</code> é seu. Um caso capturado de uma execução também mantém
+    <code>source_trace_id</code>, para você abrir a execução de origem.
+  </p>
+  <p>
+    Crie um conjunto de dados na tela Datasets, ou com <code>POST /v1/api/datasets</code>,
+    e acrescente casos um a um, de um arquivo ou de execuções armazenadas.
+  </p>
+  <p>
+    Um caso também pode ter <code>turns</code>, para uma conversa,
+    <code>tool_mocks</code>, para que nenhuma ferramenta real rode, e os próprios
+    <code>scorers</code>. <a href={href('/docs/experiments')}
+    class="link">Experimentos</a> explica o que cada um faz.
+  </p>
+
+  <Waterfall class="not-prose my-8" />
+
+  <h2>Importar um arquivo</h2>
+  <p>
+    Um CSV com uma linha de cabeçalho, ou um arquivo JSONL com um objeto por linha, vira
+    um caso por linha. As colunas <code>input</code>, <code>expected</code> e
+    <code>item_id</code> são usadas pelo nome, e todas as outras ficam como metadados.
+    Para outros nomes, envie um mapeamento. Várias colunas de entrada viram um só objeto.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="ver o que um arquivo gera e depois importá-lo"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+  -H 'content-type: application/json' \\
+  -d '{"format": "csv", "dry_run": true,
+       "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",
+       "mapping": {"input": ["question"], "expected": ["answer"], "item_id": "id"}}'`}
+  />
+
+  <p>
+    <code>dry_run</code> não armazena nada. A resposta traz as colunas do arquivo, os
+    cinco primeiros casos e cada linha que não pode ser armazenada, com o número dela. Um
+    arquivo com uma linha ruim não armazena nada, então você nunca fica com metade de um.
+    A tela Datasets mostra a mesma prévia antes de importar.
+  </p>
+  <ul>
+    <li>
+      Um valor de CSV que é um objeto ou array JSON é lido como tal. Qualquer outro valor
+      continua sendo texto, então <code>007</code> não vira 7.
+    </li>
+    <li>
+      Uma linha com o id de um caso armazenado o substitui. Importe o mesmo arquivo de
+      novo e nada é duplicado.
+    </li>
+    <li>
+      Uma linha JSONL com os campos de um caso, como a saída de
+      <code>{'GET /v1/api/datasets/{id}/items'}</code>, é importada de volta por inteiro.
+    </li>
+    <li>Uma importação lê no máximo 5.000 linhas.</li>
+  </ul>
+
+  <h2>Conferir os casos com um esquema</h2>
+  <p>
+    Dê a um conjunto de dados um <code>input_schema</code>, um
+    <code>expected_schema</code> ou os dois, cada um um JSON Schema. Um caso que não os
+    atende é recusado na gravação, venha de onde vier, com o campo que falhou. Um caso sem
+    resposta esperada não é conferido com o segundo. Quando você muda um esquema, os casos
+    armazenados são conferidos antes, e a mudança é recusada se um deles não passar.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="toda entrada precisa de uma pergunta"
+    command={`curl -X PATCH localhost:4317/v1/api/datasets/regressions \\
+  -H 'content-type: application/json' \\
+  -d '{"input_schema": {"type": "object", "required": ["question"]}}'`}
+  />
+
+  <h2>Editar um caso</h2>
+  <p>
+    <code>{'PATCH /v1/api/datasets/{id}/items/{item_id}'}</code> muda os campos que você
+    envia e mantém os outros. Envie <code>null</code> para remover um. Cada mudança fica
+    guardada, com quem a fez, em <code>{'/items/{item_id}/history'}</code>.
+  </p>
+  <p>
+    <code>DELETE</code> no mesmo caminho remove o caso e mantém o histórico. Acrescente
+    <code>?purge=true</code> para apagar também o histórico e esvaziar o caso em toda
+    versão congelada, para conteúdo que não pode ficar em lugar nenhum.
+  </p>
+
+  <h2>Versões</h2>
+  <p>
+    Uma versão é uma cópia dos casos em um momento, com um número, e não muda quando o
+    conjunto de dados muda. Congele uma com
+    <code>{'POST /v1/api/datasets/{id}/versions'}</code>. Congelar os mesmos casos de novo
+    confirma a última versão e não faz cópia.
+  </p>
+  <p>
+    Um experimento sempre registra a versão em que rodou. Cite uma em
+    <code>dataset_version</code> para usá-la, ou deixe de fora e os casos são congelados
+    quando o experimento começa. Os resultados são lidos dessa versão, então um caso que
+    você editar na semana que vem não muda com o que uma resposta antiga foi comparada.
+    Uma versão tem no máximo 5.000 casos; um experimento em um conjunto maior não registra
+    nenhuma.
+  </p>
+  <p>
+    <code>{'GET /v1/api/datasets/{id}/versions/diff?from=1&to=2'}</code> lista os casos
+    acrescentados, removidos e alterados entre duas versões. Sem <code>to</code>, a
+    comparação é com os casos como estão agora. Leia os casos de uma versão com
+    <code>{'GET /v1/api/datasets/{id}/items?version=2'}</code>.
+  </p>
+
+  <h2>Apagar um conjunto de dados</h2>
+  <p>
+    <code>{'DELETE /v1/api/datasets/{id}'}</code> remove o conjunto de dados, os casos, o
+    histórico deles e todas as versões. Os experimentos que o usaram mantêm as execuções e
+    notas, e não mostram mais resposta esperada. Apagar uma pessoa esvazia os casos
+    capturados das execuções dela, no conjunto de dados, no histórico e nas versões. Veja
+    <a href={href('/docs/privacy')} class="link">Ocultação e retenção</a>.
+  </p>
+
+  <h2>Próximos passos</h2>
+  <ul>
+    <li>
+      Rodar cada caso e julgar o resultado: <a href={href('/docs/experiments')}
+      class="link">Experimentos</a>.
+    </li>
+    <li>
+      Todos os endpoints e campos: <a href="/docs/reference/api" class="link">API
+      HTTP</a>.
+    </li>
+  </ul>
+</Doc>
