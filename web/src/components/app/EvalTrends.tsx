@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { givenText } from './Judgements'
 import type { AnalyticsResult, Feedback, FeedbackKind, ScorerInfo } from '@/generated/types'
 import { ALL_FEEDBACK_KIND } from '@/generated/types'
 import { api } from '@/lib/api'
@@ -205,7 +206,7 @@ export function FeedbackTrends({ scope, onOpenTrace }: { scope: Scope; onOpenTra
                   format={count}
                   rows={given.groups.map((g) => ({
                     id: groupName(g),
-                    label: groupName(g).replace(', ', ': '),
+                    label: groupLabel(groupName(g)),
                     value: value(g, 'count'),
                     note: change(value(g, 'count'), before(g, 'count'), count),
                   }))}
@@ -218,6 +219,18 @@ export function FeedbackTrends({ scope, onOpenTrace }: { scope: Scope; onOpenTra
       <FeedbackList scope={scope} onOpenTrace={onOpenTrace} />
     </Section>
   )
+}
+
+/** `thumbs, up` as `thumbs: up`, and an annotation as its field and answer. */
+function groupLabel(name: string): string {
+  const [kind, ...rest] = name.split(', ')
+  const value = rest.join(', ')
+  if (kind !== 'annotation') return `${kind}: ${value}`
+  try {
+    return givenText(kind, JSON.parse(value))
+  } catch {
+    return value
+  }
 }
 
 const PAGE = 25
@@ -288,7 +301,7 @@ function FeedbackList({ scope, onOpenTrace }: { scope: Scope; onOpenTrace: (id: 
                   <td className="data py-1.5 pr-3 whitespace-nowrap">{when(f.timestamp)}</td>
                   <td className="px-3 py-1.5">{f.kind}</td>
                   <td className="data max-w-[18rem] px-3 py-1.5 break-words">
-                    {typeof f.value === 'string' ? f.value : JSON.stringify(f.value)}
+                    {givenText(f.kind, f.value)}
                   </td>
                   <td className="max-w-[32rem] px-3 py-1.5 break-words text-ink-2">{f.comment ?? ''}</td>
                   <td className="px-3 py-1.5">{f.author_kind?.replace('_', ' ') ?? ''}</td>

@@ -995,6 +995,9 @@ pub enum FeedbackKind {
     Tag,
     /// Free prose, with no score attached.
     Comment,
+    /// One of the project's own annotation fields. `value` is `{"field": name, "value":
+    /// answer}`, checked against the field.
+    Annotation,
 }
 
 impl FeedbackKind {
@@ -1006,12 +1009,13 @@ impl FeedbackKind {
             Self::Correction => "correction",
             Self::Tag => "tag",
             Self::Comment => "comment",
+            Self::Annotation => "annotation",
         }
     }
 
     /// Every variant, in declaration order.
     pub const ALL: &'static [Self] =
-        &[Self::Thumbs, Self::Rating, Self::Correction, Self::Tag, Self::Comment];
+        &[Self::Thumbs, Self::Rating, Self::Correction, Self::Tag, Self::Comment, Self::Annotation];
 }
 
 impl std::str::FromStr for FeedbackKind {
@@ -1023,6 +1027,7 @@ impl std::str::FromStr for FeedbackKind {
             "correction" => Ok(Self::Correction),
             "tag" => Ok(Self::Tag),
             "comment" => Ok(Self::Comment),
+            "annotation" => Ok(Self::Annotation),
             _ => Err(()),
         }
     }
@@ -3492,6 +3497,54 @@ impl std::str::FromStr for ModelSettingsSource {
 }
 
 impl std::fmt::Display for ModelSettingsSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a reviewer fills an annotation field with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnnotationFieldKind {
+    /// Free text.
+    Text,
+    /// A number, between `min` and `max` when they are set.
+    Number,
+    /// Yes or no.
+    Boolean,
+    /// One of the `options`.
+    Choice,
+}
+
+impl AnnotationFieldKind {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+            Self::Choice => "choice",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Text, Self::Number, Self::Boolean, Self::Choice];
+}
+
+impl std::str::FromStr for AnnotationFieldKind {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "text" => Ok(Self::Text),
+            "number" => Ok(Self::Number),
+            "boolean" => Ok(Self::Boolean),
+            "choice" => Ok(Self::Choice),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for AnnotationFieldKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
@@ -7538,11 +7591,15 @@ pub struct UpdateReviewItemRequest {
     /// What the reviewer found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Answers to the project's annotation fields, by field name. A field left out keeps
+    /// its answer, and `null` clears one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<serde_json::Value>,
 }
 
 impl Default for UpdateReviewItemRequest {
     fn default() -> Self {
-        Self { status: None, assignee: None, note: None }
+        Self { status: None, assignee: None, note: None, annotations: None }
     }
 }
 
@@ -8220,6 +8277,73 @@ pub struct ModelTest {
     pub latency_ms: u64,
 }
 
+/// One question a project asks its reviewers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnnotationField {
+    /// Its name: lower-case letters, digits, `-` and `_`, up to 64.
+    pub name: String,
+    /// What it is filled with.
+    pub kind: AnnotationFieldKind,
+    /// What to look at when filling it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// For `choice`: the answers to choose from, up to 100.
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// For `number`: the lowest answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    /// For `number`: the highest answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// Whether a review cannot be finished without it.
+    #[serde(default = "annotation_field_default_required")]
+    pub required: bool,
+}
+
+/// Spec-declared default for [`AnnotationField::required`].
+fn annotation_field_default_required() -> bool {
+    false
+}
+
+/// A project's annotation fields, in the order a reviewer sees them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnnotationFields {
+    /// Which project.
+    pub project: String,
+    /// How many times they have been changed. 0 before the first change.
+    pub version: u32,
+    /// The fields.
+    #[serde(default)]
+    pub fields: Vec<AnnotationField>,
+    /// Which key or account changed them last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<String>,
+    /// When they were last changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub updated_at: Option<time::OffsetDateTime>,
+}
+
+/// A project's annotation fields, whole. A field left out is removed, and the answers
+/// already given to it stay.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateAnnotationFieldsRequest {
+    /// The fields, up to 50.
+    #[serde(default)]
+    pub fields: Vec<AnnotationField>,
+    /// The version you read. The change is refused with 409 when somebody has changed them
+    /// since. Absent, it replaces whatever is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+impl Default for UpdateAnnotationFieldsRequest {
+    fn default() -> Self {
+        Self { fields: Vec::new(), version: None }
+    }
+}
+
 /// One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
 /// all hang off a span or a trace.
 /// Stored in the `spans` table.
@@ -8608,7 +8732,7 @@ pub struct Feedback {
     /// The span being judged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span_id: Option<String>,
-    /// Thumbs, rating, correction, tag or comment.
+    /// Thumbs, rating, correction, tag, comment or annotation.
     pub kind: FeedbackKind,
     /// The judgement. Its shape follows `kind`.
     pub value: serde_json::Value,
@@ -9506,6 +9630,9 @@ pub struct ReviewItem {
     /// Why it is queued, or what the reviewer found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The answers to the project's annotation fields, by field name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<serde_json::Value>,
     /// Which key or account made the latest change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_by: Option<String>,

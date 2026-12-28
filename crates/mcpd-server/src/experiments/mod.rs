@@ -17,7 +17,7 @@ pub mod workflow;
 use crate::auth::{authorize, authorize_project, principal, Grant, Scope};
 use crate::datasets::{self, MAX_VERSION_ITEMS};
 use crate::error::{ApiError, ApiResult};
-use crate::query::{audited, Peer};
+use crate::query::{audited, Peer, ProjectOnly};
 use crate::runs::select_project;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -39,43 +39,6 @@ const MAX_RUNS: usize = 10_000;
 /// The most scores one experiment is read over: every run, marked by twenty
 /// scorers.
 const MAX_SCORES: usize = MAX_RUNS * 20;
-
-/// The query the experiment routes take.
-#[derive(Debug, Default, Deserialize)]
-pub struct ProjectOnly {
-    project: Option<String>,
-}
-
-impl ProjectOnly {
-    /// The project a read means: the one named, else the one an account's key
-    /// is pinned to, else the daemon's default.
-    fn named(&self, state: &AppState, headers: &HeaderMap) -> String {
-        match self.project.as_deref().filter(|p| !p.is_empty()) {
-            Some(p) => p.to_owned(),
-            None => crate::auth::pinned_project(state, headers)
-                .unwrap_or_else(|| state.config.default_project.clone()),
-        }
-    }
-}
-
-impl ProjectOnly {
-    /// The key's decision and the project it is about, for an audit row: a
-    /// refusal is filed under the project that was asked for.
-    fn decide(
-        &self,
-        state: &AppState,
-        granted: ApiResult<Grant>,
-        headers: &HeaderMap,
-    ) -> (ApiResult<Grant>, String) {
-        let chosen = granted.and_then(|grant| {
-            select_project(state, &grant, self.project.as_deref()).map(|project| (grant, project))
-        });
-        match chosen {
-            Ok((grant, project)) => (Ok(grant), project),
-            Err(e) => (Err(e), self.named(state, headers)),
-        }
-    }
-}
 
 async fn experiment(state: &AppState, project: &str, id: &str) -> ApiResult<Experiment> {
     state

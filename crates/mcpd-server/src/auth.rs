@@ -711,6 +711,14 @@ mod tests {
             ) -> mcpd_store::Result<Vec<mcpd_store::ExperimentCase>> {
                 unimplemented!()
             }
+            async fn delete_judgement(
+                &self,
+                _: &str,
+                _: mcpd_store::Judgement,
+                _: &str,
+            ) -> mcpd_store::Result<bool> {
+                unimplemented!()
+            }
             async fn delete_experiment(&self, _: &str, _: &str) -> mcpd_store::Result<bool> {
                 unimplemented!()
             }

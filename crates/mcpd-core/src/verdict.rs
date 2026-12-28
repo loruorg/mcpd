@@ -55,6 +55,14 @@ pub fn check(marks: &PassMarks) -> Result<(), String> {
     Ok(())
 }
 
+fn scores(n: u64) -> String {
+    if n == 1 {
+        "1 score".to_owned()
+    } else {
+        format!("{n} scores")
+    }
+}
+
 /// Hold an experiment's scores to pass marks.
 ///
 /// With no marks the verdict is `scored`: there are numbers, and nothing says
@@ -77,11 +85,18 @@ pub fn decide(
                     ScoreDirection::LowerIsBetter => (0.0, s.max),
                 };
                 if (worst - perfect).abs() > EXACT {
-                    (false, format!("the worst of {} scores is {worst:.3}, not {perfect}", s.n))
+                    (false, format!("the worst of {} is {worst:.3}, not {perfect}", scores(s.n)))
                 } else if s.missing > 0 {
                     (false, format!("{} scores are perfect and {} runs have none", s.n, s.missing))
                 } else {
-                    (true, format!("all {} scores are {perfect}", s.n))
+                    (
+                        true,
+                        if s.n == 1 {
+                            format!("the one score is {perfect}")
+                        } else {
+                            format!("all {} scores are {perfect}", s.n)
+                        },
+                    )
                 }
             }
         };
@@ -98,7 +113,7 @@ pub fn decide(
                 (_, Some(max)) if s.mean > max + EXACT => {
                     (false, format!("the mean {:.3} is above {max}", s.mean))
                 }
-                _ => (true, format!("the mean of {} scores is {:.3}", s.n, s.mean)),
+                _ => (true, format!("the mean of {} is {:.3}", scores(s.n), s.mean)),
             },
         };
         // The mean says nothing about a run with no score, such as one that

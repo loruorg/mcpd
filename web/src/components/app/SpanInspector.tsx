@@ -11,6 +11,8 @@
 import { useMemo } from 'react'
 import type { LogRecord, Span, TraceDetail } from '@/generated/types'
 import { costBlank, duration, money } from '@/lib/api'
+import type { ClientOptions } from '@/lib/api'
+import { Judgements } from './Judgements'
 import { Payload } from './Payload'
 import { TokenUsageView } from './TokenUsage'
 import { kindColour, kindLabel, selfTimeNs, stopReason } from './trace-tree'
@@ -155,6 +157,8 @@ export function SpanInspector({
   t0,
   className = '',
   id,
+  project,
+  options,
 }: {
   span: Span | null
   detail: TraceDetail
@@ -169,6 +173,8 @@ export function SpanInspector({
   t0: number
   className?: string
   id: string
+  project: string
+  options: ClientOptions
 }) {
   const logs = useMemo(
     () => (detail.logs ?? []).filter((l: LogRecord) => span && l.span_id === span.span_id),
@@ -187,40 +193,12 @@ export function SpanInspector({
         className={`min-h-0 overflow-y-auto border-t border-scribe-2 p-5 ${className}`}
       >
         <p className="legend text-ink-3">Run detail</p>
-        {(detail.scores?.length ?? 0) > 0 && (
-          <div className="mt-4">
-            {detail.scores!.map((s) => (
-              <div key={s.score_id} className="mb-3">
-                <div className="flex items-baseline gap-2">
-                  <span className="legend text-ink-2">{s.scorer_id}</span>
-                  {/* Not coloured against a threshold. A score carries no
-                      direction in this data, so a rule that reads low as bad is
-                      inverted for every scorer where high is the bad end. */}
-                  <span className="data text-[0.875rem] text-ink">{s.value.toFixed(2)}</span>
-                  <span className="data text-[0.625rem] text-ink-3">
-                    {s.min != null && s.min !== 0 ? `${s.min} to ${s.max ?? 1}` : `of ${s.max ?? 1}`}
-                  </span>
-                </div>
-                {s.reason && (
-                  <p className="mt-1 text-[0.8125rem] leading-snug text-ink-2">{s.reason}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-        {(detail.feedback?.length ?? 0) > 0 && (
-          <div className="mt-5 border-t border-scribe-2 pt-4">
-            <p className="legend text-ink-3">Human feedback</p>
-            {detail.feedback!.map((f) => (
-              <div key={f.feedback_id} className="mt-2">
-                <span className="data text-[0.8125rem] text-ink">
-                  {f.kind}: {JSON.stringify(f.value)}
-                </span>
-                {f.comment && <p className="mt-1 text-[0.8125rem] text-ink-2">{f.comment}</p>}
-              </div>
-            ))}
-          </div>
-        )}
+        <Judgements
+          scores={detail.scores ?? []}
+          feedback={detail.feedback ?? []}
+          project={project}
+          options={options}
+        />
         <p className="mt-5 border-t border-scribe-2 pt-4 text-[0.8125rem] leading-relaxed text-ink-3">
           Choose a step to read its prompt, its completion, what it spent and the ids it carries.
         </p>

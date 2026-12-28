@@ -416,6 +416,10 @@ score(trace_id|span_id, scorer_id, value, min, max, reason?)
 feedback(trace_id|span_id, kind, value, comment?)
 ```
 
+A `feedback` of kind `annotation` answers one of the project's annotation
+fields. Its `value` is `{"field": name, "value": answer}`. The daemon checks it
+against the field, so an SDK sends it as given.
+
 `score` requires `min` and `max`: a bare number with no declared scale cannot be
 compared to anything, and every SDK enforces this at the call site.
 

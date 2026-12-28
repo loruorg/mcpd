@@ -17,11 +17,11 @@ use crate::{
     unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
     AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
     Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, ExperimentCase,
-    IdentifierProbe, Include, LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning,
-    PolledSignal, Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery,
-    SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote,
-    StoredTheme, TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery,
-    TraceSort, ERASED_ITEM,
+    IdentifierProbe, Include, Judgement, LogQuery, MetricQuery, NewDocument, Order, Paged,
+    Partitioning, PolledSignal, Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery,
+    SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument,
+    StoredNote, StoredTheme, TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery,
+    TraceQuery, TraceSort, ERASED_ITEM,
 };
 use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, AuditResult, Correlation, Cost, Dataset, DatasetItem,
@@ -1631,6 +1631,25 @@ impl Store for ClickHouseStore {
         ))
         .await?;
         Ok(removed)
+    }
+
+    /// The delete is waited for: a caller that replaces one record with another
+    /// under the same id must not lose the new one to it.
+    async fn delete_judgement(&self, project: &str, kind: Judgement, id: &str) -> Result<bool> {
+        let table = kind.table();
+        let one = format!("project = {} AND {} = {}", quote(project), kind.id_column(), quote(id));
+        let runs: Vec<JudgedRunRow> = self
+            .select(&format!("SELECT DISTINCT trace_id FROM {} WHERE {one}", self.table(table)))
+            .await?;
+        if self.count_then_delete_now(table, &one).await? == 0 {
+            return Ok(false);
+        }
+        let runs: Vec<String> =
+            runs.into_iter().map(|r| r.trace_id).filter(|t| !t.is_empty()).collect();
+        if !runs.is_empty() {
+            self.rebuild_traces(&runs).await?;
+        }
+        Ok(true)
     }
 
     async fn erase_subject(&self, project: &str, user_id: &str) -> Result<ErasureOutcome> {
@@ -4216,6 +4235,11 @@ impl ClickHouseStore {
 }
 
 // Row shapes for the remaining signals.
+
+#[derive(Debug, Deserialize)]
+struct JudgedRunRow {
+    trace_id: String,
+}
 
 #[derive(Debug, Deserialize)]
 struct TraceRow {

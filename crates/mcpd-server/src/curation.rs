@@ -3,6 +3,7 @@
 //! An item is a versioned document. Its every change is a new version, so who
 //! assigned it, who reviewed it and what they wrote is kept in order.
 
+use crate::annotations;
 use crate::auth::{authorize, principal, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::runs::select_project;
@@ -44,6 +45,7 @@ fn to_item(doc: &StoredDocument) -> ReviewItem {
         status: opt_str(b, "status").and_then(|s| s.parse().ok()).unwrap_or(ReviewStatus::Pending),
         assignee: opt_str(b, "assignee"),
         note: opt_str(b, "note"),
+        annotations: b.get("annotations").filter(|a| !a.is_null()).cloned(),
         updated_by: doc.created_by.clone(),
         created_at: b
             .get("created_at")
@@ -158,6 +160,27 @@ pub async fn update_review_item(
     if let Some(n) = &req.note {
         body["note"] = Value::String(n.clone());
     }
+    let before = to_item(&held);
+    let status = req.status.unwrap_or(before.status);
+    let asked = req.annotations.is_some() || req.status.is_some();
+    if asked {
+        let fields = annotations::fields_of(&state, &project).await?;
+        let answers =
+            annotations::merged(before.annotations.as_ref(), req.annotations.as_ref(), &fields)?;
+        if status == ReviewStatus::Reviewed {
+            annotations::check_complete(&answers, &fields)?;
+        }
+        body["annotations"] = if answers.is_empty() { Value::Null } else { Value::Object(answers) };
+    }
+    let after = ReviewItem {
+        status,
+        annotations: body.get("annotations").filter(|a| !a.is_null()).cloned(),
+        updated_by: Some(principal(&headers)),
+        ..before.clone()
+    };
+    // Before the item, so a review that says it is finished has its answers on
+    // the run. A failure here leaves the item as it was, to be sent again.
+    annotations::publish(&state, &before, &after).await?;
     let (doc, _) = state
         .store
         .put_document(&NewDocument {

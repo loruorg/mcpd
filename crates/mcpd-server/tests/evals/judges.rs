@@ -220,7 +220,10 @@ async fn a_conversation_is_scored_as_one_and_marked_on_its_last_run() {
         );
     }
 
-    // The judge's own calls carry the thread id, and are no turn of it.
+    // The judge's own calls are no turn of the thread they are about.
+    let threads = d.ok("GET", "/v1/api/threads?project=a", None).await;
+    let chat = threads["threads"].as_array().unwrap().iter().find(|t| t["thread_id"] == "chat");
+    assert_eq!(chat.expect("the thread is listed")["run_count"], 2, "{threads}");
     let again = d.ok("POST", uri, Some(body.clone())).await;
     assert_eq!(again["traces_scored"], 2);
     d.refused("POST", uri, Some(json!({"scorers": []})), StatusCode::BAD_REQUEST).await;

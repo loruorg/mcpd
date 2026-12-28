@@ -17,6 +17,8 @@ import { ModelSettingsPanel } from './ModelSettings'
 import { Disconnected } from './Explorer'
 import { FeedbackTrends, ScoreTrends } from './EvalTrends'
 import { COST_WINDOWS, useConnection } from './shell'
+import { Remove, useAction } from './datasets/form'
+import { deleteScore } from './Judgements'
 import { Empty, Failure, fixed, message, more, Section, Toolbar, when } from './screen-kit'
 import type { ScreenProps } from './screen-kit'
 
@@ -31,6 +33,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
   const [nonce, setNonce] = useState(0)
   const [windowId, setWindowId] = useState('7d')
   const win = COST_WINDOWS.find((w) => w.id === windowId) ?? COST_WINDOWS[1]
+  const deleting = useAction()
 
   useEffect(() => {
     if (conn.state !== 'connected') return
@@ -141,6 +144,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
         </Section>
 
         <Section title="Recent scores">
+          {deleting.failure}
           {scores && scores.length > 0 && (
             <div className="panel overflow-x-auto">
               <table className="w-full text-left text-[0.8125rem]">
@@ -152,6 +156,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
                     <th className="px-3 py-2">Source</th>
                     <th className="px-3 py-2">Reason</th>
                     <th className="px-3 py-2">Run</th>
+                    <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody>
@@ -162,7 +167,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
                         {s.scorer_id}
                         {s.span_id && <span className="text-ink-3"> on step {s.span_id.slice(0, 8)}</span>}
                       </td>
-                      <td className="data px-3 py-1.5">
+                      <td className="data px-3 py-1.5 whitespace-nowrap">
                         {fixed(s.value, 3)}
                         <span className="text-ink-3">
                           {' '}
@@ -190,6 +195,18 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
                             </button>
                           </>
                         )}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <Remove
+                          label="delete"
+                          confirm="Delete this score?"
+                          onConfirm={() =>
+                            deleting.run(async () => {
+                              await deleteScore(project, s.score_id, { endpoint })
+                              setNonce((n) => n + 1)
+                            })
+                          }
+                        />
                       </td>
                     </tr>
                   ))}

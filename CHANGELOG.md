@@ -127,6 +127,15 @@ rather than every commit.
   when you create one, `expires_at` and `last_used_at` when you list them.
 - **`mcpd healthcheck`**, which the container image uses for its health check.
 - **An install script** for Linux and macOS at <https://mcpd.sh/install.sh>.
+- **Annotation fields.** A project sets the questions its reviewers answer:
+  text, a number, yes or no, or a choice (`/v1/api/annotation-fields`). The
+  Review screen asks them, and the answers of a finished review are stored on
+  the run as feedback of the new kind `annotation`, which the feedback route and
+  ingest check against the fields. Wire contract: two endpoints, `annotations`
+  on `ReviewItem`, and a value of `FeedbackKind`.
+- **Delete one score or one piece of feedback.** `DELETE /v1/api/scores/{id}`
+  and `DELETE /v1/api/feedback/{id}` leave the run and are audited. The run
+  panel has a delete link beside each.
 - **Judge rubrics for steps, tools and conversations.** Eight more judged
   scorers: `summarization`, `prompt_alignment`, `noise_sensitivity`,
   `tool_choice`, `trajectory_quality`, `conversation_completeness`,
@@ -424,6 +433,8 @@ rather than every commit.
   definitions, rules and review items. They were left behind before.
 - Scoring an experiment with a judge no longer times out on a large dataset. A
   request scores what fits and returns a cursor, and the SDKs follow it.
+- A `judge` block with no `criteria` no longer stops the daemon from starting.
+  The shipped rubrics need none.
 - A judge's own calls are no longer scored. A live rule for every run, or a
   pass over the newest runs, picked them up like any other run.
 - A judge's own calls are no longer counted as runs of the experiment they

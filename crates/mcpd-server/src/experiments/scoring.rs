@@ -3,11 +3,12 @@
 
 use super::answers::{answers, Answer};
 use super::results::decide;
-use super::{cases, experiment, ProjectOnly};
+use super::{cases, experiment};
 use crate::auth::{authorize, Scope};
 use crate::conversations::spans_of;
 use crate::error::{ApiError, ApiResult};
 use crate::eval::{check_settings, judged_deadline, plan, score_trace, Pass, Planned, Thread};
+use crate::query::ProjectOnly;
 use crate::runs::select_project;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};

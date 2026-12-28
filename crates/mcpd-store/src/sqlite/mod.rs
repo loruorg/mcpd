@@ -15,7 +15,7 @@ use crate::{
     unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
     AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
     Discovered, DiscoveryQuery, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include,
-    LogQuery, MetricQuery, Order, Paged, Partitioning, PolledSignal, Projects, Result,
+    Judgement, LogQuery, MetricQuery, Order, Paged, Partitioning, PolledSignal, Projects, Result,
     RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery,
     SpanSort, Store, StoreCapabilities, StoredNote, StoredTheme, TextSearch, ThemeMember,
     ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
@@ -1083,6 +1083,31 @@ impl Store for SqliteStore {
             .map_err(be)?;
             tx.commit().map_err(be)?;
             Ok(n)
+        })
+        .await
+    }
+
+    async fn delete_judgement(&self, project: &str, kind: Judgement, id: &str) -> Result<bool> {
+        let (p, id) = (project.to_owned(), id.to_owned());
+        self.with_write(move |conn| {
+            let tx = conn.transaction().map_err(be)?;
+            let run: Option<Option<String>> = tx
+                .query_row(
+                    &format!(
+                        "DELETE FROM {} WHERE project = ?1 AND {} = ?2 RETURNING trace_id",
+                        kind.table(),
+                        kind.id_column()
+                    ),
+                    [&p, &id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(be)?;
+            if let Some(Some(trace_id)) = &run {
+                queries::recompute_trace(&tx, &p, trace_id)?;
+            }
+            tx.commit().map_err(be)?;
+            Ok(run.is_some())
         })
         .await
     }
