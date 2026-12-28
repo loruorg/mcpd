@@ -524,6 +524,12 @@ import TerminalCast from '@/components/TerminalCast.astro'
   </div>
 
   <p>
+    Retention counts from when a run started. A run older than the project keeps
+    is deleted within an hour of the import, so raise the window first, or import
+    only that much with <code>--since</code>. The hosted plans keep 30, 90 or 365
+    days.
+  </p>
+  <p>
     The import waits out a rate limit on either side. After each page it notes
     how far it is in <code>mcpd-import-langfuse.json</code>, or in the file
     <code>--state</code> names, and <code>--resume</code> goes on from there. The

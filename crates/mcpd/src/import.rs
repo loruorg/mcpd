@@ -156,6 +156,11 @@ async fn import<S: Source>(source: S, how: &How, project: &str) -> Result<()> {
             tally: shape::Tally::default(),
         }
     };
+    // An ingest key cannot read the window, so this cannot say whether it bites.
+    eprintln!(
+        "A run is kept for the project's retention, counted from when the run started. The daemon \
+         deletes older ones within the hour, imported or not."
+    );
     eprintln!(
         "{} to {}, {} into {}",
         progress.window.since.format(&Rfc3339)?,
