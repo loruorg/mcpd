@@ -35,22 +35,20 @@ const smoke = `printf '%s\\n' \\
 
 <Guide
   slug="read-traces-in-claude-code"
-  lede="mcpd is also an MCP server. Add it to Claude Code or Cursor and your coding agent can find the run that failed, read its steps and prompts, and check whether it is one run or a pattern, while it works on the fix."
+  lede="Connect Claude Code or Cursor to mcpd's MCP server. Your coding agent can then find the run that failed and read its steps and prompts while it works on the fix."
   related={['log-openai-api-calls', 'trace-langchain-agents', 'collect-user-feedback']}
 >
   <p>
-    When you finish, you can ask your coding agent "why did the last support run
-    fail?" and it answers from your traces. You need the <code>mcpd</code> binary
-    on the machine where Claude Code or Cursor runs (see
-    <a href="/docs/install" class="link">Install</a>), a daemon that holds your
-    runs, and a read key for it when the daemon has keys set.
+    You need the <code>mcpd</code> binary on the machine where Claude Code or Cursor
+    runs (see <a href="/docs/install" class="link">Install</a>), a daemon that holds
+    your runs, and a read key for it when the daemon has keys set.
   </p>
 
   <h2>Make a read key for the agent</h2>
   <p>
-    <code>mcpd mcp</code> is a client of a running daemon. It opens no data
-    itself, and every tool call is a request to the daemon's query API with the
-    key you give it. What the key reaches is what the agent reaches.
+    <code>mcpd mcp</code> is a client of a running daemon. Every tool call is a request
+    to the daemon's query API with the key you give it, so the agent reaches what the
+    key reaches.
   </p>
   <CodeSwitcher class="not-prose my-6" title="keys on the daemon" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: keys }]} />
   <Callout tone="warning">
@@ -67,8 +65,9 @@ const smoke = `printf '%s\\n' \\
   <h2>Add mcpd to Claude Code</h2>
   <p>
     Claude Code starts the server as a child process when a session needs it. The
-    <code>-e</code> options set its environment, and everything after
-    <code>--</code> is the command.
+    <code>-e</code> options set its environment, and everything after <code>--</code> is
+    the command. To connect without the binary, use the daemon's own HTTP endpoint, as
+    <a href="/docs/integrating" class="link">Integrating</a> shows.
   </p>
   <CodeSwitcher class="not-prose my-6" title="Claude Code" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: claude }]} />
   <p>
@@ -87,7 +86,11 @@ const smoke = `printf '%s\\n' \\
   <CodeSwitcher class="not-prose my-6" title=".cursor/mcp.json" samples={[{ lang: 'curl', label: 'JSON', shiki: 'json', code: cursor }]} />
 
   <h2>Ask about your runs</h2>
-  <p>The server has three tools. The agent picks them; you ask in plain words.</p>
+  <p>
+    Ask in plain words and the agent picks the tool. It uses these three most. <a
+    href="/docs/integrating" class="link">Integrating</a> lists the others, for steps,
+    scores, experiments, workflow runs, prompts and this documentation.
+  </p>
   <table>
     <thead>
       <tr><th>Tool</th><th>What it answers</th><th>Arguments it takes</th></tr>
@@ -110,17 +113,17 @@ const smoke = `printf '%s\\n' \\
       </tr>
     </tbody>
   </table>
-  <p>Questions that work well:</p>
+  <p>Example questions:</p>
   <ul>
     <li>"Find the support_agent runs that failed in the last hour and tell me which step failed."</li>
     <li>"Open the slowest run today and show me the prompt the model got."</li>
     <li>"Is the error in this run common? Compare failures by model over the last day."</li>
   </ul>
   <p>
-    Every tool takes <code>project</code> too, and uses the daemon's default
-    project when the agent leaves it out. Results come back as text, not JSON, so
-    a run with forty steps costs the agent a few hundred tokens of context.
-    Payloads are cut at 1,200 characters a step and 20,000 a run.
+    Every tool takes <code>project</code> too, and uses the daemon's default project
+    when the agent leaves it out. Results come back as text, so a run with forty steps
+    costs the agent a few hundred tokens of context. Payloads are cut at 1,200
+    characters a step and 20,000 a run.
   </p>
 
   <h2>Check the server from a terminal</h2>
