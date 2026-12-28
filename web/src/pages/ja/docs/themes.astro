@@ -1,0 +1,185 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+/*
+ * Two reads of the same entity, an hour apart. The point of the transcript is
+ * the pair of lines a reader would otherwise have to derive: `notes_needed`
+ * counting down, and the entity's overall readiness sitting at the least
+ * advanced of its aspects rather than at the best one. Every field name and
+ * every value is one the specification publishes, and the arithmetic holds
+ * against the floor of 50 the same document states.
+ */
+const progress = [
+  { cmd: 'E="project=support&entity_kind=agent&entity_name=support_agent"' },
+  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { out: '"readiness": "collecting",' },
+  { out: '"aspects": [' },
+  { out: '  { "aspect": "goal",      "readiness": "collecting", "note_count":  31, "notes_needed": 19 },' },
+  { out: '  { "aspect": "behaviour", "readiness": "collecting", "note_count":   8, "notes_needed": 42 },' },
+  { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 812, "notes_needed":  0 }]' },
+  { cmd: '# an hour later, the same request' },
+  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { out: '"readiness": "processing",', tone: 'ok' },
+  { out: '"aspects": [' },
+  { out: '  { "aspect": "goal",      "readiness": "processing", "note_count":   63, "notes_needed": 0 },' },
+  { out: '  { "aspect": "behaviour", "readiness": "processing", "note_count":   57, "notes_needed": 0 },' },
+  { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 1204, "notes_needed": 0 }]' },
+]
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="テーマとスナップショット"
+  description="mcpd はモデルを使わず、共通する言い回しで観点ノートをまとめます。必要なノートの数、準備の状態、スナップショット、時間に沿ったテーマの読み方を説明します。"
+  lede="テーマは、言い回しが共通する観点ノートの集まりです。mcpd はモデルも埋め込みも使わずにテーマを作ります。"
+  og="docs"
+>
+  <h2>テーマの作り方</h2>
+  <p>クラスタリングは、デーモンのタイマーで、エンティティごと、観点ごとに 1 回動きます。エンティティは、エージェントとその名前のように、スパンがすでに持っている種別と名前です。1 回の処理で、そのエンティティの 1 つの観点のノートを新しい順に読み、グループに分け、結果をスナップショットとして書きます。</p>
+  <p>ノートを保存するとき、デーモンはテキストを正規化して小文字にし、1 語と連続する 2 語の並びを取り出し、固定のシードでハッシュして、小さいほうから 64 個の値を残します。このデータはノート 1 件につき 512 バイトで、通常のバイナリ列に入るため、データベースの拡張は要りません。</p>
+  <p>2 つのノートは、64 個の値のうちいくつが一致するかで比べます。ノートは代表となるノートの周りに集め、同点は固定の規則で決めます。グループのラベルは、ほかのノートに最も似ているノートです。</p>
+
+  <h2>テーマからわかること</h2>
+  <p>デーモンが比べるのは意味ではなく言い回しです。テーマを読むときは、次の点に注意してください。</p>
+  <ul>
+    <li>同じ問題が 2 回現れることがあります。「注文が届かなかった」と「荷物が配達されなかった」は別のテーマです。</li>
+    <li>
+      ラベルは要約ではなく、実際の実行について書かれた実際のノートの本文です。<code>label_trace_id</code> がその実行を示すので、開いて確認できます。ラベルはスナップショットによって変わることがあります。
+    </li>
+    <li>
+      テーマは、ノートの内容が正しかったかどうかを示しません。確かめるには実行を開いてください。<a href={urlFor('/docs/aspects', code)} class="link">観点ノート</a>を参照してください。
+    </li>
+  </ul>
+
+  <h2>制限</h2>
+  <p>1 つのエンティティの 1 つの観点でノートが 50 件に満たないと、処理は動かず、スナップショットも書きません。文が少ないと、意味のないグループにも分けられてしまうからです。</p>
+  <p><code>GET /v1/api/aspects</code> は、カタログとともに次の制限を返します。</p>
+
+  <table>
+    <thead>
+      <tr><th>制限</th><th>既定値</th><th>影響</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>min_notes_to_cluster</code></td>
+        <td>50</td>
+        <td>これより少ないと観点は <code>collecting</code> となり、読めるスナップショットはありません。</td>
+      </tr>
+      <tr>
+        <td><code>max_notes_per_pass</code></td>
+        <td>20,000</td>
+        <td>期間内のノートがこれより多いと、新しいものからこの件数だけをクラスタリングし、スナップショットに <code>capped</code> を付けます。</td>
+      </tr>
+      <tr>
+        <td><code>page_size</code></td>
+        <td>500</td>
+        <td>処理が一度に保持する件数です。メモリの上限であり、対象の範囲は変わりません。</td>
+      </tr>
+      <tr>
+        <td><code>max_aspects</code></td>
+        <td>32</td>
+        <td>1 つのプロジェクトが持てる観点の数です。組み込みの 4 つを含む固定値です。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    割合を引用する前に <code>capped</code> を確認してください。スナップショットの割合は、すべて <code>note_count</code>、つまり処理が読んだノートの数に対するものです。<code>capped</code> のスナップショットでは、期間内のノートの数より少なくなります。
+  </p>
+
+  <h2>準備の状態</h2>
+  <p>テーマの画面が空のとき、<code>GET /v1/api/aspects/progress</code> で理由がわかります。</p>
+
+  <table>
+    <thead>
+      <tr><th>状態</th><th>意味</th><th>すること</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>collecting</code></td>
+        <td>ノートが下限より少ない状態です。処理はまだ動いておらず、当面動きません。</td>
+        <td>待つか、ノートを増やします。必要な件数は <code>notes_needed</code> にあります。</td>
+      </tr>
+      <tr>
+        <td><code>processing</code></td>
+        <td>ノートは足りていますが、この観点を含むスナップショットがまだありません。</td>
+        <td>何もしなくてかまいません。次の処理で書かれます。</td>
+      </tr>
+      <tr>
+        <td><code>ready</code></td>
+        <td>この観点を含むスナップショットがあります。テーマのルートはすべて応答します。</td>
+        <td>そのまま読めます。画面が空なら、別の観点かエンティティを選んでいます。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>準備の状態は、エンティティごと、観点ごとに決まります。エンティティ全体の状態は、有効な観点のうち最も進んでいないものの状態です。</p>
+
+  <TerminalCast class="not-prose my-8" title="エンティティの準備が進む様子" lines={progress} />
+
+  <p>
+    ノートのないエンティティには行がありません。最初のノートが記録されると <code>GET /v1/api/aspects/entities</code> に行が現れ、<code>ready_aspects</code> と <code>enabled_aspects</code> が並びます。たとえば 4 つのうち 2 つです。
+  </p>
+  <p>
+    テーマを実装していないストレージバックエンドは、すべてのルートに 501 を返し、本文に <code>theme_analysis</code> と示します。<code>GET /v1/api/capabilities</code> も同じ語を返すので、接続時に 1 回読んでください。
+  </p>
+
+  <h2>スナップショット</h2>
+  <p>スナップショットは、1 つのエンティティに対する 1 回のクラスタリングの結果で、ある期間のノートを対象とします。テーマは必ず 1 つのスナップショットに属し、テーマのクエリではスナップショットを指定します。</p>
+  <p>
+    スナップショットが持つのは、読んだ期間（<code>window_from</code> と <code>window_to</code>）、最新の状態になった時刻（<code>cutoff_at</code>）、エンティティの系列での位置（<code>ordinal</code>）、読んだノートの数、そのノートが対象とするトレースの数、<code>capped</code> です。
+  </p>
+  <p>2 つのスナップショットの件数を足さないでください。期間が重なっているので、ノートが 3 つの期間に入るトレースは、それぞれで 1 回ずつ数えられます。</p>
+  <p>読み取りは前回の処理が書いた内容を返すので、次の処理まではページを更新しても同じ数字です。</p>
+
+  <h2>テーマの推移</h2>
+  <p>
+    <code>GET /v1/api/themes/snapshots</code> は、エンティティの処理結果を古い順に返します。<code>inventory</code> は連続するスナップショットを返すので、系列全体をたどれます。<code>landmarks</code> は数を絞って返します。最も古いものと最も新しいものは必ず含み、残りは時間で抽出します。landmark の各行には、期間の始まり、期間の終わり、時間による抽出のどれで選ばれたかが入ります。<code>total</code> は、何件のスナップショットから選んだかを示します。
+  </p>
+  <p>
+    <code>GET /v1/api/themes/{'{theme_id}'}/history</code> は 1 つのテーマの系列を返します。言い回しが保たれている間、テーマの ID は変わりません。履歴には、隣り合うスナップショットの間で起きたことを <code>birth</code>、<code>continue</code>、<code>split</code>、<code>merge</code>、<code>resurrection</code>、<code>death</code> として記録します。
+  </p>
+  <p>系列の長さは保持期間で決まります。最も古い点は、まだ保存されている最も古いスナップショットなので、テーマ自体はそれより古いことがあります。</p>
+
+  <h2>観点をまたぐテーマ</h2>
+  <p>
+    <code>GET /v1/api/themes/flow</code> は、1 つのスナップショットを 2 つから 4 つの観点にわたって読みます。観点ごとにステージがあり、隣り合うステージの間にリンクがあります。リンクの数は、両端に割り当てられたトレースの数です。
+  </p>
+  <p>goal のテーマと outcome のテーマを結ぶリンクは、両方が同じ実行について書かれたことを示します。一方がもう一方の原因だという意味ではありません。</p>
+  <p>リンクは隣り合うステージだけを結ぶので、リクエストでの観点の順序が結果に影響します。観点が 2 つに満たないリクエストは拒否します。</p>
+  <p>各ステージは、テーマと、最大 2 つのその他のノードを持ちます。合わせると、ステージのすべてのトレースを網羅します。</p>
+  <ul>
+    <li>
+      ノイズは、どのテーマにも入らなかったノートです。珍しい依頼、ほかと一致しない言い回し、まだ繰り返されていないパターンが入ります。割合が大きければ、トラフィックが多様か、ノートが少なすぎます。文は、例のルートでテーマ ID に <code>noise</code> を指定すると読めます。
+    </li>
+    <li>オーバーフローは、<code>theme_limit_per_stage</code> を超えた分を 1 つのノードにまとめたものです。テーマ ID はなく、開けません。</li>
+  </ul>
+  <p>
+    <code>GET /v1/api/themes/{'{theme_id}'}/examples</code> は、テーマのノートを似ている順に返します。それぞれに、対象の実行が付いています。
+  </p>
+
+  <h2>レプリカとバックエンド</h2>
+  <p>1 つのデータベースを使う 2 つのデーモンは、同じテーマを書きます。比較には整数だけを使い、同点は必ず固定の規則で決めるためです。</p>
+  <p>クラスタリングは SQL ではなくデーモンの中で動くので、SQLite、Postgres、ClickHouse のどれでも同じテーマになります。</p>
+
+  <h2>有効にする</h2>
+  <p>
+    設定ファイルで <code>aspects.enabled</code> を設定します。設定しないと処理は動かず、outcome ノートも書かれません。プロセスが送ったノートは保存され、読み取れます。
+  </p>
+  <p>分析にほかの設定は要りません。<code>outcome</code> のノートはデーモンが書くので、この観点はすでにある実行から埋まります。</p>
+
+  <h2>インターフェース</h2>
+  <p>
+    <code>/app</code> の <strong>Themes</strong> 画面は、これらのルートを 1 つのエンティティごとに読みます。ノートのあるエンティティ、各観点の準備の状態と不足しているノートの数、最新のスナップショットのテーマ、その割合と以前からの推移を表示します。その下に、選んだ順にステージを並べた、観点をまたぐ流れの図があります。テーマを選ぶと、履歴と元のノートがドロワーで開き、ノートを選ぶと対象の実行が開きます。実行のパネルには、その実行について書かれたノートが並びます。<code>mcpd demo</code> はノートと 4 つのスナップショットを用意するので、初回の起動から画面に内容があります。
+  </p>
+
+  <h2>次に</h2>
+  <ul>
+    <li>ノートを書く：<a href={urlFor('/docs/aspects', code)} class="link">観点ノート</a>。</li>
+    <li>ノートを保持する期間：<a href={urlFor('/docs/privacy', code)} class="link">マスキングと保持</a>。</li>
+    <li>テーマのルートのすべてのパラメーター：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
+  </ul>
+</Doc>

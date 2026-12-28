@@ -5,28 +5,19 @@ import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="リレーとリージョン"
-  description="各リージョンで mcpd relay を動かすと、取り込みをディスクに書いてからデーモンへ順に送ります。二重に数えません。"
-  lede="エージェントの隣にコレクターを置き、リージョン間の区間は再試行付きで渡ります。"
+  description="リージョンごとに mcpd relay を動かす方法。取り込みリクエストをディスクのスプールに書き、順番にデーモンへ送ります。フェイルオーバーに対応し、二重に数えることもありません。"
+  lede="エージェントのそばでコレクターを動かし、デーモンが受け取るまでデータをディスクに保持します。"
   og="docs"
 >
   <h2>リレーとは</h2>
   <p>
-    <code>mcpd relay</code> は、同じバイナリを、自分では何も保存しない
-    コレクターとして動かします。デーモンが受け付ける HTTP の取り込み
-    リクエストをすべて受け付け、リクエストをディスク上のスプールに書き、
-    送信元に応答してから、<code>--upstream</code> が示すデーモンへその
-    リクエストを送ります。ストアは開きません。
+    <code>mcpd relay</code> は、同じバイナリを、自分では何も保存しないコレクターとして動かします。デーモンが受け付ける HTTP の取り込みリクエストをすべて受け付け、ディスクのスプールに書き、送信側に応答してから、<code>--upstream</code> に指定したデーモンへ送ります。ストアは開きません。
   </p>
-  <p>
-    エージェントが動く各リージョンに 1 つずつ置いてください。送信元は数ミリ秒
-    先のコレクターと話すことになり、リージョン間の区間は、各エージェントが
-    それぞれ渡るのではなく、リレーが再試行付きで渡ります。
-  </p>
+  <p>エージェントが動くリージョンごとに 1 つ動かしてください。送信側は近くのコレクターと通信し、リージョン間の転送とリトライはリレーが受け持ちます。</p>
 
   <Command
     class="not-prose my-6"
@@ -42,7 +33,7 @@ const linkTo = (route: string) => urlFor(route, code)
         command: 'MCPD_INGEST_KEYS=$INGEST_KEY MCPD_UPSTREAMS=http://mcpd.eu.internal:4317,http://mcpd.us.internal:4317 mcpd relay',
       },
       {
-        label: '上流のキーを 1 つ',
+        label: '上流共通のキー',
         command: 'mcpd relay --upstream http://mcpd.eu.internal:4317 --upstream-key $UPSTREAM_KEY',
       },
     ]}
@@ -50,7 +41,7 @@ const linkTo = (route: string) => urlFor(route, code)
 
   <TerminalCast
     class="not-prose my-8"
-    title="リレー"
+    title="relay"
     lines={[
       { cmd: 'MCPD_UPSTREAMS=http://mcpd.eu.internal:4317,http://mcpd.us.internal:4317 mcpd --data /data/mcpd.db config | grep ^relay' },
       { out: "relay           2 upstream(s) in order, http://mcpd.eu.internal:4317, http://mcpd.us.internal:4317; each sender's key passed on; spool at /data/mcpd.spool/relay, 1024 MiB" },
@@ -62,180 +53,123 @@ const linkTo = (route: string) => urlFor(route, code)
     ]}
   />
 
-  <h2>何を応答するか</h2>
+  <h2>送信側への応答</h2>
   <p>
-    プローブ以外のパスなら、どのパスへの POST も受け付けます。OTLP のパス
-    <code>/v1/traces</code>、<code>/v1/logs</code>、<code>/v1/metrics</code>
-    は、OTLP の <code>partialSuccess</code> とともに 200 を返します。
-    OpenTelemetry のエクスポーターが期待する応答です。それ以外のパスは、
-    ヘッダー <code>mcpd-relay: spooled</code> と本文
-    <code>&#123;"accepted":0,"duplicate":0,"rejected":0&#125;</code> とともに
-    202 を返します。リクエストは預かられ、届けられます。本当の件数はまだ
-    それを見ていない上流のものです。どの SDK も、2xx はすべて成功として読みます。
+    リレーは、プローブ以外のすべてのパスで POST を受け付けます。OTLP のパス <code>/v1/traces</code>、<code>/v1/logs</code>、<code>/v1/metrics</code> は、OpenTelemetry のエクスポーターが期待するとおり、200 と OTLP の <code>partialSuccess</code> を返します。ほかのパスは 202 を返し、ヘッダーは <code>mcpd-relay: spooled</code>、本文は <code>&#123;"accepted":0,"duplicate":0,"rejected":0&#125;</code> です。上流がまだリクエストを見ていないので、数はゼロです。どの SDK も 2xx を成功とみなします。
   </p>
   <p>
-    リレーは何かを書く前に <code>--ingest-key</code> を自分で確かめ、
-    <code>--max-body-bytes</code> と <code>--request-timeout-seconds</code> を
-    デーモンと同じように適用します。応答を送る前に、リクエストはスプール
-    <code>&lt;spool-dir&gt;/relay</code> に入っています。
+    リレーは何かを書く前に自分で <code>--ingest-key</code> を確認し、デーモンと同じように <code>--max-body-bytes</code> と <code>--request-timeout-seconds</code> を適用します。応答を返す時点で、リクエストはスプール（<code>&lt;spool-dir&gt;/relay</code>）に入っています。
   </p>
 
   <h2>配送とフェイルオーバー</h2>
   <p>
-    4 つのワーカーがスプールを送ります。各リクエストは、<code>--upstream</code>
-    の順で、待機中でない最初の上流に送られます。再試行できる失敗があると、
-    その上流はバックオフとジッターで、または <code>Retry-After</code> が示す
-    あいだ待機に入り、リクエストはすぐに次の上流へ送られます。待機が終わると
-    再び第一の上流が先に試されるので、トラフィックはひとりでにそこへ戻ります。
+    スプールの送信は 4 つのワーカーが行います。各リクエストは、<code>--upstream</code> の順で、休止中でない最初の上流に送ります。リトライできる失敗が起きると、その上流を休止させます。休止の長さは、ジッター付きのバックオフか、<code>Retry-After</code> の値で決まります。リクエストはすぐに次の上流へ送ります。休止が終わると再び 1 番目の上流から試すので、トラフィックは自動的に戻ります。
   </p>
   <p>
-    400 のような最終的な拒否は、次の上流には送られません。次の上流も同じ
-    バイト列を拒否するからです。リクエストはスプールディレクトリーの
-    <code>dead/</code> に移され、数えられます。
+    400 のような最終的な拒否は、次の上流も同じ内容を拒否するはずなので、送り直しません。リクエストはスプールディレクトリの <code>dead/</code> に移し、数を記録します。
   </p>
 
-  <h3>二重に数えない</h3>
+  <h3>重複</h3>
   <p>
-    配送は少なくとも 1 回で、再送は 1 回だけ保存されます。どのリクエストも
-    <code>Idempotency-Key</code> ヘッダーを持ちます。送信元が送ったならその
-    キー、そうでなければ <code>relay-</code> の後にパス、コンテンツエンコー
-    ディング、本文のダイジェストを続けたものです。デーモンの取り込み口は
-    どれもこのヘッダーを尊重し、ネイティブのバッチ本文にあるキーはヘッダーより
-    優先されます。タイムアウトの後にリレーが再送したリクエストや、第一の上流が
-    受け取ったのに応答が失われ、第二の上流へ送ったリクエストは、重複として
-    認識され、そう報告されます。
+    配送は少なくとも 1 回行われ、再送されても保存は 1 回だけです。どのリクエストにも <code>Idempotency-Key</code> ヘッダーが付きます。送信側が付けていればその値を、なければ <code>relay-</code> の後にパス、コンテンツエンコーディング、本文のダイジェストを続けた値を使います。デーモンの取り込みパスはすべてこのヘッダーに対応し、ネイティブのバッチの本文にキーがあればそちらを優先します。上流がすでに受け取ったリクエストをリレーが再送すると、上流は重複として報告します。
   </p>
 
   <h3>キー</h3>
   <p>
-    <code>--upstream-key</code> があれば、リレーはそのキーを Bearer トークン
-    として、すべての上流に提示します。なければ、送信元の
-    <code>Authorization</code> または <code>x-mcpd-key</code> ヘッダーが、
-    リレーのユーザーだけが読めるファイルに、スプールしたリクエストとともに
-    保たれ、そのまま渡されます。後者の形なら、各送信元のプロジェクトと
-    スコープが、上流からもそのまま見えます。
+    <code>--upstream-key</code> を指定すると、リレーはそのキーを Bearer トークンとしてすべての上流に提示します。指定しなければ、送信側の <code>Authorization</code> か <code>x-mcpd-key</code> ヘッダーを、リレーのユーザーだけが読めるファイルにリクエストと一緒に保存し、そのまま渡します。後者では、上流から見た送信側ごとのプロジェクトとスコープが保たれます。
   </p>
 
-  <h2>背圧と準備状態</h2>
+  <h2>バックプレッシャーと readiness</h2>
   <p>
-    スプールの大きさは <code>--spool-max-bytes</code> で制限され、設定しな
-    ければリレーは 1 GiB です。いっぱいになると、リクエストは 503 と
-    <code>Retry-After: 5</code> で拒否されます。どの SDK も OpenTelemetry の
-    エクスポーターもこれを再試行するので、リレーがデータを捨てるのではなく、
-    送信元がデータを持ち続けます。
+    スプールの上限は <code>--spool-max-bytes</code> で決まり、リレーでの既定値は 1 GiB です。いっぱいになると、リレーは 503 と <code>Retry-After: 5</code> でリクエストを拒否します。どの SDK も OpenTelemetry のエクスポーターもリトライするので、データは送信側に残り、失われません。
   </p>
-  <p>
-    <code>/healthz</code> は常に 200 を返します。<code>/readyz</code> の
-    応答は次のとおりです。
-  </p>
+  <p><code>/healthz</code> は常に 200 を返します。<code>/readyz</code> の応答は次のとおりです。</p>
   <ul>
-    <li>上流に届くあいだは 200 <code>ok</code>。</li>
+    <li>届く上流があれば 200 <code>ok</code>。</li>
     <li>
-      直近 30 秒に、どの上流も <code>/readyz</code> に応答せず、配送も受け
-      取っていなければ、<code>detail</code> 付きの 200 <code>degraded</code>。
-      上流は 5 秒ごとに確かめられます。
+      過去 30 秒間に <code>/readyz</code> に応答したり配送を受け取ったりした上流が 1 つもなければ、200 <code>degraded</code> と <code>detail</code>。上流は 5 秒ごとに確認します。
     </li>
-    <li>
-      スプールがいっぱいのとき、またはどの上流にも届かずスプールが 80% 以上
-      埋まっているときは 503。
-    </li>
+    <li>スプールがいっぱいのとき、または届く上流がなくスプールの使用量が 80% 以上のとき、503。</li>
   </ul>
-  <p>
-    そのため、ロードバランサーはバッファーしているリレーには送り続け、もう
-    受け取れないリレーからはトラフィックを移します。
-  </p>
+  <p>そのため、ロードバランサーはバッファ中のリレーには送り続け、いっぱいになったリレーには送らなくなります。</p>
 
   <h3>リレーのメトリクス</h3>
   <div class="scroll-x">
     <table>
       <thead>
-        <tr><th>メトリクス</th><th>種類</th><th>意味</th></tr>
+        <tr><th>メトリクス</th><th>型</th><th>意味</th></tr>
       </thead>
       <tbody>
-        <tr><td><code>mcpd_relay_accepted_total</code></td><td>counter</td><td>スプールに書かれたリクエスト</td></tr>
-        <tr><td><code>mcpd_relay_refused_full_total</code></td><td>counter</td><td>スプールがいっぱいで、503 で拒否されたリクエスト</td></tr>
-        <tr><td><code>mcpd_relay_failovers_total</code></td><td>counter</td><td>最初以外の上流に届けられたリクエスト</td></tr>
-        <tr><td><code>mcpd_relay_dead_letter_total</code></td><td>counter</td><td>上流が最終的に拒否し、<code>dead/</code> に移されたリクエスト</td></tr>
+        <tr><td><code>mcpd_relay_accepted_total</code></td><td>counter</td><td>スプールに書いたリクエスト</td></tr>
+        <tr>
+          <td><code>mcpd_relay_refused_full_total</code></td>
+          <td>counter</td>
+          <td>スプールがいっぱいのため 503 で拒否したリクエスト</td>
+        </tr>
+        <tr>
+          <td><code>mcpd_relay_failovers_total</code></td>
+          <td>counter</td>
+          <td>1 番目以外の上流に届けたリクエスト</td>
+        </tr>
+        <tr>
+          <td><code>mcpd_relay_dead_letter_total</code></td>
+          <td>counter</td>
+          <td>上流が最終的に拒否し、<code>dead/</code> に移したリクエスト</td>
+        </tr>
         <tr><td><code>mcpd_relay_spool_entries</code></td><td>gauge</td><td>スプールで待っているリクエスト</td></tr>
-        <tr><td><code>mcpd_relay_spool_bytes</code></td><td>gauge</td><td>スプールが持っているバイト数</td></tr>
-        <tr><td><code>mcpd_relay_spool_oldest_seconds</code></td><td>gauge</td><td>待っている最も古いリクエストの経過時間、なければ 0</td></tr>
-        <tr><td><code>mcpd_relay_delivered_total</code></td><td>counter</td><td>上流が受け付けたリクエスト。ラベルは <code>upstream</code> と <code>order</code></td></tr>
-        <tr><td><code>mcpd_relay_failed_attempts_total</code></td><td>counter</td><td>上流が受け付けなかった試行。ラベルは同じです</td></tr>
-        <tr><td><code>mcpd_relay_upstream_up</code></td><td>gauge</td><td>上流が直近 30 秒に応答していれば 1、そうでなければ 0</td></tr>
+        <tr><td><code>mcpd_relay_spool_bytes</code></td><td>gauge</td><td>スプールが保持しているバイト数</td></tr>
+        <tr>
+          <td><code>mcpd_relay_spool_oldest_seconds</code></td>
+          <td>gauge</td>
+          <td>最も古い待機中リクエストの経過時間。なければ 0</td>
+        </tr>
+        <tr>
+          <td><code>mcpd_relay_delivered_total</code></td>
+          <td>counter</td>
+          <td>上流が受け付けたリクエスト。ラベルは <code>upstream</code> と <code>order</code></td>
+        </tr>
+        <tr>
+          <td><code>mcpd_relay_failed_attempts_total</code></td>
+          <td>counter</td>
+          <td>上流が受け付けなかった試行。ラベルは同じ</td>
+        </tr>
+        <tr>
+          <td><code>mcpd_relay_upstream_up</code></td>
+          <td>gauge</td>
+          <td>過去 30 秒以内に上流が応答していれば 1、そうでなければ 0</td>
+        </tr>
         <tr><td><code>mcpd_uptime_seconds</code></td><td>gauge</td><td>このプロセスが起動してからの秒数</td></tr>
       </tbody>
     </table>
   </div>
   <p>
-    <code>mcpd_relay_failovers_total</code> が増えているなら、第一の上流が
-    失敗していて、第二の上流がそのトラフィックを運んでいます。
-    <code>mcpd_relay_spool_oldest_seconds</code> は、配送がどれだけ遅れて
-    いるかを示します。
+    <code>mcpd_relay_failovers_total</code> が増えているときは、1 番目の上流が失敗していて、2 番目がそのトラフィックを受けています。<code>mcpd_relay_spool_oldest_seconds</code> は配送の遅れを示します。
   </p>
 
-  <h2>複数のリージョン</h2>
+  <h2>複数のリージョンで動かす</h2>
   <p>
-    1 つまたは複数のリージョンで、複数のデーモンのレプリカを 1 つの Postgres
-    か ClickHouse のストアに向けて動かします。実行は Postgres に置く
-    （<code>--runs-data postgres://...</code>）か、オフにします。組み込みの実行
-    ストアは 1 つのプロセスに属するからです。各レプリカの
-    <code>/readyz</code> は、ストアに届くかどうかをすでに反映しています。各
-    リージョンでその前にリレーを置き、<code>--upstream</code> には最も近い
-    デーモンを最初に、別のリージョンのデーモンを 2 番目に並べてください。
+    1 つ以上のリージョンで複数のデーモンのレプリカを動かし、1 つの Postgres または ClickHouse のストアを共有させます。組み込みの実行ストアは 1 つのプロセス専用なので、実行は Postgres に置くか（<code>--runs-data postgres://...</code>）、オフにしてください。各レプリカの <code>/readyz</code> は、ストアに届くかどうかを反映しています。各リージョンのレプリカの前にリレーを置き、<code>--upstream</code> には最も近いデーモンを先に、別のリージョンのデーモンを次に並べます。
   </p>
-  <p>
-    レプリカが 2 つ以上になると、4 つの設定のふるまいが変わります。
-  </p>
+  <p>レプリカが複数になると、次の 4 つの設定の動作が変わります。</p>
   <ul>
-    <li>
-      冪等性キーは共有ストアに置かれるので、別のレプリカに届いた再送も認識
-      されます。Postgres は、バッチと同じトランザクションでキーを記録します。
-    </li>
-    <li>
-      1 分あたりのクォータの上限は、レプリカごとに数えられます。望む上限を
-      レプリカの数で割ってください。
-    </li>
-    <li>
-      ライブ採点、テールサンプリング、モニターのアラートは、一度に 1 つの
-      レプリカで動きます。レプリカは共有ストアのリースで交代します。持ち主は
-      処理のたびにリースを更新し、停止するときに手放します。持ち主が止まれば、
-      3 回の処理のうちに別のレプリカが引き継ぎます。どのレプリカも自分の
-      モニターと目標を評価するので、どれもモニター API に答えますが、webhook を
-      送るのは持ち主だけです。すべてのレプリカで同じように設定してください。
-    </li>
-    <li>
-      観点の分析は、それを設定したすべてのレプリカで動きます。1 つのレプリカに
-      設定してください。
-    </li>
+    <li>冪等キーは共有ストアに置くので、再送が別のレプリカに届いても認識されます。Postgres はバッチと同じトランザクションでキーを記録します。</li>
+    <li>1 分あたりのクォータの上限は、レプリカごとに数えます。望む上限をレプリカの数で割ってください。</li>
+    <li>ライブのスコアリング、テールサンプリング、モニターのアラートは、一度に 1 つのレプリカだけで動きます。レプリカは共有ストアのリースで交代します。保持者は処理のたびにリースを更新し、終了時に手放します。止まった場合は、別のレプリカが 3 回の処理以内に引き継ぎます。モニターと目標の評価は全レプリカが行うので、どのレプリカもモニターの API に答えられますが、webhook を送るのは保持者だけです。すべてのレプリカで同じ設定にしてください。</li>
+    <li>観点の分析は、設定したすべてのレプリカで動きます。1 つのレプリカだけで設定してください。</li>
   </ul>
 
   <h3>デプロイの例</h3>
   <p>
-    <code>deploy/docker/docker-compose.multi-region.yml</code> は、1 台の
-    マシンで Postgres、2 つのデーモン、1 つのリレーを起動します。構成全体を
-    試せる形にしたものです。
+    <code>deploy/docker/docker-compose.multi-region.yml</code> は、Postgres、2 つのデーモン、1 つのリレーを 1 台のマシンで起動します。構成全体を試せます。
   </p>
   <p>
-    Helm チャートは <code>mode: relay</code> を受け付けます。
-    <code>deploy/helm/examples/</code> にある 3 つの values ファイルは、それぞれ
-    1 つのリージョンを表します。<code>region-core.yaml</code>、
-    <code>region-standby.yaml</code>、<code>region-edge-relay.yaml</code> で、
-    最後のものはリレーだけを動かすリージョン用です。
+    Helm チャートは <code>mode: relay</code> に対応しています。<code>deploy/helm/examples/</code> にある 3 つの values ファイルは、それぞれ 1 つのリージョンを表します。<code>region-core.yaml</code>、<code>region-standby.yaml</code>、<code>region-edge-relay.yaml</code> で、最後のものはリレーだけを動かすリージョン用です。
   </p>
 
   <h2>次に</h2>
   <ul>
-    <li>
-      データを他のベンダーへ複製する：
-      <a href={linkTo('/docs/forwarding')} class="link">転送</a>。
-    </li>
-    <li>
-      プローブ、メトリクス、ストア：
-      <a href={linkTo('/docs/operations')} class="link">運用</a>。
-    </li>
-    <li>
-      すべてのフラグ：
-      <a href={linkTo('/docs/configuration')} class="link">設定</a>。
-    </li>
+    <li>ほかのベンダーへデータをコピーする：<a href={urlFor('/docs/forwarding', code)} class="link">転送</a>。</li>
+    <li>プローブ、メトリクス、ストア：<a href={urlFor('/docs/operations', code)} class="link">運用</a>。</li>
+    <li>すべてのフラグ：<a href={urlFor('/docs/configuration', code)} class="link">設定</a>。</li>
   </ul>
 </Doc>
