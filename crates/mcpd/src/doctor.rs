@@ -2967,6 +2967,12 @@ mod tests {
             window_seconds: 300,
             min_samples: 20,
             z_bound: 3.5,
+            metric: None,
+            aggregation: None,
+            recovery_threshold: None,
+            filter: None,
+            group_by: None,
+            destinations: Vec::new(),
             webhook: Some("https://example.invalid/hook".to_owned()),
             enabled: true,
         }
@@ -2980,6 +2986,7 @@ mod tests {
             objective: 0.995,
             window_days: 30,
             min_samples: 20,
+            destinations: Vec::new(),
             webhook: Some("https://example.invalid/hook".to_owned()),
             enabled: true,
         }

@@ -20,6 +20,46 @@ rather than every commit.
 
 ### Added
 
+- **Try a prompt before you release it.** On the Prompts screen, run a stored
+  version on values you type or on cases of a dataset, and compare two versions
+  side by side with their answers, tokens, cost and time. The calls use the
+  project's own model and are recorded as runs tagged `playground`. Wire
+  contract: `POST /v1/api/prompts/{name}/run`.
+- **Monitors and objectives in the product.** Create, change and delete them on
+  the Monitors screen or over the API; the ones in the configuration file stay
+  and are read only there. A monitor can filter what it counts, alert for each
+  agent, tool or model by itself, recover at a level of its own, and watch any
+  stored metric at any percentile. Try it on the data you have before you save
+  it. The condition is stored, so a restart no longer sends a standing alert
+  again. Wire contract: thirteen endpoints and their types, fields on `Monitor`,
+  `MonitorState` and `Slo`, `Monitor.z_bound`, and the watch `metric`.
+- **Alerts to Slack, PagerDuty, email and signed webhooks.** A project's admin
+  adds destinations and sends a test. An alert is stored before it is sent, tried
+  again for about 21 hours when the receiver is down, and listed with the reason
+  when mcpd gave up. The webhooks in the configuration file go the same way, and
+  their body gained `id`, `type` and `summary`. On a daemon with accounts a
+  destination must be on the public internet.
+- **A model for each project.** An admin sets an OpenAI-shaped URL, a model and
+  a key under Evaluations, and the project's judged and live scores use it
+  in place of the daemon's `judge` block. The key is encrypted and never
+  returned. Wire contract: four `/v1/api/model-settings` endpoints.
+- **`score_mean` counts scores.** A monitor's `min_samples` is the number of
+  scores in the window for this watch, not the number of runs.
+- **Prompts made of parts.** Write `{{> tone@production}}` in a prompt and a
+  reader gets the text of the prompt `tone` in its place, so moving one label
+  releases a shared rule to every prompt that names it. The daemon puts parts in
+  when a prompt is read, so no SDK changes. A part that is missing, or that
+  names itself through others, is refused when the prompt is stored. Wire
+  contract: `Prompt.parts` and the `resolve` query parameter added.
+- **`mcpd api <endpoint_id> '{json}'`** calls any endpoint of a running daemon,
+  and puts each argument in the path, the query or the body. `mcpd api --list`
+  shows every endpoint, and `mcpd api --list get_trace` the arguments of one.
+- **An MCP server for each project, at `POST /mcp`.** Point a client at the
+  daemon's URL with a read key; nothing to install. The tools grew from three to
+  ten, and `mcpd mcp` serves the same ones over stdio: steps, scores,
+  experiments, durable workflow runs, the cause of a failed step, prompts, and a
+  search over this documentation that works with no internet access. Wire
+  contract: one endpoint added.
 - **A thread list, and what each thread looked up.** `GET /v1/api/threads` lists
   every thread with its runs, failures, tokens, cost, users and last activity,
   filtered, sorted and paged. The Threads screen reads it, so it shows every
@@ -30,7 +70,11 @@ rather than every commit.
 - **Search runs and steps with and, or and not.** `POST /v1/api/traces/query`
   and `POST /v1/api/spans/query` take one filter over every field, any metadata
   or attribute key, and, with `some_span` and `in_trace`, the steps of a run or
-  the run of a step. Wire-contract change: two endpoints and two types.
+  the run of a step. The run, step and thread lists take the same filter in
+  their `filter` parameter. Each SDK has functions that build one
+  (`search.where`, `all_of`, `some_span` and the rest) and calls for the
+  searches, the thread list and the analytics query below. Wire-contract change:
+  two endpoints, two types and a query parameter.
 - **Trends for scores, feedback and everything else.**
   `POST /v1/api/analytics/query` reports counts, distinct counts, sums, means,
   percentiles and shares over a window of runs, steps, scores, feedback or
@@ -97,6 +141,19 @@ rather than every commit.
   when you create one, `expires_at` and `last_used_at` when you list them.
 - **`mcpd healthcheck`**, which the container image uses for its health check.
 - **An install script** for Linux and macOS at <https://mcpd.sh/install.sh>.
+- **Judge rubrics for steps, tools and conversations.** Eight more judged
+  scorers: `summarization`, `prompt_alignment`, `noise_sensitivity`,
+  `tool_choice`, `trajectory_quality`, `conversation_completeness`,
+  `knowledge_retention`, and `rubric`, which holds an answer to weighted
+  criteria of your own and scores 0 when a required one is not met. Store a
+  rubric as a scorer definition, or give a judge prompt `"scope": "thread"`.
+  `span` on a scoring pass or a live rule scores the steps of a kind and name.
+  `POST /v1/api/threads/{id}/score` scores a conversation as one, and an
+  experiment does so for a case with `turns`. Wire contract: one endpoint, and
+  fields on `ScorerConfig`, `ScorerInfo`, `ScorerDefinition`, `EvaluationRule`,
+  `ScoreRunRequest` and `ExperimentItemResult`.
+  In the Kotlin SDK every list field now defaults to an empty list, and the
+  TypeScript SDK takes a partial `ScorerConfig`.
 - **Dataset editing, import and history.** Create, edit and delete datasets
   and cases on the Datasets screen or over the API. Import a CSV or JSONL file
   with a column mapping and a dry run that shows every row it cannot store.
@@ -381,6 +438,8 @@ rather than every commit.
   definitions, rules and review items. They were left behind before.
 - Scoring an experiment with a judge no longer times out on a large dataset. A
   request scores what fits and returns a cursor, and the SDKs follow it.
+- A judge's own calls are no longer scored. A live rule for every run, or a
+  pass over the newest runs, picked them up like any other run.
 - A judge's own calls are no longer counted as runs of the experiment they
   marked.
 - An experiment's results show the start of each input and answer. Both were

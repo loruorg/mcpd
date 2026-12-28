@@ -6,12 +6,16 @@
 //! never fail the user's request.
 
 use crate::error::{ApiError, ApiResult};
-use crate::judge::JudgeConfig;
+use crate::judge::{Judge, Subject};
 use crate::state::AppState;
 use mcpd_core::judged::Judged;
 use mcpd_core::scoring::{Builtin, ScorerConfig, Target};
-use mcpd_core::{Score, ScoreDirection, ScoreSource, ScorerDelta, ScorerKind, SkippedScorer, Span};
+use mcpd_core::{
+    Correlation, Score, ScoreDirection, ScoreSource, ScorerDelta, ScorerKind, ScorerScope,
+    SkippedScorer, Span, SpanKind, StepFilter, Trace,
+};
 use mcpd_store::{Batch, DocKind, Include, TraceQuery};
+use serde_json::{json, Value};
 use std::sync::Arc;
 
 // Re-exported so callers name these where they are used, not where the spec
@@ -25,7 +29,7 @@ use time::OffsetDateTime;
 /// can see what turning one on would give them.
 #[must_use]
 pub fn catalogue(
-    judge: Option<&JudgeConfig>,
+    judge: Option<&Judge>,
     defined: &[mcpd_core::ScorerDefinition],
 ) -> Vec<ScorerInfo> {
     let keys = |k: &[&str]| k.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
@@ -37,6 +41,7 @@ pub fn catalogue(
             needs_config: b.needs_config(),
             kind: ScorerKind::Code,
             direction: ScoreDirection::HigherIsBetter,
+            scope: ScorerScope::Run,
             config_keys: keys(b.config_keys()),
             available: true,
         })
@@ -44,9 +49,10 @@ pub fn catalogue(
     out.extend(Judged::ALL.iter().map(|j| ScorerInfo {
         id: j.id().to_owned(),
         description: j.description().to_owned(),
-        needs_config: j.config_keys().contains(&"expected"),
+        needs_config: j.needs_config(),
         kind: ScorerKind::Judge,
         direction: j.direction(),
+        scope: j.scope(),
         config_keys: keys(j.config_keys()),
         available: judge.is_some(),
     }));
@@ -58,19 +64,21 @@ pub fn catalogue(
                 needs_config: false,
                 kind: ScorerKind::Criterion,
                 direction: ScoreDirection::HigherIsBetter,
+                scope: ScorerScope::Run,
                 config_keys: Vec::new(),
                 available: true,
             }
         }));
     }
     out.extend(defined.iter().map(|d| {
-        let judged = d.kind == mcpd_core::ScorerDefinitionKind::Judge;
+        let judged = d.kind != mcpd_core::ScorerDefinitionKind::Code;
         ScorerInfo {
             id: d.id.clone(),
             description: d.description.clone(),
             needs_config: false,
             kind: ScorerKind::Custom,
             direction: d.direction,
+            scope: d.scope,
             config_keys: Vec::new(),
             available: !judged || judge.is_some(),
         }
@@ -130,6 +138,19 @@ pub enum Planned {
         text: String,
         /// The version written on each score.
         version: String,
+        /// Whether it is asked of one run or of a conversation.
+        scope: ScorerScope,
+    },
+    /// A stored rubric definition: the library's `rubric`, with criteria and
+    /// an id of its own.
+    Rubric {
+        /// The id scores are written under.
+        id: String,
+        /// The definition version.
+        version: u32,
+        /// The criteria, as the settings the rubric reads. Boxed for the
+        /// reason a code definition's are.
+        config: Box<ScorerConfig>,
     },
 }
 
@@ -140,11 +161,23 @@ impl Planned {
         !matches!(self, Self::Code { .. })
     }
 
+    /// Whether it reads one run or a whole conversation.
+    #[must_use]
+    pub fn scope(&self) -> ScorerScope {
+        match self {
+            Self::Judged(j) => j.scope(),
+            Self::Criterion { scope, .. } => *scope,
+            Self::Code { .. } | Self::Rubric { .. } => ScorerScope::Run,
+        }
+    }
+
     /// The id its scores carry.
     #[must_use]
     pub fn id(&self) -> String {
         match self {
-            Self::Code { id, .. } | Self::Criterion { id, .. } => id.clone(),
+            Self::Code { id, .. } | Self::Criterion { id, .. } | Self::Rubric { id, .. } => {
+                id.clone()
+            }
             Self::Judged(j) => j.id().to_owned(),
         }
     }
@@ -184,7 +217,8 @@ pub async fn plan(state: &Arc<AppState>, project: &str, ids: &[String]) -> ApiRe
             })
             .collect());
     }
-    let judge = state.config.judge.as_ref();
+    let judge = Judge::of(state, project).await?;
+    let judge = judge.as_ref();
     let mut out = Vec::with_capacity(ids.len());
     for raw in ids {
         let (id, version) = split_version(raw)
@@ -202,7 +236,8 @@ pub async fn plan(state: &Arc<AppState>, project: &str, ids: &[String]) -> ApiRe
             Some(Planned::Criterion {
                 id: id.to_owned(),
                 text: text.clone(),
-                version: judge.map(|j| j.model.clone()).unwrap_or_default(),
+                version: judge.map(|j| j.model.name.clone()).unwrap_or_default(),
+                scope: ScorerScope::Run,
             })
         } else if let Some(j) = Judged::from_id(id).filter(|_| version.is_none()) {
             Some(Planned::Judged(j))
@@ -242,13 +277,45 @@ pub async fn plan(state: &Arc<AppState>, project: &str, ids: &[String]) -> ApiRe
         return Err(ApiError::BadParam {
             field: "scorers".to_owned(),
             message: format!(
-                "{} grade with a model, and no judge is configured; add a `judge` block with \
-                 an endpoint and a model to the config file",
+                "{} grade with a model, and no judge is configured; an admin can set a model for \
+                 the project under Evaluations, or the operator can add a `judge` block with an \
+                 endpoint and a model to the config file",
                 judged.join(", ")
             ),
         });
     }
     Ok(out)
+}
+
+/// Refuse settings that can never work, before any run is read: they are the
+/// request's fault and not each run's.
+///
+/// `by_case` says that each run brings its own expected answer, so a scorer
+/// that needs only that is not refused for lacking it here.
+///
+/// # Errors
+/// [`ApiError::BadParam`] naming `config` and the scorer.
+pub fn check_settings(chosen: &[Planned], config: &ScorerConfig, by_case: bool) -> ApiResult<()> {
+    for p in chosen {
+        let refused = match p {
+            Planned::Code { builtin, config: None, .. }
+                if !(by_case && builtin.config_keys() == ["expected"]) =>
+            {
+                builtin.check_config(config).err()
+            }
+            Planned::Judged(Judged::Rubric) => {
+                mcpd_core::judged::check_rubric(&config.rubric).err()
+            }
+            _ => None,
+        };
+        if let Some(message) = refused {
+            return Err(ApiError::BadParam {
+                field: "config".to_owned(),
+                message: format!("{}: {message}", p.id()),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Run scorers over stored runs and record the results.
@@ -267,15 +334,11 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
     let chosen = plan(state, &project, &req.scorers).await?;
     let judged = chosen.iter().filter(|p| p.is_judged()).count();
 
-    // A setting that can never work is the request's fault, not each run's.
     let config = req.config.clone().unwrap_or_default();
-    for p in &chosen {
-        if let Planned::Code { builtin, config: None, .. } = p {
-            builtin.check_config(&config).map_err(|message| ApiError::BadParam {
-                field: "config".to_owned(),
-                message: format!("{}: {message}", builtin.id()),
-            })?;
-        }
+    check_settings(&chosen, &config, false)?;
+
+    if let Some(span) = &req.span {
+        check_step_filter(span)?;
     }
 
     // How many of the newest runs to read when no ids are named.
@@ -290,14 +353,15 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
     // the default deadline and timeout that is one run per criterion, and a
     // default that always answered 400 taught nothing but to set `limit`.
     if judged > 0 {
-        let cap = judged_run_cap(state, judged);
+        let per_call = crate::judge::seconds_per_call(state, &project).await;
+        let cap = judged_run_cap(state, per_call, judged);
         let named = !req.trace_ids.is_empty();
         let (field, asked) =
             if named { ("trace_ids", req.trace_ids.len()) } else { ("limit", limit as usize) };
         if cap == 0 || (asked > cap && (named || req.limit.is_some())) {
             return Err(ApiError::BadParam {
                 field: field.to_owned(),
-                message: over_judged_cap(state, judged, cap, asked),
+                message: over_judged_cap(state, per_call, judged, cap, asked),
             });
         }
         if !named {
@@ -307,9 +371,9 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
 
     // Which runs to score.
     let trace_ids: Vec<String> = if req.trace_ids.is_empty() {
-        let page = state
-            .store
-            .list_traces(&TraceQuery {
+        let runs = agent_runs(
+            state,
+            TraceQuery {
                 project: project.clone(),
                 // `from` was accepted and dropped. The spec documents it as a
                 // window bound and all six SDK models publish it, so a caller
@@ -320,9 +384,11 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
                 from: req.from,
                 limit,
                 ..Default::default()
-            })
-            .await?;
-        page.items.into_iter().map(|t| t.trace_id).collect()
+            },
+            limit as usize,
+        )
+        .await?;
+        runs.into_iter().map(|t| t.trace_id).collect()
     } else {
         req.trace_ids.clone()
     };
@@ -332,11 +398,42 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
     let source = req.source.unwrap_or(ScoreSource::Offline);
 
     let mut result = nothing_scored();
-    let pass = Pass { project: &project, config: &config, source, dry_run: req.dry_run, judge_by };
+    let pass = Pass {
+        project: &project,
+        config: &config,
+        source,
+        dry_run: req.dry_run,
+        judge_by,
+        span: req.span.as_ref(),
+        thread: None,
+    };
     for trace_id in trace_ids {
         score_trace(state, &pass, &chosen, &trace_id, &mut result).await?;
     }
     Ok(result)
+}
+
+/// The runs a query matches, up to `most` of them, without the judge's own.
+///
+/// A judge's call is recorded as a run, with the correlation of the run it
+/// marked. It is no answer of the agent's, so nothing here scores one, counts
+/// one as a case of an experiment, or reads one as a turn of a conversation.
+///
+/// # Errors
+/// A storage failure.
+pub async fn agent_runs(state: &AppState, query: TraceQuery, most: usize) -> ApiResult<Vec<Trace>> {
+    let mut query = query;
+    let mut out = Vec::new();
+    loop {
+        let page = state.store.list_traces(&query).await?;
+        out.extend(page.items.into_iter().filter(|t| t.kind != SpanKind::ScorerRun));
+        match page.next_cursor {
+            Some(c) if out.len() < most => query.cursor = Some(c),
+            _ => break,
+        }
+    }
+    out.truncate(most);
+    Ok(out)
 }
 
 /// A result to add runs to.
@@ -363,6 +460,77 @@ pub struct Pass<'a> {
     pub dry_run: bool,
     /// When every judged call must have ended.
     pub judge_by: std::time::Instant,
+    /// Score the steps this matches instead of the run.
+    pub span: Option<&'a StepFilter>,
+    /// The conversation the run is the last turn of, for the scorers that read
+    /// one. Without it they read the run alone.
+    pub thread: Option<Thread<'a>>,
+}
+
+/// A conversation up to the run being scored.
+#[derive(Clone, Copy)]
+pub struct Thread<'a> {
+    /// Its thread id.
+    pub id: &'a str,
+    /// The runs before the one being scored, oldest first.
+    pub earlier: &'a [Vec<Span>],
+}
+
+/// The most steps of one run a pass scores one by one.
+const MAX_STEPS_PER_RUN: usize = 20;
+
+/// Refuse a span target that names nothing, which would match every step.
+///
+/// # Errors
+/// [`ApiError::BadParam`] naming `span`.
+pub fn check_step_filter(span: &StepFilter) -> ApiResult<()> {
+    if span.kind.is_none() && span.name.as_deref().is_none_or(|n| n.trim().is_empty()) {
+        return Err(ApiError::BadParam {
+            field: "span".to_owned(),
+            message: "name the `kind` of step to score, its `name`, or both".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+/// Each step `target` matches, read as a run of its own: the step as the root,
+/// then everything under it.
+fn steps_of(spans: &[Span], target: &StepFilter) -> Vec<Vec<Span>> {
+    let wanted = |s: &&Span| {
+        !s.is_event
+            && target.kind.is_none_or(|k| k == s.kind)
+            && target.name.as_ref().is_none_or(|n| *n == s.name)
+    };
+    spans
+        .iter()
+        .filter(wanted)
+        .take(MAX_STEPS_PER_RUN)
+        .map(|root| {
+            let mut inside: std::collections::HashSet<&str> = [root.span_id.as_str()].into();
+            // Spans are in start order and a parent starts first, but a clock
+            // that disagrees can put a child before it, so this goes round
+            // until a pass adds nothing.
+            loop {
+                let before = inside.len();
+                for s in spans {
+                    if s.parent_span_id.as_deref().is_some_and(|p| inside.contains(p)) {
+                        inside.insert(&s.span_id);
+                    }
+                }
+                if inside.len() == before {
+                    break;
+                }
+            }
+            let mut out = vec![Span { is_root: true, ..root.clone() }];
+            out.extend(
+                spans
+                    .iter()
+                    .filter(|s| s.span_id != root.span_id && inside.contains(s.span_id.as_str()))
+                    .map(|s| Span { is_root: false, ..s.clone() }),
+            );
+            out
+        })
+        .collect()
 }
 
 /// Score one stored run with every planned scorer, keeping each score as it
@@ -377,7 +545,6 @@ pub async fn score_trace(
     trace_id: &str,
     result: &mut ScoreRunResult,
 ) -> ApiResult<()> {
-    let now = OffsetDateTime::now_utc();
     let detail = match state.store.get_trace(pass.project, trace_id, &Include::default()).await {
         Ok(d) => d,
         Err(mcpd_store::Error::NotFound { .. }) => {
@@ -391,14 +558,43 @@ pub async fn score_trace(
         Err(e) => return Err(e.into()),
     };
 
-    let spans: Vec<Span> = detail.spans;
-    let target = Target { spans: &spans };
-    let correlation = target
-        .root()
-        .map(|s| s.correlation.clone())
-        .unwrap_or_else(|| detail.trace.correlation.clone());
-
     result.traces_scored += 1;
+    let Some(wanted) = pass.span else {
+        let correlation = Target::of(&detail.spans)
+            .root()
+            .map_or_else(|| detail.trace.correlation.clone(), |s| s.correlation.clone());
+        return score_one(state, pass, chosen, trace_id, None, &detail.spans, &correlation, result)
+            .await;
+    };
+    let steps = steps_of(&detail.spans, wanted);
+    if steps.is_empty() {
+        result.skipped.extend(chosen.iter().map(|p| SkippedScorer {
+            scorer_id: p.id(),
+            trace_id: trace_id.to_owned(),
+            reason: "no step of this run is of the kind and name asked for".to_owned(),
+        }));
+    }
+    for step in &steps {
+        let (id, correlation) = (&step[0].span_id, &step[0].correlation);
+        score_one(state, pass, chosen, trace_id, Some(id), step, correlation, result).await?;
+    }
+    Ok(())
+}
+
+/// Score one run, or one step read as a run.
+#[allow(clippy::too_many_arguments)]
+async fn score_one(
+    state: &Arc<AppState>,
+    pass: &Pass<'_>,
+    chosen: &[Planned],
+    trace_id: &str,
+    span_id: Option<&str>,
+    spans: &[Span],
+    correlation: &Correlation,
+    result: &mut ScoreRunResult,
+) -> ApiResult<()> {
+    let now = OffsetDateTime::now_utc();
+    let target = Target { spans, earlier: pass.thread.map_or(&[], |t| t.earlier) };
     let mut produced = Vec::new();
     for p in chosen {
         let Planned::Code { builtin, id, version, config } = p else { continue };
@@ -408,7 +604,7 @@ pub async fn score_trace(
                 let mut s = builtin.score(
                     &v,
                     Some(trace_id.to_owned()),
-                    None,
+                    span_id.map(str::to_owned),
                     pass.source,
                     correlation.clone(),
                     now,
@@ -447,40 +643,37 @@ pub async fn score_trace(
     // end, and the request deadline cancels a handler where it stands, so a
     // pass that ran out of time stored nothing and every model call it had
     // made was paid for and lost.
+    let subject =
+        Subject { target: &target, trace_id, span_id, correlation, now, latest: pass.judge_by };
     for p in chosen {
         let graded = match p {
             Planned::Code { .. } => continue,
             Planned::Judged(j) => {
-                crate::judge::grade_judged(
-                    state,
-                    *j,
-                    pass.config,
-                    &target,
-                    trace_id,
-                    correlation.clone(),
-                    now,
-                    pass.judge_by,
-                )
-                .await
+                crate::judge::grade_judged(state, *j, j.id(), j.version(), pass.config, &subject)
+                    .await
             }
-            Planned::Criterion { id, text, version } => {
-                crate::judge::grade_criterion(
-                    state,
-                    id,
-                    text,
-                    version,
-                    &target,
-                    trace_id,
-                    correlation.clone(),
-                    now,
-                    pass.judge_by,
-                )
-                .await
+            Planned::Rubric { id, version, config } => {
+                // The case's expected answer is the pass's, the criteria are
+                // the definition's.
+                let config =
+                    ScorerConfig { expected: pass.config.expected.clone(), ..(**config).clone() };
+                let version = version.to_string();
+                crate::judge::grade_judged(state, Judged::Rubric, id, &version, &config, &subject)
+                    .await
+            }
+            Planned::Criterion { id, text, version, scope } => {
+                crate::judge::grade_criterion(state, id, text, version, *scope, &subject).await
             }
         };
         match graded {
             Ok(mut graded) => {
                 graded.score.source = pass.source;
+                if let (ScorerScope::Thread, Some(thread)) = (p.scope(), pass.thread) {
+                    let read = json!({ "id": thread.id, "runs": thread.earlier.len() + 1 });
+                    if let Some(Value::Object(m)) = &mut graded.score.metadata {
+                        m.insert("thread".to_owned(), read);
+                    }
+                }
                 let (score, span) = graded.into_parts();
                 keep(state, pass.project, pass.dry_run, vec![score], vec![span], result).await?;
             }
@@ -556,13 +749,7 @@ async fn keep(
 /// half done whatever the model does. The number is the worst case on
 /// purpose: a cap that held only while the model was quick would fail on the
 /// day it was slow, which is the day the calls cost the most to lose.
-fn judged_run_cap(state: &AppState, judged: usize) -> usize {
-    let per_call = state
-        .config
-        .judge
-        .as_ref()
-        .map_or(crate::judge::DEFAULT_TIMEOUT_SECONDS, |j| j.timeout_seconds)
-        .max(1);
+fn judged_run_cap(state: &AppState, per_call: u64, judged: usize) -> usize {
     let per_run = per_call.saturating_mul(judged.max(1) as u64);
     usize::try_from(state.config.request_timeout_seconds / per_run).unwrap_or(usize::MAX)
 }
@@ -587,12 +774,13 @@ pub(crate) fn judged_deadline(state: &AppState, started: std::time::Instant) -> 
 
 /// The refusal for a judged request over the cap: the numbers it came from,
 /// and the two settings that move it.
-fn over_judged_cap(state: &AppState, judged: usize, cap: usize, asked: usize) -> String {
-    let per_call = state
-        .config
-        .judge
-        .as_ref()
-        .map_or(crate::judge::DEFAULT_TIMEOUT_SECONDS, |j| j.timeout_seconds);
+fn over_judged_cap(
+    state: &AppState,
+    per_call: u64,
+    judged: usize,
+    cap: usize,
+    asked: usize,
+) -> String {
     let deadline = state.config.request_timeout_seconds;
     let needed = per_call.saturating_mul(judged as u64);
     let reach = if cap == 0 {

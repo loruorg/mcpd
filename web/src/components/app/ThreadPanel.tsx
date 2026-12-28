@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ago, duration, money } from '@/lib/api'
 import type { ThreadSummary, Trace } from '@/generated/types'
+import { ScoreThread } from './evaluations/ScoreThread'
 import { Disconnected } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
 import { ThreadIndex } from './ThreadIndex'
@@ -130,7 +131,7 @@ export default function Threads({
   const [threadId, setThreadId] = useState<string | null>(initialThread ?? null)
   /** The row it was opened from, when it was opened from the index. */
   const [picked, setPicked] = useState<ThreadSummary | null>(null)
-  const [view, setView] = useState<'runs' | 'memory'>('runs')
+  const [view, setView] = useState<'runs' | 'memory' | 'score'>('runs')
   const [typed, setTyped] = useState(initialThread ?? '')
   const [runs, setRuns] = useState<Trace[]>([])
   const [runsLoading, setRunsLoading] = useState(false)
@@ -266,6 +267,15 @@ export default function Threads({
                       <Action pressed={view === 'memory'} onClick={() => setView('memory')}>
                         memory and retrieval
                       </Action>
+                      {runs.length > 0 && (
+                        <Action
+                          pressed={view === 'score'}
+                          onClick={() => setView('score')}
+                          title="Score the conversation as a whole"
+                        >
+                          score
+                        </Action>
+                      )}
                     </>
                   )}
                   {/* Prev and next are drawn only while a run is open, because
@@ -342,6 +352,19 @@ export default function Threads({
                     setOpenSpan(span)
                   }}
                 />
+              ) : view === 'score' ? (
+                <div className="min-h-0 overflow-y-auto">
+                  <ScoreThread
+                    key={threadId}
+                    endpoint={endpoint}
+                    project={project}
+                    threadId={threadId}
+                    onOpenTrace={(id) => {
+                      setOpen(id)
+                      setOpenSpan(null)
+                    }}
+                  />
+                </div>
               ) : (
                 <ThreadRuns
                   traces={runs}

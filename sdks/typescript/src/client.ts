@@ -995,7 +995,7 @@ export class Mcpd implements SpanHost {
   async scoreExperiment(
     experimentId: string,
     scorers: string[] = [],
-    config?: ScorerConfig,
+    config?: Partial<ScorerConfig>,
   ): Promise<ScoreRunResult> {
     const body: Record<string, unknown> = { scorers }
     if (config !== undefined) body['config'] = config

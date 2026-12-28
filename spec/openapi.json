@@ -679,7 +679,8 @@
           "trace_count",
           "score_mean",
           "step_count_divergence",
-          "run_repetition"
+          "run_repetition",
+          "metric"
         ],
         "x-enumDescriptions": {
           "error_rate": "The fraction of runs that failed, 0 to 1.",
@@ -688,7 +689,8 @@
           "trace_count": "How many runs happened. Catches a pipeline that has gone silent.",
           "score_mean": "The mean of the scorer named by `scorer_id`.",
           "step_count_divergence": "How far a run strays from the usual shape of its own definition. This watch sets no threshold in steps, because a step count is never high in absolute terms, only high for that definition. It reads the recent completed runs of one definition version, takes the median step count as the usual shape, and reports a run whose modified z-score against the median absolute deviation exceeds the monitor's bound, 3.5 by default. The median absolute deviation is used rather than a mean and a standard deviation because it tolerates up to half its sample being outliers, which is the case here: a runaway cohort must not be allowed to redefine normal. Fewer than twelve completed runs and the watch says nothing rather than guessing. A run that takes several times its usual number of steps trips this long before it reaches `max_steps`, and while its error rate is still zero.",
-          "run_repetition": "How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`."
+          "run_repetition": "How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`.",
+          "metric": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."
         }
       },
       "MonitorCompare": {
@@ -717,6 +719,62 @@
           "tripped": "Tripped, and not yet acknowledged.",
           "acknowledged": "Tripped, acknowledged, and still breaching. Returns to `nominal` on its own when the number recovers.",
           "insufficient": "Not enough data in the window to judge. Also the state before the first evaluation."
+        }
+      },
+      "MonitorGroupBy": {
+        "type": "string",
+        "description": "What a grouped monitor splits on. Each value is judged by itself and has its own alert.",
+        "enum": [
+          "agent",
+          "tool",
+          "model"
+        ],
+        "x-enumDescriptions": {
+          "agent": "The agent a step belongs to.",
+          "tool": "The tool a step called.",
+          "model": "The model a step called."
+        }
+      },
+      "AlertSource": {
+        "type": "string",
+        "description": "Where a monitor or an objective is defined.",
+        "enum": [
+          "config",
+          "stored"
+        ],
+        "x-enumDescriptions": {
+          "config": "The daemon's configuration file. Read only here.",
+          "stored": "The product: created, changed and deleted through the API or the interface."
+        }
+      },
+      "DestinationChannel": {
+        "type": "string",
+        "description": "How a destination is reached.",
+        "enum": [
+          "webhook",
+          "slack",
+          "pagerduty",
+          "email"
+        ],
+        "x-enumDescriptions": {
+          "webhook": "A JSON POST to a URL, signed when a secret is set.",
+          "slack": "A Slack incoming webhook.",
+          "pagerduty": "PagerDuty, through the Events API v2. A recovery resolves the incident the alert opened.",
+          "email": "Mail, through the daemon's own mail server."
+        }
+      },
+      "DeliveryState": {
+        "type": "string",
+        "description": "Where a notification stands.",
+        "enum": [
+          "pending",
+          "delivered",
+          "dead"
+        ],
+        "x-enumDescriptions": {
+          "pending": "Waiting for its next attempt.",
+          "delivered": "The receiver took it.",
+          "dead": "Every attempt failed, or the receiver refused it for good. It can be sent again by hand."
         }
       },
       "TextSearch": {
@@ -928,11 +986,13 @@
         "description": "How a stored scorer definition reaches its answer.",
         "enum": [
           "judge",
-          "code"
+          "code",
+          "rubric"
         ],
         "x-enumDescriptions": {
           "judge": "The configured judge model grades the run against the definition's `prompt`, in one call.",
-          "code": "One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice."
+          "code": "One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice.",
+          "rubric": "The configured judge model marks the answer against each criterion in `rubric`. The score is the weighted share that is met, and 0 when a required one is not."
         }
       },
       "ReviewStatus": {
@@ -1015,6 +1075,32 @@
         "x-enumDescriptions": {
           "gate": "Every score must be perfect.",
           "threshold": "The mean must be inside the limits."
+        }
+      },
+      "ScorerScope": {
+        "type": "string",
+        "description": "What a scorer reads.",
+        "enum": [
+          "run",
+          "thread"
+        ],
+        "x-enumDescriptions": {
+          "run": "One run.",
+          "thread": "A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."
+        }
+      },
+      "ModelSettingsSource": {
+        "type": "string",
+        "description": "Where the model a project uses comes from.",
+        "enum": [
+          "project",
+          "daemon",
+          "none"
+        ],
+        "x-enumDescriptions": {
+          "project": "The project's own settings.",
+          "daemon": "The `judge` block of the daemon's configuration.",
+          "none": "Nowhere: judged scorers and the playground cannot run."
         }
       },
       "InputTokenDetails": {
@@ -2531,6 +2617,10 @@
             "$ref": "#/components/schemas/ScoreDirection",
             "description": "Which way its value is better."
           },
+          "scope": {
+            "$ref": "#/components/schemas/ScorerScope",
+            "description": "Whether it reads one run or a whole conversation."
+          },
           "config_keys": {
             "type": "array",
             "items": {
@@ -2550,6 +2640,7 @@
           "needs_config",
           "kind",
           "direction",
+          "scope",
           "config_keys",
           "available"
         ]
@@ -2658,6 +2749,20 @@
             },
             "description": "The passages the answer should rest on, for the judged scorers that read context. When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans are used."
           },
+          "rubric": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RubricCriterion"
+            },
+            "description": "What the answer is held to, for `rubric`."
+          },
+          "available_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The tools the agent could have called, for `tool_choice`. When empty, the judge sees only the tools the run called."
+          },
           "case_sensitive": {
             "type": "boolean",
             "description": "Case sensitivity for text comparisons.",
@@ -2670,6 +2775,8 @@
           "expected_tools",
           "forbidden_tools",
           "context",
+          "rubric",
+          "available_tools",
           "case_sensitive"
         ]
       },
@@ -2709,6 +2816,10 @@
           "config": {
             "$ref": "#/components/schemas/ScorerConfig",
             "description": "Settings for the scorers that need them."
+          },
+          "span": {
+            "$ref": "#/components/schemas/StepFilter",
+            "description": "Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."
           },
           "source": {
             "$ref": "#/components/schemas/ScoreSource",
@@ -3920,8 +4031,18 @@
       },
       "Monitor": {
         "type": "object",
-        "description": "A saved condition the daemon evaluates on a schedule. Monitors are configured in the daemon's configuration file, not through the API.",
+        "description": "A saved condition the daemon evaluates on a schedule, and tells its destinations about when it trips and when it recovers. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.",
         "properties": {
+          "source": {
+            "$ref": "#/components/schemas/AlertSource",
+            "description": "Where it is defined."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Its version, which a change names. Absent for one in the configuration file."
+          },
           "id": {
             "type": "string",
             "description": "Stable identifier."
@@ -3942,6 +4063,14 @@
             "type": "string",
             "description": "Which scorer, when `watch` is `score_mean`."
           },
+          "metric": {
+            "type": "string",
+            "description": "Which metric, when `watch` is `metric`."
+          },
+          "aggregation": {
+            "type": "string",
+            "description": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
+          },
           "compare": {
             "$ref": "#/components/schemas/MonitorCompare",
             "description": "Which direction trips it."
@@ -3950,6 +4079,11 @@
             "type": "number",
             "format": "double",
             "description": "The threshold."
+          },
+          "recovery_threshold": {
+            "type": "number",
+            "format": "double",
+            "description": "Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."
           },
           "window_seconds": {
             "type": "integer",
@@ -3965,9 +4099,29 @@
             "description": "The fewest runs the window must contain before the monitor will trip. Without it a single failed run in a quiet hour is a 100% error rate, and the first thing anyone does with an alert that cries wolf is mute it.",
             "default": 20
           },
+          "z_bound": {
+            "type": "number",
+            "format": "double",
+            "description": "How far one run may stray from the usual step count of its definition before it counts as divergent, as a modified z-score. Read only by `step_count_divergence`. The threshold then says how many such runs a window may hold.",
+            "default": 3.5
+          },
+          "filter": {
+            "description": "Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{\"field\": \"environment\", \"value\": \"production\"}`, joined with `and`, `or` and `not`."
+          },
+          "group_by": {
+            "$ref": "#/components/schemas/MonitorGroupBy",
+            "description": "Judge each value by itself, with an alert for each. The 50 values with the most data in the window are judged."
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the destinations it notifies."
+          },
           "webhook": {
             "type": "string",
-            "description": "Where to POST when it trips or clears. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."
+            "description": "The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. A monitor made in the product uses `destinations` instead."
           },
           "enabled": {
             "type": "boolean",
@@ -3976,6 +4130,7 @@
           }
         },
         "required": [
+          "source",
           "id",
           "name",
           "project",
@@ -3984,6 +4139,8 @@
           "threshold",
           "window_seconds",
           "min_samples",
+          "z_bound",
+          "destinations",
           "enabled"
         ]
       },
@@ -4038,11 +4195,46 @@
           },
           "condition": {
             "$ref": "#/components/schemas/MonitorCondition",
+            "description": "Its current condition. For a grouped monitor, the worst among its groups."
+          },
+          "last": {
+            "$ref": "#/components/schemas/MonitorReading",
+            "description": "The most recent reading. Absent before the first evaluation. For a grouped monitor, the reading of its worst group."
+          },
+          "tripped_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it first tripped, while it stays tripped."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitorGroup"
+            },
+            "description": "Each value of `group_by` and the condition it is latched in, the worst first. Empty when the monitor is not grouped."
+          }
+        },
+        "required": [
+          "monitor",
+          "condition",
+          "groups"
+        ]
+      },
+      "MonitorGroup": {
+        "type": "object",
+        "description": "One value of a grouped monitor, judged by itself.",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The value, such as a model id."
+          },
+          "condition": {
+            "$ref": "#/components/schemas/MonitorCondition",
             "description": "Its current condition."
           },
           "last": {
             "$ref": "#/components/schemas/MonitorReading",
-            "description": "The most recent reading. Absent before the first evaluation."
+            "description": "The most recent reading."
           },
           "tripped_at": {
             "type": "string",
@@ -4051,14 +4243,203 @@
           }
         },
         "required": [
-          "monitor",
+          "key",
           "condition"
+        ]
+      },
+      "PutMonitorRequest": {
+        "type": "object",
+        "description": "A monitor to create, or the whole of one that replaces what is stored.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What a person should read when it trips."
+          },
+          "watch": {
+            "$ref": "#/components/schemas/MonitorWatch",
+            "description": "What it measures."
+          },
+          "scorer_id": {
+            "type": "string",
+            "description": "Which scorer, when `watch` is `score_mean`."
+          },
+          "metric": {
+            "type": "string",
+            "description": "Which metric, when `watch` is `metric`."
+          },
+          "aggregation": {
+            "type": "string",
+            "description": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
+          },
+          "compare": {
+            "$ref": "#/components/schemas/MonitorCompare",
+            "description": "Which direction trips it."
+          },
+          "threshold": {
+            "type": "number",
+            "format": "double",
+            "description": "The threshold."
+          },
+          "recovery_threshold": {
+            "type": "number",
+            "format": "double",
+            "description": "Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."
+          },
+          "window_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300."
+          },
+          "min_samples": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "The fewest runs, or points for a metric, the window must contain before it will trip. Defaults to 20."
+          },
+          "z_bound": {
+            "type": "number",
+            "format": "double",
+            "description": "The modified z-score past which a run is divergent. Defaults to 3.5."
+          },
+          "filter": {
+            "description": "Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{\"field\": \"environment\", \"value\": \"production\"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs."
+          },
+          "group_by": {
+            "$ref": "#/components/schemas/MonitorGroupBy",
+            "description": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the destinations to notify. None means the alert is only shown and logged."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether it is evaluated. Defaults to `true`."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+          }
+        },
+        "required": [
+          "name",
+          "watch",
+          "compare",
+          "threshold"
+        ]
+      },
+      "BacktestRequest": {
+        "type": "object",
+        "description": "A monitor to try on stored data. Nothing is saved and nothing is sent.",
+        "properties": {
+          "monitor": {
+            "$ref": "#/components/schemas/PutMonitorRequest",
+            "description": "The monitor."
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Where to start. Defaults to 24 hours before `to`."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Where to stop. Defaults to now."
+          }
+        },
+        "required": [
+          "monitor"
+        ]
+      },
+      "BacktestSeries": {
+        "type": "object",
+        "description": "What one value of a backtested monitor would have done.",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The value of `group_by`. Absent when the monitor is not grouped."
+          },
+          "alerts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many times it would have tripped."
+          },
+          "readings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitorReading"
+            },
+            "description": "Each evaluation, oldest first, with the condition it would have been latched in."
+          }
+        },
+        "required": [
+          "alerts",
+          "readings"
+        ]
+      },
+      "Backtest": {
+        "type": "object",
+        "description": "What a monitor would have done over stored data.",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The first evaluation."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The last one."
+          },
+          "step_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The time between two evaluations. Wider than the daemon's own interval on a long range, so a breach shorter than this and than the monitor's window can be missed."
+          },
+          "alerts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many alerts it would have sent, recoveries not counted."
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BacktestSeries"
+            },
+            "description": "One for each value of `group_by`, the one with the most alerts first, or one for a monitor that is not grouped."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "step_seconds",
+          "alerts",
+          "series"
         ]
       },
       "Slo": {
         "type": "object",
-        "description": "A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Objectives are configured in the daemon's configuration file, not through the API.",
+        "description": "A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.",
         "properties": {
+          "source": {
+            "$ref": "#/components/schemas/AlertSource",
+            "description": "Where it is defined."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Its version, which a change names. Absent for one in the configuration file."
+          },
           "id": {
             "type": "string",
             "description": "Stable identifier."
@@ -4090,9 +4471,16 @@
             "description": "The fewest runs a burn window must hold before it may trip.",
             "default": 20
           },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the destinations it notifies."
+          },
           "webhook": {
             "type": "string",
-            "description": "Where to POST on a transition. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."
+            "description": "The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. An objective made in the product uses `destinations` instead."
           },
           "enabled": {
             "type": "boolean",
@@ -4101,12 +4489,14 @@
           }
         },
         "required": [
+          "source",
           "id",
           "name",
           "project",
           "objective",
           "window_days",
           "min_samples",
+          "destinations",
           "enabled"
         ]
       },
@@ -4191,6 +4581,226 @@
         "required": [
           "slo",
           "condition"
+        ]
+      },
+      "PutSloRequest": {
+        "type": "object",
+        "description": "An objective to create, or the whole of one that replaces what is stored.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What a person should read."
+          },
+          "objective": {
+            "type": "number",
+            "format": "double",
+            "description": "The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995."
+          },
+          "window_days": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How long the promise is measured over, from 1 to 365. Defaults to 30."
+          },
+          "min_samples": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "The fewest runs a burn window must hold before it may trip. Defaults to 20."
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the destinations to notify."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether it is evaluated. Defaults to `true`."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+          }
+        },
+        "required": [
+          "name",
+          "objective"
+        ]
+      },
+      "Destination": {
+        "type": "object",
+        "description": "Somewhere a project sends alerts. The parts that let their holder post are written and never returned.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "project": {
+            "type": "string",
+            "description": "Which project it belongs to."
+          },
+          "name": {
+            "type": "string",
+            "description": "What a person calls it."
+          },
+          "channel": {
+            "$ref": "#/components/schemas/DestinationChannel",
+            "description": "How it is reached."
+          },
+          "host": {
+            "type": "string",
+            "description": "The host a webhook posts to. The rest of the URL is not returned, because it is often a credential."
+          },
+          "signed": {
+            "type": "boolean",
+            "description": "Whether a webhook is signed."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The recipients of an email destination."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Its version, which a change names."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was created."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last changed."
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "name",
+          "channel",
+          "signed",
+          "to",
+          "version",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "PutDestinationRequest": {
+        "type": "object",
+        "description": "A destination to create, or a change to one. A secret left out of a change keeps the stored one.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What a person calls it."
+          },
+          "channel": {
+            "$ref": "#/components/schemas/DestinationChannel",
+            "description": "How it is reached. A change cannot alter it."
+          },
+          "url": {
+            "type": "string",
+            "description": "The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be https and on the public internet."
+          },
+          "secret": {
+            "type": "string",
+            "description": "What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of `<t>.<body>` with it and compares the result with `v1` in the header `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it."
+          },
+          "routing_key": {
+            "type": "string",
+            "description": "The routing key of a `pagerduty` integration."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The recipients of an `email` destination, up to 20. On a daemon with accounts each must be a member who can read the project."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+          }
+        },
+        "required": [
+          "name",
+          "channel"
+        ]
+      },
+      "Delivery": {
+        "type": "object",
+        "description": "One notification to one receiver, and what became of it. Kept for 14 days after it ended.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "project": {
+            "type": "string",
+            "description": "Which project it belongs to."
+          },
+          "destination_id": {
+            "type": "string",
+            "description": "The destination it goes to. Absent for a webhook from the configuration file or a run."
+          },
+          "event": {
+            "type": "string",
+            "description": "What happened, such as `monitor.tripped`."
+          },
+          "summary": {
+            "type": "string",
+            "description": "The line a person reads."
+          },
+          "state": {
+            "$ref": "#/components/schemas/DeliveryState",
+            "description": "Where it stands."
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many attempts have been made."
+          },
+          "next_attempt_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the next attempt is due, while it is pending."
+          },
+          "last_error": {
+            "type": "string",
+            "description": "Why the last attempt failed."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was written."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it last changed."
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "event",
+          "summary",
+          "state",
+          "attempts",
+          "created_at",
+          "updated_at"
         ]
       },
       "StoreCapabilities": {
@@ -6227,6 +6837,99 @@
           "versions"
         ]
       },
+      "RunPromptRequest": {
+        "type": "object",
+        "description": "Which version of a prompt to try, and on what.",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Try the version this label points at."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Try this version. Not with `label`. The newest when neither is given."
+          },
+          "variables": {
+            "description": "An object with a value for each variable the prompt names. A value that is not text is written as JSON."
+          },
+          "dataset_id": {
+            "type": "string",
+            "description": "Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Which case. Given with `dataset_id`."
+          },
+          "config": {
+            "description": "Model settings for this call, over the ones stored with the prompt: an object such as `{\"temperature\": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint."
+          }
+        }
+      },
+      "PromptRun": {
+        "type": "object",
+        "description": "One call of the playground: what was sent, what came back and what it cost.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The prompt."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version that ran."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model that was asked."
+          },
+          "messages": {
+            "description": "What was sent, with every variable and part in place."
+          },
+          "output": {
+            "type": "string",
+            "description": "The text of the answer. Absent when the call failed or the model answered with tool calls only."
+          },
+          "message": {
+            "description": "The whole answer, tool calls included."
+          },
+          "finish_reason": {
+            "type": "string",
+            "description": "Why the model stopped."
+          },
+          "usage": {
+            "$ref": "#/components/schemas/TokenUsage",
+            "description": "The tokens it used, when the endpoint said."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost",
+            "description": "What it cost, when the price book knows the model."
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "How long the answer took."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why there was no answer."
+          },
+          "trace_id": {
+            "type": "string",
+            "description": "The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored."
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "model",
+          "messages",
+          "latency_ms"
+        ]
+      },
       "CreateScorerDefinitionRequest": {
         "type": "object",
         "description": "A new version of a scorer definition. A body identical to the latest version is not stored again.",
@@ -6250,6 +6953,17 @@
           "prompt": {
             "type": "string",
             "description": "For `judge`: the criterion."
+          },
+          "rubric": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RubricCriterion"
+            },
+            "description": "For `rubric`: what the answer is held to."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScorerScope",
+            "description": "For `judge`: whether the prompt is about one run or a whole conversation. Defaults to `run`."
           },
           "builtin": {
             "type": "string",
@@ -6341,6 +7055,10 @@
           "config": {
             "$ref": "#/components/schemas/ScorerConfig",
             "description": "Settings for the code scorers that need them."
+          },
+          "span": {
+            "$ref": "#/components/schemas/StepFilter",
+            "description": "Score each step this matches instead of the run."
           },
           "max_judged_per_minute": {
             "type": "integer",
@@ -6522,6 +7240,16 @@
           "item_id": {
             "type": "string",
             "description": "The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute."
+          },
+          "turn": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Which turn of the case the run answered, from 1, for a case with turns."
+          },
+          "thread_id": {
+            "type": "string",
+            "description": "The conversation the run is part of."
           },
           "status": {
             "$ref": "#/components/schemas/SpanStatus",
@@ -7612,6 +8340,174 @@
           "dataset_id",
           "definition_id",
           "scorers"
+        ]
+      },
+      "RubricCriterion": {
+        "type": "object",
+        "description": "One thing a rubric asks of an answer.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What has to be true, such as `The answer names the refund policy it relies on.`"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether the whole rubric scores 0 when this one is not met.",
+            "default": false
+          },
+          "weight": {
+            "type": "number",
+            "format": "double",
+            "description": "How much it counts next to the others.",
+            "default": 1
+          }
+        },
+        "required": [
+          "text",
+          "required",
+          "weight"
+        ]
+      },
+      "StepFilter": {
+        "type": "object",
+        "description": "Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SpanKind",
+            "description": "Only steps of this kind."
+          },
+          "name": {
+            "type": "string",
+            "description": "Only steps with exactly this name."
+          }
+        }
+      },
+      "ThreadScoreRequest": {
+        "type": "object",
+        "description": "Which scorers to run over a conversation.",
+        "properties": {
+          "scorers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The scorers. Those that read a conversation get every run of the thread. Any other reads the last run."
+          },
+          "config": {
+            "$ref": "#/components/schemas/ScorerConfig",
+            "description": "Settings for them. `expected` is what the conversation should have ended with."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Store nothing; report what would be stored.",
+            "default": false
+          }
+        },
+        "required": [
+          "scorers",
+          "dry_run"
+        ]
+      },
+      "ModelSettings": {
+        "type": "object",
+        "description": "The model a project's judged scorers and playground call. The API key is written and never returned.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/ModelSettingsSource",
+            "description": "Whose settings these are."
+          },
+          "base_url": {
+            "type": "string",
+            "description": "The base URL of an OpenAI-shaped API. For the daemon's own model, its host only."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's name."
+          },
+          "has_api_key": {
+            "type": "boolean",
+            "description": "Whether a key is stored."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The longest one call may take."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version of the project's settings, which a change names. Absent when the project has none."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the project's settings were last changed."
+          }
+        },
+        "required": [
+          "source",
+          "has_api_key"
+        ]
+      },
+      "PutModelSettingsRequest": {
+        "type": "object",
+        "description": "The project's model settings, whole. They replace the daemon's for this project.",
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "description": "The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model to call. Scores name it, because scores from two models do not compare."
+          },
+          "api_key": {
+            "type": "string",
+            "description": "Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The longest one call may take, from 1 to 300. Defaults to 30."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "When changing the settings, the version they replace. Refused with 409 when somebody changed them since."
+          }
+        },
+        "required": [
+          "base_url",
+          "model"
+        ]
+      },
+      "ModelTest": {
+        "type": "object",
+        "description": "What one short call to the model answered.",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the model answered."
+          },
+          "detail": {
+            "type": "string",
+            "description": "The start of its answer, or why there was none."
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "How long it took."
+          }
+        },
+        "required": [
+          "ok",
+          "detail",
+          "latency_ms"
         ]
       },
       "Span": {
@@ -9171,6 +10067,17 @@
             "type": "string",
             "description": "For a `judge` definition: the criterion the model grades against, such as `The answer cites the refund policy by section number.` The daemon adds the run's input and output and asks for a value from 0 to 1 with a one-sentence reason."
           },
+          "rubric": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RubricCriterion"
+            },
+            "description": "For a `rubric` definition: what the answer is held to."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScorerScope",
+            "description": "Whether it reads one run or a whole conversation."
+          },
           "builtin": {
             "type": "string",
             "description": "For a `code` definition: the code scorer it runs, such as `keyword_coverage`."
@@ -9200,6 +10107,7 @@
           "kind",
           "description",
           "direction",
+          "scope",
           "created_at"
         ],
         "x-table": "documents"
@@ -9264,6 +10172,10 @@
           "config": {
             "$ref": "#/components/schemas/ScorerConfig",
             "description": "Settings for the code scorers that need them."
+          },
+          "span": {
+            "$ref": "#/components/schemas/StepFilter",
+            "description": "Score each step this matches instead of the run."
           },
           "max_judged_per_minute": {
             "type": "integer",
@@ -13055,6 +13967,206 @@
         ]
       }
     },
+    "/v1/api/model-settings": {
+      "get": {
+        "operationId": "get_model_settings",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Get the project's model",
+        "description": "The model that judged scorers and the playground use for this project: its own, or the daemon's.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_model_settings",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Set the project's model",
+        "description": "Stores the model this project grades with. Judged scoring and live scoring rules use it from the next run. Takes an admin key, because what the project records is sent there to be graded.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutModelSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "409": {
+            "description": "The settings changed since the version in the request, or the daemon has no `--secret-key` to encrypt the key with."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_model_settings",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Remove the project's model",
+        "description": "Deletes the project's settings and its key. The project then uses the daemon's model, if it has one.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/model-settings/test": {
+      "post": {
+        "operationId": "test_model_settings",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Test the project's model",
+        "description": "Sends one short message to the model the project uses, and returns its answer or the reason there was none. The body is empty.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelTest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "409": {
+            "description": "Neither the project nor the daemon has a model."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api/evaluation-rules": {
       "get": {
         "operationId": "list_evaluation_rules",
@@ -14416,6 +15528,75 @@
         ]
       }
     },
+    "/v1/api/threads/{thread_id}/score": {
+      "post": {
+        "operationId": "score_thread",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Score a conversation",
+        "description": "Runs scorers over the runs of one thread, read together as a transcript: what the user said and what was answered, turn by turn, oldest first. The newest 50 runs are read. Each score is stored on the last run, with the thread id and how many runs were read in its metadata.",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "description": "Which conversation.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project it is in. Required only when the key reaches several.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadScoreRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScoreRunResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No run on that thread."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api/experiments/{experiment_id}/results": {
       "get": {
         "operationId": "get_experiment_results",
@@ -14790,6 +15971,78 @@
           },
           "404": {
             "description": "No prompt with that name in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/prompts/{name}/run": {
+      "post": {
+        "operationId": "run_prompt",
+        "tags": [
+          "Prompts"
+        ],
+        "summary": "Try a prompt version",
+        "description": "Renders a stored version with the variables you give, or with a case of a dataset, sends it to the project's model and returns the answer, its tokens, its cost and how long it took. The call is recorded as a run tagged `playground`, with the prompt and its version on it. The project needs a model in its model settings; on a daemon without accounts, the `judge` model in the configuration file also serves. A model that fails to answer is a 200 with `error` set, because the call was made and recorded.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The prompt's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunPromptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The prompt names a variable that was given no value, and `message` lists every one."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No such prompt, version, label, dataset or case in the project."
+          },
+          "409": {
+            "description": "The project has no model, or a part of the prompt cannot be put in."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."
@@ -16322,7 +17575,18 @@
           "Monitors"
         ],
         "summary": "List monitors",
-        "description": "Every configured monitor the key reaches, with the condition it is latched in and its most recent reading. A monitor names the project it watches and carries the webhook it posts to, so the list is filtered by the key's project grant rather than returned whole. Monitors are configured in the daemon's configuration file, so there is nothing to create here.",
+        "description": "Every monitor the key reaches, from the product and from the daemon's configuration file, with the condition it is latched in and its most recent reading. The list is filtered by the key's project grant.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only the monitors of this project.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -16333,6 +17597,61 @@
                   "items": {
                     "$ref": "#/components/schemas/MonitorState"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "create_monitor",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Create a monitor",
+        "description": "Stores a monitor. The daemon evaluates it from its next pass, within a minute by default. A project may have 100.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutMonitorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorState"
                 }
               }
             }
@@ -16371,6 +17690,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "For a grouped monitor, the value to acknowledge. Every tripped value when left out.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "The project the monitor watches. Needed only when the key reaches two projects that both have a monitor with this id.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -16404,6 +17741,195 @@
         ]
       }
     },
+    "/v1/api/monitors/{id}": {
+      "put": {
+        "operationId": "update_monitor",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Change a monitor",
+        "description": "Replaces a stored monitor. A change to what it measures starts it again from no reading, so an alert latched under the old condition is dropped. Refused for one defined in the configuration file.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The monitor's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutMonitorRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No monitor with that id in the project."
+          },
+          "409": {
+            "description": "The monitor was changed since the version in the request, or is defined in the configuration file."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_monitor",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Delete a monitor",
+        "description": "Deletes a stored monitor and the condition it was latched in. Refused for one defined in the configuration file.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The monitor's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No monitor with that id in the project."
+          },
+          "409": {
+            "description": "The monitor was changed since the version in the request, or is defined in the configuration file."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/monitors/backtest": {
+      "post": {
+        "operationId": "backtest_monitor",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Try a monitor on stored data",
+        "description": "Evaluates a monitor at up to 288 moments of the range, with the same code the daemon runs, and says when it would have alerted. Nothing is saved and nothing is sent.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BacktestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backtest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api/slos": {
       "get": {
         "operationId": "list_slos",
@@ -16412,6 +17938,17 @@
         ],
         "summary": "List objectives",
         "description": "Every configured service level objective the key reaches, filtered by the key's project grant the way the monitor list is. Objectives are configured in the daemon's configuration file, so there is nothing to create here.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only the objectives of this project.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -16422,6 +17959,61 @@
                   "items": {
                     "$ref": "#/components/schemas/SloState"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "create_slo",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Create an objective",
+        "description": "Stores an objective. The daemon evaluates it from its next pass. A project may have 50.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutSloRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SloState"
                 }
               }
             }
@@ -16460,6 +18052,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "The project the objective covers. Needed only when the key reaches two projects that both have an objective with this id.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -16481,6 +18082,579 @@
           },
           "404": {
             "description": "No objective with that id."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/slos/{id}": {
+      "put": {
+        "operationId": "update_slo",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Change an objective",
+        "description": "Replaces a stored objective. Refused for one defined in the configuration file.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The objective's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutSloRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SloState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No objective with that id in the project."
+          },
+          "409": {
+            "description": "The objective was changed since the version in the request, or is defined in the configuration file."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_slo",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Delete an objective",
+        "description": "Deletes a stored objective and the condition it was latched in. Refused for one defined in the configuration file.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The objective's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No objective with that id in the project."
+          },
+          "409": {
+            "description": "The objective was changed since the version in the request, or is defined in the configuration file."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/destinations": {
+      "get": {
+        "operationId": "list_destinations",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "List destinations",
+        "description": "Where the project sends alerts. No secret is returned: a webhook shows its host, and whether it is signed.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Destination"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "create_destination",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Create a destination",
+        "description": "Stores a destination. Its secrets are encrypted with the daemon's `--secret-key`, and a daemon without one refuses them. Takes an admin key, because alerts leave the daemon for it. A project may have 50.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutDestinationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Destination"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/destinations/{id}": {
+      "put": {
+        "operationId": "update_destination",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Change a destination",
+        "description": "Changes a destination. A secret left out keeps the stored one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The destination's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutDestinationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Destination"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No destination with that id in the project."
+          },
+          "409": {
+            "description": "The destination was changed since the version in the request, or is defined in the configuration file."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_destination",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Delete a destination",
+        "description": "Deletes a destination. What is still waiting to be sent to it is given up. Refused with 409 while a monitor or an objective names it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The destination's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No destination with that id in the project."
+          },
+          "409": {
+            "description": "A monitor or an objective still names it."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/destinations/{id}/test": {
+      "post": {
+        "operationId": "test_destination",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Send a test",
+        "description": "Sends a test notification now and returns what the receiver answered. An email destination has one delivery for each recipient. The body is empty.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The destination's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Delivery"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No destination with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/deliveries": {
+      "get": {
+        "operationId": "list_deliveries",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "List notifications",
+        "description": "What the project sent, newest first: alerts, tests and run events, with the state of each and the reason the last attempt failed. A failed attempt is made again over about 21 hours before the notification is given up.",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Only the ones in this state.",
+            "schema": {
+              "$ref": "#/components/schemas/DeliveryState"
+            }
+          },
+          {
+            "name": "destination_id",
+            "in": "query",
+            "required": false,
+            "description": "Only the ones to this destination.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, 1 to 500.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 100
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Delivery"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/deliveries/{id}/retry": {
+      "post": {
+        "operationId": "retry_delivery",
+        "tags": [
+          "Monitors"
+        ],
+        "summary": "Send a notification again",
+        "description": "Puts a notification that was given up back in the queue, with all its attempts. The body is empty.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The notification's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Delivery"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No notification with that id in the project."
+          },
+          "409": {
+            "description": "It is not dead: it was delivered, or it is still pending."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

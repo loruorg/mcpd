@@ -13,6 +13,7 @@ import { request } from '@/lib/api'
 import type { ClientOptions } from '@/lib/api'
 import type { DeleteResult, Prompt, PromptVersionsResponse, SpanListResponse } from '@/generated/types'
 import { Disconnected } from './Explorer'
+import Playground from './prompts/Playground'
 import { useConnection } from './shell'
 import { Empty, Failure, message, Section, Toolbar, when } from './screen-kit'
 import type { ScreenProps } from './screen-kit'
@@ -185,7 +186,6 @@ export default function Prompts({ endpoint, onEndpoint, project, onProject, onOp
           )}
         </Section>
 
-
         {open && versions && (
           <Section title={`Versions of ${open}`}>
             <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
@@ -220,6 +220,19 @@ export default function Prompts({ endpoint, onEndpoint, project, onProject, onOp
                 />
               )}
             </div>
+          </Section>
+        )}
+
+        {open && versions && current && (
+          <Section title={`Try ${open}`}>
+            <Playground
+              key={open}
+              endpoint={endpoint}
+              project={project}
+              versions={versions}
+              selected={current.version}
+              onOpenTrace={onOpenTrace}
+            />
           </Section>
         )}
 
@@ -503,7 +516,8 @@ function Compose({
         </button>
       </div>
       <p className="mt-2 text-[0.75rem] text-ink-3">
-        Write variables as <code>{'{{name}}'}</code>. A new version gets no label until you point one at it.
+        Write variables as <code>{'{{name}}'}</code>, and <code>{'{{> other@label}}'}</code> where the text of another
+        text prompt belongs. A new version gets no label until you point one at it.
       </p>
       {saved && <p className="mt-2 text-[0.8125rem] text-ink-2">{saved}</p>}
       {error && <Failure title="Not stored" error={error} />}

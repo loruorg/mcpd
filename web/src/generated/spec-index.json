@@ -2,10 +2,10 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 56,
-    "types": 190,
+    "enums": 62,
+    "types": 207,
     "entities": 23,
-    "endpoints": 183,
+    "endpoints": 203,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -435,6 +435,34 @@
       "summary": "List a scorer definition's versions"
     },
     {
+      "id": "get_model_settings",
+      "tag": "Evaluation",
+      "method": "GET",
+      "path": "/v1/api/model-settings",
+      "summary": "Get the project's model"
+    },
+    {
+      "id": "put_model_settings",
+      "tag": "Evaluation",
+      "method": "PUT",
+      "path": "/v1/api/model-settings",
+      "summary": "Set the project's model"
+    },
+    {
+      "id": "delete_model_settings",
+      "tag": "Evaluation",
+      "method": "DELETE",
+      "path": "/v1/api/model-settings",
+      "summary": "Remove the project's model"
+    },
+    {
+      "id": "test_model_settings",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/model-settings/test",
+      "summary": "Test the project's model"
+    },
+    {
       "id": "list_evaluation_rules",
       "tag": "Evaluation",
       "method": "GET",
@@ -596,6 +624,13 @@
       "summary": "Score an experiment's runs"
     },
     {
+      "id": "score_thread",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/threads/{thread_id}/score",
+      "summary": "Score a conversation"
+    },
+    {
       "id": "get_experiment_results",
       "tag": "Datasets",
       "method": "GET",
@@ -636,6 +671,13 @@
       "method": "GET",
       "path": "/v1/api/prompts/{name}/versions",
       "summary": "List a prompt's versions"
+    },
+    {
+      "id": "run_prompt",
+      "tag": "Prompts",
+      "method": "POST",
+      "path": "/v1/api/prompts/{name}/run",
+      "summary": "Try a prompt version"
     },
     {
       "id": "set_prompt_label",
@@ -834,6 +876,34 @@
       "summary": "Acknowledge a monitor"
     },
     {
+      "id": "create_monitor",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/monitors",
+      "summary": "Create a monitor"
+    },
+    {
+      "id": "update_monitor",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/monitors/{id}",
+      "summary": "Change a monitor"
+    },
+    {
+      "id": "delete_monitor",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/monitors/{id}",
+      "summary": "Delete a monitor"
+    },
+    {
+      "id": "backtest_monitor",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/monitors/backtest",
+      "summary": "Try a monitor on stored data"
+    },
+    {
       "id": "list_slos",
       "tag": "Monitors",
       "method": "GET",
@@ -846,6 +916,76 @@
       "method": "POST",
       "path": "/v1/api/slos/{id}/ack",
       "summary": "Acknowledge an objective"
+    },
+    {
+      "id": "create_slo",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/slos",
+      "summary": "Create an objective"
+    },
+    {
+      "id": "update_slo",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/slos/{id}",
+      "summary": "Change an objective"
+    },
+    {
+      "id": "delete_slo",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/slos/{id}",
+      "summary": "Delete an objective"
+    },
+    {
+      "id": "list_destinations",
+      "tag": "Monitors",
+      "method": "GET",
+      "path": "/v1/api/destinations",
+      "summary": "List destinations"
+    },
+    {
+      "id": "create_destination",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/destinations",
+      "summary": "Create a destination"
+    },
+    {
+      "id": "update_destination",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/destinations/{id}",
+      "summary": "Change a destination"
+    },
+    {
+      "id": "delete_destination",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/destinations/{id}",
+      "summary": "Delete a destination"
+    },
+    {
+      "id": "test_destination",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/destinations/{id}/test",
+      "summary": "Send a test"
+    },
+    {
+      "id": "list_deliveries",
+      "tag": "Monitors",
+      "method": "GET",
+      "path": "/v1/api/deliveries",
+      "summary": "List notifications"
+    },
+    {
+      "id": "retry_delivery",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/deliveries/{id}/retry",
+      "summary": "Send a notification again"
     },
     {
       "id": "list_aspects",

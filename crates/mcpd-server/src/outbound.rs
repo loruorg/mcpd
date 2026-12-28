@@ -15,6 +15,7 @@
 //! destination or a monitor in the configuration file, and its URL and keys
 //! are read when it is sent.
 
+pub mod api;
 mod channel;
 mod reach;
 
@@ -156,6 +157,16 @@ pub async fn enqueue(
     destination_id: &str,
     event: &Event,
 ) -> ApiResult<Vec<String>> {
+    enqueue_at(state, project, destination_id, event, OffsetDateTime::now_utc()).await
+}
+
+async fn enqueue_at(
+    state: &AppState,
+    project: &str,
+    destination_id: &str,
+    event: &Event,
+    due: OffsetDateTime,
+) -> ApiResult<Vec<String>> {
     let saved =
         project_documents::get::<Destination, _>(state.store.as_ref(), project, destination_id)
             .await?
@@ -171,9 +182,41 @@ pub async fn enqueue(
     let mut ids = Vec::with_capacity(recipients.len());
     for recipient in recipients {
         let address = Address::Destination { id: destination_id.to_owned(), recipient };
-        ids.push(write(state, project, &address, event).await?);
+        ids.push(write(state, project, &address, event, due).await?);
     }
     Ok(ids)
+}
+
+/// Send `event` to a saved destination now, once, and answer with what became
+/// of it. For a person who is waiting to see.
+///
+/// The rows are queued as due a minute from now, so the background job does
+/// not send them as well while the attempts here are under way. A failed one
+/// is not tried again: a test that arrives an hour later tells nobody
+/// anything.
+///
+/// # Errors
+/// As [`enqueue`].
+pub async fn send_now(
+    state: &AppState,
+    project: &str,
+    destination_id: &str,
+    event: &Event,
+) -> ApiResult<Vec<Delivery>> {
+    let later = OffsetDateTime::now_utc() + time::Duration::minutes(1);
+    let ids = enqueue_at(state, project, destination_id, event, later).await?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let Some(mut d) = state.store.get_delivery(project, &id).await? else { continue };
+        d.attempts = u32::try_from(RETRY_AFTER.len()).unwrap_or(u32::MAX);
+        attempt(state, d, OffsetDateTime::now_utc()).await;
+        if let Some(mut done) = state.store.get_delivery(project, &id).await? {
+            done.attempts = 1;
+            state.store.update_delivery(&done).await?;
+            out.push(done);
+        }
+    }
+    Ok(out)
 }
 
 /// Queue `event` for a URL a customer gave. `secret` signs it, sealed for
@@ -189,7 +232,8 @@ pub async fn enqueue_url(
     secret: Option<Sealed>,
     event: &Event,
 ) -> ApiResult<String> {
-    write(state, project, &Address::Url { url: url.to_owned(), secret }, event).await
+    let now = OffsetDateTime::now_utc();
+    write(state, project, &Address::Url { url: url.to_owned(), secret }, event, now).await
 }
 
 /// Queue `event` for a webhook in the configuration file.
@@ -206,7 +250,7 @@ pub async fn enqueue_config(
         ConfigWebhook::Monitor(id) => Address::ConfigMonitor { id: id.to_owned() },
         ConfigWebhook::Slo(id) => Address::ConfigSlo { id: id.to_owned() },
     };
-    write(state, project, &address, event).await
+    write(state, project, &address, event, OffsetDateTime::now_utc()).await
 }
 
 async fn write(
@@ -214,6 +258,7 @@ async fn write(
     project: &str,
     address: &Address,
     event: &Event,
+    due: OffsetDateTime,
 ) -> ApiResult<String> {
     let json = |v: serde_json::Result<Value>| v.map_err(|e| ApiError::Internal(e.to_string()));
     let address_json = json(serde_json::to_value(address))?;
@@ -246,7 +291,7 @@ async fn write(
             event: json(serde_json::to_value(event))?,
             state: DeliveryState::Pending,
             attempts: 0,
-            next_attempt_at: now,
+            next_attempt_at: due,
             last_error: None,
             created_at: now,
             updated_at: now,

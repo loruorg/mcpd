@@ -1538,23 +1538,31 @@ pub async fn list_scorers(
     Query(p): Query<Params>,
 ) -> ApiResult<Json<Vec<crate::eval::ScorerInfo>>> {
     only(&p, "GET /v1/api/scorers", &["project"])?;
-    let defined = match get(&p, "project") {
+    // Without a project there is only the daemon's own judge to speak of.
+    let daemon_judge = || {
+        state.config.judge.as_ref().map(|j| crate::judge::Judge {
+            model: crate::model::Model::from(j),
+            criteria: j.criteria.clone(),
+        })
+    };
+    let (judge, defined) = match get(&p, "project") {
         Some(project) => {
             authorize_project(&state, &headers, Scope::Read, project)?;
-            state
+            let defined = state
                 .store
                 .list_documents(project, mcpd_store::DocKind::Scorer, None)
                 .await?
                 .iter()
                 .map(crate::definitions::to_definition)
-                .collect()
+                .collect();
+            (crate::judge::Judge::of(&state, project).await?, defined)
         }
         None => {
             authorize(&state, &headers, Scope::Read)?;
-            Vec::new()
+            (daemon_judge(), Vec::new())
         }
     };
-    Ok(Json(crate::eval::catalogue(state.config.judge.as_ref(), &defined)))
+    Ok(Json(crate::eval::catalogue(judge.as_ref(), &defined)))
 }
 
 /// `POST /v1/api/score` — run scorers over stored runs.
@@ -1582,19 +1590,6 @@ pub async fn score_runs(
     Ok(Json(crate::eval::run_scorers(&state, req).await?))
 }
 
-/// The subset of a configured list a grant reaches, in configuration order.
-///
-/// A function of its own so the rule can be tested without standing up a store.
-/// The defect it replaces was a bare `states.clone()` in two list handlers:
-/// both checked the scope and neither checked the project, so a read key
-/// scoped to one project received every project's monitors, and a monitor
-/// carries the webhook it posts to. A list handler is exactly the shape where
-/// a missing second layer is invisible in review, because the code that is
-/// wrong is the code that is not there.
-fn reachable<T: Clone>(states: &[T], grant: &Grant, project_of: impl Fn(&T) -> &str) -> Vec<T> {
-    states.iter().filter(|s| grant.covers(project_of(s))).cloned().collect()
-}
-
 // ------------------------------------------------------------- monitors ---
 
 /// The host a webhook posts to, and nothing else of its URL.
@@ -1607,106 +1602,6 @@ fn reachable<T: Clone>(states: &[T], grant: &Grant, project_of: impl Fn(&T) -> &
 /// out rather than echoed, because it cannot be shortened safely.
 pub(crate) fn webhook_host(url: Option<&str>) -> Option<String> {
     url.and_then(|u| reqwest::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_owned))
-}
-
-/// A monitor as the API returns it: its webhook cut down to the host.
-fn shown_monitor(mut s: crate::monitor::MonitorState) -> crate::monitor::MonitorState {
-    s.monitor.webhook = webhook_host(s.monitor.webhook.as_deref());
-    s
-}
-
-/// An objective as the API returns it: its webhook cut down to the host.
-fn shown_slo(mut s: crate::monitor::SloState) -> crate::monitor::SloState {
-    s.slo.webhook = webhook_host(s.slo.webhook.as_deref());
-    s
-}
-
-/// `GET /v1/api/monitors`
-pub async fn list_monitors(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> ApiResult<Json<Vec<crate::monitor::MonitorState>>> {
-    let grant = authorize(&state, &headers, Scope::Read)?;
-    let states = state
-        .monitors
-        .read()
-        .map_err(|_| ApiError::Internal("the monitor state is poisoned".to_owned()))?;
-    // Filtered by the grant, not returned whole. A monitor carries the webhook
-    // it posts to, so an unfiltered list handed every project's alerting
-    // destinations to any read key, including one scoped to a single project.
-    // And the webhook is cut to its host, because the rest of it can be the
-    // credential that posts to the channel.
-    Ok(Json(
-        reachable(&states, &grant, |s| &s.monitor.project).into_iter().map(shown_monitor).collect(),
-    ))
-}
-
-/// `POST /v1/api/monitors/{id}/ack`
-///
-/// Acknowledging silences the transition without pretending the condition
-/// cleared: the monitor stays acknowledged while it still breaches, and returns
-/// to nominal on its own when the underlying number recovers.
-pub async fn ack_monitor(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> ApiResult<Json<crate::monitor::MonitorState>> {
-    let grant = authorize(&state, &headers, Scope::Write)?;
-    let mut states = state
-        .monitors
-        .write()
-        .map_err(|_| ApiError::Internal("the monitor state is poisoned".to_owned()))?;
-    let slot = states
-        .iter_mut()
-        .find(|s| s.monitor.id == id)
-        .ok_or_else(|| ApiError::NotFound(format!("no monitor with id {id}")))?;
-    // The id is global but the monitor belongs to a project, so the grant is
-    // checked after the lookup and before the write. The refusal names the
-    // monitor the caller already named, never the project that owns it.
-    if !grant.covers(&slot.monitor.project) {
-        return Err(ApiError::Forbidden(format!(
-            "that key does not reach the project that owns monitor {id}"
-        )));
-    }
-    slot.acknowledge();
-    Ok(Json(shown_monitor(slot.clone())))
-}
-
-/// `GET /v1/api/slos`
-pub async fn list_slos(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> ApiResult<Json<Vec<crate::monitor::SloState>>> {
-    let grant = authorize(&state, &headers, Scope::Read)?;
-    let states = state
-        .slos
-        .read()
-        .map_err(|_| ApiError::Internal("the objective state is poisoned".to_owned()))?;
-    Ok(Json(reachable(&states, &grant, |s| &s.slo.project).into_iter().map(shown_slo).collect()))
-}
-
-/// `POST /v1/api/slos/{id}/ack`
-pub async fn ack_slo(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> ApiResult<Json<crate::monitor::SloState>> {
-    let grant = authorize(&state, &headers, Scope::Write)?;
-    let mut states = state
-        .slos
-        .write()
-        .map_err(|_| ApiError::Internal("the objective state is poisoned".to_owned()))?;
-    let slot = states
-        .iter_mut()
-        .find(|s| s.slo.id == id)
-        .ok_or_else(|| ApiError::NotFound(format!("no objective with id {id}")))?;
-    if !grant.covers(&slot.slo.project) {
-        return Err(ApiError::Forbidden(format!(
-            "that key does not reach the project that owns objective {id}"
-        )));
-    }
-    slot.acknowledge();
-    Ok(Json(shown_slo(slot.clone())))
 }
 
 /// Why an erasure's numbers may not be the whole answer, and whether anybody
@@ -3919,24 +3814,5 @@ mod tests {
         let p = params(&[("q", ""), ("model", "")]);
         assert!(get(&p, "q").is_none());
         assert!(get(&p, "model").is_none());
-    }
-
-    #[test]
-    fn a_list_handler_answers_only_the_projects_the_grant_reaches() {
-        #[derive(Clone, Debug, PartialEq)]
-        struct Row(&'static str);
-        let rows = [Row("acme"), Row("beta"), Row("acme")];
-
-        let only_acme = Grant::Only(["acme".to_owned()].into_iter().collect());
-        assert_eq!(
-            reachable(&rows, &only_acme, |r| r.0),
-            vec![Row("acme"), Row("acme")],
-            "a scoped key must not see another project's rows"
-        );
-
-        assert_eq!(reachable(&rows, &Grant::All, |r| r.0).len(), 3, "an unscoped key sees all");
-
-        let nothing = Grant::Only(std::collections::BTreeSet::new());
-        assert!(reachable(&rows, &nothing, |r| r.0).is_empty(), "an empty grant reaches nothing");
     }
 }

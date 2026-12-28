@@ -982,6 +982,10 @@
         {
           "name": "run_repetition",
           "doc": "How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`."
+        },
+        {
+          "name": "metric",
+          "doc": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."
         }
       ]
     },
@@ -1016,6 +1020,74 @@
         {
           "name": "insufficient",
           "doc": "Not enough data in the window to judge. Also the state before the first evaluation."
+        }
+      ]
+    },
+    "MonitorGroupBy": {
+      "doc": "What a grouped monitor splits on. Each value is judged by itself and has its own alert.",
+      "values": [
+        {
+          "name": "agent",
+          "doc": "The agent a step belongs to."
+        },
+        {
+          "name": "tool",
+          "doc": "The tool a step called."
+        },
+        {
+          "name": "model",
+          "doc": "The model a step called."
+        }
+      ]
+    },
+    "AlertSource": {
+      "doc": "Where a monitor or an objective is defined.",
+      "values": [
+        {
+          "name": "config",
+          "doc": "The daemon's configuration file. Read only here."
+        },
+        {
+          "name": "stored",
+          "doc": "The product: created, changed and deleted through the API or the interface."
+        }
+      ]
+    },
+    "DestinationChannel": {
+      "doc": "How a destination is reached.",
+      "values": [
+        {
+          "name": "webhook",
+          "doc": "A JSON POST to a URL, signed when a secret is set."
+        },
+        {
+          "name": "slack",
+          "doc": "A Slack incoming webhook."
+        },
+        {
+          "name": "pagerduty",
+          "doc": "PagerDuty, through the Events API v2. A recovery resolves the incident the alert opened."
+        },
+        {
+          "name": "email",
+          "doc": "Mail, through the daemon's own mail server."
+        }
+      ]
+    },
+    "DeliveryState": {
+      "doc": "Where a notification stands.",
+      "values": [
+        {
+          "name": "pending",
+          "doc": "Waiting for its next attempt."
+        },
+        {
+          "name": "delivered",
+          "doc": "The receiver took it."
+        },
+        {
+          "name": "dead",
+          "doc": "Every attempt failed, or the receiver refused it for good. It can be sent again by hand."
         }
       ]
     },
@@ -1294,6 +1366,10 @@
         {
           "name": "code",
           "doc": "One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice."
+        },
+        {
+          "name": "rubric",
+          "doc": "The configured judge model marks the answer against each criterion in `rubric`. The score is the weighted share that is met, and 0 when a required one is not."
         }
       ]
     },
@@ -1392,6 +1468,36 @@
         {
           "name": "threshold",
           "doc": "The mean must be inside the limits."
+        }
+      ]
+    },
+    "ScorerScope": {
+      "doc": "What a scorer reads.",
+      "values": [
+        {
+          "name": "run",
+          "doc": "One run."
+        },
+        {
+          "name": "thread",
+          "doc": "A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."
+        }
+      ]
+    },
+    "ModelSettingsSource": {
+      "doc": "Where the model a project uses comes from.",
+      "values": [
+        {
+          "name": "project",
+          "doc": "The project's own settings."
+        },
+        {
+          "name": "daemon",
+          "doc": "The `judge` block of the daemon's configuration."
+        },
+        {
+          "name": "none",
+          "doc": "Nowhere: judged scorers and the playground cannot run."
         }
       ]
     }
@@ -2726,6 +2832,11 @@
           "doc": "Which way its value is better."
         },
         {
+          "name": "scope",
+          "type": "ScorerScope",
+          "doc": "Whether it reads one run or a whole conversation."
+        },
+        {
           "name": "config_keys",
           "type": "string[]",
           "doc": "The `ScorerConfig` settings it reads. Empty when it needs none."
@@ -2837,6 +2948,16 @@
           "doc": "The passages the answer should rest on, for the judged scorers that read context. When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans are used."
         },
         {
+          "name": "rubric",
+          "type": "RubricCriterion[]",
+          "doc": "What the answer is held to, for `rubric`."
+        },
+        {
+          "name": "available_tools",
+          "type": "string[]",
+          "doc": "The tools the agent could have called, for `tool_choice`. When empty, the judge sees only the tools the run called."
+        },
+        {
           "name": "case_sensitive",
           "type": "bool",
           "doc": "Case sensitivity for text comparisons.",
@@ -2876,6 +2997,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."
         },
         {
           "name": "source",
@@ -3913,8 +4039,18 @@
       ]
     },
     "Monitor": {
-      "doc": "A saved condition the daemon evaluates on a schedule. Monitors are configured in the daemon's configuration file, not through the API.",
+      "doc": "A saved condition the daemon evaluates on a schedule, and tells its destinations about when it trips and when it recovers. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.",
       "fields": [
+        {
+          "name": "source",
+          "type": "AlertSource",
+          "doc": "Where it is defined."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Its version, which a change names. Absent for one in the configuration file."
+        },
         {
           "name": "id",
           "type": "string",
@@ -3941,6 +4077,16 @@
           "doc": "Which scorer, when `watch` is `score_mean`."
         },
         {
+          "name": "metric",
+          "type": "string?",
+          "doc": "Which metric, when `watch` is `metric`."
+        },
+        {
+          "name": "aggregation",
+          "type": "string?",
+          "doc": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
+        },
+        {
           "name": "compare",
           "type": "MonitorCompare",
           "doc": "Which direction trips it."
@@ -3949,6 +4095,11 @@
           "name": "threshold",
           "type": "f64",
           "doc": "The threshold."
+        },
+        {
+          "name": "recovery_threshold",
+          "type": "f64?",
+          "doc": "Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."
         },
         {
           "name": "window_seconds",
@@ -3963,9 +4114,30 @@
           "default": 20
         },
         {
+          "name": "z_bound",
+          "type": "f64",
+          "doc": "How far one run may stray from the usual step count of its definition before it counts as divergent, as a modified z-score. Read only by `step_count_divergence`. The threshold then says how many such runs a window may hold.",
+          "default": 3.5
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{\"field\": \"environment\", \"value\": \"production\"}`, joined with `and`, `or` and `not`."
+        },
+        {
+          "name": "group_by",
+          "type": "MonitorGroupBy?",
+          "doc": "Judge each value by itself, with an alert for each. The 50 values with the most data in the window are judged."
+        },
+        {
+          "name": "destinations",
+          "type": "string[]",
+          "doc": "The ids of the destinations it notifies."
+        },
+        {
           "name": "webhook",
           "type": "string?",
-          "doc": "Where to POST when it trips or clears. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."
+          "doc": "The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. A monitor made in the product uses `destinations` instead."
         },
         {
           "name": "enabled",
@@ -4021,12 +4193,42 @@
         {
           "name": "condition",
           "type": "MonitorCondition",
+          "doc": "Its current condition. For a grouped monitor, the worst among its groups."
+        },
+        {
+          "name": "last",
+          "type": "MonitorReading?",
+          "doc": "The most recent reading. Absent before the first evaluation. For a grouped monitor, the reading of its worst group."
+        },
+        {
+          "name": "tripped_at",
+          "type": "timestamp?",
+          "doc": "When it first tripped, while it stays tripped."
+        },
+        {
+          "name": "groups",
+          "type": "MonitorGroup[]",
+          "doc": "Each value of `group_by` and the condition it is latched in, the worst first. Empty when the monitor is not grouped."
+        }
+      ]
+    },
+    "MonitorGroup": {
+      "doc": "One value of a grouped monitor, judged by itself.",
+      "fields": [
+        {
+          "name": "key",
+          "type": "string",
+          "doc": "The value, such as a model id."
+        },
+        {
+          "name": "condition",
+          "type": "MonitorCondition",
           "doc": "Its current condition."
         },
         {
           "name": "last",
           "type": "MonitorReading?",
-          "doc": "The most recent reading. Absent before the first evaluation."
+          "doc": "The most recent reading."
         },
         {
           "name": "tripped_at",
@@ -4035,9 +4237,174 @@
         }
       ]
     },
-    "Slo": {
-      "doc": "A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Objectives are configured in the daemon's configuration file, not through the API.",
+    "PutMonitorRequest": {
+      "doc": "A monitor to create, or the whole of one that replaces what is stored.",
       "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What a person should read when it trips."
+        },
+        {
+          "name": "watch",
+          "type": "MonitorWatch",
+          "doc": "What it measures."
+        },
+        {
+          "name": "scorer_id",
+          "type": "string?",
+          "doc": "Which scorer, when `watch` is `score_mean`."
+        },
+        {
+          "name": "metric",
+          "type": "string?",
+          "doc": "Which metric, when `watch` is `metric`."
+        },
+        {
+          "name": "aggregation",
+          "type": "string?",
+          "doc": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
+        },
+        {
+          "name": "compare",
+          "type": "MonitorCompare",
+          "doc": "Which direction trips it."
+        },
+        {
+          "name": "threshold",
+          "type": "f64",
+          "doc": "The threshold."
+        },
+        {
+          "name": "recovery_threshold",
+          "type": "f64?",
+          "doc": "Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."
+        },
+        {
+          "name": "window_seconds",
+          "type": "u32?",
+          "doc": "How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300."
+        },
+        {
+          "name": "min_samples",
+          "type": "u64?",
+          "doc": "The fewest runs, or points for a metric, the window must contain before it will trip. Defaults to 20."
+        },
+        {
+          "name": "z_bound",
+          "type": "f64?",
+          "doc": "The modified z-score past which a run is divergent. Defaults to 3.5."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{\"field\": \"environment\", \"value\": \"production\"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs."
+        },
+        {
+          "name": "group_by",
+          "type": "MonitorGroupBy?",
+          "doc": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."
+        },
+        {
+          "name": "destinations",
+          "type": "string[]?",
+          "doc": "The ids of the destinations to notify. None means the alert is only shown and logged."
+        },
+        {
+          "name": "enabled",
+          "type": "bool?",
+          "doc": "Whether it is evaluated. Defaults to `true`."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+        }
+      ]
+    },
+    "BacktestRequest": {
+      "doc": "A monitor to try on stored data. Nothing is saved and nothing is sent.",
+      "fields": [
+        {
+          "name": "monitor",
+          "type": "PutMonitorRequest",
+          "doc": "The monitor."
+        },
+        {
+          "name": "from",
+          "type": "timestamp?",
+          "doc": "Where to start. Defaults to 24 hours before `to`."
+        },
+        {
+          "name": "to",
+          "type": "timestamp?",
+          "doc": "Where to stop. Defaults to now."
+        }
+      ]
+    },
+    "BacktestSeries": {
+      "doc": "What one value of a backtested monitor would have done.",
+      "fields": [
+        {
+          "name": "key",
+          "type": "string?",
+          "doc": "The value of `group_by`. Absent when the monitor is not grouped."
+        },
+        {
+          "name": "alerts",
+          "type": "u32",
+          "doc": "How many times it would have tripped."
+        },
+        {
+          "name": "readings",
+          "type": "MonitorReading[]",
+          "doc": "Each evaluation, oldest first, with the condition it would have been latched in."
+        }
+      ]
+    },
+    "Backtest": {
+      "doc": "What a monitor would have done over stored data.",
+      "fields": [
+        {
+          "name": "from",
+          "type": "timestamp",
+          "doc": "The first evaluation."
+        },
+        {
+          "name": "to",
+          "type": "timestamp",
+          "doc": "The last one."
+        },
+        {
+          "name": "step_seconds",
+          "type": "u32",
+          "doc": "The time between two evaluations. Wider than the daemon's own interval on a long range, so a breach shorter than this and than the monitor's window can be missed."
+        },
+        {
+          "name": "alerts",
+          "type": "u32",
+          "doc": "How many alerts it would have sent, recoveries not counted."
+        },
+        {
+          "name": "series",
+          "type": "BacktestSeries[]",
+          "doc": "One for each value of `group_by`, the one with the most alerts first, or one for a monitor that is not grouped."
+        }
+      ]
+    },
+    "Slo": {
+      "doc": "A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.",
+      "fields": [
+        {
+          "name": "source",
+          "type": "AlertSource",
+          "doc": "Where it is defined."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Its version, which a change names. Absent for one in the configuration file."
+        },
         {
           "name": "id",
           "type": "string",
@@ -4071,9 +4438,14 @@
           "default": 20
         },
         {
+          "name": "destinations",
+          "type": "string[]",
+          "doc": "The ids of the destinations it notifies."
+        },
+        {
           "name": "webhook",
           "type": "string?",
-          "doc": "Where to POST on a transition. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."
+          "doc": "The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. An objective made in the product uses `destinations` instead."
         },
         {
           "name": "enabled",
@@ -4155,6 +4527,201 @@
           "name": "tripped_at",
           "type": "timestamp?",
           "doc": "When it first tripped, while it stays tripped."
+        }
+      ]
+    },
+    "PutSloRequest": {
+      "doc": "An objective to create, or the whole of one that replaces what is stored.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What a person should read."
+        },
+        {
+          "name": "objective",
+          "type": "f64",
+          "doc": "The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995."
+        },
+        {
+          "name": "window_days",
+          "type": "u32?",
+          "doc": "How long the promise is measured over, from 1 to 365. Defaults to 30."
+        },
+        {
+          "name": "min_samples",
+          "type": "u64?",
+          "doc": "The fewest runs a burn window must hold before it may trip. Defaults to 20."
+        },
+        {
+          "name": "destinations",
+          "type": "string[]?",
+          "doc": "The ids of the destinations to notify."
+        },
+        {
+          "name": "enabled",
+          "type": "bool?",
+          "doc": "Whether it is evaluated. Defaults to `true`."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+        }
+      ]
+    },
+    "Destination": {
+      "doc": "Somewhere a project sends alerts. The parts that let their holder post are written and never returned.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Its id."
+        },
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "Which project it belongs to."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What a person calls it."
+        },
+        {
+          "name": "channel",
+          "type": "DestinationChannel",
+          "doc": "How it is reached."
+        },
+        {
+          "name": "host",
+          "type": "string?",
+          "doc": "The host a webhook posts to. The rest of the URL is not returned, because it is often a credential."
+        },
+        {
+          "name": "signed",
+          "type": "bool",
+          "doc": "Whether a webhook is signed."
+        },
+        {
+          "name": "to",
+          "type": "string[]",
+          "doc": "The recipients of an email destination."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "Its version, which a change names."
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp",
+          "doc": "When it was created."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp",
+          "doc": "When it was last changed."
+        }
+      ]
+    },
+    "PutDestinationRequest": {
+      "doc": "A destination to create, or a change to one. A secret left out of a change keeps the stored one.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What a person calls it."
+        },
+        {
+          "name": "channel",
+          "type": "DestinationChannel",
+          "doc": "How it is reached. A change cannot alter it."
+        },
+        {
+          "name": "url",
+          "type": "string?",
+          "doc": "The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be https and on the public internet."
+        },
+        {
+          "name": "secret",
+          "type": "string?",
+          "doc": "What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of `<t>.<body>` with it and compares the result with `v1` in the header `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it."
+        },
+        {
+          "name": "routing_key",
+          "type": "string?",
+          "doc": "The routing key of a `pagerduty` integration."
+        },
+        {
+          "name": "to",
+          "type": "string[]?",
+          "doc": "The recipients of an `email` destination, up to 20. On a daemon with accounts each must be a member who can read the project."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+        }
+      ]
+    },
+    "Delivery": {
+      "doc": "One notification to one receiver, and what became of it. Kept for 14 days after it ended.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Its id."
+        },
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "Which project it belongs to."
+        },
+        {
+          "name": "destination_id",
+          "type": "string?",
+          "doc": "The destination it goes to. Absent for a webhook from the configuration file or a run."
+        },
+        {
+          "name": "event",
+          "type": "string",
+          "doc": "What happened, such as `monitor.tripped`."
+        },
+        {
+          "name": "summary",
+          "type": "string",
+          "doc": "The line a person reads."
+        },
+        {
+          "name": "state",
+          "type": "DeliveryState",
+          "doc": "Where it stands."
+        },
+        {
+          "name": "attempts",
+          "type": "u32",
+          "doc": "How many attempts have been made."
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "timestamp?",
+          "doc": "When the next attempt is due, while it is pending."
+        },
+        {
+          "name": "last_error",
+          "type": "string?",
+          "doc": "Why the last attempt failed."
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp",
+          "doc": "When it was written."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp",
+          "doc": "When it last changed."
         }
       ]
     },
@@ -5868,6 +6435,106 @@
         }
       ]
     },
+    "RunPromptRequest": {
+      "doc": "Which version of a prompt to try, and on what.",
+      "fields": [
+        {
+          "name": "label",
+          "type": "string?",
+          "doc": "Try the version this label points at."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Try this version. Not with `label`. The newest when neither is given."
+        },
+        {
+          "name": "variables",
+          "type": "json?",
+          "doc": "An object with a value for each variable the prompt names. A value that is not text is written as JSON."
+        },
+        {
+          "name": "dataset_id",
+          "type": "string?",
+          "doc": "Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's."
+        },
+        {
+          "name": "item_id",
+          "type": "string?",
+          "doc": "Which case. Given with `dataset_id`."
+        },
+        {
+          "name": "config",
+          "type": "json?",
+          "doc": "Model settings for this call, over the ones stored with the prompt: an object such as `{\"temperature\": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint."
+        }
+      ]
+    },
+    "PromptRun": {
+      "doc": "One call of the playground: what was sent, what came back and what it cost.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The prompt."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "The version that ran."
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "doc": "The model that was asked."
+        },
+        {
+          "name": "messages",
+          "type": "json",
+          "doc": "What was sent, with every variable and part in place."
+        },
+        {
+          "name": "output",
+          "type": "string?",
+          "doc": "The text of the answer. Absent when the call failed or the model answered with tool calls only."
+        },
+        {
+          "name": "message",
+          "type": "json?",
+          "doc": "The whole answer, tool calls included."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Why the model stopped."
+        },
+        {
+          "name": "usage",
+          "type": "TokenUsage?",
+          "doc": "The tokens it used, when the endpoint said."
+        },
+        {
+          "name": "cost",
+          "type": "Cost?",
+          "doc": "What it cost, when the price book knows the model."
+        },
+        {
+          "name": "latency_ms",
+          "type": "u64",
+          "doc": "How long the answer took."
+        },
+        {
+          "name": "error",
+          "type": "string?",
+          "doc": "Why there was no answer."
+        },
+        {
+          "name": "trace_id",
+          "type": "string?",
+          "doc": "The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored."
+        }
+      ]
+    },
     "CreateScorerDefinitionRequest": {
       "doc": "A new version of a scorer definition. A body identical to the latest version is not stored again.",
       "fields": [
@@ -5895,6 +6562,16 @@
           "name": "prompt",
           "type": "string?",
           "doc": "For `judge`: the criterion."
+        },
+        {
+          "name": "rubric",
+          "type": "RubricCriterion[]?",
+          "doc": "For `rubric`: what the answer is held to."
+        },
+        {
+          "name": "scope",
+          "type": "ScorerScope?",
+          "doc": "For `judge`: whether the prompt is about one run or a whole conversation. Defaults to `run`."
         },
         {
           "name": "builtin",
@@ -5980,6 +6657,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the code scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches instead of the run."
         },
         {
           "name": "max_judged_per_minute",
@@ -6136,6 +6818,16 @@
           "name": "item_id",
           "type": "string?",
           "doc": "The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute."
+        },
+        {
+          "name": "turn",
+          "type": "u32?",
+          "doc": "Which turn of the case the run answered, from 1, for a case with turns."
+        },
+        {
+          "name": "thread_id",
+          "type": "string?",
+          "doc": "The conversation the run is part of."
         },
         {
           "name": "status",
@@ -7078,6 +7770,154 @@
           "name": "metadata",
           "type": "json?",
           "doc": "Anything to keep with it, such as a git revision."
+        }
+      ]
+    },
+    "RubricCriterion": {
+      "doc": "One thing a rubric asks of an answer.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "What has to be true, such as `The answer names the refund policy it relies on.`"
+        },
+        {
+          "name": "required",
+          "type": "bool",
+          "doc": "Whether the whole rubric scores 0 when this one is not met.",
+          "default": false
+        },
+        {
+          "name": "weight",
+          "type": "f64",
+          "doc": "How much it counts next to the others.",
+          "default": 1
+        }
+      ]
+    },
+    "StepFilter": {
+      "doc": "Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "SpanKind?",
+          "doc": "Only steps of this kind."
+        },
+        {
+          "name": "name",
+          "type": "string?",
+          "doc": "Only steps with exactly this name."
+        }
+      ]
+    },
+    "ThreadScoreRequest": {
+      "doc": "Which scorers to run over a conversation.",
+      "fields": [
+        {
+          "name": "scorers",
+          "type": "string[]",
+          "doc": "The scorers. Those that read a conversation get every run of the thread. Any other reads the last run."
+        },
+        {
+          "name": "config",
+          "type": "ScorerConfig?",
+          "doc": "Settings for them. `expected` is what the conversation should have ended with."
+        },
+        {
+          "name": "dry_run",
+          "type": "bool",
+          "doc": "Store nothing; report what would be stored.",
+          "default": false
+        }
+      ]
+    },
+    "ModelSettings": {
+      "doc": "The model a project's judged scorers and playground call. The API key is written and never returned.",
+      "fields": [
+        {
+          "name": "source",
+          "type": "ModelSettingsSource",
+          "doc": "Whose settings these are."
+        },
+        {
+          "name": "base_url",
+          "type": "string?",
+          "doc": "The base URL of an OpenAI-shaped API. For the daemon's own model, its host only."
+        },
+        {
+          "name": "model",
+          "type": "string?",
+          "doc": "The model's name."
+        },
+        {
+          "name": "has_api_key",
+          "type": "bool",
+          "doc": "Whether a key is stored."
+        },
+        {
+          "name": "timeout_seconds",
+          "type": "u32?",
+          "doc": "The longest one call may take."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "The version of the project's settings, which a change names. Absent when the project has none."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp?",
+          "doc": "When the project's settings were last changed."
+        }
+      ]
+    },
+    "PutModelSettingsRequest": {
+      "doc": "The project's model settings, whole. They replace the daemon's for this project.",
+      "fields": [
+        {
+          "name": "base_url",
+          "type": "string",
+          "doc": "The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet."
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "doc": "The model to call. Scores name it, because scores from two models do not compare."
+        },
+        {
+          "name": "api_key",
+          "type": "string?",
+          "doc": "Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it."
+        },
+        {
+          "name": "timeout_seconds",
+          "type": "u32?",
+          "doc": "The longest one call may take, from 1 to 300. Defaults to 30."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing the settings, the version they replace. Refused with 409 when somebody changed them since."
+        }
+      ]
+    },
+    "ModelTest": {
+      "doc": "What one short call to the model answered.",
+      "fields": [
+        {
+          "name": "ok",
+          "type": "bool",
+          "doc": "Whether the model answered."
+        },
+        {
+          "name": "detail",
+          "type": "string",
+          "doc": "The start of its answer, or why there was none."
+        },
+        {
+          "name": "latency_ms",
+          "type": "u64",
+          "doc": "How long it took."
         }
       ]
     }
@@ -8854,6 +9694,16 @@
           "doc": "For a `judge` definition: the criterion the model grades against, such as `The answer cites the refund policy by section number.` The daemon adds the run's input and output and asks for a value from 0 to 1 with a one-sentence reason."
         },
         {
+          "name": "rubric",
+          "type": "RubricCriterion[]?",
+          "doc": "For a `rubric` definition: what the answer is held to."
+        },
+        {
+          "name": "scope",
+          "type": "ScorerScope",
+          "doc": "Whether it reads one run or a whole conversation."
+        },
+        {
           "name": "builtin",
           "type": "string?",
           "doc": "For a `code` definition: the code scorer it runs, such as `keyword_coverage`."
@@ -8948,6 +9798,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the code scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches instead of the run."
         },
         {
           "name": "max_judged_per_minute",
@@ -10721,6 +11576,95 @@
       "auth": "read"
     },
     {
+      "id": "get_model_settings",
+      "tag": "Evaluation",
+      "method": "GET",
+      "path": "/v1/api/model-settings",
+      "summary": "Get the project's model",
+      "doc": "The model that judged scorers and the playground use for this project: its own, or the daemon's.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "ModelSettings"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "put_model_settings",
+      "tag": "Evaluation",
+      "method": "PUT",
+      "path": "/v1/api/model-settings",
+      "summary": "Set the project's model",
+      "doc": "Stores the model this project grades with. Judged scoring and live scoring rules use it from the next run. Takes an admin key, because what the project records is sent there to be graded.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutModelSettingsRequest"
+      },
+      "response": {
+        "type": "ModelSettings"
+      },
+      "responses": {
+        "409": {
+          "doc": "The settings changed since the version in the request, or the daemon has no `--secret-key` to encrypt the key with."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "delete_model_settings",
+      "tag": "Evaluation",
+      "method": "DELETE",
+      "path": "/v1/api/model-settings",
+      "summary": "Remove the project's model",
+      "doc": "Deletes the project's settings and its key. The project then uses the daemon's model, if it has one.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "test_model_settings",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/model-settings/test",
+      "summary": "Test the project's model",
+      "doc": "Sends one short message to the model the project uses, and returns its answer or the reason there was none. The body is empty.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "ModelTest"
+      },
+      "responses": {
+        "409": {
+          "doc": "Neither the project nor the daemon has a model."
+        }
+      },
+      "auth": "admin"
+    },
+    {
       "id": "list_evaluation_rules",
       "tag": "Evaluation",
       "method": "GET",
@@ -11333,6 +12277,40 @@
       "auth": "write"
     },
     {
+      "id": "score_thread",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/threads/{thread_id}/score",
+      "summary": "Score a conversation",
+      "doc": "Runs scorers over the runs of one thread, read together as a transcript: what the user said and what was answered, turn by turn, oldest first. The newest 50 runs are read. Each score is stored on the last run, with the thread id and how many runs were read in its metadata.",
+      "params": [
+        {
+          "name": "thread_id",
+          "type": "string",
+          "doc": "Which conversation."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project it is in. Required only when the key reaches several."
+        }
+      ],
+      "request": {
+        "type": "ThreadScoreRequest"
+      },
+      "response": {
+        "type": "ScoreRunResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No run on that thread."
+        }
+      },
+      "auth": "write"
+    },
+    {
       "id": "get_experiment_results",
       "tag": "Datasets",
       "method": "GET",
@@ -11522,6 +12500,46 @@
         }
       },
       "auth": "read"
+    },
+    {
+      "id": "run_prompt",
+      "tag": "Prompts",
+      "method": "POST",
+      "path": "/v1/api/prompts/{name}/run",
+      "summary": "Try a prompt version",
+      "doc": "Renders a stored version with the variables you give, or with a case of a dataset, sends it to the project's model and returns the answer, its tokens, its cost and how long it took. The call is recorded as a run tagged `playground`, with the prompt and its version on it. The project needs a model in its model settings; on a daemon without accounts, the `judge` model in the configuration file also serves. A model that fails to answer is a 200 with `error` set, because the call was made and recorded.",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The prompt's name."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "RunPromptRequest"
+      },
+      "response": {
+        "type": "PromptRun"
+      },
+      "responses": {
+        "400": {
+          "doc": "The prompt names a variable that was given no value, and `message` lists every one."
+        },
+        "404": {
+          "doc": "No such prompt, version, label, dataset or case in the project."
+        },
+        "409": {
+          "doc": "The project has no model, or a part of the prompt cannot be put in."
+        }
+      },
+      "auth": "write"
     },
     {
       "id": "set_prompt_label",
@@ -12216,11 +13234,18 @@
       "method": "GET",
       "path": "/v1/api/monitors",
       "summary": "List monitors",
-      "doc": "Every configured monitor the key reaches, with the condition it is latched in and its most recent reading. A monitor names the project it watches and carries the webhook it posts to, so the list is filtered by the key's project grant rather than returned whole. Monitors are configured in the daemon's configuration file, so there is nothing to create here.",
+      "doc": "Every monitor the key reaches, from the product and from the daemon's configuration file, with the condition it is latched in and its most recent reading. The list is filtered by the key's project grant.",
       "response": {
         "type": "MonitorState[]"
       },
-      "auth": "read"
+      "auth": "read",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Only the monitors of this project."
+        }
+      ]
     },
     {
       "id": "ack_monitor",
@@ -12244,7 +13269,134 @@
           "doc": "No monitor with that id."
         }
       },
+      "auth": "write",
+      "query": [
+        {
+          "name": "group",
+          "type": "string?",
+          "doc": "For a grouped monitor, the value to acknowledge. Every tripped value when left out."
+        },
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "The project the monitor watches. Needed only when the key reaches two projects that both have a monitor with this id."
+        }
+      ]
+    },
+    {
+      "id": "create_monitor",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/monitors",
+      "summary": "Create a monitor",
+      "doc": "Stores a monitor. The daemon evaluates it from its next pass, within a minute by default. A project may have 100.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutMonitorRequest"
+      },
+      "response": {
+        "type": "MonitorState"
+      },
       "auth": "write"
+    },
+    {
+      "id": "update_monitor",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/monitors/{id}",
+      "summary": "Change a monitor",
+      "doc": "Replaces a stored monitor. A change to what it measures starts it again from no reading, so an alert latched under the old condition is dropped. Refused for one defined in the configuration file.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The monitor's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutMonitorRequest"
+      },
+      "response": {
+        "type": "MonitorState"
+      },
+      "responses": {
+        "404": {
+          "doc": "No monitor with that id in the project."
+        },
+        "409": {
+          "doc": "The monitor was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "delete_monitor",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/monitors/{id}",
+      "summary": "Delete a monitor",
+      "doc": "Deletes a stored monitor and the condition it was latched in. Refused for one defined in the configuration file.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The monitor's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No monitor with that id in the project."
+        },
+        "409": {
+          "doc": "The monitor was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "backtest_monitor",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/monitors/backtest",
+      "summary": "Try a monitor on stored data",
+      "doc": "Evaluates a monitor at up to 288 moments of the range, with the same code the daemon runs, and says when it would have alerted. Nothing is saved and nothing is sent.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "BacktestRequest"
+      },
+      "response": {
+        "type": "Backtest"
+      },
+      "auth": "read"
     },
     {
       "id": "list_slos",
@@ -12256,7 +13408,14 @@
       "response": {
         "type": "SloState[]"
       },
-      "auth": "read"
+      "auth": "read",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Only the objectives of this project."
+        }
+      ]
     },
     {
       "id": "ack_slo",
@@ -12278,6 +13437,318 @@
       "responses": {
         "404": {
           "doc": "No objective with that id."
+        }
+      },
+      "auth": "write",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "The project the objective covers. Needed only when the key reaches two projects that both have an objective with this id."
+        }
+      ]
+    },
+    {
+      "id": "create_slo",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/slos",
+      "summary": "Create an objective",
+      "doc": "Stores an objective. The daemon evaluates it from its next pass. A project may have 50.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutSloRequest"
+      },
+      "response": {
+        "type": "SloState"
+      },
+      "auth": "write"
+    },
+    {
+      "id": "update_slo",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/slos/{id}",
+      "summary": "Change an objective",
+      "doc": "Replaces a stored objective. Refused for one defined in the configuration file.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The objective's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutSloRequest"
+      },
+      "response": {
+        "type": "SloState"
+      },
+      "responses": {
+        "404": {
+          "doc": "No objective with that id in the project."
+        },
+        "409": {
+          "doc": "The objective was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "delete_slo",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/slos/{id}",
+      "summary": "Delete an objective",
+      "doc": "Deletes a stored objective and the condition it was latched in. Refused for one defined in the configuration file.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The objective's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No objective with that id in the project."
+        },
+        "409": {
+          "doc": "The objective was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "list_destinations",
+      "tag": "Monitors",
+      "method": "GET",
+      "path": "/v1/api/destinations",
+      "summary": "List destinations",
+      "doc": "Where the project sends alerts. No secret is returned: a webhook shows its host, and whether it is signed.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Destination[]"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "create_destination",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/destinations",
+      "summary": "Create a destination",
+      "doc": "Stores a destination. Its secrets are encrypted with the daemon's `--secret-key`, and a daemon without one refuses them. Takes an admin key, because alerts leave the daemon for it. A project may have 50.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutDestinationRequest"
+      },
+      "response": {
+        "type": "Destination"
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "update_destination",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/destinations/{id}",
+      "summary": "Change a destination",
+      "doc": "Changes a destination. A secret left out keeps the stored one.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The destination's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutDestinationRequest"
+      },
+      "response": {
+        "type": "Destination"
+      },
+      "responses": {
+        "404": {
+          "doc": "No destination with that id in the project."
+        },
+        "409": {
+          "doc": "The destination was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "delete_destination",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/destinations/{id}",
+      "summary": "Delete a destination",
+      "doc": "Deletes a destination. What is still waiting to be sent to it is given up. Refused with 409 while a monitor or an objective names it.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The destination's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No destination with that id in the project."
+        },
+        "409": {
+          "doc": "A monitor or an objective still names it."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "test_destination",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/destinations/{id}/test",
+      "summary": "Send a test",
+      "doc": "Sends a test notification now and returns what the receiver answered. An email destination has one delivery for each recipient. The body is empty.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The destination's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Delivery[]"
+      },
+      "responses": {
+        "404": {
+          "doc": "No destination with that id in the project."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "list_deliveries",
+      "tag": "Monitors",
+      "method": "GET",
+      "path": "/v1/api/deliveries",
+      "summary": "List notifications",
+      "doc": "What the project sent, newest first: alerts, tests and run events, with the state of each and the reason the last attempt failed. A failed attempt is made again over about 21 hours before the notification is given up.",
+      "query": [
+        {
+          "name": "state",
+          "type": "DeliveryState?",
+          "doc": "Only the ones in this state."
+        },
+        {
+          "name": "destination_id",
+          "type": "string?",
+          "doc": "Only the ones to this destination."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "How many, 1 to 500.",
+          "default": 100
+        },
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Delivery[]"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "retry_delivery",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/deliveries/{id}/retry",
+      "summary": "Send a notification again",
+      "doc": "Puts a notification that was given up back in the queue, with all its attempts. The body is empty.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The notification's id."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Delivery"
+      },
+      "responses": {
+        "404": {
+          "doc": "No notification with that id in the project."
+        },
+        "409": {
+          "doc": "It is not dead: it was delivered, or it is still pending."
         }
       },
       "auth": "write"

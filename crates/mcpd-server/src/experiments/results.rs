@@ -2,7 +2,7 @@
 
 use super::answers::{answers, Answer};
 use super::scoring::named_scorers;
-use super::{cases, directions, experiment, scores_of, ProjectOnly};
+use super::{cases, defined_scorers, experiment, scores_of, ProjectOnly};
 use crate::auth::{authorize, Grant, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::query::{audited, Peer};
@@ -11,9 +11,10 @@ use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
+use mcpd_core::judged::Judged;
 use mcpd_core::{
     DatasetItem, Experiment, ExperimentItemResult, ExperimentResults, ExperimentVerdict,
-    ExperimentVerdictRequest, PassMarks, ScorerSummary, SpanStatus,
+    ExperimentVerdictRequest, PassMarks, ScorerDefinition, ScorerScope, ScorerSummary, SpanStatus,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -25,7 +26,11 @@ use time::OffsetDateTime;
 /// The experiment's own scorers mark every run, and so does one nobody lists,
 /// because its scores were written by hand. A scorer that only cases name is
 /// expected on those cases and turns.
+///
+/// A scorer that reads a conversation marks its last run: the one that
+/// answered the last turn, or the one that failed and ended it early.
 struct Expected<'a> {
+    defined: &'a BTreeMap<String, ScorerDefinition>,
     common: HashSet<&'a str>,
     by_case: HashSet<&'a str>,
 }
@@ -37,18 +42,32 @@ fn stored_id(named: &str) -> &str {
 }
 
 impl<'a> Expected<'a> {
-    fn of(e: &'a Experiment, items: &'a HashMap<String, DatasetItem>) -> Self {
+    fn of(
+        e: &'a Experiment,
+        items: &'a HashMap<String, DatasetItem>,
+        defined: &'a BTreeMap<String, ScorerDefinition>,
+    ) -> Self {
         let mut common: HashSet<&str> = e.scorers.iter().flatten().map(|s| stored_id(s)).collect();
         if common.is_empty() {
             common.extend(crate::eval::default_set().iter().map(|b| b.id()));
         }
         Self {
+            defined,
             common,
             by_case: items.values().flat_map(named_scorers).map(|s| stored_id(s)).collect(),
         }
     }
 
     fn marks(&self, scorer: &str, answer: &Answer, item: Option<&DatasetItem>) -> bool {
+        let scope = Judged::from_id(scorer)
+            .map(|j| j.scope())
+            .or_else(|| self.defined.get(scorer).map(|d| d.scope));
+        let turns = item.filter(|i| i.turns.is_some());
+        if let (Some(ScorerScope::Thread), Some(i)) = (scope, turns) {
+            if !answer.ends_conversation(i) && answer.run.status != SpanStatus::Error {
+                return false;
+            }
+        }
         if self.common.contains(scorer) || !self.by_case.contains(scorer) {
             return true;
         }
@@ -84,8 +103,8 @@ pub async fn results(
         }
         by_scorer.entry(s.scorer_id).or_default().push(s.value);
     }
-    let defined = directions(state, project).await?;
-    let expected = Expected::of(e, &items);
+    let defined = defined_scorers(state, project).await?;
+    let expected = Expected::of(e, &items, &defined);
     let scorers = by_scorer
         .into_iter()
         .map(|(scorer_id, v)| {
@@ -97,7 +116,7 @@ pub async fn results(
             ScorerSummary {
                 direction: defined
                     .get(&scorer_id)
-                    .copied()
+                    .map(|d| d.direction)
                     .unwrap_or_else(|| crate::eval::direction_of(&scorer_id)),
                 n: v.len() as u64,
                 missing: u32::try_from(missing).unwrap_or(u32::MAX),
@@ -126,10 +145,13 @@ pub async fn results(
                     .flatten()
                     .map(|(k, (sum, n))| (k.clone(), Value::from(sum / f64::from((*n).max(1)))))
                     .collect();
+                let of_conversation = a.item(&items).is_none_or(|i| i.turns.is_some());
                 ExperimentItemResult {
                     expected: a.item(&items).and_then(|i| a.expected(i)).cloned(),
                     trace_id: a.run.trace_id,
                     item_id: a.item_id,
+                    turn: a.turn.filter(|_| of_conversation),
+                    thread_id: a.run.correlation.thread_id,
                     status: a.run.status,
                     duration_ns: a.run.duration_ns,
                     cost: a.run.cost.as_ref().and_then(|c| c.total_cost),
