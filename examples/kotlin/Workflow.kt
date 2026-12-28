@@ -19,6 +19,7 @@ import sh.mcpd.predicate
 import sh.mcpd.publishEvent
 import sh.mcpd.putSchedule
 import sh.mcpd.startRun
+import sh.mcpd.watchOutput
 import sh.mcpd.watchRun
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -33,6 +34,8 @@ import kotlin.time.Duration.Companion.seconds
 
 fun deliver(text: String, idempotencyKey: String): Boolean =
     text.isNotEmpty() && idempotencyKey.isNotEmpty()
+
+fun write(topic: String): List<String> = listOf("A note ", "about ", topic)
 
 fun main() = runBlocking {
     val mcpd = Mcpd(McpdConfig(project = "support"))
@@ -102,10 +105,23 @@ fun main() = runBlocking {
         }
     // #endregion suspend
 
+    // #region emit
+    // Each piece of the answer goes to whoever is watching, as the model writes it.
+    val notes = Workflow("note")
+        .step("write") { ctx ->
+            val text = StringBuilder()
+            for (piece in write(ctx.input<JsonObject>()["topic"]!!.jsonPrimitive.content)) {
+                ctx.emit(piece)
+                text.append(piece)
+            }
+            mapOf("text" to text.toString())
+        }
+    // #endregion emit
+
     // #region worker
     // Serve step bodies for as long as this process lives: register, long-poll
     // for leases, heartbeat while a body runs, answer every 409 by its reason.
-    val worker = Worker(mcpd, concurrency = 8).register(support, refunds)
+    val worker = Worker(mcpd, concurrency = 8).register(support, refunds, notes)
     launch { worker.serve() }
     // #endregion worker
 
@@ -121,6 +137,14 @@ fun main() = runBlocking {
     val detail = mcpd.getRun(run.runId)
     println("${detail.run.status} ${detail.run.output}")
     // #endregion run
+
+    // #region output
+    // Print what the bodies of a run say, as they say it, until the run ends.
+    val note = mcpd.startRun("note", input = mapOf("topic" to "refunds"))
+    mcpd.watchOutput(note.runId) { delta ->
+        delta.items.forEach { print(it.jsonPrimitive.content) }
+    }
+    // #endregion output
 
     // #region schedule
     // Start a run every weekday at nine in Rome. Storing it again replaces it,

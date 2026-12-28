@@ -86,6 +86,7 @@ type StepContext struct {
 	Parent TraceContext
 
 	client *Client
+	output *outputSender
 	mu     sync.Mutex
 	endRun bool
 	state  map[string]any
@@ -779,7 +780,11 @@ func (w *Worker) serve(ctx context.Context, lease StepLease) {
 		IdempotencyKey: lease.IdempotencyKey,
 		Parent:         parent,
 		client:         c,
+		output: newOutputSender(func(deltas AppendDeltas) (*DeltaAck, error) {
+			return c.AppendDeltas(ctx, lease.LeaseID, deltas)
+		}),
 	}
+	defer step.output.stop()
 	bodyCtx, cancel := context.WithCancelCause(step.bodyContext(ctx))
 	defer cancel(nil)
 	// givenUp closes when the lease is given up, at its deadline or by a
@@ -877,6 +882,7 @@ func (w *Worker) serve(ctx context.Context, lease StepLease) {
 		// What the body returns after this is ignored.
 		return
 	}
+	step.output.finish()
 	if bodyCtx.Err() != nil && ctx.Err() == nil {
 		// Fenced, or the run ended: post nothing more for this lease.
 		return

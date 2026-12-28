@@ -55,6 +55,10 @@ const langs = exampleLanguages('workflow')
         <td><code>POST /v1/api/steps/{'{lease}'}/heartbeat</code></td> <td>Extends the lease.</td>
       </tr>
       <tr>
+        <td><code>POST /v1/api/steps/{'{lease}'}/deltas</code></td>
+        <td>Sends what the body says while it runs, for whoever is watching. It does not extend the lease, and <a href="/docs/runs#live-output" class="link">live output</a> is kept for one hour.</td>
+      </tr>
+      <tr>
         <td><code>POST /v1/api/steps/{'{lease}'}/complete</code>, <code>/fail</code></td>
         <td>Finishes the step: the output, a patch to the run's state and the usage the daemon prices; or an error with the class that decides whether it is retried.</td>
       </tr>

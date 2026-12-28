@@ -1,0 +1,94 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import Waterfall from '@/components/Waterfall.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="数据集"
+  description="建立智能体必须通过的用例集：捕获生产运行，导入 CSV 或 JSONL 文件，按 JSON Schema 检查用例，编辑时保留历史，并冻结版本。"
+  lede="从生产运行、文件或手工输入收集智能体必须通过的用例，并冻结为版本。"
+  og="docs"
+>
+  <h2>用例</h2>
+  <p>
+    用例有一个 <code>input</code>，即交给智能体的内容，还可以有一个 <code>expected</code> 答案。两者都可以是文本或任意 JSON。<code>metadata</code> 由你自由使用。从运行捕获的用例还会保留 <code>source_trace_id</code>，所以你可以打开它来自的那次运行。
+  </p>
+  <p>在 Datasets 界面或用 <code>POST /v1/api/datasets</code> 创建数据集，然后逐个添加用例，或从文件、已存储的运行中添加。</p>
+  <p>
+    用例还可以包含用于对话的 <code>turns</code>、避免运行真实工具的 <code>tool_mocks</code>，以及它自己的 <code>scorers</code>。各自的作用见<a href="/docs/experiments" class="link">实验</a>。
+  </p>
+
+  <Waterfall class="not-prose my-8" />
+
+  <h2>导入文件</h2>
+  <p>
+    带表头的 CSV，或每行一个对象的 JSONL 文件，每一行会成为一个用例。名为 <code>input</code>、<code>expected</code> 和 <code>item_id</code> 的列按名称使用，其他列都保存为元数据。列名不同时，请发送映射。多个输入列会合并成一个对象。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="先查看文件会生成什么，再导入"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+  -H 'content-type: application/json' \\
+  -d '{"format": "csv", "dry_run": true,
+       "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",
+       "mapping": {"input": ["question"], "expected": ["answer"], "item_id": "id"}}'`}
+  />
+
+  <p>
+    <code>dry_run</code> 不存储任何内容。响应包含文件的列、前五个用例，以及每一个无法存储的行及其行号。只要有一行有问题，就不会存储任何内容，所以不会出现只导入一半的文件。Datasets 界面在导入前也显示同样的预览。
+  </p>
+  <ul>
+    <li>CSV 中的值如果是 JSON 对象或数组，会按 JSON 读取。其他值都保持为文本，所以 <code>007</code> 不会变成 7。</li>
+    <li>如果某行的 id 与已存储的用例相同，就替换该用例。再次导入同一个文件不会产生重复。</li>
+    <li>带有用例字段的 JSONL 行，例如 <code>GET /v1/api/datasets/{'{id}'}/items</code> 的输出，可以完整地导入回来。</li>
+    <li>一次导入最多读取 5,000 行。</li>
+  </ul>
+
+  <h2>按 schema 检查用例</h2>
+  <p>
+    为数据集设置 <code>input_schema</code>、<code>expected_schema</code> 或两者，各为一个 JSON Schema。无论用例以哪种方式写入，不符合 schema 就会被拒绝，并指出有问题的字段。没有预期答案的用例不检查第二个 schema。修改 schema 时会先检查已存储的用例，只要有一个不通过，修改就会被拒绝。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="每个输入都必须有 question"
+    command={`curl -X PATCH localhost:4317/v1/api/datasets/regressions \\
+  -H 'content-type: application/json' \\
+  -d '{"input_schema": {"type": "object", "required": ["question"]}}'`}
+  />
+
+  <h2>编辑用例</h2>
+  <p>
+    <code>PATCH /v1/api/datasets/{'{id}'}/items/{'{item_id}'}</code> 修改你发送的字段，其余保持不变。发送 <code>null</code> 可删除一个字段。每次修改及修改者都保存在 <code>/items/{'{item_id}'}/history</code> 下。
+  </p>
+  <p>
+    对同一路径使用 <code>DELETE</code> 会删除用例，但保留它的历史。加上 <code>?purge=true</code> 会同时删除历史，并清空每个冻结版本中的该用例，用于任何地方都不能保留的内容。
+  </p>
+
+  <h2>版本</h2>
+  <p>
+    版本是用例在某一时刻的副本，带有编号，不会随数据集改变。用 <code>POST /v1/api/datasets/{'{id}'}/versions</code> 冻结一个版本。再次冻结相同的用例只会确认最新版本，不会创建副本。
+  </p>
+  <p>
+    实验总是记录它所用的版本。在 <code>dataset_version</code> 中指定要运行的版本；不指定时，用例会在实验开始时冻结。实验结果从该版本读取，所以下周编辑某个用例，不会改变以前的回答所对照的内容。一个版本最多包含 5,000 个用例；在更大的数据集上运行的实验不记录版本。
+  </p>
+  <p>
+    <code>GET /v1/api/datasets/{'{id}'}/versions/diff?from=1&amp;to=2</code> 列出两个版本之间新增、删除和修改的用例。省略 <code>to</code> 则与当前的用例比较。用 <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code> 读取某个版本的用例。
+  </p>
+
+  <h2>删除数据集</h2>
+  <p>
+    <code>DELETE /v1/api/datasets/{'{id}'}</code> 会删除数据集、它的用例、用例的历史和所有版本。在它上面运行过的实验会保留运行和评分，但从此不再显示预期答案。擦除某个人的数据时，从其运行捕获的用例会在数据集、历史和版本中都被清空。见<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>。
+  </p>
+
+  <h2>下一步</h2>
+  <ul>
+    <li>运行每个用例并评判结果：<a href="/docs/experiments" class="link">实验</a>。</li>
+    <li>所有端点和字段：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
+  </ul>
+</Doc>

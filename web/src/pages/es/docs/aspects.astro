@@ -182,7 +182,7 @@ const code = localeOf(Astro.url.pathname)
   <h2>Siguiente</h2>
   <ul>
     <li>
-      Notas agrupadas por su redacción: <a href="/docs/themes" class="link">Temas e
+      Notas agrupadas por su redacción: <a href={urlFor('/docs/themes', code)} class="link">Temas e
       instantáneas</a>.
     </li>
     <li>

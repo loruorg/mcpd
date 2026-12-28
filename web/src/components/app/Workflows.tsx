@@ -238,7 +238,7 @@ function OpenRun({
   onEnded: () => void
   onStarted: (run: Run) => void
 }) {
-  const { detail, events, error, reload } = useRun(runId, endpoint, onEnded)
+  const { detail, events, said, error, reload } = useRun(runId, endpoint, onEnded)
   const owner = detail?.run.project
   // A link names a run and may name no project, so the screen follows the run
   // to the project that owns it rather than listing another one beside it.
@@ -250,6 +250,7 @@ function OpenRun({
       endpoint={endpoint}
       detail={detail}
       events={events}
+      said={said}
       error={error}
       reload={reload}
       onOpenTrace={onOpenTrace}

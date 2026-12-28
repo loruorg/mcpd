@@ -5,41 +5,37 @@ import LeaseProtocol from '@/components/LeaseProtocol.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
 
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
 const langs = exampleLanguages('workflow')
-const loc = localeOf(Astro.url.pathname)
-const link = (route: string) => urlFor(route, loc)
 ---
 
 <Doc
   title="Workers"
-  description="Comment un worker sert les étapes d’une exécution durable : enregistrement, baux, heartbeats, complete et fail, les quatre motifs de 409, at_most_once, montée en charge et portée de clé."
-  lede="Un worker est votre propre processus, qui sert des corps d’étape au daemon. Cette page est le protocole qu’il parle, et la raison d’être de chaque appel."
+  description="Servez les étapes d’une exécution durable depuis votre propre processus : définitions, réclamation de baux, heartbeats, complete et fail, les quatre raisons d’un 409, passage à l’échelle et clés."
+  lede="Un worker est votre propre processus qui exécute les étapes d’un workflow. Il demande du travail au daemon, exécute le corps et rapporte le résultat."
   og="docs"
 >
-  <h2>Ce qu’est un worker</h2>
+  <h2>Lancer un worker</h2>
   <p>
-    Un worker détient les corps des étapes réclamables et demande du travail au
-    daemon. Il tourne là où tourne votre code, avec vos imports, votre pool de
-    connexions et vos secrets, et le daemon n’en voit jamais rien. Le daemon lui
-    remet un bail avec l’entrée évaluée et les étapes précédentes ; le worker
-    exécute le corps et rend compte du déroulement. Toute la relation tient là.
+    Un worker tourne là où tourne votre code, avec vos imports, votre pool de connexions
+    et vos identifiants. Le daemon lui envoie un bail avec l’entrée rendue et les étapes
+    précédentes, et le worker rapporte comment s’est passé le corps.
   </p>
   <p>
-    Chaque SDK en fournit un. Il enregistre les workflows qu’il détient, réclame
-    des baux en long polling, envoie des heartbeats pendant qu’un corps tourne,
-    et répond à chaque refus selon son motif. L’exemple ci-dessous est le même
-    programme que celui de la page
-    <a href={link('/docs/workflows')} class="link">Workflows</a> ; en voici la
-    partie qui le sert.
+    Chaque SDK en fournit un. Il enregistre les workflows qu’il connaît, attend des baux
+    en long polling, envoie des heartbeats pendant qu’un corps tourne et traite chaque
+    refus. Voici le worker du workflow de la page <a href={href('/docs/workflows')}
+    class="link">Workflows</a> :
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="worker" only={langs} title="servir les corps" />
 
   <h2>Le protocole</h2>
   <p>
-    Cinq appels, et un worker qui les parle peut s’écrire directement sur
-    l’API HTTP, sans SDK. Le worker de chaque SDK est un client de ces cinq
-    appels, et rien de plus.
+    Les workers des SDK utilisent ces appels. Pour écrire un worker sans SDK, faites-les
+    par l’API HTTP.
   </p>
 
   <LeaseProtocol class="not-prose my-8" />
@@ -51,170 +47,177 @@ const link = (route: string) => urlFor(route, loc)
     <tbody>
       <tr>
         <td><code>POST /v1/api/workers/register</code></td>
-        <td>Annonce le worker et stocke les définitions qu’il détient. La réponse porte <code>lease_ttl_ms</code> et <code>heartbeat_ms</code>, les deux nombres sur lesquels repose le reste du protocole.</td>
+        <td>
+          Annonce le worker et stocke les définitions qu’il connaît. La réponse porte
+          <code>lease_ttl_ms</code> et <code>heartbeat_ms</code>, les deux nombres sur
+          lesquels repose le reste du protocole.
+        </td>
       </tr>
       <tr>
         <td><code>POST /v1/api/steps/claim</code></td>
-        <td>Propose jusqu’à <code>max</code> étapes exécutables, en gardant la requête ouverte jusqu’à <code>wait_ms</code> quand il n’y en a aucune. Le daemon garde une réclamation ouverte au plus pendant les quatre cinquièmes de son délai de requête, soit 24 secondes avec la valeur par défaut, et répond aussitôt quand il cesse de la garder. Une réclamation peut donc revenir vide avant <code>wait_ms</code> : réclamez de nouveau. Une réclamation peut se limiter à une seule exécution, ce qui permet à un script de mener sa propre exécution jusqu’au bout.</td>
+        <td>
+          Propose jusqu’à <code>max</code> étapes exécutables, et garde la requête ouverte
+          jusqu’à <code>wait_ms</code> quand il n’y en a pas. Le daemon garde une
+          réclamation pendant les quatre cinquièmes au plus de son délai de requête, 24
+          secondes par défaut, et répond aussitôt quand il s’arrête : une réclamation peut
+          donc revenir vide avant <code>wait_ms</code>. Réclamez alors de nouveau. Une
+          réclamation peut se limiter à une exécution : c’est ainsi qu’un script mène sa
+          propre exécution jusqu’au bout.
+        </td>
       </tr>
       <tr>
-        <td><code>POST /v1/api/steps/{'{lease}'}/started</code></td>
-        <td>Déclare que le corps tourne. Avant le corps, toujours : c’est ce qui distingue, pour le daemon, une étape proposée d’une étape en cours.</td>
+        <td><code>POST /v1/api/steps/{'{lease}'}/started</code></td> <td>
+          Déclare que le corps tourne. Envoyez-le avant le début du corps.
+        </td>
       </tr>
       <tr>
-        <td><code>POST /v1/api/steps/{'{lease}'}/heartbeat</code></td>
-        <td>Prolonge le bail. La seule preuve dont dispose le daemon qu’un worker est vivant.</td>
+        <td><code>POST /v1/api/steps/{'{lease}'}/heartbeat</code></td> <td>Prolonge le bail.</td>
+      </tr>
+      <tr>
+        <td><code>POST /v1/api/steps/{'{lease}'}/deltas</code></td>
+        <td>
+          Envoie ce que dit le corps pendant qu’il tourne, pour ceux qui le suivent. Ne
+          prolonge pas le bail, et la <a href={`${href('/docs/runs')}#live-output`}
+          class="link">sortie en direct</a> est gardée une heure.
+        </td>
       </tr>
       <tr>
         <td><code>POST /v1/api/steps/{'{lease}'}/complete</code>, <code>/fail</code></td>
-        <td>Termine l’étape : la sortie, un patch de l’état de l’exécution et la consommation que le daemon tarife ; ou une erreur avec la classe qui décide si elle est réessayée.</td>
+        <td>
+          Termine l’étape : la sortie, une modification de l’état de l’exécution et la
+          consommation que le daemon tarife ; ou une erreur avec la classe qui décide si
+          elle est réessayée.
+        </td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Les baux</h2>
+  <h2>Baux</h2>
   <p>
-    Un bail est une tentative, tenue par un worker, pour une durée bornée. Il
-    porte l’entrée évaluée, les étapes précédentes indexées par identifiant,
-    l’état et la corrélation de l’exécution, une clé stable d’une tentative à
-    l’autre de cette étape, et les identifiants de trace et de span du span
-    d’étape que le daemon a ouvert. Un corps qui enregistre ses propres spans
-    par le contexte d’étape les place sous ce span, si bien que l’appel de
-    modèle à l’intérieur d’une étape atterrit à la bonne profondeur dans la
-    trace de l’exécution.
+    Un bail est une tentative, tenue par un worker, pour une durée bornée. Il porte
+    l’entrée rendue, les étapes précédentes rangées par identifiant, l’état et la
+    corrélation de l’exécution, une clé stable pour toutes les tentatives de cette étape,
+    et les identifiants de trace et de span du span d’étape que le daemon a ouvert.
+    Enregistrez vos propres spans par le contexte d’étape, et ils apparaissent sous ce
+    span dans la trace de l’exécution.
   </p>
   <p>
-    Un bail dont le worker cesse d’envoyer les heartbeats expire. Le daemon
-    marque la tentative comme orpheline puis, passée une fenêtre de reprise, la
-    remet en file sous <code>at_least_once</code> ou la fait échouer sous
-    <code>at_most_once</code>. Un worker qui revient d’une pause et poste sur
-    un bail repris n’est pas ignoré : on le lui dit.
+    Un bail pour lequel le worker n’envoie plus de heartbeats expire. Le daemon marque la
+    tentative orpheline et, après une fenêtre de reprise, la remet en file avec
+    <code>at_least_once</code> ou la fait échouer avec <code>at_most_once</code>. Un
+    worker qui écrit sur un bail repris est refusé.
   </p>
 
-  <h2>Les quatre refus</h2>
+  <h2>Appels refusés</h2>
   <p>
-    Un appel de worker que le daemon ne peut pas accepter est refusé avec un 409
-    portant l’un des quatre motifs. La liste est fermée, et le worker de chaque
-    SDK traite chaque motif par son nom, car un worker qui les réunit dans une
-    seule branche abandonne des étapes qu’il a déjà terminées ou signale un
-    échec pour une réussite.
+    Un appel de worker que le daemon ne peut pas accepter est refusé avec un 409 et l’une
+    de quatre raisons. Traitez chacune à part. Les workers des SDK le font.
   </p>
   <table>
     <thead>
-      <tr><th>Motif</th><th>Sens</th><th>Ce que fait le worker</th></tr>
+      <tr><th>Raison</th><th>Signification</th><th>Ce que fait le worker</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>already_applied</code></td>
-        <td>Le complete ou le fail antérieur de ce bail est bien arrivé et sa réponse s’est perdue.</td>
-        <td>Le traite comme une réussite et ne poste rien de plus.</td>
+        <td>
+          Le complete ou le fail précédent de ce bail est bien arrivé et sa réponse s’est
+          perdue.
+        </td>
+        <td>Le traite comme un succès et n’envoie plus rien.</td>
       </tr>
       <tr>
         <td><code>fenced</code></td>
-        <td>Une tentative postérieure existe, ou un autre bail a mis fin à celui-ci.</td>
-        <td>Abandonne le travail et ne poste plus rien pour ce bail. Un heartbeat refusé en <code>fenced</code> annule aussi le corps en cours, par son contexte.</td>
+        <td>Une tentative plus récente existe, ou un autre bail a terminé celle-ci.</td>
+        <td>
+          Abandonne le travail et n’envoie plus rien pour ce bail. Un heartbeat ainsi
+          refusé annule aussi le corps en cours par son contexte.
+        </td>
       </tr>
       <tr>
         <td><code>run_terminal</code></td>
-        <td>L’exécution est terminée, par réussite, échec, dépassement de délai ou annulation.</td>
+        <td>L’exécution est finie : terminée, en échec, hors délai ou annulée.</td>
         <td>S’arrête, et cesse de réclamer pour cette exécution.</td>
       </tr>
       <tr>
-        <td><code>not_started</code></td>
-        <td>Un complete ou un fail est arrivé pour une tentative <code>at_most_once</code> dont le <code>started</code> n’est jamais arrivé.</td>
-        <td>Le signale haut et fort comme un bug du worker. Les workers des SDK ne peuvent pas le produire ; un worker écrit à la main, si.</td>
+        <td><code>not_started</code></td> <td>
+          Un complete ou un fail est arrivé pour une tentative <code>at_most_once</code>
+          dont le <code>started</code> n’est jamais arrivé.
+        </td> <td>
+          Le signale comme un bug du worker. Les workers des SDK ne peuvent pas le
+          produire.
+        </td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Le corps</h2>
+  <h2>Le corps des étapes</h2>
   <p>
-    Un corps reçoit un contexte, son entrée évaluée et les étapes précédentes.
-    Le contexte est l’endroit où il déclare ce que le daemon doit garder : un
-    patch de l’état de l’exécution, fusionné au <code>complete</code> avec
-    remplacement des clés de premier niveau ; les tokens qu’il a dépensés, que
-    le daemon tarife avec la même grille que les spans ; et un signal
-    d’annulation qui part quand le bail est perdu ou quand l’exécution se
-    termine, pour qu’un corps qui le transmet à ses propres entrées-sorties
-    s’arrête au bon moment. Les tokens s’additionnent d’eux-mêmes : un span que
-    le corps enregistre par le contexte, et tout span sous lui, ajoute sa
-    consommation à celle de l’étape en se terminant, si bien qu’un corps qui
-    enregistre ses appels de modèle comme des spans n’a jamais de somme à faire
-    à la main, et <code>set_usage</code> est la surcharge explicite pour celui
-    qui n’en enregistre aucun.
+    Un corps reçoit un contexte, son entrée rendue et les étapes précédentes. Par le
+    contexte, il donne une modification de l’état de l’exécution, fusionnée au
+    <code>complete</code> en remplaçant les clés de premier niveau, et les tokens
+    dépensés, que le daemon tarife avec sa grille. La consommation des spans enregistrés
+    par le contexte est additionnée pour lui ; <code>set_usage</code> remplace cette
+    somme. Le contexte porte aussi un signal d’annulation, qui se déclenche quand le bail
+    est perdu ou que l’exécution se termine. Passez-le à vos propres entrées-sorties pour
+    que le corps s’arrête.
   </p>
   <p>
-    Un corps se termine en rendant sa sortie ou en levant une erreur. Levez
-    l’erreur réessayable du SDK pour être réessayé dans le budget de l’étape ;
-    levez un échec d’étape typé pour nommer toute autre classe ; le reste est
-    fatal. Le message est envoyé au daemon et affiché dans le journal. La pile
-    d’appels, non.
+    Un corps se termine en renvoyant sa sortie ou en levant une exception. Levez l’erreur
+    réessayable du SDK pour être relancé dans la limite du budget de l’étape, et un échec
+    d’étape typé pour nommer une autre classe. Tout le reste est fatal. Le message est
+    envoyé au daemon et affiché dans le journal. La pile d’appels ne l’est pas.
   </p>
   <p>
-    Un bail portant sur une définition, une version ou une étape que le worker
-    ne détient pas échoue en <code>unservable</code> et le corps ne tourne
-    jamais. La tentative retourne dans la file pour un worker qui, lui, la
-    détient, sans dépenser le budget de nouvelles tentatives, et c’est ce qui
-    permet à deux versions d’un worker de tourner côte à côte pendant un
-    déploiement.
+    Un bail pour une définition, une version ou une étape que le worker n’a pas échoue
+    comme <code>unservable</code> et le corps ne tourne pas. La tentative retourne dans la
+    file sans entamer le budget : deux versions d’un worker peuvent donc tourner côte à
+    côte pendant un déploiement.
   </p>
 
-  <h2>Monter en charge</h2>
+  <h2>Ajouter des workers</h2>
   <p>
-    Faites tourner autant de workers que vous voulez sur un même daemon.
-    Chacun réclame jusqu’à sa propre limite de concurrence, le daemon remet
-    chaque tentative à exactement l’un d’eux, et le fencing fait qu’un bail que
-    deux workers détiendraient malgré tout ne laisse qu’un gagnant.
-    L’identifiant d’un worker est consigné sur chaque tentative qu’il a prise,
-    donc le journal dit quel processus a exécuté une étape. Donnez un nom à
-    chaque processus, ou laissez le SDK en dériver un depuis l’hôte.
+    Lancez autant de workers que vous voulez sur un même daemon. Chacun réclame dans la
+    limite de sa propre concurrence, et le daemon donne chaque tentative à un seul d’entre
+    eux. L’identifiant d’un worker est enregistré sur chaque tentative qu’il a prise.
+    Donnez un nom à chaque processus, ou laissez le SDK en tirer un de l’hôte.
   </p>
   <p>
-    Une réclamation est un long poll : une flotte au repos coûte au daemon une
-    requête ouverte par worker et aucun trafic. Pendant qu’elle attend, une
-    réclamation cherche du travail quand une exécution démarre, qu’une étape se
-    termine, qu’une échéance se déclenche ou qu’un événement reprend une
-    attente, et au plus deux fois par seconde le reste du temps. Une flotte
-    chargée est bornée par la concurrence des workers eux-mêmes, et un corps
-    qui prend une heure coûte un heartbeat toutes les dix secondes, et rien
-    d’autre.
+    Une réclamation est un long poll : un worker inactif coûte donc au daemon une requête
+    ouverte. Pendant l’attente, elle cherche du travail quand une exécution démarre,
+    qu’une étape se termine, qu’une échéance tombe ou qu’un événement reprend une attente,
+    et sinon deux fois par seconde au plus. Un corps long coûte un heartbeat toutes les
+    dix secondes.
   </p>
 
-  <h2>Les clés</h2>
+  <h2>Clés</h2>
   <p>
-    Les appels de worker demandent la portée <code>worker</code> ; démarrer,
-    signaler et annuler des exécutions demandent <code>execute</code>. Les deux
-    retombent sur les clés d’écriture quand elles ne sont pas définies, et une
-    clé admin porte les deux. Un worker qui ne fait que servir des étapes n’a
-    besoin d’aucune clé capable de démarrer une exécution, et un webhook qui ne
-    fait que publier des événements n’a besoin d’aucune clé capable d’en
-    réclamer une. Voir
-    <a href={link('/docs/configuration')} class="link">Configuration</a> pour
-    les indicateurs.
+    Les appels des workers demandent la portée <code>worker</code> ; démarrer et annuler
+    des exécutions et leur envoyer un signal demande <code>execute</code>. Les deux se
+    replient sur les clés d’écriture quand elles ne sont pas définies, et une clé admin a
+    les deux. Voir les options dans <a href={href('/docs/configuration')}
+    class="link">Configuration</a>.
   </p>
   <p>
-    Les appels de worker ne sont pas enregistrés dans le journal d’audit, bien
-    qu’un bail porte l’entrée de l’étape et les sorties des étapes précédentes.
-    Ils forment une boucle de machine qui réclame de nombreuses fois par minute,
-    et une ligne par réclamation noierait les lectures faites par une personne.
-    Relire une exécution par les endpoints d’exécution est enregistré ; voir
-    <a href={link('/docs/security')} class="link">Sécurité</a>.
+    Le journal d’audit n’enregistre pas les appels des workers, bien qu’un bail porte
+    l’entrée de l’étape et les sorties des précédentes, car un worker réclame plusieurs
+    fois par minute. Relire une exécution par les endpoints d’exécution est enregistré ;
+    voir <a href={href('/docs/security')} class="link">Sécurité</a>.
   </p>
 
-  <h2>Ensuite</h2>
+  <h2>Suite</h2>
   <ul>
     <li>
-      Démarrer et suivre une exécution, et répondre à une attente :
-      <a href={link('/docs/runs')} class="link">Exécutions</a>.
+      Démarrer et suivre une exécution, et répondre à une attente : <a
+      href={href('/docs/runs')} class="link">Exécutions</a>.
     </li>
     <li>
-      La définition que le worker sert :
-      <a href={link('/docs/workflows')} class="link">Workflows</a>.
+      La définition que sert le worker : <a href={href('/docs/workflows')}
+      class="link">Workflows</a>.
     </li>
     <li>
-      Tous les endpoints du protocole des workers, générés depuis la
-      spécification :
-      <a href={`${link('/docs/reference/api')}#workers`} class="link">API HTTP, Workers</a>.
+      Tous les endpoints du protocole des workers, générés depuis la spécification : <a
+      href="/docs/reference/api#workers" class="link">API HTTP, Workers</a>.
     </li>
   </ul>
 </Doc>

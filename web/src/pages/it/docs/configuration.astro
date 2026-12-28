@@ -5,11 +5,10 @@ import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
-/* Le route interne restano scritte in inglese e vengono localizzate qui. Una
-   route la cui pagina italiana non è ancora scritta porta alla pagina inglese,
-   invece che a un URL italiano senza niente dietro. */
+/* I link interni restano scritti come route inglesi e vengono localizzati qui.
+   Una route senza pagina italiana porta alla pagina inglese. */
 const code = localeOf(Astro.url.pathname)
-const href = (route: string) =>
+const url = (route: string) =>
   urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 const composeEnv = `services:
@@ -34,23 +33,21 @@ volumes:
 
 <Doc
   title="Configurazione"
-  description="Ogni opzione e variabile d’ambiente di mcpd, con il suo valore predefinito: ascolto, dati, progetto, conservazione, chiavi di ingest e di lettura, campionamento, oscuramento, origini, scadenza e log."
-  lede="Ogni impostazione è un’opzione, e ogni opzione ha una variabile d’ambiente con lo stesso significato. Le poche troppo strutturate per una riga di comando stanno in un solo file JSON. Questa pagina le contiene tutte."
+  description="Ogni opzione e variabile d’ambiente di mcpd, con il valore predefinito: indirizzo, dati, progetto, conservazione, chiavi di ingest e lettura, campionamento, oscuramento, origini, scadenza e log."
+  lede="Ogni opzione e variabile d’ambiente, e ogni chiave del file di configurazione."
   og="docs"
 >
-  <h2>Due modi per dire la stessa cosa</h2>
+  <h2>Valori predefiniti e precedenza</h2>
   <p>
-    Esegui mcpd senza argomenti e funziona: si mette in ascolto su
-    <code>0.0.0.0:4317</code>, tiene i dati in <code>./mcpd.db</code>, oscura i
-    segreti e conserva ogni traccia per sempre. Tutto quello che segue cambia
-    una di queste decisioni.
+    Senza argomenti, mcpd si mette in ascolto su <code>0.0.0.0:4317</code>, tiene i dati
+    in <code>./mcpd.db</code>, oscura i segreti e conserva ogni traccia per sempre.
   </p>
   <p>
-    Un’opzione vince sempre sulla sua variabile d’ambiente. Sono entrambe
-    globali, quindi vengono accettate prima o dopo un sottocomando.
+    Ogni opzione ha una variabile d’ambiente con lo stesso significato, e l’opzione
+    prevale. Le opzioni si accettano prima o dopo un sottocomando.
   </p>
 
-  <h2>Riferimento</h2>
+  <h2>Opzioni e variabili d’ambiente</h2>
 
   <div class="scroll-x">
     <table>
@@ -58,7 +55,7 @@ volumes:
         <tr>
           <th>Opzione</th>
           <th>Variabile</th>
-          <th>Valore predefinito</th>
+          <th>Predefinito</th>
         </tr>
       </thead>
       <tbody>
@@ -95,22 +92,22 @@ volumes:
         <tr>
           <td><code>--write-key</code></td>
           <td><code>MCPD_WRITE_KEYS</code></td>
-          <td>nessuna: vengono accettate le chiavi di ingest</td>
+          <td>nessuna: valgono le chiavi di ingest</td>
         </tr>
         <tr>
           <td><code>--admin-key</code></td>
           <td><code>MCPD_ADMIN_KEYS</code></td>
-          <td>nessuna: vengono accettate le chiavi di lettura</td>
+          <td>nessuna: valgono le chiavi di lettura</td>
         </tr>
         <tr>
           <td><code>--execute-key</code></td>
           <td><code>MCPD_EXECUTE_KEYS</code></td>
-          <td>nessuna: vengono accettate le chiavi di scrittura</td>
+          <td>nessuna: valgono le chiavi di scrittura</td>
         </tr>
         <tr>
           <td><code>--worker-key</code></td>
           <td><code>MCPD_WORKER_KEYS</code></td>
-          <td>nessuna: vengono accettate le chiavi di scrittura</td>
+          <td>nessuna: valgono le chiavi di scrittura</td>
         </tr>
         <tr>
           <td><code>--runs-data</code></td>
@@ -120,7 +117,7 @@ volumes:
         <tr>
           <td><code>--trusted-identity-header</code></td>
           <td><code>MCPD_TRUSTED_IDENTITY_HEADER</code></td>
-          <td>nessuno: non viene registrato nessun soggetto</td>
+          <td>nessuno: non si registra un soggetto</td>
         </tr>
         <tr>
           <td><code>--trusted-proxy-cidr</code></td>
@@ -155,7 +152,7 @@ volumes:
         <tr>
           <td><code>--smtp-host</code></td>
           <td><code>MCPD_SMTP_HOST</code></td>
-          <td>nessuno: i link finiscono nel log</td>
+          <td>nessuno: i link vanno nel log</td>
         </tr>
         <tr>
           <td><code>--smtp-port</code></td>
@@ -170,7 +167,7 @@ volumes:
         <tr>
           <td><code>--smtp-password</code></td>
           <td><code>MCPD_SMTP_PASSWORD</code></td>
-          <td>nessuna</td>
+          <td>nessuno</td>
         </tr>
         <tr>
           <td><code>--smtp-from</code></td>
@@ -183,9 +180,39 @@ volumes:
           <td><code>starttls</code></td>
         </tr>
         <tr>
+          <td><code>--mail-http-url</code></td>
+          <td><code>MCPD_MAIL_HTTP_URL</code></td>
+          <td>nessuno: la posta va via SMTP, o nel log</td>
+        </tr>
+        <tr>
+          <td><code>--mail-http-token</code></td>
+          <td><code>MCPD_MAIL_HTTP_TOKEN</code></td>
+          <td>nessuno</td>
+        </tr>
+        <tr>
+          <td><code>--operator-account</code></td>
+          <td><code>MCPD_OPERATOR_ACCOUNT</code></td>
+          <td>nessuno: nessun token operatore</td>
+        </tr>
+        <tr>
+          <td><code>--operator-token-sha256</code></td>
+          <td><code>MCPD_OPERATOR_TOKEN_SHA256</code></td>
+          <td>nessuno</td>
+        </tr>
+        <tr>
+          <td><code>--stripe-secret-key</code></td>
+          <td><code>MCPD_STRIPE_SECRET_KEY</code></td>
+          <td>nessuno: nessun piano. Lo imposta solo mcpd.sh</td>
+        </tr>
+        <tr>
+          <td><code>--stripe-webhook-secret</code></td>
+          <td><code>MCPD_STRIPE_WEBHOOK_SECRET</code></td>
+          <td>nessuno</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
-          <td>spenta: la registrazione manda per email un link di conferma</td>
+          <td>spenta: la registrazione invia un link di conferma</td>
         </tr>
         <tr>
           <td><code>--org-quota-per-minute</code></td>
@@ -205,7 +232,7 @@ volumes:
         <tr>
           <td><code>--quota-per-minute</code></td>
           <td><code>MCPD_QUOTA_PER_MINUTE</code></td>
-          <td>non impostata: nessun tetto</td>
+          <td>non impostata: nessun limite</td>
         </tr>
         <tr>
           <td><code>--no-redact</code></td>
@@ -215,12 +242,17 @@ volumes:
         <tr>
           <td><code>--redact-key</code></td>
           <td><code>MCPD_REDACT_KEY</code></td>
-          <td>una chiave integrata, che è pubblica</td>
+          <td>una chiave incorporata, che è pubblica</td>
+        </tr>
+        <tr>
+          <td><code>--secret-key</code></td>
+          <td><code>MCPD_SECRET_KEY</code></td>
+          <td>nessuna: i progetti non possono salvare segreti</td>
         </tr>
         <tr>
           <td><code>--redact-key-contains</code></td>
           <td><code>MCPD_REDACT_KEY_CONTAINS</code></td>
-          <td>nessuna: solo le regole integrate</td>
+          <td>nessuna: solo le regole incorporate</td>
         </tr>
         <tr>
           <td><code>--redact-max-string</code></td>
@@ -230,7 +262,7 @@ volumes:
         <tr>
           <td><code>--price-book</code></td>
           <td><code>MCPD_PRICE_BOOK</code></td>
-          <td>nessuno: il listino integrato</td>
+          <td>nessuno: il listino incorporato</td>
         </tr>
         <tr>
           <td><code>--cors-origin</code></td>
@@ -255,7 +287,7 @@ volumes:
         <tr>
           <td><code>--price-book</code></td>
           <td><code>MCPD_PRICE_BOOK</code></td>
-          <td>spento: viene usato il listino integrato</td>
+          <td>spenta: si usa il listino incorporato</td>
         </tr>
         <tr>
           <td><code>--log-format</code></td>
@@ -265,7 +297,7 @@ volumes:
         <tr>
           <td><code>--clickhouse-url</code></td>
           <td><code>MCPD_CLICKHOUSE_URL</code></td>
-          <td>spento: viene usato il file incorporato</td>
+          <td>spento: si usa il file incorporato</td>
         </tr>
         <tr>
           <td><code>--clickhouse-database</code></td>
@@ -280,12 +312,12 @@ volumes:
         <tr>
           <td><code>--clickhouse-password</code></td>
           <td><code>MCPD_CLICKHOUSE_PASSWORD</code></td>
-          <td>nessuna</td>
+          <td>nessuno</td>
         </tr>
         <tr>
           <td><code>--postgres-url</code></td>
           <td><code>MCPD_POSTGRES_URL</code></td>
-          <td>spento: viene usato il file incorporato</td>
+          <td>spento: si usa il file incorporato</td>
         </tr>
         <tr>
           <td><code>--config-file</code></td>
@@ -295,7 +327,7 @@ volumes:
         <tr>
           <td><code>--forward-endpoint</code></td>
           <td><code>MCPD_FORWARD_ENDPOINT</code></td>
-          <td>spento: non viene inoltrato niente</td>
+          <td>spento: non si inoltra nulla</td>
         </tr>
         <tr>
           <td><code>--forward-header</code></td>
@@ -330,10 +362,10 @@ volumes:
         <tr>
           <td><code>--upstream-key</code></td>
           <td><code>MCPD_UPSTREAM_KEY</code></td>
-          <td>non impostata: viene passata avanti la chiave di ogni mittente</td>
+          <td>non impostata: si passa avanti la chiave di ogni mittente</td>
         </tr>
         <tr>
-          <td>nessuna</td>
+          <td>nessuno</td>
           <td><code>MCPD_LOG</code></td>
           <td><code>mcpd=info,mcpd_server=info,tower_http=warn</code></td>
         </tr>
@@ -343,64 +375,46 @@ volumes:
 
   <h3>--listen</h3>
   <p>
-    L’indirizzo a cui legarsi. Una sola porta serve gli endpoint OTLP,
-    l’endpoint di ingest nativo, l’API di query, le sonde, le metriche
-    e l’interfaccia, quindi questo è l’unico indirizzo che mcpd ha.
+    L’indirizzo su cui mettersi in ascolto. Una porta serve gli endpoint OTLP, l’ingest
+    nativo, l’API di query, le sonde, le metriche e l’interfaccia.
   </p>
   <p>
-    Legarsi a un indirizzo di loopback è la scelta discreta: mcpd avverte
-    dell’ingest aperto solo quando l’indirizzo a cui si è legato non è di
-    loopback. Su <code>0.0.0.0</code> senza nessuna chiave impostata avverte due
-    volte all’avvio, una per l’ingest e una per la lettura.
+    Su un indirizzo non di loopback, mcpd avvisa all’avvio per ogni superficie senza
+    chiave.
   </p>
 
   <h3>--data</h3>
   <p>
-    Percorso del file SQLite. Le directory superiori vengono create se non
-    esistono. Passa <code>:memory:</code> per uno storage che non lascia niente
-    dietro di sé, il che è giusto per una demo o un test e sbagliato per
-    qualsiasi cosa tu voglia guardare domani.
+    Percorso del file SQLite. mcpd crea le directory superiori. Passa
+    <code>:memory:</code> per non tenere nulla su disco, per una demo o un test.
   </p>
 
   <h3>--project</h3>
   <p>
-    Il progetto in cui finisce un segnale quando chi lo invia non ne ha nominato
-    uno. Un progetto è il confine fra tenant: ogni query è limitata a
-    uno solo. Il passaggio di conservazione gira su di esso e su ogni progetto
-    del blocco <code>projects</code>; un progetto che non compare in nessuno dei
-    due posti non viene mai tagliato, il che conta se chi ti invia i dati nomina
-    progetti propri.
+    Il progetto in cui si archivia un segnale quando il mittente non ne nomina uno. Ogni
+    query riguarda un solo progetto. Il passaggio di conservazione copre questo e ogni
+    progetto del blocco <code>projects</code>. Un progetto che non è in nessuno dei due
+    posti non viene mai accorciato, quindi controllalo se i tuoi mittenti ne nominano di
+    propri.
   </p>
 
   <h3>--retention-days</h3>
+  <p>Elimina i segnali più vecchi di questo numero di giorni. Se non è impostata, conserva tutto.</p>
   <p>
-    Cancella i segnali più vecchi di questo numero di giorni. Non impostata
-    conserva tutto, che è il valore predefinito corretto per un portatile e una
-    decisione da prendere di proposito in qualsiasi altro posto.
+    La finestra va da 1 a 36500 giorni, qui e nel <code>retention_days</code> di un
+    progetto. Zero viene rifiutato all’avvio, perché eliminerebbe ogni segnale. Per
+    conservare tutto, ometti l’impostazione.
   </p>
   <p>
-    La finestra va da 1 a 36500 giorni, qui e nel <code>retention_days</code> di
-    un progetto. Lo zero viene rifiutato all’avvio invece di essere letto come
-    nessuna retention: metterebbe il taglio ad adesso, e il primo passaggio gira
-    all’avvio, quindi cancellerebbe tutti i segnali del progetto. Per tenere
-    tutto, non impostare il valore.
-  </p>
-  <p>
-    Il passaggio gira su un timer orario invece che al momento
-    della query, così una cancellazione grande non finisce mai dentro la
-    richiesta di un utente. Span, tracce, log e metriche vengono tagliati in
-    base a quando mcpd li ha ricevuti; i punteggi, i feedback e le note di aspetto
-    in base al loro timestamp. Cancellare righe non fa rimpicciolire il file. Vedi
-    <a href={href('/docs/operations')} class="link">Gestione</a>.
+    Il passaggio gira ogni ora. Esecuzioni e passi si eliminano in base a quando sono
+    iniziati, tutto il resto in base al proprio timestamp. Per conservare un segnale per
+    un tempo diverso dagli altri, vedi <a href="#retention-for-each-signal"
+    class="link">Conservazione per ogni segnale</a>. Eliminare righe non riduce il file.
+    Vedi <a href={url('/docs/operations')} class="link">Gestione</a>.
   </p>
 
   <h3>--ingest-key, --read-key, --write-key, --admin-key, --execute-key e --worker-key</h3>
-  <p>
-    Sei ambiti, perché portano rischi davvero diversi. Ogni endpoint dichiara
-    quello che gli serve in <code>spec/mcpd.spec.json</code>, il suo handler è
-    marcato allo stesso modo, e <code>make check</code> confronta i due, quindi
-    un ambito documentato qui è l’ambito che il server in esecuzione applica.
-  </p>
+  <p>Gli ambiti sono sei, e ogni endpoint ne richiede uno:</p>
 
   <div class="scroll-x">
     <table>
@@ -415,7 +429,7 @@ volumes:
         <tr>
           <td><code>ingest</code></td>
           <td><code>--ingest-key</code></td>
-          <td>I quattro endpoint di ingest. Non legge niente.</td>
+          <td>I quattro endpoint di ingest. Non legge nulla.</td>
         </tr>
         <tr>
           <td><code>read</code></td>
@@ -426,216 +440,177 @@ volumes:
           <td><code>write</code></td>
           <td><code>--write-key</code></td>
           <td>
-            Punteggi, feedback, dataset, esperimenti, conferme, e la cattura di
-            un’esecuzione dentro un dataset.
+            Punteggi, feedback, dataset, esperimenti, conferme degli avvisi e cattura di
+            un’esecuzione in un dataset.
           </td>
         </tr>
         <tr>
           <td><code>admin</code></td>
           <td><code>--admin-key</code></td>
-          <td>Cancellare una traccia, leggere il registro di audit, e tutto quello che aprono i due ambiti qui sotto.</td>
+          <td>Eliminare una traccia, leggere il registro di audit, e tutto quello che aprono i due ambiti qui sotto.</td>
         </tr>
         <tr>
           <td><code>execute</code></td>
           <td><code>--execute-key</code></td>
-          <td>Avviare, annullare e segnalare un’esecuzione, e pubblicare un evento verso una.</td>
+          <td>Avviare, annullare e segnalare un’esecuzione, e inviarle un evento.</td>
         </tr>
         <tr>
           <td><code>worker</code></td>
           <td><code>--worker-key</code></td>
-          <td>Registrare definizioni, prendere in carico i passi e riferirne l’esito. Non legge nessuna traccia.</td>
+          <td>Registrare definizioni, prendere in carico passi e riportarne l’esito. Non legge nessuna traccia.</td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    La divisione che conta di più è <code>ingest</code> contro tutto il resto.
-    Una chiave di ingest vive in ogni processo che emette uno span, compresi
-    quelli che eseguono codice che non hai scritto tu. Dare a quella popolazione
-    una credenziale capace anche di rileggere ogni prompt archiviato è un errore
-    che mcpd non rende comodo: una chiave di ingest presentata all’API di
-    query viene rifiutata.
+    Dai ai tuoi agenti solo una chiave <code>ingest</code>. È in ogni processo che
+    emette uno span, compresi quelli che eseguono codice non tuo, e l’API di query la
+    rifiuta.
   </p>
   <p>
-    <code>write</code> è separata da <code>ingest</code> per lo stesso motivo su
-    scala minore. Catturare un’esecuzione dentro un dataset ne legge l’input e
-    l’output, quindi è una lettura vestita da scrittura e non va sulla chiave
-    che porta con sé la tua flotta.
+    <code>write</code> è separato da <code>ingest</code> perché catturare un’esecuzione
+    in un dataset ne legge input e output.
   </p>
   <p>
-    <code>admin</code> è separata da <code>read</code> perché cancellare
-    un’esecuzione non è leggerla. Finché non imposti <code>--admin-key</code>,
-    una chiave di lettura cancella oltre che leggere, e mcpd lo dice all’avvio.
+    <code>admin</code> è separato da <code>read</code> perché elimina. Finché non
+    imposti <code>--admin-key</code>, anche una chiave di lettura può eliminare, e mcpd
+    lo dice all’avvio.
   </p>
   <p>
-    <code>execute</code> e <code>worker</code> sono i due ambiti della superficie
-    delle esecuzioni. Avviare un’esecuzione fa lavorare il worker di qualcuno e
-    fa spendere denaro, cosa che annotare una traccia non fa, quindi non è
-    <code>write</code>. Una chiave worker vive nel processo che esegue i corpi
-    dei passi, che di solito è il processo che tiene la credenziale del
-    fornitore, quindi apre il protocollo di lease e niente che legga un prompt
-    archiviato. Finché non imposti le due opzioni, per entrambe vengono
-    accettate le chiavi di scrittura, e una chiave admin lo è sempre.
+    <code>execute</code> e <code>worker</code> sono gli ambiti delle esecuzioni. Avviare
+    un’esecuzione costa denaro. Una chiave worker è nel processo che esegue i corpi dei
+    passi, quindi apre il protocollo dei lease e nulla che legga un prompt archiviato.
+    Finché non imposti le due opzioni, per entrambe valgono le chiavi di scrittura, e
+    una chiave admin vale sempre.
   </p>
   <p>
-    Se manca anche <code>--write-key</code>, le chiavi di scrittura sono le
-    chiavi di ingest, quindi la chiave in ogni container che emette uno span
-    può anche avviare esecuzioni e prendere in carico passi, e un passo preso
-    in carico porta il suo input renderizzato. È la forma che ha un deploy
-    configurato solo con una chiave di ingest e una chiave di lettura. mcpd lo
-    dice con un avvertimento all’avvio e in <code>mcpd doctor</code>, e
-    <code>mcpd config</code> stampa <code>key required (ingest keys)</code> su
-    entrambe le righe. Imposta <code>--execute-key</code> e
-    <code>--worker-key</code> per chiuderla.
+    Se manca anche <code>--write-key</code>, le chiavi di scrittura sono quelle di
+    ingest, quindi una chiave in uno qualsiasi dei tuoi agenti può anche avviare
+    esecuzioni e prendere in carico passi. mcpd lo segnala all’avvio e in <code>mcpd
+    doctor</code>, e <code>mcpd config</code> stampa <code>key required (ingest
+    keys)</code> su entrambe le righe. Imposta <code>--execute-key</code> e
+    <code>--worker-key</code> per chiudere l’accesso.
   </p>
 
-  <h4>Aggiornare senza un’interruzione</h4>
+  <h4>Cambiare le chiavi</h4>
   <p>
-    Una <code>--write-key</code> non impostata accetta le chiavi di ingest, e una
-    <code>--admin-key</code> non impostata accetta le chiavi di lettura. Un
-    deploy configurato prima che questi due ambiti esistessero mantiene quindi
-    esattamente la portata che aveva, e all’aggiornamento non si rompe niente.
-    Imposta le due opzioni per prendere le concessioni più strette, e
-    <code>mcpd config</code> ti dice in quale stato ti trovi: stampa
-    <code>key required</code> quando l’ambito ha chiavi proprie e
-    <code>key required (ingest keys)</code> o
-    <code>key required (read keys)</code> quando le sta ereditando.
+    Ripeti una qualsiasi delle sei opzioni per avere più chiavi. Per cambiarne una senza
+    interruzioni, aggiungi la chiave nuova, passa i mittenti a quella e togli la
+    vecchia. Le variabili d’ambiente accettano un elenco separato da virgole.
   </p>
   <p>
-    Ripeti una qualsiasi delle sei opzioni per più chiavi, che è il modo di
-    ruotarne una senza un’interruzione. Le variabili d’ambiente prendono una
-    lista separata da virgole. Chi chiama presenta una chiave come
-    <code>Authorization: Bearer KEY</code> o come <code>X-Mcpd-Key: KEY</code>,
-    e il confronto è a tempo costante, quindi non si osserva né la lunghezza né
-    la posizione della prima differenza.
+    Un chiamante invia la chiave come <code>Authorization: Bearer KEY</code> o come
+    <code>X-Mcpd-Key: KEY</code>. Il confronto avviene in tempo costante.
   </p>
   <p>
-    Una chiave che mcpd non conosce è un <code>401</code>. Una chiave che mcpd
-    conosce, usata su un endpoint che il suo ambito non copre, è un
-    <code>403</code>. Vale la pena tenerli distinti: un 401 ti manda a caccia di
-    un errore di battitura in una chiave che è perfettamente corretta.
+    Una chiave che mcpd non conosce è un <code>401</code>. Una chiave nota su un
+    endpoint che il suo ambito non copre è un <code>403</code>.
   </p>
   <p>
-    Una voce vuota accanto a una chiave vera viene scartata prima che qualcosa
-    legga la lista, quindi una virgola finale non aggiunge niente. Una lista
-    impostata che non contiene nessuna chiave, come
-    <code>MCPD_EXECUTE_KEYS=</code> o un valore vuoto in un Secret di
-    Kubernetes, ferma il daemon all’avvio, e il rifiuto nomina l’opzione e la
-    variabile. Ometti la variabile per lasciare l’ambito non impostato. Una
-    richiesta che invia un header di chiave vuoto non presenta nessuna chiave.
+    Una voce vuota accanto a una chiave vera viene ignorata, quindi una virgola finale
+    non aggiunge nulla. Un elenco impostato ma senza nessuna chiave, come
+    <code>MCPD_EXECUTE_KEYS=</code> o un valore vuoto in un Secret Kubernetes, ferma il
+    daemon all’avvio, e il rifiuto nomina l’opzione e la variabile. Ometti la variabile
+    per lasciare l’ambito non impostato.
   </p>
   <p>
-    Una chiave che è ancora un segnaposto di uno dei file di esempio in
-    <code>deploy/</code>, qualsiasi valore che inizi con
-    <code>REPLACE_WITH</code> o <code>replace-me</code>, in maiuscolo o in
-    minuscolo, impedisce al daemon di partire. Il rifiuto nomina l’opzione o la
-    lista del progetto in cui si trova e mai il valore. Lo stesso vale per
-    <code>--redact-key</code>. Genera ogni chiave con
-    <code>openssl rand -hex 32</code>.
+    Ferma il daemon anche una chiave che è ancora un segnaposto di uno dei file di
+    esempio in <code>deploy/</code>, cioè qualsiasi valore che inizia con
+    <code>REPLACE_WITH</code> o <code>replace-me</code>, in maiuscolo o minuscolo. Lo
+    stesso vale per <code>--redact-key</code>. Genera ogni chiave con <code>openssl rand
+    -hex 32</code>.
   </p>
+  <p>Senza nessuna chiave configurata, ogni ambito è aperto.</p>
   <p>
-    Senza nessuna chiave configurata, ogni ambito è aperto. È voluto, perché la
-    prima esecuzione non deve richiedere una credenziale, ed è il motivo per cui
-    esiste l’avvertimento all’avvio.
-  </p>
-  <p>
-    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code> e
-    l’interfaccia stessa vengono serviti senza chiave. Mettili dietro il tuo
-    ingress se la cosa ti riguarda.
+    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code> e l’interfaccia
+    stessa si servono senza chiave. Per limitarli, mettili dietro il tuo ingress.
   </p>
 
-  <h4>Il registro di audit</h4>
+  <h4>Registro di audit</h4>
   <p>
-    Gli handler che restituiscono payload registrano chi ha letto che cosa:
-    <code>{`GET /v1/api/traces/{id}`}</code>, le ricerche su span e log, i
-    feedback, gli elementi di un dataset, la cattura, le note di aspetto di una
-    traccia, un tema e i suoi esempi, la cancellazione e la cancellazione dei
-    dati personali.
-    <a href={href('/docs/security')} class="link">Sicurezza</a> nomina tutte e
-    undici le azioni. Una richiesta a cui si risponde con <code>400</code> non
-    lascia nessuna riga, perché non è stato letto niente. Ogni riga porta l’ora, un digest breve della chiave che ha agito, l’azione, il
-    progetto, la risorsa e se l’autorizzazione l’ha permessa. La chiave stessa
-    non viene mai scritta.
+    mcpd registra ogni lettura di un payload archiviato e ogni eliminazione. <a
+    href={url('/docs/security')} class="link">Sicurezza</a> nomina ogni azione. Ogni
+    riga porta l’ora, un digest breve della chiave, l’azione, il progetto, la risorsa e
+    se l’accesso è stato concesso. Una richiesta a cui si risponde <code>400</code> non
+    lascia una riga.
   </p>
   <p>
-    Leggi il registro con <code>GET /v1/api/audit</code>, che richiede l’ambito
-    admin. Non viene tagliato da <code>--retention-days</code>: un registro che
-    si cancellasse da solo con lo stesso calendario dei dati che descrive non
-    potrebbe dire chi ha letto i dati nel frattempo spariti. Scrivere una riga
-    non fa mai fallire la lettura che descrive; una riga che non si riesce a
-    scrivere finisce nei log e viene contata come
-    <code>mcpd_audit_write_failures_total</code> su <code>/metrics</code>, cosa
-    su cui vale la pena impostare un avviso.
+    Leggi il registro con <code>GET /v1/api/audit</code>, che richiede l’ambito admin.
+    <code>--retention-days</code> non lo accorcia. Una riga che non si riesce a scrivere
+    non fa fallire la lettura: imposta un avviso su
+    <code>mcpd_audit_write_failures_total</code> in <code>/metrics</code>.
   </p>
 
   <h3>--sample</h3>
   <p>
-    Una frazione fra 0.0 e 1.0. Un valore fuori da quell’intervallo è un errore
-    all’avvio, non un troncamento silenzioso: <code>--sample must be between 0.0 and 1.0, got
-    2</code>.
+    Una frazione tra 0.0 e 1.0. Un valore fuori da quell’intervallo è un errore
+    all’avvio: <code>--sample must be between 0.0 and 1.0, got 2</code>.
   </p>
   <p>
-    La decisione si prende facendo l’hash dell’id della traccia, così una flotta
-    di istanze mcpd dietro un bilanciatore conserva e scarta le stesse tracce
-    senza parlarsi. Si prende una volta per traccia e viene ereditata da ogni
-    span di quella traccia nel batch, perché una traccia registrata a metà
-    sembra un bug nel sistema che stai osservando.
+    La decisione viene da un hash del trace id, quindi ogni istanza dietro un
+    bilanciatore tiene le stesse tracce. Copre ogni span della traccia. <a
+    href={url('/docs/sampling')} class="link">Campionamento</a> descrive le decisioni
+    head e tail.
   </p>
+
+  <h3>--secret-key</h3>
+
   <p>
-    L’hash legge i byte finali dell’id della traccia. Certi produttori ricavano i
-    byte iniziali da un timestamp, e un campionatore che guardasse quelli si
-    correlerebbe con l’ora del giorno e scarterebbe in silenzio ore intere.
+    Cifra i segreti che un progetto salva nel daemon: l’URL di un webhook Slack, una
+    routing key PagerDuty, il segreto che firma un webhook, la chiave API di un modello.
+    Sono archiviati con AES-256-GCM, quindi una copia del database non contiene nulla di
+    utilizzabile, e l’API non ne restituisce mai uno. Usa almeno 32 caratteri, per
+    esempio l’output di <code>openssl rand -hex 32</code>. Senza la chiave il daemon
+    gira come al solito e rifiuta di salvare un segreto.
   </p>
+
   <p>
-    mcpd prende la decisione in testa, quando la traccia inizia.
-    <a href={href('/docs/sampling')} class="link">Campionamento</a> tratta le
-    decisioni in testa e in coda.
+    Per sostituire la chiave, indicale entrambe: <code>--secret-key new,old</code>. I
+    segreti nuovi si cifrano con la prima, e in lettura si provano tutte e due. Togli la
+    chiave vecchia quando ogni segreto è stato salvato di nuovo. Un segreto salvato con
+    una chiave che il daemon non ha più non si può recuperare.
   </p>
 
   <h3>--no-redact, --redact-key, --redact-key-contains e --redact-max-string</h3>
   <p>
-    L’oscuramento è attivo per impostazione predefinita e gira prima che
-    qualunque cosa venga scritta, così un valore che non sarebbe mai dovuto
-    finire su disco non ci finisce. Cancellarlo dopo non è la stessa garanzia.
-    Tre insiemi di regole sono integrati, confrontati su sottostringhe minuscole
-    del nome di una chiave:
+    L’oscuramento è attivo per impostazione predefinita e gira prima di qualsiasi
+    scrittura. Sono incorporati tre insiemi di regole, che cercano sottostringhe
+    minuscole nel nome di una chiave:
   </p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
           <th>Regola</th>
-          <th>Applicata quando la chiave contiene</th>
-          <th>Che cosa viene archiviato</th>
+          <th>Si applica quando la chiave contiene</th>
+          <th>Che cosa si archivia</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>Maschera</td>
+          <td>Mask</td>
           <td>
             <code>api_key</code>, <code>apikey</code>, <code>api-key</code>,
             <code>secret</code>, <code>password</code>, <code>passwd</code>,
             <code>access_token</code>, <code>refresh_token</code>,
-            <code>id_token</code>, <code>bearer</code>,
-            <code>authorization</code>, <code>auth_token</code>,
-            <code>private_key</code>, <code>client_secret</code>,
-            <code>session_token</code>, <code>credential</code>,
-            <code>signature</code>, <code>x-api-key</code>
+            <code>id_token</code>, <code>bearer</code>, <code>authorization</code>,
+            <code>auth_token</code>, <code>private_key</code>,
+            <code>client_secret</code>, <code>session_token</code>,
+            <code>credential</code>, <code>signature</code>, <code>x-api-key</code>
           </td>
           <td><code>[redacted]</code></td>
         </tr>
         <tr>
-          <td>Parziale</td>
+          <td>Partial</td>
           <td>
             <code>email</code>, <code>phone</code>, <code>ssn</code>,
-            <code>credit_card</code>, <code>card_number</code>,
-            <code>iban</code>
+            <code>credit_card</code>, <code>card_number</code>, <code>iban</code>
           </td>
           <td>
-            I primi due e gli ultimi due caratteri, <code>ab…yz</code>. Un valore
-            di sei caratteri o meno viene mascherato del tutto invece di lasciar
-            trapelare quasi tutto quello che contiene
+            I primi due e gli ultimi due caratteri, <code>ab…yz</code>. Un valore di sei
+            caratteri o meno viene mascherato del tutto, perché altrimenti se ne
+            vedrebbe la maggior parte
           </td>
         </tr>
         <tr>
@@ -643,213 +618,171 @@ volumes:
           <td><code>user_id</code>, <code>userid</code></td>
           <td>
             <code>sha256:</code> e 12 byte di un digest con chiave, così puoi
-            ancora raggruppare per utente senza archiviarne uno
+            raggruppare per utente senza archiviarne uno
           </td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    Quando una chiave corrispondente contiene un oggetto o un array, viene
-    oscurato anche tutto quello che le sta sotto, così
-    <code>{'{'}"credentials": {'{'}"token": "..."{'}'}{'}'}</code>
-    non passa in virtù del solo nome annidato. Qualsiasi singola stringa più
-    lunga di 128 KiB viene troncata con un marcatore che nomina il numero di
-    byte, il che limita quello che un prompt fuori controllo fa al tuo disco.
+    Quando una chiave che corrisponde contiene un oggetto o un array, viene oscurato
+    anche tutto ciò che c’è sotto, come in
+    <code>{'{'}"credentials": {'{'}"token": "..."{'}'}{'}'}</code>. Una stringa più
+    lunga di 128 KiB viene troncata con un contrassegno che indica il numero di byte.
   </p>
   <p>
-    <code>--redact-key</code> è la chiave della regola di hash. Input uguali
-    danno hash uguali sotto una stessa chiave, ed è questo che fa funzionare il
-    raggruppamento; ruotare la chiave rompe quel legame di proposito. Impostala
-    in ogni deploy che fa hash: il valore predefinito integrato sta nel codice
-    sorgente, quindi i digest senza chiave sono indovinabili.
+    <code>--redact-key</code> è la chiave della regola di hash. Impostala in ogni
+    installazione che usa gli hash, perché quella predefinita è nel codice sorgente e i
+    digest creati con quella si possono indovinare. Con la stessa chiave input uguali
+    danno hash uguali, quindi cambiarla interrompe il raggruppamento con le righe più
+    vecchie.
   </p>
   <p>
-    <code>--redact-key-contains</code> aggiunge una regola di mascheramento tua
-    sopra alle tre integrate. Le regole integrate conoscono i nomi sotto cui di
-    solito si archiviano le credenziali; non conoscono il campo in cui i tuoi
-    strumenti mettono il numero di conto di un cliente. Il valore viene
-    confrontato come lo sono le regole integrate, come sottostringa minuscola
-    della chiave, quindi <code>--redact-key-contains ticket</code> maschera sia
-    <code>ticket_id</code> sia <code>supportTicket</code>, e con loro tutto
-    quello che sta annidato sotto una chiave corrispondente. Ripeti l’opzione
-    per averne più di una, oppure imposta
-    <code>MCPD_REDACT_KEY_CONTAINS</code> con una lista separata da virgole.
+    <code>--redact-key-contains</code> aggiunge una regola di mascheramento per i nomi
+    di campo dei tuoi strumenti. Il valore è una sottostringa minuscola della chiave,
+    quindi <code>--redact-key-contains ticket</code> maschera <code>ticket_id</code> e
+    <code>supportTicket</code>, e tutto ciò che è annidato sotto. Ripeti l’opzione per
+    averne più di una, o imposta <code>MCPD_REDACT_KEY_CONTAINS</code> su un elenco
+    separato da virgole.
   </p>
   <p>
-    <code>--redact-max-string</code> abbassa il limite di lunghezza rispetto ai
-    128 KiB integrati. Una stringa più lunga del limite viene tagliata lì, con un
-    marcatore che dice quanti byte sono stati scartati, prima di essere
-    archiviata.
+    <code>--redact-max-string</code> abbassa il limite di lunghezza rispetto ai 128 KiB
+    incorporati.
   </p>
   <p>
-    <code>--no-redact</code> spegne tutta la catena, compreso il limite di
-    lunghezza. Come variabile d’ambiente è
-    <code>MCPD_NO_REDACT=true</code>. Ha senso solo quando qualcosa a monte
-    oscura già, e il daemon si rifiuta di partire se una delle due aggiunte qui
-    sopra è impostata accanto a esso, perché non c’è niente su cui applicarle.
+    <code>--no-redact</code> disattiva tutto questo, compreso il limite di lunghezza.
+    Come variabile d’ambiente è <code>MCPD_NO_REDACT=true</code>. Usalo solo quando
+    qualcosa a monte oscura già. Il daemon rifiuta di partire se accanto è impostata una
+    delle due aggiunte qui sopra.
   </p>
 
   <h3>--runs-data</h3>
   <p>
-    Dove vive lo storage delle esecuzioni: le definizioni, il giornale dei
-    tentativi di ogni passo, ogni scadenza e ogni attesa. Un percorso di file le
-    tiene in un file SQLite incorporato, qualunque sia lo storage dei segnali.
-    Per impostazione predefinita è il percorso di <code>--data</code> con
-    <code>.runs</code> prima dell’estensione, <code>./mcpd.runs.db</code> per il
-    valore predefinito, e <code>:memory:</code> quando lo è <code>--data</code>.
-    <code>--runs-data off</code> non serve nessuna esecuzione: ogni endpoint
-    delle esecuzioni risponde <code>503</code> nominando questa opzione, e il
-    resto del daemon resta invariato.
+    Dove sta l’archivio delle esecuzioni: le definizioni, il diario dei tentativi dei
+    passi, ogni scadenza e ogni attesa. Un percorso di file le tiene in un file SQLite
+    incorporato, qualunque sia l’archivio dei segnali. Il valore predefinito è il
+    percorso di <code>--data</code> con <code>.runs</code> prima dell’estensione, cioè
+    <code>./mcpd.runs.db</code>, e <code>:memory:</code> quando lo è
+    <code>--data</code>. <code>--runs-data off</code> non serve nessuna esecuzione: ogni
+    endpoint delle esecuzioni risponde <code>503</code> nominando questa opzione, e il
+    resto del daemon non cambia.
   </p>
   <p>
-    Una stringa di connessione Postgres tiene invece le esecuzioni in Postgres,
-    per esempio <code>--runs-data postgres://mcpd:secret@db:5432/mcpd</code>. La
-    stringa inizia con <code>postgres://</code> o <code>postgresql://</code>, e
-    legge le impostazioni TLS come fa <code>--postgres-url</code>. Può nominare
-    lo stesso database di <code>--postgres-url</code>: le tabelle delle
-    esecuzioni hanno nomi propri, e lo schema viene creato all’avvio sotto un
-    advisory lock. Più repliche possono condividere uno stesso storage delle
-    esecuzioni. Ogni transazione dello storage delle esecuzioni è
-    <code>SERIALIZABLE</code>, quindi due repliche che prendono in carico,
-    completano o fanno scattare scadenze nello stesso momento danno lo stesso
-    risultato di un daemon solo che lo fa a turno, e una transazione che perde
-    contro una concorrente viene rieseguita. <code>mcpd config</code> stampa la
-    riga come <code>postgres at</code> il server, senza la password.
+    Una stringa di connessione Postgres tiene invece le esecuzioni in Postgres, come
+    <code>--runs-data postgres://mcpd:secret@db:5432/mcpd</code>. La stringa inizia con
+    <code>postgres://</code> o <code>postgresql://</code>, e legge le impostazioni TLS
+    come fa <code>--postgres-url</code>. Può indicare lo stesso database di
+    <code>--postgres-url</code>, perché le tabelle delle esecuzioni hanno nomi propri.
+    Lo schema viene creato all’avvio sotto un advisory lock, e più repliche possono
+    condividere un archivio delle esecuzioni. Ogni transazione è
+    <code>SERIALIZABLE</code>. <code>mcpd config</code> stampa la riga come
+    <code>postgres at</code> e il server, senza la password.
   </p>
   <p>
-    I tempi dello storage stanno nel file di configurazione sotto
-    <code>runs</code>, in millisecondi interi: <code>lease_ttl_ms</code>,
-    <code>reclaim_window_ms</code>, <code>stall_window_ms</code>,
-    <code>idempotency_window_ms</code>, <code>park_ttl_ms</code> e
-    <code>max_depth</code>. I valori predefiniti, un lease di 30 secondi e una
-    finestra di recupero di 30 secondi, vanno bene per un daemon su una macchina
-    e sono quelli che un worker rilegge quando si registra.
+    I tempi dell’archivio sono nel file di configurazione sotto <code>runs</code>, in
+    millisecondi interi: <code>lease_ttl_ms</code>, <code>reclaim_window_ms</code>,
+    <code>stall_window_ms</code>, <code>idempotency_window_ms</code>,
+    <code>park_ttl_ms</code> e <code>max_depth</code>. I valori predefiniti, un lease di
+    30 secondi e una finestra di recupero di 30 secondi, vanno bene per un daemon su una
+    macchina.
   </p>
   <p>
-    Lo stesso blocco contiene <code>max_step_repeats</code>, che è un conteggio
-    e non una durata: quante volte la chiave di un passo può fallire con un
-    input renderizzato identico prima che l’esecuzione venga chiusa come
-    ripetizione. Il valore predefinito è 16, e zero la spegne. Esiste perché due
-    percorsi di nuovo tentativo non spendono budget di tentativi, quindi
-    <code>retry.max_attempts</code> non li limita; vedi
-    <a href={href('/docs/runs')} class="link">Esecuzioni</a>.
+    Lo stesso blocco contiene <code>max_step_repeats</code>: quante volte la chiave di
+    un passo può fallire con un input identico prima che l’esecuzione venga chiusa come
+    ripetizione. Il valore predefinito è 16, e zero lo disattiva.
+    <code>retry.max_attempts</code> non copre ogni nuovo tentativo; vedi <a
+    href={url('/docs/runs')} class="link">Esecuzioni</a>.
   </p>
 
   <h3>--cors-origin</h3>
   <p>
-    Quali origini del browser possono chiamare l’API di query da un
-    altro sito. Senza nessuna impostata, una richiesta cross-origin non riceve
-    nessun header <code>access-control-allow-origin</code> e il browser si
-    rifiuta di consegnare la risposta alla pagina. È il valore predefinito, ed è
-    quello che impedisce che un daemon sul tuo portatile con un’API di lettura
-    aperta sia leggibile da qualsiasi pagina web aperta nello stesso browser.
-    L’interfaccia inclusa viene servita dall’origine del daemon stesso e non ha
-    mai bisogno di questa opzione.
+    Quali origini del browser possono chiamare l’API di query da un altro sito. Se non
+    ne imposti, un browser non lascia leggere la risposta a una pagina di un’altra
+    origine, quindi una pagina web che visiti non può leggere il daemon sul tuo
+    portatile. L’interfaccia inclusa è servita dalla stessa origine del daemon e non ha
+    bisogno di questa opzione.
   </p>
   <p>
-    Servire l’interfaccia da un altro posto, una CDN o un portale interno, è il
-    caso per cui questa opzione esiste: nomina quell’origine, come schema e
-    host, per esempio <code>--cors-origin https://console.example</code>.
-    Ripetila per averne più di una, oppure imposta
-    <code>MCPD_CORS_ORIGINS</code> con una lista separata da virgole. Un valore
-    che non è un’origine, <code>console.example</code> o uno con una barra
-    finale, rifiuta l’avvio nominando l’opzione invece di lasciarti con
-    un’interfaccia che non riesce a collegarsi e nessun motivo del perché.
-    <code>--cors-origin '*'</code> permette ogni origine, che è quello che
-    facevano le build precedenti senza chiedere.
+    Se servi l’interfaccia da un altro posto, come una CDN o un portale interno, nomina
+    quell’origine come schema e host: <code>--cors-origin
+    https://console.example</code>. Ripetila per averne più di una, o imposta
+    <code>MCPD_CORS_ORIGINS</code> su un elenco separato da virgole. Un valore che non è
+    un’origine, come <code>console.example</code> o uno con una barra finale, impedisce
+    l’avvio. <code>--cors-origin '*'</code> ammette ogni origine.
   </p>
   <p>
-    <code>/healthz</code>, <code>/readyz</code> e <code>/metrics</code> non sono
-    governati da questa opzione. Non portano nessun dato archiviato, e
-    l’interfaccia interroga <code>/healthz</code> prima di fare qualsiasi altra
-    cosa, quindi restano leggibili da qualunque origine.
+    <code>/healthz</code>, <code>/readyz</code> e <code>/metrics</code> si leggono da
+    qualsiasi origine. Non portano dati archiviati.
   </p>
 
   <h3>--request-timeout-seconds</h3>
   <p>
-    Il tempo massimo che una richiesta può prendere, lettura del corpo compresa,
-    prima che il daemon risponda al posto suo. Un handler che supera la scadenza
-    riceve un <code>503</code> il cui corpo porta <code>timeout</code> e il nome
-    di questa opzione. Il valore predefinito è 30 secondi, abbastanza lungo
-    perché un batch grande venga letto e archiviato, e abbastanza corto perché
-    uno storage che accetta connessioni e non risponde mai venga segnalato
-    invece che atteso. Non si può spegnere; alzalo se un’operazione ha davvero
-    bisogno di più tempo.
+    Il tempo massimo di una richiesta, lettura del corpo compresa. Oltre la scadenza il
+    daemon risponde con un <code>503</code> il cui corpo porta <code>timeout</code> e il
+    nome di questa opzione. Il valore predefinito è 30 secondi. Non si può disattivare;
+    alzalo se un’operazione richiede di più.
   </p>
 
   <h3>--max-body-bytes e --max-batch-signals</h3>
   <p>
-    I due limiti su una richiesta. <code>--max-body-bytes</code> è il corpo più
-    grande che il daemon legge, 32 MiB per impostazione predefinita, ed è quello
-    che decide quanta memoria può prendere una richiesta prima che una sola
-    parte di essa sia stata decodificata. Un corpo più grande viene rifiutato
-    con <code>413</code> nominando entrambi i numeri, e uno compresso è tenuto
-    alla stessa cifra dopo essere stato espanso, così un corpo che si espande di
-    mille volte viene rifiutato invece che espanso.
+    <code>--max-body-bytes</code> è il corpo più grande che il daemon legge, 32 MiB se
+    non lo imposti. Un corpo più grande viene rifiutato con <code>413</code>, che nomina
+    entrambi i numeri. Un corpo compresso deve rispettare lo stesso limite dopo la
+    decompressione.
   </p>
   <p>
-    <code>--max-batch-signals</code> è quanti segnali può portare una richiesta
-    una volta decodificata, 10.000 per impostazione predefinita. Viene contato su
-    tutta la richiesta, quindi un array di batch e un flusso NDJSON sono tenuti
-    allo stesso numero di un singolo batch. Non viene archiviato niente quando
-    una richiesta lo supera: il rifiuto arriva prima della prima scrittura
-    invece che dopo metà di esse.
+    <code>--max-batch-signals</code> è quanti segnali può portare una richiesta dopo la
+    decodifica, 10.000 se non lo imposti. Si conta su tutta la richiesta, quindi un
+    array di batch e un flusso NDJSON hanno lo stesso limite di un singolo batch. Quando
+    una richiesta lo supera non si archivia nulla.
   </p>
   <p>
-    Sono entrambi anche chiavi del file di configurazione,
-    <code>max_body_bytes</code> e <code>max_batch_signals</code>, e dove sono
-    impostati tutti e due vince l’opzione. Nessuno dei due si può spegnere, e lo
-    zero viene rifiutato all’avvio invece che letto come «nessun limite»: un
-    limite di corpo pari a zero rifiuta ogni richiesta, quindi la lettura che
-    sembra generosa è quella che manda giù l’ingest.
+    Entrambi sono anche chiavi del file di configurazione, <code>max_body_bytes</code> e
+    <code>max_batch_signals</code>, e l’opzione prevale dove sono impostati entrambi.
+    Nessuno dei due si può disattivare, e zero viene rifiutato all’avvio.
   </p>
 
   <h3>--price-book</h3>
   <p>
-    Un listino prezzi JSON con cui valorizzare le chiamate ai modelli, al posto
-    di quello integrato. Con <code>"extends": "builtin"</code> viene steso sopra
-    il listino integrato e gli servono solo le tariffe che cambiano. È anche la
-    chiave <code>price_book</code> del file di configurazione, e dove sono
-    impostate tutte e due vince l’opzione. Un listino con una tariffa negativa,
-    livelli fuori ordine o una valuta che non è un codice ISO 4217 ferma il
-    daemon all’avvio, nominando la voce. <code>mcpd prices refresh</code> ne
-    scrive uno a partire da un catalogo pubblico di modelli. Vedi
-    <a href={href('/docs/cost')} class="link">Costi</a>.
+    Un listino JSON con cui calcolare il costo delle chiamate al modello, al posto di
+    quello incorporato. Con <code>"extends": "builtin"</code> si sovrappone al listino
+    incorporato e gli bastano le tariffe diverse. È anche la chiave
+    <code>price_book</code> del file di configurazione, e l’opzione prevale dove sono
+    impostate entrambe. Un listino con una tariffa negativa, livelli fuori ordine o una
+    valuta che non è un codice ISO 4217 ferma il daemon all’avvio, nominando la voce.
+    <code>mcpd prices refresh</code> ne scrive uno da un catalogo pubblico di modelli.
+    Vedi <a href={url('/docs/cost')} class="link">Contabilità dei costi</a>.
   </p>
 
   <h3>--log-format e MCPD_LOG</h3>
   <p>
-    <code>text</code> per un terminale, <code>json</code> per una pipeline di
-    log. <code>MCPD_LOG</code> prende una stringa di filtro
-    <code>tracing</code> e non ha un’opzione, perché è un controllo per il debug
-    più che una decisione di deploy. Impostala a
-    <code>mcpd_server=debug</code> quando vuoi vedere il dettaglio per singola
-    richiesta.
+    <code>text</code> per un terminale, <code>json</code> per una pipeline di log.
+    <code>MCPD_LOG</code> accetta una stringa di filtro di <code>tracing</code> e non ha
+    un’opzione. Impostala su <code>mcpd_server=debug</code> per vedere il dettaglio di
+    ogni richiesta.
   </p>
 
-  <h2>Dove si applicano i due limiti di richiesta</h2>
+  <h2>Limiti delle richieste per endpoint</h2>
   <p>
-    Il limite sul corpo si applica a ogni rotta che legge un corpo, API di
-    query compresa. Il limite sui segnali si applica alle porte di
-    ingest, ed ecco che cosa conta a ciascuna di esse.
+    Il limite sul corpo vale per ogni rotta che ne legge uno, API di query compresa. Il
+    limite sui segnali vale per gli endpoint di ingest, e su ognuno conta questo:
   </p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
-          <th>Porta</th>
+          <th>Ingresso</th>
           <th>Che cosa conta il limite sui segnali</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>POST /v1/ingest</code></td>
-          <td>Ogni span, log, metrica, punteggio, feedback e nota di aspetto nella richiesta, sommati su tutta quanta, che siano arrivati come un solo batch, un array di batch o un flusso di righe NDJSON</td>
+          <td>Ogni span, log, metrica, punteggio, feedback e nota di aspetto della richiesta, sommati su tutta la richiesta, che sia arrivata come un batch, un array di batch o un flusso di righe NDJSON</td>
         </tr>
         <tr>
           <td><code>POST /v1/traces</code></td>
-          <td>Gli span che il mittente ha inviato, contati prima di essere mappati, che è il numero su cui il mittente può agire</td>
+          <td>Gli span inviati dal mittente, contati prima della conversione, che è il numero su cui il mittente può agire</td>
         </tr>
         <tr>
           <td><code>POST /v1/logs</code></td>
@@ -857,7 +790,7 @@ volumes:
         </tr>
         <tr>
           <td><code>POST /v1/metrics</code></td>
-          <td>I punti dati nell’export, su ogni metrica che contiene</td>
+          <td>I punti dati nell’export, su tutte le sue metriche</td>
         </tr>
       </tbody>
     </table>
@@ -879,33 +812,40 @@ volumes:
         </tr>
         <tr>
           <td><code>mcpd demo</code></td>
-          <td>Scrive nello storage un’esecuzione di esempio realistica, poi serve, così l’interfaccia ha qualcosa dentro la prima volta che la apri</td>
+          <td>Scrive nell’archivio un’esecuzione di esempio realistica e poi si mette in ascolto, così l’interfaccia ha già qualcosa la prima volta che la apri</td>
         </tr>
         <tr>
           <td><code>mcpd config</code></td>
-          <td>Stampa la configurazione che questa invocazione userebbe, poi esce</td>
+          <td>Stampa la configurazione che userebbe questa invocazione, poi esce</td>
         </tr>
         <tr>
           <td><code>mcpd mcp</code></td>
           <td>Serve il Model Context Protocol su stdio, così un agente può leggere le proprie tracce da un daemon in esecuzione</td>
         </tr>
         <tr>
+          <td><code>mcpd api</code></td>
+          <td>Chiama per id qualsiasi endpoint di un daemon in esecuzione. Vedi <a href={`${url('/docs/integrating')}#the-api-from-a-shell`} class="link">Integrazione</a></td>
+        </tr>
+        <tr>
+          <td><code>mcpd import</code></td>
+          <td>Copia in un daemon in esecuzione le tracce, i punteggi e il feedback che hai in Langfuse o LangSmith. Vedi <a href={`${url('/docs/integrating')}#import`} class="link">Integrazione</a></td>
+        </tr>
+        <tr>
           <td><code>mcpd doctor</code></td>
-          <td>Dà un voto a questo deploy e riferisce che cosa è configurato male. Esce con 2 su un guasto, così può bloccare un deploy. Vedi <a href={href('/docs/operations')} class="link">Gestione</a></td>
+          <td>Valuta questa installazione e riporta che cosa è configurato male. Esce con 2 in caso di errore, quindi può bloccare un deploy. Vedi <a href={url('/docs/operations')} class="link">Gestione</a></td>
         </tr>
         <tr>
           <td><code>mcpd relay</code></td>
-          <td>Gira come collector di bordo: accetta ogni richiesta di ingest, la mette nello spool e la spedisce ai daemon indicati da <code>--upstream</code>, in ordine. Non apre nessuno storage. Vedi <a href={href('/docs/relay')} class="link">Relay e regioni</a></td>
+          <td>Gira come collector periferico: accetta ogni richiesta di ingest, la mette nello spool e la consegna in ordine ai daemon nominati da <code>--upstream</code>. Non apre nessun archivio. Vedi <a href={url('/docs/relay')} class="link">Relay e regioni</a></td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    <code>mcpd config</code> esiste per la discussione che stai per avere con un
-    container. Opzioni, variabili d’ambiente e valori predefiniti finiscono
-    tutti in un posto solo, e questo stampa quel posto senza avviare un server
-    né toccare il file dei dati:
+    <code>mcpd config</code> stampa a che cosa si risolvono opzioni, variabili
+    d’ambiente e valori predefiniti, senza avviare un server né toccare il file dei
+    dati:
   </p>
 
   <TerminalCast
@@ -933,6 +873,7 @@ volumes:
       { out: 'quota           unlimited' },
       { out: 'redaction       on', tone: 'ok' },
       { out: 'redact key      built in, which is public; set --redact-key', tone: 'warn' },
+      { out: 'saved secrets   refused: no --secret-key', tone: 'warn' },
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
@@ -948,25 +889,18 @@ volumes:
   />
 
   <p>
-    Leggi le sei righe di autenticazione prima di mettere in esercizio
-    qualsiasi cosa. <code>open</code> significa aperto a chiunque riesca a
-    raggiungere la porta. Una riga fra parentesi nomina la lista più larga da cui
-    quell’ambito sta ereditando, che è lo stato in cui parte un deploy aggiornato
-    da una release più vecchia. Ogni opzione e ogni chiave del file di
-    configurazione ha qui una riga, con il valore con cui gira il daemon e non
-    quello scritto: un intervallo sotto il suo minimo viene stampato alzato,
-    con il numero da cui è stato alzato. Non viene stampato niente di segreto.
-    Le chiavi vengono contate, mai elencate, una password è <code>set</code> o
-    <code>unset</code>, un header di inoltro viene stampato per nome, e un URL
-    o una stringa di connessione vengono stampati senza le credenziali.
+    Leggi le sei righe auth prima di un deploy. <code>open</code> significa aperto a
+    chiunque raggiunga la porta. Una riga con le parentesi nomina l’elenco più ampio da
+    cui quell’ambito eredita. Ogni opzione e ogni chiave del file di configurazione ha
+    qui una riga, con il valore usato dal daemon: un intervallo sotto il suo minimo è
+    stampato già alzato, con il numero di partenza. Non si stampa nessun segreto. Le
+    chiavi si contano, una password è <code>set</code> o <code>unset</code>, di un
+    header di inoltro si stampa il nome, e un URL o una stringa di connessione si stampa
+    senza credenziali.
   </p>
 
-  <h2>Un deploy configurato</h2>
-  <p>
-    Qui non c’è niente di specifico di mcpd: le variabili sono ambiente
-    ordinario, quindi funzionano allo stesso modo in Compose, in un manifest
-    Kubernetes e in una unit systemd.
-  </p>
+  <h2>Esempio di installazione</h2>
+  <p>Le stesse variabili valgono in Compose, in un manifest Kubernetes e in un’unità systemd.</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -975,7 +909,7 @@ volumes:
   />
 
   <p>
-    Le stesse impostazioni come opzioni, per una shell o un file di unit:
+    Le stesse impostazioni come opzioni, per una shell o un file di unità:
   </p>
 
   <Command
@@ -983,18 +917,14 @@ volumes:
     command="mcpd --listen 0.0.0.0:4317 --data /data/mcpd.db --retention-days 30 --ingest-key $KEY --log-format json"
   />
 
-  <h2>Che cosa leggono gli SDK</h2>
-  <p>
-    Queste variabili le legge il processo del tuo agente, non il daemon. Sono
-    elencate qui perché i due insiemi condividono i nomi, e un container che
-    esegue sia un agente sia mcpd è configurato da un solo ambiente.
-  </p>
+  <h2>Variabili degli SDK</h2>
+  <p>Queste variabili le legge il processo del tuo agente, non il daemon.</p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
           <th>Variabile</th>
-          <th>Valore predefinito</th>
+          <th>Predefinito</th>
         </tr>
       </thead>
       <tbody>
@@ -1012,68 +942,53 @@ volumes:
     </table>
   </div>
   <p>
-    <code>MCPD_PROJECT</code> e <code>MCPD_SAMPLE</code> significano la stessa
-    cosa dalle due parti, che di solito è quello che vuoi: impostale una volta e
-    l’agente e il daemon vanno d’accordo sul progetto. Il campionamento è quello
-    su cui riflettere. Un SDK scarta una traccia prima che venga inviata, il che
-    risparmia la rete. Il daemon la scarta prima che venga archiviata, che è
-    l’unico posto in cui il tasso si può imporre a mittenti che non controlli.
-    Imposta il tasso in un posto solo, non in tutti e due, altrimenti stai
-    filtrando un flusso già filtrato.
+    <code>MCPD_PROJECT</code> e <code>MCPD_SAMPLE</code> hanno lo stesso significato per
+    gli SDK e per il daemon. Imposta il tasso di campionamento in un solo posto,
+    altrimenti filtri un flusso già filtrato. Un SDK scarta una traccia prima di
+    inviarla, il che risparmia banda. Il daemon la scarta prima di archiviarla, il che
+    copre anche i mittenti che non controlli.
   </p>
   <p>
-    <code>MCPD_ENABLED=false</code> rende ogni chiamata di ogni SDK
-    un’operazione a vuoto che restituisce comunque oggetti validi, così mcpd si
-    può spegnere nei test senza cambiare una riga di codice.
+    Con <code>MCPD_ENABLED=false</code> ogni chiamata dell’SDK non fa nulla e
+    restituisce comunque oggetti validi, quindi puoi spegnere mcpd nei test.
     <code>MCPD_CAPTURE_PAYLOADS=false</code> tiene prompt e completion dentro il
-    processo: gli span arrivano comunque con i loro tempi, il consumo, il
-    modello e gli errori, ma <code>input</code> e <code>output</code> vengono
-    scartati prima di essere messi in coda, quindi non attraversano mai la rete.
-    L’oscuramento sul daemon è l’altro capo dello stesso filo, e il capo
-    sbagliato per una squadra che non deve proprio inviare quei byte. Il
-    dettaglio per linguaggio sta su ogni
-    <a href={href('/docs/sdks/typescript')} class="link">pagina di SDK</a>.
+    processo: gli span arrivano comunque con tempi, utilizzo, modello ed errori, senza
+    <code>input</code> e <code>output</code>. I dettagli per linguaggio sono in ogni <a
+    href={url('/docs/sdks/typescript')} class="link">pagina SDK</a>.
   </p>
 
   <h3>--config-file</h3>
   <p>
-    Un file JSON che tiene le impostazioni che non stanno su una riga di
-    comando. Prende undici chiavi: <code>monitors</code>, <code>slos</code>,
-    <code>monitor_interval_seconds</code>, <code>forward</code>,
-    <code>judge</code>, <code>projects</code>, <code>runs</code>,
-    <code>max_body_bytes</code>, <code>max_batch_signals</code>,
-    <code>derived_metrics</code> e <code>aspects</code>. Sono tutte
-    facoltative. JSON invece di YAML o TOML perché mcpd analizza già JSON per tutto il resto,
-    quindi il file non aggiunge nessuna dipendenza e nessuna seconda sintassi da
-    imparare. Si monta come una ConfigMap Kubernetes senza modifiche.
+    Un file JSON per le impostazioni che non stanno in una riga di comando. Le sue
+    chiavi sono <code>monitors</code>, <code>slos</code>,
+    <code>monitor_interval_seconds</code>, <code>forward</code>, <code>judge</code>,
+    <code>projects</code>, <code>runs</code>, <code>max_body_bytes</code>,
+    <code>max_batch_signals</code>, <code>derived_metrics</code>, <code>aspects</code>,
+    <code>accounts</code> e <code>price_book</code>. Sono tutte facoltative. Puoi
+    montare il file come ConfigMap Kubernetes.
   </p>
   <p>
-    <code>max_body_bytes</code> e <code>max_batch_signals</code> stanno qui oltre
-    che sulla riga di comando, così una flotta può tenerli accanto ai monitor con
-    cui viene rilasciata. Un’opzione batte il file, ed è così che una singola
-    istanza prende un limite diverso senza che il file condiviso venga modificato
-    per tutti.
+    Un’opzione prevale su <code>max_body_bytes</code> e <code>max_batch_signals</code>
+    nel file, quindi un’istanza può avere un limite diverso senza modificare un file
+    condiviso.
   </p>
   <p>
-    <code>monitor_interval_seconds</code> è ogni quanto vengono valutati i
-    monitor e gli obiettivi. Vale 60 per impostazione predefinita, e un valore
-    sotto 5 viene alzato a 5.
+    <code>monitor_interval_seconds</code> è ogni quanto si valutano monitor e obiettivi.
+    Il valore predefinito è 60, e un valore sotto 5 viene alzato a 5.
   </p>
   <p>
-    Una chiave sconosciuta fa fallire l’avvio invece di essere ignorata, perché
-    un errore di battitura che in silenzio non guarda niente è il peggiore degli
-    esiti disponibili.
+    Una chiave sconosciuta fa fallire l’avvio, quindi un errore di battitura non può
+    lasciare un’impostazione senza effetto.
   </p>
 
   <p>
-    Lo stesso vale per un valore con cui un timer in background non può girare:
-    un <code>objective</code> che non sia almeno 0 e minore di 1, un
-    <code>window_days</code> di un obiettivo fuori da 1 a 365, un
-    <code>monitor_interval_seconds</code> sopra 86400, un
-    <code>aspects.window_seconds</code> fuori da 1 a 31536000, un
-    <code>aspects.interval_seconds</code> sopra 604800 e un
-    <code>judge.timeout_seconds</code> fuori da 1 a 300. Ogni rifiuto nomina la
-    chiave e l’intervallo.
+    Lo stesso fa un valore con cui un timer in background non può girare: un
+    <code>objective</code> che non è almeno 0 e sotto 1, un <code>window_days</code> di
+    un obiettivo fuori da 1 e 365, <code>monitor_interval_seconds</code> oltre 86400,
+    <code>aspects.window_seconds</code> fuori da 1 e 31536000,
+    <code>aspects.interval_seconds</code> oltre 604800, e
+    <code>judge.timeout_seconds</code> fuori da 1 e 300. Ogni rifiuto nomina la chiave e
+    l’intervallo.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1109,20 +1024,17 @@ volumes:
 }`}</code></pre>
 
   <p>
-    <code>forward</code> prende una destinazione come oggetto o più
-    destinazioni come array. Qualunque stringa al suo interno si può scrivere
-    <code>$&#123;ENV_NAME&#125;</code> e viene letta dall’ambiente all’avvio;
-    una variabile non impostata blocca l’avvio, e l’errore la nomina. Ogni
-    campo è descritto nella pagina
-    <a href={href('/docs/forwarding')} class="link">Inoltro</a>.
+    <code>forward</code> accetta una destinazione come oggetto o più destinazioni come
+    array. Ogni sua stringa si può scrivere come <code>$&#123;ENV_NAME&#125;</code> e
+    viene letta dall’ambiente all’avvio; una variabile non impostata impedisce l’avvio e
+    viene nominata. Ogni campo è nella pagina <a href={url('/docs/forwarding')}
+    class="link">Inoltro</a>.
   </p>
 
-  <h3>I progetti, e le chiavi che li raggiungono</h3>
+  <h3>I progetti e le loro chiavi</h3>
   <p>
-    Un progetto è la chiave di tenancy. Elencare delle chiavi sotto uno è quello
-    che lo rende vero invece che decorativo: una chiave nel blocco di un progetto
-    raggiunge quel progetto e nessun altro, così un solo daemon serve più squadre
-    senza che nessuna di esse possa leggere i prompt delle altre.
+    Una chiave nel blocco di un progetto raggiunge quel progetto e nessun altro, quindi
+    un daemon può servire più squadre che non possono leggere i prompt l’una dell’altra.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1143,65 +1055,83 @@ volumes:
 }`}</code></pre>
 
   <p>
-    Tutte e sei le liste esistono per progetto, come
-    <code>ingest_keys</code>, <code>read_keys</code>, <code>write_keys</code>,
-    <code>admin_keys</code>, <code>execute_keys</code> e <code>worker_keys</code>, e ricadono allo stesso modo: un progetto senza
-    <code>write_keys</code> accetta le proprie chiavi di ingest, uno senza
-    <code>admin_keys</code> accetta le proprie chiavi di lettura, e
-    <code>execute_keys</code> e <code>worker_keys</code> accettano le chiavi di
-    scrittura del progetto quando non sono impostate. Il blocco
-    <code>support</code> qui sopra non imposta né l’una né l’altra, quindi si
-    comporta esattamente come si comportava prima che i due ambiti esistessero.
+    Tutti e sei gli elenchi esistono per progetto, come <code>ingest_keys</code>,
+    <code>read_keys</code>, <code>write_keys</code>, <code>admin_keys</code>,
+    <code>execute_keys</code> e <code>worker_keys</code>, e ripiegano allo stesso modo:
+    un progetto senza <code>write_keys</code> accetta le proprie chiavi di ingest, uno
+    senza <code>admin_keys</code> le proprie di lettura, ed <code>execute_keys</code> e
+    <code>worker_keys</code> accettano le chiavi di scrittura del progetto quando non
+    sono impostate.
   </p>
+  <p>Una chiave impostata con una delle sei opzioni generali raggiunge ogni progetto.</p>
   <p>
-    Una chiave impostata con una qualsiasi delle sei opzioni di primo livello
-    raggiunge ogni progetto. È il percorso a singolo tenant, e resta quello
-    semplice: se non apri mai questo blocco non ne incontri mai niente.
+    <code>retention_days</code> e <code>sample</code> ripiegano sulle opzioni generali
+    quando un progetto non li imposta.
   </p>
+  <h3 id="retention-for-each-signal">Conservazione per ogni segnale</h3>
   <p>
-    <code>retention_days</code> e <code>sample</code> ricadono sulle opzioni
-    globali quando un progetto non le imposta. Sono entrambe per progetto per lo
-    stesso motivo per cui lo sono le chiavi: il requisito di novanta giorni di
-    una squadra non dovrebbe obbligare a conservare i dati di tutti gli altri, e
-    il traffico di una squadra non dovrebbe decidere come viene campionata
-    un’altra.
+    <code>retention</code> dà a un segnale il suo numero di giorni. Va in cima al file
+    per ogni progetto, e sotto un progetto per quello solo.
   </p>
+
+  <pre><code class="language-json">{`{
+  "retention": { "traces": 30, "logs": 7 },
+  "projects": {
+    "support": {
+      "retention": { "scores": 365, "feedback": 365 }
+    }
+  }
+}`}</code></pre>
+
   <p>
-    <code>tail_sampling</code> tiene le esecuzioni finite di un progetto in
-    base a quello che è successo dentro e cancella il resto. Prende
-    <code>rate</code>, la quota di esecuzioni ordinarie da tenere, e tiene ogni
-    esecuzione che corrisponde a <code>keep_errors</code> (attivo per
-    impostazione predefinita), <code>keep_slower_than_ms</code>,
-    <code>keep_cost_above</code>, <code>keep_score_below</code> o
-    <code>keep_feedback</code> (attivo per impostazione predefinita).
-    Un’esecuzione viene decisa <code>decide_after_seconds</code> dopo che è
-    finita, 120 per impostazione predefinita, così i punteggi dal vivo sono già
-    arrivati. <code>mcpd config</code> stampa ogni regola sulla sua riga
-    <code>tail sampling</code>. Vedi <a href={href('/docs/sampling')}>Campionamento</a>.
-  </p>
-  <p>
-    Un batch può nominare più progetti. Una chiave di ingest limitata scrive i
-    segnali che raggiunge e rifiuta il resto, riportando il rifiuto nella
-    risposta invece di scartarli in silenzio, così una flotta puntata sul
-    progetto sbagliato si vede dalla risposta che sta già leggendo.
-  </p>
-  <p>
-    Una richiesta di lettura per un progetto che la tua chiave non raggiunge
-    viene rifiutata senza dire se quel progetto esiste. Su un daemon condiviso i
-    nomi dei progetti sono spesso i nomi di squadre o di clienti.
+    I nomi sono <code>traces</code>, <code>logs</code>, <code>metrics</code>,
+    <code>scores</code> e <code>feedback</code>. <code>traces</code> copre
+    un’esecuzione, i suoi passi, le sue note di aspetto e l’esecuzione durevole dietro.
+    Per ogni segnale vale il primo impostato tra: <code>retention</code> del progetto,
+    il suo <code>retention_days</code>, <code>retention</code> in cima al file,
+    <code>--retention-days</code>. Un segnale che nessuno di questi nomina viene
+    conservato. Un progetto di un’organizzazione usa la finestra dell’organizzazione, e
+    <code>retention</code> in cima al file è il massimo per cui conserva quel segnale.
+    <code>mcpd config</code> stampa il risultato.
   </p>
 
   <p>
-    I monitor e gli obiettivi di livello di servizio sono trattati in
-    <a href={href('/docs/alerting')} class="link">Monitor e avvisi</a>; gli
-    obiettivi vanno in un array <code>slos</code> accanto a
-    <code>monitors</code> e vengono valutati sullo stesso timer. Il blocco
-    <code>judge</code> attiva la valutazione giudicata da un modello ed è
-    trattato in
-    <a href={href('/docs/testing')} class="link">Test di regressione</a>. È
-    spento finché non lo imposti, e uno scorer giudicato non gira mai a meno che
-    una richiesta non lo nomini, perché dare un voto costa denaro a ogni
-    esecuzione che legge.
+    <code>tail_sampling</code> tiene le esecuzioni finite di un progetto in base a
+    quello che vi è successo ed elimina le altre. Accetta <code>rate</code>, la quota di
+    esecuzioni ordinarie da tenere, e tiene ogni esecuzione che corrisponde a
+    <code>keep_errors</code> (attivo se non indichi altro),
+    <code>keep_slower_than_ms</code>, <code>keep_cost_above</code>,
+    <code>keep_score_below</code> o <code>keep_feedback</code> (attivo se non indichi
+    altro). Un’esecuzione si decide <code>decide_after_seconds</code> dopo la fine, 120
+    se non lo imposti, così i punteggi live sono già arrivati. <code>mcpd config</code>
+    stampa ogni regola nella riga <code>tail sampling</code>. Vedi <a
+    href={url('/docs/sampling')} class="link">Campionamento</a>.
+  </p>
+  <p>
+    Un batch può nominare più progetti. I segnali per i progetti che la chiave raggiunge
+    vengono archiviati, e la risposta riporta gli altri come rifiutati.
+  </p>
+  <p>
+    Una richiesta di lettura per un progetto che la tua chiave non raggiunge viene
+    rifiutata senza dire se quel progetto esiste.
+  </p>
+
+  <p>
+    Monitor e obiettivi di livello di servizio sono descritti in <a
+    href={url('/docs/alerting')} class="link">Monitor e avvisi</a>; gli obiettivi vanno
+    in un array <code>slos</code> accanto a <code>monitors</code> e si valutano con lo
+    stesso timer. Un monitor qui accetta le impostazioni del modulo nella schermata
+    Monitors: <code>id</code>, <code>name</code>, <code>project</code>,
+    <code>watch</code>, <code>scorer_id</code>, <code>metric</code>,
+    <code>aggregation</code>, <code>query_source</code>, <code>measure</code>,
+    <code>compare</code>, <code>threshold</code>, <code>recovery_threshold</code>,
+    <code>window_seconds</code>, <code>min_samples</code>, <code>z_bound</code>,
+    <code>filter</code>, <code>group_by</code>, <code>destinations</code>,
+    <code>webhook</code> ed <code>enabled</code>. Il blocco <code>judge</code> attiva la
+    valutazione con un modello ed è descritto in <a href={url('/docs/testing')}
+    class="link">Test di regressione</a>. È spento finché non lo imposti, e uno scorer
+    con judge gira solo quando una richiesta lo nomina, perché valutare costa per ogni
+    esecuzione letta.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1217,20 +1147,20 @@ volumes:
 
   <h3>derived_metrics</h3>
   <p>
-    Quali metriche il daemon ricava dagli span che archivia. Le due metà sono
-    attive quando il blocco manca. <code>durations</code> scrive un punto di
-    durata per ogni span concluso di agente, strumento, workflow, generazione
-    di modello o processore. <code>tokens</code> scrive fino a tredici
-    contatori di token per ogni span di generazione di modello che ha
-    riportato il proprio consumo, e solo le voci che il provider ha riportato.
-    Imposta l’una o l’altra a <code>false</code> per smettere di scriverla; un
-    campo omesso resta attivo, quindi <code>{'{'}"tokens": false{'}'}</code>
-    tiene le durate. Non c’è nessuna opzione per questo.
+    Quali metriche il daemon deriva dagli span che archivia. Entrambe le metà sono
+    attive quando il blocco manca. <code>durations</code> scrive un punto di durata per
+    ogni span finito di agente, strumento, workflow, generazione del modello o
+    processore, e un punto <code>mcpd.model.time_to_first_token</code> per ogni
+    generazione in streaming che ha registrato il suo primo token. <code>tokens</code>
+    scrive fino a tredici contatori di token per ogni span di generazione che ha
+    riportato l’utilizzo, e solo le voci riportate dal fornitore. Imposta una delle due
+    su <code>false</code> per smettere di scriverla; un campo omesso resta attivo,
+    quindi <code>{'{'}"tokens": false{'}'}</code> mantiene le durate. Non c’è un’opzione
+    da riga di comando.
   </p>
   <p>
-    I punti ricavati si aggiungono dopo il tetto per progetto, quindi non
-    costano mai a un mittente un segnale che ha inviato, e non vengono contati
-    nel numero <code>accepted</code> che riporta una risposta di ingest.
+    I punti derivati non contano per il limite del progetto, e non sono nel numero
+    <code>accepted</code> di una risposta di ingest.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1239,21 +1169,16 @@ volumes:
 
   <h3>aspects</h3>
   <p>
-    Se il daemon raggruppa le note di aspetto in temi, ed entro quali limiti.
-    Spento quando il blocco manca: un daemon che nessuno ha configurato non
-    avvia nessun timer di analisi e non scrive nessuna delle tabelle di
-    analisi. <code>enabled</code> accende la passata, e non richiede nessun
-    modello né nessuna credenziale, perché il daemon scrive da sé l’aspetto
-    <code>outcome</code> a partire da fatti che ha già.
-    <code>interval_seconds</code> è ogni quanto gira una passata, 300 per
-    impostazione predefinita, e un valore sotto 30 viene alzato a 30.
-    <code>window_seconds</code> è fin dove una passata legge le note
-    all’indietro, 86400 per impostazione predefinita. <code>disabled</code>
-    nomina gli aspetti che nessuna passata raggruppa; le note già registrate
-    sotto uno di essi restano leggibili. Uno storage che non contiene le
-    tabelle di analisi scrive un avvertimento nel log all’avvio e non
-    raggruppa niente. Vedi
-    <a href={href('/docs/themes')} class="link">Temi e istantanee</a>.
+    Se il daemon raggruppa le note di aspetto in temi, e come. È spento quando il blocco
+    manca. <code>enabled</code> attiva il passaggio, e non richiede né un modello né una
+    credenziale, perché l’aspetto <code>outcome</code> lo scrive il daemon.
+    <code>interval_seconds</code> è ogni quanto gira un passaggio, 300 se non lo
+    imposti, e un valore sotto 30 viene alzato a 30. <code>window_seconds</code> è fin
+    dove un passaggio legge le note all’indietro, 86400 se non lo imposti.
+    <code>disabled</code> nomina gli aspetti che nessun passaggio raggruppa; le note già
+    registrate restano leggibili. Un backend senza le tabelle di analisi registra un
+    avviso all’avvio e non raggruppa nulla. Vedi <a href={url('/docs/themes')}
+    class="link">Temi e istantanee</a>.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1267,196 +1192,165 @@ volumes:
 
   <h3>--forward-endpoint</h3>
   <p>
-    Copia quello che mcpd archivia verso un altro endpoint. Dai l’URL di base;
-    <code>/v1/traces</code>, <code>/v1/logs</code> e <code>/v1/metrics</code>
-    vengono aggiunti in coda. La scrittura locale avviene sempre per prima,
-    quindi una destinazione ferma non ti costa niente.
+    Copia verso un altro endpoint quello che mcpd archivia. Indica l’URL di base;
+    vengono aggiunti <code>/v1/traces</code>, <code>/v1/logs</code> e
+    <code>/v1/metrics</code>. La scrittura locale avviene sempre prima.
   </p>
   <p>
-    Una destinazione data con le opzioni sostituisce il blocco
-    <code>forward</code> nel file di configurazione, così una singola istanza
-    può essere puntata altrove senza modificare una ConfigMap condivisa. Più
-    destinazioni insieme vanno nel file. Vedi
-    <a href={href('/docs/forwarding')} class="link">Inoltro</a>.
+    Una destinazione data con le opzioni sostituisce il blocco <code>forward</code> del
+    file di configurazione, quindi puoi puntare altrove una singola istanza senza
+    modificare un ConfigMap condiviso. Più destinazioni insieme vanno nel file. Vedi <a
+    href={url('/docs/forwarding')} class="link">Inoltro</a>.
   </p>
 
   <h3>--forward-header</h3>
   <p>
-    Un header inviato con ogni batch inoltrato, scritto come
-    <code>Name: value</code>. Ripeti l’opzione per averne più di uno. La
-    variabile d’ambiente prende una lista separata da virgole.
+    Un header inviato con ogni batch inoltrato, scritto come <code>Name: value</code>.
+    Ripeti l’opzione per averne più di uno. La variabile d’ambiente accetta un elenco
+    separato da virgole.
   </p>
   <p>
-    Un valore senza i due punti viene rifiutato all’avvio, con la forma che
-    funziona, invece di essere scartato. Un header nello stile di OpenTelemetry,
-    <code>key=value</code>, qui si scrive <code>key: value</code>.
+    Un valore senza due punti viene rifiutato all’avvio. Un header
+    <code>key=value</code> nello stile di OpenTelemetry qui si scrive <code>key:
+    value</code>.
   </p>
 
   <h3>--forward-vendor e --forward-protocol</h3>
   <p>
-    <code>--forward-vendor</code> sceglie un preset di fornitore, come
-    <code>langfuse</code>, <code>datadog</code> o <code>honeycomb</code>, per il
-    suo endpoint e le sue convenzioni sugli attributi. La credenziale va in
-    <code>--forward-header</code>. Con un fornitore che ha un endpoint
-    predefinito, <code>--forward-endpoint</code> si può omettere.
-    <code>--forward-protocol</code> vale <code>json</code>, <code>protobuf</code>
-    o <code>grpc</code>, e di default è quello del fornitore. La pagina
-    <a href={href('/docs/forwarding')} class="link">Inoltro</a> elenca tutti i
-    fornitori.
+    <code>--forward-vendor</code> sceglie il preset di un fornitore, come
+    <code>langfuse</code>, <code>datadog</code> o <code>honeycomb</code>, per il suo
+    endpoint e i suoi nomi di attributo. La credenziale va in
+    <code>--forward-header</code>. Con un fornitore che ha un endpoint predefinito puoi
+    omettere <code>--forward-endpoint</code>. <code>--forward-protocol</code> è
+    <code>json</code>, <code>protobuf</code> o <code>grpc</code>, e il valore
+    predefinito è quello del fornitore. La pagina <a href={url('/docs/forwarding')}
+    class="link">Inoltro</a> elenca ogni fornitore.
   </p>
 
   <h3>--spool-dir e --spool-max-bytes</h3>
   <p>
-    Dove l’inoltro e <code>mcpd relay</code> tengono i loro spool, una
-    directory per destinazione. Di default è una directory <code>.spool</code>
-    accanto a <code>--data</code>, come <code>/data/mcpd.spool</code>, e la
-    memoria quando <code>--data</code> è <code>:memory:</code>. Il valore
-    <code>memory</code> tiene gli spool in memoria di proposito.
+    Dove l’inoltro e <code>mcpd relay</code> tengono i loro spool, una directory per
+    destinazione. Il valore predefinito è una directory <code>.spool</code> accanto a
+    <code>--data</code>, come <code>/data/mcpd.spool</code>, e la memoria quando
+    <code>--data</code> è <code>:memory:</code>. Il valore <code>memory</code> tiene
+    sempre gli spool in memoria.
   </p>
   <p>
-    <code>--spool-max-bytes</code> è il massimo che un singolo spool può
-    contenere: 268435456 (256 MiB) per ogni destinazione di inoltro e
-    1073741824 (1 GiB) per il relay, se non lo imposti. Lo
-    <code>spool_max_bytes</code> di una destinazione nel file di configurazione
-    ha la precedenza.
+    <code>--spool-max-bytes</code> è il massimo che può contenere uno spool: 268435456
+    (256 MiB) per ogni destinazione di inoltro e 1073741824 (1 GiB) per il relay, se non
+    lo imposti. Il <code>spool_max_bytes</code> di una destinazione nel file di
+    configurazione prevale.
   </p>
 
   <h3>--upstream e --upstream-key</h3>
   <p>
-    I daemon a cui <code>mcpd relay</code> spedisce, in ordine di preferenza.
-    Ripeti l’opzione, o dai una lista separata da virgole in
-    <code>MCPD_UPSTREAMS</code>. Ogni richiesta va al primo upstream che non
-    sta aspettando dopo un errore.
+    I daemon a cui <code>mcpd relay</code> consegna, in ordine di preferenza. Ripeti
+    l’opzione, o dai un elenco separato da virgole in <code>MCPD_UPSTREAMS</code>. Ogni
+    richiesta va al primo upstream che non è in pausa dopo un errore.
   </p>
   <p>
-    <code>--upstream-key</code> è la chiave che il relay presenta ai suoi
-    upstream, come token Bearer. Se non è impostata, la chiave di ogni mittente
-    viene conservata con la sua richiesta e passata avanti. Vedi
-    <a href={href('/docs/relay')} class="link">Relay e regioni</a>.
+    <code>--upstream-key</code> è la chiave che il relay presenta ai suoi upstream, come
+    Bearer token. Se non è impostata, la chiave di ogni mittente resta con la sua
+    richiesta e viene passata avanti. Vedi <a href={url('/docs/relay')}
+    class="link">Relay e regioni</a>.
   </p>
 
   <h3>--clickhouse-url</h3>
   <p>
-    L’endpoint HTTP di un server ClickHouse, per esempio
-    <code>http://clickhouse:8123</code>. Impostarlo commuta lo storage dal file
-    incorporato a ClickHouse, e <code>--data</code> smette di essere letta. Lo
-    schema viene creato all’avvio.
+    L’endpoint HTTP di un server ClickHouse, come <code>http://clickhouse:8123</code>.
+    Impostarlo sposta l’archivio dal file incorporato a ClickHouse, e
+    <code>--data</code> non viene più letto. Lo schema viene creato all’avvio.
   </p>
   <p>
-    È l’impostazione che toglie i limiti di scrittore unico e di replica unica
-    dello storage incorporato. Passaci quando la conservazione si misura in mesi
-    di traffico di produzione, e non prima:
-    <a href={href('/docs/operations')} class="link">Gestione</a> tratta il
-    compromesso.
+    Usalo quando conservi mesi di traffico di produzione e ti servono più repliche. <a
+    href={url('/docs/operations')} class="link">Gestione</a> confronta gli archivi.
   </p>
 
   <h3>--clickhouse-database, --clickhouse-user, --clickhouse-password</h3>
   <p>
-    Il database in cui creare le tabelle, e le credenziali con cui raggiungerlo.
-    Un utente senza password viene inviato senza, il che è giusto per un
-    container su una rete privata e sbagliato in qualsiasi altro posto.
+    Il database in cui creare le tabelle, e le credenziali per raggiungerlo. Un utente
+    senza password viene inviato senza, il che è sicuro solo su una rete privata.
   </p>
 
   <h3>--postgres-url</h3>
   <p>
-    Una stringa di connessione Postgres, per esempio
-    <code>postgres://mcpd:secret@db:5432/mcpd</code>. Impostarla commuta lo
-    storage dal file incorporato a Postgres, e <code>--data</code> smette di
-    essere letta. Lo schema viene creato all’avvio.
+    Una stringa di connessione Postgres, come
+    <code>postgres://mcpd:secret@db:5432/mcpd</code>. Impostarla sposta l’archivio dal
+    file incorporato a Postgres, e <code>--data</code> non viene più letto. Lo schema
+    viene creato all’avvio.
   </p>
   <p>
-    È l’opzione di mezzo. Toglie gli stessi limiti di scrittore unico e di
-    replica unica che toglie ClickHouse, senza chiederti di far girare un
-    database che non hai già. Nominare sia questa sia
-    <code>--clickhouse-url</code> fa fallire l’avvio invece di sceglierne una.
+    Postgres toglie i limiti della scrittura unica e della replica unica dell’archivio
+    incorporato. Impostare sia questa sia <code>--clickhouse-url</code> fa fallire
+    l’avvio.
   </p>
-  <p>
-    La migrazione prende un lock consultivo, quindi più repliche che partono
-    insieme non sono un problema, e un avvio senza niente da applicare non tocca
-    nessuno schema.
-  </p>
+  <p>La migrazione prende un advisory lock, quindi più repliche possono partire insieme.</p>
 
   <p>
-    Per TLS, aggiungi <code>sslmode=require</code> alla stringa di connessione.
-    mcpd allora cifra la connessione e verifica sempre il certificato del server.
-    Lo controlla rispetto alle autorità di certificazione pubbliche, o a quella in
-    <code>sslrootcert=/path/to/ca.pem</code>, che è ciò che serve a un servizio
-    gestito con una propria autorità. <code>verify-ca</code> e
-    <code>verify-full</code> sono letti come <code>require</code>. Con
-    <code>prefer</code>, il predefinito, o con <code>disable</code>, la
-    connessione non è cifrata.
+    Per TLS, aggiungi <code>sslmode=require</code> alla stringa di connessione. mcpd
+    cifra allora la connessione e verifica sempre il certificato del server. Lo
+    confronta con le autorità di certificazione pubbliche, o con quella in
+    <code>sslrootcert=/path/to/ca.pem</code>, che serve per un servizio gestito con una
+    propria autorità. <code>verify-ca</code> e <code>verify-full</code> si leggono come
+    <code>require</code>. Con <code>prefer</code>, il valore predefinito, o
+    <code>disable</code>, la connessione non è cifrata.
   </p>
 
-  <h2>Registrare chi, non solo quale chiave</h2>
+  <h2>Registrare la persona dietro una chiave</h2>
   <p>
-    Il registro di audit registra un digest della chiave che ha agito. Questo
-    risponde a «una chiave admin ha cancellato questa esecuzione». Per «quale
-    persona lo ha fatto», mcpd prende l’identità dall’ingress che gli sta già
-    davanti.
+    Il registro di audit riporta un digest della chiave che ha agito. Per registrare
+    anche la persona, mcpd prende l’identità dall’ingress che ha davanti.
   </p>
   <p>
-    Dagli l’header che il tuo proxy imposta, e gli indirizzi autorizzati a
-    impostarlo:
+    Dagli l’header impostato dal tuo proxy, e gli indirizzi autorizzati a impostarlo:
   </p>
 
   <Command
     class="not-prose my-6"
-    title="prendi l’identità da un ingress di cui ti fidi"
+    title="prendere l’identità da un ingress di cui ti fidi"
     command={`mcpd serve \\
   --trusted-identity-header x-forwarded-user \\
   --trusted-proxy-cidr 10.42.0.0/16`}
   />
 
   <p>
-    Servono entrambe le metà, e la lista di indirizzi è il motivo per cui questo
-    è sicuro. Un header è una stringa che chiunque riesca ad aprire un socket
-    verso la porta può inviare, quindi mcpd lo legge solo da un indirizzo che hai
-    nominato tu. Una richiesta che arriva da qualsiasi altro posto viene servita
-    normalmente e la sua riga di audit non porta nessun soggetto invece di uno
-    tirato a indovinare. Il valore ha anche un limite di
-    lunghezza e viene ripulito dai caratteri di controllo, perché un header è
-    influenzabile da un attaccante anche quando il proxy non lo è.
+    Servono entrambi. Chiunque raggiunga la porta può inviare un header, quindi mcpd lo
+    legge solo da un indirizzo che hai nominato. Una richiesta da qualsiasi altro posto
+    viene servita normalmente e la sua riga di audit non porta un soggetto. Il valore ha
+    una lunghezza massima e viene ripulito dai caratteri di controllo.
   </p>
-  <p>
-    Senza nessuna delle due opzioni impostate non cambia niente e non viene mai
-    registrato nessun soggetto. È il valore predefinito.
-  </p>
+  <p>Senza nessuna delle due opzioni, non si registra un soggetto.</p>
 
   <h2 id="signup">Registrazione aperta</h2>
   <p>
-    <code>--signup</code> permette a chiunque di creare un account,
-    dall’interfaccia o con <code>POST /v1/api/account/signup</code>. È così che
-    gira la versione ospitata di mcpd. La registrazione risponde allo stesso
-    modo che l’indirizzo sia già in uso o no, e manda un link per email;
-    aprirlo conferma l’indirizzo ed esegue l’accesso. Ogni account riceve
-    un’organizzazione propria con un progetto dal nome casuale, e crea le
-    proprie chiavi API, un ambito per chiave. Una sessione può fare quello che
-    il ruolo dell’account permette su ogni progetto delle sue organizzazioni;
-    una chiave può fare quello che dice il suo ambito sul suo unico progetto.
-    Nessuna delle due raggiunge un progetto di un’organizzazione a cui
-    l’account non appartiene, e uno span inviato con la chiave di un account
-    viene archiviato nel progetto della chiave, qualunque progetto nomini lo
-    span. Vedi <a href={href('/docs/accounts')}>account e organizzazioni</a>.
+    <code>--signup</code> lascia che chiunque crei un account, dall’interfaccia o con
+    <code>POST /v1/api/account/signup</code>, come su mcpd ospitato. La registrazione
+    risponde allo stesso modo che l’indirizzo sia in uso o no e invia un link; aprirlo
+    conferma l’indirizzo ed esegue l’accesso. Ogni account riceve un’organizzazione
+    propria con un progetto, e crea le proprie chiavi API, un ambito per chiave. Una
+    sessione può fare quello che il ruolo dell’account consente su ogni progetto delle
+    sue organizzazioni; una chiave può fare quello che dice il suo ambito sul suo unico
+    progetto. Uno span inviato con la chiave di un account viene archiviato nel progetto
+    della chiave, qualunque progetto nomini. Vedi <a href={url('/docs/accounts')}
+    class="link">Account e organizzazioni</a>.
   </p>
   <p>
-    Accenderla cambia una regola per tutti: una richiesta senza chiave viene
-    rifiutata, anche dove non è configurata nessuna chiave. Restano aperti solo
-    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code>, la
-    registrazione e l’accesso. Le chiavi che configuri mantengono la portata
-    che hanno, e vengono provate per prime.
+    Quando è attiva, una richiesta senza chiave viene rifiutata, anche dove non è
+    configurata nessuna chiave. Restano aperti solo <code>/healthz</code>,
+    <code>/readyz</code>, <code>/metrics</code>, la registrazione e l’accesso. Le chiavi
+    che configuri mantengono la portata che hanno, e si provano per prime.
   </p>
   <p>
-    Gli account vivono in un file SQLite proprio, impostato con
-    <code>--accounts-data</code>, qualunque cosa archivi i segnali. Il file
-    contiene gli hash argon2id delle password e i digest SHA-256 di token e
-    chiavi, mai i segreti. Fanne il backup insieme al resto del volume.
+    Gli account stanno in un proprio file SQLite, impostato con
+    <code>--accounts-data</code>, qualunque cosa archivi i segnali. Il file contiene
+    hash argon2id delle password e digest SHA-256 di token e chiavi, mai i segreti.
+    Fanne il backup con il resto del volume.
   </p>
   <p>
-    La registrazione è limitata a 5 all’ora e l’accesso a 20 tentativi ogni 15
-    minuti per ogni indirizzo client, e gli accessi falliti a 10 ogni 15 minuti
-    per ogni email. Dietro un proxy ogni connessione arriva dal proxy, quindi
-    nomina l’header in cui mette l’indirizzo del client, e gli indirizzi da cui
-    il proxy si collega:
+    La registrazione è limitata a 5 all’ora e l’accesso a 20 tentativi ogni 15 minuti
+    per indirizzo del client, e gli accessi falliti a 10 ogni 15 minuti per email.
+    Dietro un proxy ogni connessione viene dal proxy, quindi nomina l’header in cui
+    mette l’indirizzo del client, e gli indirizzi da cui il proxy si collega:
   </p>
 
   <Command
@@ -1469,55 +1363,70 @@ volumes:
   />
 
   <p>
-    L’header viene letto solo da un indirizzo in
-    <code>--trusted-proxy-cidr</code>. Da un proxy fidato che non l’ha
-    impostato, si usa il primo indirizzo in <code>X-Forwarded-For</code>. Da
-    qualsiasi altro indirizzo, il client è l’indirizzo del peer, qualunque cosa
-    dicano gli header. Assicurati che solo il tuo proxy possa raggiungere il
-    daemon: un client che lo raggiunge da dentro un intervallo fidato può
-    nominare qualsiasi indirizzo voglia. <code>--cors-origin</code> serve
-    quando l’interfaccia viene servita da un’origine diversa da quella del
-    daemon.
+    L’header si legge solo da un indirizzo in <code>--trusted-proxy-cidr</code>. Da un
+    proxy fidato che non lo ha impostato si usa il primo indirizzo in
+    <code>X-Forwarded-For</code>. Da qualsiasi altro indirizzo il client è l’indirizzo
+    del peer, qualunque cosa dicano gli header. Assicurati che solo il tuo proxy possa
+    raggiungere il daemon: un client che lo raggiunge dall’interno di un intervallo
+    fidato può nominare l’indirizzo che vuole. <code>--cors-origin</code> serve quando
+    l’interfaccia è servita da un’origine diversa da quella del daemon.
   </p>
 
 
   <h2 id="accounts">Account senza registrazione</h2>
   <p>
-    <code>--accounts</code> accende gli stessi account, organizzazioni, ruoli,
-    single sign-on e SCIM senza registrazione pubblica, per un deploy sul tuo
-    cluster. Le persone arrivano su invito, con il single sign-on o con SCIM, e
-    le chiavi configurate continuano a funzionare accanto a loro. Come con
-    <code>--signup</code>, una richiesta senza credenziale viene rifiutata.
+    <code>--accounts</code> attiva gli stessi account, organizzazioni, ruoli, single
+    sign-on e SCIM senza la registrazione pubblica, per un’installazione sul tuo
+    cluster. Le persone arrivano su invito, con il single sign-on o via SCIM, e le
+    chiavi configurate continuano a funzionare accanto. Come con <code>--signup</code>,
+    una richiesta senza credenziali viene rifiutata.
   </p>
   <p>
     La posta passa da <code>--smtp-host</code>, con <code>--smtp-from</code>,
-    <code>--smtp-port</code>, <code>--smtp-user</code>,
-    <code>--smtp-password</code> e <code>--smtp-tls</code>. Senza un server
-    SMTP i link vengono scritti nel log a livello info, tranne con
-    <code>--signup</code> su un indirizzo pubblico, dove registrazione, reset
-    della password, cambi di indirizzo e inviti rispondono 503 e il daemon
-    avverte all’avvio. I link e il redirect del single sign-on partono da
-    <code>--public-url</code>.
+    <code>--smtp-port</code>, <code>--smtp-user</code>, <code>--smtp-password</code> e
+    <code>--smtp-tls</code>. Senza un server SMTP i link si scrivono nel log a livello
+    info, tranne con <code>--signup</code> su un indirizzo pubblico, dove registrazione,
+    reimpostazione della password, cambi di indirizzo e inviti rispondono 503 e il
+    daemon avvisa all’avvio. I link e il reindirizzamento del single sign-on iniziano
+    con <code>--public-url</code>.
   </p>
   <p>
-    <code>--org-quota-per-minute</code> è il tetto di segnali al minuto che
-    un’organizzazione condivide fra i suoi progetti, e il massimo che può
-    impostarsi da sola. <code>--org-retention-days</code> è per quanto tempo i
-    suoi progetti conservano i dati, e il valore più lungo che può scegliere.
+    <code>--org-quota-per-minute</code> è il limite di segnali al minuto che
+    un’organizzazione condivide tra i suoi progetti, e il massimo che può impostare per
+    sé. <code>--org-retention-days</code> è per quanto i suoi progetti conservano i
+    dati, e il massimo che può scegliere.
   </p>
   <p>
     Il blocco <code>accounts</code> del file di configurazione contiene
     <code>allow_org_creation</code>, <code>allow_private_issuers</code> e
-    <code>orgs</code>. Ogni voce di <code>orgs</code> dichiara
-    un’organizzazione per <code>slug</code>, con un <code>name</code>, i suoi
-    <code>owners</code> per email, i <code>projects</code> esistenti che
-    possiede, <code>quota_per_minute</code>, <code>retention_days</code>,
-    <code>group_roles</code>, <code>scim_token_env</code> e <code>sso</code>.
-    Il blocco <code>sso</code> prende <code>provider</code> (<code>oidc</code>
-    o <code>github</code>), <code>issuer</code>, <code>client_id</code>,
-    <code>client_secret_env</code>, <code>domains</code>, <code>enforce</code>,
-    <code>default_role</code> e <code>groups_claim</code>. I segreti vengono
-    letti dalle variabili d’ambiente che il file nomina, mai dal file.
+    <code>orgs</code>. Ogni voce di <code>orgs</code> dichiara un’organizzazione per
+    <code>slug</code>, con un <code>name</code>, i suoi <code>owners</code> per email, i
+    <code>projects</code> esistenti che possiede, <code>quota_per_minute</code>,
+    <code>retention_days</code>, <code>group_roles</code>, <code>scim_token_env</code> e
+    <code>sso</code>. Il blocco <code>sso</code> accetta <code>provider</code>
+    (<code>oidc</code> o <code>github</code>), <code>issuer</code>,
+    <code>client_id</code>, <code>client_secret_env</code>, <code>domains</code>,
+    <code>enforce</code>, <code>default_role</code> e <code>groups_claim</code>. I
+    segreti si leggono dalle variabili d’ambiente nominate dal file, mai dal file.
+  </p>
+  <h3 id="operator">Il token operatore</h3>
+  <p>
+    <code>--operator-account</code> e <code>--operator-token-sha256</code> danno a un
+    account, indicato per id, un bearer token con cui un agente configura prodotti. Il
+    token apre un server MCP su <code>/mcp/admin</code>, i cui strumenti elencano,
+    creano, rinominano ed eliminano i progetti di quell’account e ne creano le chiavi, e
+    <code>GET /v1/admin/keys/{'{key_id}'}/secret</code>, che consegna una volta sola,
+    entro 30 minuti, il segreto di una chiave creata a una pipeline della shell. Nessuna
+    risposta di uno strumento porta un segreto. Il token raggiunge quello che
+    raggiungono i ruoli dell’account e nient’altro. Si configura solo il suo SHA-256:
+  </p>
+  <pre><code>openssl rand -hex 32 &gt; operator.token
+MCPD_OPERATOR_ACCOUNT=acct_0123456789abcdef01234567 \
+MCPD_OPERATOR_TOKEN_SHA256=$(tr -d '\n' &lt; operator.token | sha256sum | cut -d' ' -f1) \
+mcpd --signup</code></pre>
+  <p>
+    Servono entrambe, e gli account devono essere attivi. Ogni chiamata finisce
+    nell’audit come <code>operator_*</code> sotto l’organizzazione dell’account.
   </p>
 
   <Command
@@ -1550,114 +1459,64 @@ volumes:
   }
 }`}</code></pre>
 
-
-  <h2>Un progetto non può spendersi tutto il daemon</h2>
+  <h2>Quote</h2>
   <p>
-    Un progetto che inonda mcpd costa a ogni altro progetto che ci sta sopra: il
-    disco si riempie, la conservazione non riesce a stare dietro, e la squadra
-    che non ha fatto niente di male è quella che perde esecuzioni.
-    <code>--quota-per-minute</code> è il tetto che ferma tutto questo.
+    <code>--quota-per-minute</code> limita quanti segnali un progetto può archiviare in
+    un minuto, quindi un progetto molto attivo non può riempire il disco agli altri.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="un tetto per ogni progetto, e uno più alto per uno di essi"
+    title="un limite per ogni progetto, e uno più alto per uno di loro"
     command="mcpd serve --quota-per-minute 10000"
   />
 
   <p>
-    Non impostata significa nessun tetto, quindi un deploy che non la imposta mai
-    si comporta esattamente come si comportava prima che le quote esistessero.
-    Impostata, copre tre cose: ogni progetto del blocco <code>projects</code> che
-    non nomina un proprio <code>quota_per_minute</code>, il progetto nominato da
-    <code>--project</code>, e <strong>ogni progetto che la configurazione non
-    elenca affatto</strong>.
+    Se non è impostata, non c’è limite. Se lo è, copre ogni progetto del blocco
+    <code>projects</code> che non indica un proprio <code>quota_per_minute</code>, il
+    progetto indicato da <code>--project</code>, e ogni progetto che la configurazione
+    non elenca.
   </p>
   <p>
-    Quest’ultima è la parte che ne fa un tetto invece che un suggerimento. Il
-    nome del progetto arriva dentro il corpo della richiesta, quindi un mittente
-    che sceglie un nome che nessun file di configurazione elenca prima non veniva
-    addebitato a niente e poteva archiviare senza limite. Un limite da cui il
-    mittente esce inventandosi una stringa non è un limite.
-  </p>
-  <p>
-    Ogni progetto non elencato condivide un solo contatore invece di averne uno a
-    testa. Un contatore per nome sarebbe un’allocazione che qualsiasi mittente
-    potrebbe pilotare inventando nomi, che è lo stesso buco in un’altra forma.
-    Condividere significa che un’inondazione sparsa su mille nomi inventati è
-    limitata in totale da questo numero, e significa che un progetto che merita
-    una dotazione propria va nominato in <code>projects</code>, dove ne riceve
-    una.
+    Tutti i progetti non elencati condividono un contatore, quindi un mittente non può
+    superare il limite inventando nomi di progetto. Per dare a un progetto una quota
+    sua, nominalo in <code>projects</code>.
   </p>
 
-  <h3>Che cosa limita davvero il tetto</h3>
+  <h3>Come si conta il limite</h3>
   <p>
-    Il contatore è del tipo a due finestre pesate: il conteggio di questo minuto,
-    più quello del minuto precedente pesato per quanta parte di esso la finestra
-    che finisce adesso copre ancora. Tiene il tasso sostenuto al tetto e permette
-    una raffica fino a un tetto intero sopra di esso, perché un SDK che svuota
-    una coda piena arriva come una sola raffica e un contatore che la rifiutasse
-    rifiuterebbe il traffico ordinario.
+    mcpd conta i segnali di questo minuto, più quelli del minuto prima pesati per quanto
+    di quel minuto cade ancora negli ultimi 60 secondi. Così il ritmo sostenuto resta
+    nel limite e si ammette una raffica fino a un limite intero, perché un SDK che
+    svuota una coda piena invia una raffica.
   </p>
   <p>
-    Quelle due cose insieme hanno una conseguenza aritmetica che vale la pena
-    dire invece che nascondere. Un progetto può archiviare poco meno del
-    <strong>doppio</strong> del suo tetto dentro un intervallo di 60 secondi: un
-    tetto pieno proprio alla fine di una finestra, e un tetto pieno di nuovo alla
-    fine di quella successiva. Non è un artefatto dell’approssimazione. Qualsiasi
-    limitatore che lasci a un progetto spendere il suo tetto in una volta e di
-    nuovo il suo tetto ogni minuto dopo permette questo attraverso un confine, e
-    l’unico modo di toglierlo è rifiutare la raffica.
-  </p>
-  <p>
-    La finestra è di un minuto e non è configurabile. L’opzione nomina l’unità,
-    quindi una seconda impostazione che cambiasse il significato di «al minuto»
-    renderebbe illeggibile il primo numero.
+    Un progetto può quindi archiviare quasi il <strong>doppio</strong> del suo limite in
+    un solo intervallo di 60 secondi: un limite intero alla fine di una finestra, e un
+    altro alla fine della successiva. La finestra è di un minuto e non si può
+    configurare.
   </p>
 
-  <h3>Che fine fa l’eccedenza</h3>
-  <p>
-    I segnali sopra il tetto vengono rifiutati e riportati, mai scartati in
-    silenzio. Il batch non viene rifiutato per intero: mcpd archivia quello che
-    ci sta e ti dice quello che non ci stava.
-  </p>
+  <h3>Segnali oltre il limite</h3>
+  <p>mcpd archivia quello che ci sta e riporta il resto come rifiutato.</p>
   <ul>
     <li>
-      Gli span vanno per traccia intera. Mezza esecuzione ha span il cui genitore
-      nessuno ha archiviato, il che si legge come un’esecuzione rotta invece che
-      come una mancante. Una traccia troppo grande per quello che resta viene
-      saltata e si prova la successiva, così una sola esecuzione grande non
-      spende per niente il resto della dotazione.
+      Gli span vanno per traccia intera. Una traccia troppo grande per lo spazio rimasto
+      viene saltata e si prova la successiva.
     </li>
-    <li>
-      Log, metriche, punteggi e feedback stanno da soli, quindi riempiono quello
-      che resta nell’ordine di arrivo.
-    </li>
-    <li>
-      Viene addebitato solo quello che viene archiviato. Il taglio conserva
-      tracce intere e quindi può archiviare meno segnali di quanti gliene fossero
-      permessi, e la differenza viene restituita. Senza questo, un progetto le cui
-      esecuzioni sono più grandi della dotazione che gli resta pagherebbe fino a
-      zero senza archiviare niente.
-    </li>
-    <li>
-      Gli altri progetti nella stessa richiesta non vengono toccati. Un progetto
-      sopra il suo tetto non costa a un altro i segnali che ha inviato insieme a
-      esso.
-    </li>
+    <li>Log, metriche, punteggi e feedback riempiono lo spazio rimasto in ordine di arrivo.</li>
+    <li>Si conta solo quello che viene archiviato.</li>
+    <li>Gli altri progetti nella stessa richiesta non ne risentono.</li>
   </ul>
   <p>
-    La risposta porta il conteggio in <code>rejected</code> e una riga in
-    <code>errors</code> che nomina il progetto e il suo tetto. Un progetto che la
-    configurazione non ha mai elencato riceve una frase diversa, perché sentirsi
-    dire che il progetto <code>analytics-v2</code> è sopra il suo tetto ti manda
-    a cercare un’impostazione che non esiste quando la risposta è aggiungere il
-    progetto:
+    La risposta porta il numero in <code>rejected</code> e una riga in
+    <code>errors</code> che nomina il progetto e il suo limite. Per un progetto che la
+    configurazione non elenca, la riga lo dice:
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="otto segnali verso un progetto che nessuno ha configurato, con il tetto condiviso a cinque"
+    title="otto segnali in un progetto non configurato, con il limite condiviso a cinque"
     lines={[
       { cmd: 'curl -sX POST "$MCPD/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
       { out: '{' },
@@ -1681,47 +1540,36 @@ volumes:
   />
 
   <p>
-    Un rifiuto viene contato in <code>mcpd_signals_over_quota_total</code> oltre
-    che in <code>mcpd_signals_rejected_total</code>, così una flotta che sta
-    venendo limitata si distingue da una flotta che invia dati malformati. Vedi
-    <a href={href('/docs/operations')} class="link">Gestione</a>.
+    Un rifiuto è contato in <code>mcpd_signals_over_quota_total</code> oltre che in
+    <code>mcpd_signals_rejected_total</code>. Vedi <a href={url('/docs/operations')}
+    class="link">Gestione</a>.
   </p>
 
-  <h3>Due cose da controllare quando lo imposti</h3>
+  <h3>Quali endpoint copre</h3>
   <p>
-    Il tetto copre ogni porta che archivia un segnale: quelle a batch,
-    <code>/v1/ingest</code>, <code>/v1/traces</code>, <code>/v1/logs</code> e
-    <code>/v1/metrics</code>, e quelle a record singolo,
-    <code>POST /v1/api/scores</code> e <code>POST /v1/api/feedback</code>. Le due
-    rispondono di proposito in modo diverso a un progetto sopra il suo tetto. Una
-    porta a batch archivia quello che ci sta e riporta il resto come
-    <code>rejected</code> con un motivo, perché un batch può nominare più
-    progetti e rifiutare tutta la richiesta punirebbe quelli che stanno dentro il
-    loro tetto. Una porta a record singolo non ha nessuna risposta parziale da
-    dare, quindi rifiuta con <code>429</code> e un header
-    <code>Retry-After</code> che porta i secondi che mancano perché il contatore
-    di quel progetto ammetta un altro segnale. Il numero viene dal contatore
-    stesso, quindi un client che lo rispetta torna quando c’è posto invece che
-    quando è scaduto un ritardo fisso.
+    Gli endpoint batch, <code>/v1/ingest</code>, <code>/v1/traces</code>,
+    <code>/v1/logs</code> e <code>/v1/metrics</code>, archiviano quello che ci sta e
+    riportano il resto come <code>rejected</code> con un motivo. Gli endpoint per un
+    singolo record, <code>POST /v1/api/scores</code> e <code>POST
+    /v1/api/feedback</code>, rifiutano con <code>429</code> e un header
+    <code>Retry-After</code> che dà i secondi mancanti prima che il contatore di quel
+    progetto ammetta un altro segnale.
   </p>
   <p>
-    Anche <code>POST /v1/api/score</code>, che esegue gli scorer sulle esecuzioni
-    archiviate, conta nel limite. Un punteggio che lo supererebbe non viene archiviato e
-    compare in <code>skipped</code>.
+    Conta anche <code>POST /v1/api/score</code>, che esegue scorer sulle esecuzioni
+    archiviate. Un punteggio che supererebbe il limite non viene archiviato, ed è
+    elencato in <code>skipped</code>.
   </p>
   <p>
-    Un tetto sotto <code>--max-batch-signals</code>, 10.000 per impostazione
-    predefinita, significa che un solo batch legittimo può superare la dotazione
-    di un minuto intero e viene tagliato per quanto bene si comporti il mittente.
-    <code>mcpd doctor</code> dà un voto a questo sotto <code>limits</code> e
-    nomina i progetti a cui si applica. Avverte anche quando un tetto è impostato
-    per progetto e non ce n’è uno di primo livello accanto, che è la
-    configurazione che lascia senza limite ogni progetto non elencato.
+    Un limite sotto <code>--max-batch-signals</code>, 10.000 se non lo imposti,
+    significa che un solo batch valido può superare la quota di un minuto intero.
+    <code>mcpd doctor</code> lo riporta sotto <code>limits</code> e nomina i progetti.
+    Avvisa anche quando un limite è impostato per progetto senza uno generale, il che
+    lascia senza limite ogni progetto non elencato.
   </p>
   <p>
-    <code>mcpd config</code> stampa per nome i progetti limitati, così puoi
-    rileggere che cosa copre l’impostazione invece di dedurlo. Stampa solo i
-    tetti nominati, quindi conferma quello condiviso dall’opzione stessa.
+    <code>mcpd config</code> stampa per nome i progetti limitati. Non stampa il limite
+    condiviso, quindi controlla quello sull’opzione stessa.
   </p>
 
 </Doc>

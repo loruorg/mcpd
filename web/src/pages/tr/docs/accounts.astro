@@ -1,0 +1,213 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+---
+
+<Doc
+  title="Hesaplar ve kuruluşlar"
+  description="Barındırılan mcpd'de ve kendi kümenizde hesaplar, kuruluşlar, roller, her OpenID Connect sağlayıcısıyla tek oturum açma, SCIM, iki adımlı oturum açma ve kuruluş başına kotalar."
+  lede="İnsanlara kendi oturumlarını verin, onları kuruluşlara yerleştirin ve her rolün nereye erişeceğini belirleyin."
+  og="docs"
+>
+  <h2>Hesapları açma</h2>
+  <p>
+    <code>--signup</code>, mcpd.sh adresindeki barındırılan mcpd'de olduğu gibi herkesin
+    hesap açmasına izin verir. <code>--accounts</code> aynı hesapları, kuruluşları,
+    rolleri, tek oturum açmayı ve SCIM'i herkese açık kayıt olmadan açar; insanlar
+    davetle, tek oturum açmayla ya da SCIM ile katılır. İkisinde de yapılandırılmış
+    anahtarlar çalışmayı sürdürür ve kimlik bilgisi olmayan bir istek reddedilir.
+  </p>
+
+  <p>
+    mcpd'yi kendiniz barındırdığınızda bunların hepsi ücretsizdir. Barındırılan mcpd'de
+    proje rolleri Pro planında; tek oturum açma, SCIM ve denetim günlüğü Scale
+    planındadır. Bkz. <a href={url('/pricing')} class="link">Fiyatlar</a>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="yapılandırma dosyasından tek oturum açmayla kendi kümeniz"
+    command={`mcpd serve --accounts --config-file mcpd.json \\
+  --public-url https://mcpd.example.com \\
+  --smtp-host smtp.example.com --smtp-from no-reply@example.com`}
+  />
+
+  <h2>Kuruluşlar ve roller</h2>
+  <p>
+    Hesaplara ait her proje bir kuruluşundur. Kayıtla açılan bir hesap, içinde tek proje
+    olan kendi kuruluşunu alır. Bir kuruluşun en çok 100 projesi olabilir ve üyeler ona
+    davetle katılır. Her üyenin tek bir rolü vardır ve rol, kuruluşun her projesinde
+    altı anahtar kapsamına karşılık gelir:
+  </p>
+  <table>
+    <thead>
+      <tr><th>Rol</th><th>Kapsamlar</th><th>Kuruluşu yönetir</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>viewer</code></td><td><code>read</code></td><td>hayır</td></tr>
+      <tr><td><code>member</code></td><td><code>ingest</code>, <code>read</code>, <code>write</code>, <code>execute</code>, <code>worker</code></td><td>hayır</td></tr>
+      <tr><td><code>admin</code></td><td>altısı da</td><td>owner altındaki üyeler, projeler, anahtarlar, SSO, SCIM</td></tr>
+      <tr><td><code>owner</code></td><td>altısı da</td><td>owner'lar, kotalar ve kuruluşu silmek dahil her şey</td></tr>
+    </tbody>
+  </table>
+  <p>
+    Proje rolü, bir viewer'ın ya da member'ın tek bir projedeki rolünün yerine geçer:
+    <code>none</code>, <code>viewer</code>, <code>member</code> ya da
+    <code>admin</code>. Admin'ler ve owner'lar her projedeki erişimlerini korur.
+  </p>
+  <p>
+    Bir oturum, hesabın kuruluşlarındaki her projede rolün izin verdiği kapsamları
+    taşır. Bir API anahtarı tek projede tek kapsam taşır ve yalnızca onu oluşturan
+    hesabın rolü o kapsama hâlâ izin veriyorsa çalışır; bir üyenin rolünü düşürmek ya da
+    onu çıkarmak anahtarlarını hemen etkisiz kılar. Bir hesabın elindeki hiçbir şey,
+    üyesi olmadığı bir kuruluşun projesine erişemez. Sizin olmayan bir kuruluş id'si 404
+    döner; yanıt hangi kuruluşların var olduğunu söylemez.
+  </p>
+
+  <TerminalCast
+    class="not-prose my-8"
+    title="bir viewer davet etmek"
+    lines={[
+      { cmd: 'curl -s -X POST $MCPD/v1/api/orgs/org_7c1e08b53a9f/invites -H "Authorization: Bearer $SESSION" -d \'{"email":"kim@example.com","role":"viewer"}\'' },
+      { out: '{"id":"inv_3f9c2e1b","email":"kim@example.com","role":"viewer",...}', tone: 'ok' },
+      { cmd: 'curl -s -X POST $MCPD/v1/api/account/keys -H "Authorization: Bearer $KIM" -d \'{"scope":"ingest","project":"prj_a3f9c2e1b7d4"}\'' },
+      { out: '{"error":"forbidden","message":"your role on the project \\"prj_a3f9c2e1b7d4\\" does not allow the ingest scope"}', tone: 'warn' },
+    ]}
+  />
+
+  <h2>Kayıt, oturum açma ve e-posta</h2>
+  <p>
+    Kayıt, adres kullanımda olsa da olmasa da aynı yanıtı verir ve bir bağlantı
+    gönderir: yeni hesapta adresi doğrular ve oturum açar; kullanımdaki bir adreste bunu
+    söyler ve sıfırlama önerir. Parola sıfırlama da aynı biçimde işler. Hesap oturum
+    açmadan önce adres doğrulanır. Bir hesap diğer oturumlarını kapatan parola
+    değişikliğini ve yeni adrese gönderilen bağlantı açılınca gerçekleşen adres
+    değişikliğini yapabilir. Oturumlarını listeleyip herhangi birini kapatabilir ve
+    kendini silebilir: tek üyesi olduğu her kuruluş onunla birlikte gider ve o
+    kuruluşların projelerinde saklanan sinyaller ile çalıştırmalar silinir.
+  </p>
+  <p>
+    İki adımlı oturum açma bir doğrulama uygulaması kullanır. Kurulum bir sır ve bir QR
+    kodu döner; bir kodu onaylamak onu açar ve on adet tek kullanımlık kurtarma kodu
+    verir. Bundan sonra oturum açma, parola sıfırlama ve hesap silme kod ister. Bir kez
+    kullanılmış kod yeniden gönderilirse reddedilir.
+  </p>
+  <p>
+    E-posta, <code>--smtp-host</code> ile verilen SMTP sunucusundan gider. Sunucu yoksa
+    bağlantılar daemon'ın loguna info düzeyinde yazılır; bir dizüstü ya da kapalı bir
+    küme için gereken budur. Herkese açık bir adreste SMTP sunucusu olmadan
+    <code>--signup</code> kullanılırsa e-posta gerektiren uç noktalar 503 döner ve
+    daemon başlangıçta uyarır, çünkü logdaki bir bağlantıyı operatör de kullanabilir.
+  </p>
+  <p>
+    SMTP portlarının kapalı olduğu yerlerde e-postayı HTTPS ile gönderin:
+    <code>--mail-http-url</code> bir uç noktayı, <code>--mail-http-token</code> onun
+    bearer token'ını belirtir. Her e-posta <code>to</code>, <code>subject</code> ve
+    <code>text</code> içeren tek bir JSON <code>POST</code> isteğidir ve göndereni uç
+    nokta seçer. Bir Cloudflare Email Worker birkaç satırdır:
+  </p>
+  <pre><code>{`export default {
+  async fetch(request, env) {
+    if (request.headers.get('authorization') !== \`Bearer \${env.MAIL_TOKEN}\`)
+      return new Response('unauthorized', { status: 401 })
+    const { to, subject, text } = await request.json()
+    await env.EMAIL.send({ from: 'no-reply@example.com', to, subject, text })
+    return Response.json({ sent: true })
+  },
+}`}</code></pre>
+
+  <h2>Tek oturum açma</h2>
+  <p>
+    Bir kuruluş, üyelerinin oturumunu herhangi bir OpenID Connect sağlayıcısıyla
+    açabilir: Google, Microsoft Entra ID, Okta, Auth0 ya da kendi sağlayıcınız. GitHub
+    bir OAuth uygulamasıyla çalışır. Bir admin; issuer, client id ve client secret
+    değerlerini kuruluşun SSO ayarlarında girer ve orada gösterilen yönlendirme URL'sini
+    sağlayıcıya kaydeder. Kendi kümenizde aynı ayarlar yapılandırma dosyasına yazılır,
+    sır bir ortam değişkeninden okunur.
+  </p>
+  <p>
+    Akış; PKCE, tek kullanımlık bir <code>state</code>, bir <code>nonce</code> ve
+    başlatan tarayıcının tuttuğu bir sır ile authorization code akışıdır; bu yüzden bir
+    oturum açma bağlantısı başkasına verilemez. ID token'ın imzası sağlayıcının
+    yayımladığı anahtarlarla, issuer, audience, süre sonu ve nonce değerleriyle birlikte
+    denetlenir.
+  </p>
+  <p>
+    Bir kuruluş e-posta alan adlarını sahiplenir. "Log in with SSO", kuruluşu adresin
+    alan adından bulur ve yeni hesap yalnızca sahiplenilmiş bir alan adındaki adres için
+    açılır. Kişi sağlayıcıdaki kimliğiyle bulunur ve var olan bir hesap hiçbir zaman
+    devralınmaz: üye olmayan bir hesap önce davet edilmeli ve kabul etmelidir. Tek
+    oturum açma oturumu yalnızca o kuruluşun projelerine erişir ve 24 saat sürer.
+    Zorunlu kılındığında, adresi sahiplenilmiş bir alan adında olan üyeler parolayla
+    oturum açamaz; bunu açmak parola oturumlarını kapatır.
+  </p>
+  <p>
+    Barındırılan mcpd'de bir admin, kendi doğrulanmış adresinin alan adını
+    sahiplenebilir. Bir alan adı tek bir kuruluşa aittir.
+  </p>
+
+  <h2>Gruplar ve SCIM</h2>
+  <p>
+    Grup rolleri, kimlik sağlayıcısının gruplarını rollere eşler. Bir grup claim'i
+    ayarlıysa tek oturum açma, üyeye gruplarının verdiği en yüksek rolü, hiçbiri
+    eşleşmiyorsa varsayılan rolü verir. Bir grup hiçbir zaman <code>owner</code> vermez
+    ve bir owner rolünü korur.
+  </p>
+  <p>
+    SCIM 2.0, kimlik sağlayıcınızın kullanıcı ve grup oluşturmasını, değiştirmesini ve
+    kaldırmasını sağlar. Kuruluşun SSO ayarlarında bir SCIM token'ı oluşturun ve yanında
+    gösterilen temel URL'yi sağlayıcınıza verin. Hizmet; <code>/scim/v2/Users</code>,
+    <code>/scim/v2/Groups</code>, <code>/scim/v2/ServiceProviderConfig</code>,
+    <code>/scim/v2/Schemas</code> ve <code>/scim/v2/ResourceTypes</code> adreslerini,
+    <code>userName</code>, <code>externalId</code>, <code>emails.value</code> ve
+    <code>displayName</code> üzerinde süzmeyi ve PATCH'i destekler.
+  </p>
+  <ul>
+    <li>
+      Sahiplenilmiş bir alan adında olup hesabı olmayan bir kullanıcıya, kuruluşun
+      yönettiği bir hesap açılır.
+    </li>
+    <li>
+      Adresinin zaten hesabı olan bir kullanıcıya davet gönderilir; hesap daveti kabul
+      edince üye olur.
+    </li>
+    <li>
+      <code>active: false</code>; üyeliği, hesabın kuruluş projelerindeki anahtarlarını
+      ve oturumlarını sona erdirir. Kuruluşun yönettiği bir hesap devre dışı bırakılır.
+    </li>
+    <li>
+      Bir kullanıcıyı silmek onun erişimini aynı biçimde kaldırır ve kuruluşun yönettiği
+      hesabı siler.
+    </li>
+  </ul>
+
+  <h2>Kotalar ve kullanım</h2>
+  <p>
+    Bir kuruluşun projeleri dakikalık tek bir sinyal sınırını paylaşır; bir kiracı
+    diğerlerini kaynaksız bırakamaz ve proje eklemek pay eklemez.
+    <code>--org-quota-per-minute</code>, bir kuruluşun aldığı sınırı ve ayarlayabileceği
+    en yüksek değeri belirler; <code>--signup</code> ile 60000'dir.
+    <code>--org-retention-days</code>, projelerinin verileri ne kadar saklayacağını
+    belirler ve bir owner daha kısa bir pencere seçebilir. Kullanım paneli sınırı,
+    geçerli dakikada saklananı ve daemon başladığından beri saklanan ile reddedileni
+    gösterir.
+  </p>
+
+  <h2>Denetim günlüğü</h2>
+  <p>
+    Üyelikteki, rollerdeki, projelerdeki, anahtarlardaki, tek oturum açmadaki ve
+    SCIM'deki her değişiklik, işlemi yapan hesabın e-postası ve izin verilip
+    verilmediğiyle birlikte kuruluşun id'si altında denetim günlüğüne yazılır. Admin'ler
+    ve owner'lar onu arayüzde ya da <code>GET /v1/api/orgs/{'{org_id}'}/audit</code> ile
+    okur. Bütün eylemler <a href={url('/docs/security')} class="link">Güvenlik</a>
+    sayfasındadır.
+  </p>
+</Doc>

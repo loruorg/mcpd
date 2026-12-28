@@ -279,7 +279,7 @@ const TITLES: Record<string, Row> = {
     zh: '查找运行',
     ja: '実行を探す',
     ko: '실행 찾기',
-    it: "Trovare un'esecuzione",
+    it: 'Trovare un’esecuzione',
     tr: 'Çalıştırma bulma',
     pt: 'Encontrar uma execução',
   },

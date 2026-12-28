@@ -1,0 +1,155 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import Waterfall from '@/components/Waterfall.astro'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* I link interni restano scritti come route inglesi e vengono localizzati qui.
+   Una route senza pagina italiana porta alla pagina inglese. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+---
+
+<Doc
+  title="Dataset"
+  description="Crea l’insieme di casi che un agente deve superare: cattura esecuzioni di produzione, importa un file CSV o JSONL, controlla i casi con un JSON Schema, modificali e congela versioni."
+  lede="Raccogli i casi che il tuo agente deve superare, da esecuzioni di produzione, da un file o a mano, e congelali come versioni."
+  og="docs"
+>
+  <h2>Casi</h2>
+  <p>
+    Un caso ha un <code>input</code>, che è quello che riceve il tuo agente, e una
+    risposta <code>expected</code> facoltativa. Entrambi sono testo o qualsiasi JSON. I
+    <code>metadata</code> sono a tua disposizione. Un caso catturato da un’esecuzione
+    conserva anche <code>source_trace_id</code>, quindi puoi aprire l’esecuzione da cui
+    viene.
+  </p>
+  <p>
+    Crea un dataset nella schermata Datasets, o con <code>POST /v1/api/datasets</code>,
+    e aggiungi casi uno alla volta, da un file o da esecuzioni archiviate.
+  </p>
+  <p>
+    Un caso può contenere anche <code>turns</code>, per una conversazione,
+    <code>tool_mocks</code>, così non gira nessuno strumento reale, e
+    <code>scorers</code> propri. <a href={url('/docs/experiments')}
+    class="link">Esperimenti</a> spiega che cosa fa ognuno.
+  </p>
+
+  <Waterfall class="not-prose my-8" />
+
+  <h2>Importare un file</h2>
+  <p>
+    Un CSV con una riga di intestazione, o un file JSONL con un oggetto per riga,
+    diventa un caso per riga. Le colonne chiamate <code>input</code>,
+    <code>expected</code> e <code>item_id</code> si usano per nome, e ogni altra colonna
+    resta nei metadati. Per nomi diversi, invia una mappatura. Più colonne di input
+    diventano un solo oggetto.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="vedere che cosa produce un file, poi importarlo"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+  -H 'content-type: application/json' \\
+  -d '{"format": "csv", "dry_run": true,
+       "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",
+       "mapping": {"input": ["question"], "expected": ["answer"], "item_id": "id"}}'`}
+  />
+
+  <p>
+    <code>dry_run</code> non archivia nulla. La risposta ha le colonne del file, i primi
+    cinque casi, e ogni riga che non si può archiviare con il suo numero. Un file con
+    una riga sbagliata non archivia nulla, quindi non ne hai mai solo una metà. La
+    schermata Datasets mostra la stessa anteprima prima di importare.
+  </p>
+  <ul>
+    <li>
+      Un valore CSV che è un oggetto o un array JSON si legge come tale. Ogni altro
+      valore resta testo, quindi <code>007</code> non diventa 7.
+    </li>
+    <li>
+      Una riga con l’id di un caso archiviato lo sostituisce. Importa di nuovo lo stesso
+      file e non si duplica nulla.
+    </li>
+    <li>
+      Una riga JSONL con i campi di un caso, come l’output di
+      <code>GET /v1/api/datasets/{'{id}'}/items</code>, si reimporta per intero.
+    </li>
+    <li>Un’importazione legge al massimo 5.000 righe.</li>
+  </ul>
+
+  <h2>Controllare i casi con uno schema</h2>
+  <p>
+    Dai a un dataset un <code>input_schema</code>, un <code>expected_schema</code> o
+    entrambi, ognuno un JSON Schema. Un caso che non li rispetta viene rifiutato quando
+    si scrive, in qualunque modo arrivi, con il campo che non va. Un caso senza risposta
+    attesa non si controlla con il secondo. Quando cambi uno schema, si controllano
+    prima i casi archiviati, e la modifica viene rifiutata se uno di loro non lo supera.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="ogni input ha bisogno di una domanda"
+    command={`curl -X PATCH localhost:4317/v1/api/datasets/regressions \\
+  -H 'content-type: application/json' \\
+  -d '{"input_schema": {"type": "object", "required": ["question"]}}'`}
+  />
+
+  <h2>Modificare un caso</h2>
+  <p>
+    <code>PATCH /v1/api/datasets/{'{id}'}/items/{'{item_id}'}</code> cambia i campi che
+    invii e mantiene gli altri. Invia <code>null</code> per toglierne uno. Ogni modifica
+    si conserva, con chi l’ha fatta, sotto <code>/items/{'{item_id}'}/history</code>.
+  </p>
+  <p>
+    <code>DELETE</code> sullo stesso percorso toglie il caso e ne conserva la
+    cronologia. Aggiungi <code>?purge=true</code> per eliminare anche la cronologia e
+    svuotare il caso in ogni versione congelata, per contenuti che non devono restare da
+    nessuna parte.
+  </p>
+
+  <h2>Versioni</h2>
+  <p>
+    Una versione è una copia dei casi in un certo momento, con un numero, e non cambia
+    quando cambia il dataset. Congelane una con
+    <code>POST /v1/api/datasets/{'{id}'}/versions</code>. Congelare di nuovo gli stessi
+    casi conferma l’ultima versione e non crea una copia.
+  </p>
+  <p>
+    Un esperimento registra sempre la versione su cui è girato. Indicane una in
+    <code>dataset_version</code> per usare quella, o omettila e i casi si congelano
+    quando l’esperimento inizia. I suoi risultati si leggono da quella versione, quindi
+    un caso che modifichi la settimana prossima non cambia il riferimento con cui è
+    stata valutata una vecchia risposta. Una versione contiene al massimo 5.000 casi; un
+    esperimento su un dataset più grande non ne registra nessuna.
+  </p>
+  <p>
+    <code>GET /v1/api/datasets/{'{id}'}/versions/diff?from=1&amp;to=2</code> elenca i
+    casi aggiunti, tolti e modificati tra due versioni. Ometti <code>to</code> per
+    confrontare con i casi come sono ora. Leggi i casi di una versione con
+    <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code>.
+  </p>
+
+  <h2>Eliminare un dataset</h2>
+  <p>
+    <code>DELETE /v1/api/datasets/{'{id}'}</code> elimina il dataset, i suoi casi, la
+    loro cronologia e ogni versione. Gli esperimenti che lo hanno usato mantengono
+    esecuzioni e punteggi, e da allora non mostrano una risposta attesa. Cancellare una
+    persona svuota i casi catturati dalle sue esecuzioni, nel dataset, nella sua
+    cronologia e nelle sue versioni. Vedi <a href={url('/docs/privacy')}
+    class="link">Oscuramento e conservazione</a>.
+  </p>
+
+  <h2>Prossimi passi</h2>
+  <ul>
+    <li>
+      Far girare ogni caso e giudicare il risultato: <a href={url('/docs/experiments')}
+      class="link">Esperimenti</a>.
+    </li>
+    <li>
+      Ogni endpoint e campo: <a href={url('/docs/reference/api')} class="link">API
+      HTTP</a>.
+    </li>
+  </ul>
+</Doc>

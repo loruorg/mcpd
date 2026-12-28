@@ -470,6 +470,9 @@ async fn main() -> Result<(), mcpd_sdk::Error> {
   `start_run_and_wait` follow a run to its end and hand back its output, or
   `Error::RunFailed` carrying the run. A 409 from a worker call is
   `Error::Conflict` with the daemon's reason.
+- `ctx.emit` says something while a body runs, such as the text of a
+  model call as it is written, and `watch_output` reads it until the run ends.
+  The daemon keeps it for one hour. The run goes on with what the body returns.
 - A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` sees `cancelled()` resolve and the attempt fails
   `retryable`. A value `input`, `prior` or `state` cannot decode fails the

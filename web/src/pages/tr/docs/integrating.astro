@@ -5,30 +5,25 @@ import Command from '@/components/Command.astro'
 import Conformance from '@/components/Conformance.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
-const loc = localeOf(Astro.url.pathname)
-const link = (route: string) => urlFor(route, loc)
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 ---
 
 <Doc
   title="Entegrasyon"
-  description="Çalışan bir mcpd'yi kullanmanın üç yolu: tek başına HTTP API, altı SDK'dan biri, ya da bir ajanın çağırdığı MCP sunucusu. Her yolun size neye mal olduğu ve karşılığında ne verdiği."
-  lede="Bir yerde bir daemon çalışıyor. Başka her şeyin ona ulaşmasının üç yolu ve aralarında nasıl seçim yapacağınız."
+  description="Kodunuzu ya da bir ajanı çalışan bir mcpd'ye bağlayın: tek başına HTTP API, altı SDK'dan biri ya da MCP sunucusu."
+  lede="Çalışan bir mcpd'ye veri gönderin; HTTP API ile, bir SDK ile ya da MCP üzerinden bir yapay zekâ ajanıyla geri okuyun."
   og="docs"
 >
-  <p>
-    mcpd'nin tek bir kapısı, o kapıdan geçmenin de üç yolu var. Aşağıdakilerin
-    hepsi aynı HTTP yüzeyiyle konuşur: SDK'lar onun üstüne konmuş bir
-    kolaylıktır, MCP sunucusu ise onun bir istemcisidir.
-  </p>
+  <p>SDK'lar da MCP sunucusu da HTTP API'sini kullanır; her yol aynı verilere ulaşır.</p>
 
-  <h2>Tek port, dört yüzey</h2>
-  <p>
-    Tek bir süreç bunların hepsini tek portta sunar, varsayılan olarak 4317.
-    Sidecar yok, yanında çalıştırılacak bir collector yok, arayüz için ayrı bir
-    statik dosya sunucusu yok.
-  </p>
+  <h2>Yollar ve anahtarlar</h2>
+  <p>Tek bir süreç bunların hepsini tek portta, varsayılan olarak 4317'de sunar.</p>
   <table>
     <thead>
       <tr><th>Yol</th><th>Ne olduğu</th><th>Anahtar</th></tr>
@@ -36,30 +31,32 @@ const link = (route: string) => urlFor(route, loc)
     <tbody>
       <tr>
         <td><code>/v1/traces</code>, <code>/v1/logs</code>, <code>/v1/metrics</code></td>
-        <td>OpenTelemetry alımı. Uygulamanızda mcpd'ye özgü tek satır kod olmadan, herhangi bir OTel SDK'sı.</td>
+        <td>OpenTelemetry alımı. Uygulamanızda mcpd'ye özgü kod olmadan herhangi bir OTel SDK'sı.</td>
         <td>Alım</td>
       </tr>
       <tr>
         <td><code>/v1/ingest</code></td>
-        <td>mcpd'nin kendi alımı. Bir yığın, altı sinyalin herhangi bir karışımını ve veri modelinin tamamını taşır; bir istek de bir yığın akışı taşır.</td>
+        <td>Yerel alım. Bir toplu istek altı sinyalin herhangi bir karışımını ve veri modelinin tamamını taşır; tek bir istek bir toplu istek akışı da taşıyabilir.</td>
         <td>Alım</td>
       </tr>
       <tr>
-        <td><code>/v1/api/…</code></td>
-        <td>Sorgu API'si. Arayüz de SDK'lar da yalnızca buradan okur.</td>
-        <td>Okuma, yazma, admin, execute veya worker; her endpoint kendisi bildirir</td>
+        <td><code>/v1/api/…</code></td> <td>Arayüzün ve SDK'ların okuduğu sorgu API'si.</td> <td>Okuma, yazma, admin, execute ya da worker; uç nokta başına bildirilir</td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>MCP sunucusu: bir ajanın kendi çalıştırmalarını okuduğu araçlar.</td>
+        <td>Okuma</td>
       </tr>
       <tr>
         <td><code>/</code></td>
-        <td>İkili dosyanın içine derlenmiş operatör arayüzü.</td>
-        <td>İşaretleme için gerekmez; verisi sorgu API'sinden geçer</td>
+        <td>İkili dosyaya derlenmiş operatör arayüzü.</td>
+        <td>İşaretleme için yok; verileri sorgu API'sinden geçer</td>
       </tr>
     </tbody>
   </table>
   <p>
-    İki yol daha, <code>/healthz</code> ve <code>/readyz</code>, kimlik
-    doğrulaması istemez; böylece bir yoklama onlara ulaşabilir. Bir endpoint'e
-    erişilip erişilmediğini araştırırken buradan başlayın:
+    <code>/healthz</code> ve <code>/readyz</code> anahtar istemez. Bir uç noktaya
+    erişilip erişilemediğini bunlarla denetleyin:
   </p>
 
   <TerminalCast
@@ -67,212 +64,212 @@ const link = (route: string) => urlFor(route, loc)
     title="orada mı"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
-      { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",…}', tone: 'ok' },
+      { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
-      { out: '# readyz depoya da dokunur, yani buradaki bir 503 daemon ayakta' },
-      { out: '# ama arkasındaki veritabanı değil demektir.' },
+      { out: '# readyz touches the store, so a 503 here means the daemon is up' },
+      { out: '# and the database behind it is not.' },
     ]}
   />
 
   <h2>SDK olmadan HTTP API</h2>
   <p>
-    Dilinizde bir HTTP istemcisi varsa mcpd ile konuşabilir. Kaydolunacak bir
-    şey, önceden açılacak bir proje ve el sıkışma yoktur. Her SDK aşağıdaki
-    isteklerin üstüne konmuş bir kolaylıktır; bu yolu seçtiğinizde gruplama,
-    yeniden deneme ve kimlik üretimi sizde kalır, onları da kendiniz yaparsınız.
+    HTTP istemcisi olan her dil mcpd ile konuşabilir. Önce proje oluşturmanız gerekmez.
+    SDK kullanmazsanız toplu göndermeyi, yeniden denemeleri ve id üretmeyi kendiniz
+    yaparsınız.
   </p>
 
-  <h3>Bir çalıştırmayı yazmak</h3>
+  <h3>Bir çalıştırma yazma</h3>
   <p>
-    <code>POST /v1/ingest</code> tek bir yığın alır. Bir yığın; span'leri,
-    log'ları, metrikleri, puanları, geri bildirimleri ve yön notlarını
-    birlikte taşıyabilir. mcpd'nin kendi kapısının OTLP'ninkinin yanında var
-    olma sebebi de budur: altı sinyal aynı trace ve span kimliklerini paylaşır,
-    dolayısıyla hepsini tek istekte göndermek, ikinci bir aramaya gerek kalmadan
-    ilişkilerini korur.
+    <code>POST /v1/ingest</code> bir toplu istek alır. İçinde span'ler, loglar,
+    metrikler, puanlar, geri bildirim ve yön notları birlikte bulunabilir. Aynı trace ve
+    span id'lerini paylaştıkları için ilişkili kalırlar.
   </p>
 
-  <p>
-    O endpoint'e üç biçim ulaşır ve hangisi olduğunu içerik türü söyler. Hiçbir
-    şey baytlardan çıkarılmaz, yani bir dizginin içine yeni satır eklemek bir
-    gövdenin anlamını asla değiştiremez.
-  </p>
+  <p>Uç nokta üç gövde biçimi alır; hangisi olduğunu content type söyler.</p>
   <div class="scroll-x">
     <table>
       <thead>
-        <tr><th>İçerik türü</th><th>Gövde</th></tr>
+        <tr><th>Content type</th><th>Gövde</th></tr>
       </thead>
       <tbody>
         <tr>
           <td><code>application/json</code></td>
-          <td>Tek bir yığın nesnesi, her SDK'nın gönderdiği budur</td>
+          <td>Tek bir toplu istek nesnesi; her SDK bunu gönderir</td>
         </tr>
         <tr>
           <td><code>application/json</code></td>
-          <td>Yığın nesnelerinden bir dizi, elinde birkaç tane olan bir gönderen için</td>
+          <td>Elinde birkaç tane olan bir gönderen için toplu istek nesnelerinden oluşan bir dizi</td>
         </tr>
         <tr>
           <td><code>application/x-ndjson</code></td>
-          <td>Satır başına bir yığın, tümü birden tutulmak yerine gövde geldikçe okunur. <code>application/jsonl</code> aynı anlama gelir</td>
+          <td>Satır başına bir toplu istek; bütünüyle bellekte tutulmaz, gövde geldikçe okunur. <code>application/jsonl</code> aynı anlama gelir</td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    Her öğe kendi başına bir yığındır: bir <code>ingest_key</code> taşıdığında
-    kendi işleminde saklanır, böylece yeniden gönderilen bir akış tek bir yığın
-    olarak değil satır satır tanınır; anahtarsız öğeler ise birlikte saklanır.
-    Bir satır okunamıyorsa ya da istek bir bütün olarak iki sınırdan birini
-    aşıyorsa isteğin tamamı reddedilir ve hiçbir şey saklanmaz. Yanıt, hepsini
-    kapsayan tek bir <code>IngestResult</code>'tır.
+    <code>ingest_key</code> taşıyan her öğe kendi işleminde saklanır; yeniden gönderilen
+    bir akış satır satır tanınır. Anahtarı olmayan öğeler birlikte saklanır. Bir satır
+    okunamıyorsa ya da istek iki sınırdan birini aşıyorsa bütün istek reddedilir ve
+    hiçbir şey saklanmaz. Yanıt, hepsini kapsayan tek bir <code>IngestResult</code>
+    olur.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <CodeSwitcher class="not-prose my-6" only={['curl']} region="trace" title="tek bir yığın" />
+  <CodeSwitcher class="not-prose my-6" only={['curl']} region="trace" title="bir toplu istek" />
 
-  <p>İsteğin doğru yapması gereken dört şey:</p>
+  <p>Bir istek için kurallar:</p>
   <ul>
     <li>
-      <strong>Kimlikler OpenTelemetry biçimindedir.</strong> Bir trace için 32,
-      bir span için 16 küçük harfli onaltılık karakter, hiçbiri tamamen sıfır
-      olamaz. Başka bir şey, çalıştırdığınız diğer bütün araçlarla ilişkilendirmeyi
-      bozar.
+      OpenTelemetry id'leri kullanın: trace için 32, span için 16 küçük harfli onaltılık
+      karakter; hepsi sıfır olamaz.
     </li>
     <li>
-      <strong><code>ingest_key</code> yeniden denemeyi güvenli kılar.</strong>
-      Bir yığın için sabit kalan bir idempotency anahtarıdır; böylece tekrar
-      gönderim tanınır ve iki kez yazılmak yerine yinelenen olarak sayılır.
+      <code>ingest_key</code> alanına, toplu istek için değişmeyen bir idempotency
+      anahtarı koyun. Yeniden gönderim o zaman yineleme sayılır ve iki kez yazılmaz.
     </li>
     <li>
-      <strong>Anahtar bir başlıkta gider.</strong>
-      <code>Authorization: Bearer …</code> ya da <code>X-Mcpd-Key</code>. Alım
-      bir alım anahtarı ister, o da yalnızca daemon'da tanımlı anahtar varsa.
+      Alım anahtarınızı <code>Authorization: Bearer …</code> ya da
+      <code>X-Mcpd-Key</code> olarak gönderin. Yalnızca daemon'da anahtarlar
+      yapılandırılmışsa gerekir.
     </li>
     <li>
-      <strong>Yığınların sınırları vardır.</strong> Varsayılan olarak 32 MiB
-      gövde ve 10.000 sinyal; ikisi de <code>--max-body-bytes</code> ve
-      <code>--max-batch-signals</code> ile ayarlanır. Sinyal sınırı isteğin
-      tamamını sayar, yani aynı sinyalleri satırlara bölmek bu sınırı aşmanızı
-      sağlamaz. Büyük bir şey için <code>content-encoding: gzip</code> gönderin.
+      Bir isteği, <code>--max-body-bytes</code> ve <code>--max-batch-signals</code>
+      varsayılanları olan 32 MiB gövde ve 10.000 sinyal içinde tutun. Sinyal sınırı
+      bütün satırlarıyla isteğin tamamını sayar. Büyük her şey için
+      <code>content-encoding: gzip</code> gönderin.
     </li>
   </ul>
   <p>
-    Yanıt her sinyal için ne olduğunu bildirir:
-    <code>{'{"accepted":2,"rejected":0,"duplicate":0}'}</code>, reddedilen her
-    şeyin sırasını ve sebebini veren bir <code>errors</code> dizisiyle birlikte.
-    OTLP endpoint'leri bunun yerine OTLP'nin kendi biçiminde, reddedilen sayısını
-    taşıyan bir <code>partialSuccess</code> nesnesiyle yanıt verir, çünkü bir
-    OpenTelemetry gönderenin okuduğu budur.
+    Yanıt sinyallere ne olduğunu sayar:
+    <code>{'{"accepted":2,"rejected":0,"duplicate":0}'}</code>; reddedilenler için
+    sırayı ve nedeni veren bir <code>errors</code> dizisi de bulunur. OTLP uç noktaları,
+    reddedilen sayısını taşıyan OTLP'nin kendi <code>partialSuccess</code> nesnesiyle
+    yanıt verir.
   </p>
 
-  <h3>Geri okumak</h3>
+  <h3>Geri okuma</h3>
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="query" title="okuma" />
 
   <p>
-    Filtreler birleşir, sayfalama imleçle yapılır ve <code>project</code>
-    yazılmadığında daemon'ın varsayılan projesi kullanılır. Saklanan payload'lar
-    üzerinde tam metin araması <code>q</code> parametresiyle yapılır; "modelin şunu
-    söylediği çalıştırmayı bul" isteğini bir grep değil de bir sorgu hâline getiren
-    odur.
+    Süzgeçler birleşir, sayfalama imleçle yapılır ve <code>project</code> varsayılan
+    olarak daemon'ın varsayılan projesidir. <code>q</code> parametresi saklanan
+    payload'ların metninde arar.
   </p>
   <p>
-    mcpd'nin kendi ürettiği bir hata, makinenin okuyabileceği sabit bir
-    <code>error</code> kodu, sorunu çözecek kişi için yazılmış bir
-    <code>message</code> ve tek bir parametre hatalıysa bir <code>field</code>
-    taşıyan JSON olarak döner. Koda göre dallanın, mesajı gösterin.
+    mcpd'nin bir hatası; değişmeyen bir <code>error</code> kodu, onu düzeltecek kişi
+    için bir <code>message</code> ve sorun tek bir parametredeyse bir <code>field</code>
+    içeren JSON'dur. Koda göre dallanın, iletiyi gösterin.
   </p>
   <p>
-    Bir hata türü bu biçimde değildir ve öyle olduğunu varsayan bir istemci
-    yanıtı ayrıştıramaz. Endpoint'in beklediği türe çözülemeyen bir istek
-    gövdesi, mcpd kodu çalışmadan önce web çerçevesi tarafından reddedilir;
-    yanıt <code>422</code>, <code>content-type: text/plain</code> ve
-    <code>missing field `scorer_id`</code> gibi bir mesajdır. Hiç JSON olmayan
-    gövde sözdizimi ise yine düz metin olarak <code>400</code> alır. İki durumda
-    da dallanılacak bir <code>error</code> kodu yoktur. Bu, türü belirtilmiş bir
-    gövde alan her endpoint için geçerlidir: <code>POST /v1/api/scores</code>,
-    <code>/v1/api/feedback</code>, <code>/v1/api/score</code>,
-    <code>/v1/api/datasets</code>, onun <code>items</code> ve
-    <code>capture</code> yolları ve <code>/v1/api/experiments</code>. Alım
-    kapıları gövdeyi kendileri okur, bu yüzden <code>/v1/ingest</code> ve OTLP
-    yolları JSON biçiminde yanıt verir. Bir 4xx üzerindeki JSON olmayan gövdeyi
-    kendi kodunuzdan gelen bozuk bir istek sayın ve metin olarak okuyun.
+    Bazı hatalar ise düz metindir. Tipli gövdesi olan bir uç nokta gövdeyi çözemezse
+    yanıt, <code>content-type: text/plain</code> ve <code>missing field
+    `scorer_id`</code> gibi bir iletiyle <code>422</code> olur. Hiç JSON olmayan bir
+    gövde, yine metin olarak <code>400</code> verir. Bu; <code>POST
+    /v1/api/scores</code>, <code>/v1/api/feedback</code>, <code>/v1/api/score</code>,
+    <code>/v1/api/datasets</code>, onun <code>items</code> ve <code>capture</code>
+    yolları ve <code>/v1/api/experiments</code> için geçerlidir. <code>/v1/ingest</code>
+    ve OTLP yolları her zaman JSON döner. JSON olmayan bir 4xx'i kendi kodunuzdan gelen
+    bozuk bir istek sayın.
+  </p>
+
+  <h3 id="the-api-from-a-shell">Kabuktan API</h3>
+  <p>
+    <code>mcpd api</code>, herhangi bir uç noktayı id'siyle çağırır. Argümanlar tek bir
+    JSON nesnesidir ve her biri uç nokta nerede alıyorsa oraya, yola, sorguya ya da
+    gövdeye gider. Daemon ve anahtar <code>MCPD_ENDPOINT</code> ve
+    <code>MCPD_API_KEY</code> değişkenlerinden gelir.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="son bir saatin başarısız çalıştırmaları"
+    command={`mcpd api list_traces '{"status": "error", "from": "-1h", "limit": 5}'`}
+    primaryLabel="Birini çağırın"
+    secondary={[
+      { label: 'Listeleyin', command: 'mcpd api --list' },
+      { label: 'Birini açıklatın', command: 'mcpd api --list list_traces' },
+      { label: 'Dosyadan', command: 'mcpd api create_prompt - < prompt.json' },
+    ]}
+  />
+
+  <p>
+    Yanıt JSON olarak yazdırılır. Ret, daemon'ın gerekçesiyle yazdırılır ve komut 1 ile
+    çıkar; bir betik orada durur.
   </p>
 
   <h2>SDK'lar</h2>
   <p>
-    Altı dil: <a href={link('/docs/sdks/typescript')} class="link">TypeScript</a>,
-    <a href={link('/docs/sdks/python')} class="link">Python</a>,
-    <a href={link('/docs/sdks/rust')} class="link">Rust</a>,
-    <a href={link('/docs/sdks/go')} class="link">Go</a>,
-    <a href={link('/docs/sdks/kotlin')} class="link">Kotlin</a> ve
-    <a href={link('/docs/sdks/elixir')} class="link">Elixir</a>. Her biri
-    olabildiği yerde kendi diline uygun, önemli olan yerde ise aynıdır.
-    TypeScript hızlı başlangıcını okumuş biri Kotlin'inkini önceden kestirebilir.
+    Altı tane vardır: <a href={url('/docs/sdks/typescript')}
+    class="link">TypeScript</a>, <a href={url('/docs/sdks/python')}
+    class="link">Python</a>, <a href={url('/docs/sdks/rust')} class="link">Rust</a>, <a
+    href={url('/docs/sdks/go')} class="link">Go</a>, <a href={url('/docs/sdks/kotlin')}
+    class="link">Kotlin</a> ve <a href={url('/docs/sdks/elixir')}
+    class="link">Elixir</a>. Her biri kendi dilinin alışkanlıklarını izler ve altısı da
+    aynı biçimde davranır.
   </p>
-  <p>Ham HTTP'ye göre kazandıklarınız:</p>
+  <p>Bir SDK şunları ekler:</p>
   <ul>
-    <li>Gruplama ve arka planda bir worker, yani bir span kaydetmek kuyruğa ekleyip geri döner.</li>
-    <li>429 ve yeniden denemeye değer 5xx kodlarında beklemeli yeniden deneme, bozuk kalacak bir 4xx'te ise hiç denememe.</li>
-    <li>Kimlik üretimi, bağlam taşıma ve gelirken ayrıştırılıp giderken yayılan W3C <code>traceparent</code>, böylece bir trace servis sınırını aşar.</li>
-    <li>Daemon'ınkiyle aynı belirtimden üretilen türler, yani bir alan SDK'da başka, depoda başka bir anlama gelemez.</li>
+    <li>
+      Arka plandaki bir worker'da toplu gönderme; bir span kaydetmek onu kuyruğa ekler
+      ve hemen döner.
+    </li>
+    <li>
+      429'da ve yeniden denemeye değer 5xx kodlarında beklemeli yeniden deneme; bozuk
+      kalacak bir 4xx'te asla.
+    </li>
+    <li>
+      Id üretimi, bağlam yayılımı ve girişte okunan, çıkışta gönderilen W3C
+      <code>traceparent</code>; böylece bir trace servis sınırını aşar.
+    </li>
+    <li>Daemon'ınkilerle aynı tanımdan üretilen tipler.</li>
   </ul>
   <p>
-    Her dilde geçerli üç söz vardır ve bir SDK'yı yoğun bir kod yoluna koymayı
-    güvenli kılan da onlardır. Ölçümleme asla hata fırlatmaz: erişilemeyen bir
-    daemon en fazla aralıkta bir kez loglanır ve yutulur. Asla engellemez: ağ işi worker'da
-    olur, yani ajanınızın gecikmesi mcpd'nin ayakta olmasına bağlı değildir.
-    Kuyruğu da sınırlıdır: dolduğunda en eski span'ler düşürülür ve bir sayaç
-    artar, çünkü sınırsız bir tampon bir ağ kesintisini bellek yetmezliğiyle
-    sonlanan bir sürece çevirir.
+    Ölçümleme hiçbir zaman istisna fırlatmaz: erişilemeyen bir daemon, aralık başına en
+    çok bir kez loga yazılır. Hiçbir zaman bekletmez, çünkü ağ işini worker yapar.
+    Kuyruğu sınırlıdır: dolduğunda en eski span'ler atılır ve bir sayaç artar.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="bağlanma" />
 
   <p>
-    Argümansız kurulan bir istemci yerel bir daemon'a karşı çalışır. Her şey kod
-    içinden ya da ortam değişkeniyle ayarlanabilir, kod önceliklidir; değişken adları
-    her dilde aynıdır, böylece iki servis arasında kopyalanan bir değer, ikisi
-    farklı dillerde yazılmış olsa da çalışmayı sürdürür:
-    <code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code>,
+    Argümansız oluşturulan bir istemci yerel bir daemon ile konuşur. Her şeyi kodda ya
+    da ortam değişkeniyle ayarlayabilirsiniz; kod önceliklidir. Değişken adları her
+    dilde aynıdır: <code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code>,
     <code>MCPD_PROJECT</code>, <code>MCPD_ENVIRONMENT</code>,
     <code>MCPD_SERVICE_NAME</code>, <code>MCPD_SERVICE_VERSION</code>,
     <code>MCPD_SAMPLE</code> ve <code>MCPD_ENABLED</code>.
-    <code>MCPD_ENABLED=false</code> her çağrıyı, hâlâ geçerli nesneler döndüren
-    bir boş işleme çevirir; böylece bir test takımı hiçbir koda dokunmadan
-    mcpd'yi kapatabilir.
+    <code>MCPD_ENABLED=false</code> ile her çağrı hiçbir şey yapmaz ama yine geçerli
+    nesneler döner; bir test takımı mcpd'yi kod değiştirmeden kapatabilir.
   </p>
 
-  <h3>Bir model çağrısını kaydetmek</h3>
+  <h3>Bir model çağrısını kaydetme</h3>
   <p>
-    Bir sağlayıcının yanıtını span'e verin, gerisini SDK okur: TypeScript ve
-    Kotlin'de <code>recordResponse</code>, Python ve Rust'ta
-    <code>record_response</code>, Go'da <code>RecordResponse</code>, Elixir'de
-    <code>Mcpd.ModelCall.options/2</code>. Bir OpenAI chat-completions ya da
-    responses-API yanıtını veya bir Anthropic messages yanıtını alır; modeli,
-    sağlayıcıyı, önbellek ve akıl yürütme sayaçlarıyla token kullanımını,
-    yanıt kimliğini, bitiş nedenlerini ve hizmet katmanını kaydeder. Metni
-    hiçbir zaman kaydetmez; onu tutup tutmamak size kalır.
-    <code>usage_from_openai</code> ve <code>usage_from_anthropic</code>
+    Sağlayıcının yanıtını span'e verin, gerisini SDK okur: TypeScript ve Kotlin'de
+    <code>recordResponse</code>, Python ve Rust'ta <code>record_response</code>, Go'da
+    <code>RecordResponse</code>, Elixir'de <code>Mcpd.ModelCall.options/2</code>. OpenAI
+    chat completions ya da responses API yanıtını veya bir Anthropic messages yanıtını
+    alır; modeli, sağlayıcıyı, önbellek ve akıl yürütme sayaçlarıyla token kullanımını,
+    yanıt id'sini, bitiş nedenlerini ve hizmet katmanını kaydeder. Metni hiçbir zaman
+    kaydetmez. <code>usage_from_openai</code> ve <code>usage_from_anthropic</code>
     yalnızca token eşlemesini yapar.
   </p>
   <p>
     <code>mark_first_token</code>, akışla gelen ilk token'a kadar geçen süreyi
-    bir kez <code>mcpd.time_to_first_token_ms</code> olarak kaydeder, böylece
-    bir akış döngüsünün içinde durabilir. <code>set_guardrail</code>, bir
-    guardrail'in devreye girip girmediğini ve nedenini kaydeder.
+    <code>mcpd.time_to_first_token_ms</code> olarak bir kez kaydeder; bu yüzden bir akış
+    döngüsünün içinde durabilir. <code>set_guardrail</code>, bir guardrail'in devreye
+    girip girmediğini ve nedenini kaydeder.
   </p>
   <p>
-    Akışlı bir çağrı tek bir sarmalayıcıdır: TypeScript ve Kotlin'de
-    <code>recordStream</code>, Python ve Rust'ta <code>record_stream</code>,
+    Akışlı bir çağrıyı kaydetmek için sağlayıcının akışını sarın: TypeScript ve
+    Kotlin'de <code>recordStream</code>, Python ve Rust'ta <code>record_stream</code>,
     Go'da <code>RecordStream</code>, Elixir'de
-    <code>Mcpd.ModelCall.record_stream</code>. Sağlayıcının akışı yerine
-    sarmalayıcıyı okursunuz ve her parça değişmeden geçer. Akış bittiğinde,
-    başarısız olduğunda ya da erken bırakıldığında span,
-    <code>record_response</code> aynı çağrı akışsız yapılsaydı neyi
-    kaydedecek idiyse onu, ilk token'a kadar geçen süreyi ve çıktı olarak
-    metni alır.
+    <code>Mcpd.ModelCall.record_stream</code>. Akış yerine sarmalayıcıyı okuyun; her
+    parça değişmeden gelir. Akış bittiğinde, hata verdiğinde ya da erken bırakıldığında
+    span, <code>record_response</code> ne kaydederse onu, ilk token'a kadar geçen süreyi
+    ve çıktı olarak metni alır.
   </p>
 
   <CodeSwitcher
@@ -282,15 +279,14 @@ const link = (route: string) => urlFor(route, loc)
     title="akışlı bir çağrı"
   />
 
-  <h3>Enstrümantasyonunuzu test etmek</h3>
+  <h3>Ölçümlemenizi test etme</h3>
   <p>
     Her SDK bir test istemcisiyle gelir: TypeScript, Python, Kotlin ve Rust'ta
     <code>TestClient</code>, Go'da <code>mcpdtest</code>, Elixir'de
-    <code>Mcpd.Testing</code>. Belleğe kaydeden gerçek bir istemcidir; yani
-    kodunuzun ürettiği span'ler, loglar, puanlar ve geri bildirimler, bir
-    daemon'a giderken olduğu gibi örneklemeden, payload yakalamadan ve
-    maskelemeden geçer. Birim testiniz onları ada ya da türe göre, ya da her
-    çalıştırmanın ağacı olarak, daemon ve port olmadan geri okur.
+    <code>Mcpd.Testing</code>. Belleğe kaydeden gerçek bir istemcidir; aynı örneklemeyi,
+    payload yakalamayı ve maskelemeyi uygular. Birim testiniz span'leri, logları,
+    puanları ve geri bildirimi ada ya da türe göre veya her çalıştırmanın ağacı olarak,
+    daemon ve port olmadan geri okur.
   </p>
 
   <CodeSwitcher
@@ -300,148 +296,162 @@ const link = (route: string) => urlFor(route, loc)
     title="bir birim testi"
   />
   <p>
-    <code>redact</code> istemci seçeneği, herhangi bir şey kuyruğa alınmadan
-    önce her span'in girdisine, çıktısına, özniteliklerine ve meta verisine ve
-    her log satırının alanlarına uygulanan bir fonksiyondur; böylece
-    maskelediğiniz bir değer süreçten hiç çıkmaz. Hata fırlatan bir maskeleyici
-    özgün değeri göndermek yerine alanı düşürür ve istemcinin istatistikleri
-    bunu sayar.
+    İstemcinin <code>redact</code> seçeneği, hiçbir şey kuyruğa girmeden önce her
+    span'in girdisine, çıktısına, özniteliklerine ve metadata'sına, her log satırının
+    alanlarına uygulanan bir işlevdir; maskelediğiniz bir değer süreçten hiç çıkmaz.
+    İstisna fırlatan bir işlev, özgün değeri göndermek yerine alanı düşürür ve
+    istemcinin istatistikleri bunu sayar.
   </p>
 
-  <h3>Birbirlerinin yerine geçerler ve bu sınanır</h3>
+  <h3>SDK'lar arasında uyum</h3>
   <p>
-    Birim testleri her SDK'nın kendi yazarlarının kastettiğini yaptığını
-    kanıtlar. Altısının birbiriyle uyuştuğuna dair hiçbir şey kanıtlamaz. Bu
-    yüzden uygunluk takımı, tek bir canlı daemon'a karşı her dilden bir tane
-    olmak üzere aynı kanonik çalıştırmayı yazar, buna aynı çalıştırmayı yalnızca
-    <code>curl</code> ile gönderen yedinci bir kanal ekler ve geri gelenin yapıca
-    birebir aynı olduğunu doğrular:
+    Bir uyum testi aynı çalıştırmayı her dille, bir kez de yalnızca <code>curl</code>
+    ile, tek bir canlı daemon'a yazar. Geri gelenin yapısal olarak aynı olduğunu
+    doğrular; başka bir dildeki yeni bir servis size aynı trace'leri verir:
   </p>
 
   <Conformance class="not-prose my-8" />
 
+  <h3>Diğer diller</h3>
   <p>
-    Yeni bir servis için dil seçiyorsanız, "trace'ler elimizdekilerle aynı
-    görünecek mi" sorusunun yanıtı budur.
+    Bir OpenTelemetry SDK'sını <code>/v1/traces</code> adresine yöneltin. mcpd hem
+    OpenTelemetry'nin <code>gen_ai.*</code> hem OpenInference'ın <code>llm.*</code>
+    adlarını okur; elinizdeki ölçümlemenin değişmesi gerekmez. Bkz. <a
+    href={url('/docs/opentelemetry')} class="link">OpenTelemetry</a>.
   </p>
 
-  <h3>Diliniz bu altısından biri değilse</h3>
+  <h2>MCP sunucusu</h2>
   <p>
-    Bir OpenTelemetry SDK'sını <code>/v1/traces</code> adresine yöneltin, yeni
-    kod yazmanız gerekmez. mcpd bir OTLP alıcısıdır ve hem OpenTelemetry'nin
-    <code>gen_ai.*</code> uzlaşımını hem de OpenInference'ın <code>llm.*</code>
-    uzlaşımını eşler, yani halihazırdaki ölçümlemeniz doğru yere düşer.
-    <a href={link('/docs/opentelemetry')} class="link">OpenTelemetry</a> sayfasına
-    bakın.
+    Model Context Protocol ile bir kodlama ya da destek ajanı trace'leri okuyup onlarla
+    ilgili bir soruyu yanıtlayabilir; örneğin "Son çalıştırma neden başarısız oldu" ya
+    da "bu oturum kaça mal oldu".
   </p>
 
-  <h2>Bir yapay zekâ ajanından, MCP üzerinden</h2>
-  <p>
-    Üçüncü yol bir servis için değil bir ajan içindir: trace'leri kodunuzun
-    okuması yerine, bir kodlama ya da destek ajanı onları sizin adınıza okur ve
-    onlara dair bir soruyu yanıtlar. "Son çalıştırma neden başarısız oldu", "bu
-    hafta bir puanlayıcının düşük not verdiği çalıştırmaları göster", "bu oturum ne
-    kadara mal oldu". mcpd bunu Model Context Protocol üzerinden sunar.
-  </p>
-
-  <h3>Üç araç</h3>
-  <p>
-    Otuz değil, üç. Bunlar tek bir incelemenin üç hamlesidir: hangi çalıştırma,
-    içinde ne oldu ve bu tek bir çalıştırma mı yoksa hepsi mi.
-  </p>
-
+  <h3>Araçlar</h3>
   <table>
     <thead>
-      <tr><th>Araç</th><th>Yanıtladığı soru</th></tr>
+      <tr><th>Araç</th><th>Neyi yanıtlar</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>find_runs</code></td>
         <td>
-          Hangi çalıştırma. Her biri bir satır: kimlik, yaş, durum, süre, maliyet,
-          adım. Duruma, modele, kullanıcıya, oturuma veya serbest metne göre
-          filtreleyin; en yavaşları almak için süreye göre sıralayın. Varsayılan
-          olarak son 24 saat.
+          Hangi çalıştırma. Her biri tek satır: id, yaş, durum, süre, maliyet, adımlar.
+          Duruma, modele, kullanıcıya, oturuma ya da serbest metne göre süzer.
+          Varsayılan son 24 saattir.
         </td>
       </tr>
       <tr>
         <td><code>get_run</code></td>
         <td>
-          Ne olduğu. Şelale görünümü, başarısız olan adım ve sebebi, prompt'lar ve
-          tamamlamalar, log'lar, puanlar. Payload'lar sınırlanır, böylece tek bir
-          çalıştırma bir bağlam penceresini dolduramaz.
+          İçinde ne oldu: şelale, başarısız olan adım ve nedeni, istemler ve yanıtlar,
+          loglar, puanlar. Payload'lar sınırlıdır; tek bir çalıştırma bağlam penceresini
+          dolduramaz.
         </td>
       </tr>
       <tr>
         <td><code>run_stats</code></td>
         <td>
-          Tek bir çalıştırma ya da hepsi. Bir pencere boyunca maliyet, hata oranı,
-          gecikme ve token; modele, ada, duruma, ortama veya kullanıcıya göre
-          gruplanır. Yüzde 40 hata oranı, okuduğunuz çalıştırmanın sorun olmadığı
-          anlamına gelir.
+          Tek çalıştırma mı hepsi mi: modele, ada, duruma ya da kullanıcıya göre
+          gruplanmış olarak bir penceredeki maliyet, başarısızlık oranı, gecikme ve
+          token'lar.
+        </td>
+      </tr>
+      <tr>
+        <td><code>find_spans</code></td>
+        <td>Bütün çalıştırmalardaki tek tek adımlar; örneğin bir aracın başarısız olan her çağrısı.</td>
+      </tr>
+      <tr>
+        <td><code>find_scores</code></td>
+        <td>Judge'ın gerekçesi ve puanladıkları çalıştırmayla birlikte değerlendirme puanları.</td>
+      </tr>
+      <tr>
+        <td><code>experiments</code></td>
+        <td>Deneyler, birinin sonuçları ya da ikisinin karşılaştırması.</td>
+      </tr>
+      <tr>
+        <td><code>workflow_runs</code></td>
+        <td>Kalıcı iş akışı çalıştırmaları ve birinin her adım denemesi.</td>
+      </tr>
+      <tr>
+        <td><code>step_cause</code></td>
+        <td>Bir iş akışı adımına, başarısız olduğu girdiyi hangi önceki adımın verdiği.</td>
+      </tr>
+      <tr>
+        <td><code>prompts</code></td>
+        <td>Saklanan istemler, etiketleri ve bir sürümün metni.</td>
+      </tr>
+      <tr>
+        <td><code>search_docs</code></td>
+        <td>
+          Yanıt veren daemon'ın sürümüyle bu belgeler. İnternet erişimi gerektirmez.
         </td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    Sonuçlar JSON yerine metin olarak döner; bu, kimin bağlamının harcandığına
-    dair bilinçli bir seçimdir. Kırk span nesnesinin çoğu noktalama işaretidir;
-    aynı çalıştırma şelale olarak çizildiğinde birkaç yüz token tutar ve ajan
-    biçimini görebilir.
+    Her araç yalnızca okur. Sonuçlar metindir; aynı çalıştırmanın JSON'undan çok daha az
+    token kullanır.
+  </p>
+  <p>
+    Bir araç, istemciye verdiğiniz anahtarla HTTP API üzerinden okur; o anahtarın
+    eriştiği projelere erişir ve neyi okuduğu denetim günlüğüne yazılır.
   </p>
 
-  <h3>Nasıl kurulduğu</h3>
+  <h3>HTTP ile bağlanma</h3>
   <p>
-    MCP sunucusu ikinci bir servis değil, aynı ikili dosyanın bir alt komutudur.
-    <code>mcpd mcp</code> olarak çalışır, standart giriş ve çıkış üzerinden
-    JSON-RPC konuşur ve kendine ait veri tutmaz. Açılacak bir port, ayakta
-    tutulacak bir süreç ve dağıtılacak bir şey yoktur: ajan host'u, bir konuşma
-    gerektirdiğinde onu bir alt süreç olarak başlatır, sonra da durdurur.
-  </p>
-  <p>
-    Tuttuğu tek şey bir daemon bağlantısıdır. Her araç çağrısı, yukarıda anlatılan
-    aynı sorgu API'sine bir istek olur; aynı okuma anahtarı ve aynı proje
-    kapsamıyla, yani bir ajan kendisine verilen anahtarın ulaşamadığı bir projeye
-    ulaşamaz. Bir ajana bu sunucuyu vermenin etki alanı, ona o anahtarı
-    vermenin etki alanıyla tam olarak aynıdır; bir sunucu yapılandırmadan önce
-    denetleyeceğiniz özellik de budur.
-  </p>
-  <p>
-    Araç kümesi bilerek küçüktür. Geniş bir yüzey modeli kötü seçim yapmaya iter
-    ve bir ajanın davranışına dair soruların çoğu çalıştırmaları listelemeye,
-    birini açmaya ve bir pencere üzerinde sayısal bir soru sormaya indirgenir. Bir
-    istemci güncel kümeyi, burada yazılıp geride kalabilecek bir listeden değil,
-    protokolün kendi <code>tools/list</code> çağrısından öğrenir.
+    Daemon araçları <code>POST /mcp</code> üzerinde, streamable HTTP aktarımıyla sunar.
+    İstemcinize URL'yi ve bearer token olarak bir okuma anahtarı verin. Kurulacak bir
+    şey yoktur.
   </p>
 
-  <h3>Bir istemciyi yapılandırmak</h3>
+  <Command
+    class="not-prose my-6"
+    label="Claude Code"
+    command={'claude mcp add --transport http mcpd https://mcpd.internal/mcp --header "Authorization: Bearer $READ"'}
+  />
+
   <p>
-    Bir MCP host'u sunucuyu bir komut, birkaç argüman ve bir ortamla başlatır.
-    Tam dosya ve tam anahtar mcpd'nin değil host'un işidir, o yüzden onun
-    belgelerine bakın; sizden istediği üç değer her yerde aynıdır.
+    JSON dosyası okuyan bir istemci aynı iki değeri alır:
   </p>
+
+  <pre is:raw><code>{
+  "mcpServers": {
+    "mcpd": {
+      "type": "http",
+      "url": "https://mcpd.internal/mcp",
+      "headers": { "Authorization": "Bearer YOUR_READ_KEY" }
+    }
+  }
+}</code></pre>
+
+  <h3>stdio ile bağlanma</h3>
+  <p>
+    Program başlatan bir istemci için <code>mcpd mcp</code> aynı araçları standart girdi
+    ve çıktı üzerinden sunar. Veri tutmaz: adını verdiğiniz daemon'a sorar.
+  </p>
+
   <table>
     <thead>
-      <tr><th>Host'un istediği</th><th>Değer</th></tr>
+      <tr><th>Barındıran uygulamanın ihtiyacı</th><th>Değer</th></tr>
     </thead>
     <tbody>
-      <tr><td>Komut</td><td>Host'un çalıştırabileceği bir yolda duran <code>mcpd</code> ikili dosyası.</td></tr>
+      <tr><td>Komut</td><td>Barındıran uygulamanın çalıştırabileceği bir yolda <code>mcpd</code> ikili dosyası.</td></tr>
       <tr>
         <td>Argümanlar</td>
         <td>
-          <code>mcp</code> alt komutu. Ortam yerine argüman geçmeyi yeğleyen bir
-          host için <code>--endpoint</code>, yani sorgulanacak daemon, bir de
-          <code>--api-key</code>, yani onun için bir okuma anahtarı alır.
+          <code>mcp</code> alt komutu. Argümanları ortamdan daha kolay veren bir
+          uygulama için, sorgulanacak daemon'ı <code>--endpoint</code> ile, onun bir
+          okuma anahtarını <code>--api-key</code> ile alır.
         </td>
       </tr>
       <tr>
         <td>Ortam</td>
         <td>
-          Aynı iki değer, <code>MCPD_ENDPOINT</code> ve
-          <code>MCPD_API_KEY</code> olarak. Endpoint varsayılan olarak
-          <code>http://127.0.0.1:4317</code>'dir ve daemon'da tanımlı anahtar
-          yoksa anahtar yazılmayabilir.
+          Aynı iki değer, <code>MCPD_ENDPOINT</code> ve <code>MCPD_API_KEY</code>
+          olarak. Uç noktanın varsayılanı <code>http://127.0.0.1:4317</code> olur;
+          daemon'da anahtar ayarlı değilse anahtar verilmeyebilir.
         </td>
       </tr>
     </tbody>
@@ -449,70 +459,158 @@ const link = (route: string) => urlFor(route, loc)
 
   <Command
     class="not-prose my-6"
-    label="host'un çalıştırdığı"
+    label="barındıran uygulamanın çalıştırdığı"
     command="MCPD_ENDPOINT=https://mcpd.internal MCPD_API_KEY=$READ mcpd mcp"
     primaryLabel="Ortam olarak"
     secondary={[
       { label: 'Seçenek olarak', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
-      { label: 'Docker ile', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
+      { label: 'Docker\'dan', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
     ]}
   />
 
-  <p>O anahtarı verirken akılda tutulacak üç şey.</p>
+  <p>Bu anahtarı oluştururken:</p>
   <ul>
+    <li>Ajana <code>ingest</code> anahtarı değil <code>read</code> anahtarı verin.</li>
     <li>
-      Ajana bir <code>ingest</code> anahtarı değil, bir <code>read</code>
-      anahtarı verin. Kapsamlar, span yazmaya yarayan bir kimlik bilgisinin aynı
-      zamanda saklanmış her prompt'a erişim anlamına gelmemesi için vardır.
+      Onu bir projeyle sınırlayın. En üst düzeyde yapılandırılan bir anahtar daemon'daki
+      her projeye erişir.
     </li>
     <li>
-      Anahtarı bir projeyle sınırlayın. Üst düzeyde yapılandırılmış bir anahtar
-      daemon'daki her projeye ulaşır.
-    </li>
-    <li>
-      Siz bir <code>admin</code> listesi tanımlayana kadar bir okuma anahtarının
-      trace silebildiğini bilin; admin kapsamı tanımsızken okuma listesine geri
-      düşer. Kendisine hiç admin listesi verilmemiş bir daemon'da okuma anahtarı
-      tutan bir ajan bir çalıştırmayı silebilir.
+      Daemon'da bir <code>admin</code> listesi yapılandırın. Yoksa admin kapsamı okuma
+      listesine düşer ve okuma anahtarı olan bir ajan trace silebilir.
     </li>
   </ul>
-  <p>Üçü de <a href={link('/docs/security')} class="link">Güvenlik</a> sayfasında.</p>
+  <p>Kapsamları <a href={url('/docs/security')} class="link">Güvenlik</a> anlatır.</p>
 
-  <h2>Hangisini kullanmalı</h2>
+  <h2 id="import">Langfuse ya da LangSmith'ten içe aktarma</h2>
+  <p>
+    <code>mcpd import</code>, Langfuse ya da LangSmith'teki trace'lerinizi, puanlarınızı
+    ve geri bildiriminizi çalışan bir daemon'a kopyalar. Onların herkese açık API'sini
+    okur ve <code>/v1/ingest</code> üzerinden yazar; içe aktarılan bir çalıştırma
+    diğerleri gibi maskelenir, örneklenir ve sayılır. Her şeyi okuyup hiçbir şey
+    saklamayan <code>--dry-run</code> ile başlayın.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="bir Langfuse projesinin son 30 günü"
+    command="mcpd import langfuse --since 30d --dry-run"
+    primaryLabel="Deneyin"
+    secondary={[
+      { label: 'İçe aktarın', command: 'mcpd import langfuse --since 30d' },
+      { label: 'Durduktan sonra sürdürün', command: 'mcpd import langfuse --resume' },
+      { label: 'LangSmith\'ten', command: 'mcpd import langsmith --tracing-project support --since 30d' },
+    ]}
+  />
+
+  <p>Kabuk geçmişinizde kalmamaları için anahtarları ortamdan verin:</p>
+  <div class="scroll-x">
+    <table>
+      <thead>
+        <tr>
+          <th>Değişken</th>
+          <th>Ne olduğu</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>LANGFUSE_PUBLIC_KEY</code>, <code>LANGFUSE_SECRET_KEY</code></td>
+          <td>Okunacak Langfuse projesinin anahtarları</td>
+        </tr>
+        <tr>
+          <td><code>LANGFUSE_BASE_URL</code></td>
+          <td><code>https://cloud.langfuse.com</code> değilse kendi Langfuse kurulumunuz</td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_API_KEY</code></td>
+          <td>Çalışma alanını okuyabilen bir LangSmith anahtarı</td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_ENDPOINT</code></td>
+          <td><code>https://api.smith.langchain.com</code> değilse kendi LangSmith kurulumunuz</td>
+        </tr>
+        <tr>
+          <td><code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code>, <code>MCPD_PROJECT</code></td>
+          <td>Daemon, onun <code>ingest</code> kapsamlı bir anahtarı ve içe aktarılacak proje</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    Saklama süresi bir çalıştırmanın başladığı andan sayılır. Projenin sakladığından
+    eski bir çalıştırma, içe aktarmadan sonraki bir saat içinde silinir; önce pencereyi
+    genişletin ya da <code>--since</code> ile yalnızca o kadarını içe aktarın.
+    Barındırılan planlar 30, 90 ya da 365 gün saklar.
+  </p>
+  <p>
+    İçe aktarma, iki taraftaki hız sınırlarını bekler. Her sayfadan sonra nerede
+    kaldığını <code>mcpd-import-langfuse.json</code> dosyasına ya da
+    <code>--state</code> ile verdiğiniz dosyaya yazar; <code>--resume</code> oradan
+    sürdürür. Dosyada anahtar bulunmaz ve sonunda kaldırılır. İçe aktarmanın tamamını
+    yeniden de çalıştırabilirsiniz: span, puan ve geri bildirim id'leri kaynaktan gelir,
+    ikinci kopya ilkinin yerine geçer.
+  </p>
+  <p>
+    Bir trace, id'si UUID ya da 32 onaltılık karakterse onu korur; iki yerde de
+    arayabilirsiniz. Özgün id'ler ve mcpd'de sütunu olmayan alanlar span'in
+    metadata'sında <code>imported_from</code> altındadır. Kaynağın kaydettiği fiyat
+    korunur, fiyatı olmayan bir çağrı mcpd'nin kendi listesinden fiyatlanır. Kategori
+    gibi sözel bir karar geri bildirim olur, çünkü puan bir sayıdır.
+  </p>
+  <p>
+    İçe aktarılan kayıtlar planınızda diğerleri gibi sayılır. <a
+    href={url('/docs/privacy')} class="link">Saklama süresi</a> özgün tarihleri
+    kullanır; bir geçiş, pencerenizden eski olan her şeyi siler. İstemler, veri kümeleri
+    ve deney puanları içe aktarılmaz. Bir kaynağı daemon'ın tek bir projesine aktarın:
+    bir span id tek bir projeye aittir, başka bir projeye ikinci aktarma span'leri oraya
+    taşır.
+  </p>
+
+  <h2>Bir yol seçme</h2>
   <table>
     <thead>
-      <tr><th>Yol</th><th>Ne zaman</th></tr>
+      <tr><th>Yol</th><th>Ne zaman kullanılır</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>HTTP</td>
-        <td>Dilinizin SDK'sı yoksa, bir kabuktan ya da bir işten gönderiyorsanız ya da hiç bağımlılık istemiyorsanız.</td>
+        <td>Dilinizin SDK'sı yoksa, bir kabuktan ya da işten gönderiyorsanız veya hiç bağımlılık istemiyorsanız.</td>
       </tr>
       <tr>
-        <td>Bir SDK</td>
-        <td>Bir uygulamayı ölçümlüyorsanız, yani gruplama, yeniden deneme ve hiç hata fırlatmamak bağımlılıktan daha değerliyse.</td>
+        <td>Bir SDK</td> <td>Bir uygulamayı ölçümlüyor ve toplu gönderme, yeniden deneme ve hiç istisna fırlatmayan çağrılar istiyorsanız.</td>
       </tr>
       <tr>
-        <td>OpenTelemetry</td>
-        <td>Zaten OTel yayıyorsanız ve kütüphane eklemektense bir URL değiştirmeyi yeğliyorsanız.</td>
+        <td>OpenTelemetry</td> <td>Zaten OTel üretiyor ve kitaplık eklemek yerine bir URL değiştirmeyi yeğliyorsanız.</td>
       </tr>
       <tr>
-        <td>MCP</td>
-        <td>Saklanmış çalıştırmalar hakkında soruları, zamanlı çalışan bir kod değil bir insan bir ajana soruyorsa.</td>
+        <td>MCP</td> <td>Bir kişi, saklanan çalıştırmalar hakkında bir ajana soru soruyorsa.</td>
       </tr>
     </tbody>
   </table>
   <p>
-    Bunlar karışır. TypeScript SDK'sıyla yayan bir filo, <code>curl</code> ile
-    puan gönderen gecelik bir iş ve hepsini MCP üzerinden geri okuyan bir ajan
-    üç dağıtım değil, tek bir dağıtımdır.
+    Bunları tek bir kurulumda birleştirebilirsiniz: TypeScript SDK'sını kullanan
+    servisler, <code>curl</code> ile puan gönderen bir gece işi ve MCP üzerinden okuyan
+    bir ajan.
   </p>
 
-  <h2>Sonraki</h2>
+  <h2>Sonraki adımlar</h2>
   <ul>
-    <li>Neyin saklandığı ve kimin okuyabildiği: <a href={link('/docs/security')} class="link">Güvenlik</a>.</li>
-    <li>Var olan bir OTel kurulumunu mcpd'ye yöneltmek: <a href={link('/docs/opentelemetry')} class="link">OpenTelemetry</a>.</li>
-    <li>Belirtimden üretilen her endpoint: <a href={link('/docs/reference/api')} class="link">HTTP API</a>.</li>
-    <li>Bilmeye değer sorgular: <a href={link('/docs/searching')} class="link">Çalıştırma bulma</a>.</li>
+    <li>
+      Neyin saklandığı ve kimin okuyabildiği: <a href={url('/docs/security')}
+      class="link">Güvenlik</a>.
+    </li>
+    <li>
+      Var olan bir OTel düzenini mcpd'ye yöneltmek: <a href={url('/docs/opentelemetry')}
+      class="link">OpenTelemetry</a>.
+    </li>
+    <li>
+      Tanımdan üretilen bütün uç noktalar: <a href={url('/docs/reference/api')}
+      class="link">HTTP API</a>.
+    </li>
+    <li>
+      Bilinmesi gereken sorgular: <a href={url('/docs/searching')}
+      class="link">Çalıştırma bulma</a>.
+    </li>
   </ul>
 </Doc>

@@ -71,7 +71,7 @@ const href = (route: string) => urlFor(route, code)
     title="ele está lá"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
-      { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",…}', tone: 'ok' },
+      { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
       { out: '# readyz touches the store, so a 503 here means the daemon is up' },
@@ -498,7 +498,7 @@ const href = (route: string) => urlFor(route, code)
   </ul>
   <p><a href={href('/docs/security')} class="link">Segurança</a> explica os escopos.</p>
 
-  <h2 id="bringing-the-history-you-have">Importar do Langfuse ou do LangSmith</h2>
+  <h2 id="import">Importar do Langfuse ou do LangSmith</h2>
   <p>
     <code>mcpd import</code> copia para um daemon em execução os traces, notas e feedback
     que você tem no Langfuse ou no LangSmith. Ele lê a API pública deles e grava por

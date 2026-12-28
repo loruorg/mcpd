@@ -22,11 +22,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::query::{get, parse, parse_time, Params, Peer};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
-use axum::http::{header, HeaderMap};
-use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
+use axum::http::HeaderMap;
 use axum::Json;
-use futures::StreamExt;
 use mcpd_core as wire;
 use mcpd_runs::{
     Attempt, Definition, DefinitionDocument, Lease, Rerun, Resume, RunFilter, RunStore, StartRun,
@@ -44,8 +41,6 @@ const MAX_CLAIM: u32 = 100;
 /// The longest `wait_ms` a claim may ask for, in milliseconds. What the daemon
 /// actually waits is also capped by [`claim_wait_cap`].
 const MAX_WAIT_MS: u32 = 60_000;
-/// The most event rows one page carries.
-const MAX_EVENT_PAGE: usize = 1000;
 /// The furthest back a cause walk goes, which is also its default. The
 /// spec's own default is 32 and this caps a caller who asks for more, so one
 /// request cannot walk a whole definition's worth of edges under one read.
@@ -313,7 +308,7 @@ fn to_timer(t: Timer) -> ApiResult<wire::RunTimer> {
     })
 }
 
-fn to_event(e: mcpd_runs::RunEvent) -> ApiResult<wire::RunEvent> {
+pub(crate) fn to_event(e: mcpd_runs::RunEvent) -> ApiResult<wire::RunEvent> {
     Ok(wire::RunEvent {
         run_id: e.run_id,
         seq: u64::try_from(e.seq).unwrap_or(0),
@@ -797,114 +792,6 @@ pub async fn rerun_run(
     Ok(Json(to_run(run)?))
 }
 
-/// Query parameters for the event log.
-#[derive(Debug, Default, Deserialize)]
-pub struct EventQuery {
-    /// Read rows after this sequence number. `-1` is the first row.
-    pub after: Option<i64>,
-    /// Page size, 1 to 1000.
-    pub limit: Option<u32>,
-}
-
-/// `GET /v1/api/runs/{run_id}/events`: the journal as a page, or as a stream.
-///
-/// With `Accept: text/event-stream` the same route stays open: it sends every
-/// row after `after`, then waits for the store to signal a change and sends
-/// what arrived, until the run ends. `after` is the reattach point, so a
-/// client that drops reconnects at the last `id` it saw and misses nothing
-/// that was committed.
-pub async fn list_run_events(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    peer: Peer,
-    Path(run_id): Path<String>,
-    Query(q): Query<EventQuery>,
-) -> ApiResult<Response> {
-    let store = runs(&state)?;
-    // Audited once per request, a stream included: an event carries a step's
-    // error message and an event's correlation key.
-    audited_run(
-        &state,
-        &headers,
-        peer.0,
-        authorize(&state, &headers, Scope::Read),
-        || Ok(()),
-        "list_run_events",
-        store.as_ref(),
-        &run_id,
-    )
-    .await?;
-    let after = q.after.unwrap_or(-1);
-    let limit = usize::try_from(q.limit.unwrap_or(500)).unwrap_or(500).clamp(1, MAX_EVENT_PAGE);
-
-    let wants_stream = headers
-        .get(header::ACCEPT)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.contains("text/event-stream"));
-    if !wants_stream {
-        let page = store.events(&run_id, after, limit).await.map_err(map_err)?;
-        return Ok(Json(wire::RunEventPage {
-            events: page.events.into_iter().map(to_event).collect::<ApiResult<Vec<_>>>()?,
-            has_more: page.has_more,
-        })
-        .into_response());
-    }
-
-    let notify = store.notify();
-    let shutdown = state.shutdown.clone();
-    let stream = futures::stream::unfold((after, false), move |(after, done): (i64, bool)| {
-        let store = Arc::clone(&store);
-        let notify = Arc::clone(&notify);
-        let shutdown = shutdown.clone();
-        let run_id = run_id.clone();
-        async move {
-            if done {
-                return None;
-            }
-            loop {
-                // Registered before the read, so a commit between the read
-                // and the wait wakes this waiter rather than being missed.
-                let notified = notify.notified();
-                tokio::pin!(notified);
-                notified.as_mut().enable();
-                let page = match store.events(&run_id, after, MAX_EVENT_PAGE).await {
-                    Ok(page) => page,
-                    Err(_) => return None,
-                };
-                if let Some(last) = page.events.last() {
-                    let next = last.seq;
-                    let ended =
-                        page.events.iter().any(|e| e.kind == mcpd_runs::RunEventKind::RunEnded);
-                    let frames: Vec<Result<Event, std::convert::Infallible>> = page
-                        .events
-                        .into_iter()
-                        .filter_map(|e| to_event(e).ok())
-                        .map(|row| {
-                            let id = row.seq.to_string();
-                            let name = row.kind.as_str().to_owned();
-                            let data = serde_json::to_string(&row).unwrap_or_default();
-                            Ok(Event::default().id(id).event(name).data(data))
-                        })
-                        .collect();
-                    return Some((frames, (next, ended)));
-                }
-                // Nothing new. A run that has ended will write nothing more,
-                // so the stream closes rather than holding the connection.
-                match store.get_run(&run_id).await {
-                    Ok(run) if !run.status.is_terminal() => {}
-                    _ => return None,
-                }
-                tokio::select! {
-                    () = shutdown.cancelled() => return None,
-                    _ = tokio::time::timeout(Duration::from_secs(5), notified) => {}
-                }
-            }
-        }
-    })
-    .flat_map(futures::stream::iter);
-    Ok(Sse::new(stream).keep_alive(KeepAlive::default()).into_response())
-}
-
 /// Query parameters for the cause walk.
 #[derive(Debug, Default, Deserialize)]
 pub struct CauseQuery {
@@ -1118,7 +1005,11 @@ pub(crate) fn claim_wait_cap(request_timeout_seconds: u64) -> u64 {
 /// The lease's run, checked against the key's reach before anything is
 /// written. A worker key scoped to one project cannot touch another project's
 /// leases by guessing ids.
-async fn reachable_lease(grant: &Grant, store: &dyn RunStore, lease_id: &str) -> ApiResult<()> {
+pub(crate) async fn reachable_lease(
+    grant: &Grant,
+    store: &dyn RunStore,
+    lease_id: &str,
+) -> ApiResult<()> {
     let run = store.lease_run(lease_id).await.map_err(map_err)?;
     reach(grant, &run.project)
 }
@@ -1310,6 +1201,9 @@ pub fn spawn(state: Arc<AppState>) {
                         tracing::error!(error = %e, "the run store's deadline tick failed");
                     }
                     if reconcile {
+                        if let Err(e) = store.output().trim(now - mcpd_runs::output::KEEP).await {
+                            tracing::error!(error = %e, "old live output could not be deleted");
+                        }
                         match store.reconcile(now).await {
                             Ok(report) if report.runs_repaired > 0 => tracing::warn!(
                                 runs = report.runs_repaired,

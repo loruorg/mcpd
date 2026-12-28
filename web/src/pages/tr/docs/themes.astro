@@ -1,0 +1,291 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+
+/*
+ * Two reads of the same entity, an hour apart. The point of the transcript is
+ * the pair of lines a reader would otherwise have to derive: `notes_needed`
+ * counting down, and the entity's overall readiness sitting at the least
+ * advanced of its aspects rather than at the best one. Every field name and
+ * every value is one the specification publishes, and the arithmetic holds
+ * against the floor of 50 the same document states.
+ */
+const progress = [
+  { cmd: 'E="project=support&entity_kind=agent&entity_name=support_agent"' },
+  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { out: '"readiness": "collecting",' },
+  { out: '"aspects": [' },
+  { out: '  { "aspect": "goal",      "readiness": "collecting", "note_count":  31, "notes_needed": 19 },' },
+  { out: '  { "aspect": "behaviour", "readiness": "collecting", "note_count":   8, "notes_needed": 42 },' },
+  { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 812, "notes_needed":  0 }]' },
+  { cmd: '# bir saat sonra, aynı istek' },
+  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { out: '"readiness": "processing",', tone: 'ok' },
+  { out: '"aspects": [' },
+  { out: '  { "aspect": "goal",      "readiness": "processing", "note_count":   63, "notes_needed": 0 },' },
+  { out: '  { "aspect": "behaviour", "readiness": "processing", "note_count":   57, "notes_needed": 0 },' },
+  { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 1204, "notes_needed": 0 }]' },
+]
+---
+
+<Doc
+  title="Temalar ve anlık görüntüler"
+  description="mcpd yön notlarını model kullanmadan ortak sözcüklerine göre gruplar: gereken not sayısı, hazır olma durumları, anlık görüntüler ve temaları zaman içinde okumak."
+  lede="Tema, sözcükleri ortak olan bir yön notu grubudur. mcpd temaları model ya da embedding kullanmadan oluşturur."
+  og="docs"
+>
+  <h2>Temalar nasıl oluşturulur</h2>
+  <p>
+    Kümeleme yön başına ve varlık başına bir kez, daemon'ın kendi zamanlayıcısıyla
+    çalışır. Varlık, span'lerin zaten taşıdığı tür ve addır; örneğin bir ajan ve adı.
+    Bir geçiş, o varlığın tek bir yöndeki notlarını en yeniden başlayarak okur, gruplar
+    ve sonucu anlık görüntü olarak yazar.
+  </p>
+  <p>
+    Bir not saklanırken daemon metni normalleştirir, küçük harfe çevirir, bir ve iki
+    sözcüklük dizilerini alır, bunları sabit bir tohumla hash'ler ve en küçük 64 değeri
+    tutar. Bu özet not başına 512 bayttır ve sıradan bir ikili sütunda durur; veritabanı
+    eklentisi gerekmez.
+  </p>
+  <p>
+    İki not, bu 64 değerden kaçının ortak olduğu sayılarak karşılaştırılır. Notlar öncü
+    notların çevresinde toplanır, eşitlikler sabit bir kuralla bozulur ve her grubun
+    etiketi, diğerlerine en çok benzeyen nottur.
+  </p>
+
+  <h2>Bir tema ne söyler</h2>
+  <p>Daemon anlamı değil sözcükleri karşılaştırır. Bir temayı okurken bunu aklınızda tutun:</p>
+  <ul>
+    <li>
+      Aynı sorun iki kez görünebilir. "The order never arrived" ve "the parcel was not
+      delivered" iki ayrı temadır.
+    </li>
+    <li>
+      Etiket bir özet değil, gerçek bir çalıştırma hakkındaki gerçek bir notun metnidir.
+      <code>label_trace_id</code> o çalıştırmayı belirtir; onu açabilirsiniz. Etiket
+      anlık görüntüler arasında değişebilir.
+    </li>
+    <li>
+      Bir tema, notlarının çalıştırmalar hakkında doğru olup olmadığını söylemez.
+      Denetlemek için çalıştırmayı açın. Bkz. <a href={url('/docs/aspects')}
+      class="link">Yön notları</a>.
+    </li>
+  </ul>
+
+  <h2>Sınırlar</h2>
+  <p>
+    Bir varlıkta tek bir yön için 50 notun altında geçiş çalışmaz ve anlık görüntü
+    yazılmaz, çünkü birkaç cümle her zaman hiçbir anlam taşımayan gruplara ayrılabilir.
+  </p>
+  <p><code>GET /v1/api/aspects</code> bu sınırları katalogla birlikte döner:</p>
+
+  <table>
+    <thead>
+      <tr><th>Sınır</th><th>Varsayılan</th><th>Neyi değiştirir</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>min_notes_to_cluster</code></td>
+        <td>50</td>
+        <td>Bunun altında yön <code>collecting</code> görünür ve okunacak bir anlık görüntü yoktur.</td>
+      </tr>
+      <tr>
+        <td><code>max_notes_per_pass</code></td>
+        <td>20,000</td>
+        <td>Daha fazlasını tutan bir pencere en yenilerinden kümelenir ve anlık görüntü <code>capped</code> olarak işaretlenir.</td>
+      </tr>
+      <tr>
+        <td><code>page_size</code></td>
+        <td>500</td>
+        <td>Bir geçişin aynı anda ne kadar tuttuğu. Kapsamı değil belleği sınırlar.</td>
+      </tr>
+      <tr>
+        <td><code>max_aspects</code></td>
+        <td>32</td>
+        <td>Hazır gelen dördü dahil, bir projenin kaç yönü olabileceği. Sabit bir değerdir.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    Bir yüzdeyi aktarmadan önce <code>capped</code> değerini okuyun. Bir anlık
+    görüntüdeki her pay, geçişin okuduğu notların sayısı olan <code>note_count</code>
+    üzerinden hesaplanır. <code>capped</code> bir anlık görüntüde bu, penceredeki
+    notlardan azdır.
+  </p>
+
+  <h2>Hazır olma</h2>
+  <p>Tema ekranı boşsa nedenini <code>GET /v1/api/aspects/progress</code> söyler.</p>
+
+  <table>
+    <thead>
+      <tr><th>Durum</th><th>Ne geçerli</th><th>Ne yapmalı</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>collecting</code></td>
+        <td>Notlar alt sınırdan az. Hiçbir geçiş çalışmadı ve henüz çalışmayacak.</td>
+        <td>Bekleyin ya da daha çok not yazın. Kaç tane gerektiğini <code>notes_needed</code> söyler.</td>
+      </tr>
+      <tr>
+        <td><code>processing</code></td>
+        <td>Yeterli not var ve henüz hiçbir anlık görüntü bu yönü kapsamıyor.</td>
+        <td>Hiçbir şey. Sonraki geçiş bir tane yazar.</td>
+      </tr>
+      <tr>
+        <td><code>ready</code></td> <td>Bir anlık görüntü bu yönü kapsıyor. Bütün tema uç noktaları yanıt verir.</td> <td>Okuyun. Ekran boşsa başka bir yön ya da varlık seçmişsinizdir.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    Hazır olma varlık başına ve yön başınadır. Bir varlığın kendi durumu, açık
+    yönlerinden en geride olanınkidir.
+  </p>
+
+  <TerminalCast class="not-prose my-8" title="bir varlığın dolmasını izlemek" lines={progress} />
+
+  <p>
+    Notu olmayan bir varlığın hiç satırı yoktur. Hakkındaki ilk not kaydedildiğinde
+    <code>GET /v1/api/aspects/entities</code> içinde, <code>enabled_aspects</code>
+    yanında <code>ready_aspects</code> ile, örneğin 4 üzerinden 2 olarak bir satır
+    belirir.
+  </p>
+  <p>
+    Temaları desteklemeyen bir depolama arka ucu her uç noktaya, gövdesinde
+    <code>theme_analysis</code> adını veren bir 501 döner. <code>GET
+    /v1/api/capabilities</code> aynı sözcüğü yayımlar; bağlanırken bir kez okuyun.
+  </p>
+
+  <h2>Anlık görüntüler</h2>
+  <p>
+    Anlık görüntü, bir not penceresini kapsayan, tek bir varlık üzerindeki tek bir
+    kümeleme geçişinin sonucudur. Her tema tek bir anlık görüntüye aittir ve tema
+    sorguları birini belirtir.
+  </p>
+  <p>
+    Okuduğu pencereyi (<code>window_from</code> ve <code>window_to</code>), geçerli
+    duruma geldiği anı (<code>cutoff_at</code>), varlığın serisindeki yerini
+    (<code>ordinal</code>), kaç not okuduğunu, bu notların kaç trace hakkında olduğunu
+    ve <code>capped</code> değerini taşır.
+  </p>
+  <p>
+    İki anlık görüntünün sayılarını toplamayın. Pencereleri çakışır; notu üç pencerede
+    olan bir trace her birinde bir kez sayılır.
+  </p>
+  <p>
+    Okumalar son geçişin yazdığını döner; bir sayfayı yenilemek sonraki geçişe kadar
+    aynı sayıları gösterir.
+  </p>
+
+  <h2>Zaman içinde temalar</h2>
+  <p>
+    <code>GET /v1/api/themes/snapshots</code> bir varlığın geçişlerini en eskiden
+    başlayarak döner. <code>inventory</code>, serinin tamamını gezmek için ardışık anlık
+    görüntüleri döner. <code>landmarks</code>, en eski ve en yeninin her zaman
+    bulunduğu, gerisi zamana göre örneklenen sınırlı bir seçki döner. Her
+    <code>landmarks</code> satırı neden seçildiğini söyler: aralığın başı, sonu ya da
+    bir zaman örneği. <code>total</code>, seçkinin kaç anlık görüntüden alındığını
+    söyler.
+  </p>
+  <p>
+    <code>GET /v1/api/themes/{'{theme_id}'}/history</code> tek bir temanın serisini
+    döner. Sözcükleri korunduğu sürece tema id'sini korur; geçmiş, art arda gelen iki
+    anlık görüntü arasında ne olduğunu kaydeder: <code>birth</code>,
+    <code>continue</code>, <code>split</code>, <code>merge</code>,
+    <code>resurrection</code> ve <code>death</code>.
+  </p>
+  <p>
+    Seriyi saklama süresi sınırlar. En eski nokta, hâlâ saklanan en eski anlık
+    görüntüdür; tema bundan daha eski olabilir.
+  </p>
+
+  <h2>Yönler arasında temalar</h2>
+  <p>
+    <code>GET /v1/api/themes/flow</code>, tek bir anlık görüntüyü iki ile dört yön
+    üzerinden birlikte okur; yön başına bir aşama ve komşu aşamalar arasında bağlantılar
+    verir. Bir bağlantının sayısı, iki ucuna da atanan trace'lerin sayısıdır.
+  </p>
+  <p>
+    Bir goal teması ile bir outcome teması arasındaki bağlantı, ikisinin aynı
+    çalıştırmalar hakkında yazıldığını gösterir. Birinin ötekine yol açtığını göstermez.
+  </p>
+  <p>
+    Bağlantılar yalnızca komşu aşamaları birleştirir; bu yüzden istekteki yönlerin
+    sırası önemlidir. İkiden az yön içeren bir istek reddedilir.
+  </p>
+  <p>
+    Her aşamada temaları ve en çok iki düğüm daha bulunur; hepsi birlikte aşamadaki her
+    trace'i kapsar.
+  </p>
+  <ul>
+    <li>
+      Gürültü, hiçbir temaya girmeyen notlardır: seyrek istekler, başka hiçbir şeyle
+      eşleşmeyen sözcükler ve henüz yinelenmemiş örüntüler. Büyük bir gürültü payı,
+      çeşitli bir trafik ya da çok az not demektir. Cümlelerini, tema id'si olarak
+      <code>noise</code> vererek örnekler uç noktasından okuyun.
+    </li>
+    <li>
+      Taşma, <code>theme_limit_per_stage</code> sınırını aşan ve tek bir düğümde
+      toplanan her şeydir. Tema id'si yoktur ve açılamaz.
+    </li>
+  </ul>
+  <p>
+    <code>GET /v1/api/themes/{'{theme_id}'}/examples</code>, bir temadaki notları en
+    benzerlerinden başlayarak, her birini hakkında yazıldığı çalıştırmayla döner.
+  </p>
+
+  <h2>Kopyalar ve arka uçlar</h2>
+  <p>
+    Tek bir veritabanının önündeki iki daemon aynı temaları yazar, çünkü karşılaştırma
+    yalnızca tam sayı kullanır ve her eşitlik sabit bir kuralla bozulur.
+  </p>
+  <p>
+    Kümeleme SQL'de değil daemon'da çalışır; SQLite, Postgres ve ClickHouse aynı
+    temaları verir.
+  </p>
+
+  <h2>Açma</h2>
+  <p>
+    Yapılandırma dosyasında <code>aspects.enabled</code> değerini ayarlayın. Yoksa
+    hiçbir geçiş çalışmaz ve outcome notu yazılmaz. Sürecinizin gönderdiği notlar yine
+    saklanır ve geri okunabilir.
+  </p>
+  <p>
+    Çözümleme başka bir yapılandırma istemez. <code>outcome</code> notlarını daemon
+    kendisi yazar; o yön elinizdeki çalıştırmalardan dolar.
+  </p>
+
+  <h2>Arayüzde</h2>
+  <p>
+    <code>/app</code> adresindeki <strong>Themes</strong> ekranı bu uç noktaları her
+    seferinde tek bir varlık için okur. Notu olan varlıkları, her yönün hazır olma
+    durumunu, kaç not daha gerektiğini ve en yeni anlık görüntünün temalarını,
+    paylarıyla ve bu payın önceki anlık görüntüler boyunca nasıl değiştiğiyle listeler.
+    Altlarında, aşamaları seçtiğiniz sırada olan yönler arası akış vardır. Bir tema,
+    geçmişini ve arkasındaki notları gösteren bir panel açar; her not, hakkında
+    yazıldığı çalıştırmayı açar. Çalıştırma paneli o çalıştırma hakkında yazılan notları
+    listeler. <code>mcpd demo</code> notlar ve dört anlık görüntü ekler; ekranda ilk
+    başlatmada gösterilecek bir şey olur.
+  </p>
+
+  <h2>Sonraki adımlar</h2>
+  <ul>
+    <li>Not yazmak: <a href={url('/docs/aspects')} class="link">Yön notları</a>.</li>
+    <li>
+      Notların ne kadar saklandığı: <a href={url('/docs/privacy')}
+      class="link">Maskeleme ve saklama</a>.
+    </li>
+    <li>
+      Tema uç noktalarının bütün parametreleri: <a href={url('/docs/reference/api')}
+      class="link">HTTP API</a>.
+    </li>
+  </ul>
+</Doc>

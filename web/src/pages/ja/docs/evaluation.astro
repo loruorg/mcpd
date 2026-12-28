@@ -1,164 +1,144 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="スコアとフィードバック"
-  description="mcpd が機械評価と人の判断をどう記録するか、両者を別々に保存する理由、そしてスコアラーが低く付けた実行を見つけるクエリ。"
-  lede="スコアは機械が考えたことです。フィードバックは人が考えたことです。mcpd は両者を別のシグナルとして保ち、一方を他方に平均で溶かし込むことはありません。"
+  description="実行に機械のスコアと人のフィードバックを記録し、チームで実行をレビューし、スコアラーが低く評価した実行を見つけます。"
+  lede="スコアは機械による実行の評価で、フィードバックは人による評価です。mcpd は両者を別々に保存し、混ぜて平均することはありません。"
   og="docs"
 >
-  <h2>1 つの数値ではなく、2 つのシグナル</h2>
+  <h2>スコアとフィードバック</h2>
+  <p><strong>スコア</strong>は機械による評価です。判定モデル、正規表現、単体テストなど、実行について数値を出せるものなら何でもかまいません。<strong>フィードバック</strong>は人の判断の記録です。製品での低評価ボタン、レビュアーの評点、訂正した回答などです。</p>
   <p>
-    <strong>スコア</strong>は機械による評価です。ジャッジモデル、正規表現、
-    ユニットテストなど、実行について数値を出せるものすべてが含まれます。
-    <strong>フィードバック</strong>のレコードは人の判断です。あなたの製品で押された
-    低評価、レビュアーの採点、訂正された回答などです。
-  </p>
-  <p>
-    どちらも <code>trace_id</code> または <code>span_id</code> に紐づき、
-    どちらもそれ自体が 1 つのシグナルとして届き、どちらも専用のテーブルに保存されます。
-    両者が合成されることはありません。関連性に 0.9 を付けたジャッジと、
-    低評価を押した利用者は、どちらも正しいことを述べています。そして両者の食い違いこそ、
-    その実行について最も役に立つ情報です。平均を取れば、まさにその食い違いが消え、
-    誰も手を打てない数値だけが残ります。
+    どちらも <code>trace_id</code> か <code>span_id</code> に付き、それぞれの表に保存します。判定モデルが関連性に 0.9 を付け、顧客が低評価を押した場合は、両方が見えます。
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>スコアは自分の尺度を宣言します</h2>
+  <h2>スコアのフィールド</h2>
   <p>
-    <code>min</code> と <code>max</code> はスコアの一部です。これがなければ値は解釈できません。
-    0.86 は 0 から 1 の尺度なら良い結果、0 から 5 の尺度なら悪い結果、
-    低いほど良い距離ならまた別の意味になります。半年後、同じプロジェクトにスコアラーが
-    2 つあれば、どちらの尺度なのか誰にも分かりません。仕様は既定値を 0 と 1 としていますが、
-    既定値が事故で受け入れられることのないよう、どの SDK も呼び出し側での指定を必須にしています。
+    スコアには必ず <code>min</code> と <code>max</code> を付けてください。尺度がなければ、0.86 が良いのかどうか誰にもわかりません。0 から 1 かもしれず、0 から 5 かもしれず、低いほどよい距離かもしれません。仕様での既定は 0 と 1 ですが、どの SDK も呼び出し時の指定を必須にしています。
   </p>
 
   <table>
     <thead>
-      <tr><th>フィールド</th><th>何のためのものか</th></tr>
+      <tr><th>フィールド</th><th>用途</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>scorer_id</code></td>
-        <td>これを出したスコアラー。たとえば <code>answer_relevance</code>。必須です。</td>
+        <td>スコアを出したスコアラー。<code>answer_relevance</code> など。必須です。</td>
       </tr>
       <tr>
         <td><code>scorer_version</code></td>
-        <td>スコアを比べられる相手は、同じバージョンから出たスコアだけです。ジャッジのプロンプトを変えたなら、それは古いものの続きではなく新しいスコアラーです。</td>
+        <td>スコアを比べられるのは同じバージョンの間だけです。判定モデルのプロンプトを変えたら、バージョンも変えてください。</td>
       </tr>
       <tr>
         <td><code>value</code></td>
-        <td>数値そのもの。</td>
+        <td>数値。</td>
       </tr>
       <tr>
         <td><code>min</code>、<code>max</code></td>
-        <td>その数値が乗る、宣言された尺度。</td>
+        <td>数値の尺度。</td>
       </tr>
       <tr>
         <td><code>label</code></td>
-        <td>スコアラーが数値と併せてカテゴリ的な結果も出す場合の、その結果。</td>
+        <td>数値と一緒に分類の結果も出すスコアラーの、分類の値。</td>
       </tr>
       <tr>
         <td><code>reason</code></td>
-        <td>理由。ジャッジモデルならその説明であり、スコアを魔法ではなく議論できるものにしている部分です。</td>
+        <td>理由。判定モデルなら、その説明です。</td>
       </tr>
       <tr>
         <td><code>source</code></td>
-        <td>live、offline、experiment、manual のいずれか。</td>
+        <td>live、offline、experiment、manual のどれか。</td>
       </tr>
       <tr>
         <td><code>score_trace_id</code></td>
-        <td>スコアリングの実行そのもののトレース。疑わしいスコアも、他の実行と同じように開いて読めます。</td>
+        <td>採点を行った実行のトレース。疑わしいスコアを開いて、どう付けられたかを読めます。</td>
       </tr>
       <tr>
         <td><code>cost</code></td>
-        <td>そのスコアを出すのにかかった費用。</td>
+        <td>スコアを出すのにかかったコスト。</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>スコアを 1 つ記録する</h2>
+  <h2>スコアを記録する</h2>
   <p>
-    SDK のヘルパーはスパンと同じやり方でスコアをキューに入れます。そのため呼び出しは
-    ブロックせず、例外も投げません。<code>traceId</code> を渡さなければ、
-    アクティブなスパンのトレースに紐づきます。
+    SDK のヘルパーは、スパンと同じようにスコアをキューに入れるので、呼び出しがブロックすることも例外を出すこともありません。<code>traceId</code> を指定しなければ、アクティブなスパンのトレースに付きます。
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="score" title="スコアとフィードバック" />
 
   <p>
-    HTTP では <code>POST /v1/api/scores</code> にあたり、本体として
-    <code>Score</code> を受け取ります。スコアは対象とする
-    <code>trace_id</code> か <code>span_id</code> を必ず指定しなければなりません。
-    何にも紐づかないスコアは、二度と見つからない場所に保存する代わりに 400 で拒否されます。
-    <code>score_id</code> を空文字列で送れば、サーバーが生成します。
+    HTTP では、<code>Score</code> を <code>POST /v1/api/scores</code> に送ります。対象の <code>trace_id</code> か <code>span_id</code> が必要で、なければ 400 で拒否します。<code>score_id</code> を空文字列にすると、サーバーが生成します。
   </p>
 
-  <h2>スコアがどこから来たか</h2>
+  <h2>スコアの出どころ</h2>
   <p>
-    <code>source</code> が <code>scorer_id</code> と別になっているのは、
-    同じスコアラーが複数の文脈で動き、その文脈どうしは比べられないからです。
-    先週のトラフィックを今日のジャッジで採点し直しても、品質が上がった証拠にはなりません。
+    <code>source</code> は、スコアラーがどの状況で動いたかを表します。比べるのは同じ <code>source</code> の間だけにしてください。先週のトラフィックを今日の判定モデルで採点し直しても、品質が上がったことにはなりません。
   </p>
 
   <table>
     <thead>
-      <tr><th>出所</th><th>意味</th></tr>
+      <tr><th>出どころ</th><th>意味</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>live</code></td><td>トレースされた実行が起きたその場で、オンラインで出されたもの。</td></tr>
-      <tr><td><code>offline</code></td><td>保存済みのトレースを後から採点して出されたもの。</td></tr>
-      <tr><td><code>experiment</code></td><td>データセットに対する実験の実行で出されたもの。</td></tr>
-      <tr><td><code>manual</code></td><td>API または画面から人が入力したもの。</td></tr>
+      <tr><td><code>live</code></td><td>実行と同時に、オンラインで付けたもの。</td></tr>
+      <tr><td><code>offline</code></td><td>保存されたトレースを後から採点したもの。</td></tr>
+      <tr><td><code>experiment</code></td><td>データセットに対する実験で付けたもの。</td></tr>
+      <tr><td><code>manual</code></td><td>人が API かインターフェースから入力したもの。</td></tr>
     </tbody>
   </table>
 
-  <p>
-    SDK 経由で書かれたスコアの既定値は <code>live</code> です。
-    残りの 3 つは自分で設定してください。
-  </p>
+  <p>SDK から書いたスコアの既定は <code>live</code> です。ほかの 3 つは自分で設定してください。</p>
 
-  <h2>スコアリングには費用がかかるので、記録します</h2>
+  <h2>採点のコスト</h2>
   <p>
-    ジャッジによる評価は、たいていもう一度モデルを呼ぶことです。本番の実行すべてを
-    大きなジャッジで採点すると、トラフィックを処理するより高くつくことがあり、
-    その請求は気づくのが遅れがちです。そのため <code>Score</code> は、
-    スパンと同じ形の <code>cost</code> を持ちます。通貨、入力と出力の内訳、
-    そしてその金額を出した価格表が入ります。HTTP API またはネイティブの取り込み
-    バッチでスコアを書くときに設定してください。
+    判定モデルによるスコアは、多くの場合もう 1 回のモデル呼び出しです。本番のすべての実行を大きなモデルで判定すると、トラフィックの処理よりも高くつくことがあります。そのため <code>Score</code> は、スパンと同じ形の <code>cost</code> を持ちます。通貨、入力と出力の内訳、金額を出した価格表が入ります。HTTP API かネイティブの取り込みバッチでスコアを書くときに設定してください。
   </p>
   <p>
-    <code>score_trace_id</code> は同じ考えのもう半分です。スコアリングの実行そのものを
-    トレースすれば、その id がスコアに載ります。何もかも低く付け始めたジャッジを開いて読み、
-    壊れていることを示せます。デーモン自身のジャッジは、出すすべてのスコアで
-    これを行います。
+    採点の実行をトレースしているなら、その ID を <code>score_trace_id</code> に入れてください。判定モデルが何にでも低い点を付け始めたとき、その実行を開いて理由を読めます。デーモンに付属する判定モデルは、すべてのスコアでこれを行います。
   </p>
 
   <h2>レビューキュー</h2>
   <p>
-    人が見るべき実行は、レビューキューに入れます。トレース id を付けて
-    <code>POST /v1/api/review-queue</code> を呼び、必要ならステップ、きっかけに
-    なったフィードバック、担当者、メモも添えます。項目は <code>pending</code>
-    から始まります。<code>PATCH /v1/api/review-queue/{'{id}'}</code> で担当者を
-    割り当てるか、レビューした人の所見とともに <code>reviewed</code> か
-    <code>dismissed</code> にします。変更のたびに項目の新しいバージョンができる
-    ので、誰がいつ何を決めたかが残ります。<code>GET /v1/api/review-queue</code>
-    は状態と担当者で絞り込み、まだ pending のものを数えます。アプリの Review
-    画面はこれを使って作業し、実行パネルから実行をキューに入れることもできます。
+    人が見るべき実行はレビューキューに入れます。<code>POST /v1/api/review-queue</code> にトレース ID を送り、必要ならステップ、きっかけになったフィードバック、担当者、メモを付けます。項目は <code>pending</code> で始まります。<code>PATCH /v1/api/review-queue/{'{id}'}</code> で担当者を決めるか、レビュアーの所見を付けて <code>reviewed</code> か <code>dismissed</code> にします。変更のたびに項目の新しいバージョンができるので、誰がいつ何を決めたかが残ります。<code>GET /v1/api/review-queue</code> はステータスと担当者で絞り込み、<code>pending</code> のままの件数も返します。アプリの Review 画面で順に処理でき、実行のパネルからキューに入れることもできます。
   </p>
 
-  <h2>人によるフィードバック</h2>
+  <h3>注釈フィールド</h3>
   <p>
-    フィードバックはあなたの製品から書き込みます。その人が実際に押したコントロールから
-    呼び出せば、反応のもとになった回答を出したまさにそのトレースに判断が届きます。
-    <code>kind</code> が <code>value</code> の形を決めます。
+    レビュアーが答える質問は、Review 画面か <code>PUT /v1/api/annotation-fields</code> でプロジェクトごとに設定します。フィールドの種類は、<code>text</code>、<code>min</code> と <code>max</code> を任意で付けられる <code>number</code>、<code>boolean</code>、<code>options</code> から選ぶ <code>choice</code> です。1 つのプロジェクトに 50 個まで設定できます。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="レビュアーに口調と評点を尋ねる"
+    command={`curl -X PUT 'localhost:4317/v1/api/annotation-fields?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"fields": [
+        {"name": "tone", "kind": "choice", "options": ["warm", "curt"], "required": true},
+        {"name": "quality", "kind": "number", "min": 1, "max": 5}]}'`}
+  />
+
+  <p>
+    答えはレビュー項目の <code>annotations</code> で、<code>{'{"tone": "curt", "quality": 2}'}</code> のように送ります。フィールドに合わない答えは 400 で拒否し、受け付ける値を示します。<code>required</code> のフィールドに答えがなければ、レビューを <code>reviewed</code> にはできません。完了したレビューの答えは、<code>annotation</code> 種別のフィードバックとして実行に保存します。答えを変えるとフィードバックも変わり、レビューを再開または却下すると、そのフィードバックは削除されます。
+  </p>
+  <p>
+    このリクエストは一覧全体を置き換えます。読んだときの <code>version</code> を送ると、先に誰かがフィールドを変えていた場合に 409 で拒否されます。フィールドを外しても、すでにある答えは残ります。
+  </p>
+
+  <h2>人のフィードバック</h2>
+  <p>
+    製品で人が押したボタンから、対象の回答のトレース ID を付けてフィードバックを送ります。<code>value</code> の形は <code>kind</code> で決まります。
   </p>
 
   <table>
@@ -166,23 +146,27 @@ const locale = localeOf(Astro.url.pathname)
       <tr><th>種別</th><th><code>value</code></th></tr>
     </thead>
     <tbody>
-      <tr><td><code>thumbs</code></td><td><code>up</code> または <code>down</code>。</td></tr>
-      <tr><td><code>rating</code></td><td>数値。尺度は書き込む側が宣言します。</td></tr>
-      <tr><td><code>correction</code></td><td>正しい回答を、テキストで。</td></tr>
-      <tr><td><code>tag</code></td><td>決められた集合から選んだラベル。</td></tr>
-      <tr><td><code>comment</code></td><td>スコアを伴わない自由記述。</td></tr>
+      <tr><td><code>thumbs</code></td><td><code>up</code> か <code>down</code>。</td></tr>
+      <tr><td><code>rating</code></td><td>数値。尺度は送信側が宣言します。</td></tr>
+      <tr><td><code>correction</code></td><td>正しい回答のテキスト。</td></tr>
+      <tr><td><code>tag</code></td><td>選択肢から選んだラベル。</td></tr>
+      <tr><td><code>comment</code></td><td>自由な文章。点数は付きません。</td></tr>
+      <tr>
+        <td><code>annotation</code></td>
+        <td>プロジェクトの注釈フィールドへの答え。<code>{'{"field": "tone", "value": "curt"}'}</code> の形です。フィールドに合わなければ拒否します。</td>
+      </tr>
     </tbody>
   </table>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="あなたの製品からの低評価"
+    title="製品からの低評価"
     samples={[
       {
         lang: 'typescript',
         label: 'TypeScript',
         shiki: 'typescript',
-        code: `// traceId なし。アクティブなスパンのトレースに紐づきます。
+        code: `// No traceId: it attaches to the active span's trace.
 mcpd.feedback({
   kind: 'thumbs',
   value: 'down',
@@ -211,50 +195,32 @@ mcpd.feedback({
   />
 
   <p>
-    秘匿化はキー名で照合され、判断に添えた <code>metadata</code> にも適用されます。
-    <code>author_id</code> は送られたまま保存されるので、メールアドレスではなく
-    仮名の id を送ってください。
-    <a href={urlFor('/docs/privacy', locale)} class="link">マスキングと保持</a>を参照してください。
+    マスキングはキー名で照合し、スコアやフィードバックに付けた <code>metadata</code> にも働きます。<code>author_id</code> は送ったとおりに保存するので、メールアドレスではなく仮名の ID を送ってください。<a href={urlFor('/docs/privacy', code)} class="link">マスキングと保持</a>を参照してください。
   </p>
 
-  <h2>実行が言ったことではなく、したことを採点する</h2>
-  <p>
-    たいていのスコアラーは実行の回答を読みます。<em>すべてのテストを実行し、
-    回帰はありませんでした</em>で終わるエージェントは、そのどれをも満たします。
-    ジャッジモデルも満たします。文は整っていて、正しいことを言っているから
-    です。その文はエージェントによる自分の仕事の説明であり、説明は証拠では
-    ありません。テストのコマンドが一度も動いていなくても、回答を読む
-    スコアラーにはそれがわかりません。
-  </p>
-  <p>
-    組み込みのスコアラーのうち 2 つは、代わりにトレースを読みます。回答は
-    まったく見ず、実行が何を記録したかを問います。
-  </p>
+  <h2>実行が実際に行ったことを確かめる</h2>
+  <p>ほとんどのスコアラーは実行の回答を読みます。「すべてのテストを実行し、回帰はありませんでした」と締めくくるエージェントは、テストのコマンドを一度も動かしていなくても合格し、判定モデルにも合格します。</p>
+  <p>組み込みのスコアラーのうち 2 つは、回答を無視して、トレースに記録された内容を読みます。</p>
 
   <table>
     <thead>
-      <tr><th>スコアラー</th><th>1 を付ける条件</th><th>設定</th></tr>
+      <tr><th>スコアラー</th><th>1 になる条件</th><th>設定</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>span_present</code></td>
-        <td>求める種別または名前のスパンを、実行が少なくとも 1 つ記録した。</td>
-        <td><code>span_kind</code>、<code>span_name</code>、またはその両方。両方を設定すると、両方が成り立つ必要があります。</td>
+        <td>指定した種別または名前のスパンが 1 つ以上記録されている。</td>
+        <td><code>span_kind</code>、<code>span_name</code>、またはその両方。両方を設定すると、両方を満たす必要があります。</td>
       </tr>
       <tr>
         <td><code>tool_succeeded</code></td>
-        <td>その名前のツールスパンが動き、その呼び出しの少なくとも 1 つが <code>ok</code> で終わった。</td>
-        <td><code>tool_name</code>。</td>
+        <td>その名前のツールのスパンが動き、少なくとも 1 回の呼び出しが <code>ok</code> で終わっている。</td>
+        <td><code>tool_name</code>.</td>
       </tr>
     </tbody>
   </table>
 
-  <p>
-    どちらも設定が必要なので、既定のセットでは動きません。何を探すか誰にも
-    言われずに合格するスコアラーは、誰も確かめていない仕事をどの実行もした
-    と報告することになり、それはまさに捕まえるべき失敗です。名前を挙げ、
-    設定を渡してください。
-  </p>
+  <p>どちらも設定が必要なので、既定のセットでは動きません。名前と設定を指定してください。</p>
 
   <pre><code class="language-json">{`{
   "trace_ids": ["4bf92f3577b34da6a3ce929d0e0e4736"],
@@ -267,25 +233,11 @@ mcpd.feedback({
 }`}</code></pre>
 
   <p>
-    <code>span_name</code> と <code>tool_name</code> は完全一致で比べ、
-    <code>case_sensitive</code> で緩めることはできません。スパン名は文章では
-    なく、あなたのコードが選んだ識別子です。緩い比較では
-    <code>run_tests_dry</code> が <code>run_tests</code> についての主張を
-    満たしてしまい、しかもそれはまさにこの確認を書いた対象の実行で起きます。
-    <code>tool_succeeded</code> は 4 つのツールスパン種別、
-    <code>tool_call</code>、<code>client_tool_call</code>、
-    <code>provider_tool_call</code>、<code>mcp_tool_call</code> のどれでも
-    受け付けます。実行がどれを記録するかはツールがどこにあるかを示すもので、
-    動いたかどうかを示すものではないからです。
+    <code>span_name</code> と <code>tool_name</code> は完全一致で比べ、<code>case_sensitive</code> を変えても緩くなりません。そのため <code>run_tests_dry</code> は <code>run_tests</code> の検査を満たしません。<code>tool_succeeded</code> は、ツールの 4 つの種別 <code>tool_call</code>、<code>client_tool_call</code>、<code>provider_tool_call</code>、<code>mcp_tool_call</code> のどれでも受け付けます。
   </p>
 
-  <h3>ゼロの付き方は 2 通りあり、それぞれ別のバグです</h3>
-  <p>
-    一度も動かなかったツールも、動いて失敗したツールも、どちらもゼロです。
-    そして直す作業は正反対です。一方はエージェントが飛ばしたステップで、
-    もう一方は壊れたステップです。<code>reason</code> がこの 2 つを分け、
-    記録されたエラーも運ぶので、実行を開かなくてもスコアから対応できます。
-  </p>
+  <h3>スコアが 0 のとき</h3>
+  <p>一度も動かなかったツールも、動いて失敗したツールも、スコアは 0 です。どちらかは <code>reason</code> に、記録されたエラーとともに出ます。</p>
 
   <table>
     <thead>
@@ -293,122 +245,82 @@ mcpd.feedback({
     </thead>
     <tbody>
       <tr>
-        <td>ツールが一度も動かなかった。</td>
+        <td>ツールは動かなかった。</td>
         <td><code>"run_tests" never ran; the run records 2 tool call(s), named: lookup_order, send_email</code></td>
       </tr>
       <tr>
-        <td>動いて失敗した。</td>
+        <td>動いたが失敗した。</td>
         <td><code>"run_tests" ran 1 time(s) and none ended ok; the last ended error: pytest exited 1: 3 failed</code></td>
       </tr>
       <tr>
-        <td>失敗し、再試行され、うまくいった。</td>
+        <td>失敗し、リトライで成功した。</td>
         <td><code>"run_tests" ran 2 time(s), 1 ended ok and 1 did not</code></td>
       </tr>
     </tbody>
   </table>
 
+  <p><code>span_present</code> は、探したものと実行に含まれるものを示すので、名前の間違いなのか計装の漏れなのかを見分けられます。</p>
+
+  <h3>これらのスコアラーの限界</h3>
   <p>
-    <code>span_present</code> も自分のゼロについて同じことをします。何を探し
-    たか、そして実行が実際に何を持っているかを挙げます。名前の誤りと計装の
-    欠落は、ただの<em>見つかりません</em>では区別できず、直し方には何の共通点
-    もないからです。
+    わかるのは、動作が記録されたことだけです。<code>ok</code> で終わった <code>run_tests</code> スパンは、ツールがエラーなしで戻ったことを示します。正しいテストを動かしたことや、結果を何かが読んだことは示しません。
+  </p>
+  <p>計装していないステップの中の作業は、行われなかった作業と同じに見えます。これらのスコアが 0 になったら、まず計装を確認してください。</p>
+  <p>どちらもスパンの種別、名前、ステータスだけを読むので、ペイロードの記録をオフにしても使えます。</p>
+
+  <h2>スコアの低い実行を探す</h2>
+  <p>
+    <code>has_score</code> でスコアラーを、<code>score_below</code> で上限を指定すると、トレースの一覧がそれを下回る実行を返します。比較は「より小さい」なので、<code>score_below=0.5</code> にちょうど 0.5 の実行は含まれません。
   </p>
 
-  <h3>これらのスコアラーが証明すること、しないこと</h3>
-  <p>
-    証明するのは、ある行動が<strong>記録された</strong>ことです。それが正しかった
-    ことは証明しません。<code>ok</code> で終わった <code>run_tests</code> スパンが
-    言うのは、ツールが例外を出さずに戻ったことです。正しいスイートを動かした
-    ことも、スイート全体を動かしたことも、誰かが結果を読んだことも言いません。
-    緑の <code>tool_succeeded</code> をコードが動く証拠とみなすのは、文を
-    信じるのと同じ誤りを、一歩先で犯すことです。
-  </p>
-  <p>
-    これらが測るのも、世界ではなくトレースです。スパンがあるのは、あなたの
-    プロセスがそれを記録したからです。計装していないステップの中で起きた仕事は
-    ここでは見えず、起きなかった仕事とまったく同じに読めます。これらの
-    スコアラーが失敗でないものを失敗と報告するのは、この場合だけです。どちらかが
-    ゼロを付けたら、エージェントが嘘をついたと結論する前に計装を確かめて
-    ください。
-  </p>
-  <p>
-    どちらも、ペイロードの取得がオフでも成り立ちます。入力、出力、
-    コンプリーションはどれも読みません。読むのはスパンの種別、名前、状態で、
-    デーモンは取得の設定にかかわらずそれらを保持しています。
-  </p>
-
-  <h2>悪い回答を見つけるクエリ</h2>
-  <p>
-    スコアはこのためにあります。<code>has_score</code> でスコアラーを指定し、
-    <code>score_below</code> で基準を決めると、トレース一覧はそのスコアラーが
-    基準より下に付けた実行を返します。比較は厳密なので、
-    <code>score_below=0.5</code> はちょうど 0.5 だった実行を除きます。
-  </p>
-
-  <CodeSwitcher class="not-prose my-6" region="query" title="スコアの低かった実行を探す" />
+  <CodeSwitcher class="not-prose my-6" region="query" title="スコアの低い実行を探す" />
 
   <p>
-    <code>score_below</code> が意味を持つのは <code>has_score</code> が隣にあるときだけです。
-    スコアラーを指定しない基準は、何に対する基準でもありません。どちらも
-    <code>GET /v1/api/traces</code> のパラメーターなので、そこにある他のすべての
-    フィルターと組み合わせられます。特定のモデルによる、本番の、直近 1 日の悪い回答は、
-    リクエスト 1 つです。
+    <code>score_below</code> は <code>has_score</code> と一緒に使ってください。どちらも <code>GET /v1/api/traces</code> のパラメーターなので、ほかの条件と組み合わせられます。あるモデルが本番で直近 1 日に出した悪い回答も、1 つのリクエストで取れます。
   </p>
 
-  <h2>読み出す</h2>
+  <h2>スコアとフィードバックの一覧</h2>
   <p>
-    <code>GET /v1/api/scores</code> は機械評価を一覧します。<code>scorer_id</code>、
-    <code>source</code>、<code>trace_id</code>、<code>experiment_id</code>、
-    <code>min_value</code>、<code>max_value</code> と時間範囲で絞り込め、
-    カーソルでページを送れます。<code>source</code> は <code>live</code>、
-    <code>offline</code>、<code>experiment</code>、<code>manual</code> を取ります。
-    これが、人の手で入力されたものを除いてジャッジ自身のスコアだけを読み出す方法です。
-    <code>GET /v1/api/feedback</code> は <code>trace_id</code> を取り、
-    その実行に対する判断を返します。実行は必ず指定してください。
-    <code>trace_id</code> がなければ、エンドポイントはそのパラメーター名を挙げて 400 で
-    拒否します。空のリストを返すと、誰も何も判断していないように読めてしまうからです。
+    <code>GET /v1/api/scores</code> はスコアの一覧を返します。<code>scorer_id</code>、<code>source</code>、<code>trace_id</code>、<code>experiment_id</code>、<code>min_value</code>、<code>max_value</code>、期間で絞り込め、カーソルでページを送ります。<code>GET /v1/api/feedback</code> も同じ方法でプロジェクトのフィードバックを返し、<code>trace_id</code>、<code>span_id</code>、<code>kind</code>、<code>author_kind</code>、期間で絞り込めます。
   </p>
+  <p>どちらも新しい順で、<code>order</code> パラメーターは受け付けません。</p>
   <p>
-    スコア一覧は <code>order</code> を取りません。新しい順に固定で、そのカーソルは
-    一方向にしか比較しません。実行一覧とスパン一覧は取るので、ここでは黙って受け取って
-    捨てるのではなく、名前を挙げて拒否します。同じことが、いくつかの SDK クライアントが
-    フィードバックのクエリに設定させてしまう <code>kind</code>、<code>from</code>、
-    <code>to</code>、<code>cursor</code> のフィルターにも当てはまります。
-    4 つとも名前を挙げて拒否されます。
-  </p>
-  <p>
-    実行とそれに紐づくものを一度に読むには、追加分を名前で指定してください。
-    <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>、
-    ログも欲しいなら <code>include=all</code> です。
+    実行と、それに付いたものをまとめて読むには、追加の内容を名前で指定します。<code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code> とするか、ログも含めるなら <code>include=all</code> とします。
   </p>
 
-  <h2>トレース一覧が持つもの</h2>
+  <h2>スコアやフィードバックを削除する</h2>
   <p>
-    保存された各トレースは、結合が要らないように 2 つのロールアップを持ちます。
-    1 つは<em>スコアラーごと</em>の平均値です。<code>answer_relevance</code> の中での平均と、
-    <code>groundedness</code> の中での平均は別のものです。もう 1 つは<em>種別ごと</em>の
-    フィードバックの件数です。thumbs が 3 件、correction が 1 件、というように。
-    平均ではなく件数なのは、thumbs-up と correction の平均が量として成り立たないからです。
+    <code>DELETE /v1/api/scores/{'{score_id}'}</code> と <code>DELETE /v1/api/feedback/{'{feedback_id}'}</code> は記録を 1 件削除し、実行は残します。実行の平均と件数は、それを除いて計算し直します。どちらも <code>write</code> スコープが必要で、監査ログには <code>delete_score</code> と <code>delete_feedback</code> として残ります。実行のパネルでは、各スコアと各フィードバックの横に削除のリンクがあります。
   </p>
+
+  <h2>推移と内訳</h2>
   <p>
-    mcpd は、設計として各スコアを別々に保ちます。ジャッジモデルと
-    正規表現と利用者の低評価を 1 つにまとめた数値は、単位を持たず、反論のしようもない数値です。
-    mcpd は部品を見せ、判断はあなたに任せます。
+    <code>POST /v1/api/analytics/query</code> は、期間内のすべてのスコアやフィードバックを集計します。次の例は、各スコアラーの直近 1 週間の動きを、数時間ごとに 1 点で、前の週と比べて求めます。
+  </p>
+  <pre><code class="language-json">{`{
+  "source": "scores",
+  "from": "-7d",
+  "measures": [{ "agg": "mean", "field": "value" }, { "agg": "count" }],
+  "group_by": ["scorer_id"],
+  "bucket": "auto",
+  "compare_previous": true
+}`}</code></pre>
+  <p>
+    <code>source</code> を <code>feedback</code> に替えると、人のフィードバックを集計できます。<code>rating</code> は値が数値のときの値なので、<code>{'{'}"agg": "mean", "field": "rating"{'}'}</code> は評点を平均し、高評価や低評価は飛ばします。<code>{'{'}"agg": "count_distinct", "field": "author_id"{'}'}</code> は人数を数えます。<code>kind</code> と <code>value</code> でグループ化すると、それぞれの答えの件数がわかります。
+  </p>
+  <p>Evaluations 画面は、選んだ期間についてこれらを描きます。スコアラーごとのグラフ、フィードバックの内容と件数、最新のフィードバックとその対象の実行です。</p>
+
+  <h2>トレースの一覧でのスコア</h2>
+  <p>
+    保存された各トレースは、スコアラーごとの平均値と、種別ごとのフィードバックの件数を持ちます。<code>answer_relevance</code> の平均と <code>groundedness</code> の平均は別々で、thumbs が 3 件、correction が 1 件のように数えます。mcpd が複数のスコアラーを 1 つの数値にまとめることはありません。
   </p>
 
   <h2>次に</h2>
   <ul>
+    <li>ほかに絞り込みに使えるもの：<a href={urlFor('/docs/searching', code)} class="link">実行を探す</a>。</li>
+    <li>コストの数値の内訳：<a href={urlFor('/docs/cost', code)} class="link">コスト集計</a>。</li>
     <li>
-      他に絞り込めるものすべて：
-      <a href={urlFor('/docs/searching', locale)} class="link">実行を探す</a>。
-    </li>
-    <li>
-      費用の数値が何でできているか：
-      <a href={urlFor('/docs/cost', locale)} class="link">コスト集計</a>。
-    </li>
-    <li>
-      保存される前に author id に何が起きるか：
-      <a href={urlFor('/docs/privacy', locale)} class="link">マスキングと保持</a>。
+      作成者の ID が保存される前にどう扱われるか：<a href={urlFor('/docs/privacy', code)} class="link">マスキングと保持</a>。
     </li>
   </ul>
 </Doc>

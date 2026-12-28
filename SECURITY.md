@@ -35,9 +35,8 @@ an ingest key read.
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x | Supported |
-
-0.1.0 is the first release, so there is no older line to support.
+| 0.2.x | Supported |
+| 0.1.x | No, upgrade to 0.2 |
 
 ## In scope
 

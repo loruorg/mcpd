@@ -25,6 +25,7 @@ use crate::model::{
     OutboxRow, Resume, Run, RunEvent, RunEventKind, RunId, RunStatus, Slot, StepErrorClass,
     StepKind, Timer, TimerKind, Wait, WaitTimeout,
 };
+use crate::output::OutputStore;
 use crate::requirements::{
     attempt_requirements, cursor_requirements, settles_on_arrival, Requirement, Requirements,
 };
@@ -50,6 +51,7 @@ use tokio::sync::Notify;
 
 mod children;
 mod listing;
+mod output;
 mod queue;
 mod rerun;
 mod schedules;
@@ -290,11 +292,19 @@ pub(crate) struct Engine<B> {
     config: RunConfig,
     notify: Arc<Notify>,
     runnable: Arc<Notify>,
+    /// Signalled when live output was written.
+    output: Arc<Notify>,
 }
 
 impl<B: Backend> Engine<B> {
     pub(crate) fn new(backend: B, config: RunConfig) -> Self {
-        Self { backend, config, notify: Arc::new(Notify::new()), runnable: Arc::new(Notify::new()) }
+        Self {
+            backend,
+            config,
+            notify: Arc::default(),
+            runnable: Arc::default(),
+            output: Arc::default(),
+        }
     }
 
     async fn with_write<T, F>(&self, f: F) -> Result<T>
@@ -2669,7 +2679,15 @@ fn tree_is_live(tx: &Connection, root: &str) -> Result<bool> {
 fn delete_tree(tx: &Connection, root: &str) -> Result<(usize, usize)> {
     const TREE: &str = "SELECT run_id FROM runs WHERE root_run_id = ?1";
     let mut rows = 0;
-    for table in ["step_attempts", "run_events", "timers", "waits", "span_outbox"] {
+    for table in [
+        "step_attempts",
+        "run_events",
+        "timers",
+        "waits",
+        "span_outbox",
+        "step_output",
+        "step_output_heads",
+    ] {
         rows += tx
             .execute(&format!("DELETE FROM {table} WHERE run_id IN ({TREE})"), params![root])
             .map_err(be)?;
@@ -2765,6 +2783,10 @@ impl<B: Backend> RunStore for Engine<B> {
 
     fn runnable(&self) -> Arc<Notify> {
         Arc::clone(&self.runnable)
+    }
+
+    fn output(&self) -> &dyn OutputStore {
+        self
     }
 
     fn schedules(&self) -> &dyn ScheduleStore {
@@ -3876,6 +3898,9 @@ macro_rules! forward_run_store {
             }
             fn runnable(&self) -> std::sync::Arc<tokio::sync::Notify> {
                 $crate::store::RunStore::runnable(&self.engine)
+            }
+            fn output(&self) -> &dyn $crate::output::OutputStore {
+                &self.engine
             }
             fn schedules(&self) -> &dyn $crate::schedule::ScheduleStore {
                 &self.engine

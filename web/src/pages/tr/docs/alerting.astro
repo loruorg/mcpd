@@ -2,58 +2,49 @@
 import Doc from '@/layouts/Doc.astro'
 import Command from '@/components/Command.astro'
 import MonitorChart from '@/components/MonitorChart.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
-const href = (route: string) => urlFor(route, locale)
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 ---
 
 <Doc
   title="İzleyiciler ve uyarılar"
-  description="mcpd hata oranını, gecikmeyi, maliyeti, puanları ve çalıştırmaların biçimini nasıl izler, bir izleyici biri onaylayana kadar neden mandallı kalır ve webhook'u."
-  lede="İzlemeye değer bir koşul, izleniyor. mcpd bir zamanlayıcıyla değerlendirir, bulduğunu mandallar ve size bir kez söyler."
+  description="mcpd izleyicileri ve SLO'larıyla hata oranını, gecikmeyi, maliyeti, puanları ve çalıştırmaların biçimini izleyin; Slack, PagerDuty, e-posta ya da webhook'a uyarı gönderin."
+  lede="mcpd bir koşulu düzenli aralıklarla denetler ve size başladığında bir kez, bittiğinde bir kez haber verir."
   og="docs"
 >
-  <h2>İzleyici nedir</h2>
+  <h2>İzleyiciler</h2>
   <p>
-    İzleyici, mcpd'nin bir zamanlayıcıyla kendine sorduğu kayıtlı bir sorudur:
-    bu projedeki hata oranı son beş dakikada yüzde beşin üstünde mi? Bu
-    puanlayıcının ortalaması üzerinde anlaştığımız sayının altında mı? Arayüzün
-    okuduğu deponun aynısını okur, yani bir izleyici ancak kendinizin de
-    bakabileceği bir şeyi öne sürebilir.
+    İzleyici, düzenli aralıklarla tek bir sayıyı denetler: bu projedeki hata oranı son
+    beş dakikada yüzde beşin üstünde mi? Bu puanlayıcının ortalaması, üzerinde
+    anlaştığımız sayının altında mı? Arayüzle aynı verileri okur; bildirdiği her şeye
+    kendiniz de bakabilirsiniz.
   </p>
-  <p>
-    Siz birini yapılandırana kadar izleyiciler kapalıdır. mcpd sizin için bir
-    eşik tahmin etmez, çünkü kimsenin seçmediği bir eşik kimsenin güvenmediği bir
-    eşiktir.
-  </p>
+  <p>Monitors ekranında ya da API ile bir tane oluşturun. Varsayılan olarak hiç yoktur.</p>
 
   <MonitorChart class="not-prose my-8" />
 
-  <h2>Mandallanır</h2>
+  <h2>Uyarılar ne zaman gönderilir</h2>
   <p>
-    Bir koşul sürerken her değerlendirmede tetiklenen bir izleyici bir gün
-    içinde susturulur; susturulmuş bir izleyici ise hiç izleyici olmamasından kötüdür,
-    çünkü kapsam varmış gibi görünür. Bu yüzden mcpd durumu değil geçişi bildirir:
-    soruna girerken bir kez, çıkarken bir kez ve arada hiç.
+    mcpd bir durum değişikliğini bildirir: koşul başladığında bir kez, bittiğinde bir
+    kez. Arada hiçbir şey göndermez.
   </p>
 
-  <h2>Sessizlik iyileşme değildir</h2>
+  <h2>Verisi az olan pencereler</h2>
   <p>
-    İnsanlara kesintiye mal olan kural budur. Trafik durduğunda pencere yargıya
-    varmaya yetmeyecek kadar az çalıştırma tutar; akla ilk gelen uygulama da
-    &ldquo;bir sorun yok&rdquo; deyip uyarıyı temizler. Oysa istek karşılamayı
-    bırakmış bir ajan, hatadan kurtulma değil hatanın kendisidir.
+    Trafik durduğunda pencerede karar vermek için çok az çalıştırma olur. mcpd o zaman
+    süren bir uyarıyı olduğu yerde bırakır, çünkü istek karşılamayı bırakan bir ajan
+    düzelmiş değildir. İzleyici ancak yeterli örneği olan bir ölçüm eşiğin içine
+    döndüğünde normale döner.
   </p>
   <p>
-    İçinde çok az çalıştırma olan bir pencere, duran bir uyarıyı tam olduğu yerde
-    bırakır. Bir izleyici yalnızca arkasında yeterli örnek olan bir okuma eşiğin
-    içine döndüğünde normale döner.
-  </p>
-  <p>
-    Aynı gerekçe <code>min_samples</code> değerini belirler. Sakin bir saatteki
-    tek bir başarısız çalıştırma yüzde yüz hata oranıdır ve mcpd buna kusur
-    demeyecektir. Varsayılan yirmidir.
+    <code>min_samples</code> kaç çalıştırmanın yeterli olduğunu belirler. Varsayılan
+    yirmidir; sakin bir saatteki tek bir başarısız çalıştırma yüzde yüz hata oranı
+    sayılmaz.
   </p>
 
   <h2>Neler izlenebilir</h2>
@@ -64,148 +55,157 @@ const href = (route: string) => urlFor(route, locale)
     <tbody>
       <tr>
         <td><code>error_rate</code></td>
-        <td>Penceredeki toplam çalıştırmaya oranla başarısız çalıştırmalar.</td>
+        <td>Penceredeki başarısız çalıştırmaların toplam çalıştırmalara oranı.</td>
       </tr>
       <tr>
         <td><code>latency_p95</code></td>
-        <td>Doksan beşinci yüzdelik çalıştırma süresi, milisaniye olarak.</td>
+        <td>Çalıştırma süresinin doksan beşinci yüzdeliği, milisaniye olarak.</td>
       </tr>
       <tr>
         <td><code>cost</code></td>
-        <td>Penceredeki toplam harcama, fiyat kitabının para biriminde.</td>
+        <td>Penceredeki toplam harcama, fiyat listesinin para biriminde.</td>
       </tr>
       <tr>
-        <td><code>score_mean</code></td>
-        <td>
-          <code>scorer_id</code> ile adlandırılan tek bir puanlayıcının
-          ortalaması. Bir gecikme grafiğinin göremediği kalite regresyonunu
-          yakalayan budur.
-        </td>
+        <td><code>score_mean</code></td> <td><code>scorer_id</code> ile belirtilen tek bir puanlayıcının ortalaması. Kalite düşüşünü yakalamak için kullanın.</td>
       </tr>
       <tr>
         <td><code>trace_count</code></td>
-        <td>Penceredeki çalıştırmalar. Susmuş bir hattı yakalamak için <code>below</code> ile izleyin.</td>
+        <td>Penceredeki çalıştırmalar. Sessizleşen bir hattı yakalamak için <code>below</code> ile izleyin.</td>
       </tr>
       <tr>
-        <td><code>step_count_divergence</code></td>
-        <td>Penceredeki, kendi tanımına göre alışılmadık sayıda adım atan çalıştırmalar. Buradaki tek izleyici olarak ölçtüğü şeyin biriminde bir eşiği yoktur. Kalıcı çalıştırmaları okur, trace'leri değil.</td>
+        <td><code>metric</code></td>
+        <td>
+          Saklanan herhangi bir metrik; <code>metric</code> ile belirtilir ve
+          <code>aggregation</code> ile pencere üzerinde tek sayıya indirgenir:
+          <code>sum</code>, <code>count</code>, <code>mean</code>, <code>min</code>,
+          <code>max</code> ya da <code>p50</code> ile <code>p99</code> arasında bir
+          yüzdelik. Kendi metrikleriniz ve <code>mcpd.model.time_to_first_token</code>
+          gibi mcpd'nin türettikleri.
+        </td>
+      </tr>
+      <tr>
+        <td><code>measure</code></td>
+        <td>
+          Sorgu API'sinin yanıtladığı herhangi bir sayı. <code>query_source</code> neyin
+          okunduğunu söyler: <code>traces</code>, <code>spans</code>,
+          <code>scores</code>, <code>feedback</code> ya da <code>metrics</code>.
+          <code>measure</code>, sorgudaki gibi sayının kendisidir:
+          <code>{'{"agg": "p90", "field": "total_tokens"}'}</code> ya da payı alınacak
+          süzgeçle birlikte bir pay:
+          <code>{'{"agg": "share", "filter": {"field": "status", "value": "error"}}'}</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>step_count_divergence</code></td> <td>Penceredeki, kendi tanımına göre alışılmadık sayıda adım atan çalıştırmalar. Trace'leri değil kalıcı çalıştırmaları okur.</td>
       </tr>
       <tr>
         <td><code>run_repetition</code></td>
-        <td>Bir çalıştırmanın kendini ne kadar tekrarladığı: penceredeki çalıştırmalar üzerinden, herhangi birinin kendi tanımındaki tek bir düğümde yaptığı en yüksek deneme sayısının ortalaması. 1, hiçbir düğümün iki kez çalışmadığı anlamına gelir. Kalıcı çalıştırmaları okur, trace'leri değil.</td>
+        <td>
+          Bir çalıştırmanın kendini ne kadar yinelediği: penceredeki her çalıştırmanın,
+          tanımının tek bir düğümünde yaptığı en çok denemenin ortalaması. Bir, hiçbir
+          düğümün iki kez çalışmadığı anlamına gelir. Trace'leri değil kalıcı
+          çalıştırmaları okur.
+        </td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Sayıyı adlandıramadığınızda</h2>
+  <h2>Süzgeçler ve gruplar</h2>
   <p>
-    Yukarıdaki her izleyici bir ölçümü sizin seçtiğiniz bir tavanla
-    karşılaştırır. Ölçümün ne olması gerektiğini bildiğiniz sürece bu işe
-    yarar. Yakalaması en zor kontrolden çıkma, aklınıza koymak gelecek hiçbir
-    tavana ulaşmayandır: iki yerine sekiz kez döngüye giren, biten, olması
-    gerekenin dört katına mal olan ve hiçbir hata bildirmeyen bir çalıştırma.
-    Adım sayısı mutlak olarak yüksek değildir. <em>O tanım için</em> yüksektir
-    ve bunu yalnızca o tanımın kendi son çalıştırmaları söyleyebilir.
+    <code>filter</code>, sayılanı sorgu API'sinin aldığı biçimde daraltır:
+    <code>{'{"field": "environment", "value": "production"}'}</code>; istediğiniz kadar
+    koşulun çevresinde <code>and</code>, <code>or</code> ve <code>not</code>
+    kullanabilirsiniz. Çalıştırmaları ya da izlenen neyi okuyorsa onu süzer:
+    <code>score_mean</code> için puanları, <code>metric</code> için noktaları,
+    <code>measure</code> için <code>query_source</code> kaynağını. Kalıcı çalıştırmaları
+    okuyan iki izleme süzgeç almaz.
   </p>
   <p>
-    <code>step_count_divergence</code> adım cinsinden bir eşik koymaz. Her tanım
-    sürümü için o sürümün yakın zamanda tamamlanan çalıştırmalarının adım
-    sayılarını alır, bunların ortasını alışılmış biçim olarak kabul eder ve
-    standartlaştırılmış bir sınırın izin verdiğinden daha uzakta duran
-    çalıştırmaları bildirir. Kimsenin <code>checkout</code> tanımının normalde
-    on bir adım attığını bilmesi gerekmez, on dört atmaya başladığında da
-    kimsenin sayıyı yeniden ele alması gerekmez.
-  </p>
-
-  <h3>İstatistik ve neden bu olduğu</h3>
-  <p>
-    Bir çalıştırmanın ne kadar uzakta durduğunun ölçüsü değiştirilmiş
-    z-skorudur:
-    <span class="data">0.6745 &times; (steps &minus; median) &divide; MAD</span>;
-    burada MAD, medyandan mutlak sapmaların medyanıdır. Bu skor
-    <code>z_bound</code> değerini geçtiğinde çalıştırma sapmış sayılır;
-    varsayılan <span class="data">3.5</span>'tir.
-  </p>
-  <p>
-    İki sabit de alışılmış olanlardır ve hiçbiri keyfi değildir. Normal dağılan
-    verilerde medyan mutlak sapma &sigma;'ya değil 0.6745&sigma;'ya yakınsar, bu
-    yüzden ham oran, standart sapmanın yaklaşık üçte ikisi birimiyle ölçülür.
-    0.6745 ile çarpmak onu &sigma; birimine geri getirir; 3.5'in herkesin
-    anladığı anlama gelmesini sağlayan budur. 3.5, istatistikle birlikte
-    yayımlanan sınırdır, normal veride yaklaşık iki binde bir çalıştırma. Adım
-    sayıları normal dağılmaz, bu yüzden onu söz verilmiş bir yanlış alarm oranı
-    olarak değil, ayarlamaya başlayacağınız değer olarak görün.
-  </p>
-  <p>
-    Ortalama ve standart sapma yerine medyan ve MAD kullanılır, çünkü bunlar
-    aranan şeye dayanır. Alışılmış adım sayısının kırk katını atan tek bir
-    çalıştırma, ortalamayı oynatır ve standart sapmayı kendini gizleyecek kadar
-    şişirir; medyan mutlak sapma ise örneğinin yarısına kadar aykırı değer
-    olsa bile hiç kıpırdamaz.
+    <code>group_by</code> her <code>agent</code>, <code>tool</code> ya da
+    <code>model</code> değerini ayrı değerlendirir ve her birinin onaylanacak kendi
+    uyarısı olur. Böylece yirmi araç arasındaki bozuk olanı bulur; o, projenin hata
+    oranını neredeyse hiç değiştirmez. Gruplanmış bir izleyici adımları sayar, çünkü bir
+    çalıştırmanın tek bir aracı ya da modeli yoktur. Pencerede en çok verisi olan 50 adı
+    değerlendirir ve bir izleyicinin en çok 100 süren uyarısı olur.
   </p>
 
-  <h3>Yerleşik güvenceler</h3>
+  <h2>Düzelme eşiği</h2>
+  <p>
+    Bir değer eşiğinin çevresinde oynadığında uyarı tetiklenir, düzelir ve yeniden
+    tetiklenir. Güvenli tarafta bir <code>recovery_threshold</code> ayarlayın: 0.05
+    eşiği ve 0.02 düzelme değeriyle, %5'in üstünde tetiklenen bir uyarı oran %2'nin
+    altına inene kadar sürer.
+  </p>
+
+  <h2>Bir izleyiciyi deneme</h2>
+  <p>
+    Formda <code>POST /v1/api/monitors/backtest</code> çağrısını yapan bir <strong>Try
+    it</strong> düğmesi vardır. İzleyiciyi elinizdeki veriler üzerinde, bir gün, bir
+    hafta ya da bir ay boyunca en çok 288 anda değerlendirir ve kaç uyarı alacağınızı
+    gösterir. Hiçbir şey kaydedilmez ve gönderilmez.
+  </p>
+
+  <h2>Alışılmadık adım sayıları</h2>
+  <p>
+    Kontrolden çıkan bazı çalıştırmalar, ayarlamayı düşüneceğiniz bir sınıra hiç
+    ulaşmaz: iki yerine sekiz kez döner, biter, olması gerekenin dört katına mal olur ve
+    hata bildirmez. Adım sayısı yalnızca kendi tanımına göre yüksektir.
+  </p>
+  <p>
+    <code>step_count_divergence</code>, her çalıştırmayı aynı tanım sürümünün yakın
+    zamanda tamamlanmış çalıştırmalarıyla karşılaştırır ve medyandan çok uzak olanları
+    bildirir. <code>checkout</code> iş akışının normalde kaç adım attığını bilmeniz
+    gerekmez.
+  </p>
+
+  <h3>Bir çalıştırma nasıl puanlanır</h3>
+  <p>
+    Uzaklık, değiştirilmiş z puanıdır: <span class="data">0.6745 &times; (adım &minus;
+    medyan) &divide; MAD</span>; MAD, medyandan mutlak sapmaların medyanıdır. Bu puan,
+    varsayılanı <span class="data">3.5</span> olan <code>z_bound</code> değerini geçerse
+    çalıştırma sapmış sayılır. Medyan ve MAD kullanılır, çünkü tek bir uç çalıştırma
+    onları neredeyse hiç oynatmaz; ortalamayı ve standart sapmayı ise kendini gizleyecek
+    kadar kaydırırdı.
+  </p>
+  <p>
+    0.6745 çarpanı puanı standart sapma birimine getirir. Normal dağılan veride 3.5,
+    yaklaşık iki bin çalıştırmadan birini işaretler. Adım sayıları normal dağılmaz;
+    3.5'i ayarlanacak bir başlangıç değeri sayın.
+  </p>
+
+  <h3>Neler sayılır</h3>
   <ul>
     <li>
-      <strong>Yargıya yetecek büyüklükte bir örnek.</strong> İzleyicinin bir
-      tanım sürümüyle bir şey karşılaştırması için o sürümün pencerede
-      <span class="data">12</span> tamamlanmış çalıştırması olmalıdır. On ikinin
-      medyanı altıncı ile yedinci değerin arasında durur, böylece ortanın nerede
-      olduğuna tek bir çalıştırma karar vermez. Bunun altında alışılmadık tek
-      bir çalıştırma ortanın kendisini oynatır ve taban çizgisi normu değil
-      aykırı değeri tanımlar. Yeterince çalıştırması olmayan bir sürüm yetersiz
-      olarak okunur ve bu, duran bir uyarıyı tam olduğu yerde bırakır. On iki,
-      izleyicinin kendi penceresi içinde sayılır, bu yüzden ikisini birlikte
-      ayarlayın: saatte birkaç kez çalışan bir tanımın bunlara ulaşması için
-      saatlerle ölçülen bir <code>window_seconds</code> gerekir.
+      İzleme bir şeyi karşılaştırmadan önce tanım sürümünün pencerede <span
+      class="data">12</span> tamamlanmış çalıştırması olmalıdır. Daha azında ölçüm
+      yetersiz sayılır ve süren uyarı olduğu yerde kalır. Bu yüzden saatte birkaç kez
+      çalışan bir tanım, birkaç saatlik bir <code>window_seconds</code> ister.
     </li>
     <li>
-      <strong>Sıfıra bölme yok.</strong> Döngüsü ve dalı olmayan bir tanım her
-      seferinde aynı sayıda adım atar, bu yüzden MAD'i sıfırdır ve ondan her
-      sapma sonsuz derecede anormaldir. Sonsuz döndürmek bir yanıt değildir:
-      karşılaştırılamaz, birinin üzerine iş yapması gereken bir cümlede
-      <code>inf</code> olarak basılır ve bir webhook'a <code>null</code> olarak
-      ulaşır. mcpd, aynı &sigma;'yı tahmin etsin diye &radic;(&pi;/2) ile
-      ölçeklenmiş ortalama mutlak sapmaya geçer. Örnekteki her çalıştırma tam
-      olarak aynı sayıda adım attığı için o da sıfırsa, bildirilecek bir oran
-      yoktur ve uyarı bunu adım cinsinden söyler: &ldquo;son 12 tamamlanmış
-      çalıştırmanın her biri 9 adım attı&rdquo;. Yalnızca bu durumda
-      <code>z_bound</code> uygulanmaz, çünkü ona karşı tutulacak bir skor
-      yoktur: sınırı yükseltmek olağan sayılan değişimi genişletir, hiç
-      değişimi olmayan bir grupta da genişletilecek bir şey yoktur.
+      Çalıştırmalar MAD sıfır olacak kadar düzenliyse mcpd, &radic;(&pi;/2) ile
+      ölçeklenen ortalama mutlak sapmayı kullanır. Her çalıştırma tam aynı sayıda adım
+      attıysa puan yoktur: başka her sayı &ldquo;every one of the last 12 completed runs
+      took 9&rdquo; biçiminde bildirilir ve <code>z_bound</code> uygulanmaz.
     </li>
     <li>
-      <strong>Bir anda bir tanım sürümü.</strong> Çalıştırmalar tanım
-      <em>sürümüne</em> göre gruplanır. Yeni bir sürüm, biçimde bilinçli bir
-      değişikliktir; bu yüzden v3'ün bir çalıştırması, v2'nin bir
-      çalıştırmasından farklı olduğu için anormal sayılmaz ve ikisini bir araya
-      koymak, medyanı hiçbirini tanımlamayan iki tepeli bir örnek üretir. Yeni
-      yayımlanmış bir sürüm bu yüzden kendi on iki tamamlanmış çalıştırması
-      olana kadar hiçbir şey bildirmez ve doğru olan da budur.
+      Çalıştırmalar tanımın <em>sürümüne</em> göre gruplanır; v3'ün bir çalıştırması
+      v2'ninkilerle karşılaştırılmaz. Yeni bir sürüm, kendi on iki tamamlanmış
+      çalıştırması olana kadar hiçbir şey bildirmez.
     </li>
     <li>
-      <strong>Her başarısızlık için tek bildirim.</strong> Taban çizgisine
-      yalnızca tamamlanmış çalıştırmalar katılır ve yalnızca tamamlanmış bir
-      çalıştırma çok <em>az</em> adım attığı için bildirilir. Erken bitmek;
-      başarısız olmak, iptal edilmek, zaman aşımına uğramak ve henüz bitmemiş
-      olmak demektir, bu izleyici ise hata oranının göremediğini görmek için
-      vardır. Yine de süren bir çalıştırma da skorlanır: çoktan uzamış bir
-      çalıştırma hâlâ sürerken bildirilir ve izleyicinin bütün amacı budur.
+      Karşılaştırma tabanına yalnızca tamamlanmış çalıştırmalar girer ve çok <em>az</em>
+      adım attığı için yalnızca tamamlanmış bir çalıştırma bildirilir. Süren bir
+      çalıştırma, fazla uzadığı anda bildirilir.
     </li>
   </ul>
 
-  <h3>Yapılandırmak</h3>
+  <h3>Yapılandırma</h3>
   <p>
-    Bu izleyicinin iki sayısı vardır, çünkü iki soru sorar. <code>z_bound</code>
-    tek bir çalıştırmanın ne kadar uzakta olması gerektiğini sorar ve
-    standartlaştırılmış bir skordur; böylece aynı 3.5, genelde dört adım atan
-    bir tanıma da genelde dört yüz adım atan bir tanıma da hizmet eder.
-    <code>threshold</code> ise birine haber verilmeden önce bir pencerenin bu
-    tür kaç çalıştırma tutabileceğini sorar; bu operasyonel bir seçimdir.
-    Herhangi birinden haberdar olmak için onu <code>above</code> ile
-    <code>0</code> yapın. <code>below</code> bu izleyicide işe yaramaz: her
-    çalıştırmanın olağan olması sağlıklı durumdur, birini uyandırmaya değer
-    durum değil.
+    <code>z_bound</code> tek bir çalıştırmanın ne kadar uzakta olması gerektiğini
+    söyler; aynı 3.5 hem dört adımlık hem dört yüz adımlık bir tanımda işler.
+    <code>threshold</code> bir pencerede böyle kaç çalıştırma olabileceğini söyler. Her
+    biri bildirilsin istiyorsanız <code>above</code> ile <code>0</code> yapın.
+    <code>below</code> bu izlemede işe yaramaz.
   </p>
 
   <pre><code class="language-json">{`{
@@ -225,95 +225,51 @@ const href = (route: string) => urlFor(route, locale)
 }`}</code></pre>
 
   <p>
-    Ölçülen değer sapan çalıştırmaların sayısıdır, bu yüzden
-    <code>compare</code> ve <code>threshold</code> adım değil çalıştırma sayar.
-    Ayrıntı en kötü üçünü adlandırır: <code>checkout v1 run r_9f2 took 40 steps
-    against a usual 10 (z 20.2)</code>.
+    Ölçülen değer, sapan çalıştırmaların sayısıdır. Ayrıntı en kötü üçünün adını verir:
+    <code>checkout v1 run r_9f2 took 40 steps against a usual 10 (z 20.2)</code>.
   </p>
   <p>
-    Bu izleyici saklanmış trace'leri değil kalıcı çalıştırma deposunu okur,
-    çünkü bir çalıştırmanın hangi tanım sürümüne sabitlendiğini ve kaç adım
-    attığını yalnızca çalıştırma başlığı bilir. Aşağıdaki
-    <code>run_repetition</code> de onu okur ve bunu yapan yalnızca bu ikisidir.
-    Hiç çalıştırma sunmayan bir daemon bunu yetersiz olarak bildirir ve bunu
-    söyler. <code>min_samples</code> burada okunmaz: önemli olan örnek pencere
-    başına değil, tanım sürümü başınadır.
+    Çalıştırma sunmayan bir daemon bu izlemeyi yetersiz olarak bildirir.
+    <code>min_samples</code> okunmaz.
   </p>
 
-  <h2>Bir çalıştırma aynı şeyi yapıp durduğunda</h2>
+  <h2>Yinelenen adımlar</h2>
   <p>
-    Sapma, bir çalıştırmanın kendi tanımının genelde aldığı biçimden ne kadar
-    uzaklaştığını sorar ve yanıt verebilmek için bir grup yakın çalıştırmaya
-    ihtiyaç duyar. Hiç grup gerektirmeyen daha dar bir soru vardır: bir
-    çalıştırma aynı düğümün etrafında kaç kez döndü?
+    Aynı düğüme tekrar tekrar giren bir döngü başarılı olur, sonunda başaran bir yeniden
+    deneme fırtınası da. Hata oranı sıfırda kalırken ikisi de işi yineler.
   </p>
   <p>
-    Burada iki hata hata oranından saklanır. Tek bir düğüme tekrar tekrar giren
-    bir döngü başarılı olur, sonunda hedefe ulaşan bir yeniden deneme fırtınası
-    da bir başarıdır. İkisi de hata oranı sıfırda kalırken aynı işi tekrar
-    tekrar yapar. Bu aynı zamanda adım sayısının tek başına veremediği
-    okumadır: kırk düğümü birer kez ziyaret eden kırk adımlık bir çalıştırma
-    uzun bir tanımdır, bir düğümü kırk kez ziyaret eden kırk adımlık bir
-    çalıştırma ise takılmıştır.
+    Onları <code>run_repetition</code> bulur. Penceredeki her çalıştırma için tanımın
+    herhangi bir düğümünde yapılan en çok denemeyi alır ve bu sayının pencere boyunca
+    ortalamasını okur. Yeniden deneme de döngü yinelemesi de sayılır. <span
+    class="data">1</span>, hiçbir düğümün iki kez çalışmadığı anlamına gelir.
   </p>
   <p>
-    <code>run_repetition</code> denemeleri sayar. Penceredeki her çalıştırma
-    için o çalıştırmanın tanımındaki her düğümde yapılan deneme sayısını alır,
-    en büyüğünü tutar ve bu sayının pencere genelindeki ortalamasını okur. Bir
-    yeniden deneme, yeniden denediği düğüme bir deneme daha yazar; bir döngü
-    yinelemesi de yeniden girdiği düğüme yeni bir konum yazar, bu yüzden ikisi
-    de sayılır. <span class="data">1</span>, hiçbir düğümün iki kez
-    çalışmadığı anlamına gelir.
-  </p>
-  <p>
-    Sapmadan farklı olarak bunun, ölçtüğü birimde bir eşiği vardır. Kırk
-    adımlık bir tanım da dört adımlık bir tanım da hiçbir şey tekrarlanmadığında
-    <span class="data">1</span> okur, böylece sayı her projede aynı anlama gelir
-    ve onun için bir tavan adlandırabilirsiniz. Bu onu sıradan bir eşik
-    izleyicisi yapar; yukarıdaki izleyiciden yalnızca çalıştırma deposunu
-    okuyuşu ödünç alınmıştır.
+    Sayı kısa bir tanımda da uzun bir tanımda da aynı anlama gelir; ona sıradan bir eşik
+    koyabilirsiniz.
   </p>
 
-  <h3>Neyi sayar</h3>
+  <h3>Neler sayılır</h3>
   <ul>
     <li>
-      <strong>Bir yayılım sayılır.</strong> Dokuz öğe üzerindeki bir
-      <code>foreach</code>, tek bir düğümde dokuz denemedir ve günlük bunu dokuz
-      kez dönen bir döngüden ayıramaz: ikisi de tek bir düğüm altında
-      indekslenmiş konumlardır ve onları hangi yapının yazdığını yalnızca tanım
-      bilir. Bu yüzden tanımları yayılan bir proje yüksekte durur ve eşiği buna
-      göre ayarlanmalıdır. Her değerlendirme, tetiklensin ya da tetiklenmesin,
-      değerini taşır; bu yüzden bir eşik seçmeden önce sıradan bir pencerenin ne
-      bildirdiğini okuyun.
+      Dokuz öğe üzerindeki bir <code>foreach</code>, dokuzluk bir döngü gibi, tek bir
+      düğümde dokuz deneme sayılır. Tanımlarınız çok sayıda öğeye yayılıyorsa eşiği
+      ayarlamadan önce sıradan bir pencerenin ne bildirdiğine bakın.
     </li>
+    <li>Yanlış çıkan bir <code>when</code> korumasının atladığı konum sayılmaz.</li>
+    <li>Hiçbir şey denememiş bir çalıştırma ortalamaya girmez.</li>
     <li>
-      <strong>Atlanan bir konum sayılmaz.</strong> False olan bir
-      <code>when</code> koruması bir deneme satırı yazar ve düğüm hiç çalışmaz;
-      onu saymak, filtrelenmiş bir liste üzerindeki bir <code>foreach</code>
-      yapısının tekrar gibi okunmasına yol açardı.
-    </li>
-    <li>
-      <strong>Hiçbir şey denemeyen bir çalıştırma dışarıda bırakılır.</strong>
-      Sıfır olarak sayılmaz: hiçbir şey çalıştırmadığı için hiçbir şeyi
-      tekrarlamamıştır ve örnekteki bir sıfır, ortalamayı eşiğin dayandığı
-      <span class="data">1</span>'in altına çekerdi.
-    </li>
-    <li>
-      <strong>Süren bir çalıştırma sayılır.</strong> Asıl amacın büyük kısmı
-      budur. Bir yeniden deneme döngüsünde takılan bir çalıştırma, sonunda pes
-      ettikten sonra değil, hâlâ dönerken okumaya girer.
+      Süren bir çalıştırma sayılır; yeniden deneme döngüsüne takılmış bir çalıştırma
+      daha dönerken görünür.
     </li>
   </ul>
 
-  <h3>Yapılandırmak</h3>
+  <h3>Yapılandırma</h3>
   <p>
-    Sapmadan farklı olarak tek bir sayı. <code>threshold</code>, birine haber
-    verilmeden önce pencerenin ulaşabileceği ortalama deneme sayısıdır;
-    <span class="data">1.2</span>, bir penceredeki çalıştırmaların beşte birinin
-    iki kez dönmesidir. <code>below</code> burada işe yaramaz: örnekteki her
-    çalıştırma en az bir düğümü en az bir kez denemiştir, bu yüzden okumanın
-    <span class="data">1</span> olan bir tabanı vardır ve asla onun altına
-    düşemez.
+    <code>threshold</code>, pencerenin ulaşabileceği ortalama deneme sayısıdır. <span
+    class="data">1.2</span>, çalıştırmaların yaklaşık beşte birinin iki kez döndüğü
+    anlamına gelir. <code>below</code> burada işe yaramaz, çünkü ölçüm hiçbir zaman
+    <span class="data">1</span> altına inmez.
   </p>
 
   <pre><code class="language-json">{`{
@@ -333,54 +289,41 @@ const href = (route: string) => urlFor(route, locale)
 }`}</code></pre>
 
   <p>
-    <code>min_samples</code> burada okunur ve trace'leri değil, izleyicinin
-    çalıştırma deposundan okuduğu çalıştırmaları sayar; böylece span'leri başka
-    bir yerde alınan bir dağıtım da yine çalıştırmalarına göre değerlendirilir.
-    Bunun altındaki bir pencere yetersiz olarak bildirilir ve bu, duran bir
-    uyarıyı tam olduğu yerde bırakır.
+    <code>min_samples</code> trace'leri değil, çalıştırma deposundan okunan
+    çalıştırmaları sayar. Bunun altındaki bir pencere yetersiz sayılır ve süren uyarı
+    olduğu yerde kalır.
   </p>
   <p>
-    Ayrıntı en kötü üç çalıştırmayı ve her birinin etrafında döndüğü düğümü
-    adlandırır: <code>checkout v1 run r_9f2 attempted settle 11 times</code>.
-    Hiçbir şeyi tekrarlamayan çalıştırmalar adlandırılmaz, çünkü içlerinde
-    açılacak bir şey yoktur.
+    Ayrıntı, en kötü üç çalıştırmayı ve her birinin döndüğü düğümü söyler:
+    <code>checkout v1 run r_9f2 attempted settle 11 times</code>.
   </p>
 
-  <h2>Eşik yanlış soruyken bir hedef</h2>
+  <h2>Hizmet düzeyi hedefleri</h2>
   <p>
-    İzleyici, hata oranının şu anda yüzde beşin üstünde olup olmadığını sorar.
-    SLO daha yararlı bir şey sorar: söz verdiğimiz hedefi kaçıracak mıyız ve oraya ne
-    hızla gidiyoruz.
-  </p>
-  <p>
-    Fark önemlidir, çünkü bir eşik iki dakikalık bir sıçramayı yavaş bir sızıntıdan
-    ayıramaz ve bu ikisi zıt karşılıklar ister. Eşiği sızıntıyı yakalayacak kadar
-    sıkı ayarlayın, sıçrama sizi sabahın üçünde arar. Sıçramayı uyuyarak
-    geçirecek kadar gevşek ayarlayın, sızıntı bir hafta boyunca sürer.
+    Bir SLO, söz verdiğiniz bir hedefi kaçırıp kaçırmayacağınızı ve bunun ne hızla
+    olduğunu söyler. Bir eşik iki duruma birden uymadığında kullanın: yavaş bir
+    sızıntıyı yakalayacak kadar dar bir eşik, iki dakikalık her dalgalanmada da
+    tetiklenir.
   </p>
 
-  <h3>Bütçe ve onu tüketme hızı</h3>
+  <h3>Hata bütçesi ve burn rate</h3>
   <p>
-    Otuz gün üzerinden <code>0.995</code> hedefi, çalıştırmaların binde beşinin
-    başarısız olabileceğini söyler. Bu binde beşlik pay hata bütçesidir. 1'lik
-    bir tüketim hızı onu tam otuz günde harcar; 10'luk bir tüketim hızı üç günde
-    harcar.
+    Otuz günde <code>0.995</code> hedefi, çalıştırmaların yüzde yarımının başarısız
+    olabileceğini söyler. O yüzde yarım hata bütçesidir. 1 olan bir burn rate bütçeyi
+    tam otuz günde, 10 olan ise üç günde harcar.
   </p>
   <p>
-    mcpd tüketimi aynı anda iki pencerede ölçer ve yalnızca ikisi de aynı şeyi
-    söylediğinde devreye girer: son bir saatte <span class="data">14,4x</span>
-    üzerinde <em>ve</em> son altı saatte <span class="data">6x</span> üzerinde.
-    İki durumu ayıran budur. Beş dakikalık bir kesinti bir saatlik sayıyı
-    oynatır, altı saatliği oynatamaz, yani çağrı çıkarmaz. Bütün öğleden sonra
-    süren bir sızıntı ikisini birden oynatır.
+    mcpd harcamayı iki pencerede ölçer ve yalnızca ikisi de aynı şeyi söylediğinde
+    tetiklenir: son bir saatte <span class="data">14.4x</span> değerinden <em>ve</em>
+    son altı saatte <span class="data">6x</span> değerinden hızlı. Beş dakikalık bir
+    kesinti yalnızca bir saatlik sayıyı oynatır, bu yüzden uyarı göndermez. Bütün
+    öğleden sonra süren bir sızıntı ikisini de oynatır.
   </p>
   <p>
-    Ona güvenmeden önce bilmeye değer: %99,5 hedefinde bu eşikler yaklaşık %7,2
-    hata oranına karşılık gelir. Sabit %5 başarısızlık oranı bütçeyi on kat hızlı
-    tüketir ve onu erken bitirir, ama kimseyi uyandırmaz. Bunun için
-    <code>budget_remaining</code> değerini izleyin ve daha erken haberdar olmak
-    istiyorsanız bir <code>score_mean</code> veya <code>error_rate</code>
-    izleyicisi bulundurun.
+    %99.5'lik bir hedefte bu eşikler yaklaşık %7.2 hata oranına denk gelir. Sürekli
+    %5'lik bir hata oranı bütçeyi on kat hızlı harcar ama uyarıyı tetiklemez. Bunun için
+    <code>budget_remaining</code> değerini izleyin ya da bir <code>error_rate</code>
+    izleyicisi ekleyin.
   </p>
 
   <pre><code class="language-json">{`{
@@ -398,23 +341,21 @@ const href = (route: string) => urlFor(route, locale)
 }`}</code></pre>
 
   <p>
-    <code>GET /v1/api/slos</code> her hedefi başarı oranı, kalan bütçe oranı ve
-    iki tüketim hızıyla birlikte döndürür.
-    <code>POST /v1/api/slos/&#123;id&#125;/ack</code> birini onaylar.
-    İzleyicilerle tam olarak aynı şekilde mandallanır ve onaylanırlar; yargıya
-    varmak için fazla ince bir pencere de duran bir uyarıyı hiç temizlemez.
+    <code>GET /v1/api/slos</code> her hedefi başarı oranı, kalan bütçe payı ve iki burn
+    rate ile döner. <code>POST /v1/api/slos/&#123;id&#125;/ack</code> birini onaylar.
+    İzleyiciler gibi sürer ve onaylanırlar; çok az çalıştırması olan bir pencere süren
+    bir uyarıyı hiçbir zaman kapatmaz.
   </p>
   <p>
-    <code>budget_remaining</code>, bütçe aşıldığında sıfırda durmak yerine
-    negatife geçer. Sıfır ile "hedefi yüz katıyla kaçırdık" farklı durumlardır ve
-    sayı hangisi olduğunu söyler.
+    Bütçe aşıldığında <code>budget_remaining</code> sıfırın altına iner; ne kadar
+    aşıldığını görürsünüz.
   </p>
 
-  <h2>Bir tane yapılandırmak</h2>
+  <h2>Yapılandırma dosyasında izleyiciler</h2>
   <p>
-    İzleyiciler komut satırında değil bir JSON dosyasında durur, çünkü bir eşik,
-    bir pencere ve bir karşılaştırma tek bir seçeneğe sığmaz ve kod gibi gözden
-    geçirilmelidir. Dosya bir Kubernetes ConfigMap olarak olduğu gibi bağlanır.
+    Daemon'ı kendiniz çalıştırıyorsanız izleyicileri ve hizmet hedeflerini yapılandırma
+    dosyasında tutup kod gibi gözden geçirebilirsiniz. Arayüz ve API bunları gösterir
+    ama değiştirmez.
   </p>
 
   <pre><code class="language-json">{`{
@@ -446,87 +387,135 @@ const href = (route: string) => urlFor(route, locale)
 
   <Command
     class="not-prose my-6"
-    title="izleyiciler kurulu olarak başlatın"
+    title="izleyiciler açıkken başlatmak"
     command="mcpd serve --config-file ./mcpd.json"
   />
 
   <p>
-    Bilinmeyen bir anahtar yok sayılmak yerine başlangıcı düşürür.
-    <code>threshold</code> içindeki, sessizce hiçbir şeyi izlemeyen bir yazım
-    hatası mevcut en kötü sonuçtur, bu yüzden mcpd onu sesli olarak reddeder.
+    Bilinmeyen bir anahtar başlangıcı durdurur; <code>threshold</code> içindeki bir
+    yazım hatası sizi hiçbir şey izlemeyen bir izleyiciyle bırakmaz.
   </p>
   <p>
-    Bir izleyicinin tanımını değerlendirmeden saklamak için
-    <code>"enabled": false</code> ayarlayın. Kaç tanesinin kurulu olduğunu
-    <code>mcpd config</code> yazdırır.
+    Bir izleyicinin tanımını değerlendirmeden saklamak için <code>"enabled":
+    false</code> ayarlayın. <code>mcpd config</code> kaçının açık olduğunu yazdırır.
   </p>
 
-  <h2>Bir geçiş nereye gider</h2>
+  <h2>Uyarı hedefleri</h2>
   <p>
-    Her geçiş yapılı alanlar olarak loglanır: izleyici kimliği, proje, eşik ve
-    ölçülen değer. Böylece bir log hattı onu bir cümleyi ayrıştırmadan
-    yönlendirebilir. Zaten bir tane çalıştırıyorsanız bütün tümleştirme budur.
+    Her durum değişikliği loga yazılır. Haber almak için Monitors ekranında bir hedef
+    ekleyin ve izleyicide onu seçin. Hedefleri projenin bir admin'i ekler; <strong>send
+    a test</strong> alıcının ne yanıt verdiğini gösterir.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Kanal</th><th>Gerekenler</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Webhook</td><td>Bir URL ve isterseniz imzalamak için bir sır.</td></tr>
+      <tr><td>Slack</td><td>Bir incoming webhook URL'si.</td></tr>
+      <tr>
+        <td>PagerDuty</td>
+        <td>
+          Bir Events API v2 entegrasyonunun routing key değeri. Düzelme, uyarının açtığı
+          olayı kapatır.
+        </td>
+      </tr>
+      <tr>
+        <td>E-posta</td>
+        <td>
+          En çok 20 adres. Daemon'ın kendi e-posta sunucusunu kullanır. Hesapları olan
+          bir daemon'da her biri projeyi okuyabilen bir üye olmalıdır.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Slack URL'leri, routing key'ler ve imza sırları saklanmadan önce şifrelenir ve
+    hiçbir zaman geri verilmez. Bunun için daemon'da <a
+    href={url('/docs/configuration')} class="link"><code>--secret-key</code></a> ile
+    ayarlanan bir anahtar gerekir.
   </p>
   <p>
-    Bir izleyiciye <code>webhook</code> verin, mcpd geçişi ayrıca POST etsin. Gövde
-    bilerek geneldir: Slack, PagerDuty, Opsgenie ve her iş akışı aracı gelen bir
-    webhook kabul eder; payload'ı bunlardan birine göre biçimlendirmek, zamanla
-    eskiyen bir dizi sağlayıcı tümleştirmesini sürdürmek demek olurdu. Tek bir
-    depoda birkaç replika varsa, izleyici lease'ini aynı anda yalnızca biri tutar
-    ve geçişi o gönderir; böylece alıcı onu bir kez alır.
+    Alıcı çalışmıyorsa mcpd on saniye, bir dakika ve beş dakika sonra, ardından gittikçe
+    seyrekleşerek yaklaşık 21 saat boyunca yeniden dener. Sonra bırakır; bildirim,
+    nedeni ve yeniden gönderme düğmesiyle Monitors ekranında kalır. Uyarılar
+    gönderilmeden önce saklanır; yeniden başlatma hiçbirini kaybettirmez ve birden çok
+    kopya varsa yalnızca biri gönderir.
+  </p>
+  <p>
+    Hesapları olan bir daemon'da webhook URL'si https olmalı ve genel internete
+    gitmelidir. Yönlendirmeler izlenmez.
   </p>
 
+  <h3>Webhook gövdesi</h3>
   <pre><code class="language-json">{`{
-  "monitor_id": "support-error-rate",
-  "name": "Support agent error rate above 5%",
+  "id": "monitor:mon_4f1c2a9b7e3d5a60:refunds:tripped:1788056034687391446",
+  "type": "monitor.tripped",
+  "at": "2026-08-28T02:13:54.687391446Z",
   "project": "support-desk",
+  "summary": "Agent errors for refunds is alerting",
+  "monitor_id": "mon_4f1c2a9b7e3d5a60",
+  "name": "Agent errors",
+  "group": "refunds",
   "condition": "tripped",
   "watch": "error_rate",
   "threshold": 0.05,
   "value": 0.5,
   "samples": 40,
-  "detail": "error rate is 0.5000, threshold above 0.0500, over 40 run(s)",
-  "at": "2026-08-28T02:13:54.687391446Z"
+  "detail": "Agent errors for refunds is 0.5000, threshold above 0.0500, over 40 step(s)"
 }`}</code></pre>
-
   <p>
-    Başarısız bir teslim loglanır ve düşürülür. Yeniden denemek ya değerlendirme
-    döngüsünü engellerdi ya da kalıcı bir giden kuyruk gerektirirdi; sessizce
-    geride kalabilen bir uyarı yolu ise görünür biçimde bir iletiyi kaçırandan
-    kötüdür.
+    <code>type</code>; <code>monitor.tripped</code>, <code>monitor.recovered</code>,
+    <code>slo.tripped</code>, <code>slo.recovered</code> ya da <code>test</code> olur.
+    Yanıtınız dönüş yolunda kaybolursa bir bildirim iki kez gelebilir. <code>id</code>
+    değeri ikisinde de aynıdır.
   </p>
 
-  <h2>Okumak ve onaylamak</h2>
+  <h3>Webhook imzası</h3>
   <p>
-    <code>GET /v1/api/monitors</code> her izleyiciyi mandallanmış koşuluyla, son
-    okumasıyla ve ne zaman devreye girdiğiyle birlikte döndürür.
+    Bir sır ayarlıysa her istek tek bir başlık taşır: <code>mcpd-signature:
+    t=1788056034,v1=5257a8…</code>. <code>v1</code>; <code>t</code>, bir nokta ve ham
+    gövdenin sırrınızla üretilmiş onaltılık HMAC-SHA256 değeridir. Aldığınız baytlar
+    üzerinden hesaplayın, ikisini sabit zamanda karşılaştırın ve beş dakikadan eski bir
+    <code>t</code> değerini reddedin.
+  </p>
+  <pre><code class="language-python">{`import hashlib, hmac, time
+
+def from_mcpd(secret: str, header: str, body: bytes) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    signed = parts["t"].encode() + b"." + body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    recent = abs(time.time() - int(parts["t"])) < 300
+    return recent and hmac.compare_digest(expected, parts["v1"])`}</code></pre>
+
+  <h2>Uyarıları okuma ve onaylama</h2>
+  <p>
+    <code>GET /v1/api/monitors</code> her izleyiciyi saklanan durumu, son ölçümü ve ne
+    zaman tetiklendiğiyle döner; gruplanmış olanlarda her grubunkini de.
   </p>
   <p>
-    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> birini onaylar. Onaylamak,
-    koşul temizlenmiş gibi yapmadan geçişi susturur: izleyici hâlâ eşiği aşarken
-    onaylanmış kalır ve sayı toparlandığında kendiliğinden normale döner. Kimsenin
-    susturmayı geri almayı hatırlaması gerekmez.
+    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> birini, <code>?group=</code>
+    ile onun bir grubunu onaylar. İzleyici eşik aşıldığı sürece onaylı kalır, sayı
+    düzelince normale döner.
   </p>
   <p>
-    İzleyici durumu bellekte tutulur ve her açılışta okumalardan yeniden kurulur.
-    Kalıcı değildir, çünkü çoktan toparlanmış bir uyarıyı dirilten bir yeniden
-    başlatma, yeniden değerlendiren bir yeniden başlatmadan daha kötü bir
-    hatadır.
+    Durum saklanır; yeniden başlatma süren bir uyarıyı yeniden duyurmaz. Bir izleyicinin
+    ölçtüğü şeyi değiştirmek onu sıfırlar. Yalnızca eşiğini değiştirmek sıfırlamaz.
   </p>
 
-  <h2>Sonraki</h2>
+  <h2>Sonraki adımlar</h2>
   <ul>
     <li>
-      Bir <code>score_mean</code> izleyicisinin baktığı puanlayıcılar:
-      <a href={href('/docs/testing')} class="link">Regresyon testi</a>.
+      Bir <code>score_mean</code> izleyicisinin izlediği puanlayıcılar: <a
+      href={url('/docs/testing')} class="link">Regresyon testi</a>.
     </li>
     <li>
-      Hiçbir izleyicinin kapsamadığı, mcpd'nin kendi sağlığı:
-      <a href={href('/docs/operations')} class="link">İşletme</a>.
+      mcpd'nin hiçbir izleyicinin kapsamadığı kendi sağlığı: <a
+      href={url('/docs/operations')} class="link">İşletme</a>.
     </li>
     <li>
-      Her seçenek ve dosya ayarı:
-      <a href={href('/docs/configuration')} class="link">Yapılandırma</a>.
+      Her seçenek ve dosya ayarı: <a href={url('/docs/configuration')}
+      class="link">Yapılandırma</a>.
     </li>
   </ul>
 </Doc>

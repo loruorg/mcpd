@@ -56,6 +56,7 @@ pub mod query;
 mod reach;
 pub mod relay;
 pub mod retention;
+mod run_stream;
 pub mod runs;
 pub mod schedules;
 pub mod scim;
@@ -333,7 +334,8 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/runs/{run_id}", get(runs::get_run))
         .route("/v1/api/runs/{run_id}/cancel", post(runs::cancel_run))
         .route("/v1/api/runs/{run_id}/rerun", post(runs::rerun_run))
-        .route("/v1/api/runs/{run_id}/events", get(runs::list_run_events))
+        .route("/v1/api/runs/{run_id}/events", get(run_stream::list_run_events))
+        .route("/v1/api/runs/{run_id}/deltas", get(run_stream::list_run_deltas))
         .route("/v1/api/runs/{run_id}/cause", get(runs::get_step_cause))
         .route("/v1/api/runs/{run_id}/signal", post(waits::signal_run))
         .route("/v1/api/waits", get(waits::list_waits))
@@ -349,6 +351,7 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/workers/register", post(runs::register_worker))
         .route("/v1/api/steps/claim", post(runs::claim_steps))
         .route("/v1/api/steps/{lease_id}/started", post(runs::step_started))
+        .route("/v1/api/steps/{lease_id}/deltas", post(run_stream::append_deltas))
         .route("/v1/api/steps/{lease_id}/heartbeat", post(runs::step_heartbeat))
         .route("/v1/api/steps/{lease_id}/complete", post(runs::complete_step))
         .route("/v1/api/steps/{lease_id}/fail", post(runs::fail_step))

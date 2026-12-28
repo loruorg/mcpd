@@ -5,10 +5,6 @@ import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-/* 英文路由，按这个语言重新生成。 */
-const code = localeOf(Astro.url.pathname)
-const to = (route: string) => urlFor(route, code)
-
 const probeYaml = `livenessProbe:
   httpGet: { path: /healthz, port: 4317 }
   periodSeconds: 10
@@ -23,73 +19,53 @@ const scrape = `scrape_configs:
   - job_name: mcpd
     static_configs:
       - targets: ['mcpd:4317']`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
-  title="把它跑起来"
-  description="在生产环境里运维 mcpd：存活探针和就绪探针、它导出的 Prometheus 指标、优雅停机、备份那个 SQLite 文件、升级，以及单个实例到哪里为止。"
-  lede="mcpd 是一个进程，持有一个文件。这让运维它的大部分内容都很短，也让其中少数几件要紧的事值得知道得很准确。"
+  title="运维"
+  description="在生产环境中运维 mcpd：探针、Prometheus 指标、关闭、备份与恢复、升级、容量规划、Postgres 与 ClickHouse，以及 doctor 命令。"
+  lede="自己运行守护进程时的探针、指标、备份、升级和容量规划。"
   og="docs"
 >
-  <h2>端口上有些什么</h2>
+  <h2>端口上的路径</h2>
   <p>
-    一个地址提供全部服务：<code>/v1/traces</code>、<code>/v1/logs</code> 和
-    <code>/v1/metrics</code> 上的 OTLP 摄取，<code>/v1/ingest</code> 上的原生
-    摄取，<code>/v1/api</code> 下的查询 API，<code>/</code> 上的运维界面，以及
-    下面那三个运维端点。没有 sidecar，也没有反向代理要配，这就是部署能写成
-    一行的大部分原因。
+    同一个地址提供以下内容：<code>/v1/traces</code>、<code>/v1/logs</code> 和 <code>/v1/metrics</code> 上的 OTLP 摄取，<code>/v1/ingest</code> 上的原生摄取，<code>/v1/api</code> 下的查询 API，<code>/</code> 上的操作界面，以及下面三个运维端点。
   </p>
-  <p>
-    界面被编译进了二进制文件，所以没有静态文件服务器，也没有第二个卷要挂。摄取
-    带着较大的请求体上限，并且不带 CORS。查询 API 带 CORS，所以从别的来源提供
-    的界面可以读它。
-  </p>
+  <p>摄取路径使用较大的请求体上限。要让另一个源上的界面读取查询 API，请用 <code>--cors-origin</code> 指定该源。</p>
 
-  <h2>/healthz 和 /readyz 问的不是同一个问题</h2>
-  <p>
-    它们分开，是因为它们对应的后果不同，而把两者接到同一个处理函数上，是造出
-    一个重启循环的常见办法。
-  </p>
+  <h2>健康探针</h2>
+  <p>存活探针用 <code>/healthz</code>，就绪探针用 <code>/readyz</code>。依赖存储的存活探针可能让进程不断重启。</p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
           <th>端点</th>
-          <th>是否碰存储</th>
-          <th>回答</th>
+          <th>是否访问存储</th>
+          <th>响应</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>GET /healthz</code></td>
           <td>否</td>
-          <td>进程还在服务期间，永远是 <code>200</code></td>
+          <td>进程在提供服务时始终为 <code>200</code></td>
         </tr>
         <tr>
           <td><code>GET /readyz</code></td>
-          <td>是，每个存储读一次</td>
-          <td>信号存储和运行存储都答得上来时是 <code>200</code>，有一个答不上来时是 <code>503</code></td>
+          <td>是，对每个存储读取一次</td>
+          <td>信号存储和运行存储都响应时为 <code>200</code>，任一没有响应时为 <code>503</code></td>
         </tr>
       </tbody>
     </table>
   </div>
+  <p><code>/healthz</code> 从不访问存储，所以数据库慢或被锁时，进程不会连同正在处理的批次一起被杀掉。</p>
   <p>
-    <code>/healthz</code> 是存活。它有意地从不碰存储：一个很慢或者被锁住的
-    数据库，不该导致进程被杀掉再重启，因为重启修不好一块磁盘，而这个重启循环
-    还会让你连正在处理的那些批次一起赔进去。
+    <code>/readyz</code> 运行一个很小的查询，所以无法提供服务的实例不会再收到流量。存储不可用时，它返回 <code>503</code>，<code>status</code> 为 <code>degraded</code>，并用 <code>detail</code> 说明故障。
   </p>
   <p>
-    <code>/readyz</code> 是就绪。它对一个读连接跑一次极简的查询，这样一个服务
-    不了的实例就不会再被派流量。存储连不上时，它回答 <code>503</code>，
-    <code>status</code> 是 <code>degraded</code>，<code>detail</code> 写明是哪里
-    失败了，而不是给你一个光秃秃的状态码，让你之后再去盲查。
-  </p>
-  <p>
-    两者的响应体带着同样的字段：<code>status</code>、<code>version</code>、
-    <code>spec_version</code>、<code>uptime_seconds</code>、
-    <code>storage</code>，出了问题时还有 <code>detail</code>。
-    <code>spec_version</code> 是这个构建实现的数据模型版本，客户端可以据此拒绝
-    和一个它读不懂的服务器对话。
+    两者的响应体字段相同：<code>status</code>、<code>version</code>、<code>spec_version</code>、<code>uptime_seconds</code>、<code>storage</code>，出现问题时还有 <code>detail</code>。<code>spec_version</code> 是该版本实现的数据模型版本。
   </p>
 
   <TerminalCast
@@ -97,7 +73,7 @@ const scrape = `scrape_configs:
     title="探测一个健康的实例"
     lines={[
       { cmd: 'curl -s localhost:4317/healthz' },
-      { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",' },
+      { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",' },
       { out: ' "uptime_seconds":86400,"storage":"sqlite"}', tone: 'ok' },
       { cmd: 'curl -s -o /dev/null -w "%{http_code}\\n" localhost:4317/readyz' },
       { out: '200', tone: 'ok' },
@@ -109,10 +85,7 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <p>
-    两个探针都不需要密钥，<code>/metrics</code> 也不需要。如果这在你的网络里
-    不可接受，请在你的入口网关上限制它们。
-  </p>
+  <p>两个探针都不需要密钥，<code>/metrics</code> 也不需要。要限制访问，请在 ingress 处设置。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -121,14 +94,9 @@ const scrape = `scrape_configs:
   />
 
   <h2>指标</h2>
+  <p>mcpd 在 <code>/metrics</code> 以 Prometheus 文本格式导出自己的计数器。</p>
   <p>
-    mcpd 在 <code>/metrics</code> 上以 Prometheus 文本格式导出自己的计数器。
-    它们不藏在功能开关后面：一个没法被观测的可观测性工具，本身就是一份负债。
-  </p>
-  <p>
-    转发会加上它自己的指标，每个目的地一组序列，列在
-    <a href={to('/docs/forwarding')} class="link">转发</a>页面上。中继提供的是另一组指标，列在
-    <a href={to('/docs/relay')} class="link">中继与多区域</a>里。
+    转发会增加自己的指标，每个目的地一个序列，见<a href={urlFor('/docs/forwarding', code)} class="link">转发</a>页面。中继提供另一组指标，见<a href={urlFor('/docs/relay', code)} class="link">中继与多区域</a>。
   </p>
   <div class="scroll-x">
     <table>
@@ -143,116 +111,86 @@ const scrape = `scrape_configs:
         <tr>
           <td><code>mcpd_signals_accepted_total</code></td>
           <td>counter</td>
-          <td>写入存储的信号</td>
+          <td>写入存储的信号数</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_rejected_total</code></td>
           <td>counter</td>
-          <td>被拒绝的信号，并向发送方返回了原因</td>
+          <td>被拒绝并向发送方返回原因的信号数</td>
         </tr>
         <tr>
           <td><code>mcpd_batches_duplicate_total</code></td>
           <td>counter</td>
-          <td>被认出是重放并跳过的批次</td>
+          <td>识别为重发而跳过的批次数</td>
         </tr>
         <tr>
           <td><code>mcpd_traces_sampled_out_total</code></td>
           <td>counter</td>
-          <td>被采样策略丢弃的 trace</td>
+          <td>被采样策略丢弃的追踪数</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_over_quota_total</code></td>
           <td>counter</td>
-          <td>因超过某个项目的每分钟上限而被拒绝的信号</td>
+          <td>因超过项目每分钟上限而拒绝的信号数</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_unbounded_total</code></td>
           <td>counter</td>
-          <td>
-            走到限流这一步、但所属项目不被任何上限覆盖的信号
-          </td>
+          <td>到达上限检查、但所属项目没有上限的信号数</td>
         </tr>
         <tr>
           <td><code>mcpd_ingest_requests_total</code></td>
           <td>counter</td>
-          <td>处理过的摄取请求</td>
+          <td>处理的摄取请求数</td>
         </tr>
         <tr>
           <td><code>mcpd_query_requests_total</code></td>
           <td>counter</td>
-          <td>处理过的查询请求</td>
+          <td>处理的查询请求数</td>
         </tr>
         <tr>
           <td><code>mcpd_request_errors_total</code></td>
           <td>counter</td>
-          <td>以服务端错误告终的请求</td>
+          <td>因服务器错误而失败的请求数</td>
         </tr>
         <tr>
           <td><code>mcpd_audit_write_failures_total</code></td>
           <td>counter</td>
-          <td>
-            没能写下的审计行；它们所描述的那次请求仍然成功了
-          </td>
+          <td>无法写入的审计行数；它们描述的请求仍然成功</td>
         </tr>
         <tr>
           <td><code>mcpd_uptime_seconds</code></td>
           <td>gauge</td>
-          <td>这个进程启动以来的秒数</td>
+          <td>该进程启动以来的秒数</td>
         </tr>
         <tr>
           <td><code>mcpd_model_input_tokens_total</code>、<code>mcpd_model_output_tokens_total</code></td>
           <td>counter</td>
-          <td>
-            已存 span 上的 token，按 <code>provider</code> 和 <code>model</code>
-            打标签。最多 200 个序列；超出的 span 计在 <code>other</code> 下
-          </td>
+          <td>已存储 span 上的 token 数，带有标签 <code>provider</code> 和 <code>model</code>。最多 200 个序列，超出的 span 计入 <code>other</code></td>
         </tr>
         <tr>
           <td><code>mcpd_model_cost_total</code></td>
           <td>counter</td>
-          <td>已存 span 定价后的成本，按供应商、模型和 <code>currency</code> 区分</td>
+          <td>已存储 span 的定价成本，按提供商、模型和 <code>currency</code> 划分</td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    每一个计数器都以进程生命周期为界，重启后归零，所以请对速率而不是对绝对值
-    配告警。最值得盯着的两个是 <code>mcpd_signals_rejected_total</code>，它意味着
-    发送方正在被拒绝，而且多半没在读那份回执；以及
-    <code>mcpd_request_errors_total</code>，按定义那是 mcpd 自己的错：4xx 是
-    调用方的错，从不计入这里。
+    重启时所有计数器归零，所以请对速率设置告警。请关注 <code>mcpd_signals_rejected_total</code>，它说明 mcpd 正在拒绝发送方的数据；以及 <code>mcpd_request_errors_total</code>，它统计 mcpd 自身的故障，从不包括 4xx。
+  </p>
+  <p><code>mcpd_traces_sampled_out_total</code> 上升不是故障。它解释了为什么界面中缺少某次运行。</p>
+  <p>
+    <code>mcpd_signals_over_quota_total</code> 统计因项目达到每分钟上限而拒绝的信号。它们也计入 <code>mcpd_signals_rejected_total</code>，所以可以用这个指标区分是受到了限流，还是发送了格式错误的数据。上限涵盖的范围见<a href={urlFor('/docs/configuration', code)} class="link">配置</a>。
   </p>
   <p>
-    <code>mcpd_traces_sampled_out_total</code> 在涨并不是故障。当有人问自己的
-    那次运行为什么不见了时，它就是解释界面里那个空档的数字。
+    <code>mcpd_signals_unbounded_total</code> 统计因所属项目没有上限而保留的信号。<code>projects</code> 下的上限只适用于那些项目。如果它不为零，请同时设置顶层的 <code>--quota-per-minute</code>。
   </p>
   <p>
-    <code>mcpd_signals_over_quota_total</code> 是同一形状的数字，对应信号没能
-    落盘的另一个原因：某个项目撞上了它的每分钟上限。这些拒绝同时也计入
-    <code>mcpd_signals_rejected_total</code>，所以盯着这一个，才能把一个正在被
-    限流的集群，和一个正在发送格式错误数据的集群区分开。这道上限覆盖什么，见
-    <a href={to('/docs/configuration')} class="link">配置</a>。
+    上限涵盖四个摄取端点、单条评分和反馈的端点，以及 <code>POST /v1/api/score</code>；后者会在响应的 <code>skipped</code> 列表中报告每个超出上限的评分。
   </p>
   <p>
-    <code>mcpd_signals_unbounded_total</code> 是相反的那个数字：因为没有任何
-    上限覆盖它们指名的项目而被保留下来的信号。只写在 <code>projects</code>
-    下面的上限，只约束它们指名的那些项目，所以一个指名别的名字的发送方就从旁边
-    走过去了。这些信号被计数而不是被拒绝，因为拒绝一个没人写下来的项目，会丢掉
-    一份升级时没改配置的部署的数据。这个值不为零，就意味着要在按项目的上限旁边
-    再设一个顶层的 <code>--quota-per-minute</code>。
-  </p>
-  <p>
-    这道上限覆盖每一个能让数据行进来的入口：四个摄取端点、单条记录的评分和反馈
-    端点，以及 <code>POST /v1/api/score</code>，它算出的评分在存下之前，也要在
-    同一个计数器上计费。在那里放不进上限的部分，会在响应的 <code>skipped</code>
-    列表里逐条报告，而不是越过上限写下去。
-  </p>
-  <p>
-    <code>mcpd_audit_write_failures_total</code> 数的是没能写下的审计行。每一行
-    所描述的那次请求仍然成功了，也仍然返回了它的数据，这正是关键所在：写一行
-    审计从不会让它所描述的那次读取失败。因此这个值不为零，意味着发生了一些对
-    已存载荷的读取，而审计日志交代不了它们，所以请把它当作一个完整性信号，
-    而不是可用性信号。
+    <code>mcpd_audit_write_failures_total</code> 统计无法写入的审计行。它们描述的请求仍然返回了数据，所以如果它不为零，说明有人读取了存储的载荷，而审计日志中没有显示。
   </p>
 
   <CodeSwitcher
@@ -261,23 +199,17 @@ const scrape = `scrape_configs:
     samples={[{ lang: 'curl', label: 'prometheus.yml', shiki: 'yaml', code: scrape }]}
   />
 
-  <h2>停机</h2>
+  <h2>关闭</h2>
+  <p>收到 <code>SIGTERM</code> 或 <code>SIGINT</code> 时，mcpd 停止接受新连接，让正在处理的请求完成后再退出进程。</p>
   <p>
-    mcpd 处理 <code>SIGTERM</code> 和 <code>SIGINT</code>。收到任一个，它就停止
-    接受新连接，并让正在处理的请求跑完，然后进程才退出。
-  </p>
-  <p>
-    专门处理 <code>SIGTERM</code>，是这件事在编排系统下成立的原因。Kubernetes
-    发的是 <code>SIGTERM</code>，并等完宽限期才发 <code>SIGKILL</code>；一个只
-    监听 <code>SIGINT</code> 的容器是被杀掉而不是被停掉的，当时正在事务中间的
-    那个批次也就丢了。
+    Kubernetes 发送 <code>SIGTERM</code>，等宽限期结束后再发送 <code>SIGKILL</code>。请让宽限期长于请求超时，后者默认为 30 秒。
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="一次干净的停机"
+    title="正常停止"
     lines={[
-      { out: 'mcpd 0.1.0 listening on http://0.0.0.0:4317' },
+      { out: 'mcpd 0.2.0 listening on http://0.0.0.0:4317' },
       { out: '  storage     sqlite at /data/mcpd.db' },
       { out: 'retention removed 12480 rows older than 30 days', tone: 'note' },
       { out: 'received termination signal', tone: 'warn' },
@@ -285,20 +217,13 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <p>
-    还留在某个发送方队列里的 span，由发送方负责冲刷出去。SDK 把 span 放在内存
-    里，由一个工作线程导出，所以要在进程退出之前调用 <code>shutdown()</code>，
-    否则它会丢掉还没发出去的那部分。那是智能体那边要做对的停机，不是
-    守护进程的。
-  </p>
+  <p>SDK 把 span 保存在内存中，由后台 worker 导出。请在智能体进程退出前调用 <code>shutdown()</code>，否则尚未发送的 span 会丢失。</p>
 
   <h2>备份</h2>
   <p>
-    信号保存在 <code>--data</code> 指定的一个 SQLite 文件里，持久化运行保存在旁边的第二个文件里，例如 <code>mcpd.runs.db</code>。两个都要备份。它们使用 WAL 模式，所以你还会看到 <code>-wal</code> 和 <code>-shm</code> 文件。进程运行时不要只复制 <code>.db</code> 文件，否则副本会缺少仍在预写日志中的内容。
+    信号存放在 <code>--data</code> 处的一个 SQLite 文件中，持久运行存放在旁边的另一个文件中，例如 <code>mcpd.runs.db</code>。两个都要备份。它们以 WAL 模式运行，所以你还会看到 <code>-wal</code> 和 <code>-shm</code> 文件。进程运行时不要只复制 <code>.db</code> 文件，因为副本会缺少仍在预写日志中的内容。
   </p>
-  <p>
-    通过 SQLite 来备份，它会在 mcpd 继续写入的同时读出一份一致的快照：
-  </p>
+  <p>请通过 SQLite 备份，它会读取一致的快照，同时 mcpd 可以继续写入：</p>
 
   <Command
     class="my-6"
@@ -306,40 +231,21 @@ const scrape = `scrape_configs:
     command={`sqlite3 /data/mcpd.db ".backup '/backup/mcpd-$(date +%F).db'"`}
   />
 
-  <p>
-    先停掉进程，再把三个文件都复制走，同样成立，而且镜像里不需要
-    <code>sqlite3</code> 这个二进制。请用你的快照工具安排定时备份，这样备份就不在
-    守护进程的关键路径上。
-  </p>
-  <p>
-    保留期清理会删掉数据行，但不会让文件变小。SQLite 会留下腾出来的页并重复
-    使用它们，所以一次大规模删除之后，磁盘占用是趋于平稳而不是下降。如果你确实
-    需要把空间收回来，请对一个已经停掉的实例执行 <code>VACUUM</code>。
-  </p>
+  <p>你也可以停止进程，再复制所有文件，这样不需要 <code>sqlite3</code> 程序。</p>
+  <p>保留策略会删除行，但不会缩小文件。SQLite 会保留并重用释放的页。要收回空间，请对已停止的实例运行 <code>VACUUM</code>。</p>
 
   <h3>恢复</h3>
-  <p>
-    把一份备份放回去有四步，而且因为预写日志的关系，顺序要紧。
-  </p>
+  <p>对要恢复的每个文件，按顺序执行以下步骤：</p>
   <ol>
-    <li>
-      停掉守护进程。在一个还在运行的进程下做恢复，等于对同一个文件有了第二个
-      写入者。
-    </li>
-    <li>把备份复制过去，覆盖 <code>--data</code> 处的那个文件。</li>
-    <li>
-      删掉它旁边的 <code>-wal</code> 和 <code>-shm</code> 文件。它们属于你刚
-      替换掉的那个数据库，留着的话会被回放进你恢复出来的这个里面。
-    </li>
-    <li>
-      启动守护进程，并确认它读的是恢复出来的那个文件：<code>/readyz</code>
-      回答 200，而对那个项目做一次 trace 列表，会返回这份备份里原有的那些运行。
-    </li>
+    <li>停止守护进程。</li>
+    <li>用备份覆盖 <code>--data</code> 处的文件。</li>
+    <li>删除旁边的 <code>-wal</code> 和 <code>-shm</code> 文件。它们属于被替换的数据库，SQLite 会把它们重放到恢复的数据库中。</li>
+    <li>启动守护进程，并确认它读取的是恢复的文件：<code>/readyz</code> 返回 200，并且该项目的追踪列表返回备份中的运行。</li>
   </ol>
 
   <TerminalCast
     class="not-prose my-8"
-    title="恢复，对着一个演示存储执行"
+    title="恢复，在演示存储上运行"
     lines={[
       { cmd: 'kill $(cat mcpd.pid) && cp /backup/mcpd-2026-09-01.db /data/mcpd.db' },
       { cmd: 'rm -f /data/mcpd.db-wal /data/mcpd.db-shm' },
@@ -353,103 +259,50 @@ const scrape = `scrape_configs:
 
   <h2>升级</h2>
   <p>
-    先备份，再替换二进制文件或镜像标签，然后重新启动。启动时会应用数据库结构，对已是最新的文件不做任何更改。已应用的版本记录在同一文件的 <code>schema_version</code> 表中。
+    先备份，再替换二进制文件或镜像标签，然后重新启动。表结构在启动时应用，对已是最新的文件不做任何更改。已应用的版本记录在同一文件的 <code>schema_version</code> 表中。
   </p>
   <p>
-    有两件事要记住。往前滚，不要往回滚：旧的二进制文件并不保证读得懂新的文件，
-    所以先做备份。另外，如果你固定了 SDK 版本，升级之后请从 <code>/healthz</code>
-    检查一下 <code>spec_version</code>，因为那正是客户端拿来比对的那个数字。
+    旧版二进制文件不保证能读取新版文件，所以没有备份时不要回滚。如果你固定了 SDK 版本，升级后请检查 <code>/healthz</code> 中的 <code>spec_version</code>。
   </p>
 
-  <h2>为单个实例定规模</h2>
-  <p>
-    请用你自己的载荷来为一个实例定规模。下面是做规划要用的事实。
-  </p>
+  <h2>容量规划</h2>
   <ul>
+    <li>SQLite 存储有一个写连接和四个读连接。仪表板查询绝不会阻塞摄取，但所有写入都经过这一个连接。</li>
+    <li>每个文件只运行一个 mcpd 进程，即带有一个卷的单副本。</li>
+    <li>每条提示词和回答都有几 KB，所以存储量随文本量增长，比随 span 数增长快得多。请用你自己的载荷测量。</li>
     <li>
-      <strong>一个写入者。</strong>SQLite 存储在一把互斥锁后面维持一个写连接和
-      四个读连接。WAL 模式意味着一次仪表盘查询永远不会阻塞摄取，那才是会要紧的
-      那种故障；但所有写入都被串行化到那一个连接上。
-    </li>
-    <li>
-      <strong>一个文件配一个实例。</strong>每个文件只让一个 mcpd 进程指向它。
-      请把它作为带一个卷的单副本运行，而不是作为一个水平扩展
-      的服务。
-    </li>
-    <li>
-      <strong>上面两条限制都是内嵌存储的。</strong>在 ClickHouse 上它们不再
-      适用，ClickHouse 已经编译进来了，下面会讲。
-    </li>
-    <li>
-      <strong>载荷很大。</strong>提示词和补全是以 KB 计的，不是以字节计的，
-      而它们正是 mcpd 值得跑起来的原因。存储随文本量增长的速度，远快于随 span
-      数量增长的速度，所以请用你自己的载荷去测，而不是用一个“每秒多少 span”
-      的数字。
-    </li>
-    <li>
-      <strong>保留期只覆盖你写下来的那些项目。</strong>每小时的那次清理，会从
-      <code>projects</code> 块里的每一个项目删除，各自按它自己设的
-      <code>retention_days</code>，没设的就按全局那个数字，再加上
-      <code>--project</code> 指名的那个项目。一个发送方自己编出来、两处都没出现
-      的项目没有窗口，永远不会被清理，在你把保留期当作一项隐私控制来依赖之前，
-      这一点值得知道。
+      保留期只适用于你指定的项目：<code>projects</code> 块中的每个项目（设置了 <code>retention_days</code> 的使用自己的值），以及 <code>--project</code> 指定的项目。由发送方自行命名的项目从不清理。
     </li>
   </ul>
   <p>
-    当数据量超出这个实例时，可用的手段按代价从小到大是：
-    <code>--retention-days</code>，它限定文件的大小；<code>--sample</code>，
-    它限定流入量，而且它是确定性的，所以被保留的 trace 是整条保留；以及换到
-    ClickHouse，它把单写入者和单副本一起去掉。见
-    <a href={to('/docs/sampling')} class="link">采样</a>和
-    <a href={to('/docs/privacy')} class="link">脱敏与保留期</a>。
+    数据超出实例的能力时，可以缩短 <code>--retention-days</code> 来限制文件大小，降低 <code>--sample</code> 来限制流入量，或迁移到 Postgres 或 ClickHouse，这样就不再受单一写入者和单副本的限制。见<a href={urlFor('/docs/sampling', code)} class="link">采样</a>和<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>。
   </p>
   <p>
-    在 Postgres 或 ClickHouse 上，几个副本可以共用一个存储，部署在一个区域或
-    多个区域，每个区域前面放一个中继。
-    <a href={to('/docs/relay')} class="link">中继与多区域</a>讲的就是这种拓扑，
-    以及随之改变的设置。
+    使用 Postgres 或 ClickHouse 时，多个副本可以在一个或多个区域共用一个存储，每个区域前面放一个中继。<a href={urlFor('/docs/relay', code)} class="link">中继与多区域</a>介绍了这种拓扑，以及随之改变的设置。
   </p>
 
-  <h2>Postgres，当你本来就在跑一个的时候</h2>
-  <p>
-    把 mcpd 指向一个 Postgres 连接串，它就存到那里，而不是内嵌文件。表结构在
-    启动时创建。
-  </p>
+  <h2>Postgres</h2>
+  <p>给 mcpd 一个 Postgres 连接字符串，它就会存储到那里，而不是内嵌文件。表结构在启动时创建。</p>
 
   <Command
     class="my-6"
-    title="存进 Postgres"
+    title="存储到 Postgres"
     command="mcpd serve --postgres-url postgres://mcpd:$PGPASSWORD@db:5432/mcpd"
   />
 
+  <p>写入不再经过单一连接，所以 mcpd 可以在一个 service 后面以多个副本运行。</p>
+  <p>迁移会获取 Postgres advisory lock，表结构已是最新时则跳过，所以多个副本可以同时启动，滚动部署也不会锁住其他副本正在写入的表。</p>
   <p>
-    这去掉了 ClickHouse 同样去掉的那两条限制。写入不再经过单个连接，所以 mcpd
-    可以作为一个服务后面的若干个副本运行，而且是跑在一个多数团队本来就在运维、
-    备份和监控的数据库上。
+    全文搜索使用生成的 <code>tsvector</code> 列和 GIN 索引，采用 <code>simple</code> 配置：转为小写并按单词边界切分，但不做词干提取，所以搜索匹配的就是你输入的词。
   </p>
-  <p>
-    迁移会取一把 Postgres 顾问锁，表结构已经是最新时会被整个跳过。因此若干个
-    副本同时启动是安全的，滚动发布也不会对其他副本正在写入的表加排他锁。
-  </p>
-  <p>
-    全文检索用的是一个生成的 <code>tsvector</code> 列加一个 GIN 索引，配置为
-    <code>simple</code>：它做小写化并按词边界切分，但不做词干还原，所以在一段
-    提示词里搜你打进去的那个字面词元，结果和你预期的一样。
-  </p>
-  <p>
-    当保留量要以十亿条 span 计时，选 ClickHouse 而不是 Postgres。在那以下，
-    你本来就在跑的那个数据库是更好的答案。
-  </p>
+  <p>如果要保留数十亿个 span，请选择 ClickHouse 而不是 Postgres。</p>
 
-  <h2>ClickHouse，当这个文件已经不是对的形状时</h2>
-  <p>
-    把 mcpd 指向一个 ClickHouse HTTP 端点，它就存到那里，而不是内嵌文件。表结构
-    在启动时创建，所以没有什么要手工去应用。
-  </p>
+  <h2>ClickHouse</h2>
+  <p>给 mcpd 一个 ClickHouse HTTP 端点，它就会存储到那里，而不是内嵌文件。表结构在启动时创建。</p>
 
   <Command
     class="my-6"
-    title="存进 ClickHouse"
+    title="存储到 ClickHouse"
     command={`mcpd serve \\
   --clickhouse-url http://clickhouse:8123 \\
   --clickhouse-database mcpd \\
@@ -457,38 +310,22 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    上面那两条约束会同时解除。写入不再经过单个连接，所以 mcpd 可以作为一个服务
-    后面的若干个副本运行，而 span 落进一个为这份数据真正的形状而建的
-    <code>MergeTree</code>：写远多于读，而且查询扫的是一段时间范围。
+    mcpd 可以在一个 service 后面以多个副本运行。span 存放在 <code>MergeTree</code> 中，它适合写入远多于读取的场景，以及扫描时间范围的查询。
+  </p>
+  <p>需要保留数月的生产流量时选择它。规模较小时，内嵌文件运行和备份都更快。</p>
+  <p>
+    追踪存放在 <code>ReplacingMergeTree</code> 中。追踪的汇总会随 span 到达重新计算，最后一次写入即为正确的结果，所以迟到、重试或更新过的 span 不会留下重复。
   </p>
   <p>
-    当保留量要以几个月的生产流量来计、而不是以一块笔记本磁盘来计时，选它。比这
-    再小的规模，内嵌文件跑起来更快、备份更快，而且少一样要运维的东西。留着那个
-    文件，直到它开始让你难受。
-  </p>
-  <p>
-    trace 是一个 <code>ReplacingMergeTree</code>，因为一条 trace 的投影会随着它
-    的 span 陆续到达而重新计算，最后一次写入才是对的那个。因此乱序到达、重试过
-    或者被就地更新的 span，最终会收敛到正确的答案上，而不是堆出一堆重复。
-  </p>
-  <p>
-    有一项保证在这里比另外两个后端弱，而它可能正是你要去做合规声明的那一项。
-    在 ClickHouse 上删除是一次异步的 mutation，所以一次擦除请求先被接受，之后
-    才被应用。SQLite 和 Postgres 是在作答的那个事务里面删除的。回执会用
-    <code>deletes_pending</code> 说明发生的是两者中的哪一种。见
-    <a href={to('/docs/privacy')} class="link">脱敏与保留期</a>。
+    ClickHouse 上的删除是异步的：擦除请求先被接受，之后才执行。SQLite 和 Postgres 在响应之前就完成删除。响应的 <code>deletes_pending</code> 说明是哪种情况。见<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>。
   </p>
 
-  <h2>检查一份部署</h2>
-  <p>
-    <code>mcpd doctor</code> 读取配置和存储，报告哪里不对，并指出修好每一项要用
-    哪个参数。它之所以存在，是因为真正会咬人的故障都是安静的：没有任何东西崩溃，
-    而你几周之后才发现。
-  </p>
+  <h2>检查部署</h2>
+  <p><code>mcpd doctor</code> 读取配置和存储，报告有问题的地方，并给出能解决每个问题的参数。</p>
 
   <Command
     class="my-6"
-    title="除了存储之外什么都不联系，检查一份部署"
+    title="只访问存储来检查部署"
     command="mcpd doctor --data /data/mcpd.db --offline"
     primaryLabel="离线"
     secondary={[
@@ -498,96 +335,78 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    有三个参数是这条命令自己的。<code>--offline</code> 除了存储什么都不联系，
-    所以每个转发目的地都会被报告为跳过，而不是被联系，它的暂存区仍然会被读取。<code>--read-only</code> 什么都
-    不写，所以存储那项检查证明的是这个存储能读，而不是能写，并且它会这么说明。
-    <code>--window-days</code> 是活跃度、时钟和价目表这三项检查要读多少天的
-    历史，不特别指定就是七天，取值在 1 到 36525 之间。它接受的其余一切都是守护
-    进程自己的配置，所以它评的就是你将要启动的那次调用。
+    <code>--offline</code> 只访问存储，所以每个转发目的地都会跳过，但仍会读取它的 spool。<code>--read-only</code> 不写入任何内容，所以存储检查只包括读取。<code>--window-days</code> 是活动、时钟和价目表检查读取的历史天数：默认为七，范围为 1 到 36525。该命令也接受守护进程自己的参数，所以它检查的就是你将要启动的配置。
   </p>
-  <p>
-    一共评十二组，按以下顺序，报告最后会给出每个等级的数量：
-  </p>
+  <p>它按以下顺序检查各组，最后给出每个级别的数量：</p>
 
   <div class="scroll-x">
     <table>
       <thead>
-        <tr><th>组</th><th>它评什么</th></tr>
+        <tr><th>组</th><th>检查内容</th></tr>
       </thead>
       <tbody>
         <tr>
           <td><code>storage</code></td>
-          <td>存储能应答一次 ping，并且一个探针 span 能挺过一次写入、一次读取和一次删除</td>
+          <td>存储能响应，并且一个探测 span 能写入、读取和删除</td>
         </tr>
         <tr>
           <td><code>runs</code></td>
-          <td>运行存储能应答，它持有多少个定义版本和多少个进行中的运行，以及在别人够得着的地址上，运行接口是否需要密钥。只读：doctor 从不领取步骤，也从不触发截止时间</td>
+          <td>运行存储能响应，它包含多少个定义版本和正在进行的运行，以及在他人可访问的地址上运行接口是否需要密钥。只读：doctor 从不领取步骤，也不触发截止时间</td>
         </tr>
         <tr>
           <td><code>keys</code></td>
-          <td>每一个作用域，连同它的继承关系一并写明，这样“没有设置管理员密钥、因此每一把读取密钥同时也能删除”这种情况，是写在这一页上，而不是藏在文档里</td>
+          <td>每种作用域及其继承的列表，例如没有设置 admin 密钥，因此每个 read 密钥都能删除数据</td>
         </tr>
         <tr>
           <td><code>identity</code></td>
-          <td>审计主体的头，以及被允许设置它的地址范围是否窄到值得相信</td>
+          <td>审计主体的请求头，以及允许设置它的地址范围是否足够窄、值得信任</td>
         </tr>
         <tr>
           <td><code>projects</code></td>
-          <td>配置里的项目，对上真正持有运行的项目。一个从来没收到过 span 的项目，几乎总是名字打错了</td>
+          <td>已配置的项目与实际有运行的项目是否一致。从未收到 span 的项目，通常是名称拼写错误</td>
         </tr>
         <tr>
           <td><code>retention</code></td>
-          <td>每个项目的数据往回追到多远，以及到底有没有东西会把它删掉</td>
+          <td>每个项目的数据可以追溯到多久以前，以及是否有任何设置会删除它</td>
         </tr>
         <tr>
           <td><code>limits</code></td>
-          <td>按项目的摄取上限，和采样比率</td>
+          <td>每个项目的摄取上限和采样比例</td>
         </tr>
         <tr>
           <td><code>forwarding</code></td>
-          <td>每个目的地一项发现：用目的地自己的协议发送一次不携带任何内容的导出（不联系 Helicone），并报告它暂存区的条目数、字节数、最早的条目和死信。有死信、最早的条目超过一小时，或某个目的地把 <code>enabled</code> 设为 false 时给出警告</td>
+          <td>每个目的地一条结果：用目的地自己的协议发送一次不含数据的导出（不联系 Helicone），以及 spool 的条目数、字节数、最旧条目和 <code>dead/</code> 中的条目。<code>dead/</code> 中有条目、最旧的条目超过一小时，或目的地把 <code>enabled</code> 设为 false 时会警告</td>
         </tr>
         <tr>
           <td><code>judge</code></td>
-          <td>judge 块，只作为配置来看</td>
+          <td>judge 块，仅检查配置</td>
         </tr>
         <tr>
           <td><code>monitors</code></td>
-          <td>监视器和目标，以及它们读取的那些信号</td>
+          <td>监控和目标，以及它们读取的信号</td>
         </tr>
         <tr>
           <td><code>clock</code></td>
-          <td>每个项目历史两头的运行，对上这台机器的时钟，因为一个时钟走慢了的发送方，会排在所有时间正确的运行下面，永远不会出现在最新的那一页上</td>
+          <td>用每个项目历史两端的运行与本机时钟对照。时钟落后的发送方发来的运行，不会出现在最新的运行中</td>
         </tr>
         <tr>
           <td><code>pricing</code></td>
-          <td>近期的模型 span 对上价目表，这样一个没有任何东西能给它定价的模型会被点名</td>
+          <td>用最近的模型 span 与价目表对照，指出无法定价的模型</td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    <code>identity</code> 和 <code>limits</code> 是最近才加上的两项，而它们此前
-    都没被评过，理由是同一个：它们都不会让任何东西崩溃。一份没有主体的审计日志，
-    记下了做了什么，却从不记下是谁做的。<code>--sample</code> 会拒绝 0.0 到 1.0
-    之外的采样比率，但项目块里的从来没被检查过，所以一个项目可以带着这样一个值，
-    守护进程照跑不误。一道只按项目设置、旁边没有顶层上限的上限，会让每一个没人
-    写下来的项目完全没有上限，而项目名是由发送方来挑的。
+    审计日志没有主体、因而无法说明是谁做的操作时，<code>identity</code> 会警告。<code>limits</code> 会报告超出 0.0 到 1.0 的项目 <code>sample</code>，以及只为项目设置上限而没有顶层上限的情况，后者会让其他所有项目不受限制。
   </p>
 
-  <h3>跳过不等于正常</h3>
-  <p>
-    一项没有跑过的检查显示为<strong>跳过</strong>，绝不会显示为正常。这个区分
-    正是这条命令的意义所在：一个在你指给它的那份配置里根本不存在的子系统，不是
-    一个健康的子系统，而把两者报成一样，会让 doctor 恰好在被递错文件的时候最有
-    自信。汇总那一行会单独统计跳过的检查，并用文字说明，这样一次只验证了十四项
-    发现中的两项的运行，不会被读成一张健康证明。
-  </p>
+  <h3>跳过的检查</h3>
+  <p>没有运行的检查会显示 <strong>skipped</strong>，绝不会显示 ok，汇总行也会单独统计。如果有很多检查被跳过，请确认你给命令的是正确的配置文件。</p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="对一份全新部署跑一次，最后是这样收尾的"
+    title="对全新部署运行时的结尾"
     lines={[
       { cmd: 'mcpd doctor --data /data/mcpd.db | tail -4' },
       { out: '2 ok, 9 skipped, 2 warnings, 1 fault', tone: 'warn' },
@@ -597,64 +416,26 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <h3>一个繁忙的存储不是一个坏掉的存储</h3>
-  <p>
-    存储探针是唯一需要写锁的检查。它下面的一切都是读，而读者不会排在写者后面。
-    一次抢那把锁失败的探针写入，会被报告为<strong>跳过</strong>：它会重试三次，
-    如果三次都在等锁然后放弃，报告就会说明写入没有被检查，以及为什么。
-  </p>
-  <p>
-    这一点要紧，是因为内嵌存储只接受一个写入者，而一份处在真实摄取压力下的部署，
-    几乎是一直握着那把锁的。把锁竞争报成故障，会让这条命令恰好在部署既健康又
-    繁忙的时候拦下一次发布。这个探针本来要抓的那些故障，每一个都会自报家门，
-    而且没有一个会说“locked”：一个只读挂载、一块满掉的磁盘、一个没有
-    <code>INSERT</code> 权限的角色，都仍然是故障；一把损坏的锁也是，它会说
-    “locking protocol”，那是真的损坏。
-  </p>
+  <h3>存储争用</h3>
+  <p>存储探测是唯一需要写锁的检查。它会尝试三次。如果每次都被摄取占用，报告会显示 <strong>skipped</strong> 和原因。</p>
+  <p>只读挂载、磁盘已满、角色没有 <code>INSERT</code> 权限和损坏的锁仍会报告为故障。</p>
 
   <h3>退出码</h3>
-  <p>
-    遇到故障时它以非零退出，所以它可以把住一次发布。警告不是故障：它以零退出，
-    并指望有个人去读它。有一种配置是故障而不是警告，在你把这条命令接进流水线
-    之前值得先知道：在一个非回环地址上开放的读取作用域，它把每一段已存的提示词
-    交给任何能连到这个端口的人。同一个地址上开放的摄取作用域仍然只是警告，因为
-    垃圾数据行是保留期清理会处理掉的，而泄露收不回来。一个包含整个互联网的可信
-    身份地址范围，按同样的方式评级，理由也一样：那样任何地址都能设置那个头，
-    并被记成它所声称的任何人。
-  </p>
+  <p>出现故障时命令以非零值退出，所以可以用它阻止部署。警告以零退出。非回环地址上开放的 read 作用域是故障，因为任何能访问该端口的人都能得到存储的所有提示词；包含整个互联网的受信任身份范围也是故障。同一地址上开放的 ingest 作用域是警告。</p>
 
-  <h3>不用这条命令也会运行的部分</h3>
+  <h3>启动时的检查</h3>
   <p>
-    你得知道有 <code>mcpd doctor</code> 才会去跑它，而它找到的错误没有一个会自己
-    冒出来，所以带着错误的部署，往往正是没人拿它去检查的那一份。因此只读配置的
-    那几组在每次启动时都会运行：<code>keys</code>、<code>identity</code>、
-    <code>limits</code> 和 <code>judge</code>。它们不需要和存储往返，也不需要
-    网络，所以一次启动只为它们花几微秒。其余八组留在命令里，因为每一组都要读存储
-    或联系转发目的地，而启动不能等这两者。
+    <code>keys</code>、<code>identity</code>、<code>limits</code> 和 <code>judge</code> 只读取配置，所以每次启动时也会运行。其他检查需要存储或网络，只在该命令中运行。
   </p>
   <p>
-    启动时发现的故障会让守护进程停下；警告会记进日志，然后它继续运行。两者的
-    分界在于配置是否要求了一件不可能成立的事：一个为空或首尾带空白的密钥条目，
-    一个包含整个互联网的可信地址范围，一个在 0.0 到 1.0 之外的项目
-    <code>sample</code>，或者一个永远答不上来的 judge。每一项都是你打开了、却悄悄
-    什么也不做的功能，这比一个会失败的功能更糟，因为没有人会去找它。一把很短的
-    密钥，两个项目共用的一把密钥，一道比一个批次还小的上限：这些都能工作，也可能
-    正是你想要的，所以它们只记进日志，从不致命。
+    启动时发现故障会使守护进程停止。这些是不可能正常工作的设置：密钥条目为空或两端有空白、受信任范围包含整个互联网、项目的 <code>sample</code> 超出 0.0 到 1.0，或永远无法响应的 judge。过短的密钥、两个项目共用的密钥，或小于一个批次的上限，会以警告写入日志。
   </p>
-  <p>
-    mcpd 出厂时的敞开状态是例外。非回环地址上敞开的摄取或读取作用域，对
-    <code>mcpd doctor</code> 来说是故障，会把住一次发布；在启动时则是警告，不会
-    拦住启动。在那里拒绝，意味着第一次运行永远启动不了。
-  </p>
-  <p>
-    <code>mcpd config</code> 和 <code>mcpd doctor</code> 本身，可以针对一份启动时
-    会被拒绝的配置运行。这两条命令存在的目的就是解释一份坏配置，所以它们都不能是
-    那条跑不起来的命令。
-  </p>
+  <p>非回环地址上开放的 ingest 或 read 作用域在启动时只是警告，所以首次不带密钥运行仍能启动。</p>
+  <p>即使配置会导致启动被拒绝，<code>mcpd config</code> 和 <code>mcpd doctor</code> 也能运行，所以可以用它们查找问题。</p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="一个永远产不出评分的 judge"
+    title="永远无法给出评分的 judge"
     lines={[
       { cmd: 'mcpd --config-file /etc/mcpd/config.json' },
       { out: 'Error: the configuration cannot do what it says, so mcpd will', tone: 'warn' },
@@ -666,13 +447,8 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <h2>在它可被访问之前要检查的设置</h2>
-  <p>
-    当 mcpd 绑定一个非回环地址时，它会在启动时为每一个向不该触及它的调用方敞开的
-    接口记一条告警，每条告警都会指出要设置哪些参数。它选择警告而不是拒绝启动，
-    因为拒绝会切断从零到第一条 trace 的那条路。但它仍然是一条关于真实漏洞的
-    警告：一个开放的读取 API，会把每一段已存的提示词交给任何能连到这个端口的人。
-  </p>
+  <h2>设置密钥</h2>
+  <p>开放的读取 API 会把存储的所有提示词交给任何能访问该端口的人。绑定到非回环地址时，mcpd 会在启动时为每个开放的接口写一条警告日志，并列出应设置的参数。启动时请设置全部密钥：</p>
 
   <Command
     class="my-6"
@@ -680,8 +456,6 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    没有最后这三把密钥时，ingest 密钥和 read 密钥也能触及运行接口，read 密钥
-    还能删除。每把密钥的完整细节，以及你能设置的其他一切，都在
-    <a href={to('/docs/configuration')} class="link">配置</a>里。
+    没有后三个密钥时，ingest 密钥和 read 密钥也能访问运行接口，read 密钥还能删除数据。见<a href={urlFor('/docs/configuration', code)} class="link">配置</a>。
   </p>
 </Doc>

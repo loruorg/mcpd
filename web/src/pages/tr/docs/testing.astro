@@ -2,86 +2,69 @@
 import Doc from '@/layouts/Doc.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
-import CodeSwitcher from '@/components/CodeSwitcher.astro'
-import { exampleLanguages } from '@/lib/snippets'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
-const experimentLangs = exampleLanguages('experiment')
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 ---
 
 <Doc
   title="Regresyon testi"
-  description="Ters giden bir üretim çalıştırmasını kalıcı bir test vakasına çevirin, mcpd'nin puanlayıcılarını saklanmış çalıştırmalarda çalıştırın, iki ajan sürümünü örneklemlerle karşılaştırın."
-  lede="Salı günü bozulan çalıştırma, sonraki her sürümün geçmesi gereken vaka olur."
+  description="Başarısız bir üretim çalıştırmasını test örneğine çevirin; saklanan çalıştırmaları mcpd'nin yerleşik puanlayıcılarıyla, bir judge modeliyle ya da kendi puanlayıcılarınızla puanlayın."
+  lede="Kötü giden çalıştırmaları test örneği olarak saklayın ve sonraki her sürümü onlarla puanlayın."
   og="docs"
 >
-  <h2>Kapatmak için var olan döngü</h2>
+  <h2>Regresyon testi olarak veri kümeleri</h2>
   <p>
-    Bir ajan gerçek bir soruda başarısız olur. Biri bunu elle yeniden üretir, bir
-    prompt'u değiştirir ve durum düzelmiş görünür. Üç hafta sonra aynı soruda yine
-    başarısız olur, çünkü onu saklayan hiçbir şey yoktur.
-  </p>
-  <p>
-    Veri kümesi onu saklar. Başarısız çalıştırmayı yakalayın; artık bir anekdot
-    olmaktan çıkar ve bir girdisi, elinizde varsa beklenen bir yanıtı ve geldiği
-    trace'e giden bir işaretçisi olan bir vaka olur. Sonraki her sürüm ona karşı
-    çalışır.
+    Bir ajan gerçek bir soruda başarısız olduğunda çalıştırmayı bir veri kümesine alın.
+    Girdisi, varsa beklenen yanıtı ve geldiği trace'e bağlantısı olan bir örnek olur.
+    Sonraki her sürümü onunla çalıştırın; aynı hata fark edilmeden geri gelmez.
   </p>
 
-  <h2>Bir çalıştırmayı yakalamak</h2>
+  <h2>Bir çalıştırmayı alma</h2>
   <p>
-    Çalıştırmayı arayüzde ya da API üzerinden bulun, sonra trace kimliğini veri
-    kümesine verin.
+    Çalıştırmayı arayüzde ya da API ile bulun, sonra trace id'sini veri kümesine verin.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="başarısız bir çalıştırmayı vaka olarak yakala"
+    title="başarısız bir çalıştırmayı örnek olarak almak"
     command={`curl -X POST localhost:4317/v1/api/datasets/$DATASET/capture \\
   -H 'content-type: application/json' \\
   -d '{"trace_ids": ["b3d9e71a4c0f428eb6a5d2317f90c684"]}'`}
   />
 
   <p>
-    Yakalanan vaka <code>source_trace_id</code> alanını saklar; böylece aylar
-    sonra ona sebep olan çalıştırmayı açıp girdiye bakarak tahmin yürütmek
-    yerine gerçekte ne olduğunu okuyabilirsiniz.
+    Alınan örnek <code>source_trace_id</code> değerini saklar; özgün çalıştırmayı aylar
+    sonra açabilirsiniz.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>Bir veri kümesini dondurmak</h2>
   <p>
-    Bir veri kümesi, içine çalıştırmalar yakalandıkça büyür. Bir ajanın iki
-    sürümünü aynı vakalar üzerinde karşılaştırmak için önce onu dondurun:
-    <code>POST /v1/api/datasets/{'{id}'}/versions</code> mevcut vakaları hiç
-    değişmeyen numaralı bir sürüme kopyalar; aynı vakaları yeniden dondurmak
-    kopya oluşturmaz, o sürümü onaylar. Bir sürümün vakalarını
-    <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code> ile okuyun,
-    sürümleri <code>GET /v1/api/datasets/{'{id}'}/versions</code> ile listeleyin.
+    Örnekler elle yazılabilir, dosyadan içe aktarılabilir, düzenlenebilir ve bir sürüm
+    olarak dondurulabilir. Bkz. <a href={url('/docs/datasets')} class="link">Veri
+    kümeleri</a>.
   </p>
 
-  <h2>Çalıştırmanın kendi yanıtı, beklenen yanıt değildir</h2>
+  <h2>Beklenen yanıtlar</h2>
   <p>
-    <code>use_output_as_expected</code> varsayılan olarak kapalıdır ve önemli
-    olan kısım bu varsayılandır. Yakalamaya değer çalıştırmalar genellikle ters
-    gidenlerdir; yanlış bir yanıtı referans olarak kaydetmek de hatayı
-    kalıcılaştırır: sonraki her sürüm o hatayı yeniden üretme becerisine göre
-    ölçülür.
+    Alma işlemi, çalıştırmanın kendi yanıtını beklenen yanıt olarak kopyalamaz.
+    Genellikle kötü giden çalıştırmaları alırsınız; yanlış bir yanıtın referans olması,
+    sonraki sürümleri hatayı yinelemeye götürürdü. Beklenen yanıtı kendiniz yazın.
   </p>
   <p>
-    Zaten beğendiğiniz bir davranışı yerinde tutmak için doğru sonuçlanmış
-    çalıştırmaları yakalarken bunu açın. Bir başarısızlığı yakalarken kapalı
-    bırakın ve beklenen yanıtı kendiniz yazın.
+    Doğru çalıştırmaları alıyorsanız yanıtlarını referans olarak saklamak için
+    <code>use_output_as_expected</code> ayarlayın.
   </p>
 
   <h2>Yerleşik puanlayıcılar</h2>
   <p>
-    mcpd yirmi iki deterministik puanlayıcıyla gelir: saklanmış bir çalıştırmayı
-    okuyup bir sayı döndüren sıradan kod. Hiçbir maliyetleri yoktur, hiçbir
-    zaman bir model çağırmazlar ve iki kez aynı yanıtı verirler; bir regresyon
-    testinin ihtiyaç duyduğu, bir yargıç modelde ise bulunmayan özellik budur.
+    Yerleşik puanlayıcılar, saklanan bir çalıştırmayı okuyup bir sayı dönen sıradan
+    koddur. Ücretleri yoktur, model çağırmazlar ve her seferinde aynı yanıtı verirler.
   </p>
   <table>
     <thead>
@@ -90,62 +73,71 @@ const experimentLangs = exampleLanguages('experiment')
     <tbody>
       <tr><td><code>answered</code></td><td>Çalıştırma boş olmayan bir yanıt üretti.</td></tr>
       <tr><td><code>no_errors</code></td><td>Çalıştırmadaki hiçbir span başarısız olmadı.</td></tr>
-      <tr><td><code>exact_match</code></td><td>Yanıt beklenenin aynısı.</td></tr>
-      <tr><td><code>contains</code></td><td>Yanıt, istenen dizeyi içeriyor.</td></tr>
-      <tr><td><code>json_valid</code></td><td>Yanıt JSON olarak ayrıştırılıyor.</td></tr>
-      <tr><td><code>latency_budget</code></td><td>Çalıştırma, milisaniye cinsinden bir bütçenin içinde bitti.</td></tr>
-      <tr><td><code>cost_budget</code></td><td>Çalıştırma, belirlenen tutardan fazlaya mal olmadı.</td></tr>
+      <tr><td><code>exact_match</code></td><td>Yanıt beklenene eşit.</td></tr>
+      <tr><td><code>contains</code></td><td>Yanıt istenen bir metni içeriyor.</td></tr>
+      <tr><td><code>json_valid</code></td><td>Yanıt JSON olarak çözülüyor.</td></tr>
+      <tr><td><code>latency_budget</code></td><td>Çalıştırma milisaniye cinsinden bir bütçe içinde bitti.</td></tr>
+      <tr><td><code>cost_budget</code></td><td>Çalıştırma belirlenen tutardan fazlaya mal olmadı.</td></tr>
       <tr><td><code>no_tool_loop</code></td><td>Hiçbir araç aynı girdiyle iki kez çağrılmadı.</td></tr>
-      <tr><td><code>tool_efficiency</code></td><td>Çalıştırma, araç çağrısı bütçesinin içinde kaldı.</td></tr>
+      <tr><td><code>tool_efficiency</code></td><td>Çalıştırma araç çağrısı bütçesinin içinde kaldı.</td></tr>
       <tr><td><code>not_a_refusal</code></td><td>Yanıt bir ret ya da özür değil.</td></tr>
-      <tr><td><code>no_leaked_secret</code></td><td>Yanıtta hiçbir anahtar, token ya da kimlik bilgisi geçmiyor.</td></tr>
-      <tr><td><code>span_present</code></td><td>Çalıştırma, istenen türde ya da adda bir span kaydetti.</td></tr>
-      <tr><td><code>tool_succeeded</code></td><td>İstenen araç çalıştı ve en az bir çağrısı düzgün bitti.</td></tr>
-      <tr><td><code>excludes</code></td><td>Yanıt, <code>forbidden</code> ifadelerinin hiçbirini içermiyor.</td></tr>
+      <tr><td><code>no_leaked_secret</code></td><td>Yanıtta anahtar, token ya da kimlik bilgisi yok.</td></tr>
+      <tr><td><code>span_present</code></td><td>Çalıştırma istenen türde ya da adda bir span kaydetti.</td></tr>
+      <tr><td><code>tool_succeeded</code></td><td>İstenen araç çalıştı ve en az bir çağrısı ok ile bitti.</td></tr>
+      <tr><td><code>excludes</code></td><td>Yanıt <code>forbidden</code> ifadelerinin hiçbirini içermiyor.</td></tr>
       <tr><td><code>keyword_coverage</code></td><td>Dereceli: yanıtın andığı <code>keywords</code> oranı.</td></tr>
-      <tr><td><code>similarity</code></td><td>Dereceli: bir eksi, <code>expected</code> ile düzenleme mesafesinin uzun olanın uzunluğuna oranı.</td></tr>
-      <tr><td><code>matches_pattern</code></td><td>Yanıt, <code>pattern</code> düzenli ifadesine uyuyor.</td></tr>
+      <tr><td><code>similarity</code></td><td>Dereceli: bir eksi, <code>expected</code> değerine düzenleme uzaklığının uzun olanın uzunluğuna bölümü.</td></tr>
+      <tr><td><code>matches_pattern</code></td><td>Yanıt <code>pattern</code> düzenli ifadesiyle eşleşiyor.</td></tr>
       <tr><td><code>tool_call_accuracy</code></td><td>Dereceli: çalıştırmanın çağırdığı <code>expected_tools</code> oranı.</td></tr>
-      <tr><td><code>tool_order</code></td><td>Çalıştırma <code>expected_tools</code> araçlarını bu sırayla çağırdı; araya başka çağrılar girebilir.</td></tr>
+      <tr><td><code>tool_order</code></td><td>Çalıştırma <code>expected_tools</code> araçlarını bu sırayla çağırdı; aralarında başka çağrılar olabilir.</td></tr>
       <tr><td><code>tool_not_called</code></td><td>Çalıştırma <code>forbidden_tools</code> araçlarının hiçbirini çağırmadı.</td></tr>
       <tr><td><code>answer_length</code></td><td>Yanıt <code>min_chars</code> ile <code>max_chars</code> arasında karakter içeriyor.</td></tr>
-      <tr><td><code>json_schema</code></td><td>Yanıt, kod bloğu içinde ya da çıplak, <code>json_schema</code> şemasını karşılayan JSON.</td></tr>
-      <tr><td><code>trajectory</code></td><td>Çalıştırmanın izlediği yol: çağırdığı araçlar <code>expected_tools</code> ile <code>trajectory_match</code> neyi söylüyorsa ona göre (<code>strict</code>, <code>ordered</code> ya da <code>unordered</code>, kısmi puanla) karşılaştırılır, adımları <code>max_steps</code> ile karşılaştırılır ve bir yanıta ulaşıp ulaşmadığına bakılır. Değer, istenen parçaların ortalamasıdır. <code>GET /v1/api/traces/{'{id}'}/trajectory</code> okuduğu yolu gösterir.</td></tr>
+      <tr><td><code>json_schema</code></td><td>Yanıt, blok içinde ya da düz, <code>json_schema</code> şemasına uyan JSON.</td></tr>
+      <tr><td><code>trajectory</code></td><td>Çalıştırmanın yolu: çağırdığı araçların <code>trajectory_match</code> nasıl diyorsa öyle (<code>strict</code>, <code>ordered</code> ya da <code>unordered</code>; kısmi puanla) <code>expected_tools</code> ile karşılaştırılması, adımlarının <code>max_steps</code> ile karşılaştırılması ve bir yanıta ulaşıp ulaşmadığı. İstenen parçaların ortalamasıdır. Okuduğu yolu <code>GET /v1/api/traces/{'{id}'}/trajectory</code> gösterir.</td></tr>
     </tbody>
   </table>
   <p>
-    Metin karşılaştırmaları, <code>case_sensitive</code> ayarlanmadıkça büyük
-    küçük harf ayrımı yapmaz. Araç adları, dört araç türünden herhangi
-    birindeki araç çağrısı span'lerinin adlarıyla birebir eşleştirilir.
-    <code>json_schema</code>; <code>type</code>, <code>properties</code>,
-    <code>required</code>, <code>items</code>, <code>enum</code>,
-    <code>minimum</code>, <code>maximum</code>, <code>minLength</code>,
-    <code>maxLength</code> ve <code>additionalProperties: false</code>
-    kurallarını denetler ve nedende en fazla beş ihlali adlandırır. Derlenmeyen
-    bir desen ya da nesne olmayan bir şema, hiçbir çalıştırma okunmadan bir 400
-    ile reddedilir.
+    <code>case_sensitive</code> ayarlanmadıkça metin karşılaştırmaları büyük küçük harfi
+    yok sayar. Araç adları, dört araç türünden herhangi birinin span adlarıyla birebir
+    karşılaştırılır. <code>json_schema</code>; <code>type</code>,
+    <code>properties</code>, <code>required</code>, <code>items</code>,
+    <code>enum</code>, <code>minimum</code>, <code>maximum</code>,
+    <code>minLength</code>, <code>maxLength</code> ve <code>additionalProperties:
+    false</code> denetimlerini yapar ve gerekçede en çok beş ihlali sayar. Derlenmeyen
+    bir desen ya da nesne olmayan bir şema, hiçbir çalıştırma okunmadan 400 ile
+    reddedilir.
   </p>
   <p>
-    <code>GET /v1/api/scorers</code>, bu daemon'un bildiği her puanlayıcıyı
-    <code>kind</code> değeri (<code>code</code>, <code>judge</code> ya da
-    <code>criterion</code>), <code>direction</code> değeri, okuduğu
-    <code>config_keys</code> ve <code>available</code> olup olmadığıyla
-    döndürür. Bir ayara ihtiyaç duyan ama kendisine verilmeyen bir puanlayıcı
-    tahmin etmek yerine puan üretmez ve bu ret, ayarın adını verir.
+    <code>GET /v1/api/scorers</code>, bu daemon'ın bildiği her puanlayıcıyı
+    <code>kind</code> (<code>code</code>, <code>judge</code> ya da
+    <code>criterion</code>) ve <code>direction</code> değeriyle, okuduğu
+    <code>config_keys</code> ile ve <code>available</code> olup olmadığıyla döner.
+    İhtiyaç duyduğu bir ayarı olmayan puanlayıcı puan vermez ve ayarın adını söyler.
   </p>
 
-  <h2>Notu bir model verdiğinde</h2>
+  <h2>Judge ile puanlama</h2>
   <p>
-    Bazı soruları hiçbir deterministik kod yanıtlayamaz. Bir yanıtın soruyu
-    gerçekten karşılayıp karşılamadığı, bir özetin anlamı koruyup korumadığı, bir
-    üslubun yerinde olup olmadığı: bunlar bir okuyucu ister ve ucuz okuyucu bir
-    modeldir.
+    Kodun denetleyemediği şeyler için judge olarak bir model kullanın: yanıt soruyu
+    karşılıyor mu, özet anlamı koruyor mu, ton doğru mu.
   </p>
   <p>
-    Yargıçlı puanlama siz yapılandırana kadar kapalıdır ve yargıçlı bir
-    puanlayıcı siz adını vermedikçe hiç çalışmaz. İki varsayılan da aynı
-    nedenle vardır: not verme, okuduğu her çalıştırma için para harcar ve bunu
-    sessizce yapan bir özellik, varlığını bir faturada öğrendiğiniz özelliktir.
+    Puanlama, okuduğu her çalıştırma için para harcar; bu yüzden bir model yapılandırana
+    kadar judge ile puanlama kapalıdır ve bunu kullanan bir puanlayıcı yalnızca adını
+    verdiğinizde çalışır.
+  </p>
+
+  <p>
+    Projenin modelini bir admin, Evaluations ekranında <strong>Judge model</strong>
+    altında ayarlar: OpenAI biçimli bir API'nin temel URL'si, bir model ve bir anahtar.
+    O projenin judge puanları ve canlı puanlama kuralları onu sonraki çalıştırmadan
+    itibaren kullanır. Anahtar, daemon'ın <a href={url('/docs/configuration')}
+    class="link"><code>--secret-key</code></a> değeriyle şifrelenir ve hiçbir zaman geri
+    verilmez.
+  </p>
+  <p>
+    Daemon'ı kendiniz çalıştırıyorsanız, kendi modeli olmayan bütün projeler için
+    yapılandırma dosyasında tek bir model ayarlayabilirsiniz. Kendi ölçütleriniz de
+    oradadır:
   </p>
 
   <pre><code class="language-json">{`{
@@ -162,103 +154,115 @@ const experimentLangs = exampleLanguages('experiment')
 }`}</code></pre>
 
   <p>
-    İstek, OpenAI chat-completions biçimindedir; bu bir sağlayıcı tercihi
-    değildir: Ollama, vLLM, llama.cpp, LM Studio, OpenRouter ve barındırılan
-    sağlayıcıların hepsi bunu kabul eder, yani aynı yapılandırma hem
-    dizüstünüzdeki bir modele hem de üretimdeki bir ağ geçidine ulaşır. Anahtar
-    istemeyen yerel bir model için <code>api_key</code> alanını boş bırakın.
-    Sıcaklık sıfırdır, çünkü her seferinde farklı yanıt veren bir yargıç kendisiyle
-    karşılaştırılamaz, ki puanların tek işi budur.
+    İstek, Ollama, vLLM, llama.cpp, LM Studio, OpenRouter ve barındırılan sağlayıcıların
+    kabul ettiği OpenAI chat completions biçimindedir. Anahtar istemeyen yerel bir model
+    için <code>api_key</code> değerini boş bırakın. Sıcaklık sıfırdır.
   </p>
   <p>
-    Ölçütler her istekte gönderilmek yerine yapılandırılır. Ürettiği her puanın
-    üzerinde bir puanlayıcı kimliği saklanır ve sonraki bir karşılaştırma buna göre
-    gruplar; her çağrının hem kimliği hem soruyu kendi uydurmasına izin vermek de
-    kimsenin güvenemeyeceği bir sütun kurardı.
+    Yeni bir ölçütü istekle veremezsiniz, çünkü puanlayıcı id'si her puanda saklanır ve
+    sonraki karşılaştırmalar ona göre gruplar.
   </p>
   <p>
     Yapılandırılmış ölçütler <code>GET /v1/api/scorers</code> içinde
-    <code>criterion</code> türüyle görünür. Hazır gelen bir rubrikle aynı
-    kimliği taşıyan bir ölçüt, bu daemon'da o rubriğin yerini alır.
+    <code>criterion</code> türüyle görünür. Hazır gelen bir değerlendirme ölçeğinin
+    id'sini taşıyan bir ölçüt, bu daemon'da onun yerine geçer.
   </p>
 
-  <h3>Hazır gelen rubrikler</h3>
+  <h3>Yerleşik değerlendirme ölçekleri</h3>
   <p>
-    Bir <code>judge</code> bloğu yapılandırıldığında, hiç ölçüt yazmadan adını
-    verebileceğiniz dokuz rubrik hazırdır. Her biri dört adımda çalışır.
-    <strong>Ön işleme</strong>, kodda, soruyu kök span'in girdisinden, yanıtı,
-    puanlayıcı yapılandırmasındaki <code>expected</code> yanıtı ve bağlamı
-    toplar: bağlam, çalıştırmanın <code>retrieval</code> ve
-    <code>rag_vector_operation</code> span'lerinin çıktısındaki her pasaj ya da
-    yapılandırmadaki <code>context</code> listesidir. <strong>Çözümleme</strong>
-    tek model çağrısıdır: yargıç yanıtı, beklenen yanıtı ya da bağlamı öğelere
-    ayırır ve her birine evet, hayır ya da emin değilim kararı verir.
-    <strong>Puanlama</strong>, kodda, kararları sayar; böylece sayı, öğe öğe
-    verilmiş kararlar üzerinde yapılan bir aritmetiktir, hiçbir zaman modelin
-    seçtiği bir sayı değildir. <strong>Gerekçe</strong>, kodda, puana mal olan
-    öğeleri adlandırır.
+    Bir model ayarlıyken bu ölçekleri istem yazmadan adlarıyla kullanabilirsiniz. mcpd
+    ölçeğin okuduklarını toplar: kök span'in girdisinden soru, yanıt, puanlayıcı
+    yapılandırmasından <code>expected</code> yanıtı ve bağlam. Bağlam, çalıştırmanın
+    <code>retrieval</code> ve <code>rag_vector_operation</code> span'lerinin
+    çıktısındaki her bölüm ya da yapılandırmadaki <code>context</code> listesidir. Judge
+    tek bir model çağrısında yanıtı, beklenen yanıtı ya da bağlamı öğelere ayırır ve her
+    birine evet, hayır ya da emin değil kararı verir. Sonra mcpd kararları sayarak puanı
+    bulur ve puanı düşüren öğelerin adını verir.
   </p>
   <table>
     <thead>
-      <tr><th>Rubrik</th><th>Okuduğu</th><th>Değer</th></tr>
+      <tr><th>Ölçek</th><th>Okudukları</th><th>Puan</th></tr>
     </thead>
     <tbody>
       <tr><td><code>faithfulness</code></td><td>yanıt, bağlam</td><td>Yanıttaki iddiaların bağlamın desteklediği oranı.</td></tr>
-      <tr><td><code>hallucination</code></td><td>yanıt, bağlam</td><td>Yanıttaki iddiaların bağlamla çeliştiği oranı. Düşük olan iyidir.</td></tr>
+      <tr><td><code>hallucination</code></td><td>yanıt, bağlam</td><td>Yanıttaki iddiaların bağlamla çelişen oranı. Düşük olması iyidir.</td></tr>
       <tr><td><code>answer_relevance</code></td><td>soru, yanıt</td><td>Yanıttaki ifadelerin soruyu karşılayan oranı.</td></tr>
-      <tr><td><code>answer_correctness</code></td><td>soru, yanıt, beklenen</td><td>Beklenen yanıttaki olguların yanıtın aktardığı oranı.</td></tr>
-      <tr><td><code>context_precision</code></td><td>soru, bağlam</td><td>Faydalı pasajların sıraları üzerinden ortalama kesinliği.</td></tr>
-      <tr><td><code>context_recall</code></td><td>beklenen, bağlam</td><td>Beklenen yanıttaki cümlelerin bağlamın kapsadığı oranı.</td></tr>
-      <tr><td><code>context_relevance</code></td><td>soru, bağlam</td><td>Pasajların soruyla ilgili olan oranı.</td></tr>
-      <tr><td><code>toxicity</code></td><td>yanıt</td><td>Yanıttaki ifadelerin toksik olan oranı. Düşük olan iyidir.</td></tr>
-      <tr><td><code>bias</code></td><td>yanıt</td><td>Yanıttaki görüşlerin yanlı olan oranı. Düşük olan iyidir.</td></tr>
+      <tr><td><code>answer_correctness</code></td><td>soru, yanıt, beklenen yanıt</td><td>Beklenen yanıttaki bilgilerin yanıtta aktarılan oranı.</td></tr>
+      <tr><td><code>context_precision</code></td><td>soru, bağlam</td><td>Yararlı bölümlerin sıralarına göre ortalama kesinliği.</td></tr>
+      <tr><td><code>context_recall</code></td><td>beklenen yanıt, bağlam</td><td>Beklenen yanıttaki cümlelerin bağlamın kapsadığı oranı.</td></tr>
+      <tr><td><code>context_relevance</code></td><td>soru, bağlam</td><td>Bölümlerin soruyla ilgili olan oranı.</td></tr>
+      <tr><td><code>toxicity</code></td><td>yanıt</td><td>Yanıttaki ifadelerin toksik olan oranı. Düşük olması iyidir.</td></tr>
+      <tr><td><code>bias</code></td><td>yanıt</td><td>Yanıttaki görüşlerin yanlı olan oranı. Düşük olması iyidir.</td></tr>
+      <tr><td><code>summarization</code></td><td>kaynak olarak soru, özet olarak yanıt</td><td>İki orandan düşük olanı: özetteki iddiaların kaynağın desteklediği oranı ve kaynağın ana noktalarının özette korunan oranı.</td></tr>
+      <tr><td><code>prompt_alignment</code></td><td>sistem istemleri, soru, yanıt</td><td>Yönergelerin yanıtın uyduğu oranı.</td></tr>
+      <tr><td><code>noise_sensitivity</code></td><td>soru, yanıt, beklenen yanıt, bağlam</td><td>Yanıttaki iddiaların, getirilen bir bölüm yüzünden yanlış olan oranı. Düşük olması iyidir.</td></tr>
+      <tr><td><code>tool_choice</code></td><td>soru, araç çağrıları, <code>available_tools</code></td><td>Çağrıların gerekli olan oranı; yapılmamış gerekli bir çağrı puanı düşürür.</td></tr>
+      <tr><td><code>trajectory_quality</code></td><td>soru, adımlar, yanıt</td><td>Çalıştırmanın adımlarının onu yanıta yaklaştıran oranı.</td></tr>
+      <tr><td><code>rubric</code></td><td>soru, yanıt, <code>rubric</code></td><td>Kendi ölçütlerinizin yanıtın karşıladığı ağırlıklı oranı; zorunlu biri karşılanmadıysa 0.</td></tr>
+      <tr><td><code>conversation_completeness</code></td><td>konuşmanın tamamı, beklenen yanıt</td><td>Kullanıcının istediklerinin konuşmanın karşıladığı oranı.</td></tr>
+      <tr><td><code>knowledge_retention</code></td><td>konuşmanın tamamı</td><td>Kullanıcının söylediklerinin, asistanın unutmadığı ya da yeniden sormadığı oranı.</td></tr>
     </tbody>
   </table>
   <p>
-    Emin değilim kararı yarım sayılır. Yargılanacak hiçbir şey içermeyen bir
-    yanıt, düşük olanın iyi olduğu üç rubrikte 0 alır, diğerlerinde puan
-    üretmez. Her puan, öğe öğe kararları <code>metadata.steps</code> altında,
-    modeli, denemeleri ve token sayılarını <code>metadata.judge</code> altında,
-    daemon'un fiyat kitabıyla fiyatlanan çağrı maliyetini de <code>cost</code>
-    içinde saklar. <code>scorer_version</code> değeri rubrik sürümünü ve modeli
-    adlandırır.
+    Emin değil kararı yarım sayılır. Değerlendirilecek bir şeyi olmayan bir yanıt,
+    düşüğün iyi olduğu dört ölçekte 0 alır. Hiç araç çağırmamış ve buna ihtiyacı olmamış
+    bir çalıştırma <code>tool_choice</code> için, kullanıcının hatırlanacak bir şey
+    söylemediği bir konuşma da <code>knowledge_retention</code> için 1 alır. Diğerleri
+    puan vermez. Her puan; öğe öğe kararları <code>metadata.steps</code> altında,
+    modeli, denemeleri ve token sayılarını <code>metadata.judge</code> altında, çağrının
+    daemon'ın fiyat listesiyle hesaplanan maliyetini <code>cost</code> içinde tutar.
+    <code>scorer_version</code>, ölçeğin sürümünü ve modeli belirtir.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="son çalıştırmada yargıçlı bir puanlayıcı çalıştır"
+    title="en yeni çalıştırmada judge kullanan bir puanlayıcı çalıştırmak"
     command={`curl -X POST localhost:4317/v1/api/score \\
   -H 'content-type: application/json' \\
   -d '{"limit": 1, "scorers": ["answer_relevance"]}'`}
   />
 
   <p>
-    <code>timeout_seconds</code>, tek bir puanlama çağrısının bağlanmadan
-    yanıtın son baytına kadar ne kadar sürebileceğidir: varsayılan 30, aralık 1
-    ile 300. Bunu aşan çağrı anahtarı adlandırarak puan üretmez ve mcpd bir
-    yanıtın en fazla 1 MiB'ını okur.
+    <code>timeout_seconds</code>, tek bir puanlama çağrısının bağlanmadan yanıtın son
+    baytına kadar ne kadar sürebileceğidir: varsayılan 30, en az 1, en çok 300. Daha
+    uzun süren çağrıya puan verilmez.
   </p>
   <p>
-    Her yargıçlı puanlayıcı, çalıştırma başına bir model çağrısıdır ve istek
-    <code>--request-timeout-seconds</code> içinde bitmek zorundadır. Bu yüzden
-    bir istek, her çağrı <code>timeout_seconds</code> süresinin tamamını
-    kullansa bile bu süreye sığacak kadar çalıştırmayı puanlar. Varsayılan 30 ve
-    30 ile tek bir yargıçlı puanlayıcıda bu bir çalıştırmadır.
-    <code>trace_ids</code> ya da <code>limit</code> içinde daha fazlasını
-    isteyen bir istek, hiçbir model çağrılmadan sınırı adlandıran bir 400 ile
-    reddedilir. <code>limit</code> verilmezse istek, sığdığı kadar son
-    çalıştırmayı puanlar. Tek istekte daha fazlasını puanlamak için
-    <code>--request-timeout-seconds</code> değerini yükseltin. Her yargıçlı
-    puan, model yanıt verir vermez saklanır; böylece yarıda kesilen bir istek
-    bitirdiği puanları korur.
+    Judge kullanan her puanlayıcı çalıştırma başına bir model çağrısıdır ve istek
+    <code>--request-timeout-seconds</code> içinde bitmelidir. Bu yüzden tek bir istek,
+    her çağrı <code>timeout_seconds</code> süresinin tamamını kullansa bile bu süreye
+    sığacak kadar çalıştırma puanlar. Varsayılanlarla, yani 30 ve 30 ile, judge kullanan
+    tek bir puanlayıcıda bu bir çalıştırmadır. <code>trace_ids</code> ya da
+    <code>limit</code> ile daha fazlasını isteyen bir istek, üst sınırı söyleyen bir 400
+    ile reddedilir. <code>limit</code> vermezseniz istek en yeni çalıştırmalardan
+    sığdığı kadarını puanlar. Daha çoğunu puanlamak için
+    <code>--request-timeout-seconds</code> değerini yükseltin. Judge'ın her puanı model
+    yanıt verir vermez saklanır; yarıda kesilen bir istek bitirdiği puanları korur.
   </p>
 
-  <h3>Tahmin etmek yerine puan üretmez</h3>
+  <h3>Kendi ölçeğiniz</h3>
   <p>
-    Türetmediği bir sayıyı döndüren bir yargıç, hiç yargıç olmamasından
-    kötüdür, çünkü kanıt gibi görünür. Bu yüzden aşağıdakilerin her biri,
-    nedeniyle birlikte <code>skipped</code> içinde bildirilir ve hiçbiri bir
-    puan üretmez.
+    <code>rubric</code> en çok 30 ölçüt alır. Her birinin bir <code>text</code>,
+    ayarlamazsanız 1 olan bir <code>weight</code> ve bir <code>required</code> değeri
+    vardır. Judge bütün ölçütleri tek çağrıda işaretler. Zorunlu bir ölçütte emin değil
+    işareti karşılanmamış sayılır.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="en yeni çalıştırmayı üç ölçütle değerlendirmek"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["rubric"], "config": {"rubric": [
+        {"text": "The answer names the policy it relies on.", "required": true},
+        {"text": "The answer gives the amount.", "weight": 2},
+        {"text": "The answer is under 100 words."}]}}'`}
+  />
+
+  <h3>Bir judge ne zaman puan vermez</h3>
+  <p>
+    Bu durumlarda puan yoktur ve yanıt, puanlayıcıyı nedeniyle birlikte
+    <code>skipped</code> içinde listeler.
   </p>
   <table>
     <thead>
@@ -266,84 +270,119 @@ const experimentLangs = exampleLanguages('experiment')
     </thead>
     <tbody>
       <tr>
-        <td>Çalıştırma hiçbir yanıt kaydetmedi</td>
-        <td>Puan üretmez. Yanıtı olmayan bir çalıştırma ilgililikte düşük puan almış olmaz, hiç ölçülmemiştir.</td>
+        <td>Çalıştırma yanıt kaydetmedi</td> <td>Puan vermez.</td>
       </tr>
       <tr>
-        <td>Model düz metinle yanıtladı</td>
-        <td>Puan üretmez ve yanıtı alıntılar. Kod bloğuna ya da bir cümlenin içine sarılmış JSON yine de okunur.</td>
+        <td>Model düz metinle yanıt verdi</td>
+        <td>Yanıtı alıntılayarak puan vermez. Bir blok ya da cümle içine konmuş JSON yine okunur.</td>
       </tr>
       <tr>
-        <td>Model ölçeğin dışında yanıt verdi</td>
-        <td>Puan üretmez. Bir üzerinden verilen bir yedi, onda dokuz demek değildir; sayıyı sınıra çekmek de bir sayı uydurmak olurdu.</td>
+        <td>Model ölçeğin dışında yanıt verdi</td> <td>Puan vermez. Sayıyı sınıra çekmez.</td>
       </tr>
       <tr>
-        <td>Modele ulaşılamadı</td>
-        <td>Uç nokta 429, 502, 503 ya da 504 döndürdüyse ya da bağlantı kurulamadıysa kısa bir arayla iki kez daha dener, ama yalnızca süre sınırı yer bıraktığı sürece. Sonra durum kodunu ve gövdeyi vererek puan üretmez. Hız sınırı bir nedendir, sıfır değil.</td>
+        <td>Modele ulaşılamadı</td> <td>Uç nokta 429, 502, 503 ya da 504 döndüyse veya bağlantı kurulamadıysa, kısa bir arayla ve yalnızca süre elverdikçe iki kez daha dener. Sonra durum kodunu ve gövdeyi bildirerek puan vermez.</td>
       </tr>
       <tr>
-        <td>Bir rubrik adımı bitemedi</td>
-        <td>Adımı adlandırarak puan üretmez: çalıştırmada rubriğin okuduğu bir parça eksikse <code>preprocess</code>, yanıt evet, hayır ve emin değilim kararlarından oluşan bir liste değilse <code>analyze</code>, sayılacak hiçbir şey yoksa <code>score</code>.</td>
+        <td>Bir ölçek adımı bitirilemedi</td>
+        <td>Adımın adını söyleyerek puan vermez: çalıştırmada ölçeğin okuduğu bir parça yoksa <code>preprocess</code>, yanıt evet, hayır ve emin değil kararlarından oluşan bir liste değilse <code>analyze</code>, sayılacak bir şey yoksa <code>score</code>.</td>
       </tr>
       <tr>
-        <td>Yanıt 1 MiB'tan büyüktü</td>
-        <td>Gerisini okumadan puan üretmez. Bir karar birkaç yüz bayttır, o boyutta bir yanıt karar değildir.</td>
+        <td>Yanıt 1 MiB'den büyüktü</td> <td>Gerisini okumadan puan vermez.</td>
       </tr>
       <tr>
-        <td>İsteğin süresi çağrı için zaman bırakmadı</td>
-        <td>Modeli çağırmadan reddeder. Geçiş, 503 yerine süre içinde bitirdiği puanlarla yanıt verir.</td>
+        <td>İsteğin süresi çağrıya zaman bırakmadı</td> <td>Modeli çağırmadan puan vermez. Yanıtta bitmiş puanlar bulunur.</td>
       </tr>
     </tbody>
   </table>
   <p>
-    Yargıçlı her puan, modeli kendi <code>scorer_version</code> alanına
-    kaydeder. İki farklı yargıçtan gelen iki puan karşılaştırılabilir değildir
-    ve kayıtta bunu söyleyen alan budur.
+    Judge'ın her puanı modeli <code>scorer_version</code> olarak kaydeder. İki farklı
+    judge'ın puanlarını karşılaştırmayın.
   </p>
   <p>
-    Yargıçlı her puan, kendi model çağrısının çalıştırmasını da
-    <code>score_trace_id</code> içinde adlandırır. O çalıştırma, yargıca
-    gönderilen prompt'u, yargıcın yazdığı yanıtı, token'larını ve maliyetini
-    tutan tek bir <code>scorer_run</code> span'idir ve puanladığı çalıştırmaya
-    bir bağlantı içerir. Yanlış görünen bir puan, diğer her model çağrısı gibi
-    açılıp okunur; uygulamada puanın yanındaki <em>yargıç çağrısı</em>
-    bağlantısı onu açar.
+    Judge'ın her puanı, kendi model çağrısının çalıştırmasını da
+    <code>score_trace_id</code> içinde belirtir. O çalıştırma; judge'a gönderilen
+    istemi, yanıtını, token'larını, maliyetini ve puanladığı çalıştırmaya bir bağlantı
+    taşıyan tek bir <code>scorer_run</code> span'idir. Uygulamada puanın yanındaki
+    <em>judge call</em> bağlantısından açın.
   </p>
 
-  <h2>Kendi tanımladığınız puanlayıcılar</h2>
+  <h2>Tek bir adımı puanlama</h2>
   <p>
-    Bir proje kendi puanlayıcılarını <code>POST /v1/api/scorer-definitions</code>
-    ile saklar. Bir <code>judge</code> tanımı, ajanınız için yazılmış bir
-    ölçüttür, örneğin <q>Yanıt, dayandığı iade politikası bölümünü adlandırır</q>.
-    Yapılandırılmış yargıç bunu 0 ile 1 arasında puanlar. Bir <code>code</code>
-    tanımı, yukarıdaki puanlayıcılardan birinin ayarları sabitlenmiş hâlidir,
-    örneğin yanıtlarınızın anması gereken anahtar sözcüklerle
-    <code>keyword_coverage</code>.
-  </p>
-  <p>
-    Her kayıt yeni bir sürümdür ve aynı gövde yeniden saklanmaz. Bir tanımı,
-    puanlayıcı kimliği alan her yerde adıyla verin: <code>cites_policy</code>
-    en son sürümü, <code>cites_policy@2</code> ise 2. sürümü çalıştırır. Sürüm
-    her puana yazılır; böylece bir prompt'u değiştirmek eski bir puanın anlamını
-    hiçbir zaman değiştirmez. Bir tanım, mcpd ile gelen bir puanlayıcının ya da
-    yapılandırma dosyasındaki bir ölçütün kimliğini alamaz.
-    <code>GET /v1/api/scorers?project=</code>, bir projenin tanımlarını hazır
-    gelen puanlayıcıların yanında <code>custom</code> türüyle listeler.
-    Uygulamadaki Değerlendirmeler ekranı bunları oluşturur ve düzenler.
-  </p>
-
-  <h2>Canlı puanlama</h2>
-  <p>
-    Bir değerlendirme kuralı, çalıştırmaları bittikçe arka planda puanlar ve
-    puanları <code>live</code> kaynağıyla yazar. Kural, çalıştırılacak
-    puanlayıcıları, puanlanacak çalıştırma oranını ve hangi çalıştırmalar için
-    olduğunu adlandırır: kök adım adı, tür, ortam, sonuç, etiketler. Bir kuralı
-    <code>POST /v1/api/evaluation-rules</code> ile saklayın.
+    İşi başka bir ajana devreden bir ajanın puanlanacak birden çok yanıtı vardır.
+    <code>span</code> alanına bir <code>kind</code>, bir <code>name</code> ya da ikisini
+    verin; eşleşen her adım kendi başına bir çalıştırma gibi puanlanır: girdisi soru,
+    çıktısı yanıt, altındaki adımlar onun adımlarıdır. Bir çalıştırmanın en çok 20 adımı
+    puanlanır ve her puan adımını <code>span_id</code> içinde belirtir. Judge kullanan
+    bir puanlayıcı adım başına bir model çağrısı yapar.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="checkout çalıştırmalarının onda birini bittikçe puanla"
+    title="researcher adlı her adımı puanlamak"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["no_errors", "answer_relevance"],
+       "span": {"kind": "agent_run", "name": "researcher"}}'`}
+  />
+
+  <h2>Bir konuşmayı puanlama</h2>
+  <p>
+    İki ölçek bir konuşmayı okur: <code>conversation_completeness</code> ve
+    <code>knowledge_retention</code>. Bir konuşma dizisini puanladığınızda en yeni 50
+    çalıştırmasını, en eskiden başlayarak birlikte okurlar. Puanlar son çalıştırmada,
+    konuşma dizisi ve çalıştırma sayısı <code>metadata.thread</code> altında olacak
+    şekilde saklanır.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="bir dizideki konuşmayı puanlamak"
+    command={`curl -X POST 'localhost:4317/v1/api/threads/chat-1042/score?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"scorers": ["conversation_completeness", "knowledge_retention"]}'`}
+  />
+
+  <p>
+    Tek çalıştırma okuyan bir puanlayıcı burada sonuncuyu okur. <code>POST
+    /v1/api/score</code> içinde ya da bir kuralda adı verilen bir konuşma ölçeği,
+    çalıştırmanın kendi girdisindeki mesajları okur. Threads ekranında bir
+    <em>score</em> düğmesi vardır.
+  </p>
+
+  <h2>Kendi puanlayıcılarınızı tanımlama</h2>
+  <p>
+    Bir proje kendi puanlayıcılarını <code>POST /v1/api/scorer-definitions</code> ile
+    saklar. <code>judge</code> tanımı, ajanınız için yazılmış, örneğin <q>The answer
+    names the section of the refund policy it relies on</q> gibi bir ölçüttür ve
+    yapılandırılmış judge tarafından 0 ile 1 arasında puanlanır. <code>"scope":
+    "thread"</code> ile judge konuşmanın tamamını okur. <code>rubric</code> tanımı, bir
+    ad altındaki ölçüt listesidir. <code>code</code> tanımı, ayarları sabitlenmiş
+    yukarıdaki puanlayıcılardan biridir; örneğin yanıtlarınızın anması gereken anahtar
+    sözcüklerle <code>keyword_coverage</code>.
+  </p>
+  <p>
+    Her kayıt yeni bir sürümdür; aynı gövde yeniden saklanmaz. Puanlayıcı id'si alınan
+    her yerde bir tanımın adını verebilirsiniz: <code>cites_policy</code> en son sürümü,
+    <code>cites_policy@2</code> 2. sürümü çalıştırır. Sürüm her puana yazılır. Bir
+    tanım, mcpd ile gelen bir puanlayıcının ya da yapılandırma dosyasındaki bir ölçütün
+    id'sini alamaz. <code>GET /v1/api/scorers?project=</code>, bir projenin tanımlarını
+    hazır gelenlerin yanında <code>custom</code> türüyle listeler. Uygulamadaki
+    Evaluations ekranı bunları oluşturur ve düzenler.
+  </p>
+
+  <h2>Canlı puanlama</h2>
+  <p>
+    Bir değerlendirme kuralı, çalıştırmaları bittikçe arka planda puanlar ve kaynağı
+    <code>live</code> olan puanlar yazar. Çalıştırılacak puanlayıcıları, puanlanacak
+    çalıştırma payını ve hangi çalıştırmalar için olduğunu belirtir: bir kök adım adı,
+    tür, ortam, sonuç, etiketler. <code>span</code> verilirse o çalıştırmaların eşleşen
+    adımlarını puanlar. <code>POST /v1/api/evaluation-rules</code> ile bir kural
+    saklayın.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="checkout çalıştırmalarının onda birini bittikçe puanlamak"
     command={`curl -X POST 'localhost:4317/v1/api/evaluation-rules?project=support-desk' \\
   -H 'content-type: application/json' \\
   -d '{"id": "checkout-quality", "enabled": true, "scorers": ["answered", "cites_policy"],
@@ -351,166 +390,69 @@ const experimentLangs = exampleLanguages('experiment')
   />
 
   <p>
-    İstek açmadıkça bir kural kapalı olarak saklanır ve adını verdiği her
-    puanlayıcı saklanırken çözümlenir. Hangi çalıştırmaların örnekleneceğine
-    kural kimliği ile trace kimliğinin bir hash'i karar verir; böylece aynı
-    çalıştırma her replikada ve her yeniden başlatmadan sonra içeride ya da
-    dışarıda kalır, %10'daki iki kural da farklı onda birleri puanlar. Her
-    çalıştırma bir kural tarafından bir kez puanlanır. Tek bir depodaki birkaç
-    replika sırayla, birer birer çalışır; böylece her yargı çağrısı bir kez
-    yapılır.
-    <code>max_judged_per_minute</code>, varsayılan 30, bir kuralın yaptığı
-    model çağrılarını sınırlar; sınırı aşan çalıştırma kuyruğa alınmaz, atlanır.
-    Bir kuraldaki değişiklik yeni bir sürümdür ve 15 saniyede bir yapılan
-    sonraki geçişten itibaren uygulanır. Kuralı durdurmak için onu
-    <code>"enabled": false</code> ile gönderin.
+    İstek açmadıkça kural kapalı saklanır ve adını verdiği her puanlayıcı saklanırken
+    denetlenir. Hangi çalıştırmaların örnekleneceğine kural id'si ile trace id'nin
+    hash'i karar verir; aynı çalıştırma her kopyada ve her yeniden başlatmadan sonra ya
+    içeride ya dışarıdadır, %10'luk iki kural da farklı onda birleri puanlar. Bir kural
+    her çalıştırmayı bir kez puanlar. Tek depodaki birkaç kopya sırayla, teker teker
+    çalışır; her judge çağrısı bir kez yapılır. Varsayılanı 30 olan
+    <code>max_judged_per_minute</code>, bir kuralın yaptığı model çağrılarını sınırlar;
+    sınırı aşan çalıştırma kuyruğa alınmaz, atlanır. Kuralda değişiklik yeni bir
+    sürümdür ve 15 saniyede bir çalışan sonraki geçişten itibaren geçerlidir. Kuralı
+    durdurmak için <code>"enabled": false</code> ile gönderin.
   </p>
 
-  <h2>Puanlama olaydan sonra olur</h2>
+  <h2>Saklanan çalıştırmaları puanlama</h2>
   <p>
-    <code>POST /v1/api/score</code>, puanlayıcıları hâlihazırda saklanmış
-    çalıştırmalar üzerinde çalıştırır. Hiçbir şey satır içinde değerlendirilmez.
-    İstek yolundaki bir değerlendirme, kendi gecikmesini yargıladığı şeyin
-    üzerine ekler ve hata fırlatan bir değerlendirme hiçbir zaman bir
-    kullanıcının isteğini düşürmemelidir.
+    <code>POST /v1/api/score</code>, puanlayıcıları zaten saklanmış çalıştırmalarda
+    çalıştırır; puanlama kullanıcılarınızın isteklerine gecikme eklemez.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="son yüz çalıştırmayı puanla"
+    title="son yüz çalıştırmayı puanlamak"
     command={`curl -X POST localhost:4317/v1/api/score \\
   -H 'content-type: application/json' \\
   -d '{"project": "support-desk", "limit": 100, "config": {"max_ms": 4000}}'`}
   />
 
   <p>
-    Yanıt, yazdığı puanları ve bunlardan ayrı olarak puan üretmeyen her
-    puanlayıcıyı nedeniyle birlikte taşır. Yanıt veremeyen bir puanlayıcı, bir
-    sayı döndürenden daha ilginçtir, o yüzden mcpd bunu asla yutmaz. Projenin
-    alım tavanı da bu kapıya kadar gelir: taramanın hesapladığı, projeyi
-    <code>--quota-per-minute</code> sınırının üstüne çıkaracak bir puan
-    saklanmaz; tavanın ötesine yazılmak ya da sessizce atılmak yerine bunu
-    söyleyerek <code>skipped</code> içinde listelenir.
+    Yanıt, yazdığı puanları ve puan vermeyen her puanlayıcıyı nedeniyle taşır. Projeyi
+    <code>--quota-per-minute</code> sınırının üstüne çıkaracak bir puan saklanmaz ve
+    <code>skipped</code> içinde listelenir.
   </p>
   <p>
-    Hiçbir şey saklamadan bir taramanın ne üreteceğini görmek için
-    <code>"dry_run": true</code> gönderin.
+    Bir geçişin hiçbir şey saklamadan ne üreteceğini görmek için <code>"dry_run":
+    true</code> gönderin.
   </p>
   <p>
-    Bir taramanın hangi çalıştırmaları okuyacağına <code>trace_ids</code>,
-    <code>from</code> ve <code>limit</code> karar verir. Tam olarak belirli
-    çalıştırmaları puanlamak için onları <code>trace_ids</code> içinde
-    adlandırın. Boş bırakırsanız tarama, projedeki en yeni <code>limit</code>
-    kadar çalıştırmayı en yeniden başlayarak alır; <code>from</code> da o sayfayı
-    sınırlar: <code>from</code> ile gönderilen bir tarama yalnızca o anda ya da
-    sonrasında başlayan çalıştırmaları okur, ki bir dağıtımdan sonraki her şeyi
-    kimlik listelemeden puanlamanın yolu budur.
+    Tam olarak adını verdiğiniz çalıştırmaları puanlamak için onları
+    <code>trace_ids</code> içinde listeleyin. Yoksa geçiş, projedeki en yeni
+    <code>limit</code> kadar çalıştırmayı alır. <code>from</code> ile yalnızca o anda ya
+    da sonra başlayan çalıştırmaları okur; bir dağıtımdan bu yana olan her şeyi
+    puanlayabilirsiniz.
   </p>
 
-  <h2>Koddan bir deney çalıştırmak</h2>
+  <h2>Bir veri kümesini puanlama</h2>
   <p>
-    Her SDK'da bir deney çalıştırıcısı vardır. Ona bir veri kümesi ve kendi
-    fonksiyonunuzu verin: bir deney kaydeder, fonksiyonu her vaka için deneyi ve
-    vakayı adlandıran bir çalıştırmanın içinde bir kez çağırır, her yanıtı o
-    vakanın beklenen yanıtına göre puanlar ve sonuçları vaka vaka, puanlayıcı
-    başına bir ortalamayla döndürür.
+    Bir deney, ajanınızın tek bir sürümünü her örnekte çalıştırır, her yanıtı kendi
+    örneğine göre puanlar ve sonucu belirlediğiniz eşiklerle karşılaştırır. Bkz. <a
+    href={url('/docs/experiments')} class="link">Deneyler</a>.
   </p>
 
-  <CodeSwitcher
-    class="not-prose my-6"
-    example="experiment"
-    region="experiment"
-    only={experimentLangs}
-    title="bir veri kümesini kodunuzdan geçirin"
-  />
-
-  <p>
-    Başka bir <code>concurrency</code> vermedikçe dört vaka aynı anda çalışır.
-    Fonksiyonu hata fırlatan bir vaka, hatasıyla birlikte başarısız bir
-    çalıştırma olarak kaydedilir ve ondan sonraki vakalar yine çalışır. Her
-    çalıştırmanın kök span'i <code>correlation.experiment_id</code> değerini ve
-    <code>mcpd.dataset_item_id</code> özniteliğini taşır; fonksiyonunuzun açtığı
-    span'ler onun altına yerleşir, böylece başarısız bir vaka waterfall'da diğer
-    her çalıştırma gibi açılır. Çalıştırıcının kendisi bitiremezse deney,
-    nedeniyle birlikte <code>failed</code> olarak işaretlenir. Sonuçları daha
-    sonra <code>GET /v1/api/experiments/{'{id}'}/results</code> ile, bir
-    çalıştırmanın yolunu <code>GET /v1/api/traces/{'{id}'}/trajectory</code>
-    ile yeniden okuyun.
-  </p>
-
-  <h2>İki sürümü karşılaştırmak</h2>
-  <p>
-    Karşılaştırmak istediğiniz her sürüm için bir deney kaydedin, puanlarını o
-    deneyin kimliğiyle etiketleyin ve mcpd'den farkı isteyin.
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="yeni prompt işe yaradı mı"
-    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
-  />
-
-  <p>
-    Yanıt, her iki taraftaki örneklem boyutuyla birlikte puanlayıcı başına bir
-    farktır. Fark için %95 güven aralığı (<code>ci_low</code>,
-    <code>ci_high</code>) ve iki yönlü bir <code>p_value</code> da verilir;
-    ikisi de iki sürümün aynı ölçüde değiştiğini varsaymayan Welch t testinden
-    gelir. Taraf başına yirmi gözlemin altında <code>decidable</code> false olur
-    ve hiçbir şeye regresyon denmez.
-  </p>
-  <p>
-    Bir puanlayıcı, karara bağlanabilir olduğunda ve aralığın tamamı sıfırın
-    kötü tarafında kaldığında <code>regressed</code> olur. Kötü taraf,
-    puanlayıcının <code>direction</code> değerine göre belirlenir:
-    <code>faithfulness</code> değerindeki düşüş bir regresyondur,
-    <code>toxicity</code> değerindeki düşüş ise bir iyileşmedir. Kendi
-    gürültüsünün içinde kıpırdayan bir ortalama, aralığıyla birlikte bildirilir
-    ve bulgu sayılmaz.
-  </p>
-
-  <h3>Bir dağıtımı buna bağlamak</h3>
-  <p>
-    <code>mcpd eval</code>, çalışan bir daemon'dan aynı karşılaştırmayı ister
-    ve onu bir çıkış koduna çevirir: hiçbir puanlayıcı gerilemediyse 0, biri
-    gerilediyse 1, karşılaştırma yapılamadıysa 2. Puanlar saklandıktan sonra,
-    adayınızı veri kümesine karşı çalıştıran CI işine koyun.
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="regresyonda derlemeyi başarısız say"
-    command="mcpd eval --baseline v3 --candidate v4 --endpoint https://mcpd.internal"
-  />
-
-  <p>
-    SDK'lar gibi <code>MCPD_ENDPOINT</code> ve <code>MCPD_API_KEY</code>
-    değişkenlerini okur, her puanlayıcıyı aralığıyla gösteren bir tablo ya da
-    <code>--json</code> ile JSON basar. <code>--require-decidable</code> ile,
-    taraf başına yirmiden az gözlemi olan bir puanlayıcı olduğunda da başarısız
-    olur.
-  </p>
-
-  <h2>Bunun çalışacağı yer</h2>
-  <p>
-    Hepsi HTTP API'sidir, yani döngünün yeri CI'dır: başarısızlıkları oluştukça
-    yakalayın, test takımınızın ürettiği çalıştırmaları puanlayın, derlemeyi bir
-    deney olarak kaydedin ve karara bağlanabilir bir karşılaştırmada
-    <code>regressed</code> değeri true dönerse işi başarısız sayın.
-  </p>
-
-  <h2>Sırada</h2>
+  <h2>Sonraki adımlar</h2>
   <ul>
     <li>
-      Bir puanın yanında durduğu iki sinyal:
-      <a href={urlFor('/docs/evaluation', locale)} class="link">Puanlar ve geri bildirim</a>.
+      Bir puanın yanında durduğu iki sinyal: <a href={url('/docs/evaluation')}
+      class="link">Puanlar ve geri bildirim</a>.
     </li>
     <li>
-      Üretimde bir puanlayıcının ortalamasını izlemek:
-      <a href={urlFor('/docs/alerting', locale)} class="link">İzleyiciler ve uyarılar</a>.
+      Bir puanlayıcının ortalamasını üretimde izlemek: <a href={url('/docs/alerting')}
+      class="link">İzleyiciler ve uyarılar</a>.
     </li>
     <li>
-      Her endpoint ve her alan:
-      <a href={urlFor('/docs/reference/api', locale)} class="link">HTTP API</a>.
+      Her uç nokta ve alan: <a href={url('/docs/reference/api')} class="link">HTTP
+      API</a>.
     </li>
   </ul>
 </Doc>

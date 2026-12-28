@@ -1,0 +1,283 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import DurableRun from '@/components/DurableRun.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+
+const langs = exampleLanguages('experiment')
+---
+
+<Doc
+  title="Deneyler"
+  description="Bir veri kümesini kendi kodunuzdan ya da bir iş akışından geçirin, her yanıtı kendi örneğine göre puanlayın, sonucu geçme ölçütleriyle değerlendirin ve iki sürümü karşılaştırın."
+  lede="Ajanınızı bir veri kümesinin her örneğinde çalıştırın, yanıtları puanlayın ve iki sürümü karşılaştırın."
+  og="docs"
+>
+  <h2>Koddan deney çalıştırma</h2>
+  <p>
+    Her SDK'da bir deney çalıştırıcısı vardır. Ona bir veri kümesi ve kendi işlevinizi
+    verin: bir deney kaydeder, işlevi her örnek için bir kez, deneyi ve örneği belirten
+    bir çalıştırmanın içinde çağırır, her yanıtı o örneğin beklenen yanıtına göre
+    puanlar ve sonuçları örnek örnek, puanlayıcı başına bir ortalamayla döner.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="experiment"
+    only={langs}
+    title="bir veri kümesini kodunuzdan geçirmek"
+  />
+
+  <p>
+    Başka bir <code>concurrency</code> vermezseniz aynı anda dört örnek çalışır. İşlevi
+    hata fırlatan bir örnek, hatasıyla birlikte başarısız bir çalıştırma olarak
+    kaydedilir ve sonraki örnekler yine çalışır. İşlevinizin açtığı span'ler örneğin
+    altına girer; başarısız bir örnek şelalede diğer çalıştırmalar gibi açılır.
+    Çalıştırıcının kendisi bitiremezse deney, nedeniyle birlikte <code>failed</code>
+    olarak işaretlenir.
+  </p>
+  <p>
+    Deney, çalıştırdığı <a href={url('/docs/datasets')} class="link">veri kümesi
+    sürümünü</a> kaydeder. Daha eski birini çalıştırmak için
+    <code>dataset_version</code> verin.
+  </p>
+
+  <h2>Bir iş akışıyla deney çalıştırma</h2>
+  <p>
+    Ajanınız bir <a href={url('/docs/workflows')} class="link">iş akışı tanımıysa</a>
+    veri kümesini daemon sizin için çalıştırabilir. Örnek başına bir kalıcı çalıştırma
+    başlatır, adımları worker'larınız sunar ve çalıştırmanın çıktısı yanıttır. Datasets
+    ekranında ya da tek bir istekle başlatın.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="bir veri kümesini bir tanımdan geçirmek"
+    command={`curl -X POST localhost:4317/v1/api/experiments/run \\
+  -H 'content-type: application/json' \\
+  -d '{"dataset_id": "regressions", "definition_id": "support_agent",
+       "scorers": ["exact_match", "no_errors"], "concurrency": 8,
+       "pass_marks": {"gates": ["no_errors"],
+                      "thresholds": [{"scorer_id": "exact_match", "min": 0.8}]}}'`}
+  />
+
+  <DurableRun class="not-prose my-8" />
+
+  <p>
+    İstek hemen <code>running</code> durumundaki deneyle yanıt verir. Her örneğin
+    girdisi bir çalıştırmanın girdisidir. Başarısız olan bir çalıştırma başarısız bir
+    örnektir ve diğerleri devam eder. Son çalıştırma bitince daemon yanıtları puanlar,
+    karara varır ve deneyi <code>succeeded</code> olarak işaretler. Daemon'ın ya da bir
+    worker'ın yeniden başlaması hiçbir şey kaybettirmez. Deneyi ve süren çalıştırmaları
+    durdurmak için <code>PATCH /v1/api/experiments/{'{id}'}</code> ile durumu
+    <code>cancelled</code> yapın.
+  </p>
+  <p>
+    Anahtarın <code>write</code> ve <code>execute</code> kapsamları olmalı, veri
+    kümesinde en çok 5.000 örnek bulunmalıdır.
+  </p>
+
+  <h2>Konuşmalar</h2>
+  <p>
+    <code>turns</code> içeren bir örnek bir konuşmadır. Her turun kendi
+    <code>input</code> değeri vardır; kendi <code>expected</code> yanıtı ve
+    <code>scorers</code> değerleri de olabilir. Çalıştırıcı turları art arda, her birini
+    kendi çalıştırması olarak, tek bir konuşma dizisi id'siyle gönderir. İşleviniz
+    konuşmayı her zaman tuttuğu yerde, o id altında tutar: yanıtlanan örnek ve tur
+    <code>current_case</code> içindedir. Başarısız olan bir tur konuşmayı bitirir.
+  </p>
+  <p>
+    Her tur kendi yanıtına göre puanlanır. <code>conversation_completeness</code> gibi
+    konuşma okuyan bir puanlayıcı, bütün turlar ve örneğin kendi <code>expected</code>
+    değeri üzerinde bir kez çalışır; puanı son turdadır. Liste için bkz. <a
+    href={url('/docs/testing')} class="link">Regresyon testi</a>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="iki turlu bir örnek eklemek"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/items \\
+  -H 'content-type: application/json' \\
+  -d '[{"item_id": "late-order", "dataset_id": "", "input": null, "turns": [
+        {"input": "Where is order 7?", "expected": "It left Leeds on Tuesday."},
+        {"input": "Can I still cancel it?", "scorers": ["not_a_refusal"]}]}]'`}
+  />
+
+  <h2>Araç taklitleri</h2>
+  <p>
+    Bir örnek ajanınıza iade gibi gerçek bir aracı çağırtacaksa örneğe
+    <code>tool_mocks</code> verin ve araçlarınızı SDK'nın <code>call_tool</code>
+    işleviyle çağırın.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="tools"
+    only={langs}
+    title="bir deneyin yerine yanıt verebileceği araç"
+  />
+
+  <ul>
+    <li>
+      Taklit, bir <code>tool</code> adını ve <code>output</code> içinde ne döndüğünü ya
+      da başarısız olmak için bir <code>error</code> belirtir.
+    </li>
+    <li>
+      <code>input</code> içeren bir taklit yalnızca tam o argümanlarla yapılan çağrıya
+      yanıt verir ve içermeyenden önce seçilir.
+    </li>
+    <li>
+      Örnekte taklidi olmayan bir araç hatayla reddedilir ve gerçeği çağrılmaz. Boş bir
+      liste hiçbir araca izin vermez.
+    </li>
+    <li><code>tool_mocks</code> içermeyen bir örnek gerçek araçları çalıştırır.</li>
+  </ul>
+  <p>
+    Her çağrı bir <code>tool_call</code> span'idir ve bir taklit yanıt verdiyse
+    <code>mcpd.tool_mocked</code> ile işaretlenir. Taklitler SDK'nın çalıştırıcısında
+    işler. Daemon'ın yürüttüğü bir deneyde araçlar worker'larınızdadır ve gerçekten
+    çalışır.
+  </p>
+
+  <h2>Tek örneğe özel puanlayıcılar</h2>
+  <p>
+    Bir örnek kendi <code>scorers</code> değerlerini belirtebilir. Bunlar o örnekte
+    deneyinkilerle birlikte çalışır; tek bir soru için anlamlı olan bir denetimin
+    hepsinde geçmesi gerekmez.
+  </p>
+
+  <h2>Sonuçları okuma</h2>
+  <p>
+    Puanlayıcılarını ve bütün örneklerini görmek için deneyi Datasets ekranında açın:
+    girdi, yanıt, beklenen, her puan ve çalıştırmaya bir bağlantı.
+    <code>GET /v1/api/experiments/{'{id}'}/results</code> aynısını döner. Her
+    puanlayıcı, vermesi gereken puanın kaç çalıştırmada eksik (<code>missing</code>)
+    olduğunu da söyler; örneğin yanıt vermeden başarısız olmuş bir çalıştırma.
+  </p>
+
+  <h2>Geçme ölçütleri</h2>
+  <p>
+    Geçme ölçütleri, karşılaştırılacak ikinci bir deney olmadan bir deneyin geçip
+    geçmediğine karar verir.
+  </p>
+  <ul>
+    <li>
+      <strong>Gate</strong>, her puan kusursuzsa sağlanır: 1, düşüğün iyi olduğu bir
+      puanlayıcıda 0. Puanı olmayan bir çalıştırma onu bozar.
+    </li>
+    <li>
+      <strong>Threshold</strong>, puanlayıcının ortalaması en az <code>min</code>, en
+      çok <code>max</code> ya da ikisi birden olduğunda sağlanır.
+    </li>
+  </ul>
+  <p>
+    Bütün ölçütler sağlanıyorsa karar <code>passed</code>, biri sağlanmıyorsa
+    <code>failed</code>, deneyin ölçütü yoksa <code>scored</code> olur. Karar, ölçüt
+    başına bir nedenle deneyde saklanır. Ölçütleri deneyi oluştururken verirseniz
+    puanlama karara varır; sonradan deneyin sayfasında da ayarlayabilirsiniz.
+  </p>
+  <p>
+    Threshold, var olan puanların ortalamasını okur. Başarısız olan bir çalıştırmanın
+    puanlanacak yanıtı yoktur; yanına <code>no_errors</code> üzerinde bir gate koyun.
+  </p>
+
+  <h3>Bir testte</h3>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="gate"
+    only={langs}
+    title="yeterince iyi değilse testi başarısız kılmak"
+  />
+
+  <h3>CI'da</h3>
+
+  <Command
+    class="not-prose my-6"
+    title="yeterince iyi değilse derlemeyi başarısız kılmak"
+    command={'mcpd eval --experiment "$EXPERIMENT" --gate no_errors --min faithfulness=0.7 --max toxicity=0.1'}
+  />
+
+  <p>
+    <code>--gate</code>, <code>--min</code> ya da <code>--max</code> verilmezse deney
+    kendisinde saklanan ölçütlerle değerlendirilir. Karar saklanır; bunun için yazma
+    anahtarı gerekir. <code>--no-store</code> ile okuma anahtarı yeter.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Çıkış kodu</th><th>Anlamı</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>0</td><td>Bütün geçme ölçütleri sağlandı ya da hiçbir puanlayıcı gerilemedi.</td></tr>
+      <tr><td>1</td><td>Bir geçme ölçütü sağlanmadı ya da bir puanlayıcı geriledi.</td></tr>
+      <tr><td>2</td><td>Karara varılmadı: daemon yanıt vermedi, anahtar reddedildi ya da deneyin puanı veya geçme ölçütü yok.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>İki sürümü karşılaştırma</h2>
+  <p>
+    Her sürüm için bir deney çalıştırın, sonra farkı mcpd'ye sorun.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="yeni istem işe yaradı mı"
+    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
+  />
+
+  <p>
+    Yanıt; puanlayıcı başına fark, her iki taraftaki örneklem büyüklüğü, farkın %95
+    güven aralığı (<code>ci_low</code>, <code>ci_high</code>) ve iki yönlü bir
+    <code>p_value</code> içerir. Son ikisi, iki sürümün aynı ölçüde değiştiğini
+    varsaymayan Welch t testinden gelir. Taraf başına yirmi gözlemin altında
+    <code>decidable</code> false olur ve hiçbir şeye gerileme denmez.
+  </p>
+  <p>
+    Bir puanlayıcı, karar verilebilir durumdaysa ve aralığın tamamı sıfırın kötü
+    tarafındaysa <code>regressed</code> olur. Kötü taraf puanlayıcının
+    <code>direction</code> değerine göredir: <code>faithfulness</code> değerinin düşmesi
+    gerileme, <code>toxicity</code> değerinin düşmesi iyileşmedir.
+  </p>
+
+  <p>
+    <code>mcpd eval --baseline v3 --candidate v4</code> aynı karşılaştırmayı ister ve
+    yukarıdaki kodlarla çıkar. <code>--require-decidable</code> ile bir puanlayıcının
+    taraf başına yirmiden az gözlemi olduğunda da 1 ile çıkar. Tablo ya da
+    <code>--json</code> ile JSON yazdırır; <code>MCPD_ENDPOINT</code> ve
+    <code>MCPD_API_KEY</code> değişkenlerini SDK'lar gibi okur.
+  </p>
+
+  <h2>Değiştirme ve silme</h2>
+  <p>
+    <code>PATCH /v1/api/experiments/{'{id}'}</code> bir deneyi yeniden adlandırır ya da
+    karşılaştırma tabanını, metadata'sını veya geçme ölçütlerini değiştirir.
+    <code>DELETE</code> kaydı kaldırır. Çalıştırmaları ve puanları projede kalır.
+  </p>
+
+  <h2>Sonraki adımlar</h2>
+  <ul>
+    <li>
+      Örnekler: <a href={url('/docs/datasets')} class="link">Veri kümeleri</a>.
+    </li>
+    <li>
+      Bütün puanlayıcılar ve judge: <a href={url('/docs/testing')}
+      class="link">Regresyon testi</a>.
+    </li>
+    <li>
+      Yanıtlar kötüleşince başarısız olan bir pull request: <a
+      href={url('/docs/guides/llm-regression-tests-github-actions')} class="link">GitHub
+      Actions'ta regresyon testleri</a>.
+    </li>
+  </ul>
+</Doc>

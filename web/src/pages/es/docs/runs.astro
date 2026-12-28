@@ -6,62 +6,88 @@ import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
 
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
 const langs = exampleLanguages('workflow')
-const locale = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Ejecuciones"
-  description="Una ejecución duradera en mcpd: arranque idempotente, el diario, eventos y esperas, cancelación, temporizadores y límites, por qué falló un paso, y la ejecución en su traza."
-  lede="Una ejecución es una fila, un cursor, un diario de intentos, un conjunto de plazos y un conjunto de suspensiones. Esta página es lo que puedes hacerle, y lo que ella te cuenta a cambio."
+  description="Inicia una ejecución durable en mcpd, sigue su diario, responde a sus esperas, cancélala, repítela desde un paso y encuentra el paso que causó un fallo."
+  lede="Inicia una ejecución, síguela, responde a sus esperas, cancélala o repítela desde cualquier paso."
   og="docs"
 >
-  <h2>Arrancar una</h2>
+  <h2>Iniciar una ejecución</h2>
   <p>
-    Una ejecución arranca con el id de una definición y una entrada. El daemon
-    valida la entrada contra el esquema de la definición cuando lo tiene, fija
-    la versión almacenada más alta, acuña la ejecución y su traza, y responde
-    con la ejecución tal como quedó almacenada. A partir de ahí la ejecución
-    avanza sola: el daemon ofrece sus pasos a los workers, recorre sus pausas y
-    sus esperas, y escribe en el diario lo que va ocurriendo.
+    Inicia una ejecución con un id de definición y una entrada. El daemon valida la
+    entrada con el esquema de la definición cuando tiene uno, fija la versión guardada más
+    alta y responde con la ejecución guardada y su id de traza. Después ofrece los pasos a
+    tus workers y escribe en el diario lo que ocurre.
+  </p>
+  <p>
+    La <a href="/app?screen=workflows" class="link">pantalla Workflows</a> inicia una a
+    mano. Hace el formulario con el <code>input_schema</code> de la definición, y toma la
+    entrada como JSON cuando no tiene ninguno.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="arrancar, respuesta, seguir" />
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="iniciar, responder, seguir" />
 
   <p>
-    Envía un <code>idempotency_key</code> desde cualquier llamador que se pueda
-    reintentar. Es único por proyecto mientras la ejecución se conserva, y un
-    reintento de la misma llamada responde con la misma ejecución en vez de
-    arrancar una segunda. Así, un webhook que se dispara dos veces, o un
-    lanzador de trabajos que se reinicia, no cuesta nada.
+    Envía una <code>idempotency_key</code> desde cualquier origen que pueda repetir la
+    llamada, como un webhook. Es única por proyecto mientras se conserva la ejecución, y
+    una llamada repetida responde con la misma ejecución y no inicia otra.
   </p>
 
   <DurableRun class="not-prose my-8" />
 
   <h2>El diario</h2>
   <p>
-    Cada cambio en una ejecución es un evento con un número de secuencia, desde
-    cero y sin huecos: la ejecución arrancó, el cursor avanzó, un paso recibió
-    un lease, empezó, terminó o falló, la ejecución esperó y se reanudó, la
-    ejecución acabó. Cada uno lleva un payload con la forma de su tipo. El
-    diario es la historia de la ejecución, y es lo que dibuja la interfaz.
+    Cada cambio en una ejecución es un evento con un número de secuencia, desde cero y sin
+    huecos: la ejecución empezó, el cursor avanzó, un paso se cedió con un lease, se
+    inició, terminó o falló, la ejecución esperó y se reanudó, la ejecución acabó. Cada
+    uno lleva un contenido según su tipo. La interfaz dibuja la ejecución a partir del
+    diario.
   </p>
   <p>
-    Léelo por páginas a partir de <code>after</code>, o mantén abierto el
-    endpoint de eventos con <code>Accept: text/event-stream</code> y recibe
-    cada evento en cuanto se confirma. Un cliente que se para y vuelve a
-    arrancar pasa el último número de secuencia que vio y no se pierde nada. El
-    <code>watch</code> de cada SDK hace esto por ti y termina cuando termina la
-    ejecución, y <code>wait</code> sigue el diario hasta el final y devuelve la
-    salida, o un fallo tipado que lleva dentro la ejecución cuando no salió
-    bien.
+    Léelo por páginas desde <code>after</code>, o mantén abierto el endpoint de eventos
+    con <code>Accept: text/event-stream</code> y recibe cada evento en cuanto se confirma.
+    Después de un corte, pasa el último número de secuencia que viste y no te pierdes
+    nada. El <code>watch</code> de cada SDK lo hace por ti y termina cuando termina la
+    ejecución. <code>wait</code> sigue el diario hasta el final y devuelve la salida, o un
+    fallo tipado con la ejecución.
+  </p>
+
+  <h2 id="live-output">Salida en vivo</h2>
+  <p>
+    La salida de un paso llega cuando termina su cuerpo. Para mostrar antes lo que el
+    cuerpo tiene que decir, como el texto de una llamada al modelo, emítelo:
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="emit" only={langs} title="una respuesta enviada a medida que se escribe" />
+  <p>
+    El texto se une al texto anterior, y cualquier otro valor se envía como JSON. El
+    worker lo envía en paralelo al cuerpo, unas diez veces por segundo, y lo que no puede
+    enviar nunca hace fallar el paso. La ejecución sigue adelante con lo que devuelve el
+    cuerpo. Un reintento empieza su salida de nuevo, con su propio número de intento.
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="output" only={langs} title="imprimirla a medida que llega" />
+  <p>
+    Un lector que pierde la conexión sigue desde el último delta que vio. Por HTTP,
+    <code>{'GET /v1/api/runs/{run}/deltas'}</code> la lee por páginas desde
+    <code>after</code> y espera más hasta <code>wait_ms</code>. El flujo de eventos
+    también la lleva cuando la pides con <code>deltas_after=0</code>: cada trozo es un
+    mensaje <code>step_delta</code> entre los eventos. La interfaz la muestra en la
+    ejecución abierta.
+  </p>
+  <p>
+    El daemon conserva la salida en vivo una hora y como máximo 4 MB por intento. Igual
+    que la salida de un paso, se guarda como la envió el cuerpo, sin ocultación.
   </p>
 
   <h2>Eventos y esperas</h2>
   <p>
-    Un paso <code>wait_event</code> retiene la ejecución hasta que llega un
-    evento con su nombre y su clave renderizada. El evento entra por una sola
-    puerta:
+    Un paso <code>wait_event</code> retiene la ejecución hasta que llega un evento con su
+    nombre y su clave calculada. Envía el evento:
   </p>
 
   <Command
@@ -73,63 +99,57 @@ const locale = localeOf(Astro.url.pathname)
   />
 
   <p>
-    La respuesta es uno de tres resultados. <code>delivered</code>: había una
-    ejecución esperando y tomó el evento en la misma transacción, así que
-    cuando lees el acuse la ejecución ya ha avanzado. <code>parked</code>: no
-    había ninguna ejecución esperando, y el evento se guarda para una espera
-    que se abra más tarde y declare que acepta eventos aparcados.
-    <code>duplicate</code>: el <code>event_id</code> ya se había visto y no se
-    escribió nada. Envía tu propio id desde cualquier cosa que pueda dispararse
-    dos veces.
+    La respuesta tiene uno de tres resultados. <code>delivered</code>: una ejecución
+    esperaba y tomó el evento. <code>parked</code>: ninguna esperaba, y el evento se
+    guarda para una espera que se abra después y diga que acepta eventos aparcados.
+    <code>duplicate</code>: ese <code>event_id</code> ya se había visto y no se escribió
+    nada. Envía tu propio id desde cualquier cosa que pueda dispararse dos veces.
   </p>
   <p>
-    Una espera que llega a su plazo hace lo que diga su <code>on_timeout</code>:
-    falla, y entonces decide su <code>on_error</code>, o continúa sin salida.
-    Para enviar a una ejecución directamente, por su propia espera abierta,
-    está <code>POST /v1/api/runs/{'{run}'}/signal</code>; acepta el mismo cuerpo
-    sin clave, porque la dirección es la ejecución.
+    Una espera que llega a su plazo hace lo que dice su <code>on_timeout</code>: falla, y
+    entonces decide su <code>on_error</code>, o continúa sin salida. Para enviar a una
+    sola ejecución por su id, usa <code>{'POST /v1/api/runs/{run}/signal'}</code> con el
+    mismo cuerpo y sin clave. Nombra también la <code>step_key</code> cuando la ejecución
+    tiene varias esperas del mismo evento. Cada señal queda en el registro de auditoría
+    como <code>signal_run</code>.
+  </p>
+  <p>
+    <code>GET /v1/api/waits</code> lista lo que esperan las ejecuciones en curso del
+    proyecto, la espera que vence antes primero, cada una con su mensaje y el esquema de
+    una respuesta. <a href={`${href('/docs/workflows')}#approvals`} class="link">Preguntar
+    a una persona</a> describe los dos.
   </p>
 
-  <h2>Cancelar</h2>
+  <h2>Cancelar una ejecución</h2>
   <p>
-    <code>POST /v1/api/runs/{'{run}'}/cancel</code> termina una ejecución y toda
-    ejecución hija que cuelgue de ella. Un paso en vuelo no se interrumpe sobre
-    el cable: el worker se entera en su siguiente heartbeat de que la ejecución
-    terminó, su contexto avisa al cuerpo, y lo que el cuerpo publique después
-    se rechaza con <code>run_terminal</code>. Cancelar una ejecución que ya
-    había terminado no cambia nada y responde con la ejecución tal como está.
+    <code>{'POST /v1/api/runs/{run}/cancel'}</code> termina una ejecución y todas las
+    ejecuciones hijas. El worker se entera en su siguiente heartbeat de que la ejecución
+    terminó, y su contexto avisa al cuerpo de que pare. Todo lo que el cuerpo envíe
+    después se rechaza con <code>run_terminal</code>. Cancelar una ejecución que ya
+    terminó no cambia nada.
   </p>
 
   <h2>Temporizadores y límites</h2>
   <p>
-    Las pausas, los plazos de las esperas, los backoffs de reintento y los
-    vencimientos de los leases son todos temporizadores que guarda el daemon.
-    Se disparan con el reloj del daemon, una vez por segundo, así que un
-    <code>retry_after_ms</code> de cien milisegundos se respeta como al menos
-    eso, no como exactamente eso. Un reinicio del daemon no pierde ninguno; son
-    filas, y la ejecución se reanuda desde la fila. Ninguna duración puede
-    pasar de 3650 días, y un <code>retry_after_ms</code> más largo que envíe un
-    worker se rechaza con un 400. Un <code>sleep_until</code> posterior al año
-    2262 se guarda como un plazo que no vence nunca.
+    El daemon lleva las pausas, los plazos de las esperas, los backoffs de los reintentos
+    y los vencimientos de los leases, y los comprueba una vez por segundo, así que un
+    <code>retry_after_ms</code> de cien milisegundos puede tardar más. Un reinicio del
+    daemon no pierde ninguno. Ninguna duración puede superar los 3650 días, y un
+    <code>retry_after_ms</code> mayor de un worker se rechaza con un 400. Un
+    <code>sleep_until</code> posterior al año 2262 nunca llega a cumplirse.
   </p>
   <p>
-    El <code>max_steps</code>, el <code>run_timeout_ms</code> y el
-    <code>max_cost_usd</code> de una definición terminan la ejecución en el
-    tope, con el tope nombrado como el error. El costo es la suma de lo que
-    valió el consumo que informaron los pasos, con el mismo libro de precios
-    que tarifa los spans, así que un paso de agente que informa de sus tokens
-    se carga contra el presupuesto de la ejecución en cuanto termina.
+    Los <code>max_steps</code>, <code>run_timeout_ms</code> y <code>max_cost_usd</code> de
+    una definición terminan una ejecución al llegar al límite, con el límite nombrado en
+    el error. El coste es la suma de lo que costó el uso que informaron los pasos, y se
+    descuenta cuando un paso se completa.
   </p>
 
-  <h2>Por qué falló un paso</h2>
+  <h2>Encontrar qué hizo fallar un paso</h2>
   <p>
-    Las plantillas de una definición son aristas declaradas. Cuando la entrada
-    de un paso lee <code>{'${steps.classify.output.kind}'}</code>, nombra la
-    salida de otro paso, en la versión del documento que esta ejecución fijó al
-    arrancar, y el daemon tiene que resolver esa referencia para poder
-    renderizar la entrada. Así que el daemon puede responder, para un paso de
-    una ejecución, qué salidas de ancestros consumió ese paso, directamente y a
-    través de los pasos intermedios.
+    Cuando un paso falla, pregunta qué pasos anteriores le dieron su entrada. El daemon
+    sigue las plantillas de la versión que fijó la ejecución: una entrada que lee
+    <code>{'${steps.classify.output.kind}'}</code> nombra el paso <code>classify</code>.
   </p>
 
   <Command
@@ -141,202 +161,206 @@ const locale = localeOf(Astro.url.pathname)
   />
 
   <p>
-    Vale la pena leer la respuesta por lo que encuentra. El paso que produjo el
-    valor malo normalmente <strong>terminó bien</strong>: un clasificador
-    devolvió una lista vacía en vez de un error, el paso siguiente pasó la
-    lista vacía sin darse cuenta, y el paso después de ese falló sin nada con
-    lo que trabajar. Todos los estados de ese camino son <code>succeeded</code>
-    salvo el último, así que ninguna búsqueda por estados llega al paso que lo
-    causó. Cada salto de la cadena lleva la ruta de plantilla por la que pasó
-    el valor y <code>silent_producer</code>, que es verdadero cuando ese
-    ancestro terminó en <code>succeeded</code> y todos los pasos entre él y el
-    fallo también. Esa es la lectura que un código de estado no te puede dar:
-    este paso está en verde, y de él viene tu problema.
+    El paso que produjo el valor incorrecto a menudo <strong>terminó bien</strong>: un
+    clasificador devolvió una lista vacía, el paso siguiente la pasó, y el de después
+    falló. Una búsqueda por estado no lo encuentra. Cada salto de la respuesta lleva la
+    ruta de plantilla por la que pasó el valor y <code>silent_producer</code>, que es
+    verdadero cuando ese paso y todos los que hay entre él y el fallo terminaron en
+    <code>succeeded</code>.
   </p>
   <p>
-    <code>value_kind</code> y <code>value_empty</code> informan de la forma de
-    lo que pasó por la ruta, nunca del valor. Un ancestro que terminó en
-    <code>succeeded</code> y entregó un array vacío es el caso para el que
-    existe todo el endpoint, y la forma basta para verlo sin que el daemon
-    guarde nada que pertenezca a un llamador.
+    <code>value_kind</code> y <code>value_empty</code> indican la forma de lo que pasó por
+    la ruta, nunca el valor.
   </p>
   <p>
-    La clave del paso es un parámetro de consulta y no un segmento de la ruta,
-    porque una clave puede llevar una barra: <code>refund/issue</code> es una
-    rama de un <code>parallel</code>, y bastantes proxies reescriben o rechazan
-    una barra codificada dentro de un segmento de ruta como para que sea un mal
-    contrato. Las claves con índice funcionan igual: <code>classify[3]</code>
-    es un elemento de un <code>foreach</code> y <code>poll[7]/classify</code>
-    es una iteración de un bucle. Un paso anidado lleva también lo que leyó su
-    contenedor, porque el contenedor lo decidió: un elemento de
-    <code>foreach</code> nombra el paso del que vino el array sobre el que se
-    repartió, que es la razón de que ese elemento exista. Un
-    <code>subworkflow</code> es un solo salto, leído de la propia fila de la
-    ejecución hija; por qué falló un paso de la hija es una respuesta de la
-    propia hija, que se pide con el id de ejecución de la hija. Una plantilla
-    que lee <code>input</code> no nombra ningún ancestro, y entonces la cadena
-    queda vacía en vez de inventada.
+    La clave del paso es un parámetro de consulta, porque puede contener una barra:
+    <code>refund/issue</code> es una rama de un <code>parallel</code>,
+    <code>classify[3]</code> es un elemento de un <code>foreach</code> y
+    <code>poll[7]/classify</code> es una iteración de un loop. Un elemento de
+    <code>foreach</code> nombra también el paso del que salió su array. Un
+    <code>subworkflow</code> es un solo salto; pide la causa en la ejecución hija con el
+    id de esta. Una plantilla que lee <code>input</code> no nombra ningún paso anterior, y
+    entonces la cadena está vacía.
   </p>
   <p>
-    <code>max_depth</code> acota el recorrido y vale 32 por defecto, que
-    también es su tope. Un recorrido que se detuvo con ancestros sin visitar
-    marca <code>truncated</code>, así que una cadena corta nunca se confunde con
-    una completa. Nada de esto lee un prompt, una respuesta ni un modelo: la
-    respuesta sale del diario y de la definición, así que es la misma con la
-    captura de payloads de los spans desactivada.
+    <code>max_depth</code> limita el recorrido y es 32 por defecto, que es también su
+    máximo. Un recorrido que se detuvo antes activa <code>truncated</code>. La respuesta
+    sale del diario y de la definición, así que funciona aunque la captura de contenido de
+    los spans esté desactivada.
   </p>
 
-  <h2>Una ejecución que se repite</h2>
+  <h2>Ejecuciones que repiten un fallo</h2>
   <p>
-    Una ejecución cuya misma clave de paso sigue fallando con una entrada
-    renderizada idéntica no está avanzando. La clave del paso incluye la rama,
-    el elemento y la iteración, así que una clave idéntica es una posición
-    idéntica en el grafo, y una entrada idéntica además significa que el
-    contexto desde el que se renderiza tampoco se ha movido. El daemon cuenta
-    esos fallos y termina la ejecución cuando llegan a
-    <code>max_step_repeats</code>, nombrando el paso y el recuento, igual que
-    un <code>max_steps</code> agotado termina una.
+    Cuando la misma clave de paso sigue fallando con una entrada idéntica, el daemon
+    termina la ejecución al llegar a <code>max_step_repeats</code> fallos, y nombra el
+    paso y el recuento.
   </p>
   <p>
-    <code>retry.max_attempts</code> no cubre esto, y por eso existe el tope.
-    Hay dos caminos que reintentan sin gastar nada del presupuesto de
-    reintentos: un fallo clasificado como <code>unservable</code> vuelve tras
-    la duración de un lease para siempre, porque el worker dijo que el paso no
-    le correspondía servirlo y no que fallara, y un lease recuperado se vuelve
-    a encolar gratis, porque el daemon perdió el contacto y cargárselo al paso
-    permitiría que un solo despliegue terminara todas las ejecuciones. Una
-    ejecución atascada en cualquiera de los dos reintenta el mismo trabajo
-    hasta que otra cosa la detenga.
+    <code>retry.max_attempts</code> no cubre esto, porque dos tipos de reintento no gastan
+    presupuesto: un fallo clasificado como <code>unservable</code>, y un lease que se
+    perdió y volvió a la cola.
   </p>
   <p>
-    El tope es del daemon, no de una definición: se fija junto con el resto de
-    tiempos del almacén de ejecuciones en el bloque <code>runs</code> del
-    archivo de configuración y vale 16 por defecto. Cero lo desactiva. Cuenta
-    entradas idénticas y no fallos, así que un paso cuya entrada cambia entre
-    intentos, porque terminó una rama paralela a su lado, no se
-    toca. Actúa delante de un reintento y en ningún otro sitio, así que un
-    fallo que iba a terminar la ejecución, o a continuar más allá, conserva su
-    propio error.
+    Define <code>max_step_repeats</code> en el bloque <code>runs</code> del archivo de
+    configuración. Por defecto es 16, y cero lo desactiva. Un paso cuya entrada cambia
+    entre intentos no se cuenta.
   </p>
 
-  <h2>La ejecución dentro de su traza</h2>
+  <h2 id="rerun">Repetir una ejecución</h2>
   <p>
-    Cada ejecución es además una traza. El daemon abre un span raíz para la
-    ejecución y un span por intento, con la entrada y la salida del paso, y un
-    cuerpo que registra sus propios spans a través del contexto del paso los
-    cuelga por debajo. Así, la llamada al modelo dentro de un paso de agente
-    queda bajo ese paso y bajo esa ejecución, y la búsqueda, la contabilidad de
-    costos y los evaluadores que trabajan sobre cualquier traza trabajan igual
-    sobre la traza de una ejecución. Esos spans se escriben por la misma ruta
-    de ingesta que siguen los spans de un SDK, así que se muestrean, se
-    ocultan, se tarifan y se reenvían de la misma forma. Los tokens viven en
-    los spans de modelo que los gastaron; el span del paso lleva en sus
-    atributos la suma ya tarifada, así que el total de una traza cuenta cada
-    token una sola vez. La ejecución lleva su <code>trace_id</code>, y la
+    <code>{'POST /v1/api/runs/{run}/rerun'}</code> inicia una ejecución nueva a partir de
+    una que ha terminado. La terminada no cambia. La nueva tiene su propia traza, cuenta
+    sus límites desde cero y nombra su origen en <code>rerun_of</code>. Un cuerpo vacío
+    inicia la misma ejecución otra vez; envía <code>input</code> o <code>version</code>
+    para cambiar cualquiera de los dos. En un SDK la llamada es <code>runs.rerun</code> o
+    <code>rerun_run</code>. En la interfaz es el botón Run again de la ejecución.
+  </p>
+  <p>
+    <code>from_step</code> empieza en un paso posterior. Todo lo anterior se copia: los
+    intentos, sus salidas y el estado que habían construido, así que no pagas dos veces
+    por trabajo que salió bien. Nombra un paso de primer nivel al que llegó la ejecución.
+    Una rama, un elemento o una iteración no se pueden nombrar, porque su contenedor se
+    ejecuta entero otra vez. Una ejecución hija anterior al paso se copia como un solo
+    intento.
+  </p>
+  <p>
+    Para seguir después de un arreglo, guarda la versión nueva y pasa su número con
+    <code>from_step</code>. Los pasos anteriores deben ser idénticos en las dos versiones.
+    Cuando uno difiere, el daemon responde 400 y lo nombra.
+  </p>
+  <p>
+    Un paso declarado <code>at_most_once</code> que ya se inició está protegido. Si la
+    ejecución nueva fuera a llegar a él, la llamada da un 409 <code>would_repeat</code>
+    que lista los pasos, y no se inicia nada. Envía <code>repeat_at_most_once</code>
+    cuando lo que quieres es repetirlo. La ejecución nueva da al paso otra clave de
+    idempotencia, así que un proveedor de pagos ve una segunda petición.
+  </p>
+
+  <h2 id="on-end">Avisos cuando termina una ejecución</h2>
+  <p>
+    Da a la petición de inicio un <code>on_end</code> y el daemon te avisa cuando termina
+    la ejecución. Nombra un <a href={href('/docs/alerting')} class="link">destino</a>
+    guardado con <code>destination_id</code>, o una <code>url</code> propia con un
+    <code>secret</code> que firma lo que se le envía. Añade <code>statuses</code> para
+    enterarte solo de algunos finales, como <code>["failed", "timed_out"]</code>. Una
+    programación también acepta un <code>on_end</code>, con un destino.
+  </p>
+  <p>
+    El aviso es JSON: un <code>type</code> como <code>run.succeeded</code>, el id de la
+    ejecución, su definición, su id de traza y su clave de idempotencia, su error y su
+    coste. No contiene entrada, salida ni estado. Léelos con el id de la ejecución. El
+    aviso pasa por la misma cola de salida que las alertas, así que a un receptor caído se
+    le vuelve a intentar durante unas 21 horas, y la pantalla Monitors lista lo que
+    ocurrió. Llega al menos una vez y lleva el mismo <code>id</code> cada vez. <a
+    href={href('/docs/alerting')} class="link">Monitores y alertas</a> muestra cómo
+    comprobar la firma.
+  </p>
+  <p>
+    La URL y el secreto nunca se devuelven: una ejecución muestra el host y si el aviso va
+    firmado. En un daemon con cuentas, la URL debe ser https y llevar a una dirección
+    pública. Un inicio que nombra a quién avisar queda en el registro de auditoría como
+    <code>start_run</code>.
+  </p>
+
+  <h2>Las ejecuciones como trazas</h2>
+  <p>
+    Cada ejecución es también una traza, con un span raíz para la ejecución y un span por
+    intento con la entrada y la salida del paso. Los spans que registra un cuerpo con el
+    contexto del paso van debajo. Por eso la búsqueda, el cálculo de costes y los
+    evaluadores funcionan con las ejecuciones, y sus spans se muestrean, se ocultan,
+    reciben precio y se reenvían como los demás. Los tokens están en los spans de modelo,
+    y el span del paso lleva la suma del coste en sus atributos, así que el total de una
+    traza cuenta cada token una vez. La ejecución lleva su <code>trace_id</code>, y la
     interfaz enlaza las dos.
   </p>
   <p>
-    El daemon escribe esos spans a través de un outbox y con su propio reloj,
-    después de confirmar la fila que los originó. Una traza leída justo después
-    de que termine un paso puede que todavía no lleve el span de ese paso; el
-    detalle de la propia ejecución siempre lo lleva.
+    El daemon escribe esos spans un momento después de que el paso se complete, así que
+    una traza puede ir por detrás del detalle de la propia ejecución.
   </p>
 
-  <h2>Volver a leer las ejecuciones</h2>
+  <h2>Listar y leer ejecuciones</h2>
   <p>
-    <code>GET /v1/api/runs</code> lista las ejecuciones de un proyecto, las
-    actualizadas más recientemente primero, filtradas por estado o por
-    definición. <code>GET /v1/api/runs/{'{run}'}</code>
-    es la ejecución y todo lo duradero que hay en ella: cada intento con el
-    dueño de su lease, sus tiempos, su error y su consumo; los temporizadores
-    aún pendientes; las esperas aún abiertas. La
-    <a href="/app?screen=workflows" class="link">pantalla Workflows</a>
-    de la interfaz es este endpoint dibujado, con el diario en vivo al lado.
+    <code>GET /v1/api/runs</code> lista las ejecuciones de un proyecto, las actualizadas
+    más recientemente primero. Filtra por estado y definición, por el usuario, la sesión y
+    el recurso de la correlación, por cuándo empezó una ejecución, y por la ejecución
+    madre, la programación o la ejecución de la que se repitió.
+    <code>{'GET /v1/api/runs/{run}'}</code> devuelve la ejecución con cada intento, el
+    dueño de su lease, sus tiempos, su error y su uso, los temporizadores pendientes y las
+    esperas abiertas. La <a href="/app?screen=workflows" class="link">pantalla
+    Workflows</a> muestra lo mismo.
   </p>
   <p>
-    Los dos devuelven lo que recibió la ejecución, así que los dos quedan
-    anotados en el registro de auditoría, como <code>list_runs</code> y
-    <code>get_run</code>, y también el diario (<code>list_run_events</code>,
-    una vez por solicitud, también cuando es un stream), el recorrido de causas
-    (<code>get_step_cause</code>) y una cancelación (<code>cancel_run</code>).
-    Una lectura rechazada se anota contra el proyecto dueño de la ejecución.
-    Las llamadas de worker no se anotan; consulta
-    <a href={urlFor('/docs/workers', locale)} class="link">Workers</a>.
+    Una ejecución abierta muestra su definición como un grafo, una caja por paso, y cada
+    caja dice hasta dónde ha llegado ese paso. Elige una caja para ver solo sus intentos.
+    La vista Definitions dibuja igual cada definición guardada y lista lo que cambió entre
+    dos versiones, paso a paso y campo a campo.
+  </p>
+  <p>
+    Las lecturas de ejecuciones quedan en el registro de auditoría, como
+    <code>list_runs</code> y <code>get_run</code>, y también el diario
+    (<code>list_run_events</code>, una vez por petición, también un flujo), la salida en
+    vivo (<code>list_run_deltas</code>), la búsqueda de la causa
+    (<code>get_step_cause</code>), una cancelación (<code>cancel_run</code>), una
+    repetición (<code>rerun_run</code>), una señal (<code>signal_run</code>) y la lista de
+    esperas abiertas (<code>list_waits</code>). Una lectura rechazada se registra en el
+    proyecto dueño de la ejecución. Las llamadas de los workers no se registran; consulta
+    <a href={href('/docs/workers')} class="link">Workers</a>.
   </p>
 
   <h2 id="storage">Almacenamiento</h2>
   <p>
-    Las ejecuciones viven en su propio archivo SQLite, al lado del almacén de
-    trazas, en <code>&lt;data&gt;.runs.&lt;ext&gt;</code> salvo que
-    <code>--runs-data</code> diga otra cosa, y <code>--runs-data off</code>
-    apaga por completo la superficie de ejecuciones, en cuyo caso todos sus
-    endpoints responden 503. Haz su copia de seguridad junto con la del almacén
-    de trazas; <code>mcpd doctor</code> lo califica como un grupo aparte.
+    Las ejecuciones están en su propio archivo SQLite junto al almacén de trazas,
+    <code>&lt;data&gt;.runs.&lt;ext&gt;</code> salvo que <code>--runs-data</code> diga
+    otra cosa. Haz copia de él junto con el almacén de trazas. Con <code>--runs-data
+    off</code>, todos los endpoints de ejecución responden 503.
   </p>
   <p>
-    <code>--runs-data postgres://...</code> las guarda en Postgres, y entonces
-    varias réplicas sirven ejecuciones desde un mismo almacén. Allí cada
-    transacción del almacén de ejecuciones es <code>SERIALIZABLE</code>, así
-    que dos réplicas que reclaman el mismo paso, o que disparan el mismo plazo,
-    terminan igual que un solo daemon que hiciera las dos cosas por turnos. Las
-    reglas de arriba se cumplen en cualquiera de los dos almacenes: una misma
-    suite de conformidad se ejecuta contra ambos.
+    <code>--runs-data postgres://...</code> las guarda en Postgres, y entonces varias
+    réplicas pueden servir ejecuciones desde un mismo almacén. Ahí cada transacción es
+    <code>SERIALIZABLE</code>, así que dos réplicas no reclaman el mismo paso ni disparan
+    dos veces el mismo plazo.
   </p>
   <p>
-    El almacén de ejecuciones guarda los payloads tal como se enviaron. La
-    entrada, el estado, la salida y la correlación de una ejecución, la
-    entrada, la salida y el error de cada paso, el payload de cada evento y los
-    payloads de los spans que todavía esperan a escribirse en el almacén de
-    trazas se guardan sin ocultar, y el <code>user_id</code> de la correlación
-    de una ejecución se guarda sin hash. Es deliberado: son el estado de
-    trabajo del workflow, un paso posterior los vuelve a leer, y un valor que
-    el ocultador hubiera reescrito cambiaría lo que hace la ejecución. Los
-    spans que el daemon escribe en el almacén de trazas pasan por la misma
-    ocultación y el mismo hash de identificadores que un span que envía un SDK,
-    así que el almacén de trazas guarda la copia ocultada. Trata el archivo de
-    ejecuciones como un archivo que guarda todo lo que recibieron tus pasos, y
-    protégelo y haz su copia de seguridad en consecuencia.
+    El almacén de ejecuciones guarda el contenido como se envió. La entrada, el estado, la
+    salida y la correlación de una ejecución, la entrada, la salida y el error de cada
+    paso, el contenido de cada evento y el de los spans que aún esperan a escribirse en el
+    almacén de trazas se guardan sin ocultar, y el <code>user_id</code> de la correlación
+    se guarda sin hash, porque un paso posterior los vuelve a leer. A los spans que el
+    daemon escribe en el almacén de trazas se les aplican la ocultación y el hash como a
+    los demás. Tenlo en cuenta al proteger y copiar el almacén de ejecuciones.
   </p>
   <p>
-    La retención llega al almacén de ejecuciones. La pasada horaria que recorta
-    el almacén de trazas borra además, con la misma ventana por proyecto, toda
-    ejecución cuya raíz terminó antes del corte, con sus ejecuciones hijas y
-    todo lo guardado para ellas: intentos, eventos, plazos, esperas, spans en
-    cola y los eventos que esas ejecuciones consumieron. Una ejecución que no
-    ha terminado no se borra nunca, por vieja que sea. Las definiciones se
+    La pasada de retención de cada hora también borra, con el mismo plazo por proyecto,
+    cada ejecución cuya raíz terminó antes del límite, con sus ejecuciones hijas y todo lo
+    guardado para ellas: intentos, eventos, plazos, esperas, spans en cola y los eventos
+    que consumieron. Una ejecución que no ha terminado nunca se borra. Las definiciones se
     conservan.
   </p>
   <p>
-    La supresión también llega a él.
-    <code>DELETE /v1/api/subjects/{'{user_id}'}</code> borra toda ejecución
-    terminada del proyecto cuya correlación lleve ese <code>user_id</code>, tal
-    como lo pasaste al arrancar la ejecución, con todo su árbol de ejecuciones
-    hijas y todo lo guardado para ellas, e informa del recuento como
-    <code>runs_erased</code>. Una ejecución de esa persona que no ha terminado
-    se deja entera, se cuenta en <code>runs_in_flight</code> y se nombra en el
-    <code>note</code> de la respuesta: cancélala, o deja que termine, y envía
-    la supresión otra vez. Un evento aparcado para una ejecución que todavía no
-    ha llegado a su espera va asociado a su clave de correlación y no a una
-    persona, así que la supresión no llega a él; se borra cuando caduca, a las
-    24 horas. Consulta
-    <a href={urlFor('/docs/privacy', locale)} class="link">Ocultación y retención</a>
-    para el resto de la respuesta.
+    <code>{'DELETE /v1/api/subjects/{user_id}'}</code> borra cada ejecución terminada del
+    proyecto cuya correlación lleva ese <code>user_id</code>, con todo su árbol de
+    ejecuciones hijas y todo lo guardado para ellas, e informa del recuento en
+    <code>runs_erased</code>. Una ejecución de esa persona que no ha terminado se deja
+    entera, se cuenta en <code>runs_in_flight</code> y se nombra en la <code>note</code>
+    de la respuesta: cancélala, o deja que termine, y envía el borrado otra vez. El
+    borrado no llega a un evento aparcado para una ejecución que no ha llegado a su
+    espera; ese evento se borra a las 24 horas. El resto de la respuesta está en <a
+    href={href('/docs/privacy')} class="link">Ocultación y retención</a>.
   </p>
 
-  <h2>A continuación</h2>
+  <h2>Siguiente</h2>
   <ul>
     <li>
-      Qué puede decir una definición:
-      <a href={urlFor('/docs/workflows', locale)} class="link">Workflows</a>.
+      Qué puede decir una definición: <a href={href('/docs/workflows')}
+      class="link">Workflows</a>.
     </li>
     <li>
-      El proceso que sirve los pasos:
-      <a href={urlFor('/docs/workers', locale)} class="link">Workers</a>.
+      El proceso que sirve los pasos: <a href={href('/docs/workers')}
+      class="link">Workers</a>.
     </li>
     <li>
-      Todos los endpoints de ejecuciones, generados a partir de la
-      especificación:
-      <a href={`${urlFor('/docs/reference/api', locale)}#runs`} class="link">API HTTP, Runs</a>.
+      Todos los endpoints de ejecuciones, generados a partir de la especificación: <a
+      href="/docs/reference/api#runs" class="link">API HTTP, Runs</a>.
     </li>
   </ul>
 </Doc>

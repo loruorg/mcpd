@@ -9,6 +9,8 @@ import Mcpd.Workflow, only: [where: 3]
 
 deliver = fn text, idempotency_key -> text != "" and idempotency_key != "" end
 
+write = fn topic -> ["A note ", "about ", topic] end
+
 # #region workflow
 support =
   Workflow.new("support_ticket")
@@ -82,10 +84,25 @@ refunds =
   end)
 # #endregion suspend
 
+# #region emit
+# Each piece of the answer goes to whoever is watching, as the model writes it.
+notes =
+  Workflow.new("note")
+  |> Workflow.step("write", fn ctx, input, _prior ->
+    text =
+      for piece <- write.(input["topic"]), into: "" do
+        StepContext.emit(ctx, piece)
+        piece
+      end
+
+    %{"text" => text}
+  end)
+# #endregion emit
+
 # #region worker
 # Serve step bodies for as long as this node lives: register, long-poll for
 # leases, heartbeat while a body runs, answer every 409 by its reason.
-{:ok, worker} = StepWorker.start_link(mcpd, workflows: [support, refunds], concurrency: 8)
+{:ok, worker} = StepWorker.start_link(mcpd, workflows: [support, refunds, notes], concurrency: 8)
 :ok = StepWorker.serve(worker)
 # #endregion worker
 
@@ -105,6 +122,12 @@ mcpd |> Mcpd.watch_run(run.run_id) |> Enum.each(&IO.inspect({&1.seq, &1.kind}))
 {:ok, detail} = Mcpd.get_run(mcpd, run.run_id)
 IO.inspect({detail.run.status, detail.run.output})
 # #endregion run
+
+# #region output
+# Print what the bodies of a run say, as they say it, until the run ends.
+{:ok, note} = Mcpd.start_run(mcpd, notes, input: %{"topic" => "refunds"})
+for delta <- Mcpd.watch_output(mcpd, note.run_id), do: IO.write(delta.items)
+# #endregion output
 
 # #region schedule
 # Start a run every weekday at nine in Rome. Storing it again replaces it, so

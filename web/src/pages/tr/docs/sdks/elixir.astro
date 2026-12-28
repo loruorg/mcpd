@@ -3,47 +3,42 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
 const code = localeOf(Astro.url.pathname)
-const linkTo = (href: string) => urlFor(href, code)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 ---
 
 <Doc
   title="Elixir"
-  description="Elixir için mcpd SDK'sı: GenServer tabanlı bir worker, süreç sözlüğünden kurulan span ağacı ve hiç bağımlılık yok, çünkü OTP zaten bir JSON kodlayıcı ve bir HTTP istemcisi getiriyor."
-  lede="Worker için bir GenServer, bağlam için sürecin kendisi ve bağımlılık ağacınıza eklenen hiçbir şey."
+  description="Elixir için mcpd SDK'sı: bir GenServer worker'ı, process dictionary içinde etkin span ve sıfır bağımlılık."
+  lede="Elixir'den span, log, metrik, puan ve geri bildirim kaydedin. Paketin bağımlılığı yoktur."
   og="docs"
 >
   <h2>Kurulum</h2>
-  <p>
-    <code>mix.exs</code> dosyasına ekleyin. Yanında hiçbir şey getirmez.
-  </p>
+  <p><code>mix.exs</code> dosyasına ekleyin:</p>
 
   <pre><code class="language-elixir">{`defp deps do
-  [{:mcpd, "~> 0.1"}]
+  [{:mcpd, "~> 0.2"}]
 end`}</code></pre>
 
   <p>
-    Bağımlılık listesinin tamamı budur ve bu bilerek böyledir. OTP 27 bir JSON
-    kodlayıcı (<code>:json</code>) ve bir HTTP istemcisi (<code>:inets</code>)
-    getirir, yani işi sisteminizi izlemek olan bir kütüphanenin, sisteminizin
-    derlemesinin değişmesine sebep olması gerekmez. Diğer beş SDK da kendi
-    dillerinde aynı sözü verir.
+    SDK'nın kullandığı JSON codec'ini (<code>:json</code>) ve HTTP istemcisini
+    (<code>:inets</code>) içeren OTP 27 gerekir.
   </p>
 
   <h2>İstemciyi oluşturma</h2>
   <p>
-    Her seçenek, verilmediğinde kendi ortam değişkenine düşer ve kod üstün
-    gelir. Argümansız <code>Mcpd.start_link()</code>, yerel bir daemon ile
-    konuşur.
+    Her seçenek kendi ortam değişkenine düşer ve kod önceliklidir. Argümansız
+    <code>Mcpd.start_link()</code> yerel bir daemon ile konuşur.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="init" title="bağlanma" />
 
-  <p>
-    Denetim ağacınıza koyun; başka herhangi bir worker gibi davranır:
-  </p>
+  <p>Diğer worker'lar gibi supervision ağacınıza koyun:</p>
 
   <pre><code class="language-elixir">{`children = [
   {Mcpd, project: "support-desk", environment: "production"}
@@ -53,16 +48,15 @@ Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
 
   <h2>Bir çalıştırmayı kaydetme</h2>
   <p>
-    <code>span</code> bir makrodur, yani bir çalıştırma bir bloktur ve değeri de
-    bloğun değeridir.
+    <code>span</code> bir makrodur; bir çalıştırma bir bloktur ve değeri bloğun
+    değeridir.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="trace" title="bir çalıştırmayı kaydetme" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="trace" title="bir çalıştırmayı kaydetmek" />
 
   <p>
-    Makrolar çağrılabilmek için önce <code>require</code> edilmelidir; bu,
-    buradaki bir tercih değil dilin bir kuralıdır. <code>use Mcpd</code> bunu
-    sizin yerinize yapar:
+    Bir makroyu çağırmadan önce require etmek gerekir. <code>use Mcpd</code> bunu sizin
+    için yapar:
   </p>
 
   <pre><code class="language-elixir">{`defmodule MyAgent do
@@ -75,24 +69,17 @@ Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
   end
 end`}</code></pre>
 
-  <p>
-    Gövde bir blok değil de zaten bir fonksiyonsa onun yerine
-    <code>Mcpd.with_span/4</code> çağırın. Makrosuz hâliyle aynı şeydir.
-  </p>
+  <p>Gövde zaten bir işlevse bunun yerine <code>Mcpd.with_span/4</code> çağırın.</p>
 
-  <h2>Ağaç kendi kendine kurulur</h2>
+  <h2>Bağlam</h2>
   <p>
-    Etkin span, süreç sözlüğünde durur; bu bir kestirme yol değil, özellikle
-    Elixir'de doğru olan saklama yeridir. Burada eşzamanlılığın birimi süreçtir,
-    yani aynı anda işlenen iki istek birbirinin span'ini göremez ve ağacı bir
-    arada tutmak için her fonksiyona bir şey geçirmek gerekmez.
-  </p>
-  <p>
-    Üç çağrı derinde başlatılan bir alt span, üstünü kendi başına bulur:
+    Etkin span process dictionary içindedir; eşzamanlı istekler ayrı kalır ve span'i
+    başka işlevlere geçirmeniz gerekmez. Üç çağrı aşağıda başlatılan bir alt span, üst
+    span'ini bulur:
   </p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "agent", kind: :agent_run do
-  plan(mcpd)          # söylenmeden "agent" altında bir alt span açar
+  plan(mcpd)          # opens a child of "agent" without being told
 end
 
 defp plan(mcpd) do
@@ -102,63 +89,49 @@ defp plan(mcpd) do
 end`}</code></pre>
 
   <p>
-    Bilinmesi gereken sonuç şu: <code>Task.async</code> içinde açılan bir span
-    yeni bir trace başlatır, çünkü orası farklı bir süreçtir. Trace'i
-    <code>Mcpd.traceparent/0</code> ve <code>Mcpd.continue/2</code> ile karşıya
-    geçirin; bir HTTP sınırında da aynı ikiliyi kullanırsınız.
+    <code>Task.async</code> içinde açılan bir span yeni bir trace başlatır, çünkü o
+    başka bir süreçtir. Trace'i, bir HTTP sınırında yapacağınız gibi
+    <code>Mcpd.traceparent/0</code> ve <code>Mcpd.continue/2</code> ile geçirin.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>Hiçbir şey bloklamaz, hiçbir şey hata fırlatmaz</h2>
+  <h2>Hatalar ve sınırlar</h2>
   <p>
-    Bir span'i kaydetmek, worker'a bir mesaj gönderir ve döner. Ağ işi o
-    worker'da olur, yani ajanınızın gecikmesi mcpd'nin hızlı, ayakta ya da hiç
-    çalışıyor olmasına bağlı değildir.
+    Kayıt bekletmez. Ağ işini arka plandaki bir worker yapar; ajanınızın gecikmesi
+    mcpd'ye bağlı değildir.
   </p>
+  <p>Bir blok içindeki raise, span'e hata olarak kaydedilir ve değişmeden yeniden fırlatılır.</p>
   <p>
-    Bir blok içinde fırlatılan hata, span üzerine bir hata olarak kaydedilir ve
-    sonra olduğu gibi yeniden fırlatılır. mcpd'nin işi ne olduğunu görmektir,
-    kodunuzun buna ne yapacağına karar vermek değil.
-  </p>
-  <p>
-    Kuyruk sınırlıdır ve dolduğunda en eski sinyaller atılır. Bu yön bilerek
-    seçilmiştir: daemon'a erişilemediğinde şu an ne olduğunu en yeni sinyaller
-    anlatır ve daemon geri geldiğinde birinin isteyeceği sinyaller de onlardır.
-    <code>Mcpd.stats/1</code> istemcinin ne yaptığını söyler:
+    Kuyruk sınırlıdır; dolduğunda en eski sinyaller atılır. <code>Mcpd.stats/1</code>;
     <code>queued</code>, <code>dropped</code>, <code>capacity</code>,
-    <code>exported</code>, <code>failed</code> ve <code>rejected</code>.
+    <code>exported</code>, <code>failed</code> ve <code>rejected</code> değerlerini
+    döner.
   </p>
 
   <p>
-    <code>log_level:</code> ya da <code>MCPD_LOG_LEVEL</code>,
-    <code>Mcpd.log/4</code> için bir alt sınır koyar. Varsayılan olan
-    <code>debug</code> her şeyi tutar. Sınırın altındaki bir satır, kayıt
-    oluşturulmadan önce atılır; yani üretime alınmış bir dağıtımdaki bir debug
-    satırının bedeli tek bir karşılaştırmadır. Bu sınır yalnızca logları
-    kapsar; span'ler, metrikler, puanlar ve geri bildirimler etkilenmez.
+    <code>log_level:</code> ya da <code>MCPD_LOG_LEVEL</code>, <code>Mcpd.log/4</code>
+    işlevinin kaydettiği en düşük düzeyi ayarlar. Varsayılan, her şeyi tutan
+    <code>debug</code> düzeyidir. Yalnızca logları kapsar.
   </p>
 
-  <h2>Payload'ları sürecin içinde tutma</h2>
+  <h2>Payload yakalama</h2>
   <p>
-    <code>capture_payloads: false</code> ya da
-    <code>MCPD_CAPTURE_PAYLOADS=false</code>, prompt'ları ve tamamlamaları
-    bulundukları yerde tutar. Span'ler yine zamanlaması, durumu, token
-    kullanımı, modeli, model parametreleri,
-    ilişkilendirmesi ve hatalarıyla çıkar;
-    <code>input:</code>, <code>output:</code> ve bir bloğun yakalanan değeri
-    kuyruğa varmadan atılır, böylece hassas hiçbir şey kuyruğa girmez ve bir
-    flush sırasında hassas hiçbir şey dışarı çıkmaz. Tek bir span,
-    <code>capture_payloads: true</code> ile kendisi için tersini söyleyebilir.
+    <code>capture_payloads: false</code> ya da <code>MCPD_CAPTURE_PAYLOADS=false</code>
+    istemleri ve yanıtları süreçte tutar. Span'ler yine süreleri, durumları,
+    kullanımları, modelleri, model parametreleri, ilişkilendirmeleri ve hatalarıyla
+    gider; <code>input:</code>, <code>output:</code> ve bir bloğun yakalanan değeri
+    kuyruğa ulaşmadan atılır. Bir span bunu <code>capture_payloads: true</code> ile
+    kendisi için değiştirebilir.
   </p>
 
-  <h2>Model nasıl çağrıldı</h2>
+  <h2>Model parametreleri</h2>
   <p>
-    <code>model_parameters:</code>, bir model çağrısının yapıldığı ayarları
-    kaydeder: <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
+    <code>model_parameters:</code> bir model çağrısının ayarlarını kaydeder:
+    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
     <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code> ve
-    <code>has_response_format</code>. Ona bir anahtar sözcük listesi verin ya da
-    elinizde zaten varsa bir <code>%Mcpd.ModelParameters&#123;&#125;</code>.
+    <code>has_response_format</code>. Bir keyword listesi ya da elinizde varsa bir
+    <code>%Mcpd.ModelParameters&#123;&#125;</code> verin.
   </p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "answer",
@@ -168,137 +141,116 @@ end`}</code></pre>
 end`}</code></pre>
 
   <p>
-    Bunlar payload değil ayardır, bu yüzden <code>capture_payloads: false</code>
-    olduğunda da korunurlar. Önemli olan da tam bu durumdur: çalıştırmayı
-    yeniden üretmeye çalışan birinin eşleştirmesi gereken değerler bunlardır.
-    Vermediğiniz bir alan yoktur, verdiğiniz bir alan ise ne olursa olsun
-    tutulur; yani <code>seed: 0</code> da bir seed'dir.
-    <code>has_response_format</code> arkasındaki şema kaydedilmez, yalnızca bir
-    şemanın geçerli olup olmadığı kaydedilir. Bir ayarlayıcı değil bir
-    seçenektir, çünkü bir Elixir span'i açıldığı seçeneklerle tanımlanır;
-    <code>model:</code>, <code>provider:</code> ve <code>usage:</code> da zaten
-    böyledir.
+    Payload yakalama kapalıyken de span'de kalırlar; çalıştırma yeniden üretilebilir.
+    <code>has_response_format</code> şemayı değil, yalnızca bir şema olup olmadığını
+    kaydeder. Vermediğiniz bir alan bulunmaz, sıfır ise korunur: <code>seed: 0</code>
+    bir seed'dir.
   </p>
 
   <h3>Akışlı çağrılar</h3>
   <p>
-    Sağlayıcının akışını <code>Mcpd.ModelCall.record_stream/4</code> işlevine
-    verin ve onun yerine döndürdüğü akışı okuyun. OpenAI chat-completion
-    parçalarını ve Anthropic mesaj olaylarını alır, her parça değişmeden geçer.
-    Span, akışı ilk okuduğunuzda sürecinizde etkin olan span'in altında açılır
-    ve metin ya da araç çağrısı taşıyan ilk parça, ilk token'a kadar geçen
-    süreyi işaretler. Akış bittiğinde, hata fırlattığında ya da
-    <code>Enum.take/2</code> veya <code>Enum.find/2</code> ile erken
-    durduğunuzda span, aynı çağrı akışsız yapılsaydı
-    <code>Mcpd.ModelCall.options/2</code> neyi verecek idiyse onu ve çıktı
-    olarak metni alır ve biter. Akıştan gelen bir hata span'i işaretler ve size
-    değişmeden ulaşır.
-    Tutulan metin 32,768 karakterle sınırlıdır ve sınıra ulaşıldığında
-    <code>mcpd.stream.truncated</code> ayarlanır.
+    Sağlayıcının akışını <code>Mcpd.ModelCall.record_stream/4</code> işlevine verin ve
+    onun döndüğü akışı okuyun. OpenAI chat completions parçalarını ve Anthropic messages
+    olaylarını alır; her parça değişmeden gelir. Span, akışı ilk okuduğunuzda
+    sürecinizdeki etkin span'in altında açılır; metin ya da araç çağrısı içeren ilk
+    parça, ilk token'a kadar geçen süreyi belirler. Akış bittiğinde, istisna
+    fırlattığında ya da <code>Enum.take/2</code> veya <code>Enum.find/2</code> ile erken
+    durduğunuzda span; aynı çağrı akışsız olsaydı <code>Mcpd.ModelCall.options/2</code>
+    ne verecekse onu ve çıktı olarak metni alır, sonra biter. Akıştan gelen bir hata
+    span'i işaretler ve size değişmeden ulaşır. Saklanan metin 32.768 karakterle
+    sınırlıdır; sınıra ulaşıldığında <code>mcpd.stream.truncated</code> ayarlanır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="stream" title="akışlı bir çağrı" />
 
-  <h2>Kaydettiğinizi doğrulama</h2>
+  <h2>Ölçümlemenizi test etme</h2>
   <p>
-    <code>Mcpd.Testing.start/1</code>, belleğe kaydeden ve testinize bağlı bir
-    istemci başlatır. Kodunuz bir istemci aldığı her yerde
-    <code>testing.client</code> verin, sonra kaydettiğini geri okuyun: ada ya
-    da türe göre <code>spans/2</code>, var olması gereken tek span için
-    <code>span/2</code>, her çalıştırma bir ağaç olarak <code>trees/1</code>,
-    <code>logs/1</code>, <code>metrics/1</code>, <code>scores/1</code>,
-    <code>recorded_feedback/1</code> ve <code>reset/1</code>.
-    Her okuyucu önce flush eder. Tuttuğu şey, bir daemon'a giderken olacağı
-    gibi örneklemeden, payload yakalamadan ve <code>redact</code> adımından
-    geçmiştir ve test çalıştırması için <code>MCPD_ENABLED=false</code>
-    ayarlandığında da açık kalır.
+    <code>Mcpd.Testing.start/1</code>, testinize bağlı ve belleğe kaydeden bir istemci
+    başlatır. <code>testing.client</code> değerini kodunuzun istemci aldığı her yere
+    verin, sonra kaydettiklerini geri okuyun: ada ya da türe göre <code>spans/2</code>,
+    var olması gereken tek span için <code>span/2</code>, her çalıştırmayı ağaç olarak
+    veren <code>trees/1</code>, <code>logs/1</code>, <code>metrics/1</code>,
+    <code>scores/1</code>, <code>recorded_feedback/1</code> ve <code>reset/1</code>. Her
+    biri önce flush yapar. İçindekiler, bir daemon'a giderken olduğu gibi örneklemeden,
+    payload yakalamadan ve <code>redact</code> işlevinden geçmiştir; testler için
+    <code>MCPD_ENABLED=false</code> ayarlansa da açık kalır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="testing" title="bir birim testi" />
 
   <p>
-    Sink, boşaltılan bir yığının gittiği yerdir. Varsayılan olan HTTP
-    taşıyıcısıdır; <code>Mcpd.Sink.Recorder</code> her yığını bellekte tutar,
-    böylece bir test ölçümlemenin kaydettiği span'leri, logları, metrikleri,
-    puanları ve geri bildirimleri daemon olmadan geri okur;
-    <code>Mcpd.Sink.Console</code> ise sinyal başına tek bir JSON satırını
-    stderr'e yazar. Kendi sink'iniz <code>Mcpd.Sink</code> davranışını uygular;
-    hata fırlatan bir sink, sayılan ve bildirilen başarısız bir yığındır,
-    çağırana asla fırlatılmaz.
+    Sink, kuyruktan alınan bir toplu isteğin gittiği yerdir. Varsayılan HTTP
+    aktarımıdır; <code>Mcpd.Sink.Recorder</code> her isteği bellekte tutar, bir test
+    kaydedilen span'leri, logları, metrikleri, puanları ve geri bildirimi daemon olmadan
+    geri okur; <code>Mcpd.Sink.Console</code> sinyal başına bir JSON satırını stderr'e
+    yazar. Kendi sink'iniz <code>Mcpd.Sink</code> davranışını uygular; istisna fırlatan
+    bir sink başarısız bir toplu istektir, sayılır ve bildirilir, çağırana hiçbir zaman
+    fırlatılmaz.
   </p>
   <p>
-    <code>Mcpd.record/3</code>, çoktan bitmiş bir span'i verildiği gibi kuyruğa
-    alır: kendi kimlikleri, üstü, başlangıcı ve bitişiyle, üstü ve zamanları
-    değiştirilmeden ve yeniden örneklenmeden. Başka bir izleme sistemi için
-    yazılmış bir adaptörün ya da toplu bir içe aktarmanın elinde olan da budur.
-    Kimlikleri OpenTelemetry biçiminde olmayan bir kayıt reddedilir ve sayılır,
-    hiçbir zaman hata fırlatmaz. Her span'deki
-    <code>external_parent_span_id:</code>, mcpd olmayan bir izleme sisteminden
-    gelen bir üstü yalnızca ilişkilendirme için taşır.
+    <code>Mcpd.record/3</code>; bir bağdaştırıcı ya da içe aktarma için, zaten bitmiş
+    bir span'i kendi id'leri, üst span'i, başlangıcı ve bitişiyle verildiği gibi kuyruğa
+    alır. Id'leri OpenTelemetry biçiminde olmayan bir kayıt reddedilir ve sayılır.
+    Herhangi bir span'deki <code>external_parent_span_id:</code>, mcpd olmayan bir
+    izleme sisteminden gelen üst span'i yalnızca ilişkilendirme için taşır.
   </p>
 
   <h2>Kalıcı çalıştırmalar</h2>
   <p>
-    Daemon'ın kalıcı çalıştırmalarını da aynı istemci karşılar.
-    <code>Mcpd.Workflow</code> tanımı kurar ve adım gövdelerini üç argümanlı
-    fonksiyonlar olarak saklar; bir <code>Mcpd.StepWorker</code> bu tanımı
-    kaydeder, lease'ler için uzun yoklama yapar ve her birini kendi süreci
-    üzerinde karşılar; <code>Mcpd.start_run/3</code>,
-    <code>Mcpd.watch_run/3</code>, <code>Mcpd.publish_event/4</code> ve
-    diğerleri çalıştırma yüzeyini bire bir yansıtır. Bir gövde, adımın bütçesi
-    içinde yeniden denenmek için <code>class: :retryable</code> ile
-    <code>Mcpd.StepException</code> fırlatır ve
-    <code>Mcpd.StepContext.span/4</code> üzerinden kendi adımının altına span
-    kaydeder. Gövdenin kapattığı her span kendi kullanımını adımınkine ekler ve
-    en son görülen model geçerli olur, böylece daemon trace'in gösterdiğini
-    fiyatlandırır; <code>set_usage/2</code> açık geçersiz kılmadır. Worker
-    üzerinde <code>on_error</code> yanında <code>on_lease</code>,
-    <code>on_step_start</code>, <code>on_step_end</code> ve
-    <code>on_conflict</code> durur; <code>StepWorker.stats/1</code> ise neyi
-    talep ettiğini, tamamladığını, sınıfına göre neyi başarısız kıldığını ve
-    nedenine göre neyi bıraktığını sayar.
+    <code>Mcpd.Workflow</code> tanımı kurar ve adım gövdelerini üç argümanlı işlevler
+    olarak tutar. Bir <code>Mcpd.StepWorker</code> onu kaydeder, uzun yoklamayla lease
+    alır ve her birini kendi sürecinde işler. <code>Mcpd.start_run/3</code>,
+    <code>Mcpd.watch_run/3</code>, <code>Mcpd.publish_event/4</code> ve diğerleri
+    çalıştırma uç noktalarını çağırır. Bir gövde, adımın bütçesi içinde yeniden denenmek
+    için <code>class: :retryable</code> ile <code>Mcpd.StepException</code> fırlatır ve
+    <code>Mcpd.StepContext.span/4</code> ile adımının altına span kaydeder. O span'lerin
+    kullanımı adımınkine eklenir; <code>set_usage/2</code> bunun yerine geçer.
+    <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>,
+    <code>on_conflict</code> ve <code>on_error</code> kancaları worker'ın ne yaptığını
+    bildirir; <code>StepWorker.stats/1</code> üstlendiklerini, tamamladıklarını, sınıfa
+    göre başarısızları ve nedene göre bıraktıklarını sayar.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} example="workflow" region="workflow" title="bir iş akışı" />
   <p>
-    Her yapının ne yaptığı, lease protokolü ve çalıştırma API'si şu sayfalarda:
-    <a href={linkTo('/docs/workflows')} class="link">İş akışları</a>,
-    <a href={linkTo('/docs/workers')} class="link">Worker'lar</a> ve
-    <a href={linkTo('/docs/runs')} class="link">Çalıştırmalar</a>.
+    Yapıları, lease protokolünü ve çalıştırma API'sini <a href={url('/docs/workflows')}
+    class="link">İş akışları</a>, <a href={url('/docs/workers')}
+    class="link">Worker'lar</a> ve <a href={url('/docs/runs')}
+    class="link">Çalıştırmalar</a> anlatır.
   </p>
 
   <h2>Puanlar ve geri bildirim</h2>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="score" title="puan ve geri bildirim" />
 
-  <h2>Geri okuma</h2>
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="query" title="çalıştırmayı okuma" />
+  <h2>Verileri okuma</h2>
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="query" title="çalıştırmayı okumak" />
 
-  <h2>Kısa ömürlü süreçler flush etmelidir</h2>
+  <h2>Flush ve kapatma</h2>
   <p>
-    Hızla çıkan bir betik ya da görev, gönderilmemiş olan her şeyi kaybeder.
-    <code>Mcpd.shutdown/1</code> flush eder, worker'ı durdurur ve iki kez
-    çağrılması güvenlidir.
+    Çabuk biten bir betik ya da görev, gönderilmemiş olanları kaybeder.
+    <code>Mcpd.shutdown/1</code> flush yapar, worker'ı durdurur ve iki kez çağrılabilir.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="örneği yerel bir daemon ile çalıştırma"
+    title="örneği yerel bir daemon ile çalıştırmak"
     command={`mcpd serve --data ./mcpd.db
 elixir examples/elixir/quickstart.exs`}
   />
 
-  <h2>Sonrası</h2>
+  <h2>Sonraki adımlar</h2>
   <ul>
     <li>
-      Bu SDK'nın diğer beşiyle paylaştığı her davranış:
-      <a href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md" class="link">SDK sözleşmesi</a>.
+      Bu SDK'nın diğer beşiyle paylaştığı bütün davranışlar: <a
+      href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md"
+      class="link">SDK sözleşmesi</a>.
     </li>
     <li>
-      Bir span'in neler taşıdığı:
-      <a href={linkTo('/docs/reference/data-model')} class="link">Veri modeli</a>.
+      Bir span'in taşıdıkları: <a href={url('/docs/reference/data-model')}
+      class="link">Veri modeli</a>.
     </li>
     <li>
-      Sonrasında ilgilendiğiniz çalıştırmayı bulmak:
-      <a href={linkTo('/docs/searching')} class="link">Çalıştırma bulma</a>.
+      İlgilendiğiniz çalıştırmayı sonradan bulmak: <a href={url('/docs/searching')}
+      class="link">Çalıştırma bulma</a>.
     </li>
   </ul>
 </Doc>

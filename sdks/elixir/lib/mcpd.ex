@@ -638,6 +638,8 @@ defmodule Mcpd do
   defdelegate rerun_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate run_events(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate watch_run(client, run_id, opts \\ []), to: Mcpd.Runs
+  defdelegate run_deltas(client, run_id, opts \\ []), to: Mcpd.Runs
+  defdelegate watch_output(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate wait_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate start_run_and_wait(client, definition, opts \\ []), to: Mcpd.Runs
   defdelegate put_schedule(client, id, definition, opts), to: Mcpd.Schedules
@@ -655,6 +657,7 @@ defmodule Mcpd do
   defdelegate claim_steps(client, worker_id, opts \\ []), to: Mcpd.Runs
   defdelegate step_started(client, lease_id), to: Mcpd.Runs
   defdelegate step_heartbeat(client, lease_id), to: Mcpd.Runs
+  defdelegate append_deltas(client, lease_id, index, items), to: Mcpd.Runs
   defdelegate complete_step(client, lease_id, opts \\ []), to: Mcpd.Runs
   defdelegate fail_step(client, lease_id, error), to: Mcpd.Runs
 

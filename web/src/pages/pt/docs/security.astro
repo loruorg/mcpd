@@ -402,10 +402,10 @@ const href = (route: string) => urlFor(route, code)
     <code>delete_feedback</code>, <code>delete_trace</code>, <code>erase_subject</code>, e
     estas sobre execuções duráveis: <code>start_run</code> quando indica quem avisar no
     fim, <code>list_runs</code>, <code>get_run</code>, <code>list_run_events</code>,
-    <code>get_step_cause</code>, <code>cancel_run</code>, <code>rerun_run</code>,
-    <code>signal_run</code> e <code>list_waits</code>. Também cada chamada de agendamento:
-    <code>put_schedule</code>, <code>list_schedules</code>, <code>get_schedule</code>,
-    <code>delete_schedule</code>, <code>pause_schedule</code>,
+    <code>list_run_deltas</code>, <code>get_step_cause</code>, <code>cancel_run</code>,
+    <code>rerun_run</code>, <code>signal_run</code> e <code>list_waits</code>. Também cada
+    chamada de agendamento: <code>put_schedule</code>, <code>list_schedules</code>,
+    <code>get_schedule</code>, <code>delete_schedule</code>, <code>pause_schedule</code>,
     <code>resume_schedule</code>, <code>run_schedule</code> e
     <code>list_schedule_fires</code>. Listar traces sem prévias não é registrado, porque
     devolve nomes, tempos, contagens de tokens e custo, e nenhum texto. Listar execuções
@@ -453,12 +453,12 @@ const href = (route: string) => urlFor(route, code)
   </p>
   <p>
     As chamadas dos workers não são registradas: reivindicar uma etapa, declará-la
-    iniciada, o heartbeat, complete e fail. Um worker reivindica muitas vezes por minuto,
-    e um lease leva a entrada da etapa e as saídas anteriores, então trate a chave
-    <code>worker</code> como uma que lê todo o conteúdo das execuções que atende. Iniciar
-    uma execução também não é registrado. Uma chave de idempotência repetida responde com
-    a execução que essa chave iniciou, então trate a chave <code>execute</code> como uma
-    que pode ler as execuções que inicia.
+    iniciada, o heartbeat, a saída ao vivo, complete e fail. Um worker reivindica muitas
+    vezes por minuto, e um lease leva a entrada da etapa e as saídas anteriores, então
+    trate a chave <code>worker</code> como uma que lê todo o conteúdo das execuções que
+    atende. Iniciar uma execução também não é registrado. Uma chave de idempotência
+    repetida responde com a execução que essa chave iniciou, então trate a chave
+    <code>execute</code> como uma que pode ler as execuções que inicia.
   </p>
   <p>Para uma revisão:</p>
   <ul>

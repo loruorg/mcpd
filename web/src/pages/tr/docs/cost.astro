@@ -3,11 +3,15 @@ import Doc from '@/layouts/Doc.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import Command from '@/components/Command.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
 import fs from 'node:fs'
 import path from 'node:path'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
 const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 /* The built-in book, read at build time from the file the daemon embeds, so
    the counts and dates below cannot drift from what the binary prices with. */
@@ -15,7 +19,7 @@ const book = JSON.parse(
   fs.readFileSync(path.resolve(process.cwd(), '..', 'crates/mcpd-core/prices/builtin.json'), 'utf8'),
 )
 const bookTables = [
-  { name: 'models', note: 'birinci taraf liste fiyatları, hiçbir sağlayıcı tablosu uygulanmadığında kullanılır', count: Object.keys(book.models).length },
+  { name: 'models', note: 'birinci taraf liste fiyatları; hiçbir sağlayıcı tablosu geçerli değilse kullanılır', count: Object.keys(book.models).length },
   ...Object.entries(book.providers as Record<string, Record<string, unknown>>)
     .map(([name, t]) => ({ name: `providers.${name}`, note: '', count: Object.keys(t).length }))
     .sort((a, b) => b.count - a.count),
@@ -31,12 +35,12 @@ const breakdown = [
     lang: 'curl' as const,
     label: 'cURL',
     shiki: 'bash',
-    code: `# Geçen hafta para nereye gitti, modele göre.
+    code: `# Geçen hafta paranın nereye gittiği, modele göre.
 curl -s --get http://localhost:4317/v1/api/analytics/cost \\
   --data-urlencode 'from=-7d' \\
   --data-urlencode 'group_by=model'
 
-# Aynı hafta, günlük seri olarak; hangi gün değiştiğini görebilirsiniz.
+# Aynı hafta günlük bir seri olarak; değiştiği günü görmek için.
 curl -s --get http://localhost:4317/v1/api/analytics/cost \\
   --data-urlencode 'from=-7d' \\
   --data-urlencode 'group_by=model' \\
@@ -116,217 +120,182 @@ const response = [
 
 <Doc
   title="Maliyet muhasebesi"
-  description="mcpd token sayılarını nasıl maliyete çevirir: geçmiş yeniden yazılamasın diye alımda fiyatlanır, önbellek token'ları ayrı ücretlenir, bilinmeyen modeller bedava değil fiyatsız kalır."
-  lede="Bir maliyet değeri, ancak nereden geldiğini söyleyebiliyorsanız işe yarar. Burada bir token sayısı ile ekrandaki sayı arasındaki her adım var."
+  description="mcpd model çağrılarını nasıl fiyatlar: alımda uygulanan tarifeler, ayrı ücretlenen önbellek token'ları, fiyatsız bırakılan bilinmeyen modeller ve kendi fiyat listenizi yüklemek."
+  lede="mcpd, her model çağrısının kaça mal olduğunu token sayılarından ve bir fiyat listesinden hesaplar ve tutarı span'in üzerinde saklar."
   og="docs"
 >
-  <h2>Bir kez, alımda fiyatlanır</h2>
+  <h2>Maliyet ne zaman hesaplanır</h2>
   <p>
-    Bir span, bir model kimliği ve bir token sayısı taşıyarak geldiğinde mcpd o
-    modeli bir fiyat kitabında arar, çağrının maliyetini hesaplar ve sonucu
-    span'in üzerinde saklar. Okuma sırasında hiçbir şey yeniden hesaplanmaz.
+    Bir model id'si ve token sayısı olan bir span geldiğinde mcpd modeli bir fiyat
+    listesinde arar, çağrının maliyetini hesaplar ve sonucu listenin id'siyle birlikte
+    span'de saklar. Okurken hiçbir şey yeniden hesaplanmaz; sonraki bir fiyat
+    değişikliği geçmiş çalıştırmaların maliyetini değiştirmez.
   </p>
   <p>
-    Bu sayfadaki önemli karar budur. Fiyatlar değişir. Maliyet, sorgu anında o
-    gün yüklü olan kitaptan türetilseydi, gelecek ay yapılan bir indirim geçen
-    ayın maliyetini sessizce yeniden yazardı ve birine bildirdiğiniz sayı,
-    kontrol etmeye gittiklerinde orada olmazdı. Alımda fiyatlamak, değeri
-    çağrının yapıldığı anda geçerli olan oranlara sabitler. Saklanan her maliyet
-    ayrıca onu üreten kitabın kimliğini de kaydeder, yani bir değer arkasındaki
-    oranlara kadar izlenebilir.
-  </p>
-  <p>
-    Zaten bir maliyet taşıyan bir span geldiği gibi bırakılır. Sağlayıcınız size
-    gerçek bir değer veriyorsa ve siz onu kaydediyorsanız, mcpd sizinkini korur
-    ve üzerine fiyat yazmaz. <code>is_estimated</code> bayrağı ikisini ayırır:
-    mcpd'nin bir kitaptan türettiği her şey tahmini olarak işaretlenir, çünkü
-    öyledir.
+    Zaten maliyet taşıyan bir span onu korur. Sağlayıcınız size gerçek bir tutar
+    veriyorsa onu kaydedin; mcpd üzerine yazmaz. <code>is_estimated</code>, mcpd'nin bir
+    listeden türettiği tutarı işaretler.
   </p>
 
-  <h2>Oranlar milyon token başınadır</h2>
+  <h2>Tarifeler milyon token başınadır</h2>
   <p>
-    Bir fiyat kitabındaki her oran, milyon token başına para birimidir; her
-    sağlayıcı da fiyatlarını böyle yayımlar. Bir fiyat sayfasından kopyalanan
-    oran kitaba olduğu gibi girer, gecenin üçünde yanlış yapılacak bir bölme
-    olmadan. Tek bir sayaç için aritmetik
-    <code>tokens × rate ÷ 1,000,000</code> şeklindedir.
+    Tarifeler, sağlayıcıların yayımladığı gibi milyon token başına para birimi
+    cinsindendir; bir fiyat sayfasındaki tarifeyi değiştirmeden kopyalayabilirsiniz. Tek
+    bir sayacın maliyeti <code>tokens × rate ÷ 1,000,000</code> olur.
   </p>
 
-  <h2>Maliyet çalıştırmada değil, adımda durur</h2>
+  <h2>Adımların ve çalıştırmaların maliyeti</h2>
   <p>
-    Her model çağrısı kendi değerini taşır. Bir çalıştırmanın toplamı
-    span'lerinin toplamıdır ve mcpd, bir sayacı artırmak yerine span'lerden biri
-    her geldiğinde bu toplamı span'lerden yeniden hesaplar. Span'ler sırasız gelir,
-    yeniden denenir ve yerinde güncellenir; artan bir toplam bu üçünün altında da
-    kayar. Altındaki satırlarla uyuşmayan bir başlık sayısı, sayfadaki diğer her
-    sayıya olan güveni yok eder.
+    Her model çağrısının kendi maliyeti vardır; bir çalıştırmanın toplamı span'lerinin
+    toplamıdır. mcpd her span geldiğinde toplamı span'lerden yeniden hesaplar; geç
+    gelen, yeniden denenen ve güncellenen span'ler toplamı bozmaz.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    Yukarıdaki üç model çağrısı $0.00015, $0.00018 ve $0.00021 olarak
-    fiyatlanmıştır. Başlıktaki çalıştırma toplamı bunların toplamıdır, başka bir
-    şey değil: araç çağrıları, bellek araması ve koruma kontrolü hiç token
-    tüketmedi, yani maliyet taşımaz ve toplama katkı vermezler.
+    Yukarıdaki üç model çağrısı $0.00015, $0.00018 ve $0.00021 tutar; başlıktaki toplam
+    bunların toplamıdır. Araç çağrıları, bellek okuması ve guardrail token kullanmadığı
+    için maliyetleri yoktur.
   </p>
 
-  <h2>Sayaçlar</h2>
+  <h2>Token sayaçları</h2>
   <p>
-    Bir model çağrısı tek bir token sayısı değildir. Sağlayıcılar birkaç sayacı
-    farklı oranlarla faturalar ve bir fiyat kitabı her biri için bir oran verir.
+    Sağlayıcılar birkaç tür token'ı farklı tarifelerle ücretlendirir ve bir fiyat
+    listesi her biri için bir tarife verir.
   </p>
 
   <table>
     <thead>
-      <tr><th>Oran</th><th>Neye uygulanır</th><th>Kitap onu atladığında</th></tr>
+      <tr><th>Tarife</th><th>Neye uygulanır</th><th>Listede yoksa</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>input</code></td>
         <td>Sıradan girdi token'ları.</td>
-        <td>Zorunlu.</td>
+        <td>Zorunludur.</td>
       </tr>
       <tr>
         <td><code>output</code></td>
         <td>Sıradan yanıt token'ları.</td>
-        <td>Zorunlu.</td>
+        <td>Zorunludur.</td>
       </tr>
       <tr>
         <td><code>cache_read</code></td>
-        <td>Bir prompt önbelleğinden sunulan token'lar.</td>
-        <td><code>input</code> oranından ücretlenir.</td>
+        <td>İstem önbelleğinden gelen token'lar.</td>
+        <td><code>input</code> tarifesiyle ücretlenir.</td>
       </tr>
       <tr>
         <td><code>cache_write</code></td>
-        <td>Bir prompt önbelleğine yazılan token'lar.</td>
-        <td><code>input</code> oranından ücretlenir.</td>
+        <td>İstem önbelleğine yazılan token'lar.</td>
+        <td><code>input</code> tarifesiyle ücretlenir.</td>
       </tr>
       <tr>
         <td><code>cache_write_5m</code></td>
-        <td>Sağlayıcının TTL'leri ayrı fiyatladığı yerde, beş dakikalık önbelleğe yazmalar.</td>
-        <td>Önce <code>cache_write</code>, sonra <code>input</code> oranına düşer.</td>
+        <td>Sağlayıcı TTL'leri ayrı fiyatlıyorsa beş dakikalık önbelleğe yazmalar.</td>
+        <td>Önce <code>cache_write</code>, sonra <code>input</code> tarifesine düşer.</td>
       </tr>
       <tr>
         <td><code>cache_write_1h</code></td>
         <td>Bir saatlik önbelleğe yazmalar.</td>
-        <td>Önce <code>cache_write</code>, sonra <code>input</code> oranına düşer.</td>
+        <td>Önce <code>cache_write</code>, sonra <code>input</code> tarifesine düşer.</td>
       </tr>
       <tr>
         <td><code>audio_input</code></td>
-        <td>Ses girdi token'ları.</td>
-        <td><code>input</code> oranından ücretlenir.</td>
+        <td>Ses girdisi token'ları.</td>
+        <td><code>input</code> tarifesiyle ücretlenir.</td>
       </tr>
       <tr>
         <td><code>audio_output</code></td>
-        <td>Ses çıktı token'ları.</td>
-        <td><code>output</code> oranından ücretlenir.</td>
+        <td>Ses çıktısı token'ları.</td>
+        <td><code>output</code> tarifesiyle ücretlenir.</td>
       </tr>
       <tr>
         <td><code>image_input</code>, <code>image_output</code></td>
-        <td>Bir sağlayıcının metinden ayrı fiyatladığı yerde, görüntü token'ları.</td>
-        <td><code>input</code> ya da <code>output</code> oranından ücretlenir.</td>
+        <td>Sağlayıcı bunları metinden ayrı fiyatlıyorsa görüntü token'ları.</td>
+        <td><code>input</code> ya da <code>output</code> tarifesiyle ücretlenir.</td>
       </tr>
       <tr>
         <td><code>reasoning</code></td>
-        <td>Bir sağlayıcının ayrı faturaladığı yerde, gizli akıl yürütme token'ları.</td>
+        <td>Sağlayıcı bunları ayrı faturalıyorsa gizli akıl yürütme token'ları.</td>
         <td>
-          Geri düşme yok. Sağlayıcı ayrıca ayrı bir <code>text</code> sayısı
-          bildirmediyse, büyük sağlayıcıların faturaladığı gibi çıktı toplamının
-          parçası olarak <code>output</code> oranından ücretlenirler. Aşağıya
-          bakın.
+          Başka tarifeye düşmez. Büyük sağlayıcıların faturaladığı gibi, çıktı
+          toplamının parçası olarak <code>output</code> tarifesiyle ücretlenir;
+          sağlayıcı ayrı bir <code>text</code> sayısı da bildirdiyse durum değişir.
+          Aşağıya bakın.
         </td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Uzun prompt'lar ve hizmet katmanları</h2>
+  <h2>Uzun istemler ve hizmet katmanları</h2>
   <p>
-    Birkaç sağlayıcı, uzun bir prompt'un her token'ı için daha fazla ücret
-    alır. Bir model kaydı <code>tiers</code> taşıyabilir; her birinin bir
-    <code>above_input_tokens</code> eşiği ve kendi oranları vardır. Prompt,
-    önbellek token'larıyla birlikte ölçülür ve bir eşiği geçtiğinde çağrının
-    tamamı o katmandan fiyatlanır: <code>gemini-2.5-pro</code> modeline giden
-    300.000 token'lık bir prompt, 300.000 token'ın tamamı için uzun bağlam
-    oranını öder. Katmanın atladığı bir sayaç temel oranı korur.
+    Bazı sağlayıcılar uzun bir istemin her token'ı için daha çok ücret alır. Bir model
+    kaydı <code>tiers</code> taşıyabilir; her birinin bir
+    <code>above_input_tokens</code> eşiği ve kendi tarifeleri vardır. İstem,
+    önbellekteki token'larıyla birlikte ölçülür ve bir eşiği geçerse bütün çağrı o
+    katmandan fiyatlanır: <code>gemini-2.5-pro</code> modeline giden 300.000 token'lık
+    bir istem, 300.000 token'ın hepsi için uzun bağlam tarifesini öder. Katmanın
+    belirtmediği bir sayaç temel tarifede kalır.
   </p>
   <p>
-    Toplu istek gibi daha ucuz bir hizmet katmanındaki çağrı, sağlayıcının
-    indirimiyle fiyatlanır. mcpd katmanı önce
-    <code>gen_ai.response.service_tier</code>, sonra
-    <code>gen_ai.openai.response.service_tier</code>,
-    <code>mcpd.service_tier</code>, <code>llm.service_tier</code> ve bunlara
-    karşılık gelen istek özniteliklerinden okur. <code>default</code>,
-    <code>standard</code> ve <code>auto</code> standart katman olarak okunur.
-    Bir model, bir katman için kendi oranlarını <code>service_tiers</code>
-    altında taşıyabilir; yoksa kitabın o sağlayıcı için
-    <code>service_tier_multipliers</code> değerleri uygulanır. Değer katmanı
-    kaydeder; böylece toplu bir çağrı kitap olarak <code>builtin+batch</code>
-    saklar ve yarı fiyatlı olmasının nedeni okunur.
+    Toplu istek gibi daha ucuz bir hizmet katmanındaki çağrı, sağlayıcının indirimiyle
+    fiyatlanır. mcpd katmanı önce <code>gen_ai.response.service_tier</code>, sonra
+    <code>gen_ai.openai.response.service_tier</code>, <code>mcpd.service_tier</code>,
+    <code>llm.service_tier</code> ve bunlara karşılık gelen istek özniteliklerinden
+    okur. <code>default</code>, <code>standard</code> ve <code>auto</code> standart
+    katman sayılır. Bir model <code>service_tiers</code> altında bir katman için kendi
+    tarifelerini taşıyabilir; yoksa listenin o sağlayıcı için
+    <code>service_tier_multipliers</code> değerleri uygulanır. Tutar katmanı da
+    kaydeder: toplu bir çağrı, listesi olarak <code>builtin+batch</code> saklar.
   </p>
 
-  <h2>Önbellekten gelen token bir kez ücretlenir</h2>
+  <h2>Önbellekteki token'lar</h2>
   <p>
-    Bir faturayı olduğundan büyük göstermenin klasik yolu, önbellekten gelen bir
-    token'ı iki kez ücretlendirmektir: bir kez önbellek oranından, bir kez de
-    zaten içinde bulunduğu bildirilmiş girdi toplamının parçası olarak. Bu
-    yüzden bir sağlayıcı bir dağılım bildirdiğinde o dağılım kazanır. mcpd her
-    sayacı kendi oranıyla fiyatlar ve yalnızca kalanı düz girdi oranından
-    ücretlendirir.
+    Sağlayıcının bildirdiği girdi toplamı önbellekteki token'ları zaten içerir. mcpd her
+    sayacı kendi tarifesiyle fiyatlar ve düz girdi tarifesini yalnızca kalana uygular;
+    önbellekteki hiçbir token iki kez ücretlenmez.
   </p>
   <p>
-    Bir milyon girdi token'ı bildiren ve bunların dokuz yüz bini önbellekten
-    okunmuş bir <code>claude-sonnet-4</code> çağrısı, yerleşik kitaba göre şöyle
-    fiyatlanır:
+    Dokuz yüz bini önbellekten okunmuş bir milyon girdi token'ı bildiren bir
+    <code>claude-sonnet-4</code> çağrısı, yerleşik listeyle şöyle fiyatlanır:
   </p>
   <ul>
-    <li>900.000 önbellek okuması, milyon başına $0.30 üzerinden $0.27 eder.</li>
-    <li>Kalan 100.000 girdi token'ı, milyon başına $3.00 üzerinden $0.30 eder.</li>
+    <li>Milyonu $0.30'dan 900.000 önbellek okuması: $0.27.</li>
+    <li>Milyonu $3.00'dan kalan 100.000 girdi token'ı: $0.30.</li>
     <li>
-      Bildirilen toplamın tek başına üreteceği $3.00 yerine $0.57 girdi maliyeti.
+      Girdi maliyeti $0.57; yalnızca bildirilen toplam kullanılsaydı $3.00 çıkardı.
     </li>
   </ul>
   <p>
-    Bir sağlayıcı açık bir <code>text</code> sayısı verdiğinde, o sayı doğrudan
-    kalan olarak kullanılır. Vermediğinde kalan, bildirilen toplamdan sayaçlanmış
-    her alanın çıkarılmasıdır.
+    Kalan, sağlayıcı veriyorsa onun <code>text</code> sayısıdır; vermiyorsa bildirilen
+    toplamdan sayacı olan bütün alanlar çıkarılır.
   </p>
   <p>
-    Kitabın oranını tutmadığı bir sayaç, kalanın parçası olarak ücretlenir.
-    Sağlayıcınız akıl yürütme ya da görüntü token'larını ayrı faturalıyor ve
-    ayrıca ayrı bir <code>text</code> sayısı bildiriyorsa, onlara kendi
-    oranlarını verin.
+    Listede tarifesi olmayan bir sayaç kalanın parçası olarak ücretlenir. Sağlayıcınız
+    akıl yürütme ya da görüntü token'larını ayrı faturalıyor ve ayrı bir
+    <code>text</code> sayısı da bildiriyorsa onlara kendi tarifelerini verin.
   </p>
 
-  <h2>Bilinmeyen bir modelin maliyeti yoktur, sıfır maliyeti değil</h2>
+  <h2>Bilinmeyen modeller</h2>
   <p>
-    Kitap model için hiçbir oran tutmuyorsa, mcpd span'i hiç maliyet alanı
-    olmadan saklar. Sıfır saklamaz.
+    Listede model için tarife yoksa mcpd span'i maliyetsiz saklar. Span'lerinin maliyeti
+    olmayan bir çalıştırmanın da maliyeti olmaz; boş bir maliyet sütunu
+    <em>fiyatlanmadı</em> demektir, hiçbir zaman <em>ücretsiz</em> demek değildir.
   </p>
   <p>
-    Sıfır bir iddiadır: bu çağrı bedavaydı. Yokluk, kitabın bu
-    çağrı için bir fiyat tutmadığını söyler. İkisi farklı kararlara götürür ve ikincisini birincisi
-    diye bildiren bir araç bir fatura hakkında yalan söylüyordur. Aynı kural okuma
-    yolundan da geçer: span'leri hiçbir toplam vermeyen bir çalıştırma, sıfır
-    maliyetle değil maliyet değeri olmadan döner, yani boş bir maliyet sütunu
-    <em>fiyatlanmadı</em> demektir, hiçbir zaman <em>bedava</em> değil.
-  </p>
-  <p>
-    Pratik sonucu içselleştirmeye değer: kitapta olmayan bir model her toplamda
-    da yoktur. Harcaması <code>/v1/api/analytics/cost</code> içinde görünmez ve
-    çalıştırmaları pozitif her <code>min_cost</code> süzgeci tarafından dışarıda
-    bırakılır. Fazla düşük görünen haftalık bir toplam genellikle sakin bir hafta
-    değil, çözülmeyen bir model kimliğidir.
+    Listede olmayan bir model hiçbir toplamda yer almaz. Harcaması
+    <code>/v1/api/analytics/cost</code> içinde görünmez ve pozitif her
+    <code>min_cost</code> süzgeci çalıştırmalarını dışarıda bırakır. Haftalık bir toplam
+    fazla düşük görünüyorsa önce eşleşmeyen bir model id'si olup olmadığına bakın.
   </p>
 
-  <h2>Bir model kimliğini çözmek</h2>
+  <h2>Bir model id'si nasıl eşleştirilir</h2>
   <p>
-    Bir span'deki kimlik, istemcinizin gönderdiği şeydir ve istemciler onu
-    süsler. Bir ağ geçidi sağlayıcısını öne ekler, bir bulut bölgesini öne ekler,
-    bir sağlayıcı bir yayım tarihi iliştirir. Span bir sağlayıcı adlandırdığında,
-    önce kitaptaki o sağlayıcının tablosunda, ardından birinci taraf
-    <code>models</code> tablosunda aranır. Her tabloda arama bu adımları sırayla
-    dener ve ilk isabette durur.
+    İstemciler model id'lerine ek yapar: bir gateway sağlayıcısını, bir bulut bölgesini
+    ekler, bir sağlayıcı yayın tarihini sabitler. Span bir sağlayıcı belirtiyorsa mcpd
+    önce o sağlayıcının tablosunda, sonra birinci taraf <code>models</code> tablosunda
+    arar. Her tabloda şu adımları sırayla dener ve ilk eşleşmede durur.
   </p>
 
   <table>
@@ -335,59 +304,55 @@ const response = [
     </thead>
     <tbody>
       <tr>
-        <td>Kimliğin kendisi, harf büyüklüğü eşitlenerek</td>
-        <td><code>GPT-4o</code>, <code>gpt-4o</code> kaydını bulur</td>
+        <td>Verildiği hâliyle id, büyük küçük harf ayırmadan</td>
+        <td><code>GPT-4o</code>, <code>gpt-4o</code> modelini bulur</td>
       </tr>
       <tr>
-        <td>Son eğik çizgiden sonraki parça</td>
-        <td><code>openai/gpt-4o</code>, <code>gpt-4o</code> kaydını bulur</td>
+        <td>Son eğik çizgiden sonraki bölüm</td>
+        <td><code>openai/gpt-4o</code>, <code>gpt-4o</code> modelini bulur</td>
       </tr>
       <tr>
-        <td>Bir bulut kimliğinin noktalı kuyruğu</td>
+        <td>Bir bulut id'sinin noktalardan sonraki sonu</td>
         <td>
-          <code>us.anthropic.claude-sonnet-4</code>,
-          <code>claude-sonnet-4</code> kaydını bulur
+          <code>us.anthropic.claude-sonnet-4</code>, <code>claude-sonnet-4</code>
+          modelini bulur
         </td>
       </tr>
       <tr>
-        <td>Sondaki tarihi atılmış kimlik, önekiyle veya öneksiz</td>
+        <td>Sondaki tarihi çıkarılmış id; önekiyle ya da öneksiz</td>
         <td>
-          <code>openai/gpt-4o-2024-08-06</code>, <code>gpt-4o</code> kaydını bulur
+          <code>openai/gpt-4o-2024-08-06</code>, <code>gpt-4o</code> modelini bulur
         </td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    Hem <code>-YYYY-MM-DD</code> hem <code>-YYYYMMDD</code> sonekleri tanınır.
-    Dört adımın hiçbiri modeli bulamadığında, adımlar bulut sürüm etiketi
-    atılmış kimlik üzerinde yeniden çalışır; böylece Vertex AI'daki
-    <code>claude-sonnet-4-5@20250929</code> ve Bedrock'taki
-    <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> çözülür. Ardından
-    rakamlar arasındaki noktalar tire olarak yazılarak bir kez daha çalışır;
-    böylece <code>claude-sonnet-4.5</code>, <code>claude-sonnet-4-5</code>
-    kaydını bulur. Hiç eşleşme yoksa, yukarıdaki gibi, maliyet de yoktur.
+    <code>-YYYY-MM-DD</code> ve <code>-YYYYMMDD</code> soneklerinin ikisi de tanınır.
+    Dört adımın hiçbiri modeli bulamazsa, id'den bulut sürüm etiketi çıkarılarak yeniden
+    denenirler; böylece Vertex AI'daki <code>claude-sonnet-4-5@20250929</code> ve
+    Bedrock'taki <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> eşleşir.
+    Ardından rakamlar arasındaki noktalar kısa çizgi olarak yazılır; böylece
+    <code>claude-sonnet-4.5</code>, <code>claude-sonnet-4-5</code> modelini bulur.
   </p>
   <p>
-    Sağlayıcı da aynı hoşgörülü biçimde eşleştirilir: verilen ad, kitabın
-    listelediği bir takma ad (<code>az.ai.openai</code> için <code>azure</code>)
-    ve baştaki tek bir sağlayıcı bölümü atılmış ad; böylece
-    <code>aws.bedrock</code>, <code>bedrock</code> tablosunu bulur.
+    Bir sağlayıcı; verilen adla, listenin saydığı bir takma adla
+    (<code>az.ai.openai</code> için <code>azure</code>) ya da baştaki bir satıcı bölümü
+    çıkarılmış adla eşleşir; <code>aws.bedrock</code>, <code>bedrock</code> tablosunu
+    bulur.
   </p>
 
-  <h2>Birlikte gelen kitap</h2>
+  <h2>Yerleşik fiyat listesi</h2>
   <p>
-    mcpd yerleşik bir kitap taşır, böylece <code>docker run</code> hiç
-    yapılandırma olmadan gerçek değerler üretir. Adı <code>builtin</code>'dir,
-    USD üzerinden fiyatlar ve ürettiği her maliyet bu adı kaydeder. Her büyük
-    model sağlayıcısının ve onların modellerini yeniden satan bulutların ve ağ
-    geçitlerinin liste fiyatlarını, {book.as_of} tarihindeki hâliyle tutar.
-    Birinci taraf modellerinden {tiered} tanesi uzun bağlam katmanları taşır.
+    Yerleşik listenin adı <code>builtin</code>, para birimi USD'dir. Büyük model
+    sağlayıcılarının ve onların modellerini yeniden satan bulutların ve gateway'lerin
+    {book.as_of} tarihindeki liste fiyatlarını içerir. Birinci taraf modellerinden
+    {tiered} tanesinin uzun bağlam katmanları vardır.
   </p>
 
   <table>
     <thead>
-      <tr><th>Tablo</th><th>Model</th></tr>
+      <tr><th>Tablo</th><th>Modeller</th></tr>
     </thead>
     <tbody>
       {bookTables.map((t) => (
@@ -407,23 +372,18 @@ const response = [
     </tbody>
   </table>
 
-  <p>
-    Bunlar yayımlanmış liste fiyatlarıdır. Herhangi bir modelin hangi fiyattan
-    fiyatlandığını görmek için, alımla aynı aramayı kullanan ikili dosyaya
-    sorun:
-  </p>
+  <p>Bir modelin fiyatını görmek için alımla aynı aramayı kullanan ikili dosyaya sorun:</p>
 
   <Command class="not-prose my-6" command="mcpd prices show claude-sonnet-4-5 --provider aws.bedrock" />
 
-  <h2>Kendi kitabınız</h2>
+  <h2>Kendi fiyatlarınızı kullanma</h2>
   <p>
-    Kendi kitabınızı <code>--price-book</code> ile ya da yapılandırma
-    dosyasının <code>price_book</code> anahtarıyla yükleyin. Bir kitap JSON'dur:
-    bir <code>id</code>, bir ISO 4217 <code>currency</code> ve her biri bir
-    model kimliğini yukarıdaki oranlara eşleyen <code>models</code> ve
-    <code>providers</code> tabloları. <code>"extends": "builtin"</code> ile
-    yerleşik kitabın üzerine serilir, böylece yalnızca farklı ödediğiniz
-    oranları içermesi yeterlidir:
+    Kendi listenizi <code>--price-book</code> ile ya da yapılandırma dosyasının
+    <code>price_book</code> anahtarıyla yükleyin. Liste JSON'dur: bir <code>id</code>,
+    bir ISO 4217 <code>currency</code> ve her biri bir model id'sini yukarıdaki
+    tarifelere eşleyen <code>models</code> ve <code>providers</code> tabloları.
+    <code>"extends": "builtin"</code> ile yerleşik listenin üzerine konur; yalnızca
+    farklı ödediğiniz tarifeleri yazmanız yeter:
   </p>
 
   <pre><code>{`{
@@ -441,37 +401,31 @@ const response = [
 }`}</code></pre>
 
   <p>
-    mcpd kitabı açılışta denetler ve negatif oranlı, katmanları sırasız ya da
-    para birimi üç harfli bir kod olmayan bir kitabı, kaydı adlandırarak
-    reddeder. Kitabınızdan gelen değerler onun kimliğini kaydeder, böylece
-    sonradan liste fiyatı tahminlerinden ayrılabilir. Bir projenin
-    çalıştırmaları span'lerini aritmetik olarak toplar, bu yüzden bir kitaptaki
-    bütün oranları tek bir para biriminde tutun.
+    mcpd listeyi başlarken denetler; negatif tarifesi, sırası bozuk katmanları ya da üç
+    harfli kod olmayan bir para birimi olan listeyi, kaydın adını vererek reddeder.
+    Listenizden gelen tutarlar onun id'sini kaydeder. Bir listedeki bütün tarifeleri tek
+    para biriminde tutun, çünkü bir çalıştırmanın toplamı span'lerinin düz toplamıdır.
   </p>
 
-  <h2>Oranları yenilemek</h2>
+  <h2>Fiyatları yenileme</h2>
   <p>
-    Oranlar birkaç haftada bir değişir. <code>mcpd prices refresh</code>, açık
-    bir model kataloğundan bir kitap yazar; böylece bir dağıtım yeni bir sürüm
-    olmadan yeni oranları alabilir:
+    Tarifeler birkaç haftada bir değişir. <code>mcpd prices refresh</code>, herkese açık
+    bir model kataloğundan liste yazar; bir kurulum yeni sürüm beklemeden yeni
+    tarifeleri alabilir:
   </p>
 
   <Command class="not-prose my-6" command="mcpd prices refresh --out /etc/mcpd/prices.json" />
 
   <p>
-    <code>--price-book</code> seçeneğini dosyaya yöneltin ve yeniden başlatın.
-    <code>--out</code> konumundaki kitabın zaten fiyatladığı ve kataloğun artık
-    listelemediği bir model korunur, çünkü emekliye ayrılmış bir modele giden
-    trafik gelmeye devam eder; <code>--prune</code> onu atar.
-    <code>--source</code>, aynı biçimdeki başka bir kataloğu, bir URL'yi ya da
-    bir dosyayı okur. Yerleşik kitap da aynı komutla yazılır.
+    <code>--price-book</code> değerini dosyaya yöneltin ve yeniden başlatın.
+    <code>--out</code> yolundaki listenin zaten fiyatladığı ama katalogda artık olmayan
+    bir model korunur, çünkü kaldırılmış bir modele trafik gelmeye devam eder;
+    <code>--prune</code> onu çıkarır. <code>--source</code>, aynı biçimdeki başka bir
+    kataloğu, bir URL'yi ya da dosyayı okur. Yerleşik listeyi de aynı komut yazar.
   </p>
 
-  <h2>Parayı geri okumak</h2>
-  <p>
-    <code>GET /v1/api/analytics/cost</code>, bir pencere boyunca paranın nereye
-    gittiğini, hiçbir şeyi bir hesap tablosuna aktarmadan yanıtlar.
-  </p>
+  <h2>Harcamayı sorgulama</h2>
+  <p><code>GET /v1/api/analytics/cost</code> bir penceredeki harcamayı döner.</p>
 
   <Command
     class="not-prose my-6"
@@ -486,68 +440,59 @@ const response = [
       <tr>
         <td><code>from</code>, <code>to</code></td>
         <td>
-          Pencere. RFC 3339 veya göreli kısa yazım. Varsayılan olarak şimdi biten
-          son yedi gün.
+          Pencere. RFC 3339 ya da göreli kısa biçim. Varsayılan, şu anda biten son yedi
+          gündür.
         </td>
       </tr>
       <tr>
         <td><code>group_by</code></td>
         <td>
           Varsayılan <code>model</code>. Ayrıca <code>provider</code>,
-          <code>entity_name</code>, <code>environment</code>,
-          <code>status</code>, <code>session_id</code>, <code>user_id</code>,
-          <code>service_name</code> veya <code>name</code>.
+          <code>entity_name</code>, <code>environment</code>, <code>status</code>,
+          <code>session_id</code>, <code>user_id</code>, <code>service_name</code> ya da
+          <code>name</code>.
         </td>
       </tr>
       <tr>
         <td><code>bucket</code></td>
         <td>
-          <code>30s</code>, <code>5m</code>, <code>1h</code> veya <code>1d</code>.
-          Yalnızca toplamlar için vermeyin; yanında bir zaman serisi almak için
-          verin.
+          <code>30s</code>, <code>5m</code>, <code>1h</code> ya da <code>1d</code>.
+          Yalnızca toplamlar için vermeyin; yanında bir zaman serisi almak için verin.
         </td>
       </tr>
       <tr>
         <td><code>project</code></td>
-        <td>Hangi projenin okunacağı. Varsayılan, daemon'un varsayılan projesidir.</td>
+        <td>Hangi projenin okunacağı. Varsayılan, daemon'ın varsayılan projesidir.</td>
       </tr>
     </tbody>
   </table>
 
-  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="para nereye gitti" />
+  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="nereye gitti" />
 
   <p>
-    Gruplar en büyükten başlayarak, en çok yüz satır olarak döner; kovalara ayrılmış bir
-    seri ise en çok beş bin nokta ile sınırlıdır.
+    Gruplar en büyükten başlayarak, en çok yüz satır gelir; aralıklı bir seri en çok beş
+    bin noktadır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" samples={response} title="yanıt" />
 
   <p>
-    <code>count</code> alanında bir incelik var. <code>model</code>,
-    <code>provider</code> veya <code>entity_name</code> ile gruplamak span'leri
-    okur, yani <code>count</code> bir model çağrısı sayısıdır. Başka bir şeyle
-    gruplamak çalıştırma izdüşümünü okur, yani <code>count</code> bir çalıştırma
-    sayısıdır. İkisi de işe yarar; aynı sayı değildirler ve burada yapılacak en
-    kolay hata birini diğeriyle karşılaştırmaktır.
+    <code>count</code> değerinin anlamı gruplamaya bağlıdır. <code>model</code>,
+    <code>provider</code> ya da <code>entity_name</code> ile model çağrısı sayısıdır.
+    Diğer her şeyde çalıştırma sayısıdır. Birini ötekiyle karşılaştırmayın.
   </p>
   <p>
-    Bu yanıttaki grup başına gecikme yalnızca bir ortalama ve bir en yüksek değer
-    taşır. Yüzdelikler, bunları pencere boyunca hesaplayan
-    <code>GET /v1/api/analytics/summary</code> çağrısından gelir.
+    Bu yanıtta grup başına gecikme yalnızca ortalama ve en yüksek değeri taşır.
+    Yüzdelikler, onları pencere üzerinde hesaplayan <code>GET
+    /v1/api/analytics/summary</code> ile gelir.
   </p>
 
-  <h2>Sırada nereye gitmeli</h2>
+  <h2>Sonraki adımlar</h2>
   <p>
-    Maliyet, bir çalıştırma listesindeki bir sütundur ve bir soruşturma asıl
-    çalıştırma listesinde başlar:
-    <a href={urlFor('/docs/searching', code)} class="link">Çalıştırma bulma</a>
-    sayfası <code>min_cost</code> alanını ve harcamaya göre sıralamayı anlatır.
-    Değerleriniz, payload'lar fiyatlanmadan önce düşürüldüğü için yanlış
-    görünüyorsa, neyin kaydedileceğine karar veren
-    <a href={urlFor('/docs/sampling', code)} class="link">Örnekleme</a> sayfasına
-    bakın. Bu sayfada adı geçen her alan
-    <a href={urlFor('/docs/reference/data-model', code)} class="link">veri modeli</a>
-    sayfasında listelenmiştir.
+    <code>min_cost</code> ve harcamaya göre sıralama <a href={url('/docs/searching')}
+    class="link">Çalıştırma bulma</a> sayfasındadır. Tutarlar düşük görünüyorsa neyin
+    kaydedildiğine karar veren <a href={url('/docs/sampling')}
+    class="link">Örnekleme</a> sayfasına bakın. Bütün alanları <a
+    href={url('/docs/reference/data-model')} class="link">veri modeli</a> listeler.
   </p>
 </Doc>

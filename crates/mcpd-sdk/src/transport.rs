@@ -191,7 +191,23 @@ impl Transport {
         path: &str,
         params: &[(&str, String)],
     ) -> Result<T, Error> {
-        let response = self.request(reqwest::Method::GET, path).query(params).send().await?;
+        self.get_held(path, params, Duration::ZERO).await
+    }
+
+    /// [`Transport::get`] for a long poll, on the terms of
+    /// [`Transport::post_held`].
+    pub(crate) async fn get_held<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        wait: Duration,
+    ) -> Result<T, Error> {
+        let response = self
+            .request(reqwest::Method::GET, path)
+            .query(params)
+            .timeout(self.timeout.saturating_add(wait))
+            .send()
+            .await?;
         self.decode(response).await
     }
 

@@ -1,0 +1,147 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import QueryDemo from '@/components/QueryDemo.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { snippetSet } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const filter = snippetSet('filter', undefined, 'search')
+const analytics = snippetSet('analytics', undefined, 'search')
+
+const answer = [
+  {
+    lang: 'curl' as const,
+    label: '200 OK',
+    shiki: 'json',
+    code: `{
+  "from": "2026-12-14T09:00:00Z",
+  "to": "2026-12-21T09:00:00Z",
+  "groups": [
+    { "group": { "release": "2.4.0" },
+      "values": { "count": 19, "p95": 8420.0 },
+      "previous": { "count": 4, "p95": 3110.0 } },
+    { "group": { "release": null },
+      "values": { "count": 2, "p95": 900.5 },
+      "previous": { "count": 0, "p95": null } }
+  ],
+  "truncated": false
+}`,
+  },
+]
+
+const locale = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="쿼리와 대시보드"
+  description="and, or, not으로 된 필터 하나로 에이전트의 실행과 단계를 찾습니다. 아무 필드나 시간으로 집계하고, 여러 프로젝트를 한 번에 읽고, 답을 대시보드에 둡니다."
+>
+  <p>
+    <a href={urlFor('/docs/searching', locale)} class="link">실행 찾기</a>의 목록은 모두 일치해야 하는 매개변수를 받습니다. 에이전트에 대한 질문에는 더 많은 조건이 필요할 때가 많습니다. 예를 들어 유료 고객의 실행 중 실패했거나 차단되었고, 특정 도구를 호출한 실행입니다. 이 페이지는 그런 조건을 표현하는 필터와, 같은 필터를 쓰는 다른 기능을 설명합니다.
+  </p>
+
+  <QueryDemo class="not-prose my-8" />
+
+  <h2>필터</h2>
+  <p>
+    조건은 필드, 연산자, 값으로 이루어집니다. 조건은 <code>and</code>, <code>or</code>, <code>not</code>으로 조합합니다. 실행에는 <code>some_span</code>이 더 있으며, 안에 있는 필터와 일치하는 단계가 하나 이상 있어야 한다는 뜻입니다. 각 SDK에 이 문서를 만드는 함수가 있으므로 괄호를 직접 쓸 필요가 없습니다.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={filter} title="실행 찾기" />
+
+  <p>
+    <code>POST /v1/api/spans/query</code>는 단계에 대해 같은 일을 하며, 여기서 <code>in_trace</code>는 단계가 속한 실행에 대한 조건입니다. 실행, 단계, 스레드 목록도 다른 매개변수와 함께 <code>filter</code> 매개변수로 이 문서를 받습니다. Runs 화면에서는 "advanced"를 누르면 편집기가 열리고, 코드에서 쓸 수 있도록 JSON으로 복사할 수 있습니다.
+  </p>
+
+  <h3>필드</h3>
+  <table>
+    <thead><tr><th>대상</th><th>필드</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>실행과 단계</td>
+        <td><code>trace_id</code>, <code>name</code>, <code>kind</code>, <code>status</code>, <code>outcome</code>, <code>start_time</code>, <code>duration_ms</code>, <code>cost</code>, <code>input_tokens</code>, <code>output_tokens</code>, <code>total_tokens</code>, <code>tag</code>, <code>metadata.&lt;key&gt;</code>, <code>text</code>, <code>project</code>, <code>environment</code>, <code>service_name</code>, <code>service_version</code>, <code>session_id</code>, <code>thread_id</code>, <code>user_id</code>, <code>resource_id</code>, <code>run_id</code>, <code>request_id</code>, <code>experiment_id</code>, <code>release</code></td>
+      </tr>
+      <tr>
+        <td>실행</td>
+        <td><code>span_count</code>, <code>error_count</code>, <code>blocked_count</code>, <code>model_count</code>, <code>tool_count</code>, <code>min_score</code>, <code>is_complete</code></td>
+      </tr>
+      <tr>
+        <td>단계</td>
+        <td><code>span_id</code>, <code>parent_span_id</code>, <code>finish_reason</code>, <code>time_to_first_token_ms</code>, <code>entity_kind</code>, <code>entity_id</code>, <code>entity_name</code>, <code>tool_version</code>, <code>mcp_server</code>, <code>model</code>, <code>provider</code>, <code>is_root</code>, <code>is_event</code>, <code>attributes.&lt;key&gt;</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    <code>metadata.</code>나 <code>attributes.</code> 뒤의 키는 점까지 포함해 최상위 키 하나입니다. <code>attributes.gen_ai.request.model</code>은 그 이름의 속성을 읽습니다. 신호에 없는 필드는 거부되며, 쓸 수 있는 필드 목록을 알려 줍니다.
+  </p>
+
+  <h3>연산자</h3>
+  <table>
+    <thead><tr><th>연산자</th><th>적용 대상</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>eq</code>, <code>ne</code></td>
+        <td>시각을 제외한 모두. 태그에서는 목록에 들어 있는지, <code>text</code>에서는 모든 단어가 있는지를 봅니다.</td>
+      </tr>
+      <tr><td><code>in</code>, <code>not_in</code></td><td>값이 최대 100개인 목록.</td></tr>
+      <tr>
+        <td><code>gt</code>, <code>gte</code>, <code>lt</code>, <code>lte</code></td>
+        <td>숫자, 시각, 숫자인 메타데이터 값. 시각은 <code>-24h</code>처럼 상대적으로 쓸 수 있습니다.</td>
+      </tr>
+      <tr><td><code>contains</code>, <code>starts_with</code></td><td>텍스트. 대소문자를 구분합니다.</td></tr>
+      <tr>
+        <td><code>exists</code></td>
+        <td>값이 있는지 여부. <code>true</code>나 <code>false</code>를 씁니다.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    없는 값에 대한 조건은 거짓입니다. 그래서 <code>ne</code>, <code>not_in</code>, <code>not</code>은 값이 전혀 없는 실행과도 일치합니다. <code>metadata.tier ne gold</code>는 tier가 없는 실행도 찾습니다. 이런 실행을 빼려면 <code>exists</code>를 더하십시오.
+  </p>
+  <p>
+    <code>user_id</code>는 다이제스트로 저장되고, 보낸 값도 같은 방식으로 해시한 뒤 비교하므로 원래 ID를 보내십시오. 이 필드에는 같은지 비교하는 것만 의미가 있습니다.
+  </p>
+  <p>
+    필터는 최대 8단계까지 중첩할 수 있고 비용은 최대 200입니다. 일반 필드는 1, 메타데이터 키, 태그, <code>contains</code>는 4, 텍스트 검색은 20, 단계에 대한 조건은 10에 안쪽 비용의 두 배를 더한 값입니다. 거부될 때 해당 필터의 비용을 알려 줍니다. 20초 동안 실행된 쿼리는 400과 함께 중단됩니다.
+  </p>
+
+  <h2>집계와 평균</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code>는 행이 아니라 숫자로 답합니다. <code>source</code>는 <code>traces</code>, <code>spans</code>, <code>scores</code>, <code>feedback</code>, <code>metrics</code> 중 하나입니다.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={analytics} title="같은 실행 집계하기" />
+  <CodeSwitcher class="not-prose my-6" samples={answer} title="응답" />
+
+  <p>
+    측정값은 함수와, 대부분의 경우 필드로 이루어집니다. 함수는 <code>count</code>, <code>count_distinct</code>, <code>sum</code>, <code>mean</code>, <code>min</code>, <code>max</code>, <code>p50</code>, <code>p90</code>, <code>p95</code>, <code>p99</code>, <code>share</code>입니다. <code>share</code>는 측정값 자체의 <code>filter</code>와 일치하는 행의 비율입니다. 쿼리 하나에 최대 열 개까지 넣을 수 있고, 첫 번째가 그룹의 순위를 정합니다. 백분위수는 보간한 정확한 값이며 세 저장소 백엔드가 같은 수를 냅니다.
+  </p>
+  <ul>
+    <li>
+      <code>group_by</code>는 필드를 최대 네 개 받습니다. 태그가 두 개인 실행은 두 그룹에 모두 집계되고, 값이 없는 행은 <code>null</code> 그룹이 됩니다.
+    </li>
+    <li>
+      <code>bucket</code>은 시계열을 더합니다. <code>5m</code>, <code>1h</code>, <code>1d</code> 또는 점이 60개쯤 되는 <code>auto</code>입니다. 내용이 없는 구간은 생략됩니다.
+    </li>
+    <li><code>compare_previous</code>는 바로 앞의 같은 길이 기간에 대한 같은 숫자를 더합니다.</li>
+    <li><code>limit</code>은 돌려줄 그룹 수이며 기본값은 20입니다. <code>truncated</code>는 그룹이 더 있었는지 알려 줍니다.</li>
+  </ul>
+  <p>
+    이번 주의 서로 다른 사용자 수는 <code>user_id</code>의 <code>count_distinct</code>로 구하십시오. 가드레일이 막은 실행의 비율은 필터를 <code>outcome eq blocked</code>로 한 <code>share</code>로 구하십시오.
+  </p>
+
+  <h2>여러 프로젝트를 한 번에 읽기</h2>
+  <p>
+    목록, 검색, 분석 호출의 <code>project</code>에는 쉼표로 구분해 여러 프로젝트를 적을 수 있고, <code>*</code>는 키가 닿는 모든 프로젝트를 뜻하며 최대 100개입니다. 키는 각 프로젝트마다 확인하고, 감사 대상인 읽기는 포함된 모든 프로젝트의 감사 로그에 기록됩니다. 모든 행에는 어느 프로젝트에서 왔는지가 나오며, <code>project</code>는 필터링하고 묶을 수 있는 필드입니다. 인터페이스에서는 Runs, Threads, Logs, Spend 화면에서 "all projects"를 고르십시오.
+  </p>
+
+  <h2>대시보드</h2>
+  <p>대시보드는 위젯을 모은 페이지이고, 위젯은 제목과 표시 형식이 있는 분석 쿼리 하나입니다. 숫자 하나, 시간에 따른 선, 막대가 있는 그룹, 표 중에서 고를 수 있습니다. Dashboards 화면에서 자주 쓰는 숫자나 빈 상태에서 만드십시오. 위젯을 작성하는 동안 표시될 그림이 양식 옆에 나옵니다.</p>
+  <p>대시보드는 프로젝트에 속합니다. 프로젝트를 읽을 수 있는 사람은 누구나 열 수 있고, "Copy the link"가 주는 주소는 같은 대시보드를 같은 기간으로 엽니다. 질문만 저장하고 답은 저장하지 않습니다. 각자의 키로 질문하므로, 읽을 권한이 없는 내용이 대시보드로 보이는 일은 없습니다. 대시보드를 바꾸려면 write 스코프가 필요합니다. 두 사람이 동시에 편집해도 서로 덮어쓰지 않으며, 나중에 저장하는 사람에게 변경되었다고 알려 줍니다.</p>
+  <p>
+    위젯의 "Create a monitor"를 누르면 그 위젯의 숫자와 필터가 채워진 <a href={urlFor('/docs/alerting', locale)} class="link">모니터</a> 양식이 열립니다. 넘지 말아야 할 선만 정하십시오.
+  </p>
+  <p>
+    HTTP에서 대시보드는 <a href="/docs/reference/api#dashboards" class="link"><code>/v1/api/dashboards</code></a> 아래의 JSON 문서이므로, 리포지터리에 두고 모든 프로젝트에 보낼 수 있습니다. 각 위젯은 실제로 실행할 쿼리로 검사하며, 그릴 수 없는 위젯은 문서 안의 위치를 알려 주며 거부합니다. 한 프로젝트에는 위젯이 최대 24개인 대시보드를 최대 100개 저장할 수 있습니다.
+  </p>
+</Doc>

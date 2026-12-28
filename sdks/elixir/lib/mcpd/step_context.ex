@@ -32,7 +32,7 @@ defmodule Mcpd.StepContext do
   sets replace the accumulated ones.
   """
 
-  alias Mcpd.{Context, StepLease}
+  alias Mcpd.{Context, Runs, StepLease, StepOutput}
 
   @type t :: %__MODULE__{
           client: pid(),
@@ -42,10 +42,11 @@ defmodule Mcpd.StepContext do
           attempt: non_neg_integer(),
           idempotency_key: String.t(),
           traceparent: String.t(),
-          store: pid()
+          store: pid(),
+          output: pid()
         }
 
-  defstruct [:client, :lease, :run_id, :step_key, :attempt, :idempotency_key, :traceparent, :store]
+  defstruct [:client, :lease, :run_id, :step_key, :attempt, :idempotency_key, :traceparent, :store, :output]
 
   @doc false
   def new(client, %StepLease{} = lease) do
@@ -60,12 +61,16 @@ defmodule Mcpd.StepContext do
       attempt: lease.attempt,
       idempotency_key: lease.idempotency_key,
       traceparent: Context.traceparent(lease.trace_id, lease.span_id, true),
-      store: store
+      store: store,
+      output: StepOutput.start(&Runs.append_deltas(client, lease.lease_id, &1, &2))
     }
   end
 
   @doc false
-  def release(%__MODULE__{store: store}), do: if(Process.alive?(store), do: Agent.stop(store))
+  def release(%__MODULE__{store: store, output: output}) do
+    StepOutput.stop(output)
+    if Process.alive?(store), do: Agent.stop(store)
+  end
 
   @doc "The run's accumulated state as of this lease."
   @spec state(t()) :: term()
@@ -123,6 +128,21 @@ defmodule Mcpd.StepContext do
   def suspend(%__MODULE__{}, opts) do
     _ = Keyword.fetch!(opts, :timeout_ms)
     throw({:mcpd_suspend, opts})
+  end
+
+  @doc """
+  Say something while the body runs, to whoever is watching the run: a string is
+  text joined to the text before it, and anything else is sent as JSON.
+
+  Returns at once, and raises only when `item` cannot be written as JSON. What
+  the run goes on with is what the body returns.
+  """
+  @spec emit(t(), term()) :: :ok
+  def emit(%__MODULE__{output: output}, item) do
+    item = if item == nil, do: :null, else: Runs.wire(item)
+    _ = :json.encode(item)
+    StepOutput.push(output, item)
+    :ok
   end
 
   @doc "End the run when this body returns, succeeded, with what it returns as the run's output."

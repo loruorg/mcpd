@@ -192,6 +192,9 @@ export const QUERY_OPAQUE_KEYS: ReadonlySet<string> = new Set([
  */
 export const RESULTS_OPAQUE_KEYS: ReadonlySet<string> = new Set([...OPAQUE_KEYS, 'scores'])
 
+/** `OPAQUE_KEYS` plus the items of a step's live output, which are the body's own. */
+export const OUTPUT_OPAQUE_KEYS: ReadonlySet<string> = new Set([...OPAQUE_KEYS, 'items'])
+
 function convert(value: unknown, key: (k: string) => string, opaque: ReadonlySet<string>): unknown {
   if (Array.isArray(value)) return value.map((v) => convert(v, key, opaque))
   if (!isPlainObject(value)) return value
@@ -378,13 +381,19 @@ export class Transport {
     })
   }
 
-  /** A read request. Query values are converted to the daemon's key case. */
+  /**
+   * A read request. Query values are converted to the daemon's key case.
+   * `waitMs` is as in `post`.
+   */
   async get<T>(
     path: string,
     query?: Record<string, QueryValue>,
-    options: { opaque?: ReadonlySet<string> } = {},
+    options: { waitMs?: number | undefined; opaque?: ReadonlySet<string> } = {},
   ): Promise<T> {
-    return await this.#send<T>('GET', path + encodeQuery(query), { opaque: options.opaque })
+    return await this.#send<T>('GET', path + encodeQuery(query), {
+      waitMs: options.waitMs,
+      opaque: options.opaque,
+    })
   }
 
   /**

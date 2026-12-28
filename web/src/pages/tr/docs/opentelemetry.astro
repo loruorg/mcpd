@@ -3,11 +3,15 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import PipelineDiagram from '@/components/PipelineDiagram.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
-const exporterEnv = `# Taban adres. /v1/traces yolunu exporter'ın kendisi ekler.
+const exporterEnv = `# Temel URL. Exporter'ınız /v1/traces yolunu kendisi ekler.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 # http/protobuf, http/json ve grpc bu tek portta çalışır.
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
@@ -47,15 +51,16 @@ const rawPost = `curl -X POST http://localhost:4317/v1/traces \\
 
 # {"partialSuccess":{"rejectedSpans":0,"errorMessage":""}}`
 
-const grpcEnv = `# Aynı portta gRPC. Yol yok: servisi exporter'ın kendisi adlandırır.
+const grpcEnv = `# Aynı portta gRPC. Yol yoktur: servisin adını exporter kendisi verir.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 export OTEL_EXPORTER_OTLP_COMPRESSION=gzip
 
-# Yalnızca mcpd --ingest-key ile çalışıyorsa. gRPC metadata anahtarları küçük harflidir.
+# Yalnızca mcpd --ingest-key ile çalışıyorsa. gRPC metadata anahtarları küçük
+# harflidir.
 export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer YOUR_INGEST_KEY"`
 
-const collectorYaml = `# Her şeyi gRPC üzerinden mcpd'ye ileten bir OpenTelemetry Collector.
+const collectorYaml = `# Her şeyi gRPC ile mcpd'ye ileten bir OpenTelemetry Collector.
 receivers:
   otlp:
     protocols: { grpc: {}, http: {} }
@@ -65,7 +70,7 @@ exporters:
     endpoint: mcpd.internal:4317
     compression: gzip
     tls:
-      insecure: true # mcpd düz metin sunar; TLS'i onun önünde sonlandırın
+      insecure: true # mcpd şifresiz sunar; TLS'i önünde sonlandırın
     headers:
       authorization: Bearer \${env:MCPD_INGEST_KEY}
 
@@ -79,8 +84,8 @@ const zipkinEnv = `# Zipkin biçiminde dışa aktaran bir OpenTelemetry SDK'sı.
 export OTEL_TRACES_EXPORTER=zipkin
 export OTEL_EXPORTER_ZIPKIN_ENDPOINT=http://localhost:4317/api/v2/spans
 
-# Bir Zipkin reporter'ı endpoint olarak aynı adresi alır, örneğin
-#   URLConnectionSender.create("http://localhost:4317/api/v2/spans")`
+# Bir Zipkin reporter uç nokta olarak aynı URL'yi alır, örneğin
+# URLConnectionSender.create("http://localhost:4317/api/v2/spans")`
 
 const zipkinPost = `curl -X POST http://localhost:4317/api/v2/spans \\
   -H 'content-type: application/json' \\
@@ -97,7 +102,7 @@ const zipkinPost = `curl -X POST http://localhost:4317/api/v2/spans \\
 
 # HTTP 202 {"accepted":1,"rejected":0,"duplicate":0}`
 
-const jaegerEnv = `# HTTP üzerinden Thrift gönderen bir Jaeger istemci kütüphanesi.
+const jaegerEnv = `# HTTP üzerinden Thrift gönderen bir Jaeger istemci kitaplığı.
 export JAEGER_ENDPOINT=http://localhost:4317/api/traces
 
 # Jaeger'ın gRPC collector API'sini konuşan her şey, örneğin jaeger-agent.
@@ -106,26 +111,24 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
 
 <Doc
   title="OpenTelemetry"
-  description="mcpd, tek bir portta HTTP ve gRPC üzerinden OTLP, Zipkin v2 ve Jaeger kabul eder; hem OpenTelemetry gen_ai.* hem de OpenInference llm.* semantik kurallarını okur. mcpd'ye özel kod gerekmez."
-  lede="Ajanınız zaten OpenTelemetry, Zipkin ya da Jaeger yayıyorsa, mcpd bir endpoint değişikliğinden ibarettir. Bu sayfa yolun tamamıdır: endpoint'ler, kodlamalar ve mcpd'nin okuduğu her öznitelik."
+  description="mcpd'ye tek portta HTTP ya da gRPC ile OpenTelemetry veya Zipkin v2 ve Jaeger gönderin. mcpd, gen_ai.* ve OpenInference'ın llm.* öznitelik adlarını okur."
+  lede="Ajanınız zaten OpenTelemetry, Zipkin ya da Jaeger üretiyorsa uç noktasını mcpd'ye çevirin."
   og="docs"
 >
-  <h2>Endpoint'ler</h2>
+  <h2>Uç noktalar</h2>
   <p>
-    mcpd; HTTP ve gRPC üzerinden OTLP'yi, Zipkin'i ve Jaeger'ı sorgu API'si ve
-    arayüzüyle aynı porttan sunar. Önüne konacak bir collector, ikinci bir
-    konteyner ve ayrı bir alıcı portu yoktur. Port, HTTP/1.1'i ve düz metin
-    HTTP/2'yi yan yana kabul eder; bir gRPC çağrısı da bir HTTP/2 isteğidir,
-    yani tek bir adres aşağıdaki her protokolü sunar.
+    mcpd; HTTP ve gRPC üzerinden OTLP'yi, Zipkin'i ve Jaeger'ı sorgu API'si ve arayüzle
+    aynı portta sunar. Port HTTP/1.1 ve şifresiz HTTP/2 kabul eder; aşağıdaki bütün
+    protokollere tek bir adres yeter.
   </p>
 
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
-          <th>Endpoint</th>
+          <th>Uç nokta</th>
           <th>Kabul ettiği</th>
-          <th>Yanıtladığı</th>
+          <th>Yanıtı</th>
         </tr>
       </thead>
       <tbody>
@@ -166,7 +169,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>POST /api/traces</code></td>
-          <td>Thrift binary biçiminde bir Jaeger yığını</td>
+          <td>Thrift ikili biçiminde bir Jaeger toplu isteği</td>
           <td><code>accepted</code> ve <code>rejected</code> ile <code>202</code></td>
         </tr>
         <tr>
@@ -179,18 +182,13 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   </div>
 
   <p>
-    Başarılı her OTLP dışa aktarımı, OTLP'nin kendi <code>partialSuccess</code>
-    biçimiyle yanıtlanır. Bir şey geri çevrildiyse bu biçim sayıyı ve nedeni
-    taşır. Bir collector'ın gönderene bir şey düşürdüğünü söyleme yolu budur ve
-    exporter'lar bunu okur. Yanıt, dışa aktarımın geldiği kodlamayla gelir:
-    protobuf için protobuf, JSON için JSON.
+    Başarılı her OTLP dışa aktarması, geldiği kodlamada OTLP'nin kendi
+    <code>partialSuccess</code> biçimiyle yanıtlanır. Bir şey reddedildiyse yanıt sayıyı
+    ve nedeni taşır; exporter'lar bunu okur.
   </p>
 
-  <h2>Bir exporter'ı buraya yöneltmek</h2>
-  <p>
-    İşi iki değişken görür. Bunları ajanınızı çalıştıran sürecin ortamında
-    ayarlayın, başka hiçbir şey değişmez.
-  </p>
+  <h2>Bir exporter'ı mcpd'ye yöneltme</h2>
+  <p>Ajanınızı çalıştıran sürecin ortamında iki değişken ayarlayın:</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -199,25 +197,23 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   />
 
   <p>
-    Bir sessizliğin nedenini aramadan önce bilinmeye değer iki ayrıntı var.
-    Birincisi, <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> bir taban adrestir ve
-    exporter sinyal yolunu onun sonuna kendisi ekler. Yolu da içeren tam adresi
-    vermek isterseniz bunun yerine
-    <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code> ayarlayın. İkincisi,
-    OpenTelemetry'de 4317 portu alışılageldiği üzere gRPC portudur, 4318 ise
-    HTTP portudur. mcpd her şeyi tek porttan sunduğu için ikisini de 4317'den
-    sunar. <code>grpc</code> olarak ayarlanmış bir exporter onu varsayılan
-    portunda bulur; varsayılan portunda bırakılmış bir HTTP exporter'ı ise
-    4318'e gönderir, bu yüzden portu açıkça yazın.
+    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> temel URL'dir ve exporter sinyalin yolunu
+    ona ekler. Yolu da içeren tam URL'yi vermek için bunun yerine
+    <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code> ayarlayın. mcpd hem HTTP'yi hem
+    gRPC'yi 4317'de sunar; portu bir HTTP exporter'ında belirtin, yoksa 4318'e gönderir.
+  </p>
+
+  <p>
+    Barındırılan sürümde uç nokta <code>https://api.mcpd.sh</code> adresidir ve başlık,
+    uygulamadan alınan bir alım anahtarı taşır.
   </p>
 
   <h2>gRPC üzerinden OTLP</h2>
   <p>
-    Üç OTLP collector servisi aynı porttan sunulur:
+    Üç OTLP collector servisi aynı portta sunulur:
     <code>opentelemetry.proto.collector.trace.v1.TraceService</code>,
     <code>logs.v1.LogsService</code> ve <code>metrics.v1.MetricsService</code>.
-    Exporter'ın protokolünü <code>grpc</code> yapın ve endpoint'i olduğu gibi
-    bırakın:
+    Exporter'ın protokolünü <code>grpc</code> yapın, uç noktayı değiştirmeyin:
   </p>
 
   <CodeSwitcher
@@ -227,29 +223,26 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   />
 
   <p>
-    Bir gRPC çağrısı, karşılığı olan HTTP kapısıyla tam olarak aynı yoldan
-    geçer: aynı anahtar denetimi, bir hesap anahtarı için aynı proje, aynı
-    tavanlar, örnekleme, maskeleme ve maliyetlendirme, yeniden gönderilmiş bir
-    dışa aktarımın da aynı biçimde tanınması. Anahtar, çağrının metadata'sına
-    <code>authorization: Bearer</code> ya da <code>x-mcpd-key</code> olarak
-    konur. Geri çevrilen bir çağrı, exporter'ın göre davrandığı gRPC durumuyla
-    biter: eksik ya da bilinmeyen bir anahtar için
-    <code>UNAUTHENTICATED</code>, alım kapsamı olmayan bir anahtar için
-    <code>PERMISSION_DENIED</code>, çözülemeyen bir mesaj için
+    Bir gRPC çağrısı, karşılığı olan HTTP isteğiyle aynı işlemden geçer: aynı anahtar
+    denetimi, proje, sınırlar, örnekleme, maskeleme ve maliyet hesabı ve yeniden
+    gönderilen bir dışa aktarmanın aynı biçimde tanınması. Anahtar, çağrının
+    metadata'sında <code>authorization: Bearer</code> ya da <code>x-mcpd-key</code>
+    olarak gider. Reddedilen bir çağrı, exporter'ın ona göre davrandığı gRPC durumuyla
+    biter: eksik ya da bilinmeyen anahtarda <code>UNAUTHENTICATED</code>, alım kapsamı
+    olmayan anahtarda <code>PERMISSION_DENIED</code>, çözülemeyen bir iletide
     <code>INVALID_ARGUMENT</code>, bir sınır aşıldığında
-    <code>RESOURCE_EXHAUSTED</code> ve depo yazmayı alamadığında
-    <code>UNAVAILABLE</code>; exporter'lar bunu yeniden dener. mcpd'nin
-    sunmadığı bir metot <code>UNIMPLEMENTED</code> ile yanıtlanır.
+    <code>RESOURCE_EXHAUSTED</code>, depo yazmayı kabul edemediğinde exporter'ların
+    yeniden denediği <code>UNAVAILABLE</code>. mcpd'nin sunmadığı bir yöntem
+    <code>UNIMPLEMENTED</code> döner.
   </p>
   <p>
-    Mesajlar gzip ile sıkıştırılmış olabilir (<code>grpc-encoding: gzip</code>).
-    Dinleyici düz metin HTTP/2 konuşur. gRPC'yi TLS üzerinden sunmak için TLS'i
-    bir proxy'de sonlandırın ve HTTP/2'yi mcpd'ye iletin; gRPC HTTP/1.1
-    üzerinde çalışmadığı için proxy, daemon'a giden ayakta da HTTP/2'yi
-    korumalıdır.
+    İletiler gzip ile sıkıştırılabilir (<code>grpc-encoding: gzip</code>). Dinleyici
+    şifresiz HTTP/2 konuşur. gRPC'yi TLS üzerinden sunmak için TLS'i bir proxy'de
+    sonlandırıp HTTP/2'yi mcpd'ye iletin; proxy daemon'a giden bölümde HTTP/2'yi
+    korumalıdır, çünkü gRPC HTTP/1.1 üzerinde çalışmaz.
   </p>
   <p>
-    Bir OpenTelemetry Collector, OTLP exporter'ıyla mcpd'ye iletir:
+    Bir OpenTelemetry Collector, OTLP exporter'ı ile mcpd'ye iletir:
   </p>
 
   <CodeSwitcher
@@ -258,56 +251,44 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
     samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: collectorYaml }]}
   />
 
-  <h2>Her sinyal için her iki kodlama</h2>
+  <h2>Kodlamalar</h2>
   <p>
     <code>/v1/traces</code>, <code>/v1/logs</code> ve <code>/v1/metrics</code>,
-    <code>content-type</code> başlığını okur ve iki kodlamayı da kabul eder:
-    içinde <code>protobuf</code> geçiyorsa OTLP/protobuf, geçmiyorsa OTLP/JSON.
-    OpenTelemetry'nin varsayılanı protobuf'tur, yani mcpd'ye yöneltilmiş,
-    değiştirilmemiş bir SDK üç sinyali de gönderir ve bunlar hiçbir
-    yapılandırma olmadan yerine ulaşır. Aynı dışa aktarım, iki kodlamada da
-    aynı kayıtları saklar; bir yeniden gönderimin tanındığı id'lere kadar.
-  </p>
-
-  <p>
-    Hiç <code>content-type</code> gönderilmediğinde mcpd
-    <code>application/json</code> varsayar.
+    <code>content-type</code> başlığını okur: <code>protobuf</code> içeriyorsa
+    OTLP/protobuf, içermiyorsa ya da başlık yoksa OTLP/JSON. OpenTelemetry'nin
+    varsayılanı protobuf'tur; değiştirilmemiş bir SDK çalışır. İki kodlama da aynı
+    kayıtları saklar.
   </p>
 
   <h2>Sıkıştırma ve boyut</h2>
   <p>
-    Bir istek gövdesi <code>content-encoding: gzip</code> ile,
-    <code>identity</code> ile ya da hiç kodlama başlığı olmadan gelebilir. Başka
-    her şey adıyla geri çevrilir: <code>content-encoding "br" is not supported;
-    use gzip or send the body uncompressed</code>. Yanıtlar içerik pazarlığıyla
-    sıkıştırılır, yani yavaş bir hat üzerinden geri okunan büyük bir trace de
-    sıkıştırılır.
+    İstek gövdesi <code>content-encoding: gzip</code> ile, <code>identity</code> ile ya
+    da kodlama başlığı olmadan gelebilir. Başka her şey adıyla reddedilir:
+    <code>content-encoding "br" is not supported; use gzip or send the body
+    uncompressed</code>. Yanıtlar içerik anlaşmasına göre sıkıştırılır; yavaş bir
+    bağlantıda geri okunan büyük bir trace de sıkıştırılır.
   </p>
   <p>
-    Tek bir isteğe iki sınır uygulanır. Gövde sınırı 32 MiB; gelen şeyin
-    üzerinden ölçülür, yani gzip size yer kazandırır. Yığın sınırı 10.000
-    sinyaldir ve her alım kapısında kod çözüldükten sonra sayılır:
-    <code>/v1/traces</code>, <code>/api/v2/spans</code>,
-    <code>/api/traces</code> ve bunların gRPC servisleri üzerinde span'ler,
-    <code>/v1/logs</code> üzerinde kayıtlar, <code>/v1/metrics</code> üzerinde
-    veri noktaları ve <code>/v1/ingest</code> üzerinde istekteki her şey. Gzip
-    ile gelen bir gövde ya da mesaj, açıldıktan sonra da gövde sınırına tabidir.
-    Daha büyük bir yığın,
-    iki sayıyı da adlandıran <code>413 payload_too_large</code> ile geri
-    çevrilir. İki sınır da birer ayardır:
-    <a href={urlFor('/docs/configuration', locale)} class="link">Yapılandırma</a>
-    sayfasında anlatılan <code>--max-body-bytes</code> ve
+    Tek bir istek için iki sınır vardır. Gövde sınırı 32 MiB'dir ve gelen veri üzerinden
+    ölçülür; gzip size yer kazandırır. Toplu istek sınırı 10.000 sinyaldir ve her alım
+    yolunda çözme işleminden sonra sayılır: <code>/v1/traces</code>,
+    <code>/api/v2/spans</code>, <code>/api/traces</code> ve bunların gRPC servislerinde
+    span'ler, <code>/v1/logs</code> üzerinde kayıtlar, <code>/v1/metrics</code> üzerinde
+    veri noktaları, <code>/v1/ingest</code> üzerinde istekteki her şey. Gzip'li bir
+    gövde ya da ileti, açıldıktan sonra da gövde sınırına uymalıdır. Daha büyük bir
+    toplu istek, iki sayıyı da belirten <code>413 payload_too_large</code> ile
+    reddedilir. İki sınır da ayardır: <a href={url('/docs/configuration')}
+    class="link">Yapılandırma</a> sayfasında anlatılan <code>--max-body-bytes</code> ve
     <code>--max-batch-signals</code>.
   </p>
 
   <h2>Zipkin</h2>
   <p>
-    <code>POST /api/v2/spans</code>, Zipkin'in v2 span endpoint'idir. Span'lerden
-    oluşan bir JSON dizisi ya da <code>content-type</code> içinde
-    <code>protobuf</code> geçtiğinde bir proto3 <code>ListOfSpans</code> alır,
-    gzip ile kodlanmış olsun ya da olmasın, ve <code>202</code> ile yanıtlar.
-    Bir Zipkin reporter'ını ya da bir OpenTelemetry SDK'sının Zipkin
-    exporter'ını buraya yöneltin:
+    <code>POST /api/v2/spans</code>, Zipkin'in v2 span uç noktasıdır. JSON span dizisi
+    ya da <code>content-type</code> değeri <code>protobuf</code> içeriyorsa proto3
+    <code>ListOfSpans</code> alır, gzip'li ya da gzip'siz, ve <code>202</code> döner.
+    Bir Zipkin reporter'ını ya da bir OpenTelemetry SDK'sının Zipkin exporter'ını buraya
+    yöneltin:
   </p>
 
   <CodeSwitcher
@@ -319,7 +300,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   <CodeSwitcher
     class="not-prose my-6"
     title="ham Zipkin JSON"
-    samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: zipkinPost }]}
+    samples={[{ lang: 'curl', label: 'Kabuk', shiki: 'bash', code: zipkinPost }]}
   />
 
   <div class="scroll-x">
@@ -327,40 +308,39 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <thead>
         <tr>
           <th>Zipkin alanı</th>
-          <th>Neye dönüşür</th>
+          <th>Dönüştüğü</th>
         </tr>
       </thead>
       <tbody>
         <tr><td><code>localEndpoint.serviceName</code></td><td>servis, kaynak <code>service.name</code></td></tr>
-        <tr><td><code>tags</code></td><td>span öznitelikleri; yani <code>gen_ai.*</code> ve <code>llm.*</code> etiketleri OTLP'deki gibi okunur</td></tr>
-        <tr><td><code>kind</code></td><td>küçük harfle <code>span.kind</code> özniteliği</td></tr>
-        <tr><td><code>annotations</code></td><td>her biri değeriyle adlandırılan span olayları</td></tr>
+        <tr><td><code>tags</code></td><td>span öznitelikleri; <code>gen_ai.*</code> ve <code>llm.*</code> etiketleri OTLP'deki gibi okunur</td></tr>
+        <tr><td><code>kind</code></td><td><code>span.kind</code> özniteliği, küçük harfle</td></tr>
+        <tr><td><code>annotations</code></td><td>span olayları; her birinin adı kendi değeridir</td></tr>
         <tr><td><code>remoteEndpoint</code></td><td><code>peer.service</code>, <code>network.peer.address</code>, <code>network.peer.port</code></td></tr>
-        <tr><td><code>error</code> etiketi ya da <code>otel.status_code</code></td><td>durum; mesaj olarak etiketin değeri</td></tr>
+        <tr><td><code>error</code> etiketi ya da <code>otel.status_code</code></td><td>durum; ileti olarak etiketin değeriyle</td></tr>
         <tr><td><code>timestamp</code>, <code>duration</code></td><td>başlangıç ve bitiş; süresi olmayan bir span bitmemiştir</td></tr>
-        <tr><td><code>debug</code></td><td>örneklenmiş biti; böylece örnekleyici trace'i tutar</td></tr>
-        <tr><td><code>parentId</code></td><td>ebeveyn</td></tr>
-        <tr><td><code>shared</code></td><td>istemci yarısının yanında tutulan bir sunucu yarısı</td></tr>
+        <tr><td><code>debug</code></td><td>örnekleme biti; örnekleyici trace'i tutar</td></tr>
+        <tr><td><code>parentId</code></td><td>üst span</td></tr>
+        <tr><td><code>shared</code></td><td>istemci yarısının yanında tutulan sunucu yarısı</td></tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    64 bitlik bir trace id, başına sıfırlar eklenerek 128 bite tamamlanır; bu,
-    OpenTelemetry'nin aynı trace'e verdiği id'dir. Paylaşılan bir sunucu span'i,
-    istemcisinin span id'sini yeniden kullanır; mcpd bir span'i id'siyle
-    anahtarladığı için sunucu yarısı paylaşılan id'den türetilmiş bir id altında
-    ve onun çocuğu olarak saklanır, iki yarı da tutulur. Yeniden gönderilen bir
-    span aynı satıra düşer.
+    64 bitlik bir trace id, baştan sıfırlarla 128 bite tamamlanır; bu, OpenTelemetry'nin
+    aynı trace'e verdiği id'dir. Paylaşılan bir sunucu span'i istemcisinin span id'sini
+    yeniden kullanır; mcpd bir span'i id'siyle ayırt ettiğinden sunucu yarısı,
+    paylaşılandan türetilen bir id ile onun alt span'i olarak saklanır ve iki yarı da
+    korunur. Yeniden gönderilen bir span aynı satıra yazılır.
   </p>
 
   <h2>Jaeger</h2>
   <p>
-    İki Jaeger collector kapısı sunulur: Thrift'in binary protokolünde
-    (<code>application/x-thrift</code>) tek bir <code>jaeger.Batch</code> alan
-    ve <code>202</code> ile yanıtlayan <code>POST /api/traces</code>, bir de
-    gRPC servisi <code>jaeger.api_v2.CollectorService/PostSpans</code>. İkisi
-    de bir span'i aynı biçimde eşler.
+    mcpd iki Jaeger collector uç noktası sunar: Thrift'in ikili protokolünde
+    (<code>application/x-thrift</code>) tek bir <code>jaeger.Batch</code> alıp
+    <code>202</code> dönen <code>POST /api/traces</code> ve
+    <code>jaeger.api_v2.CollectorService/PostSpans</code> gRPC servisi. İkisi de bir
+    span'i aynı biçimde eşler.
   </p>
 
   <CodeSwitcher
@@ -374,65 +354,53 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <thead>
         <tr>
           <th>Jaeger alanı</th>
-          <th>Neye dönüşür</th>
+          <th>Dönüştüğü</th>
         </tr>
       </thead>
       <tbody>
-        <tr><td>süreç <code>serviceName</code></td><td>servis, kaynak <code>service.name</code></td></tr>
+        <tr><td>sürecin <code>serviceName</code> değeri</td><td>servis, kaynak <code>service.name</code></td></tr>
         <tr><td>süreç etiketleri</td><td>kaynak öznitelikleri</td></tr>
-        <tr><td>span etiketleri</td><td>Jaeger'ın verdiği türlerle span öznitelikleri</td></tr>
-        <tr><td>loglar</td><td><code>event</code> alanıyla adlandırılan span olayları</td></tr>
-        <tr><td><code>parentSpanId</code> ya da aynı trace içindeki ilk <code>CHILD_OF</code></td><td>ebeveyn</td></tr>
-        <tr><td>diğer her referans</td><td><code>child_of</code> ya da <code>follows_from</code> türünde bir span bağlantısı</td></tr>
+        <tr><td>span etiketleri</td><td>Jaeger'ın verdiği tiplerle span öznitelikleri</td></tr>
+        <tr><td>loglar</td><td>adı <code>event</code> alanından gelen span olayları</td></tr>
+        <tr><td><code>parentSpanId</code> ya da aynı trace'teki ilk <code>CHILD_OF</code></td><td>üst span</td></tr>
+        <tr><td>diğer her başvuru</td><td><code>child_of</code> ya da <code>follows_from</code> türünde bir span bağlantısı</td></tr>
         <tr><td><code>error</code> etiketi ya da <code>otel.status_code</code></td><td>durum</td></tr>
-        <tr><td>örneklenmiş ya da debug bayrağı</td><td>örneklenmiş biti</td></tr>
+        <tr><td>sampled ya da debug bayrağı</td><td>örnekleme biti</td></tr>
       </tbody>
     </table>
   </div>
 
   <h2>Span bağlantıları</h2>
   <p>
-    Bir bağlantı, bir span'in bu trace'teki ya da başka bir trace'teki başka
-    bir span'le, onun çocuğu olmadan ilişkili olduğunu söyler. mcpd her
-    kapıdan gelen bağlantıları tutar: iki kodlamada ve iki taşımada da bir OTLP
-    span'inin <code>links</code> alanı, yerel bir span'in <code>links</code>
-    alanı ve bir Jaeger span'inin ebeveyni olmayan referansları. Bir
-    bağlantının türü <code>mcpd.link.kind</code> özniteliğinden ya da bir
-    Jaeger referansının dönüştüğü <code>opentracing.ref_type</code>
-    özniteliğinden gelir. Her bağlantı span'le birlikte saklanır ve trace'le
-    birlikte döndürülür.
+    Bağlantı, bir span'in bu trace'teki ya da başka bir trace'teki bir span ile, onun
+    alt span'i olmadan ilişkili olduğunu söyler. mcpd, OTLP span'lerinin ve yerel
+    span'lerin <code>links</code> değerini ve bir Jaeger span'inin üst span'i olmayan
+    başvurularını saklar. Bağlantının türü <code>mcpd.link.kind</code> özniteliğinden ya
+    da bir Jaeger başvurusunun dönüştüğü <code>opentracing.ref_type</code> değerinden
+    gelir. Her bağlantı span ile saklanır ve trace ile birlikte döner.
   </p>
 
-  <h2>Gelmekle saklanmak arasında ne olur</h2>
-  <p>
-    Bir OTLP span'i, bir Zipkin ya da Jaeger span'i ve yerel bir span aynı
-    yoldan geçer. Hattın ortak olmasının amacı budur: aşağıdaki sıra kapılar
-    arasında ayrışamaz.
-  </p>
+  <h2>Alım hattı</h2>
+  <p>Bir OTLP span'i, bir Zipkin ya da Jaeger span'i ve yerel bir span aynı yoldan geçer:</p>
 
   <PipelineDiagram class="not-prose my-8" />
 
   <p>
-    Bir OTLP span'inin maliyet rakamı almasının sebebi, maliyetin alım anında
-    hesaplanmasıdır. mcpd, span geldiği anda bu sunucunun çalıştığı fiyat
-    listesine göre onu fiyatlandırır; böylece oranlarınızı sonradan değiştirmeniz geçen ayın
-    maliyetini sessizce yeniden yazamaz. Bakınız
-    <a href={urlFor('/docs/cost', locale)} class="link">Maliyet muhasebesi</a>.
+    mcpd bir span'i geldiğinde kendi fiyat listesinden fiyatlar; OTLP span'i de maliyet
+    alır. Bkz. <a href={url('/docs/cost')} class="link">Maliyet muhasebesi</a>.
   </p>
 
-  <h2>Her iki semantik kural kümesi</h2>
+  <h2>mcpd'nin okuduğu öznitelikler</h2>
   <p>
-    Yapay zekâ span'leri için birbiriyle yarışan iki öznitelik adı kümesi
-    kullanılıyor: OpenTelemetry'nin kendi <code>gen_ai.*</code> adları ve
-    OpenInference'ın <code>openinference.span.kind</code> ile birlikte gelen
-    <code>llm.*</code> adları. mcpd ikisini de okur, üstüne kendi
-    <code>mcpd.*</code> adlarını da. Hiçbir şeyi yeniden adlandırmazsınız.
+    Yapay zekâ span'leri için iki öznitelik adı kümesi kullanılır: OpenTelemetry'nin
+    <code>gen_ai.*</code> adları ve OpenInference'ın
+    <code>openinference.span.kind</code> ile birlikte <code>llm.*</code> adları. mcpd
+    ikisini de, kendi <code>mcpd.*</code> adlarını da okur; hiçbir şeyi yeniden
+    adlandırmanız gerekmez.
   </p>
   <p>
-    Aşağıdaki her satır sırayla okunur, ilk eşleşen kazanır. Hiçbir satırın
-    adlandırmadığı bir öznitelik yine de saklanır: düzleştirilmiş öznitelik
-    haritasının tamamı span'in üzerinde durur, yani gönderdiğiniz hiçbir şey
-    eşlenmediği için kaybolmaz.
+    Her satırda ilk eşleşme geçerlidir. Hiçbir satırda adı geçmeyen bir öznitelik yine
+    de span'in öznitelik haritasında saklanır.
   </p>
 
   <h3>Model, payload ve kullanım</h3>
@@ -441,7 +409,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <thead>
         <tr>
           <th>mcpd alanı</th>
-          <th>Sırayla şuradan okunur</th>
+          <th>Okunduğu yer, sırayla</th>
         </tr>
       </thead>
       <tbody>
@@ -502,31 +470,27 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   </div>
 
   <p>
-    Üç token sayısından hiçbirini taşımayan bir span, sıfırlarla dolu bir
-    kullanım nesnesi yerine hiç kullanım nesnesi taşımaz. Sıfır girdi token'ı
-    ile bilinmeyen girdi token'ı farklı olgulardır ve ikincisi kastedilirken
-    birincisine dayanılarak kurulmuş bir maliyet raporu, kimsenin fark
-    etmeyeceği bir biçimde yanlıştır.
+    Üç token sayısından hiçbiri olmayan bir span kullanım nesnesi taşımaz, çünkü
+    bilinmeyen sıfır değildir.
   </p>
 
   <h3>İlişkilendirme</h3>
   <p>
-    İlişkilendirme alanları, tek bir kullanıcının ya da tek bir oturumun
-    çalıştırmalarını istemenizi sağlayan şeydir. Önce span öznitelikleri, sonra
-    kaynak öznitelikleri okunur.
+    Bu alanlarla tek bir kullanıcının ya da oturumun çalıştırmalarını isteyin. Önce span
+    öznitelikleri, sonra kaynak öznitelikleri okunur.
   </p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
           <th>mcpd alanı</th>
-          <th>Sırayla şuradan okunur</th>
+          <th>Okunduğu yer, sırayla</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>project</code></td>
-          <td>span üzerindeki <code>mcpd.project</code>, sonra kaynak üzerindeki, sonra daemon'ın <code>--project</code> değeri</td>
+          <td>span'deki, sonra kaynaktaki <code>mcpd.project</code>, sonra daemon'ın <code>--project</code> değeri</td>
         </tr>
         <tr>
           <td><code>environment</code></td>
@@ -566,7 +530,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>tags</code></td>
-          <td>dize dizisi olarak <code>mcpd.tags</code></td>
+          <td>metin dizisi olarak <code>mcpd.tags</code></td>
         </tr>
       </tbody>
     </table>
@@ -574,32 +538,25 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
 
   <h3>Durum ve hatalar</h3>
   <p>
-    OTLP durum kodu <code>1</code> ise <code>ok</code>, <code>2</code> ise
-    <code>error</code> olur. Bitiş zamanı olan ve durumu ayarlanmamış bir span
-    <code>ok</code> olarak kaydedilir, çünkü şikâyet etmeden biten bir span
-    başarılı olmuştur. Bitiş zamanı olmayan ve durumu ayarlanmamış bir span
-    <code>unset</code> kalır: span hâlâ çalışıyordur ve mcpd bir sonuç
-    uydurmak yerine onu böyle saklar.
+    OTLP durum kodu <code>1</code>, <code>ok</code> olur; <code>2</code>,
+    <code>error</code> olur. Bitiş zamanı olan ama durumu ayarlanmamış bir span
+    <code>ok</code> olarak kaydedilir. Bitiş zamanı yoksa <code>unset</code> kalır,
+    çünkü span hâlâ sürüyordur.
   </p>
   <p>
-    Hatalı bir span'de mesaj önce <code>status.message</code>, sonra
-    <code>exception.message</code> alanından gelir; ikisi de yoksa
-    <code>unspecified error</code> dizesi yazılır. Hata türü
-    <code>exception.type</code> alanından, yığın izi
-    <code>exception.stacktrace</code> alanından gelir. Hatalı bir span her zaman
-    bir mesaj taşır, çünkü metni olmayan bir "bir şey başarısız oldu" ile
-    yapabileceğiniz bir şey yoktur.
+    Hatalı bir span'de ileti önce <code>status.message</code>, sonra
+    <code>exception.message</code> değerinden gelir; ikisi de yoksa <code>unspecified
+    error</code> metnidir. Hata türü <code>exception.type</code>, yığın
+    <code>exception.stacktrace</code> değerinden gelir.
   </p>
 
   <h3>Span türü</h3>
   <p>
-    Tür, bir span'in şelalede nasıl çizileceğini belirler. mcpd bunu
-    özgüllük sırasına göre çıkarır ve her zaman güvenli olan
-    <code>generic</code> değerine düşer. Bir span'i yanlış etiketlemek, hiç
-    etiketlememekten kötüdür.
+    Tür, span'in şelalede nasıl çizileceğini belirler. mcpd bunlardan geçerli olan
+    ilkini alır, yoksa <code>generic</code> kaydeder.
   </p>
   <ol>
-    <li>mcpd'nin bildiği bir türü adlandırdığında <code>mcpd.span.kind</code>.</li>
+    <li>mcpd'nin bildiği bir türü belirtiyorsa <code>mcpd.span.kind</code>.</li>
     <li><code>openinference.span.kind</code>.</li>
     <li><code>gen_ai.operation.name</code>.</li>
     <li>Yalnızca tek bir span türünün taşıdığı bir özniteliğin varlığı.</li>
@@ -630,7 +587,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr><td><code>gen_ai.operation.name=execute_tool</code></td><td><code>tool_call</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
-        <tr><td><code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> özniteliklerinden herhangi biri varsa</td><td><code>model_generation</code></td></tr>
+        <tr><td><code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> özniteliklerinden biri varsa</td><td><code>model_generation</code></td></tr>
         <tr><td><code>mcp.tool.name</code> varsa</td><td><code>mcp_tool_call</code></td></tr>
         <tr><td><code>http.request.method</code> ya da <code>http.method</code> varsa</td><td><code>http_request</code></td></tr>
         <tr><td>başka her şey</td><td><code>generic</code></td></tr>
@@ -639,42 +596,34 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   </div>
 
   <p>
-    <code>openinference.span.kind</code> ya da
-    <code>gen_ai.operation.name</code> altında mcpd'nin tanımadığı bir span
-    türü, geri çevrilmek yerine <code>generic</code> değerine düşer. Türlerin
-    tam listesi
-    <a href={urlFor('/docs/reference/data-model', locale)} class="link">veri modelinde</a>
-    bulunur.
+    Türlerin tam listesi <a href={url('/docs/reference/data-model')} class="link">veri
+    modelindedir</a>.
   </p>
 
   <h2>Loglar ve metrikler</h2>
   <p>
-    Log kayıtları, spesifikasyonun öngördüğü gibi önem derecesi numarasına göre
-    eşlenir: 1 ile 4 arası trace, 5 ile 8 arası debug, 9 ile 12 arası info, 13
-    ile 16 arası warn, 17 ile 20 arası error ve bunun üstündeki her şey fatal.
-    Önem derecesi numarası olmayan bir kayıt info sayılır. Mesaj
-    <code>body.stringValue</code> alanından, logger adı scope adından gelir;
-    <code>traceId</code> ve <code>spanId</code> geçerli oldukları sürece
-    saklanır, ki bir log satırını onu yayan span'in yanına koyan şey budur.
+    Log kayıtları, tanımın öngördüğü gibi önem numarasına göre eşlenir: 1-4 trace, 5-8
+    debug, 9-12 info, 13-16 warn, 17-20 error, üstü fatal. Önem numarası olmayan bir
+    kayıt info sayılır. İleti <code>body.stringValue</code> değerinden, logger adı scope
+    adından gelir; geçerliyse <code>traceId</code> ve <code>spanId</code> korunur,
+    böylece bir log satırı onu yazan span'in yanında görünür.
   </p>
   <p>
-    Metriklerde sum'lar counter, gauge'ler gauge olur. Bir veri noktasının
-    öznitelikleri, düz anahtarlar olarak onun etiketleri olur. Histogramlar
-    toplamları, sayıları, bucket sınırları, bucket sayıları ve temporality
-    değerleriyle kaydedilir. Exemplar'lar saklanır, ki bir grafikteki
-    sıçramadan onu doğuran çalıştırmayı açmanızı sağlayan şey budur.
+    Metriklerde toplamlar sayaç, gauge'lar gauge olur. Bir veri noktasının öznitelikleri
+    düz anahtarlar olarak etiketlerine dönüşür. Histogramlar toplamları, sayıları, kova
+    sınırları, kova sayıları ve temporality değeriyle kaydedilir. Exemplar'lar korunur;
+    bir grafikteki sıçramanın arkasındaki çalıştırmayı açabilirsiniz.
   </p>
   <p>
-    <code>GET /v1/api/metrics/histogram</code> bir histogramı dağılımlar olarak
-    geri okur: penceredeki her noktanın bucket'ları toplanır, her
-    <code>group_by</code> birleşimi için bir dağılım çıkar ve p50, p90, p95 ile
-    p99, sıranın düştüğü bucket içinde enterpolasyonla hesaplanır. Kümülatif bir
-    akış yalnızca pencere boyunca büyümesini sayar; sayıları düşen bir akış,
-    yani yeniden başlamış bir akış, son noktasından itibaren sayılır. mcpd'nin
-    kendi türettiği süreler gibi tek tek değer olarak kaydedilen noktalar kesin
-    yüzdelikler verir ve OpenTelemetry'nin varsayılan sınırlarına yerleştirilir.
-    <code>GET /v1/api/metrics/points</code>, saklanan noktaların kendisini en
-    yenisi başta olacak şekilde etiketleri ve bucket'larıyla listeler.
+    <code>GET /v1/api/metrics/histogram</code> bir histogramı dağılımlar olarak geri
+    okur: penceredeki her noktanın kovaları toplanır, her <code>group_by</code> bileşimi
+    için bir dağılım çıkar ve p50, p90, p95, p99 değerleri sıranın düştüğü kovanın
+    içinde ara değerle bulunur. Kümülatif bir akış yalnızca penceredeki artışını sayar;
+    sayıları düşen bir akış, yani bir yeniden başlatma, son noktasından sayılır.
+    mcpd'nin türettiği süreler gibi tek tek kaydedilen noktalar kesin yüzdelikler verir
+    ve OpenTelemetry'nin varsayılan sınırlarına yerleştirilir. <code>GET
+    /v1/api/metrics/points</code> saklanan noktaları en yeniden başlayarak etiketleri ve
+    kovalarıyla listeler.
   </p>
 
   <Command
@@ -683,104 +632,84 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
     command="curl 'localhost:4317/v1/api/metrics/histogram?name=gen_ai.client.operation.duration&group_by=model'"
   />
 
-  <h2>Id'ler ve W3C traceparent</h2>
+  <h2>Id'ler ve traceparent</h2>
   <p>
-    mcpd, OpenTelemetry'nin tanımlayıcı biçimlerini birebir kullanır: trace id
-    128 bittir ve 32 küçük harfli onaltılık karakterle, span id 64 bittir ve 16
-    karakterle yazılır. Çeviri katmanını ortadan kaldıran şey, tel biçiminin
-    aynı tutulmasıdır. Tümü sıfır olan id, "trace yok" anlamına ayrılmıştır ve
-    mcpd'nin kendi ürettiği id'ler de dahil olmak üzere geçtiği her yerde geri
-    çevrilir.
+    mcpd, OpenTelemetry'nin tanımlayıcı biçimlerini kullanır: trace id 128 bittir ve 32,
+    span id 64 bittir ve 16 küçük harfli onaltılık karakterdir. Tümü sıfır olan id
+    "trace yok" anlamına gelir ve reddedilir.
   </p>
   <p>
-    OTLP/JSON, id alanları için onaltılık öngörür, ama birkaç SDK base64 yayar.
-    mcpd ikisini de kabul eder ve onaltılık saklar. Id'leri eksik, yanlış
-    uzunlukta ya da tümü sıfır olan bir span atlanır ve yığının geri kalanı yine
-    de yazılır; çünkü bir tane kötü span yüzünden on bin iyi span'i geri çeviren
-    bir collector, insanların kapattığı bir collector'dır.
+    OTLP/JSON id alanları için onaltılık öngörür, ama bazı SDK'lar base64 üretir. mcpd
+    ikisini de kabul eder ve onaltılık saklar. Id'leri eksik, yanlış uzunlukta ya da
+    tümü sıfır olan bir span atlanır, isteğin gerisi yine yazılır.
   </p>
   <p>
-    Zaman damgaları, Unix epoch'undan bu yana geçen nanosaniyelerdir.
-    2<sup>53</sup> değerini aştıkları için OTLP/JSON onları dize olarak gönderir
-    ve mcpd de dize olarak ayrıştırır. Kayan noktalı sayı olarak okumak
-    duyarlılık kaybettirir; bu da aslında öyle olmadığı hâlde birbirinden
-    mikrosaniyelerle ayrılmış gibi görünen span'ler olarak ortaya çıkar.
-    <code>0</code> olan ya da hiç bulunmayan bir <code>endTimeUnixNano</code>,
-    span'in bitmediği anlamına gelir.
+    Zaman damgaları Unix epoch'tan bu yana nanosaniyedir. 2<sup>53</sup> değerini
+    aştıkları için OTLP/JSON bunları metin olarak gönderir, mcpd de metin olarak okur;
+    duyarlık kaybolmaz. <code>endTimeUnixNano</code> değerinin <code>0</code> olması ya
+    da bulunmaması span'in bitmediğini gösterir.
   </p>
   <p>
-    Bir <code>traceparent</code> başlığı
-    <code>version-traceid-parentid-flags</code> biçimindedir. mcpd bunu
-    spesifikasyonun koyduğu kurallarla ayrıştırır: <code>ff</code> sürümü geri
-    çevrilir, <code>00</code> sürümünde tam olarak dört alan bulunmalıdır,
-    sonraki sürümler daha fazlasını taşıyabilir, id'ler doğrulanmalıdır ve
-    bayrak baytının 0. biti örneklenmiş bayrağıdır. Bozuk bir başlık hiçbir
-    zaman bir isteği geri çevirme nedeni değildir. mcpd onun yerine yeni bir
-    trace başlatır.
+    <code>traceparent</code> başlığı <code>version-traceid-parentid-flags</code>
+    biçimindedir. mcpd onu tanıma göre okur: <code>ff</code> sürümü reddedilir,
+    <code>00</code> sürümünde tam dört alan olmalıdır, sonraki sürümlerde daha çok
+    olabilir, id'ler geçerli olmalıdır ve bayrak baytının 0. biti örnekleme bayrağıdır.
+    Bozuk bir başlıkta mcpd yeni bir trace başlatır, isteği reddetmez.
   </p>
   <p>
-    Bunun önemli olduğu yer: mcpd SDK'ları gelen bir <code>traceparent</code>
-    başlığını okur ve giden çağrılarda bir tane yayar, böylece bir trace servis
-    sınırından sağ çıkar. OTLP endpoint'leri id'lerini payload'dan alır, çünkü
-    exporter'ınız onları zaten span'lerin içine koymuştur. Bir trace, mcpd ile
-    ölçümlemediğiniz bir serviste başlıyorsa onun <code>traceparent</code>
-    başlığını iletin; iki yarı da tek bir trace id altında yerine ulaşsın.
+    mcpd SDK'ları gelen <code>traceparent</code> değerini okur, giden çağrılara bir tane
+    ekler; böylece bir trace servis sınırını aşar. OTLP uç noktaları id'leri,
+    exporter'ınızın zaten koyduğu payload'dan alır. Bir trace mcpd ile ölçümlemediğiniz
+    bir serviste başlıyorsa <code>traceparent</code> değerini ilerletin; iki yarı tek
+    bir trace id altında birleşir.
   </p>
 
-  <h2>Bir istek, eksiksiz</h2>
-  <p>
-    Yukarıdakilerin hiçbiri SDK istemez. Bu, bir terminale yapıştırabileceğiniz
-    eksiksiz ve geçerli bir dışa aktarımdır:
-  </p>
+  <h2>Eksiksiz bir istek</h2>
+  <p>Bu dışa aktarmayı bir terminale yapıştırabilirsiniz. SDK gerekmez:</p>
 
   <CodeSwitcher
     class="not-prose my-6"
     title="ham OTLP/JSON"
-    samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: rawPost }]}
+    samples={[{ lang: 'curl', label: 'Kabuk', shiki: 'bash', code: rawPost }]}
   />
 
-  <h2>OTLP'nin taşıyamadıkları</h2>
+  <h2>Puan ve geri bildirim gönderme</h2>
   <p>
-    OTLP'nin span, log ve metrik için bir biçimi vardır. Bir makine puanı, bir
-    insanın başparmak aşağısı ya da bir yön notu için hiçbir biçimi, modern
-    bir sağlayıcının fatura kestiği token ayrıntısı için de hiçbir sözcük
-    dağarcığı yoktur.
-    Bunları göndermenin iki yolu var:
+    OTLP span, log ve metrik taşır. Bir puan, bir insanın geri bildirimi ya da bir yön
+    notu için biçimi yoktur. Bunları şunlarla gönderin:
   </p>
   <ul>
     <li>
-      Veri modelinin tamamını tek bir istekte taşıyan, mcpd'nin yerel yığın uç
-      noktası <code>POST /v1/ingest</code>.
+      <code>POST /v1/ingest</code>: veri modelinin tamamını tek istekte taşıyan,
+      mcpd'nin yerel toplu uç noktası.
     </li>
     <li>
-      OTLP üzerinden zaten gönderdiğiniz bir trace'e iliştirilen
-      <code>POST /v1/api/scores</code> ve <code>POST /v1/api/feedback</code>.
+      <code>POST /v1/api/scores</code> ve <code>POST /v1/api/feedback</code>: OTLP ile
+      zaten gönderdiğiniz bir trace'e bağlanırlar.
     </li>
   </ul>
   <p>
-    İkisini karıştırmak olağandır ve beklenir. Span'leri zaten çalıştırdığınız
-    OpenTelemetry SDK'sıyla dışa aktarın, puanları da değerlendirme işinizden
-    gönderin. Trace id üzerinden birleşirler. Bakınız
-    <a href={urlFor('/docs/evaluation', locale)} class="link">Puanlar ve geri bildirim</a>
-    ve <a href={urlFor('/docs/reference/api', locale)} class="link">HTTP API</a>.
+    Span'leri zaten kullandığınız OpenTelemetry SDK'sıyla dışa aktarıp puanları
+    değerlendirme işinizden gönderebilirsiniz. Trace id üzerinden birleşirler. Bkz. <a
+    href={url('/docs/evaluation')} class="link">Puanlar ve geri bildirim</a> ve <a
+    href={url('/docs/reference/api')} class="link">HTTP API</a>.
   </p>
 
-  <h2>Portu açmadan önce</h2>
+  <h2>Anahtarları ayarlama</h2>
   <p>
-    <code>--ingest-key</code> ayarlanmamışsa 4317'ye erişebilen herkes oraya
-    yazabilir; <code>--read-key</code> ayarlanmamışsa saklanan her prompt'u
-    okuyabilir. mcpd, ikisinden biri açık bırakılmışken loopback dışı bir adrese
-    bağlandığında başlangıçta bir uyarı loglar. Bunları
-    <a href={urlFor('/docs/configuration', locale)} class="link">yapılandırmayla</a>
-    ayarlayın, sonra anahtarı <code>Authorization: Bearer</code> olarak
-    gönderin; yukarıdaki <code>OTEL_EXPORTER_OTLP_HEADERS</code> tam da bunu
-    yapar. Bu sayfadaki her kapı, gRPC metadata'sı da dahil, anahtarı aynı
-    biçimde okur.
+    <code>--ingest-key</code> ayarlı değilse 4317'ye erişebilen herkes yazabilir,
+    <code>--read-key</code> yoksa saklanan her istemi herkes okuyabilir. mcpd loopback
+    olmayan bir adrese bağlandığında bunlardan biri açıksa başlangıçta bir uyarı yazar.
+    İkisini de ayarlayın, sonra anahtarı yukarıda
+    <code>OTEL_EXPORTER_OTLP_HEADERS</code> değişkeninin yaptığı gibi
+    <code>Authorization: Bearer</code> olarak gönderin. gRPC metadata'sı da aynı
+    anahtarı alır. Bkz. <a href={url('/docs/configuration')}
+    class="link">Yapılandırma</a>.
   </p>
 
   <Command
     class="my-6"
-    label="anahtarlarla çalıştır"
+    label="anahtarlarla çalıştırmak"
     command="mcpd --ingest-key $INGEST_KEY --read-key $READ_KEY"
   />
 </Doc>

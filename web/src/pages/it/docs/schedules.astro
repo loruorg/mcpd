@@ -1,0 +1,173 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import ScheduleOutage from '@/components/ScheduleOutage.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* I link interni restano scritti come route inglesi e vengono localizzati qui.
+   Una route senza pagina italiana porta alla pagina inglese. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+
+const langs = exampleLanguages('workflow')
+---
+
+<Doc
+  title="Pianificazioni"
+  description="Avviare esecuzioni con un’espressione cron o una volta sola: fusi orari e cambi d’ora, esecuzioni sovrapposte, scatti mancati e la cronologia di ogni scatto."
+  lede="Avvia le esecuzioni di un workflow con un’espressione cron o a un’ora precisa. Il tempo lo tiene il daemon, quindi non deve girare nient’altro."
+  og="docs"
+>
+  <h2>Creare una pianificazione</h2>
+  <p>
+    Una pianificazione ha un nome scelto da te. Archiviarla di nuovo sotto quel nome la
+    sostituisce, quindi un deploy può archiviare ogni volta la stessa pianificazione.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="ogni giorno feriale alle nove" />
+
+  <p>
+    La <a href="/app?screen=workflows&view=schedules" class="link">vista Schedules</a>
+    dell’interfaccia fa lo stesso con un modulo, e mostra i prossimi cinque orari e che
+    cosa ha fatto ogni scatto. L’API è <code>PUT /v1/api/schedules/{'{id}'}</code>, e
+    richiede una chiave con l’ambito <code>execute</code>, perché una pianificazione
+    avvia esecuzioni.
+  </p>
+  <p>
+    La definizione e l’input vengono controllati quando si archivia la pianificazione.
+    L’input è un template che può leggere <code>{'${fire_time}'}</code>, l’ora a cui si
+    riferisce l’esecuzione, e <code>{'${schedule_id}'}</code>. Senza una
+    <code>version</code>, ogni scatto usa la versione archiviata più alta, quindi una
+    pianificazione segue i tuoi deploy. Uno scatto la cui definizione non c’è più, o il
+    cui input viene rifiutato dalla versione più nuova, si registra come
+    <code>failed</code> e il successivo si prova come al solito.
+  </p>
+
+  <h2>Orari</h2>
+  <p>
+    <code>cron</code> ha cinque campi: minuto, ora, giorno del mese, mese e giorno della
+    settimana. Un campo accetta un elenco, un intervallo, un passo come
+    <code>*/15</code>, e nomi come <code>mon-fri</code> e <code>jan</code>. Funzionano
+    anche <code>@hourly</code>, <code>@daily</code>, <code>@weekly</code>,
+    <code>@monthly</code> e <code>@yearly</code>. Quando sono limitati entrambi i campi
+    del giorno, vale un giorno che corrisponde a uno dei due. Un’espressione che nomina
+    un giorno che non arriva mai, come il 30 febbraio, viene rifiutata.
+  </p>
+  <p>
+    <code>run_at</code> prende il posto di <code>cron</code> e scatta una volta.
+    <code>end_at</code> è l’ultimo istante in cui può esserci uno scatto. Una
+    pianificazione senza altri scatti è <code>finished</code>, e resta con la sua
+    cronologia finché non la elimini.
+  </p>
+  <p>
+    <code>timezone</code> è un nome IANA come <code>Europe/Rome</code>, e il valore
+    predefinito è UTC. Il database dei fusi orari fa parte del binario, quindi
+    un’immagine minima non ha bisogno di file dei fusi. Quando cambia l’ora:
+  </p>
+  <ul>
+    <li>
+      Un orario che l’orologio salta scatta quando l’orologio arriva. Le due e mezza,
+      nella notte in cui si passa dalle due alle tre, scattano alle tre.
+    </li>
+    <li>
+      Un orario che l’orologio ripete scatta una volta, la prima. Se il campo dell’ora è
+      <code>*</code> scatta entrambe le volte, quindi una pianificazione oraria gira
+      ogni ora di un giorno di 25 ore.
+    </li>
+  </ul>
+
+  <h2>Esecuzioni sovrapposte</h2>
+  <p>
+    <code>overlap</code> dice che cosa fa uno scatto quando un’esecuzione della stessa
+    pianificazione non è finita.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Punteggio</th><th>Che cosa fa lo scatto</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>skip</code></td><td>Non avvia nulla e si registra come <code>skipped</code>. È il valore predefinito.</td></tr>
+      <tr><td><code>cancel_previous</code></td><td>Annulla le esecuzioni in corso, poi avvia.</td></tr>
+      <tr><td><code>allow</code></td><td>Avvia accanto a loro.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Scatti mancati</h2>
+  <p>
+    Uno scatto gestito più di 60 secondi dopo il suo orario è mancato.
+    <code>missed</code> dice che cosa succede dopo un’interruzione.
+    <code>run_once</code>, il valore predefinito, avvia una sola esecuzione per l’ultimo
+    scatto mancato. <code>skip</code> non avvia nulla. In entrambi i casi la cronologia
+    ha una riga che nomina il primo e l’ultimo orario che non hanno avviato
+    un’esecuzione.
+  </p>
+
+  <ScheduleOutage class="not-prose my-8" />
+
+  <p>
+    Ogni scatto si prende nella transazione del database che avvia la sua esecuzione,
+    con la chiave di idempotenza <code>schedule_id:fire_time</code>. Più repliche che
+    condividono un archivio delle esecuzioni Postgres avviano quindi una sola esecuzione
+    per scatto, e un daemon che si riavvia non ne perde nessuno.
+  </p>
+  <p>
+    Archiviare di nuovo una pianificazione con gli stessi orari mantiene lo scatto che
+    stava aspettando. Quindi un deploy dopo un’interruzione non salta uno scatto
+    mancato, e una pianificazione singola già scattata non scatta di nuovo.
+  </p>
+
+  <h2>Mettere in pausa, avviare ed eliminare</h2>
+
+  <Command
+    class="not-prose my-6"
+    label="mettere in pausa una pianificazione"
+    command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
+  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  />
+
+  <p>
+    Una pianificazione in pausa non scatta, e archiviarla di nuovo la lascia in pausa.
+    <code>/resume</code> la fa ripartire dal primo orario successivo a quel momento: gli
+    orari che passano durante una pausa non sono scatti mancati. <code>/run</code> avvia
+    subito un’esecuzione, qualunque cosa dica <code>overlap</code> e anche se la
+    pianificazione è in pausa, e lo scatto successivo non si sposta. <code>DELETE</code>
+    elimina la pianificazione e la sua cronologia, e le esecuzioni che ha avviato
+    restano.
+  </p>
+
+  <h2>Cronologia</h2>
+  <p>
+    <code>GET /v1/api/schedules/{'{id}'}/fires</code> è la cronologia, dal più recente:
+    l’ora di ogni scatto, se è <code>started</code>, <code>skipped</code>,
+    <code>missed</code> o <code>failed</code>, l’esecuzione che ha avviato, e perché non
+    ne ha avviata nessuna. Si conserva per 90 giorni, o per la finestra di conservazione
+    del progetto se è più breve. Un’esecuzione avviata da una pianificazione porta il
+    suo <code>schedule_id</code>.
+  </p>
+  <p>
+    Una pianificazione la cui <code>correlation</code> nomina uno <code>user_id</code> è
+    un dato su quella persona. <a href={url('/docs/privacy')} class="link">Cancellare la
+    persona</a> la elimina, e la risposta la conta in <code>schedules_erased</code>.
+    Ogni chiamata sulle pianificazioni finisce nel registro di audit.
+  </p>
+
+  <h2>Prossimi passi</h2>
+  <ul>
+    <li>
+      Che cosa può dire una definizione: <a href={url('/docs/workflows')}
+      class="link">Workflow</a>.
+    </li>
+    <li>
+      Seguire le esecuzioni avviate da una pianificazione: <a href={url('/docs/runs')}
+      class="link">Esecuzioni</a>.
+    </li>
+    <li>
+      Ogni endpoint delle pianificazioni, generato dalla specifica: <a
+      href={`${url('/docs/reference/api')}#schedules`} class="link">API HTTP,
+      Schedules</a>.
+    </li>
+  </ul>
+</Doc>

@@ -1,0 +1,103 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import ScheduleOutage from '@/components/ScheduleOutage.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const langs = exampleLanguages('workflow')
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="スケジュール"
+  description="cron 式または 1 回だけの指定で実行を開始する方法。タイムゾーンと時刻の切り替え、実行の重なり、逃した起動、起動ごとの履歴を説明します。"
+  lede="ワークフローの実行を、cron 式か指定した時刻に開始します。時刻の管理はデーモンが行うので、ほかに何かを動かしておく必要はありません。"
+  og="docs"
+>
+  <h2>スケジュールを作る</h2>
+  <p>スケジュールの名前は自由に付けます。同じ名前でもう一度保存すると置き換わるので、デプロイのたびに同じスケジュールを保存してかまいません。</p>
+
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="平日の 9 時に毎日" />
+
+  <p>
+    インターフェースの <a href="/app?screen=workflows&view=schedules" class="link">Schedules 画面</a>でも、フォームで同じことができます。次の 5 回の起動時刻と、各起動の結果も表示します。API は <code>PUT /v1/api/schedules/{'{id}'}</code> です。スケジュールは実行を開始するので、<code>execute</code> スコープのキーが必要です。
+  </p>
+  <p>
+    定義と入力はスケジュールの保存時に検査します。入力はテンプレートで、<code>{'${fire_time}'}</code>（その実行の対象時刻）と <code>{'${schedule_id}'}</code> を参照できます。<code>version</code> を指定しなければ、起動のたびに保存済みの最も新しいバージョンを使うので、スケジュールはデプロイに追従します。定義がなくなっていたり、新しいバージョンが入力を拒否したりすると、その起動は <code>failed</code> として記録し、次の起動は通常どおり試みます。
+  </p>
+
+  <h2>起動時刻</h2>
+  <p>
+    <code>cron</code> のフィールドは、分、時、日、月、曜日の 5 つです。フィールドには、リスト、範囲、<code>*/15</code> のような間隔、<code>mon-fri</code> や <code>jan</code> のような名前を書けます。<code>@hourly</code>、<code>@daily</code>、<code>@weekly</code>、<code>@monthly</code>、<code>@yearly</code> も使えます。日と曜日の両方を制限すると、どちらかに一致する日が対象になります。2 月 30 日のように存在しない日を指す式は拒否します。
+  </p>
+  <p>
+    <code>cron</code> の代わりに <code>run_at</code> を使うと、1 回だけ起動します。<code>end_at</code> は起動できる最後の時刻です。起動の予定がなくなったスケジュールは <code>finished</code> になり、削除するまで履歴とともに残ります。
+  </p>
+  <p>
+    <code>timezone</code> は <code>Europe/Rome</code> のような IANA の名前で、既定は UTC です。タイムゾーンのデータベースはバイナリに含まれるので、最小構成のイメージでもタイムゾーンのファイルは要りません。時計が切り替わるときの動作は次のとおりです。
+  </p>
+  <ul>
+    <li>時計が飛ばした時刻は、切り替わった先の時刻に起動します。2 時から 3 時に進む夜の 2 時半の起動は、3 時に行います。</li>
+    <li>
+      時計が繰り返した時刻は、最初の 1 回だけ起動します。時のフィールドが <code>*</code> なら両方で起動するので、毎時のスケジュールは 25 時間ある日でも毎時間動きます。
+    </li>
+  </ul>
+
+  <h2>実行の重なり</h2>
+  <p><code>overlap</code> は、同じスケジュールの実行がまだ終わっていないときの動作を決めます。</p>
+  <table>
+    <thead>
+      <tr><th>値</th><th>起動時の動作</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>skip</code></td><td>何も開始せず、<code>skipped</code> として記録します。既定値です。</td></tr>
+      <tr><td><code>cancel_previous</code></td><td>動いている実行をキャンセルしてから開始します。</td></tr>
+      <tr><td><code>allow</code></td><td>並行して開始します。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>逃した起動</h2>
+  <p>
+    予定時刻から 60 秒より遅れて処理された起動は、逃したものとして扱います。停止していた後の動作は <code>missed</code> で決めます。既定の <code>run_once</code> は、逃した起動のうち最も新しいものについて実行を 1 回開始します。<code>skip</code> は何も開始しません。どちらの場合も、実行を開始しなかった最初と最後の起動時刻を示す行が履歴に残ります。
+  </p>
+
+  <ScheduleOutage class="not-prose my-8" />
+
+  <p>
+    各起動は、実行を開始するデータベースのトランザクションの中で、冪等キー <code>schedule_id:fire_time</code> を使って確保します。そのため、Postgres の実行ストアを共有するレプリカは 1 回の起動につき 1 つの実行を開始し、デーモンを再起動しても起動は失われません。
+  </p>
+  <p>同じ時刻設定でスケジュールを保存し直しても、待っていた起動はそのままです。停止後にデプロイしても逃した起動を飛ばすことはなく、起動済みの 1 回限りのスケジュールが再び起動することもありません。</p>
+
+  <h2>一時停止、開始、削除</h2>
+
+  <Command
+    class="not-prose my-6"
+    label="スケジュールを一時停止する"
+    command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
+  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  />
+
+  <p>
+    一時停止中のスケジュールは起動せず、保存し直しても一時停止のままです。<code>/resume</code> は、その時点より後の次の起動時刻から再開します。一時停止中に過ぎた時刻は、逃した起動にはなりません。<code>/run</code> は、<code>overlap</code> の値に関係なく、一時停止中でも、すぐに 1 つの実行を開始します。次の起動時刻は変わりません。<code>DELETE</code> はスケジュールと履歴を削除しますが、開始した実行は残ります。
+  </p>
+
+  <h2>スケジュールの履歴</h2>
+  <p>
+    <code>GET /v1/api/schedules/{'{id}'}/fires</code> は履歴を新しい順に返します。各起動の対象時刻、<code>started</code>、<code>skipped</code>、<code>missed</code>、<code>failed</code> のどれだったか、開始した実行、開始しなかった場合の理由です。履歴は 90 日間保持し、プロジェクトの保持期間のほうが短ければその期間だけ保持します。スケジュールが開始した実行は <code>schedule_id</code> を持ちます。
+  </p>
+  <p>
+    <code>correlation</code> に <code>user_id</code> を指定したスケジュールは、その人に関するデータです。<a href={urlFor('/docs/privacy', code)} class="link">その人のデータを消去</a>すると削除され、応答の <code>schedules_erased</code> に数えられます。スケジュールの呼び出しはすべて監査ログに記録します。
+  </p>
+
+  <h2>次に</h2>
+  <ul>
+    <li>定義に書けること：<a href={urlFor('/docs/workflows', code)} class="link">ワークフロー</a>。</li>
+    <li>スケジュールが開始した実行を追う：<a href={urlFor('/docs/runs', code)} class="link">実行</a>。</li>
+    <li>
+      仕様から生成した、スケジュールのすべてのエンドポイント：<a href="/docs/reference/api#schedules" class="link">HTTP API、Schedules</a>。
+    </li>
+  </ul>
+</Doc>

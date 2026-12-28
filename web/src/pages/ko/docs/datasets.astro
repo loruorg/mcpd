@@ -1,0 +1,98 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import Waterfall from '@/components/Waterfall.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="데이터셋"
+  description="에이전트가 통과해야 할 케이스를 모읍니다. 프로덕션 실행 캡처, CSV나 JSONL 가져오기, JSON Schema 검사, 기록이 남는 편집, 버전 고정을 설명합니다."
+  lede="에이전트가 통과해야 할 케이스를 프로덕션 실행, 파일, 직접 입력으로 모으고 버전으로 고정합니다."
+  og="docs"
+>
+  <h2>케이스</h2>
+  <p>
+    케이스에는 에이전트에 주는 <code>input</code>과 선택 사항인 <code>expected</code> 답이 있습니다. 둘 다 텍스트나 임의의 JSON입니다. <code>metadata</code>는 자유롭게 쓸 수 있습니다. 실행에서 캡처한 케이스는 <code>source_trace_id</code>도 보관하므로 원래 실행을 열 수 있습니다.
+  </p>
+  <p>
+    Datasets 화면이나 <code>POST /v1/api/datasets</code>로 데이터셋을 만들고, 케이스를 하나씩, 파일에서, 또는 저장된 실행에서 추가하십시오.
+  </p>
+  <p>
+    케이스에는 대화를 위한 <code>turns</code>, 실제 도구가 실행되지 않게 하는 <code>tool_mocks</code>, 자체 <code>scorers</code>도 담을 수 있습니다. 각각의 역할은 <a href="/docs/experiments" class="link">실험</a>에 있습니다.
+  </p>
+
+  <Waterfall class="not-prose my-8" />
+
+  <h2>파일 가져오기</h2>
+  <p>
+    헤더 행이 있는 CSV나 한 줄에 객체 하나인 JSONL 파일은 행마다 케이스 하나가 됩니다. <code>input</code>, <code>expected</code>, <code>item_id</code>라는 열은 이름대로 쓰이고, 나머지 열은 모두 메타데이터로 보관됩니다. 열 이름이 다르면 매핑을 보내십시오. 입력 열이 여러 개면 객체 하나로 합칩니다.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="파일이 어떻게 읽히는지 확인한 뒤 가져오기"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+  -H 'content-type: application/json' \\
+  -d '{"format": "csv", "dry_run": true,
+       "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",
+       "mapping": {"input": ["question"], "expected": ["answer"], "item_id": "id"}}'`}
+  />
+
+  <p>
+    <code>dry_run</code>은 아무것도 저장하지 않습니다. 응답에는 파일의 열, 처음 케이스 다섯 개, 저장할 수 없는 행과 그 줄 번호가 담깁니다. 잘못된 행이 하나라도 있으면 아무것도 저장하지 않으므로 파일이 반만 들어가는 일은 없습니다. Datasets 화면도 가져오기 전에 같은 미리 보기를 보여 줍니다.
+  </p>
+  <ul>
+    <li>CSV 값이 JSON 객체나 배열이면 JSON으로 읽습니다. 나머지 값은 텍스트로 남으므로 <code>007</code>이 7로 바뀌지 않습니다.</li>
+    <li>저장된 케이스와 ID가 같은 행은 그 케이스를 대체합니다. 같은 파일을 다시 가져와도 중복되지 않습니다.</li>
+    <li>
+      케이스의 필드를 담은 JSONL 줄, 예를 들어 <code>GET /v1/api/datasets/{'{id}'}/items</code>의 출력은 그대로 다시 가져올 수 있습니다.
+    </li>
+    <li>한 번에 최대 5,000행을 가져옵니다.</li>
+  </ul>
+
+  <h2>스키마로 케이스 검사하기</h2>
+  <p>
+    데이터셋에 <code>input_schema</code>, <code>expected_schema</code> 또는 둘 다를 JSON Schema로 지정하십시오. 스키마에 맞지 않는 케이스는 어떤 경로로 들어오든 쓸 때 거부되며, 문제가 된 필드를 알려 줍니다. 기대하는 답이 없는 케이스에는 두 번째 스키마를 적용하지 않습니다. 스키마를 바꾸면 저장된 케이스를 먼저 검사하고, 하나라도 통과하지 못하면 변경을 거부합니다.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="모든 입력에 question 필수로 하기"
+    command={`curl -X PATCH localhost:4317/v1/api/datasets/regressions \\
+  -H 'content-type: application/json' \\
+  -d '{"input_schema": {"type": "object", "required": ["question"]}}'`}
+  />
+
+  <h2>케이스 편집하기</h2>
+  <p>
+    <code>PATCH /v1/api/datasets/{'{id}'}/items/{'{item_id}'}</code>는 보낸 필드만 바꾸고 나머지는 유지합니다. 필드를 지우려면 <code>null</code>을 보내십시오. 모든 변경은 누가 했는지와 함께 <code>/items/{'{item_id}'}/history</code>에 남습니다.
+  </p>
+  <p>
+    같은 경로에 <code>DELETE</code>를 보내면 케이스가 삭제되고 기록은 남습니다. 어디에도 남으면 안 되는 내용이라면 <code>?purge=true</code>를 붙이십시오. 기록까지 삭제하고 고정된 모든 버전에서 그 케이스를 비웁니다.
+  </p>
+
+  <h2>버전</h2>
+  <p>
+    버전은 한 시점의 케이스 사본입니다. 번호가 붙고, 데이터셋이 바뀌어도 바뀌지 않습니다. <code>POST /v1/api/datasets/{'{id}'}/versions</code>로 고정하십시오. 같은 케이스를 다시 고정하면 최신 버전을 확인할 뿐 사본을 만들지 않습니다.
+  </p>
+  <p>
+    실험은 대상으로 삼은 버전을 항상 기록합니다. 실행할 버전은 <code>dataset_version</code>에 지정하고, 생략하면 실험이 시작될 때 케이스를 고정합니다. 결과는 그 버전에서 읽으므로 다음 주에 케이스를 편집해도 예전 답변을 무엇과 비교했는지는 달라지지 않습니다. 버전 하나에는 케이스가 최대 5,000개 들어갑니다. 그보다 큰 데이터셋에서 한 실험은 버전을 기록하지 않습니다.
+  </p>
+  <p>
+    <code>GET /v1/api/datasets/{'{id}'}/versions/diff?from=1&amp;to=2</code>는 두 버전 사이에 추가, 삭제, 변경된 케이스를 나열합니다. <code>to</code>를 생략하면 현재 케이스와 비교합니다. 한 버전의 케이스는 <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code>로 읽으십시오.
+  </p>
+
+  <h2>데이터셋 삭제하기</h2>
+  <p>
+    <code>DELETE /v1/api/datasets/{'{id}'}</code>는 데이터셋과 그 케이스, 케이스의 기록, 모든 버전을 삭제합니다. 그 데이터셋으로 한 실험의 실행과 점수는 남지만, 이후로는 기대하는 답이 표시되지 않습니다. 어떤 사람의 데이터를 삭제하면 그 사람의 실행에서 캡처한 케이스가 데이터셋, 기록, 버전에서 모두 비워집니다. <a href={urlFor('/docs/privacy', code)} class="link">마스킹과 보존</a>을 참고하십시오.
+  </p>
+
+  <h2>다음</h2>
+  <ul>
+    <li>모든 케이스를 실행하고 결과 평가하기: <a href="/docs/experiments" class="link">실험</a>.</li>
+    <li>모든 엔드포인트와 필드: <a href="/docs/reference/api" class="link">HTTP API</a>.</li>
+  </ul>
+</Doc>

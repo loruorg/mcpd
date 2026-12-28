@@ -1,0 +1,140 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import QueryDemo from '@/components/QueryDemo.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { snippetSet } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const filter = snippetSet('filter', undefined, 'search')
+const analytics = snippetSet('analytics', undefined, 'search')
+
+const answer = [
+  {
+    lang: 'curl' as const,
+    label: '200 OK',
+    shiki: 'json',
+    code: `{
+  "from": "2026-12-14T09:00:00Z",
+  "to": "2026-12-21T09:00:00Z",
+  "groups": [
+    { "group": { "release": "2.4.0" },
+      "values": { "count": 19, "p95": 8420.0 },
+      "previous": { "count": 4, "p95": 3110.0 } },
+    { "group": { "release": null },
+      "values": { "count": 2, "p95": 900.5 },
+      "previous": { "count": 0, "p95": null } }
+  ],
+  "truncated": false
+}`,
+  },
+]
+
+const locale = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="查询与仪表板"
+  description="用 and、or 和 not 组成一个过滤器来查找智能体的运行和步骤。按任意字段和时间计数，一次读取多个项目，并把答案放在仪表板上。"
+>
+  <p>
+    <a href={urlFor('/docs/searching', locale)} class="link">查找运行</a>中的列表所用的参数必须全部匹配。关于智能体的问题往往需要更多条件：付费客户的运行中，哪些失败了或被拦截了，并且调用过某个工具。本页介绍能表达这种问题的过滤器，以及还有哪些地方使用同一个过滤器。
+  </p>
+
+  <QueryDemo class="not-prose my-8" />
+
+  <h2>过滤器</h2>
+  <p>
+    一个条件由字段、运算符和值组成。条件用 <code>and</code>、<code>or</code> 和 <code>not</code> 组合。对运行还有一个 <code>some_span</code>，它要求运行中至少有一个步骤匹配其中的过滤器。每个 SDK 都有生成这个文档的函数，所以你不用手写括号。
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={filter} title="查找运行" />
+
+  <p>
+    <code>POST /v1/api/spans/query</code> 对步骤做同样的事，其中的 <code>in_trace</code> 询问步骤所属的运行。运行、步骤和线程列表也可以在 <code>filter</code> 参数中接受这个文档，与其他参数一起使用。在 Runs 界面，“advanced”会打开它的编辑器，并能把它复制成 JSON 供你的代码使用。
+  </p>
+
+  <h3>字段</h3>
+  <table>
+    <thead><tr><th>用于</th><th>字段</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>运行和步骤</td>
+        <td><code>trace_id</code>、<code>name</code>、<code>kind</code>、<code>status</code>、<code>outcome</code>、<code>start_time</code>、<code>duration_ms</code>、<code>cost</code>、<code>input_tokens</code>、<code>output_tokens</code>、<code>total_tokens</code>、<code>tag</code>、<code>metadata.&lt;key&gt;</code>、<code>text</code>、<code>project</code>、<code>environment</code>、<code>service_name</code>、<code>service_version</code>、<code>session_id</code>、<code>thread_id</code>、<code>user_id</code>、<code>resource_id</code>、<code>run_id</code>、<code>request_id</code>、<code>experiment_id</code>、<code>release</code></td>
+      </tr>
+      <tr>
+        <td>运行</td>
+        <td><code>span_count</code>、<code>error_count</code>、<code>blocked_count</code>、<code>model_count</code>、<code>tool_count</code>、<code>min_score</code>、<code>is_complete</code></td>
+      </tr>
+      <tr>
+        <td>步骤</td>
+        <td><code>span_id</code>、<code>parent_span_id</code>、<code>finish_reason</code>、<code>time_to_first_token_ms</code>、<code>entity_kind</code>、<code>entity_id</code>、<code>entity_name</code>、<code>tool_version</code>、<code>mcp_server</code>、<code>model</code>、<code>provider</code>、<code>is_root</code>、<code>is_event</code>、<code>attributes.&lt;key&gt;</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    <code>metadata.</code> 或 <code>attributes.</code> 后面的键是一个顶层键，其中的点也算在内：<code>attributes.gen_ai.request.model</code> 读取的就是这个名称的属性。使用信号没有的字段会被拒绝，并列出它有哪些字段。
+  </p>
+
+  <h3>运算符</h3>
+  <table>
+    <thead><tr><th>运算符</th><th>适用于</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>eq</code>、<code>ne</code></td>
+        <td>除时间以外的一切。用于标签时，看列表是否包含它。用于 <code>text</code> 时，看是否每个词都能找到。</td>
+      </tr>
+      <tr><td><code>in</code>、<code>not_in</code></td><td>最多 100 个值的列表。</td></tr>
+      <tr>
+        <td><code>gt</code>、<code>gte</code>、<code>lt</code>、<code>lte</code></td>
+        <td>数字、时间，以及值为数字的元数据。时间可以是相对的，例如 <code>-24h</code>。</td>
+      </tr>
+      <tr><td><code>contains</code>、<code>starts_with</code></td><td>文本，区分大小写。</td></tr>
+      <tr><td><code>exists</code></td><td>是否有值，写 <code>true</code> 或 <code>false</code>。</td></tr>
+    </tbody>
+  </table>
+  <p>
+    对不存在的值，条件为假。所以 <code>ne</code>、<code>not_in</code> 和 <code>not</code> 也会匹配完全没有该值的运行：<code>metadata.tier ne gold</code> 也会找到没有 tier 的运行。加上 <code>exists</code> 可以排除它们。
+  </p>
+  <p><code>user_id</code> 以摘要形式存储，你发送的值会先用同样的方式哈希再比较，所以请发送原始 id。对它只有相等比较有意义。</p>
+  <p>
+    过滤器最多嵌套 8 层，总开销最多 200：普通字段为 1，元数据键、标签或 <code>contains</code> 为 4，文本搜索为 20，关于步骤的条件为 10 加上内部开销的两倍。被拒绝时会说明你的开销是多少。运行到 20 秒的查询会被停止并返回 400。
+  </p>
+
+  <h2>计数与平均</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> 返回数字，不返回行。<code>source</code> 可以是 <code>traces</code>、<code>spans</code>、<code>scores</code>、<code>feedback</code> 或 <code>metrics</code>。
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={analytics} title="统计同样的运行" />
+  <CodeSwitcher class="not-prose my-6" samples={answer} title="响应" />
+
+  <p>
+    一个度量由函数组成，多数还需要一个字段：<code>count</code>、<code>count_distinct</code>、<code>sum</code>、<code>mean</code>、<code>min</code>、<code>max</code>、<code>p50</code>、<code>p90</code>、<code>p95</code>、<code>p99</code>，以及 <code>share</code>，即匹配该度量自身 <code>filter</code> 的行所占的比例。一次查询最多十个度量，由第一个决定各组的排序。百分位数是精确值并经过插值，三种存储后端给出相同的数字。
+  </p>
+  <ul>
+    <li><code>group_by</code> 最多接受四个字段。带两个标签的运行在两个组中都会计数，没有值的行归入 <code>null</code> 组。</li>
+    <li>
+      <code>bucket</code> 加上时间序列：<code>5m</code>、<code>1h</code>、<code>1d</code>，或 <code>auto</code>，约六十个点。没有内容的时间段会省略。
+    </li>
+    <li><code>compare_previous</code> 加上紧邻此前、长度相同的窗口的同一组数字。</li>
+    <li><code>limit</code> 是返回多少个组，默认 20；<code>truncated</code> 说明是否还有更多。</li>
+  </ul>
+  <p>
+    要知道本周有多少不同的用户，请查询 <code>user_id</code> 的 <code>count_distinct</code>。要知道被护栏拦下的运行占多少，请查询 <code>share</code>，过滤器为 <code>outcome eq blocked</code>。
+  </p>
+
+  <h2>一次查询多个项目</h2>
+  <p>
+    列表、搜索或分析调用中的 <code>project</code> 可以是用逗号分隔的多个项目，也可以用 <code>*</code> 表示该密钥能访问的所有项目，最多 100 个。密钥会按每个项目分别检查；需要审计的读取会写入所涉及的每个项目的审计日志。每一行都说明来自哪个项目，<code>project</code> 也是可以过滤和分组的字段。在界面中，请在 Runs、Threads、Logs 或 Spend 界面选择“all projects”。
+  </p>
+
+  <h2>仪表板</h2>
+  <p>仪表板是一页小部件，每个小部件是一个带标题和展示形式的分析查询：单个数字、随时间变化的折线、带条形的分组，或表格。在 Dashboards 界面，可以从常用数字或空白开始创建。编写小部件时，表单旁边会显示它将呈现的图。</p>
+  <p>仪表板属于项目。能读取该项目的人都可以打开它，“Copy the link”给出的地址会打开同一个仪表板和时间窗口。它只存储问题，不存储答案：每个读者用自己的密钥查询，所以仪表板不会让人看到他们本来无权读取的内容。修改仪表板需要 write 作用域。两个人同时编辑时不会互相覆盖：后保存的人会得知它已被修改。</p>
+  <p>
+    小部件上的“Create a monitor”会打开<a href={urlFor('/docs/alerting', locale)} class="link">监控</a>表单，并填好该小部件的数字和过滤器。你只需填写不应越过的界限。
+  </p>
+  <p>
+    在 HTTP 接口中，仪表板是 <a href="/docs/reference/api#dashboards" class="link"><code>/v1/api/dashboards</code></a> 下的一个 JSON 文档，所以你可以把它放在代码仓库中，并提交到每个项目。每个小部件都会按它将运行的查询进行检查；永远无法绘制的会被拒绝，并指出它在文档中的位置。一个项目最多存储 100 个仪表板，每个最多 24 个小部件。
+  </p>
+</Doc>

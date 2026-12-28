@@ -57,7 +57,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     title="is it there"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
-      { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",…}', tone: 'ok' },
+      { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
       { out: '# readyz touches the store, so a 503 here means the daemon is up' },
@@ -468,7 +468,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
   </ul>
   <p><a href="/docs/security" class="link">Security</a> covers the scopes.</p>
 
-  <h2 id="bringing-the-history-you-have">Importing from Langfuse or LangSmith</h2>
+  <h2 id="import">Importing from Langfuse or LangSmith</h2>
   <p>
     <code>mcpd import</code> copies the traces, scores and feedback you have in
     Langfuse or LangSmith into a running daemon. It reads their public API and

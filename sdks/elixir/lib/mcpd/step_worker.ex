@@ -37,7 +37,7 @@ defmodule Mcpd.StepWorker do
   use GenServer
   require Logger
 
-  alias Mcpd.{Runs, StepContext, StepException, StepLease, Workflow}
+  alias Mcpd.{Runs, StepContext, StepException, StepLease, StepOutput, Workflow}
 
   defmodule State do
     @moduledoc false
@@ -432,6 +432,7 @@ defmodule Mcpd.StepWorker do
         kind, reason -> {:failed, %StepException{message: Exception.format_exit({kind, reason}), class: :fatal}}
       end
 
+    unless StepContext.cancelled?(ctx), do: StepOutput.finish(ctx.output)
     Process.exit(beater, :kill)
 
     # A deadline that fired is posting the failure; this lease is not

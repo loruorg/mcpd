@@ -1,0 +1,116 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="账户与组织"
+  description="账户、组织、角色、任意 OpenID Connect 提供商的单点登录、SCIM 预配、两步登录和按组织的配额，适用于托管版 mcpd 和你自己的集群。"
+  lede="让每个人有自己的登录账户，把他们加入组织，并设置每个角色能访问什么。"
+  og="docs"
+>
+  <h2>启用账户</h2>
+  <p>
+    <code>--signup</code> 让任何人都能创建账户，与 mcpd.sh 上的托管版相同。<code>--accounts</code> 启用同样的账户、组织、角色、单点登录和 SCIM，但不开放公开注册，人们通过邀请、单点登录或 SCIM 加入。两种方式下，已配置的密钥都继续有效，没有凭据的请求会被拒绝。
+  </p>
+
+  <p>
+    自己托管 mcpd 时，这些功能全部免费。在托管版上，项目角色包含在 Pro 方案中，单点登录、SCIM 和审计日志包含在 Scale 方案中。见<a href="/pricing" class="link">价格</a>。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="你自己的集群，单点登录来自配置文件"
+    command={`mcpd serve --accounts --config-file mcpd.json \\
+  --public-url https://mcpd.example.com \\
+  --smtp-host smtp.example.com --smtp-from no-reply@example.com`}
+  />
+
+  <h2>组织与角色</h2>
+  <p>每个账户项目都属于一个组织。通过注册创建的账户会得到自己的组织，其中有一个项目。一个组织最多可以拥有 100 个项目，成员通过邀请加入。每个成员有一个角色，角色对应组织所有项目上的六种密钥作用域：</p>
+  <table>
+    <thead>
+      <tr><th>角色</th><th>作用域</th><th>管理组织</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>viewer</code></td><td><code>read</code></td><td>否</td></tr>
+      <tr>
+        <td><code>member</code></td>
+        <td><code>ingest</code>、<code>read</code>、<code>write</code>、<code>execute</code>、<code>worker</code></td>
+        <td>否</td>
+      </tr>
+      <tr><td><code>admin</code></td><td>全部六种</td><td>所有者以下的成员、项目、密钥、SSO、SCIM</td></tr>
+      <tr><td><code>owner</code></td><td>全部六种</td><td>全部，包括所有者、配额和删除组织</td></tr>
+    </tbody>
+  </table>
+  <p>
+    项目角色会在单个项目上取代 viewer 或 member 的角色：<code>none</code>、<code>viewer</code>、<code>member</code> 或 <code>admin</code>。admin 和 owner 在每个项目上的权限不变。
+  </p>
+  <p>会话具有账户角色在其各组织的每个项目上所允许的作用域。API 密钥对应一个项目的一种作用域，并且只有在创建它的账户仍有该作用域时才有效，所以降低成员的角色或移除成员会立即让其密钥失效。账户持有的任何凭据都无法访问它不所属组织的项目。不属于你的组织 id 会返回 404，所以响应不会透露有哪些组织存在。</p>
+
+  <TerminalCast
+    class="not-prose my-8"
+    title="邀请一个 viewer"
+    lines={[
+      { cmd: 'curl -s -X POST $MCPD/v1/api/orgs/org_7c1e08b53a9f/invites -H "Authorization: Bearer $SESSION" -d \'{"email":"kim@example.com","role":"viewer"}\'' },
+      { out: '{"id":"inv_3f9c2e1b","email":"kim@example.com","role":"viewer",...}', tone: 'ok' },
+      { cmd: 'curl -s -X POST $MCPD/v1/api/account/keys -H "Authorization: Bearer $KIM" -d \'{"scope":"ingest","project":"prj_a3f9c2e1b7d4"}\'' },
+      { out: '{"error":"forbidden","message":"your role on the project \\"prj_a3f9c2e1b7d4\\" does not allow the ingest scope"}', tone: 'warn' },
+    ]}
+  />
+
+  <h2>注册、登录与邮件</h2>
+  <p>不管地址是否已被使用，注册的响应都相同，并会发送一封带链接的邮件：对新账户，链接用于确认地址并登录；对已使用的地址，邮件会说明这一点，并提供重置密码的链接。密码重置也是如此。账户必须先确认地址才能登录。账户可以更改密码，这会结束其他会话；也可以更改地址，打开发送到新地址的链接后生效。它可以列出自己的会话并结束任意一个，也可以删除自己：只有它一个成员的组织会一起删除，这些组织的项目中存储的信号和运行也会被擦除。</p>
+  <p>两步登录使用身份验证器应用。设置时返回一个密钥和二维码，确认一个验证码后即启用，并返回十个一次性恢复码。此后登录、重置密码和删除账户都需要验证码。用过一次的验证码再次发送会被拒绝。</p>
+  <p>
+    邮件通过 <code>--smtp-host</code> 指定的 SMTP 服务器发送。没有设置时，链接会以 info 级别写入守护进程的日志，这适合笔记本电脑或封闭的集群。如果在公网地址上使用 <code>--signup</code> 而没有 SMTP 服务器，需要发邮件的端点会返回 503，守护进程也会在启动时发出警告，因为日志中的链接可能被运维人员使用。
+  </p>
+  <p>
+    如果 SMTP 端口被封，可以改用 HTTPS 发送邮件：<code>--mail-http-url</code> 指定端点，<code>--mail-http-token</code> 指定它的 bearer token。每封邮件是一个包含 <code>to</code>、<code>subject</code> 和 <code>text</code> 的 JSON <code>POST</code>，发件人由端点决定。用 Cloudflare Email Worker 只需几行：
+  </p>
+  <pre><code>{`export default {
+  async fetch(request, env) {
+    if (request.headers.get('authorization') !== \`Bearer \${env.MAIL_TOKEN}\`)
+      return new Response('unauthorized', { status: 401 })
+    const { to, subject, text } = await request.json()
+    await env.EMAIL.send({ from: 'no-reply@example.com', to, subject, text })
+    return Response.json({ sent: true })
+  },
+}`}</code></pre>
+
+  <h2>单点登录</h2>
+  <p>组织可以让成员通过任何 OpenID Connect 提供商登录：Google、Microsoft Entra ID、Okta、Auth0 或你自己的。GitHub 通过 OAuth 应用支持。管理员在组织的 SSO 设置中填写 issuer、client id 和 client secret，并把那里显示的重定向 URL 注册到提供商。在你自己的集群上，同样的设置写在配置文件中，secret 从环境变量读取。</p>
+  <p>
+    流程采用带 PKCE 的授权码流程、一次性的 <code>state</code> 和 <code>nonce</code>，以及由发起登录的浏览器保管的密钥，所以登录链接不能转给别人使用。ID token 会按提供商公布的密钥检查签名，并检查 issuer、audience、有效期和 nonce。
+  </p>
+  <p>组织可以认领电子邮件域名。“Log in with SSO”按地址的域名找到组织，并且只为已认领域名中的地址创建新账户。系统按提供商处的身份识别用户，绝不会接管已有账户：不是成员的账户必须先被邀请并接受。单点登录的会话只能访问该组织的项目，有效期为 24 小时。启用强制后，地址属于已认领域名的成员不能用密码登录，启用时他们的密码会话也会结束。</p>
+  <p>在托管版上，管理员可以认领自己已确认地址的域名。一个域名只属于一个组织。</p>
+
+  <h2>用户组与 SCIM</h2>
+  <p>
+    组角色把身份提供商的用户组对应到角色。设置 groups claim 后，单点登录会授予成员其各组中最高的角色；没有匹配的组时授予默认角色。用户组绝不会授予 <code>owner</code>，所有者也会保留自己的角色。
+  </p>
+  <p>
+    通过 SCIM 2.0，你的身份提供商可以创建、更改和移除用户与用户组。在组织的 SSO 设置中创建 SCIM token，并把一起显示的 base URL 填到提供商处。服务响应 <code>/scim/v2/Users</code>、<code>/scim/v2/Groups</code>、<code>/scim/v2/ServiceProviderConfig</code>、<code>/scim/v2/Schemas</code> 和 <code>/scim/v2/ResourceTypes</code>，支持按 <code>userName</code>、<code>externalId</code>、<code>emails.value</code> 和 <code>displayName</code> 过滤，也支持 PATCH。
+  </p>
+  <ul>
+    <li>已认领域名中没有账户的用户会得到一个由组织管理的账户。</li>
+    <li>地址已有账户的用户会收到邀请，接受后成为成员。</li>
+    <li><code>active: false</code> 会结束成员资格、该账户在组织项目上的密钥和它的会话。由组织管理的账户会被停用。</li>
+    <li>删除用户时以同样的方式取消其权限，并删除由组织管理的账户。</li>
+  </ul>
+
+  <h2>配额与用量</h2>
+  <p>
+    一个组织的所有项目共用一个每分钟信号数上限，所以一个租户不会挤占其他租户，增加项目也不会增加额度。<code>--org-quota-per-minute</code> 设置组织得到的上限，也是组织自己能设置的最大值；使用 <code>--signup</code> 时为 60000。<code>--org-retention-days</code> 设置组织的项目保留数据多久，所有者可以选择更短的期限。用量面板显示上限、当前这一分钟的存储量，以及守护进程启动以来的存储量和拒绝量。
+  </p>
+
+  <h2>审计日志</h2>
+  <p>
+    对成员资格、角色、项目、密钥、单点登录和 SCIM 的每次更改，无论允许还是拒绝，都会按组织 id 写入审计日志，并记录操作账户的电子邮件。管理员和所有者可以在界面中查看，或使用 <code>GET /v1/api/orgs/{'{org_id}'}/audit</code>。所有操作见<a href={urlFor('/docs/security', code)}>安全</a>。
+  </p>
+</Doc>

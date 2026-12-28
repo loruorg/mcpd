@@ -352,10 +352,10 @@ class Transport:
         resp = self.request("POST", "/v1/ingest", body=payload, headers=headers)
         return decode(records.IngestResult, resp)
 
-    def get(self, path: str, params: Optional[Mapping[str, Any]] = None) -> Any:
-        """GET a query endpoint and return the decoded JSON."""
+    def get(self, path: str, params: Optional[Mapping[str, Any]] = None, hold: float = 0.0) -> Any:
+        """GET a query endpoint and return the decoded JSON. `hold` is as in `post`."""
         query = encode_params(params or {})
-        return self.request("GET", f"{path}?{query}" if query else path)
+        return self.request("GET", f"{path}?{query}" if query else path, hold=hold)
 
     def post(self, path: str, value: Any, hold: float = 0.0) -> Any:
         """POST a single record and return the decoded JSON.

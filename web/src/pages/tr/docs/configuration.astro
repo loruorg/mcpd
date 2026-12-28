@@ -3,10 +3,13 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
 const code = localeOf(Astro.url.pathname)
-const href = (route: string) => urlFor(route, code)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 const composeEnv = `services:
   mcpd:
@@ -30,23 +33,22 @@ volumes:
 
 <Doc
   title="Yapılandırma"
-  description="mcpd'nin her seçeneği ve ortam değişkeni, varsayılanıyla: dinleme adresi, veri yolu, proje, saklama, alım ve okuma anahtarları, örnekleme, maskeleme, izinli kökenler, istek süresi ve loglama."
-  lede="Her ayar bir seçenektir ve her seçeneğin aynı anlama gelen bir ortam değişkeni vardır. Komut satırına sığmayacak kadar yapılı olan birkaç ayar tek bir JSON dosyasında durur. Bu sayfa hepsini anlatır."
+  description="mcpd'nin varsayılanlarıyla bütün seçenekleri ve ortam değişkenleri: adres, veri yolu, proje, saklama süresi, anahtarlar, örnekleme, maskeleme, izinli kaynaklar, istek süresi ve loglar."
+  lede="Her seçenek ve ortam değişkeni, ayrıca yapılandırma dosyasının her anahtarı."
   og="docs"
 >
-  <h2>Aynı şeyi söylemenin iki yolu</h2>
+  <h2>Varsayılanlar ve öncelik</h2>
   <p>
-    mcpd'yi hiçbir argüman vermeden çalıştırın, iş görür:
-    <code>0.0.0.0:4317</code> adresini dinler, veriyi <code>./mcpd.db</code>
-    içinde tutar, sırları maskeler ve her trace'i sonsuza kadar saklar. Aşağıdaki
-    her şey bu kararlardan birini değiştirir.
+    Argüman verilmezse mcpd <code>0.0.0.0:4317</code> adresini dinler, verileri
+    <code>./mcpd.db</code> dosyasında tutar, sırları maskeler ve her trace'i süresiz
+    saklar.
   </p>
   <p>
-    Bir seçenek her zaman kendi ortam değişkenini yener. İkisi de geneldir, yani
-    bir alt komuttan önce de sonra da kabul edilir.
+    Her seçeneğin aynı anlama gelen bir ortam değişkeni vardır ve seçenek önceliklidir.
+    Seçenekler alt komuttan önce ya da sonra yazılabilir.
   </p>
 
-  <h2>Referans</h2>
+  <h2>Seçenekler ve ortam değişkenleri</h2>
 
   <div class="scroll-x">
     <table>
@@ -116,17 +118,17 @@ volumes:
         <tr>
           <td><code>--trusted-identity-header</code></td>
           <td><code>MCPD_TRUSTED_IDENTITY_HEADER</code></td>
-          <td>yok: hiçbir özne kaydedilmez</td>
+          <td>yok: özne kaydedilmez</td>
         </tr>
         <tr>
           <td><code>--trusted-proxy-cidr</code></td>
           <td><code>MCPD_TRUSTED_PROXY_CIDRS</code></td>
-          <td>yok: hiçbir adres o başlığı ayarlayamaz</td>
+          <td>yok: hiçbir adres bu başlığı ayarlayamaz</td>
         </tr>
         <tr>
           <td><code>--client-ip-header</code></td>
           <td><code>MCPD_CLIENT_IP_HEADER</code></td>
-          <td>yok: istemci, karşı uçtaki adrestir</td>
+          <td>yok: istemci, bağlanan adrestir</td>
         </tr>
         <tr>
           <td><code>--signup</code></td>
@@ -179,14 +181,44 @@ volumes:
           <td><code>starttls</code></td>
         </tr>
         <tr>
+          <td><code>--mail-http-url</code></td>
+          <td><code>MCPD_MAIL_HTTP_URL</code></td>
+          <td>yok: e-posta SMTP ile gider ya da loga yazılır</td>
+        </tr>
+        <tr>
+          <td><code>--mail-http-token</code></td>
+          <td><code>MCPD_MAIL_HTTP_TOKEN</code></td>
+          <td>yok</td>
+        </tr>
+        <tr>
+          <td><code>--operator-account</code></td>
+          <td><code>MCPD_OPERATOR_ACCOUNT</code></td>
+          <td>yok: operatör token'ı yok</td>
+        </tr>
+        <tr>
+          <td><code>--operator-token-sha256</code></td>
+          <td><code>MCPD_OPERATOR_TOKEN_SHA256</code></td>
+          <td>yok</td>
+        </tr>
+        <tr>
+          <td><code>--stripe-secret-key</code></td>
+          <td><code>MCPD_STRIPE_SECRET_KEY</code></td>
+          <td>yok: plan yok. Bunu yalnızca mcpd.sh ayarlar</td>
+        </tr>
+        <tr>
+          <td><code>--stripe-webhook-secret</code></td>
+          <td><code>MCPD_STRIPE_WEBHOOK_SECRET</code></td>
+          <td>yok</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
-          <td>kapalı: kayıt bir onay bağlantısı gönderir</td>
+          <td>kapalı: kayıt bir doğrulama bağlantısı gönderir</td>
         </tr>
         <tr>
           <td><code>--org-quota-per-minute</code></td>
           <td><code>MCPD_ORG_QUOTA_PER_MINUTE</code></td>
-          <td><code>--signup</code> ile 60000, aksi hâlde yok</td>
+          <td><code>--signup</code> ile 60000, yoksa yok</td>
         </tr>
         <tr>
           <td><code>--org-retention-days</code></td>
@@ -196,12 +228,12 @@ volumes:
         <tr>
           <td><code>--sample</code></td>
           <td><code>MCPD_SAMPLE</code></td>
-          <td>ayarsız: her trace saklanır</td>
+          <td>ayarsız: her trace tutulur</td>
         </tr>
         <tr>
           <td><code>--quota-per-minute</code></td>
           <td><code>MCPD_QUOTA_PER_MINUTE</code></td>
-          <td>ayarsız: tavan yok</td>
+          <td>ayarsız: sınır yok</td>
         </tr>
         <tr>
           <td><code>--no-redact</code></td>
@@ -211,7 +243,12 @@ volumes:
         <tr>
           <td><code>--redact-key</code></td>
           <td><code>MCPD_REDACT_KEY</code></td>
-          <td>yerleşik bir anahtar, herkese açık</td>
+          <td>herkese açık olan yerleşik bir anahtar</td>
+        </tr>
+        <tr>
+          <td><code>--secret-key</code></td>
+          <td><code>MCPD_SECRET_KEY</code></td>
+          <td>yok: projeler sır kaydedemez</td>
         </tr>
         <tr>
           <td><code>--redact-key-contains</code></td>
@@ -226,12 +263,12 @@ volumes:
         <tr>
           <td><code>--price-book</code></td>
           <td><code>MCPD_PRICE_BOOK</code></td>
-          <td>yok: yerleşik kitap</td>
+          <td>yok: yerleşik liste</td>
         </tr>
         <tr>
           <td><code>--cors-origin</code></td>
           <td><code>MCPD_CORS_ORIGINS</code></td>
-          <td>yok: yalnızca aynı köken</td>
+          <td>yok: yalnızca aynı kaynak</td>
         </tr>
         <tr>
           <td><code>--request-timeout-seconds</code></td>
@@ -251,7 +288,7 @@ volumes:
         <tr>
           <td><code>--price-book</code></td>
           <td><code>MCPD_PRICE_BOOK</code></td>
-          <td>kapalı: yerleşik kitap kullanılır</td>
+          <td>kapalı: yerleşik liste kullanılır</td>
         </tr>
         <tr>
           <td><code>--log-format</code></td>
@@ -306,7 +343,7 @@ volumes:
         <tr>
           <td><code>--forward-protocol</code></td>
           <td><code>MCPD_FORWARD_PROTOCOL</code></td>
-          <td>sağlayıcının kendi protokolü</td>
+          <td>sağlayıcının kendisininki</td>
         </tr>
         <tr>
           <td><code>--spool-dir</code></td>
@@ -326,7 +363,7 @@ volumes:
         <tr>
           <td><code>--upstream-key</code></td>
           <td><code>MCPD_UPSTREAM_KEY</code></td>
-          <td>ayarlanmamış: her göndericinin anahtarı iletilir</td>
+          <td>ayarsız: her gönderenin anahtarı iletilir</td>
         </tr>
         <tr>
           <td>yok</td>
@@ -339,63 +376,45 @@ volumes:
 
   <h3>--listen</h3>
   <p>
-    Bağlanılacak adres. Tek bir port OTLP uçlarını, yerel alım ucunu, sorgu
-    API'sini, yoklamaları, metrikleri ve arayüzü birlikte sunar; dolayısıyla
-    mcpd'nin tek adresi budur.
+    Dinlenecek adres. Tek port; OTLP uç noktalarını, yerel alım uç noktasını, sorgu
+    API'sini, yoklamaları, metrikleri ve arayüzü sunar.
   </p>
   <p>
-    Bir geri döngü adresine bağlanmak sessiz seçimdir: mcpd, açık alım için
-    yalnızca bağlandığı adres geri döngü değilse uyarır. Hiç anahtar
-    ayarlanmadan <code>0.0.0.0</code> üzerinde başlatıldığında açılışta iki kez
-    uyarır, biri alım biri okuma için.
+    Loopback olmayan bir adreste mcpd, anahtarı olmayan her yüzey için başlangıçta
+    uyarır.
   </p>
 
   <h3>--data</h3>
   <p>
-    SQLite dosyasının yolu. Üst dizinler yoksa oluşturulur. Arkasında hiçbir şey
-    bırakmayan bir depo için <code>:memory:</code> verin; bu bir gösterim veya
-    test için doğru, yarın bakmak isteyeceğiniz bir şey için yanlıştır.
+    SQLite dosyasının yolu. Üst dizinleri mcpd oluşturur. Demo ya da testte diskte
+    hiçbir şey tutmamak için <code>:memory:</code> verin.
   </p>
 
   <h3>--project</h3>
   <p>
-    Gönderen bir proje adı vermediğinde sinyalin düştüğü proje. Proje kiracılık
-    sınırıdır: her sorgu tek bir projeyle sınırlıdır. Saklama taraması hem bu
-    proje hem de <code>projects</code> bloğundaki her proje için çalışır; ikisine
-    de girmeyen bir proje hiç budanmaz, ki gönderenleriniz kendi projelerini
-    adlandırıyorsa bu önemlidir.
+    Gönderen bir proje belirtmediğinde sinyalin saklandığı proje. Her sorgu tek bir
+    projeyle sınırlıdır. Saklama geçişi bunu ve <code>projects</code> bloğundaki her
+    projeyi kapsar. İkisinde de olmayan bir proje hiç kısaltılmaz; gönderenleriniz kendi
+    proje adlarını veriyorsa bunu denetleyin.
   </p>
 
   <h3>--retention-days</h3>
+  <p>Bu gün sayısından eski sinyalleri siler. Ayarsızsa her şey saklanır.</p>
   <p>
-    Bu kadar günden eski sinyalleri silin. Ayarsız bırakmak her şeyi saklar; bir
-    dizüstü için doğru varsayılan budur ve başka her yerde bilerek verilmesi
-    gereken bir karardır.
+    Pencere, burada ve bir projenin <code>retention_days</code> değerinde 1 ile 36500
+    gün arasındadır. Sıfır her sinyali sileceği için başlangıçta reddedilir. Her şeyi
+    saklamak için ayarı vermeyin.
   </p>
   <p>
-    Pencere 1 ile 36500 gün arasındadır; bir projenin
-    <code>retention_days</code> değeri için de aynısı geçerlidir. Sıfır, saklama
-    yok diye okunmaz, başlangıçta reddedilir: kesim noktasını şimdiye koyardı ve
-    ilk geçiş açılışta çalıştığı için projenin tüm sinyallerini silerdi. Her
-    şeyi tutmak için ayarı hiç vermeyin.
-  </p>
-  <p>
-    Tarama sorgu anında değil saatlik bir zamanlayıcıyla çalışır, böylece büyük
-    bir silme hiçbir zaman kullanıcının isteğinin içine düşmez. Span'ler,
-    trace'ler, loglar ve metrikler mcpd'nin onları aldığı ana göre kesilir;
-    puanlar, geri bildirimler ve yön notları kendi zaman damgalarına göre.
-    Satırları silmek
-    dosyayı küçültmez. Bakınız <a href={href('/docs/operations')} class="link">İşletme</a>.
+    Geçiş her saat çalışır. Çalıştırmalar ve adımları ne zaman başladıklarına, diğer her
+    şey kendi zaman damgasına göre silinir. Bir sinyali diğerlerinden farklı bir süre
+    saklamak için bkz. <a href="#retention-for-each-signal" class="link">Sinyal başına
+    saklama süresi</a>. Satır silmek dosyayı küçültmez. Bkz. <a
+    href={url('/docs/operations')} class="link">İşletme</a>.
   </p>
 
   <h3>--ingest-key, --read-key, --write-key, --admin-key, --execute-key ve --worker-key</h3>
-  <p>
-    Altı kapsam, çünkü taşıdıkları risk gerçekten farklıdır. Her uç, ihtiyaç
-    duyduğu kapsamı <code>spec/mcpd.spec.json</code> içinde bildirir, arkasındaki
-    işleyici de aynı şekilde etiketlenir ve <code>make check</code> ikisini
-    karşılaştırır; yani burada belgelenen kapsam, çalışan sunucunun uyguladığı
-    kapsamdır.
-  </p>
+  <p>Altı kapsam vardır ve her uç nokta bunlardan birini ister:</p>
 
   <div class="scroll-x">
     <table>
@@ -403,438 +422,361 @@ volumes:
         <tr>
           <th>Kapsam</th>
           <th>Ayarlandığı yer</th>
-          <th>Neyi açar</th>
+          <th>Açtığı</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>ingest</code></td>
           <td><code>--ingest-key</code></td>
-          <td>Dört alım ucunu. Hiçbir şey okumaz.</td>
+          <td>Dört alım uç noktası. Hiçbir şey okumaz.</td>
         </tr>
         <tr>
           <td><code>read</code></td>
           <td><code>--read-key</code></td>
-          <td>Sorgu API'sini: trace'ler, span'ler, loglar, metrikler, puanlar, analiz.</td>
+          <td>Sorgu API'si: trace'ler, span'ler, loglar, metrikler, puanlar, analiz.</td>
         </tr>
         <tr>
           <td><code>write</code></td>
           <td><code>--write-key</code></td>
           <td>
-            Puanlar, geri bildirimler, veri kümeleri, deneyler, onaylar ve bir
-            çalıştırmanın veri kümesine alınması.
+            Puanlar, geri bildirim, veri kümeleri, deneyler, uyarı onayları ve bir
+            çalıştırmayı veri kümesine alma.
           </td>
         </tr>
         <tr>
           <td><code>admin</code></td>
           <td><code>--admin-key</code></td>
-          <td>Bir trace'i silmeyi, denetim günlüğünü okumayı ve aşağıdaki iki kapsamın açtığı her şeyi.</td>
+          <td>Trace silme, denetim günlüğünü okuma ve aşağıdaki iki kapsamın açtığı her şey.</td>
         </tr>
         <tr>
           <td><code>execute</code></td>
           <td><code>--execute-key</code></td>
-          <td>Bir çalıştırmayı başlatmayı, iptal etmeyi, ona sinyal göndermeyi ve olay yayımlamayı.</td>
+          <td>Çalıştırma başlatma, iptal etme, sinyal gönderme ve çalıştırmaya olay yollama.</td>
         </tr>
         <tr>
           <td><code>worker</code></td>
           <td><code>--worker-key</code></td>
-          <td>Tanım kaydetmeyi, adım almayı ve sonucunu bildirmeyi. Hiçbir trace okumaz.</td>
+          <td>Tanım kaydetme, adım üstlenme ve sonuçlarını bildirme. Trace okumaz.</td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    En çok önem taşıyan ayrım <code>ingest</code> ile geri kalan her şey
-    arasındakidir. Alım anahtarı, span üreten her süreçte bulunur; yazmadığınız
-    kodu çalıştıranlarda bile. Bu kalabalığa, saklanmış her prompt'u da geri
-    okuyabilen bir kimlik bilgisi vermek, mcpd'nin kolaylaştırmadığı bir hatadır:
-    sorgu API'sine sunulan bir alım anahtarı reddedilir.
+    Ajanlarınıza yalnızca bir <code>ingest</code> anahtarı verin. Bu anahtar, sizin
+    yazmadığınız kodu çalıştıranlar dahil, span üreten her süreçtedir ve sorgu API'si
+    onu reddeder.
   </p>
   <p>
-    <code>write</code>, aynı nedenle daha küçük ölçekte <code>ingest</code>'ten
-    ayrıdır. Bir çalıştırmayı veri kümesine almak, o çalıştırmanın girdisini ve
-    çıktısını okur; yani yazma kılığına girmiş bir okumadır ve filonuzun taşıdığı
-    anahtarda yeri yoktur.
+    <code>write</code>, <code>ingest</code> kapsamından ayrıdır, çünkü bir çalıştırmayı
+    veri kümesine almak onun girdisini ve çıktısını okur.
   </p>
   <p>
-    <code>admin</code>, <code>read</code>'den ayrıdır çünkü bir çalıştırmayı
-    silmek onu okumak değildir. <code>--admin-key</code> ayarlanana kadar okuma
-    anahtarı okuduğu gibi siler de; mcpd bunu açılışta söyler.
+    <code>admin</code>, sildiği için <code>read</code> kapsamından ayrıdır.
+    <code>--admin-key</code> ayarlanana kadar bir okuma anahtarı da silebilir ve mcpd
+    bunu başlangıçta söyler.
   </p>
   <p>
-    <code>execute</code> ile <code>worker</code>, çalıştırma yüzeyinin iki
-    kapsamıdır. Bir çalıştırmayı başlatmak, birinin worker'ına iş yaptırır ve
-    para harcatır; bir trace'e not düşmek bunu yapmaz, o yüzden bu
-    <code>write</code> değildir. Worker anahtarı, adım gövdelerini çalıştıran ve
-    genellikle sağlayıcı kimlik bilgisini tutan süreçte durur; bu yüzden yalnızca
-    lease protokolünü açar, saklanmış bir prompt'u okuyan hiçbir şeyi açmaz. İki
-    seçeneği ayarlayana kadar her ikisi için yazma anahtarları kabul edilir, admin
-    anahtarı ise her zaman geçerlidir.
+    <code>execute</code> ve <code>worker</code> çalıştırmaların kapsamlarıdır.
+    Çalıştırma başlatmak para harcar. Worker anahtarı adım gövdelerini çalıştıran
+    süreçtedir; bu yüzden lease protokolünü açar, saklanan bir istemi okuyan hiçbir şeyi
+    açmaz. İki seçeneği ayarlayana kadar ikisi için de yazma anahtarları kabul edilir;
+    bir admin anahtarı her zaman kabul edilir.
   </p>
   <p>
-    <code>--write-key</code> da yoksa yazma anahtarları alım anahtarlarıdır; yani
-    span üreten her konteynerdeki anahtar çalıştırma da başlatabilir ve adım da
-    üstlenebilir, üstlenilen bir adım ise işlenmiş girdisini taşır. Yalnızca bir
-    alım anahtarı ve bir okuma anahtarıyla yapılandırılmış bir kurulumun biçimi
-    budur. mcpd bunu açılışta bir uyarıyla ve <code>mcpd doctor</code> içinde
-    söyler, <code>mcpd config</code> da iki satırda da
-    <code>key required (ingest keys)</code> yazar. Bunu kapatmak için
-    <code>--execute-key</code> ve <code>--worker-key</code> ayarlayın.
+    <code>--write-key</code> de yoksa yazma anahtarları alım anahtarlarıdır;
+    ajanlarınızdan herhangi birindeki bir anahtar çalıştırma başlatıp adım üstlenebilir.
+    mcpd bunu başlangıçta ve <code>mcpd doctor</code> içinde bildirir, <code>mcpd
+    config</code> iki satırda da <code>key required (ingest keys)</code> yazar. Bunu
+    kapatmak için <code>--execute-key</code> ve <code>--worker-key</code> ayarlayın.
   </p>
 
-  <h4>Kesinti olmadan yükseltmek</h4>
+  <h4>Anahtarları değiştirme</h4>
   <p>
-    Ayarlanmamış bir <code>--write-key</code> alım anahtarlarını, ayarlanmamış
-    bir <code>--admin-key</code> ise okuma anahtarlarını kabul eder. Bu iki
-    kapsam var olmadan önce yapılandırılmış bir kurulum böylece tam olarak sahip
-    olduğu erişimi korur ve yükseltmede hiçbir şey bozulmaz. Daha dar yetkilere
-    geçmek için iki seçeneği ayarlayın; hangi durumda olduğunuzu
-    <code>mcpd config</code> söyler: kapsamın kendi anahtarları varsa
-    <code>key required</code>, devraldığında ise
-    <code>key required (ingest keys)</code> veya
-    <code>key required (read keys)</code> yazar.
+    Birden çok anahtar için altı seçenekten herhangi birini yineleyin. Kesinti olmadan
+    değiştirmek için yeni anahtarı ekleyin, gönderenlerinizi ona geçirin ve eskisini
+    kaldırın. Ortam değişkenleri virgülle ayrılmış bir liste alır.
   </p>
   <p>
-    Birden çok anahtar için altı seçenekten herhangi birini tekrarlayın; bir
-    anahtarı kesintisiz döndürmenin yolu budur. Ortam değişkenleri virgülle
-    ayrılmış bir liste alır. Çağıran, anahtarı
-    <code>Authorization: Bearer KEY</code> veya <code>X-Mcpd-Key: KEY</code>
-    olarak sunar; karşılaştırma sabit zamanlıdır, yani ne uzunluk ne de ilk
-    farkın konumu gözlemlenebilir.
+    Çağıran, anahtarı <code>Authorization: Bearer KEY</code> ya da <code>X-Mcpd-Key:
+    KEY</code> olarak gönderir. Karşılaştırma sabit zamanlıdır.
   </p>
   <p>
-    mcpd'nin tanımadığı bir anahtar <code>401</code>'dir. mcpd'nin tanıdığı ama
-    kapsamının kapsamadığı bir uçta kullanılan anahtar <code>403</code>'tür.
-    İkisini ayrı tutmak önemlidir: 401, gayet doğru olan bir anahtarda yazım
-    hatası aramaya gönderir.
+    mcpd'nin tanımadığı bir anahtar <code>401</code> alır. Tanınan bir anahtar,
+    kapsamının içermediği bir uç noktada <code>403</code> alır.
   </p>
   <p>
-    Gerçek bir anahtarın yanındaki boş bir girdi, listeyi herhangi bir şey
-    okumadan önce atılır; yani sondaki bir virgül hiçbir şey eklemez.
-    <code>MCPD_EXECUTE_KEYS=</code> ya da bir Kubernetes Secret'ındaki boş bir
-    değer gibi, ayarlanmış ama hiç anahtar içermeyen bir liste daemon'u açılışta
-    durdurur ve ret iletisi seçeneği ve değişkeni adlandırır. Kapsamı ayarlanmamış
-    bırakmak için değişkeni hiç koymayın. Boş bir anahtar başlığı gönderen bir
-    istek hiç anahtar sunmamış sayılır.
+    Gerçek bir anahtarın yanındaki boş kayıt atılır; sondaki bir virgül hiçbir şey
+    eklemez. Ayarlanmış ama hiç anahtar içermeyen bir liste, örneğin
+    <code>MCPD_EXECUTE_KEYS=</code> ya da bir Kubernetes Secret'ındaki boş değer,
+    daemon'ı başlangıçta durdurur ve ret, seçeneği ve değişkeni söyler. Kapsamı ayarsız
+    bırakmak için değişkeni hiç vermeyin.
   </p>
   <p>
-    <code>deploy/</code> içindeki örnek dosyalardan birinden kalan bir yer
-    tutucu, yani büyük ya da küçük harfle <code>REPLACE_WITH</code> veya
-    <code>replace-me</code> ile başlayan her değer, daemon'un başlamasını
-    engeller. Ret iletisi değeri asla değil, seçeneği ya da içinde bulunduğu
-    proje listesini adlandırır. Aynısı <code>--redact-key</code> için de
+    <code>deploy/</code> içindeki örnek dosyalardan kalma bir yer tutucu, yani büyük
+    küçük harfe bakılmaksızın <code>REPLACE_WITH</code> ya da <code>replace-me</code>
+    ile başlayan her değer de daemon'ı durdurur. Aynısı <code>--redact-key</code> için
     geçerlidir. Her anahtarı <code>openssl rand -hex 32</code> ile üretin.
   </p>
+  <p>Hiç anahtar yapılandırılmamışsa her kapsam açıktır.</p>
   <p>
-    Hiç anahtar yapılandırılmadığında her kapsam açıktır. Bu bilinçlidir, çünkü
-    ilk çalıştırma bir kimlik bilgisi istememelidir; açılış uyarısının nedeni de
-    budur.
-  </p>
-  <p>
-    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code> ve
-    arayüzün kendisi anahtarsız sunulur. Sizin için önemliyse bunları kendi
-    girişinizin arkasına koyun.
+    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code> ve arayüzün
+    kendisi anahtarsız sunulur. Onları kısıtlamak için kendi ingress'inizin arkasına
+    koyun.
   </p>
 
   <h4>Denetim günlüğü</h4>
   <p>
-    Yük geri veren işleyiciler kimin neyi okuduğunu kaydeder:
-    <code>{`GET /v1/api/traces/{id}`}</code>, span ve log aramaları, geri
-    bildirim, veri kümesi öğeleri, alma, bir trace'in yön notları, bir tema ve
-    örnekleri, silme ve kalıcı silme.
-    <a href={href('/docs/security')} class="link">Güvenlik</a> on bir eylemin
-    hepsini adlandırır. <code>400</code> ile yanıtlanan bir istek satır
-    bırakmaz, çünkü hiçbir şey okunmamıştır. Her satır zamanı, işlemi yapan
-    anahtarın kısa bir özetini, eylemi, projeyi, kaynağı ve yetkilendirmenin izin
-    verip vermediğini taşır. Anahtarın kendisi hiçbir zaman yazılmaz.
+    mcpd, saklanan bir payload'ın her okunuşunu ve her silmeyi kaydeder. Bütün
+    eylemlerin adı <a href={url('/docs/security')} class="link">Güvenlik</a>
+    sayfasındadır. Her satır zamanı, anahtarın kısa bir özetini, eylemi, projeyi,
+    kaynağı ve izin verilip verilmediğini taşır. <code>400</code> ile yanıtlanan bir
+    istek satır bırakmaz.
   </p>
   <p>
-    Günlüğü <code>GET /v1/api/audit</code> ile okuyun; admin kapsamı ister.
-    <code>--retention-days</code> ile budanmaz: kendini, anlattığı verinin
-    takvimiyle silen bir günlük, artık ortada olmayan veriyi kimin okuduğunu
-    söyleyemezdi. Bir satırın yazılması, anlattığı okumayı hiçbir zaman
-    başarısız kılmaz; yazılamayan satır loglanır ve <code>/metrics</code>
-    üzerinde <code>mcpd_audit_write_failures_total</code> olarak sayılır, ki bu
-    bir uyarıya değer.
+    Günlüğü admin kapsamı isteyen <code>GET /v1/api/audit</code> ile okuyun.
+    <code>--retention-days</code> onu kısaltmaz. Yazılamayan bir satır okumayı başarısız
+    kılmaz; <code>/metrics</code> üzerindeki
+    <code>mcpd_audit_write_failures_total</code> için uyarı kurun.
   </p>
 
   <h3>--sample</h3>
   <p>
-    0.0 ile 1.0 arasında bir kesir. Bu aralığın dışındaki bir değer sessizce
-    kırpılmaz, açılışta hata verir: <code>--sample must be between 0.0 and 1.0,
-    got 2</code>.
+    0.0 ile 1.0 arasında bir oran. Bu aralığın dışındaki bir değer başlangıç hatasıdır:
+    <code>--sample must be between 0.0 and 1.0, got 2</code>.
   </p>
   <p>
-    Karar, trace kimliğinin özeti alınarak verilir; böylece bir yük dengeleyici
-    arkasındaki mcpd örnekleri birbirleriyle konuşmadan aynı trace'leri tutar ve
-    aynılarını atar. Karar her trace için bir kez verilir ve yığındaki o trace'in
-    her span'i tarafından devralınır, çünkü yarım kaydedilmiş bir trace,
-    gözlediğiniz sistemde bir hata gibi görünür.
+    Karar trace id'nin hash'inden gelir; bir yük dengeleyicinin arkasındaki her örnek
+    aynı trace'leri tutar. Trace'in bütün span'lerini kapsar. Head ve tail kararlarını
+    <a href={url('/docs/sampling')} class="link">Örnekleme</a> anlatır.
   </p>
+
+  <h3>--secret-key</h3>
+
   <p>
-    Özet, trace kimliğinin son baytlarını okur. Bazı üreticiler baştaki baytları
-    bir zaman damgasından türetir; bunlara bakan bir örnekleyici günün saatiyle
-    ilişkilenir ve sessizce koca saatleri düşürürdü.
+    Bir projenin daemon'a kaydettiği sırları şifreler: bir Slack webhook URL'si, bir
+    PagerDuty routing key, bir webhook'u imzalayan sır, bir modelin API anahtarı.
+    AES-256-GCM ile saklanırlar; veritabanının bir kopyasında kullanılabilir hiçbir şey
+    olmaz ve API hiçbirini geri vermez. En az 32 karakter kullanın; örneğin
+    <code>openssl rand -hex 32</code> çıktısı. Anahtar yoksa daemon her zamanki gibi
+    çalışır ve sır kaydetmeyi reddeder.
   </p>
+
   <p>
-    mcpd kararı başta, trace başladığında verir.
-    <a href={href('/docs/sampling')} class="link">Örnekleme</a> baştaki ve
-    kuyruktaki kararları anlatır.
+    Anahtarı değiştirmek için ikisini de verin: <code>--secret-key new,old</code>. Yeni
+    sırlar ilkiyle şifrelenir, okurken ikisi de denenir. Her sır yeniden kaydedildiğinde
+    eski anahtarı kaldırın. Daemon'da artık olmayan bir anahtarla kaydedilmiş sır
+    kurtarılamaz.
   </p>
 
   <h3>--no-redact, --redact-key, --redact-key-contains ve --redact-max-string</h3>
   <p>
-    Maskeleme varsayılan olarak açıktır ve her şey yazılmadan önce çalışır; böylece
-    hiç kalıcı olmaması gereken bir değer hiç kalıcı olmaz. Sonradan silmek aynı
-    güvence değildir. Anahtar adının küçük harfli parçalarıyla eşleşen üç kural
-    kümesi yerleşik gelir:
+    Maskeleme varsayılan olarak açıktır ve hiçbir şey yazılmadan önce çalışır. Anahtar
+    adındaki küçük harfli alt dizelere bakan üç kural kümesi yerleşik gelir:
   </p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
           <th>Kural</th>
-          <th>Anahtar şunu içerdiğinde uygulanır</th>
-          <th>Ne saklanır</th>
+          <th>Anahtar şunu içeriyorsa uygulanır</th>
+          <th>Saklanan</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>Tam</td>
+          <td>Mask</td>
           <td>
             <code>api_key</code>, <code>apikey</code>, <code>api-key</code>,
             <code>secret</code>, <code>password</code>, <code>passwd</code>,
             <code>access_token</code>, <code>refresh_token</code>,
-            <code>id_token</code>, <code>bearer</code>,
-            <code>authorization</code>, <code>auth_token</code>,
-            <code>private_key</code>, <code>client_secret</code>,
-            <code>session_token</code>, <code>credential</code>,
-            <code>signature</code>, <code>x-api-key</code>
+            <code>id_token</code>, <code>bearer</code>, <code>authorization</code>,
+            <code>auth_token</code>, <code>private_key</code>,
+            <code>client_secret</code>, <code>session_token</code>,
+            <code>credential</code>, <code>signature</code>, <code>x-api-key</code>
           </td>
           <td><code>[redacted]</code></td>
         </tr>
         <tr>
-          <td>Kısmi</td>
+          <td>Partial</td>
           <td>
             <code>email</code>, <code>phone</code>, <code>ssn</code>,
-            <code>credit_card</code>, <code>card_number</code>,
-            <code>iban</code>
+            <code>credit_card</code>, <code>card_number</code>, <code>iban</code>
           </td>
           <td>
-            İlk iki ve son iki karakter, <code>ab…yz</code>. Altı karakter veya
-            daha kısa bir değer, çoğunu sızdırmak yerine tamamen maskelenir
+            İlk iki ve son iki karakter, <code>ab…yz</code>. Altı ya da daha az
+            karakterli bir değer tümüyle maskelenir, yoksa çoğu görünürdü
           </td>
         </tr>
         <tr>
-          <td>Özet</td>
+          <td>Hash</td>
           <td><code>user_id</code>, <code>userid</code></td>
           <td>
-            <code>sha256:</code> ve anahtarlı bir özetin 12 baytı; böylece bir
-            kullanıcıyı saklamadan yine de kullanıcıya göre gruplayabilirsiniz
+            <code>sha256:</code> ve anahtarlı bir özetin 12 baytı; bir kullanıcıyı
+            saklamadan ona göre gruplayabilirsiniz
           </td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    Nesne veya dizi tutan eşleşmiş bir anahtarın altındaki her şey de maskelenir,
-    böylece <code>{'{'}"credentials": {'{'}"token": "..."{'}'}{'}'}</code>
-    yalnızca iç içe addan yararlanıp sıyrılamaz. 128 KiB'den uzun herhangi bir
-    tek dize, bayt sayısını bildiren bir işaretle kısaltılır; bu da kaçak bir
-    prompt'un diskinize yapabileceğini sınırlar.
+    Eşleşen anahtar bir nesne ya da dizi tutuyorsa altındaki her şey de maskelenir;
+    örneğin <code>{'{'}"credentials": {'{'}"token": "..."{'}'}{'}'}</code>. 128 KiB'den
+    uzun her metin, bayt sayısını söyleyen bir işaretle kesilir.
   </p>
   <p>
-    <code>--redact-key</code>, özetleme kuralının anahtarıdır. Eşit girdiler tek
-    bir anahtar altında eşit özet verir, gruplamayı çalıştıran budur; anahtarı
-    döndürmek bu bağı bilerek koparır. Özet alan her kurulumda ayarlayın:
-    yerleşik varsayılan kaynak kodda durur, yani anahtarsız özetler tahmin
-    edilebilir.
+    <code>--redact-key</code>, hash kuralının anahtarıdır. Hash kullanan her kurulumda
+    ayarlayın, çünkü yerleşik varsayılan kaynak koddadır ve onunla üretilen özetler
+    tahmin edilebilir. Aynı anahtarla eşit girdiler eşit hash verir; anahtarı
+    değiştirmek eski satırlarla gruplamayı bozar.
   </p>
   <p>
-    <code>--redact-key-contains</code>, yerleşik üç kuralın üzerine kendi maskeleme
-    kuralınızı ekler. Yerleşik kurallar kimlik bilgilerinin genelde hangi adlarla
-    saklandığını bilir; kendi araçlarınızın müşteri hesap numarasını koyduğu
-    alanı bilmez. Değer, yerleşik kurallarla aynı şekilde, anahtarın küçük harfli
-    bir parçası olarak eşleştirilir; yani
-    <code>--redact-key-contains ticket</code> hem <code>ticket_id</code> hem de
-    <code>supportTicket</code> alanlarını, eşleşen anahtarın altındaki her şeyle
-    birlikte maskeler. Birden çoğu için seçeneği tekrarlayın veya
-    <code>MCPD_REDACT_KEY_CONTAINS</code> değişkenine virgülle ayrılmış bir liste
-    verin.
+    <code>--redact-key-contains</code>, kendi araçlarınızın alan adları için bir
+    maskeleme kuralı ekler. Değer, anahtarın küçük harfli bir alt dizesidir;
+    <code>--redact-key-contains ticket</code>, <code>ticket_id</code> ve
+    <code>supportTicket</code> alanlarını ve altlarındaki her şeyi maskeler. Birkaç tane
+    için seçeneği yineleyin ya da <code>MCPD_REDACT_KEY_CONTAINS</code> değişkenine
+    virgülle ayrılmış bir liste verin.
   </p>
+  <p><code>--redact-max-string</code>, yerleşik 128 KiB olan uzunluk sınırını düşürür.</p>
   <p>
-    <code>--redact-max-string</code>, uzunluk sınırını yerleşik 128 KiB
-    değerinden aşağı çeker. Sınırdan uzun bir dize, kaç baytın atıldığını
-    bildiren bir işaretle, saklanmadan önce orada kesilir.
-  </p>
-  <p>
-    <code>--no-redact</code>, uzunluk sınırı dâhil tüm hattı kapatır. Ortam
-    değişkeni olarak <code>MCPD_NO_REDACT=true</code> yazılır. Yalnızca yukarı
-    akışta bir şey zaten maskeleme yapıyorsa mantıklıdır ve yukarıdaki iki ekten
-    biri yanında ayarlanmışsa daemon başlamayı reddeder, çünkü uygulanacakları
-    bir şey kalmaz.
+    <code>--no-redact</code>, uzunluk sınırı dahil bunların hepsini kapatır. Ortam
+    değişkeni olarak <code>MCPD_NO_REDACT=true</code> yazılır. Yalnızca daha öncesinde
+    bir şey zaten maskeliyorsa kullanın. Yanında yukarıdaki iki eklemeden biri ayarlıysa
+    daemon başlamayı reddeder.
   </p>
 
   <h3>--runs-data</h3>
   <p>
-    Çalıştırma deposunun yeri: tanımlar, adım denemelerinin günlüğü, her son
-    tarih ve her bekleme. Bir dosya yolu, sinyal deposu ne olursa olsun bunları
-    gömülü bir SQLite dosyasında tutar. Varsayılan olarak
-    <code>--data</code> yolunun uzantısından önce <code>.runs</code> eklenmiş
-    hâlidir, varsayılan için <code>./mcpd.runs.db</code>, ve
-    <code>--data</code> öyleyse <code>:memory:</code> olur.
-    <code>--runs-data off</code> hiç çalıştırma sunmaz: her çalıştırma ucu bu
-    seçeneği adıyla anan bir <code>503</code> döndürür ve daemon'un geri kalanı
-    değişmez.
+    Çalıştırma deposunun yeri: tanımlar, adım denemelerinin günlüğü, her süre ve her
+    bekleme. Bir dosya yolu, sinyal deposu ne olursa olsun bunları gömülü bir SQLite
+    dosyasında tutar. Varsayılan, uzantısından önce <code>.runs</code> eklenmiş
+    <code>--data</code> yolu, yani <code>./mcpd.runs.db</code>; <code>--data</code>
+    değeri <code>:memory:</code> ise yine <code>:memory:</code> olur. <code>--runs-data
+    off</code> hiç çalıştırma sunmaz: her çalıştırma uç noktası bu seçeneğin adını veren
+    bir <code>503</code> döner, daemon'ın gerisi değişmez.
   </p>
   <p>
-    Bir Postgres bağlantı dizgesi ise çalıştırmaları Postgres'te tutar, örneğin
-    <code>--runs-data postgres://mcpd:secret@db:5432/mcpd</code>. Dizge
+    Bir Postgres bağlantı dizesi ise çalıştırmaları Postgres'te tutar; örneğin
+    <code>--runs-data postgres://mcpd:secret@db:5432/mcpd</code>. Dize
     <code>postgres://</code> ya da <code>postgresql://</code> ile başlar ve TLS
-    ayarlarını <code>--postgres-url</code> gibi okur. <code>--postgres-url</code>
-    ile aynı veritabanını adlandırabilir: çalıştırma tablolarının kendi adları
-    vardır ve şema açılışta bir advisory lock altında oluşturulur. Birkaç kopya
-    tek bir çalıştırma deposunu paylaşabilir. Her çalıştırma deposu işlemi
-    <code>SERIALIZABLE</code> düzeydedir; yani aynı anda adım üstlenen,
-    tamamlayan ya da son tarih tetikleyen iki kopya, tek bir daemon'un bunları
-    sırayla yapmasıyla aynı sonucu verir ve eşzamanlı bir işleme yenilen işlem
-    yeniden çalıştırılır. <code>mcpd config</code> satırı, parolası çıkarılmış
-    olarak sunucuya <code>postgres at</code> biçiminde yazar.
+    ayarlarını <code>--postgres-url</code> gibi okur. <code>--postgres-url</code> ile
+    aynı veritabanını gösterebilir, çünkü çalıştırma tablolarının kendi adları vardır.
+    Şema başlangıçta bir advisory lock altında oluşturulur ve birden çok kopya tek bir
+    çalıştırma deposunu paylaşabilir. Her işlem <code>SERIALIZABLE</code> düzeyindedir.
+    <code>mcpd config</code> satırı, parola çıkarılmış olarak <code>postgres at</code>
+    ve sunucuyla yazar.
   </p>
   <p>
-    Deponun zamanlamaları yapılandırma dosyasında <code>runs</code> altında, tam
-    milisaniye olarak durur: <code>lease_ttl_ms</code>,
-    <code>reclaim_window_ms</code>, <code>stall_window_ms</code>,
-    <code>idempotency_window_ms</code>, <code>park_ttl_ms</code> ve
-    <code>max_depth</code>. Varsayılanlar, 30 saniyelik lease ve 30 saniyelik
-    geri alma penceresi, tek makinede tek daemon için doğrudur ve bir worker
-    kaydolduğunda geri okuduğu değerlerdir.
+    Deponun süreleri yapılandırma dosyasında <code>runs</code> altındadır, tam
+    milisaniye olarak: <code>lease_ttl_ms</code>, <code>reclaim_window_ms</code>,
+    <code>stall_window_ms</code>, <code>idempotency_window_ms</code>,
+    <code>park_ttl_ms</code> ve <code>max_depth</code>. Varsayılanlar, yani 30 saniyelik
+    lease ve 30 saniyelik geri alma penceresi, tek makinedeki tek bir daemon için
+    uygundur.
   </p>
   <p>
-    Aynı blok <code>max_step_repeats</code> değerini de tutar; bu bir süre
-    değil bir sayıdır: tek bir adım anahtarının aynı işlenmiş girdiyle kaç kez
-    başarısız olabileceği, ardından çalıştırma bir tekrar olarak sonlandırılır.
-    Varsayılanı 16'dır, sıfır onu kapatır. Vardır, çünkü iki yeniden deneme yolu
-    hiç yeniden deneme bütçesi harcamaz, bu yüzden
-    <code>retry.max_attempts</code> onları sınırlamaz; bakınız
-    <a href={href('/docs/runs')} class="link">Çalıştırmalar</a>.
+    Aynı blokta <code>max_step_repeats</code> bulunur: çalıştırma yineleme olarak
+    sonlandırılmadan önce bir adım anahtarının birebir aynı girdiyle kaç kez başarısız
+    olabileceği. Varsayılan 16'dır, sıfır bunu kapatır. <code>retry.max_attempts</code>
+    her yeniden denemeyi kapsamaz; bkz. <a href={url('/docs/runs')}
+    class="link">Çalıştırmalar</a>.
   </p>
 
   <h3>--cors-origin</h3>
   <p>
-    Sorgu API'sini başka bir siteden hangi tarayıcı kökenlerinin çağırabileceği.
-    Hiçbiri ayarlanmadığında kökenler arası bir istek
-    <code>access-control-allow-origin</code> başlığı almaz ve tarayıcı yanıtı
-    sayfaya vermeyi reddeder. Varsayılan budur ve dizüstünüzdeki, okuma API'si
-    açık bir daemon'un aynı tarayıcıda açık herhangi bir web sayfası tarafından
-    okunmasını engelleyen de budur. Birlikte gelen arayüz daemon'un kendi
-    kökeninden sunulur ve bu seçeneğe hiç ihtiyaç duymaz.
+    Hangi tarayıcı kaynaklarının sorgu API'sini başka bir siteden çağırabileceği.
+    Hiçbiri ayarlı değilse tarayıcı başka kaynaktan bir sayfanın yanıtı okumasına izin
+    vermez; ziyaret ettiğiniz bir web sayfası dizüstünüzdeki daemon'ı okuyamaz. Birlikte
+    gelen arayüz daemon'ın kendi kaynağından sunulur ve bu seçeneğe ihtiyaç duymaz.
   </p>
   <p>
-    Arayüzü başka bir yerden, bir CDN'den veya bir iç portaldan sunmak, bu
-    seçeneğin var olma nedenidir: o kökeni şema ve sunucu adı olarak yazın,
-    örneğin <code>--cors-origin https://console.example</code>. Birden çoğu için
-    tekrarlayın veya <code>MCPD_CORS_ORIGINS</code> değişkenine virgülle ayrılmış
-    bir liste verin. Köken olmayan bir değer, <code>console.example</code> ya da
-    sonunda eğik çizgi olan biri, başlangıcı seçeneği adıyla anarak reddeder. Bu,
-    sizi bağlanamayan bir arayüzle ve nedenini bilmediğiniz bir sorunla baş başa
-    bırakmaktan iyidir. <code>--cors-origin '*'</code> her kökene izin verir, ki
-    daha eski sürümler bunu sormadan yapıyordu.
+    Arayüzü CDN ya da iç portal gibi başka bir yerden sunuyorsanız o kaynağı şema ve
+    host olarak belirtin: <code>--cors-origin https://console.example</code>. Birkaç
+    tane için yineleyin ya da <code>MCPD_CORS_ORIGINS</code> değişkenine virgülle
+    ayrılmış bir liste verin. Kaynak olmayan bir değer, örneğin
+    <code>console.example</code> ya da sonunda eğik çizgi olan biri, başlangıcı
+    reddettirir. <code>--cors-origin '*'</code> her kaynağa izin verir.
   </p>
   <p>
-    <code>/healthz</code>, <code>/readyz</code> ve <code>/metrics</code> bu
-    seçenekle yönetilmez. Saklanmış veri taşımazlar ve arayüz her şeyden önce
-    <code>/healthz</code> yoklaması yapar, bu yüzden her kökenden okunabilir
-    kalırlar.
+    <code>/healthz</code>, <code>/readyz</code> ve <code>/metrics</code> her kaynaktan
+    okunabilir. Saklanan veri taşımazlar.
   </p>
 
   <h3>--request-timeout-seconds</h3>
   <p>
-    Daemon yanıt vermeden önce bir isteğin, gövdenin okunması dâhil,
-    sürebileceği en uzun süre. Bu süreyi aşan bir işleyiciye, gövdesinde
-    <code>timeout</code> ve bu seçeneğin adı bulunan bir <code>503</code> ile
-    yanıt verilir. Varsayılan 30 saniyedir; büyük bir yığının okunup saklanmasına
-    yetecek kadar uzun, bağlantı kabul edip hiç yanıt vermeyen bir depolama arka
-    ucunun beklenmek yerine bildirilmesini sağlayacak kadar kısadır.
-    Kapatılamaz; bir işlem gerçekten daha uzun süre gerektiriyorsa yükseltin.
+    Gövdeyi okumak dahil, bir isteğin en uzun süresi. Süre aşılınca daemon, gövdesinde
+    <code>timeout</code> ve bu seçeneğin adı bulunan bir <code>503</code> döner.
+    Varsayılan 30 saniyedir. Kapatılamaz; bir işlem daha uzun süre istiyorsa yükseltin.
   </p>
 
   <h3>--max-body-bytes ve --max-batch-signals</h3>
   <p>
-    Tek bir isteğin iki sınırı. <code>--max-body-bytes</code>, daemon'un okuduğu
-    en büyük gövdedir, varsayılan olarak 32 MiB, ve hiçbiri henüz çözülmeden bir
-    isteğin ne kadar bellek alabileceğini belirleyen odur. Daha büyük bir gövde,
-    iki sayıyı da anan bir <code>413</code> ile reddedilir; sıkıştırılmış bir
-    gövde ise açıldıktan sonra aynı rakama tutulur, yani bin katına genişleyen
-    bir gövde genişletilmek yerine reddedilir.
+    <code>--max-body-bytes</code>, daemon'ın okuduğu en büyük gövdedir; varsayılan 32
+    MiB'dir. Daha büyük bir gövde, iki sayıyı da belirten <code>413</code> ile
+    reddedilir. Sıkıştırılmış bir gövde açıldıktan sonra da aynı sınıra uymalıdır.
   </p>
   <p>
-    <code>--max-batch-signals</code>, çözüldükten sonra bir isteğin taşıyabileceği
-    sinyal sayısıdır, varsayılan olarak 10.000. İsteğin tamamı boyunca sayılır,
-    yani yığınlardan oluşan bir dizi ve bir NDJSON akışı, tek bir yığınla aynı
-    sayıya tutulur. Sınırı aşan bir istekte hiçbir şey saklanmaz: ret, ilk
-    yazmadan sonra değil, öncesinde gelir.
+    <code>--max-batch-signals</code>, çözüldükten sonra bir isteğin kaç sinyal
+    taşıyabileceğidir; varsayılan 10.000'dir. İsteğin tamamında sayılır; bir toplu istek
+    dizisi ve bir NDJSON akışı, tek bir toplu istekle aynı sınıra uyar. İstek sınırı
+    aşarsa hiçbir şey saklanmaz.
   </p>
   <p>
-    İkisi aynı zamanda yapılandırma dosyası anahtarıdır,
-    <code>max_body_bytes</code> ve <code>max_batch_signals</code>, ve ikisi de
-    ayarlıysa seçenek kazanır. Hiçbiri kapatılamaz ve sıfır, "sınır yok" diye
-    okunmak yerine açılışta reddedilir: sıfırlık bir gövde sınırı her isteği
-    reddeder, yani cömert görünen okuma alımı düşüren okumadır.
+    İkisi de yapılandırma dosyasında <code>max_body_bytes</code> ve
+    <code>max_batch_signals</code> anahtarlarıdır; ikisi de ayarlıysa seçenek
+    önceliklidir. Hiçbiri kapatılamaz ve sıfır başlangıçta reddedilir.
   </p>
 
   <h3>--price-book</h3>
   <p>
-    Model çağrılarını yerleşik fiyat defteri yerine fiyatlandırmak için bir JSON
-    fiyat defteri. <code>"extends": "builtin"</code> ile yerleşik defterin
-    üzerine serilir ve yalnızca farklı olan tarifeleri içermesi yeterlidir.
-    Yapılandırma dosyasındaki anahtarı <code>price_book</code>'tur; ikisi de
-    ayarlıysa seçenek kazanır. Negatif bir tarife, sırası bozuk kademeler ya da
-    ISO 4217 kodu olmayan bir para birimi içeren bir defter, girdiyi adlandırarak
-    daemon'u açılışta durdurur. <code>mcpd prices refresh</code>, herkese açık
-    bir model kataloğundan bir defter yazar. Bakınız
-    <a href={href('/docs/cost')} class="link">Maliyet</a>.
+    Model çağrılarını yerleşik liste yerine fiyatlayan bir JSON fiyat listesi.
+    <code>"extends": "builtin"</code> ile yerleşik listenin üzerine konur ve yalnızca
+    farklı tarifeleri içermesi yeter. Yapılandırma dosyasındaki <code>price_book</code>
+    anahtarıdır; ikisi de ayarlıysa seçenek önceliklidir. Negatif tarifesi, sırası bozuk
+    katmanları ya da ISO 4217 kodu olmayan bir para birimi olan liste, kaydın adını
+    vererek daemon'ı başlangıçta durdurur. <code>mcpd prices refresh</code>, herkese
+    açık bir model kataloğundan liste yazar. Bkz. <a href={url('/docs/cost')}
+    class="link">Maliyet muhasebesi</a>.
   </p>
 
   <h3>--log-format ve MCPD_LOG</h3>
   <p>
     Terminal için <code>text</code>, log hattı için <code>json</code>.
-    <code>MCPD_LOG</code> bir <code>tracing</code> filtre dizesi alır ve bir
-    seçeneği yoktur, çünkü bir kurulum kararı değil bir hata ayıklama denetimidir.
-    İstek başına ayrıntı görmek istediğinizde
-    <code>mcpd_server=debug</code> olarak ayarlayın.
+    <code>MCPD_LOG</code> bir <code>tracing</code> süzgeç dizesi alır ve seçeneği
+    yoktur. İstek başına ayrıntı görmek için <code>mcpd_server=debug</code> yapın.
   </p>
 
-  <h2>İki istek sınırı nerede geçerlidir</h2>
+  <h2>Uç nokta başına istek sınırları</h2>
   <p>
-    Gövde sınırı, sorgu API'si dâhil gövde okuyan her yol için geçerlidir. Sinyal
-    sınırı alım kapıları için geçerlidir ve her birinde saydığı şudur.
+    Gövde sınırı, sorgu API'si dahil gövde okuyan her yol için geçerlidir. Sinyal sınırı
+    alım uç noktaları için geçerlidir ve her birinde şunu sayar:
   </p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
-          <th>Kapı</th>
+          <th>Giriş</th>
           <th>Sinyal sınırının saydığı</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>POST /v1/ingest</code></td>
-          <td>İstekteki her span, log, metrik, puan, geri bildirim parçası ve yön notu; tek bir yığın olarak da, yığınlardan oluşan bir dizi olarak da, NDJSON satırlarından oluşan bir akış olarak da gelmiş olsa hepsi toplanarak</td>
+          <td>İstekteki her span, log, metrik, puan, geri bildirim ve yön notu; tek bir toplu istek, toplu istek dizisi ya da NDJSON satırları olarak gelsin, hepsinin toplamı</td>
         </tr>
         <tr>
           <td><code>POST /v1/traces</code></td>
-          <td>Gönderenin gönderdiği span'ler, eşlenmeden önce sayılır; gönderenin üzerinde işlem yapabileceği sayı budur</td>
+          <td>Gönderenin yolladığı span'ler, eşlenmeden önce sayılır; gönderenin bir şey yapabileceği sayı budur</td>
         </tr>
         <tr>
           <td><code>POST /v1/logs</code></td>
-          <td>Aktarımdaki log kayıtları</td>
+          <td>Dışa aktarmadaki log kayıtları</td>
         </tr>
         <tr>
           <td><code>POST /v1/metrics</code></td>
-          <td>Aktarımdaki veri noktaları, içindeki her metrik boyunca</td>
+          <td>Dışa aktarmadaki bütün metriklerin veri noktaları</td>
         </tr>
       </tbody>
     </table>
@@ -852,11 +794,11 @@ volumes:
       <tbody>
         <tr>
           <td><code>mcpd serve</code></td>
-          <td>Daemon'u çalıştırır. Hiç alt komut verilmediğinde olan da budur</td>
+          <td>Daemon'ı çalıştırır. Alt komut verilmediğinde olan da budur</td>
         </tr>
         <tr>
           <td><code>mcpd demo</code></td>
-          <td>Depoya gerçekçi bir örnek çalıştırma yazar, sonra sunar; böylece arayüzü ilk açtığınızda içinde bir şey olur</td>
+          <td>Depoya gerçekçi bir örnek çalıştırma yazar, sonra hizmet verir; arayüzü ilk açtığınızda içinde bir şey olur</td>
         </tr>
         <tr>
           <td><code>mcpd config</code></td>
@@ -864,30 +806,36 @@ volumes:
         </tr>
         <tr>
           <td><code>mcpd mcp</code></td>
-          <td>Model Context Protocol'ü stdio üzerinden sunar; böylece bir ajan çalışan bir daemon'dan kendi trace'lerini okuyabilir</td>
+          <td>Model Context Protocol'ü stdio üzerinden sunar; bir ajan kendi trace'lerini çalışan bir daemon'dan okuyabilir</td>
+        </tr>
+        <tr>
+          <td><code>mcpd api</code></td>
+          <td>Çalışan bir daemon'ın herhangi bir uç noktasını id'siyle çağırır. Bkz. <a href={`${url('/docs/integrating')}#the-api-from-a-shell`} class="link">Entegrasyon</a></td>
+        </tr>
+        <tr>
+          <td><code>mcpd import</code></td>
+          <td>Langfuse ya da LangSmith'teki trace'lerinizi, puanlarınızı ve geri bildiriminizi çalışan bir daemon'a kopyalar. Bkz. <a href={`${url('/docs/integrating')}#import`} class="link">Entegrasyon</a></td>
         </tr>
         <tr>
           <td><code>mcpd doctor</code></td>
-          <td>Bu kurulumu notlandırır ve neyin yanlış yapılandırıldığını bildirir. Bir kusurda 2 koduyla çıkar, yani bir dağıtımı durdurabilir. Bakınız <a href={href('/docs/operations')} class="link">İşletme</a></td>
+          <td>Bu kurulumu değerlendirir ve yanlış yapılandırılanı bildirir. Hatada 2 ile çıkar; bir dağıtımı durdurabilir. Bkz. <a href={url('/docs/operations')} class="link">İşletme</a></td>
         </tr>
         <tr>
           <td><code>mcpd relay</code></td>
-          <td>Kenarda bir collector olarak çalışır: her alım isteğini kabul eder, biriktirir ve <code>--upstream</code> ile adı verilen daemon'lara sırayla gönderir. Hiçbir depo açmaz. Bakınız <a href={href('/docs/relay')} class="link">Aktarıcı ve bölgeler</a></td>
+          <td>Uçta bir collector olarak çalışır: her alım isteğini kabul eder, spool'a yazar ve <code>--upstream</code> ile belirtilen daemon'lara sırayla gönderir. Hiçbir depo açmaz. Bkz. <a href={url('/docs/relay')} class="link">Aktarıcı ve bölgeler</a></td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    <code>mcpd config</code>, birazdan bir konteynerle yaşayacağınız tartışma
-    için vardır. Seçenekler, ortam değişkenleri ve varsayılanlar hep tek bir
-    yerde toplanır; bu komut da sunucu başlatmadan ve veri dosyasına dokunmadan o
-    yeri yazdırır:
+    <code>mcpd config</code>; seçeneklerin, ortam değişkenlerinin ve varsayılanların
+    sonucunu, sunucu başlatmadan ve veri dosyasına dokunmadan yazdırır:
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="çözümlenen yapılandırma"
+    title="mcpd config"
     lines={[
       { cmd: 'MCPD_INGEST_KEYS=k1,k2 mcpd --retention-days 30 --sample 0.1 config' },
       { out: 'listen          0.0.0.0:4317' },
@@ -910,6 +858,7 @@ volumes:
       { out: 'quota           unlimited' },
       { out: 'redaction       on', tone: 'ok' },
       { out: 'redact key      built in, which is public; set --redact-key', tone: 'warn' },
+      { out: 'saved secrets   refused: no --secret-key', tone: 'warn' },
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
@@ -925,23 +874,20 @@ volumes:
   />
 
   <p>
-    Bir şey dağıtmadan önce altı yetki satırını okuyun. <code>open</code>, porta
-    erişebilen herkese açık demektir. Köşeli parantez içindeki bir satır, o
-    kapsamın devraldığı daha geniş listeyi adlandırır; eski bir sürümden
-    yükseltilen bir kurulumun başladığı durum budur. Her seçeneğin ve her
-    yapılandırma dosyası anahtarının burada bir satırı vardır; yazılan değer
-    değil, daemon'un çalıştırdığı değer yazılır: tabanının altındaki bir aralık,
-    yükseltildiği sayıyla birlikte yükseltilmiş olarak yazılır. Gizli hiçbir şey
-    yazılmaz. Anahtarlar sayılır, asla listelenmez; bir parola
-    <code>set</code> ya da <code>unset</code> olarak, bir iletme başlığı adıyla,
-    bir URL ya da bağlantı dizgesi de kimlik bilgileri olmadan yazılır.
+    Dağıtımdan önce altı auth satırını okuyun. <code>open</code>, porta erişebilen
+    herkese açık demektir. Parantezli bir satır, kapsamın devraldığı daha geniş listeyi
+    söyler. Her seçeneğin ve her yapılandırma dosyası anahtarının burada, daemon'ın
+    kullandığı değerle bir satırı vardır: alt sınırının altındaki bir aralık
+    yükseltilmiş hâliyle ve özgün sayısıyla yazılır. Hiçbir sır yazılmaz. Anahtarlar
+    sayılır, parola <code>set</code> ya da <code>unset</code> olur, bir iletme
+    başlığının yalnızca adı yazılır, URL ya da bağlantı dizesi kimlik bilgileri olmadan
+    yazılır.
   </p>
 
-  <h2>Yapılandırılmış bir kurulum</h2>
+  <h2>Örnek kurulum</h2>
   <p>
-    Buradaki hiçbir şey mcpd'ye özgü değildir: değişkenler sıradan ortam
-    değişkenleridir, yani Compose'da, bir Kubernetes bildiriminde ve bir systemd
-    biriminde aynı şekilde çalışırlar.
+    Aynı değişkenler Compose'da, bir Kubernetes manifestinde ve bir systemd biriminde de
+    geçerlidir.
   </p>
 
   <CodeSwitcher
@@ -951,7 +897,7 @@ volumes:
   />
 
   <p>
-    Bir kabuk veya bir birim dosyası için aynı ayarlar, seçenek olarak:
+    Aynı ayarlar, bir kabuk ya da birim dosyası için seçenek olarak:
   </p>
 
   <Command
@@ -959,12 +905,8 @@ volumes:
     command="mcpd --listen 0.0.0.0:4317 --data /data/mcpd.db --retention-days 30 --ingest-key $KEY --log-format json"
   />
 
-  <h2>SDK'ların okuduğu değişkenler</h2>
-  <p>
-    Bu değişkenleri daemon değil, ajanınızın süreci okur. Burada listelenmelerinin
-    nedeni iki kümenin ad paylaşması ve hem bir ajan hem de mcpd çalıştıran bir
-    konteynerin tek bir ortamla yapılandırılmasıdır.
-  </p>
+  <h2>SDK değişkenleri</h2>
+  <p>Bu değişkenleri daemon değil, ajanınızın süreci okur.</p>
   <div class="scroll-x">
     <table>
       <thead>
@@ -988,62 +930,50 @@ volumes:
     </table>
   </div>
   <p>
-    <code>MCPD_PROJECT</code> ve <code>MCPD_SAMPLE</code> iki tarafta da aynı
-    anlama gelir, ki genelde istediğiniz budur: bir kez ayarlayın, ajan ve daemon
-    proje üzerinde anlaşsın. Üzerinde düşünülmesi gereken örneklemedir. SDK bir
-    trace'i gönderilmeden önce atar, bu da ağı korur. Daemon onu saklanmadan önce
-    atar, ki oranın denetlemediğiniz gönderenlere uygulanabileceği tek yer
-    burasıdır. Oranı iki yerde değil tek yerde ayarlayın, yoksa zaten süzülmüş bir
-    akışı süzüyorsunuz demektir.
+    <code>MCPD_PROJECT</code> ve <code>MCPD_SAMPLE</code>, SDK'larda ve daemon'da aynı
+    anlama gelir. Örnekleme oranını tek bir yerde ayarlayın, yoksa zaten süzülmüş bir
+    akışı süzersiniz. SDK bir trace'i göndermeden atar; bu bant genişliği kazandırır.
+    Daemon onu saklamadan atar; bu, denetiminizde olmayan gönderenleri de kapsar.
   </p>
   <p>
-    <code>MCPD_ENABLED=false</code>, her SDK çağrısını geçerli nesneler döndürmeyi
-    sürdüren bir boş işleme çevirir; böylece mcpd, hiç kod değiştirmeden
-    testlerde kapatılabilir. <code>MCPD_CAPTURE_PAYLOADS=false</code>, prompt'ları
-    ve tamamlamaları süreç içinde tutar: span'ler yine de zamanlamaları,
-    kullanımları, modelleri ve hatalarıyla gelir, ancak <code>input</code> ve
-    <code>output</code> kuyruğa alınmadan önce atılır, yani hiç ağdan geçmez.
-    Daemon üzerindeki maskeleme aynı telin öbür ucudur ve baytları hiç göndermemesi
-    gereken bir ekip için yanlış uçtur. Dile göre ayrıntı her
-    <a href={href('/docs/sdks/typescript')} class="link">SDK sayfasındadır</a>.
+    <code>MCPD_ENABLED=false</code> ile her SDK çağrısı hiçbir şey yapmaz ama yine
+    geçerli nesneler döner; testlerde mcpd'yi kapatabilirsiniz.
+    <code>MCPD_CAPTURE_PAYLOADS=false</code> istemleri ve yanıtları süreçte tutar:
+    span'ler yine süreleri, kullanımları, modelleri ve hatalarıyla gelir,
+    <code>input</code> ve <code>output</code> olmadan. Dile özgü ayrıntılar her <a
+    href={url('/docs/sdks/typescript')} class="link">SDK sayfasındadır</a>.
   </p>
 
   <h3>--config-file</h3>
   <p>
-    Komut satırına sığmayan ayarları tutan bir JSON dosyası. On bir anahtar
-    alır: <code>monitors</code>, <code>slos</code>,
-    <code>monitor_interval_seconds</code>, <code>forward</code>,
-    <code>judge</code>, <code>projects</code>, <code>runs</code>,
+    Komut satırına sığmayan ayarlar için bir JSON dosyası. Anahtarları
+    <code>monitors</code>, <code>slos</code>, <code>monitor_interval_seconds</code>,
+    <code>forward</code>, <code>judge</code>, <code>projects</code>, <code>runs</code>,
     <code>max_body_bytes</code>, <code>max_batch_signals</code>,
-    <code>derived_metrics</code> ve <code>aspects</code>. Hepsi isteğe bağlıdır. YAML
-    veya TOML yerine JSON, çünkü mcpd zaten diğer her şey için JSON çözümlüyor;
-    yani dosya ne yeni bir bağımlılık ne de öğrenilecek ikinci bir sözdizimi
-    getiriyor. Bir Kubernetes ConfigMap olarak olduğu gibi bağlanır.
+    <code>derived_metrics</code>, <code>aspects</code>, <code>accounts</code> ve
+    <code>price_book</code> değerleridir. Hepsi isteğe bağlıdır. Dosyayı bir Kubernetes
+    ConfigMap'i olarak bağlayabilirsiniz.
   </p>
   <p>
-    <code>max_body_bytes</code> ve <code>max_batch_signals</code> komut satırının
-    yanı sıra burada da bulunur, böylece bir filo bunları birlikte dağıtıldıkları
-    izleyicilerin yanında tutabilir. Seçenek dosyayı yener; tek bir örneğin, ortak
-    dosya herkes için düzenlenmeden farklı bir sınır almasının yolu budur.
+    Bir seçenek, dosyadaki <code>max_body_bytes</code> ve <code>max_batch_signals</code>
+    değerlerinden önce gelir; paylaşılan dosyayı değiştirmeden tek bir örneğe farklı bir
+    sınır verebilirsiniz.
   </p>
   <p>
-    <code>monitor_interval_seconds</code>, izleyicilerin ve hedeflerin ne
-    sıklıkla değerlendirildiğidir. Varsayılanı 60'tır ve 5'in altındaki bir değer
-    5'e yükseltilir.
+    <code>monitor_interval_seconds</code>, izleyicilerin ve hizmet hedeflerinin ne
+    sıklıkla değerlendirildiğidir. Varsayılan 60'tır; 5'in altındaki bir değer 5'e
+    yükseltilir.
   </p>
-  <p>
-    Bilinmeyen bir anahtar yok sayılmak yerine başlangıcı düşürür, çünkü sessizce
-    hiçbir şeyi izlemeyen bir yazım hatası mevcut en kötü sonuçtur.
-  </p>
+  <p>Bilinmeyen bir anahtar başlangıcı durdurur; bir yazım hatası bir ayarı etkisiz bırakamaz.</p>
 
   <p>
-    Arka plandaki bir zamanlayıcının çalışamayacağı bir değer de başlangıcı
-    düşürür: 0 dahil ile 1 hariç arasında olmayan bir <code>objective</code>, 1
-    ile 365 dışında bir hedef <code>window_days</code> değeri, 86400'ü aşan
-    <code>monitor_interval_seconds</code>, 1 ile 31536000 dışında bir
+    Arka plandaki bir zamanlayıcının çalışamayacağı değerler de durdurur: 0'dan küçük ya
+    da 1'den küçük olmayan bir <code>objective</code>, bir hizmet hedefinin 1 ile 365
+    arasında olmayan <code>window_days</code> değeri, 86400'ü aşan
+    <code>monitor_interval_seconds</code>, 1 ile 31536000 arasında olmayan
     <code>aspects.window_seconds</code>, 604800'ü aşan
-    <code>aspects.interval_seconds</code> ve 1 ile 300 dışında bir
-    <code>judge.timeout_seconds</code>. Her ret, anahtarı ve aralığı söyler.
+    <code>aspects.interval_seconds</code> ve 1 ile 300 arasında olmayan
+    <code>judge.timeout_seconds</code>. Her ret anahtarı ve aralığı söyler.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1079,19 +1009,17 @@ volumes:
 }`}</code></pre>
 
   <p>
-    <code>forward</code> tek bir hedefi nesne olarak, birden çok hedefi dizi
-    olarak alır. İçindeki her dize <code>$&#123;ENV_NAME&#125;</code> biçiminde
-    yazılabilir ve başlangıçta ortamdan okunur; ayarlanmamış bir değişken
-    başlatmayı reddeder ve değişkenin adını verir. Her alan
-    <a href={href('/docs/forwarding')} class="link">İletme</a> sayfasındadır.
+    <code>forward</code>, bir nesne olarak tek hedef ya da dizi olarak birkaç hedef
+    alır. İçindeki her metin <code>$&#123;ENV_NAME&#125;</code> olarak yazılabilir ve
+    başlangıçta ortamdan okunur; ayarlı olmayan bir değişken başlangıcı reddettirir ve
+    adı söylenir. Bütün alanlar <a href={url('/docs/forwarding')}
+    class="link">İletme</a> sayfasındadır.
   </p>
 
-  <h3>Projeler ve onlara erişen anahtarlar</h3>
+  <h3>Projeler ve anahtarları</h3>
   <p>
-    Proje kiracılık anahtarıdır. Bunu süs olmaktan çıkarıp gerçek kılan, anahtarları
-    bir projenin altında listelemektir: bir projenin bloğundaki anahtar o projeye
-    erişir, başkasına erişmez; böylece tek bir daemon, hiçbiri diğerlerinin
-    prompt'larını okuyamadan birkaç ekibe hizmet eder.
+    Bir projenin bloğundaki anahtar yalnızca o projeye erişir; tek bir daemon,
+    birbirinin istemlerini okuyamayan birkaç ekibe hizmet verebilir.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1112,63 +1040,83 @@ volumes:
 }`}</code></pre>
 
   <p>
-    Altı listenin altısı da proje başına vardır: <code>ingest_keys</code>,
+    Altı listenin hepsi proje başına da vardır: <code>ingest_keys</code>,
     <code>read_keys</code>, <code>write_keys</code>, <code>admin_keys</code>,
-    <code>execute_keys</code> ve <code>worker_keys</code>;
-    ve aynı şekilde geri düşerler: <code>write_keys</code> olmayan bir proje kendi
-    alım anahtarlarını, <code>admin_keys</code> olmayan bir proje kendi okuma
-    anahtarlarını kabul eder; <code>execute_keys</code> ve
-    <code>worker_keys</code> da ayarlanmadıklarında projenin yazma anahtarlarını
-    kabul eder. Yukarıdaki <code>support</code> bloğu ikisini de
-    ayarlamıyor, yani tam olarak bu iki kapsam var olmadan önceki gibi davranır.
+    <code>execute_keys</code> ve <code>worker_keys</code>. Aynı biçimde geri düşerler:
+    <code>write_keys</code> olmayan bir proje kendi alım anahtarlarını,
+    <code>admin_keys</code> olmayan biri kendi okuma anahtarlarını kabul eder;
+    <code>execute_keys</code> ve <code>worker_keys</code> ayarsızsa projenin yazma
+    anahtarlarını kabul eder.
   </p>
+  <p>Altı genel seçenekten biriyle ayarlanan bir anahtar her projeye erişir.</p>
   <p>
-    Altı üst düzey seçenekten herhangi biriyle ayarlanan bir anahtar her projeye
-    erişir. Tek kiracılı yol budur ve basit olan yol olarak kalır: bu bloğu hiç
-    açmazsanız hiçbiriyle karşılaşmazsınız.
+    Bir proje ayarlamadığında <code>retention_days</code> ve <code>sample</code> genel
+    seçeneklere düşer.
   </p>
+  <h3 id="retention-for-each-signal">Sinyal başına saklama süresi</h3>
   <p>
-    <code>retention_days</code> ve <code>sample</code>, bir proje bunları
-    ayarlamadığında genel seçeneklere geri düşer. İkisi de anahtarlarla aynı
-    nedenle proje bazlıdır: bir ekibin doksan günlük gereksinimi herkesin
-    verisinin saklanmasını zorunlu kılmamalı ve bir ekibin trafiği başka bir
-    ekibin nasıl örnekleneceğine karar vermemelidir.
+    <code>retention</code> bir sinyale kendi gün sayısını verir. Her proje için dosyanın
+    en üstüne, tek bir proje için o projenin altına yazılır.
   </p>
+
+  <pre><code class="language-json">{`{
+  "retention": { "traces": 30, "logs": 7 },
+  "projects": {
+    "support": {
+      "retention": { "scores": 365, "feedback": 365 }
+    }
+  }
+}`}</code></pre>
+
   <p>
-    <code>tail_sampling</code>, bir projenin biten çalıştırmalarını içlerinde
-    olana göre tutar ve geri kalanını siler. Sıradan çalıştırmalardan tutulacak
-    payı veren <code>rate</code> değerini alır ve <code>keep_errors</code>
-    (varsayılan olarak açık), <code>keep_slower_than_ms</code>,
-    <code>keep_cost_above</code>, <code>keep_score_below</code> ya da
-    <code>keep_feedback</code> (varsayılan olarak açık) ile eşleşen her
-    çalıştırmayı tutar. Bir çalıştırma için karar, bittikten
-    <code>decide_after_seconds</code> sonra verilir, varsayılanı 120'dir; böylece
-    canlı puanlar gelmiş olur. <code>mcpd config</code> her kuralı
-    <code>tail sampling</code> satırında yazar. Bakınız
-    <a href={href('/docs/sampling')}>Örnekleme</a>.
-  </p>
-  <p>
-    Bir yığın birkaç projeyi adlandırabilir. Kapsamlı bir alım anahtarı,
-    eriştiklerini yazar, geri kalanını reddeder ve reddi sessizce düşürmek yerine
-    yanıtta bildirir; böylece yanlış projeye yönlendirilmiş bir filo, zaten
-    okumakta olduğu yanıttan görülebilir.
-  </p>
-  <p>
-    Anahtarınızın erişmediği bir proje için gelen okuma isteği, o projenin var
-    olup olmadığı söylenmeden reddedilir. Paylaşılan bir daemon'da proje adları
-    çoğu zaman ekiplerin veya müşterilerin adlarıdır.
+    Adlar <code>traces</code>, <code>logs</code>, <code>metrics</code>,
+    <code>scores</code> ve <code>feedback</code> değerleridir. <code>traces</code>; bir
+    çalıştırmayı, adımlarını, yön notlarını ve arkasındaki kalıcı çalıştırmayı kapsar.
+    Her sinyal için şunlardan ayarlı olan ilki geçerlidir: projenin
+    <code>retention</code> değeri, <code>retention_days</code> değeri, en üstteki
+    <code>retention</code>, <code>--retention-days</code>. Hiçbirinin belirtmediği bir
+    sinyal saklanır. Bir kuruluşun projesi kuruluşun penceresini kullanır; en üstteki
+    <code>retention</code>, o sinyali en çok ne kadar saklayacağıdır. Sonucu <code>mcpd
+    config</code> yazdırır.
   </p>
 
   <p>
-    İzleyiciler ve hizmet düzeyi hedefleri
-    <a href={href('/docs/alerting')} class="link">İzleyiciler ve uyarılar</a>
-    sayfasında ele alınır; hedefler <code>monitors</code> yanındaki bir
-    <code>slos</code> dizisine girer ve aynı zamanlayıcıyla değerlendirilir.
-    <code>judge</code> bloğu bir modelin notlandırdığı puanlamayı açar ve
-    <a href={href('/docs/testing')} class="link">Regresyon testi</a>
-    sayfasında anlatılır. Siz ayarlayana kadar kapalıdır ve bir istek adını
-    anmadıkça yargıç kullanan bir puanlayıcı hiç çalışmaz, çünkü notlandırma
-    okuduğu her çalıştırmada para harcar.
+    <code>tail_sampling</code>, bir projenin bitmiş çalıştırmalarını içlerinde ne
+    olduğuna göre tutar, gerisini siler. Tutulacak sıradan çalıştırmaların payı olan
+    <code>rate</code> değerini alır ve <code>keep_errors</code> (varsayılan olarak
+    açık), <code>keep_slower_than_ms</code>, <code>keep_cost_above</code>,
+    <code>keep_score_below</code> ya da <code>keep_feedback</code> (varsayılan olarak
+    açık) ile eşleşen her çalıştırmayı tutar. Bir çalıştırmaya, bittikten
+    <code>decide_after_seconds</code> kadar sonra karar verilir; varsayılanı 120'dir,
+    canlı puanlar o zamana kadar gelmiş olur. <code>mcpd config</code> her kuralı
+    <code>tail sampling</code> satırında yazar. Bkz. <a href={url('/docs/sampling')}
+    class="link">Örnekleme</a>.
+  </p>
+  <p>
+    Bir toplu istek birden çok projeyi belirtebilir. Anahtarın eriştiği projelerin
+    sinyalleri saklanır, yanıt gerisini reddedilmiş olarak bildirir.
+  </p>
+  <p>
+    Anahtarınızın erişmediği bir proje için okuma isteği, o projenin var olup olmadığı
+    söylenmeden reddedilir.
+  </p>
+
+  <p>
+    İzleyiciler ve hizmet düzeyi hedefleri <a href={url('/docs/alerting')}
+    class="link">İzleyiciler ve uyarılar</a> sayfasında anlatılır; hedefler
+    <code>monitors</code> yanındaki bir <code>slos</code> dizisine yazılır ve aynı
+    zamanlayıcıyla değerlendirilir. Buradaki bir izleyici, Monitors ekranındaki formun
+    ayarlarını alır: <code>id</code>, <code>name</code>, <code>project</code>,
+    <code>watch</code>, <code>scorer_id</code>, <code>metric</code>,
+    <code>aggregation</code>, <code>query_source</code>, <code>measure</code>,
+    <code>compare</code>, <code>threshold</code>, <code>recovery_threshold</code>,
+    <code>window_seconds</code>, <code>min_samples</code>, <code>z_bound</code>,
+    <code>filter</code>, <code>group_by</code>, <code>destinations</code>,
+    <code>webhook</code> ve <code>enabled</code>. <code>judge</code> bloğu modelle
+    puanlamayı açar ve <a href={url('/docs/testing')} class="link">Regresyon testi</a>
+    sayfasında anlatılır. Siz ayarlayana kadar kapalıdır; puanlama okuduğu her
+    çalıştırma için para harcadığından, judge kullanan bir puanlayıcı bir istek adını
+    vermedikçe çalışmaz.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1184,19 +1132,19 @@ volumes:
 
   <h3>derived_metrics</h3>
   <p>
-    Daemon'un sakladığı span'lerden türettiği metrikler. Blok yoksa iki yarı da
-    açıktır. <code>durations</code>, biten her ajan, araç, iş akışı, model
-    üretimi ya da işlemci span'i için bir süre noktası yazar.
-    <code>tokens</code>, kullanımını bildiren her model üretimi span'i için on
-    üçe kadar token sayacı yazar, yalnızca sağlayıcının bildirdiği satırları.
-    Birini yazmayı durdurmak için <code>false</code> yapın; yazılmayan bir alan
-    açık kalır, yani <code>{'{'}"tokens": false{'}'}</code> süreleri tutar. Bunun
-    için bir seçenek yoktur.
+    Daemon'ın sakladığı span'lerden hangi metrikleri türettiği. Blok yoksa iki yarı da
+    açıktır. <code>durations</code>; bitmiş her ajan, araç, iş akışı, model üretimi ya
+    da işleyici span'i için bir süre noktası ve ilk token'ını kaydeden her akışlı model
+    üretimi için bir <code>mcpd.model.time_to_first_token</code> noktası yazar.
+    <code>tokens</code>, kullanım bildiren her model üretimi span'i için en çok on üç
+    token sayacı ve yalnızca sağlayıcının bildirdiği kalemleri yazar. Birini yazmayı
+    durdurmak için <code>false</code> yapın; verilmeyen alan açık kalır, yani
+    <code>{'{'}"tokens": false{'}'}</code> süreleri korur. Bunun için bir seçenek
+    yoktur.
   </p>
   <p>
-    Türetilen noktalar proje başına tavandan sonra eklenir, böylece bir
-    göndericiye gönderdiği hiçbir sinyale mal olmaz ve bir alım yanıtının
-    bildirdiği <code>accepted</code> sayısına girmez.
+    Türetilen noktalar proje sınırından düşülmez ve bir alım yanıtının bildirdiği
+    <code>accepted</code> sayısında yer almaz.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1205,19 +1153,16 @@ volumes:
 
   <h3>aspects</h3>
   <p>
-    Daemon'un yön notlarını temalara kümeleyip kümelemediği ve bunu hangi
-    sınırlar içinde yaptığı. Blok yoksa kapalıdır: kimsenin yapılandırmadığı bir
-    daemon hiçbir analiz zamanlayıcısı başlatmaz ve analiz tablolarının hiçbirine
-    yazmaz. <code>enabled</code> geçişi açar ve model ya da kimlik bilgisi
-    gerektirmez, çünkü <code>outcome</code> yönünü daemon zaten elindeki
-    olgulardan kendisi yazar. <code>interval_seconds</code> bir geçişin ne
-    sıklıkla çalıştığıdır, varsayılanı 300'dür ve 30'un altındaki bir değer 30'a
-    yükseltilir. <code>window_seconds</code> bir geçişin notları ne kadar geriye
-    kadar okuduğudur, varsayılanı 86400'dür. <code>disabled</code> hiçbir geçişin
-    kümelemediği yönleri adlandırır; bunlardan biri altında kaydedilmiş notlar
-    okunabilir kalır. Analiz tablolarını tutmayan bir depolama arka ucu açılışta
-    bir uyarı loglar ve hiçbir şey kümelemez. Bakınız
-    <a href={href('/docs/themes')} class="link">Temalar ve anlık görüntüler</a>.
+    Daemon'ın yön notlarını temalara kümeleyip kümelemeyeceği ve bunu nasıl yapacağı.
+    Blok yoksa kapalıdır. <code>enabled</code> geçişi açar; <code>outcome</code> yönünü
+    daemon kendisi yazdığı için model ya da kimlik bilgisi gerekmez.
+    <code>interval_seconds</code> geçişin ne sıklıkla çalıştığıdır; varsayılan 300'dür,
+    30'un altındaki bir değer 30'a yükseltilir. <code>window_seconds</code> bir geçişin
+    notları ne kadar geriye okuduğudur; varsayılan 86400'dür. <code>disabled</code>,
+    hiçbir geçişin kümelemediği yönleri sayar; bunlar için kaydedilmiş notlar okunabilir
+    kalır. Çözümleme tabloları olmayan bir depolama arka ucu başlangıçta uyarı yazar ve
+    hiçbir şey kümelemez. Bkz. <a href={url('/docs/themes')} class="link">Temalar ve
+    anlık görüntüler</a>.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1231,197 +1176,169 @@ volumes:
 
   <h3>--forward-endpoint</h3>
   <p>
-    mcpd'nin sakladığını başka bir uca kopyalar. Temel URL'yi verin;
-    sonuna <code>/v1/traces</code>, <code>/v1/logs</code> ve
-    <code>/v1/metrics</code> eklenir. Yerel yazma her zaman önce olur, yani
-    çalışmayan bir hedef size hiçbir şeye mal olmaz.
+    mcpd'nin sakladıklarını başka bir uç noktaya da kopyalar. Temel URL'yi verin;
+    <code>/v1/traces</code>, <code>/v1/logs</code> ve <code>/v1/metrics</code> eklenir.
+    Yerel yazma her zaman önce yapılır.
   </p>
   <p>
-    Seçeneklerle verilen bir hedef, yapılandırma dosyasındaki
-    <code>forward</code> bloğunun yerini alır; böylece tek bir örnek, ortak bir
-    ConfigMap düzenlenmeden başka bir yere yönlendirilebilir. Aynı anda birden
-    çok hedef dosyaya yazılır. Bakınız
-    <a href={href('/docs/forwarding')} class="link">İletme</a>.
+    Seçeneklerle verilen bir hedef yapılandırma dosyasındaki <code>forward</code>
+    bloğunun yerine geçer; paylaşılan bir ConfigMap'i düzenlemeden tek bir örneği başka
+    yere yöneltebilirsiniz. Aynı anda birkaç hedef dosyaya yazılır. Bkz. <a
+    href={url('/docs/forwarding')} class="link">İletme</a>.
   </p>
 
   <h3>--forward-header</h3>
   <p>
-    İletilen her yığınla gönderilen bir başlık, <code>Name: value</code> biçiminde
-    yazılır. Birden fazlası için seçeneği tekrarlayın. Ortam değişkeni virgülle
-    ayrılmış bir liste alır.
+    İletilen her toplu istekle gönderilen, <code>Name: value</code> biçiminde yazılan
+    bir başlık. Birden çoğu için seçeneği yineleyin. Ortam değişkeni virgülle ayrılmış
+    bir liste alır.
   </p>
   <p>
-    İki nokta içermeyen bir değer atılmaz; çalışan biçim gösterilerek
-    başlangıçta reddedilir. OpenTelemetry tarzı bir <code>key=value</code>
-    başlığı burada <code>key: value</code> olarak yazılır.
+    İki nokta üst üste içermeyen bir değer başlangıçta reddedilir. OpenTelemetry tarzı
+    bir <code>key=value</code> başlığı burada <code>key: value</code> olarak yazılır.
   </p>
 
   <h3>--forward-vendor ve --forward-protocol</h3>
   <p>
-    <code>--forward-vendor</code>, ucu ve öznitelik kuralları için
-    <code>langfuse</code>, <code>datadog</code> veya <code>honeycomb</code> gibi
-    bir sağlayıcı hazır ayarı seçer. Kimlik bilgisi
-    <code>--forward-header</code> içine yazılır. Varsayılan bir ucu olan bir
-    sağlayıcıda <code>--forward-endpoint</code> verilmeyebilir.
-    <code>--forward-protocol</code> <code>json</code>, <code>protobuf</code>
-    veya <code>grpc</code> olur; varsayılanı sağlayıcının kendi protokolüdür.
-    Her sağlayıcı <a href={href('/docs/forwarding')} class="link">İletme</a>
-    sayfasında listelenir.
+    <code>--forward-vendor</code>; uç noktası ve öznitelik adları için
+    <code>langfuse</code>, <code>datadog</code> ya da <code>honeycomb</code> gibi bir
+    sağlayıcı hazır ayarını seçer. Kimlik bilgisi <code>--forward-header</code> içine
+    yazılır. Varsayılan uç noktası olan bir sağlayıcıda <code>--forward-endpoint</code>
+    verilmeyebilir. <code>--forward-protocol</code>; <code>json</code>,
+    <code>protobuf</code> ya da <code>grpc</code> olur, varsayılanı sağlayıcınınkidir.
+    Bütün sağlayıcılar <a href={url('/docs/forwarding')} class="link">İletme</a>
+    sayfasındadır.
   </p>
 
   <h3>--spool-dir ve --spool-max-bytes</h3>
   <p>
-    İletmenin ve <code>mcpd relay</code> komutunun biriktirme alanlarını
-    tuttuğu yer; hedef başına bir dizin. Varsayılanı <code>--data</code>
-    yanında bir <code>.spool</code> dizinidir, örneğin
-    <code>/data/mcpd.spool</code>; <code>--data</code> <code>:memory:</code>
-    olduğunda ise bellektir. <code>memory</code> değeri biriktirme alanlarını
-    bilerek bellekte tutar.
+    İletmenin ve <code>mcpd relay</code> kipinin spool'larını tuttuğu yer; hedef başına
+    bir dizin. Varsayılan, <code>--data</code> yanındaki bir <code>.spool</code>
+    dizinidir, örneğin <code>/data/mcpd.spool</code>; <code>--data</code> değeri
+    <code>:memory:</code> ise bellektir. <code>memory</code> değeri spool'ları her zaman
+    bellekte tutar.
   </p>
   <p>
-    <code>--spool-max-bytes</code>, tek bir biriktirme alanının en fazla
-    tutabileceği boyuttur: siz ayarlamadıkça her iletme hedefi için 268435456
-    (256 MiB), aktarıcı için 1073741824 (1 GiB). Yapılandırma dosyasında bir
-    hedefin kendi <code>spool_max_bytes</code> değeri bunu yener.
+    <code>--spool-max-bytes</code>, tek bir spool'un tutabileceği en büyük boyuttur:
+    ayarlamazsanız her iletme hedefi için 268435456 (256 MiB), aktarıcı için 1073741824
+    (1 GiB). Bir hedefin yapılandırma dosyasındaki kendi <code>spool_max_bytes</code>
+    değeri önceliklidir.
   </p>
 
   <h3>--upstream ve --upstream-key</h3>
   <p>
-    <code>mcpd relay</code> komutunun gönderdiği daemon'lar, tercih sırasıyla.
-    Seçeneği tekrarlayın ya da <code>MCPD_UPSTREAMS</code> içinde virgülle
-    ayrılmış bir liste verin. Her isteği, bir hatadan sonra soğuma süresinde
-    olmayan ilk üst sunucu alır.
+    <code>mcpd relay</code> kipinin gönderdiği daemon'lar, tercih sırasıyla. Seçeneği
+    yineleyin ya da <code>MCPD_UPSTREAMS</code> içinde virgülle ayrılmış bir liste
+    verin. Her istek, bir hatadan sonra beklemede olmayan ilk yukarı akışa gider.
   </p>
   <p>
-    <code>--upstream-key</code>, aktarıcının üst sunuculara Bearer belirteci
-    olarak sunduğu anahtardır. Ayarlanmamışsa her göndericinin kendi anahtarı
-    isteğiyle birlikte tutulur ve iletilir. Bakınız
-    <a href={href('/docs/relay')} class="link">Aktarıcı ve bölgeler</a>.
+    <code>--upstream-key</code>, aktarıcının yukarı akışlarına Bearer token olarak
+    sunduğu anahtardır. Ayarsızsa her gönderenin kendi anahtarı isteğiyle birlikte
+    tutulur ve iletilir. Bkz. <a href={url('/docs/relay')} class="link">Aktarıcı ve
+    bölgeler</a>.
   </p>
 
   <h3>--clickhouse-url</h3>
   <p>
-    Bir ClickHouse sunucusunun HTTP ucu, örneğin
-    <code>http://clickhouse:8123</code>. Ayarlamak depoyu gömülü dosyadan
-    ClickHouse'a geçirir ve <code>--data</code> artık okunmaz. Şema açılışta
+    Bir ClickHouse sunucusunun HTTP uç noktası; örneğin
+    <code>http://clickhouse:8123</code>. Ayarlandığında depo gömülü dosyadan
+    ClickHouse'a geçer ve <code>--data</code> artık okunmaz. Şema başlangıçta
     oluşturulur.
   </p>
   <p>
-    Gömülü depodaki tek yazıcı ve tek kopya sınırlarını kaldıran ayar budur.
-    Saklama süresi aylarca üretim trafiğiyle ölçüldüğünde ona uzanın, daha önce
-    değil: <a href={href('/docs/operations')} class="link">İşletme</a> bu
-    ödünleşimi anlatır.
+    Aylarca üretim trafiği saklıyor ve birden çok kopyaya ihtiyaç duyuyorsanız kullanın.
+    Depoları <a href={url('/docs/operations')} class="link">İşletme</a> sayfası
+    karşılaştırır.
   </p>
 
   <h3>--clickhouse-database, --clickhouse-user, --clickhouse-password</h3>
   <p>
-    Tabloların oluşturulacağı veritabanı ve ona erişilecek kimlik bilgileri.
-    Parolası olmayan bir kullanıcı parolasız gönderilir; bu, özel bir ağdaki bir
-    konteyner için doğru, başka her yerde yanlıştır.
+    Tabloların oluşturulacağı veritabanı ve ona erişim bilgileri. Parolası olmayan bir
+    kullanıcı parolasız gönderilir; bu yalnızca özel bir ağda güvenlidir.
   </p>
 
   <h3>--postgres-url</h3>
   <p>
-    Bir Postgres bağlantı dizesi, örneğin
-    <code>postgres://mcpd:secret@db:5432/mcpd</code>. Ayarlamak depoyu gömülü
-    dosyadan Postgres'e geçirir ve <code>--data</code> artık okunmaz. Şema
-    açılışta oluşturulur.
+    Bir Postgres bağlantı dizesi; örneğin
+    <code>postgres://mcpd:secret@db:5432/mcpd</code>. Ayarlandığında depo gömülü
+    dosyadan Postgres'e geçer ve <code>--data</code> artık okunmaz. Şema başlangıçta
+    oluşturulur.
   </p>
   <p>
-    Bu orta seçenektir. ClickHouse'un kaldırdığı tek yazıcı ve tek kopya
-    sınırlarını, sizden zaten sahip olmadığınız bir veritabanını çalıştırmanızı
-    istemeden kaldırır. Hem bunu hem <code>--clickhouse-url</code> adlandırmak,
-    birini seçmek yerine başlangıcı düşürür.
+    Postgres, gömülü deponun tek yazıcı ve tek kopya sınırlarını kaldırır. Hem bunu hem
+    <code>--clickhouse-url</code> değerini ayarlamak başlangıcı durdurur.
   </p>
-  <p>
-    Göç bir danışma kilidi alır, yani birkaç kopyanın birlikte başlaması
-    güvenlidir; uygulanacak bir şey olmadan yapılan bir başlangıç ise şemaya hiç
-    dokunmaz.
-  </p>
+  <p>Geçiş bir advisory lock alır; birden çok kopya birlikte başlayabilir.</p>
 
   <p>
-    TLS için bağlantı dizesine <code>sslmode=require</code> ekleyin. mcpd
-    bağlantıyı şifreler ve sunucunun sertifikasını her zaman doğrular. Sertifikayı
-    genel sertifika yetkililerine göre, ya da <code>sslrootcert=/path/to/ca.pem</code>
-    verilirse o dosyadaki yetkiliye göre denetler; kendi yetkilisi olan yönetilen
-    bir hizmet bunu gerektirir. <code>verify-ca</code> ve
-    <code>verify-full</code>, <code>require</code> olarak okunur. Varsayılan
-    <code>prefer</code> ya da <code>disable</code> ile bağlantı şifrelenmez.
+    TLS için bağlantı dizesine <code>sslmode=require</code> ekleyin. mcpd o zaman
+    bağlantıyı şifreler ve sunucunun sertifikasını her zaman doğrular. Onu herkese açık
+    sertifika yetkililerine ya da <code>sslrootcert=/path/to/ca.pem</code> içindeki
+    yetkiliye göre denetler; kendi yetkilisi olan yönetilen bir hizmette bu gerekir.
+    <code>verify-ca</code> ve <code>verify-full</code>, <code>require</code> olarak
+    okunur. Varsayılan <code>prefer</code> ya da <code>disable</code> ile bağlantı
+    şifrelenmez.
   </p>
 
-  <h2>Yalnızca hangi anahtarı değil, kimi kaydetmek</h2>
+  <h2>Bir anahtarın arkasındaki kişiyi kaydetme</h2>
   <p>
-    Denetim günlüğü, işlemi yapan anahtarın bir özetini kaydeder. Bu, "bir admin
-    anahtarı bu çalıştırmayı sildi" sorusunu yanıtlar. "Hangi kişi sildi"
-    sorusu için mcpd kimliği zaten önünde duran girişten alır.
+    Denetim günlüğü, işlemi yapan anahtarın özetini yazar. Kişiyi de kaydetmek için mcpd
+    kimliği önündeki ingress'ten alır.
   </p>
   <p>
-    Vekil sunucunuzun ayarladığı başlığı ve onu ayarlamasına izin verilen
-    adresleri verin:
+    Proxy'nizin koyduğu başlığı ve onu koymasına izin verilen adresleri belirtin:
   </p>
 
   <Command
     class="not-prose my-6"
-    title="kimliği güvendiğiniz bir girişten alın"
+    title="kimliği güvendiğiniz bir ingress'ten almak"
     command={`mcpd serve \\
   --trusted-identity-header x-forwarded-user \\
   --trusted-proxy-cidr 10.42.0.0/16`}
   />
 
   <p>
-    İkisi de zorunludur ve bunu güvenli kılan adres listesidir. Başlık, porta
-    soket açabilen herkesin gönderebileceği bir dizedir; bu yüzden mcpd onu
-    yalnızca adını verdiğiniz bir adresten okur. Başka bir yerden gelen istek
-    normal şekilde karşılanır ve denetim satırı tahmin edilmiş bir özne yerine
-    hiçbir özne taşımaz. Değerin uzunluğu da sınırlanır ve denetim
-    karakterlerinden arındırılır, çünkü proxy öyle olmasa da bir başlık
-    saldırganın etkisindedir.
+    İkisi de gereklidir. Porta erişebilen herkes bir başlık gönderebilir; bu yüzden mcpd
+    onu yalnızca belirttiğiniz bir adresten okur. Başka yerden gelen bir istek normal
+    karşılanır ve denetim satırında özne bulunmaz. Değerin uzunluğu sınırlanır ve
+    denetim karakterleri çıkarılır.
   </p>
-  <p>
-    İki seçenek de ayarlanmadığında hiçbir şey değişmez ve hiçbir özne
-    kaydedilmez. Varsayılan budur.
-  </p>
-
+  <p>İki seçenek de ayarlı değilse özne kaydedilmez.</p>
 
   <h2 id="signup">Açık kayıt</h2>
   <p>
-    <code>--signup</code>, herkesin arayüzden ya da
-    <code>POST /v1/api/account/signup</code> ile bir hesap açmasına izin verir.
-    Barındırılan mcpd böyle çalışır. Kayıt, adres kullanımda olsa da olmasa da
-    aynı yanıtı verir ve bir bağlantı postalar; bağlantıyı açmak adresi
-    doğrular ve oturum açar. Her hesap kendine ait bir kuruluş ve rastgele adlı
-    bir proje alır ve kendi API anahtarlarını kendisi oluşturur, anahtar başına
-    bir kapsam. Bir oturum, hesabın kuruluşlarındaki her projede hesabın rolünün
-    izin verdiğini yapabilir; bir anahtar, tek projesinde kapsamının söylediğini
-    yapabilir. Hiçbiri hesabın üyesi olmadığı bir kuruluşun projesine erişmez ve
-    bir hesap anahtarının gönderdiği span, span hangi projeyi adlandırırsa
-    adlandırsın anahtarın projesinde saklanır. Bakınız
-    <a href={href('/docs/accounts')}>hesaplar ve kuruluşlar</a>.
+    <code>--signup</code>, barındırılan mcpd'deki gibi, herkesin arayüzden ya da
+    <code>POST /v1/api/account/signup</code> ile hesap açmasına izin verir. Kayıt, adres
+    kullanımda olsa da olmasa da aynı yanıtı verir ve bir bağlantı gönderir; bağlantıyı
+    açmak adresi doğrular ve oturum açar. Her hesap tek projeli kendi kuruluşunu alır ve
+    anahtar başına tek kapsamla kendi API anahtarlarını oluşturur. Bir oturum, hesabın
+    kuruluşlarındaki her projede rolünün izin verdiğini; bir anahtar, tek projesinde
+    kapsamının söylediğini yapabilir. Hesap anahtarıyla gönderilen bir span, hangi
+    projeyi belirtirse belirtsin anahtarın projesinde saklanır. Bkz. <a
+    href={url('/docs/accounts')} class="link">Hesaplar ve kuruluşlar</a>.
   </p>
   <p>
-    Bunu açmak herkes için tek bir kuralı değiştirir: hiç anahtar
-    yapılandırılmamış yerlerde bile anahtarsız bir istek reddedilir. Yalnızca
-    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code>, kayıt ve
-    oturum açma açık kalır. Yapılandırdığınız anahtarlar sahip oldukları erişimi
-    korur ve önce onlar denenir.
+    Açıkken, hiç anahtar yapılandırılmamış olsa bile anahtarsız bir istek reddedilir.
+    Yalnızca <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code>, kayıt
+    ve oturum açma açık kalır. Yapılandırdığınız anahtarlar erişimlerini korur ve önce
+    denenir.
   </p>
   <p>
     Hesaplar, sinyalleri ne saklarsa saklasın, <code>--accounts-data</code> ile
-    ayarlanan kendi SQLite dosyalarında durur. Dosya argon2id parola özetlerini
-    ve token'larla anahtarların SHA-256 özetlerini tutar, gizli değerlerin
-    kendisini asla. Onu birimin geri kalanıyla birlikte yedekleyin.
+    ayarlanan kendi SQLite dosyalarında durur. Dosyada argon2id parola hash'leri ve
+    token'larla anahtarların SHA-256 özetleri bulunur, sırların kendisi bulunmaz. Onu
+    birimin gerisiyle birlikte yedekleyin.
   </p>
   <p>
-    Kayıt her istemci adresi için saatte 5, oturum açma 15 dakikada 20 deneme
-    ile, başarısız oturum açmalar da her e-posta için 15 dakikada 10 ile
-    sınırlıdır. Bir proxy'nin arkasında her bağlantı proxy'den gelir; bu yüzden
-    proxy'nin istemci adresini koyduğu başlığı ve proxy'nin bağlandığı
-    adresleri adlandırın:
+    İstemci adresi başına kayıt saatte 5, oturum açma 15 dakikada 20 deneme ile; e-posta
+    başına başarısız oturum açma 15 dakikada 10 ile sınırlıdır. Bir proxy'nin arkasında
+    her bağlantı proxy'den gelir; istemcinin adresini koyduğu başlığı ve proxy'nin
+    bağlandığı adresleri belirtin:
   </p>
 
   <Command
     class="not-prose my-6"
-    title="Cloudflare ve özel ağdaki bir proxy'nin arkasında açık kayıt"
+    title="Cloudflare ve özel ağdaki bir proxy arkasında açık kayıt"
     command={`mcpd serve --signup \\
   --client-ip-header cf-connecting-ip \\
   --trusted-proxy-cidr 172.16.0.0/12 \\
@@ -1429,55 +1346,69 @@ volumes:
   />
 
   <p>
-    Başlık yalnızca <code>--trusted-proxy-cidr</code> içindeki bir adresten
-    okunur. Başlığı ayarlamamış güvenilir bir proxy'den gelindiğinde
-    <code>X-Forwarded-For</code> içindeki ilk adres kullanılır. Başka herhangi
-    bir adresten gelindiğinde, başlıklar ne derse desin karşı uçtaki adres
-    istemcidir. Daemon'a yalnızca proxy'nizin erişebildiğinden emin olun:
-    güvenilir bir aralığın içinden erişen bir istemci istediği adresi
-    söyleyebilir. Arayüz daemon'dan başka bir kökenden sunulduğunda
-    <code>--cors-origin</code> gerekir.
+    Başlık yalnızca <code>--trusted-proxy-cidr</code> içindeki bir adresten okunur. Onu
+    koymamış güvenilir bir proxy'den gelen istekte <code>X-Forwarded-For</code> içindeki
+    ilk adres kullanılır. Başka her adreste, başlıklar ne derse desin, istemci bağlanan
+    adrestir. Daemon'a yalnızca proxy'nizin erişebildiğinden emin olun: ona güvenilir
+    bir aralığın içinden erişen bir istemci istediği adresi yazabilir. Arayüz daemon'dan
+    farklı bir kaynaktan sunuluyorsa <code>--cors-origin</code> gerekir.
   </p>
 
 
-  <h2 id="accounts">Kayıtsız hesaplar</h2>
+  <h2 id="accounts">Kayıt olmadan hesaplar</h2>
   <p>
     <code>--accounts</code>, kendi kümenizdeki bir kurulum için aynı hesapları,
-    kuruluşları, rolleri, tek oturum açmayı ve SCIM'i herkese açık kayıt
-    olmadan açar. Kişiler davetle, tek oturum açmayla ya da SCIM ile gelir ve
-    yapılandırılmış anahtarlar onların yanında çalışmaya devam eder.
-    <code>--signup</code> ile olduğu gibi, kimlik bilgisi olmayan bir istek
-    reddedilir.
+    kuruluşları, rolleri, tek oturum açmayı ve SCIM'i herkese açık kayıt olmadan açar.
+    İnsanlar davetle, tek oturum açmayla ya da SCIM ile gelir ve yapılandırılmış
+    anahtarlar yanlarında çalışmayı sürdürür. <code>--signup</code> gibi, kimlik bilgisi
+    olmayan bir istek reddedilir.
   </p>
   <p>
-    Posta <code>--smtp-host</code> üzerinden gider; yanında
-    <code>--smtp-from</code>, <code>--smtp-port</code>, <code>--smtp-user</code>,
-    <code>--smtp-password</code> ve <code>--smtp-tls</code> kullanılır. SMTP
-    sunucusu yoksa bağlantılar info düzeyinde loga yazılır; yalnızca herkese açık
-    bir adreste <code>--signup</code> açıkken kayıt, parola sıfırlama, adres
-    değişiklikleri ve davetler 503 yanıtı verir ve daemon açılışta uyarır.
-    Bağlantılar ve tek oturum açma yönlendirmesi <code>--public-url</code> ile
-    başlar.
+    E-posta <code>--smtp-host</code> üzerinden; <code>--smtp-from</code>,
+    <code>--smtp-port</code>, <code>--smtp-user</code>, <code>--smtp-password</code> ve
+    <code>--smtp-tls</code> ile gider. SMTP sunucusu yoksa bağlantılar info düzeyinde
+    loga yazılır. Herkese açık bir adresteki <code>--signup</code> bunun dışındadır:
+    orada kayıt, parola sıfırlama, adres değişikliği ve davetler 503 döner ve daemon
+    başlangıçta uyarır. Bağlantılar ve tek oturum açma yönlendirmesi
+    <code>--public-url</code> ile başlar.
   </p>
   <p>
-    <code>--org-quota-per-minute</code>, bir kuruluşun projeleri arasında
-    paylaştığı dakika başına sinyal tavanı ve kendisi için ayarlayabileceği en
-    yüksek değerdir. <code>--org-retention-days</code>, projelerinin veriyi ne
-    kadar tuttuğu ve seçebileceği en uzun süredir.
+    <code>--org-quota-per-minute</code>, bir kuruluşun projeleri arasında paylaştığı
+    dakikalık sinyal sınırı ve kendisi için ayarlayabileceği en yüksek değerdir.
+    <code>--org-retention-days</code>, projelerinin verileri ne kadar saklayacağı ve
+    seçebileceği en uzun süredir.
   </p>
   <p>
-    Yapılandırma dosyasının <code>accounts</code> bloğu
+    Yapılandırma dosyasının <code>accounts</code> bloğunda
     <code>allow_org_creation</code>, <code>allow_private_issuers</code> ve
-    <code>orgs</code> değerlerini tutar. <code>orgs</code> içindeki her girdi bir
-    kuruluşu <code>slug</code> ile tanımlar; yanında bir <code>name</code>,
-    e-postayla <code>owners</code>, sahip olduğu mevcut <code>projects</code>,
-    <code>quota_per_minute</code>, <code>retention_days</code>,
-    <code>group_roles</code>, <code>scim_token_env</code> ve <code>sso</code>
-    bulunur. <code>sso</code> bloğu <code>provider</code> (<code>oidc</code> ya
-    da <code>github</code>), <code>issuer</code>, <code>client_id</code>,
-    <code>client_secret_env</code>, <code>domains</code>, <code>enforce</code>,
-    <code>default_role</code> ve <code>groups_claim</code> alır. Gizli değerler
-    dosyanın adlandırdığı ortam değişkenlerinden okunur, asla dosyadan değil.
+    <code>orgs</code> bulunur. <code>orgs</code> içindeki her kayıt bir kuruluşu
+    <code>slug</code> ile bildirir; <code>name</code>, e-postayla <code>owners</code>,
+    sahip olduğu var olan <code>projects</code>, <code>quota_per_minute</code>,
+    <code>retention_days</code>, <code>group_roles</code>, <code>scim_token_env</code>
+    ve <code>sso</code> alır. <code>sso</code> bloğu <code>provider</code>
+    (<code>oidc</code> ya da <code>github</code>), <code>issuer</code>,
+    <code>client_id</code>, <code>client_secret_env</code>, <code>domains</code>,
+    <code>enforce</code>, <code>default_role</code> ve <code>groups_claim</code> alır.
+    Sırlar dosyadan değil, dosyanın adını verdiği ortam değişkenlerinden okunur.
+  </p>
+  <h3 id="operator">Operatör token'ı</h3>
+  <p>
+    <code>--operator-account</code> ve <code>--operator-token-sha256</code>, id'siyle
+    belirtilen tek bir hesaba, ajanla ürün kurmak için bir bearer token verir. Token,
+    <code>/mcp/admin</code> adresinde araçları o hesabın projelerini listeleyen,
+    oluşturan, yeniden adlandıran, silen ve anahtarlarını üreten bir MCP sunucusunu ve
+    üretilen bir anahtarın sırrını 30 dakika içinde bir kez bir kabuk hattına veren
+    <code>GET /v1/admin/keys/{'{key_id}'}/secret</code> uç noktasını açar. Hiçbir araç
+    yanıtı sır taşımaz. Token yalnızca hesabın rollerinin eriştiklerine erişir.
+    Yapılandırmaya yalnızca SHA-256 değeri yazılır:
+  </p>
+  <pre><code>openssl rand -hex 32 &gt; operator.token
+MCPD_OPERATOR_ACCOUNT=acct_0123456789abcdef01234567 \
+MCPD_OPERATOR_TOKEN_SHA256=$(tr -d '\n' &lt; operator.token | sha256sum | cut -d' ' -f1) \
+mcpd --signup</code></pre>
+  <p>
+    İkisi de gereklidir ve hesaplar açık olmalıdır. Her çağrı, hesabın kuruluşu altında
+    <code>operator_*</code> olarak denetim günlüğüne yazılır.
   </p>
 
   <Command
@@ -1510,107 +1441,62 @@ volumes:
   }
 }`}</code></pre>
 
-  <h2>Tek bir proje daemon'un tamamını harcayamaz</h2>
+  <h2>Kotalar</h2>
   <p>
-    mcpd'yi boğan bir proje, üzerindeki diğer her projeye mal olur: disk dolar,
-    saklama yetişemez ve çalıştırmalarını kaybeden, yanlış bir şey yapmamış olan
-    ekip olur. <code>--quota-per-minute</code> bunu durduran tavandır.
+    <code>--quota-per-minute</code>, bir projenin bir dakikada kaç sinyal
+    saklayabileceğini sınırlar; yoğun bir proje diğerlerinin diskini dolduramaz.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="her proje için bir tavan, birine daha büyüğü"
+    title="her proje için bir sınır, biri için daha yükseği"
     command="mcpd serve --quota-per-minute 10000"
   />
 
   <p>
-    Ayarsız olması tavan yok demektir, yani hiç ayarlamayan bir kurulum tam
-    olarak kotalar var olmadan önceki gibi davranır. Ayarlandığında üç şeyi
-    kapsar: <code>projects</code> bloğunda kendi
-    <code>quota_per_minute</code> değerini vermeyen her projeyi,
-    <code>--project</code> ile adlandırılan projeyi ve
-    <strong>yapılandırmanın hiç listelemediği her projeyi</strong>.
+    Ayarsızsa sınır yoktur. Ayarlıysa kendi <code>quota_per_minute</code> değerini
+    belirtmeyen <code>projects</code> bloğundaki her projeyi, <code>--project</code> ile
+    belirtilen projeyi ve yapılandırmada listelenmeyen her projeyi kapsar.
   </p>
   <p>
-    Bunu bir öneri değil bir tavan yapan, sonuncusudur. Proje adı istek
-    gövdesinin içinde gelir; yani hiçbir yapılandırma dosyasının listelemediği
-    bir ad seçen gönderen eskiden hiçbir hesaba yazılmıyor ve sınırsızca
-    saklayabiliyordu. Gönderenin bir dize uydurarak çıkabildiği sınır, sınır
-    değildir.
-  </p>
-  <p>
-    Listelenmemiş her proje, her birine bir tane verilmesi yerine tek bir sayacı
-    paylaşır. Ad başına bir sayaç, herhangi bir gönderenin ad uydurarak
-    sürebileceği bir tahsis olurdu; aynı deliğin başka bir biçimi. Paylaşmak, bin
-    uydurma ada yayılmış bir taşkının toplamda bu sayıyla sınırlı kalması
-    demektir; ve kendi payını hak eden bir projenin, payı olan
-    <code>projects</code> içinde adlandırılması gerektiği anlamına gelir.
+    Listelenmeyen bütün projeler tek bir sayacı paylaşır; bir gönderen proje adı
+    uydurarak sınırı aşamaz. Bir projeye kendi payını vermek için onu
+    <code>projects</code> içinde belirtin.
   </p>
 
-  <h3>Tavanın gerçekte neyi sınırladığı</h3>
+  <h3>Sınır nasıl sayılır</h3>
   <p>
-    Sayaç iki pencereli ağırlıklı türdendir: bu dakikanın sayısı, artı ondan
-    önceki dakikanın, şu an biten pencerenin ne kadarını hâlâ kapsadığıyla
-    ağırlıklandırılmış hâli. Sürekli hızı tavanda tutar ve üstüne bir tavan
-    kadarlık ani yüke izin verir, çünkü dolu bir kuyruğu boşaltan SDK tek bir
-    yığın olarak gelir ve bunu reddedecek bir sayaç sıradan trafiği de
-    reddederdi.
+    mcpd bu dakikanın sinyallerini ve son 60 saniyenin hâlâ kapsadığı kadarıyla
+    ağırlıklandırılmış önceki dakikayı sayar. Bu, sürekli hızı sınırda tutar ve en çok
+    tam bir sınır kadar ani yüke izin verir, çünkü dolu bir kuyruğu boşaltan SDK bir
+    kerede çok sinyal gönderir.
   </p>
   <p>
-    Bu ikisinin, saklanmak yerine söylenmeye değer aritmetik bir sonucu vardır.
-    Bir proje 60 saniyelik bir aralık içinde tavanının kılpayı
-    <strong>iki katını</strong> saklayabilir: bir pencerenin en sonunda tam bir
-    tavan ve bir sonrakinin en sonunda yine tam bir tavan. Bu, yaklaşıklığın bir
-    yan etkisi değildir. Bir projenin tavanını bir anda ve sonrasında dakikada
-    bir tavan daha harcamasına izin veren her sınırlayıcı, bunu bir sınır
-    üzerinde mümkün kılar; kaldırmanın tek yolu ani yükü reddetmektir.
-  </p>
-  <p>
-    Pencere bir dakikadır ve yapılandırılamaz. Seçenek birimi kendi adında
-    taşıyor; "dakika başına"nın ne demek olduğunu değiştiren ikinci bir ayar, ilk
-    sayıyı okunamaz kılardı.
+    Bu yüzden bir proje tek bir 60 saniyelik aralıkta sınırının neredeyse <strong>iki
+    katını</strong> saklayabilir: bir pencerenin sonunda tam bir sınır, sonrakinin
+    sonunda bir tane daha. Pencere bir dakikadır ve yapılandırılamaz.
   </p>
 
-  <h3>Fazlasına ne olur</h3>
-  <p>
-    Tavanı aşan sinyaller reddedilir ve bildirilir, hiçbir zaman sessizce
-    düşürülmez. Yığının tamamı reddedilmez: mcpd sığanı saklar ve sığmayanı size
-    söyler.
-  </p>
+  <h3>Sınırı aşan sinyaller</h3>
+  <p>mcpd sığanı saklar ve gerisini reddedilmiş olarak bildirir.</p>
   <ul>
     <li>
-      Span'ler trace bütünlüğünde gider. Yarım bir çalıştırmada, ebeveynini
-      kimsenin saklamadığı span'ler olur; bu, eksik bir çalıştırma değil bozuk
-      bir çalıştırma gibi okunur. Kalan yere sığmayacak kadar büyük bir trace
-      atlanır ve bir sonraki denenir, böylece tek bir büyük çalıştırma payın
-      kalanını hiçbir şeye harcamaz.
+      Span'ler bütün trace olarak alınır. Kalan yere sığmayan bir trace atlanır ve
+      sonraki denenir.
     </li>
-    <li>
-      Loglar, metrikler, puanlar ve geri bildirimler tek başına durur, yani
-      kalan yeri geliş sırasına göre doldururlar.
-    </li>
-    <li>
-      Yalnızca saklanan hesaba yazılır. Budama trace'leri bütün tuttuğu için
-      izin verilenden daha az sinyal saklayabilir ve fark geri verilir. Bu
-      olmasaydı, çalıştırmaları kalan payından büyük olan bir proje hiçbir şey
-      saklamadan payını sıfıra kadar harcardı.
-    </li>
-    <li>
-      Aynı istekteki diğer projelere dokunulmaz. Tavanını aşan bir proje, yanında
-      gönderdiği sinyalleri başka bir projeye mal etmez.
-    </li>
+    <li>Loglar, metrikler, puanlar ve geri bildirim kalan yeri geliş sırasıyla doldurur.</li>
+    <li>Yalnızca saklananlar sayılır.</li>
+    <li>Aynı istekteki diğer projeler etkilenmez.</li>
   </ul>
   <p>
-    Yanıt, sayıyı <code>rejected</code> içinde ve projeyi ile tavanını adlandıran
-    bir satırı <code>errors</code> içinde taşır. Yapılandırmanın hiç listelemediği
-    bir proje farklı bir cümle alır, çünkü <code>analytics-v2</code> projesinin
-    tavanını aştığını duymak, yanıt projeyi eklemekken sizi var olmayan bir ayarı
-    aramaya gönderir:
+    Yanıt sayıyı <code>rejected</code> içinde, projeyi ve sınırını belirten bir satırı
+    <code>errors</code> içinde taşır. Yapılandırmada listelenmeyen bir proje için satır
+    bunu söyler:
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="kimsenin yapılandırmadığı bir projeye sekiz sinyal, paylaşılan tavan beşken"
+    title="kimsenin yapılandırmadığı bir projeye sekiz sinyal, ortak sınır beş"
     lines={[
       { cmd: 'curl -sX POST "$MCPD/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
       { out: '{' },
@@ -1634,47 +1520,34 @@ volumes:
   />
 
   <p>
-    Bir ret, <code>mcpd_signals_rejected_total</code> yanında
-    <code>mcpd_signals_over_quota_total</code> içinde de sayılır; böylece
-    sınırlanan bir filo, bozuk veri gönderen bir filodan ayırt edilebilir.
-    Bakınız <a href={href('/docs/operations')} class="link">İşletme</a>.
+    Bir ret hem <code>mcpd_signals_over_quota_total</code> hem
+    <code>mcpd_signals_rejected_total</code> içinde sayılır. Bkz. <a
+    href={url('/docs/operations')} class="link">İşletme</a>.
   </p>
 
-  <h3>Ayarlarken bakılacak iki şey</h3>
+  <h3>Hangi uç noktaları kapsar</h3>
   <p>
-    Tavan, sinyal saklayan her kapıyı kapsar: yığın kapıları
-    <code>/v1/ingest</code>, <code>/v1/traces</code>, <code>/v1/logs</code> ve
-    <code>/v1/metrics</code>, ve tek kayıtlık kapılar
-    <code>POST /v1/api/scores</code> ile <code>POST /v1/api/feedback</code>.
-    İkisi, tavanını aşan bir projeye bilerek farklı yanıt verir. Yığın kapısı
-    sığanı saklar ve kalanını bir gerekçeyle <code>rejected</code> olarak
-    bildirir, çünkü bir yığın birkaç projeyi adlandırabilir ve isteğin tamamını
-    reddetmek tavanı içindeki projeleri cezalandırırdı. Tek kayıtlık kapının
-    verecek kısmi bir yanıtı yoktur, bu yüzden <code>429</code> ile ve o projenin
-    sayacının başka bir sinyali kabul etmesine kaç saniye kaldığını taşıyan bir
-    <code>Retry-After</code> başlığıyla reddeder. Sayı sayacın kendisinden gelir,
-    yani ona uyan bir istemci sabit bir gecikme dolduğunda değil yer açıldığında
-    geri döner.
+    Toplu uç noktalar, yani <code>/v1/ingest</code>, <code>/v1/traces</code>,
+    <code>/v1/logs</code> ve <code>/v1/metrics</code>, sığanı saklar ve gerisini bir
+    nedenle <code>rejected</code> olarak bildirir. Tek kayıtlık uç noktalar, yani
+    <code>POST /v1/api/scores</code> ve <code>POST /v1/api/feedback</code>,
+    <code>429</code> ve o projenin sayacı bir sinyal daha kabul edene kadar geçecek
+    saniyeyi veren bir <code>Retry-After</code> başlığıyla reddeder.
   </p>
   <p>
-    Saklanan çalıştırmalarda puanlayıcıları çalıştıran <code>POST /v1/api/score</code>
-    da sınıra sayılır. Sınırı aşacak bir puan saklanmaz ve <code>skipped</code> içinde
-    listelenir.
+    Saklanan çalıştırmalarda puanlayıcı çalıştıran <code>POST /v1/api/score</code> da
+    sayılır. Sınırı aşacak bir puan saklanmaz ve <code>skipped</code> içinde listelenir.
   </p>
   <p>
-    <code>--max-batch-signals</code> değerinin, varsayılan olarak 10.000, altında
-    bir tavan, tek bir geçerli yığının koca bir dakikanın payını aşabileceği ve
-    gönderen ne kadar iyi davranırsa davransın budanacağı anlamına gelir.
-    <code>mcpd doctor</code> bunu <code>limits</code> altında notlandırır ve
-    geçerli olduğu projeleri adlandırır. Ayrıca proje başına bir tavan ayarlanmış
-    ve yanında üst düzey bir tavan ayarlanmamışsa uyarır; her listelenmemiş
-    projeyi sınırsız bırakan yapılandırma budur.
+    Varsayılanı 10.000 olan <code>--max-batch-signals</code> değerinden düşük bir sınır,
+    geçerli tek bir toplu isteğin bir dakikalık payın tamamını aşabileceği anlamına
+    gelir. <code>mcpd doctor</code> bunu <code>limits</code> altında bildirir ve
+    projelerin adını verir. Proje başına bir sınır ayarlı olup yanında genel bir sınır
+    yoksa da uyarır; bu, listelenmeyen her projeyi sınırsız bırakır.
   </p>
   <p>
-    <code>mcpd config</code>, sınırlanan projeleri adlarıyla yazdırır; böylece
-    ayarın neyi kapsadığını çıkarım yapmak yerine geri okuyabilirsiniz. Yalnızca
-    adlandırılmış tavanları yazdırır, bu yüzden paylaşılanı seçeneğin kendisinden
-    doğrulayın.
+    <code>mcpd config</code> sınırlı projeleri adlarıyla yazar. Ortak sınırı yazmaz; onu
+    seçeneğin kendisinden denetleyin.
   </p>
 
 </Doc>

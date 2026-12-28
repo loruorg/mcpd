@@ -409,16 +409,17 @@ const href = (route: string) => urlFor(route, code)
     <code>delete_feedback</code>, <code>delete_trace</code>, <code>erase_subject</code>,
     et celles-ci sur les exécutions durables : <code>start_run</code> quand il nomme qui
     prévenir à la fin, <code>list_runs</code>, <code>get_run</code>,
-    <code>list_run_events</code>, <code>get_step_cause</code>, <code>cancel_run</code>,
-    <code>rerun_run</code>, <code>signal_run</code> et <code>list_waits</code>. Chaque
-    appel sur les planifications l’est aussi : <code>put_schedule</code>,
-    <code>list_schedules</code>, <code>get_schedule</code>, <code>delete_schedule</code>,
-    <code>pause_schedule</code>, <code>resume_schedule</code>, <code>run_schedule</code>
-    et <code>list_schedule_fires</code>. Lister des traces sans aperçu n’est pas
-    enregistré, car la réponse contient des noms, des durées, des nombres de tokens et des
-    coûts, sans aucun texte. Lister des exécutions durables est enregistré, car chaque
-    exécution de la liste porte son entrée, sa sortie et son état. Une lecture refusée
-    d’une exécution est enregistrée sous le projet propriétaire de l’exécution.
+    <code>list_run_events</code>, <code>list_run_deltas</code>,
+    <code>get_step_cause</code>, <code>cancel_run</code>, <code>rerun_run</code>,
+    <code>signal_run</code> et <code>list_waits</code>. Chaque appel sur les
+    planifications l’est aussi : <code>put_schedule</code>, <code>list_schedules</code>,
+    <code>get_schedule</code>, <code>delete_schedule</code>, <code>pause_schedule</code>,
+    <code>resume_schedule</code>, <code>run_schedule</code> et
+    <code>list_schedule_fires</code>. Lister des traces sans aperçu n’est pas enregistré,
+    car la réponse contient des noms, des durées, des nombres de tokens et des coûts, sans
+    aucun texte. Lister des exécutions durables est enregistré, car chaque exécution de la
+    liste porte son entrée, sa sortie et son état. Une lecture refusée d’une exécution est
+    enregistrée sous le projet propriétaire de l’exécution.
   </p>
   <p>
     Les changements de l’endroit où partent les données d’un projet sont enregistrés,
@@ -460,12 +461,13 @@ const href = (route: string) => urlFor(route, code)
   </p>
   <p>
     Les appels des workers ne sont pas enregistrés : réclamer une étape, la déclarer
-    démarrée, le heartbeat, complete et fail. Un worker réclame plusieurs fois par minute,
-    et un bail porte l’entrée de l’étape et les sorties précédentes : considérez donc la
-    clé <code>worker</code> comme une clé qui lit tous les contenus des exécutions qu’elle
-    sert. Démarrer une exécution n’est pas enregistré non plus. Une clé d’idempotence
-    répétée renvoie l’exécution que cette clé a démarrée : considérez donc la clé
-    <code>execute</code> comme une clé qui peut lire les exécutions qu’elle démarre.
+    démarrée, le heartbeat, la sortie en direct, complete et fail. Un worker réclame
+    plusieurs fois par minute, et un bail porte l’entrée de l’étape et les sorties
+    précédentes : considérez donc la clé <code>worker</code> comme une clé qui lit tous
+    les contenus des exécutions qu’elle sert. Démarrer une exécution n’est pas enregistré
+    non plus. Une clé d’idempotence répétée renvoie l’exécution que cette clé a démarrée :
+    considérez donc la clé <code>execute</code> comme une clé qui peut lire les exécutions
+    qu’elle démarre.
   </p>
   <p>Pour une revue :</p>
   <ul>

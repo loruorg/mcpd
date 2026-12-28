@@ -5,6 +5,7 @@
   "event": { "name": "approved", "key": "Q-41", "payload": { "by": "ops" }, "event_id": "conformance-approval" },
   "child_definition_id": "conformance_child",
   "confirm": { "name": "confirmed", "payload": { "by": "ops" }, "event_id": "conformance-confirm" },
+  "said": ["an answer to a question", { "draftedFor": "question" }],
   "output": { "answer": "an answer to a question", "sent": true, "by": "ops" },
   "state": { "drafted": true },
   "model": { "name": "claude-sonnet-4", "provider": "anthropic", "input_tokens": 120, "output_tokens": 40 },

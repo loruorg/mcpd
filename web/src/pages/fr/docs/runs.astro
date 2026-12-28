@@ -6,65 +6,89 @@ import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
 
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
 const langs = exampleLanguages('workflow')
-const loc = localeOf(Astro.url.pathname)
-const link = (route: string) => urlFor(route, loc)
 ---
 
 <Doc
   title="Exécutions"
-  description="Une exécution durable dans mcpd : démarrage idempotent, journal, événements et attentes, annulation, timers et limites, pourquoi une étape a échoué, et l’exécution dans sa trace."
-  lede="Une exécution est une ligne, un curseur, un journal de tentatives, un jeu d’échéances et un jeu de suspensions. Cette page dit ce que vous pouvez lui faire, et ce qu’elle vous répond."
+  description="Démarrez une exécution durable dans mcpd, suivez son journal, répondez à ses attentes, annulez-la, relancez-la depuis une étape, et trouvez l’étape qui a causé un échec."
+  lede="Démarrez une exécution, suivez-la, répondez à ses attentes, annulez-la, ou relancez-la depuis n’importe quelle étape."
   og="docs"
 >
-  <h2>En démarrer une</h2>
+  <h2>Démarrer une exécution</h2>
   <p>
-    Une exécution démarre avec un identifiant de définition et une entrée. Le
-    daemon valide l’entrée selon le schéma de la définition quand celle-ci en a
-    un, épingle la version stockée la plus haute, crée l’exécution et sa trace,
-    et répond avec l’exécution telle qu’elle est stockée. À partir de là,
-    l’exécution avance seule : le daemon propose ses étapes aux workers,
-    déroule ses sleeps et ses attentes, et écrit dans le journal ce qui se
-    produit.
+    Démarrez une exécution avec un identifiant de définition et une entrée. Le daemon
+    valide l’entrée avec le schéma de la définition quand elle en a un, fixe la plus haute
+    version stockée, et répond avec l’exécution stockée et son identifiant de trace. Il
+    propose ensuite les étapes à vos workers et écrit ce qui se passe dans le journal.
+  </p>
+  <p>
+    L’<a href="/app?screen=workflows" class="link">écran Workflows</a> en démarre une à la
+    main. Il tire le formulaire de l’<code>input_schema</code> de la définition, et prend
+    l’entrée en JSON quand elle n’en a pas.
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="démarrer, répondre, suivre" />
 
   <p>
-    Envoyez un <code>idempotency_key</code> depuis tout appelant susceptible
-    d’être réessayé. Il est unique par projet tant que l’exécution est
-    conservée, et une nouvelle tentative du même appel renvoie la même
-    exécution au lieu d’en démarrer une seconde. Un webhook qui part deux fois,
-    ou un ordonnanceur de tâches qui redémarre, ne coûte alors rien.
+    Envoyez une <code>idempotency_key</code> depuis tout appelant qui peut être relancé,
+    comme un webhook. Elle est unique par projet tant que l’exécution est conservée, et un
+    appel répété renvoie la même exécution sans en démarrer une seconde.
   </p>
 
   <DurableRun class="not-prose my-8" />
 
   <h2>Le journal</h2>
   <p>
-    Chaque changement d’une exécution est un événement doté d’un numéro de
-    séquence, à partir de zéro et sans trou : l’exécution a démarré, le curseur
-    a avancé, une étape a reçu un bail, a démarré, s’est terminée ou a échoué,
-    l’exécution a attendu puis repris, l’exécution s’est arrêtée. Chacun porte
-    un payload dont la forme dépend de son type. Le journal est l’histoire de
-    l’exécution, et c’est lui que l’interface dessine.
+    Chaque changement d’une exécution est un événement avec un numéro de séquence, à
+    partir de zéro et sans trou : l’exécution a démarré, le curseur a avancé, une étape a
+    été donnée à bail, démarrée, terminée ou en échec, l’exécution a attendu puis repris,
+    l’exécution s’est terminée. Chacun porte un contenu propre à son type. L’interface
+    dessine l’exécution à partir du journal.
   </p>
   <p>
-    Lisez-le par pages à partir de <code>after</code>, ou gardez l’endpoint des
-    événements ouvert avec <code>Accept: text/event-stream</code> et recevez
-    chaque événement au moment où il est validé. Un client qui s’arrête puis
-    reprend transmet le dernier numéro de séquence qu’il a vu et ne rate rien.
-    Le <code>watch</code> de chaque SDK fait cela pour vous et s’achève avec
-    l’exécution, tandis que <code>wait</code> suit le journal jusqu’au bout et
-    rend la sortie, ou une erreur typée portant l’exécution quand celle-ci n’a
-    pas réussi.
+    Lisez-le par pages à partir de <code>after</code>, ou gardez l’endpoint des événements
+    ouvert avec <code>Accept: text/event-stream</code> et recevez chaque événement dès
+    qu’il est enregistré. Après une coupure, passez le dernier numéro de séquence vu et
+    vous ne manquez rien. Le <code>watch</code> de chaque SDK le fait pour vous et
+    s’arrête avec l’exécution. <code>wait</code> suit le journal jusqu’au bout et renvoie
+    la sortie, ou un échec typé avec l’exécution.
+  </p>
+
+  <h2 id="live-output">Sortie en direct</h2>
+  <p>
+    La sortie d’une étape arrive quand son corps se termine. Pour montrer avant cela ce
+    que le corps a à dire, comme le texte d’un appel au modèle, émettez-le :
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="emit" only={langs} title="une réponse envoyée à mesure qu’elle s’écrit" />
+  <p>
+    Le texte est ajouté au texte qui précède, et toute autre valeur est envoyée en JSON.
+    Le worker l’envoie à côté du corps, environ dix fois par seconde, et ce qu’il ne peut
+    pas envoyer ne fait jamais échouer l’étape. L’exécution continue toujours avec ce que
+    renvoie le corps. Une nouvelle tentative reprend sa sortie à zéro, sous son propre
+    numéro.
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="output" only={langs} title="l’afficher à mesure qu’elle arrive" />
+  <p>
+    Un lecteur qui perd sa connexion reprend au dernier delta vu. En HTTP,
+    <code>{'GET /v1/api/runs/{run}/deltas'}</code> la lit par pages à partir de
+    <code>after</code> et attend la suite jusqu’à <code>wait_ms</code>. Le flux
+    d’événements la porte aussi si vous le demandez avec <code>deltas_after=0</code> :
+    chaque morceau est une trame <code>step_delta</code> entre les événements. L’interface
+    l’affiche sur l’exécution ouverte.
+  </p>
+  <p>
+    Le daemon garde la sortie en direct une heure, et 4 MB au plus par tentative. Comme la
+    sortie d’une étape, elle est stockée telle que le corps l’a envoyée, sans masquage.
   </p>
 
   <h2>Événements et attentes</h2>
   <p>
-    Une étape <code>wait_event</code> retient l’exécution jusqu’à l’arrivée d’un
-    événement portant son nom et sa clé évaluée. L’événement entre par une seule
-    porte :
+    Une étape <code>wait_event</code> retient l’exécution jusqu’à l’arrivée d’un événement
+    qui a son nom et sa clé rendue. Envoyez l’événement :
   </p>
 
   <Command
@@ -76,66 +100,59 @@ const link = (route: string) => urlFor(route, loc)
   />
 
   <p>
-    La réponse est l’une des trois issues suivantes.
-    <code>delivered</code> : une exécution attendait et a pris l’événement dans
-    la même transaction, si bien qu’au moment où vous lisez l’accusé de
-    réception, l’exécution a déjà avancé.
-    <code>parked</code> : aucune exécution n’attendait, et l’événement est gardé
-    pour une attente qui s’ouvrira plus tard et déclarera accepter les
-    événements mis de côté. <code>duplicate</code> : l’<code>event_id</code>
-    avait déjà été vu et rien n’a été écrit. Envoyez votre propre identifiant
-    depuis tout ce qui peut partir deux fois.
+    La réponse a l’un de trois résultats. <code>delivered</code> : une exécution attendait
+    et a pris l’événement. <code>parked</code> : aucune n’attendait, et l’événement est
+    gardé pour une attente qui s’ouvre plus tard et dit accepter les événements mis de
+    côté. <code>duplicate</code> : cet <code>event_id</code> a déjà été vu et rien n’a été
+    écrit. Envoyez votre propre identifiant depuis tout ce qui peut se déclencher deux
+    fois.
   </p>
   <p>
-    Une attente qui atteint son échéance fait ce que dit son
-    <code>on_timeout</code> : elle échoue, et son <code>on_error</code> tranche
-    alors, ou elle continue sans sortie. Pour viser une exécution directement,
-    par sa propre attente ouverte, il y a
-    <code>POST /v1/api/runs/{'{run}'}/signal</code> ; il prend le même corps
-    sans clé, parce que c’est l’exécution qui fait l’adresse.
+    Une attente qui atteint son échéance fait ce que dit son <code>on_timeout</code> :
+    elle échoue, puis son <code>on_error</code> décide, ou elle continue sans sortie. Pour
+    écrire à une seule exécution par son identifiant, utilisez
+    <code>{'POST /v1/api/runs/{run}/signal'}</code> avec le même corps et sans clé. Nommez
+    aussi la <code>step_key</code> quand l’exécution a plusieurs attentes sur un même
+    événement. Chaque signal est inscrit dans le journal d’audit comme
+    <code>signal_run</code>.
+  </p>
+  <p>
+    <code>GET /v1/api/waits</code> liste ce qu’attendent les exécutions en cours du
+    projet, l’attente qui expire le plus tôt en premier, chacune avec son message et le
+    schéma d’une réponse. <a href={`${href('/docs/workflows')}#approvals`}
+    class="link">Demander à une personne</a> décrit les deux.
   </p>
 
-  <h2>Annuler</h2>
+  <h2>Annuler une exécution</h2>
   <p>
-    <code>POST /v1/api/runs/{'{run}'}/cancel</code> met fin à une exécution et à
-    toutes les exécutions filles sous elle. Une étape en cours n’est pas
-    interrompue sur le réseau : le worker apprend à son heartbeat suivant que
-    l’exécution est terminée, son contexte le signale au corps, et tout ce que
-    le corps poste ensuite est refusé avec <code>run_terminal</code>. Annuler
-    une exécution déjà terminée ne change rien et renvoie l’exécution telle
-    quelle.
+    <code>{'POST /v1/api/runs/{run}/cancel'}</code> termine une exécution et toutes ses
+    exécutions enfants. Le worker apprend à son heartbeat suivant que l’exécution est
+    terminée, et son contexte signale au corps de s’arrêter. Tout ce que le corps envoie
+    ensuite est refusé avec <code>run_terminal</code>. Annuler une exécution déjà terminée
+    ne change rien.
   </p>
 
   <h2>Timers et limites</h2>
   <p>
-    Les sleeps, les échéances d’attente, les backoffs entre tentatives et les
-    expirations de bail sont autant de timers que le daemon tient. Ils se
-    déclenchent sur l’horloge du daemon, une fois par seconde : un
-    <code>retry_after_ms</code> de cent millisecondes est donc honoré comme un
-    minimum et non comme une valeur exacte. Un redémarrage du daemon n’en perd
-    aucun ; ce sont des lignes, et l’exécution reprend depuis la ligne. Aucune
-    durée ne peut dépasser 3650 jours, et un <code>retry_after_ms</code> plus
-    long envoyé par un worker est refusé avec un 400. Un <code>sleep_until</code>
-    postérieur à l’année 2262 est traité comme une échéance qui n’arrive jamais.
+    Le daemon tient les pauses, les échéances d’attente, les délais de nouvelle tentative
+    et les expirations de bail, et les vérifie une fois par seconde : un
+    <code>retry_after_ms</code> de cent millisecondes peut donc prendre plus longtemps. Un
+    redémarrage du daemon n’en perd aucun. Aucune durée ne peut dépasser 3650 jours, et un
+    <code>retry_after_ms</code> plus long d’un worker est refusé avec un 400. Un
+    <code>sleep_until</code> au-delà de l’année 2262 n’arrive jamais à échéance.
   </p>
   <p>
-    Les <code>max_steps</code>, <code>run_timeout_ms</code> et
-    <code>max_cost_usd</code> d’une définition mettent fin à l’exécution au
-    plafond, en nommant le plafond comme erreur. Le coût est le total de la
-    consommation déclarée par les étapes, tarifée avec la même grille que les
-    spans, de sorte qu’une étape d’agent qui déclare ses tokens est imputée au
-    budget de l’exécution dès qu’elle se termine.
+    Les <code>max_steps</code>, <code>run_timeout_ms</code> et <code>max_cost_usd</code>
+    d’une définition terminent une exécution à la limite, nommée dans l’erreur. Le coût
+    est la somme des prix de la consommation déclarée par les étapes, et il est décompté
+    quand une étape se termine.
   </p>
 
-  <h2>Pourquoi une étape a échoué</h2>
+  <h2>Trouver ce qui a fait échouer une étape</h2>
   <p>
-    Les templates d’une définition sont des arêtes déclarées. Quand l’entrée
-    d’une étape lit <code>{'${steps.classify.output.kind}'}</code>, elle nomme
-    la sortie d’une autre étape, dans la version du document que cette
-    exécution a épinglée au démarrage, et le daemon doit résoudre cette
-    référence pour pouvoir évaluer l’entrée. Le daemon peut donc dire, pour une
-    étape d’une exécution, quelles sorties d’ancêtres cette étape a consommées,
-    directement et à travers les étapes intermédiaires.
+    Quand une étape échoue, demandez quelles étapes précédentes lui ont donné son entrée.
+    Le daemon suit les modèles de la version fixée par l’exécution : une entrée qui lit
+    <code>{'${steps.classify.output.kind}'}</code> nomme l’étape <code>classify</code>.
   </p>
 
   <Command
@@ -147,204 +164,209 @@ const link = (route: string) => urlFor(route, loc)
   />
 
   <p>
-    La réponse vaut d’être lue pour ce qu’elle trouve. L’étape qui a produit la
-    mauvaise valeur a le plus souvent <strong>réussi</strong> : un classifieur a
-    rendu une liste vide plutôt qu’une erreur, l’étape suivante a transmis la
-    liste vide sans s’en apercevoir, et l’étape d’après a échoué faute de
-    matière. Chaque statut sur ce chemin est <code>succeeded</code> sauf le
-    dernier, donc aucune recherche par statut n’atteint l’étape responsable.
-    Chaque maillon de la chaîne porte le chemin de template par lequel la
-    valeur a transité et <code>silent_producer</code>, qui vaut true quand cet
-    ancêtre s’est terminé en <code>succeeded</code> et que chaque étape entre
-    lui et l’échec aussi. C’est la lecture qu’un code de statut ne peut pas
-    vous donner : cette étape est au vert, et c’est d’elle que vient votre
-    problème.
+    L’étape qui a produit la mauvaise valeur a souvent <strong>réussi</strong> : un
+    classifieur a renvoyé une liste vide, l’étape suivante l’a transmise, et celle d’après
+    a échoué. Une recherche par statut ne la trouve pas. Chaque saut de la réponse porte
+    le chemin de modèle par lequel la valeur est passée et <code>silent_producer</code>,
+    qui est vrai quand cette étape et toutes celles qui la séparent de l’échec se sont
+    terminées à <code>succeeded</code>.
   </p>
   <p>
-    <code>value_kind</code> et <code>value_empty</code> rapportent la forme de
-    ce qui a transité par le chemin, jamais la valeur. Un ancêtre terminé en
-    <code>succeeded</code> qui a transmis un tableau vide est le cas pour lequel
-    l’endpoint entier existe, et la forme suffit à le voir sans que le daemon
-    détienne quoi que ce soit qui appartienne à l’appelant.
+    <code>value_kind</code> et <code>value_empty</code> donnent la forme de ce qui est
+    passé par le chemin, jamais la valeur.
   </p>
   <p>
-    La clé d’étape est un paramètre de requête et non un segment de chemin,
-    parce qu’une clé peut contenir une barre oblique : <code>refund/issue</code>
-    est une branche d’un <code>parallel</code>, et une barre oblique encodée
-    dans un segment de chemin est réécrite ou refusée par assez de proxys pour
-    en faire un mauvais contrat. Les clés avec un indice fonctionnent de la même
-    façon : <code>classify[3]</code> est un élément de <code>foreach</code> et
-    <code>poll[7]/classify</code> une itération de boucle. Une étape imbriquée
-    porte aussi ce que son conteneur a lu, parce que c’est le conteneur qui l’a
-    décidée : un élément de <code>foreach</code> nomme l’étape d’où vient le
-    tableau sur lequel il s’est déployé, ce qui explique que cet élément existe.
-    Un <code>subworkflow</code> est un seul maillon, lu dans la ligne propre de
-    l’exécution fille ; la raison de l’échec d’une étape de la fille est la
-    réponse propre de la fille, demandée avec l’identifiant d’exécution de la
-    fille. Un template qui lit <code>input</code> ne nomme aucun ancêtre, et la
-    chaîne est alors vide plutôt qu’inventée.
+    La clé d’étape est un paramètre de requête, car une clé peut contenir une barre
+    oblique : <code>refund/issue</code> est une branche d’un <code>parallel</code>,
+    <code>classify[3]</code> un élément de <code>foreach</code> et
+    <code>poll[7]/classify</code> une itération de boucle. Un élément de
+    <code>foreach</code> nomme aussi l’étape d’où vient son tableau. Un
+    <code>subworkflow</code> compte pour un saut ; demandez la cause dans l’exécution
+    enfant avec son identifiant. Un modèle qui lit <code>input</code> ne nomme aucune
+    étape précédente, et la chaîne est alors vide.
   </p>
   <p>
-    <code>max_depth</code> borne le parcours et vaut 32 par défaut, ce qui est
-    aussi son plafond. Un parcours arrêté avec des ancêtres non visités pose
-    <code>truncated</code>, si bien qu’une chaîne courte n’est jamais prise pour
-    une chaîne complète. Rien ici ne lit un prompt, une complétion ou un
-    modèle : la réponse vient du journal et de la définition, elle est donc la
-    même quand la capture des payloads de spans est désactivée.
+    <code>max_depth</code> borne le parcours et vaut 32 par défaut, ce qui est aussi son
+    maximum. Un parcours arrêté avant la fin définit <code>truncated</code>. La réponse
+    vient du journal et de la définition : elle fonctionne donc quand la capture des
+    contenus des spans est désactivée.
   </p>
 
-  <h2>Une exécution qui se répète</h2>
+  <h2>Exécutions qui répètent un échec</h2>
   <p>
-    Une exécution dont la même clé d’étape échoue sans cesse avec une entrée
-    évaluée identique ne progresse pas. La clé d’étape intègre la branche,
-    l’élément et l’itération, donc une clé identique est une position identique
-    dans le graphe, et une entrée identique par-dessus signifie que le contexte
-    à partir duquel elle est évaluée n’a pas bougé non plus. Le daemon compte
-    ces échecs et met fin à l’exécution quand ils atteignent
-    <code>max_step_repeats</code>, en nommant l’étape et le compte, comme le
-    fait un <code>max_steps</code> épuisé.
+    Quand la même clé d’étape échoue encore et encore avec une entrée rendue identique, le
+    daemon termine l’exécution à <code>max_step_repeats</code> échecs, en nommant l’étape
+    et le nombre.
   </p>
   <p>
-    <code>retry.max_attempts</code> ne couvre pas ce cas, et c’est pourquoi ce
-    plafond existe. Deux chemins réessaient sans dépenser aucun budget de
-    tentatives : un échec classé <code>unservable</code> revient au bout d’une
-    durée de bail, indéfiniment, parce que le worker a dit que l’étape n’était
-    pas à lui de servir plutôt qu’elle avait échoué, et un bail récupéré est
-    remis en file gratuitement, parce que le daemon a perdu le contact et
-    qu’imputer cela à l’étape laisserait un seul déploiement mettre fin à
-    toutes les exécutions. Une exécution coincée sur l’un ou l’autre réessaie
-    le même travail jusqu’à ce que quelque chose d’autre l’arrête.
+    <code>retry.max_attempts</code> ne couvre pas ce cas, car deux sortes de nouvelles
+    tentatives n’entament pas le budget : un échec classé <code>unservable</code>, et un
+    bail perdu puis remis en file.
   </p>
   <p>
-    Le plafond appartient au daemon, pas à une définition : il se règle avec le
-    reste des délais du stockage des exécutions dans le bloc <code>runs</code>
-    du fichier de configuration et vaut 16 par défaut. Zéro le désactive. Il
-    compte les entrées identiques et non les échecs, donc une étape dont
-    l’entrée change d’une tentative à l’autre, parce qu’une branche parallèle à
-    côté d’elle s’est terminée, est laissée tranquille. Il se place devant une
-    nouvelle tentative et nulle part ailleurs, si bien qu’un échec qui allait
-    mettre fin à l’exécution ou la laisser continuer garde sa propre erreur.
+    Réglez <code>max_step_repeats</code> dans le bloc <code>runs</code> du fichier de
+    configuration. Il vaut 16 par défaut, et zéro le désactive. Une étape dont l’entrée
+    change d’une tentative à l’autre n’est pas comptée.
   </p>
 
-  <h2>L’exécution dans sa trace</h2>
+  <h2 id="rerun">Relancer une exécution</h2>
   <p>
-    Toute exécution est aussi une trace. Le daemon ouvre un span racine pour
-    l’exécution et un span par tentative, avec l’entrée et la sortie de l’étape,
-    et un corps qui enregistre ses propres spans par le contexte d’étape les
-    place en dessous. L’appel de modèle à l’intérieur d’une étape d’agent se
-    trouve donc sous cette étape, sous cette exécution, et la recherche, la
-    comptabilité des coûts et les scorers qui travaillent sur n’importe quelle
-    trace travaillent sans changement sur la trace d’une exécution. Ces spans
-    sont écrits par le même chemin d’ingestion que les spans d’un SDK : ils
-    sont donc échantillonnés, masqués, tarifés et transférés de la même façon.
-    Les tokens vivent sur les spans de modèle qui les ont dépensés ; le span
-    d’étape porte la somme tarifée dans ses attributs, si bien qu’un total de
-    trace compte chaque token une seule fois. L’exécution porte son
+    <code>{'POST /v1/api/runs/{run}/rerun'}</code> démarre une nouvelle exécution à partir
+    d’une exécution terminée. Celle-ci ne change pas. La nouvelle a sa propre trace,
+    compte ses limites depuis zéro et nomme sa source dans <code>rerun_of</code>. Un corps
+    vide relance la même exécution ; envoyez <code>input</code> ou <code>version</code>
+    pour changer l’un ou l’autre. Dans un SDK, l’appel est <code>runs.rerun</code> ou
+    <code>rerun_run</code>. Dans l’interface, c’est le bouton Run again de l’exécution.
+  </p>
+  <p>
+    <code>from_step</code> commence à une étape ultérieure. Tout ce qui la précède est
+    copié : les tentatives, leurs sorties et l’état qu’elles avaient construit. Vous ne
+    payez donc pas deux fois un travail réussi. Nommez une étape de premier niveau que
+    l’exécution a atteinte. Une branche, un élément ou une itération ne peut pas être
+    nommé, car son conteneur est relancé en entier. Une exécution enfant avant l’étape est
+    copiée comme une seule tentative.
+  </p>
+  <p>
+    Pour continuer après une correction, stockez la nouvelle version et passez son numéro
+    avec <code>from_step</code>. Les étapes qui précèdent doivent être identiques dans les
+    deux versions. Si l’une diffère, le daemon répond 400 et la nomme.
+  </p>
+  <p>
+    Une étape déclarée <code>at_most_once</code> qui a déjà démarré est protégée. Si la
+    nouvelle exécution devait l’atteindre, l’appel donne un 409 <code>would_repeat</code>
+    qui liste les étapes, et rien ne démarre. Envoyez <code>repeat_at_most_once</code> si
+    vous voulez bien la relancer. La nouvelle exécution lui donne une nouvelle clé
+    d’idempotence : un prestataire de paiement voit donc une seconde demande.
+  </p>
+
+  <h2 id="on-end">Être prévenu à la fin d’une exécution</h2>
+  <p>
+    Donnez un <code>on_end</code> à la requête de démarrage et le daemon vous prévient à
+    la fin de l’exécution. Nommez une <a href={href('/docs/alerting')}
+    class="link">destination</a> enregistrée avec <code>destination_id</code>, ou votre
+    propre <code>url</code> avec un <code>secret</code> qui signe ce qui y est envoyé.
+    Ajoutez <code>statuses</code> pour n’être prévenu que de certaines fins, comme
+    <code>["failed", "timed_out"]</code>. Une planification accepte aussi un
+    <code>on_end</code>, avec une destination.
+  </p>
+  <p>
+    L’avis est du JSON : un <code>type</code> comme <code>run.succeeded</code>,
+    l’identifiant de l’exécution, sa définition, son identifiant de trace et sa clé
+    d’idempotence, son erreur et son coût. Il ne contient ni entrée, ni sortie, ni état.
+    Lisez-les avec l’identifiant de l’exécution. L’avis passe par la même file d’envoi que
+    les alertes : un destinataire en panne est donc sollicité de nouveau pendant environ
+    21 heures, et l’écran Monitors montre ce qui s’est passé. Il arrive au moins une fois
+    et porte le même <code>id</code> à chaque fois. <a href={href('/docs/alerting')}
+    class="link">Moniteurs et alertes</a> montre comment vérifier la signature.
+  </p>
+  <p>
+    L’URL et le secret ne sont jamais renvoyés : une exécution montre l’hôte et si l’avis
+    est signé. Sur un daemon avec comptes, l’URL doit être en https et mener à une adresse
+    publique. Un démarrage qui nomme qui prévenir est inscrit dans le journal d’audit
+    comme <code>start_run</code>.
+  </p>
+
+  <h2>Les exécutions comme traces</h2>
+  <p>
+    Chaque exécution est aussi une trace, avec un span racine pour l’exécution et un span
+    par tentative avec l’entrée et la sortie de l’étape. Les spans qu’un corps enregistre
+    par le contexte d’étape se placent dessous. La recherche, le calcul des coûts et les
+    scorers fonctionnent donc sur les exécutions, et les spans sont échantillonnés,
+    masqués, tarifés et transférés comme les autres. Les tokens sont sur les spans de
+    modèle, et le span de l’étape porte la somme des coûts dans ses attributs : le total
+    d’une trace compte donc chaque token une fois. L’exécution porte son
     <code>trace_id</code>, et l’interface relie les deux.
   </p>
   <p>
-    Le daemon écrit ces spans par une outbox, sur sa propre horloge, après la
-    validation de la ligne qui les a produits. Une trace lue juste après la fin
-    d’une étape peut ne pas encore porter le span de cette étape ; le détail de
-    l’exécution, lui, le porte toujours.
+    Le daemon écrit ces spans un instant après la fin de l’étape : une trace peut donc
+    être en retard sur le détail de l’exécution.
   </p>
 
-  <h2>Relire les exécutions</h2>
+  <h2>Lister et lire des exécutions</h2>
   <p>
-    <code>GET /v1/api/runs</code> liste les exécutions d’un projet, de la plus
-    récemment modifiée à la plus ancienne, filtrées par statut ou par
-    définition. <code>GET /v1/api/runs/{'{run}'}</code> donne l’exécution et
-    tout ce qu’elle a de durable : chaque tentative avec le détenteur de son
-    bail, ses horodatages, son erreur et sa consommation ; les timers encore
-    en attente ; les attentes encore ouvertes. L’<a href={`${link('/app')}?screen=workflows`} class="link">écran
-    Workflows</a> de l’interface est cet endpoint dessiné, avec le journal en
-    direct à côté.
+    <code>GET /v1/api/runs</code> liste les exécutions d’un projet, les plus récemment
+    modifiées d’abord. Il filtre par statut et par définition, par l’utilisateur, la
+    session et la ressource de la corrélation, par date de début, et par l’exécution
+    parente, la planification ou l’exécution relancée.
+    <code>{'GET /v1/api/runs/{run}'}</code> renvoie l’exécution avec chaque tentative, son
+    worker, ses durées, son erreur et sa consommation, les timers en cours et les attentes
+    ouvertes. L’<a href="/app?screen=workflows" class="link">écran Workflows</a> montre la
+    même chose.
   </p>
   <p>
-    Les deux rendent ce que l’exécution a reçu : les deux sont donc enregistrés
-    dans le journal d’audit, sous <code>list_runs</code> et <code>get_run</code>,
-    de même que la lecture du journal (<code>list_run_events</code>, une fois
-    par requête, y compris pour un flux), le parcours des causes
-    (<code>get_step_cause</code>) et l’annulation (<code>cancel_run</code>).
-    Une lecture refusée est enregistrée au compte du projet qui possède
-    l’exécution. Les appels de worker ne sont pas enregistrés ; voir
-    <a href={link('/docs/workers')} class="link">Workers</a>.
+    Une exécution ouverte montre sa définition sous forme de graphe, une boîte par étape,
+    et chaque boîte dit où en est l’étape. Choisissez une boîte pour ne voir que ses
+    tentatives. La vue Definitions dessine chaque définition stockée de la même façon et
+    liste ce qui a changé entre deux versions, étape par étape et champ par champ.
+  </p>
+  <p>
+    Les lectures d’exécutions sont inscrites dans le journal d’audit, comme
+    <code>list_runs</code> et <code>get_run</code>, ainsi que le journal d’une exécution
+    (<code>list_run_events</code>, une fois par requête, y compris un flux), la sortie en
+    direct (<code>list_run_deltas</code>), la recherche de cause
+    (<code>get_step_cause</code>), une annulation (<code>cancel_run</code>), une relance
+    (<code>rerun_run</code>), un signal (<code>signal_run</code>) et la liste des attentes
+    ouvertes (<code>list_waits</code>). Une lecture refusée est inscrite sous le projet
+    propriétaire de l’exécution. Les appels des workers ne sont pas enregistrés ; voir <a
+    href={href('/docs/workers')} class="link">Workers</a>.
   </p>
 
   <h2 id="storage">Stockage</h2>
   <p>
-    Les exécutions vivent dans leur propre fichier SQLite, à côté du stockage
-    des traces : <code>&lt;data&gt;.runs.&lt;ext&gt;</code>, sauf indication
-    contraire de <code>--runs-data</code>. <code>--runs-data off</code> coupe
-    entièrement la surface des exécutions, et chaque endpoint d’exécution répond
-    alors 503. Sauvegardez ce fichier avec le stockage des traces ;
-    <code>mcpd doctor</code> le note comme un groupe à part.
+    Les exécutions sont dans leur propre fichier SQLite à côté du stockage des traces,
+    <code>&lt;data&gt;.runs.&lt;ext&gt;</code> sauf si <code>--runs-data</code> dit autre
+    chose. Sauvegardez-le avec le stockage des traces. Avec <code>--runs-data off</code>,
+    tous les endpoints d’exécution répondent 503.
   </p>
   <p>
-    <code>--runs-data postgres://...</code> les garde plutôt dans Postgres, et
-    plusieurs réplicas servent alors les exécutions depuis un même stockage.
-    Chaque transaction du stockage des exécutions y est
-    <code>SERIALIZABLE</code>, si bien que deux réplicas qui réclament la même
-    étape, ou déclenchent la même échéance, finissent comme le ferait un seul
-    daemon faisant les deux l’un après l’autre. Les règles ci-dessus valent sur
-    les deux stockages : une même suite de conformité tourne contre les deux.
+    <code>--runs-data postgres://...</code> les garde dans Postgres, et plusieurs
+    répliques peuvent alors servir les exécutions d’un même stockage. Chaque transaction y
+    est <code>SERIALIZABLE</code> : deux répliques ne réclament donc pas la même étape et
+    ne déclenchent pas deux fois la même échéance.
   </p>
   <p>
-    Le stockage des exécutions garde les payloads tels qu’ils ont été envoyés.
-    L’entrée, l’état, la sortie et la corrélation d’une exécution, l’entrée, la
-    sortie et l’erreur de chaque étape, le payload de chaque événement, et les
-    payloads de spans qui attendent encore d’être écrits dans le stockage des
-    traces sont stockés sans masquage, et le <code>user_id</code> de la
-    corrélation d’une exécution est stocké sans hachage. C’est délibéré : ce
-    sont les données de travail du workflow, une étape ultérieure les relit, et
-    une valeur que le masquage aurait réécrite changerait ce que fait
-    l’exécution. Les spans que le daemon écrit dans le stockage des traces
-    passent par le même masquage et le même hachage des identifiants qu’un span
-    envoyé par un SDK : le stockage des traces détient donc la copie masquée.
-    Considérez que le fichier des exécutions contient tout ce que vos étapes
-    ont reçu, et protégez-le et sauvegardez-le en conséquence.
+    Le stockage des exécutions garde les contenus tels qu’envoyés. L’entrée, l’état, la
+    sortie et la corrélation d’une exécution, l’entrée, la sortie et l’erreur de chaque
+    étape, le contenu de chaque événement, et les contenus de spans qui attendent encore
+    d’être écrits dans le stockage des traces ne sont pas masqués, et le
+    <code>user_id</code> de la corrélation n’est pas haché, car une étape ultérieure les
+    relit. Les spans que le daemon écrit dans le stockage des traces sont masqués et
+    hachés comme les autres. Protégez et sauvegardez le stockage des exécutions en
+    conséquence.
   </p>
   <p>
-    La conservation atteint le stockage des exécutions. La passe horaire qui
-    élague le stockage des traces supprime aussi, sur la même fenêtre par
-    projet, chaque exécution dont la racine s’est terminée avant la coupure,
-    avec ses exécutions filles et tout ce qui est stocké pour elles :
-    tentatives, événements, échéances, attentes, spans en file et événements
-    que ces exécutions ont consommés. Une exécution qui n’est pas terminée
-    n’est jamais supprimée, quel que soit son âge. Les définitions sont
-    gardées.
+    La passe de conservation horaire supprime aussi, avec la même durée par projet, chaque
+    exécution dont la racine s’est terminée avant la limite, avec ses exécutions enfants
+    et tout ce qui est stocké pour elles : tentatives, événements, échéances, attentes,
+    spans en file et événements consommés. Une exécution non terminée n’est jamais
+    supprimée. Les définitions sont gardées.
   </p>
   <p>
-    L’effacement l’atteint aussi.
-    <code>DELETE /v1/api/subjects/{'{user_id}'}</code> supprime chaque exécution
-    terminée du projet dont la corrélation porte ce <code>user_id</code>, tel
-    que vous l’avez donné au démarrage de l’exécution, avec tout son arbre
-    d’exécutions filles et tout ce qui est stocké pour elles, et rapporte le
-    compte dans <code>runs_erased</code>. Une exécution de cette personne qui
-    n’est pas terminée est laissée entière, comptée dans
-    <code>runs_in_flight</code> et nommée dans le champ <code>note</code> de la
-    réponse : annulez-la, ou laissez-la se terminer, puis renvoyez
-    l’effacement. Un événement mis de côté pour une exécution qui n’a pas
-    encore atteint son attente est rattaché à sa clé de corrélation, et non à
-    une personne, donc l’effacement ne l’atteint pas. Il est supprimé à son
-    expiration, au bout de 24 heures. Voir
-    <a href={link('/docs/privacy')} class="link">Masquage et conservation</a>
-    pour le reste de la réponse.
+    <code>{'DELETE /v1/api/subjects/{user_id}'}</code> supprime chaque exécution terminée
+    du projet dont la corrélation porte ce <code>user_id</code>, avec tout son arbre
+    d’exécutions enfants et tout ce qui est stocké pour elles, et donne le nombre dans
+    <code>runs_erased</code>. Une exécution de cette personne qui n’est pas terminée est
+    laissée entière, comptée dans <code>runs_in_flight</code> et nommée dans la
+    <code>note</code> de la réponse : annulez-la, ou laissez-la finir, puis renvoyez
+    l’effacement. L’effacement n’atteint pas un événement mis de côté pour une exécution
+    qui n’a pas encore atteint son attente ; cet événement est supprimé après 24 heures.
+    Le reste de la réponse est décrit dans <a href={href('/docs/privacy')}
+    class="link">Masquage et conservation</a>.
   </p>
 
-  <h2>Ensuite</h2>
+  <h2>Suite</h2>
   <ul>
     <li>
-      Ce qu’une définition peut dire :
-      <a href={link('/docs/workflows')} class="link">Workflows</a>.
+      Ce qu’une définition peut dire : <a href={href('/docs/workflows')}
+      class="link">Workflows</a>.
     </li>
     <li>
-      Le processus qui sert les étapes :
-      <a href={link('/docs/workers')} class="link">Workers</a>.
+      Le processus qui sert les étapes : <a href={href('/docs/workers')}
+      class="link">Workers</a>.
     </li>
     <li>
-      Tous les endpoints d’exécution, générés depuis la spécification :
-      <a href={`${link('/docs/reference/api')}#runs`} class="link">API HTTP, Runs</a>.
+      Tous les endpoints des exécutions, générés depuis la spécification : <a
+      href="/docs/reference/api#runs" class="link">API HTTP, Runs</a>.
     </li>
   </ul>
 </Doc>

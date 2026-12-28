@@ -8,96 +8,74 @@ import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="導入"
-  description="稼働中の mcpd に到達する 3 つの経路。HTTP API をそのまま使う、6 つの SDK のいずれかを使う、エージェントが呼び出せる MCP サーバーとして使う。それぞれの代償と、得られるもの。"
-  lede="デーモンがどこかで動いています。ほかのものがそこへ到達する経路は 3 つです。その選び方もここで説明します。"
+  description="自分のコードやエージェントを、動いている mcpd に接続します。HTTP API をそのまま使う方法、6 つの SDK、MCP サーバーを説明します。"
+  lede="動いている mcpd に、HTTP API、SDK、または MCP を使う AI エージェントからデータを送り、読み返します。"
   og="docs"
 >
-  <p>
-    mcpd の入口は 1 つで、そこを通る道が 3 つあります。以下で説明するものはすべて
-    同じ HTTP 面に対して通信します。SDK はその上に載せた便利な層であり、MCP
-    サーバーはその面のクライアントです。
-  </p>
+  <p>SDK も MCP サーバーも HTTP API を使うので、どの方法でも同じデータに届きます。</p>
 
-  <h2>1 つのポート、4 つの面</h2>
-  <p>
-    単一のプロセスが、既定では 4317 番の 1 つのポートですべてを提供します。
-    サイドカーはなく、横で動かすコレクターもなく、インターフェース用の静的
-    ファイルサーバーも要りません。
-  </p>
+  <h2>パスとキー</h2>
+  <p>次のすべてを、1 つのプロセスが 1 つのポート（既定は 4317）で提供します。</p>
   <table>
     <thead>
-      <tr><th>パス</th><th>内容</th><th>キー</th></tr>
+      <tr><th>パス</th><th>役割</th><th>キー</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>/v1/traces</code>、<code>/v1/logs</code>、<code>/v1/metrics</code></td>
-        <td>OpenTelemetry の取り込み口。どの OTel SDK でも使え、アプリケーションに mcpd 固有のコードは要りません。</td>
+        <td>OpenTelemetry の取り込み。どの OTel SDK でも使え、アプリケーションに mcpd 専用のコードは要りません。</td>
         <td>ingest</td>
       </tr>
       <tr>
         <td><code>/v1/ingest</code></td>
-        <td>ネイティブの取り込み口。1 つのバッチが 6 種類のシグナルを任意に混ぜて運び、データモデル全体を扱えます。1 つのリクエストはバッチの連なりを運べます。</td>
+        <td>ネイティブの取り込み。1 つのバッチに、6 つのシグナルの任意の組み合わせとデータモデル全体を入れられます。1 つのリクエストで連続する複数のバッチも送れます。</td>
         <td>ingest</td>
       </tr>
       <tr>
         <td><code>/v1/api/…</code></td>
-        <td>クエリ API。インターフェースも SDK も、読み取りはここだけを通ります。</td>
-        <td>read、write、admin、execute、worker のいずれか。エンドポイントごとに宣言されます</td>
+        <td>クエリ API。インターフェースも SDK もここから読みます。</td>
+        <td>read、write、admin、execute、worker のどれか。エンドポイントごとに決まっています</td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>MCP サーバー。エージェントが自分の実行を読むためのツールです。</td>
+        <td>読み取り</td>
       </tr>
       <tr>
         <td><code>/</code></td>
-        <td>運用インターフェース。バイナリに組み込まれています。</td>
-        <td>ページ自体には不要。そのデータはクエリ API を通ります</td>
+        <td>操作用インターフェース。バイナリに組み込まれています。</td>
+        <td>マークアップには不要。データはクエリ API を通ります</td>
       </tr>
     </tbody>
   </table>
-  <p>
-    もう 2 つ、<code>/healthz</code> と <code>/readyz</code> は認証なしで、
-    プローブが到達できるようにしてあります。エンドポイントにそもそも到達できるのか
-    を調べるときは、ここから始めてください。
-  </p>
+  <p><code>/healthz</code> と <code>/readyz</code> にキーは要りません。エンドポイントに届くかどうかの確認に使ってください。</p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="そこにいるか"
+    title="届くか確認する"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
-      { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",…}', tone: 'ok' },
+      { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
-      { out: '# readyz はストアに触れるので、ここで 503 が返るのはデーモンが生きていて' },
-      { out: '# その背後のデータベースが生きていない、という意味です。' },
+      { out: '# readyz touches the store, so a 503 here means the daemon is up' },
+      { out: '# and the database behind it is not.' },
     ]}
   />
 
-  <h2>SDK を使わない HTTP API</h2>
+  <h2>SDK なしで HTTP API を使う</h2>
+  <p>HTTP クライアントのある言語なら、どれでも mcpd と通信できます。先にプロジェクトを作る必要はありません。SDK を使わない場合、バッチ化、リトライ、ID の生成は自分で行います。</p>
+
+  <h3>実行を書き込む</h3>
   <p>
-    あなたの言語に HTTP クライアントがあれば、mcpd と通信できます。登録するものは
-    なく、あらかじめ作っておくプロジェクトもなく、ハンドシェイクもありません。
-    どの SDK も以下のリクエストの上に載せた便利な層にすぎず、この経路を選ぶと
-    バッチ処理、リトライ、id の生成を失い、それらは自分で書くことになります。
+    <code>POST /v1/ingest</code> は 1 つのバッチを受け取ります。バッチには、スパン、ログ、メトリクス、スコア、フィードバック、観点ノートを一緒に入れられます。トレース ID とスパン ID を共有するので、関連付けが保たれます。
   </p>
 
-  <h3>実行の書き込み</h3>
-  <p>
-    <code>POST /v1/ingest</code> は 1 つのバッチを受け取ります。バッチはスパン、
-    ログ、メトリクス、スコア、フィードバック、観点ノートをまとめて運べます。
-    ネイティブの入口が OTLP の入口と並んで存在する理由はここにあります。6 種類の
-    シグナルはトレース id
-    とスパン id を共有するので、1 つのリクエストで送れば、二度目の照合なしに
-    対応づいたままになります。
-  </p>
-
-  <p>
-    このエンドポイントには 3 つの形が届き、どれであるかは content type が決めます。
-    バイト列から推測されるものは何もないので、文字列の中に改行を足しても本文の
-    意味が変わることはありません。
-  </p>
+  <p>本文の形は 3 つあり、content type で区別します。</p>
   <div class="scroll-x">
     <table>
       <thead>
@@ -106,170 +84,102 @@ const linkTo = (route: string) => urlFor(route, code)
       <tbody>
         <tr>
           <td><code>application/json</code></td>
-          <td>バッチオブジェクト 1 つ。どの SDK もこれを送ります</td>
+          <td>バッチのオブジェクト 1 つ。どの SDK もこれを送ります</td>
         </tr>
         <tr>
           <td><code>application/json</code></td>
-          <td>バッチオブジェクトの配列。手元に複数ある送信側のためのもの</td>
+          <td>バッチのオブジェクトの配列。手元に複数のバッチがある送信側のため</td>
         </tr>
         <tr>
           <td><code>application/x-ndjson</code></td>
-          <td>1 行につき 1 バッチ。全体を抱えずに本文が届いた順に読みます。<code>application/jsonl</code> も同じ意味です</td>
+          <td>1 行に 1 バッチ。全体を保持せず、届いた順に読みます。<code>application/jsonl</code> も同じ意味です</td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    それぞれの要素はそれ自体が 1 つのバッチです。<code>ingest_key</code> を持つ
-    要素は自分のトランザクションで保存されるので、再送されたストリームは一塊
-    としてではなく行ごとに認識されます。キーを持たない要素はまとめて保存され
-    ます。いずれかの行が読めない場合、またはリクエスト全体がどちらかの上限を
-    超えた場合は、何も保存せずにリクエスト全体を拒否します。応答は全体をまとめた
-    1 つの <code>IngestResult</code> です。
+    <code>ingest_key</code> を持つ要素は、それぞれ自分のトランザクションで保存するので、再送された連続データも 1 行ずつ認識できます。キーのない要素はまとめて保存します。読めない行が 1 つでもあるか、リクエストがどちらかの上限を超えると、リクエスト全体を拒否し、何も保存しません。応答は、全体についての 1 つの <code>IngestResult</code> です。
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="trace" title="1 つのバッチ" />
 
-  <p>リクエストが正しく満たすべきことが 4 つあります。</p>
+  <p>リクエストの規則は次のとおりです。</p>
   <ul>
+    <li>ID は OpenTelemetry の形式を使います。トレースは小文字の 16 進数 32 文字、スパンは 16 文字で、すべてゼロは使えません。</li>
+    <li><code>ingest_key</code> には、そのバッチで変わらない冪等キーを設定します。再送は重複として数え、二重には書き込みません。</li>
     <li>
-      <strong>id は OpenTelemetry の形です。</strong>トレースは小文字の 16 進 32
-      文字、スパンは 16 文字で、すべてゼロは不可です。それ以外は、あなたが動かして
-      いる他のあらゆるツールとの対応づけを壊します。
+      ingest キーは <code>Authorization: Bearer …</code> か <code>X-Mcpd-Key</code> で送ります。デーモンにキーが設定されている場合だけ必要です。
     </li>
     <li>
-      <strong><code>ingest_key</code> がリトライを安全にします。</strong>これは
-      バッチに対して安定した冪等キーで、再送は重複として認識され数えられ、二重に
-      書き込まれることはありません。
-    </li>
-    <li>
-      <strong>キーはヘッダーに入れます。</strong>
-      <code>Authorization: Bearer …</code> か <code>X-Mcpd-Key</code> です。
-      取り込みには ingest キーが必要で、必要になるのはデーモンにキーが設定されて
-      いるときだけです。
-    </li>
-    <li>
-      <strong>バッチには上限があります。</strong>既定で本文 32 MiB、シグナル
-      10,000 件で、どちらも <code>--max-body-bytes</code> と
-      <code>--max-batch-signals</code> で変えられます。シグナルの上限はリクエスト
-      全体を数えるので、同じシグナルを複数行に分けても回避できません。大きなものは
-      <code>content-encoding: gzip</code> を付けて送ってください。
+      1 つのリクエストは、本文 32 MiB、シグナル 10,000 個までにします。これは <code>--max-body-bytes</code> と <code>--max-batch-signals</code> の既定値です。シグナルの上限は、すべての行を合わせたリクエスト全体で数えます。大きいものは <code>content-encoding: gzip</code> で送ってください。
     </li>
   </ul>
   <p>
-    応答はシグナルごとに何が起きたかを報告します。
-    <code>{'{"accepted":2,"rejected":0,"duplicate":0}'}</code> の形で、拒否された
-    ものについては添字と理由を挙げる <code>errors</code> 配列が付きます。OTLP の
-    エンドポイントは代わりに OTLP 自身の形で答え、拒否件数を運ぶ
-    <code>partialSuccess</code> オブジェクトを返します。OpenTelemetry の送信側が
-    読むのはそちらだからです。
+    応答には、シグナルがどうなったかの件数 <code>{'{"accepted":2,"rejected":0,"duplicate":0}'}</code> と、拒否したものの位置と理由を示す <code>errors</code> の配列が入ります。OTLP のエンドポイントは、拒否した件数を持つ OTLP の <code>partialSuccess</code> オブジェクトを返します。
   </p>
 
-  <h3>読み返し</h3>
+  <h3>読み返す</h3>
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="query" title="読み取り" />
 
   <p>
-    フィルターは重ねられ、ページ送りはカーソル方式で、<code>project</code> を
-    省くとデーモンの既定プロジェクトになります。保存されたペイロードに対する
-    全文検索は <code>q</code> パラメーターで、これがあるおかげで「モデルがこう
-    言った実行を探す」が grep ではなくクエリになります。
+    フィルターは組み合わせられ、ページはカーソルで送り、<code>project</code> の既定はデーモンの既定のプロジェクトです。<code>q</code> パラメーターは、保存されたペイロードの文章を検索します。
   </p>
   <p>
-    mcpd 自身が出す失敗は JSON で返り、機械が読める安定した <code>error</code>
-    コード、直す人に向けて書かれた <code>message</code>、そして 1 つの
-    パラメーターに原因があるときは <code>field</code> を含みます。コードで分岐し、
-    メッセージを表示してください。
+    mcpd のエラーは JSON です。変わらない <code>error</code> コード、直す人のための <code>message</code>、原因が 1 つのパラメーターなら <code>field</code> が入ります。分岐にはコードを使い、メッセージは表示してください。
   </p>
   <p>
-    1 種類の失敗だけはこの形を取らないので、この形だと決めてかかるクライアントは
-    応答の解析に失敗します。エンドポイントが期待する型に復号できないリクエスト
-    本文は、mcpd のコードが動く前に Web フレームワークが拒否します。したがって
-    <code>422</code> と <code>content-type: text/plain</code> で、
-    <code>missing field `scorer_id`</code> のようなメッセージが返ります。そもそも
-    JSON ですらない構文の本文には <code>400</code> が、これもテキストで返ります。
-    どちらの場合も分岐できる <code>error</code> コードはありません。これは型付きの
-    本文を取るすべてのエンドポイントに当てはまります。
-    <code>POST /v1/api/scores</code>、<code>/v1/api/feedback</code>、
-    <code>/v1/api/score</code>、<code>/v1/api/datasets</code> とその
-    <code>items</code> および <code>capture</code> のルート、そして
-    <code>/v1/api/experiments</code> です。取り込み口は本文を自分で読むので、
-    <code>/v1/ingest</code> と OTLP のルートは JSON の形を返します。4xx で本文が
-    JSON でないときは、自分のコードから出た不正なリクエストだとみなし、テキスト
-    として読んでください。
+    プレーンテキストで返るエラーもあります。本文の型が決まっているエンドポイントが本文を読み取れないと、<code>422</code> と <code>content-type: text/plain</code> で、<code>missing field `scorer_id`</code> のようなメッセージを返します。JSON でない本文には、同じくテキストで <code>400</code> を返します。対象は <code>POST /v1/api/scores</code>、<code>/v1/api/feedback</code>、<code>/v1/api/score</code>、<code>/v1/api/datasets</code> とその <code>items</code> と <code>capture</code> のルート、<code>/v1/api/experiments</code> です。<code>/v1/ingest</code> と OTLP のルートは、常に JSON を返します。JSON でない 4xx は、自分のコードが不正なリクエストを送ったものとして扱ってください。
   </p>
+
+  <h3 id="the-api-from-a-shell">シェルから API を使う</h3>
+  <p>
+    <code>mcpd api</code> は、ID を指定して任意のエンドポイントを呼びます。引数は 1 つの JSON オブジェクトで、各値は、エンドポイントに合わせてパス、クエリ、本文のどれかに入ります。デーモンとキーは <code>MCPD_ENDPOINT</code> と <code>MCPD_API_KEY</code> から読みます。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="直近 1 時間の失敗した実行"
+    command={`mcpd api list_traces '{"status": "error", "from": "-1h", "limit": 5}'`}
+    primaryLabel="呼び出す"
+    secondary={[
+      { label: '一覧を見る', command: 'mcpd api --list' },
+      { label: '1 つを調べる', command: 'mcpd api --list list_traces' },
+      { label: 'ファイルから', command: 'mcpd api create_prompt - < prompt.json' },
+    ]}
+  />
+
+  <p>応答は JSON で表示します。拒否されるとデーモンの理由を表示して 1 で終わるので、スクリプトはそこで止まります。</p>
 
   <h2>SDK</h2>
   <p>
-    6 つの言語があります。<a href={linkTo('/docs/sdks/typescript')} class="link">TypeScript</a>、
-    <a href={linkTo('/docs/sdks/python')} class="link">Python</a>、
-    <a href={linkTo('/docs/sdks/rust')} class="link">Rust</a>、
-    <a href={linkTo('/docs/sdks/go')} class="link">Go</a>、
-    <a href={linkTo('/docs/sdks/kotlin')} class="link">Kotlin</a>、
-    <a href={linkTo('/docs/sdks/elixir')} class="link">Elixir</a> です。
-    それぞれ、できるところではその言語らしく、重要なところでは同一です。
-    TypeScript のクイックスタートを読んだ人は、Kotlin のそれを予想できます。
+    SDK は <a href={urlFor('/docs/sdks/typescript', code)} class="link">TypeScript</a>、<a href={urlFor('/docs/sdks/python', code)} class="link">Python</a>、<a href={urlFor('/docs/sdks/rust', code)} class="link">Rust</a>、<a href={urlFor('/docs/sdks/go', code)} class="link">Go</a>、<a href={urlFor('/docs/sdks/kotlin', code)} class="link">Kotlin</a>、<a href={urlFor('/docs/sdks/elixir', code)} class="link">Elixir</a> の 6 つです。それぞれの言語の慣習に従い、動作は 6 つとも同じです。
   </p>
-  <p>生の HTTP に対して得られるものは次のとおりです。</p>
+  <p>SDK を使うと、次のものが加わります。</p>
   <ul>
-    <li>バッチ処理とバックグラウンドワーカー。スパンの記録はキューへの追加で終わり、すぐ戻ります。</li>
-    <li>429 とリトライする価値のある 5xx でのバックオフ付きリトライ。不正なままになる 4xx では決してリトライしません。</li>
-    <li>id の生成、コンテキストの伝播、そして W3C の <code>traceparent</code> を受信時に解析し送信時に出力すること。これによりトレースはサービス境界を越えても続きます。</li>
-    <li>デーモンと同じ仕様から生成された型。あるフィールドが SDK とストアで別の意味になることはありません。</li>
+    <li>バックグラウンドのワーカーによるバッチ化。スパンの記録は、キューに追加するだけで戻ります。</li>
+    <li>429 と、リトライする意味のある 5xx でのバックオフ付きリトライ。何度送っても不正なままの 4xx ではリトライしません。</li>
+    <li>ID の生成、コンテキストの伝播、W3C <code>traceparent</code> の受信時の解析と送信時の出力。トレースはサービスの境界を越えて続きます。</li>
+    <li>デーモンと同じ仕様から生成した型。</li>
   </ul>
-  <p>
-    どの言語でも成り立つ約束が 3 つあり、これが SDK をホットパスに置いても安全な
-    理由です。計装は例外を投げません。デーモンに到達できないことは間隔ごとに多くて
-    一度だけ記録され、あとは飲み込まれます。ブロックもしません。ネットワークの処理は
-    ワーカーで行われるので、あなたのエージェントのレイテンシが mcpd の稼働に
-    左右されることはありません。そしてキューには上限があります。いっぱいになると
-    古いスパンから捨てられ、カウンターが増えます。上限のないバッファーは、
-    ネットワーク障害をメモリ不足による強制終了に変えてしまうからです。
-  </p>
+  <p>計装が例外を出すことはありません。デーモンに届かないことは、一定の間隔につき 1 回までしかログに出しません。通信はワーカーが行うので、ブロックもしません。キューには上限があり、いっぱいになると古いスパンから捨て、カウンターを増やします。</p>
 
-  <CodeSwitcher class="not-prose my-6" region="init" title="接続" />
+  <CodeSwitcher class="not-prose my-6" region="init" title="接続する" />
 
   <p>
-    引数なしで作ったクライアントは、ローカルのデーモンに対して動きます。すべては
-    コードでも環境変数でも設定でき、コードが勝ちます。変数名はどの言語でも同じなので、
-    2 つのサービスの間でコピーした値は、それらが別々の言語で書かれていても効き続けます。
-    <code>MCPD_ENDPOINT</code>、<code>MCPD_API_KEY</code>、
-    <code>MCPD_PROJECT</code>、<code>MCPD_ENVIRONMENT</code>、
-    <code>MCPD_SERVICE_NAME</code>、<code>MCPD_SERVICE_VERSION</code>、
-    <code>MCPD_SAMPLE</code>、<code>MCPD_ENABLED</code> です。
-    <code>MCPD_ENABLED=false</code> にすると、すべての呼び出しは有効な
-    オブジェクトを返したまま何もしなくなるので、テストではコードに触れずに mcpd を
-    切れます。
+    引数なしで作ったクライアントは、ローカルのデーモンと通信します。設定はすべてコードか環境変数で行え、両方あればコードが優先します。変数の名前はどの言語でも同じで、<code>MCPD_ENDPOINT</code>、<code>MCPD_API_KEY</code>、<code>MCPD_PROJECT</code>、<code>MCPD_ENVIRONMENT</code>、<code>MCPD_SERVICE_NAME</code>、<code>MCPD_SERVICE_VERSION</code>、<code>MCPD_SAMPLE</code>、<code>MCPD_ENABLED</code> です。<code>MCPD_ENABLED=false</code> にすると、どの呼び出しも何もせずに有効なオブジェクトを返すので、テストではコードを変えずに mcpd を無効にできます。
   </p>
 
-  <h3>モデル呼び出しの記録</h3>
+  <h3>モデル呼び出しを記録する</h3>
   <p>
-    プロバイダーの応答をスパンに渡せば、残りは SDK が読み取ります。TypeScript と
-    Kotlin では <code>recordResponse</code>、Python と Rust では
-    <code>record_response</code>、Go では <code>RecordResponse</code>、Elixir では
-    <code>Mcpd.ModelCall.options/2</code> です。OpenAI の chat completions または
-    responses API の応答か、Anthropic の messages の応答を受け取り、モデル、
-    プロバイダー、キャッシュと推論のメーターを含むトークン使用量、そして応答 id、
-    終了理由、サービスティアを記録します。テキストは決して記録しません。それを
-    残すかどうかはあなたが決めます。<code>usage_from_openai</code> と
-    <code>usage_from_anthropic</code> は、トークンの対応づけだけを行います。
+    プロバイダーの応答をスパンに渡すと、残りは SDK が読み取ります。TypeScript と Kotlin では <code>recordResponse</code>、Python と Rust では <code>record_response</code>、Go では <code>RecordResponse</code>、Elixir では <code>Mcpd.ModelCall.options/2</code> です。OpenAI の chat-completions か responses API の応答、または Anthropic の messages の応答を受け取り、モデル、プロバイダー、キャッシュと推論を含むトークン使用量、応答の ID、終了の理由、サービスティアを記録します。文章は記録しません。<code>usage_from_openai</code> と <code>usage_from_anthropic</code> は、トークンの対応付けだけを行います。
   </p>
   <p>
-    <code>mark_first_token</code> は、ストリーミングで最初のトークンが届くまでの
-    時間を <code>mcpd.time_to_first_token_ms</code> として一度だけ記録するので、
-    ストリーミングのループの中に置けます。<code>set_guardrail</code> は、ガード
-    レールが作動したかどうかと、その理由を記録します。
+    <code>mark_first_token</code> は、ストリーミングの最初のトークンまでの時間を <code>mcpd.time_to_first_token_ms</code> に 1 回だけ記録するので、ストリーミングのループの中に置けます。<code>set_guardrail</code> は、ガードレールが作動したかどうかと、その理由を記録します。
   </p>
   <p>
-    ストリーミングの呼び出しは 1 つのラッパーで済みます。TypeScript と Kotlin では
-    <code>recordStream</code>、Python と Rust では <code>record_stream</code>、
-    Go では <code>RecordStream</code>、Elixir では
-    <code>Mcpd.ModelCall.record_stream</code> です。プロバイダーのストリームの
-    代わりにラッパーを読むと、すべてのチャンクがそのまま通ります。ストリームが
-    終わったとき、失敗したとき、途中で抜けたときに、スパンは、同じ呼び出しを
-    ストリーミングなしで行った場合に <code>record_response</code> が記録する
-    内容と、最初のトークンまでの時間、そして出力としてのテキストを受け取ります。
+    ストリーミングの呼び出しを記録するには、プロバイダーのストリームを包みます。TypeScript と Kotlin では <code>recordStream</code>、Python と Rust では <code>record_stream</code>、Go では <code>RecordStream</code>、Elixir では <code>Mcpd.ModelCall.record_stream</code> です。元のストリームの代わりに包んだものを読むと、チャンクはすべてそのまま流れます。ストリームが終わるか、失敗するか、途中で抜けると、<code>record_response</code> と同じ内容、最初のトークンまでの時間、出力としての文章がスパンに入ります。
   </p>
 
   <CodeSwitcher
@@ -279,233 +189,251 @@ const linkTo = (route: string) => urlFor(route, code)
     title="ストリーミングの呼び出し"
   />
 
-  <h3>計装のテスト</h3>
+  <h3>計装をテストする</h3>
   <p>
-    どの SDK もテストクライアントを備えています。TypeScript、Python、Kotlin、
-    Rust では <code>TestClient</code>、Go では <code>mcpdtest</code>、Elixir では
-    <code>Mcpd.Testing</code> です。これはメモリに記録する本物のクライアントなので、
-    あなたのコードが生むスパン、ログ、スコア、フィードバックは、デーモンへ向かう
-    ときと同じように、サンプリング、ペイロードの取り込み、秘匿化を通ります。
-    ユニットテストは、それらを名前や種別で、または実行ごとのツリーとして読み
-    返します。デーモンもポートも要りません。
+    どの SDK にもテスト用のクライアントが付いています。TypeScript、Python、Kotlin、Rust では <code>TestClient</code>、Go では <code>mcpdtest</code>、Elixir では <code>Mcpd.Testing</code> です。メモリに記録する本物のクライアントで、サンプリング、ペイロードの記録、マスキングも同じように働きます。単体テストでは、スパン、ログ、スコア、フィードバックを、名前や種別で、または実行ごとの木として読み返せます。デーモンもポートも要りません。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
     only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
     region="testing"
-    title="ユニットテスト"
+    title="単体テスト"
   />
   <p>
-    クライアントの <code>redact</code> オプションは関数で、何かがキューに入る前に、
-    すべてのスパンの入力、出力、属性、メタデータと、すべてのログ行のフィールドに
-    適用されます。そのためマスクした値がプロセスの外へ出ることはありません。
-    例外を投げた秘匿化関数は、元の値を送るのではなくそのフィールドを落とし、
-    クライアントの統計がそれを数えます。
+    クライアントの <code>redact</code> オプションは、キューに入れる前に、すべてのスパンの入力、出力、属性、メタデータと、すべてのログのフィールドに適用する関数です。隠した値がプロセスの外に出ることはありません。関数が例外を出すと、元の値を送る代わりにそのフィールドを捨て、クライアントの統計に数えます。
   </p>
 
-  <h3>6 つが交換可能であることの検証</h3>
+  <h3>SDK 間の一致</h3>
   <p>
-    ユニットテストが証明するのは、それぞれの SDK が自分の作者の意図どおりに動く
-    ことだけです。6 つが一致するかどうかについては何も証明しません。そこで適合
-    スイートが、1 つの生きたデーモンに対して各言語から基準となる同じ実行を書き込み、
-    さらに <code>curl</code> だけで同じ実行を送る 7 つ目の経路も加えて、返ってくる
-    ものが構造として同一であることを確かめます。
+    適合性テストは、同じ実行を各言語から、さらに <code>curl</code> だけでも、1 つの動いているデーモンに書き込み、読み返した結果の構造が完全に同じであることを確かめます。別の言語で新しいサービスを作っても、同じトレースが得られます。
   </p>
 
   <Conformance class="not-prose my-8" />
 
+  <h3>そのほかの言語</h3>
   <p>
-    新しいサービスの言語を選んでいるなら、これが「トレースは今あるものと同じに
-    見えるか」への答えです。
+    OpenTelemetry の SDK を <code>/v1/traces</code> に向けてください。mcpd は OpenTelemetry の <code>gen_ai.*</code> と OpenInference の <code>llm.*</code> の両方の規約を読むので、すでにある計装を変える必要はありません。<a href={urlFor('/docs/opentelemetry', code)} class="link">OpenTelemetry</a> を参照してください。
   </p>
 
-  <h3>あなたの言語が 6 つに入っていないとき</h3>
-  <p>
-    OpenTelemetry の SDK を <code>/v1/traces</code> に向ければ、新しいコードは
-    要りません。mcpd は OTLP の受信側であり、OpenTelemetry の
-    <code>gen_ai.*</code> 規約と OpenInference の <code>llm.*</code> 規約の両方を
-    対応づけるので、すでにある計装がそのまま正しく届きます。
-    <a href={linkTo('/docs/opentelemetry')} class="link">OpenTelemetry</a> を
-    参照してください。
-  </p>
+  <h2>MCP サーバー</h2>
+  <p>Model Context Protocol を使うと、コーディングやサポートのエージェントがトレースを読み、「最後の実行はなぜ失敗したか」「このセッションはいくらかかったか」のような質問に答えられます。</p>
 
-  <h2>AI エージェントから、MCP 経由で</h2>
-  <p>
-    3 つ目の経路は、サービスではなくエージェントのためのものです。あなたのコードが
-    トレースを読むのではなく、コーディングやサポートのエージェントがあなたに
-    代わって読み、それについての質問に答えます。「直近の実行はなぜ失敗したのか」、
-    「今週スコアラーが低く付けた実行を見せて」、「このセッションはいくらかかったか」。
-    mcpd はこれを Model Context Protocol で提供します。
-  </p>
-
-  <h3>3 つのツール</h3>
-  <p>
-    30 ではなく 3 つです。これは 1 つの調査の 3 つの動きにあたります。どの実行か、
-    その中で何が起きたか、そしてそれが 1 つの実行の問題かすべての問題か、です。
-  </p>
-
+  <h3>ツール</h3>
   <table>
     <thead>
-      <tr><th>ツール</th><th>答えるもの</th></tr>
+      <tr><th>ツール</th><th>答えられること</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>find_runs</code></td>
-        <td>
-          どの実行か。1 件 1 行で、id、経過時間、状態、所要時間、コスト、ステップ数
-          を出します。状態、モデル、ユーザー、セッション、自由文で絞り込み、所要
-          時間で並べ替えれば最も遅いものが出ます。既定は直近 24 時間です。
-        </td>
+        <td>どの実行か。1 件 1 行で、ID、経過時間、ステータス、所要時間、コスト、ステップ数を返します。ステータス、モデル、ユーザー、セッション、自由な語で絞り込めます。既定は直近 24 時間です。</td>
       </tr>
       <tr>
         <td><code>get_run</code></td>
-        <td>
-          何が起きたか。ウォーターフォール、失敗したステップとその理由、プロンプトと
-          補完、ログ、スコア。ペイロードには上限があるので、1 つの実行が
-          コンテキストウィンドウを埋め尽くすことはありません。
-        </td>
+        <td>実行の中で起きたこと。ウォーターフォール、失敗したステップとその理由、プロンプトと回答、ログ、スコアを返します。ペイロードには上限があるので、1 つの実行でコンテキストウィンドウが埋まることはありません。</td>
       </tr>
       <tr>
         <td><code>run_stats</code></td>
-        <td>
-          1 つの実行か、全体か。ある期間のコスト、失敗率、レイテンシ、トークンを、
-          モデル、名前、状態、環境、ユーザーで分けて出します。失敗率が 40% なら、
-          いま読んでいる実行は問題ではありません。
-        </td>
+        <td>1 つの実行だけの問題か、全体の問題か。期間内のコスト、失敗率、レイテンシー、トークンを、モデル、名前、ステータス、ユーザーごとに返します。</td>
+      </tr>
+      <tr>
+        <td><code>find_spans</code></td>
+        <td>すべての実行から探した個々のステップ。あるツールの失敗した呼び出しすべて、など。</td>
+      </tr>
+      <tr>
+        <td><code>find_scores</code></td>
+        <td>評価のスコア。判定モデルの理由と、採点した実行も返します。</td>
+      </tr>
+      <tr>
+        <td><code>experiments</code></td>
+        <td>実験の一覧、1 つの実験の結果、または 2 つの比較。</td>
+      </tr>
+      <tr>
+        <td><code>workflow_runs</code></td>
+        <td>永続的なワークフローの実行と、1 つの実行のすべてのステップの試行。</td>
+      </tr>
+      <tr>
+        <td><code>step_cause</code></td>
+        <td>ワークフローのステップが失敗した入力を、前のどのステップが渡したか。</td>
+      </tr>
+      <tr>
+        <td><code>prompts</code></td>
+        <td>保存されたプロンプト、そのラベル、あるバージョンの本文。</td>
+      </tr>
+      <tr>
+        <td><code>search_docs</code></td>
+        <td>このドキュメント。応答するデーモンのバージョンのものです。インターネット接続は要りません。</td>
       </tr>
     </tbody>
   </table>
 
+  <p>どのツールも読み取り専用です。結果はテキストで、同じ実行の JSON よりはるかに少ないトークンで済みます。</p>
+  <p>ツールは、クライアントに渡したキーで HTTP API から読みます。届くのはそのキーが届くプロジェクトだけで、何を読んだかは監査ログに残ります。</p>
+
+  <h3>HTTP で接続する</h3>
   <p>
-    結果は JSON ではなくテキストで返ります。誰のコンテキストを使うかを考えた、
-    意図的な選択です。スパンオブジェクト 40 個はほとんどが記号であり、
-    同じ実行をウォーターフォールとして描けば数百トークンで済み、エージェントは
-    その形を見て取れます。
+    デーモンは <code>POST /mcp</code> で、streamable HTTP のトランスポートを使ってツールを提供します。クライアントには、URL と、Bearer トークンとしての read キーを渡します。インストールするものはありません。
   </p>
 
-  <h3>その姿</h3>
-  <p>
-    MCP サーバーは 2 つ目のサービスではなく、同じバイナリのサブコマンドです。
-    <code>mcpd mcp</code> として動き、標準入出力で JSON-RPC を話し、自分のデータは
-    持ちません。開けるポートもなく、生かし続けるプロセスもなく、デプロイするものも
-    ありません。エージェントのホストが、会話で必要になったときに子プロセスとして
-    起動し、終わったら止めます。
-  </p>
-  <p>
-    持っているのはデーモンへの接続です。ツールの呼び出しはすべて、上で説明した同じ
-    クエリ API へのリクエストになり、同じ read キーと同じプロジェクトの範囲が
-    適用されます。したがってエージェントは、渡されたキーが届かないプロジェクトには
-    届きません。このサーバーをエージェントに渡すことの影響範囲は、そのキーを渡す
-    ことの影響範囲とちょうど同じです。設定する前に確かめるべきはそこです。
-  </p>
-  <p>
-    ツールの数は意図的に少なくしてあります。選べるものが多いとモデルは選び方を誤りますし、
-    エージェントの挙動についての質問はたいてい、実行を並べ、1 つを開き、ある期間に
-    ついて数値を尋ねる、という形に行き着きます。クライアントは、ここに書き下ろされて
-    古びるかもしれない一覧ではなく、プロトコル自身の <code>tools/list</code>
-    呼び出しで現在の一式を知ります。
-  </p>
+  <Command
+    class="not-prose my-6"
+    label="Claude Code"
+    command={'claude mcp add --transport http mcpd https://mcpd.internal/mcp --header "Authorization: Bearer $READ"'}
+  />
 
-  <h3>クライアントの設定</h3>
-  <p>
-    MCP のホストは、コマンド、いくつかの引数、環境からサーバーを起動します。
-    どのファイルでどのキーを使うかはホスト側の事情であって mcpd の事情ではないので、
-    ホストのドキュメントを確認してください。ホストがあなたから必要とする 3 つの値は
-    どこでも同じです。
-  </p>
+  <p>JSON ファイルを読むクライアントでも、値は同じ 2 つです。</p>
+
+  <pre is:raw><code>{
+  "mcpServers": {
+    "mcpd": {
+      "type": "http",
+      "url": "https://mcpd.internal/mcp",
+      "headers": { "Authorization": "Bearer YOUR_READ_KEY" }
+    }
+  }
+}</code></pre>
+
+  <h3>stdio で接続する</h3>
+  <p>プログラムを起動するクライアントのために、<code>mcpd mcp</code> は同じツールを標準入出力で提供します。データは持たず、指定したデーモンに問い合わせます。</p>
+
   <table>
     <thead>
-      <tr><th>ホストが必要とするもの</th><th>値</th></tr>
+      <tr><th>ホストに必要なもの</th><th>値</th></tr>
     </thead>
     <tbody>
-      <tr><td>コマンド</td><td>ホストが実行できるパスに置かれた <code>mcpd</code> のバイナリ。</td></tr>
+      <tr><td>コマンド</td><td>ホストが実行できるパスにある <code>mcpd</code> のバイナリ。</td></tr>
       <tr>
         <td>引数</td>
-        <td>
-          <code>mcp</code> サブコマンド。環境より引数のほうが渡しやすいホストの
-          ために、問い合わせ先のデーモンを指す <code>--endpoint</code> と、その
-          read キーである <code>--api-key</code> を取ります。
-        </td>
+        <td><code>mcp</code> サブコマンド。環境変数より引数のほうが渡しやすいホストのために、問い合わせ先のデーモン <code>--endpoint</code> と、その read キー <code>--api-key</code> を受け取ります。</td>
       </tr>
       <tr>
-        <td>環境</td>
-        <td>
-          <code>MCPD_ENDPOINT</code> と <code>MCPD_API_KEY</code> という同じ 2 つの
-          値。エンドポイントの既定は <code>http://127.0.0.1:4317</code> で、
-          デーモンにキーが設定されていなければキーは省けます。
-        </td>
+        <td>環境変数</td>
+        <td>同じ 2 つの値を <code>MCPD_ENDPOINT</code> と <code>MCPD_API_KEY</code> で渡します。エンドポイントの既定は <code>http://127.0.0.1:4317</code> で、デーモンにキーが設定されていなければキーは省けます。</td>
       </tr>
     </tbody>
   </table>
 
   <Command
     class="not-prose my-6"
-    label="ホストが実行するもの"
+    label="ホストが実行するコマンド"
     command="MCPD_ENDPOINT=https://mcpd.internal MCPD_API_KEY=$READ mcpd mcp"
     primaryLabel="環境変数で"
     secondary={[
       { label: 'フラグで', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
-      { label: 'Docker から', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
+      { label: 'Docker で', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
     ]}
   />
 
-  <p>そのキーを発行するときに押さえておくことが 3 つあります。</p>
+  <p>このキーを発行するときは、次の点に注意してください。</p>
   <ul>
+    <li>エージェントには <code>ingest</code> キーではなく <code>読み取り</code> キーを渡します。</li>
+    <li>1 つのプロジェクトに限定します。最上位に設定したキーは、デーモンのすべてのプロジェクトに届きます。</li>
     <li>
-      エージェントには <code>ingest</code> キーではなく <code>read</code> キーを
-      渡してください。スコープが分かれているのは、スパンを書くための資格情報が、
-      保存されたすべてのプロンプトを読むための資格情報にならないようにするため
-      です。
-    </li>
-    <li>
-      キーはプロジェクトに絞ってください。最上位で設定したキーは、デーモン上の
-      すべてのプロジェクトに届きます。
-    </li>
-    <li>
-      <code>admin</code> の一覧を設定するまでは、read キーでトレースを削除できる
-      ことを知っておいてください。admin スコープは未設定のとき read の一覧に
-      戻るからです。admin の一覧を一度も与えられていないデーモンでは、read キーを
-      持つエージェントが実行を削除できます。
+      デーモンに <code>admin</code> のリストを設定します。なければ admin スコープは read のリストを使うので、read キーを持つエージェントがトレースを削除できてしまいます。
     </li>
   </ul>
-  <p>3 つとも<a href={linkTo('/docs/security')} class="link">セキュリティ</a>にあります。</p>
+  <p>スコープは<a href={urlFor('/docs/security', code)} class="link">セキュリティ</a>で説明しています。</p>
 
-  <h2>どれを使うか</h2>
+  <h2 id="import">Langfuse や LangSmith からインポートする</h2>
+  <p>
+    <code>mcpd import</code> は、Langfuse や LangSmith にあるトレース、スコア、フィードバックを、動いているデーモンにコピーします。相手の公開 API から読み、<code>/v1/ingest</code> に書くので、インポートした実行もほかと同じように、マスキング、サンプリング、集計の対象になります。まず、すべてを読んで何も保存しない <code>--dry-run</code> を試してください。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="Langfuse プロジェクトの直近 30 日"
+    command="mcpd import langfuse --since 30d --dry-run"
+    primaryLabel="試す"
+    secondary={[
+      { label: 'インポート', command: 'mcpd import langfuse --since 30d' },
+      { label: '中断後に続ける', command: 'mcpd import langfuse --resume' },
+      { label: 'LangSmith から', command: 'mcpd import langsmith --tracing-project support --since 30d' },
+    ]}
+  />
+
+  <p>キーは環境変数で渡してください。シェルの履歴に残りません。</p>
+  <div class="scroll-x">
+    <table>
+      <thead>
+        <tr>
+          <th>変数</th>
+          <th>内容</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>LANGFUSE_PUBLIC_KEY</code>、<code>LANGFUSE_SECRET_KEY</code></td>
+          <td>読み取る Langfuse プロジェクトのキー</td>
+        </tr>
+        <tr>
+          <td><code>LANGFUSE_BASE_URL</code></td>
+          <td><code>https://cloud.langfuse.com</code> 以外の場合の、Langfuse の場所</td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_API_KEY</code></td>
+          <td>ワークスペースを読める LangSmith のキー</td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_ENDPOINT</code></td>
+          <td><code>https://api.smith.langchain.com</code> 以外の場合の、LangSmith の場所</td>
+        </tr>
+        <tr>
+          <td><code>MCPD_ENDPOINT</code>、<code>MCPD_API_KEY</code>、<code>MCPD_PROJECT</code></td>
+          <td>デーモン、<code>ingest</code> スコープを持つキー、インポート先のプロジェクト</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    保持期間は実行の開始時刻から数えます。プロジェクトの保持期間より古い実行は、インポートから 1 時間以内に削除されます。先に期間を延ばすか、<code>--since</code> でその範囲だけをインポートしてください。ホスト版のプランの保持期間は 30、90、365 日です。
+  </p>
+  <p>
+    インポートは、どちら側のレート制限にも待って対応します。1 ページごとに進み具合を <code>mcpd-import-langfuse.json</code> か、<code>--state</code> で指定したファイルに記録し、<code>--resume</code> でそこから続けます。このファイルにキーは入らず、終わると削除されます。全体をもう一度インポートしてもかまいません。スパン、スコア、フィードバックの ID は元のものを使うので、2 回目が 1 回目を置き換えます。
+  </p>
+  <p>
+    トレースの ID が UUID か 16 進数 32 文字なら、そのまま残るので、両方の場所で探せます。元の ID と、mcpd に列のないフィールドは、スパンのメタデータの <code>imported_from</code> に入ります。元に記録された価格は残し、価格のない呼び出しは mcpd の価格表で計算します。スコアは数値なので、カテゴリーのような言葉での評価はフィードバックになります。
+  </p>
+  <p>
+    インポートした記録も、ほかと同じくプランの使用量に数えます。<a href={urlFor('/docs/privacy', code)} class="link">保持期間</a>は元の日付で判断するので、期間より古いものは削除されます。プロンプト、データセット、実験のスコアはインポートしません。1 つの元データは、デーモンの 1 つのプロジェクトにだけインポートしてください。スパン ID は 1 つのプロジェクトに属するので、別のプロジェクトに再びインポートすると、スパンはそちらに移ります。
+  </p>
+
+  <h2>方法を選ぶ</h2>
   <table>
     <thead>
-      <tr><th>経路</th><th>選ぶとき</th></tr>
+      <tr><th>方法</th><th>向いている場合</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>HTTP</td>
-        <td>あなたの言語に SDK がない、シェルやジョブから送っている、あるいは依存を一切増やしたくないとき。</td>
+        <td>使う言語に SDK がない、シェルやジョブから送る、依存を一切増やしたくない。</td>
       </tr>
       <tr>
         <td>SDK</td>
-        <td>アプリケーションに計装を入れていて、バッチ処理、リトライ、例外を投げないことが依存の重さに見合うとき。</td>
+        <td>アプリケーションを計装し、バッチ化、リトライ、例外を出さない呼び出しが欲しい。</td>
       </tr>
       <tr>
         <td>OpenTelemetry</td>
-        <td>すでに OTel を出していて、ライブラリを足すより URL を変えるほうがよいとき。</td>
+        <td>すでに OTel を出力していて、ライブラリを足すより URL を変えるだけにしたい。</td>
       </tr>
       <tr>
         <td>MCP</td>
-        <td>コードが定期的に読むのではなく、人がエージェントに保存済みの実行について尋ねるとき。</td>
+        <td>保存された実行について、人がエージェントに質問する。</td>
       </tr>
     </tbody>
   </table>
   <p>
-    これらは混ざります。TypeScript の SDK で送信する多数のサービス、
-    <code>curl</code> でスコアを投げる夜間ジョブ、そしてそのすべてを MCP 経由で
-    読み返すエージェントは、3 つではなく 1 つのデプロイです。
+    1 つのデプロイの中で組み合わせられます。TypeScript SDK を使うサービス群、<code>curl</code> でスコアを送る夜間のジョブ、MCP で読むエージェント、といった形です。
   </p>
 
   <h2>次に</h2>
   <ul>
-    <li>何が保存され、誰が読めるか。<a href={linkTo('/docs/security')} class="link">セキュリティ</a>。</li>
-    <li>既存の OTel の設定を mcpd に向ける。<a href={linkTo('/docs/opentelemetry')} class="link">OpenTelemetry</a>。</li>
-    <li>仕様から生成された全エンドポイント。<a href={linkTo('/docs/reference/api')} class="link">HTTP API</a>。</li>
-    <li>知っておく価値のあるクエリ。<a href={linkTo('/docs/searching')} class="link">実行を探す</a>。</li>
+    <li>何を保存し、誰が読めるか：<a href={urlFor('/docs/security', code)} class="link">セキュリティ</a>。</li>
+    <li>
+      すでにある OTel の設定を mcpd に向ける：<a href={urlFor('/docs/opentelemetry', code)} class="link">OpenTelemetry</a>。
+    </li>
+    <li>仕様から生成した、すべてのエンドポイント：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
+    <li>知っておくと役立つクエリ：<a href={urlFor('/docs/searching', code)} class="link">実行を探す</a>。</li>
   </ul>
 </Doc>

@@ -65,10 +65,10 @@ const chartValues = [
   </p>
 
   <Command
-    command="docker run -p 4317:4317 -v mcpd-data:/data -e MCPD_DATA=/data/mcpd.db ghcr.io/loruorg/mcpd:0.1.0"
+    command="docker run -p 4317:4317 -v mcpd-data:/data -e MCPD_DATA=/data/mcpd.db ghcr.io/loruorg/mcpd:0.2.0"
     secondary={[
-      { label: 'Imprimir la configuración y salir', command: 'docker run --rm ghcr.io/loruorg/mcpd:0.1.0 config' },
-      { label: 'No conservar nada', command: 'docker run -p 4317:4317 -e MCPD_DATA=:memory: ghcr.io/loruorg/mcpd:0.1.0' },
+      { label: 'Imprimir la configuración y salir', command: 'docker run --rm ghcr.io/loruorg/mcpd:0.2.0 config' },
+      { label: 'No conservar nada', command: 'docker run -p 4317:4317 -e MCPD_DATA=:memory: ghcr.io/loruorg/mcpd:0.2.0' },
     ]}
   />
 
@@ -348,8 +348,8 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
     class="not-prose my-8"
     title="cómo es un arranque sin protección"
     lines={[
-      { cmd: 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd:0.1.0' },
-      { out: 'mcpd 0.1.0 listening on http://0.0.0.0:4317', tone: 'ok' },
+      { cmd: 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd:0.2.0' },
+      { out: 'mcpd 0.2.0 listening on http://0.0.0.0:4317', tone: 'ok' },
       { out: 'WARN listening on 0.0.0.0:4317 with open ingest. Anyone who can', tone: 'warn' },
       { out: '     reach this port can write to it. Set --ingest-key (or', tone: 'warn' },
       { out: '     MCPD_INGEST_KEYS) before exposing it.', tone: 'warn' },
