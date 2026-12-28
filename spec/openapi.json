@@ -205,6 +205,22 @@
           "share": "What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."
         }
       },
+      "WidgetKind": {
+        "type": "string",
+        "description": "How a widget of a dashboard draws its answer.",
+        "enum": [
+          "number",
+          "series",
+          "breakdown",
+          "table"
+        ],
+        "x-enumDescriptions": {
+          "number": "One figure, with the change from the window before when it is asked for.",
+          "series": "A line over time, or one line for each of the first groups.",
+          "breakdown": "The groups ranked by one number, each with a bar.",
+          "table": "The groups as rows, with a column for each measure."
+        }
+      },
       "SignalType": {
         "type": "string",
         "description": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
@@ -752,7 +768,8 @@
           "score_mean",
           "step_count_divergence",
           "run_repetition",
-          "metric"
+          "metric",
+          "measure"
         ],
         "x-enumDescriptions": {
           "error_rate": "The fraction of runs that failed, 0 to 1.",
@@ -762,7 +779,8 @@
           "score_mean": "The mean of the scorer named by `scorer_id`.",
           "step_count_divergence": "How far a run strays from the usual shape of its own definition. This watch sets no threshold in steps, because a step count is never high in absolute terms, only high for that definition. It reads the recent completed runs of one definition version, takes the median step count as the usual shape, and reports a run whose modified z-score against the median absolute deviation exceeds the monitor's bound, 3.5 by default. The median absolute deviation is used rather than a mean and a standard deviation because it tolerates up to half its sample being outliers, which is the case here: a runaway cohort must not be allowed to redefine normal. Fewer than twelve completed runs and the watch says nothing rather than guessing. A run that takes several times its usual number of steps trips this long before it reaches `max_steps`, and while its error rate is still zero.",
           "run_repetition": "How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`.",
-          "metric": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."
+          "metric": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile.",
+          "measure": "Any number a query can answer, given by `query_source` and `measure`, such as the 90th percentile of `total_tokens` or the share of feedback that is negative."
         }
       },
       "MonitorCompare": {
@@ -1664,7 +1682,7 @@
         "properties": {
           "project": {
             "type": "string",
-            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
           },
           "filter": {
             "description": "Only the runs this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"some_span\": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."
@@ -1707,7 +1725,7 @@
         "properties": {
           "project": {
             "type": "string",
-            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
           },
           "filter": {
             "description": "Only the steps this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"in_trace\": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."
@@ -2492,7 +2510,7 @@
         "properties": {
           "project": {
             "type": "string",
-            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
           },
           "source": {
             "$ref": "#/components/schemas/QuerySource",
@@ -2614,6 +2632,155 @@
           "to",
           "groups",
           "truncated"
+        ]
+      },
+      "Widget": {
+        "type": "object",
+        "description": "One question on a dashboard and how its answer is drawn. The dashboard gives it the project and the window.",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What it shows, for a reader. 1 to 200 characters."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WidgetKind",
+            "description": "How the answer is drawn. A `number` takes one measure and no group, a `series` one measure, a `breakdown` one measure and at least one group, and a `table` at least one group."
+          },
+          "source": {
+            "$ref": "#/components/schemas/QuerySource",
+            "description": "Which signal to read."
+          },
+          "measures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Measure"
+            },
+            "description": "What to report, 1 to 10 of them. The first one ranks the groups."
+          },
+          "filter": {
+            "description": "Only the rows this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+          },
+          "group_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."
+          },
+          "bucket": {
+            "type": "string",
+            "description": "How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for about sixty points, which is the default."
+          },
+          "compare_previous": {
+            "type": "boolean",
+            "description": "On a `number` or a `series`, also show the window of the same length just before."
+          },
+          "order": {
+            "type": "string",
+            "description": "`desc` for the largest groups first, which is the default, or `asc`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many groups to show, 1 to 50. 10 when left out."
+          },
+          "wide": {
+            "type": "boolean",
+            "description": "Give it the whole width of the dashboard rather than half."
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "source",
+          "measures"
+        ]
+      },
+      "Dashboard": {
+        "type": "object",
+        "description": "A saved set of widgets that a project's readers share. Whoever may read the project may open it, so a link to one works for the whole team.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its identifier."
+          },
+          "project": {
+            "type": "string",
+            "description": "The project it belongs to, which is the one its widgets read."
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is called."
+          },
+          "window": {
+            "type": "string",
+            "description": "How far back it looks when it is opened, such as `-24h` or `-7d`."
+          },
+          "widgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Widget"
+            },
+            "description": "What is on it, in order."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many times it has been written, from 1. A change names the version it replaces."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was made."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last changed."
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "name",
+          "window",
+          "widgets",
+          "version",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "PutDashboardRequest": {
+        "type": "object",
+        "description": "A dashboard to create, or to replace a stored one with.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What it is called. 1 to 200 characters."
+          },
+          "window": {
+            "type": "string",
+            "description": "How far back it looks when it is opened, such as `-24h`. `-7d` when left out."
+          },
+          "widgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Widget"
+            },
+            "description": "What is on it, in order. At most 24."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version this replaces. Required to change a dashboard, and not read when one is created."
+          }
+        },
+        "required": [
+          "name",
+          "widgets"
         ]
       },
       "DeleteResult": {
@@ -4545,6 +4712,14 @@
             "type": "string",
             "description": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
           },
+          "query_source": {
+            "$ref": "#/components/schemas/QuerySource",
+            "description": "Which signal is read, when `watch` is `measure`."
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "description": "The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."
+          },
           "compare": {
             "$ref": "#/components/schemas/MonitorCompare",
             "description": "Which direction trips it."
@@ -4745,6 +4920,14 @@
             "type": "string",
             "description": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
           },
+          "query_source": {
+            "$ref": "#/components/schemas/QuerySource",
+            "description": "Which signal is read, when `watch` is `measure`."
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "description": "The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."
+          },
           "compare": {
             "$ref": "#/components/schemas/MonitorCompare",
             "description": "Which direction trips it."
@@ -4781,7 +4964,7 @@
           },
           "group_by": {
             "$ref": "#/components/schemas/MonitorGroupBy",
-            "description": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."
+            "description": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or metrics."
           },
           "destinations": {
             "type": "array",
@@ -11415,7 +11598,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -11863,7 +12046,7 @@
             "name": "project",
             "in": "query",
             "required": false,
-            "description": "Which project to read.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100.",
             "schema": {
               "type": "string"
             }
@@ -12488,7 +12671,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -12938,7 +13121,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -13504,7 +13687,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -13795,7 +13978,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -14287,7 +14470,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -14363,7 +14546,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -14470,6 +14653,297 @@
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/dashboards": {
+      "get": {
+        "operationId": "list_dashboards",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "List dashboards",
+        "description": "The project's dashboards with their widgets, sorted by name.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Dashboard"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "create_dashboard",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "Create a dashboard",
+        "description": "Stores a dashboard. Every widget is checked as the query it will run, so one that can never answer is refused with its place in the request. A project may have 100.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutDashboardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/dashboards/{id}": {
+      "get": {
+        "operationId": "get_dashboard",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "Read a dashboard",
+        "description": "One dashboard. It holds the questions; ask them with `POST /v1/api/analytics/query`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The dashboard's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No dashboard with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "update_dashboard",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "Change a dashboard",
+        "description": "Replaces a dashboard, if it is still at the version the request names.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The dashboard's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutDashboardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No dashboard with that id in the project."
+          },
+          "409": {
+            "description": "The dashboard was changed since the version in the request."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_dashboard",
+        "tags": [
+          "Dashboards"
+        ],
+        "summary": "Delete a dashboard",
+        "description": "Deletes a dashboard. Nothing it showed is touched.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The dashboard's identifier.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No dashboard with that id in the project."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

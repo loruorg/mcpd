@@ -159,6 +159,100 @@ async fn threads_come_with_their_totals_and_their_newest_input() {
     assert_eq!((status, &r["field"]), (StatusCode::BAD_REQUEST, &json!("colour")));
 }
 
+/// `project` names one project, several, or every one the key reaches, and the
+/// key is checked against each of them.
+#[tokio::test]
+async fn a_read_covers_the_projects_the_key_reaches() {
+    let (app, store) = app().await;
+    let window = "from=2026-03-01T00:00:00Z&to=2026-03-02T00:00:00Z";
+    let count = async |path: &str, project: &str, key: &str| -> (StatusCode, usize) {
+        let (status, r) = get(&app, &format!("/v1/api/{path}&project={project}"), key).await;
+        let n = match r["trace_count"].as_u64() {
+            Some(n) => n as usize,
+            None if path.starts_with("analytics/cost") => r["groups"]
+                .as_array()
+                .map_or(0, |g| g.iter().filter_map(|g| g["count"].as_u64()).sum::<u64>() as usize),
+            None => r
+                .as_object()
+                .into_iter()
+                .flatten()
+                .find_map(|(_, v)| v.as_array())
+                .map_or(0, Vec::len),
+        };
+        (status, n)
+    };
+    let (ok, no) = (StatusCode::OK, StatusCode::FORBIDDEN);
+    for path in [
+        "traces?limit=50",
+        "traces?limit=50&preview=true",
+        "spans?limit=50",
+        "scores?limit=50",
+        &format!("analytics/summary?{window}"),
+        &format!("analytics/cost?group_by=name&{window}"),
+    ] {
+        assert_eq!(count(path, "one", "both-read").await, (ok, 3), "{path}");
+        assert_eq!(count(path, "one,two", "both-read").await, (ok, 8), "{path}");
+        assert_eq!(count(path, "*", "both-read").await, (ok, 8), "{path}");
+        assert_eq!(count(path, "*", "one-read").await, (ok, 3), "{path}: only what it reaches");
+        assert_eq!(count(path, "one,two", "one-read").await.0, no, "{path}");
+        assert_eq!(count(path, "one,three", "both-read").await.0, no, "{path}");
+        assert_eq!(count(path, "*", "one-ingest").await.0, no, "{path}");
+        assert_eq!(count(path, "*", "nobody").await.0, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    assert_eq!(count("threads?limit=50", "*", "both-read").await, (ok, 4), "two in each project");
+    assert_eq!(count("logs?limit=50", "*", "both-read").await, (ok, 0));
+    assert_eq!(count("feedback?limit=50", "one,two", "one-read").await.0, no);
+    for (path, body) in [
+        (TRACES, json!({ "limit": 50 })),
+        (SPANS, json!({ "limit": 50 })),
+        (
+            "/v1/api/analytics/query",
+            json!({ "source": "traces", "measures": [{ "agg": "count" }],
+            "from": "2026-03-01T00:00:00Z", "to": "2026-03-02T00:00:00Z" }),
+        ),
+    ] {
+        for (project, key, want) in
+            [("*", "both-read", ok), ("*", "one-read", ok), ("one,two", "one-read", no)]
+        {
+            let mut body = body.clone();
+            body["project"] = json!(project);
+            let (status, r) = post(&app, path, key, &body).await;
+            assert_eq!(status, want, "{path} {project} {key}: {r}");
+            let n = r["groups"][0]["values"]["count"]
+                .as_f64()
+                .map(|n| n as usize)
+                .or_else(|| r["traces"].as_array().or(r["spans"].as_array()).map(Vec::len));
+            if want == ok {
+                assert_eq!(n, Some(if key == "both-read" { 8 } else { 3 }), "{path} {key}: {r}");
+            }
+        }
+    }
+    // A door that reads one run reads it from one project.
+    let (status, r) = get(&app, "/v1/api/traces/abc?project=*", "both-read").await;
+    assert_eq!((status, &r["field"]), (StatusCode::BAD_REQUEST, &json!("project")));
+
+    // Every project a read covered says so in its own log, and so does one
+    // that was refused.
+    let rows = async |project: &str| {
+        let q = AuditQuery { project: project.into(), limit: 1000, ..AuditQuery::default() };
+        let rows = store.list_audit(&q).await.expect("the audit log");
+        let spans = rows.iter().filter(|r| r.action == "list_spans");
+        let allowed = |r: &&mcpd_core::AuditEvent| r.result == mcpd_core::AuditResult::Allowed;
+        let (yes, no): (Vec<_>, Vec<_>) = spans.partition(allowed);
+        (yes.len(), no.len())
+    };
+    let (one, two) = (rows("one").await, rows("two").await);
+    assert_eq!(
+        (one.0 - two.0, two.0),
+        (3, 3),
+        "one alone, and one-read's own `*`: {one:?} {two:?}"
+    );
+    assert!(two.1 >= 2, "the refusals are on file: {two:?}");
+
+    let many = (0..101).map(|i| format!("p{i}")).collect::<Vec<_>>().join(",");
+    assert_eq!(count("traces?limit=1", &many, "both-read").await.0, no, "none of them is reached");
+}
+
 /// The parameters the reference lists are the ones the door takes.
 #[test]
 fn the_thread_list_accepts_exactly_what_the_spec_documents() {

@@ -4,7 +4,9 @@ use crate::{
     AggregateQuery, Aggregates, Counted, Error, Fold, Measure, Order, Projects, Result, Store,
 };
 use mcpd_core::filter::{Field, Filter, FilterError};
-use mcpd_core::{CostBreakdown, CostBucket, FilterOp, GroupedStat, LatencyStats, QuerySource};
+use mcpd_core::{
+    AnalyticsSummary, CostBreakdown, CostBucket, FilterOp, GroupedStat, LatencyStats, QuerySource,
+};
 use serde_json::json;
 use time::OffsetDateTime;
 
@@ -20,7 +22,8 @@ const OF_STEPS: [&str; 6] =
 
 /// The dimensions that describe a run, counted in runs. A run with no value is
 /// in a group called `(none)`, so the groups add up to the runs there were.
-const OF_RUNS: [&str; 14] = [
+const OF_RUNS: [&str; 15] = [
+    "project",
     "name",
     "status",
     "outcome",
@@ -86,7 +89,7 @@ enum Rank {
 
 async fn read<S: Store + ?Sized>(
     store: &S,
-    project: &str,
+    projects: &Projects,
     (from, to): (OffsetDateTime, OffsetDateTime),
     dim: &str,
     bucket_seconds: Option<u32>,
@@ -100,7 +103,7 @@ async fn read<S: Store + ?Sized>(
     }
     store
         .aggregate(&AggregateQuery {
-            projects: Projects::one(project),
+            projects: projects.clone(),
             source,
             filter: Some(filter),
             from,
@@ -149,28 +152,97 @@ fn stats(found: &Aggregates) -> Vec<GroupedStat> {
         .collect()
 }
 
-/// Per-group totals over a window, the largest group first.
-pub(crate) async fn groups<S: Store + ?Sized>(
+/// The headline numbers of a window of runs, and those of each group of one
+/// dimension when it is named.
+pub(crate) async fn summary<S: Store + ?Sized>(
     store: &S,
-    project: &str,
+    projects: &Projects,
+    from: OffsetDateTime,
+    to: OffsetDateTime,
+    dim: Option<&str>,
+) -> Result<AnalyticsSummary> {
+    let source = QuerySource::Traces;
+    let mut measures = measures(source)?;
+    let more = [
+        ("span_count", Fold::Sum),
+        ("duration_ms", Fold::Quantile(0.5)),
+        ("duration_ms", Fold::Quantile(0.9)),
+        ("duration_ms", Fold::Quantile(0.95)),
+        ("duration_ms", Fold::Quantile(0.99)),
+    ];
+    for (i, (field, fold)) in more.into_iter().enumerate() {
+        let field = Field::parse(source, field, field).map_err(invalid)?;
+        measures.push(Measure {
+            name: format!("more_{i}"),
+            of: Counted::Number(fold, field),
+            only: None,
+        });
+    }
+    let found = store
+        .aggregate(&AggregateQuery {
+            projects: projects.clone(),
+            source,
+            filter: None,
+            from,
+            to,
+            measures,
+            group_by: Vec::new(),
+            bucket_seconds: None,
+            rank: (Rank::Count as usize, Order::Desc),
+            limit: 1,
+            compare: false,
+        })
+        .await?;
+    let v = |i: usize| found.groups.first().and_then(|r| r.values.get(i).copied().flatten());
+    let (trace_count, error_count) = (whole(v(0)), whole(v(1)));
+    Ok(AnalyticsSummary {
+        from,
+        to,
+        trace_count,
+        span_count: whole(v(7)),
+        error_count,
+        error_rate: if trace_count > 0 { error_count as f64 / trace_count as f64 } else { 0.0 },
+        latency: LatencyStats {
+            p50: v(8),
+            p90: v(9),
+            p95: v(10),
+            p99: v(11),
+            mean: v(5),
+            max: v(6),
+        },
+        input_tokens: whole(v(3)),
+        output_tokens: whole(v(4)),
+        total_cost: v(2).unwrap_or(0.0),
+        currency: "USD".to_owned(),
+        groups: match dim {
+            Some(dim) => Some(groups(store, projects, from, to, dim).await?),
+            None => None,
+        },
+    })
+}
+
+/// Per-group totals over a window, the largest group first.
+async fn groups<S: Store + ?Sized>(
+    store: &S,
+    projects: &Projects,
     from: OffsetDateTime,
     to: OffsetDateTime,
     dim: &str,
 ) -> Result<Vec<GroupedStat>> {
-    Ok(stats(&read(store, project, (from, to), dim, None, Rank::Count).await?))
+    Ok(stats(&read(store, projects, (from, to), dim, None, Rank::Count).await?))
 }
 
 /// What a window cost, per group and, with a bucket, over time.
 pub(crate) async fn cost<S: Store + ?Sized>(
     store: &S,
-    project: &str,
+    projects: &Projects,
     from: OffsetDateTime,
     to: OffsetDateTime,
     dim: &str,
     bucket_seconds: Option<u32>,
 ) -> Result<CostBreakdown> {
     let bucket_seconds = bucket_seconds.filter(|b| *b > 0);
-    let found = read(store, project, (from, to), dim, bucket_seconds, Rank::Cost).await?;
+    let found = read(store, projects, (from, to), dim, bucket_seconds, Rank::Cost).await?;
     let groups = stats(&found);
     let point = |r: &crate::AggregateRow| {
         let v = |i: usize| r.values.get(i).copied().flatten();

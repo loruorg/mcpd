@@ -6,6 +6,7 @@
 
 use super::shape::{evaluate_divergence, evaluate_repetition};
 use super::{Compare, Condition, GroupBy, Monitor, Reading, Watch};
+use crate::error::ApiError;
 use crate::state::AppState;
 use mcpd_core::filter::{Field, Filter, FilterError};
 use mcpd_core::{FilterOp, QuerySource};
@@ -24,6 +25,8 @@ pub const MAX_GROUPS: u32 = 50;
 struct Question {
     filter: Filter,
     value: Counted,
+    /// What the value counts, when that is less than the filter lets through.
+    only: Option<Filter>,
     group: Option<Field>,
     /// What one sample is, for the sentence a person reads.
     of: String,
@@ -56,6 +59,7 @@ fn fold_named(name: Option<&str>) -> Result<Option<Fold>, FilterError> {
 /// monitor grouped by one counts steps rather than runs.
 fn source_of(m: &Monitor) -> QuerySource {
     match (m.watch, m.group_by) {
+        (Watch::Measure, _) => m.query_source.unwrap_or(QuerySource::Traces),
         (Watch::ScoreMean, _) => QuerySource::Scores,
         (Watch::Metric, _) => QuerySource::Metrics,
         (_, Some(_)) => QuerySource::Spans,
@@ -75,6 +79,46 @@ fn grouping(by: GroupBy, source: QuerySource) -> (&'static [&'static str], &'sta
     }
 }
 
+/// The number a `measure` watch names, read as a query reads one.
+fn measured(
+    state: &AppState,
+    source: QuerySource,
+    m: &mcpd_core::Measure,
+    now: OffsetDateTime,
+) -> Result<(Counted, Option<Filter>, &'static str), FilterError> {
+    let only = match &m.filter {
+        Some(json) if !json.is_null() => {
+            let mut only = Filter::parse(source, json, now).map_err(|e| FilterError {
+                path: format!("measure.{}", e.path),
+                message: e.message,
+            })?;
+            hash_identifiers(state, &mut only);
+            Some(only)
+        }
+        _ => None,
+    };
+    let field = m.field.as_deref();
+    let (value, only) =
+        crate::analytics::counted(source, m.agg, field, only, "measure").map_err(|e| match e {
+            ApiError::BadParam { field, message } => FilterError { path: field, message },
+            other => FilterError { path: "measure".to_owned(), message: other.to_string() },
+        })?;
+    let unit = match (&value, field) {
+        (Counted::Number(..), Some("cost")) => " USD",
+        (Counted::Number(..), Some(f)) if f.ends_with("_ms") => " ms",
+        _ => "",
+    };
+    Ok((value, only, unit))
+}
+
+/// A stored user id is a digest unless the operator turned that off, so a
+/// filter on one has to be digested the same way.
+fn hash_identifiers(state: &AppState, filter: &mut Filter) {
+    filter.hash_identifiers(&|raw| {
+        state.redactor.hash_identifier(Some(raw)).unwrap_or_else(|| raw.to_owned())
+    });
+}
+
 /// Build the question, or say which setting makes it impossible to ask.
 fn question(state: &AppState, m: &Monitor, now: OffsetDateTime) -> Result<Question, FilterError> {
     let source = source_of(m);
@@ -82,11 +126,8 @@ fn question(state: &AppState, m: &Monitor, now: OffsetDateTime) -> Result<Questi
         Some(json) => Filter::parse(source, json, now)?,
         None => Filter::new(source),
     };
-    // A stored user id is a digest unless the operator turned that off, so a
-    // filter on one has to be digested the same way.
-    filter.hash_identifiers(&|raw| {
-        state.redactor.hash_identifier(Some(raw)).unwrap_or_else(|| raw.to_owned())
-    });
+    hash_identifiers(state, &mut filter);
+    let mut only = None;
     let number = |fold, field: &str| {
         Ok::<_, FilterError>(Counted::Number(fold, Field::parse(source, field, "watch")?))
     };
@@ -107,6 +148,17 @@ fn question(state: &AppState, m: &Monitor, now: OffsetDateTime) -> Result<Questi
             let fold = fold_named(m.aggregation.as_deref())?;
             (fold.map_or(Ok(Counted::Rows), |f| number(f, "value"))?, "")
         }
+        Watch::Measure => {
+            let Some(measure) = &m.measure else {
+                return Err(FilterError {
+                    path: "measure".to_owned(),
+                    message: "say which number this watches".to_owned(),
+                });
+            };
+            let (value, limited, unit) = measured(state, source, measure, now)?;
+            only = limited;
+            (value, unit)
+        }
         Watch::StepCountDivergence | Watch::RunRepetition => {
             return Err(FilterError {
                 path: "watch".to_owned(),
@@ -126,15 +178,18 @@ fn question(state: &AppState, m: &Monitor, now: OffsetDateTime) -> Result<Questi
             Some(Field::parse(source, field, "group_by")?)
         }
     };
+    let named = |name: &Option<String>, what: &str| match name {
+        Some(name) => format!("{name} {what}"),
+        None => what.to_owned(),
+    };
     let of = match source {
-        QuerySource::Scores => {
-            format!("{} score(s)", m.scorer_id.as_deref().unwrap_or_default())
-        }
-        QuerySource::Metrics => format!("{} point(s)", m.metric.as_deref().unwrap_or_default()),
+        QuerySource::Scores => named(&m.scorer_id, "score(s)"),
+        QuerySource::Metrics => named(&m.metric, "point(s)"),
+        QuerySource::Feedback => "piece(s) of feedback".to_owned(),
         QuerySource::Spans => "step(s)".to_owned(),
         _ => "run(s)".to_owned(),
     };
-    Ok(Question { filter, value, group, of, unit })
+    Ok(Question { filter, value, only, group, of, unit })
 }
 
 /// Refuse a monitor that could be stored and never evaluated, or that says
@@ -163,6 +218,21 @@ pub fn check(state: &AppState, m: &Monitor, now: OffsetDateTime) -> Result<(), F
     }
     if m.watch != Watch::Metric && m.aggregation.is_some() {
         return unused("aggregation", "metric");
+    }
+    if m.watch == Watch::Measure {
+        let Some(source) = m.query_source else {
+            return bad("query_source", "say which signal the measure reads".to_owned());
+        };
+        if m.group_by.is_some() && !matches!(source, QuerySource::Spans | QuerySource::Metrics) {
+            return bad(
+                "group_by",
+                format!("{source} have no one agent, tool or model; measure spans or metrics"),
+            );
+        }
+    } else if m.query_source.is_some() {
+        return unused("query_source", "measure");
+    } else if m.measure.is_some() {
+        return unused("measure", "measure");
     }
     if of_runs && m.filter.is_some() {
         return bad("filter", format!("{} reads every durable run", m.watch.as_str()));
@@ -264,8 +334,8 @@ pub async fn evaluate_groups(
             from: now - Duration::seconds(i64::from(m.window_seconds)),
             to: now,
             measures: vec![
-                Measure { name: "samples".to_owned(), of: Counted::Rows, only: None },
-                Measure { name: "value".to_owned(), of: q.value, only: None },
+                Measure { name: "samples".to_owned(), of: Counted::Rows, only: q.only.clone() },
+                Measure { name: "value".to_owned(), of: q.value, only: q.only },
             ],
             group_by: q.group.into_iter().collect(),
             bucket_seconds: None,

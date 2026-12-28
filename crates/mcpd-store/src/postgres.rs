@@ -33,11 +33,11 @@ use crate::{
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime};
 use mcpd_core::filter::Filter;
 use mcpd_core::{
-    AnalyticsSummary, AspectNote, AuditEvent, Correlation, Cost, Dataset, DatasetItem,
-    DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult,
-    LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse,
-    ModelParameters, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome,
-    SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
+    AspectNote, AuditEvent, Correlation, Cost, Dataset, DatasetItem, DatasetItemChange, EntityKind,
+    ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult, LogLevel, LogRecord,
+    MetricSeries, MetricSeriesPoint, MetricSeriesResponse, ModelParameters, Score, ScoreSource,
+    Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme, ThemeSnapshot, ThemeState,
+    TokenUsage, Trace, TraceDetail,
 };
 use serde_json::Value;
 use std::str::FromStr;
@@ -351,28 +351,31 @@ fn escape_like(raw: &str) -> String {
 ///
 /// One read for the whole page, of at most [`crate::PREVIEW_READ_BYTES`] of
 /// each payload.
-async fn pg_fill_previews(
-    conn: &tokio_postgres::Client,
-    project: &str,
-    traces: &mut [Trace],
-) -> Result<()> {
-    let (ids, roots): (Vec<String>, Vec<String>) = traces
-        .iter()
-        .filter_map(|t| t.root_span_id.clone().map(|r| (t.trace_id.clone(), r)))
-        .unzip();
+async fn pg_fill_previews(conn: &tokio_postgres::Client, traces: &mut [Trace]) -> Result<()> {
+    let mut projects = Vec::new();
+    let mut ids = Vec::new();
+    let mut roots = Vec::new();
+    for t in traces.iter() {
+        if let Some(root) = &t.root_span_id {
+            projects.push(t.correlation.project.clone());
+            ids.push(t.trace_id.clone());
+            roots.push(root.clone());
+        }
+    }
     if ids.is_empty() {
         return Ok(());
     }
     let rows = conn
         .query(
             &format!(
-                "SELECT s.trace_id, left(s.input, {n}), left(s.output, {n})
-                 FROM spans s JOIN unnest($2::text[], $3::text[]) AS r(trace_id, span_id)
-                   ON s.trace_id = r.trace_id AND s.span_id = r.span_id
-                 WHERE s.project = $1",
+                "SELECT s.trace_id, left(s.input, {n}), left(s.output, {n}), s.project
+                 FROM spans s
+                 JOIN unnest($1::text[], $2::text[], $3::text[]) AS r(project, trace_id, span_id)
+                   ON s.project = r.project AND s.trace_id = r.trace_id
+                  AND s.span_id = r.span_id",
                 n = crate::PREVIEW_READ_BYTES
             ),
-            &[&project, &ids, &roots],
+            &[&projects, &ids, &roots],
         )
         .await
         .map_err(be)?;
@@ -380,7 +383,9 @@ async fn pg_fill_previews(
         let id: String = r.get(0);
         let input: Option<String> = r.get(1);
         let output: Option<String> = r.get(2);
-        if let Some(t) = traces.iter_mut().find(|t| t.trace_id == id) {
+        let project: String = r.get(3);
+        let own = |t: &&mut Trace| t.trace_id == id && t.correlation.project == project;
+        if let Some(t) = traces.iter_mut().find(own) {
             t.input_preview = input.as_deref().and_then(crate::payload_preview);
             t.output_preview = output.as_deref().and_then(crate::payload_preview);
         }
@@ -531,10 +536,17 @@ impl Where {
         self.binds.push(Box::new(v));
     }
 
-    /// Add a typed filter over the table called `alias`.
-    fn filter(&mut self, filter: &Filter, project: &str, alias: &str) {
+    /// Keep the rows of these projects. `prefix` names the table, dot included.
+    fn projects(&mut self, projects: &Projects, prefix: &str) {
         let mut sql = Sql::new(Flavour::Postgres, self.binds.len());
-        self.clauses.push(sql.filter(filter, &Projects::one(project), alias));
+        self.clauses.push(sql.one_of(&format!("{prefix}project"), projects.names()));
+        self.binds.extend(sql.binds.into_iter().map(bound));
+    }
+
+    /// Add a typed filter over the table called `alias`.
+    fn filter(&mut self, filter: &Filter, projects: &Projects, alias: &str) {
+        let mut sql = Sql::new(Flavour::Postgres, self.binds.len());
+        self.clauses.push(sql.filter(filter, projects, alias));
         self.binds.extend(sql.binds.into_iter().map(bound));
     }
 
@@ -1118,11 +1130,6 @@ const PROJECTED: [&str; 34] = [
     "is_complete",
     "received_at",
 ];
-
-/// Nanoseconds to milliseconds, keeping absence as absence.
-fn ms(v: Option<f64>) -> Option<f64> {
-    v.map(|n| n / 1_000_000.0)
-}
 
 /// A bound value as the driver takes it.
 fn bound(v: Bind) -> Box<dyn ToSql + Sync + Send> {
@@ -1873,7 +1880,7 @@ impl Store for PostgresStore {
     async fn list_traces(&self, q: &TraceQuery) -> Result<Paged<Trace>> {
         let conn = self.conn().await?;
         let mut w = Where::default();
-        w.push("t.project = {}", q.project.clone());
+        w.projects(&q.projects, "t.");
 
         if let Some(s) = q.status {
             w.push("t.status = {}", s.as_str().to_owned());
@@ -1972,7 +1979,7 @@ impl Store for PostgresStore {
         }
 
         if let Some(f) = &q.filter {
-            w.filter(f, &q.project, "t");
+            w.filter(f, &q.projects, "t");
         }
 
         // The score sort reads `min_score`, which the projection maintains as
@@ -1993,6 +2000,8 @@ impl Store for PostgresStore {
             Order::Desc => "DESC",
         };
 
+        let key = crate::trace_key(&q.projects, "t.");
+
         // Keyset pagination. OFFSET would drift as new traces arrive during
         // paging: the reader would see the same row twice or miss one entirely.
         if let Some(c) = &q.cursor {
@@ -2007,7 +2016,7 @@ impl Store for PostgresStore {
                 TraceSort::Cost | TraceSort::Score => {
                     let (v, id) = decode_cursor_f64(c)?;
                     w.push_raw(format!(
-                        "({sort_col}, t.trace_id) {cmp} (${n}::double precision, ${})",
+                        "({sort_col}, {key}) {cmp} (${n}::double precision, ${})",
                         n + 1
                     ));
                     w.bind(v);
@@ -2015,10 +2024,7 @@ impl Store for PostgresStore {
                 }
                 _ => {
                     let (v, id) = decode_cursor(c)?;
-                    w.push_raw(format!(
-                        "({sort_col}, t.trace_id) {cmp} (${n}::bigint, ${})",
-                        n + 1
-                    ));
+                    w.push_raw(format!("({sort_col}, {key}) {cmp} (${n}::bigint, ${})", n + 1));
                     w.bind(v);
                     w.bind(id);
                 }
@@ -2035,7 +2041,7 @@ impl Store for PostgresStore {
             if scoring { ", COALESCE(t.min_score, 0::double precision) AS min_score" } else { "" };
         let sql = format!(
             "SELECT {TRACE_COLUMNS}{extra} FROM traces t{} \
-             ORDER BY {sort_col} {dir}, t.trace_id {dir} LIMIT {}",
+             ORDER BY {sort_col} {dir}, {key} {dir} LIMIT {}",
             w.sql(),
             limit + 1
         );
@@ -2049,7 +2055,10 @@ impl Store for PostgresStore {
         let next_cursor = if items.len() > limit as usize {
             items.truncate(limit as usize);
             items.last().map(|(t, min_score)| {
-                encode_cursor(q.sort.cursor_value(t, *min_score), &t.trace_id)
+                encode_cursor(
+                    q.sort.cursor_value(t, *min_score),
+                    &crate::trace_key_of(&q.projects, t),
+                )
             })
         } else {
             None
@@ -2057,7 +2066,7 @@ impl Store for PostgresStore {
 
         let mut items: Vec<Trace> = items.into_iter().map(|(t, _)| t).collect();
         if q.previews {
-            pg_fill_previews(&conn, &q.project, &mut items).await?;
+            pg_fill_previews(&conn, &mut items).await?;
         }
         Ok(Paged { items, next_cursor, total: None })
     }
@@ -2453,7 +2462,7 @@ impl Store for PostgresStore {
     async fn list_spans(&self, q: &SpanQuery) -> Result<Paged<Span>> {
         let conn = self.conn().await?;
         let mut w = Where::default();
-        w.push("project = {}", q.project.clone());
+        w.projects(&q.projects, "");
         if let Some(k) = q.kind {
             w.push("kind = {}", k.as_str().to_owned());
         }
@@ -2510,7 +2519,7 @@ impl Store for PostgresStore {
             w.push("search @@ plainto_tsquery('simple', {})", text);
         }
         if let Some(f) = &q.filter {
-            w.filter(f, &q.project, "spans");
+            w.filter(f, &q.projects, "spans");
         }
         // Both alternatives to `start_time` are nullable, and Postgres and
         // SQLite put a NULL at opposite ends of the same ORDER BY. COALESCE
@@ -2570,7 +2579,7 @@ impl Store for PostgresStore {
     async fn list_logs(&self, q: &LogQuery) -> Result<Paged<LogRecord>> {
         let conn = self.conn().await?;
         let mut w = Where::default();
-        w.push("project = {}", q.project.clone());
+        w.projects(&q.projects, "");
         if let Some(l) = q.level {
             w.push("severity >= {}", i64::from(l.severity()));
         }
@@ -2630,7 +2639,7 @@ impl Store for PostgresStore {
     async fn list_feedback(&self, q: &crate::FeedbackQuery) -> Result<Paged<Feedback>> {
         let conn = self.conn().await?;
         let mut w = Where::default();
-        w.push("project = {}", q.project.clone());
+        w.projects(&q.projects, "");
         if let Some(t) = &q.trace_id {
             w.push("trace_id = {}", t.clone());
         }
@@ -2857,7 +2866,7 @@ impl Store for PostgresStore {
     async fn list_scores(&self, q: &ScoreQuery) -> Result<Paged<Score>> {
         let conn = self.conn().await?;
         let mut w = Where::default();
-        w.push("project = {}", q.project.clone());
+        w.projects(&q.projects, "");
         if let Some(s) = &q.scorer_id {
             w.push("scorer_id = {}", s.clone());
         }
@@ -2906,71 +2915,6 @@ impl Store for PostgresStore {
             None
         };
         Ok(Paged { items, next_cursor, total: None })
-    }
-
-    async fn analytics_summary(
-        &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        group_by: Option<&str>,
-    ) -> Result<AnalyticsSummary> {
-        let conn = self.conn().await?;
-        let (f, t) = (to_nanos(from), to_nanos(to));
-
-        // Postgres has exact quantiles, so these are the real percentiles and
-        // not a sketch. `percentile_cont` returns NULL on an empty window,
-        // which stays NULL rather than becoming a zero that reads as "fast".
-        let row = conn
-            .query_one(
-                "SELECT COUNT(*)::bigint,
-                        COALESCE(SUM(span_count), 0)::bigint,
-                        COUNT(*) FILTER (WHERE status = 'error')::bigint,
-                        COALESCE(SUM(input_tokens), 0)::bigint,
-                        COALESCE(SUM(output_tokens), 0)::bigint,
-                        COALESCE(SUM(total_cost), 0)::double precision,
-                        percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ns),
-                        percentile_cont(0.9) WITHIN GROUP (ORDER BY duration_ns),
-                        percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ns),
-                        percentile_cont(0.99) WITHIN GROUP (ORDER BY duration_ns),
-                        AVG(duration_ns)::double precision,
-                        MAX(duration_ns)::double precision
-                 FROM traces
-                 WHERE project = $1 AND start_time >= $2 AND start_time < $3",
-                &[&project, &f, &t],
-            )
-            .await
-            .map_err(be)?;
-
-        let trace_count = row.get::<_, i64>(0).max(0) as u64;
-        let error_count = row.get::<_, i64>(2).max(0) as u64;
-
-        let groups = match group_by {
-            Some(dim) => Some(crate::breakdown::groups(self, project, from, to, dim).await?),
-            None => None,
-        };
-
-        Ok(AnalyticsSummary {
-            from,
-            to,
-            trace_count,
-            span_count: row.get::<_, i64>(1).max(0) as u64,
-            error_count,
-            error_rate: if trace_count > 0 { error_count as f64 / trace_count as f64 } else { 0.0 },
-            latency: LatencyStats {
-                p50: ms(row.get(6)),
-                p90: ms(row.get(7)),
-                p95: ms(row.get(8)),
-                p99: ms(row.get(9)),
-                mean: ms(row.get(10)),
-                max: ms(row.get(11)),
-            },
-            input_tokens: row.get::<_, i64>(3).max(0) as u64,
-            output_tokens: row.get::<_, i64>(4).max(0) as u64,
-            total_cost: row.get(5),
-            currency: "USD".to_owned(),
-            groups,
-        })
     }
 
     async fn aggregate(&self, q: &AggregateQuery) -> Result<Aggregates> {

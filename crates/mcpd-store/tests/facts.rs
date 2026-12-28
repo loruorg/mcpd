@@ -50,7 +50,7 @@ fn run(project: &str, trace: &str) -> Batch {
 /// Every fact of the run above, read back through the span list and the run.
 async fn check(store: &dyn Store, project: &str, trace: &str, when: &str) {
     let q = SpanQuery {
-        project: project.to_owned(),
+        projects: project.into(),
         sort: SpanSort::TimeToFirstToken,
         order: Order::Desc,
         limit: 100,
@@ -140,7 +140,7 @@ async fn a_walk_over_first_token_times_visits_every_step_once() {
         let total = batch.spans.len();
         store.ingest(batch).await.expect("ingest");
         let mut q = SpanQuery {
-            project: p,
+            projects: p.into(),
             sort: SpanSort::TimeToFirstToken,
             limit: 7,
             ..SpanQuery::default()

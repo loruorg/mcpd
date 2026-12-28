@@ -18,7 +18,7 @@ Every machine evaluation, filterable by scorer, source, run, experiment, value r
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required. |
 | `scorer_id` | `string` | · | Only this scorer. |
 | `source` | `ScoreSource` | · | Only scores from this source. |
 | `trace_id` | `string` | · | Only scores for this run. |
@@ -104,7 +104,7 @@ A project's human judgements, newest first, filtered by run, step, kind, author 
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required. |
 | `trace_id` | `string` | · | Only feedback on this run. |
 | `limit` | `u32` | `50` | Page size, 1 to 500. |
 | `span_id` | `string` | · | Only feedback on this step. |

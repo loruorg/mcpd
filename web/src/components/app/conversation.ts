@@ -22,6 +22,7 @@
  */
 
 import type { Span, TraceDetail } from '@/generated/types'
+import { imagesOf } from '@/lib/images'
 import { extentOf, stopReason } from './trace-tree'
 
 /**
@@ -50,6 +51,8 @@ export interface Turn {
   /** Machine data: arguments, a result, or a payload that is not prose. */
   data?: string
   dataLabel?: string
+  /** What was sent or answered, when an image is part of it. */
+  pictured?: unknown
   /** A tool's result, kept apart from its call so the two can be labelled. */
   result?: string
   resultLabel?: string
@@ -258,6 +261,9 @@ export function messagesOf(v: unknown): Msg[] | null {
   return null
 }
 
+/** The payload itself when it holds an image, so a turn carries it only then. */
+const pictured = (v: unknown): unknown => (imagesOf(v).length ? v : undefined)
+
 /** A payload as data, for the cases prose cannot carry. */
 function asData(v: unknown): string | null {
   if (v == null) return null
@@ -427,6 +433,7 @@ export function readConversation(detail: TraceDetail): Conversation {
         text: prose ?? undefined,
         data: prose ? undefined : (data ?? undefined),
         dataLabel: prose ? undefined : 'message',
+        pictured: pictured(m.content),
         note: m.role
           ? undefined
           : 'This message names no role. It is shown in the order the prompt held it.',
@@ -450,6 +457,7 @@ export function readConversation(detail: TraceDetail): Conversation {
           speaker: 'user',
           attribution: 'the run input',
           text: prose,
+          pictured: pictured(root.input),
           note: readFrom(root.input, "the run's input"),
         })
       } else {
@@ -508,7 +516,7 @@ export function readConversation(detail: TraceDetail): Conversation {
         const prose = asProse(s.input)
         if (prose && !seen.has(fingerprint('user', prose))) {
           seen.add(fingerprint('user', prose))
-          add(s, { voice: 'user', speaker: 'user', attribution: who, text: prose })
+          add(s, { voice: 'user', speaker: 'user', attribution: who, text: prose, pictured: pictured(s.input) })
         }
       }
 
@@ -541,6 +549,7 @@ export function readConversation(detail: TraceDetail): Conversation {
           speaker: 'assistant',
           attribution: who,
           text: prose,
+          pictured: pictured(s.output),
           note: note.join(' ') || undefined,
           running,
           error: s.error ? { message: s.error.message, kind: s.error.kind } : undefined,
@@ -606,6 +615,7 @@ export function readConversation(detail: TraceDetail): Conversation {
         text: call ? undefined : 'Called with no arguments.',
         data: call ?? undefined,
         dataLabel: call ? 'call' : undefined,
+        pictured: pictured(s.output),
         result: result ?? undefined,
         resultLabel: result ? 'result' : undefined,
         note: result

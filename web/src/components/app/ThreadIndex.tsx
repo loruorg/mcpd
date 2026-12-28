@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react'
 import { api, ago, money, tokens } from '@/lib/api'
 import type { ThreadSummary } from '@/generated/types'
+import { ALL_PROJECTS } from './project'
 import { FilterBar, toParams } from './Filters'
 import type { FilterValues } from './Filters'
 import { LOG_WINDOWS, since } from './shell'
@@ -30,11 +31,14 @@ export function ThreadIndex({
   endpoint,
   project,
   selected,
+  selectedProject,
   onSelect,
 }: {
   endpoint: string
   project: string
   selected: string | null
+  /** The project of the open thread, when it was opened from here. */
+  selectedProject?: string
   onSelect: (id: string, summary: ThreadSummary) => void
 }) {
   const [windowId, setWindowId] = useState('all')
@@ -72,6 +76,9 @@ export function ThreadIndex({
 
   const narrowed = wanted !== '{}' || seconds > 0
 
+  const isOpen = (t: ThreadSummary) =>
+    t.thread_id === selected && (!selectedProject || t.project === selectedProject)
+
   return (
     <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] border-b border-scribe-2 lg:border-r lg:border-b-0">
       <FilterBar values={filters} onChange={setFilters} endpoint={endpoint} project={project} only={FILTERS}>
@@ -106,10 +113,10 @@ export function ThreadIndex({
               <button
                 type="button"
                 role="option"
-                aria-selected={t.thread_id === selected}
+                aria-selected={isOpen(t)}
                 onClick={() => onSelect(t.thread_id, t)}
                 className={`w-full px-4 py-3 text-left transition-colors ${
-                  t.thread_id === selected ? 'bg-panel-3' : 'hover:bg-panel-2'
+                  isOpen(t) ? 'bg-panel-3' : 'hover:bg-panel-2'
                 }`}
               >
                 <span className="flex items-baseline gap-2">
@@ -119,7 +126,7 @@ export function ThreadIndex({
                   </span>
                 </span>
                 <span className="data mt-1 block truncate text-[0.6875rem] text-ink-3" title={t.thread_id}>
-                  {t.thread_id}
+                  {project === ALL_PROJECTS ? `${t.project} / ${t.thread_id}` : t.thread_id}
                 </span>
                 <span className="data mt-1 flex flex-wrap gap-x-3 text-[0.6875rem] text-ink-3">
                   <span>

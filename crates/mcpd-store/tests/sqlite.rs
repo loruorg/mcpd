@@ -245,7 +245,7 @@ async fn full_text_search_finds_a_run_by_what_the_model_said() {
 
     let hit = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             q: Some("shipped Tuesday".into()),
             limit: 10,
             ..Default::default()
@@ -256,7 +256,7 @@ async fn full_text_search_finds_a_run_by_what_the_model_said() {
 
     let miss = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             q: Some("refund".into()),
             limit: 10,
             ..Default::default()
@@ -274,7 +274,7 @@ async fn search_input_with_fts_syntax_is_treated_as_text() {
     for weird in ["\"", "order OR", "NEAR(a b)", "*", "a\"b"] {
         let r = s
             .list_traces(&TraceQuery {
-                project: "default".into(),
+                projects: "default".into(),
                 q: Some(weird.into()),
                 limit: 5,
                 ..Default::default()
@@ -300,7 +300,7 @@ async fn filters_combine_and_narrow() {
     }
     let prod = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             environment: Some("production".into()),
             limit: 10,
             ..Default::default()
@@ -311,7 +311,7 @@ async fn filters_combine_and_narrow() {
 
     let tagged = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             tags: vec!["checkout".into()],
             limit: 10,
             ..Default::default()
@@ -322,7 +322,7 @@ async fn filters_combine_and_narrow() {
 
     let by_model = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             model: Some("gpt-4o".into()),
             limit: 10,
             ..Default::default()
@@ -356,7 +356,7 @@ async fn pagination_is_stable_and_covers_every_row() {
     loop {
         let page = s
             .list_traces(&TraceQuery {
-                project: "default".into(),
+                projects: "default".into(),
                 limit: 7,
                 cursor: cursor.clone(),
                 ..Default::default()
@@ -393,7 +393,7 @@ async fn sorting_by_cost_and_duration_works() {
     }
     let page = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             sort: TraceSort::Cost,
             order: Order::Desc,
             limit: 10,
@@ -510,7 +510,7 @@ async fn find_bad_answers_by_score_threshold() {
     }
     let bad = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             has_score: Some("answer_relevance".into()),
             score_below: Some(0.5),
             limit: 10,
@@ -549,7 +549,7 @@ async fn log_search_filters_by_severity() {
 
     let errors = s
         .list_logs(&LogQuery {
-            project: "default".into(),
+            projects: "default".into(),
             level: Some(LogLevel::Error),
             limit: 50,
             ..Default::default()
@@ -561,7 +561,7 @@ async fn log_search_filters_by_severity() {
 
     let found = s
         .list_logs(&LogQuery {
-            project: "default".into(),
+            projects: "default".into(),
             q: Some("refused".into()),
             limit: 50,
             ..Default::default()
@@ -695,7 +695,7 @@ async fn scores_filter_by_source() {
 
     let live = s
         .list_scores(&ScoreQuery {
-            project: "default".into(),
+            projects: "default".into(),
             source: Some(ScoreSource::Live),
             limit: 50,
             ..Default::default()
@@ -720,7 +720,12 @@ async fn analytics_summary_reports_real_quantiles() {
         s.ingest(Batch { spans: vec![sp], ..Batch::default() }).await.unwrap();
     }
     let sum = s
-        .analytics_summary("default", base - Duration::hours(1), base + Duration::hours(1), None)
+        .analytics_summary(
+            &"default".into(),
+            base - Duration::hours(1),
+            base + Duration::hours(1),
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(sum.trace_count, 20);
@@ -737,8 +742,9 @@ async fn grouping_rejects_an_unknown_dimension() {
     // be refused rather than interpolated into SQL.
     let s = store().await;
     let base = OffsetDateTime::UNIX_EPOCH;
-    let r =
-        s.analytics_summary("default", base, base + Duration::hours(1), Some("1) OR 1=1--")).await;
+    let r = s
+        .analytics_summary(&"default".into(), base, base + Duration::hours(1), Some("1) OR 1=1--"))
+        .await;
     assert!(r.is_err(), "unknown group_by must be rejected");
 }
 
@@ -749,7 +755,7 @@ async fn cost_breaks_down_by_model() {
     s.ingest(full_trace("f000000000000000a3ce929d0e0e4736")).await.unwrap();
     let c = s
         .analytics_cost(
-            "default",
+            &"default".into(),
             base - Duration::hours(1),
             base + Duration::hours(1),
             "model",
@@ -791,7 +797,7 @@ async fn every_advertised_cost_dimension_survives_a_bucket() {
     ] {
         let c = s
             .analytics_cost(
-                "default",
+                &"default".into(),
                 base - Duration::hours(1),
                 base + Duration::hours(1),
                 dim,
@@ -817,7 +823,7 @@ async fn the_cost_series_sums_to_the_same_total_as_its_groups() {
 
     let c = s
         .analytics_cost(
-            "default",
+            &"default".into(),
             base - Duration::hours(1),
             base + Duration::hours(1),
             "environment",
@@ -845,7 +851,7 @@ async fn deleting_a_trace_removes_every_attached_signal() {
     // The search index must go too, or a deleted prompt is still findable.
     let after = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             q: Some("shipped".into()),
             limit: 10,
             ..Default::default()
@@ -870,7 +876,7 @@ async fn retention_deletes_only_what_is_old_enough() {
     let n = s.enforce_retention("default", now - Duration::days(30)).await.unwrap();
     assert!(n > 0);
     let left = s
-        .list_traces(&TraceQuery { project: "default".into(), limit: 50, ..Default::default() })
+        .list_traces(&TraceQuery { projects: "default".into(), limit: 50, ..Default::default() })
         .await
         .unwrap();
     assert_eq!(left.items.len(), 1, "only the fresh trace should remain");
@@ -897,7 +903,7 @@ async fn retention_in_one_project_keeps_another_projects_search_rows() {
     s.enforce_retention("default", now - Duration::days(30)).await.unwrap();
     let found = s
         .list_spans(&SpanQuery {
-            project: "other-team".into(),
+            projects: "other-team".into(),
             q: Some("porcupine".into()),
             limit: 10,
             ..Default::default()
@@ -919,7 +925,7 @@ async fn projects_are_isolated_from_each_other() {
     s.ingest(full_trace("cccc0000000000000000000000000002")).await.unwrap();
 
     let a = s
-        .list_traces(&TraceQuery { project: "team-a".into(), limit: 50, ..Default::default() })
+        .list_traces(&TraceQuery { projects: "team-a".into(), limit: 50, ..Default::default() })
         .await
         .unwrap();
     assert_eq!(a.items.len(), 1);
@@ -942,7 +948,7 @@ async fn span_search_finds_slow_steps_across_traces() {
     }
     let slow = s
         .list_spans(&SpanQuery {
-            project: "default".into(),
+            projects: "default".into(),
             kind: Some(SpanKind::ToolCall),
             min_duration_ms: Some(1000),
             limit: 50,
@@ -963,7 +969,7 @@ async fn an_unfinished_trace_is_visible_and_marked_incomplete() {
     s.ingest(Batch { spans: vec![sp], ..Batch::default() }).await.unwrap();
 
     let page = s
-        .list_traces(&TraceQuery { project: "default".into(), limit: 10, ..Default::default() })
+        .list_traces(&TraceQuery { projects: "default".into(), limit: 10, ..Default::default() })
         .await
         .unwrap();
     assert_eq!(page.items.len(), 1);
@@ -983,7 +989,7 @@ async fn a_malformed_cursor_is_rejected_clearly() {
     let s = store().await;
     let r = s
         .list_traces(&TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             cursor: Some("not-a-cursor".into()),
             limit: 10,
             ..Default::default()
@@ -1022,7 +1028,7 @@ async fn scores_list_filters_by_value_range() {
 
     let low = s
         .list_scores(&ScoreQuery {
-            project: "default".into(),
+            projects: "default".into(),
             max_value: Some(0.5),
             limit: 50,
             ..Default::default()

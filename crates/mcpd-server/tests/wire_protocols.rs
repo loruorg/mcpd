@@ -166,7 +166,7 @@ async fn spans_of(store: &SqliteStore, project: &str, trace: &str) -> Vec<mcpd_c
 
 async fn logs_of(store: &SqliteStore, project: &str) -> Vec<mcpd_core::LogRecord> {
     store
-        .list_logs(&LogQuery { project: project.to_owned(), limit: 100, ..LogQuery::default() })
+        .list_logs(&LogQuery { projects: project.into(), limit: 100, ..LogQuery::default() })
         .await
         .expect("list logs")
         .items

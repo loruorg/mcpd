@@ -456,6 +456,46 @@ defmodule Mcpd.AggregateFn do
   def from_wire(_), do: :error
 end
 
+defmodule Mcpd.WidgetKind do
+  @moduledoc """
+  How a widget of a dashboard draws its answer.
+  """
+
+  @type t :: :number | :series | :breakdown | :table
+
+  @values [
+    :number,
+    :series,
+    :breakdown,
+    :table,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:number), do: "number"
+  def to_wire(:series), do: "series"
+  def to_wire(:breakdown), do: "breakdown"
+  def to_wire(:table), do: "table"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("number"), do: {:ok, :number}
+  def from_wire("series"), do: {:ok, :series}
+  def from_wire("breakdown"), do: {:ok, :breakdown}
+  def from_wire("table"), do: {:ok, :table}
+  def from_wire(_), do: :error
+end
+
 defmodule Mcpd.SignalType do
   @moduledoc """
   The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -1829,7 +1869,8 @@ defmodule Mcpd.MonitorWatch do
           :score_mean |
           :step_count_divergence |
           :run_repetition |
-          :metric
+          :metric |
+          :measure
 
   @values [
     :error_rate,
@@ -1840,6 +1881,7 @@ defmodule Mcpd.MonitorWatch do
     :step_count_divergence,
     :run_repetition,
     :metric,
+    :measure,
   ]
 
   @doc "Every value, in declaration order."
@@ -1856,6 +1898,7 @@ defmodule Mcpd.MonitorWatch do
   def to_wire(:step_count_divergence), do: "step_count_divergence"
   def to_wire(:run_repetition), do: "run_repetition"
   def to_wire(:metric), do: "metric"
+  def to_wire(:measure), do: "measure"
 
   @doc """
   Parse a wire value.
@@ -1873,6 +1916,7 @@ defmodule Mcpd.MonitorWatch do
   def from_wire("step_count_divergence"), do: {:ok, :step_count_divergence}
   def from_wire("run_repetition"), do: {:ok, :run_repetition}
   def from_wire("metric"), do: {:ok, :metric}
+  def from_wire("measure"), do: {:ok, :measure}
   def from_wire(_), do: :error
 end
 
@@ -3881,6 +3925,91 @@ defmodule Mcpd.AnalyticsResult do
   ]
 end
 
+defmodule Mcpd.Widget do
+  @moduledoc """
+  One question on a dashboard and how its answer is drawn. The dashboard gives it the project and the window.
+  """
+
+  @type t :: %__MODULE__{
+          title: String.t(),
+          kind: Mcpd.WidgetKind.t(),
+          source: Mcpd.QuerySource.t(),
+          measures: [Mcpd.Measure.t()],
+          filter: term() | nil,
+          group_by: [String.t()] | nil,
+          bucket: String.t() | nil,
+          compare_previous: boolean() | nil,
+          order: String.t() | nil,
+          limit: non_neg_integer() | nil,
+          wide: boolean() | nil
+        }
+
+  @enforce_keys [:title, :kind, :source, :measures]
+  defstruct [
+    title: nil,
+    kind: nil,
+    source: nil,
+    measures: [],
+    filter: nil,
+    group_by: nil,
+    bucket: nil,
+    compare_previous: nil,
+    order: nil,
+    limit: nil,
+    wide: nil,
+  ]
+end
+
+defmodule Mcpd.Dashboard do
+  @moduledoc """
+  A saved set of widgets that a project's readers share. Whoever may read the project may open it, so a link to one works for the whole team.
+  """
+
+  @type t :: %__MODULE__{
+          id: String.t(),
+          project: String.t(),
+          name: String.t(),
+          window: String.t(),
+          widgets: [Mcpd.Widget.t()],
+          version: non_neg_integer(),
+          created_at: DateTime.t(),
+          updated_at: DateTime.t()
+        }
+
+  @enforce_keys [:id, :project, :name, :window, :widgets, :version, :created_at, :updated_at]
+  defstruct [
+    id: nil,
+    project: nil,
+    name: nil,
+    window: nil,
+    widgets: [],
+    version: nil,
+    created_at: nil,
+    updated_at: nil,
+  ]
+end
+
+defmodule Mcpd.PutDashboardRequest do
+  @moduledoc """
+  A dashboard to create, or to replace a stored one with.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t(),
+          widgets: [Mcpd.Widget.t()],
+          window: String.t() | nil,
+          version: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:name, :widgets]
+  defstruct [
+    name: nil,
+    widgets: [],
+    window: nil,
+    version: nil,
+  ]
+end
+
 defmodule Mcpd.DeleteResult do
   @moduledoc """
   What a deletion removed.
@@ -5114,6 +5243,8 @@ defmodule Mcpd.Monitor do
           scorer_id: String.t() | nil,
           metric: String.t() | nil,
           aggregation: String.t() | nil,
+          query_source: Mcpd.QuerySource.t() | nil,
+          measure: Mcpd.Measure.t() | nil,
           recovery_threshold: float() | nil,
           filter: term() | nil,
           group_by: Mcpd.MonitorGroupBy.t() | nil,
@@ -5138,6 +5269,8 @@ defmodule Mcpd.Monitor do
     scorer_id: nil,
     metric: nil,
     aggregation: nil,
+    query_source: nil,
+    measure: nil,
     recovery_threshold: nil,
     filter: nil,
     group_by: nil,
@@ -5227,6 +5360,8 @@ defmodule Mcpd.PutMonitorRequest do
           scorer_id: String.t() | nil,
           metric: String.t() | nil,
           aggregation: String.t() | nil,
+          query_source: Mcpd.QuerySource.t() | nil,
+          measure: Mcpd.Measure.t() | nil,
           recovery_threshold: float() | nil,
           window_seconds: non_neg_integer() | nil,
           min_samples: non_neg_integer() | nil,
@@ -5247,6 +5382,8 @@ defmodule Mcpd.PutMonitorRequest do
     scorer_id: nil,
     metric: nil,
     aggregation: nil,
+    query_source: nil,
+    measure: nil,
     recovery_threshold: nil,
     window_seconds: nil,
     min_samples: nil,

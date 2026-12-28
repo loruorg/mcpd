@@ -187,6 +187,18 @@ class AggregateFn(str, Enum):
     SHARE = "share"
     """What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."""
 
+class WidgetKind(str, Enum):
+    """How a widget of a dashboard draws its answer."""
+
+    NUMBER = "number"
+    """One figure, with the change from the window before when it is asked for."""
+    SERIES = "series"
+    """A line over time, or one line for each of the first groups."""
+    BREAKDOWN = "breakdown"
+    """The groups ranked by one number, each with a bar."""
+    TABLE = "table"
+    """The groups as rows, with a column for each measure."""
+
 class SignalType(str, Enum):
     """The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline."""
 
@@ -619,6 +631,8 @@ class MonitorWatch(str, Enum):
     """How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`."""
     METRIC = "metric"
     """One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."""
+    MEASURE = "measure"
+    """Any number a query can answer, given by `query_source` and `measure`, such as the 90th percentile of `total_tokens` or the share of feedback that is negative."""
 
 class MonitorCompare(str, Enum):
     """Which way a monitor's threshold is breached."""
@@ -1154,7 +1168,7 @@ class TraceSearch:
     """
 
     project: str | None = None
-    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    """Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."""
     filter: Any | None = None
     """Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."""
     from_: str | None = None
@@ -1178,7 +1192,7 @@ class SpanSearch:
     """
 
     project: str | None = None
-    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    """Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."""
     filter: Any | None = None
     """Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."""
     from_: str | None = None
@@ -1524,7 +1538,7 @@ class AnalyticsQuery:
     measures: list[Measure] = field(default_factory=list)
     """What to report, 1 to 10 of them. The first one ranks the groups."""
     project: str | None = None
-    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    """Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."""
     filter: Any | None = None
     """Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches."""
     from_: str | None = None
@@ -1573,6 +1587,70 @@ class AnalyticsResult:
     """How wide each bucket of the series is."""
     series: list[AnalyticsRow] | None = None
     """Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out."""
+
+@dataclass(**_SLOTS)
+class Widget:
+    """One question on a dashboard and how its answer is drawn. The dashboard gives it the project and the window.
+    """
+
+    title: str
+    """What it shows, for a reader. 1 to 200 characters."""
+    kind: WidgetKind
+    """How the answer is drawn. A `number` takes one measure and no group, a `series` one measure, a `breakdown` one measure and at least one group, and a `table` at least one group."""
+    source: QuerySource
+    """Which signal to read."""
+    measures: list[Measure] = field(default_factory=list)
+    """What to report, 1 to 10 of them. The first one ranks the groups."""
+    filter: Any | None = None
+    """Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches."""
+    group_by: list[str] | None = None
+    """Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."""
+    bucket: str | None = None
+    """How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for about sixty points, which is the default."""
+    compare_previous: bool | None = None
+    """On a `number` or a `series`, also show the window of the same length just before."""
+    order: str | None = None
+    """`desc` for the largest groups first, which is the default, or `asc`."""
+    limit: int | None = None
+    """How many groups to show, 1 to 50. 10 when left out."""
+    wide: bool | None = None
+    """Give it the whole width of the dashboard rather than half."""
+
+@dataclass(**_SLOTS)
+class Dashboard:
+    """A saved set of widgets that a project's readers share. Whoever may read the project may open it, so a link to one works for the whole team.
+    """
+
+    id: str
+    """Its identifier."""
+    project: str
+    """The project it belongs to, which is the one its widgets read."""
+    name: str
+    """What it is called."""
+    window: str
+    """How far back it looks when it is opened, such as `-24h` or `-7d`."""
+    version: int
+    """How many times it has been written, from 1. A change names the version it replaces."""
+    created_at: datetime
+    """When it was made."""
+    updated_at: datetime
+    """When it was last changed."""
+    widgets: list[Widget] = field(default_factory=list)
+    """What is on it, in order."""
+
+@dataclass(**_SLOTS)
+class PutDashboardRequest:
+    """A dashboard to create, or to replace a stored one with.
+    """
+
+    name: str
+    """What it is called. 1 to 200 characters."""
+    widgets: list[Widget] = field(default_factory=list)
+    """What is on it, in order. At most 24."""
+    window: str | None = None
+    """How far back it looks when it is opened, such as `-24h`. `-7d` when left out."""
+    version: int | None = None
+    """The version this replaces. Required to change a dashboard, and not read when one is created."""
 
 @dataclass(**_SLOTS)
 class DeleteResult:
@@ -2477,6 +2555,10 @@ class Monitor:
     """Which metric, when `watch` is `metric`."""
     aggregation: str | None = None
     """How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."""
+    query_source: QuerySource | None = None
+    """Which signal is read, when `watch` is `measure`."""
+    measure: Measure | None = None
+    """The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."""
     recovery_threshold: float | None = None
     """Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."""
     filter: Any | None = None
@@ -2553,6 +2635,10 @@ class PutMonitorRequest:
     """Which metric, when `watch` is `metric`."""
     aggregation: str | None = None
     """How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."""
+    query_source: QuerySource | None = None
+    """Which signal is read, when `watch` is `measure`."""
+    measure: Measure | None = None
+    """The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."""
     recovery_threshold: float | None = None
     """Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."""
     window_seconds: int | None = None
@@ -2564,7 +2650,7 @@ class PutMonitorRequest:
     filter: Any | None = None
     """Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs."""
     group_by: MonitorGroupBy | None = None
-    """Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."""
+    """Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or metrics."""
     destinations: list[str] | None = None
     """The ids of the destinations to notify. None means the alert is only shown and logged."""
     enabled: bool | None = None

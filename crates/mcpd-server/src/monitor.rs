@@ -67,6 +67,12 @@ pub struct Monitor {
     /// How that metric is reduced over the window. A mean when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aggregation: Option<String>,
+    /// Which signal is read, when `watch` is `measure`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_source: Option<mcpd_core::QuerySource>,
+    /// The number, when `watch` is `measure`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<mcpd_core::Measure>,
     /// Which direction trips it.
     pub compare: Compare,
     /// The threshold.

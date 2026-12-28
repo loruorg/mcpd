@@ -45,7 +45,9 @@ import { describeFilter, parseFilter } from '@/lib/filter'
 import type { Filter } from '@/lib/filter'
 import { RangePicker, DEFAULT_RANGE, rangeBounded, rangeParams, rangePhrase } from './TimeRange'
 import type { Range } from './TimeRange'
-import { DEFAULT_PREFS, clearPrefs, loadPrefs, savePrefs, visibleColumns } from './list-prefs'
+import { DEFAULT_PREFS, clearPrefs, loadPrefs, runKey, savePrefs, visibleColumns, withProject } from './list-prefs'
+import { ALL_PROJECTS } from './project'
+import { useRunProject } from './run-project'
 import type { ListPrefs } from './list-prefs'
 import { TraceTable } from './TraceTable'
 import { FieldGroup } from './list-ui'
@@ -118,6 +120,8 @@ interface View {
   sort: string
   order: 'asc' | 'desc'
   trace: string | null
+  /** The project the open run is in, when the list covers several. */
+  held: string | null
   span: string | null
   density: 'compact' | 'roomy' | null
 }
@@ -139,6 +143,7 @@ function readView(): View {
     sort: p.get('sort') || 'start_time',
     order: p.get('order') === 'asc' ? 'asc' : 'desc',
     trace: p.get('trace'),
+    held: p.get('in'),
     span: p.get('span'),
     // Null, not the default: a view that never named a density takes the
     // reader's own preference, and only a link that named one overrides it.
@@ -169,6 +174,7 @@ function writeView(v: View) {
   set('sort', v.sort === 'start_time' ? null : v.sort)
   set('order', v.order === 'desc' ? null : v.order)
   set('trace', v.trace)
+  set('in', v.trace && v.held)
   set('span', v.span)
   set('rows', v.density === 'compact' ? null : v.density)
   const q = p.toString()
@@ -247,7 +253,9 @@ export default function Explorer({
   const [top, setTop] = useState(0)
 
   const caps = useCapabilities(endpoint, apiKey || undefined)
-  const canFollow = caps?.delta_polling !== false
+  const all = project === ALL_PROJECTS
+  // What has arrived is read one project at a time.
+  const canFollow = caps?.delta_polling !== false && !all
   const debouncedQuery = useDebounced(view.q, 250)
 
   // Preferences are read on the client only: this bundle is prerendered, and
@@ -418,8 +426,8 @@ export default function Explorer({
         { endpoint, apiKey: apiKey || undefined },
       )
       setTraces((prev) => {
-        const seen = new Set(prev.map((t) => t.trace_id))
-        return [...prev, ...res.traces.filter((t) => !seen.has(t.trace_id))]
+        const seen = new Set(prev.map(runKey))
+        return [...prev, ...res.traces.filter((t) => !seen.has(runKey(t)))]
       })
       setCursor(res.page.next_cursor)
       setHasMore(res.page.has_more)
@@ -512,16 +520,25 @@ export default function Explorer({
 
   /* ----------------------------------------------------------- render --- */
 
-  const columns = useMemo(() => visibleColumns(prefs), [prefs])
+  const columns = useMemo(() => (all ? withProject(visibleColumns(prefs)) : visibleColumns(prefs)), [prefs, all])
+  const runProject = useRunProject(project, view.trace, view.held, { endpoint, apiKey: apiKey || undefined })
   const density = view.density ?? prefs.density
 
   const setSort = useCallback((key: string) => {
     setView((v) => (v.sort === key ? { ...v, order: v.order === 'desc' ? 'asc' : 'desc' } : { ...v, sort: key, order: 'desc' }))
   }, [])
 
-  const select = useCallback((id: string) => {
-    setView((v) => (v.trace === id ? { ...v, trace: null, span: null } : { ...v, trace: id, span: null }))
-  }, [])
+  const select = useCallback(
+    (run: Trace) => {
+      const held = all ? run.correlation.project : null
+      setView((v) =>
+        v.trace === run.trace_id && (v.held ?? held) === held
+          ? { ...v, trace: null, held: null, span: null }
+          : { ...v, trace: run.trace_id, held, span: null },
+      )
+    },
+    [all],
+  )
 
   if (conn.state !== 'connected') {
     return (
@@ -549,9 +566,10 @@ export default function Explorer({
               projects={projects}
               project={project}
               onProject={(next) => {
-                setView((v) => ({ ...v, trace: null, span: null }))
+                setView((v) => ({ ...v, trace: null, held: null, span: null }))
                 onProject(next)
               }}
+              all
             />
 
             <div className="well flex min-w-[12rem] flex-1 items-center gap-2 px-2.5 py-2">
@@ -594,7 +612,8 @@ export default function Explorer({
                     ? 'This tab is in the background, so nothing is being polled. It resumes when you come back.'
                     : canFollow
                       ? 'Following: the daemon is asked every four seconds what has arrived, and the list is read again only when something has'
-                      : 'Following by running the whole query again every four seconds, because this backend has no arrival-ordered read'
+                      : 'Following by running the whole query again every four seconds, because '
+                        + (all ? 'arrivals are read one project at a time' : 'this backend has no arrival-ordered read')
               }
             >
               <span
@@ -654,7 +673,7 @@ export default function Explorer({
               columns={columns}
               meta={prefs.meta}
               density={density}
-              selected={view.trace}
+              selected={view.trace && `${runProject}/${view.trace}`}
               onSelect={select}
               arrived={arrived}
               sort={view.sort}
@@ -699,10 +718,10 @@ export default function Explorer({
             />
           }
           detail={
-            view.trace ? (
+            view.trace && runProject ? (
               <TracePanel
                 traceId={view.trace}
-                project={project}
+                project={runProject}
                 endpoint={endpoint}
                 apiKey={apiKey || undefined}
                 spanId={view.span}
@@ -710,7 +729,7 @@ export default function Explorer({
                 className="border-t border-scribe"
                 headerAction={
                   <Action
-                    onClick={() => setView((v) => ({ ...v, trace: null, span: null }))}
+                    onClick={() => setView((v) => ({ ...v, trace: null, held: null, span: null }))}
                     title="Close this run and give the list the whole screen"
                   >
                     close
@@ -755,7 +774,7 @@ function Advanced({
   return (
     <FieldGroup label="advanced" onRemove={() => onWhere(null)}>
       {dialog(
-        <button type="button" title={said} className="data max-w-[28rem] truncate text-[0.8125rem] text-ink hover:underline">
+        <button type="button" title={said} className="data min-w-0 max-w-[28rem] truncate text-[0.8125rem] text-ink hover:underline">
           {said}
         </button>,
       )}
@@ -857,6 +876,9 @@ function Split({
 
 /* ------------------------------------------------------------- states --- */
 
+/** A project in a sentence. */
+const named = (project: string) => (project === ALL_PROJECTS ? 'any project' : project)
+
 function EmptyState({
   filtered,
   presence,
@@ -876,7 +898,7 @@ function EmptyState({
     return (
       <div>
         <p className="display text-[1.0625rem]">
-          Nothing has run in <span className="data">{project}</span> yet.
+          Nothing has run in <span className="data">{named(project)}</span> yet.
         </p>
         <p className="mt-2 max-w-[54ch] text-[0.875rem] leading-relaxed text-ink-2">
           {filtered
@@ -896,7 +918,7 @@ function EmptyState({
     <div>
       <p className="display text-[1.0625rem]">No run matches.</p>
       <p className="mt-2 max-w-[54ch] text-[0.875rem] leading-relaxed text-ink-2">
-        <span className="data text-ink">{project}</span> holds runs, but none {range}
+        <span className="data text-ink">{named(project)}</span> holds runs, but none {range}
         {phrase ? ` with ${phrase}` : ''}.
       </p>
       <button
@@ -933,7 +955,7 @@ function FailureState({
     failure.kind === 'auth'
       ? 'This daemon wants a key.'
       : failure.kind === 'forbidden'
-        ? `That key may not read ${project}.`
+        ? `That key may not read ${named(project)}.`
         : failure.kind === 'capability'
           ? 'This backend cannot answer that.'
           : failure.kind === 'rejected'

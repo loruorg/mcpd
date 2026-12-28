@@ -1,7 +1,7 @@
 ---
 title: "SCIM"
 description: "The scim endpoints of the mcpd HTTP API."
-order: 24
+order: 25
 generated: true
 ---
 

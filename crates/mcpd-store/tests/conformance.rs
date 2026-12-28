@@ -670,7 +670,7 @@ async fn observe(store: &dyn Store, project: String) -> Answers {
         .expect("the fixture must ingest");
 
     let summary = store
-        .analytics_summary(&f.project, from, to, None)
+        .analytics_summary(&f.project.as_str().into(), from, to, None)
         .await
         .expect("a summary with no grouping");
     a.insert("the summary counts the runs in the window", summary.trace_count.to_string());
@@ -680,7 +680,7 @@ async fn observe(store: &dyn Store, project: String) -> Answers {
     let mut breakdowns = BTreeMap::new();
     for dim in DIMENSIONS {
         let s = store
-            .analytics_summary(&f.project, from, to, Some(dim))
+            .analytics_summary(&f.project.as_str().into(), from, to, Some(dim))
             .await
             .unwrap_or_else(|e| panic!("a summary grouped by {dim}: {e}"));
         let groups = s.groups.unwrap_or_default();
@@ -712,7 +712,7 @@ async fn observe(store: &dyn Store, project: String) -> Answers {
     a.insert("a run dimension adds up to the summary total", adds_up.join(","));
 
     let cost = store
-        .analytics_cost(&f.project, from, to, "name", Some(3600))
+        .analytics_cost(&f.project.as_str().into(), from, to, "name", Some(3600))
         .await
         .expect("a cost breakdown bucketed by run name");
     let mut series_keys: Vec<String> =
@@ -750,14 +750,14 @@ async fn observe(store: &dyn Store, project: String) -> Answers {
     let ta = run(A).await.expect("run A after a replay").trace;
     a.insert("re-sending a batch does not duplicate its steps", ta.span_count.to_string());
     let after = store
-        .analytics_summary(&f.project, from, to, None)
+        .analytics_summary(&f.project.as_str().into(), from, to, None)
         .await
         .expect("a summary after a replay");
     a.insert("re-sending a batch does not duplicate its runs", after.trace_count.to_string());
 
     let empty = store
         .analytics_summary(
-            &f.project,
+            &f.project.as_str().into(),
             f.base - Duration::hours(3),
             f.base - Duration::hours(2),
             None,
@@ -783,7 +783,7 @@ async fn observe(store: &dyn Store, project: String) -> Answers {
         async move {
             let hits = store
                 .list_traces(&TraceQuery {
-                    project,
+                    projects: project.into(),
                     q: Some(q.into()),
                     limit: 50,
                     ..Default::default()
@@ -840,7 +840,10 @@ async fn observe_replay(store: &dyn Store, project: String) -> Answers {
 
     a.insert("a replayed batch key is reported as a duplicate", (replay.duplicate > 0).to_string());
     a.insert("a replayed batch key accepts nothing", replay.accepted.to_string());
-    let s = store.analytics_summary(&f.project, from, to, None).await.expect("a summary");
+    let s = store
+        .analytics_summary(&f.project.as_str().into(), from, to, None)
+        .await
+        .expect("a summary");
     a.insert("a replayed batch key leaves one run", s.trace_count.to_string());
     a
 }
@@ -903,7 +906,7 @@ async fn observe_out_of_order(store: &dyn Store, project: String) -> Answers {
         .expect("the root must ingest");
 
     let s = store
-        .analytics_summary(&f.project, from, to, Some("environment"))
+        .analytics_summary(&f.project.as_str().into(), from, to, Some("environment"))
         .await
         .expect("a summary grouped by environment");
     a.insert("a run split across two batches is one run", s.trace_count.to_string());
@@ -914,7 +917,11 @@ async fn observe_out_of_order(store: &dyn Store, project: String) -> Answers {
     a.insert("a run split across two batches falls in one group", pairs.join(","));
 
     let listed = store
-        .list_traces(&TraceQuery { project: f.project.clone(), limit: 50, ..Default::default() })
+        .list_traces(&TraceQuery {
+            projects: f.project.clone().into(),
+            limit: 50,
+            ..Default::default()
+        })
         .await
         .expect("the run list");
     a.insert("a run split across two batches is listed once", listed.items.len().to_string());
@@ -1137,11 +1144,7 @@ fn root(project: &str, label: &str, at: OffsetDateTime, corr: Correlation) -> Sp
 /// How many runs a project holds.
 async fn run_count(store: &dyn Store, project: &str) -> usize {
     store
-        .list_traces(&TraceQuery {
-            project: project.to_owned(),
-            limit: 100,
-            ..TraceQuery::default()
-        })
+        .list_traces(&TraceQuery { projects: project.into(), limit: 100, ..TraceQuery::default() })
         .await
         .map_or(usize::MAX, |p| p.items.len())
 }
@@ -1149,7 +1152,7 @@ async fn run_count(store: &dyn Store, project: &str) -> usize {
 /// How many log lines a project holds.
 async fn log_count(store: &dyn Store, project: &str) -> usize {
     store
-        .list_logs(&LogQuery { project: project.to_owned(), limit: 100, ..LogQuery::default() })
+        .list_logs(&LogQuery { projects: project.into(), limit: 100, ..LogQuery::default() })
         .await
         .map_or(usize::MAX, |p| p.items.len())
 }
@@ -1157,11 +1160,7 @@ async fn log_count(store: &dyn Store, project: &str) -> usize {
 /// How many runs in `project` carry this trace id.
 async fn runs_under(store: &dyn Store, project: &str, trace: &str) -> usize {
     store
-        .list_traces(&TraceQuery {
-            project: project.to_owned(),
-            limit: 100,
-            ..TraceQuery::default()
-        })
+        .list_traces(&TraceQuery { projects: project.into(), limit: 100, ..TraceQuery::default() })
         .await
         .map_or(usize::MAX, |page| page.items.iter().filter(|t| t.trace_id == trace).count())
 }
@@ -1387,7 +1386,7 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
         .ingest(Batch { logs: vec![log(&b, &id("log"), "b took it")], ..Batch::default() })
         .await;
     let kept = store
-        .list_logs(&LogQuery { project: a.clone(), limit: 100, ..LogQuery::default() })
+        .list_logs(&LogQuery { projects: a.clone().into(), limit: 100, ..LogQuery::default() })
         .await
         .ok()
         .and_then(|p| p.items.into_iter().find(|l| l.log_id == id("log")))
@@ -1407,7 +1406,7 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
         .await;
     let kept = store
         .list_scores(&mcpd_store::ScoreQuery {
-            project: a.clone(),
+            projects: a.clone().into(),
             limit: 100,
             ..mcpd_store::ScoreQuery::default()
         })
@@ -1463,7 +1462,7 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
     // id alone would mistake for a match.
     let filtered = store
         .list_traces(&TraceQuery {
-            project: b.clone(),
+            projects: b.clone().into(),
             has_score: Some("a-scorer".into()),
             limit: 100,
             ..TraceQuery::default()
@@ -2307,7 +2306,7 @@ async fn observe_log_correlation(store: &dyn Store, project: String) -> Answers 
             .join(",")
     };
     let q = |pairs: &[(&str, &str)]| LogQuery {
-        project: project.clone(),
+        projects: project.clone().into(),
         correlation: pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
         limit: 10,
         ..Default::default()
@@ -2633,7 +2632,7 @@ async fn observe_documents(store: &dyn Store, project: String) -> Answers {
     store.ingest(Batch { spans, ..Batch::default() }).await.expect("the prompt spans ingest");
     let count = |prompt: &str, version: Option<u32>| {
         let q = SpanQuery {
-            project: project.clone(),
+            projects: project.clone().into(),
             prompt: Some(prompt.to_owned()),
             prompt_version: version,
             limit: 50,
@@ -2735,7 +2734,7 @@ async fn observe_trace_filters(store: &dyn Store, project: String) -> Answers {
         n.sort();
         n.join(",")
     };
-    let base = || TraceQuery { project: project.clone(), limit: 50, ..Default::default() };
+    let base = || TraceQuery { projects: project.clone().into(), limit: 50, ..Default::default() };
     a.insert(
         "runs filter on a duration and cost ceiling",
         names(TraceQuery { max_duration_ms: Some(100), max_cost: Some(0.5), ..base() }).await,
@@ -2799,7 +2798,7 @@ async fn observe_token_sort(store: &dyn Store, project: String) -> Answers {
     store.ingest(Batch { spans, ..Batch::default() }).await.expect("the token fixture must ingest");
     let page = store
         .list_traces(&TraceQuery {
-            project: project.clone(),
+            projects: project.clone().into(),
             sort: mcpd_store::TraceSort::Tokens,
             order: mcpd_store::Order::Desc,
             limit: 10,
@@ -2847,8 +2846,11 @@ async fn observe_feedback_list(store: &dyn Store, project: String) -> Answers {
             .collect::<Vec<_>>()
             .join(",")
     };
-    let mut q =
-        mcpd_store::FeedbackQuery { project: project.clone(), limit: 2, ..Default::default() };
+    let mut q = mcpd_store::FeedbackQuery {
+        projects: project.clone().into(),
+        limit: 2,
+        ..Default::default()
+    };
     let first = store.list_feedback(&q).await.expect("list feedback");
     a.insert("feedback lists newest first", strip(&first.items));
     q.cursor = first.next_cursor.clone();
@@ -2856,7 +2858,7 @@ async fn observe_feedback_list(store: &dyn Store, project: String) -> Answers {
     a.insert("feedback pages on", strip(&second.items));
     let rated = store
         .list_feedback(&mcpd_store::FeedbackQuery {
-            project: project.clone(),
+            projects: project.clone().into(),
             kind: Some("rating".into()),
             limit: 10,
             ..Default::default()
@@ -2866,7 +2868,7 @@ async fn observe_feedback_list(store: &dyn Store, project: String) -> Answers {
     a.insert("feedback filters on kind", strip(&rated.items));
     let mut on_run = store
         .list_feedback(&mcpd_store::FeedbackQuery {
-            project: project.clone(),
+            projects: project.clone().into(),
             trace_id: Some(run.clone()),
             limit: 10,
             ..Default::default()

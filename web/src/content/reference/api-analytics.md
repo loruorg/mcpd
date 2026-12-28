@@ -18,7 +18,7 @@ Run count, error rate, latency quantiles, token totals and cost for a window, op
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required. |
 | `from` | `timestamp` | · | Start of the window. Defaults to 24 hours before `to`. |
 | `to` | `timestamp` | · | End of the window. Defaults to now. |
 | `group_by` | `string` | · | Split by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups. |
@@ -39,7 +39,7 @@ Spend over a window, split by model, provider, entity, environment, status, sess
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required. |
 | `from` | `timestamp` | · | Start of the window. Defaults to seven days before `to`. |
 | `to` | `timestamp` | · | End of the window. Defaults to now. |
 | `group_by` | `string` | `model` | Split the cost by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups. |

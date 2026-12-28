@@ -377,7 +377,7 @@ fn post(uri: &str, body: impl Into<Vec<u8>>, key: Option<&str>) -> Request<Body>
 
 async fn trace_count(store: &SqliteStore, project: &str) -> usize {
     store
-        .list_traces(&TraceQuery { project: project.to_owned(), limit: 500, ..Default::default() })
+        .list_traces(&TraceQuery { projects: project.into(), limit: 500, ..Default::default() })
         .await
         .expect("list traces")
         .items
@@ -386,7 +386,7 @@ async fn trace_count(store: &SqliteStore, project: &str) -> usize {
 
 async fn span_count(store: &SqliteStore, project: &str) -> usize {
     store
-        .list_spans(&SpanQuery { project: project.to_owned(), limit: 500, ..Default::default() })
+        .list_spans(&SpanQuery { projects: project.into(), limit: 500, ..Default::default() })
         .await
         .expect("list spans")
         .items
@@ -395,7 +395,7 @@ async fn span_count(store: &SqliteStore, project: &str) -> usize {
 
 async fn log_count(store: &SqliteStore, project: &str) -> usize {
     store
-        .list_logs(&LogQuery { project: project.to_owned(), limit: 500, ..Default::default() })
+        .list_logs(&LogQuery { projects: project.into(), limit: 500, ..Default::default() })
         .await
         .expect("list logs")
         .items
@@ -404,7 +404,7 @@ async fn log_count(store: &SqliteStore, project: &str) -> usize {
 
 async fn score_count(store: &SqliteStore, project: &str) -> usize {
     store
-        .list_scores(&ScoreQuery { project: project.to_owned(), limit: 500, ..Default::default() })
+        .list_scores(&ScoreQuery { projects: project.into(), limit: 500, ..Default::default() })
         .await
         .expect("list scores")
         .items
@@ -483,7 +483,7 @@ async fn other_feedback(store: &SqliteStore) -> usize {
 async fn spans_matching(store: &SqliteStore, project: &str, term: &str) -> usize {
     store
         .list_spans(&SpanQuery {
-            project: project.to_owned(),
+            projects: project.into(),
             q: Some(term.to_owned()),
             limit: 500,
             ..Default::default()
@@ -498,7 +498,7 @@ async fn spans_matching(store: &SqliteStore, project: &str, term: &str) -> usize
 async fn logs_matching(store: &SqliteStore, project: &str, term: &str) -> usize {
     store
         .list_logs(&LogQuery {
-            project: project.to_owned(),
+            projects: project.into(),
             q: Some(term.to_owned()),
             limit: 500,
             ..Default::default()
@@ -743,7 +743,7 @@ async fn a_hashed_subject_id_still_matches_the_person_who_was_ingested() {
     // nothing, which is the proof that the column does not hold the raw id.
     let raw = store
         .list_traces(&TraceQuery {
-            project: "default".to_owned(),
+            projects: "default".into(),
             user_id: Some(ANN.to_owned()),
             limit: 500,
             ..Default::default()
@@ -864,7 +864,7 @@ async fn signals_attached_by_span_alone_go_with_the_subject() {
     // The row really is attached to the subject's step, and to nothing else.
     let on_span = store
         .list_logs(&LogQuery {
-            project: "default".to_owned(),
+            projects: "default".into(),
             span_id: Some(ANN_MODEL.to_owned()),
             limit: 500,
             ..Default::default()
@@ -897,7 +897,7 @@ async fn signals_attached_by_span_alone_go_with_the_subject() {
     assert_eq!(
         store
             .list_logs(&LogQuery {
-                project: "default".to_owned(),
+                projects: "default".into(),
                 span_id: Some(ANN_MODEL.to_owned()),
                 limit: 500,
                 ..Default::default()
@@ -1107,7 +1107,7 @@ async fn rows_written_under_another_redaction_setting_are_reported() {
     // The identifier really did land in plaintext, so the flip is real.
     let raw = store
         .list_traces(&TraceQuery {
-            project: "default".to_owned(),
+            projects: "default".into(),
             user_id: Some(ANN.to_owned()),
             limit: 500,
             ..Default::default()

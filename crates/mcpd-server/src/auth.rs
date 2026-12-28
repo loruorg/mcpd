@@ -314,11 +314,30 @@ pub fn authorize_project(
     project: &str,
 ) -> Result<Grant, ApiError> {
     let grant = authorize(state, headers, scope)?;
+    one_project(project)?;
     if grant.covers(project) {
         Ok(grant)
     } else {
         Err(ApiError::Forbidden(format!("that key does not reach the project {project:?}")))
     }
+}
+
+/// Refuse `*` at a door that is about one project.
+///
+/// It stands for every project on the lists that read several. Anywhere else it
+/// would be the name of a project nobody has, and an operator's key, which
+/// reaches every name, would read nothing from it and write into it.
+///
+/// # Errors
+/// [`ApiError::BadParam`] for `*`.
+pub(crate) fn one_project(project: &str) -> Result<(), ApiError> {
+    if project == crate::reach::EVERY {
+        return Err(ApiError::BadParam {
+            field: "project".to_owned(),
+            message: "this is about one project; name it".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// The account credential a secret is, when accounts are on and it is one.
@@ -607,15 +626,6 @@ mod tests {
                 &self,
                 _: &mcpd_store::ScoreQuery,
             ) -> mcpd_store::Result<mcpd_store::Paged<mcpd_core::Score>> {
-                unimplemented!()
-            }
-            async fn analytics_summary(
-                &self,
-                _: &str,
-                _: time::OffsetDateTime,
-                _: time::OffsetDateTime,
-                _: Option<&str>,
-            ) -> mcpd_store::Result<mcpd_core::AnalyticsSummary> {
                 unimplemented!()
             }
             async fn aggregate(

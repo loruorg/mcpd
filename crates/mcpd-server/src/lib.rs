@@ -26,6 +26,7 @@ pub mod auth;
 pub mod billing;
 pub mod conversations;
 pub mod curation;
+pub mod dashboards;
 pub mod datasets;
 pub mod definitions;
 pub mod derive;
@@ -52,6 +53,7 @@ pub mod outbound;
 pub mod pipeline;
 pub mod prompts;
 pub mod query;
+mod reach;
 pub mod relay;
 pub mod runs;
 pub mod schedules;
@@ -275,6 +277,11 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/prompts/{name}/run", post(prompts::playground::run_prompt))
         .route("/v1/api/prompts/{name}/labels/{label}", put(prompts::set_prompt_label))
         .route("/v1/api/prompts/{name}/labels/{label}", delete(prompts::delete_prompt_label))
+        .route("/v1/api/dashboards", get(dashboards::list_dashboards))
+        .route("/v1/api/dashboards", post(dashboards::create_dashboard))
+        .route("/v1/api/dashboards/{id}", get(dashboards::get_dashboard))
+        .route("/v1/api/dashboards/{id}", put(dashboards::update_dashboard))
+        .route("/v1/api/dashboards/{id}", delete(dashboards::delete_dashboard))
         .route("/v1/api/monitors", get(monitor::api::list_monitors))
         .route("/v1/api/monitors", post(monitor::api::create_monitor))
         .route("/v1/api/monitors/backtest", post(monitor::api::backtest_monitor))

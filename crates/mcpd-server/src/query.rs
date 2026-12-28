@@ -8,6 +8,7 @@
 use crate::auth::{authorize, authorize_project, Grant, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::pipeline::Intake;
+use crate::reach::reach;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -22,7 +23,7 @@ use mcpd_core::{
 };
 use mcpd_store::{
     Aggregation, AuditQuery, Batch, ErasureOutcome, Include, LogQuery, MetricQuery, Order, Paged,
-    ScoreQuery, SpanQuery, SpanSort, TraceQuery, TraceSort,
+    Projects, ScoreQuery, SpanQuery, SpanSort, TraceQuery, TraceSort,
 };
 use std::collections::HashMap;
 use std::sync::atomic::Ordering as AtomicOrdering;
@@ -586,8 +587,24 @@ pub(crate) async fn audited(
     project: &str,
     resource: Option<&str>,
 ) -> ApiResult<Grant> {
+    audited_over(state, headers, peer, decision, action, &project.into(), resource).await
+}
+
+/// [`audited`], for a read that covers several projects: each project's log
+/// gets its own row, so whoever reads one project's log sees every read of it.
+pub(crate) async fn audited_over(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<std::net::SocketAddr>,
+    decision: ApiResult<Grant>,
+    action: &str,
+    projects: &Projects,
+    resource: Option<&str>,
+) -> ApiResult<Grant> {
     let result = if decision.is_ok() { AuditResult::Allowed } else { AuditResult::Refused };
-    record(state, headers, peer, action, project, resource, result).await;
+    for project in projects.names() {
+        record(state, headers, peer, action, project, resource, result).await;
+    }
     decision
 }
 
@@ -654,14 +671,14 @@ pub(crate) async fn audited_valid<T>(
     decision: ApiResult<Grant>,
     validate: impl FnOnce() -> ApiResult<T>,
     action: &str,
-    project: &str,
+    projects: &Projects,
     resource: Option<&str>,
 ) -> ApiResult<T> {
     let valid = match &decision {
         Ok(_) => Some(validate()?),
         Err(_) => None,
     };
-    audited(state, headers, peer, decision, action, project, resource).await?;
+    audited_over(state, headers, peer, decision, action, projects, resource).await?;
     // `audited` hands a refusal back, so reaching here means the key was
     // accepted and `validate` ran.
     valid.ok_or_else(|| ApiError::Internal("a refused request reached its read".to_owned()))
@@ -728,24 +745,15 @@ pub async fn list_traces(
     peer: Peer,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<TraceListResponse>> {
-    let project = project(&p, &state, &headers);
+    let (grant, projects) = reach(&state, &headers, get(&p, "project")).await;
     let previews: bool = parse(&p, "preview")?.unwrap_or(false);
     if previews {
         // Audited only with previews: they carry the start of each run's
         // input and output, and the audit boundary is the payload. A list
         // without them is names, timings and figures, and is not recorded.
-        audited(
-            &state,
-            &headers,
-            peer.0,
-            authorize_project(&state, &headers, Scope::Read, &project),
-            "list_traces",
-            &project,
-            None,
-        )
-        .await?;
+        audited_over(&state, &headers, peer.0, grant, "list_traces", &projects, None).await?;
     } else {
-        authorize_project(&state, &headers, Scope::Read, &project)?;
+        grant?;
     }
     // Before anything is read, and after the key is checked. A refusal that
     // named the vocabulary before authorising would tell an anonymous caller
@@ -766,7 +774,7 @@ pub async fn list_traces(
             })?;
     }
     let q = TraceQuery {
-        project: project.clone(),
+        projects: projects.clone(),
         filter: (!filter.is_empty()).then_some(filter),
         q: get(&p, "q").map(str::to_owned),
         status: parse_enum::<SpanStatus>(&p, "status", "unset, ok, error, cancelled")?,
@@ -893,7 +901,7 @@ pub async fn list_spans(
     peer: Peer,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<SpanListResponse>> {
-    let project = project(&p, &state, &headers);
+    let (grant, projects) = reach(&state, &headers, get(&p, "project")).await;
     // Audited: a span carries the input and output of one step. The whole
     // query is built before the row, so a parameter answered with 400 is never
     // recorded as a read that was served.
@@ -901,7 +909,7 @@ pub async fn list_spans(
         &state,
         &headers,
         peer.0,
-        authorize_project(&state, &headers, Scope::Read, &project),
+        grant,
         || {
             // A span list carries no tags, session or user of its own: those
             // belong to the run. The reference has always said so, and the
@@ -928,7 +936,7 @@ pub async fn list_spans(
                     .map_err(|e| named("max_duration_ms", e))?;
             }
             Ok(SpanQuery {
-                project: project.clone(),
+                projects: projects.clone(),
                 filter: (!filter.is_empty()).then_some(filter),
                 q: get(&p, "q").map(str::to_owned),
                 kind: parse_enum::<SpanKind>(&p, "kind", &kind_names())?,
@@ -950,7 +958,7 @@ pub async fn list_spans(
             })
         },
         "list_spans",
-        &project,
+        &projects,
         get(&p, "trace_id"),
     )
     .await?;
@@ -966,18 +974,18 @@ pub async fn list_logs(
     peer: Peer,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<LogListResponse>> {
-    let project = project(&p, &state, &headers);
+    let (grant, projects) = reach(&state, &headers, get(&p, "project")).await;
     // Audited: log messages and structured fields are payloads too. Validated
     // before the row, for the reason `audited_valid` gives.
     let q = audited_valid(
         &state,
         &headers,
         peer.0,
-        authorize_project(&state, &headers, Scope::Read, &project),
+        grant,
         || {
             only(&p, "GET /v1/api/logs", LOG_PARAMS)?;
             Ok(LogQuery {
-                project: project.clone(),
+                projects: projects.clone(),
                 q: get(&p, "q").map(str::to_owned),
                 level: parse_enum::<LogLevel>(
                     &p,
@@ -1008,7 +1016,7 @@ pub async fn list_logs(
             })
         },
         "list_logs",
-        &project,
+        &projects,
         get(&p, "trace_id"),
     )
     .await?;
@@ -1244,12 +1252,12 @@ pub async fn list_scores(
     headers: HeaderMap,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<ScoreListResponse>> {
-    let project = project(&p, &state, &headers);
-    authorize_project(&state, &headers, Scope::Read, &project)?;
+    let (grant, projects) = reach(&state, &headers, get(&p, "project")).await;
+    grant?;
     only(&p, "GET /v1/api/scores", SCORE_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let q = ScoreQuery {
-        project: project.clone(),
+        projects: projects.clone(),
         scorer_id: get(&p, "scorer_id").map(str::to_owned),
         source: parse_enum::<ScoreSource>(&p, "source", "live, offline, experiment, manual")?,
         trace_id: get(&p, "trace_id").map(str::to_owned),
@@ -1377,7 +1385,7 @@ pub async fn list_feedback(
     peer: Peer,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<FeedbackListResponse>> {
-    let project = project(&p, &state, &headers);
+    let (grant, projects) = reach(&state, &headers, get(&p, "project")).await;
     // Project-scoped, like every other read of a payload. It checked the scope
     // and not the project, so a key scoped to one team could read another team's
     // reviewer comments by naming their project.
@@ -1386,7 +1394,7 @@ pub async fn list_feedback(
         &state,
         &headers,
         peer.0,
-        authorize_project(&state, &headers, Scope::Read, &project),
+        grant,
         || {
             only(&p, "GET /v1/api/feedback", FEEDBACK_PARAMS)?;
             let kind = parse_enum::<mcpd_core::FeedbackKind>(
@@ -1395,7 +1403,7 @@ pub async fn list_feedback(
                 "thumbs, rating, correction, tag, comment, annotation",
             )?;
             Ok(mcpd_store::FeedbackQuery {
-                project: project.clone(),
+                projects: projects.clone(),
                 trace_id: get(&p, "trace_id").map(str::to_owned),
                 span_id: get(&p, "span_id").map(str::to_owned),
                 kind: kind.map(|k| k.as_str().to_owned()),
@@ -1407,7 +1415,7 @@ pub async fn list_feedback(
             })
         },
         "list_feedback",
-        &project,
+        &projects,
         get(&p, "trace_id"),
     )
     .await?;
@@ -1421,13 +1429,13 @@ pub async fn analytics_summary(
     headers: HeaderMap,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<AnalyticsSummary>> {
-    let project = project(&p, &state, &headers);
-    authorize_project(&state, &headers, Scope::Read, &project)?;
+    let (grant, projects) = reach(&state, &headers, get(&p, "project")).await;
+    grant?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let from = parse_time(&p, "from")?
         .unwrap_or_else(|| OffsetDateTime::now_utc() - time::Duration::hours(24));
     let to = parse_time(&p, "to")?.unwrap_or_else(OffsetDateTime::now_utc);
-    let s = state.store.analytics_summary(&project, from, to, get(&p, "group_by")).await?;
+    let s = state.store.analytics_summary(&projects, from, to, get(&p, "group_by")).await?;
     Ok(Json(s))
 }
 
@@ -1437,8 +1445,8 @@ pub async fn analytics_cost(
     headers: HeaderMap,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<CostBreakdown>> {
-    let project = project(&p, &state, &headers);
-    authorize_project(&state, &headers, Scope::Read, &project)?;
+    let (grant, projects) = reach(&state, &headers, get(&p, "project")).await;
+    grant?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let from = parse_time(&p, "from")?
         .unwrap_or_else(|| OffsetDateTime::now_utc() - time::Duration::days(7));
@@ -1446,7 +1454,7 @@ pub async fn analytics_cost(
     let bucket = get(&p, "bucket").map(parse_duration_seconds).transpose()?;
     let c = state
         .store
-        .analytics_cost(&project, from, to, get(&p, "group_by").unwrap_or("model"), bucket)
+        .analytics_cost(&projects, from, to, get(&p, "group_by").unwrap_or("model"), bucket)
         .await?;
     Ok(Json(c))
 }
@@ -3070,7 +3078,7 @@ pub async fn get_theme_flow(
             Ok((kind, name, stages, snapshot_id, limit, filters))
         },
         "get_theme_flow",
-        &project,
+        &Projects::from(&project),
         None,
     )
     .await?;
@@ -3298,7 +3306,7 @@ pub async fn get_theme(
             Ok((kind, name, aspect, snapshot_id))
         },
         "get_theme",
-        &project,
+        &Projects::from(&project),
         Some(&theme_id),
     )
     .await?;
@@ -3397,7 +3405,7 @@ pub async fn list_theme_examples(
             Ok((kind, name, aspect, snapshot_id, limit, filters, cursor))
         },
         "list_theme_examples",
-        &project,
+        &Projects::from(&project),
         Some(&theme_id),
     )
     .await?;
@@ -3506,7 +3514,7 @@ pub async fn list_theme_history(
             Ok((kind, name, aspect, limit))
         },
         "list_theme_history",
-        &project,
+        &Projects::from(&project),
         Some(&theme_id),
     )
     .await?;

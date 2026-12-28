@@ -544,6 +544,75 @@ async fn any_stored_metric_can_be_watched_at_a_percentile() {
 }
 
 #[tokio::test]
+async fn any_number_a_query_answers_can_be_watched() {
+    let store = store().await;
+    let (app, state) = daemon(&store, |_| {});
+    let now = OffsetDateTime::now_utc();
+    runs(&app, "support", 4, 1, now).await;
+    runs(&app, "billing", 2, 2, now).await;
+    let watch = |name: &str, source: &str, measure: Value, more: Value| {
+        let mut m = errors(json!({ "name": name, "watch": "measure", "query_source": source,
+                                   "measure": measure }));
+        m.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        m
+    };
+    let failed = json!({ "field": "status", "value": "error" });
+    for m in [
+        watch("a", "traces", json!({ "agg": "share", "filter": failed }), json!({})),
+        watch("b", "traces", json!({ "agg": "count", "filter": failed }), json!({})),
+        watch(
+            "c",
+            "spans",
+            json!({ "agg": "count", "filter": failed }),
+            json!({ "group_by": "agent" }),
+        ),
+        // Three rows match, so four are not there to judge.
+        watch(
+            "d",
+            "traces",
+            json!({ "agg": "count", "filter": failed }),
+            json!({ "min_samples": 4 }),
+        ),
+        watch("e", "traces", json!({ "agg": "count_distinct", "field": "name" }), json!({})),
+    ] {
+        ok(&app, "POST", "/v1/api/monitors", WRITE, m).await;
+    }
+    tick(&state, now).await;
+    let listed = ok(&app, "GET", "/v1/api/monitors", READ, Value::Null).await;
+    let last = |i: usize| (&listed[i]["last"]["value"], &listed[i]["last"]["samples"]);
+    assert_eq!(last(0), (&json!(0.5), &json!(6)), "a share counts all it is a share of: {listed}");
+    assert_eq!(last(1), (&json!(3.0), &json!(3)), "{listed}");
+    let groups: Vec<_> = listed[2]["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| (g["key"].as_str().unwrap(), g["last"]["samples"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(groups, [("billing", 2), ("support", 1)], "{listed}");
+    assert_eq!(listed[3]["condition"], "insufficient", "{listed}");
+    assert_eq!(listed[4]["last"]["samples"], 6, "{listed}");
+    assert_eq!(listed[0]["monitor"]["measure"]["agg"], "share", "it reads back as it was sent");
+
+    let count = json!({ "agg": "count" });
+    for (body, at) in [
+        (watch("x", "traces", json!({ "agg": "sum" }), json!({})), "measure.field"),
+        (watch("x", "traces", json!({ "agg": "share" }), json!({})), "measure.filter"),
+        (
+            watch("x", "traces", json!({ "agg": "sum", "field": "nope" }), json!({})),
+            "measure.field",
+        ),
+        (watch("x", "traces", count.clone(), json!({ "group_by": "agent" })), "group_by"),
+        (watch("x", "traces", count.clone(), json!({ "query_source": null })), "query_source"),
+        (watch("x", "traces", Value::Null, json!({})), "measure"),
+        (errors(json!({ "measure": count })), "measure"),
+        (errors(json!({ "query_source": "spans" })), "query_source"),
+    ] {
+        let (status, r) = call(&app, "POST", "/v1/api/monitors", WRITE, body).await;
+        assert_eq!((status, &r["field"]), (StatusCode::BAD_REQUEST, &json!(at)), "{r}");
+    }
+}
+
+#[tokio::test]
 async fn an_objective_is_made_in_the_product_too_and_burns() {
     let store = store().await;
     let (url, got) = receiver().await;

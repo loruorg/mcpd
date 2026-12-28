@@ -328,7 +328,7 @@ async fn every_filter_matches_the_same_runs_on_every_backend() {
         let (p, ids) = stored(store.as_ref()).await;
         for (json, want) in over_runs() {
             let q = TraceQuery {
-                project: p.clone(),
+                projects: p.clone().into(),
                 filter: Some(parsed(QuerySource::Traces, &json)),
                 order: Order::Asc,
                 limit: 100,
@@ -357,7 +357,7 @@ async fn every_filter_matches_the_same_steps_on_every_backend() {
         let (p, _) = stored(store.as_ref()).await;
         for (json, want) in over_steps() {
             let q = SpanQuery {
-                project: p.clone(),
+                projects: p.clone().into(),
                 filter: Some(parsed(QuerySource::Spans, &json)),
                 limit: 100,
                 ..SpanQuery::default()
@@ -387,7 +387,7 @@ async fn a_filtered_walk_visits_each_run_once_on_every_backend() {
         for sort in [StartTime, Slow, Cost, SpanCount, Tokens, Score] {
             for order in [Order::Asc, Order::Desc] {
                 let mut q = TraceQuery {
-                    project: p.clone(),
+                    projects: p.clone().into(),
                     filter: Some(parsed(
                         QuerySource::Traces,
                         &json!({ "field": "metadata.tier", "op": "ne", "value": "gold" }),

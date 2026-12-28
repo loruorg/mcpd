@@ -85,6 +85,7 @@ impl Sql {
     pub(crate) fn one_of(&mut self, expr: &str, values: &[String]) -> String {
         let bound: Vec<String> = values.iter().map(|v| self.text(v)).collect();
         match bound.as_slice() {
+            [] => "1 = 0".to_owned(),
             [one] => format!("{expr} = {one}"),
             many => format!("{expr} IN ({})", many.join(", ")),
         }

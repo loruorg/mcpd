@@ -24,11 +24,11 @@ use crate::{
     TraceQuery, TraceSort, ERASED_ITEM,
 };
 use mcpd_core::{
-    AnalyticsSummary, AspectNote, AuditEvent, AuditResult, Correlation, Cost, Dataset, DatasetItem,
+    AspectNote, AuditEvent, AuditResult, Correlation, Cost, Dataset, DatasetItem,
     DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult,
-    LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse,
-    ModelParameters, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome,
-    SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
+    LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse, ModelParameters,
+    Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme,
+    ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -996,7 +996,8 @@ fn text_match_any(columns: &[&str], term: &str) -> String {
 /// Kept as a free function so the SQL it produces can be tested without a
 /// server, and executed against a real one in the integration test.
 fn trace_where(q: &TraceQuery, spans_table: &str) -> String {
-    let mut w = vec![format!("project = {}", quote(&q.project))];
+    let own = in_projects(&q.projects);
+    let mut w = vec![own.clone()];
     if let Some(s) = q.status {
         w.push(format!("status = {}", quote(s.as_str())));
     }
@@ -1047,8 +1048,8 @@ fn trace_where(q: &TraceQuery, spans_table: &str) -> String {
     }
     if let Some(m) = &q.model {
         w.push(format!(
-            "trace_id IN (SELECT trace_id FROM {spans_table} WHERE project = {} AND model = {})",
-            quote(&q.project),
+            "(project, trace_id) IN (SELECT project, trace_id FROM {spans_table}
+              WHERE {own} AND model = {})",
             quote(m)
         ));
     }
@@ -1062,13 +1063,24 @@ fn trace_where(q: &TraceQuery, spans_table: &str) -> String {
             .collect();
         if !terms.is_empty() {
             w.push(format!(
-                "trace_id IN (SELECT trace_id FROM {spans_table} WHERE project = {} AND {})",
-                quote(&q.project),
+                "(project, trace_id) IN (SELECT project, trace_id FROM {spans_table}
+                  WHERE {own} AND {})",
                 terms.join(" AND ")
             ));
         }
     }
     w.join(" AND ")
+}
+
+/// Keep the rows of these projects.
+fn in_projects(projects: &Projects) -> String {
+    match projects.names() {
+        [one] => format!("project = {}", quote(one)),
+        [] => "1 = 0".to_owned(),
+        many => {
+            format!("project IN ({})", many.iter().map(|p| quote(p)).collect::<Vec<_>>().join(", "))
+        }
+    }
 }
 
 /// What a trace list sorts on.
@@ -1103,9 +1115,9 @@ const fn direction(order: Order) -> &'static str {
     }
 }
 
-fn order_by(sort: TraceSort, order: Order) -> String {
+fn order_by(sort: TraceSort, order: Order, key: &str) -> String {
     let dir = direction(order);
-    format!("{} {dir}, trace_id {dir}", trace_sort_key(sort))
+    format!("{} {dir}, {key} {dir}", trace_sort_key(sort))
 }
 
 fn span_order_by(sort: SpanSort, order: Order) -> String {
@@ -1448,13 +1460,13 @@ impl Store for ClickHouseStore {
 
     async fn list_traces(&self, q: &TraceQuery) -> Result<Paged<Trace>> {
         let limit = q.limit.clamp(1, 500);
+        let own = in_projects(&q.projects);
         let mut where_sql = trace_where(q, &self.table("spans"));
 
         if let Some(scorer) = &q.has_score {
             let mut cond = format!(
-                "trace_id IN (SELECT trace_id FROM {} WHERE project = {} AND scorer_id = {}",
+                "(project, trace_id) IN (SELECT project, trace_id FROM {} WHERE {own} AND scorer_id = {}",
                 self.table("scores"),
-                quote(&q.project),
                 quote(scorer)
             );
             if let Some(below) = q.score_below {
@@ -1468,22 +1480,22 @@ impl Store for ClickHouseStore {
         }
         if let Some(has) = q.has_feedback {
             where_sql.push_str(&format!(
-                " AND trace_id {}IN (SELECT trace_id FROM {} WHERE project = {})",
+                " AND (project, trace_id) {}IN (SELECT project, trace_id FROM {} WHERE {own})",
                 if has { "" } else { "NOT " },
-                self.table("feedback"),
-                quote(&q.project)
+                self.table("feedback")
             ));
         }
 
         let mut sql = Sql::new(self.flavour(), 0);
         if let Some(f) = &q.filter {
-            let clause = sql.filter(f, &Projects::one(&q.project), "traces");
+            let clause = sql.filter(f, &q.projects, "traces");
             where_sql.push_str(&format!(" AND {clause}"));
         }
+        let key = crate::trace_key(&q.projects, "");
         if let Some(c) = &q.cursor {
             let decimal = matches!(q.sort, TraceSort::Cost | TraceSort::Score);
             let instant = q.sort == TraceSort::StartTime;
-            let after = resume(trace_sort_key(q.sort), "trace_id", q.order, c, decimal, instant)?;
+            let after = resume(trace_sort_key(q.sort), &key, q.order, c, decimal, instant)?;
             where_sql.push_str(&format!(" AND {after}"));
         }
 
@@ -1492,7 +1504,7 @@ impl Store for ClickHouseStore {
                 &format!(
                     "SELECT * FROM {} AS traces FINAL WHERE {where_sql} ORDER BY {} LIMIT {}",
                     self.table("traces"),
-                    order_by(q.sort, q.order),
+                    order_by(q.sort, q.order, &key),
                     limit + 1
                 ),
                 &sql.binds,
@@ -1502,12 +1514,12 @@ impl Store for ClickHouseStore {
         rows.truncate(limit as usize);
         let lowest = rows.last().and_then(|r| r.min_score).unwrap_or(0.0);
         let mut items: Vec<Trace> = rows.into_iter().map(Into::into).collect();
-        let next_cursor = items
-            .last()
-            .filter(|_| more)
-            .map(|t| hex::encode(format!("{}|{}", q.sort.cursor_value(t, lowest), t.trace_id)));
+        let next_cursor = items.last().filter(|_| more).map(|t| {
+            let id = crate::trace_key_of(&q.projects, t);
+            hex::encode(format!("{}|{id}", q.sort.cursor_value(t, lowest)))
+        });
         if q.previews {
-            self.fill_previews(&q.project, &mut items).await?;
+            self.fill_previews(&mut items).await?;
         }
         Ok(Paged { items, next_cursor, total: None })
     }
@@ -1893,7 +1905,7 @@ impl Store for ClickHouseStore {
     }
 
     async fn list_spans(&self, q: &SpanQuery) -> Result<Paged<Span>> {
-        let mut w = vec![format!("project = {}", quote(&q.project))];
+        let mut w = vec![in_projects(&q.projects)];
         if let Some(k) = q.kind {
             w.push(format!("kind = {}", quote(k.as_str())));
         }
@@ -1948,7 +1960,7 @@ impl Store for ClickHouseStore {
         }
         let mut sql = Sql::new(self.flavour(), 0);
         if let Some(f) = &q.filter {
-            w.push(sql.filter(f, &Projects::one(&q.project), "spans"));
+            w.push(sql.filter(f, &q.projects, "spans"));
         }
         if let Some(c) = &q.cursor {
             let instant = q.sort == SpanSort::StartTime;
@@ -1978,7 +1990,7 @@ impl Store for ClickHouseStore {
     }
 
     async fn list_logs(&self, q: &LogQuery) -> Result<Paged<LogRecord>> {
-        let mut w = vec![format!("project = {}", quote(&q.project))];
+        let mut w = vec![in_projects(&q.projects)];
         if let Some(l) = q.level {
             w.push(format!("severity >= {}", l.severity()));
         }
@@ -2022,7 +2034,7 @@ impl Store for ClickHouseStore {
     }
 
     async fn list_feedback(&self, q: &crate::FeedbackQuery) -> Result<Paged<Feedback>> {
-        let mut w = vec![format!("project = {}", quote(&q.project))];
+        let mut w = vec![in_projects(&q.projects)];
         if let Some(t) = &q.trace_id {
             w.push(format!("trace_id = {}", quote(t)));
         }
@@ -2223,7 +2235,7 @@ impl Store for ClickHouseStore {
     }
 
     async fn list_scores(&self, q: &ScoreQuery) -> Result<Paged<Score>> {
-        let mut w = vec![format!("project = {}", quote(&q.project))];
+        let mut w = vec![in_projects(&q.projects)];
         if let Some(s) = &q.scorer_id {
             w.push(format!("scorer_id = {}", quote(s)));
         }
@@ -2260,86 +2272,6 @@ impl Store for ClickHouseStore {
             items: rows.into_iter().map(Into::into).collect(),
             next_cursor: None,
             total: None,
-        })
-    }
-
-    async fn analytics_summary(
-        &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        group_by: Option<&str>,
-    ) -> Result<AnalyticsSummary> {
-        #[derive(Deserialize)]
-        struct Row {
-            traces: u64,
-            spans: u64,
-            errors: u64,
-            tin: u64,
-            tout: u64,
-            cost: f64,
-            // Every quantile is nullable, and all six come back null over a
-            // window holding no finished run. Read into `f64` that was not a
-            // wrong latency, it was `invalid type: null, expected f64` and an
-            // HTTP 500 for the overview screen of any project that had not
-            // recorded anything yet. The embedded backend answers an empty
-            // window with zeros and no latency, so this does.
-            p50: Option<f64>,
-            p90: Option<f64>,
-            p95: Option<f64>,
-            p99: Option<f64>,
-            mean: Option<f64>,
-            mx: Option<f64>,
-        }
-
-        let w = format!(
-            "project = {} AND start_time >= {} AND start_time < {}",
-            quote(project),
-            ts(from),
-            ts(to)
-        );
-        let rows: Vec<Row> = self
-            .select(&format!(
-                "SELECT count() AS traces, sum(span_count) AS spans,
-                        countIf(status = 'error') AS errors,
-                        sum(input_tokens) AS tin, sum(output_tokens) AS tout,
-                        sum(total_cost) AS cost,
-                        quantileExact(0.5)(duration_ns)/1e6 AS p50,
-                        quantileExact(0.9)(duration_ns)/1e6 AS p90,
-                        quantileExact(0.95)(duration_ns)/1e6 AS p95,
-                        quantileExact(0.99)(duration_ns)/1e6 AS p99,
-                        avg(duration_ns)/1e6 AS mean, max(duration_ns)/1e6 AS mx
-                 FROM {} FINAL WHERE {w}",
-                self.table("traces")
-            ))
-            .await?;
-
-        let r = rows.into_iter().next().ok_or_else(|| Error::Backend("empty summary".into()))?;
-        let groups = match group_by {
-            Some(dim) => Some(crate::breakdown::groups(self, project, from, to, dim).await?),
-            None => None,
-        };
-
-        Ok(AnalyticsSummary {
-            from,
-            to,
-            trace_count: r.traces,
-            span_count: r.spans,
-            error_count: r.errors,
-            error_rate: if r.traces > 0 { r.errors as f64 / r.traces as f64 } else { 0.0 },
-            latency: LatencyStats {
-                p50: r.p50,
-                p90: r.p90,
-                p95: r.p95,
-                p99: r.p99,
-                mean: r.mean,
-                max: r.mx,
-            },
-            input_tokens: r.tin,
-            output_tokens: r.tout,
-            total_cost: r.cost,
-            currency: "USD".to_owned(),
-            groups,
         })
     }
 
@@ -3690,41 +3622,39 @@ impl ClickHouseStore {
     /// Put the root step's input and output on each trace of a page, as
     /// previews. One read for the whole page, of at most
     /// [`crate::PREVIEW_READ_BYTES`] characters of each payload.
-    async fn fill_previews(&self, project: &str, traces: &mut [Trace]) -> Result<()> {
-        let pairs: Vec<(String, String)> = traces
+    async fn fill_previews(&self, traces: &mut [Trace]) -> Result<()> {
+        let roots: Vec<String> = traces
             .iter()
-            .filter_map(|t| t.root_span_id.clone().map(|r| (t.trace_id.clone(), r)))
+            .filter_map(|t| {
+                let root = t.root_span_id.as_deref()?;
+                let c = &t.correlation;
+                Some(format!("({}, {}, {})", quote(&c.project), quote(&t.trace_id), quote(root)))
+            })
             .collect();
-        if pairs.is_empty() {
+        if roots.is_empty() {
             return Ok(());
         }
         #[derive(Deserialize)]
         struct Row {
+            project: String,
             trace_id: String,
-            span_id: String,
             input: String,
             output: String,
         }
-        let list = |pick: fn(&(String, String)) -> &String| {
-            pairs.iter().map(|p| quote(pick(p))).collect::<Vec<_>>().join(", ")
-        };
         let rows: Vec<Row> = self
             .select(&format!(
-                "SELECT trace_id, span_id, substringUTF8(input, 1, {n}) AS input,
+                "SELECT project, trace_id, substringUTF8(input, 1, {n}) AS input,
                         substringUTF8(output, 1, {n}) AS output
-                 FROM {} FINAL WHERE project = {} AND trace_id IN ({}) AND span_id IN ({})",
+                 FROM {} FINAL WHERE (project, trace_id, span_id) IN ({})",
                 self.table("spans"),
-                quote(project),
-                list(|p| &p.0),
-                list(|p| &p.1),
+                roots.join(", "),
                 n = crate::PREVIEW_READ_BYTES
             ))
             .await?;
         for r in rows {
-            if let Some(t) = traces
-                .iter_mut()
-                .find(|t| t.trace_id == r.trace_id && t.root_span_id.as_deref() == Some(&r.span_id))
-            {
+            let own =
+                |t: &&mut Trace| t.trace_id == r.trace_id && t.correlation.project == r.project;
+            if let Some(t) = traces.iter_mut().find(own) {
                 t.input_preview = crate::payload_preview(&r.input);
                 t.output_preview = crate::payload_preview(&r.output);
             }
@@ -4554,7 +4484,7 @@ pub fn debug_trace_sql(q: &TraceQuery, spans_table: &str, traces_table: &str) ->
     format!(
         "SELECT * FROM {traces_table} FINAL WHERE {} ORDER BY {} LIMIT {}",
         trace_where(q, spans_table),
-        order_by(q.sort, q.order),
+        order_by(q.sort, q.order, "trace_id"),
         q.limit.clamp(1, 500)
     )
 }
@@ -4607,7 +4537,7 @@ mod tests {
     #[test]
     fn a_trace_filter_renders_every_predicate() {
         let q = TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             status: Some(SpanStatus::Error),
             model: Some("gpt-4o".into()),
             tags: vec!["support".into()],
@@ -4654,7 +4584,7 @@ mod tests {
     #[test]
     fn a_hostile_search_term_cannot_escape_its_quotes() {
         let q = TraceQuery {
-            project: "default".into(),
+            projects: "default".into(),
             q: Some("'; DROP TABLE mcpd.spans; --".into()),
             ..Default::default()
         };
@@ -4675,14 +4605,20 @@ mod tests {
 
     #[test]
     fn ordering_maps_every_sort_key() {
-        assert!(order_by(TraceSort::Cost, Order::Desc).starts_with("total_cost DESC"));
-        assert!(order_by(TraceSort::Duration, Order::Asc).starts_with("ifNull(duration_ns, 0) ASC"));
-        assert!(order_by(TraceSort::SpanCount, Order::Desc).starts_with("span_count DESC"));
-        assert!(order_by(TraceSort::StartTime, Order::Asc).starts_with("start_time ASC"));
+        assert!(order_by(TraceSort::Cost, Order::Desc, "trace_id").starts_with("total_cost DESC"));
+        assert!(order_by(TraceSort::Duration, Order::Asc, "trace_id")
+            .starts_with("ifNull(duration_ns, 0) ASC"));
+        assert!(
+            order_by(TraceSort::SpanCount, Order::Desc, "trace_id").starts_with("span_count DESC")
+        );
+        assert!(
+            order_by(TraceSort::StartTime, Order::Asc, "trace_id").starts_with("start_time ASC")
+        );
         // An unscored run has a NULL here, and ClickHouse sorts a NULL last
         // whichever way it is going. ifNull is what makes it rank as a zero, as
         // it does in the other two backends.
-        assert!(order_by(TraceSort::Score, Order::Desc).starts_with("ifNull(min_score, 0) DESC"));
+        assert!(order_by(TraceSort::Score, Order::Desc, "trace_id")
+            .starts_with("ifNull(min_score, 0) DESC"));
     }
 
     #[test]

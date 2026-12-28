@@ -22,11 +22,10 @@ use crate::{
 };
 use mcpd_core::filter::Filter;
 use mcpd_core::{
-    AnalyticsSummary, AuditEvent, Correlation, Cost, Dataset, DatasetItem, DatasetItemChange,
-    ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult, LatencyStats, LogLevel,
-    LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse, ModelParameters, Score,
-    ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, ThemeSnapshot,
-    TokenUsage, Trace, TraceDetail,
+    AuditEvent, Correlation, Cost, Dataset, DatasetItem, DatasetItemChange, ErasureResult,
+    Experiment, Feedback, FeedbackKind, IngestResult, LogLevel, LogRecord, MetricSeries,
+    MetricSeriesPoint, MetricSeriesResponse, ModelParameters, Score, ScoreSource, Span, SpanError,
+    SpanKind, SpanLink, SpanOutcome, SpanStatus, ThemeSnapshot, TokenUsage, Trace, TraceDetail,
 };
 use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension, ToSql};
 use serde_json::Value;
@@ -419,10 +418,17 @@ impl Where {
         self.clauses.push(clause.to_owned());
         self.binds.push(Box::new(value));
     }
-    /// Add a typed filter over the table called `alias`.
-    fn filter(&mut self, filter: &Filter, project: &str, alias: &str) {
+    /// Keep the rows of these projects. `prefix` names the table, dot included.
+    fn projects(&mut self, projects: &Projects, prefix: &str) {
         let mut sql = Sql::new(Flavour::Sqlite, self.binds.len());
-        self.clauses.push(sql.filter(filter, &Projects::one(project), alias));
+        self.clauses.push(sql.one_of(&format!("{prefix}project"), projects.names()));
+        self.binds.extend(sql.binds.into_iter().map(bound));
+    }
+
+    /// Add a typed filter over the table called `alias`.
+    fn filter(&mut self, filter: &Filter, projects: &Projects, alias: &str) {
+        let mut sql = Sql::new(Flavour::Sqlite, self.binds.len());
+        self.clauses.push(sql.filter(filter, projects, alias));
         self.binds.extend(sql.binds.into_iter().map(bound));
     }
     fn sql(&self) -> String {
@@ -1180,21 +1186,6 @@ impl Store for SqliteStore {
     async fn list_scores(&self, q: &ScoreQuery) -> Result<Paged<Score>> {
         let q = q.clone();
         self.with_read(move |conn| list_scores_sync(conn, &q)).await
-    }
-
-    async fn analytics_summary(
-        &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        group_by: Option<&str>,
-    ) -> Result<AnalyticsSummary> {
-        let p = project.to_owned();
-        let mut s = self.with_read(move |conn| summary_sync(conn, &p, from, to)).await?;
-        if let Some(dim) = group_by {
-            s.groups = Some(crate::breakdown::groups(self, project, from, to, dim).await?);
-        }
-        Ok(s)
     }
 
     async fn aggregate(&self, q: &AggregateQuery) -> Result<Aggregates> {

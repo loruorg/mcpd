@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Trace } from '@/generated/types'
-import { gridOf, metaCell, minWidthOf, ROW_H } from './list-prefs'
+import { runKey, gridOf, metaCell, minWidthOf, ROW_H } from './list-prefs'
 import type { ColumnDef, Density } from './list-prefs'
 
 /** How many rows above and below the viewport are kept in the DOM. */
@@ -89,8 +89,9 @@ export function TraceTable({
   columns: ColumnDef[]
   meta: string[]
   density: Density
+  /** The open run, by `runKey`. */
   selected: string | null
-  onSelect: (id: string) => void
+  onSelect: (run: Trace) => void
   /** Runs that arrived in the last poll, washed until the reader has seen them. */
   arrived: ReadonlySet<string>
   sort: string
@@ -133,7 +134,7 @@ export function TraceTable({
   const [focused, setFocused] = useState(false)
   const rowH = ROW_H[density]
   const n = traces.length
-  const found = traces.findIndex((t) => t.trace_id === activeId)
+  const found = traces.findIndex((t) => runKey(t) === activeId)
   // A cursor on a run that is no longer in the list falls back to the top,
   // which is where a fresh list starts anyway.
   const active = found >= 0 ? found : 0
@@ -194,7 +195,7 @@ export function TraceTable({
   const move = useCallback(
     (to: number) => {
       const i = Math.max(0, Math.min(n - 1, to))
-      if (traces[i]) setActiveId(traces[i].trace_id)
+      if (traces[i]) setActiveId(runKey(traces[i]))
       reveal(i)
     },
     [n, reveal, traces],
@@ -231,7 +232,7 @@ export function TraceTable({
       case 'Enter':
       case ' ':
         e.preventDefault()
-        if (traces[active]) onSelect(traces[active].trace_id)
+        if (traces[active]) onSelect(traces[active])
         break
       default:
     }
@@ -266,7 +267,7 @@ export function TraceTable({
   }, [n, rowH])
 
   const listId = 'mcpd-run-list'
-  const activeDescendant = n && active < n ? `${listId}-${traces[active].trace_id}` : undefined
+  const activeDescendant = n && active < n ? `${listId}-${runKey(traces[active])}` : undefined
 
   return (
     <div
@@ -368,17 +369,18 @@ export function TraceTable({
           >
             {rendered.map((i) => {
               const t = traces[i]
-              const on = t.trace_id === selected
+              const key = runKey(t)
+              const on = key === selected
               const isNew = arrived.has(t.trace_id)
               return (
                 <div
-                  key={t.trace_id}
-                  id={`${listId}-${t.trace_id}`}
+                  key={key}
+                  id={`${listId}-${key}`}
                   role="option"
                   aria-selected={on}
                   onMouseDown={() => {
-                    setActiveId(t.trace_id)
-                    onSelect(t.trace_id)
+                    setActiveId(key)
+                    onSelect(t)
                   }}
                   style={{
                     position: 'absolute',

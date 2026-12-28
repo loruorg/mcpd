@@ -13,6 +13,7 @@ import type { ReactNode } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { api, DaemonError, refusedCapability } from '@/lib/api'
 import type { Facet } from '@/generated/types'
+import { ALL_PROJECTS } from './project'
 
 /* --------------------------------------------------------------- marks --- */
 
@@ -171,7 +172,9 @@ export function useDiscovery(
   const [out, setOut] = useState<Discovered>({ values: [], state: 'idle', note: null })
 
   useEffect(() => {
-    if (!facet || !enabled) {
+    // The values are kept per project, and over all of them there is no list to
+    // offer. The field still takes any value typed into it.
+    if (!facet || !enabled || project === ALL_PROJECTS) {
       setOut({ values: [], state: 'idle', note: null })
       return
     }
@@ -232,7 +235,7 @@ export function FieldGroup({
   removeLabel?: string
 }) {
   return (
-    <div className="well flex min-w-0 items-center gap-2 py-1 pl-2.5 pr-1.5" title={title}>
+    <div className="well flex max-w-full min-w-0 items-center gap-2 py-1 pl-2.5 pr-1.5" title={title}>
       <span className="legend shrink-0 text-[0.5625rem] text-ink-3">{label}</span>
       {children}
       {onRemove && (

@@ -308,6 +308,36 @@ func (v AggregateFn) Valid() bool {
 	return false
 }
 
+// How a widget of a dashboard draws its answer.
+type WidgetKind string
+
+const (
+	// One figure, with the change from the window before when it is asked for.
+	WidgetKindNumber WidgetKind = "number"
+	// A line over time, or one line for each of the first groups.
+	WidgetKindSeries WidgetKind = "series"
+	// The groups ranked by one number, each with a bar.
+	WidgetKindBreakdown WidgetKind = "breakdown"
+	// The groups as rows, with a column for each measure.
+	WidgetKindTable WidgetKind = "table"
+)
+
+// AllWidgetKinds lists every WidgetKind value, in declaration order.
+var AllWidgetKinds = []WidgetKind{WidgetKindNumber, WidgetKindSeries, WidgetKindBreakdown, WidgetKindTable}
+
+// String returns the wire representation.
+func (v WidgetKind) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v WidgetKind) Valid() bool {
+	for _, c := range AllWidgetKinds {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // The six signals mcpd stores. Every one of them is correlated by trace id, most of
 // them by span id as well, and every one of them passes through the same redaction
 // pipeline.
@@ -1417,10 +1447,13 @@ const (
 	// This is how a monitor watches anything the others do not, such as
 	// `mcpd.model.time_to_first_token` at its 95th percentile.
 	MonitorWatchMetric MonitorWatch = "metric"
+	// Any number a query can answer, given by `query_source` and `measure`, such as the
+	// 90th percentile of `total_tokens` or the share of feedback that is negative.
+	MonitorWatchMeasure MonitorWatch = "measure"
 )
 
 // AllMonitorWatches lists every MonitorWatch value, in declaration order.
-var AllMonitorWatches = []MonitorWatch{MonitorWatchErrorRate, MonitorWatchLatencyP95, MonitorWatchCost, MonitorWatchTraceCount, MonitorWatchScoreMean, MonitorWatchStepCountDivergence, MonitorWatchRunRepetition, MonitorWatchMetric}
+var AllMonitorWatches = []MonitorWatch{MonitorWatchErrorRate, MonitorWatchLatencyP95, MonitorWatchCost, MonitorWatchTraceCount, MonitorWatchScoreMean, MonitorWatchStepCountDivergence, MonitorWatchRunRepetition, MonitorWatchMetric, MonitorWatchMeasure}
 
 // String returns the wire representation.
 func (v MonitorWatch) String() string { return string(v) }
@@ -2585,8 +2618,9 @@ type TraceListResponse struct {
 
 // A list of runs, by a filter that combines conditions freely.
 type TraceSearch struct {
-	// Which project to read. The key's own project, or the daemon's default, when left
-	// out.
+	// Which project to read. Several with commas between them, or `*` for every project
+	// the key reaches, up to 100. The key's own project, or the daemon's default, when
+	// left out.
 	Project *string `json:"project,omitempty"`
 	// Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
 	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
@@ -2614,8 +2648,9 @@ type TraceSearch struct {
 
 // A list of steps, by a filter that combines conditions freely.
 type SpanSearch struct {
-	// Which project to read. The key's own project, or the daemon's default, when left
-	// out.
+	// Which project to read. Several with commas between them, or `*` for every project
+	// the key reaches, up to 100. The key's own project, or the daemon's default, when
+	// left out.
 	Project *string `json:"project,omitempty"`
 	// Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
 	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
@@ -2954,8 +2989,9 @@ type Measure struct {
 
 // A question about a window of one signal.
 type AnalyticsQuery struct {
-	// Which project to read. The key's own project, or the daemon's default, when left
-	// out.
+	// Which project to read. Several with commas between them, or `*` for every project
+	// the key reaches, up to 100. The key's own project, or the daemon's default, when
+	// left out.
 	Project *string `json:"project,omitempty"`
 	// Which signal to read.
 	Source QuerySource `json:"source"`
@@ -3015,6 +3051,74 @@ type AnalyticsResult struct {
 	Series []AnalyticsRow `json:"series,omitempty"`
 	// Whether there were more groups than `limit`.
 	Truncated bool `json:"truncated"`
+}
+
+// One question on a dashboard and how its answer is drawn. The dashboard gives it the
+// project and the window.
+type Widget struct {
+	// What it shows, for a reader. 1 to 200 characters.
+	Title string `json:"title"`
+	// How the answer is drawn. A `number` takes one measure and no group, a `series` one
+	// measure, a `breakdown` one measure and at least one group, and a `table` at least
+	// one group.
+	Kind WidgetKind `json:"kind"`
+	// Which signal to read.
+	Source QuerySource `json:"source"`
+	// What to report, 1 to 10 of them. The first one ranks the groups.
+	Measures []Measure `json:"measures"`
+	// Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+	// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+	// runs, `{"some_span": {...}}` asks that one step matches.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+	// run with two tags counts in both groups.
+	GroupBy []string `json:"group_by,omitempty"`
+	// How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for about
+	// sixty points, which is the default.
+	Bucket *string `json:"bucket,omitempty"`
+	// On a `number` or a `series`, also show the window of the same length just before.
+	ComparePrevious *bool `json:"compare_previous,omitempty"`
+	// `desc` for the largest groups first, which is the default, or `asc`.
+	Order *string `json:"order,omitempty"`
+	// How many groups to show, 1 to 50. 10 when left out.
+	Limit *uint32 `json:"limit,omitempty"`
+	// Give it the whole width of the dashboard rather than half.
+	Wide *bool `json:"wide,omitempty"`
+}
+
+// A saved set of widgets that a project's readers share. Whoever may read the project
+// may open it, so a link to one works for the whole team.
+type Dashboard struct {
+	// Its identifier.
+	ID string `json:"id"`
+	// The project it belongs to, which is the one its widgets read.
+	Project string `json:"project"`
+	// What it is called.
+	Name string `json:"name"`
+	// How far back it looks when it is opened, such as `-24h` or `-7d`.
+	Window string `json:"window"`
+	// What is on it, in order.
+	Widgets []Widget `json:"widgets"`
+	// How many times it has been written, from 1. A change names the version it replaces.
+	Version uint32 `json:"version"`
+	// When it was made.
+	CreatedAt time.Time `json:"created_at"`
+	// When it was last changed.
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// A dashboard to create, or to replace a stored one with.
+type PutDashboardRequest struct {
+	// What it is called. 1 to 200 characters.
+	Name string `json:"name"`
+	// How far back it looks when it is opened, such as `-24h`. `-7d` when left out.
+	Window *string `json:"window,omitempty"`
+	// What is on it, in order. At most 24.
+	Widgets []Widget `json:"widgets"`
+	// The version this replaces. Required to change a dashboard, and not read when one is
+	// created.
+	Version *uint32 `json:"version,omitempty"`
 }
 
 // What a deletion removed.
@@ -4008,6 +4112,13 @@ type Monitor struct {
 	// How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
 	// `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
 	Aggregation *string `json:"aggregation,omitempty"`
+	// Which signal is read, when `watch` is `measure`.
+	QuerySource *QuerySource `json:"query_source,omitempty"`
+	// The number, when `watch` is `measure`: the same shape a query takes, so any number a
+	// query can answer can be watched. Its `filter` limits what this number counts, and
+	// what `min_samples` counts with it. For `share`, `min_samples` counts all the rows
+	// the share is of.
+	Measure *Measure `json:"measure,omitempty"`
 	// Which direction trips it.
 	Compare MonitorCompare `json:"compare"`
 	// The threshold.
@@ -4110,6 +4221,13 @@ type PutMonitorRequest struct {
 	// How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
 	// `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
 	Aggregation *string `json:"aggregation,omitempty"`
+	// Which signal is read, when `watch` is `measure`.
+	QuerySource *QuerySource `json:"query_source,omitempty"`
+	// The number, when `watch` is `measure`: the same shape a query takes, so any number a
+	// query can answer can be watched. Its `filter` limits what this number counts, and
+	// what `min_samples` counts with it. For `share`, `min_samples` counts all the rows
+	// the share is of.
+	Measure *Measure `json:"measure,omitempty"`
 	// Which direction trips it.
 	Compare MonitorCompare `json:"compare"`
 	// The threshold.
@@ -4130,7 +4248,8 @@ type PutMonitorRequest struct {
 	// `not`. Not taken by `score_mean` or by the two watches that read durable runs.
 	Filter json.RawMessage `json:"filter,omitempty"`
 	// Judge each value by itself, with an alert for each. Taken by `error_rate`,
-	// `latency_p95`, `cost`, `trace_count` and `metric`.
+	// `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or
+	// metrics.
 	GroupBy *MonitorGroupBy `json:"group_by,omitempty"`
 	// The ids of the destinations to notify. None means the alert is only shown and
 	// logged.

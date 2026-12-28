@@ -315,6 +315,27 @@
         }
       ]
     },
+    "WidgetKind": {
+      "doc": "How a widget of a dashboard draws its answer.",
+      "values": [
+        {
+          "name": "number",
+          "doc": "One figure, with the change from the window before when it is asked for."
+        },
+        {
+          "name": "series",
+          "doc": "A line over time, or one line for each of the first groups."
+        },
+        {
+          "name": "breakdown",
+          "doc": "The groups ranked by one number, each with a bar."
+        },
+        {
+          "name": "table",
+          "doc": "The groups as rows, with a column for each measure."
+        }
+      ]
+    },
     "SignalType": {
       "doc": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
       "values": [
@@ -1075,6 +1096,10 @@
         {
           "name": "metric",
           "doc": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."
+        },
+        {
+          "name": "measure",
+          "doc": "Any number a query can answer, given by `query_source` and `measure`, such as the 90th percentile of `total_tokens` or the share of feedback that is negative."
         }
       ]
     },
@@ -2037,7 +2062,7 @@
         {
           "name": "project",
           "type": "string?",
-          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
         },
         {
           "name": "filter",
@@ -2087,7 +2112,7 @@
         {
           "name": "project",
           "type": "string?",
-          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
         },
         {
           "name": "filter",
@@ -2739,7 +2764,7 @@
         {
           "name": "project",
           "type": "string?",
-          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
         },
         {
           "name": "source",
@@ -2850,6 +2875,136 @@
           "name": "truncated",
           "type": "bool",
           "doc": "Whether there were more groups than `limit`."
+        }
+      ]
+    },
+    "Widget": {
+      "doc": "One question on a dashboard and how its answer is drawn. The dashboard gives it the project and the window.",
+      "fields": [
+        {
+          "name": "title",
+          "type": "string",
+          "doc": "What it shows, for a reader. 1 to 200 characters."
+        },
+        {
+          "name": "kind",
+          "type": "WidgetKind",
+          "doc": "How the answer is drawn. A `number` takes one measure and no group, a `series` one measure, a `breakdown` one measure and at least one group, and a `table` at least one group."
+        },
+        {
+          "name": "source",
+          "type": "QuerySource",
+          "doc": "Which signal to read."
+        },
+        {
+          "name": "measures",
+          "type": "Measure[]",
+          "doc": "What to report, 1 to 10 of them. The first one ranks the groups."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only the rows this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+        },
+        {
+          "name": "group_by",
+          "type": "string[]?",
+          "doc": "Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."
+        },
+        {
+          "name": "bucket",
+          "type": "string?",
+          "doc": "How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for about sixty points, which is the default."
+        },
+        {
+          "name": "compare_previous",
+          "type": "bool?",
+          "doc": "On a `number` or a `series`, also show the window of the same length just before."
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`desc` for the largest groups first, which is the default, or `asc`."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "How many groups to show, 1 to 50. 10 when left out."
+        },
+        {
+          "name": "wide",
+          "type": "bool?",
+          "doc": "Give it the whole width of the dashboard rather than half."
+        }
+      ]
+    },
+    "Dashboard": {
+      "doc": "A saved set of widgets that a project's readers share. Whoever may read the project may open it, so a link to one works for the whole team.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Its identifier."
+        },
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "The project it belongs to, which is the one its widgets read."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What it is called."
+        },
+        {
+          "name": "window",
+          "type": "string",
+          "doc": "How far back it looks when it is opened, such as `-24h` or `-7d`."
+        },
+        {
+          "name": "widgets",
+          "type": "Widget[]",
+          "doc": "What is on it, in order."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "How many times it has been written, from 1. A change names the version it replaces."
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp",
+          "doc": "When it was made."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp",
+          "doc": "When it was last changed."
+        }
+      ]
+    },
+    "PutDashboardRequest": {
+      "doc": "A dashboard to create, or to replace a stored one with.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What it is called. 1 to 200 characters."
+        },
+        {
+          "name": "window",
+          "type": "string?",
+          "doc": "How far back it looks when it is opened, such as `-24h`. `-7d` when left out."
+        },
+        {
+          "name": "widgets",
+          "type": "Widget[]",
+          "doc": "What is on it, in order. At most 24."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "The version this replaces. Required to change a dashboard, and not read when one is created."
         }
       ]
     },
@@ -4562,6 +4717,16 @@
           "doc": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
         },
         {
+          "name": "query_source",
+          "type": "QuerySource?",
+          "doc": "Which signal is read, when `watch` is `measure`."
+        },
+        {
+          "name": "measure",
+          "type": "Measure?",
+          "doc": "The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."
+        },
+        {
           "name": "compare",
           "type": "MonitorCompare",
           "doc": "Which direction trips it."
@@ -4741,6 +4906,16 @@
           "doc": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
         },
         {
+          "name": "query_source",
+          "type": "QuerySource?",
+          "doc": "Which signal is read, when `watch` is `measure`."
+        },
+        {
+          "name": "measure",
+          "type": "Measure?",
+          "doc": "The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."
+        },
+        {
           "name": "compare",
           "type": "MonitorCompare",
           "doc": "Which direction trips it."
@@ -4778,7 +4953,7 @@
         {
           "name": "group_by",
           "type": "MonitorGroupBy?",
-          "doc": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."
+          "doc": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or metrics."
         },
         {
           "name": "destinations",
@@ -10683,7 +10858,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "q",
@@ -10905,7 +11080,7 @@
         {
           "name": "project",
           "type": "string?",
-          "doc": "Which project to read."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100."
         },
         {
           "name": "q",
@@ -11212,7 +11387,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "q",
@@ -11439,7 +11614,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "q",
@@ -11715,7 +11890,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "scorer_id",
@@ -11846,7 +12021,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "trace_id",
@@ -12085,7 +12260,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "from",
@@ -12119,7 +12294,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "from",
@@ -12162,6 +12337,146 @@
         "type": "AnalyticsResult"
       },
       "auth": "read"
+    },
+    {
+      "id": "list_dashboards",
+      "tag": "Dashboards",
+      "method": "GET",
+      "path": "/v1/api/dashboards",
+      "summary": "List dashboards",
+      "doc": "The project's dashboards with their widgets, sorted by name.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Dashboard[]"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "get_dashboard",
+      "tag": "Dashboards",
+      "method": "GET",
+      "path": "/v1/api/dashboards/{id}",
+      "summary": "Read a dashboard",
+      "doc": "One dashboard. It holds the questions; ask them with `POST /v1/api/analytics/query`.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The dashboard's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Dashboard"
+      },
+      "responses": {
+        "404": {
+          "doc": "No dashboard with that id in the project."
+        }
+      },
+      "auth": "read"
+    },
+    {
+      "id": "create_dashboard",
+      "tag": "Dashboards",
+      "method": "POST",
+      "path": "/v1/api/dashboards",
+      "summary": "Create a dashboard",
+      "doc": "Stores a dashboard. Every widget is checked as the query it will run, so one that can never answer is refused with its place in the request. A project may have 100.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutDashboardRequest"
+      },
+      "response": {
+        "type": "Dashboard"
+      },
+      "auth": "write"
+    },
+    {
+      "id": "update_dashboard",
+      "tag": "Dashboards",
+      "method": "PUT",
+      "path": "/v1/api/dashboards/{id}",
+      "summary": "Change a dashboard",
+      "doc": "Replaces a dashboard, if it is still at the version the request names.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The dashboard's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutDashboardRequest"
+      },
+      "response": {
+        "type": "Dashboard"
+      },
+      "responses": {
+        "404": {
+          "doc": "No dashboard with that id in the project."
+        },
+        "409": {
+          "doc": "The dashboard was changed since the version in the request."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "delete_dashboard",
+      "tag": "Dashboards",
+      "method": "DELETE",
+      "path": "/v1/api/dashboards/{id}",
+      "summary": "Delete a dashboard",
+      "doc": "Deletes a dashboard. Nothing it showed is touched.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The dashboard's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No dashboard with that id in the project."
+        }
+      },
+      "auth": "write"
     },
     {
       "id": "list_scorers",

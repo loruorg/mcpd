@@ -1565,7 +1565,7 @@ fn otlp_metric_export(points: &[(u64, f64)]) -> String {
 async fn stored_logs(store: &SqliteStore) -> Vec<mcpd_core::LogRecord> {
     store
         .list_logs(&mcpd_store::LogQuery {
-            project: "default".to_owned(),
+            projects: "default".into(),
             limit: 100,
             ..Default::default()
         })

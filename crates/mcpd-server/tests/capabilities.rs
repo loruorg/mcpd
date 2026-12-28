@@ -131,15 +131,6 @@ impl Store for Bare {
     ) -> mcpd_store::Result<mcpd_store::Paged<mcpd_core::Score>> {
         self.0.list_scores(q).await
     }
-    async fn analytics_summary(
-        &self,
-        project: &str,
-        from: time::OffsetDateTime,
-        to: time::OffsetDateTime,
-        group_by: Option<&str>,
-    ) -> mcpd_store::Result<mcpd_core::AnalyticsSummary> {
-        self.0.analytics_summary(project, from, to, group_by).await
-    }
     async fn aggregate(
         &self,
         q: &mcpd_store::AggregateQuery,

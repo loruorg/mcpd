@@ -2,10 +2,10 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 68,
-    "types": 220,
+    "enums": 69,
+    "types": 223,
     "entities": 23,
-    "endpoints": 216,
+    "endpoints": 221,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -419,6 +419,41 @@
       "method": "POST",
       "path": "/v1/api/analytics/query",
       "summary": "Aggregate any signal"
+    },
+    {
+      "id": "list_dashboards",
+      "tag": "Dashboards",
+      "method": "GET",
+      "path": "/v1/api/dashboards",
+      "summary": "List dashboards"
+    },
+    {
+      "id": "get_dashboard",
+      "tag": "Dashboards",
+      "method": "GET",
+      "path": "/v1/api/dashboards/{id}",
+      "summary": "Read a dashboard"
+    },
+    {
+      "id": "create_dashboard",
+      "tag": "Dashboards",
+      "method": "POST",
+      "path": "/v1/api/dashboards",
+      "summary": "Create a dashboard"
+    },
+    {
+      "id": "update_dashboard",
+      "tag": "Dashboards",
+      "method": "PUT",
+      "path": "/v1/api/dashboards/{id}",
+      "summary": "Change a dashboard"
+    },
+    {
+      "id": "delete_dashboard",
+      "tag": "Dashboards",
+      "method": "DELETE",
+      "path": "/v1/api/dashboards/{id}",
+      "summary": "Delete a dashboard"
     },
     {
       "id": "list_scorers",

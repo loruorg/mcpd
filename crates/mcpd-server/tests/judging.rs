@@ -164,11 +164,7 @@ async fn send(app: &Router, uri: &str, body: &Value) -> (StatusCode, Value) {
 async fn stored_scores(state: &AppState) -> usize {
     state
         .store
-        .list_scores(&ScoreQuery {
-            project: "default".to_owned(),
-            limit: 100,
-            ..Default::default()
-        })
+        .list_scores(&ScoreQuery { projects: "default".into(), limit: 100, ..Default::default() })
         .await
         .expect("list the scores")
         .items
@@ -497,7 +493,7 @@ async fn a_judged_score_points_at_the_scorer_run_that_produced_it() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let scored = state
         .store
-        .list_scores(&ScoreQuery { project: "default".into(), limit: 10, ..Default::default() })
+        .list_scores(&ScoreQuery { projects: "default".into(), limit: 10, ..Default::default() })
         .await
         .expect("scores");
     let run = scored.items[0].score_trace_id.clone().expect("the score names its scorer run");
@@ -732,7 +728,7 @@ async fn live_scoring_scores_each_matching_finished_run_once() {
 
     let scores = state
         .store
-        .list_scores(&ScoreQuery { project: "default".into(), limit: 10, ..Default::default() })
+        .list_scores(&ScoreQuery { projects: "default".into(), limit: 10, ..Default::default() })
         .await
         .expect("scores");
     assert!(scores.items.iter().all(|s| s.source == mcpd_core::ScoreSource::Live));

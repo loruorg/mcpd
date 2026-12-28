@@ -622,7 +622,7 @@ pub(super) fn recompute_trace(
 
 pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Paged<Trace>> {
     let mut w = Where::default();
-    w.push("t.project = ?", q.project.clone());
+    w.projects(&q.projects, "t.");
     if let Some(s) = q.status {
         w.push("t.status = ?", s.as_str().to_owned());
     }
@@ -705,18 +705,16 @@ pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Page
     }
     if let Some(raw) = &q.q {
         if let Some(fts) = fts_query(raw) {
-            w.clauses.push(
-                "t.trace_id IN (SELECT trace_id FROM spans_fts WHERE spans_fts MATCH ? \
-                 AND project = ?)"
-                    .to_owned(),
+            w.push(
+                "(t.project, t.trace_id) IN (SELECT project, trace_id FROM spans_fts \
+                 WHERE spans_fts MATCH ?)",
+                fts,
             );
-            w.binds.push(Box::new(fts));
-            w.binds.push(Box::new(q.project.clone()));
         }
     }
 
     if let Some(f) = &q.filter {
-        w.filter(f, &q.project, "t");
+        w.filter(f, &q.projects, "t");
     }
 
     // The score sort reads `min_score`, which the projection maintains as
@@ -736,11 +734,13 @@ pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Page
         Order::Desc => "DESC",
     };
 
+    let key = crate::trace_key(&q.projects, "t.");
+
     // Keyset pagination. OFFSET would drift as new traces arrive during
     // paging — the reader would see the same row twice or miss one entirely.
     if let Some(c) = &q.cursor {
         let cmp = if q.order == Order::Asc { '>' } else { '<' };
-        w.clauses.push(format!("({sort_col}, t.trace_id) {cmp} (?, ?)"));
+        w.clauses.push(format!("({sort_col}, {key}) {cmp} (?, ?)"));
         // Cost and score are compared as the floats they are stored as. The
         // cursor used to carry cost scaled to an integer, which dropped every
         // digit under a millionth: the value it resumed from was below the row
@@ -768,7 +768,7 @@ pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Page
     let extra = if scoring { ", COALESCE(t.min_score, 0) AS min_score" } else { "" };
     let sql = format!(
         "SELECT {TRACE_COLUMNS}{extra} FROM traces t{} \
-         ORDER BY {sort_col} {dir}, t.trace_id {dir} LIMIT {}",
+         ORDER BY {sort_col} {dir}, {key} {dir} LIMIT {}",
         w.sql(),
         limit + 1
     );
@@ -785,15 +785,16 @@ pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Page
 
     let next_cursor = if rows.len() > limit as usize {
         rows.truncate(limit as usize);
-        rows.last()
-            .map(|(t, min_score)| encode_cursor(q.sort.cursor_value(t, *min_score), &t.trace_id))
+        rows.last().map(|(t, min_score)| {
+            encode_cursor(q.sort.cursor_value(t, *min_score), &crate::trace_key_of(&q.projects, t))
+        })
     } else {
         None
     };
 
     let mut items: Vec<Trace> = rows.into_iter().map(|(t, _)| t).collect();
     if q.previews {
-        fill_previews(conn, &q.project, &mut items)?;
+        fill_previews(conn, &mut items)?;
     }
     Ok(Paged { items, next_cursor, total: None })
 }
@@ -802,7 +803,7 @@ pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Page
 ///
 /// One indexed read per run, of at most [`crate::PREVIEW_READ_BYTES`] of each
 /// payload, so a page never reads whole prompts.
-fn fill_previews(conn: &Connection, project: &str, traces: &mut [Trace]) -> Result<()> {
+fn fill_previews(conn: &Connection, traces: &mut [Trace]) -> Result<()> {
     let mut stmt = conn
         .prepare_cached(&format!(
             "SELECT substr(input, 1, {n}), substr(output, 1, {n}) FROM spans
@@ -813,7 +814,9 @@ fn fill_previews(conn: &Connection, project: &str, traces: &mut [Trace]) -> Resu
     for t in traces.iter_mut() {
         let Some(root) = t.root_span_id.clone() else { continue };
         let row: Option<(Option<String>, Option<String>)> = stmt
-            .query_row(rusqlite::params![project, t.trace_id, root], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(rusqlite::params![t.correlation.project, t.trace_id, root], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .optional()
             .map_err(be)?;
         if let Some((input, output)) = row {
@@ -910,7 +913,7 @@ pub(super) fn get_trace_sync(
 
 pub(super) fn list_spans_sync(conn: &Connection, q: &SpanQuery) -> Result<Paged<Span>> {
     let mut w = Where::default();
-    w.push("project = ?", q.project.clone());
+    w.projects(&q.projects, "");
     if let Some(k) = q.kind {
         w.push("kind = ?", k.as_str().to_owned());
     }
@@ -958,16 +961,14 @@ pub(super) fn list_spans_sync(conn: &Connection, q: &SpanQuery) -> Result<Paged<
     }
     if let Some(raw) = &q.q {
         if let Some(fts) = fts_query(raw) {
-            w.clauses.push(
-                "span_id IN (SELECT span_id FROM spans_fts WHERE spans_fts MATCH ? AND project = ?)"
-                    .to_owned(),
+            w.push(
+                "(project, span_id) IN (SELECT project, span_id FROM spans_fts WHERE spans_fts MATCH ?)",
+                fts,
             );
-            w.binds.push(Box::new(fts));
-            w.binds.push(Box::new(q.project.clone()));
         }
     }
     if let Some(f) = &q.filter {
-        w.filter(f, &q.project, "spans");
+        w.filter(f, &q.projects, "spans");
     }
     // Both alternatives to `start_time` are nullable, and SQLite and Postgres
     // put a NULL at opposite ends of the same ORDER BY. COALESCE decides it
@@ -1021,7 +1022,7 @@ pub(super) fn list_spans_sync(conn: &Connection, q: &SpanQuery) -> Result<Paged<
 
 pub(super) fn list_logs_sync(conn: &Connection, q: &LogQuery) -> Result<Paged<LogRecord>> {
     let mut w = Where::default();
-    w.push("project = ?", q.project.clone());
+    w.projects(&q.projects, "");
     if let Some(l) = q.level {
         w.push("severity >= ?", i64::from(l.severity()));
     }
@@ -1046,12 +1047,10 @@ pub(super) fn list_logs_sync(conn: &Connection, q: &LogQuery) -> Result<Paged<Lo
     }
     if let Some(raw) = &q.q {
         if let Some(fts) = fts_query(raw) {
-            w.clauses.push(
-                "log_id IN (SELECT log_id FROM logs_fts WHERE logs_fts MATCH ? AND project = ?)"
-                    .to_owned(),
+            w.push(
+                "(project, log_id) IN (SELECT project, log_id FROM logs_fts WHERE logs_fts MATCH ?)",
+                fts,
             );
-            w.binds.push(Box::new(fts));
-            w.binds.push(Box::new(q.project.clone()));
         }
     }
     if let Some(c) = &q.cursor {
@@ -1089,7 +1088,7 @@ pub(super) fn list_feedback_sync(
     q: &crate::FeedbackQuery,
 ) -> Result<Paged<Feedback>> {
     let mut w = Where::default();
-    w.push("project = ?", q.project.clone());
+    w.projects(&q.projects, "");
     if let Some(t) = &q.trace_id {
         w.push("trace_id = ?", t.clone());
     }
@@ -1214,7 +1213,7 @@ pub(super) fn list_metric_points_sync(
 
 pub(super) fn list_scores_sync(conn: &Connection, q: &ScoreQuery) -> Result<Paged<Score>> {
     let mut w = Where::default();
-    w.push("project = ?", q.project.clone());
+    w.projects(&q.projects, "");
     if let Some(s) = &q.scorer_id {
         w.push("scorer_id = ?", s.clone());
     }
@@ -1264,118 +1263,6 @@ pub(super) fn list_scores_sync(conn: &Connection, q: &ScoreQuery) -> Result<Page
         None
     };
     Ok(Paged { items: rows, next_cursor, total: None })
-}
-
-// ------------------------------------------------------------- analytics ---
-
-/// One exact quantile, read straight off the index.
-///
-/// SQLite has no percentile function. Sorting and taking the nth row is exact
-/// and, with an index on the column, costs one seek — far better than pulling
-/// every duration into memory to sort it here.
-fn quantile(
-    conn: &Connection,
-    column: &str,
-    where_sql: &str,
-    binds: &[&dyn ToSql],
-    count: i64,
-    p: f64,
-) -> Result<Option<f64>> {
-    if count == 0 {
-        return Ok(None);
-    }
-    // Nearest rank: the ceil(p * n)-th value, 1-indexed. The alternative,
-    // (n-1)*p rounded, returns the maximum for p50 when n is 2, which reads as
-    // a broken chart on a low-traffic project.
-    let rank = ((p * count as f64).ceil() as i64).clamp(1, count);
-    let offset = rank - 1;
-    let sql = format!(
-        "SELECT {column} FROM traces{where_sql} AND {column} IS NOT NULL \
-         ORDER BY {column} ASC LIMIT 1 OFFSET {offset}"
-    );
-    let v: Option<i64> = conn
-        .query_row(&sql, params_from_iter(binds.iter().copied()), |r| r.get(0))
-        .optional()
-        .map_err(be)?;
-    // Stored in nanoseconds, reported in milliseconds.
-    Ok(v.map(|n| n as f64 / 1_000_000.0))
-}
-
-pub(super) fn summary_sync(
-    conn: &Connection,
-    project: &str,
-    from: OffsetDateTime,
-    to: OffsetDateTime,
-) -> Result<AnalyticsSummary> {
-    let (f, t) = (to_nanos(from), to_nanos(to));
-    let where_sql = " WHERE project = ?1 AND start_time >= ?2 AND start_time < ?3";
-    let binds: Vec<&dyn ToSql> = vec![&project, &f, &t];
-
-    let (
-        trace_count,
-        error_count,
-        span_count,
-        in_tok,
-        out_tok,
-        cost,
-        mean_ns,
-        max_ns,
-        completed_count,
-    ): (i64, i64, i64, i64, i64, f64, Option<f64>, Option<i64>, i64) = conn
-        .query_row(
-            &format!(
-                "SELECT COUNT(*),
-                        SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END),
-                        SUM(span_count),
-                        SUM(input_tokens), SUM(output_tokens), SUM(total_cost),
-                        AVG(duration_ns), MAX(duration_ns),
-                        COUNT(duration_ns)
-                 FROM traces{where_sql}"
-            ),
-            params_from_iter(binds.iter().copied()),
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get::<_, Option<i64>>(1)?.unwrap_or(0),
-                    r.get::<_, Option<i64>>(2)?.unwrap_or(0),
-                    r.get::<_, Option<i64>>(3)?.unwrap_or(0),
-                    r.get::<_, Option<i64>>(4)?.unwrap_or(0),
-                    r.get::<_, Option<f64>>(5)?.unwrap_or(0.0),
-                    r.get(6)?,
-                    r.get(7)?,
-                    r.get(8)?,
-                ))
-            },
-        )
-        .map_err(be)?;
-
-    // The quantile offsets into the rows that HAVE a duration, so it has to be
-    // told how many those are. Passing `trace_count` overshot the row set
-    // whenever a run was still in flight: p50 came back as the maximum of the
-    // finished runs and the higher percentiles came back null.
-    let latency = LatencyStats {
-        p50: quantile(conn, "duration_ns", where_sql, &binds, completed_count, 0.50)?,
-        p90: quantile(conn, "duration_ns", where_sql, &binds, completed_count, 0.90)?,
-        p95: quantile(conn, "duration_ns", where_sql, &binds, completed_count, 0.95)?,
-        p99: quantile(conn, "duration_ns", where_sql, &binds, completed_count, 0.99)?,
-        mean: mean_ns.map(|n| n / 1_000_000.0),
-        max: max_ns.map(|n| n as f64 / 1_000_000.0),
-    };
-
-    Ok(AnalyticsSummary {
-        from,
-        to,
-        trace_count: trace_count.max(0) as u64,
-        span_count: span_count.max(0) as u64,
-        error_count: error_count.max(0) as u64,
-        error_rate: if trace_count > 0 { error_count as f64 / trace_count as f64 } else { 0.0 },
-        latency,
-        input_tokens: in_tok.max(0) as u64,
-        output_tokens: out_tok.max(0) as u64,
-        total_cost: cost,
-        currency: "USD".to_owned(),
-        groups: None,
-    })
 }
 
 pub(super) fn query_metrics_sync(

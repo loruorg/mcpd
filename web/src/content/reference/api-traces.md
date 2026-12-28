@@ -18,7 +18,7 @@ The trace list. Filter on status, kind, name, tags, session, thread, user, envir
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required. |
 | `q` | `string` | · | Full-text search across span names, prompts and completions. This is the field that answers 'find the run where the model said that'. |
 | `status` | `SpanStatus` | · | Only traces with this outcome. |
 | `outcome` | `SpanOutcome` | · | Only runs that ended this way. `blocked` finds the runs a guardrail stopped. |
@@ -87,7 +87,7 @@ Every thread with its totals: runs, failures, tokens, cost, users and when it wa
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | · | Which project to read. |
+| `project` | `string` | · | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. |
 | `q` | `string` | · | Only runs whose names, inputs or outputs hold every one of these words. |
 | `thread_id` | `string` | · | Only this thread. |
 | `resource_id` | `string` | · | Only runs for this resource. |

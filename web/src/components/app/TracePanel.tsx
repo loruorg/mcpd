@@ -333,6 +333,11 @@ export function TracePanel({
               Fault
             </span>
           )}
+          {trace.outcome === 'blocked' && (
+            <span className="annunciator py-1 text-[0.625rem]" data-lit="amber">
+              Blocked
+            </span>
+          )}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             {headerAction}
             <TraceActions traceId={traceId} project={project} endpoint={endpoint} apiKey={apiKey} />

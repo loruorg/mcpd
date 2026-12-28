@@ -156,7 +156,7 @@ async fn full_text_search_works_against_postgres() {
 
     let hit = s
         .list_traces(&TraceQuery {
-            project: "pg-test".into(),
+            projects: "pg-test".into(),
             q: Some("Leeds".into()),
             limit: 10,
             ..Default::default()
@@ -167,7 +167,7 @@ async fn full_text_search_works_against_postgres() {
 
     let miss = s
         .list_traces(&TraceQuery {
-            project: "pg-test".into(),
+            projects: "pg-test".into(),
             q: Some("refund".into()),
             limit: 10,
             ..Default::default()
@@ -186,7 +186,7 @@ async fn a_hostile_filter_value_cannot_break_out_of_its_quotes() {
     // and the bucket width, by proving nothing else joined them.
     let r = s
         .list_traces(&TraceQuery {
-            project: "pg-test".into(),
+            projects: "pg-test".into(),
             q: Some("'; DROP TABLE mcpd.spans; --".into()),
             name: Some("' OR 1=1 --".into()),
             limit: 5,
@@ -219,7 +219,7 @@ async fn keyset_pagination_returns_every_run_exactly_once() {
     for _ in 0..10 {
         let page = s
             .list_traces(&TraceQuery {
-                project: "pg-test".into(),
+                projects: "pg-test".into(),
                 limit: 3,
                 cursor: cursor.clone(),
                 ..Default::default()
@@ -323,7 +323,7 @@ async fn analytics_report_exact_quantiles_and_group_totals() {
 
     let sum = s
         .analytics_summary(
-            "pg-test",
+            &"pg-test".into(),
             base - Duration::hours(1),
             OffsetDateTime::now_utc(),
             Some("model"),
@@ -338,7 +338,12 @@ async fn analytics_report_exact_quantiles_and_group_totals() {
 
     // A column nobody allowed is refused rather than interpolated.
     assert!(s
-        .analytics_summary("pg-test", base, OffsetDateTime::now_utc(), Some("1; DROP TABLE spans"),)
+        .analytics_summary(
+            &"pg-test".into(),
+            base,
+            OffsetDateTime::now_utc(),
+            Some("1; DROP TABLE spans"),
+        )
         .await
         .is_err());
 }
@@ -518,7 +523,7 @@ async fn sorting_by_score_ranks_a_run_by_its_worst_score_not_its_average() {
 
     let page = s
         .list_traces(&TraceQuery {
-            project: project.into(),
+            projects: project.into(),
             sort: TraceSort::Score,
             order: Order::Asc,
             limit: 10,
@@ -552,7 +557,7 @@ async fn a_run_whose_clock_ran_backwards_is_stored_with_no_duration_not_a_negati
 
     let page = s
         .list_traces(&TraceQuery {
-            project: project.into(),
+            projects: project.into(),
             sort: TraceSort::Duration,
             order: Order::Asc,
             limit: 10,

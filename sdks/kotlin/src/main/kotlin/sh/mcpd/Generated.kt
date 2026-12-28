@@ -273,6 +273,27 @@ enum class AggregateFn(val wire: String) {
     }
 }
 
+/** How a widget of a dashboard draws its answer. */
+@Serializable
+enum class WidgetKind(val wire: String) {
+    /** One figure, with the change from the window before when it is asked for. */
+    @SerialName("number") NUMBER("number"),
+    /** A line over time, or one line for each of the first groups. */
+    @SerialName("series") SERIES("series"),
+    /** The groups ranked by one number, each with a bar. */
+    @SerialName("breakdown") BREAKDOWN("breakdown"),
+    /** The groups as rows, with a column for each measure. */
+    @SerialName("table") TABLE("table"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): WidgetKind? = entries.firstOrNull { it.wire == s }
+    }
+}
+
 /**
  * The six signals mcpd stores. Every one of them is correlated by trace id, most
  * of them by span id as well, and every one of them passes through the same
@@ -1231,6 +1252,11 @@ enum class MonitorWatch(val wire: String) {
      * `mcpd.model.time_to_first_token` at its 95th percentile.
      */
     @SerialName("metric") METRIC("metric"),
+    /**
+     * Any number a query can answer, given by `query_source` and `measure`, such as
+     * the 90th percentile of `total_tokens` or the share of feedback that is negative.
+     */
+    @SerialName("measure") MEASURE("measure"),
     ;
 
     override fun toString(): String = wire
@@ -2296,8 +2322,9 @@ data class TraceListResponse(
 @Serializable
 data class TraceSearch(
     /**
-     * Which project to read. The key's own project, or the daemon's default, when left
-     * out.
+     * Which project to read. Several with commas between them, or `*` for every
+     * project the key reaches, up to 100. The key's own project, or the daemon's
+     * default, when left out.
      */
     @SerialName("project") val project: String? = null,
     /**
@@ -2335,8 +2362,9 @@ data class TraceSearch(
 @Serializable
 data class SpanSearch(
     /**
-     * Which project to read. The key's own project, or the daemon's default, when left
-     * out.
+     * Which project to read. Several with commas between them, or `*` for every
+     * project the key reaches, up to 100. The key's own project, or the daemon's
+     * default, when left out.
      */
     @SerialName("project") val project: String? = null,
     /**
@@ -2737,8 +2765,9 @@ data class AnalyticsQuery(
     /** What to report, 1 to 10 of them. The first one ranks the groups. */
     @SerialName("measures") val measures: List<Measure> = emptyList(),
     /**
-     * Which project to read. The key's own project, or the daemon's default, when left
-     * out.
+     * Which project to read. Several with commas between them, or `*` for every
+     * project the key reaches, up to 100. The key's own project, or the daemon's
+     * default, when left out.
      */
     @SerialName("project") val project: String? = null,
     /**
@@ -2818,6 +2847,100 @@ data class AnalyticsResult(
      * holds nothing is left out.
      */
     @SerialName("series") val series: List<AnalyticsRow>? = null
+) {
+}
+
+/**
+ * One question on a dashboard and how its answer is drawn. The dashboard gives it
+ * the project and the window.
+ */
+@Serializable
+data class Widget(
+    /** What it shows, for a reader. 1 to 200 characters. */
+    @SerialName("title") val title: String,
+    /**
+     * How the answer is drawn. A `number` takes one measure and no group, a `series`
+     * one measure, a `breakdown` one measure and at least one group, and a `table` at
+     * least one group.
+     */
+    @SerialName("kind") val kind: WidgetKind,
+    /** Which signal to read. */
+    @SerialName("source") val source: QuerySource,
+    /** What to report, 1 to 10 of them. The first one ranks the groups. */
+    @SerialName("measures") val measures: List<Measure> = emptyList(),
+    /**
+     * Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+     * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+     * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+     * runs, `{"some_span": {...}}` asks that one step matches.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`.
+     * A run with two tags counts in both groups.
+     */
+    @SerialName("group_by") val groupBy: List<String>? = null,
+    /**
+     * How much time one point of a `series` covers: `5m`, `1h`, `1d`, or `auto` for
+     * about sixty points, which is the default.
+     */
+    @SerialName("bucket") val bucket: String? = null,
+    /**
+     * On a `number` or a `series`, also show the window of the same length just
+     * before.
+     */
+    @SerialName("compare_previous") val comparePrevious: Boolean? = null,
+    /** `desc` for the largest groups first, which is the default, or `asc`. */
+    @SerialName("order") val order: String? = null,
+    /** How many groups to show, 1 to 50. 10 when left out. */
+    @SerialName("limit") val limit: Int? = null,
+    /** Give it the whole width of the dashboard rather than half. */
+    @SerialName("wide") val wide: Boolean? = null
+) {
+}
+
+/**
+ * A saved set of widgets that a project's readers share. Whoever may read the
+ * project may open it, so a link to one works for the whole team.
+ */
+@Serializable
+data class Dashboard(
+    /** Its identifier. */
+    @SerialName("id") val id: String,
+    /** The project it belongs to, which is the one its widgets read. */
+    @SerialName("project") val project: String,
+    /** What it is called. */
+    @SerialName("name") val name: String,
+    /** How far back it looks when it is opened, such as `-24h` or `-7d`. */
+    @SerialName("window") val window: String,
+    /** What is on it, in order. */
+    @SerialName("widgets") val widgets: List<Widget> = emptyList(),
+    /**
+     * How many times it has been written, from 1. A change names the version it
+     * replaces.
+     */
+    @SerialName("version") val version: Int,
+    /** When it was made. */
+    @SerialName("created_at") val createdAt: Instant,
+    /** When it was last changed. */
+    @SerialName("updated_at") val updatedAt: Instant
+) {
+}
+
+/** A dashboard to create, or to replace a stored one with. */
+@Serializable
+data class PutDashboardRequest(
+    /** What it is called. 1 to 200 characters. */
+    @SerialName("name") val name: String,
+    /** What is on it, in order. At most 24. */
+    @SerialName("widgets") val widgets: List<Widget> = emptyList(),
+    /** How far back it looks when it is opened, such as `-24h`. `-7d` when left out. */
+    @SerialName("window") val window: String? = null,
+    /**
+     * The version this replaces. Required to change a dashboard, and not read when one
+     * is created.
+     */
+    @SerialName("version") val version: Int? = null
 ) {
 }
 
@@ -4152,6 +4275,15 @@ data class Monitor(
      * `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
      */
     @SerialName("aggregation") val aggregation: String? = null,
+    /** Which signal is read, when `watch` is `measure`. */
+    @SerialName("query_source") val querySource: QuerySource? = null,
+    /**
+     * The number, when `watch` is `measure`: the same shape a query takes, so any
+     * number a query can answer can be watched. Its `filter` limits what this number
+     * counts, and what `min_samples` counts with it. For `share`, `min_samples` counts
+     * all the rows the share is of.
+     */
+    @SerialName("measure") val measure: Measure? = null,
     /**
      * Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a
      * value that hovers around the threshold does not trip and recover again and
@@ -4252,6 +4384,15 @@ data class PutMonitorRequest(
      * `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
      */
     @SerialName("aggregation") val aggregation: String? = null,
+    /** Which signal is read, when `watch` is `measure`. */
+    @SerialName("query_source") val querySource: QuerySource? = null,
+    /**
+     * The number, when `watch` is `measure`: the same shape a query takes, so any
+     * number a query can answer can be watched. Its `filter` limits what this number
+     * counts, and what `min_samples` counts with it. For `share`, `min_samples` counts
+     * all the rows the share is of.
+     */
+    @SerialName("measure") val measure: Measure? = null,
     /**
      * Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a
      * value that hovers around the threshold does not trip and recover again and
@@ -4275,7 +4416,8 @@ data class PutMonitorRequest(
     @SerialName("filter") val filter: JsonElement? = null,
     /**
      * Judge each value by itself, with an alert for each. Taken by `error_rate`,
-     * `latency_p95`, `cost`, `trace_count` and `metric`.
+     * `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans
+     * or metrics.
      */
     @SerialName("group_by") val groupBy: MonitorGroupBy? = null,
     /**

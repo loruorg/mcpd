@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Images } from './Images'
 import { Action, CopyValue, Highlight, SearchField, countMatches } from './trace-ui'
 
 /** How much of a payload is rendered before the reader asks for more. */
@@ -131,7 +132,7 @@ export function Payload({
     () =>
       (messages ?? []).map((m) => {
         const text =
-          typeof m.content === 'string' ? m.content : (JSON.stringify(m.content, null, 2) ?? '')
+          typeof m.content === 'string' ? m.content : (JSON.stringify(m.content, withoutBytes, 2) ?? '')
         return { role: m.role, text, shown: chunkOf(text, chunks) }
       }),
     [messages, chunks],
@@ -231,6 +232,8 @@ export function Payload({
         />
       )}
 
+      <Images payload={value} />
+
       {active === 'messages' && messages ? (
         <div ref={pre} className={`mt-2 ${tall ? 'max-h-[80vh]' : 'max-h-80'} overflow-y-auto pr-1`}>
           <div className="space-y-2">
@@ -291,7 +294,11 @@ export function Payload({
   )
 }
 
-
+/** Image bytes are drawn above the messages, so here they are only counted. */
+function withoutBytes(_key: string, value: unknown): unknown {
+  const bytes = typeof value === 'string' && value.length > 512 && /^(data:image\/|[A-Za-z0-9+/=_-]+$)/.test(value)
+  return bytes ? `image, ${size(value.length)}` : value
+}
 
 /** A payload's size in the units a reader thinks in. */
 function size(chars: number): string {

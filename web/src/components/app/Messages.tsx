@@ -21,6 +21,7 @@ import { Disconnected, useDebounced } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
 import { useCapabilities } from './capabilities'
 import { TracePanel } from './TracePanel'
+import { Images } from './Images'
 import { Action, CopyValue, SearchField } from './trace-ui'
 import { readConversation } from './conversation'
 import type { Conversation, Turn, Voice } from './conversation'
@@ -229,6 +230,7 @@ function TurnView({
           </div>
         )}
 
+        {turn.pictured !== undefined && <Images payload={turn.pictured} />}
         {turn.data && (
           <Block label={turn.dataLabel} body={turn.data} expanded={expanded} onExpand={expand} />
         )}

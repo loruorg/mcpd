@@ -79,6 +79,8 @@ impl Watched for Monitor {
             self.scorer_id,
             self.metric,
             self.aggregation,
+            self.query_source,
+            self.measure,
             self.compare,
             self.filter,
             self.group_by

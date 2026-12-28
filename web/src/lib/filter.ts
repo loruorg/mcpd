@@ -15,8 +15,8 @@ import {
   ALL_SPAN_KIND,
   ALL_SPAN_OUTCOME,
   ALL_SPAN_STATUS,
-} from '@/generated/types'
-import type { Facet, FilterOp, QuerySource } from '@/generated/types'
+} from '../generated/types.ts'
+import type { Facet, FilterOp, QuerySource } from '../generated/types.ts'
 
 export type Filter =
   | { field: string; op?: FilterOp; value?: unknown }
@@ -44,6 +44,7 @@ const field = (name: string, kind: FieldKind = 'text', more: Partial<FieldDef> =
 const choice = (name: string, options: readonly string[]) => field(name, 'choice', { options })
 
 const CORRELATION: FieldDef[] = [
+  field('project'),
   field('environment', 'text', { facet: 'environment' }),
   field('service_name', 'text', { facet: 'service_name' }),
   field('service_version'),
@@ -127,6 +128,7 @@ export const FIELDS: Record<QuerySource, FieldDef[]> = {
     field('value', 'number'),
     field('label'),
     field('timestamp', 'time'),
+    field('project'),
     field('environment', 'text', { facet: 'environment' }),
     field('experiment_id'),
     field('metadata', 'json'),
@@ -142,6 +144,7 @@ export const FIELDS: Record<QuerySource, FieldDef[]> = {
     field('author_id', 'hashed'),
     field('author_kind'),
     field('timestamp', 'time'),
+    field('project'),
     field('environment', 'text', { facet: 'environment' }),
     field('metadata', 'json'),
   ],
@@ -154,6 +157,7 @@ export const FIELDS: Record<QuerySource, FieldDef[]> = {
     field('timestamp', 'time'),
     field('trace_id'),
     field('span_id'),
+    field('project'),
     field('environment', 'text', { facet: 'environment' }),
     field('labels', 'json'),
   ],

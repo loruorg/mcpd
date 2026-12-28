@@ -12,11 +12,14 @@ import { useMemo } from 'react'
 import type { LogRecord, Span, TraceDetail } from '@/generated/types'
 import { costBlank, duration, money } from '@/lib/api'
 import type { ClientOptions } from '@/lib/api'
+import { LOOKUP_KINDS, passagesOf } from '@/lib/passages'
 import { Judgements } from './Judgements'
+import { Passages } from './Passages'
 import { Payload } from './Payload'
 import { TokenUsageView } from './TokenUsage'
 import { kindColour, kindLabel, selfTimeNs, stopReason } from './trace-tree'
-import type { Row } from './trace-tree'
+import type { Attempt, Row } from './trace-tree'
+import { attemptTitle } from './Waterfall'
 import { Action, CopyValue, Highlight, PAYLOAD_TINT } from './trace-ui'
 
 /** One label and one reading. `muted` marks a reason standing where a figure would. */
@@ -49,6 +52,22 @@ function Facts({ facts, query }: { facts: Fact[]; query: string }) {
   )
 }
 
+/** What the model was asked for beside its input, and only what was set. */
+function settingFacts(span: Span): Fact[] {
+  const p = span.model_parameters
+  if (!p) return []
+  const set: [string, string | number | undefined][] = [
+    ['Temperature', p.temperature],
+    ['Top p', p.top_p],
+    ['Top k', p.top_k],
+    ['Max tokens', p.max_tokens],
+    ['Seed', p.seed],
+    ['Stops at', p.stop_sequences?.map((s) => JSON.stringify(s)).join(', ')],
+    ['Answer format', p.has_response_format ? 'a schema' : undefined],
+  ]
+  return set.flatMap(([label, value]) => (value === undefined || value === '' ? [] : [{ label, value: String(value) }]))
+}
+
 /** A clock reading, to the millisecond, because a waterfall is read that way. */
 function stamp(iso: string): string {
   const d = new Date(iso)
@@ -57,14 +76,17 @@ function stamp(iso: string): string {
   return `${t}.${String(d.getMilliseconds()).padStart(3, '0')}`
 }
 
-function spanFacts(span: Span, spans: Span[], t0: number): Fact[] {
+function spanFacts(span: Span, spans: Span[], t0: number, attempt?: Attempt): Fact[] {
   const self = selfTimeNs(span, spans)
   const blank = costBlank(span)
   const started = new Date(span.start_time).getTime()
   const offset = Number.isNaN(started) ? null : started - t0
   const facts: (Fact | null)[] = [
     { label: 'Kind', value: kindLabel(span.kind) },
-    { label: 'Status', value: span.status },
+    // A guardrail that tripped ended well as a step, so its status alone would
+    // say nothing happened.
+    { label: 'Status', value: span.outcome === 'blocked' ? 'blocked' : span.status },
+    attempt ? { label: 'Try', value: `${attempt.n} of ${attempt.of}`, title: attemptTitle(attempt) } : null,
     {
       label: 'Duration',
       value:
@@ -97,9 +119,15 @@ function spanFacts(span: Span, spans: Span[], t0: number): Fact[] {
           title: 'How far into the run this step started.',
         }
       : null,
+    span.time_to_first_token_ms != null
+      ? { label: 'First token', value: duration(span.time_to_first_token_ms * 1e6) }
+      : null,
     span.model ? { label: 'Model', value: span.model } : null,
     span.provider ? { label: 'Provider', value: span.provider } : null,
+    ...settingFacts(span),
     span.entity_name ? { label: 'Entity', value: span.entity_name } : null,
+    span.tool_version ? { label: 'Tool version', value: span.tool_version } : null,
+    span.mcp_server ? { label: 'MCP server', value: span.mcp_server } : null,
     span.cost?.total_cost != null
       ? { label: 'Cost', value: money(span.cost.total_cost, span.cost.currency) }
       : blank
@@ -210,6 +238,7 @@ export function SpanInspector({
   const stop = stopReason(span)
   const tone = kindColour(span.kind)
   const ids = correlationRows(span)
+  const passages = (LOOKUP_KINDS as readonly string[]).includes(span.kind) ? passagesOf(span.output) : []
 
   return (
     <aside
@@ -252,7 +281,7 @@ export function SpanInspector({
         </p>
       )}
 
-      <Facts facts={spanFacts(span, detail.spans, t0)} query={query} />
+      <Facts facts={spanFacts(span, detail.spans, t0, rows[at]?.attempt)} query={query} />
 
       {/* The whole reason, under the readings. A step that spends no tokens is
           left to its short form: the kind is already on the panel and the
@@ -297,6 +326,12 @@ export function SpanInspector({
       )}
 
       <Payload label="Input" value={span.input} traceQuery={query} spanId={span.span_id} />
+      {passages.length > 0 && (
+        <section className="mt-5">
+          <h4 className="legend mb-2 text-ink-3">Passages</h4>
+          <Passages passages={passages} />
+        </section>
+      )}
       <Payload label="Output" value={span.output} traceQuery={query} spanId={span.span_id} />
       <Payload label="Attributes" value={span.attributes} traceQuery={query} spanId={span.span_id} />
       <Payload label="Metadata" value={span.metadata} traceQuery={query} spanId={span.span_id} />

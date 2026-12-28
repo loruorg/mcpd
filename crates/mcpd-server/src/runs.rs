@@ -78,7 +78,9 @@ pub(crate) fn select_project(
     grant: &Grant,
     requested: Option<&str>,
 ) -> ApiResult<String> {
-    match (requested.map(str::trim).filter(|p| !p.is_empty()), grant) {
+    let requested = requested.map(str::trim).filter(|p| !p.is_empty());
+    requested.map_or(Ok(()), crate::auth::one_project)?;
+    match (requested, grant) {
         (Some(p), grant) if grant.covers(p) => Ok(p.to_owned()),
         (Some(p), _) => {
             Err(ApiError::Forbidden(format!("that key does not reach the project {p:?}")))
@@ -618,7 +620,14 @@ pub(crate) async fn audited_project<T>(
             Err(e) => (Err(e), asked),
         };
     let valid = crate::query::audited_valid(
-        state, headers, peer, decision, validate, action, &project, resource,
+        state,
+        headers,
+        peer,
+        decision,
+        validate,
+        action,
+        &mcpd_store::Projects::from(&project),
+        resource,
     )
     .await?;
     Ok((project, valid))
@@ -688,7 +697,7 @@ pub(crate) async fn audited_run<T>(
         decision,
         validate,
         action,
-        &run.project,
+        &mcpd_store::Projects::from(&run.project),
         Some(run_id),
     )
     .await?;
