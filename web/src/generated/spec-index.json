@@ -3,9 +3,9 @@
   "apiVersion": "v1",
   "counts": {
     "enums": 69,
-    "types": 225,
+    "types": 229,
     "entities": 23,
-    "endpoints": 221,
+    "endpoints": 223,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -862,6 +862,13 @@
       "summary": "Read a run's event log"
     },
     {
+      "id": "list_run_deltas",
+      "tag": "Runs",
+      "method": "GET",
+      "path": "/v1/api/runs/{run_id}/deltas",
+      "summary": "Read a run's live output"
+    },
+    {
       "id": "get_step_cause",
       "tag": "Runs",
       "method": "GET",
@@ -972,6 +979,13 @@
       "method": "POST",
       "path": "/v1/api/steps/{lease_id}/heartbeat",
       "summary": "Keep a lease alive"
+    },
+    {
+      "id": "append_deltas",
+      "tag": "Workers",
+      "method": "POST",
+      "path": "/v1/api/steps/{lease_id}/deltas",
+      "summary": "Send live output"
     },
     {
       "id": "complete_step",

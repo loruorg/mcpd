@@ -65,6 +65,7 @@ mod db;
 mod engine;
 pub mod graph;
 pub mod model;
+pub mod output;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 pub mod predicate;

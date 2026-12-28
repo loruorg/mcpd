@@ -666,12 +666,44 @@ rendered. Everything still going is ended as at any other end: other branches,
 children, waits. In a child run it ends the child, and the parent goes on. The
 cursor's `step_key` at `end` and `ended_by` on `run_ended` name the step.
 
+### 7.11 Live output
+
+`POST /v1/api/steps/{lease_id}/deltas` with `{ index, items }` says what a body has
+to say while it runs, such as the tokens of a model call. `items` are JSON values
+in order and `index` is the number of the first of them within the attempt, from
+zero. Answers `{ next, full }`.
+
+- It decides nothing. The step's `output` on `complete` is what the run goes on
+  with. No event row is written, no worker is woken and the lease is not
+  extended.
+- A call that is sent again keeps nothing twice: items below the attempt's next
+  index are left out, and `next` says where it is.
+- One attempt keeps at most 4 MiB. Past that the answer is `full: true`, nothing
+  more is kept, and the worker stops sending. The body is not told.
+- A call holds at most 1000 items. It is fenced like every worker call, with the
+  same 409s.
+- Output is kept for one hour after it was written, and goes with its run when
+  that is deleted. It is stored unredacted, like the rest of the run store.
+- Each stored call has a number `n`, from one, increasing over the whole run. It
+  is the place a reader reattaches at, and it is never given twice.
+
+`GET /v1/api/runs/{run_id}/deltas?after=<n>&step=<step_key>&wait_ms=<ms>` answers
+`{ deltas: [StepDelta...], next, ended }`: what was written after `n`, waiting up to
+`wait_ms` for the first of it. `next` is the `after` of the next call and `ended`
+says that the run has ended and nothing will follow. `wait_ms` is bounded as on a
+claim. The call is a read of payload: it takes the scope `read` and is audited as
+`list_run_deltas`.
+
 ## 8. The event log
 
 `GET /v1/api/runs/{run_id}/events?after=<seq>&limit=<n>` answers
 `{ events: [RunEvent...], has_more }`. With `Accept: text/event-stream` the same
 route answers SSE, one frame per row with `id` set to `seq`, and stays open until
-the run ends or the client leaves; `after` is the reattach point. Every
+the run ends or the client leaves; `after` is the reattach point. With
+`deltas_after=<n>` the stream also carries the live output of section 7.11 as
+frames named `step_delta`, whose `id` is `<seq>:<n>`; without it no such frame is
+sent. A `Last-Event-ID` header in either form is read where the query says
+nothing. Every
 lifecycle row is written in the transaction that made the change it describes,
 with `seq` allocated from the run header, so a reader that has seen `n` has seen
 every row below it.

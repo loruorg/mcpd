@@ -16,6 +16,7 @@ use crate::model::{
     Attempt, Definition, DefinitionKind, Delivery, InboundEvent, Lease, OutboxRow, Run, RunEvent,
     RunId, RunStatus, StepErrorClass, Timer, Wait, WaitTimeout,
 };
+use crate::output::OutputStore;
 use crate::schedule::ScheduleStore;
 use crate::{Error, Result};
 use async_trait::async_trait;
@@ -465,6 +466,9 @@ pub trait RunStore: Send + Sync {
     /// was cancelled or repaired. The claim long-poll waits on this and on
     /// nothing else, so its own empty claim can never wake it.
     fn runnable(&self) -> Arc<Notify>;
+
+    /// What bodies say while they run.
+    fn output(&self) -> &dyn OutputStore;
 
     /// The schedules of this store.
     fn schedules(&self) -> &dyn ScheduleStore;

@@ -1,4 +1,4 @@
--- The durable run core. Schema version 8.
+-- The durable run core. Schema version 9.
 --
 -- Every statement here is safe on a database that already has the table, so
 -- `migrate` runs the whole file on each start. A column added to a table that
@@ -267,6 +267,30 @@ CREATE INDEX IF NOT EXISTS span_outbox_span ON span_outbox (run_id, span_id, seq
 -- Schedules, section 5.2. `next_fire_at` is what the tick reads and what a
 -- fire is claimed by: it moves on in the transaction that starts the run. A
 -- schedule that is paused or has nothing left holds none.
+-- What bodies said while they ran, for whoever is watching. One row per call,
+-- kept for an hour. `total_bytes` is what the attempt has kept up to this row.
+CREATE TABLE IF NOT EXISTS step_output (
+    run_id      TEXT NOT NULL,
+    n           INTEGER NOT NULL,
+    step_key    TEXT NOT NULL,
+    attempt     INTEGER NOT NULL,
+    first_index INTEGER NOT NULL,
+    item_count  INTEGER NOT NULL,
+    items       TEXT NOT NULL,
+    total_bytes INTEGER NOT NULL,
+    at          INTEGER NOT NULL,
+    PRIMARY KEY (run_id, n)
+);
+CREATE INDEX IF NOT EXISTS step_output_attempt
+    ON step_output (run_id, step_key, attempt, first_index);
+CREATE INDEX IF NOT EXISTS step_output_at ON step_output (at);
+
+-- The last number given to a run's output. It outlives the rows it counts.
+CREATE TABLE IF NOT EXISTS step_output_heads (
+    run_id TEXT PRIMARY KEY,
+    last   INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS schedules (
     project            TEXT    NOT NULL,
     schedule_id        TEXT    NOT NULL,

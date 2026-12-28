@@ -92,6 +92,34 @@ Extends the lease. Post it every `heartbeat_ms` while the body runs, whether or 
 
 ---
 
+## Send live output
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/steps/{lease_id}/deltas</code></div>
+
+Sends what a body says while it runs, such as the tokens of a model call, to whoever is watching the run. It decides nothing: the `output` on `complete` is what the run goes on with. It is kept for one hour, unredacted like the rest of the run store, at most 4 MiB for one attempt. It does not extend the lease.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `lease_id` | `string` | The lease from the claim. |
+
+**Request body:** `AppendDeltas`
+
+**Response:** `DeltaAck`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `400` | · | More than 1000 items. |
+| `404` | · | No lease with that id. |
+| `409` | `StepConflict` | The lease is no longer the one that may act on this attempt, or the run has ended. `reason` says which, and what to do next. |
+
+**Authentication:** an API key with `worker` scope.
+
+---
+
 ## Complete a step
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/steps/{lease_id}/complete</code></div>

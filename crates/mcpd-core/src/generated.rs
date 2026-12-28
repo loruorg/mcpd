@@ -6110,6 +6110,60 @@ pub struct StepResume {
     pub output: Option<serde_json::Value>,
 }
 
+/// Some of what a body says while it runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppendDeltas {
+    /// The number of the first item within the attempt, from zero. A call that is sent
+    /// again names the same one, and nothing is kept twice.
+    pub index: u64,
+    /// What it said, in order, 1000 at most. A string is text to be joined to the text
+    /// before it. Anything else is yours to read.
+    #[serde(default)]
+    pub items: Vec<serde_json::Value>,
+}
+
+/// What became of the output that was sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeltaAck {
+    /// The index the next item has.
+    pub next: u64,
+    /// Whether the attempt has kept the 4 MiB it may. Nothing sent after is kept, so stop
+    /// sending.
+    pub full: bool,
+}
+
+/// Live output of one attempt, as one call sent it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepDelta {
+    /// Its number in the run, from one, increasing across every step. Read on after it to
+    /// reattach.
+    pub n: u64,
+    /// Which step.
+    pub step_key: String,
+    /// Which attempt. A later attempt starts its output over.
+    pub attempt: u32,
+    /// How many items the attempt had sent before these.
+    pub index: u64,
+    /// What it said, in order.
+    #[serde(default)]
+    pub items: Vec<serde_json::Value>,
+    /// When it was written.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: time::OffsetDateTime,
+}
+
+/// The live output of a run after a number.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunDeltaPage {
+    /// The output, in order.
+    #[serde(default)]
+    pub deltas: Vec<StepDelta>,
+    /// The `after` of the next call.
+    pub next: u64,
+    /// Whether the run has ended and nothing will follow.
+    pub ended: bool,
+}
+
 /// Why a step failed, as the worker reports it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StepError {

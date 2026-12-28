@@ -4547,6 +4547,91 @@
         }
       ]
     },
+    "AppendDeltas": {
+      "doc": "Some of what a body says while it runs.",
+      "fields": [
+        {
+          "name": "index",
+          "type": "u64",
+          "doc": "The number of the first item within the attempt, from zero. A call that is sent again names the same one, and nothing is kept twice."
+        },
+        {
+          "name": "items",
+          "type": "json[]",
+          "doc": "What it said, in order, 1000 at most. A string is text to be joined to the text before it. Anything else is yours to read."
+        }
+      ]
+    },
+    "DeltaAck": {
+      "doc": "What became of the output that was sent.",
+      "fields": [
+        {
+          "name": "next",
+          "type": "u64",
+          "doc": "The index the next item has."
+        },
+        {
+          "name": "full",
+          "type": "bool",
+          "doc": "Whether the attempt has kept the 4 MiB it may. Nothing sent after is kept, so stop sending."
+        }
+      ]
+    },
+    "StepDelta": {
+      "doc": "Live output of one attempt, as one call sent it.",
+      "fields": [
+        {
+          "name": "n",
+          "type": "u64",
+          "doc": "Its number in the run, from one, increasing across every step. Read on after it to reattach."
+        },
+        {
+          "name": "step_key",
+          "type": "string",
+          "doc": "Which step."
+        },
+        {
+          "name": "attempt",
+          "type": "u32",
+          "doc": "Which attempt. A later attempt starts its output over."
+        },
+        {
+          "name": "index",
+          "type": "u64",
+          "doc": "How many items the attempt had sent before these."
+        },
+        {
+          "name": "items",
+          "type": "json[]",
+          "doc": "What it said, in order."
+        },
+        {
+          "name": "at",
+          "type": "timestamp",
+          "doc": "When it was written."
+        }
+      ]
+    },
+    "RunDeltaPage": {
+      "doc": "The live output of a run after a number.",
+      "fields": [
+        {
+          "name": "deltas",
+          "type": "StepDelta[]",
+          "doc": "The output, in order."
+        },
+        {
+          "name": "next",
+          "type": "u64",
+          "doc": "The `after` of the next call."
+        },
+        {
+          "name": "ended",
+          "type": "bool",
+          "doc": "Whether the run has ended and nothing will follow."
+        }
+      ]
+    },
     "StepError": {
       "doc": "Why a step failed, as the worker reports it.",
       "fields": [
@@ -14129,7 +14214,7 @@
       "method": "GET",
       "path": "/v1/api/runs/{run_id}/events",
       "summary": "Read a run's event log",
-      "doc": "The run's event log after a sequence number. Send `Accept: text/event-stream` and the same route answers server-sent events instead: one frame per row with `id` set to `seq`, held open until the run ends or you disconnect. `after` is the reattach point in both forms.",
+      "doc": "The run's event log after a sequence number. Send `Accept: text/event-stream` and the same route answers server-sent events instead: one frame per row with `id` set to `seq`, held open until the run ends or you disconnect. `after` is the reattach point in both forms. A `Last-Event-ID` header is read where the query says nothing, so an `EventSource` that reconnects goes on where it was.",
       "params": [
         {
           "name": "run_id",
@@ -14149,10 +14234,64 @@
           "type": "u32?",
           "doc": "The most rows to return in one page.",
           "default": 500
+        },
+        {
+          "name": "deltas_after",
+          "type": "u64?",
+          "doc": "On the event stream, also send the live output of the steps after this number, as frames named `step_delta` that each hold a `StepDelta`. Their `id` is `<seq>:<n>`. Zero starts at the oldest that is kept. Absent sends none."
         }
       ],
       "response": {
         "type": "RunEventPage"
+      },
+      "responses": {
+        "404": {
+          "doc": "No run with that id in a project the key reaches."
+        }
+      },
+      "auth": "read"
+    },
+    {
+      "id": "list_run_deltas",
+      "tag": "Runs",
+      "method": "GET",
+      "path": "/v1/api/runs/{run_id}/deltas",
+      "summary": "Read a run's live output",
+      "doc": "What the bodies of a run have said while they run, after a number. With `wait_ms` the call waits for the first of it, so a reader that calls again with `next` follows the run and loses nothing when its connection drops. Output older than an hour is gone. The event stream carries the same with `deltas_after`. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "run_id",
+          "type": "string",
+          "doc": "The run to read."
+        }
+      ],
+      "query": [
+        {
+          "name": "after",
+          "type": "u64?",
+          "doc": "Return output with a number greater than this. The default starts at the oldest that is kept.",
+          "default": 0
+        },
+        {
+          "name": "step",
+          "type": "string?",
+          "doc": "Only the output of this step, by its step key."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "The most deltas to return, 1 to 1000.",
+          "default": 500
+        },
+        {
+          "name": "wait_ms",
+          "type": "u32?",
+          "doc": "How long to wait for output when there is none, 0 to 60000. The daemon may answer sooner with none.",
+          "default": 0
+        }
+      ],
+      "response": {
+        "type": "RunDeltaPage"
       },
       "responses": {
         "404": {
@@ -14639,6 +14778,40 @@
         "type": "LeaseState"
       },
       "responses": {
+        "404": {
+          "doc": "No lease with that id."
+        },
+        "409": {
+          "type": "StepConflict",
+          "doc": "The lease is no longer the one that may act on this attempt, or the run has ended. `reason` says which, and what to do next."
+        }
+      },
+      "auth": "worker"
+    },
+    {
+      "id": "append_deltas",
+      "tag": "Workers",
+      "method": "POST",
+      "path": "/v1/api/steps/{lease_id}/deltas",
+      "summary": "Send live output",
+      "doc": "Sends what a body says while it runs, such as the tokens of a model call, to whoever is watching the run. It decides nothing: the `output` on `complete` is what the run goes on with. It is kept for one hour, unredacted like the rest of the run store, at most 4 MiB for one attempt. It does not extend the lease.",
+      "params": [
+        {
+          "name": "lease_id",
+          "type": "string",
+          "doc": "The lease from the claim."
+        }
+      ],
+      "request": {
+        "type": "AppendDeltas"
+      },
+      "response": {
+        "type": "DeltaAck"
+      },
+      "responses": {
+        "400": {
+          "doc": "More than 1000 items."
+        },
         "404": {
           "doc": "No lease with that id."
         },

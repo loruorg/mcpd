@@ -4511,6 +4511,121 @@
           "timed_out"
         ]
       },
+      "AppendDeltas": {
+        "type": "object",
+        "description": "Some of what a body says while it runs.",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "The number of the first item within the attempt, from zero. A call that is sent again names the same one, and nothing is kept twice."
+          },
+          "items": {
+            "type": "array",
+            "items": {},
+            "description": "What it said, in order, 1000 at most. A string is text to be joined to the text before it. Anything else is yours to read."
+          }
+        },
+        "required": [
+          "index",
+          "items"
+        ]
+      },
+      "DeltaAck": {
+        "type": "object",
+        "description": "What became of the output that was sent.",
+        "properties": {
+          "next": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "The index the next item has."
+          },
+          "full": {
+            "type": "boolean",
+            "description": "Whether the attempt has kept the 4 MiB it may. Nothing sent after is kept, so stop sending."
+          }
+        },
+        "required": [
+          "next",
+          "full"
+        ]
+      },
+      "StepDelta": {
+        "type": "object",
+        "description": "Live output of one attempt, as one call sent it.",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Its number in the run, from one, increasing across every step. Read on after it to reattach."
+          },
+          "step_key": {
+            "type": "string",
+            "description": "Which step."
+          },
+          "attempt": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Which attempt. A later attempt starts its output over."
+          },
+          "index": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "How many items the attempt had sent before these."
+          },
+          "items": {
+            "type": "array",
+            "items": {},
+            "description": "What it said, in order."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was written."
+          }
+        },
+        "required": [
+          "n",
+          "step_key",
+          "attempt",
+          "index",
+          "items",
+          "at"
+        ]
+      },
+      "RunDeltaPage": {
+        "type": "object",
+        "description": "The live output of a run after a number.",
+        "properties": {
+          "deltas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepDelta"
+            },
+            "description": "The output, in order."
+          },
+          "next": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "The `after` of the next call."
+          },
+          "ended": {
+            "type": "boolean",
+            "description": "Whether the run has ended and nothing will follow."
+          }
+        },
+        "required": [
+          "deltas",
+          "next",
+          "ended"
+        ]
+      },
       "StepError": {
         "type": "object",
         "description": "Why a step failed, as the worker reports it.",
@@ -18435,7 +18550,7 @@
           "Runs"
         ],
         "summary": "Read a run's event log",
-        "description": "The run's event log after a sequence number. Send `Accept: text/event-stream` and the same route answers server-sent events instead: one frame per row with `id` set to `seq`, held open until the run ends or you disconnect. `after` is the reattach point in both forms.",
+        "description": "The run's event log after a sequence number. Send `Accept: text/event-stream` and the same route answers server-sent events instead: one frame per row with `id` set to `seq`, held open until the run ends or you disconnect. `after` is the reattach point in both forms. A `Last-Event-ID` header is read where the query says nothing, so an `EventSource` that reconnects goes on where it was.",
         "parameters": [
           {
             "name": "run_id",
@@ -18468,6 +18583,17 @@
               "minimum": 0,
               "default": 500
             }
+          },
+          {
+            "name": "deltas_after",
+            "in": "query",
+            "required": false,
+            "description": "On the event stream, also send the live output of the steps after this number, as frames named `step_delta` that each hold a `StepDelta`. Their `id` is `<seq>:<n>`. Zero starts at the oldest that is kept. Absent sends none.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -18477,6 +18603,101 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunEventPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No run with that id in a project the key reaches."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/runs/{run_id}/deltas": {
+      "get": {
+        "operationId": "list_run_deltas",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Read a run's live output",
+        "description": "What the bodies of a run have said while they run, after a number. With `wait_ms` the call waits for the first of it, so a reader that calls again with `next` follows the run and loses nothing when its connection drops. Output older than an hour is gone. The event stream carries the same with `deltas_after`. Recorded in the audit log.",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "description": "The run to read.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Return output with a number greater than this. The default starts at the oldest that is kept.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "required": false,
+            "description": "Only the output of this step, by its step key.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "The most deltas to return, 1 to 1000.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 500
+            }
+          },
+          {
+            "name": "wait_ms",
+            "in": "query",
+            "required": false,
+            "description": "How long to wait for output when there is none, 0 to 60000. The daemon may answer sooner with none.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDeltaPage"
                 }
               }
             }
@@ -19469,6 +19690,76 @@
           },
           "400": {
             "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No lease with that id."
+          },
+          "409": {
+            "description": "The lease is no longer the one that may act on this attempt, or the run has ended. `reason` says which, and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepConflict"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/steps/{lease_id}/deltas": {
+      "post": {
+        "operationId": "append_deltas",
+        "tags": [
+          "Workers"
+        ],
+        "summary": "Send live output",
+        "description": "Sends what a body says while it runs, such as the tokens of a model call, to whoever is watching the run. It decides nothing: the `output` on `complete` is what the run goes on with. It is kept for one hour, unredacted like the rest of the run store, at most 4 MiB for one attempt. It does not extend the lease.",
+        "parameters": [
+          {
+            "name": "lease_id",
+            "in": "path",
+            "required": true,
+            "description": "The lease from the claim.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppendDeltas"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeltaAck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "More than 1000 items."
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
