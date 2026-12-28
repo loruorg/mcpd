@@ -4,64 +4,50 @@ import Command from '@/components/Command.astro'
 import MonitorChart from '@/components/MonitorChart.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
-const href = (route: string) => urlFor(route, locale)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Moniteurs et alertes"
-  description="Comment mcpd surveille le taux d’erreur, la latence, le coût, les scores et la forme des exécutions, pourquoi un moniteur reste verrouillé jusqu’à son acquittement, et son webhook."
-  lede="Une condition qui mérite d’être surveillée, surveillée. mcpd évalue à intervalle régulier, verrouille ce qu’il trouve, et vous le dit une fois."
+  description="Surveillez le taux d’erreur, la latence, le coût, les scores et la forme des exécutions avec les moniteurs et les SLO de mcpd, et envoyez les alertes vers Slack, PagerDuty, un e-mail ou un webhook."
+  lede="mcpd vérifie une condition à intervalle régulier et vous prévient une fois quand elle commence et une fois quand elle finit."
   og="docs"
 >
-  <h2>Ce qu’est un moniteur</h2>
+  <h2>Moniteurs</h2>
   <p>
-    Un moniteur est une question enregistrée que mcpd se pose à intervalle
-    régulier : le taux d’erreur de ce projet est-il au-dessus de cinq pour cent
-    sur les cinq dernières minutes ? La moyenne de ce scorer est-elle en
-    dessous du nombre convenu ? Il lit le même stockage que lit l’interface, si
-    bien qu’un moniteur ne peut affirmer que ce que vous auriez pu chercher
-    vous-même.
+    Un moniteur vérifie un nombre à intervalle régulier : le taux d’erreur de ce projet
+    a-t-il dépassé cinq pour cent sur les cinq dernières minutes ? La moyenne de ce scorer
+    est-elle sous le nombre convenu ? Il lit les mêmes données que l’interface : vous
+    pouvez donc y retrouver tout ce qu’il signale.
   </p>
-  <p>
-    Les moniteurs sont inactifs tant que vous n’en configurez pas un. mcpd ne
-    devine pas un seuil à votre place, parce qu’un seuil que personne n’a choisi
-    est un seuil auquel personne ne se fie.
-  </p>
+  <p>Créez-en un dans l’écran Monitors ou par l’API. Il n’y en a aucun par défaut.</p>
 
   <MonitorChart class="not-prose my-8" />
 
-  <h2>Il se verrouille</h2>
+  <h2>Quand les alertes partent</h2>
   <p>
-    Un moniteur qui se déclenche à chaque évaluation tant qu’une condition dure
-    est mis en sourdine en moins d’une journée, et un moniteur en sourdine est
-    pire que pas de moniteur du tout, parce qu’il ressemble à une couverture.
-    mcpd rapporte donc la transition et non l’état : une fois quand les ennuis
-    commencent, une fois quand ils cessent, et rien entre les deux.
+    mcpd signale un changement d’état : une fois quand la condition commence, et une fois
+    quand elle finit. Il n’envoie rien entre les deux.
   </p>
 
-  <h2>Le silence n’est pas un rétablissement</h2>
+  <h2>Fenêtres avec trop peu de données</h2>
   <p>
-    C’est la règle qui coûte des pannes aux gens. Quand le trafic s’arrête, la
-    fenêtre tient trop peu d’exécutions pour juger, et l’implémentation évidente
-    rapporte « rien d’anormal » et efface l’alerte. Or un agent qui a cessé de
-    servir des requêtes est la panne, pas le rétablissement.
+    Quand le trafic s’arrête, la fenêtre contient trop peu d’exécutions pour juger. mcpd
+    laisse alors une alerte en cours telle quelle, car un agent qui ne sert plus de
+    requêtes ne s’est pas rétabli. Un moniteur ne revient à la normale que si une mesure
+    avec assez d’échantillons repasse sous le seuil.
   </p>
   <p>
-    Une fenêtre qui contient trop peu d’exécutions laisse une alerte en cours
-    exactement là où elle était. Un moniteur ne revient au nominal que lorsqu’une
-    lecture appuyée sur assez d’échantillons repasse à l’intérieur du seuil.
-  </p>
-  <p>
-    Le même raisonnement fixe <code>min_samples</code>. Une exécution en échec
-    dans une heure calme fait cent pour cent de taux d’erreur, et mcpd
-    n’appellera pas cela une faute. Le défaut est vingt.
+    <code>min_samples</code> fixe combien d’exécutions suffisent. La valeur par défaut est
+    de vingt, pour qu’une seule exécution en échec dans une heure creuse ne compte pas
+    comme un taux d’erreur de cent pour cent.
   </p>
 
-  <h2>Ce qui peut être surveillé</h2>
+  <h2>Ce qu’un moniteur peut surveiller</h2>
   <table>
     <thead>
-      <tr><th>Grandeur</th><th>Ce qu’elle mesure</th></tr>
+      <tr><th>Watch</th><th>Mesure</th></tr>
     </thead>
     <tbody>
       <tr>
@@ -74,145 +60,160 @@ const href = (route: string) => urlFor(route, locale)
       </tr>
       <tr>
         <td><code>cost</code></td>
-        <td>Dépense totale sur la fenêtre, dans la devise de la grille tarifaire.</td>
+        <td>Dépense totale de la fenêtre, dans la devise de la grille tarifaire.</td>
       </tr>
       <tr>
-        <td><code>score_mean</code></td>
-        <td>
-          Moyenne d’un seul scorer, nommé par <code>scorer_id</code>. C’est
-          celle qui attrape une régression de qualité qu’un graphe de latence ne
-          peut pas voir.
+        <td><code>score_mean</code></td> <td>
+          Moyenne d’un scorer, nommé par <code>scorer_id</code>. Sert à repérer une baisse
+          de qualité.
         </td>
       </tr>
       <tr>
         <td><code>trace_count</code></td>
-        <td>Exécutions dans la fenêtre. Surveillez-la avec <code>below</code> pour attraper un pipeline devenu silencieux.</td>
+        <td>
+          Exécutions dans la fenêtre. À surveiller avec <code>below</code> pour repérer un
+          pipeline devenu muet.
+        </td>
       </tr>
       <tr>
-        <td><code>step_count_divergence</code></td>
-        <td>Exécutions de la fenêtre qui ont pris un nombre d’étapes inhabituel pour leur propre définition. La seule surveillance ici sans seuil dans l’unité de ce qu’elle mesure. Elle lit les exécutions durables, pas les traces.</td>
+        <td><code>metric</code></td>
+        <td>
+          Toute métrique stockée, nommée par <code>metric</code> et réduite sur la fenêtre
+          par <code>aggregation</code> : <code>sum</code>, <code>count</code>,
+          <code>mean</code>, <code>min</code>, <code>max</code> ou un centile de
+          <code>p50</code> à <code>p99</code>. Vos propres métriques, et celles que mcpd
+          calcule, comme <code>mcpd.model.time_to_first_token</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>measure</code></td>
+        <td>
+          Tout nombre que donne l’API de requêtes. <code>query_source</code> dit ce qui
+          est lu : <code>traces</code>, <code>spans</code>, <code>scores</code>,
+          <code>feedback</code> ou <code>metrics</code>. <code>measure</code> est le
+          nombre, comme dans une requête :
+          <code>{'{"agg": "p90", "field": "total_tokens"}'}</code>, ou une part avec le
+          filtre qui la définit :
+          <code>{'{"agg": "share", "filter": {"field": "status", "value": "error"}}'}</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>step_count_divergence</code></td> <td>
+          Exécutions de la fenêtre qui ont pris un nombre d’étapes inhabituel pour leur
+          propre définition. Lit les exécutions durables, pas les traces.
+        </td>
       </tr>
       <tr>
         <td><code>run_repetition</code></td>
-        <td>À quel point une exécution se répète : la moyenne, sur les exécutions de la fenêtre, du plus grand nombre de tentatives que l’une d’elles a faites sur un même nœud de sa définition. 1 signifie qu’aucun nœud n’a tourné deux fois. Elle lit les exécutions durables, pas les traces.</td>
+        <td>
+          À quel point une exécution se répète : la moyenne, sur les exécutions de la
+          fenêtre, du plus grand nombre de tentatives que chacune a faites sur un même
+          nœud de sa définition. Un signifie qu’aucun nœud n’a tourné deux fois. Lit les
+          exécutions durables, pas les traces.
+        </td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Quand vous ne pouvez pas nommer le nombre</h2>
+  <h2>Filtres et groupes</h2>
   <p>
-    Chaque surveillance ci-dessus compare une mesure à un plafond que vous avez
-    choisi. Cela fonctionne tant que vous savez ce que la mesure devrait être.
-    L’emballement le plus difficile à attraper est celui qui n’atteint jamais
-    le plafond que vous auriez pensé à fixer : une exécution qui boucle huit
-    fois au lieu de deux, se termine, coûte quatre fois ce qu’elle devrait, et
-    ne signale aucune erreur. Son nombre d’étapes n’est pas élevé dans
-    l’absolu. Il est élevé <em>pour cette définition</em>, et seules les
-    exécutions récentes de cette définition peuvent le dire.
+    Un <code>filter</code> restreint ce qui est compté, sous la forme qu’accepte l’API de
+    requêtes : <code>{'{"field": "environment", "value": "production"}'}</code>, avec
+    <code>and</code>, <code>or</code> et <code>not</code> autour d’autant de conditions
+    qu’il faut. Il filtre les exécutions, ou ce que lit la surveillance choisie : les
+    scores pour <code>score_mean</code>, les points pour <code>metric</code>, et la
+    <code>query_source</code> pour <code>measure</code>. Les deux surveillances sur les
+    exécutions durables n’acceptent pas de filtre.
   </p>
   <p>
-    <code>step_count_divergence</code> ne fixe aucun seuil en étapes. Pour
-    chaque version de définition, il prend le nombre d’étapes des exécutions
-    récemment terminées de cette version, en prend le milieu comme forme
-    habituelle, et signale les exécutions qui s’en écartent plus qu’une borne
-    standardisée ne le permet. Personne n’a besoin de savoir que
-    <code>checkout</code> prend normalement onze étapes, et personne n’a à
-    revoir le nombre quand il commence à en prendre quatorze.
+    <code>group_by</code> juge chaque <code>agent</code>, <code>tool</code> ou
+    <code>model</code> séparément, et chacun a sa propre alerte à acquitter. Cela trouve
+    un outil en panne parmi vingt, qui change à peine le taux d’erreur du projet. Un
+    moniteur groupé compte des étapes, car une exécution n’a pas un seul outil ni un seul
+    modèle. Il juge les 50 noms qui ont le plus de données dans la fenêtre, et un moniteur
+    a au plus 100 alertes en cours.
   </p>
 
-  <h3>La statistique, et pourquoi celle-ci</h3>
+  <h2>Seuil de rétablissement</h2>
   <p>
-    La mesure de l’écart d’une exécution est le z-score modifié :
-    <span class="data">0.6745 &times; (étapes &minus; médiane) &divide; MAD</span>,
-    où MAD est la médiane des écarts absolus à la médiane. Une exécution
-    diverge quand ce score dépasse <code>z_bound</code>, qui vaut
-    <span class="data">3.5</span> par défaut.
-  </p>
-  <p>
-    Les deux constantes sont les valeurs conventionnelles et aucune n’est
-    arbitraire. Pour des données distribuées normalement, l’écart absolu
-    médian converge vers 0.6745&sigma; et non vers &sigma;, donc le rapport brut
-    se mesure en unités d’environ deux tiers d’écart type. Multiplier par
-    0.6745 le ramène en unités de &sigma;, ce qui permet à 3.5 de signifier ce
-    que tout le monde y lit. 3.5 est la borne publiée avec la statistique,
-    environ une exécution sur deux mille sur des données normales. Les nombres
-    d’étapes ne suivent pas une loi normale : traitez-la comme la valeur à
-    partir de laquelle ajuster, plutôt que comme un taux de fausses alertes
-    promis.
-  </p>
-  <p>
-    La médiane et la MAD sont utilisées plutôt qu’une moyenne et un écart type
-    parce qu’elles résistent à ce que l’on cherche. Une seule exécution qui a
-    pris quarante fois le nombre habituel d’étapes déplace une moyenne et gonfle
-    un écart type assez pour se cacher ; l’écart absolu médian tolère jusqu’à
-    la moitié de son échantillon en valeurs aberrantes avant de bouger.
+    Quand une valeur oscille autour de son seuil, l’alerte se déclenche, se rétablit et se
+    déclenche encore. Placez un <code>recovery_threshold</code> du bon côté : avec un
+    seuil de 0.05 et un rétablissement à 0.02, une alerte déclenchée au-dessus de 5 %
+    reste jusqu’à ce que le taux repasse sous 2 %.
   </p>
 
-  <h3>Garde-fous intégrés</h3>
+  <h2>Essayer un moniteur</h2>
+  <p>
+    Le formulaire a un bouton <strong>Try it</strong>, qui appelle <code>POST
+    /v1/api/monitors/backtest</code>. Il évalue le moniteur sur les données que vous avez
+    déjà, jusqu’à 288 instants sur un jour, une semaine ou un mois, et montre combien
+    d’alertes vous auriez reçues. Rien n’est enregistré ni envoyé.
+  </p>
+
+  <h2>Nombre d’étapes inhabituel</h2>
+  <p>
+    Certains emballements n’atteignent jamais un plafond que vous penseriez à fixer : une
+    exécution boucle huit fois au lieu de deux, se termine, coûte quatre fois trop cher et
+    ne signale aucune erreur. Son nombre d’étapes n’est élevé que pour sa propre
+    définition.
+  </p>
+  <p>
+    <code>step_count_divergence</code> compare chaque exécution aux exécutions récentes
+    terminées de la même version de définition, et signale celles qui sont trop loin de la
+    médiane. Vous n’avez pas besoin de savoir combien d’étapes prend normalement
+    <code>checkout</code>.
+  </p>
+
+  <h3>Comment une exécution est notée</h3>
+  <p>
+    La distance est le z-score modifié : <span class="data">0.6745 &times; (étapes &minus;
+    médiane) &divide; MAD</span>, où MAD est la médiane des écarts absolus à la médiane.
+    Une exécution diverge quand ce score dépasse <code>z_bound</code>, <span
+    class="data">3.5</span> par défaut. La médiane et la MAD sont utilisées parce qu’une
+    seule exécution extrême les bouge à peine, alors qu’elle déplacerait assez une moyenne
+    et un écart type pour se cacher elle-même.
+  </p>
+  <p>
+    Le facteur 0.6745 exprime le score en écarts types. Sur des données normales, 3.5
+    signale environ une exécution sur deux mille. Les nombres d’étapes ne suivent pas une
+    loi normale : prenez donc 3.5 comme une valeur de départ à ajuster.
+  </p>
+
+  <h3>Ce qui compte</h3>
   <ul>
     <li>
-      <strong>Un échantillon assez grand pour juger.</strong> Une version de
-      définition a besoin de <span class="data">12</span> exécutions terminées
-      dans la fenêtre avant que la surveillance ne compare quoi que ce soit à
-      elle. La médiane de douze se situe entre la sixième et la septième
-      valeur, donc aucune exécution seule ne décide où est le milieu. En
-      dessous, une seule exécution inhabituelle déplace le milieu lui-même, et
-      la référence décrit alors la valeur aberrante plutôt que la norme. Une
-      version qui en a trop peu se lit comme insuffisante, ce qui laisse une
-      alerte en cours exactement là où elle était. Les douze sont comptées dans
-      la fenêtre du moniteur, donc réglez les deux ensemble : une définition qui
-      tourne quelques fois par heure a besoin d’un <code>window_seconds</code>
-      mesuré en heures pour les atteindre.
+      Il faut <span class="data">12</span> exécutions terminées d’une version de
+      définition dans la fenêtre avant toute comparaison. En dessous, la mesure est
+      insuffisante, ce qui laisse une alerte en cours telle quelle. Une définition qui
+      tourne quelques fois par heure demande donc un <code>window_seconds</code> de
+      plusieurs heures.
     </li>
     <li>
-      <strong>Pas de division par zéro.</strong> Une définition sans boucle ni
-      branche prend le même nombre d’étapes à chaque fois, donc sa MAD est
-      nulle et chaque écart est infiniment anormal. Émettre l’infini n’est pas
-      une réponse : cela ne se compare pas, cela s’affiche <code>inf</code> dans
-      une phrase sur laquelle quelqu’un doit agir, et cela arrive à un webhook
-      sous la forme <code>null</code>. mcpd se replie sur l’écart absolu moyen,
-      multiplié par &radic;(&pi;/2) pour estimer le même &sigma;. Quand même
-      celui-ci est nul, parce que chaque exécution de l’échantillon a pris
-      exactement le même nombre d’étapes, il n’y a pas de rapport à signaler et
-      l’alerte le dit en étapes : « chacune des 12 dernières exécutions
-      terminées en a pris 9 ». Dans ce seul cas, <code>z_bound</code> ne
-      s’applique pas, parce qu’il n’y a aucun score à lui opposer : relever la
-      borne élargit ce qui compte comme variation ordinaire, et une cohorte sans
-      variation n’a rien à élargir.
+      Quand les exécutions sont si régulières que la MAD vaut zéro, mcpd utilise l’écart
+      absolu moyen, multiplié par &radic;(&pi;/2). Quand toutes les exécutions ont pris
+      exactement le même nombre d’étapes, il n’y a pas de score : tout autre nombre est
+      signalé, sous la forme « every one of the last 12 completed runs took 9 », et
+      <code>z_bound</code> ne s’applique pas.
     </li>
     <li>
-      <strong>Une version de définition à la fois.</strong> Les exécutions sont
-      regroupées par <em>version</em> de définition. Une nouvelle version est un
-      changement de forme délibéré, donc une exécution de v3 n’est pas anormale
-      parce qu’elle diffère d’une exécution de v2, et les mélanger donne un
-      échantillon à deux bosses dont la médiane ne décrit aucune des deux. Une
-      version fraîchement publiée ne signale donc rien tant qu’elle n’a pas
-      douze exécutions terminées à elle, ce qui est le bon sens.
+      Les exécutions sont groupées par <em>version</em> de définition : une exécution de
+      v3 n’est donc pas comparée à celles de v2. Une nouvelle version ne signale rien
+      avant d’avoir douze exécutions terminées à elle.
     </li>
     <li>
-      <strong>Un signalement par échec.</strong> Seules les exécutions
-      terminées entrent dans la référence, et seule une exécution terminée est
-      signalée pour avoir pris trop <em>peu</em> d’étapes. Finir court, c’est
-      ce que signifient échouer, être annulée, expirer et ne pas avoir encore
-      fini, et c’est la seule surveillance qui existe pour voir ce que le taux
-      d’erreur ne voit pas. Une exécution encore en cours est notée, en
-      revanche : une exécution déjà partie trop loin est signalée pendant
-      qu’elle tourne encore, ce qui est tout l’intérêt de la surveillance.
+      Seules les exécutions terminées avec succès entrent dans la référence, et seule une
+      exécution ainsi terminée est signalée pour <em>trop peu</em> d’étapes. Une exécution
+      en cours est signalée dès qu’elle est trop longue.
     </li>
   </ul>
 
   <h3>La configurer</h3>
   <p>
-    Cette surveillance a deux nombres parce qu’elle pose deux questions.
-    <code>z_bound</code> demande à quelle distance une exécution doit se
-    trouver, et c’est un score standardisé, donc le même 3.5 sert une
-    définition qui prend habituellement quatre étapes et une qui en prend
-    quatre cents. <code>threshold</code> demande ensuite combien d’exécutions
-    de ce genre une fenêtre peut contenir avant que quelqu’un soit prévenu, ce
-    qui est un choix opérationnel. Réglez-le à <code>0</code> avec
-    <code>above</code> pour être prévenu de chacune. <code>below</code> n’a pas
-    d’usage sur cette surveillance : que chaque exécution soit ordinaire est
-    l’état sain, pas celui pour lequel réveiller quelqu’un.
+    <code>z_bound</code> dit à quelle distance une exécution doit se trouver, et le même
+    3.5 convient à une définition de quatre étapes comme à une de quatre cents.
+    <code>threshold</code> dit combien d’exécutions de ce type une fenêtre peut contenir.
+    Mettez-le à <code>0</code> avec <code>above</code> pour être prévenu dès la première.
+    <code>below</code> ne sert à rien ici.
   </p>
 
   <pre><code class="language-json">{`{
@@ -232,100 +233,52 @@ const href = (route: string) => urlFor(route, locale)
 }`}</code></pre>
 
   <p>
-    La valeur mesurée est le nombre d’exécutions qui ont divergé, donc
-    <code>compare</code> et <code>threshold</code> comptent des exécutions et
-    non des étapes. Le détail nomme les trois pires : <code>checkout v1 run r_9f2 took 40 steps
-    against a usual 10 (z 20.2)</code>.
+    La valeur mesurée est le nombre d’exécutions divergentes. Le détail nomme les trois
+    pires : <code>checkout v1 run r_9f2 took 40 steps against a usual 10 (z 20.2)</code>.
   </p>
   <p>
-    Cette surveillance lit le stockage des exécutions durables plutôt que les
-    traces stockées, parce que seul un en-tête d’exécution sait quelle version
-    de définition une exécution a épinglée et combien d’étapes elle a prises.
-    <code>run_repetition</code>, ci-dessous, le lit aussi, et ce sont les deux
-    seules. Un daemon qui ne sert aucune exécution le signale comme
-    insuffisant et le dit. <code>min_samples</code> n’est pas lu ici :
-    l’échantillon qui compte est par version de définition, pas par fenêtre.
+    Un daemon qui ne sert pas d’exécutions donne ici une mesure insuffisante. Ce moniteur
+    ne lit pas <code>min_samples</code>.
   </p>
 
-  <h2>Quand une exécution refait sans cesse la même chose</h2>
+  <h2>Étapes répétées</h2>
   <p>
-    La divergence demande à quel point une exécution s’écarte de la forme que
-    prend habituellement sa définition, et il lui faut une cohorte
-    d’exécutions récentes avant de pouvoir répondre. Il existe une question
-    plus étroite qui n’a besoin d’aucune cohorte : combien de fois une
-    exécution est-elle repassée par le même nœud ?
+    Une boucle qui revient sans cesse au même nœud réussit, tout comme une série de
+    tentatives qui finit par aboutir. Les deux répètent du travail alors que le taux
+    d’erreur reste à zéro.
   </p>
   <p>
-    Deux défauts échappent ici au taux d’erreur. Une boucle qui rentre sans
-    cesse dans un même nœud réussit, et une tempête de nouvelles tentatives qui
-    finit par aboutir est un succès. Les deux refont le même travail encore et
-    encore pendant que le taux d’erreur reste à zéro. C’est aussi la lecture
-    qu’un nombre d’étapes ne peut pas donner seul : une exécution de quarante
-    étapes qui a visité quarante nœuds une fois est une longue définition, et
-    une exécution de quarante étapes qui a visité un nœud quarante fois est
-    bloquée.
+    <code>run_repetition</code> les trouve. Pour chaque exécution de la fenêtre, il prend
+    le plus grand nombre de tentatives faites sur un même nœud de la définition, et lit la
+    moyenne de ce nombre sur la fenêtre. Une nouvelle tentative compte, une itération de
+    boucle aussi. <span class="data">1</span> signifie qu’aucun nœud n’a tourné deux fois.
   </p>
   <p>
-    <code>run_repetition</code> compte les tentatives. Pour chaque exécution de
-    la fenêtre, il prend le nombre de tentatives faites sur chaque nœud de la
-    définition de cette exécution, garde le plus grand, et lit la moyenne de ce
-    nombre sur la fenêtre. Une nouvelle tentative écrit une tentative de plus
-    sur le nœud qu’elle relance, et une itération de boucle écrit une nouvelle
-    position sur le nœud où elle rentre, donc les deux comptent.
-    <span class="data">1</span> signifie qu’aucun nœud n’a tourné deux fois.
-  </p>
-  <p>
-    Contrairement à la divergence, celle-ci a un seuil dans l’unité qu’elle
-    mesure. Une définition de quarante étapes et une définition de quatre
-    étapes lisent toutes deux <span class="data">1</span> quand rien ne se
-    répète, donc le nombre veut dire la même chose dans chaque projet et vous
-    pouvez lui fixer un plafond. C’est donc une surveillance à seuil ordinaire,
-    et seule sa lecture du stockage des exécutions est empruntée à la
-    surveillance ci-dessus.
+    Le nombre a le même sens pour une définition courte ou longue : vous pouvez donc lui
+    fixer un seuil ordinaire.
   </p>
 
-  <h3>Ce qu’elle compte</h3>
+  <h3>Ce qui est compté</h3>
   <ul>
     <li>
-      <strong>Une distribution en éventail compte.</strong> Un
-      <code>foreach</code> sur neuf éléments fait neuf tentatives sur un nœud,
-      et le journal ne peut pas le distinguer d’une boucle qui a tourné neuf
-      fois : ce sont dans les deux cas des positions indexées sous un même
-      nœud, et seule la définition sait quelle construction les a écrites. Un
-      projet dont les définitions se déploient en éventail lit donc haut, et
-      son seuil doit être réglé en conséquence. Chaque évaluation porte sa
-      valeur, déclenchée ou non : lisez ce qu’une fenêtre ordinaire rapporte
-      avant d’en choisir un.
+      Un <code>foreach</code> sur neuf éléments compte comme neuf tentatives sur un nœud,
+      comme une boucle de neuf tours. Si vos définitions se ramifient, regardez ce que
+      donne une fenêtre ordinaire avant de fixer le seuil.
     </li>
+    <li>Une position sautée par une garde <code>when</code> fausse ne compte pas.</li>
+    <li>Une exécution qui n’a rien tenté n’entre pas dans la moyenne.</li>
     <li>
-      <strong>Une position sautée ne compte pas.</strong> Une garde
-      <code>when</code> fausse écrit une ligne de tentative alors que le nœud
-      n’a jamais tourné, et la compter ferait passer un <code>foreach</code> sur
-      une liste filtrée pour de la répétition.
-    </li>
-    <li>
-      <strong>Une exécution qui n’a rien tenté est laissée de côté.</strong>
-      Elle ne compte pas pour zéro : elle n’a rien répété parce qu’elle n’a rien
-      exécuté, et un zéro dans l’échantillon tirerait la moyenne sous le
-      <span class="data">1</span> par rapport auquel le seuil est fixé.
-    </li>
-    <li>
-      <strong>Une exécution encore en cours est comptée.</strong> C’est
-      l’essentiel. Une exécution coincée dans une boucle de nouvelles tentatives
-      entre dans la lecture pendant qu’elle boucle encore, et non après avoir
-      enfin abandonné.
+      Une exécution en cours est comptée : une exécution bloquée dans une boucle de
+      tentatives apparaît donc pendant qu’elle boucle.
     </li>
   </ul>
 
   <h3>La configurer</h3>
   <p>
-    Un seul nombre, contrairement à la divergence. <code>threshold</code> est
-    le nombre moyen de tentatives que la fenêtre peut atteindre avant que
-    quelqu’un soit prévenu, et <span class="data">1.2</span> correspond à un
-    cinquième des exécutions d’une fenêtre qui repassent deux fois.
-    <code>below</code> n’a pas d’usage ici : chaque exécution de l’échantillon
-    a tenté au moins un nœud au moins une fois, donc la lecture a un plancher
-    de <span class="data">1</span> et ne peut jamais passer en dessous.
+    <code>threshold</code> est le nombre moyen de tentatives que la fenêtre peut
+    atteindre. <span class="data">1.2</span> signifie qu’environ un cinquième des
+    exécutions ont fait deux tours. <code>below</code> ne sert à rien ici, car la mesure
+    n’est jamais sous <span class="data">1</span>.
   </p>
 
   <pre><code class="language-json">{`{
@@ -345,57 +298,41 @@ const href = (route: string) => urlFor(route, locale)
 }`}</code></pre>
 
   <p>
-    <code>min_samples</code> est lu ici, et il compte les exécutions que la
-    surveillance a lues dans le stockage des exécutions plutôt que les traces,
-    donc un déploiement dont les spans sont ingérés ailleurs est quand même
-    jugé sur ses exécutions. Une fenêtre en dessous se signale comme
-    insuffisante, ce qui laisse une alerte en cours exactement là où elle
-    était.
+    <code>min_samples</code> compte les exécutions lues dans le stockage des exécutions,
+    pas des traces. Une fenêtre en dessous donne une mesure insuffisante, ce qui laisse
+    une alerte en cours telle quelle.
   </p>
   <p>
-    Le détail nomme les trois pires exécutions et le nœud par lequel chacune
-    est repassée : <code>checkout v1 run r_9f2 attempted settle 11 times</code>.
-    Les exécutions qui n’ont rien répété ne sont pas nommées, parce qu’il n’y a
-    rien à y ouvrir.
+    Le détail nomme les trois pires exécutions et le nœud que chacune a répété :
+    <code>checkout v1 run r_9f2 attempted settle 11 times</code>.
   </p>
 
-  <h2>Un objectif, quand un seuil est la mauvaise question</h2>
+  <h2>Objectifs de niveau de service</h2>
   <p>
-    Un moniteur demande si le taux d’erreur est au-dessus de cinq pour cent en
-    ce moment. Un SLO demande quelque chose de plus utile : allons-nous manquer
-    la cible que nous avons promise, et à quelle vitesse y allons-nous ?
-  </p>
-  <p>
-    La différence compte parce qu’un seuil ne sait pas distinguer un
-    soubresaut de deux minutes d’une fuite lente, et les deux appellent des
-    réponses opposées. Réglez un seuil assez serré pour attraper la fuite et le
-    soubresaut vous réveille à trois heures du matin. Réglez-le assez large pour
-    dormir pendant le soubresaut et la fuite tourne une semaine.
+    Un SLO vous dit si vous allez manquer un objectif promis, et à quelle vitesse.
+    Utilisez-en un quand un seuil ne peut pas couvrir les deux cas : assez strict pour
+    voir une fuite lente, il se déclenche aussi à chaque incident de deux minutes.
   </p>
 
-  <h3>Le budget, et la vitesse à laquelle il se consomme</h3>
+  <h3>Budget d’erreur et vitesse de consommation</h3>
   <p>
-    Un objectif de <code>0.995</code> sur trente jours dit qu’un demi pour cent
-    des exécutions peut échouer. Ce demi pour cent est le budget d’erreur. Une
-    vitesse de consommation de 1 le dépense exactement sur les trente jours ;
-    une vitesse de 10 le dépense en trois.
+    Un objectif de <code>0.995</code> sur trente jours dit qu’un demi pour cent des
+    exécutions peut échouer. Ce demi pour cent est le budget d’erreur. Une vitesse de
+    consommation (burn rate) de 1 le dépense exactement sur les trente jours, une vitesse
+    de 10 en trois jours.
   </p>
   <p>
-    mcpd mesure la consommation sur deux fenêtres à la fois et ne déclenche que
-    lorsque les deux s’accordent : plus vite que <span class="data">14.4x</span>
-    sur la dernière heure <em>et</em> plus vite que <span class="data">6x</span>
-    sur les six dernières. C’est ce qui sépare les deux cas. Une panne de cinq
-    minutes déplace le nombre d’une heure et ne peut pas déplacer celui de six :
-    elle ne réveille donc personne. Une fuite qui tourne depuis tout l’après-midi
-    déplace les deux.
+    mcpd mesure la consommation sur deux fenêtres et ne se déclenche que si les deux
+    concordent : plus vite que <span class="data">14.4x</span> sur la dernière heure
+    <em>et</em> plus vite que <span class="data">6x</span> sur les six dernières. Une
+    panne de cinq minutes ne bouge que le nombre sur une heure, donc elle ne réveille
+    personne. Une fuite qui dure depuis midi bouge les deux.
   </p>
   <p>
-    À savoir avant de compter dessus : sur un objectif à 99.5 %, ces seuils
-    correspondent à un taux d’erreur d’environ 7.2 %. Un taux d’échec constant
-    de 5 % consomme le budget dix fois trop vite et l’épuisera en avance, mais il
-    ne réveille personne. Surveillez <code>budget_remaining</code> pour cela, et
-    gardez un moniteur <code>score_mean</code> ou <code>error_rate</code> si vous
-    voulez le savoir plus tôt.
+    Sur un objectif de 99.5 %, ces seuils correspondent à un taux d’erreur d’environ 7.2
+    %. Un taux d’échec constant de 5 % consomme le budget dix fois trop vite et ne
+    déclenche pas l’alerte. Surveillez <code>budget_remaining</code> pour ce cas, ou
+    ajoutez un moniteur <code>error_rate</code>.
   </p>
 
   <pre><code class="language-json">{`{
@@ -413,24 +350,22 @@ const href = (route: string) => urlFor(route, locale)
 }`}</code></pre>
 
   <p>
-    <code>GET /v1/api/slos</code> rend chaque objectif avec son taux de réussite,
-    la fraction de budget qui reste, et les deux vitesses de consommation.
-    <code>POST /v1/api/slos/&#123;id&#125;/ack</code> en acquitte un. Ils se
-    verrouillent et s’acquittent exactement comme les moniteurs, et une fenêtre
-    trop maigre pour juger n’efface jamais une alerte en cours.
+    <code>GET /v1/api/slos</code> renvoie chaque objectif avec son taux de réussite, la
+    part de budget restante et les deux vitesses de consommation.
+    <code>{'POST /v1/api/slos/{id}/ack'}</code> en acquitte un. Ils gardent leur état et
+    s’acquittent comme les moniteurs, et une fenêtre avec trop peu d’exécutions n’efface
+    jamais une alerte en cours.
   </p>
   <p>
-    <code>budget_remaining</code> devient négatif une fois le budget dépassé,
-    plutôt que de s’arrêter à zéro. Zéro et « la cible manquée d’un facteur
-    cent » sont des situations différentes, et le nombre dit laquelle.
+    <code>budget_remaining</code> passe sous zéro quand le budget est dépassé, ce qui
+    montre de combien.
   </p>
 
-  <h2>En configurer un</h2>
+  <h2>Des moniteurs dans le fichier de configuration</h2>
   <p>
-    Les moniteurs vivent dans un fichier JSON plutôt que sur la ligne de
-    commande, parce qu’un seuil, une fenêtre et une comparaison n’entrent pas
-    dans une option et méritent d’être relus comme du code. Le fichier se monte
-    tel quel en ConfigMap Kubernetes.
+    Si vous exploitez le daemon vous-même, vous pouvez garder moniteurs et objectifs dans
+    son fichier de configuration et les relire comme du code. L’interface et l’API les
+    affichent sans pouvoir les modifier.
   </p>
 
   <pre><code class="language-json">{`{
@@ -462,89 +397,137 @@ const href = (route: string) => urlFor(route, locale)
 
   <Command
     class="not-prose my-6"
-    title="démarrer avec les moniteurs armés"
+    title="démarrer avec des moniteurs actifs"
     command="mcpd serve --config-file ./mcpd.json"
   />
 
   <p>
-    Une clé inconnue fait échouer le démarrage au lieu d’être ignorée. Une faute
-    de frappe dans <code>threshold</code> qui ne surveille silencieusement rien
-    est le pire résultat possible : mcpd la refuse donc à voix haute.
+    Une clé inconnue empêche le démarrage : une faute de frappe dans
+    <code>threshold</code> ne peut donc pas vous laisser un moniteur qui ne surveille
+    rien.
   </p>
   <p>
-    Posez <code>"enabled": false</code> pour garder la définition d’un moniteur
-    sans l’évaluer. <code>mcpd config</code> affiche combien sont armés.
+    Mettez <code>"enabled": false</code> pour garder la définition d’un moniteur sans
+    l’évaluer. <code>mcpd config</code> affiche combien sont actifs.
   </p>
 
-  <h2>Où va une transition</h2>
+  <h2>Destinations</h2>
   <p>
-    Chaque transition est journalisée avec l’identifiant du moniteur, le projet,
-    le seuil et la valeur mesurée en champs structurés, si bien qu’un pipeline
-    de logs peut la router sans analyser une phrase. Si vous en exploitez déjà
-    un, c’est toute l’intégration.
+    Chaque transition est écrite dans les logs. Pour être prévenu, ajoutez une destination
+    dans l’écran Monitors et choisissez-la sur le moniteur. C’est un admin du projet qui
+    les ajoute, et <strong>send a test</strong> montre ce que le destinataire a répondu.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Canal</th><th>Ce qu’il demande</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Webhook</td><td>Une URL, et un secret de signature si vous en voulez un.</td></tr>
+      <tr><td>Slack</td><td>L’URL d’un webhook entrant.</td></tr>
+      <tr>
+        <td>PagerDuty</td>
+        <td>
+          La clé de routage d’une intégration Events API v2. Un rétablissement résout
+          l’incident que l’alerte a ouvert.
+        </td>
+      </tr>
+      <tr>
+        <td>E-mail</td>
+        <td>
+          Jusqu’à 20 adresses. Utilise le serveur de messagerie du daemon. Sur un daemon
+          avec comptes, chacune doit être celle d’un membre qui peut lire le projet.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Les URL Slack, les clés de routage et les secrets de signature sont chiffrés avant
+    d’être stockés et ne sont jamais renvoyés. Cela demande une clé sur le daemon, définie
+    avec <a href={href('/docs/configuration')} class="link"><code>--secret-key</code></a>.
   </p>
   <p>
-    Donnez un <code>webhook</code> à un moniteur et mcpd poste aussi la
-    transition. Le corps est générique à dessein : Slack, PagerDuty, Opsgenie et
-    tous les outils de workflow acceptent un webhook entrant, et façonner le
-    payload pour l’un d’eux voudrait dire entretenir un jeu d’intégrations
-    propriétaires qui se périment. Avec plusieurs répliques sur un même
-    stockage, une seule à la fois détient le bail des moniteurs et poste la
-    transition : le destinataire la reçoit une fois.
+    Si le destinataire ne répond pas, mcpd réessaie après dix secondes, une minute, cinq
+    minutes, puis de moins en moins souvent pendant environ 21 heures. Ensuite il
+    abandonne, et la notification reste dans l’écran Monitors avec la raison et un bouton
+    pour la renvoyer. Les alertes sont stockées avant l’envoi, donc un redémarrage n’en
+    perd aucune, et avec plusieurs répliques une seule envoie.
+  </p>
+  <p>
+    Sur un daemon avec comptes, l’URL d’un webhook doit être en https et mener à
+    l’Internet public. Les redirections ne sont pas suivies.
   </p>
 
+  <h3>Corps du webhook</h3>
   <pre><code class="language-json">{`{
-  "monitor_id": "support-error-rate",
-  "name": "Support agent error rate above 5%",
+  "id": "monitor:mon_4f1c2a9b7e3d5a60:refunds:tripped:1788056034687391446",
+  "type": "monitor.tripped",
+  "at": "2026-08-28T02:13:54.687391446Z",
   "project": "support-desk",
+  "summary": "Agent errors for refunds is alerting",
+  "monitor_id": "mon_4f1c2a9b7e3d5a60",
+  "name": "Agent errors",
+  "group": "refunds",
   "condition": "tripped",
   "watch": "error_rate",
   "threshold": 0.05,
   "value": 0.5,
   "samples": 40,
-  "detail": "error rate is 0.5000, threshold above 0.0500, over 40 run(s)",
-  "at": "2026-08-28T02:13:54.687391446Z"
+  "detail": "Agent errors for refunds is 0.5000, threshold above 0.0500, over 40 step(s)"
 }`}</code></pre>
-
   <p>
-    Une remise qui échoue est journalisée puis abandonnée. Réessayer bloquerait
-    la boucle d’évaluation ou demanderait une file sortante durable, et un chemin
-    d’alerte qui peut prendre du retard en silence est pire qu’un chemin qui a
-    visiblement manqué un message.
+    <code>type</code> vaut <code>monitor.tripped</code>, <code>monitor.recovered</code>,
+    <code>slo.tripped</code>, <code>slo.recovered</code> ou <code>test</code>. Une
+    notification peut arriver deux fois, si votre réponse s’est perdue au retour. Son
+    <code>id</code> est le même les deux fois.
   </p>
 
-  <h2>Lire et acquitter</h2>
+  <h3>Signature du webhook</h3>
   <p>
-    <code>GET /v1/api/monitors</code> rend chaque moniteur avec sa condition
-    verrouillée, sa dernière lecture et le moment où il s’est déclenché.
+    Quand un secret est défini, chaque requête porte un en-tête : <code>mcpd-signature:
+    t=1788056034,v1=5257a8…</code>. <code>v1</code> est le HMAC-SHA256 en hexadécimal de
+    <code>t</code>, d’un point et du corps brut, calculé avec votre secret. Calculez-le
+    sur les octets reçus, comparez les deux en temps constant, et refusez un
+    <code>t</code> vieux de plus de cinq minutes.
+  </p>
+  <pre><code class="language-python">{`import hashlib, hmac, time
+
+def from_mcpd(secret: str, header: str, body: bytes) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    signed = parts["t"].encode() + b"." + body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    recent = abs(time.time() - int(parts["t"])) < 300
+    return recent and hmac.compare_digest(expected, parts["v1"])`}</code></pre>
+
+  <h2>Lire et acquitter les alertes</h2>
+  <p>
+    <code>GET /v1/api/monitors</code> renvoie chaque moniteur avec son état mémorisé, sa
+    dernière mesure et l’heure de son déclenchement, et pour un moniteur groupé ceux de
+    chaque groupe.
   </p>
   <p>
-    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> en acquitte un.
-    Acquitter fait taire la transition sans prétendre que la condition a
-    disparu : le moniteur reste acquitté tant qu’il est encore en dépassement,
-    et revient au nominal de lui-même quand le nombre se rétablit. Personne n’a
-    à penser à le sortir de sourdine.
+    <code>{'POST /v1/api/monitors/{id}/ack'}</code> en acquitte un, ou un de ses groupes
+    avec <code>?group=</code>. Le moniteur reste acquitté tant que le seuil est dépassé,
+    et revient à la normale quand le nombre se rétablit.
   </p>
   <p>
-    L’état d’un moniteur est tenu en mémoire et reconstruit depuis les lectures à
-    chaque démarrage. Il n’est pas persisté, parce qu’un redémarrage qui
-    ressuscite une alerte déjà rétablie est une panne pire qu’un redémarrage qui
-    réévalue.
+    L’état est stocké : un redémarrage n’annonce donc pas de nouveau une alerte en cours.
+    Changer ce qu’un moniteur mesure le remet à zéro. Changer seulement son seuil ne le
+    fait pas.
   </p>
 
-  <h2>Ensuite</h2>
+  <h2>Suite</h2>
   <ul>
     <li>
-      Les scorers que surveille un moniteur <code>score_mean</code> :
-      <a href={href('/docs/testing')} class="link">Tests de régression</a>.
+      Les scorers que surveille un moniteur <code>score_mean</code> : <a
+      href={href('/docs/testing')} class="link">Tests de régression</a>.
     </li>
     <li>
-      La santé de mcpd lui-même, qu’aucun moniteur ne couvre :
-      <a href={href('/docs/operations')} class="link">Exploitation</a>.
+      La santé de mcpd lui-même, qu’aucun moniteur ne couvre : <a
+      href={href('/docs/operations')} class="link">Exploitation</a>.
     </li>
     <li>
-      Toutes les options et tous les réglages de fichier :
-      <a href={href('/docs/configuration')} class="link">Configuration</a>.
+      Toutes les options et tous les réglages du fichier : <a
+      href={href('/docs/configuration')} class="link">Configuration</a>.
     </li>
   </ul>
 </Doc>

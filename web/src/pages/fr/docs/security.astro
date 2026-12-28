@@ -6,101 +6,88 @@ import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Sécurité"
-  description="Ce qu’un mcpd déployé stocke, ce qui quitte la machine et sous quel réglage, les clés, les portées et le cloisonnement par projet, ce que couvre le masquage, et les contrôles à placer autour de mcpd."
-  lede="Une page pour répondre à une revue de sécurité. Ce qui est conservé, ce qui est envoyé ailleurs, qui peut le lire, et les contrôles à placer autour de mcpd."
+  description="Ce que mcpd stocke, ce qui quitte la machine et avec quel réglage, le fonctionnement des clés, portées et projets, ce que couvre le masquage, et ce qu’il faut configurer autour de mcpd."
+  lede="Ce que mcpd stocke, ce qu’il envoie ailleurs, qui peut le lire, et ce que vous devez sécuriser vous-même."
   og="docs"
 >
-  <p>
-    Tout ce qui suit vient du code source du daemon et de
-    <code>spec/mcpd.spec.json</code>, le fichier dont l’API est générée.
-  </p>
 
   <h2>Ce que mcpd stocke</h2>
   <p>
-    mcpd stocke le texte des conversations de votre agent. C’est sa raison
-    d’être, et une revue doit partir de là. Un span de type
-    <code>model_generation</code> porte <code>input</code> et
-    <code>output</code> : le prompt exact envoyé au modèle et le texte exact
-    qui est revenu. Pour la plupart des utilisateurs, ce sont les données les
-    plus sensibles qu’ils détiennent.
+    mcpd stocke le texte des conversations de votre agent. Un span de type
+    <code>model_generation</code> porte <code>input</code> et <code>output</code> : le
+    prompt exact envoyé au modèle et le texte exact reçu en retour. Pour la plupart des
+    utilisateurs, ce sont les données les plus sensibles qu’ils détiennent.
   </p>
-  <p>Sur les six signaux, les champs libres stockés sont les suivants :</p>
+  <p>Pour les six signaux, les champs libres stockés sont :</p>
   <table>
     <thead>
-      <tr><th>Signal</th><th>Ce qu’il contient</th></tr>
+      <tr><th>Signal</th><th>Contenu stocké</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>Spans</td>
-        <td><code>input</code>, <code>output</code>, <code>attributes</code>, <code>metadata</code>, et le message d’erreur</td>
+        <td>
+          <code>input</code>, <code>output</code>, <code>attributes</code>,
+          <code>metadata</code> et le message d’erreur
+        </td>
       </tr>
-      <tr><td>Logs</td><td>le message, et les <code>fields</code> structurés</td></tr>
+      <tr><td>Logs</td><td>le message et les champs structurés <code>fields</code></td></tr>
       <tr><td>Métriques</td><td><code>labels</code></td></tr>
-      <tr><td>Scores</td><td><code>reason</code>, et <code>metadata</code></td></tr>
-      <tr><td>Feedback</td><td>le <code>comment</code> en texte libre, et <code>metadata</code></td></tr>
-      <tr><td>Notes d’aspect</td><td>la phrase, dans <code>text</code></td></tr>
+      <tr><td>Scores</td><td><code>reason</code> et <code>metadata</code></td></tr>
+      <tr><td>Retours</td><td>le texte libre <code>comment</code>, et <code>metadata</code></td></tr>
+      <tr><td>Notes d’aspect</td><td>la phrase dans <code>text</code></td></tr>
     </tbody>
   </table>
   <p>
-    À côté du payload, chaque signal porte des champs de corrélation qui
-    relient une exécution au reste de votre système : projet, environnement, nom
-    et version du service, session, thread, utilisateur, ressource, exécution,
-    requête, expérience et release. <code>user_id</code> est haché à l’entrée,
-    sauf si vous désactivez le masquage. Les autres sont stockés tels qu’ils ont
-    été envoyés : traitez chacun d’eux comme un champ par lequel une
-    personne peut être identifiée si vous y mettez une identité.
+    Chaque signal porte aussi des champs de corrélation : projet, environnement, nom et
+    version du service, session, fil, utilisateur, ressource, exécution, requête,
+    expérience et version livrée. <code>user_id</code> est haché à l’entrée, sauf si vous
+    désactivez le masquage. Les autres sont stockés tels qu’envoyés : n’y mettez donc pas
+    une identité.
   </p>
-  <p>
-    Le nombre de tokens et un montant de coût sont calculés à l’ingestion et
-    stockés avec l’exécution. Rien de ce qui concerne l’appel au modèle n’est
-    récupéré auprès d’un fournisseur.
-  </p>
+  <p>Le nombre de tokens et le coût sont calculés à l’ingestion et stockés avec l’exécution.</p>
 
-  <h3>Où c’est écrit</h3>
+  <h3>Emplacements de stockage</h3>
   <p>
-    Un seul backend, choisi au démarrage. Par défaut, c’est un fichier SQLite
-    embarqué à <code>./mcpd.db</code>, défini par <code>--data</code>. L’index
-    plein texte vit dans le même fichier : le stockage est donc un fichier à
-    sauvegarder et un fichier à protéger. <code>--postgres-url</code> ou
-    <code>--clickhouse-url</code> place plutôt les données dans une base que
-    vous exploitez vous-même.
+    Le stockage par défaut est un fichier SQLite embarqué, <code>./mcpd.db</code>, réglé
+    avec <code>--data</code>. L’index plein texte est dans le même fichier.
+    <code>--postgres-url</code> ou <code>--clickhouse-url</code> place les données dans
+    une base que vous exploitez.
   </p>
   <p>
-    Les exécutions durables, quand elles sont activées, sont dans un second fichier
-    SQLite à côté du premier, ou dans Postgres avec <code>--runs-data</code>. Ce
+    Les exécutions durables, quand elles sont actives, vivent dans un second fichier
+    SQLite à côté du premier, ou dans Postgres si vous réglez <code>--runs-data</code>. Ce
     stockage garde l’entrée, l’état, la sortie et la corrélation de chaque exécution,
     ainsi que l’entrée, la sortie et l’erreur de chaque étape, exactement comme ils ont
-    été envoyés. Rien n’y est masqué et <code>user_id</code> n’y est pas haché, car une
-    étape ultérieure relit ces valeurs. Les spans qu’une exécution écrit dans le
-    stockage des traces sont masqués comme les autres. Protégez ce stockage au moins
-    autant que celui des traces. La conservation et l’effacement d’une personne
-    l’atteignent, pour les exécutions terminées ; voir <a href={`${urlFor('/docs/runs',
-    code)}#storage`} class="link">Exécutions</a>.
+    été envoyés. Il n’est pas masqué et <code>user_id</code> n’y est pas haché, car une
+    étape ultérieure relit ces valeurs. Les spans qu’une exécution écrit dans le stockage
+    des traces sont masqués comme les autres. Protégez le stockage des exécutions au moins
+    aussi bien que celui des traces. La conservation et l’effacement par personne
+    l’atteignent tous les deux, pour les exécutions terminées ; voir <a
+    href={`${href('/docs/runs')}#storage`} class="link">Exécutions</a>.
   </p>
   <p>
-    Le chiffrement au repos est l’affaire du
-    volume avec le stockage embarqué, et celle de la base avec les deux autres.
+    mcpd ne chiffre pas les données au repos. Chiffrez le volume pour le stockage
+    embarqué, et utilisez le chiffrement de votre base pour les deux autres.
   </p>
   <p>
-    Le transfert garde les copies non livrées de chaque destination dans un
-    répertoire de spool, par défaut à côté du fichier de données, sous forme de
-    fichiers en mode 0600. Le spool d’un relais contient les requêtes qu’il n’a
-    pas encore livrées, avec la clé de l’émetteur quand aucune
-    <code>--upstream-key</code> n’est définie, et seul l’utilisateur du relais
-    peut le lire. Protégez le répertoire de spool comme vous protégez le
-    stockage.
+    Le transfert garde les copies non livrées de chaque destination dans un répertoire de
+    spool, par défaut à côté du fichier de données, sous forme de fichiers en mode 0600.
+    Le spool d’un relais contient les requêtes qu’il n’a pas encore livrées, avec la clé
+    de l’émetteur quand <code>--upstream-key</code> n’est pas défini, lisibles seulement
+    par l’utilisateur du relais. Protégez le répertoire de spool comme le stockage.
   </p>
 
   <h2>Ce qui quitte la machine</h2>
   <p>
-    Avec une configuration par défaut, rien. Le daemon émet des requêtes
-    sortantes à exactement quatre endroits, et chacun d’eux reste inactif tant
-    que vous ne l’avez pas configuré. Il n’y a pas de vérification de mise à
-    jour, pas de rapport d’usage et aucune télémétrie.
+    Avec la configuration par défaut, rien. Il n’y a ni recherche de mise à jour, ni
+    rapport d’utilisation, ni télémétrie d’aucune sorte. Le daemon fait les requêtes
+    sortantes suivantes, chacune seulement si vous la configurez :
   </p>
 
   <table>
@@ -109,226 +96,227 @@ const code = localeOf(Astro.url.pathname)
     </thead>
     <tbody>
       <tr>
-        <td>Backend de stockage</td>
+        <td>Base de stockage</td>
         <td>Tout ce que mcpd stocke, par votre propre connexion.</td>
-        <td>Vous définissez <code>--postgres-url</code> ou <code>--clickhouse-url</code>. Le stockage par défaut est un fichier local et n’a besoin d’aucun réseau.</td>
+        <td>
+          Vous définissez <code>--postgres-url</code> ou <code>--clickhouse-url</code>. Le
+          stockage par défaut est un fichier local et n’utilise pas le réseau.
+        </td>
       </tr>
       <tr>
-        <td>Transfert</td>
-        <td>
-          Ce que mcpd stocke, vers chaque destination que vous configurez : les
-          spans, les logs et les points de métriques envoyés par les émetteurs,
-          en OTLP, ou par l’API de journalisation de Helicone pour une
-          destination Helicone. Cela inclut le payload : <code>input</code> et
-          <code>output</code> partent dans des attributs aux conventions de la
-          destination, chacun plafonné à 32 KiB (4095 octets pour New Relic).
-          Les valeurs déjà masquées le restent, et un <code>user_id</code> haché
-          est transféré sous forme de hachage. Le bloc <code>redact</code> d’une
-          destination peut retenir les payloads ou masquer des clés pour cette
-          seule destination.
+        <td>Transfert</td> <td>
+          Ce que mcpd stocke, vers chaque destination configurée : les spans, les logs et
+          les points de métriques envoyés par les émetteurs, en OTLP, ou par l’API de logs
+          de Helicone pour une destination Helicone. Cela comprend <code>input</code> et
+          <code>output</code>, limités chacun à 32 KiB (4095 octets pour New Relic). Les
+          valeurs déjà masquées le restent, et un <code>user_id</code> haché est transféré
+          sous sa forme hachée. Le bloc <code>redact</code> d’une destination peut retenir
+          les contenus ou masquer des clés pour cette destination seulement.
+        </td> <td>
+          Vous définissez <code>--forward-endpoint</code> ou
+          <code>--forward-vendor</code>, ou un bloc <code>forward</code> dans le fichier
+          de configuration.
         </td>
-        <td>Vous définissez <code>--forward-endpoint</code> ou <code>--forward-vendor</code>, ou un bloc <code>forward</code> dans le fichier de configuration.</td>
       </tr>
       <tr>
-        <td>Webhooks de moniteur et d’objectif</td>
-        <td>
-          Un corps JSON fixe : l’identifiant et le nom du moniteur ou de
-          l’objectif, le projet, la condition, ce qu’elle surveille, le seuil,
-          la mesure, le nombre d’échantillons, un détail d’une ligne et un
-          horodatage. Aucun texte de prompt ou de complétion ne s’y trouve.
+        <td>Alertes</td> <td>
+          L’identifiant et le nom du moniteur ou de l’objectif, le projet, la condition,
+          ce qu’il surveille, le seuil, la mesure, la taille de l’échantillon, un détail
+          d’une ligne et un horodatage, vers un webhook, Slack, PagerDuty ou votre serveur
+          de messagerie. Aucun texte de prompt ni de complétion n’y figure.
+        </td> <td>
+          Un moniteur ou un objectif nomme un <code>webhook</code> ou une destination.
         </td>
-        <td>Un moniteur ou un objectif du fichier de configuration nomme un <code>webhook</code>.</td>
       </tr>
       <tr>
-        <td>Modèle juge</td>
-        <td>
-          Le critère, plus la question de l’exécution et sa réponse, chacune
-          tronquée à 4 000 caractères, envoyés en POST vers
-          <code>&#123;endpoint&#125;/chat/completions</code>. C’est le seul
-          chemin qui envoie du texte de prompt et de complétion stocké à un
-          fournisseur de modèles.
+        <td>Modèle juge</td> <td>
+          Le critère, avec la question et la réponse de l’exécution, chacune tronquée à 4
+          000 caractères, envoyés en POST à <code>{'{endpoint}/chat/completions'}</code>.
+          Cela envoie du texte de prompt et de complétion stocké à un fournisseur de
+          modèles.
+        </td> <td>
+          Vous configurez un modèle juge, et un appelant ou une règle en direct nomme un
+          scorer à juge.
         </td>
-        <td>Un bloc <code>judge</code> du fichier de configuration nomme un endpoint, un modèle et au moins un critère, et un appelant demande ce scorer par son nom.</td>
       </tr>
+
+      <tr><td>Comptes</td> <td>
+        Les e-mails de compte vers votre serveur de messagerie, et les connexions vers le
+        fournisseur d’identité d’une organisation.
+      </td> <td>
+        Vous définissez <code>--signup</code> ou <code>--accounts</code>.
+      </td></tr>
     </tbody>
   </table>
 
   <p>
-    <code>mcpd relay</code> est un mode à part. Il envoie chaque requête
-    d’ingestion qu’il accepte, avec son corps inchangé, aux daemons que nomme
-    <code>--upstream</code>, avec <code>--upstream-key</code> comme clé, ou
-    avec la clé propre à l’émetteur quand celle-ci n’est pas définie. Voir
-    <a href={urlFor('/docs/relay', code)} class="link">Relais et régions</a>.
+    <code>mcpd relay</code> est un mode distinct. Il envoie chaque requête d’ingestion
+    acceptée, corps inchangé, aux daemons nommés par <code>--upstream</code>, avec
+    <code>--upstream-key</code> comme clé, ou avec la clé de l’émetteur si cette option
+    n’est pas définie. Voir <a href={href('/docs/relay')} class="link">Relais et
+    régions</a>.
   </p>
 
   <p>
-    L’interface que le binaire sert à <code>/</code> est compilée dans le
-    binaire. Ses polices, ses styles et ses scripts viennent de la même origine,
-    et elle n’émet aucune requête vers un tiers.
+    L’interface que le binaire sert sur <code>/</code> est compilée dedans. Ses polices,
+    ses styles et ses scripts viennent de la même origine, et elle ne fait aucune requête
+    vers un tiers.
   </p>
 
   <h2>Clés et portées</h2>
   <p>
-    L’authentification se fait par clés d’API. Par défaut, il n’y a pas de
-    compte, pas de session et pas de connexion ; <code>--signup</code> et
-    <code>--accounts</code> les ajoutent, comme décrit plus bas. Une clé est
-    présentée sous la forme
-    <code>Authorization: Bearer …</code> ou dans l’en-tête
-    <code>X-Mcpd-Key</code>, et les deux valeurs sont hachées en SHA-256 avant
-    d’être comparées : ni la longueur de la clé configurée ni la position du
-    premier caractère erroné ne sont observables par le temps de réponse.
+    Les appelants s’authentifient avec des clés d’API. Il n’y a pas de comptes par défaut
+    ; <code>--signup</code> et <code>--accounts</code> les ajoutent, comme décrit plus
+    bas. Envoyez une clé dans <code>Authorization: Bearer …</code> ou dans l’en-tête
+    <code>X-Mcpd-Key</code>. Les deux côtés sont hachés en SHA-256 avant d’être comparés :
+    le temps de réponse ne révèle donc ni la longueur de la clé ni la position du premier
+    caractère faux.
   </p>
-  <p>Il y a six portées, de la plus étroite à la plus large :</p>
+  <p>Il y a six portées :</p>
   <table>
     <thead>
-      <tr><th>Portée</th><th>Ce qu’elle permet</th><th>Pourquoi elle est une portée à part</th></tr>
+      <tr><th>Portée</th><th>Ce qu’elle permet</th><th>Pourquoi elle est séparée</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><code>ingest</code></td>
-        <td>Écrire des signaux. Ne rien lire.</td>
-        <td>Cette clé vit dans chaque conteneur qui émet un span, y compris ceux qui exécutent du code tiers. Elle ne doit pas ouvrir en plus tous les prompts stockés.</td>
+        <td><code>ingest</code></td> <td>Écrire des signaux. Ne rien lire.</td> <td>
+          Cette clé est dans chaque conteneur qui émet un span, y compris ceux qui
+          exécutent du code tiers.
+        </td>
       </tr>
       <tr>
-        <td><code>read</code></td>
-        <td>Lire les signaux stockés.</td>
-        <td>C’est en lecture que se trouvent les prompts.</td>
+        <td><code>read</code></td> <td>Lire les signaux stockés.</td> <td>
+          Les signaux stockés contiennent les prompts.
+        </td>
       </tr>
       <tr>
-        <td><code>write</code></td>
-        <td>Modifier les données stockées : scores, retours, datasets, expériences et acquittements.</td>
-        <td>Plusieurs de ces handlers lisent un payload au passage. Capturer une exécution de production dans un dataset lit l’<code>input</code> et l’<code>output</code> de cette exécution, ce qui est plus qu’émettre un span.</td>
+        <td><code>write</code></td> <td>
+          Modifier les données stockées : scores, retours, jeux de données, expériences et
+          acquittements.
+        </td> <td>
+          Certaines de ces requêtes lisent un contenu. Capturer une exécution de
+          production dans un jeu de données lit son entrée et sa sortie.
+        </td>
       </tr>
       <tr>
-        <td><code>execute</code></td>
-        <td>Démarrer, annuler et signaler des exécutions, et leur publier des événements.</td>
-        <td>Démarrer une exécution dépense de l’argent et agit sur vos systèmes. Une clé qui peut enregistrer un score ne doit pas pouvoir aussi lancer du travail.</td>
+        <td><code>execute</code></td> <td>
+          Démarrer et annuler des exécutions, leur envoyer un signal et leur publier des
+          événements.
+        </td> <td>
+          Démarrer une exécution dépense de l’argent et agit dans vos systèmes.
+        </td>
       </tr>
       <tr>
-        <td><code>worker</code></td>
-        <td>Réclamer des étapes et rendre compte de ce qui leur est arrivé.</td>
-        <td>C’est la clé du processus qui exécute le corps des étapes. Une réclamation renvoie l’<code>input</code> de l’étape et l’<code>output</code> de chaque étape précédente, donc elle lit des payloads, et elle ne doit pas pouvoir aussi démarrer des exécutions ni modifier des données stockées.</td>
+        <td><code>worker</code></td> <td>
+          Réclamer des étapes et rapporter ce qu’elles sont devenues.
+        </td> <td>
+          Cette clé est dans le processus qui exécute le corps des étapes. Une réclamation
+          renvoie l’entrée de l’étape et la sortie de toutes les étapes précédentes : elle
+          lit donc des contenus.
+        </td>
       </tr>
       <tr>
-        <td><code>admin</code></td>
-        <td>Détruire des données, et lire le journal d’audit.</td>
-        <td>Supprimer n’est pas lire.</td>
+        <td><code>admin</code></td> <td>Détruire des données et lire le journal d’audit.</td> <td>
+          Peu de personnes doivent pouvoir supprimer.
+        </td>
       </tr>
     </tbody>
   </table>
   <p>
-    La portée exigée par un endpoint est déclarée endpoint par endpoint dans la
-    spécification et publiée dans la référence
-    <a href={urlFor('/docs/reference/api', code)} class="link">API HTTP</a>
-    générée : il y a donc une seule réponse à « de quoi cet endpoint a-t-il
-    besoin ? » plutôt qu’une réponse par document.
+    La référence de l’<a href="/docs/reference/api" class="link">API HTTP</a> indique la
+    portée que demande chaque endpoint.
   </p>
 
   <h3>Comptes, avec --signup ou --accounts</h3>
   <p>
-    Avec <code>--signup</code>, n’importe qui peut créer un compte avec une
-    adresse e-mail et un mot de passe ; avec <code>--accounts</code>, les
-    personnes arrivent par invitation, par authentification unique ou par SCIM.
-    Chaque projet de compte appartient à une organisation, et le rôle d’un
-    membre dans celle-ci (owner, admin, member ou viewer, éventuellement
-    remplacé sur un projet) se traduit dans les six portées. Une session porte
-    les portées que le rôle autorise sur chaque projet des organisations du
-    compte ; une clé porte une portée sur un projet, et seulement tant que le
-    rôle de son créateur l’autorise encore. Rien n’atteint un projet d’une
-    organisation à laquelle le compte n’appartient pas. Un signal qu’envoie une
-    clé de compte est stocké dans le projet de la clé, quel que soit le projet
-    qu’il nomme, et une clé d’idempotence est tenue par projet : un compte ne
-    peut donc pas faire passer le lot d’un autre pour une rediffusion. Seule une
-    session peut lister, créer ou révoquer des clés, donc une clé qui fuit ne
-    peut pas en créer d’autres.
+    Avec <code>--signup</code>, chacun peut créer un compte avec un e-mail et un mot de
+    passe ; avec <code>--accounts</code>, les personnes arrivent par invitation, connexion
+    unique ou SCIM. Chaque projet d’un compte appartient à une organisation, et le rôle
+    qu’y a un membre (owner, admin, member ou viewer, remplaçable sur un projet)
+    correspond aux six portées. Une session porte les portées que le rôle permet sur
+    chaque projet des organisations du compte ; une clé porte une portée sur un projet, et
+    seulement tant que le rôle de son créateur le permet encore. Rien n’atteint un projet
+    d’une organisation dont le compte ne fait pas partie. Un signal envoyé par une clé de
+    compte est stocké dans le projet de la clé, quel que soit le projet qu’il nomme, et
+    une clé d’idempotence est gardée par projet : un compte ne peut donc pas faire passer
+    le lot d’un autre pour un renvoi. Seule une session peut lister, créer ou révoquer des
+    clés, donc une clé qui fuite ne peut pas en créer d’autres.
   </p>
   <p>
-    Les mots de passe sont hachés avec argon2id. Les jetons, les clés, les liens
-    envoyés par e-mail, les jetons d’invitation, les codes de récupération et
-    les jetons SCIM sont des valeurs aléatoires, affichées une fois, et stockées
-    uniquement sous forme d’empreintes SHA-256. L’inscription, la connexion et
-    la réinitialisation du mot de passe donnent la même réponse qu’une adresse
-    ait un compte ou non, et disent le reste dans un e-mail envoyé à l’adresse.
-    Une adresse est confirmée par un lien avant que le compte puisse se
-    connecter. La connexion en deux étapes utilise des codes basés sur le
-    temps, refuse un code déjà utilisé, et donne dix codes de récupération à
-    usage unique. Chaque point d’entrée d’identifiants est limité par adresse
-    cliente, et les connexions échouées par adresse e-mail. Les sessions par mot
-    de passe durent 30 jours et les sessions par authentification unique
-    24 heures ; un compte peut lister et clore ses sessions, et changer ou
-    réinitialiser le mot de passe clôt les autres.
+    Les mots de passe sont hachés avec argon2id. Les jetons, les clés, les liens envoyés
+    par e-mail, les jetons d’invitation, les codes de secours et les jetons SCIM sont des
+    valeurs aléatoires, montrées une seule fois et stockées uniquement sous forme
+    d’empreintes SHA-256. L’inscription, la connexion et la réinitialisation du mot de
+    passe donnent la même réponse qu’une adresse ait un compte ou non, et disent le reste
+    dans un e-mail à cette adresse. Une adresse est confirmée par un lien avant que le
+    compte puisse se connecter. La connexion en deux étapes utilise des codes temporels,
+    refuse un code déjà utilisé et donne dix codes de secours à usage unique. Chaque point
+    d’entrée d’identifiants est limité par adresse cliente, et les échecs de connexion par
+    e-mail. Les sessions par mot de passe durent 30 jours et les sessions de connexion
+    unique 24 heures ; un compte peut lister et fermer ses sessions, et changer ou
+    réinitialiser le mot de passe ferme les autres.
   </p>
   <p>
-    L’authentification unique passe par OpenID Connect avec PKCE, un état à
-    usage unique et un nonce, plus un secret détenu par le navigateur qui a
-    lancé la connexion : un lien de connexion ne peut donc pas être transmis à
-    quelqu’un d’autre. La signature, l’émetteur, l’audience, l’expiration et le
-    nonce du jeton d’identité sont vérifiés, et les algorithmes symétriques sont
-    refusés. Une personne est retrouvée par son identité chez le fournisseur ;
-    un nouveau compte n’est créé que pour une adresse d’un domaine que
-    l’organisation revendique, un compte existant n’est jamais repris, et la
-    session n’atteint que les projets de cette organisation. SCIM provisionne
-    les utilisateurs et les groupes d’une organisation avec un jeton qui
-    n’atteint rien d’autre ; le déprovisionnement met fin à l’adhésion, à ses
-    clés et à ses sessions. Voir
-    <a href="/docs/accounts" class="link">comptes et organisations</a>.
+    La connexion unique est OpenID Connect avec PKCE, un état et un nonce à usage unique,
+    plus un secret détenu par le navigateur qui a lancé la connexion : un lien de
+    connexion ne peut donc pas être passé à quelqu’un d’autre. La signature, l’émetteur,
+    l’audience, l’expiration et le nonce du jeton d’identité sont vérifiés, et les
+    algorithmes symétriques sont refusés. Une personne est retrouvée par son identité chez
+    le fournisseur ; un nouveau compte n’est créé que pour une adresse d’un domaine
+    revendiqué par l’organisation, un compte existant n’est jamais repris, et la session
+    n’atteint que les projets de cette organisation. SCIM provisionne les utilisateurs et
+    les groupes d’une organisation avec un jeton qui n’atteint rien d’autre ; le
+    déprovisionnement met fin à l’adhésion, à ses clés et à ses sessions. Voir <a
+    href={href('/docs/accounts')} class="link">Comptes et organisations</a>.
   </p>
   <p>
-    Ce mode désactive aussi la règle selon laquelle une portée sans clé est
-    ouverte : une requête sans identifiant est refusée partout, sauf sur les
-    sondes, l’inscription et la connexion. Les clés configurées sont essayées en
-    premier et gardent leur portée. Voir
-    <a href={`${urlFor('/docs/configuration', code)}#signup`} class="link">Inscription ouverte</a>
+    Ce mode désactive aussi la règle selon laquelle une portée sans clé est ouverte : une
+    requête sans identifiant est refusée partout, sauf sur les sondes, l’inscription et la
+    connexion. Les clés configurées sont essayées en premier et gardent leur étendue. Voir
+    <a href={`${href('/docs/configuration')}#signup`} class="link">Inscription ouverte</a>
     pour les options.
   </p>
 
-  <h3>Le repli, et ce qu’il implique pour une clé que vous avez déjà</h3>
+  <h3>Repli entre portées</h3>
   <p>
-    Une liste <code>write</code> non définie se replie sur la liste
-    <code>ingest</code>, et une liste <code>admin</code> non définie se replie
-    sur la liste <code>read</code>. Des listes <code>execute</code> et
-    <code>worker</code> non définies se replient sur la liste
-    <code>write</code>, donc sur la liste <code>ingest</code> quand celle-ci
-    n’est pas définie non plus. C’est ce qui empêche une mise à jour de
-    révoquer l’accès sur tous les déploiements configurés avant l’existence des
-    portées plus étroites. Une clé admin est aussi acceptée pour
-    <code>execute</code> et <code>worker</code>, pour qu’un opérateur puisse
-    piloter une exécution à la main. Ensemble, ces règles veulent dire que sur
-    un daemon qui ne détient qu’une clé d’ingestion et une clé de lecture :
+    Une liste <code>write</code> non définie se replie sur la liste <code>ingest</code>,
+    et une liste <code>admin</code> non définie sur la liste <code>read</code>. Les listes
+    <code>execute</code> et <code>worker</code> non définies se replient sur la liste
+    <code>write</code>, donc sur la liste <code>ingest</code> si celle-ci n’est pas
+    définie non plus. Une clé admin est aussi acceptée pour <code>execute</code> et
+    <code>worker</code>. Sur un daemon qui n’a qu’une clé d’ingestion et une clé de
+    lecture :
   </p>
   <ul>
-    <li>la clé d’ingestion attache aussi des scores et des retours, démarre des exécutions et réclame des étapes, et</li>
-    <li>la clé de lecture supprime aussi des traces et, par le repli admin, démarre des exécutions et réclame des étapes.</li>
+    <li>
+      la clé d’ingestion attache aussi des scores et des retours, démarre des exécutions
+      et réclame des étapes, et
+    </li>
+    <li>
+      la clé de lecture supprime aussi des traces et, par le repli admin, démarre des
+      exécutions et réclame des étapes.
+    </li>
   </ul>
   <p>
-    Une clé de lecture est donc une clé de suppression tant que vous n’avez pas
-    défini <code>--admin-key</code>, et les deux clés atteignent la surface des
-    exécutions tant que vous n’avez pas défini <code>--execute-key</code>,
-    <code>--worker-key</code> et <code>--admin-key</code>. C’est sur cette base
-    qu’il faut distribuer les clés. Rien ne se restreint tout seul. Chaque
-    portée a son option, <code>--ingest-key</code>, <code>--read-key</code>,
-    <code>--write-key</code>, <code>--admin-key</code>,
-    <code>--execute-key</code> et <code>--worker-key</code>, et chacune prend
-    une liste ; toutes peuvent aussi être définies par projet dans le
-    fichier de configuration.
+    Une clé de lecture peut donc supprimer tant que vous n’avez pas défini
+    <code>--admin-key</code>, et les deux clés atteignent la surface d’exécution tant que
+    vous n’avez pas défini <code>--execute-key</code>, <code>--worker-key</code> et
+    <code>--admin-key</code>. Chaque portée a une option : <code>--ingest-key</code>,
+    <code>--read-key</code>, <code>--write-key</code>, <code>--admin-key</code>,
+    <code>--execute-key</code> et <code>--worker-key</code>. Chacune accepte une liste et
+    peut aussi se régler par projet dans le fichier de configuration.
   </p>
 
-  <h3>Sans clé, toutes les portées sont ouvertes</h3>
+  <h3>Fonctionner sans clés</h3>
   <p>
-    Ce défaut est délibéré : un premier essai sur un portable ne doit pas exiger
-    d’identifiant. C’est aussi ce qu’il y a de plus dangereux sur une instance
-    exposée, donc quand le daemon écoute sur une adresse autre que la boucle
-    locale, il journalise au démarrage un avertissement par surface ouverte à
-    un appelant qui ne devrait pas l’atteindre. Chaque avertissement nomme la
-    surface et les options qui la ferment. Lancez <code>mcpd config</code>
-    avant d’exposer un port : la commande affiche la configuration à
-    laquelle une invocation se résout, puis se termine. Elle porte une ligne
-    par portée, et elle nomme la liste sur laquelle une portée s’est
-    repliée :
-    <code>admin auth      key required (read keys)</code> vous dit que les clés
-    de lecture peuvent encore supprimer.
-    <a href={urlFor('/deploy', code)} class="link">Docker et Kubernetes</a>
-    montre la sortie.
+    Sans clé, toutes les portées sont ouvertes. Cela convient à un portable et c’est
+    dangereux partout ailleurs : quand le daemon écoute sur une adresse autre que
+    loopback, il écrit donc au démarrage un avertissement pour chaque surface ouverte,
+    avec les options qui la ferment. Lancez <code>mcpd config</code> avant d’exposer un
+    port. La commande affiche une ligne par portée et nomme la liste sur laquelle une
+    portée s’est repliée : <code>admin auth key required (read keys)</code> signifie que
+    les clés de lecture peuvent encore supprimer. <a href={href('/deploy')}
+    class="link">Docker et Kubernetes</a> montre la sortie.
   </p>
 
   <Command
@@ -338,62 +326,44 @@ const code = localeOf(Astro.url.pathname)
     primaryLabel="Options"
     secondary={[
       { label: 'Les six portées', command: 'mcpd --ingest-key "$I" --read-key "$R" --write-key "$W" --execute-key "$E" --worker-key "$K" --admin-key "$A"' },
-      { label: 'En environnement', command: 'MCPD_INGEST_KEYS=… MCPD_READ_KEYS=… mcpd' },
+      { label: 'Par l’environnement', command: 'MCPD_INGEST_KEYS=… MCPD_READ_KEYS=… mcpd' },
       { label: 'Vérifier d’abord', command: 'mcpd config' },
     ]}
   />
 
-  <h3>Un projet est une frontière de cloisonnement</h3>
+  <h3>Le projet comme frontière</h3>
   <p>
-    Une clé configurée au niveau supérieur donne accès à tous les projets. Une
-    clé inscrite à la place sous un projet nommé dans le bloc
-    <code>projects</code> du fichier de configuration donne accès à ce projet et
-    à aucun autre, et chaque projet tient sa propre liste par portée. Une même
-    clé peut apparaître sous plusieurs projets : c’est ainsi qu’une équipe
-    plateforme détient une clé couvrant ce qu’elle exploite sans détenir le
-    serveur entier.
+    Une clé configurée au niveau global atteint tous les projets. Une clé placée sous un
+    projet dans le bloc <code>projects</code> du fichier de configuration n’atteint que ce
+    projet, et chaque projet a sa propre liste par portée. Une même clé peut figurer sous
+    plusieurs projets.
   </p>
-  <p>Sur le chemin d’écriture, la vérification se fait par signal, pas par requête :</p>
   <ul>
-    <li>
-      Un lot peut nommer plusieurs projets. Les signaux qui nomment un projet
-      que la clé n’atteint pas sont écartés et signalés comme rejetés dans la
-      réponse, avec le motif : une flotte pointée sur le mauvais projet se
-      découvre donc dans la réponse qu’elle lit déjà. Le reste du lot est
-      stocké.
-    </li>
+    <p>
+    En écriture, mcpd vérifie chaque signal. Un lot peut nommer plusieurs projets : les
+    signaux d’un projet que la clé n’atteint pas sont refusés, avec la raison dans la
+    réponse, et le reste du lot est stocké.
+  </p>
   </ul>
   <p>
-    Sur le chemin de lecture, chaque endpoint qui nomme un projet le compare aux
-    droits de la clé : traces, spans, logs, métriques, scores, retours,
-    analytics, datasets, expériences et journal d’audit. Les éléments d’un
-    dataset sont adressés par l’identifiant du dataset, et le daemon cherche
-    quel projet possède ce dataset puis y compare la clé : une clé qui ne peut
-    pas ouvrir le projet ne peut pas lire les cas qui en ont été capturés. Un
-    identifiant qui n’existe pas est refusé de la même façon qu’un identifiant
-    que la clé n’a pas le droit d’atteindre, donc l’endpoint ne peut pas servir
-    à tester quels identifiants existent. Trois endpoints ne prennent aucun projet et sont joignables par toute clé
-    qui détient la portée de lecture, quels que soient les projets auxquels
-    elle est limitée : la liste des projets, le catalogue des scorers et
-    l’ensemble des capacités du stockage
-    (<code>GET /v1/api/capabilities</code>). La liste des projets est filtrée
-    par l’autorisation de la clé, donc une clé limitée à un projet ne voit que
-    les projets qu’elle atteint. Sur une instance partagée, les noms de projet
-    sont souvent des noms d’équipes ou de clients. L’état des moniteurs et
-    l’état des objectifs y figuraient, jusqu’à ce qu’ils soient filtrés par
-    l’autorisation de projet de la clé, ce qu’ils auraient toujours dû
-    être : un moniteur nomme le projet qu’il surveille et porte le webhook
-    vers lequel il poste.
-    L’API ne nomme que l’hôte de ce webhook, car l’URL d’un webhook est souvent sa propre clé d’accès.
+    En lecture, chaque endpoint qui nomme un projet le compare aux droits de la clé :
+    traces, spans, logs, métriques, scores, retours, analyses, jeux de données,
+    expériences et journal d’audit. Pour les éléments d’un jeu de données, le daemon
+    cherche le projet propriétaire du jeu et le compare à la clé. Un identifiant
+    inexistant est refusé de la même façon qu’un identifiant que la clé ne peut pas
+    atteindre. La liste des projets, le catalogue des scorers et les capacités du stockage
+    (<code>GET /v1/api/capabilities</code>) ne prennent pas de projet : toute clé de
+    lecture les atteint, et la liste des projets ne montre que ceux que la clé atteint.
+    Les états des moniteurs et des objectifs sont filtrés de la même façon, et ne montrent
+    d’un webhook que son hôte, car l’URL d’un webhook est souvent un identifiant secret à
+    elle seule.
   </p>
 
-  <h3>Un refus dit lequel des deux problèmes se pose</h3>
+  <h3>Requêtes refusées</h3>
   <p>
-    Une clé absente ou inconnue donne un 401, et une clé reconnue que cet
-    endpoint ou ce projet n’admet pas donne un 403. La distinction est
-    opérationnelle : un 401 vous envoie chercher une faute de frappe dans un
-    identifiant, un 403 vous dit que l’identifiant est bon et que les droits ne
-    le sont pas.
+    Une clé absente ou inconnue reçoit un 401. Une clé connue que cet endpoint ou ce
+    projet n’admet pas reçoit un 403 : sur un 403, l’identifiant est donc bon et c’est le
+    droit qui manque.
   </p>
 
   <TerminalCast
@@ -412,303 +382,288 @@ const code = localeOf(Astro.url.pathname)
   />
 
   <p>
-    Ce dernier message est le même que le projet existe ou non. Confirmer quels
-    noms de projets sont réels est une petite fuite, et sur un daemon partagé
-    ces noms sont ceux de vos clients.
+    Le dernier message est le même que le projet existe ou non, car les noms de projets
+    sont souvent les noms de vos clients.
   </p>
 
-  <h3>Le journal d’audit</h3>
+  <h3>Journal d’audit</h3>
   <p>
-    Restituer un payload stocké hors de mcpd est enregistré, et chaque
-    suppression l’est aussi : la question « qui a lu cette exécution ? » a donc
-    une réponse. Une ligne porte le moment, la clé, l’action, le projet, la
-    trace ou le dataset nommé, et le fait que la requête ait été servie ou
-    refusée. <code>GET /v1/api/audit</code> la relit, de la plus récente à la
-    plus ancienne, et exige la portée <code>admin</code>.
+    mcpd enregistre chaque lecture d’un contenu stocké et chaque suppression. Une ligne
+    dit quand, quelle clé, quelle action, quel projet, quelle trace ou quel jeu de
+    données, et si la requête a été servie ou refusée. <code>GET /v1/api/audit</code>
+    relit les lignes, la plus récente d’abord, et demande la portée <code>admin</code>.
   </p>
   <p>
-    Quarante-quatre actions sont enregistrées. Vingt sont des lectures et des
-    suppressions de données : <code>get_trace</code>,
-    <code>get_trajectory</code>, <code>list_traces</code> quand on lui demande
-    des aperçus, <code>list_spans</code>, <code>list_logs</code>,
-    <code>list_feedback</code>, <code>list_dataset_items</code>,
-    <code>capture_into_dataset</code>,
-    <code>read_trace_aspect_notes</code>, <code>get_theme</code>, <code>get_theme_flow</code>, <code>list_theme_history</code>, <code>list_theme_examples</code>,
-    <code>delete_trace</code>, <code>erase_subject</code>, et cinq sur les
-    exécutions durables : <code>list_runs</code>, <code>get_run</code>,
-    <code>list_run_events</code>, <code>get_step_cause</code> et
-    <code>cancel_run</code>. La frontière est le payload, pas la requête.
-    Lister des traces renvoie une projection de noms, de durées, de nombres de
-    tokens et de coûts, sans aucun prompt ni aucune complétion : ce n’est donc
-    pas enregistré. Ouvrir l’une de ces traces l’est, parce que c’est là qu’est
-    le texte. Une liste à laquelle on demande des aperçus de l’entrée et de la
-    sortie est enregistrée aussi, pour la même raison. Lister des exécutions
-    durables est enregistré, parce que chaque
-    exécution de la liste porte son entrée, sa sortie et son état tels qu’ils
-    ont été envoyés. Une lecture refusée d’une exécution est enregistrée sous le
-    projet qui possède l’exécution.
+    Ces lectures et suppressions de données sont enregistrées : <code>get_trace</code>,
+    <code>get_trajectory</code>, <code>list_traces</code> et <code>list_threads</code>
+    quand on leur demande des aperçus, <code>list_spans</code>, <code>list_logs</code>,
+    <code>list_feedback</code>, <code>query_analytics</code> quand la requête regroupe par
+    métadonnées, par attributs ou par le contenu des retours,
+    <code>list_dataset_items</code>, <code>list_dataset_item_changes</code>,
+    <code>diff_dataset_versions</code>, <code>capture_into_dataset</code>,
+    <code>delete_dataset_item</code>, <code>delete_dataset</code>,
+    <code>get_experiment_results</code>, <code>delete_experiment</code>,
+    <code>read_trace_aspect_notes</code>, <code>get_theme</code>,
+    <code>get_theme_flow</code>, <code>list_theme_history</code>,
+    <code>list_theme_examples</code>, <code>delete_score</code>,
+    <code>delete_feedback</code>, <code>delete_trace</code>, <code>erase_subject</code>,
+    et celles-ci sur les exécutions durables : <code>start_run</code> quand il nomme qui
+    prévenir à la fin, <code>list_runs</code>, <code>get_run</code>,
+    <code>list_run_events</code>, <code>get_step_cause</code>, <code>cancel_run</code>,
+    <code>rerun_run</code>, <code>signal_run</code> et <code>list_waits</code>. Chaque
+    appel sur les planifications l’est aussi : <code>put_schedule</code>,
+    <code>list_schedules</code>, <code>get_schedule</code>, <code>delete_schedule</code>,
+    <code>pause_schedule</code>, <code>resume_schedule</code>, <code>run_schedule</code>
+    et <code>list_schedule_fires</code>. Lister des traces sans aperçu n’est pas
+    enregistré, car la réponse contient des noms, des durées, des nombres de tokens et des
+    coûts, sans aucun texte. Lister des exécutions durables est enregistré, car chaque
+    exécution de la liste porte son entrée, sa sortie et son état. Une lecture refusée
+    d’une exécution est enregistrée sous le projet propriétaire de l’exécution.
   </p>
   <p>
-    Les vingt-quatre autres sont des changements de qui peut atteindre quoi, sur
-    un daemon avec comptes. Elles sont écrites au nom de l’identifiant de
-    l’organisation plutôt que d’un projet, portent l’adresse e-mail du compte
-    qui agit comme sujet, et se lisent avec
-    <code>GET /v1/api/orgs/{'{org_id}'}/audit</code> par un admin ou un owner :
-    <code>org_create</code>, <code>org_update</code>, <code>org_delete</code>,
-    <code>member_invite</code>, <code>invite_revoke</code>,
+    Les changements de l’endroit où partent les données d’un projet sont enregistrés,
+    ainsi que les appels qui en envoient : <code>create_destination</code>,
+    <code>update_destination</code>, <code>delete_destination</code>,
+    <code>test_destination</code>, <code>put_model_settings</code>,
+    <code>delete_model_settings</code>, <code>test_model_settings</code> et
+    <code>run_prompt</code>. Tous sauf le dernier demandent la portée <code>admin</code>.
+  </p>
+  <p>
+    Sur un daemon avec comptes, les changements de qui peut atteindre quoi le sont aussi.
+    Ils sont écrits sous l’identifiant de l’organisation, portent comme sujet l’e-mail du
+    compte qui agit, et se lisent avec <code>{'GET /v1/api/orgs/{org_id}/audit'}</code>
+    par un admin ou un owner : <code>org_create</code>, <code>org_update</code>,
+    <code>org_delete</code>, <code>member_invite</code>, <code>invite_revoke</code>,
     <code>invite_accept</code>, <code>member_role</code>,
     <code>member_project_role</code>, <code>member_remove</code>,
-    <code>project_create</code>, <code>project_delete</code>,
-    <code>org_key_revoke</code>, <code>group_roles_update</code>,
-    <code>sso_update</code>, <code>sso_delete</code>, <code>sso_login</code>,
-    <code>scim_token_rotate</code>, <code>scim_token_revoke</code>,
-    <code>scim_user_create</code>, <code>scim_user_update</code>,
-    <code>scim_user_delete</code>, <code>scim_group_create</code>,
-    <code>scim_group_update</code> et <code>scim_group_delete</code>. Un
-    changement SCIM porte <code>scim</code> comme sujet et l’empreinte du jeton
-    SCIM comme principal.
+    <code>project_create</code>, <code>project_delete</code>, <code>org_key_revoke</code>,
+    <code>group_roles_update</code>, <code>sso_update</code>, <code>sso_delete</code>,
+    <code>sso_login</code>, <code>scim_token_rotate</code>,
+    <code>scim_token_revoke</code>, <code>scim_user_create</code>,
+    <code>scim_user_update</code>, <code>scim_user_delete</code>,
+    <code>scim_group_create</code>, <code>scim_group_update</code> et
+    <code>scim_group_delete</code>. Un changement SCIM porte <code>scim</code> comme sujet
+    et l’empreinte du jeton SCIM comme principal.
   </p>
   <p>
-    Les appels de worker ne sont pas enregistrés : réclamer une étape, déclarer
-    qu’elle a démarré, le heartbeat, le complete et le fail. Un bail porte bien
-    l’entrée de l’étape et les sorties des étapes qui la précèdent, mais la
-    boucle du worker réclame de nombreuses fois par minute, et une ligne par
-    réclamation noierait les lectures faites par une personne. Traitez la clé
-    <code>worker</code> comme une clé qui lit chaque payload des exécutions
-    qu’elle sert. Démarrer une exécution n’est pas enregistré non plus ; un
-    nouvel envoi d’une clé d’idempotence encore retenue reçoit en réponse
-    l’exécution que cette clé a démarrée, donc traitez la clé
-    <code>execute</code> comme une clé qui peut lire les exécutions qu’elle
-    démarre.
+    Sur un daemon lancé avec <code>--operator-account</code> et
+    <code>--operator-token-sha256</code>, chaque appel au serveur MCP d’administration sur
+    <code>/mcp/admin</code> l’est aussi, de même que le retrait du secret d’une clé créée.
+    Ils sont écrits sous l’organisation du compte opérateur, avec son e-mail comme sujet
+    et les arguments de l’appel comme ressource : <code>operator_overview</code>,
+    <code>operator_list_orgs</code>, <code>operator_list_projects</code>,
+    <code>operator_get_project</code>, <code>operator_create_project</code>,
+    <code>operator_update_project</code>, <code>operator_delete_project</code>,
+    <code>operator_create_project_key</code>, <code>operator_rotate_project_key</code>,
+    <code>operator_revoke_project_key</code>, <code>operator_list_audit</code> et
+    <code>operator_key_secret</code>. Un appel en échec est enregistré comme refusé.
   </p>
-  <p>Cinq propriétés qu’un auditeur doit connaître :</p>
+  <p>
+    Les appels des workers ne sont pas enregistrés : réclamer une étape, la déclarer
+    démarrée, le heartbeat, complete et fail. Un worker réclame plusieurs fois par minute,
+    et un bail porte l’entrée de l’étape et les sorties précédentes : considérez donc la
+    clé <code>worker</code> comme une clé qui lit tous les contenus des exécutions qu’elle
+    sert. Démarrer une exécution n’est pas enregistré non plus. Une clé d’idempotence
+    répétée renvoie l’exécution que cette clé a démarrée : considérez donc la clé
+    <code>execute</code> comme une clé qui peut lire les exécutions qu’elle démarre.
+  </p>
+  <p>Pour une revue :</p>
   <ul>
     <li>
-      <strong>La clé n’est jamais écrite.</strong> Le principal est une
-      empreinte SHA-256 tronquée de la clé, qui distingue une clé d’une autre
-      sans stocker de vérificateur. Une requête sans clé sur un daemon ouvert
-      est enregistrée comme <code>anonymous</code>.
+      La clé n’est jamais écrite. Le principal est une empreinte SHA-256 tronquée de la
+      clé. Une requête sans clé sur un daemon ouvert est enregistrée comme
+      <code>anonymous</code>.
     </li>
     <li>
-      <strong>La personne vient d’une session ou de votre ingress.</strong>
-      Une ligne pour un changement d’organisation porte l’adresse e-mail du
-      compte qui agit. Pour une clé, une ligne attribue une action à la clé et
-      non à un humain. Le champ <code>subject</code> porte
-      une identité quand <code>--trusted-identity-header</code> et
-      <code>--trusted-proxy-cidr</code> sont tous deux définis, et il est vide
-      sinon, ce qui est le cas par défaut. mcpd n’établit jamais cette identité
-      lui-même : il enregistre ce qu’une adresse que vous avez nommée a affirmé.
+      Une ligne sur un changement d’organisation porte l’e-mail du compte qui agit. Pour
+      une clé, le champ <code>subject</code> est vide sauf si vous définissez à la fois
+      <code>--trusted-identity-header</code> et <code>--trusted-proxy-cidr</code>, par
+      exemple <code>x-forwarded-user</code> et <code>10.42.0.0/16</code>. mcpd enregistre
+      alors l’identité envoyée par votre ingress, et ne lit l’en-tête que depuis les
+      adresses que vous avez nommées.
     </li>
     <li>
-      <strong>Un refus est enregistré aussi.</strong> La ligne est écrite avant
-      que le 403 ne soit renvoyé, parce qu’une tentative refusée sur le projet
-      d’une autre équipe est exactement la ligne pour laquelle un journal
-      d’audit existe. Lire le journal n’est pas enregistré : il grossirait sans
-      qu’aucun payload ne soit lu, et la ligne ne dirait rien que le
-      détenteur de la clé d’administration ne sache déjà.
+      Un refus est enregistré avant l’envoi du 403. Lire le journal d’audit n’est pas
+      enregistré.
     </li>
     <li>
-      <strong>Il enregistre quelle clé, et en option qui.</strong> La clé est
-      stockée sous forme d’empreinte tronquée, jamais la clé elle-même, donc
-      le journal n’est pas un endroit où s’accumulent des identifiants. Cela
-      répond à « une clé d’administration a supprimé ceci ». Une session nomme
-      aussi la personne pour les changements d’organisation. Pour les clés,
-      donnez-lui l’en-tête que
-      votre ingress pose déjà et les adresses autorisées à le poser :
-      <code>--trusted-identity-header x-forwarded-user</code> avec
-      <code>--trusted-proxy-cidr 10.42.0.0/16</code>. Les deux moitiés sont
-      obligatoires. Un en-tête est une chaîne que peut envoyer quiconque atteint
-      le port, donc mcpd ne le lit que depuis une adresse que vous avez nommée ;
-      une requête venue d’ailleurs est servie normalement et sa ligne ne porte
-      aucun sujet plutôt qu’un sujet supposé. Sans
-      aucune des deux options, aucun sujet n’est jamais enregistré, et c’est le
-      comportement par défaut.
+      La conservation ne purge pas le journal d’audit : il dit donc encore qui a lu des
+      données supprimées depuis.
     </li>
     <li>
-      <strong>La conservation ne l’élague pas.</strong> La passe de conservation
-      retire les spans, les logs, les métriques, les traces, les scores, les
-      retours, les notes d’aspect et les exécutions durables terminées. Elle
-      laisse le journal d’audit : un journal qui expirerait en même temps que
-      les données qu’il décrit ne pourrait pas dire qui a lu les données
-      supprimées.
-    </li>
-    <li>
-      <strong>Il ne fait jamais échouer la requête qu’il décrit.</strong> Une
-      ligne qui ne peut pas être écrite est journalisée et comptée dans
-      <code>mcpd_audit_write_failures_total</code> sur <code>/metrics</code>, et
-      la lecture aboutit quand même. Un journal d’audit capable de faire tomber
-      le chemin de lecture est un risque pire que celui qu’il évite : surveillez
-      ce compteur plutôt que de compter sur l’échec des requêtes.
+      Une ligne qui ne peut pas être écrite ne fait pas échouer la requête. Elle est
+      journalisée et comptée dans <code>mcpd_audit_write_failures_total</code> sur
+      <code>/metrics</code> : créez une alerte sur ce compteur.
     </li>
   </ul>
 
-  <h3>Ce qu’aucune clé ne couvre</h3>
+  <h3>Ce que les clés ne couvrent pas</h3>
   <ul>
     <li>
-      <strong>L’interface.</strong> Le balisage servi à <code>/</code> l’est à
-      quiconque atteint le port. Les données derrière ne le sont pas : chaque
-      requête qu’elle émet passe par l’API de consultation et rencontre les
-      mêmes clés. Il n’y a pas d’écran de connexion dans le daemon, sauf si
-      <code>--signup</code> ou <code>--accounts</code> est actif.
+      Le balisage de l’interface sur <code>/</code> est servi à quiconque peut joindre le
+      port. Toutes ses requêtes de données passent par l’API de lecture et demandent une
+      clé. Il n’y a pas d’écran de connexion, sauf si <code>--signup</code> ou
+      <code>--accounts</code> est actif.
     </li>
     <li>
-      <strong>Les sondes et <code>/metrics</code>.</strong> Sans
-      authentification, délibérément, parce qu’un kubelet et un collecteur ne
-      peuvent pas porter de clé. Ils rapportent l’état, la version, la durée de
-      fonctionnement, le nom du backend de stockage et des compteurs, jamais des
-      payloads.
+      Les sondes et <code>/metrics</code> ne demandent pas de clé, car un kubelet et un
+      collecteur Prometheus ne peuvent pas en porter. Ils indiquent l’état, la version, la
+      durée de fonctionnement, le nom du stockage et des compteurs, jamais des contenus.
     </li>
     <li>
-      Les sondes répondent à une page de navigateur de n’importe quelle origine. L’API
-      de requête ne répond à une autre origine que si vous la nommez avec
-      <code>--cors-origin</code>. mcpd n’utilise pas de cookies : une telle page a donc
-      toujours besoin d’une clé.
+      Les sondes répondent à une page web de n’importe quelle origine. L’API de lecture ne
+      répond à une autre origine que si vous la nommez avec <code>--cors-origin</code>.
+      mcpd n’utilise pas de cookies : une telle page a donc quand même besoin d’une clé.
     </li>
   </ul>
 
-  <h2>Ce que fait le masquage</h2>
+  <h2>Masquage</h2>
   <p>
-    Le masquage est actif par défaut et s’exécute avant l’écriture, en troisième
-    étape du pipeline d’ingestion. Une valeur qu’une règle reconnaît
-    n’atteint jamais la base de données, ce qui est une garantie différente de
-    celle d’une valeur supprimée après coup, et c’est cette différence qu’un
-    auditeur interroge. Pour garder aussi les octets hors du réseau, les SDK
-    portent <code>MCPD_CAPTURE_PAYLOADS=false</code>, qui retire
-    <code>input</code> et <code>output</code> avant qu’un span ne soit mis en
-    file, et laisse tout le reste dessus.
+    Le masquage est actif par défaut et passe avant l’écriture : une valeur reconnue par
+    une règle n’atteint donc jamais la base. Pour que les prompts et les complétions ne
+    passent pas non plus sur le réseau, définissez
+    <code>MCPD_CAPTURE_PAYLOADS=false</code> dans le SDK, qui retire <code>input</code> et
+    <code>output</code> avant la mise en file du span.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
   <p>
-    Une règle est un ensemble de sous-chaînes en minuscules et un mode. Une clé
-    correspond quand son nom, mis en minuscules, contient l’une d’elles. Les
-    valeurs reconnues sont remplacées, tronquées, hachées par une empreinte à
-    clé, ou supprimées. Quand une clé reconnue porte un objet, tout ce qui se
-    trouve dessous est masqué aussi, quel que soit le nom des clés filles, et
-    un secret envoyé comme nombre JSON est traité comme un secret
-    envoyé comme chaîne. La table complète des règles est sur
-    <a href={urlFor('/docs/privacy', code)} class="link">Masquage et conservation</a>.
+    Une règle est un ensemble de sous-chaînes en minuscules et un mode. Une clé correspond
+    quand son nom, mis en minuscules, contient l’une d’elles. Les valeurs trouvées sont
+    masquées, masquées en partie, hachées avec une empreinte à clé, ou supprimées. Quand
+    une clé trouvée contient un objet, tout ce qu’il y a dessous est masqué aussi.
   </p>
   <p>
-    Les règles reconnaissent des noms de champs. Un secret collé au milieu
-    d’une phrase arrive sous un champ nommé <code>content</code> ou
-    <code>question</code>, donc chaque valeur de type chaîne est aussi
-    parcourue à la recherche des formes que prennent les secrets : blocs de clé
-    privée, JSON Web Tokens, identifiants de clé d’accès AWS, clés de
-    fournisseur commençant par <code>sk-</code>, jetons GitHub, Slack et
-    Google, jetons bearer et mots de passe dans les URL. Chaque correspondance
-    est remplacée sur place et le reste de la phrase est conservé. La table est
-    sur
-    <a href={urlFor('/docs/privacy', code)} class="link">Masquage et conservation</a>.
+    Dans chaque valeur texte, mcpd cherche aussi les formes que prennent les identifiants
+    secrets : blocs de clé privée, JSON Web Tokens, identifiants de clé d’accès AWS, clés
+    de fournisseur commençant par <code>sk-</code>, jetons GitHub, Slack et Google, jetons
+    bearer et mots de passe dans les URL. Chaque occurrence est remplacée sur place. <a
+    href={href('/docs/privacy')} class="link">Masquage et conservation</a> donne les deux
+    tableaux.
   </p>
-  <p>Ce que couvre le masquage :</p>
+  <p>Le masquage ne trouve pas :</p>
   <ul>
-    <li>Il masque les secrets et les identifiants qui arrivent dans un champ nommé d’après ce qu’ils sont, et les secrets des formes ci-dessus où qu’ils apparaissent dans une chaîne.</li>
-    <li>Un secret sans préfixe fixe, comme un mot de passe tapé dans une phrase, est masqué par le champ dans lequel il arrive.</li>
-    <li>Il laisse le nom d’un span et le message d’un enregistrement de log tels qu’envoyés. Ce sont des identifiants qui servent au regroupement plutôt que des payloads, et les réécrire casserait ce regroupement. Ne construisez pas un nom de span à partir de l’adresse e-mail d’un client.</li>
-    <li>Il laisse le stockage des exécutions tel qu’envoyé. Les payloads d’une exécution durable sont ses données de travail ; seuls les spans qu’une exécution écrit dans le stockage des traces sont masqués.</li>
+    <li>
+      Un secret sans préfixe fixe, comme un mot de passe tapé dans une phrase, sauf si le
+      champ où il arrive porte un nom reconnu.
+    </li>
+    <li>
+      Le nom d’un span ou le message d’un log. Ne mettez pas l’adresse e-mail d’un client
+      dans un nom de span.
+    </li>
+    <li>
+      Le stockage des exécutions. Les contenus d’une exécution durable sont gardés tels
+      qu’envoyés, et seuls les spans qu’elle écrit dans le stockage des traces sont
+      masqués.
+    </li>
   </ul>
   <p>
-    Le scorer intégré <code>no_leaked_secret</code> ajoute une détection après
-    coup : il pénalise une exécution dont la <em>réponse</em> porte un jeton qui
-    ressemble à un secret, par préfixe connu ou par une longue suite
-    alphanumérique à casse mixte. Il note une exécution déjà stockée et ne
-    s’exécute que si vous le demandez.
+    Le scorer intégré <code>no_leaked_secret</code> donne un mauvais score à une exécution
+    stockée dont la <em>réponse</em> contient un jeton qui ressemble à un identifiant
+    secret, par un préfixe connu ou par une longue suite alphanumérique à casse mixte. Il
+    ne tourne que si vous le demandez.
   </p>
   <p>
-    Deux bornes s’appliquent qu’une règle ait reconnu quelque chose ou non.
-    Toute chaîne de plus de 128 KiB est tronquée sur une frontière de caractère,
-    avec un marqueur, et le parcours s’arrête à une profondeur de 32. Les deux
-    existent pour qu’un seul document emballé ne décide pas de la taille de
-    votre base ni ne sature un CPU.
+    Une chaîne de plus de 128 KiB est tronquée à une limite de caractère avec un marqueur,
+    et tout ce qui est imbriqué à plus de 32 niveaux est remplacé.
   </p>
   <p>
-    <code>--no-redact</code> désactive tout le pipeline, ce qui n’a de sens que
-    si quelque chose en amont masque déjà. Là où le masquage hache un
-    identifiant, définissez <code>--redact-key</code> : la clé intégrée est une
-    constante dans du code publié, et les identifiants viennent de petits
-    espaces, donc une empreinte sans clé se retrouve en devinant les candidats.
+    <code>--no-redact</code> désactive tout cela. Ne l’utilisez que si quelque chose en
+    amont masque déjà. Définissez <code>--redact-key</code> dans tout déploiement qui
+    hache des identifiants : la clé intégrée est dans du code source public, donc une
+    empreinte faite avec elle peut être retrouvée par essais.
   </p>
 
-  <h2>Rétention et effacement</h2>
+  <h2>Conservation et effacement</h2>
   <p>
-    <code>--retention-days</code> supprime les signaux plus vieux que ce nombre
-    de jours. Omettez l’option et rien n’est jamais supprimé, ce qui est le bon
-    défaut : un outil qui jetterait sans bruit les traces du mois dernier se
-    ferait découvrir au pire moment.
+    <code>--retention-days</code> supprime les signaux plus anciens que ce nombre de
+    jours. Sans cette option, rien n’est supprimé.
   </p>
   <p>
-    La passe s’exécute sur un minuteur horaire dans le daemon, jamais dans la
-    requête d’un utilisateur. Elle couvre chaque projet nommé dans le bloc
-    <code>projects</code>, chacun avec son propre <code>retention_days</code>
-    lorsqu’il en définit un et avec la valeur globale sinon, plus le projet par
-    défaut. Un projet sans fenêtre nulle part n’est pas élagué du tout.
+    La passe tourne toutes les heures dans le daemon. Elle couvre le projet par défaut et
+    chaque projet nommé dans le bloc <code>projects</code>, avec son propre
+    <code>retention_days</code> s’il en a un. Un projet sans durée définie nulle part
+    n’est pas purgé.
   </p>
   <p>
-    Pour une demande concernant une personne,
-    <code>DELETE /v1/api/subjects/{'{user_id}'}?project=…</code> retire toutes
-    les exécutions enregistrées au nom de cette personne dans le projet, avec
-    les spans, les logs, les métriques, les scores et les retours qui y sont
-    attachés, et répond par un compte par signal. L’identifiant est haché avec
-    la même clé avant d’être comparé, donc la demande fonctionne sur des
-    identifiants hachés sans que vous ayez à en hacher un vous-même, et la
-    réponse indique combien d’identifiants stockés étaient sous une forme que la
-    demande n’a pas pu reconnaître. Pour retirer une exécution plutôt qu’une
-    personne, <code>DELETE /v1/api/traces/{'{trace_id}'}</code> la retire avec
-    tout ce qui y est attaché, en une seule transaction. Les deux exigent la
-    portée <code>admin</code> et les deux sont enregistrées dans le journal
-    d’audit.
-    <a href={urlFor('/docs/privacy', code)} class="link">Masquage et conservation</a>
-    détaille la demande d’effacement et ce que sa réponse vous dit.
+    Pour une demande qui concerne une personne,
+    <code>{'DELETE /v1/api/subjects/{user_id}?project=…'}</code> retire toutes les
+    exécutions enregistrées pour elle dans le projet, avec les spans, logs, métriques,
+    scores et retours qui y sont attachés, et répond avec un nombre par signal. mcpd hache
+    l’identifiant pour vous, et dit combien d’identifiants stockés avaient une forme que
+    la requête ne pouvait pas comparer. Pour retirer une seule exécution, utilisez
+    <code>{'DELETE /v1/api/traces/{trace_id}'}</code>. Les deux demandent la portée
+    <code>admin</code> et sont inscrits dans le journal d’audit. Voir <a
+    href={href('/docs/privacy')} class="link">Masquage et conservation</a>.
   </p>
 
-  <h2>Les contrôles à placer autour de mcpd</h2>
-  <p>
-    Ces contrôles relèvent de la couche qui entoure le daemon. Chaque ligne dit
-    où le régler.
-  </p>
+  <h2>Ce qu’il faut sécuriser autour de mcpd</h2>
   <table>
     <thead>
       <tr><th>Contrôle</th><th>Où le régler</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><strong>TLS.</strong> mcpd sert du HTTP en clair, et les prompts et les complétions traversent ce lien en entier.</td>
-        <td>Terminez le TLS sur votre ingress ou dans votre mesh, et gardez le port du daemon hors de tout réseau non fiable.</td>
+        <td>
+          TLS. mcpd sert du HTTP simple, et les prompts et complétions passent en entier
+          sur ce lien.
+        </td> <td>
+          Terminez TLS dans votre ingress ou votre mesh, et gardez le port du daemon hors
+          de tout réseau non fiable.
+        </td>
       </tr>
       <tr>
-        <td><strong>Qui est une personne, pour les clés.</strong> Les sessions nomment le compte. Pour une clé, le journal d’audit enregistre le sujet que votre ingress a affirmé, depuis une adresse que vous avez nommée.</td>
-        <td>Définissez <code>--trusted-identity-header</code> et <code>--trusted-proxy-cidr</code> pour que l’en-tête que votre proxy pose déjà atteigne la ligne d’audit. Sans eux, une ligne attribue une action à une clé, et émettre une clé par équipe resserre l’empreinte.</td>
+        <td>
+          Qui a utilisé une clé. Une ligne du journal d’audit nomme la clé, pas la
+          personne.
+        </td> <td>
+          Définissez <code>--trusted-identity-header</code> et
+          <code>--trusted-proxy-cidr</code>, ou donnez une clé par équipe.
+        </td>
       </tr>
       <tr>
-        <td><strong>Le cycle de vie des clés.</strong> Les clés sont des listes lues au démarrage. Le plafond est par projet : <code>--quota-per-minute</code> borne le nombre de signaux qu’un projet peut stocker en une minute, quelle que soit la clé qui les a envoyés.</td>
-        <td>Configurez plusieurs clés, une par équipe ou par flotte, pour que révoquer l’une soit une modification et un redémarrage plutôt qu’un redéploiement de tout ce qui émet un span. Faites d’une flotte son propre projet si elle a besoin de son propre plafond.</td>
+        <td>Cycle de vie des clés. Les clés sont des listes lues au démarrage.</td> <td>
+          Configurez une clé par équipe ou par parc, pour pouvoir en révoquer une avec une
+          modification et un redémarrage. <code>--quota-per-minute</code> limite le nombre
+          de signaux qu’un projet peut stocker en une minute : donnez donc à un parc son
+          propre projet s’il lui faut son propre plafond.
+        </td>
       </tr>
       <tr>
-        <td><strong>Le chiffrement au repos.</strong> mcpd écrit des fichiers en clair ou des lignes en clair.</td>
-        <td>Chiffrez le volume, ou utilisez une base qui le fait.</td>
+        <td>Chiffrement au repos. mcpd écrit des fichiers ou des lignes en clair.</td> <td>
+          Chiffrez le volume, ou utilisez une base qui le fait.
+        </td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Signaler quelque chose</h2>
+  <h2>Signaler une vulnérabilité</h2>
   <p>
-    Les vulnérabilités présumées vont à <strong>hi@mcpd.sh</strong> avec
-    « Security » en objet, pas dans une issue publique. Le fichier
-    <code>SECURITY.md</code> du dépôt indique le périmètre et ce que contient un
-    bon rapport. Une instance sans authentification que quelqu’un a choisi
-    d’exposer est un comportement par défaut documenté, pas une vulnérabilité.
-    Tout ce qui passe outre une clé qui <em>était</em> configurée, outre une
-    règle de masquage configurée, ou par-dessus une frontière de projet en est
-    une.
+    Écrivez à hi@mcpd.sh avec « Security » dans l’objet, et n’ouvrez pas de ticket public.
+    Le <code>SECURITY.md</code> du dépôt indique le périmètre et ce que contient un bon
+    rapport. Une instance laissée ouverte sans clé est un défaut documenté. Tout ce qui
+    passe outre une clé configurée ou une règle de masquage, ou qui franchit la frontière
+    d’un projet, est une vulnérabilité.
   </p>
 
-  <h2>La suite</h2>
+  <h2>Suite</h2>
   <ul>
-    <li>La table des règles, les quatre modes et le hachage à clé : <a href={urlFor('/docs/privacy', code)} class="link">Masquage et conservation</a>.</li>
-    <li>Ce qu’il faut régler avant qu’un port soit joignable : <a href={urlFor('/deploy', code)} class="link">Docker et Kubernetes</a>.</li>
-    <li>Toutes les options et variables d’environnement : <a href={urlFor('/docs/configuration', code)} class="link">Configuration</a>.</li>
-    <li>Joindre une instance déployée depuis du code ou depuis un agent : <a href={urlFor('/docs/integrating', code)} class="link">Intégrer</a>.</li>
+    <li>
+      Le tableau des règles, les quatre modes et le hachage à clé : <a
+      href={href('/docs/privacy')} class="link">Masquage et conservation</a>.
+    </li>
+    <li>
+      Ce qu’il faut régler avant qu’un port soit joignable : <a href={href('/deploy')}
+      class="link">Docker et Kubernetes</a>.
+    </li>
+    <li>
+      Toutes les options et variables d’environnement : <a
+      href={href('/docs/configuration')} class="link">Configuration</a>.
+    </li>
+    <li>
+      Joindre une instance déployée depuis du code ou un agent : <a
+      href={href('/docs/integrating')} class="link">Intégration</a>.
+    </li>
   </ul>
 </Doc>

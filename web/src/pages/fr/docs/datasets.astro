@@ -1,0 +1,152 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import Waterfall from '@/components/Waterfall.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+---
+
+<Doc
+  title="Jeux de données"
+  description="Construisez les cas qu’un agent doit réussir : capture d’exécutions de production, import CSV ou JSONL, contrôle par un JSON Schema, modification avec historique, et versions figées."
+  lede="Rassemblez les cas que votre agent doit réussir, depuis des exécutions de production, un fichier ou à la main, et figez-les en versions."
+  og="docs"
+>
+  <h2>Cas</h2>
+  <p>
+    Un cas a une <code>input</code>, ce que reçoit votre agent, et une réponse
+    <code>expected</code> facultative. Les deux sont du texte ou n’importe quel JSON.
+    <code>metadata</code> est à vous. Un cas capturé depuis une exécution garde aussi
+    <code>source_trace_id</code>, pour ouvrir l’exécution d’origine.
+  </p>
+  <p>
+    Créez un jeu de données dans l’écran Datasets, ou avec <code>POST
+    /v1/api/datasets</code>, et ajoutez des cas un par un, depuis un fichier ou depuis des
+    exécutions stockées.
+  </p>
+  <p>
+    Un cas peut aussi contenir des <code>turns</code>, pour une conversation, des
+    <code>tool_mocks</code>, pour qu’aucun vrai outil ne tourne, et ses propres
+    <code>scorers</code>. <a href={href('/docs/experiments')} class="link">Expériences</a>
+    dit ce que fait chacun.
+  </p>
+
+  <Waterfall class="not-prose my-8" />
+
+  <h2>Importer un fichier</h2>
+  <p>
+    Un CSV avec une ligne d’en-tête, ou un fichier JSONL avec un objet par ligne, donne un
+    cas par ligne. Les colonnes <code>input</code>, <code>expected</code> et
+    <code>item_id</code> sont utilisées par leur nom, et toutes les autres sont gardées
+    comme métadonnées. Pour d’autres noms, envoyez une correspondance. Plusieurs colonnes
+    d’entrée deviennent un seul objet.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="voir ce que donne un fichier, puis l’importer"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+  -H 'content-type: application/json' \\
+  -d '{"format": "csv", "dry_run": true,
+       "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",
+       "mapping": {"input": ["question"], "expected": ["answer"], "item_id": "id"}}'`}
+  />
+
+  <p>
+    <code>dry_run</code> ne stocke rien. La réponse contient les colonnes du fichier, les
+    cinq premiers cas, et chaque ligne qui ne peut pas être stockée avec son numéro. Un
+    fichier avec une ligne fautive ne stocke rien : vous n’en avez donc jamais la moitié.
+    L’écran Datasets montre le même aperçu avant l’import.
+  </p>
+  <ul>
+    <li>
+      Une valeur CSV qui est un objet ou un tableau JSON est lue comme tel. Toute autre
+      valeur reste du texte : <code>007</code> ne devient donc pas 7.
+    </li>
+    <li>
+      Une ligne qui a l’identifiant d’un cas stocké le remplace. Importez deux fois le
+      même fichier et rien n’est dupliqué.
+    </li>
+    <li>
+      Une ligne JSONL qui a les champs d’un cas, comme la sortie de
+      <code>{'GET /v1/api/datasets/{id}/items'}</code>, est réimportée en entier.
+    </li>
+    <li>Un import lit au plus 5 000 lignes.</li>
+  </ul>
+
+  <h2>Contrôler les cas avec un schéma</h2>
+  <p>
+    Donnez à un jeu de données un <code>input_schema</code>, un
+    <code>expected_schema</code> ou les deux, chacun étant un JSON Schema. Un cas qui ne
+    les respecte pas est refusé à l’écriture, quelle que soit son origine, avec le champ
+    en cause. Un cas sans réponse attendue n’est pas contrôlé par le second. Quand vous
+    changez un schéma, les cas stockés sont contrôlés d’abord, et le changement est refusé
+    si l’un d’eux ne passe pas.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="chaque entrée doit avoir une question"
+    command={`curl -X PATCH localhost:4317/v1/api/datasets/regressions \\
+  -H 'content-type: application/json' \\
+  -d '{"input_schema": {"type": "object", "required": ["question"]}}'`}
+  />
+
+  <h2>Modifier un cas</h2>
+  <p>
+    <code>{'PATCH /v1/api/datasets/{id}/items/{item_id}'}</code> change les champs envoyés
+    et garde les autres. Envoyez <code>null</code> pour en retirer un. Chaque changement
+    est conservé, avec son auteur, sous <code>{'/items/{item_id}/history'}</code>.
+  </p>
+  <p>
+    <code>DELETE</code> sur le même chemin retire le cas et garde son historique. Ajoutez
+    <code>?purge=true</code> pour supprimer aussi l’historique et vider le cas dans chaque
+    version figée, pour un contenu qui ne doit rester nulle part.
+  </p>
+
+  <h2>Versions</h2>
+  <p>
+    Une version est une copie des cas à un instant, avec un numéro, et elle ne change pas
+    quand le jeu de données change. Figez-en une avec
+    <code>{'POST /v1/api/datasets/{id}/versions'}</code>. Figer de nouveau les mêmes cas
+    confirme la dernière version et ne fait pas de copie.
+  </p>
+  <p>
+    Une expérience enregistre toujours la version sur laquelle elle a tourné. Nommez-en
+    une dans <code>dataset_version</code> pour l’utiliser, sinon les cas sont figés au
+    démarrage de l’expérience. Ses résultats sont lus dans cette version : un cas modifié
+    la semaine suivante ne change donc pas la référence d’une ancienne réponse. Une
+    version contient au plus 5 000 cas ; une expérience sur un jeu plus grand n’en
+    enregistre aucune.
+  </p>
+  <p>
+    <code>{'GET /v1/api/datasets/{id}/versions/diff?from=1&to=2'}</code> liste les cas
+    ajoutés, retirés et modifiés entre deux versions. Sans <code>to</code>, la comparaison
+    se fait avec les cas actuels. Lisez les cas d’une version avec
+    <code>{'GET /v1/api/datasets/{id}/items?version=2'}</code>.
+  </p>
+
+  <h2>Supprimer un jeu de données</h2>
+  <p>
+    <code>{'DELETE /v1/api/datasets/{id}'}</code> retire le jeu de données, ses cas, leur
+    historique et toutes les versions. Les expériences qui l’ont utilisé gardent leurs
+    exécutions et leurs scores, et n’affichent plus de réponse attendue. Effacer une
+    personne vide les cas capturés depuis ses exécutions, dans le jeu de données, son
+    historique et ses versions. Voir <a href={href('/docs/privacy')} class="link">Masquage
+    et conservation</a>.
+  </p>
+
+  <h2>Suite</h2>
+  <ul>
+    <li>
+      Lancer chaque cas et juger le résultat : <a href={href('/docs/experiments')}
+      class="link">Expériences</a>.
+    </li>
+    <li>
+      Tous les endpoints et tous les champs : <a href="/docs/reference/api"
+      class="link">API HTTP</a>.
+    </li>
+  </ul>
+</Doc>

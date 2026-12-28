@@ -2,99 +2,79 @@
 import Doc from '@/layouts/Doc.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
-import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+import { localeOf, urlFor } from '@/lib/i18n'
 
-/* Internal links stay written as English routes and are localised here. A
-   route whose French page is not written yet resolves to the English page
-   rather than to a French URL with nothing behind it. */
 const code = localeOf(Astro.url.pathname)
-const url = (route: string) =>
-  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Concepts"
-  description="Le vocabulaire de mcpd : traces et spans, types de span, spans racines et spans d’événement, les six signaux, la corrélation, et la hiérarchie du modèle, de la génération au chunk."
-  lede="Une poignée de mots porte tout le modèle de données. Le reste de la documentation suppose que vous les connaissez, alors cette page définit chacun d’eux et dit à quoi il sert."
+  description="Les termes de mcpd : traces et spans, types de span, spans racines et ponctuels, hiérarchie des spans de modèle, les six signaux, corrélation et liens."
+  lede="Les termes que le reste de la documentation utilise, à commencer par les spans et les traces."
   og="docs"
 >
-  <h2>Span</h2>
+  <h2>Spans</h2>
   <p>
-    Un span est une unité de travail. Il a un nom, un type, une heure de début,
-    en général une heure de fin, et un statut. Il peut porter ce qui est entré,
-    ce qui est sorti, le nombre de tokens employés, ce qu’il a coûté, et une
-    erreur s’il a échoué.
+    Un span est une unité de travail. Il a un nom, un type, une heure de début, le plus
+    souvent une heure de fin, et un statut. Il peut porter ce qui est entré, ce qui est
+    sorti, le nombre de tokens utilisés, le coût, et une erreur en cas d’échec.
   </p>
   <p>
-    Gardez le nom à faible cardinalité. <code>search_docs</code> est un nom ;
-    <code>search_docs(query=hello)</code> est un nom et une valeur collés
-    ensemble, et cela rend le regroupement par nom inutile dès que vous avez
-    deux exécutions.
+    Choisissez un nom qui reste le même d’une exécution à l’autre, pour pouvoir regrouper
+    dessus. <code>search_docs</code> convient. <code>search_docs(query=hello)</code> ne
+    convient pas : mettez la valeur dans l’entrée.
   </p>
 
-  <h2>Trace</h2>
+  <h2>Traces</h2>
   <p>
-    Une trace est l’ensemble des spans d’une exécution, réunis par un
-    identifiant de trace de 128 bits. À l’intérieur de la trace,
-    <code>parent_span_id</code> donne sa forme à l’arbre : un appel d’outil fait
-    dans une étape de modèle est un enfant de cette étape, si bien que
-    l’imbrication à l’écran est celle qui a vraiment eu lieu.
+    Une trace réunit tous les spans d’une exécution, reliés par un identifiant de trace de
+    128 bits. <code>parent_span_id</code> donne sa forme à l’arbre : un appel d’outil fait
+    pendant une étape de modèle est un enfant de cette étape.
   </p>
   <p>
-    Les identifiants ont la forme OpenTelemetry : 32 caractères hexadécimaux
-    minuscules pour une trace et 16 pour un span. Ce n’est pas de la décoration.
-    C’est ce qui permet à une trace commencée dans votre couche web et finie
-    dans votre agent de rester une seule trace des deux côtés, et ce qui permet
-    à mcpd de se poser à côté de tout ce qui lit déjà votre télémétrie.
+    Les identifiants ont le format d’OpenTelemetry, 32 caractères hexadécimaux en
+    minuscules pour une trace et 16 pour un span. Une trace qui commence dans votre couche
+    web et finit dans votre agent reste donc une seule trace.
   </p>
   <p>
-    Un span dont le parent vient d’un système de traçage étranger le porte dans
-    <code>external_parent_span_id</code> à la place. mcpd garde cette valeur
-    pour la corrélation mais ne bâtit jamais son arbre dessus, parce qu’un
-    identifiant de parent qui nomme un span que mcpd n’a jamais reçu
-    accrocherait tout le sous-arbre à rien.
+    Un span dont le parent vient d’un autre système de tracing le porte dans
+    <code>external_parent_span_id</code>. mcpd garde cette valeur pour la corrélation et
+    ne s’en sert pas pour construire l’arbre.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    mcpd stocke aussi une projection de chaque trace : le nombre de spans, le
-    nombre d’erreurs, le total des tokens, le coût total, combien d’appels de
-    modèle et combien d’appels d’outil. Cette ligne est recalculée depuis les
-    spans à chaque écriture plutôt qu’incrémentée, parce que les spans arrivent
-    dans le désordre, font l’objet de nouvelles tentatives et sont mis à jour
-    sur place. Un compteur dérive sous ces trois effets, et un nombre de spans
-    visiblement faux dans la liste fait douter le lecteur de tous les autres
-    nombres de la page.
+    mcpd stocke aussi une ligne de résumé par trace : le nombre de spans, le nombre
+    d’erreurs, le total des tokens, le coût total, le nombre d’appels au modèle et le
+    nombre d’appels d’outils. Il la recalcule à partir des spans à chaque écriture : les
+    spans tardifs, renvoyés ou mis à jour sont donc comptés correctement.
   </p>
 
-  <h2>Spans racines et spans d’événement</h2>
+  <h2>Spans racines et spans ponctuels</h2>
   <p>
-    Un span racine est un span sans parent à l’intérieur de la trace. C’est
-    normalement un <code>agent_run</code> ou un <code>workflow_run</code>, et
-    c’est de lui que la trace tient son nom, ses étiquettes et sa corrélation.
-    Les étiquettes n’ont de sens que sur une racine, où elles marquent
-    l’exécution entière.
+    Un span racine n’a pas de parent dans la trace. C’est normalement un
+    <code>agent_run</code> ou un <code>workflow_run</code>, et la trace en tire son nom,
+    ses étiquettes et sa corrélation. Placez les étiquettes sur la racine, où elles
+    qualifient toute l’exécution.
   </p>
   <p>
-    Un span d’événement est un point dans le temps plutôt qu’une durée : il n’a
-    ni fin ni durée. Un chunk diffusé en est le cas courant. La distinction est
-    stockée plutôt que déduite d’une heure de fin absente, parce qu’un span qui
-    n’a jamais eu de fin et un span qui n’est pas encore terminé sont deux faits
-    différents, et qu’un seul des deux est un problème.
+    Un span ponctuel est un instant, par exemple un fragment reçu en streaming, sans fin
+    ni durée. mcpd stocke cette information : il distingue donc un événement d’un span qui
+    n’est pas terminé.
   </p>
   <p>
-    Une trace est complète une fois que sa racine s’est terminée et qu’aucun
-    span n’est encore ouvert. Jusque-là elle reste listée, avec le meilleur nom
-    disponible, plutôt que cachée jusqu’à ce qu’elle finisse. L’exécution qui
-    n’a jamais fini est souvent celle que vous êtes venu regarder.
+    Une trace est complète quand sa racine est terminée et qu’aucun span n’est encore
+    ouvert. D’ici là, elle est listée sous le meilleur nom disponible : vous pouvez donc
+    ouvrir une exécution qui ne s’est jamais terminée.
   </p>
 
   <h2>Type de span</h2>
   <p>
-    Le type dit ce qu’<em>est</em> une opération. Il décide de l’affichage du span, des
-    attributs qui s’y appliquent et de la possibilité d’un coût. Les types forment ces
-    familles :
+    Le type dit ce qu’une opération <em>est</em>. Il décide de la façon dont le span est
+    dessiné, des attributs qui s’y appliquent et de la possibilité d’avoir un coût. Les
+    types forment des familles :
   </p>
   <div class="scroll-x">
     <table>
@@ -121,9 +101,9 @@ const url = (route: string) =>
         </td>
       </tr>
       <tr>
-        <td>Passages de relais</td>
+        <td>Handoffs</td>
         <td>
-          <code>handoff</code>, quand un agent passe le contrôle à un autre
+          <code>handoff</code>, quand un agent passe la main à un autre
         </td>
       </tr>
       <tr>
@@ -131,7 +111,7 @@ const url = (route: string) =>
         <td>
           <code>workflow_run</code>, <code>workflow_step</code>,
           <code>workflow_conditional</code>, <code>workflow_parallel</code>,
-          <code>workflow_loop</code>, et le reste
+          <code>workflow_loop</code> et les autres
         </td>
       </tr>
       <tr>
@@ -162,174 +142,155 @@ const url = (route: string) =>
   </table>
   </div>
   <p>
-    Quatre types facturent des tokens : <code>model_generation</code>,
-    <code>model_step</code>, <code>model_inference</code> et
-    <code>rag_embedding</code>. Ce sont les spans que lit la comptabilité des
-    coûts. <code>generic</code> est toujours valide et jamais déduit, si bien
-    qu’un span d’un type non reconnu est étiqueté <code>generic</code> plutôt
-    que deviné.
-    <a href={url('/docs/reference/data-model')} class="link">Le modèle de données</a>
-    liste chaque type avec ce qu’il veut dire.
+    Quatre types facturent des tokens : <code>model_generation</code>,
+    <code>model_step</code>, <code>model_inference</code> et <code>rag_embedding</code>.
+    Un span de type inconnu est classé <code>generic</code>. <a
+    href="/docs/reference/data-model" class="link">Modèle de données</a> liste chaque type
+    et ce qu’il désigne.
   </p>
 
-  <h2>La hiérarchie du modèle</h2>
-  <p>
-    Quatre de ces types s’imbriquent les uns dans les autres, et cette
-    imbrication est la chose la plus utile du modèle :
-  </p>
+  <h2>Spans de modèle</h2>
+  <p>Quatre de ces types s’imbriquent les uns dans les autres :</p>
   <ul>
     <li>
-      <code>model_generation</code> est une génération logique : tout, de la
+      <code>model_generation</code> est une génération logique : tout ce qui va de la
       première requête à la réponse finale.
     </li>
     <li>
-      <code>model_step</code> est une étape à l’intérieur. Une génération qui
+      <code>model_step</code> est une étape de cette génération. Une génération qui
       appelle des outils deux fois a trois étapes.
     </li>
     <li>
-      <code>model_inference</code> est le seul aller-retour vers le fournisseur,
-      sans processeurs et sans exécution d’outil dedans.
+      <code>model_inference</code> est le seul aller-retour avec le fournisseur, sans
+      processeur ni exécution d’outil.
     </li>
     <li>
-      <code>model_chunk</code> est un chunk diffusé, enregistré comme un
+      <code>model_chunk</code> est un fragment reçu en streaming, enregistré comme un
       événement.
     </li>
   </ul>
   <p>
-    La raison de quatre niveaux plutôt qu’un seul, c’est que dire que l’appel de
-    modèle a été lent n’est presque jamais vrai tel quel. Un appel depuis votre
-    code n’est pas un aller-retour HTTP dès que des outils entrent en jeu : c’est
-    une requête, un outil, une autre requête, un garde-fou, une autre requête.
-    Ramenez tout cela à un seul span, et une exécution qui a passé six
-    secondes dans votre propre boucle de nouvelles tentatives ressemble en tout
-    point à une exécution qui a passé six secondes à attendre un fournisseur.
-    Séparer l’inférence de l’étape et de la génération est ce qui rend la
-    différence lisible, et le premier événement de chunk est ce qui vous donne
-    le temps jusqu’au premier token.
+    Ces niveaux montrent où passe le temps. Un seul appel au modèle dans votre code peut
+    être une requête, un outil, une autre requête, un garde-fou et encore une requête.
+    Avec des spans séparés, vous distinguez six secondes dans votre propre boucle de
+    tentatives de six secondes d’attente du fournisseur. L’événement du premier fragment
+    donne le délai jusqu’au premier token.
   </p>
   <p>
-    Enregistrez la consommation de tokens <strong>une seule fois</strong>, sur le
-    span qui a fait l’appel au fournisseur. La projection de la trace additionne
-    les tokens d’entrée et de sortie de tous les spans de la trace : les mêmes
-    comptes attachés à une génération puis de nouveau à chacune de ses étapes
-    doubleront le total des tokens et doubleront le coût à l’écran. La
-    hiérarchie sert au chronométrage ; les tokens appartiennent au niveau qui a
-    réellement parlé au fournisseur.
+    Enregistrez la consommation de tokens <strong>une seule fois</strong>, sur le span qui
+    a appelé le fournisseur. mcpd additionne les tokens de tous les spans de la trace :
+    les mêmes nombres sur une génération et sur ses étapes doublent le total et le coût.
   </p>
 
   <h2>Les six signaux</h2>
   <p>
-    Les spans sont l’une des six choses que mcpd stocke. Les logs sont les
-    lignes qu’une exécution a émises. Les métriques sont des observations
-    numériques, sous forme de compteurs, de jauges ou d’histogrammes. Les scores
-    sont l’évaluation d’un span ou d’une trace par une machine. Le feedback est
-    celui d’une personne. Une note d’aspect est une phrase sur une
-    exécution terminée. Un modèle écrit la plupart d’entre elles. Le daemon écrit
-    les notes <code>outcome</code>, à partir du statut de l’exécution et d’autres
-    faits qu’il détient déjà.
+    Les spans sont l’une des six choses que mcpd stocke. Les logs sont les lignes émises
+    par une exécution. Les métriques sont des observations numériques, sous forme de
+    compteurs, de jauges ou d’histogrammes. Les scores sont l’évaluation d’un span ou
+    d’une trace par une machine, et les retours celle d’une personne. Une note d’aspect
+    est une phrase sur une exécution, écrite une fois celle-ci terminée. Un modèle écrit
+    la plupart des notes. Le daemon écrit les notes <code>outcome</code>, à partir du
+    statut de l’exécution et d’autres faits qu’il détient déjà.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <p>
-    Les six portent l’identifiant de trace auquel ils appartiennent, et la
-    plupart aussi l’identifiant de span, et les six passent par le même pipeline
-    de masquage avant que quoi que ce soit ne soit écrit. Un secret fuit tout
-    aussi bien par une ligne de log que par un prompt.
+    Les six portent l’identifiant de la trace à laquelle ils appartiennent, la plupart
+    aussi celui du span, et les six sont masqués avant toute écriture.
   </p>
   <p>
-    Un score déclare toujours son échelle : la valeur, et le minimum et le
-    maximum entre lesquels elle se situe. Chaque SDK exige les deux à l’endroit
-    de l’appel, parce qu’un 0.7 nu, sans échelle attachée, ne peut être comparé
-    à rien, pas même à la sortie du même scorer la semaine dernière.
+    Un score déclare son échelle : la valeur, avec le minimum et le maximum qui
+    l’encadrent. Tous les SDK exigent les deux bornes, car un 0.7 seul ne se compare à
+    rien.
   </p>
   <p>
-    Le feedback est gardé à un endroit séparé des scores, et jamais moyenné avec
-    eux. Il se présente sous cinq formes : <code>thumbs</code>, <code>rating</code>,
-    <code>correction</code>, <code>tag</code> et <code>comment</code>. Une
-    correction est la plus précieuse des cinq, parce que c’est le seul signal qui
+    Les retours sont stockés à part des scores et n’entrent jamais dans leur moyenne.
+    Leurs types sont <code>thumbs</code>, <code>rating</code>, <code>correction</code>,
+    <code>tag</code>, <code>comment</code> et <code>annotation</code>. Une correction
     porte la bonne réponse.
   </p>
 
   <h2>Corrélation</h2>
   <p>
-    La corrélation est le contexte auquel un signal appartient. C’est la
-    différence entre un tas d’exécutions et un ensemble que vous pouvez
-    découper.
+    Les champs de corrélation disent à quoi un signal se rattache. Ils servent à filtrer
+    et à regrouper les exécutions.
   </p>
   <div class="scroll-x">
     <table>
     <thead>
-      <tr><th>Champ</th><th>Ce qu’il contient</th></tr>
+      <tr><th>Champ</th><th>Contenu</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>project</code></td><td>La clé de cloisonnement. Chaque signal appartient à un seul.</td></tr>
-      <tr><td><code>environment</code></td><td>Où cela s’est exécuté, par exemple production ou staging.</td></tr>
+      <tr><td><code>project</code></td><td>
+        La clé de cloisonnement. Chaque signal appartient à un seul projet.
+      </td></tr>
+      <tr><td><code>environment</code></td><td>
+        Où l’exécution a eu lieu, par exemple production ou staging.
+      </td></tr>
       <tr><td><code>service_name</code></td><td>Le service émetteur.</td></tr>
-      <tr><td><code>service_version</code></td><td>Sa version, pour rattacher une régression à une publication.</td></tr>
-      <tr><td><code>session_id</code></td><td>Une session côté utilisateur. Regroupe plusieurs traces en une conversation.</td></tr>
-      <tr><td><code>thread_id</code></td><td>Un fil à l’intérieur de cette session.</td></tr>
-      <tr><td><code>user_id</code></td><td>L’utilisateur final pour qui l’exécution a eu lieu.</td></tr>
-      <tr><td><code>resource_id</code></td><td>Un locataire ou un espace de travail dans votre propre application.</td></tr>
+      <tr><td><code>service_version</code></td><td>
+        Sa version, pour rattacher une régression à une livraison.
+      </td></tr>
+      <tr><td><code>session_id</code></td><td>
+        Une session vue par l’utilisateur. Regroupe plusieurs traces en une conversation.
+      </td></tr>
+      <tr><td><code>thread_id</code></td><td>Un fil dans cette session.</td></tr>
+      <tr><td><code>user_id</code></td><td>L’utilisateur final pour qui l’exécution a tourné.</td></tr>
+      <tr><td><code>resource_id</code></td><td>
+        Un client ou un espace de travail dans votre propre application.
+      </td></tr>
       <tr><td><code>run_id</code></td><td>Votre propre identifiant pour cette exécution.</td></tr>
-      <tr><td><code>request_id</code></td><td>La requête entrante qui a causé le travail.</td></tr>
-      <tr><td><code>experiment_id</code></td><td>Renseigné quand une expérience a produit l’exécution.</td></tr>
-      <tr><td><code>release</code></td><td>Un nom de publication ou un sha git.</td></tr>
+      <tr><td><code>request_id</code></td><td>La requête entrante à l’origine du travail.</td></tr>
+      <tr><td><code>experiment_id</code></td><td>
+        Défini quand une expérience a produit l’exécution.
+      </td></tr>
+      <tr><td><code>release</code></td><td>Un nom de version ou un sha git.</td></tr>
     </tbody>
   </table>
   </div>
   <p>
-    <code>project</code> est le seul champ obligatoire. Quand un émetteur n’en
-    nomme pas, le daemon classe le signal sous la valeur par défaut de
-    <code>--project</code>, si bien que rien n’est jamais stocké sans endroit où
-    appartenir.
+    <code>project</code> est le seul champ obligatoire. Quand un émetteur n’en nomme pas,
+    le daemon utilise sa valeur par défaut <code>--project</code>.
   </p>
   <p>
-    Renseignez <code>session_id</code> même quand cela paraît redondant. Une
-    exécution d’agent est une trace, mais une plainte porte presque toujours sur
-    une conversation, et sans identifiant de session rien ne retransforme onze
-    traces séparées en l’échange que la personne a réellement eu.
+    Renseignez <code>session_id</code> sur chaque exécution d’une conversation. Une
+    plainte porte le plus souvent sur une conversation, et sans cet identifiant vous ne
+    pouvez pas retrouver ses autres exécutions.
   </p>
   <p>
     La liste des traces filtre directement sur <code>environment</code>,
-    <code>session_id</code>, <code>thread_id</code> et <code>user_id</code>, à
-    côté du statut, du type, du nom, des étiquettes, du modèle, de la plage de
-    temps, de la durée minimale, du coût minimal et du score.
-    <a href={url('/docs/searching')} class="link">Retrouver une exécution</a> les
-    met ensemble.
+    <code>session_id</code>, <code>thread_id</code> et <code>user_id</code>, ainsi que sur
+    le statut, le type, le nom, les étiquettes, le modèle, la période, la durée minimale,
+    le coût minimal et le score. <a href={href('/docs/searching')} class="link">Retrouver
+    une exécution</a> montre comment les combiner.
   </p>
 
   <h2>Liens</h2>
   <p>
-    Un span a un seul parent et autant de liens que l’on veut. Un lien pointe
-    vers un autre span ou une autre trace et dit pourquoi :
-    <code>follows_from</code>, <code>retry_of</code>, <code>replay_of</code>, ou
-    ce que vous nommez vous-même.
-  </p>
-  <p>
-    Les liens existent parce que la parenté ne sait pas exprimer une
-    convergence. Un traitement par lots causé par vingt requêtes a vingt liens
-    et un seul parent. Forcer cela dans l’arbre inventerait dix-neuf sous-arbres
-    en double, ou jetterait dix-neuf des causes.
+    Un span a un parent et autant de liens que nécessaire. Un lien désigne un autre span
+    ou une autre trace et dit pourquoi : <code>follows_from</code>, <code>retry_of</code>,
+    <code>replay_of</code>, ou le nom de votre choix. Par exemple, un traitement par lot
+    causé par vingt requêtes a un parent et vingt liens.
   </p>
 
-  <h2>Ensuite</h2>
+  <h2>Suite</h2>
   <ul>
     <li>
-      Chaque entité et chaque champ en entier :
-      <a href={url('/docs/reference/data-model')} class="link">Modèle de données</a>.
+      Toutes les entités et tous les champs : <a href="/docs/reference/data-model"
+      class="link">Modèle de données</a>.
     </li>
     <li>
-      Comment ces mots apparaissent dans le code :
-      <a href={url('/docs/sdks/typescript')} class="link">les SDK</a>.
+      Ces mots dans le code : <a href={href('/docs/sdks/typescript')} class="link">les
+      SDK</a>.
     </li>
     <li>
-      Ce que mcpd déduit quand les spans arrivent en OTLP :
-      <a href={url('/docs/opentelemetry')} class="link">OpenTelemetry</a>.
+      Ce que mcpd déduit quand les spans arrivent en OTLP : <a
+      href={href('/docs/opentelemetry')} class="link">OpenTelemetry</a>.
     </li>
     <li>
-      Transformer le vocabulaire en requête :
-      <a href={url('/docs/searching')} class="link">Retrouver une exécution</a>.
+      Passer du vocabulaire à une requête : <a href={href('/docs/searching')}
+      class="link">Retrouver une exécution</a>.
     </li>
   </ul>
 </Doc>
