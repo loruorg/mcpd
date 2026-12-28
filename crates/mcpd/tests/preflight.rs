@@ -1,8 +1,8 @@
 //! What the daemon checks about its own configuration before it binds.
 //!
 //! `mcpd doctor` has always found these mistakes. Nothing ran it. A judge block
-//! with no criteria makes every judged scorer decline for ever with `is not a
-//! configured criterion`, and the daemon carrying it answers its health check,
+//! whose endpoint has no scheme makes every judged scorer decline for ever,
+//! because each call fails before it is sent, and the daemon carrying it answers its health check,
 //! serves every route and reads as well from every angle, so the operator who
 //! most needs the report is the one who never thinks to ask for it.
 //!
@@ -124,9 +124,9 @@ fn serves(config: &std::path::Path) {
 
 /// A judge that can never produce a score, which is the shape the defect was
 /// found in.
-const NO_CRITERIA: &str = r#"{
+const NO_SCHEME: &str = r#"{
   "judge": {
-    "endpoint": "https://api.example.invalid/v1",
+    "endpoint": "api.example.invalid/v1",
     "model": "a-model",
     "api_key": "k",
     "criteria": {}
@@ -145,9 +145,9 @@ const ONE_CRITERION: &str = r#"{
 
 #[test]
 fn serving_a_judge_that_can_never_answer_is_refused_at_startup() {
-    let said = refusal(&config_file("no-criteria", NO_CRITERIA));
+    let said = refusal(&config_file("no-scheme", NO_SCHEME));
     assert!(said.contains("will not start"), "the refusal does not say so:\n{said}");
-    assert!(said.contains("judge.criteria"), "the refusal does not name the fix:\n{said}");
+    assert!(said.contains("judge.endpoint"), "the refusal does not name the fix:\n{said}");
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn mcpd_config_still_prints_the_settings_a_start_would_refuse() {
     // `mcpd config` and `mcpd doctor` are how you find out what is wrong. If
     // the preflight ran before them, the two commands that exist to explain a
     // bad configuration would be the two that will not run against one.
-    let path = config_file("no-criteria-config", NO_CRITERIA);
+    let path = config_file("no-criteria-config", NO_SCHEME);
     let out = mcpd()
         .arg("config")
         .args(["--config-file", path.to_str().expect("a utf-8 path")])

@@ -2,10 +2,10 @@
 
 use super::answers::{answers, Answer};
 use super::scoring::named_scorers;
-use super::{cases, defined_scorers, experiment, scores_of, ProjectOnly};
+use super::{cases, defined_scorers, experiment, scores_of};
 use crate::auth::{authorize, Grant, Scope};
 use crate::error::{ApiError, ApiResult};
-use crate::query::{audited, Peer};
+use crate::query::{audited, Peer, ProjectOnly};
 use crate::runs::select_project;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};

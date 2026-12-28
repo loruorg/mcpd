@@ -506,6 +506,11 @@ enum class FeedbackKind(val wire: String) {
     @SerialName("tag") TAG("tag"),
     /** Free prose, with no score attached. */
     @SerialName("comment") COMMENT("comment"),
+    /**
+     * One of the project's own annotation fields. `value` is `{"field": name, "value":
+     * answer}`, checked against the field.
+     */
+    @SerialName("annotation") ANNOTATION("annotation"),
     ;
 
     override fun toString(): String = wire
@@ -1964,6 +1969,27 @@ enum class ModelSettingsSource(val wire: String) {
     companion object {
         /** Parse a wire value, or null when this version of the spec does not define it. */
         fun fromWire(s: String): ModelSettingsSource? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** What a reviewer fills an annotation field with. */
+@Serializable
+enum class AnnotationFieldKind(val wire: String) {
+    /** Free text. */
+    @SerialName("text") TEXT("text"),
+    /** A number, between `min` and `max` when they are set. */
+    @SerialName("number") NUMBER("number"),
+    /** Yes or no. */
+    @SerialName("boolean") BOOLEAN("boolean"),
+    /** One of the `options`. */
+    @SerialName("choice") CHOICE("choice"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): AnnotationFieldKind? = entries.firstOrNull { it.wire == s }
     }
 }
 
@@ -6167,7 +6193,12 @@ data class UpdateReviewItemRequest(
     /** The new assignee. An empty string unassigns it. */
     @SerialName("assignee") val assignee: String? = null,
     /** What the reviewer found. */
-    @SerialName("note") val note: String? = null
+    @SerialName("note") val note: String? = null,
+    /**
+     * Answers to the project's annotation fields, by field name. A field left out
+     * keeps its answer, and `null` clears one.
+     */
+    @SerialName("annotations") val annotations: JsonElement? = null
 ) {
 }
 
@@ -6767,6 +6798,58 @@ data class ModelTest(
 ) {
 }
 
+/** One question a project asks its reviewers. */
+@Serializable
+data class AnnotationField(
+    /** Its name: lower-case letters, digits, `-` and `_`, up to 64. */
+    @SerialName("name") val name: String,
+    /** What it is filled with. */
+    @SerialName("kind") val kind: AnnotationFieldKind,
+    /** For `choice`: the answers to choose from, up to 100. */
+    @SerialName("options") val options: List<String> = emptyList(),
+    /** Whether a review cannot be finished without it. */
+    @SerialName("required") val required: Boolean = false,
+    /** What to look at when filling it in. */
+    @SerialName("description") val description: String? = null,
+    /** For `number`: the lowest answer. */
+    @SerialName("min") val min: Double? = null,
+    /** For `number`: the highest answer. */
+    @SerialName("max") val max: Double? = null
+) {
+}
+
+/** A project's annotation fields, in the order a reviewer sees them. */
+@Serializable
+data class AnnotationFields(
+    /** Which project. */
+    @SerialName("project") val project: String,
+    /** How many times they have been changed. 0 before the first change. */
+    @SerialName("version") val version: Int,
+    /** The fields. */
+    @SerialName("fields") val fields: List<AnnotationField> = emptyList(),
+    /** Which key or account changed them last. */
+    @SerialName("updated_by") val updatedBy: String? = null,
+    /** When they were last changed. */
+    @SerialName("updated_at") val updatedAt: Instant? = null
+) {
+}
+
+/**
+ * A project's annotation fields, whole. A field left out is removed, and the
+ * answers already given to it stay.
+ */
+@Serializable
+data class UpdateAnnotationFieldsRequest(
+    /** The fields, up to 50. */
+    @SerialName("fields") val fields: List<AnnotationField> = emptyList(),
+    /**
+     * The version you read. The change is refused with 409 when somebody has changed
+     * them since. Absent, it replaces whatever is there.
+     */
+    @SerialName("version") val version: Int? = null
+) {
+}
+
 /**
  * One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and
  * feedback all hang off a span or a trace. Stored in the `spans` table.
@@ -7115,7 +7198,7 @@ data class Score(
 data class Feedback(
     /** Unique id. */
     @SerialName("feedback_id") val feedbackId: String,
-    /** Thumbs, rating, correction, tag or comment. */
+    /** Thumbs, rating, correction, tag, comment or annotation. */
     @SerialName("kind") val kind: FeedbackKind,
     /** The judgement. Its shape follows `kind`. */
     @SerialName("value") val value: JsonElement,
@@ -8063,6 +8146,8 @@ data class ReviewItem(
     @SerialName("assignee") val assignee: String? = null,
     /** Why it is queued, or what the reviewer found. */
     @SerialName("note") val note: String? = null,
+    /** The answers to the project's annotation fields, by field name. */
+    @SerialName("annotations") val annotations: JsonElement? = null,
     /** Which key or account made the latest change. */
     @SerialName("updated_by") val updatedBy: String? = null
 ) {

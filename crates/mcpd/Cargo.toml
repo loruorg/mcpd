@@ -26,6 +26,7 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
+sha2.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
 # The MCP subcommand is an HTTP client of a deployed daemon. This is already
 # in the binary through mcpd-server, so it costs the build nothing new.

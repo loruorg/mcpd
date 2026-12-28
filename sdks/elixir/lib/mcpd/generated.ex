@@ -796,7 +796,7 @@ defmodule Mcpd.FeedbackKind do
   The shape of a human judgement.
   """
 
-  @type t :: :thumbs | :rating | :correction | :tag | :comment
+  @type t :: :thumbs | :rating | :correction | :tag | :comment | :annotation
 
   @values [
     :thumbs,
@@ -804,6 +804,7 @@ defmodule Mcpd.FeedbackKind do
     :correction,
     :tag,
     :comment,
+    :annotation,
   ]
 
   @doc "Every value, in declaration order."
@@ -817,6 +818,7 @@ defmodule Mcpd.FeedbackKind do
   def to_wire(:correction), do: "correction"
   def to_wire(:tag), do: "tag"
   def to_wire(:comment), do: "comment"
+  def to_wire(:annotation), do: "annotation"
 
   @doc """
   Parse a wire value.
@@ -831,6 +833,7 @@ defmodule Mcpd.FeedbackKind do
   def from_wire("correction"), do: {:ok, :correction}
   def from_wire("tag"), do: {:ok, :tag}
   def from_wire("comment"), do: {:ok, :comment}
+  def from_wire("annotation"), do: {:ok, :annotation}
   def from_wire(_), do: :error
 end
 
@@ -2941,6 +2944,46 @@ defmodule Mcpd.ModelSettingsSource do
   def from_wire("project"), do: {:ok, :project}
   def from_wire("daemon"), do: {:ok, :daemon}
   def from_wire("none"), do: {:ok, :none}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.AnnotationFieldKind do
+  @moduledoc """
+  What a reviewer fills an annotation field with.
+  """
+
+  @type t :: :text | :number | :boolean | :choice
+
+  @values [
+    :text,
+    :number,
+    :boolean,
+    :choice,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:text), do: "text"
+  def to_wire(:number), do: "number"
+  def to_wire(:boolean), do: "boolean"
+  def to_wire(:choice), do: "choice"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("text"), do: {:ok, :text}
+  def from_wire("number"), do: {:ok, :number}
+  def from_wire("boolean"), do: {:ok, :boolean}
+  def from_wire("choice"), do: {:ok, :choice}
   def from_wire(_), do: :error
 end
 
@@ -7233,13 +7276,15 @@ defmodule Mcpd.UpdateReviewItemRequest do
   @type t :: %__MODULE__{
           status: Mcpd.ReviewStatus.t() | nil,
           assignee: String.t() | nil,
-          note: String.t() | nil
+          note: String.t() | nil,
+          annotations: term() | nil
         }
 
   defstruct [
     status: nil,
     assignee: nil,
     note: nil,
+    annotations: nil,
   ]
 end
 
@@ -7962,6 +8007,73 @@ defmodule Mcpd.ModelTest do
     ok: nil,
     detail: nil,
     latency_ms: nil,
+  ]
+end
+
+defmodule Mcpd.AnnotationField do
+  @moduledoc """
+  One question a project asks its reviewers.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t(),
+          kind: Mcpd.AnnotationFieldKind.t(),
+          options: [String.t()],
+          required: boolean(),
+          description: String.t() | nil,
+          min: float() | nil,
+          max: float() | nil
+        }
+
+  @enforce_keys [:name, :kind, :options]
+  defstruct [
+    name: nil,
+    kind: nil,
+    options: [],
+    required: false,
+    description: nil,
+    min: nil,
+    max: nil,
+  ]
+end
+
+defmodule Mcpd.AnnotationFields do
+  @moduledoc """
+  A project's annotation fields, in the order a reviewer sees them.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t(),
+          version: non_neg_integer(),
+          fields: [Mcpd.AnnotationField.t()],
+          updated_by: String.t() | nil,
+          updated_at: DateTime.t() | nil
+        }
+
+  @enforce_keys [:project, :version, :fields]
+  defstruct [
+    project: nil,
+    version: nil,
+    fields: [],
+    updated_by: nil,
+    updated_at: nil,
+  ]
+end
+
+defmodule Mcpd.UpdateAnnotationFieldsRequest do
+  @moduledoc """
+  A project's annotation fields, whole. A field left out is removed, and the answers already given to it stay.
+  """
+
+  @type t :: %__MODULE__{
+          fields: [Mcpd.AnnotationField.t()],
+          version: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:fields]
+  defstruct [
+    fields: [],
+    version: nil,
   ]
 end
 
@@ -9106,6 +9218,7 @@ defmodule Mcpd.ReviewItem do
           feedback_id: String.t() | nil,
           assignee: String.t() | nil,
           note: String.t() | nil,
+          annotations: term() | nil,
           updated_by: String.t() | nil
         }
 
@@ -9122,6 +9235,7 @@ defmodule Mcpd.ReviewItem do
     feedback_id: nil,
     assignee: nil,
     note: nil,
+    annotations: nil,
     updated_by: nil,
   ]
 

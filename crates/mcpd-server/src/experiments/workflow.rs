@@ -113,7 +113,7 @@ pub async fn run_experiment(
         cost: None,
         error: None,
         metadata: req.metadata,
-        correlation: Correlation { project: project.clone(), ..blank() },
+        correlation: Correlation::for_project(project.clone(), None),
     };
     if state.store.dataset_project(&e.dataset_id).await?.is_none() {
         return Err(ApiError::NotFound(format!("no dataset with id {}", e.dataset_id)));
@@ -136,23 +136,6 @@ pub async fn run_experiment(
     state.store.put_experiment(&e).await?;
     state.experiment_started.store(true, Ordering::Release);
     Ok(Json(e))
-}
-
-fn blank() -> Correlation {
-    Correlation {
-        project: String::new(),
-        environment: None,
-        service_name: None,
-        service_version: None,
-        session_id: None,
-        thread_id: None,
-        user_id: None,
-        resource_id: None,
-        run_id: None,
-        request_id: None,
-        experiment_id: None,
-        release: None,
-    }
 }
 
 async fn version_of(state: &AppState, e: &Experiment, version: u32) -> ApiResult<Vec<DatasetItem>> {

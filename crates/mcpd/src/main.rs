@@ -864,6 +864,8 @@ enum Command {
     /// Compare two experiments on a running daemon. Exits 1 on a regression,
     /// so a CI job can gate a deploy on it.
     Eval(eval_cli::Args),
+    /// Copy the history another tracing service holds into a running daemon.
+    Import(import::Args),
 }
 
 /// Request `/healthz` on this machine, on the port `--listen` names.
@@ -914,6 +916,9 @@ async fn main() -> Result<()> {
     // no store, and its output is the comparison, not log lines.
     if let Some(Command::Eval(args)) = &cli.command {
         return eval_cli::run(args, &cli.project).await;
+    }
+    if let Some(Command::Import(args)) = &cli.command {
+        return import::run(args, &cli.project).await;
     }
 
     let filter = EnvFilter::try_from_env("MCPD_LOG")
@@ -2193,6 +2198,7 @@ mod demo;
 mod doctor;
 mod eval_cli;
 mod forwarding;
+mod import;
 mod mcp;
 mod prices;
 

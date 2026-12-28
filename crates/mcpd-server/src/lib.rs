@@ -20,6 +20,7 @@
 
 pub mod accounts;
 pub mod analytics;
+pub mod annotations;
 pub mod aspects;
 pub mod auth;
 pub mod billing;
@@ -36,6 +37,7 @@ pub mod grpc;
 pub mod identity;
 pub mod ingest;
 pub mod judge;
+pub mod judgements;
 pub mod layers;
 pub mod lease;
 pub mod live;
@@ -193,6 +195,7 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/metrics/points", get(query::list_metric_points))
         .route("/v1/api/scores", get(query::list_scores))
         .route("/v1/api/scores", post(query::create_score))
+        .route("/v1/api/scores/{id}", delete(judgements::delete_score))
         .route("/v1/api/feedback", get(query::list_feedback))
         .route("/v1/api/feedback", post(query::create_feedback))
         .route("/v1/api/analytics/summary", get(query::analytics_summary))
@@ -243,6 +246,9 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/datasets/{id}/versions", post(datasets::create_dataset_version))
         .route("/v1/api/datasets/{id}/versions", get(datasets::list_dataset_versions))
         .route("/v1/api/datasets/{id}/versions/diff", get(datasets::diff_dataset_versions))
+        .route("/v1/api/feedback/{id}", delete(judgements::delete_feedback))
+        .route("/v1/api/annotation-fields", get(annotations::get_annotation_fields))
+        .route("/v1/api/annotation-fields", put(annotations::update_annotation_fields))
         .route("/v1/api/review-queue", get(curation::list_review_items))
         .route("/v1/api/review-queue", post(curation::create_review_item))
         .route("/v1/api/review-queue/{id}", patch(curation::update_review_item))
