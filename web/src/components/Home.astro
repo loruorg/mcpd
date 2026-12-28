@@ -191,11 +191,11 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
         <Command
           class="mt-3 sm:col-span-2"
           label={c.ownLabel}
-          command="git clone https://github.com/mcpd/mcpd && cd mcpd && make build && ./target/release/mcpd demo"
+          command="git clone https://github.com/loruorg/mcpd && cd mcpd && make build && ./target/release/mcpd demo"
           primaryLabel={c.fromSource}
           secondary={[
-            { label: 'Docker', command: 'docker run -p 4317:4317 ghcr.io/mcpd/mcpd' },
-            { label: 'Kubernetes', command: 'helm install mcpd oci://ghcr.io/mcpd/charts/mcpd -n mcpd --create-namespace' },
+            { label: 'Docker', command: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd' },
+            { label: 'Kubernetes', command: 'helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace' },
           ]}
         />
       </div>

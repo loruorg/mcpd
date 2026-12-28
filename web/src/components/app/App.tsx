@@ -14,9 +14,9 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { findDaemon, storedSession } from '@/lib/api'
+import { api, findDaemon, storedSession } from '@/lib/api'
 import type { StoredSession } from '@/lib/api'
-import Explorer, { initialEndpoint, initialProject } from './Explorer'
+import Explorer, { initialEndpoint } from './Explorer'
 import { AccountPanel, AuthScreen } from './Account'
 import { linkFromUrl } from './AccountAuth'
 import Logs from './Logs'
@@ -25,6 +25,7 @@ import Workflows from './Workflows'
 import Messages from './Messages'
 import Threads from './ThreadPanel'
 import { MORE_SCREENS } from './more-screens'
+import { clearProject, projectInUrl, resolveProject, writeProject } from './project'
 import type { MoreScreenId } from './more-screens'
 
 /* `runs` is the trace explorer, the first screen and the name every link into
@@ -79,8 +80,17 @@ export default function App() {
   const [{ screen: routed, trace, run, thread }, setRoute] = useState(fromUrl)
   const [endpoint, setEndpoint] = useState(initialEndpoint)
   // Held here rather than inside each screen, so choosing a project on the log
-  // stream still applies when you move to spend.
-  const [project, setProject] = useState(initialProject)
+  // stream still applies when you move to spend. `null` until the daemon has
+  // said which projects it holds, so no screen reads a `default` that is not
+  // there and draws itself empty first.
+  const [project, setProjectState] = useState<string | null>(null)
+  const setProject = useCallback((p: string) => {
+    writeProject(p)
+    setProjectState(p)
+  }, [])
+  const settleProject = useCallback((held: string[]) => {
+    setProjectState(resolveProject(projectInUrl(location.search), storedSession()?.project, held))
+  }, [])
   // Whether this daemon offers accounts, from its health probe, and the
   // session this browser holds for it. `null` until the probe answers, so a
   // daemon without accounts never flashes a log-in screen.
@@ -95,16 +105,22 @@ export default function App() {
     let live = true
     setSession(storedSession(endpoint))
     findDaemon(endpoint)
-      .then(({ health }) => {
+      .then(async ({ endpoint: found, health }) => {
         if (!live) return
         setSignup(health.signup === true || health.accounts === true)
         setOffers({ signup: health.signup === true, sso: health.sso === true })
+        const held = await api.projects({ endpoint: found }).catch(() => [] as string[])
+        if (live) settleProject(held)
       })
-      .catch(() => live && setSignup(false))
+      .catch(() => {
+        if (!live) return
+        setSignup(false)
+        settleProject([])
+      })
     return () => {
       live = false
     }
-  }, [endpoint])
+  }, [endpoint, settleProject])
 
   /* One way between screens, so every link carries the same subjects. A
      parameter left out is cleared rather than inherited: arriving at the log
@@ -123,7 +139,11 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const onPop = () => setRoute(fromUrl())
+    const onPop = () => {
+      setRoute(fromUrl())
+      const named = projectInUrl(location.search)
+      if (named) setProjectState(named)
+    }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
@@ -136,10 +156,10 @@ export default function App() {
         endpoint={endpoint}
         signup={offers.signup}
         sso={offers.sso}
-        onSession={(s) => {
+        onSession={() => {
           setMailedLink(null)
           setSession(storedSession(endpoint))
-          if (s.project) setProject(s.project)
+          settleProject([])
         }}
       />
     )
@@ -182,88 +202,101 @@ export default function App() {
         </div>
       </nav>
 
-      {screen === 'runs' && (
-        // Keyed on the run so arriving from a log line opens that run rather
-        // than the newest one, even when the explorer is already mounted.
-        <Explorer
-          key={trace ?? 'newest'}
-          initialTrace={trace}
-          endpoint={endpoint}
-          onEndpoint={setEndpoint}
-        />
-      )}
-      {screen === 'messages' && (
-        <Messages
-          key={trace ?? 'newest'}
-          initialTrace={trace}
-          endpoint={endpoint}
-          onEndpoint={setEndpoint}
-          project={project}
-          onProject={setProject}
-          onOpenThread={(threadId, traceId) => go('threads', { thread: threadId, trace: traceId })}
-        />
-      )}
-      {screen === 'threads' && (
-        <Threads
-          key={`${thread ?? 'none'}:${trace ?? 'none'}`}
-          initialThread={thread}
-          initialTrace={trace}
-          endpoint={endpoint}
-          onEndpoint={setEndpoint}
-          project={project}
-          onProject={setProject}
-          onOpenConversation={(traceId) => go('messages', { trace: traceId })}
-        />
-      )}
-      {screen === 'logs' && (
-        <Logs
-          endpoint={endpoint}
-          onEndpoint={setEndpoint}
-          project={project}
-          onProject={setProject}
-          onOpenTrace={(id) => go('runs', { trace: id })}
-        />
-      )}
-      {screen === 'workflows' && (
-        <Workflows
-          endpoint={endpoint}
-          onEndpoint={setEndpoint}
-          project={project}
-          onProject={setProject}
-          onOpenTrace={(id) => go('runs', { trace: id })}
-          initialRun={run}
-        />
-      )}
-      {screen === 'account' && session && (
-        <AccountPanel
-          endpoint={endpoint}
-          session={session}
-          onLogout={() => {
-            setSession(null)
-            go('runs')
-          }}
-        />
-      )}
-      {MORE_SCREENS.map(
-        ({ id, Screen }) =>
-          screen === id && (
-            <Screen
-              key={id}
+      {project === null ? (
+        <p className="px-4 py-6 text-[0.875rem] text-ink-3" role="status">
+          Asking the daemon which projects it holds.
+        </p>
+      ) : (
+        <>
+          {screen === 'runs' && (
+            // Keyed on the run so arriving from a log line opens that run rather
+            // than the newest one, even when the explorer is already mounted.
+            <Explorer
+              key={trace ?? 'newest'}
+              initialTrace={trace}
               endpoint={endpoint}
               onEndpoint={setEndpoint}
               project={project}
               onProject={setProject}
-              onOpenTrace={(t) => go('runs', { trace: t })}
+              onProjects={settleProject}
             />
-          ),
-      )}
-      {screen === 'spend' && (
-        <Cost
-          endpoint={endpoint}
-          onEndpoint={setEndpoint}
-          project={project}
-          onProject={setProject}
-        />
+          )}
+          {screen === 'messages' && (
+            <Messages
+              key={trace ?? 'newest'}
+              initialTrace={trace}
+              endpoint={endpoint}
+              onEndpoint={setEndpoint}
+              project={project}
+              onProject={setProject}
+              onOpenThread={(threadId, traceId) => go('threads', { thread: threadId, trace: traceId })}
+            />
+          )}
+          {screen === 'threads' && (
+            <Threads
+              key={`${thread ?? 'none'}:${trace ?? 'none'}`}
+              initialThread={thread}
+              initialTrace={trace}
+              endpoint={endpoint}
+              onEndpoint={setEndpoint}
+              project={project}
+              onProject={setProject}
+              onOpenConversation={(traceId) => go('messages', { trace: traceId })}
+            />
+          )}
+          {screen === 'logs' && (
+            <Logs
+              endpoint={endpoint}
+              onEndpoint={setEndpoint}
+              project={project}
+              onProject={setProject}
+              onOpenTrace={(id) => go('runs', { trace: id })}
+            />
+          )}
+          {screen === 'workflows' && (
+            <Workflows
+              endpoint={endpoint}
+              onEndpoint={setEndpoint}
+              project={project}
+              onProject={setProject}
+              onOpenTrace={(id) => go('runs', { trace: id })}
+              initialRun={run}
+            />
+          )}
+          {screen === 'account' && session && (
+            <AccountPanel
+              endpoint={endpoint}
+              session={session}
+              onLogout={() => {
+                setSession(null)
+                // The next account to log in here may not read this one's project.
+                clearProject()
+                go('runs')
+              }}
+            />
+          )}
+          {MORE_SCREENS.map(
+            ({ id, Screen }) =>
+              screen === id && (
+                <Screen
+                  key={id}
+                  endpoint={endpoint}
+                  onEndpoint={setEndpoint}
+                  project={project}
+                  onProject={setProject}
+                  onOpenTrace={(t) => go('runs', { trace: t })}
+                />
+              ),
+          )}
+          {screen === 'spend' && (
+            <Cost
+              endpoint={endpoint}
+              onEndpoint={setEndpoint}
+              project={project}
+              onProject={setProject}
+            />
+          )}
+        </>
       )}
     </div>
   )

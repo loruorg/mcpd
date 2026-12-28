@@ -27,7 +27,8 @@ import {
   ENDPOINT_FROM_BUILD,
   findDaemon,
   refusedCapability,
-  storedSession,
+  saveKey,
+  storedKey,
 } from '@/lib/api'
 import type { TraceQuery } from '@/lib/api'
 import type { HealthStatus, Trace } from '@/generated/types'
@@ -95,15 +96,6 @@ export function initialEndpoint(): string {
   return location.protocol.startsWith('http') ? location.origin : DEFAULT_ENDPOINT
 }
 
-/**
- * The project a screen opens on: the logged-in account's own, since it is the
- * only one that account can read, and otherwise `default`.
- */
-export function initialProject(): string {
-  if (typeof window === 'undefined') return 'default'
-  return storedSession()?.project ?? 'default'
-}
-
 /* ------------------------------------------------------------- the url --- */
 
 /**
@@ -114,7 +106,6 @@ export function initialProject(): string {
  * without naming each one here.
  */
 interface View {
-  project: string
   q: string
   filters: FilterValues
   range: Range
@@ -125,13 +116,12 @@ interface View {
   density: 'compact' | 'roomy' | null
 }
 
-function readView(fallbackProject: string): View {
+function readView(): View {
   const p = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
   const filters: FilterValues = {}
   for (const [k, v] of p.entries()) if (k.startsWith('f.')) filters[k.slice(2)] = v
   const rows = p.get('rows')
   return {
-    project: p.get('project') || fallbackProject,
     q: p.get('q') ?? '',
     filters,
     range: {
@@ -163,7 +153,6 @@ function writeView(v: View) {
     if (value) p.set(k, value)
     else p.delete(k)
   }
-  set('project', v.project === 'default' ? null : v.project)
   set('q', v.q)
   for (const [k, value] of Object.entries(v.filters)) if (value.trim()) p.set(`f.${k}`, value)
   set('range', v.range.preset === DEFAULT_RANGE.preset ? null : v.range.preset)
@@ -210,37 +199,26 @@ function classify(e: unknown): Failure {
   return { kind: 'failed', message: e instanceof Error ? e.message : String(e) }
 }
 
-const KEY_STORE = 'mcpd:key'
-
-function storedKey(): string {
-  try {
-    return localStorage.getItem(KEY_STORE) ?? ''
-  } catch {
-    return ''
-  }
-}
-
 /* ---------------------------------------------------------------- main --- */
 
 export default function Explorer({
   initialTrace,
-  endpoint: fromShell,
-  onEndpoint,
+  endpoint,
+  onEndpoint: setEndpoint,
+  project,
+  onProject,
+  onProjects,
 }: {
   initialTrace?: string
-  /** The shell's endpoint, where one is above this screen. */
-  endpoint?: string
-  onEndpoint?: (v: string) => void
-} = {}) {
-  // Controlled by the shell when there is one, so the endpoint the header names
-  // is the endpoint this screen is actually reading. It still falls back to its
-  // own state so the explorer stands alone.
-  const [ownEndpoint, setOwnEndpoint] = useState(initialEndpoint)
-  const endpoint = fromShell ?? ownEndpoint
-  const setEndpoint = onEndpoint ?? setOwnEndpoint
-
+  endpoint: string
+  onEndpoint: (v: string) => void
+  project: string
+  onProject: (v: string) => void
+  /** Which projects the daemon holds, read again whenever the key changes. */
+  onProjects: (held: string[]) => void
+}) {
   const [prefs, setPrefsState] = useState<ListPrefs>(DEFAULT_PREFS)
-  const [view, setView] = useState<View>(() => readView(initialProject()))
+  const [view, setView] = useState<View>(readView)
   const [conn, setConn] = useState<Conn>({ state: 'connecting' })
   const [projects, setProjects] = useState<string[]>([])
   const [apiKey, setApiKey] = useState('')
@@ -269,8 +247,8 @@ export default function Explorer({
   // the browser's disagree.
   useEffect(() => {
     setPrefsState(loadPrefs())
-    setApiKey(storedKey())
-  }, [])
+    setApiKey(storedKey(endpoint))
+  }, [endpoint])
 
   const setPrefs = useCallback(
     (p: ListPrefs) => {
@@ -301,7 +279,7 @@ export default function Explorer({
 
   // The back button, and any other screen that rewrites the address.
   useEffect(() => {
-    const onPop = () => setView(readView(initialProject()))
+    const onPop = () => setView(readView())
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
@@ -337,16 +315,7 @@ export default function Explorer({
           .projects({ endpoint: ep, apiKey: key || undefined })
           .catch(() => [] as string[])
         setProjects(list)
-        // Move to the project that exists only when the reader never named one.
-        // A project on the URL is a deliberate choice, and a daemon that holds
-        // no signals for it yet is a fact worth showing rather than one to
-        // quietly correct: the alternative is a shared link that opens on
-        // somebody else's data.
-        setView((v) =>
-          list.length && v.project === 'default' && !list.includes('default')
-            ? { ...v, project: list[0] }
-            : v,
-        )
+        onProjects(list)
       } catch (e) {
         if (e instanceof DaemonUnreachable) {
           // When the page's origin was never a daemon, the honest report names
@@ -357,7 +326,7 @@ export default function Explorer({
         else setConn({ state: 'refused', message: String(e) })
       }
     },
-    [setEndpoint],
+    [setEndpoint, onProjects],
   )
 
   useEffect(() => {
@@ -372,7 +341,7 @@ export default function Explorer({
   const query = useMemo<TraceQuery>(() => {
     const filters = toParams(view.filters)
     return {
-      project: view.project,
+      project,
       q: debouncedQuery.trim() || undefined,
       ...filters,
       ...rangeParams(view.range),
@@ -381,7 +350,7 @@ export default function Explorer({
       order: view.order,
       limit: PAGE,
     }
-  }, [view.project, view.filters, view.range, view.sort, view.order, debouncedQuery, previews])
+  }, [project, view.filters, view.range, view.sort, view.order, debouncedQuery, previews])
 
   const filtered = anyApplied(view.filters) || Boolean(debouncedQuery.trim()) || rangeBounded(view.range)
 
@@ -401,7 +370,7 @@ export default function Explorer({
         // than being given a sentence that covers both.
         if (res.traces.length === 0 && filtered) {
           const any = await api.traces(
-            { project: view.project, limit: 1 },
+            { project, limit: 1 },
             { endpoint, apiKey: apiKey || undefined, signal },
           )
           setPresence(any.traces.length ? 'some' : 'none')
@@ -413,7 +382,7 @@ export default function Explorer({
         setLoading(false)
       }
     },
-    [conn.state, query, endpoint, apiKey, filtered, view.project],
+    [conn.state, query, endpoint, apiKey, filtered, project],
   )
 
   useEffect(() => {
@@ -476,7 +445,7 @@ export default function Explorer({
   // project's arrivals.
   useEffect(() => {
     delta.current = undefined
-  }, [view.project, endpoint])
+  }, [project, endpoint])
 
   useEffect(() => () => window.clearTimeout(wash.current), [])
 
@@ -496,7 +465,7 @@ export default function Explorer({
       try {
         const res = await api.deltas(
           {
-            project: view.project,
+            project,
             signal: 'traces',
             cursor: delta.current,
             // The first poll starts at now. Without it the first answer is the
@@ -530,7 +499,7 @@ export default function Explorer({
       stopped = true
       clearInterval(id)
     }
-  }, [live, conn.state, paged, visible, canFollow, view.project, endpoint, apiKey])
+  }, [live, conn.state, paged, visible, canFollow, project, endpoint, apiKey])
 
   /* ----------------------------------------------------------- render --- */
 
@@ -569,8 +538,11 @@ export default function Explorer({
             <DaemonTile health={conn.health} endpoint={endpoint} />
             <ProjectPicker
               projects={projects}
-              project={view.project}
-              onProject={(project) => setView((v) => ({ ...v, project, trace: null, span: null }))}
+              project={project}
+              onProject={(next) => {
+                setView((v) => ({ ...v, trace: null, span: null }))
+                onProject(next)
+              }}
             />
 
             <div className="well flex min-w-[12rem] flex-1 items-center gap-2 px-2.5 py-2">
@@ -650,7 +622,7 @@ export default function Explorer({
           values={view.filters}
           onChange={(filters) => setView((v) => ({ ...v, filters }))}
           endpoint={endpoint}
-          project={view.project}
+          project={project}
         >
           <RangePicker range={view.range} onChange={(range) => setView((v) => ({ ...v, range }))} />
         </FilterBar>
@@ -680,16 +652,12 @@ export default function Explorer({
                 failure ? (
                   <FailureState
                     failure={failure}
-                    project={view.project}
+                    project={project}
                     endpoint={endpoint}
                     apiKey={apiKey}
                     onKey={(k) => {
                       setApiKey(k)
-                      try {
-                        localStorage.setItem(KEY_STORE, k)
-                      } catch {
-                        /* The key applies to this session and is not remembered. */
-                      }
+                      saveKey(endpoint, k)
                     }}
                     onRetry={() => void load()}
                     backend={caps?.backend}
@@ -700,7 +668,7 @@ export default function Explorer({
                   <EmptyState
                     filtered={filtered}
                     presence={presence}
-                    project={view.project}
+                    project={project}
                     phrase={[filterPhrase(view.filters), debouncedQuery.trim() ? `text “${debouncedQuery.trim()}”` : '']
                       .filter(Boolean)
                       .join(', ')}
@@ -717,7 +685,7 @@ export default function Explorer({
             view.trace ? (
               <TracePanel
                 traceId={view.trace}
-                project={view.project}
+                project={project}
                 endpoint={endpoint}
                 apiKey={apiKey || undefined}
                 spanId={view.span}
@@ -1032,7 +1000,7 @@ export function Disconnected({
             <div className="well mt-5 flex items-center gap-2.5 rounded-[2px] px-3.5 py-3">
               <span className="data select-none text-[0.8125rem] text-ink-3">$</span>
               <code className="data text-[0.8125rem] text-ink">
-                docker run -p 4317:4317 ghcr.io/mcpd/mcpd demo
+                docker run -p 4317:4317 ghcr.io/loruorg/mcpd demo
               </code>
             </div>
             <p className="mt-3 text-[0.875rem] text-ink-3">

@@ -123,6 +123,32 @@ function sessionFor(endpoint: string): string | undefined {
   return s && s.endpoint === endpoint ? s.token : undefined
 }
 
+const KEY_STORE = 'mcpd:key'
+
+/**
+ * The read key pasted for `endpoint`, or an empty string.
+ *
+ * Kept with the endpoint it was pasted for, for the reason a session is: a
+ * reader who points the interface at another daemon must not hand it this key.
+ */
+export function storedKey(endpoint: string): string {
+  try {
+    const held = JSON.parse(localStorage.getItem(KEY_STORE) ?? 'null') as { endpoint?: string; key?: string } | null
+    return held?.endpoint === endpoint.replace(/\/$/, '') ? (held.key ?? '') : ''
+  } catch {
+    // Private browsing, or a value this version did not write.
+    return ''
+  }
+}
+
+export function saveKey(endpoint: string, key: string) {
+  try {
+    localStorage.setItem(KEY_STORE, JSON.stringify({ endpoint: endpoint.replace(/\/$/, ''), key }))
+  } catch {
+    /* Private browsing. The key still applies to the screen it was pasted on. */
+  }
+}
+
 export class DaemonUnreachable extends Error {
   /**
    * @param notADaemon Something answered at the endpoint, and it was not mcpd.
@@ -176,10 +202,10 @@ export async function request<T>(
 ): Promise<T> {
   const endpoint = (opts.endpoint ?? DEFAULT_ENDPOINT).replace(/\/$/, '')
   const headers: Record<string, string> = { accept: 'application/json' }
-  // A key the reader pasted wins; otherwise the logged-in session, when there
-  // is one for this daemon. Every screen goes through here, so none of them
-  // has to know about accounts.
-  const credential = opts.apiKey || sessionFor(endpoint)
+  // A key the caller names wins, then the logged-in session, then the key
+  // pasted for this daemon. Every screen goes through here, so none of them
+  // has to know about accounts, and a key pasted on one works on all.
+  const credential = opts.apiKey || sessionFor(endpoint) || storedKey(endpoint)
   if (credential) headers.authorization = `Bearer ${credential}`
   if (body !== undefined) headers['content-type'] = 'application/json'
 

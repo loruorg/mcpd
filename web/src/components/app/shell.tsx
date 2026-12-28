@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, DaemonError, DaemonUnreachable, findDaemon } from '@/lib/api'
 import type { HealthStatus } from '@/generated/types'
 import type { Conn } from './Explorer'
+import { DEFAULT_PROJECT, projectOptions } from './project'
 
 /**
  * Probe a daemon and read the projects it holds.
@@ -79,7 +80,11 @@ export function DaemonTile({ health, endpoint }: { health: HealthStatus; endpoin
   )
 }
 
-/** Shown only when the daemon holds more than one project, as in the explorer. */
+/**
+ * Which project is on screen. Left out only where the answer is `default` and
+ * there is nothing else to pick: one project under any other name is still
+ * named, or an empty screen would not say what it is empty of.
+ */
 export function ProjectPicker({
   projects,
   project,
@@ -89,7 +94,8 @@ export function ProjectPicker({
   project: string
   onProject: (v: string) => void
 }) {
-  if (projects.length < 2) return null
+  const options = projectOptions(projects, project)
+  if (options.length < 2 && project === DEFAULT_PROJECT) return null
   return (
     <select
       value={project}
@@ -97,7 +103,7 @@ export function ProjectPicker({
       aria-label="Project"
       className="field"
     >
-      {projects.map((x) => (
+      {options.map((x) => (
         <option key={x} value={x}>
           {x}
         </option>
