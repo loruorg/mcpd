@@ -3,20 +3,17 @@ import Doc from '@/layouts/Doc.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import Command from '@/components/Command.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
 import fs from 'node:fs'
 import path from 'node:path'
+import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
-/* 내장 가격표는 데몬이 품는 파일에서 빌드 시점에 읽습니다. 그래서 아래의 개수와
-   날짜는 바이너리가 값을 매기는 데 쓰는 것과 어긋날 수 없습니다. */
+/* The built-in book, read at build time from the file the daemon embeds, so
+   the counts and dates below cannot drift from what the binary prices with. */
 const book = JSON.parse(
   fs.readFileSync(path.resolve(process.cwd(), '..', 'crates/mcpd-core/prices/builtin.json'), 'utf8'),
 )
 const bookTables = [
-  { name: 'models', note: '제공업체 표가 적용되지 않을 때 쓰는 자사 정가', count: Object.keys(book.models).length },
+  { name: 'models', note: '원 제공자의 정가, 해당하는 제공자 표가 없을 때 사용', count: Object.keys(book.models).length },
   ...Object.entries(book.providers as Record<string, Record<string, unknown>>)
     .map(([name, t]) => ({ name: `providers.${name}`, note: '', count: Object.keys(t).length }))
     .sort((a, b) => b.count - a.count),
@@ -25,8 +22,8 @@ const tiered = Object.values(book.models as Record<string, { tiers?: unknown[] }
 const multipliers = Object.entries(book.service_tier_multipliers as Record<string, Record<string, number>>)
   .flatMap(([p, t]) => Object.entries(t).map(([tier, m]) => ({ provider: p, tier, m })))
 
-/* 예제 프로그램에서 읽어 오지 않고 여기에 직접 적었습니다. 이것들은 CI가 실행할
-   수 있는 코드가 아니라, 읽는 사람이 자기 데몬을 상대로 실행하는 질의입니다. */
+/* Written here rather than read from an example program: these are queries a
+   reader runs against their own daemon, not code CI can execute. */
 const breakdown = [
   {
     lang: 'curl' as const,
@@ -113,66 +110,36 @@ const response = [
 }`,
   },
 ]
+
+const locale = localeOf(Astro.url.pathname)
 ---
 
 <Doc
-  title="비용 산정"
-  description="mcpd가 토큰 수를 비용 수치로 바꾸는 방법. 과거가 다시 쓰이지 않도록 수집 시점에 값을 매기고, 캐시된 토큰은 따로 계산하며, 모르는 모델은 무료가 아니라 값이 없는 상태로 둡니다."
-  lede="비용 수치는 그것이 어디서 나왔는지 말할 수 있을 때에만 가질 값어치가 있습니다. 토큰 수와 화면의 숫자 사이에 있는 모든 단계를 여기에 적었습니다."
+  title="비용 집계"
+  description="mcpd가 모델 호출에 가격을 매기는 방법입니다. 수집 시 요율 적용, 캐시된 토큰의 별도 계산, 알 수 없는 모델 처리, 자체 가격표 불러오기를 설명합니다."
+  lede="mcpd는 토큰 수와 가격표로 모델 호출마다 비용을 계산해 스팬에 저장합니다."
   og="docs"
 >
-  <h2>값은 수집 시점에 한 번 매깁니다</h2>
+  <h2>비용을 계산하는 시점</h2>
+  <p>모델 ID와 토큰 수가 있는 스팬이 도착하면 mcpd는 가격표에서 모델을 찾아 호출 비용을 계산하고, 결과를 가격표의 ID와 함께 스팬에 저장합니다. 읽을 때 다시 계산하지 않으므로 나중에 가격이 바뀌어도 지난 실행의 비용은 달라지지 않습니다.</p>
   <p>
-    모델 id와 토큰 수를 달고 스팬이 도착하면, mcpd는 그 모델을 가격표에서 찾아 그
-    호출의 비용을 계산하고 결과를 스팬에 저장합니다. 읽을 때 다시 계산하는 것은
-    없습니다.
-  </p>
-  <p>
-    이것이 이 페이지에서 중요한 결정입니다. 가격은 바뀝니다. 비용을 조회 시점에,
-    그날 마침 올라와 있던 가격표로 계산한다면 다음 달의 가격 인하가 지난달의
-    비용을 조용히 다시 써 버릴 것이고, 누군가에게 보고한 숫자는 그 사람이 확인하러
-    갔을 때 거기에 없을 것입니다. 수집 시점에 값을 매기면 그 수치는 호출이 일어난
-    때에 유효했던 요율에 고정됩니다. 저장되는 모든 비용은 그것을 만들어 낸
-    가격표의 id도 함께 기록하므로, 어떤 수치든 그 뒤의 요율까지 거슬러 갈 수
-    있습니다.
-  </p>
-  <p>
-    이미 비용을 달고 있는 스팬은 도착한 그대로 둡니다. 제공업체가 실제 수치를
-    주고 그것을 기록했다면 mcpd는 그 값을 그대로 두고 그 위에 값을 매기지
-    않습니다. <code>is_estimated</code> 플래그가 둘을 구분합니다. mcpd가
-    가격표에서 계산한 것은 추정치로 표시되는데, 실제로 추정치이기 때문입니다.
+    이미 비용이 있는 스팬은 그 값을 유지합니다. 제공자가 실제 금액을 준다면 기록하십시오. mcpd가 덮어쓰지 않습니다. <code>is_estimated</code>는 mcpd가 가격표로 계산한 금액임을 나타냅니다.
   </p>
 
-  <h2>요율은 100만 토큰당입니다</h2>
+  <h2>요율은 토큰 100만 개당</h2>
   <p>
-    가격표의 모든 요율은 100만 토큰당 통화 단위이며, 모든 제공업체가 이 방식으로
-    가격을 공개합니다. 가격 페이지에서 옮겨 적은 요율이 그대로 가격표에 들어가고,
-    새벽 세 시에 잘못 나눌 일이 없습니다. 계량기 하나의 계산은
-    <code>tokens × rate ÷ 1,000,000</code>입니다.
+    요율은 제공자가 공개하는 방식대로 토큰 100만 개당 통화 단위입니다. 가격 페이지의 요율을 그대로 옮기면 됩니다. 과금 항목 하나의 비용은 <code>tokens × rate ÷ 1,000,000</code>입니다.
   </p>
 
-  <h2>비용은 실행이 아니라 단계에 붙습니다</h2>
-  <p>
-    모델 호출마다 자기 수치를 답니다. 실행의 합계는 그 스팬들의 합이고, mcpd는
-    카운터를 올리는 대신 스팬이 하나 도착할 때마다 그 합을 스팬들로부터 다시
-    계산합니다. 스팬은 순서가 뒤바뀌어 도착하고, 재시도되고, 제자리에서
-    갱신되는데, 누적하는 합계는 이 세 가지 모두에서 어긋납니다. 아래의 행들과
-    맞지 않는 대표 숫자는 그 페이지의 다른 모든 숫자에 대한 신뢰까지 무너뜨립니다.
-  </p>
+  <h2>단계와 실행의 비용</h2>
+  <p>모델 호출마다 비용이 있고, 실행의 합계는 스팬 비용의 합입니다. 스팬이 도착할 때마다 mcpd가 스팬에서 합계를 다시 계산하므로 늦게 온 스팬, 재시도된 스팬, 갱신된 스팬 때문에 합계가 어긋나지 않습니다.</p>
 
   <Waterfall class="not-prose my-8" />
 
-  <p>
-    위의 세 모델 호출은 각각 $0.00015, $0.00018, $0.00021로 값이 매겨졌습니다.
-    헤더의 실행 합계는 그 셋의 합이며 그 외에는 없습니다. 도구 호출, 메모리 조회,
-    가드레일은 토큰을 쓰지 않았으므로 비용이 없고 합계에도 보태지 않습니다.
-  </p>
+  <p>위의 모델 호출 세 번은 $0.00015, $0.00018, $0.00021이고 상단의 합계는 이 셋의 합입니다. 도구 호출, 메모리 조회, 가드레일은 토큰을 쓰지 않았으므로 비용이 없습니다.</p>
 
-  <h2>계량기</h2>
-  <p>
-    모델 호출은 토큰 수 하나가 아닙니다. 제공업체는 여러 계량기를 서로 다른
-    요율로 청구하고, 가격표는 그 각각에 요율을 줍니다.
-  </p>
+  <h2>토큰 과금 항목</h2>
+  <p>제공자는 여러 종류의 토큰에 서로 다른 요율을 적용하며, 가격표는 종류마다 요율을 둡니다.</p>
 
   <table>
     <thead>
@@ -181,141 +148,87 @@ const response = [
     <tbody>
       <tr>
         <td><code>input</code></td>
-        <td>보통의 입력 토큰.</td>
-        <td>필수입니다.</td>
+        <td>일반 입력 토큰.</td>
+        <td>필수.</td>
       </tr>
       <tr>
         <td><code>output</code></td>
-        <td>보통의 출력 토큰.</td>
-        <td>필수입니다.</td>
+        <td>일반 출력 토큰.</td>
+        <td>필수.</td>
       </tr>
       <tr>
         <td><code>cache_read</code></td>
-        <td>프롬프트 캐시에서 읽어 온 토큰.</td>
-        <td><code>input</code> 요율로 청구합니다.</td>
+        <td>프롬프트 캐시에서 읽은 토큰.</td>
+        <td><code>input</code>으로 계산.</td>
       </tr>
       <tr>
         <td><code>cache_write</code></td>
         <td>프롬프트 캐시에 쓴 토큰.</td>
-        <td><code>input</code> 요율로 청구합니다.</td>
+        <td><code>input</code>으로 계산.</td>
       </tr>
       <tr>
         <td><code>cache_write_5m</code></td>
-        <td>제공업체가 TTL별로 값을 따로 매길 때, 5분 캐시에 쓴 토큰.</td>
-        <td><code>cache_write</code>로, 다시 <code>input</code>으로 폴백합니다.</td>
+        <td>5분 캐시에 쓴 토큰. 제공자가 TTL별로 가격을 나눌 때.</td>
+        <td><code>cache_write</code>, 그다음 <code>input</code>을 사용.</td>
       </tr>
       <tr>
         <td><code>cache_write_1h</code></td>
         <td>1시간 캐시에 쓴 토큰.</td>
-        <td><code>cache_write</code>로, 다시 <code>input</code>으로 폴백합니다.</td>
+        <td><code>cache_write</code>, 그다음 <code>input</code>을 사용.</td>
       </tr>
       <tr>
         <td><code>audio_input</code></td>
         <td>오디오 입력 토큰.</td>
-        <td><code>input</code> 요율로 청구합니다.</td>
+        <td><code>input</code>으로 계산.</td>
       </tr>
       <tr>
         <td><code>audio_output</code></td>
         <td>오디오 출력 토큰.</td>
-        <td><code>output</code> 요율로 청구합니다.</td>
+        <td><code>output</code>으로 계산.</td>
       </tr>
       <tr>
         <td><code>image_input</code>, <code>image_output</code></td>
-        <td>제공업체가 텍스트와 따로 값을 매기는 경우의 이미지 토큰.</td>
-        <td><code>input</code> 또는 <code>output</code> 요율로 청구합니다.</td>
+        <td>이미지 토큰. 제공자가 텍스트와 가격을 나눌 때.</td>
+        <td><code>input</code>이나 <code>output</code>으로 계산.</td>
       </tr>
       <tr>
         <td><code>reasoning</code></td>
-        <td>제공업체가 따로 청구하는 경우의 숨은 추론 토큰.</td>
-        <td>
-          폴백이 없습니다. 주요 제공업체가 청구하는 방식대로 출력 합계의 일부로서
-          <code>output</code> 요율로 청구되며, 제공업체가 별도의
-          <code>text</code> 개수도 보고한 경우는 예외입니다. 아래를 보십시오.
-        </td>
+        <td>숨겨진 추론 토큰. 제공자가 따로 과금할 때.</td>
+        <td>대체 요율이 없습니다. 주요 제공자의 과금 방식대로 출력 합계의 일부로 보아 <code>output</code>으로 계산합니다. 단, 제공자가 <code>text</code> 수를 따로 보고한 경우는 예외입니다. 아래를 참고하십시오.</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>긴 프롬프트와 서비스 티어</h2>
+  <h2>긴 프롬프트와 서비스 등급</h2>
   <p>
-    여러 제공업체가 긴 프롬프트에는 모든 토큰에 더 많은 요금을 받습니다. 모델
-    항목은 <code>tiers</code>를 가질 수 있고, 각 티어는
-    <code>above_input_tokens</code> 문턱값과 자기 요율을 가집니다. 프롬프트는
-    캐시된 토큰까지 포함해 재며, 문턱값을 넘으면 호출 전체에 그 티어의 값을
-    매깁니다. <code>gemini-2.5-pro</code>에 보낸 300,000토큰 프롬프트는 300,000개
-    전부에 긴 컨텍스트 요율을 냅니다. 티어가 빼놓은 계량기는 기본 요율을
-    유지합니다.
+    긴 프롬프트의 모든 토큰에 더 높은 요율을 적용하는 제공자가 있습니다. 모델 항목에는 <code>tiers</code>를 둘 수 있고, 각각 <code>above_input_tokens</code> 임계값과 자체 요율이 있습니다. 프롬프트 길이는 캐시된 토큰을 포함해 재며, 임계값을 넘으면 호출 전체에 그 구간의 요율을 적용합니다. <code>gemini-2.5-pro</code>에 보낸 300,000토큰 프롬프트는 300,000개 모두 긴 컨텍스트 요율로 계산됩니다. 그 구간에 없는 과금 항목은 기본 요율을 유지합니다.
   </p>
   <p>
-    배치 요청처럼 더 싼 서비스 티어의 호출은 제공업체의 할인 가격으로 값을
-    매깁니다. mcpd는 티어를 <code>gen_ai.response.service_tier</code>에서 읽고,
-    이어서 <code>gen_ai.openai.response.service_tier</code>,
-    <code>mcpd.service_tier</code>, <code>llm.service_tier</code>와 그에 맞는 요청
-    속성에서 읽습니다. <code>default</code>, <code>standard</code>,
-    <code>auto</code>는 표준 티어로 읽습니다. 모델은 <code>service_tiers</code>
-    아래에 티어별 요율을 직접 가질 수 있고, 없으면 가격표에서 그 제공업체의
-    <code>service_tier_multipliers</code>가 적용됩니다. 수치는 티어를 기록하므로,
-    배치 호출은 가격표로 <code>builtin+batch</code>를 저장하고 반값인 이유가
-    드러납니다.
+    배치 요청처럼 더 싼 서비스 등급의 호출에는 제공자의 할인을 적용합니다. mcpd는 등급을 <code>gen_ai.response.service_tier</code>, <code>gen_ai.openai.response.service_tier</code>, <code>mcpd.service_tier</code>, <code>llm.service_tier</code>, 그리고 대응하는 요청 속성 순으로 읽습니다. <code>default</code>, <code>standard</code>, <code>auto</code>는 표준 등급으로 봅니다. 모델은 <code>service_tiers</code>에 등급별 자체 요율을 둘 수 있고, 없으면 가격표에 있는 그 제공자의 <code>service_tier_multipliers</code>를 적용합니다. 금액에는 등급도 기록되어, 배치 호출의 가격표는 <code>builtin+batch</code>로 저장됩니다.
   </p>
 
-  <h2>캐시된 토큰은 한 번만 청구됩니다</h2>
-  <p>
-    청구액을 부풀리는 전형적인 방법은 캐시된 토큰을 두 번 세는 것입니다. 한 번은
-    캐시 요율로, 또 한 번은 그 토큰이 이미 들어 있는 입력 합계의 일부로 말입니다.
-    그래서 제공업체가 내역을 보고하면 그 내역이 이깁니다. mcpd는 계량기마다 자기
-    요율로 값을 매기고, 나머지만 보통의 입력 요율로 청구합니다.
-  </p>
-  <p>
-    입력 토큰 100만 개를 보고한 <code>claude-sonnet-4</code> 호출에서 그중 90만
-    개가 캐시에서 읽힌 것이라면, 내장 가격표로는 이렇게 값이 매겨집니다.
-  </p>
+  <h2>캐시된 토큰</h2>
+  <p>제공자가 보고하는 입력 합계에는 캐시된 토큰이 이미 들어 있습니다. mcpd는 과금 항목마다 자체 요율로 계산하고 나머지에만 일반 입력 요율을 적용하므로, 캐시된 토큰이 두 번 과금되지 않습니다.</p>
+  <p>입력 토큰 100만 개 중 90만 개를 캐시에서 읽은 <code>claude-sonnet-4</code> 호출은 기본 제공 가격표로 다음과 같이 계산됩니다.</p>
   <ul>
-    <li>캐시 읽기 900,000개, 100만 개당 $0.30 요율로 $0.27.</li>
-    <li>남은 입력 토큰 100,000개, 100만 개당 $3.00 요율로 $0.30.</li>
-    <li>
-      보고된 합계만으로 계산했을 때의 $3.00이 아니라, 입력 비용 $0.57.
-    </li>
+    <li>캐시 읽기 900,000개, 100만 개당 $0.30이므로 $0.27.</li>
+    <li>나머지 입력 토큰 100,000개, 100만 개당 $3.00이므로 $0.30.</li>
+    <li>입력 비용은 $0.57입니다. 보고된 합계만으로 계산하면 $3.00이 됩니다.</li>
   </ul>
+  <p>나머지는 제공자가 <code>text</code> 수를 주면 그 값이고, 주지 않으면 보고된 합계에서 따로 계산한 항목을 모두 뺀 값입니다.</p>
   <p>
-    제공업체가 명시적인 <code>text</code> 개수를 주는 경우에는 그 개수를 나머지로
-    바로 씁니다. 주지 않는 경우 나머지는 보고된 합계에서 계량된 모든 필드를 뺀
-    값입니다.
-  </p>
-  <p>
-    가격표에 요율이 없는 계량기는 나머지의 일부로 청구됩니다. 제공업체가 추론
-    토큰이나 이미지 토큰을 따로 청구하고 별도의 <code>text</code> 개수도
-    보고한다면, 그 토큰에 자기 요율을 주십시오.
+    가격표에 요율이 없는 과금 항목은 나머지의 일부로 계산됩니다. 제공자가 추론이나 이미지 토큰을 따로 과금하고 <code>text</code> 수도 따로 보고한다면 자체 요율을 두십시오.
   </p>
 
-  <h2>모르는 모델은 비용이 0이 아니라 비용이 없습니다</h2>
+  <h2>알 수 없는 모델</h2>
+  <p>가격표에 모델의 요율이 없으면 mcpd는 비용 없이 스팬을 저장합니다. 모든 스팬에 비용이 없는 실행은 실행 비용도 없습니다. 비용 열이 비어 있으면 무료가 아니라 가격이 매겨지지 않았다는 뜻입니다.</p>
   <p>
-    가격표에 그 모델의 요율이 없으면 mcpd는 비용 필드를 아예 붙이지 않고 스팬을
-    저장합니다. 0을 저장하지 않습니다.
-  </p>
-  <p>
-    0은 주장입니다. 이 호출은 공짜였다는 것입니다. 없음은 가격표에 이 호출의
-    가격이 없다는 뜻입니다. 둘은 서로 다른 결정으로 이어지고, 두 번째를 첫
-    번째인 것처럼 보고하는 도구는 청구액에 대해 거짓말을 하는 것입니다. 같은
-    규칙이 읽기 경로에도 흐릅니다. 스팬의 합이 아무것도 아닌 실행은 비용 0이
-    아니라 비용 수치 없이 돌아오므로, 비어 있는 비용 열은 <em>값이 매겨지지
-    않음</em>을 뜻하고 결코 <em>무료</em>를 뜻하지 않습니다.
-  </p>
-  <p>
-    실무에서 따라오는 결과는 몸에 익혀 둘 만합니다. 가격표에 없는 모델은 모든
-    합계에서도 빠집니다. 그 모델의 지출은
-    <code>/v1/api/analytics/cost</code>에 나타나지 않고, 그 모델의 실행은 0보다 큰
-    <code>min_cost</code> 필터에서 모두 제외됩니다. 주간 합계가 너무 낮아 보인다면
-    대개는 한가한 한 주가 아니라, 해석되지 않는 모델 id가 있는 것입니다.
+    가격표에 없는 모델은 모든 합계에서 빠집니다. 그 지출은 <code>/v1/api/analytics/cost</code>에 나오지 않고, 0보다 큰 <code>min_cost</code> 필터는 그 실행을 제외합니다. 주간 합계가 너무 낮아 보이면 먼저 찾지 못한 모델 ID가 있는지 확인하십시오.
   </p>
 
-  <h2>모델 id 해석하기</h2>
+  <h2>모델 ID를 맞추는 방법</h2>
   <p>
-    스팬에 붙은 id는 클라이언트가 보낸 그대로이고, 클라이언트는 여기에 장식을
-    붙입니다. 게이트웨이는 벤더를 앞에 붙이고, 클라우드는 리전을 앞에 붙이고,
-    제공업체는 릴리스 날짜를 고정해 붙입니다. 스팬이 제공업체를 밝히면 가격표에서
-    그 제공업체의 표를 먼저 찾고, 그다음 자사 <code>models</code> 표를 찾습니다.
-    표마다 조회는 다음 단계를 순서대로 시도하고 처음 맞는 곳에서 멈춥니다.
+    클라이언트는 모델 ID에 무언가를 덧붙입니다. 게이트웨이는 벤더를, 클라우드는 리전을, 제공자는 릴리스 날짜를 붙입니다. 스팬에 제공자가 있으면 mcpd는 그 제공자의 표를 먼저, 그다음 원 제공자의 <code>models</code> 표를 찾습니다. 각 표에서 다음 단계를 차례로 시도하고 처음 일치하는 곳에서 멈춥니다.
   </p>
 
   <table>
@@ -324,58 +237,39 @@ const response = [
     </thead>
     <tbody>
       <tr>
-        <td>주어진 그대로의 id, 대소문자를 접어서</td>
-        <td><code>GPT-4o</code>가 <code>gpt-4o</code>를 찾습니다</td>
+        <td>ID 그대로, 대소문자 구분 없이</td>
+        <td><code>GPT-4o</code>는 <code>gpt-4o</code>와 일치</td>
       </tr>
       <tr>
         <td>마지막 슬래시 뒤의 부분</td>
-        <td><code>openai/gpt-4o</code>가 <code>gpt-4o</code>를 찾습니다</td>
+        <td><code>openai/gpt-4o</code>는 <code>gpt-4o</code>와 일치</td>
       </tr>
       <tr>
-        <td>클라우드 id의 점 뒤 꼬리</td>
-        <td>
-          <code>us.anthropic.claude-sonnet-4</code>가
-          <code>claude-sonnet-4</code>를 찾습니다
-        </td>
+        <td>클라우드 ID에서 점 뒤의 끝부분</td>
+        <td><code>us.anthropic.claude-sonnet-4</code>는 <code>claude-sonnet-4</code>와 일치</td>
       </tr>
       <tr>
-        <td>뒤에 붙은 날짜를 뗀 id, 접두사가 있든 없든</td>
-        <td>
-          <code>openai/gpt-4o-2024-08-06</code>이 <code>gpt-4o</code>를 찾습니다
-        </td>
+        <td>끝의 날짜를 뺀 ID, 접두사는 있어도 없어도 됨</td>
+        <td><code>openai/gpt-4o-2024-08-06</code>은 <code>gpt-4o</code>와 일치</td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    <code>-YYYY-MM-DD</code>와 <code>-YYYYMMDD</code> 접미사를 모두 알아봅니다.
-    네 단계 어디에서도 모델을 찾지 못하면, 클라우드 버전 태그를 뗀 id로 다시
-    시도합니다. 그래서 Vertex AI의 <code>claude-sonnet-4-5@20250929</code>와
-    Bedrock의 <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code>이
-    해석됩니다. 그다음에는 숫자 사이의 점을 대시로 바꿔 시도하므로
-    <code>claude-sonnet-4.5</code>가 <code>claude-sonnet-4-5</code>를 찾습니다.
-    전혀 맞지 않으면 위에서 말한 대로 비용이 없습니다.
+    <code>-YYYY-MM-DD</code>와 <code>-YYYYMMDD</code> 접미사를 모두 인식합니다. 네 단계로 모델을 찾지 못하면 클라우드 버전 태그를 뺀 ID로 다시 시도하므로 Vertex AI의 <code>claude-sonnet-4-5@20250929</code>와 Bedrock의 <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code>도 찾습니다. 그다음에는 숫자 사이의 점을 하이픈으로 바꿔 시도하므로 <code>claude-sonnet-4.5</code>는 <code>claude-sonnet-4-5</code>와 일치합니다.
   </p>
   <p>
-    제공업체도 같은 너그러운 방식으로 맞춥니다. 주어진 그대로의 이름, 가격표에
-    적힌 별칭(<code>az.ai.openai</code>에 대한 <code>azure</code>), 그리고 앞의
-    벤더 부분 하나를 뗀 이름입니다. 그래서 <code>aws.bedrock</code>이
-    <code>bedrock</code> 표를 찾습니다.
+    제공자는 주어진 이름, 가격표에 있는 별칭(<code>azure</code>는 <code>az.ai.openai</code>에 해당), 또는 앞의 벤더 부분 하나를 뺀 이름으로 맞춥니다. 그래서 <code>aws.bedrock</code>은 <code>bedrock</code> 표를 찾습니다.
   </p>
 
-  <h2>함께 실려 오는 가격표</h2>
+  <h2>기본 제공 가격표</h2>
   <p>
-    mcpd는 내장 가격표를 지니고 있어서, 설정을 전혀 하지 않아도
-    <code>docker run</code>이 실제 수치를 내놓습니다. 이름은
-    <code>builtin</code>이고 USD로 값을 매기며, 이 가격표가 만들어 낸 모든 비용은
-    그 이름을 기록합니다. 주요 모델 벤더 전부와 그 모델을 재판매하는 클라우드와
-    게이트웨이의 정가를 {book.as_of} 기준으로 담고 있습니다. 자사 모델 가운데
-    {tiered}개가 긴 컨텍스트 티어를 가집니다.
+    기본 제공 가격표의 이름은 <code>builtin</code>이고 통화는 미국 달러입니다. 주요 모델 벤더와, 그 모델을 재판매하는 클라우드 및 게이트웨이의 {book.as_of} 기준 정가가 들어 있습니다. 원 제공자 모델 중 {tiered}개에는 긴 컨텍스트 구간이 있습니다.
   </p>
 
   <table>
     <thead>
-      <tr><th>표</th><th>모델</th></tr>
+      <tr><th>표</th><th>모델 수</th></tr>
     </thead>
     <tbody>
       {bookTables.map((t) => (
@@ -386,7 +280,7 @@ const response = [
 
   <table>
     <thead>
-      <tr><th>제공업체</th><th>서비스 티어</th><th>배수</th></tr>
+      <tr><th>제공자</th><th>서비스 등급</th><th>배수</th></tr>
     </thead>
     <tbody>
       {multipliers.map((m) => (
@@ -395,21 +289,13 @@ const response = [
     </tbody>
   </table>
 
-  <p>
-    이것은 공개 정가입니다. 어떤 모델에 어떤 값이 매겨지는지 보려면 바이너리에
-    물어보십시오. 수집과 같은 조회를 씁니다.
-  </p>
+  <p>모델의 가격은 바이너리에 물어보십시오. 수집할 때와 같은 방식으로 찾습니다.</p>
 
   <Command class="not-prose my-6" command="mcpd prices show claude-sonnet-4-5 --provider aws.bedrock" />
 
-  <h2>나만의 가격표</h2>
+  <h2>자체 가격 사용하기</h2>
   <p>
-    <code>--price-book</code>이나 설정 파일의 <code>price_book</code> 키로 직접
-    만든 가격표를 불러오십시오. 가격표는 JSON입니다. <code>id</code>, ISO 4217
-    <code>currency</code>, 그리고 <code>models</code>와 <code>providers</code>
-    표가 있고, 각 표는 모델 id를 위의 요율에 대응시킵니다.
-    <code>"extends": "builtin"</code>을 주면 내장 가격표 위에 겹쳐지므로, 다르게
-    내는 요율만 적으면 됩니다.
+    자체 가격표는 <code>--price-book</code>이나 설정 파일의 <code>price_book</code> 키로 불러옵니다. 가격표는 JSON이며 <code>id</code>, ISO 4217 <code>currency</code>, 그리고 모델 ID를 위의 요율에 대응시키는 <code>models</code>와 <code>providers</code> 표가 있습니다. <code>"extends": "builtin"</code>을 쓰면 기본 제공 가격표 위에 겹쳐지므로 다르게 내는 요율만 적으면 됩니다.
   </p>
 
   <pre><code>{`{
@@ -426,37 +312,21 @@ const response = [
   }
 }`}</code></pre>
 
-  <p>
-    mcpd는 시작할 때 가격표를 검사하고, 음수 요율, 순서가 어긋난 티어, 세 글자
-    코드가 아닌 통화가 있으면 그 항목을 짚어 거부합니다. 직접 만든 가격표에서
-    나온 수치는 그 id를 기록하므로, 나중에 정가 추정치와 구분할 수 있습니다.
-    프로젝트의 실행은 스팬을 산술적으로 더하므로, 한 가격표의 모든 요율은 한
-    통화로 맞추십시오.
-  </p>
+  <p>mcpd는 시작할 때 가격표를 검사하고, 음수 요율, 순서가 잘못된 구간, 세 글자 코드가 아닌 통화가 있으면 해당 항목을 알려 주며 거부합니다. 자체 가격표로 계산한 금액에는 그 ID가 기록됩니다. 실행의 합계는 스팬의 단순 합이므로 한 가격표의 모든 요율은 같은 통화로 두십시오.</p>
 
-  <h2>요율 새로 고치기</h2>
+  <h2>가격 갱신하기</h2>
   <p>
-    요율은 몇 주마다 바뀝니다. <code>mcpd prices refresh</code>는 공개 모델
-    카탈로그에서 가격표를 써 내므로, 배포는 새 릴리스 없이 새 요율을 받을 수
-    있습니다.
+    요율은 몇 주마다 바뀝니다. <code>mcpd prices refresh</code>는 공개 모델 카탈로그에서 가격표를 만들므로, 새 릴리스 없이도 새 요율을 쓸 수 있습니다.
   </p>
 
   <Command class="not-prose my-6" command="mcpd prices refresh --out /etc/mcpd/prices.json" />
 
   <p>
-    <code>--price-book</code>이 그 파일을 가리키게 하고 재시작하십시오.
-    <code>--out</code>의 가격표가 이미 값을 매기고 있지만 카탈로그에 더는 없는
-    모델은 남겨 둡니다. 은퇴한 모델로 가는 트래픽도 계속 들어오기 때문입니다.
-    <code>--prune</code>은 그런 모델을 뺍니다. <code>--source</code>는 같은 모양의
-    다른 카탈로그를 URL이나 파일에서 읽습니다. 내장 가격표도 같은 명령으로
-    씁니다.
+    <code>--price-book</code>이 그 파일을 가리키게 하고 다시 시작하십시오. <code>--out</code>에 있는 가격표에는 있지만 카탈로그에서 빠진 모델은 남겨 둡니다. 종료된 모델로도 트래픽이 계속 오기 때문입니다. <code>--prune</code>을 쓰면 뺍니다. <code>--source</code>는 같은 형식의 다른 카탈로그를 URL이나 파일에서 읽습니다. 기본 제공 가격표도 같은 명령으로 만듭니다.
   </p>
 
-  <h2>돈을 다시 읽어 오기</h2>
-  <p>
-    <code>GET /v1/api/analytics/cost</code>는 어떤 기간 동안 돈이 어디로 갔는지,
-    스프레드시트로 내보낼 필요 없이 답해 줍니다.
-  </p>
+  <h2>지출 조회하기</h2>
+  <p><code>GET /v1/api/analytics/cost</code>는 한 기간의 지출을 돌려줍니다.</p>
 
   <Command
     class="not-prose my-6"
@@ -465,70 +335,43 @@ const response = [
 
   <table>
     <thead>
-      <tr><th>매개변수</th><th>뜻</th></tr>
+      <tr><th>매개변수</th><th>의미</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>from</code>, <code>to</code></td>
-        <td>
-          기간입니다. RFC 3339이거나 상대 시간 축약형입니다. 기본값은 지금 끝나는
-          최근 7일입니다.
-        </td>
+        <td>기간. RFC 3339 또는 상대 표기. 기본값은 지금까지의 7일입니다.</td>
       </tr>
       <tr>
         <td><code>group_by</code></td>
-        <td>
-          기본값은 <code>model</code>입니다. <code>provider</code>,
-          <code>entity_name</code>, <code>environment</code>,
-          <code>status</code>, <code>session_id</code>, <code>user_id</code>,
-          <code>service_name</code>, <code>name</code>도 됩니다.
-        </td>
+        <td>기본값은 <code>model</code>. <code>provider</code>, <code>entity_name</code>, <code>environment</code>, <code>status</code>, <code>session_id</code>, <code>user_id</code>, <code>service_name</code>, <code>name</code>도 쓸 수 있습니다.</td>
       </tr>
       <tr>
         <td><code>bucket</code></td>
-        <td>
-          <code>30s</code>, <code>5m</code>, <code>1h</code>, <code>1d</code>.
-          합계만 원하면 빼고, 합계와 함께 시계열을 원하면 넣으십시오.
-        </td>
+        <td><code>30s</code>, <code>5m</code>, <code>1h</code>, <code>1d</code>. 생략하면 합계만, 지정하면 시계열도 함께 나옵니다.</td>
       </tr>
       <tr>
         <td><code>project</code></td>
-        <td>어느 프로젝트를 읽을지. 기본값은 데몬의 기본 프로젝트입니다.</td>
+        <td>읽을 프로젝트. 기본값은 데몬의 기본 프로젝트입니다.</td>
       </tr>
     </tbody>
   </table>
 
-  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="어디로 갔는지" />
+  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="지출 내역" />
 
-  <p>
-    그룹은 큰 것부터 돌아오고 최대 100행이며, 버킷으로 나눈 시계열은 최대 5,000
-    지점입니다.
-  </p>
+  <p>그룹은 큰 것부터 최대 100행이 나오고, 시계열은 최대 5,000개 점까지입니다.</p>
 
   <CodeSwitcher class="not-prose my-6" samples={response} title="응답" />
 
   <p>
-    <code>count</code>에는 미묘한 점이 하나 있습니다. <code>model</code>,
-    <code>provider</code>, <code>entity_name</code>으로 묶으면 스팬을 읽으므로
-    <code>count</code>는 모델 호출의 수입니다. 그 밖의 것으로 묶으면 실행 요약을
-    읽으므로 <code>count</code>는 실행의 수입니다. 둘 다 쓸모가 있지만 같은 숫자가
-    아니고, 하나를 다른 하나와 견주는 것이 여기에서 가장 저지르기 쉬운 실수입니다.
+    <code>count</code>의 의미는 묶는 기준에 따라 다릅니다. <code>model</code>, <code>provider</code>, <code>entity_name</code>이면 모델 호출 수이고, 그 밖의 기준이면 실행 수입니다. 둘을 서로 비교하지 마십시오.
   </p>
   <p>
-    이 응답의 그룹별 지연 시간은 평균과 최댓값만 담습니다. 백분위수는
-    <code>GET /v1/api/analytics/summary</code>에서 나오며, 그 엔드포인트가 기간
-    전체에 대해 계산합니다.
+    이 응답의 그룹별 지연 시간에는 평균과 최댓값만 있습니다. 백분위수는 <code>GET /v1/api/analytics/summary</code>가 기간 전체에서 계산합니다.
   </p>
 
-  <h2>다음에 볼 곳</h2>
+  <h2>다음</h2>
   <p>
-    비용은 실행 목록의 한 열이고, 조사는 실제로 그 실행 목록에서 시작합니다.
-    <a href={linkTo('/docs/searching')} class="link">실행 찾기</a>가
-    <code>min_cost</code>와 지출 기준 정렬을 다룹니다. 값이 매겨지기 전에
-    페이로드가 버려지고 있어서 수치가 이상해 보인다면, 무엇이 기록될지를 결정하는
-    <a href={linkTo('/docs/sampling')} class="link">샘플링</a>을 확인하십시오. 이
-    페이지에 나온 모든 필드는
-    <a href={linkTo('/docs/reference/data-model')} class="link">데이터 모델</a>에
-    실려 있습니다.
+    <code>min_cost</code>와 지출순 정렬은 <a href={urlFor('/docs/searching', locale)} class="link">실행 찾기</a>에서 설명합니다. 수치가 낮아 보이면 무엇을 기록할지 정하는 <a href={urlFor('/docs/sampling', locale)} class="link">샘플링</a>을 확인하십시오. 모든 필드는 <a href="/docs/reference/data-model" class="link">데이터 모델</a>에 있습니다.
   </p>
 </Doc>
