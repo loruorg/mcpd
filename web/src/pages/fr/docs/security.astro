@@ -70,18 +70,16 @@ const code = localeOf(Astro.url.pathname)
     vous exploitez vous-même.
   </p>
   <p>
-    Les exécutions durables, quand elles sont actives, vivent dans un second
-    fichier SQLite à côté du premier, quel que soit le stockage des traces. Ce
-    fichier garde l’entrée, l’état, la sortie et la corrélation de chaque
-    exécution, et l’entrée, la sortie et l’erreur de chaque étape, exactement
-    tels qu’ils ont été envoyés : sans masquage, avec <code>user_id</code> non
-    haché, parce qu’une étape ultérieure les relit et qu’une valeur réécrite
-    changerait ce que fait l’exécution. Les spans qu’une exécution écrit dans le
-    stockage des traces sont masqués comme tous les autres. Protégez le fichier
-    des exécutions comme vous protégez le stockage des traces, ou davantage. La
-    conservation et l’effacement par sujet l’atteignent tous deux, pour les
-    exécutions terminées ; voir
-    <a href={`${urlFor('/docs/runs', code)}#storage`} class="link">Exécutions</a>.
+    Les exécutions durables, quand elles sont activées, sont dans un second fichier
+    SQLite à côté du premier, ou dans Postgres avec <code>--runs-data</code>. Ce
+    stockage garde l’entrée, l’état, la sortie et la corrélation de chaque exécution,
+    ainsi que l’entrée, la sortie et l’erreur de chaque étape, exactement comme ils ont
+    été envoyés. Rien n’y est masqué et <code>user_id</code> n’y est pas haché, car une
+    étape ultérieure relit ces valeurs. Les spans qu’une exécution écrit dans le
+    stockage des traces sont masqués comme les autres. Protégez ce stockage au moins
+    autant que celui des traces. La conservation et l’effacement d’une personne
+    l’atteignent, pour les exécutions terminées ; voir <a href={`${urlFor('/docs/runs',
+    code)}#storage`} class="link">Exécutions</a>.
   </p>
   <p>
     Le chiffrement au repos est l’affaire du
@@ -561,12 +559,10 @@ const code = localeOf(Astro.url.pathname)
       payloads.
     </li>
     <li>
-      <strong>L’origine.</strong> L’API de consultation et les sondes répondent
-      avec <code>Access-Control-Allow-Origin: *</code>, donc une page de
-      navigateur, quelle que soit son origine, peut les appeler. mcpd n’utilise
-      ni cookie ni identifiant ambiant, si bien qu’une telle page doit quand
-      même détenir une clé : une politique d’origine permissive ne lui en
-      fournit pas.
+      Les sondes répondent à une page de navigateur de n’importe quelle origine. L’API
+      de requête ne répond à une autre origine que si vous la nommez avec
+      <code>--cors-origin</code>. mcpd n’utilise pas de cookies : une telle page a donc
+      toujours besoin d’une clé.
     </li>
   </ul>
 

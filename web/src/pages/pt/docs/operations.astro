@@ -20,7 +20,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM is handled, so give in-flight ingest time to finish.
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -323,11 +323,11 @@ const scrape = `scrape_configs:
 
   <h2>Backups</h2>
   <p>
-    Todo o armazenamento é um arquivo SQLite em <code>--data</code>. Ele roda em
-    modo WAL, então no disco você vai encontrar <code>mcpd.db</code> ao lado de
-    <code>mcpd.db-wal</code> e <code>mcpd.db-shm</code>. Copiar o
-    <code>.db</code> sozinho enquanto o processo roda dá a você um arquivo sem
-    tudo o que ainda está no write-ahead log.
+    Os sinais ficam em um arquivo SQLite em <code>--data</code>, e as execuções duráveis
+    em um segundo arquivo ao lado, como <code>mcpd.runs.db</code>. Faça backup dos dois.
+    Eles funcionam em modo WAL, então você também verá arquivos <code>-wal</code> e
+    <code>-shm</code>. Não copie só um <code>.db</code> com o processo rodando, porque
+    faltará na cópia o que ainda está no log.
   </p>
   <p>
     Faça o backup pelo SQLite, que lê um retrato consistente enquanto o mcpd
@@ -392,11 +392,9 @@ const scrape = `scrape_configs:
 
   <h2>Atualizações</h2>
   <p>
-    Troque o binário ou a tag da imagem e inicie de novo. O esquema é aplicado
-    na partida, toda vez, e é escrito de modo que rodá-lo contra um arquivo já
-    atualizado não muda nada. A versão aplicada fica registrada em uma tabela
-    <code>schema_version</code> dentro do mesmo arquivo, e esta compilação está
-    na versão 2.
+    Faça um backup, troque o binário ou a tag da imagem e inicie de novo. O esquema é
+    aplicado na inicialização e não muda nada em um arquivo já atualizado. A versão
+    aplicada fica registrada em uma tabela <code>schema_version</code> no mesmo arquivo.
   </p>
   <p>
     Duas coisas a ter em mente. Avance, não volte: um binário mais antigo não

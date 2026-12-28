@@ -656,22 +656,14 @@ while True:
     bir getirme ne kadar sürüyor.
   </p>
   <p>
-    <code>q</code>, <code>kind</code>, <code>status</code>, <code>name</code>,
-    <code>model</code>, <code>trace_id</code>, <code>prompt</code>,
-    <code>prompt_version</code>, <code>from</code>,
-    <code>to</code>, <code>min_duration_ms</code>, <code>sort</code>,
-    <code>order</code>, <code>limit</code> ve <code>cursor</code> alır; aynı
-    anlamlar ve aynı varsayılanlarla. Burada <code>tags</code>,
-    <code>session_id</code> ya da <code>user_id</code> filtresi yoktur, çünkü
-    bunlar çalıştırmaya aittir; üçü de kabul edilip düşürülmek yerine adıyla
-    reddedilir.
+    Adım listesi <code>tags</code>, <code>session_id</code>, <code>user_id</code> ve
+    diğer ilişki kimliklerini, <code>outcome</code>, <code>provider</code>,
+    <code>prompt</code>, <code>prompt_version</code> parametrelerini ve süre sınırlarını
+    da alır. Bilinmeyen bir parametre, adını veren bir 400 ile reddedilir.
   </p>
   <p>
-    <code>sort</code> burada çalıştırma listesindekinden daha az değer alır:
-    <code>start_time</code>, <code>duration</code> ya da <code>cost</code>, başka
-    bir şey değil. Bir span, span sayısı ve puan toplamı taşımaz, yani
-    <code>span_count</code> ve <code>score</code> sıralanacak bir şey bulamaz ve
-    yok sayılmak yerine adıyla reddedilir.
+    Adımlarda <code>sort</code> şu değerleri alır: <code>start_time</code>,
+    <code>duration</code>, <code>cost</code> ve <code>time_to_first_token</code>.
   </p>
   <p>
     Bir çalıştırmada <code>model</code>, herhangi bir span'in onu kullanıp

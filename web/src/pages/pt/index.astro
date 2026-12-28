@@ -14,75 +14,62 @@ const description =
 const copy: HomeCopy = {
   h1: 'O observatório de agentes sem amarras.',
   lede:
-    'Veja cada execução de cada agente que você entrega: cada chamada de modelo, cada ' +
-    'chamada de ferramenta e cada recuperação, com o prompt, a resposta e o custo. ' +
-    'Qualquer framework, qualquer linguagem, qualquer provedor de modelos. Nada para adotar.',
+    'Veja cada execução de cada agente que você publica: cada chamada ao modelo, chamada de ferramenta e recuperação, com o prompt, a resposta e o custo. Funciona com qualquer framework, linguagem e provedor de modelos.',
   startFree: 'Comece grátis',
   selfHost: 'Hospede você mesmo',
   heroNote: 'Hospedado, grátis até 100.000 eventos por mês, ou um binário open source na sua própria máquina.',
 
-  worksTitle: 'Funciona com o que você já usa.',
+  worksTitle: 'Funciona com a sua stack',
   worksBody:
-    'O mcpd recebe OpenTelemetry e lê as convenções do OpenTelemetry e do OpenInference ' +
-    'para chamadas de modelo, então a instrumentação que já existe para o seu stack ' +
-    'funciona como está. O seu agente mantém o framework, e você mantém o seu código.',
+    'O mcpd recebe OpenTelemetry e lê as convenções do OpenTelemetry e do OpenInference para chamadas a modelos. Se o seu agente já tem instrumentação, troque o endpoint e mantenha o resto.',
   otelLabel: 'Aponte qualquer exportador do OpenTelemetry para o mcpd',
   sdkLead: 'Ou adicione um SDK:',
   frameworksLegend: 'Frameworks de agentes',
   providersLegend: 'Provedores de modelos',
   ownLoop: 'O seu próprio laço',
 
-  seeTitle: 'Cada etapa, com as evidências.',
+  seeTitle: 'Leia cada etapa de uma execução',
   seeBody:
-    'Uma execução é uma árvore de chamadas de modelo, chamadas de ferramenta e ' +
-    'recuperações. Abra qualquer etapa para ler o prompt e a resposta exatos, os tokens ' +
-    'usados e quanto custou. A busca encontra uma execução pelo que o modelo disse, e cada ' +
-    'linha de log aponta para a etapa que a escreveu.',
+    'Uma execução é uma árvore de chamadas a modelos, chamadas de ferramentas e recuperações. Abra qualquer etapa para ler o prompt e a resposta exatos, os tokens usados e o custo. A busca encontra uma execução pelo que o modelo disse.',
   seeFacts: [
-    'Uma cascata de cada execução, em um único relógio',
+    'Uma cascata de cada execução',
     'A conversa completa, com as chamadas de ferramenta',
     'Custo por execução, por modelo e por projeto',
     'Logs, métricas e traces ligados pelo trace id',
   ],
   openInterface: 'Abra a interface',
 
-  flowTitle: 'Workflows que sobrevivem a uma falha.',
+  flowTitle: 'Workflows duráveis',
   flowBody:
-    'Escreva as etapas no seu próprio código, em qualquer uma das seis linguagens. O mcpd ' +
-    'segura a execução entre elas: novas tentativas, timers e esperas por um evento que ' +
-    'pode levar uma semana. Se um worker cai no meio de uma etapa, outro a assume.',
+    'Escreva as etapas no seu próprio código, em qualquer uma de seis linguagens. O mcpd mantém a execução entre elas, com as novas tentativas, os timers e as esperas. Se um worker morre no meio de uma etapa, outro a assume.',
   flowNotes: [
-    ['O seu código executa cada etapa', 'O daemon nunca vê um modelo, um prompt ou uma credencial. Os workers pegam uma etapa por vez.'],
-    ['Esperar não prende processo', 'Um sleep ou uma espera por aprovação segura a execução sem nenhum processo vivo, durante um deploy ou por uma semana.'],
-    ['Toda execução é um trace', 'Cada etapa é um span com entrada, saída e custo, então a busca e a avaliação também funcionam sobre as execuções.'],
+    ['O seu código executa cada etapa', 'Os workers pegam etapas do mcpd e as executam. Suas credenciais ficam no seu processo.'],
+    ['Esperar não prende processo', 'Uma execução pode esperar uma aprovação por uma semana, mesmo durante os seus deploys, sem nenhum processo ativo.'],
+    ['Toda execução é um trace', 'Cada etapa é um span com entrada, saída e custo, então você também pode buscar e pontuar execuções.'],
   ],
   flowLink: 'Leia sobre workflows',
 
-  evalTitle: 'Saiba quando a qualidade cai.',
+  evalTitle: 'Avaliação e alertas',
   evalBody:
-    'Avalie cada execução com treze avaliadores embutidos ou com um modelo como juiz. ' +
-    'Transforme execuções de produção em datasets e compare experimentos. Os monitores ' +
-    'acompanham taxa de erro, latência, custo e pontuações, e chamam o seu webhook quando ' +
-    'um deles se move.',
+    'Pontue cada execução com os avaliadores embutidos ou com um modelo como juiz. Transforme execuções de produção em conjuntos de dados e compare experimentos. Os monitores acompanham taxa de erro, latência, custo e notas, e avisam por Slack, PagerDuty, e-mail ou webhook quando algo muda.',
   evalLink: 'Avaliação',
   alertLink: 'Monitores e alertas',
 
-  deployTitle: 'Rode em qualquer lugar.',
+  deployTitle: 'Hospede você mesmo',
   deployBody:
-    'Um único binário com o armazenamento e a interface embutidos. SQLite em um notebook, ' +
-    'Postgres ou ClickHouse para uma equipe, Docker ou Kubernetes em produção. Sem ' +
-    'telemetria e sem servidor de licenças.',
+    'O mcpd é um único binário de código aberto, com o armazenamento e a interface embutidos. Use SQLite em um notebook, e Postgres ou ClickHouse para um time. Todos os recursos são gratuitos e ele não envia telemetria.',
   deployLink: 'Guia de implantação',
   targets: [
-    ['Hospedado', 'Em mcpd.sh, grátis até 100.000 eventos por mês. Cadastre-se e envie o seu primeiro trace.'],
-    ['O seu notebook', 'Um processo e um arquivo SQLite. Nada mais para instalar.'],
+    ['Hospedado', 'Em mcpd.sh, grátis até 100.000 eventos por mês.'],
+    ['O seu notebook', 'Um processo, com os dados em arquivos SQLite.'],
     ['Docker', 'Um container, um volume, uma porta.'],
-    ['Kubernetes', 'Um chart do Helm, com Postgres ou ClickHouse por trás e chaves por projeto.'],
+    ['Kubernetes', 'Um chart Helm, sobre SQLite, Postgres ou ClickHouse.'],
   ],
   ownLabel: 'Rode o seu',
 
-  closeTitle: 'O seu primeiro trace em cinco minutos.',
-  closeBody: 'Cadastre-se grátis ou rode na sua própria máquina. O mesmo produto nos dois casos.',
+  closeTitle: 'Envie o seu primeiro trace',
+  closeBody:
+    'Cadastre-se grátis, ou rode na sua própria máquina com todos os recursos.',
 }
 ---
 

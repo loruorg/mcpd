@@ -661,22 +661,14 @@ const locale = localeOf(Astro.url.pathname)
     dieron error, cuánto tarda una recuperación.
   </p>
   <p>
-    Acepta <code>q</code>, <code>kind</code>, <code>status</code>,
-    <code>name</code>, <code>model</code>, <code>trace_id</code>,
-    <code>prompt</code>, <code>prompt_version</code>,
-    <code>from</code>, <code>to</code>, <code>min_duration_ms</code>,
-    <code>sort</code>, <code>order</code>, <code>limit</code> y
-    <code>cursor</code>, con los mismos significados y los mismos valores por
-    defecto. Aquí no hay filtro <code>tags</code>, <code>session_id</code> ni
-    <code>user_id</code>, porque esos pertenecen a la ejecución, y los tres se
-    rechazan por su nombre en vez de aceptarse y descartarse.
+    Los pasos también admiten <code>tags</code>, <code>session_id</code>,
+    <code>user_id</code> y los demás ids de correlación, <code>outcome</code>,
+    <code>provider</code>, <code>prompt</code>, <code>prompt_version</code> y los
+    límites de duración. Un parámetro desconocido se rechaza con un 400 que lo nombra.
   </p>
   <p>
-    <code>sort</code> acepta aquí menos valores que en la lista de ejecuciones:
-    <code>start_time</code>, <code>duration</code> o <code>cost</code>, y nada
-    más. Un span no lleva un recuento de spans ni un agregado de puntuaciones,
-    así que <code>span_count</code> y <code>score</code> no tienen nada por lo
-    que ordenar y se rechazan por su nombre en vez de ignorarse.
+    En los pasos, <code>sort</code> admite <code>start_time</code>,
+    <code>duration</code>, <code>cost</code> y <code>time_to_first_token</code>.
   </p>
   <p>
     En una ejecución, <code>model</code> pregunta si algún span lo usó. En un

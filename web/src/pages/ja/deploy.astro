@@ -554,8 +554,7 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
 
   <h2>バックアップ</h2>
   <p>
-    バックアップの対象はファイル 1 つです。検索インデックスを含め、mcpd が
-    保存するものはすべて <code>MCPD_DATA</code> のファイルにあります。
+    検索の索引を含め、mcpd が保存するものはすべて <code>MCPD_DATA</code> が示すファイルにあります。永続的な実行はその隣の 2 つ目のファイルにあり、<code>mcpd.db</code> なら <code>mcpd.runs.db</code> です。両方をバックアップしてください。
   </p>
   <p>
     デーモンが動いている間にそのファイルをコピーすること、それだけはやめて

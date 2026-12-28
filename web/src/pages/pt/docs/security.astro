@@ -70,17 +70,15 @@ const locale = localeOf(Astro.url.pathname)
     os dados passam a ficar em um banco que você mesmo opera.
   </p>
   <p>
-    As execuções duráveis, quando estão ligadas, vivem em um segundo arquivo
-    SQLite ao lado do primeiro, seja qual for o armazenamento de traces. Ele
-    guarda a entrada, o estado, a saída e a correlação de toda execução, e a
-    entrada, a saída e o erro de toda etapa, exatamente como foram enviados:
-    sem ocultação, com o <code>user_id</code> sem hash, porque uma etapa
-    posterior os lê de volta e um valor reescrito mudaria o que a execução faz.
-    Os spans que uma execução escreve no armazenamento de traces são ocultados
-    como qualquer outro. Proteja o arquivo de execuções como você protege o
-    armazenamento de traces, ou mais. Tanto a retenção quanto o apagamento por
-    titular alcançam esse arquivo, para as execuções que terminaram; veja
-    <a href={urlFor('/docs/runs#storage', locale)} class="link">Execuções</a>.
+    As execuções duráveis, quando ativadas, ficam em um segundo arquivo SQLite ao lado
+    do primeiro, ou no Postgres com <code>--runs-data</code>. Esse armazenamento guarda
+    a entrada, o estado, a saída e a correlação de cada execução, e a entrada, a saída e
+    o erro de cada etapa, exatamente como foram enviados. Nada é ocultado e
+    <code>user_id</code> não vira hash, porque uma etapa posterior relê esses valores.
+    Os spans que uma execução grava no armazenamento de traces são ocultados como os
+    demais. Proteja-o pelo menos tanto quanto o de traces. A retenção e o apagamento de
+    uma pessoa chegam a ele, para execuções encerradas; veja <a
+    href={`${urlFor('/docs/runs', locale)}#storage`} class="link">Execuções</a>.
   </p>
   <p>
     Criptografia em repouso é
@@ -536,11 +534,10 @@ const locale = localeOf(Astro.url.pathname)
       armazenamento e contadores, nunca payloads.
     </li>
     <li>
-      <strong>Origem.</strong> A API de consulta e as sondas respondem com
-      <code>Access-Control-Allow-Origin: *</code>, então uma página de navegador
-      em qualquer origem pode chamá-las. O mcpd não usa cookies nem credenciais
-      implícitas, então essa página ainda precisa ter uma chave: uma política de
-      origem permissiva não entrega uma chave a ninguém.
+      As sondas respondem a uma página de navegador de qualquer origem. A API de
+      consulta só responde a outra origem se você a indicar com
+      <code>--cors-origin</code>. O mcpd não usa cookies, então essa página ainda
+      precisa de uma chave.
     </li>
   </ul>
 

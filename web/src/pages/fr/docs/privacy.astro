@@ -296,16 +296,10 @@ const code = localeOf(Astro.url.pathname)
     découvrir au pire moment.
   </p>
   <p>
-    La passe tourne sur un minuteur horaire dans le daemon, pas au moment d’une
-    requête. Une passe peut supprimer un très grand nombre de lignes, et ce
-    travail ne doit jamais tomber dans la requête de quelqu’un.
-    Chaque passe retire, en une seule transaction, les spans, les logs, les
-    métriques et les lignes de trace dont le <code>received_at</code> est
-    antérieur à la coupure, ainsi que les scores, les retours et les notes
-    d’aspect dont l’horodatage propre l’est, puis journalise combien de lignes
-    sont parties. Les entrées de l’index plein texte sont effacées d’abord,
-    tant que les lignes qui les nomment existent encore, pour que rien ne reste
-    orphelin.
+    Le passage a lieu toutes les heures dans le daemon. Une exécution et ses étapes sont
+    supprimées selon leur date de début, le reste selon son propre horodatage, avec
+    leurs entrées d’index. Un historique importé garde ses dates d’origine : la partie
+    plus ancienne que la fenêtre est donc supprimée.
   </p>
   <p>
     La même passe, sur la même fenêtre, élague le stockage des exécutions. Elle

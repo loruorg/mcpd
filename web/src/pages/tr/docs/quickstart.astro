@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
@@ -17,30 +17,30 @@ const url = (route: string) =>
 
 <Doc
   title="Hızlı başlangıç"
-  description="mcpd'yi çalıştırın ve kendi ajanınızdan gelen bir trace'i yaklaşık beş dakikada görün. Tek bir konteyner, veritabanı yok, hesap yok."
-  lede="Daemon çalışıyor, ajan ölçümlendi, trace ekranda. Kaydolunacak bir yer ve yanına kurulacak bir şey yok."
+  description="Yaklaşık beş dakikada mcpd'yi çalıştırın ve kendi ajanınızdan bir trace görün. Barındırılan sürümü kullanın ya da tek bir konteyner çalıştırın."
+  lede="mcpd'yi başlatın, ajanınızdan bir trace gönderin ve çalıştırmayı okuyun."
   og="quickstart"
 >
-  <h2>Daemon'u çalıştırın</h2>
-  <SourceBuild class="not-prose my-6" />
+  <h2>mcpd'yi başlatma</h2>
   <p>
-    mcpd, depolaması içine derlenmiş tek bir süreçtir. Ayağa kaldırılacak bir
-    veritabanı ve yazılacak bir yapılandırma dosyası yoktur.
+    <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a> adresindeki, ayda 100.000
+    olaya kadar ücretsiz olan barındırılan sürümü kullanın ya da kendi daemon'ınızı
+    çalıştırın. Tek bir konteynerdir, hesap ya da veritabanı gerektirmez:
   </p>
 
   <Command command="docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd" />
 
   <p>
-    Volume isteğe bağlıdır ama eklemeye değer: onsuz, konteyner gittiğinde trace'ler
-    de gider. İkili dosyayı mı tercih edersiniz?
-    <a href={url('/docs/install')} class="link">Doğrudan kurun</a>.
+    Konteyner değiştirildiğinde trace'leriniz birimde kalır. mcpd'yi Docker olmadan
+    çalıştırmak için <a href={url('/docs/install')} class="link">Kurulum</a> sayfasına
+    bakın.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
     title="görmeniz gereken"
     lines={[
-      { cmd: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd' },
+      { cmd: 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd' },
       { out: 'WARN listening on 0.0.0.0:4317 with open ingest. Anyone who can reach this port can write to it. Set --ingest-key (or MCPD_INGEST_KEYS) before exposing it.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open read API. Stored prompts and completions are readable by anyone who can reach this port. Set --read-key to require a key.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open run surface. Anyone who can reach this port can start runs and claim steps. Set --execute-key and --worker-key before exposing it.', tone: 'warn' },
@@ -54,61 +54,57 @@ const url = (route: string) =>
   />
 
   <p>
-    Uyarılar en başta gelir ve bu bilinçlidir. Dizüstünüzde bir önemleri yok.
-    Bu porta başka bir şey erişebilir hâle gelmeden önce
-    <a href={url('/deploy')} class="link">Dağıtım</a> sayfasını okuyun.
+    Dizüstünüzde bu uyarıların önemi yoktur. Başkaları bu porta erişebilir hâle gelmeden
+    önce <a href={url('/deploy')} class="link">Docker ve Kubernetes</a> sayfasını
+    okuyun.
   </p>
 
-  <h2>Ona bir şey gönderin</h2>
-  <p>
-    İki giriş yolu var ve bizimkini seçmek zorunda değilsiniz. Ajanınız zaten
-    OpenTelemetry üretiyorsa onu mcpd'ye yöneltin ve tek satır yeni kod
-    yazmayın:
-  </p>
+  <h2>Ajanınızı bağlama</h2>
+  <p>Ajanınız zaten OpenTelemetry üretiyorsa yeni kod yazmadan mcpd'ye yönlendirin:</p>
 
   <Command command="export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317" />
 
   <p>
-    Aksi hâlde dilinizin SDK'sını kurun. Zorunlu bağımlılığı yoktur ve bir span
-    kaydetmek asla bloklamaz, asla hata fırlatmaz.
+    Barındırılan sürümde <code>https://api.mcpd.sh</code> adresini kullanın ve
+    uygulamada oluşturduğunuz bir alım anahtarını gönderin. Nasıl yapılacağını <a
+    href={url('/docs/opentelemetry')} class="link">OpenTelemetry</a> gösterir.
+  </p>
+
+  <p>
+    Aksi hâlde kullandığınız dilin SDK'sını kurun. Span kaydetmek kodunuzu hiçbir zaman
+    bekletmez ve istisna fırlatmaz.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="bağlanma" />
 
-  <h2>Bir çalıştırmayı ölçümleyin</h2>
+  <h2>Bir çalıştırma kaydetme</h2>
   <p>
-    Ajanınızın yaptığı işi sarın. Bir span; neyin girdiğini, neyin çıktığını, ne
-    kadar sürdüğünü ve ne kadara mal olduğunu kaydeder. Alt span'ler onun içine
-    kendiliğinden yerleşir, böylece bloğun içinde yapılan bir araç çağrısı,
-    nereye ait olduğu söylenmeden ağaçta doğru yere düşer.
+    Ajanınızın yaptığı işi bir span içine alın. Span neyin girdiğini, neyin çıktığını,
+    ne kadar sürdüğünü ve kaça mal olduğunu kaydeder. Blok içinde yapılan bir araç
+    çağrısı otomatik olarak onun alt span'i olur.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="bir çalıştırmayı kaydetme" />
 
-  <h2>Okuyun</h2>
+  <h2>Çalıştırmayı okuma</h2>
   <p>
     <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>
-    adresini açın. Çalıştırmanız listede. Onu açtığınızda ağacın tamamını
-    alırsınız: her model çağrısı prompt'u ve tamamlamasıyla, her araç çağrısı
-    argümanları ve sonucuyla, süreler, token sayıları ve maliyet.
+    adresini açın ve listeden çalıştırmanızı seçin. Her model çağrısını istemi ve
+    yanıtıyla, her araç çağrısını argümanları ve sonucuyla, ayrıca süreleri, token'ları
+    ve maliyeti görürsünüz.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>İlginç olanı bulun</h2>
+  <h2>Arama</h2>
   <p>
-    Vaktinizi listede değil, aramada geçireceksiniz. mcpd her prompt'u ve her
-    tamamlamayı dizinler; böylece bir müşterinin şikâyet ettiği şeyi modelin
-    söylediği çalıştırmaya doğrudan gidebilirsiniz:
+    mcpd her istemi ve yanıtı dizinler; bir çalıştırmayı modelin söylediklerinden
+    bulabilirsiniz:
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="arama ve analiz" />
 
-  <h2>Bundan sonra nereye</h2>
-  <p>
-    Artık döngünün tamamı elinizde. Sırada okumaya değer sayfalar ne
-    yaptığınıza bağlı:
-  </p>
+  <h2>Sonraki adımlar</h2>
   <ul>
     <li>
       Bunu başkaları için çalıştırmak:

@@ -16,7 +16,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM karşılanır, yoldaki alımın bitmesi için süre tanıyın.
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -315,12 +315,11 @@ const scrape = `scrape_configs:
 
   <h2>Yedekler</h2>
   <p>
-    Deponun tamamı <code>--data</code> konumundaki tek bir SQLite dosyasıdır. WAL
-    kipinde çalışır, yani diskte <code>mcpd.db</code> yanında
-    <code>mcpd.db-wal</code> ve <code>mcpd.db-shm</code> dosyalarını
-    bulacaksınız. Süreç çalışırken yalnızca <code>.db</code> dosyasını
-    kopyalamak, size ileri yazma günlüğünde duran her şeyin eksik olduğu bir
-    dosya verir.
+    Sinyaller <code>--data</code> yolundaki SQLite dosyasında, kalıcı çalıştırmalar ise
+    yanındaki ikinci dosyadadır, örneğin <code>mcpd.runs.db</code>. İkisini de
+    yedekleyin. WAL kipinde çalıştıkları için <code>-wal</code> ve <code>-shm</code>
+    dosyalarını da görürsünüz. Süreç çalışırken yalnızca <code>.db</code> dosyasını
+    kopyalamayın; kopyada hâlâ günlükte olan veriler eksik kalır.
   </p>
   <p>
     Yedeği SQLite üzerinden alın; mcpd yazmayı sürdürürken tutarlı bir anlık
@@ -385,11 +384,9 @@ const scrape = `scrape_configs:
 
   <h2>Yükseltmeler</h2>
   <p>
-    İkili dosyayı ya da imaj etiketini değiştirin ve yeniden başlatın. Şema her
-    seferinde açılışta uygulanır ve güncel bir dosya üzerinde çalıştırıldığında
-    hiçbir şeyi değiştirmeyecek şekilde yazılmıştır. Uygulanan sürüm, aynı
-    dosyanın içindeki bir <code>schema_version</code> tablosuna kaydedilir ve bu
-    sürüm 2 numaradadır.
+    Yedek alın, sonra ikili dosyayı ya da imaj etiketini değiştirip yeniden başlatın.
+    Şema başlangıçta uygulanır ve güncel bir dosyada hiçbir şeyi değiştirmez. Uygulanan
+    sürüm aynı dosyadaki <code>schema_version</code> tablosuna yazılır.
   </p>
   <p>
     Akılda tutulacak iki şey. Geriye değil ileriye alın: eski bir ikili dosyanın

@@ -1606,14 +1606,8 @@ volumes:
     끝났을 때가 아니라 자리가 생겼을 때 돌아옵니다.
   </p>
   <p>
-    쓰기 창구 하나는 여기에 청구되지 않습니다. 저장된 실행에 스코어러를 돌리는
-    <code>POST /v1/api/score</code>입니다. 이 창구는 만들어 낸 점수를 곧바로
-    스토리지에 넘기므로, 상한을 이미 다 쓴 프로젝트에도 한 번의 채점 결과가
-    디스크에 남고, 그 행들은 <code>mcpd_signals_over_quota_total</code>로도
-    <code>mcpd_signals_unbounded_total</code>로도 세지 않습니다. 발신자 무리가
-    겨누는 창구가 아니라 직접 여는 창구이므로, 이 상한은 발신자가 밀어
-    넣을 수 있는 양의 한계로 보고 디스크에 닿을 수 있는 모든 것의 한계로는 보지
-    마십시오.
+    저장된 실행에 스코어러를 돌리는 <code>POST /v1/api/score</code>도 상한에 포함됩니다. 상한을 넘길 점수는 저장하지 않고
+    <code>skipped</code>에 표시합니다.
   </p>
   <p>
     <code>--max-batch-signals</code>의 기본값인 10,000보다 낮은 상한을 두면,

@@ -14,77 +14,62 @@ const description =
 const copy: HomeCopy = {
   h1: 'L’osservatorio di agenti senza vincoli.',
   lede:
-    'Guarda ogni esecuzione di ogni agente che rilasci: ogni chiamata al modello, ogni ' +
-    'chiamata a uno strumento e ogni recupero, con il suo prompt, la sua risposta e il suo ' +
-    'costo. Qualsiasi framework, qualsiasi linguaggio, qualsiasi fornitore di modelli. ' +
-    'Niente da adottare.',
+    'Guarda ogni esecuzione di ogni agente che pubblichi: ogni chiamata al modello, ogni chiamata a uno strumento e ogni recupero, con il prompt, la risposta e il costo. Funziona con qualsiasi framework, linguaggio e fornitore di modelli.',
   startFree: 'Inizia gratis',
   selfHost: 'Ospitalo tu',
   heroNote: 'Ospitato, gratis fino a 100.000 eventi al mese, o un binario open source sulla tua macchina.',
 
-  worksTitle: 'Funziona con quello che usi già.',
+  worksTitle: 'Compatibile con il tuo stack',
   worksBody:
-    'mcpd riceve OpenTelemetry e legge sia le convenzioni OpenTelemetry sia quelle ' +
-    'OpenInference per le chiamate ai modelli, quindi la strumentazione che esiste già per ' +
-    'il tuo stack funziona così com’è. Il tuo agente tiene il suo framework, e tu tieni il ' +
-    'tuo codice.',
+    'mcpd riceve OpenTelemetry e legge le convenzioni OpenTelemetry e OpenInference per le chiamate ai modelli. Se il tuo agente è già strumentato, cambia l’endpoint e lascia il resto com’è.',
   otelLabel: 'Punta qualsiasi exporter OpenTelemetry verso mcpd',
   sdkLead: 'Oppure aggiungi un SDK:',
   frameworksLegend: 'Framework per agenti',
   providersLegend: 'Fornitori di modelli',
   ownLoop: 'Il tuo ciclo',
 
-  seeTitle: 'Ogni passo, con le prove.',
+  seeTitle: 'Leggi ogni passo di un’esecuzione',
   seeBody:
-    'Un’esecuzione è un albero di chiamate ai modelli, chiamate agli strumenti e recuperi. ' +
-    'Apri un passo qualsiasi per leggere il prompt e la risposta esatti, i token usati e ' +
-    'quanto è costato. La ricerca trova un’esecuzione da ciò che ha detto il modello, e ' +
-    'ogni riga di log rimanda al passo che l’ha scritta.',
+    'Un’esecuzione è un albero di chiamate ai modelli, chiamate a strumenti e recuperi. Apri un passo per leggere il prompt e la risposta esatti, i token usati e il costo. La ricerca trova un’esecuzione da quello che ha detto il modello.',
   seeFacts: [
-    'Una cascata di ogni esecuzione, su un solo orologio',
+    'Una cascata di ogni esecuzione',
     'La conversazione completa, chiamate agli strumenti incluse',
     'Costo per esecuzione, per modello e per progetto',
     'Log, metriche e tracce uniti dal trace id',
   ],
   openInterface: 'Apri l’interfaccia',
 
-  flowTitle: 'Workflow che sopravvivono a un crash.',
+  flowTitle: 'Workflow durevoli',
   flowBody:
-    'Scrivi i passi nel tuo codice, in uno dei sei linguaggi. mcpd conserva l’esecuzione ' +
-    'tra un passo e l’altro: nuovi tentativi, timer e attese di un evento che può durare ' +
-    'una settimana. Se un worker muore a metà di un passo, un altro lo riprende.',
+    'Scrivi i passi nel tuo codice, in uno qualsiasi di sei linguaggi. mcpd tiene l’esecuzione tra un passo e l’altro, con i nuovi tentativi, i timer e le attese. Se un worker muore a metà di un passo, un altro lo riprende.',
   flowNotes: [
-    ['Il tuo codice esegue ogni passo', 'Il daemon non vede mai un modello, un prompt o una credenziale. I worker prendono un passo alla volta.'],
-    ['Le attese non tengono processi', 'Una pausa o un’attesa di approvazione trattiene l’esecuzione senza nessun processo attivo, durante un deploy o per una settimana.'],
-    ['Ogni esecuzione è una traccia', 'Ogni passo è uno span con input, output e costo, quindi ricerca e valutazione funzionano anche sulle esecuzioni.'],
+    ['Il tuo codice esegue ogni passo', 'I worker prendono i passi da mcpd e li eseguono. Le tue credenziali restano nel tuo processo.'],
+    ['Le attese non tengono processi', 'Un’esecuzione può attendere un’approvazione per una settimana, anche durante i tuoi deploy, senza nessun processo attivo.'],
+    ['Ogni esecuzione è una traccia', 'Ogni passo è uno span con input, output e costo, quindi puoi anche cercare e valutare le esecuzioni.'],
   ],
   flowLink: 'Leggi la pagina sui workflow',
 
-  evalTitle: 'Accorgiti quando la qualità cala.',
+  evalTitle: 'Valutazione e avvisi',
   evalBody:
-    'Valuta ogni esecuzione con tredici valutatori integrati o con un modello come giudice. ' +
-    'Trasforma le esecuzioni di produzione in dataset e confronta gli esperimenti. I monitor ' +
-    'controllano tasso di errore, latenza, costo e punteggi, e chiamano il tuo webhook ' +
-    'quando uno di questi si muove.',
+    'Valuta ogni esecuzione con gli scorer integrati o con un modello come giudice. Trasforma le esecuzioni di produzione in dataset e confronta gli esperimenti. I monitor controllano tasso di errore, latenza, costo e punteggi, e avvisano su Slack, PagerDuty, email o webhook quando qualcosa cambia.',
   evalLink: 'Valutazione',
   alertLink: 'Monitor e avvisi',
 
-  deployTitle: 'Eseguilo ovunque.',
+  deployTitle: 'Ospitalo tu',
   deployBody:
-    'Un solo binario con lo storage e l’interfaccia integrati. SQLite su un portatile, ' +
-    'Postgres o ClickHouse per un team, Docker o Kubernetes in produzione. Nessuna ' +
-    'telemetria e nessun server di licenze.',
+    'mcpd è un solo binario open source con archiviazione e interfaccia incorporate. Usa SQLite su un portatile, e Postgres o ClickHouse per una squadra. Tutte le funzioni sono gratuite e non invia telemetria.',
   deployLink: 'Guida al deploy',
   targets: [
-    ['Ospitato', 'Su mcpd.sh, gratis fino a 100.000 eventi al mese. Registrati e invia la tua prima traccia.'],
-    ['Il tuo portatile', 'Un processo e un file SQLite. Nient’altro da installare.'],
+    ['Ospitato', 'Su mcpd.sh, gratis fino a 100.000 eventi al mese.'],
+    ['Il tuo portatile', 'Un processo, con i dati in file SQLite.'],
     ['Docker', 'Un container, un volume, una porta.'],
-    ['Kubernetes', 'Un chart Helm, con Postgres o ClickHouse dietro e chiavi per progetto.'],
+    ['Kubernetes', 'Un chart Helm, su SQLite, Postgres o ClickHouse.'],
   ],
   ownLabel: 'Gestiscilo tu',
 
-  closeTitle: 'La tua prima traccia in cinque minuti.',
-  closeBody: 'Registrati gratis, o eseguilo sulla tua macchina. Lo stesso prodotto in entrambi i casi.',
+  closeTitle: 'Invia la tua prima traccia',
+  closeBody:
+    'Registrati gratis, oppure eseguilo sulla tua macchina con tutte le funzioni.',
 }
 ---
 

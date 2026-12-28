@@ -502,8 +502,7 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
 
   <h2>备份</h2>
   <p>
-    备份就是一个文件。mcpd 存的一切，包括搜索索引，都在 <code>MCPD_DATA</code>
-    指向的那个文件里。
+    mcpd 存储的所有内容，包括搜索索引，都在 <code>MCPD_DATA</code> 指定的文件里。持久化运行在旁边的第二个文件里，例如 <code>mcpd.db</code> 对应 <code>mcpd.runs.db</code>。两个文件都要备份。
   </p>
   <p>
     在守护进程运行期间复制那个文件，是唯一不该做的事。mcpd 以 WAL 模式运行

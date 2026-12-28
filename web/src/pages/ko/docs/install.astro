@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { Code } from 'astro:components'
@@ -38,15 +38,11 @@ volumes:
 
 <Doc
   title="설치"
-  description="mcpd를 설치하는 모든 방법. Docker 이미지, compose 파일, Helm 차트, 릴리스 바이너리, 소스 빌드까지. 그다음 /healthz로 응답하는지 확인합니다."
-  lede="mcpd는 스토리지가 안에 컴파일된 바이너리 하나입니다. 설치란 그 바이너리를 어딘가에 두고 시작하는 일입니다. 아래 경로 중 이미 쓰고 있는 운영 방식에 맞는 것을 고르십시오."
+  description="Docker, Compose, Helm 차트, 설치 스크립트, 배포 바이너리, 소스 빌드로 mcpd를 설치하고 응답하는지 확인합니다."
+  lede="mcpd는 저장소가 내장된 바이너리 하나입니다. Docker, Helm 차트, 설치 스크립트, 소스 중 하나로 설치하십시오."
   og="docs"
 >
   <h2>Docker</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>
-    배포된 이미지가 가장 짧은 길이고, 나머지 문서가 전제하는 길입니다.
-  </p>
 
   <Command
     class="not-prose my-6"
@@ -54,23 +50,17 @@ volumes:
   />
 
   <p>
-    볼륨은 중요합니다. mcpd는 <code>MCPD_DATA</code>가 가리키는 경로에 SQLite
-    데이터베이스를 씁니다. 볼륨 없는 컨테이너는 멈출 때 트레이스를 함께 가져갑니다.
-    경로를 분명히 적어 두는 데 드는 비용은 플래그 하나이고, 그 대신 파일이
-    어디로 갔는지 묻는 일이 없어집니다.
+    mcpd는 <code>MCPD_DATA</code>가 가리키는 경로에 SQLite 데이터베이스를 씁니다. 볼륨에 두지 않으면 컨테이너와 함께 트레이스도
+    지워집니다.
   </p>
   <p>
-    모든 플래그에는 대응하는 환경 변수가 있으므로, 명령줄로 넘길 수 있는 것은
-    <code>-e</code>로도 설정할 수 있습니다. 중요한 곳에서는 <code>latest</code>를
-    따라가지 말고 태그를 고정하십시오. 이미지는 <code>linux/amd64</code>와
-    <code>linux/arm64</code>용으로 빌드되며, Docker가 머신에 맞는 쪽을 받아 옵니다.
+    모든 플래그에는 환경 변수가 있으므로 명령줄로 넘길 수 있는 것은 <code>-e</code>로도 설정할 수 있습니다. 프로덕션에서는
+    <code>latest</code> 대신 태그를 고정하십시오. 이미지는 <code>linux/amd64</code>와
+    <code>linux/arm64</code>용으로 빌드됩니다.
   </p>
 
   <h2>Docker Compose</h2>
-  <p>
-    같은 컨테이너를 파일로 적어 둔 것입니다. mcpd가 한 호스트에서 애플리케이션
-    옆에 놓일 때 쓰는 형태입니다.
-  </p>
+  <p>호스트 하나에서 mcpd를 애플리케이션 옆에 실행할 때 쓰십시오.</p>
 
   <div class="not-prose panel-raised mcpd-yaml my-6 overflow-hidden">
     <div class="border-b border-scribe-2 bg-panel-1 px-3.5 py-2.5">
@@ -82,19 +72,12 @@ volumes:
   </div>
 
   <p>
-    주석 처리된 키 세 개는 다른 사람이 있는 네트워크에 이것이 놓이기 전에 채워야
-    할 항목입니다. 키를 하나도 설정하지 않으면 수집과 읽기가 모두 열려 있습니다.
-    노트북에서는 맞는 상태이고, 그 밖의 모든 곳에서는 틀린 상태입니다. 무엇을 왜
-    설정해야 하는지는 <a href={to('/deploy')} class="link">배포</a> 문서에서
-    다룹니다.
+    다른 사람이 포트에 닿을 수 있게 되기 전에 주석 처리된 키 세 개를 채우십시오. 키가 없으면 수집과 읽기가 열려 있습니다. 무엇을 설정할지는 <a
+    href={to('/deploy')} class="link">Docker와 Kubernetes</a>에 있습니다.
   </p>
 
   <h2>Kubernetes</h2>
-  <p>
-    릴리스마다 차트를 이미지와 같은 레지스트리에 OCI 아티팩트로 올리므로, 먼저
-    추가할 저장소가 없습니다. 차트는 수집 키와 읽기 키 없이는 설치를 거부하므로,
-    두 키를 먼저 만드십시오.
-  </p>
+  <p>차트는 이미지와 같은 레지스트리에 있으므로 저장소를 추가할 필요가 없습니다. 수집 키와 읽기 키가 없으면 설치를 거부하므로 두 키를 먼저 만드십시오.</p>
 
   <Command
     class="not-prose my-6"
@@ -105,38 +88,25 @@ volumes:
   />
 
   <p>
-    mcpd는 Kubernetes가 보내는 <code>SIGTERM</code>을 처리하고 정상적으로
-    종료합니다. 라이브니스용으로 <code>/healthz</code>를, 레디니스용으로
-    <code>/readyz</code>를 제공하며, 둘이 다른 것은 의도한 것입니다. 라이브니스는
-    스토리지를 건드리지 않으므로, 느린 데이터베이스 때문에 파드가 재시작 루프에
-    빠지는 일이 없습니다. values와 프로브와 Deployment 형태는
-    <a href={to('/deploy')} class="link">Docker와 Kubernetes</a>에 있습니다.
+    차트의 값, 프로브, 일반 매니페스트는 <a href={to('/deploy')} class="link">Docker와 Kubernetes</a>에서
+    설명합니다.
   </p>
 
-  <h2>릴리스 바이너리</h2>
+  <h2>설치 스크립트와 바이너리</h2>
+  <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
+
   <p>
-    릴리스마다 x86_64와 arm64 Linux용 아카이브와 Apple silicon과 Intel macOS용
-    아카이브가 붙습니다. Linux용은 musl로 빌드한 정적 바이너리라서 맞춰야 할 libc가
-    없습니다. <code>SHA256SUMS</code> 파일과 빌드 출처 증명(provenance attestation)이
-    함께 붙습니다. 머신에 맞는 아카이브를 풀고 <code>./mcpd</code>를 실행하십시오.
-    인자 없이 실행하면 데몬이 시작됩니다.
+    스크립트는 Linux와 macOS에 x86_64와 arm64용 배포 바이너리를 설치합니다. <a
+    href="https://github.com/loruorg/mcpd/releases" class="link">릴리스 페이지</a>에서 머신에 맞는
+    아카이브를 내려받아 <code>SHA256SUMS</code>나 빌드 출처 증명으로 확인하고, 압축을 풀어 <code>./mcpd</code>를
+    실행해도 됩니다. 인수 없이 실행하면 데몬이 시작됩니다.
   </p>
-  <p>
-    <code>cargo install mcpd</code>는 없습니다. crates.io에는 아무것도 배포되지
-    않았고, 레지스트리에서 빌드한 크레이트는 인터페이스를 담을 수 없습니다.
-    인터페이스는 npm으로 빌드해 바이너리 안에 컴파일해 넣기 때문입니다. Rust
-    툴체인이 있다면 대신 소스에서 빌드하십시오.
-  </p>
+  <p><code>cargo install mcpd</code>는 없습니다. 인터페이스를 npm으로 빌드해 바이너리에 넣기 때문입니다.</p>
 
   <h2>소스에서 빌드</h2>
   <p>
-    저장소를 클론하고 배포 빌드를 실행합니다. 이 빌드는 링크 타임 최적화를 전부
-    켜고 코드젠 유닛을 하나만 쓰므로, 컴파일은 더 오래 걸리고 결과 바이너리는 더
-    작고 더 빠릅니다. <code>cargo</code>를 직접 부르지 말고 <code>make</code>를
-    거치십시오. 인터페이스가 바이너리 안에 컴파일되어 들어가는데,
-    <code>make dist</code>가 그것을 먼저 빌드합니다. 갓 클론한 저장소에서
-    <code>cargo build</code>만으로는 할 수 없는 단계입니다. 그 단계에는 Rust
-    툴체인 외에 머신의 Node와 npm도 필요합니다.
+    Rust 도구 체인, Node, npm이 필요합니다. <code>cargo build</code> 대신 <code>make</code>를 쓰십시오.
+    인터페이스를 먼저 빌드해 바이너리에 넣습니다.
   </p>
 
   <Command
@@ -147,22 +117,33 @@ volumes:
   />
 
   <p>
-    바이너리는 <code>target/dist/mcpd</code>에 쓰이고, 더 빠른 길을 골랐다면
-    <code>target/release/mcpd</code>에 쓰입니다. mcpd 자체를 고치는 동안에는
-    <code>make build</code>를, 실제로 돌릴 것에는 <code>make dist</code>를
-    쓰십시오.
+    바이너리는 <code>target/dist/mcpd</code>에 생깁니다. <code>make build</code>를 쓰면
+    <code>target/release/mcpd</code>에 생기며, 컴파일은 빠르지만 바이너리가 더 크고 느립니다.
   </p>
 
-  <h2>데이터가 놓이는 곳</h2>
+  <h2>SDK</h2>
+
+  <p>데몬은 OpenTelemetry를 내보내는 에이전트라면 모두 기록합니다. 직접 작성한 코드에서 기록하려면 SDK를 추가하십시오.</p>
+  <table>
+    <thead><tr><th>언어</th><th>패키지</th></tr></thead>
+    <tbody>
+      <tr><td><a href={to('/docs/sdks/typescript')} class="link">TypeScript</a></td><td><code>npm install mcpd-sdk</code></td></tr>
+      <tr><td><a href={to('/docs/sdks/python')} class="link">Python</a></td><td><code>pip install mcpd-sdk</code></td></tr>
+      <tr><td><a href={to('/docs/sdks/rust')} class="link">Rust</a></td><td><code>cargo add mcpd-sdk</code></td></tr>
+      <tr><td><a href={to('/docs/sdks/go')} class="link">Go</a></td><td><code>go get github.com/loruorg/mcpd/sdks/go</code></td></tr>
+      <tr><td><a href={to('/docs/sdks/kotlin')} class="link">Kotlin</a></td><td><code>sh.mcpd:mcpd-kotlin</code>(Maven Central)</td></tr>
+      <tr><td><a href={to('/docs/sdks/elixir')} class="link">Elixir</a></td><td><code>mcpd</code>(Hex)</td></tr>
+    </tbody>
+  </table>
+
+  <h2>데이터가 저장되는 곳</h2>
   <p>
-    <code>--data</code>는 SQLite 파일의 경로이고, 기본값은 작업 디렉터리의
-    <code>./mcpd.db</code>입니다. 상위 디렉터리는 알아서 만들어 줍니다.
+    <code>--data</code>는 SQLite 파일의 경로입니다. 기본값은 작업 디렉터리의 <code>./mcpd.db</code>이며, 상위
+    디렉터리는 mcpd가 만듭니다.
   </p>
   <p>
-    <code>:memory:</code>를 넘기면 모든 것을 메모리에 두고 디스크에는 아무것도
-    쓰지 않습니다. 테스트 스위트, 남의 머신에서 하는 시연, 그리고 프롬프트를
-    남기고 싶지 않은 실행에는 이쪽이 맞습니다. 저장소는 프로세스와 함께
-    사라지고, 그것이 이 설정의 목적입니다.
+    <code>:memory:</code>를 쓰면 mcpd가 모든 것을 메모리에 두고 디스크에는 아무것도 쓰지 않습니다. 테스트 모음이나 프롬프트를 남기고
+    싶지 않은 데모에 쓰십시오.
   </p>
 
   <Command
@@ -176,18 +157,10 @@ volumes:
     ]}
   />
 
-  <p>
-    <code>mcpd demo</code>는 실제로 있을 법한 실패한 실행을 저장소에 채운 다음
-    서비스를 시작합니다. 그래서 인터페이스를 처음 열었을 때 볼 것이 들어
-    있습니다.
-  </p>
+  <p><code>mcpd demo</code>는 실패한 예제 실행을 저장소에 넣은 다음 서비스를 시작합니다.</p>
 
-  <h2>시작하기 전에 무엇을 할지 확인</h2>
-  <p>
-    <code>mcpd config</code>는 이번 호출이 확정한 설정을 출력하고 종료합니다.
-    플래그와 환경 변수와 기본값이 한 목록에 모이므로, 아무것도 시작하지 않고
-    어느 쪽이 이겼는지 볼 수 있습니다.
-  </p>
+  <h2>설정 확인하기</h2>
+  <p><code>mcpd config</code>는 플래그, 환경 변수, 기본값으로 정해진 설정을 출력하고 끝납니다.</p>
 
   {/* Every line the binary prints, with nothing set. `make check` compares the
       labels with the binary's own output, because this cast once stopped at
@@ -235,10 +208,10 @@ volumes:
     ]}
   />
 
-  <h2>설치 확인</h2>
+  <h2>설치 확인하기</h2>
   <p>
-    <code>/healthz</code>는 "정말 돌고 있는가"에 대한 답입니다. 스토리지를 읽는
-    일이 없으므로 빠르고, 디스크가 아니라 프로세스의 상태를 알려 줍니다.
+    <code>/healthz</code>는 프로세스가 실행 중인지 알려 주며 저장소를 읽지 않습니다. <code>/readyz</code>는 저장소를
+    확인하고, 닿지 않으면 <code>503</code>으로 답합니다. 앞의 것은 liveness에, 뒤의 것은 readiness에 쓰십시오.
   </p>
 
   <TerminalCast
@@ -256,21 +229,12 @@ volumes:
   />
 
   <p>
-    <code>spec_version</code>은 이 빌드가 구현한 데이터 모델의 버전입니다.
-    클라이언트는 그것을 읽고, 이해하지 못하는 서버와는 통신을 거부할 수 있습니다.
-    필드마다 거절당할 배치를 보내는 것보다 낫습니다.
+    <code>spec_version</code>은 이 빌드가 구현한 데이터 모델의 버전입니다. 클라이언트는 이 값을 읽고 이해하지 못하는 서버를 거부할
+    수 있습니다.
   </p>
   <p>
-    <code>/readyz</code>는 나머지 절반입니다. 스토리지를 한 번 두드려 보고, 저장소에
-    닿지 않으면 <code>503</code>으로 답합니다. 그래서 로드 밸런서가 읽기를
-    처리하지 못하는 인스턴스로 읽기를 더 보내지 않습니다. 라이브니스에는
-    <code>/healthz</code>를, 레디니스에는 <code>/readyz</code>를 쓰고, 둘 다에
-    같은 것을 쓰지는 마십시오.
-  </p>
-  <p>
-    그다음 <a href="http://localhost:4317" class="link" rel="noopener">
-      localhost:4317</a
-    >을 열면 인터페이스가 보입니다.
+    이제 <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>을
+    열면 인터페이스가 보입니다.
   </p>
 
   <h2>다음</h2>

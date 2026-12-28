@@ -669,23 +669,15 @@ while True:
     modello hanno dato errore, quanto dura un recupero.
   </p>
   <p>
-    Prende <code>q</code>, <code>kind</code>, <code>status</code>,
-    <code>name</code>, <code>model</code>, <code>trace_id</code>,
-    <code>prompt</code>, <code>prompt_version</code>,
-    <code>from</code>, <code>to</code>, <code>min_duration_ms</code>,
-    <code>sort</code>, <code>order</code>, <code>limit</code> e
-    <code>cursor</code>, con gli stessi significati e gli stessi valori
-    predefiniti. Qui non c’è nessun filtro <code>tags</code>,
-    <code>session_id</code> o <code>user_id</code>, perché quelli appartengono
-    all’esecuzione, e tutti e tre sono rifiutati per nome invece che accettati
-    e scartati.
+    I passi accettano anche <code>tags</code>, <code>session_id</code>,
+    <code>user_id</code> e gli altri id di correlazione, <code>outcome</code>,
+    <code>provider</code>, <code>prompt</code>, <code>prompt_version</code> e i limiti
+    di durata. Un parametro sconosciuto viene rifiutato con un 400 che ne riporta il
+    nome.
   </p>
   <p>
-    <code>sort</code> prende qui meno valori che nell’elenco delle esecuzioni:
-    <code>start_time</code>, <code>duration</code> o <code>cost</code>, e
-    nient’altro. Uno span non porta nessun conteggio di span e nessun riepilogo
-    dei punteggi, quindi <code>span_count</code> e <code>score</code> non hanno
-    niente su cui ordinare e sono rifiutati per nome invece che ignorati.
+    Per i passi, <code>sort</code> accetta <code>start_time</code>,
+    <code>duration</code>, <code>cost</code> e <code>time_to_first_token</code>.
   </p>
   <p>
     Su un’esecuzione, <code>model</code> chiede se uno span qualsiasi lo ha

@@ -569,8 +569,9 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
 
   <h2>Sauvegardes</h2>
   <p>
-    La sauvegarde est un seul fichier. Tout ce que mcpd stocke, index de
-    recherche compris, est dans le fichier à <code>MCPD_DATA</code>.
+    Tout ce que mcpd stocke, index de recherche compris, est dans le fichier indiqué par
+    <code>MCPD_DATA</code>. Les exécutions durables sont dans un second fichier à côté,
+    <code>mcpd.runs.db</code> pour <code>mcpd.db</code>. Sauvegardez les deux.
   </p>
   <p>
     Copier ce fichier pendant que le daemon tourne est la seule chose à ne pas

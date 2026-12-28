@@ -17,7 +17,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM is handled, so give in-flight ingest time to finish.
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -311,11 +311,9 @@ const scrape = `scrape_configs:
 
   <h2>백업</h2>
   <p>
-    스토어 전체는 <code>--data</code>에 있는 SQLite 파일 하나입니다. WAL 모드로
-    도므로 디스크에는 <code>mcpd.db</code> 옆에 <code>mcpd.db-wal</code>과
-    <code>mcpd.db-shm</code>이 함께 있습니다. 프로세스가 도는 동안
-    <code>.db</code>만 복사하면 아직 쓰기 선행 로그에 있는 것이 전부 빠진 파일을
-    얻게 됩니다.
+    신호는 <code>--data</code>의 SQLite 파일에 있고, 지속 실행은 <code>mcpd.runs.db</code>처럼 그 옆의 두 번째
+    파일에 있습니다. 둘 다 백업하십시오. WAL 모드로 동작하므로 <code>-wal</code>과 <code>-shm</code> 파일도 보입니다.
+    프로세스가 도는 동안 <code>.db</code>만 복사하지 마십시오. 아직 로그에 있는 내용이 빠집니다.
   </p>
   <p>
     백업은 SQLite를 통해 뜨십시오. mcpd가 계속 쓰는 동안에도 일관된 스냅숏을
@@ -378,10 +376,8 @@ const scrape = `scrape_configs:
 
   <h2>업그레이드</h2>
   <p>
-    바이너리나 이미지 태그를 바꾸고 다시 시작하십시오. 스키마는 시작할 때마다
-    적용되며, 이미 최신인 파일에 적용해도 아무것도 바뀌지 않도록 쓰여 있습니다.
-    적용된 버전은 같은 파일 안의 <code>schema_version</code> 테이블에 기록되고,
-    이 빌드는 버전 2입니다.
+    백업한 뒤 바이너리나 이미지 태그를 바꾸고 다시 시작하십시오. 스키마는 시작할 때 적용되며, 이미 최신인 파일은 바꾸지 않습니다. 적용된 버전은 같은
+    파일의 <code>schema_version</code> 테이블에 기록됩니다.
   </p>
   <p>
     기억해 둘 것이 둘 있습니다. 앞으로만 굴리고 뒤로는 굴리지 마십시오. 옛

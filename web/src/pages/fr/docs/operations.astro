@@ -16,7 +16,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM est géré : laissez à l’ingestion en vol le temps de finir.
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -325,12 +325,12 @@ const scrape = `scrape_configs:
 
   <h2>Sauvegardes</h2>
   <p>
-    Tout le stockage tient dans un fichier SQLite à <code>--data</code>. Il
-    tourne en mode WAL : sur le disque, vous trouverez donc
-    <code>mcpd.db</code> à côté de <code>mcpd.db-wal</code> et de
-    <code>mcpd.db-shm</code>. Copier le <code>.db</code> seul pendant que le
-    processus tourne vous donne un fichier auquel il manque tout ce qui est
-    encore dans le journal d’écriture anticipée.
+    Les signaux sont dans un fichier SQLite à l’emplacement <code>--data</code>, et les
+    exécutions durables dans un second fichier à côté, par exemple
+    <code>mcpd.runs.db</code>. Sauvegardez les deux. Ils fonctionnent en mode WAL : vous
+    verrez aussi des fichiers <code>-wal</code> et <code>-shm</code>. Ne copiez pas un
+    <code>.db</code> seul pendant que le processus tourne, car il manquerait à la copie
+    ce qui est encore dans le journal.
   </p>
   <p>
     Prenez la sauvegarde par SQLite, qui lit un instantané cohérent pendant que
@@ -395,11 +395,10 @@ const scrape = `scrape_configs:
 
   <h2>Mises à niveau</h2>
   <p>
-    Remplacez le binaire ou l’étiquette d’image et relancez-le. Le schéma est
-    appliqué au démarrage, à chaque fois, et il est écrit de façon à ne rien
-    changer quand il tourne sur un fichier déjà à jour. La version appliquée est
-    notée dans une table <code>schema_version</code> à l’intérieur du même
-    fichier, et cette version en est à la version 2.
+    Faites une sauvegarde, puis remplacez le binaire ou le tag de l’image et redémarrez.
+    Le schéma est appliqué au démarrage et ne change rien à un fichier déjà à jour. La
+    version appliquée est inscrite dans une table <code>schema_version</code> du même
+    fichier.
   </p>
   <p>
     Deux choses à garder en tête. Avancez, ne reculez pas : il n’est pas promis

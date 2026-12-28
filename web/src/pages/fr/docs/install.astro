@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { Code } from 'astro:components'
@@ -41,16 +41,11 @@ const url = (route: string) =>
 
 <Doc
   title="Installation"
-  description="Toutes les façons d’installer mcpd : l’image Docker, un fichier compose, le chart Helm, un binaire de version publiée, et une compilation depuis les sources. Puis la vérification sur /healthz."
-  lede="mcpd est un binaire unique avec le stockage compilé dedans, si bien que l’installer revient à poser ce binaire quelque part et à le lancer. Prenez la voie ci-dessous qui correspond le mieux à votre façon de faire tourner les choses."
+  description="Installez mcpd avec Docker, Compose, le chart Helm, le script d’installation, un binaire publié ou une compilation depuis les sources, puis vérifiez qu’il répond."
+  lede="mcpd est un seul binaire, stockage compris. Installez-le avec Docker, le chart Helm, le script d’installation ou depuis les sources."
   og="docs"
 >
   <h2>Docker</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>
-    L’image publiée est la voie la plus courte, et celle que suppose le reste de
-    la documentation.
-  </p>
 
   <Command
     class="not-prose my-6"
@@ -58,25 +53,18 @@ const url = (route: string) =>
   />
 
   <p>
-    Le volume compte. mcpd écrit une base SQLite au chemin que nomme
-    <code>MCPD_DATA</code>, et un conteneur sans volume emporte vos traces
-    quand il s’arrête. Nommer le chemin explicitement coûte un indicateur et
-    retire la question de savoir où le fichier est passé.
+    mcpd écrit une base SQLite au chemin indiqué par <code>MCPD_DATA</code>. Placez-la
+    sur un volume, sinon les traces sont supprimées avec le conteneur.
   </p>
   <p>
-    Chaque indicateur a une variable d’environnement, donc tout ce que vous pouvez
-    passer en ligne de commande, vous pouvez aussi le régler avec
-    <code>-e</code>. Fixez un tag plutôt que de suivre <code>latest</code> dans
-    tout ce qui compte pour vous. L’image est construite pour
-    <code>linux/amd64</code> et <code>linux/arm64</code>, et Docker récupère
-    celle qui correspond à votre machine.
+    Chaque option a une variable d’environnement : tout ce que vous passez en ligne de
+    commande peut aussi se régler avec <code>-e</code>. En production, fixez un tag au
+    lieu de <code>latest</code>. L’image est construite pour <code>linux/amd64</code> et
+    <code>linux/arm64</code>.
   </p>
 
   <h2>Docker Compose</h2>
-  <p>
-    Le même conteneur, mis par écrit. C’est la forme à prendre quand mcpd est
-    posé à côté de votre application sur un seul hôte.
-  </p>
+  <p>À utiliser quand mcpd tourne à côté de votre application, sur un seul hôte.</p>
 
   <div class="not-prose panel-raised mcpd-yaml my-6 overflow-hidden">
     <div class="border-b border-scribe-2 bg-panel-1 px-3.5 py-2.5">
@@ -88,20 +76,16 @@ const url = (route: string) =>
   </div>
 
   <p>
-    Les trois clés commentées sont celles à remplir avant que ceci n’atteigne un
-    réseau où se trouve quelqu’un d’autre. Sans aucune clé définie, l’ingestion
-    et les lectures sont ouvertes toutes les deux, ce qui est correct sur votre
-    portable et faux partout ailleurs.
-    <a href={url('/deploy')} class="link">Déploiement</a> indique ce qu’il faut
-    régler et pourquoi.
+    Renseignez les trois clés commentées avant que d’autres puissent joindre le port.
+    Sans clé, l’ingestion et la lecture sont ouvertes. <a href={url('/deploy')}
+    class="link">Docker et Kubernetes</a> indique quoi régler.
   </p>
 
   <h2>Kubernetes</h2>
   <p>
-    Chaque version pousse le chart dans le même registre que l’image, comme
-    artefact OCI, il n’y a donc pas de dépôt à ajouter d’abord. Le chart refuse
-    de s’installer sans une clé d’ingestion et une clé de lecture, alors générez
-    les deux d’abord.
+    Le chart est dans le même registre que l’image : il n’y a aucun dépôt à ajouter. Il
+    refuse de s’installer sans clé d’ingestion et clé de lecture, donc générez-les
+    d’abord.
   </p>
 
   <Command
@@ -113,42 +97,30 @@ const url = (route: string) =>
   />
 
   <p>
-    mcpd traite <code>SIGTERM</code> et s’arrête proprement, et c’est ce que
-    Kubernetes envoie. Il expose <code>/healthz</code> pour la sonde de vivacité
-    et <code>/readyz</code> pour la sonde de disponibilité, et les deux diffèrent
-    à dessein : la vivacité ne touche jamais au stockage, si bien qu’une base
-    lente ne peut pas faire redémarrer le pod en boucle. Les valeurs, les sondes
-    et la forme du Deployment sont sur
-    <a href={url('/deploy')} class="link">Docker et Kubernetes</a>.
+    <a href={url('/deploy')} class="link">Docker et Kubernetes</a> décrit les valeurs du
+    chart, les sondes et les manifestes simples.
   </p>
 
-  <h2>Un binaire de version publiée</h2>
+  <h2>Script d’installation et binaires</h2>
+  <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
+
   <p>
-    Chaque version joint une archive pour Linux sur x86_64 et arm64, statique et
-    compilée contre musl, si bien qu’il n’y a pas de libc à faire correspondre,
-    et pour macOS sur Apple silicon et Intel. Un fichier <code>SHA256SUMS</code>
-    et une attestation de provenance de compilation les accompagnent.
-    Décompressez l’archive de votre machine et lancez <code>./mcpd</code> ; sans
-    argument, il démarre le daemon.
+    Le script installe le binaire publié sur Linux et macOS, pour x86_64 et arm64. Vous
+    pouvez aussi télécharger l’archive de votre machine depuis la <a
+    href="https://github.com/loruorg/mcpd/releases" class="link">page des versions</a>,
+    la vérifier avec <code>SHA256SUMS</code> ou son attestation de provenance, la
+    décompresser et lancer <code>./mcpd</code>. Sans argument, il démarre le daemon.
   </p>
   <p>
-    Il n’y a pas de <code>cargo install mcpd</code>. Rien n’est publié sur
-    crates.io, et une crate compilée depuis le registre ne pourrait pas porter
-    l’interface, qui est construite avec npm et compilée dans le binaire. Avec
-    une chaîne d’outils Rust, compilez plutôt depuis les sources.
+    Il n’y a pas de <code>cargo install mcpd</code>, car l’interface est construite avec
+    npm puis compilée dans le binaire.
   </p>
 
   <h2>Depuis les sources</h2>
   <p>
-    Clonez le dépôt et lancez la compilation de distribution. Elle emploie
-    l’optimisation complète à l’édition de liens et une seule unité de
-    génération de code, ce qui compile plus lentement et produit le binaire le
-    plus petit et le plus rapide. Passez par <code>make</code> plutôt que par
-    <code>cargo</code> directement : l’interface est compilée dans le binaire, et
-    <code>make dist</code> la construit d’abord, ce qu’un simple
-    <code>cargo build</code> sur un clone tout neuf n’a aucun moyen de faire.
-    Cette étape demande Node et npm sur la machine, en plus de la chaîne
-    d’outils Rust.
+    Il vous faut la chaîne d’outils Rust, Node et npm. Utilisez <code>make</code> au
+    lieu de <code>cargo build</code> : il construit d’abord l’interface et la compile
+    dans le binaire.
   </p>
 
   <Command
@@ -159,24 +131,36 @@ const url = (route: string) =>
   />
 
   <p>
-    Le binaire est écrit dans <code>target/dist/mcpd</code>, ou
-    <code>target/release/mcpd</code> si vous avez pris la voie rapide. Utilisez
-    <code>make build</code> pendant que vous travaillez sur mcpd lui-même, et
-    <code>make dist</code> pour tout ce que vous comptez faire tourner.
+    Le binaire est écrit dans <code>target/dist/mcpd</code>, ou dans
+    <code>target/release/mcpd</code> avec <code>make build</code>, qui compile plus vite
+    et donne un binaire plus gros et plus lent.
   </p>
+
+  <h2>SDK</h2>
+
+  <p>Le daemon enregistre tout agent qui émet de l’OpenTelemetry. Pour enregistrer depuis votre propre code, ajoutez un SDK :</p>
+  <table>
+    <thead><tr><th>Langage</th><th>Paquet</th></tr></thead>
+    <tbody>
+      <tr><td><a href={url('/docs/sdks/typescript')} class="link">TypeScript</a></td><td><code>npm install mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/python')} class="link">Python</a></td><td><code>pip install mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/rust')} class="link">Rust</a></td><td><code>cargo add mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/go')} class="link">Go</a></td><td><code>go get github.com/loruorg/mcpd/sdks/go</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/kotlin')} class="link">Kotlin</a></td><td><code>sh.mcpd:mcpd-kotlin</code>, sur Maven Central</td></tr>
+      <tr><td><a href={url('/docs/sdks/elixir')} class="link">Elixir</a></td><td><code>mcpd</code>, sur Hex</td></tr>
+    </tbody>
+  </table>
 
   <h2>Où vont les données</h2>
   <p>
-    <code>--data</code> est le chemin du fichier SQLite, et il vaut
-    <code>./mcpd.db</code> par défaut, dans le répertoire de travail. Les
-    répertoires parents sont créés pour vous.
+    <code>--data</code> est le chemin du fichier SQLite. Par défaut, c’est
+    <code>./mcpd.db</code> dans le répertoire courant, et mcpd crée les répertoires
+    parents.
   </p>
   <p>
-    Passer <code>:memory:</code> garde tout en mémoire et n’écrit rien sur le
-    disque. C’est le bon choix pour une suite de tests, pour une démonstration
-    sur la machine de quelqu’un d’autre, et pour toute exécution dont vous
-    préférez ne pas laisser traîner les prompts. Le stockage disparaît avec le
-    processus, et c’est le but.
+    Avec <code>:memory:</code>, mcpd garde tout en mémoire et n’écrit rien sur le
+    disque. Utilisez-le pour une suite de tests ou une démo dont vous ne voulez pas
+    garder les prompts.
   </p>
 
   <Command
@@ -191,17 +175,14 @@ const url = (route: string) =>
   />
 
   <p>
-    <code>mcpd demo</code> remplit le stockage avec une exécution en échec
-    réaliste puis se met à servir, si bien que l’interface a quelque chose dedans
-    la première fois que vous l’ouvrez.
+    <code>mcpd demo</code> remplit le stockage avec une exécution d’exemple en échec,
+    puis sert l’interface.
   </p>
 
-  <h2>Vérifiez ce qu’il fera avant de le lancer</h2>
+  <h2>Vérifier la configuration</h2>
   <p>
-    <code>mcpd config</code> affiche la configuration à laquelle cette invocation
-    aboutit, puis s’arrête. Indicateurs, variables d’environnement et valeurs par
-    défaut finissent dans un seul relevé : vous voyez laquelle l’a emporté sans rien
-    démarrer.
+    <code>mcpd config</code> affiche la configuration issue des options, des variables
+    d’environnement et des valeurs par défaut, puis s’arrête.
   </p>
 
   {/* Every line the binary prints, with nothing set. `make check` compares the
@@ -250,11 +231,12 @@ const url = (route: string) =>
     ]}
   />
 
-  <h2>Vérifiez l’installation</h2>
+  <h2>Vérifier l’installation</h2>
   <p>
-    <code>/healthz</code> répond à la question de savoir s’il tourne vraiment. Il
-    ne lit jamais le stockage, donc il reste rapide et rend compte du
-    processus plutôt que du disque.
+    <code>/healthz</code> dit si le processus tourne et ne lit jamais le stockage.
+    <code>/readyz</code> interroge le stockage et répond <code>503</code> quand il est
+    injoignable. Utilisez le premier pour la vivacité et le second pour la
+    disponibilité.
   </p>
 
   <TerminalCast
@@ -272,22 +254,12 @@ const url = (route: string) =>
   />
 
   <p>
-    <code>spec_version</code> est la version du modèle de données que cette
-    compilation met en œuvre. Un client peut la lire et refuser de parler à un
-    serveur qu’il ne comprend pas, ce qui vaut mieux qu’envoyer un lot qui sera
-    rejeté champ par champ.
+    <code>spec_version</code> est la version du modèle de données de ce binaire. Un
+    client peut la lire et refuser un serveur qu’il ne comprend pas.
   </p>
   <p>
-    <code>/readyz</code> est l’autre moitié. Il interroge le stockage et répond
-    <code>503</code> quand le stockage est injoignable, si bien qu’un répartiteur
-    de charge cesse d’envoyer des lectures à une instance qui ne peut pas les
-    servir. Prenez <code>/healthz</code> pour la vivacité et <code>/readyz</code>
-    pour la disponibilité, jamais le même pour les deux.
-  </p>
-  <p>
-    Ouvrez ensuite <a href="http://localhost:4317" class="link" rel="noopener">
-      localhost:4317</a
-    > et vous avez l’interface sous les yeux.
+    Ouvrez ensuite <a href="http://localhost:4317" class="link"
+    rel="noopener">localhost:4317</a> pour voir l’interface.
   </p>
 
   <h2>Ensuite</h2>

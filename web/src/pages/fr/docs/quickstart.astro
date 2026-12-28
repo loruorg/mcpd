@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
@@ -17,30 +17,30 @@ const url = (route: string) =>
 
 <Doc
   title="Prise en main"
-  description="Lancez mcpd et voyez une trace de votre propre agent en cinq minutes environ. Un conteneur, pas de base de données, pas de compte."
-  lede="Daemon lancé, agent instrumenté, trace à l’écran. Rien à quoi s’inscrire, et rien à installer à côté."
+  description="Lancez mcpd et voyez une trace de votre propre agent en cinq minutes environ. Utilisez la version hébergée ou lancez un conteneur."
+  lede="Démarrez mcpd, envoyez-lui une trace de votre agent et lisez l’exécution."
   og="quickstart"
 >
-  <h2>Lancez le daemon</h2>
-  <SourceBuild class="not-prose my-6" />
+  <h2>Démarrer mcpd</h2>
   <p>
-    mcpd est un seul processus, avec le stockage compilé dedans. Il n’y a pas de
-    base de données à monter et pas de fichier de configuration à écrire.
+    Utilisez la version hébergée sur <a href="https://mcpd.sh/app"
+    class="link">mcpd.sh/app</a>, gratuite jusqu’à 100 000 événements par mois, ou
+    lancez votre propre daemon. Il tient dans un conteneur et ne demande ni compte ni
+    base de données :
   </p>
 
   <Command command="docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd" />
 
   <p>
-    Le volume est facultatif, mais il vaut la peine de l’ajouter : sans lui, les
-    traces disparaissent en même temps que le conteneur. Vous préférez un binaire ?
-    <a href={url('/docs/install')} class="link">Installez-le directement</a>.
+    Le volume conserve vos traces quand le conteneur est remplacé. Pour utiliser mcpd
+    sans Docker, voyez <a href={url('/docs/install')} class="link">Installation</a>.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
     title="ce que vous devriez voir"
     lines={[
-      { cmd: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd' },
+      { cmd: 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd' },
       { out: 'WARN listening on 0.0.0.0:4317 with open ingest. Anyone who can reach this port can write to it. Set --ingest-key (or MCPD_INGEST_KEYS) before exposing it.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open read API. Stored prompts and completions are readable by anyone who can reach this port. Set --read-key to require a key.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open run surface. Anyone who can reach this port can start runs and claim steps. Set --execute-key and --worker-key before exposing it.', tone: 'warn' },
@@ -54,65 +54,57 @@ const url = (route: string) =>
   />
 
   <p>
-    Les avertissements viennent en premier, et c’est voulu. Sur votre
-    portable, ils n’ont aucune importance. Avant que ce port ne soit joignable
-    par quoi que ce soit d’autre, lisez
-    <a href={url('/deploy')} class="link">Déploiement</a>.
+    Ces avertissements sont sans importance sur votre portable. Avant que ce port soit
+    joignable par d’autres, lisez <a href={url('/deploy')} class="link">Docker et
+    Kubernetes</a>.
   </p>
 
-  <h2>Envoyez-lui quelque chose</h2>
-  <p>
-    Deux voies d’entrée, et vous n’êtes pas obligé de prendre la nôtre. Si votre
-    agent émet déjà de l’OpenTelemetry, pointez-le vers mcpd et n’écrivez pas une
-    seule ligne de code de plus :
-  </p>
+  <h2>Connecter votre agent</h2>
+  <p>Si votre agent émet déjà de l’OpenTelemetry, pointez-le vers mcpd, sans nouveau code :</p>
 
   <Command command="export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317" />
 
   <p>
-    Sinon, installez le SDK de votre langage. Il n’a aucune dépendance
-    obligatoire, et enregistrer un span ne bloque jamais et ne lève jamais
-    d’exception.
+    Avec la version hébergée, utilisez <code>https://api.mcpd.sh</code> et envoyez une
+    clé d’ingestion créée dans l’application, comme le montre <a
+    href={url('/docs/opentelemetry')} class="link">OpenTelemetry</a>.
+  </p>
+
+  <p>
+    Sinon, installez le SDK de votre langage. Enregistrer un span ne bloque jamais et ne
+    lève jamais d’exception.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="se connecter" />
 
-  <h2>Instrumentez une exécution</h2>
+  <h2>Enregistrer une exécution</h2>
   <p>
-    Encadrez le travail que fait votre agent. Un span enregistre ce qui est entré,
-    ce qui est sorti, le temps que cela a pris et ce que cela a coûté ; les enfants
-    s’imbriquent dedans automatiquement, si bien qu’un appel d’outil fait à
-    l’intérieur du bloc atterrit au bon endroit dans l’arbre sans qu’il faille lui
-    dire où il va.
+    Entourez le travail de votre agent d’un span. Un span enregistre ce qui est entré,
+    ce qui est sorti, la durée et le coût. Un appel d’outil fait dans le bloc devient
+    automatiquement son enfant.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="enregistrer une exécution" />
 
-  <h2>Lisez-la</h2>
+  <h2>Lire l’exécution</h2>
   <p>
-    Ouvrez <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>.
-    Votre exécution est dans la liste. Ouvrez-la et vous avez l’arbre entier :
-    chaque appel de modèle avec son prompt et sa complétion, chaque appel
-    d’outil avec ses arguments et son résultat, les temps, les tokens et le
-    coût.
+    Ouvrez <a href="http://localhost:4317" class="link"
+    rel="noopener">localhost:4317</a> et choisissez votre exécution dans la liste. Vous
+    voyez chaque appel au modèle avec son prompt et sa réponse, chaque appel d’outil
+    avec ses arguments et son résultat, ainsi que les durées, les tokens et le coût.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>Trouvez celle qui compte</h2>
+  <h2>Rechercher</h2>
   <p>
-    Ce n’est pas dans la liste que vous passerez votre temps, c’est dans la
-    recherche. mcpd indexe chaque prompt et chaque complétion, si bien que vous
-    allez droit à l’exécution où le modèle a dit ce dont un client s’est plaint :
+    mcpd indexe chaque prompt et chaque réponse : vous retrouvez une exécution par ce
+    que le modèle a dit.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="chercher et analyser" />
 
-  <h2>Où aller ensuite</h2>
-  <p>
-    Vous avez maintenant la boucle complète. Les pages à lire ensuite dépendent
-    de ce que vous faites :
-  </p>
+  <h2>Suite</h2>
   <ul>
     <li>
       Faire tourner ceci pour d’autres personnes :

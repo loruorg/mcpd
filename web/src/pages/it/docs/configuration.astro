@@ -1705,16 +1705,9 @@ volumes:
     quando è scaduto un ritardo fisso.
   </p>
   <p>
-    Una porta di scrittura non viene addebitata al tetto:
-    <code>POST /v1/api/score</code>, che fa girare gli scorer su esecuzioni
-    archiviate. Consegna i punteggi che ha prodotto direttamente allo storage,
-    quindi un passaggio finisce su disco per un progetto il cui tetto è già
-    speso, e quelle righe non vengono contate né da
-    <code>mcpd_signals_over_quota_total</code> né da
-    <code>mcpd_signals_unbounded_total</code>. È una porta che apri tu invece di
-    una su cui una flotta punta, quindi tratta il tetto come un limite su quello
-    che i mittenti possono spingere dentro, non su tutto quello che può
-    raggiungere il disco.
+    Anche <code>POST /v1/api/score</code>, che esegue gli scorer sulle esecuzioni
+    archiviate, conta nel limite. Un punteggio che lo supererebbe non viene archiviato e
+    compare in <code>skipped</code>.
   </p>
   <p>
     Un tetto sotto <code>--max-batch-signals</code>, 10.000 per impostazione

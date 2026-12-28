@@ -68,18 +68,15 @@ const code = localeOf(Astro.url.pathname)
     veritabanına koyar.
   </p>
   <p>
-    Kalıcı çalıştırmalar, açık olduklarında, trace deposu hangisi olursa olsun
-    ilkinin yanındaki ikinci bir SQLite dosyasında durur. Bu dosya her
-    çalıştırmanın girdisini, durum verisini, çıktısını ve ilişkilendirmesini,
-    her adımın girdisini, çıktısını ve hatasını gönderildikleri gibi tutar:
-    maskelenmeden ve <code>user_id</code> özetlenmeden, çünkü sonraki bir adım
-    onları geri okur ve yeniden yazılmış bir değer çalıştırmanın yaptığı şeyi
-    değiştirirdi. Bir çalıştırmanın trace deposuna yazdığı span'ler diğer her
-    span gibi maskelenir. Çalıştırma dosyasını trace deposunu koruduğunuz gibi,
-    ya da daha sıkı koruyun. Saklama da özneye göre silme de, sona ermiş
-    çalıştırmalar için ona erişir;
-    <a href={`${urlFor('/docs/runs', code)}#storage`} class="link">Çalıştırmalar</a>
-    sayfasına bakın.
+    Kalıcı çalıştırmalar açıksa ilk dosyanın yanındaki ikinci bir SQLite dosyasında,
+    <code>--runs-data</code> verirseniz Postgres'te tutulur. Bu depo her çalıştırmanın
+    girdisini, durumunu, çıktısını ve ilişki bilgilerini, her adımın girdisini,
+    çıktısını ve hatasını gönderildiği gibi saklar. Sonraki bir adım bu değerleri
+    yeniden okuduğu için maskeleme yapılmaz ve <code>user_id</code> karma hâline
+    getirilmez. Bir çalıştırmanın trace deposuna yazdığı span'ler diğerleri gibi
+    maskelenir. Bu depoyu en az trace deposu kadar koruyun. Saklama süresi ve bir
+    kişinin silinmesi, bitmiş çalıştırmalar için ona da ulaşır; bkz. <a
+    href={`${urlFor('/docs/runs', code)}#storage`} class="link">Çalıştırmalar</a>.
   </p>
   <p>
     Durağan veri şifrelemesi gömülü depoda birimin,
@@ -532,12 +529,9 @@ const code = localeOf(Astro.url.pathname)
       bildirirler, payload'ları asla.
     </li>
     <li>
-      <strong>Köken.</strong> Sorgu API'si ve yoklamalar
-      <code>Access-Control-Allow-Origin: *</code> ile yanıt verir, yani herhangi
-      bir kökendeki bir tarayıcı sayfası onları çağırabilir. mcpd çerez ve
-      ortamdan gelen kimlik bilgisi kullanmaz, bu yüzden böyle bir sayfanın yine
-      de bir anahtar tutması gerekir: izin verici bir köken politikası ona
-      anahtar vermez.
+      Yoklamalar her kaynaktan gelen tarayıcı sayfasına yanıt verir. Sorgu API'si başka
+      bir kaynağa yalnızca onu <code>--cors-origin</code> ile yazarsanız yanıt verir.
+      mcpd çerez kullanmaz; böyle bir sayfanın yine de anahtara ihtiyacı vardır.
     </li>
   </ul>
 

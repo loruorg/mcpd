@@ -1657,15 +1657,9 @@ volumes:
     geri döner.
   </p>
   <p>
-    Bir yazma kapısı buna yazılmaz: saklanan çalıştırmalar üzerinde puanlayıcı
-    çalıştıran <code>POST /v1/api/score</code>. Ürettiği puanları doğrudan
-    depolamaya verir, yani tavanı çoktan harcanmış bir proje için de bir geçiş
-    diske düşer; ve o satırlar ne
-    <code>mcpd_signals_over_quota_total</code> ne de
-    <code>mcpd_signals_unbounded_total</code> tarafından sayılır. Bir filonun
-    yöneldiği bir kapı değil, kendi açtığınız bir kapıdır; bu yüzden tavanı
-    diske erişebilen her şeyin değil, gönderenlerin içeri itebileceğinin sınırı
-    sayın.
+    Saklanan çalıştırmalarda puanlayıcıları çalıştıran <code>POST /v1/api/score</code>
+    da sınıra sayılır. Sınırı aşacak bir puan saklanmaz ve <code>skipped</code> içinde
+    listelenir.
   </p>
   <p>
     <code>--max-batch-signals</code> değerinin, varsayılan olarak 10.000, altında

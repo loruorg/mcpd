@@ -541,8 +541,8 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
 
   <h2>백업</h2>
   <p>
-    백업은 파일 하나입니다. 검색 인덱스를 포함해 mcpd가 저장하는 모든 것이
-    <code>MCPD_DATA</code>에 있는 파일 안에 있습니다.
+    검색 색인을 포함해 mcpd가 저장하는 모든 것은 <code>MCPD_DATA</code>가 가리키는 파일에 있습니다. 지속 실행은 그 옆의 두 번째
+    파일에 있습니다. <code>mcpd.db</code>라면 <code>mcpd.runs.db</code>입니다. 둘 다 백업하십시오.
   </p>
   <p>
     데몬이 도는 동안 그 파일을 복사하는 것이 하지 말아야 할 유일한 일입니다.

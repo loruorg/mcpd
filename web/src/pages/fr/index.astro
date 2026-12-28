@@ -14,75 +14,62 @@ const description =
 const copy: HomeCopy = {
   h1: 'L’observatoire d’agents sans parti pris.',
   lede:
-    'Voyez chaque exécution de chaque agent que vous livrez : chaque appel au modèle, ' +
-    'chaque appel d’outil et chaque recherche, avec son prompt, sa réponse et son coût. ' +
-    'Tout framework, tout langage, tout fournisseur de modèles. Rien à adopter.',
+    'Voyez chaque exécution de chaque agent que vous livrez : chaque appel au modèle, chaque appel d’outil et chaque recherche, avec son prompt, sa réponse et son coût. mcpd fonctionne avec tout framework, tout langage et tout fournisseur de modèles.',
   startFree: 'Commencer gratuitement',
   selfHost: 'L’héberger soi-même',
   heroNote: 'Hébergé, gratuit jusqu’à 100 000 événements par mois, ou un binaire open source sur votre propre machine.',
 
-  worksTitle: 'Compatible avec ce que vous utilisez déjà.',
+  worksTitle: 'Compatible avec votre stack',
   worksBody:
-    'mcpd reçoit OpenTelemetry et lit les conventions OpenTelemetry comme OpenInference ' +
-    'pour les appels aux modèles : l’instrumentation qui existe déjà pour votre stack ' +
-    'fonctionne telle quelle. Votre agent garde son framework, et vous gardez votre code.',
+    'mcpd reçoit OpenTelemetry et lit les conventions OpenTelemetry et OpenInference pour les appels aux modèles. Si votre agent est déjà instrumenté, changez son endpoint et gardez le reste.',
   otelLabel: 'Pointez n’importe quel exportateur OpenTelemetry vers mcpd',
   sdkLead: 'Ou ajoutez un SDK :',
   frameworksLegend: 'Frameworks d’agents',
   providersLegend: 'Fournisseurs de modèles',
   ownLoop: 'Votre propre boucle',
 
-  seeTitle: 'Chaque étape, avec les preuves.',
+  seeTitle: 'Lisez chaque étape d’une exécution',
   seeBody:
-    'Une exécution est un arbre d’appels aux modèles, d’appels d’outils et de recherches. ' +
-    'Ouvrez n’importe quelle étape pour lire le prompt et la réponse exacts, les tokens ' +
-    'utilisés et le coût. La recherche retrouve une exécution par ce que le modèle a dit, ' +
-    'et chaque ligne de log renvoie à l’étape qui l’a écrite.',
+    'Une exécution est un arbre d’appels aux modèles, d’appels d’outils et de recherches. Ouvrez une étape pour lire le prompt et la réponse exacts, les tokens utilisés et le coût. La recherche retrouve une exécution par ce que le modèle a dit.',
   seeFacts: [
-    'Une cascade de chaque exécution, sur une seule horloge',
+    'Une cascade de chaque exécution',
     'La conversation complète, appels d’outils compris',
     'Le coût par exécution, par modèle et par projet',
     'Logs, métriques et traces reliés par l’identifiant de trace',
   ],
   openInterface: 'Ouvrir l’interface',
 
-  flowTitle: 'Des workflows qui survivent à un crash.',
+  flowTitle: 'Des workflows durables',
   flowBody:
-    'Écrivez les étapes dans votre propre code, dans l’un des six langages. mcpd conserve ' +
-    'l’exécution entre elles : nouvelles tentatives, timers, et attentes d’un événement ' +
-    'qui peut prendre une semaine. Si un worker meurt en pleine étape, un autre la reprend.',
+    'Écrivez les étapes dans votre propre code, dans l’un des six langages. mcpd conserve l’exécution entre elles, avec ses nouvelles tentatives, ses timers et ses attentes. Si un worker meurt en pleine étape, un autre la reprend.',
   flowNotes: [
-    ['Votre code exécute chaque étape', 'Le daemon ne voit jamais ni modèle, ni prompt, ni identifiant. Les workers réclament une étape à la fois.'],
-    ['Attendre ne retient aucun processus', 'Une pause ou l’attente d’une approbation conserve l’exécution sans aucun processus actif, pendant un déploiement ou une semaine.'],
-    ['Chaque exécution est une trace', 'Chaque étape est un span avec son entrée, sa sortie et son coût : la recherche et l’évaluation marchent aussi sur les exécutions.'],
+    ['Votre code exécute chaque étape', 'Les workers réclament des étapes à mcpd et les exécutent. Vos identifiants restent dans votre processus.'],
+    ['Attendre ne retient aucun processus', 'Une exécution peut attendre une approbation pendant une semaine, malgré vos déploiements, sans aucun processus actif.'],
+    ['Chaque exécution est une trace', 'Chaque étape est un span avec son entrée, sa sortie et son coût : vous pouvez aussi rechercher et évaluer les exécutions.'],
   ],
   flowLink: 'Lire la page sur les workflows',
 
-  evalTitle: 'Sachez quand la qualité baisse.',
+  evalTitle: 'Évaluation et alertes',
   evalBody:
-    'Évaluez chaque exécution avec treize évaluateurs intégrés ou avec un modèle comme juge. ' +
-    'Transformez les exécutions de production en jeux de données et comparez des expériences. ' +
-    'Les moniteurs surveillent le taux d’erreur, la latence, le coût et les scores, et ' +
-    'appellent votre webhook quand l’un d’eux bouge.',
+    'Évaluez chaque exécution avec les scorers intégrés ou avec un modèle comme juge. Transformez les exécutions de production en jeux de données et comparez des expériences. Les moniteurs surveillent le taux d’erreur, la latence, le coût et les scores, et préviennent Slack, PagerDuty, un e-mail ou un webhook quand l’un d’eux bouge.',
   evalLink: 'Évaluation',
   alertLink: 'Moniteurs et alertes',
 
-  deployTitle: 'Faites-le tourner partout.',
+  deployTitle: 'Hébergez-le vous-même',
   deployBody:
-    'Un seul binaire, avec le stockage et l’interface intégrés. SQLite sur un portable, ' +
-    'Postgres ou ClickHouse pour une équipe, Docker ou Kubernetes en production. Pas de ' +
-    'télémétrie, pas de serveur de licences.',
+    'mcpd est un seul binaire open source, stockage et interface compris. Utilisez SQLite sur un portable, et Postgres ou ClickHouse pour une équipe. Toutes les fonctions sont gratuites, et il n’envoie aucune télémétrie.',
   deployLink: 'Guide de déploiement',
   targets: [
-    ['Hébergé', 'Sur mcpd.sh, gratuit jusqu’à 100 000 événements par mois. Inscrivez-vous et envoyez votre première trace.'],
-    ['Votre portable', 'Un processus et un fichier SQLite. Rien d’autre à installer.'],
+    ['Hébergé', 'Sur mcpd.sh, gratuit jusqu’à 100 000 événements par mois.'],
+    ['Votre portable', 'Un processus, avec ses données dans des fichiers SQLite.'],
     ['Docker', 'Un conteneur, un volume, un port.'],
-    ['Kubernetes', 'Un chart Helm, avec Postgres ou ClickHouse derrière et des clés par projet.'],
+    ['Kubernetes', 'Un chart Helm, avec SQLite, Postgres ou ClickHouse.'],
   ],
   ownLabel: 'Hébergez le vôtre',
 
-  closeTitle: 'Votre première trace en cinq minutes.',
-  closeBody: 'Inscrivez-vous gratuitement, ou lancez-le sur votre propre machine. Le même produit dans les deux cas.',
+  closeTitle: 'Envoyez votre première trace',
+  closeBody:
+    'Inscrivez-vous gratuitement, ou lancez-le sur votre propre machine avec toutes les fonctions.',
 }
 ---
 

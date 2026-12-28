@@ -549,8 +549,9 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
 
   <h2>Yedekler</h2>
   <p>
-    Yedek tek bir dosyadır. mcpd'nin sakladığı her şey, arama dizini dâhil,
-    <code>MCPD_DATA</code> konumundaki dosyanın içindedir.
+    Arama dizini dâhil, mcpd'nin sakladığı her şey <code>MCPD_DATA</code> ile verilen
+    dosyadadır. Kalıcı çalıştırmalar yanındaki ikinci dosyadadır: <code>mcpd.db</code>
+    için <code>mcpd.runs.db</code>. İkisini de yedekleyin.
   </p>
   <p>
     Daemon çalışırken o dosyayı kopyalamak, yapılmaması gereken tek şeydir. mcpd

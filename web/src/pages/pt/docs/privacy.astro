@@ -287,15 +287,10 @@ const locale = localeOf(Astro.url.pathname)
     momento possível.
   </p>
   <p>
-    A passagem roda em um temporizador de hora em hora dentro do daemon, não na
-    hora da consulta. Uma varredura de retenção pode apagar um número enorme de
-    linhas, e esse trabalho nunca pode cair dentro da requisição de alguém. Cada
-    passagem remove, em uma única transação, os spans, logs, métricas e linhas
-    de trace cujo <code>received_at</code> é mais antigo que o corte, e as
-    notas, o feedback e as notas de aspecto cujo próprio carimbo de tempo é,
-    e depois anota quantas linhas foram embora. As entradas do índice de texto
-    completo são limpas primeiro, enquanto as linhas que as nomeiam ainda existem, então nada
-    fica órfão.
+    A passagem roda a cada hora dentro do daemon. Uma execução e suas etapas são
+    apagadas pela hora de início, e todo o resto pelo próprio carimbo de tempo, junto
+    com as entradas do índice. Um histórico importado mantém as datas originais, então a
+    parte fora da janela é apagada.
   </p>
   <p>
     A mesma passagem, na mesma janela, corta o armazenamento de execuções. Ela

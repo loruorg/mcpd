@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
@@ -17,30 +17,29 @@ const url = (route: string) =>
 
 <Doc
   title="Início rápido"
-  description="Coloque o mcpd no ar e veja um trace do seu próprio agente em cerca de cinco minutos. Um contêiner, sem banco de dados, sem conta."
-  lede="Daemon no ar, agente instrumentado, trace na tela. Nada para assinar e nada para instalar ao lado."
+  description="Coloque o mcpd no ar e veja um trace do seu próprio agente em cerca de cinco minutos. Use a versão hospedada ou rode um contêiner."
+  lede="Inicie o mcpd, envie um trace do seu agente e leia a execução."
   og="quickstart"
 >
-  <h2>Execute o daemon</h2>
-  <SourceBuild class="not-prose my-6" />
+  <h2>Iniciar o mcpd</h2>
   <p>
-    O mcpd é um único processo, com o armazenamento compilado dentro dele. Não
-    há banco de dados para subir nem arquivo de configuração para escrever.
+    Use a versão hospedada em <a href="https://mcpd.sh/app"
+    class="link">mcpd.sh/app</a>, grátis até 100.000 eventos por mês, ou rode o seu
+    próprio daemon. É um contêiner só e não precisa de conta nem de banco de dados:
   </p>
 
   <Command command="docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd" />
 
   <p>
-    O volume é opcional, mas vale a pena: sem ele, os traces vão embora junto
-    com o contêiner. Prefere um binário?
-    <a href={url('/docs/install')} class="link">Instale direto</a>.
+    O volume preserva os seus traces quando o contêiner é substituído. Para rodar o mcpd
+    sem Docker, veja <a href={url('/docs/install')} class="link">Instalação</a>.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
     title="o que você deve ver"
     lines={[
-      { cmd: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd' },
+      { cmd: 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd' },
       { out: 'WARN listening on 0.0.0.0:4317 with open ingest. Anyone who can reach this port can write to it. Set --ingest-key (or MCPD_INGEST_KEYS) before exposing it.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open read API. Stored prompts and completions are readable by anyone who can reach this port. Set --read-key to require a key.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open run surface. Anyone who can reach this port can start runs and claim steps. Set --execute-key and --worker-key before exposing it.', tone: 'warn' },
@@ -54,61 +53,57 @@ const url = (route: string) =>
   />
 
   <p>
-    Os avisos vêm primeiro, e isso é de propósito. No seu notebook eles não
-    importam. Antes que essa porta fique acessível a qualquer outra coisa, leia
-    <a href={url('/deploy')} class="link">Implantação</a>.
+    No seu notebook, esses avisos não importam. Antes que outras pessoas consigam
+    acessar esta porta, leia <a href={url('/deploy')} class="link">Docker e
+    Kubernetes</a>.
   </p>
 
-  <h2>Mande alguma coisa para ele</h2>
-  <p>
-    Há dois caminhos de entrada, e você não é obrigado a escolher o nosso. Se o
-    seu agente já emite OpenTelemetry, aponte-o para o mcpd e não escreva
-    nenhuma linha de código nova:
-  </p>
+  <h2>Conectar o seu agente</h2>
+  <p>Se o seu agente já emite OpenTelemetry, aponte-o para o mcpd sem escrever código novo:</p>
 
   <Command command="export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317" />
 
   <p>
-    Caso contrário, instale o SDK da sua linguagem. Ele não tem dependências
-    obrigatórias, e registrar um span nunca bloqueia e nunca lança uma exceção.
+    Na versão hospedada, use <code>https://api.mcpd.sh</code> e envie uma chave de
+    ingestão criada no aplicativo, como mostra <a href={url('/docs/opentelemetry')}
+    class="link">OpenTelemetry</a>.
+  </p>
+
+  <p>
+    Caso contrário, instale o SDK da sua linguagem. Registrar um span nunca bloqueia e
+    nunca lança exceções.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="conecte" />
 
-  <h2>Instrumente uma execução</h2>
+  <h2>Registrar uma execução</h2>
   <p>
-    Envolva o trabalho que o seu agente faz. Um span registra o que entrou, o
-    que saiu, quanto tempo levou e quanto custou; os filhos se aninham dentro
-    dele sozinhos, então uma chamada de ferramenta feita dentro do bloco cai no
-    lugar certo da árvore sem que ninguém precise dizer onde ela fica.
+    Envolva o trabalho do agente em um span. O span registra o que entrou, o que saiu,
+    quanto demorou e quanto custou. Uma chamada de ferramenta feita dentro do bloco vira
+    filha dele automaticamente.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="registre uma execução" />
 
-  <h2>Leia o resultado</h2>
+  <h2>Ler a execução</h2>
   <p>
-    Abra <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>.
-    A sua execução está na lista. Abra-a e você recebe a árvore inteira: cada
-    chamada de modelo com o seu prompt e a sua resposta, cada chamada de
-    ferramenta com os seus argumentos e o seu resultado, tempos, tokens e custo.
+    Abra <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>
+    e escolha a sua execução na lista. Você vê cada chamada ao modelo com o prompt e a
+    resposta, cada chamada de ferramenta com os argumentos e o resultado, e os tempos,
+    os tokens e o custo.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>Ache a execução que interessa</h2>
+  <h2>Buscar</h2>
   <p>
-    Não é na lista que você vai passar o seu tempo, e sim na busca. O mcpd
-    indexa cada prompt e cada resposta, então dá para ir direto à execução em
-    que o modelo disse aquilo de que um cliente reclamou:
+    O mcpd indexa cada prompt e cada resposta, então você encontra uma execução pelo que
+    o modelo disse:
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="busque e analise" />
 
-  <h2>Para onde ir agora</h2>
-  <p>
-    Agora você tem o ciclo inteiro. As páginas que valem a leitura em seguida
-    dependem do que você está fazendo:
-  </p>
+  <h2>Próximos passos</h2>
   <ul>
     <li>
       Rodando isto para outras pessoas:
