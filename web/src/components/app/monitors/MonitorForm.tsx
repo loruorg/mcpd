@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type {
+  AggregateFn,
   Backtest,
   Destination,
   Monitor,
@@ -9,17 +10,31 @@ import type {
   MonitorGroupBy,
   MonitorWatch,
   PutMonitorRequest,
+  QuerySource,
   ScorerInfo,
 } from '@/generated/types'
 import { Action, Area, Field, useAction } from '../datasets/form'
 import { more } from '../screen-kit'
 import { alerts } from './api'
 import BacktestResult from './BacktestResult'
-import { readsRuns, WATCH } from './describe'
+import { readsRuns, SOURCE, WATCH } from './describe'
 import { DestinationChoice } from './Destinations'
 
 const WINDOWS = [300, 900, 3_600, 21_600, 86_400, 604_800]
 const AGGREGATIONS = ['mean', 'sum', 'count', 'min', 'max', 'p50', 'p90', 'p95', 'p99']
+const FUNCTIONS: AggregateFn[] = [
+  'count',
+  'count_distinct',
+  'sum',
+  'mean',
+  'min',
+  'max',
+  'p50',
+  'p90',
+  'p95',
+  'p99',
+  'share',
+]
 const RANGES = [
   { label: 'the last day', hours: 24 },
   { label: 'the last 7 days', hours: 168 },
@@ -27,12 +42,24 @@ const RANGES = [
 ]
 
 const number = (v: string) => (v.trim() === '' ? undefined : Number(v))
+const json = (v: unknown) => (v ? JSON.stringify(v, null, 2) : '')
 const text = (v: number | null | undefined) => (v == null ? '' : String(v))
+
+/** Read a filter out of its field. Empty is none. */
+function parsedFilter(raw: string, what: string): unknown {
+  if (!raw.trim()) return undefined
+  try {
+    return JSON.parse(raw)
+  } catch {
+    throw new Error(`${what} is not valid JSON. Write an object such as {"field": "environment", "value": "production"}.`)
+  }
+}
 
 export default function MonitorForm({
   endpoint,
   project,
   base,
+  draft,
   destinations,
   onSaved,
   onCancel,
@@ -40,25 +67,32 @@ export default function MonitorForm({
   endpoint: string
   project: string
   base: Monitor | null
+  /** What a new monitor starts from, such as the number another screen shows. */
+  draft?: Partial<Monitor>
   destinations: Destination[]
   onSaved: () => void
   onCancel: () => void
 }) {
-  const [name, setName] = useState(base?.name ?? '')
-  const [watch, setWatch] = useState<MonitorWatch>(base?.watch ?? 'error_rate')
-  const [scorer, setScorer] = useState(base?.scorer_id ?? '')
-  const [metric, setMetric] = useState(base?.metric ?? '')
-  const [aggregation, setAggregation] = useState(base?.aggregation ?? 'mean')
-  const [compare, setCompare] = useState<MonitorCompare>(base?.compare ?? 'above')
-  const [threshold, setThreshold] = useState(text(base?.threshold))
-  const [recovery, setRecovery] = useState(text(base?.recovery_threshold))
-  const [windowSeconds, setWindowSeconds] = useState(base?.window_seconds ?? 900)
-  const [minSamples, setMinSamples] = useState(text(base?.min_samples ?? 20))
-  const [zBound, setZBound] = useState(text(base?.z_bound ?? 3.5))
-  const [groupBy, setGroupBy] = useState<MonitorGroupBy | ''>(base?.group_by ?? '')
-  const [filter, setFilter] = useState(base?.filter ? JSON.stringify(base.filter, null, 2) : '')
-  const [chosen, setChosen] = useState<string[]>(base?.destinations ?? [])
-  const [enabled, setEnabled] = useState(base?.enabled ?? true)
+  const from = base ?? draft
+  const [name, setName] = useState(from?.name ?? '')
+  const [watch, setWatch] = useState<MonitorWatch>(from?.watch ?? 'error_rate')
+  const [scorer, setScorer] = useState(from?.scorer_id ?? '')
+  const [metric, setMetric] = useState(from?.metric ?? '')
+  const [aggregation, setAggregation] = useState(from?.aggregation ?? 'mean')
+  const [source, setSource] = useState<QuerySource>(from?.query_source ?? 'traces')
+  const [agg, setAgg] = useState<AggregateFn>(from?.measure?.agg ?? 'count')
+  const [field, setField] = useState(from?.measure?.field ?? '')
+  const [only, setOnly] = useState(json(from?.measure?.filter))
+  const [compare, setCompare] = useState<MonitorCompare>(from?.compare ?? 'above')
+  const [threshold, setThreshold] = useState(text(from?.threshold))
+  const [recovery, setRecovery] = useState(text(from?.recovery_threshold))
+  const [windowSeconds, setWindowSeconds] = useState(from?.window_seconds ?? 900)
+  const [minSamples, setMinSamples] = useState(text(from?.min_samples ?? 20))
+  const [zBound, setZBound] = useState(text(from?.z_bound ?? 3.5))
+  const [groupBy, setGroupBy] = useState<MonitorGroupBy | ''>(from?.group_by ?? '')
+  const [filter, setFilter] = useState(json(from?.filter))
+  const [chosen, setChosen] = useState<string[]>(from?.destinations ?? [])
+  const [enabled, setEnabled] = useState(from?.enabled ?? true)
   const [scorers, setScorers] = useState<ScorerInfo[]>([])
   const [metrics, setMetrics] = useState<string[]>([])
   const [range, setRange] = useState(24)
@@ -78,15 +112,11 @@ export default function MonitorForm({
   }, [endpoint, project])
 
   const ofRuns = readsRuns(watch)
+  const takesField = agg !== 'count' && agg !== 'share'
+  // Only a step or a metric point has one agent, tool or model.
+  const groups =
+    watch === 'measure' ? source === 'spans' || source === 'metrics' : !ofRuns && watch !== 'score_mean'
   const body = (): PutMonitorRequest => {
-    let parsed: unknown
-    if (!ofRuns && filter.trim()) {
-      try {
-        parsed = JSON.parse(filter)
-      } catch {
-        throw new Error('The filter is not valid JSON. Write an object such as {"field": "environment", "value": "production"}.')
-      }
-    }
     const limit = number(threshold)
     if (limit === undefined || Number.isNaN(limit)) throw new Error('Give the threshold as a number.')
     return {
@@ -95,14 +125,24 @@ export default function MonitorForm({
       scorer_id: watch === 'score_mean' ? scorer : undefined,
       metric: watch === 'metric' ? metric : undefined,
       aggregation: watch === 'metric' ? aggregation : undefined,
+      query_source: watch === 'measure' ? source : undefined,
+      measure:
+        watch === 'measure'
+          ? {
+              agg,
+              field: takesField ? field : undefined,
+              label: agg === from?.measure?.agg && field === (from?.measure?.field ?? '') ? from.measure.label : undefined,
+              filter: parsedFilter(only, 'The filter of the number'),
+            }
+          : undefined,
       compare,
       threshold: limit,
       recovery_threshold: number(recovery),
       window_seconds: windowSeconds,
       min_samples: number(minSamples),
       z_bound: watch === 'step_count_divergence' ? number(zBound) : undefined,
-      filter: parsed,
-      group_by: ofRuns || watch === 'score_mean' ? undefined : groupBy || undefined,
+      filter: ofRuns ? undefined : parsedFilter(filter, 'The filter'),
+      group_by: groups ? groupBy || undefined : undefined,
       destinations: chosen,
       enabled,
       version: base?.version ?? undefined,
@@ -193,7 +233,49 @@ export default function MonitorForm({
             </Field>
           </>
         )}
+        {watch === 'measure' && (
+          <>
+            <Field label="Of">
+              <select className="field w-full" value={source} onChange={(e) => setSource(e.target.value as QuerySource)}>
+                {Object.entries(SOURCE).map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Reduced to">
+              <select className="field w-full" value={agg} onChange={(e) => setAgg(e.target.value as AggregateFn)}>
+                {FUNCTIONS.map((f) => (
+                  <option key={f} value={f}>
+                    {f.replace('_', ' ')}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {takesField && (
+              <Field label="Field">
+                <input
+                  className="field data w-full"
+                  value={field}
+                  onChange={(e) => setField(e.target.value)}
+                  placeholder="duration_ms"
+                  required
+                />
+              </Field>
+            )}
+          </>
+        )}
       </div>
+      {watch === 'measure' && (
+        <Area
+          label={agg === 'share' ? 'The share that matches' : 'Count only'}
+          hint={agg === 'share' ? 'JSON. The number is how much of the rest this matches.' : 'Optional JSON.'}
+          value={only}
+          onChange={setOnly}
+          placeholder={'{"field": "status", "value": "error"}'}
+        />
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Alert when it">
@@ -233,7 +315,7 @@ export default function MonitorForm({
           </select>
         </Field>
         <Field
-          label={watch === 'metric' ? 'Least points' : 'Least runs'}
+          label={watch === 'measure' ? `Least ${SOURCE[source]}` : watch === 'metric' ? 'Least points' : 'Least runs'}
           hint="With fewer in the window it does not judge."
         >
           <input
@@ -253,8 +335,8 @@ export default function MonitorForm({
             />
           </Field>
         )}
-        {!ofRuns && watch !== 'score_mean' && (
-          <Field label="One alert for" hint={groupBy ? 'Counts steps rather than runs. At most 50 are judged.' : undefined}>
+        {groups && (
+          <Field label="One alert for" hint={groupBy && watch !== 'measure' && watch !== 'metric' ? 'Counts steps rather than runs. At most 50 are judged.' : undefined}>
             <select
               className="field w-full"
               value={groupBy}

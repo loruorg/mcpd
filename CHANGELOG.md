@@ -49,10 +49,11 @@ Each GitHub release also lists the merged pull requests.
   the Monitors screen or over the API; the ones in the configuration file stay
   and are read only there. A monitor can filter what it counts, alert for each
   agent, tool or model by itself, recover at a level of its own, and watch any
-  stored metric at any percentile. Try it on the data you have before you save
+  stored metric at any percentile or any number a query answers. Try it on the data you have before you save
   it. The condition is stored, so a restart no longer sends a standing alert
   again. Wire contract: thirteen endpoints and their types, fields on `Monitor`,
-  `MonitorState` and `Slo`, `Monitor.z_bound`, and the watch `metric`.
+  `MonitorState` and `Slo`, `Monitor.z_bound`, and the watches `metric`
+  and `measure`.
 - **Alerts to Slack, PagerDuty, email and signed webhooks.** A project's admin
   adds destinations and sends a test. An alert is stored before it is sent, tried
   again for about 21 hours when the receiver is down, and listed with the reason

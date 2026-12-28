@@ -619,6 +619,8 @@ class MonitorWatch(str, Enum):
     """How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`."""
     METRIC = "metric"
     """One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."""
+    MEASURE = "measure"
+    """Any number a query can answer, given by `query_source` and `measure`, such as the 90th percentile of `total_tokens` or the share of feedback that is negative."""
 
 class MonitorCompare(str, Enum):
     """Which way a monitor's threshold is breached."""
@@ -2441,6 +2443,10 @@ class Monitor:
     """Which metric, when `watch` is `metric`."""
     aggregation: str | None = None
     """How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."""
+    query_source: QuerySource | None = None
+    """Which signal is read, when `watch` is `measure`."""
+    measure: Measure | None = None
+    """The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."""
     recovery_threshold: float | None = None
     """Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."""
     filter: Any | None = None
@@ -2517,6 +2523,10 @@ class PutMonitorRequest:
     """Which metric, when `watch` is `metric`."""
     aggregation: str | None = None
     """How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."""
+    query_source: QuerySource | None = None
+    """Which signal is read, when `watch` is `measure`."""
+    measure: Measure | None = None
+    """The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."""
     recovery_threshold: float | None = None
     """Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."""
     window_seconds: int | None = None
@@ -2528,7 +2538,7 @@ class PutMonitorRequest:
     filter: Any | None = None
     """Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs."""
     group_by: MonitorGroupBy | None = None
-    """Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."""
+    """Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or metrics."""
     destinations: list[str] | None = None
     """The ids of the destinations to notify. None means the alert is only shown and logged."""
     enabled: bool | None = None

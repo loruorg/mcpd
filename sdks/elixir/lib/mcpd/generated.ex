@@ -1829,7 +1829,8 @@ defmodule Mcpd.MonitorWatch do
           :score_mean |
           :step_count_divergence |
           :run_repetition |
-          :metric
+          :metric |
+          :measure
 
   @values [
     :error_rate,
@@ -1840,6 +1841,7 @@ defmodule Mcpd.MonitorWatch do
     :step_count_divergence,
     :run_repetition,
     :metric,
+    :measure,
   ]
 
   @doc "Every value, in declaration order."
@@ -1856,6 +1858,7 @@ defmodule Mcpd.MonitorWatch do
   def to_wire(:step_count_divergence), do: "step_count_divergence"
   def to_wire(:run_repetition), do: "run_repetition"
   def to_wire(:metric), do: "metric"
+  def to_wire(:measure), do: "measure"
 
   @doc """
   Parse a wire value.
@@ -1873,6 +1876,7 @@ defmodule Mcpd.MonitorWatch do
   def from_wire("step_count_divergence"), do: {:ok, :step_count_divergence}
   def from_wire("run_repetition"), do: {:ok, :run_repetition}
   def from_wire("metric"), do: {:ok, :metric}
+  def from_wire("measure"), do: {:ok, :measure}
   def from_wire(_), do: :error
 end
 
@@ -5065,6 +5069,8 @@ defmodule Mcpd.Monitor do
           scorer_id: String.t() | nil,
           metric: String.t() | nil,
           aggregation: String.t() | nil,
+          query_source: Mcpd.QuerySource.t() | nil,
+          measure: Mcpd.Measure.t() | nil,
           recovery_threshold: float() | nil,
           filter: term() | nil,
           group_by: Mcpd.MonitorGroupBy.t() | nil,
@@ -5089,6 +5095,8 @@ defmodule Mcpd.Monitor do
     scorer_id: nil,
     metric: nil,
     aggregation: nil,
+    query_source: nil,
+    measure: nil,
     recovery_threshold: nil,
     filter: nil,
     group_by: nil,
@@ -5178,6 +5186,8 @@ defmodule Mcpd.PutMonitorRequest do
           scorer_id: String.t() | nil,
           metric: String.t() | nil,
           aggregation: String.t() | nil,
+          query_source: Mcpd.QuerySource.t() | nil,
+          measure: Mcpd.Measure.t() | nil,
           recovery_threshold: float() | nil,
           window_seconds: non_neg_integer() | nil,
           min_samples: non_neg_integer() | nil,
@@ -5198,6 +5208,8 @@ defmodule Mcpd.PutMonitorRequest do
     scorer_id: nil,
     metric: nil,
     aggregation: nil,
+    query_source: nil,
+    measure: nil,
     recovery_threshold: nil,
     window_seconds: nil,
     min_samples: nil,

@@ -2321,6 +2321,9 @@ pub enum MonitorWatch {
     /// This is how a monitor watches anything the others do not, such as
     /// `mcpd.model.time_to_first_token` at its 95th percentile.
     Metric,
+    /// Any number a query can answer, given by `query_source` and `measure`, such as the
+    /// 90th percentile of `total_tokens` or the share of feedback that is negative.
+    Measure,
 }
 
 impl MonitorWatch {
@@ -2335,6 +2338,7 @@ impl MonitorWatch {
             Self::StepCountDivergence => "step_count_divergence",
             Self::RunRepetition => "run_repetition",
             Self::Metric => "metric",
+            Self::Measure => "measure",
         }
     }
 
@@ -2348,6 +2352,7 @@ impl MonitorWatch {
         Self::StepCountDivergence,
         Self::RunRepetition,
         Self::Metric,
+        Self::Measure,
     ];
 }
 
@@ -2363,6 +2368,7 @@ impl std::str::FromStr for MonitorWatch {
             "step_count_divergence" => Ok(Self::StepCountDivergence),
             "run_repetition" => Ok(Self::RunRepetition),
             "metric" => Ok(Self::Metric),
+            "measure" => Ok(Self::Measure),
             _ => Err(()),
         }
     }
@@ -6009,6 +6015,15 @@ pub struct Monitor {
     /// `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aggregation: Option<String>,
+    /// Which signal is read, when `watch` is `measure`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_source: Option<QuerySource>,
+    /// The number, when `watch` is `measure`: the same shape a query takes, so any number a
+    /// query can answer can be watched. Its `filter` limits what this number counts, and
+    /// what `min_samples` counts with it. For `share`, `min_samples` counts all the rows
+    /// the share is of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<Measure>,
     /// Which direction trips it.
     pub compare: MonitorCompare,
     /// The threshold.
@@ -6146,6 +6161,15 @@ pub struct PutMonitorRequest {
     /// `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aggregation: Option<String>,
+    /// Which signal is read, when `watch` is `measure`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_source: Option<QuerySource>,
+    /// The number, when `watch` is `measure`: the same shape a query takes, so any number a
+    /// query can answer can be watched. Its `filter` limits what this number counts, and
+    /// what `min_samples` counts with it. For `share`, `min_samples` counts all the rows
+    /// the share is of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<Measure>,
     /// Which direction trips it.
     pub compare: MonitorCompare,
     /// The threshold.
@@ -6171,7 +6195,8 @@ pub struct PutMonitorRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<serde_json::Value>,
     /// Judge each value by itself, with an alert for each. Taken by `error_rate`,
-    /// `latency_p95`, `cost`, `trace_count` and `metric`.
+    /// `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or
+    /// metrics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_by: Option<MonitorGroupBy>,
     /// The ids of the destinations to notify. None means the alert is only shown and

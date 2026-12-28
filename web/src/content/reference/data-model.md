@@ -502,6 +502,7 @@ What a monitor measures over its window.
 | `step_count_divergence` | How far a run strays from the usual shape of its own definition. This watch sets no threshold in steps, because a step count is never high in absolute terms, only high for that definition. It reads the recent completed runs of one definition version, takes the median step count as the usual shape, and reports a run whose modified z-score against the median absolute deviation exceeds the monitor's bound, 3.5 by default. The median absolute deviation is used rather than a mean and a standard deviation because it tolerates up to half its sample being outliers, which is the case here: a runaway cohort must not be allowed to redefine normal. Fewer than twelve completed runs and the watch says nothing rather than guessing. A run that takes several times its usual number of steps trips this long before it reaches `max_steps`, and while its error rate is still zero. |
 | `run_repetition` | How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`. |
 | `metric` | One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile. |
+| `measure` | Any number a query can answer, given by `query_source` and `measure`, such as the 90th percentile of `total_tokens` or the share of feedback that is negative. |
 
 ### MonitorCompare
 
@@ -1900,6 +1901,8 @@ A saved condition the daemon evaluates on a schedule, and tells its destinations
 | `scorer_id` | `string` | Which scorer, when `watch` is `score_mean`. |
 | `metric` | `string` | Which metric, when `watch` is `metric`. |
 | `aggregation` | `string` | How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`. |
+| `query_source` | [`QuerySource`](#querysource) | Which signal is read, when `watch` is `measure`. |
+| `measure` | [`Measure`](#measure) | The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of. |
 | `compare` | [`MonitorCompare`](#monitorcompare) <span class="req">required</span> | Which direction trips it. |
 | `threshold` | `f64` <span class="req">required</span> | The threshold. |
 | `recovery_threshold` | `f64` | Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`. |
@@ -1959,6 +1962,8 @@ A monitor to create, or the whole of one that replaces what is stored.
 | `scorer_id` | `string` | Which scorer, when `watch` is `score_mean`. |
 | `metric` | `string` | Which metric, when `watch` is `metric`. |
 | `aggregation` | `string` | How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`. |
+| `query_source` | [`QuerySource`](#querysource) | Which signal is read, when `watch` is `measure`. |
+| `measure` | [`Measure`](#measure) | The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of. |
 | `compare` | [`MonitorCompare`](#monitorcompare) <span class="req">required</span> | Which direction trips it. |
 | `threshold` | `f64` <span class="req">required</span> | The threshold. |
 | `recovery_threshold` | `f64` | Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`. |
@@ -1966,7 +1971,7 @@ A monitor to create, or the whole of one that replaces what is stored.
 | `min_samples` | `u64` | The fewest runs, or points for a metric, the window must contain before it will trip. Defaults to 20. |
 | `z_bound` | `f64` | The modified z-score past which a run is divergent. Defaults to 3.5. |
 | `filter` | `json` | Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs. |
-| `group_by` | [`MonitorGroupBy`](#monitorgroupby) | Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`. |
+| `group_by` | [`MonitorGroupBy`](#monitorgroupby) | Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or metrics. |
 | `destinations` | `string`[] | The ids of the destinations to notify. None means the alert is only shown and logged. |
 | `enabled` | `bool` | Whether it is evaluated. Defaults to `true`. |
 | `version` | `u32` | When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create. |
