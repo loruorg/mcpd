@@ -30,6 +30,8 @@ describe('the definition document', () => {
         timeoutMs: 1_000,
         onTimeout: 'continue',
         acceptParked: true,
+        message: 'Send ${input.ticket}?',
+        payloadSchema: { type: 'object', required: ['approved'] },
       })
       .parallel('checks', (b) => b.step('fraud', body).agent('policy', body))
       .foreach('notify', { over: 'input.recipients', maxItems: 10, concurrency: 2 }, (b) =>
@@ -79,6 +81,8 @@ describe('the definition document', () => {
             timeout_ms: 1_000,
             accept_parked: true,
             on_timeout: 'continue',
+            message: 'Send ${input.ticket}?',
+            payload_schema: { type: 'object', required: ['approved'] },
           },
           {
             kind: 'parallel',

@@ -221,10 +221,31 @@ defmodule Mcpd.Runs do
     end
   end
 
-  @doc "Deliver an event to one run through its own open wait. Options: `payload`, `event_id`."
+  @doc """
+  What the project's running runs are waiting for, the wait that expires
+  soonest first, each with its message and the schema of an answer. Filters:
+  `event`, `limit`, `cursor`, `project`.
+  """
+  @spec list_waits(client(), keyword()) :: result(Mcpd.WaitListResponse.t())
+  def list_waits(client, filters \\ []) do
+    with_config(client, fn config ->
+      get(config, "/waits?" <> query(Keyword.put_new(filters, :project, config.project)), Mcpd.WaitListResponse)
+    end)
+  end
+
+  @doc """
+  Deliver an event to one run through its own open wait. Options: `payload`,
+  `event_id`, and `step_key`, which names the wait when the run holds several on
+  the event.
+  """
   @spec signal_run(client(), String.t(), String.t(), keyword()) :: result(Mcpd.EventReceipt.t())
   def signal_run(client, run_id, event, opts \\ []) do
-    body = %{"event" => event} |> put_if("payload", opts[:payload]) |> put_if("event_id", opts[:event_id])
+    body =
+      %{"event" => event}
+      |> put_if("step_key", opts[:step_key])
+      |> put_if("payload", opts[:payload])
+      |> put_if("event_id", opts[:event_id])
+
     with_config(client, &post(&1, "/runs/#{run_id}/signal", body, Mcpd.EventReceipt))
   end
 

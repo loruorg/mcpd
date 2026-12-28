@@ -220,6 +220,23 @@ impl Store for Bare {
     ) -> mcpd_store::Result<Option<u32>> {
         self.0.delete_dataset(project, dataset_id).await
     }
+    async fn running_workflow_experiments(&self) -> mcpd_store::Result<Vec<mcpd_core::Experiment>> {
+        self.0.running_workflow_experiments().await
+    }
+    async fn put_experiment_case(
+        &self,
+        project: &str,
+        case: &mcpd_store::ExperimentCase,
+    ) -> mcpd_store::Result<()> {
+        self.0.put_experiment_case(project, case).await
+    }
+    async fn list_experiment_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> mcpd_store::Result<Vec<mcpd_store::ExperimentCase>> {
+        self.0.list_experiment_cases(project, experiment_id).await
+    }
     async fn delete_experiment(
         &self,
         project: &str,

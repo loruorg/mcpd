@@ -45,6 +45,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod cases;
 pub mod client;
 pub mod context;
 pub mod experiment;
@@ -61,12 +62,15 @@ mod transport;
 pub mod worker;
 pub mod workflow;
 
+pub use cases::{pass_marks, CurrentCase, TOOL_MOCKED_ATTRIBUTE};
 pub use client::{
     Include, LogFilter, Mcpd, MetricQuery, ScoreFilter, SpanFilter, Stats, TraceFilter,
     DEFAULT_DEADLINE,
 };
 pub use context::{current, current_traceparent, SpanContext};
-pub use experiment::{RunExperiment, DATASET_ITEM_ATTRIBUTE, DEFAULT_EXPERIMENT_CONCURRENCY};
+pub use experiment::{
+    RunExperiment, DATASET_ITEM_ATTRIBUTE, DATASET_TURN_ATTRIBUTE, DEFAULT_EXPERIMENT_CONCURRENCY,
+};
 pub use logs::{
     error_fields, log_level_from_severity, meets_level, parse_log_level, severity_number,
 };
@@ -77,7 +81,7 @@ pub use prompts::{
     render_prompt, GetPrompt, PromptFallback, PromptRenderError, Rendered, DEFAULT_PROMPT_LABEL,
     DEFAULT_PROMPT_TTL,
 };
-pub use runs::{ClaimSteps, PublishEvent, RunFilter, RunResult, StartRun};
+pub use runs::{ClaimSteps, PublishEvent, RunFilter, RunResult, Signal, StartRun, WaitFilter};
 pub use sink::{ConsoleSink, RecordingSink, Sink};
 pub use span::Span;
 pub use stream::{RecordedStream, STREAM_MAX_TOOL_CALLS, STREAM_TEXT_BUDGET};
@@ -91,10 +95,10 @@ pub use mcpd_core as model;
 pub use mcpd_core::{
     AttemptStatus, Backoff, ConflictReason, CreatePromptRequest, DatasetItem, Definition,
     DefinitionDocument, DefinitionVersion, Effect, EntityKind, EventOutcome, Experiment,
-    ExperimentResults, ExperimentStatus, FeedbackKind, LogLevel, MetricKind, OnError, Prompt,
-    PromptKind, Run, RunDetail, RunEvent, RunEventKind, RunStatus, ScoreSource, ScorerConfig,
-    SpanError, SpanKind, SpanStatus, StepAttempt, StepConflict, StepError, StepErrorClass,
-    StepKind, StepLease, StepUsage, TokenUsage, Trajectory, WaitTimeout,
+    ExperimentResults, ExperimentStatus, ExperimentVerdict, FeedbackKind, LogLevel, MetricKind,
+    OnError, PassMarks, Prompt, PromptKind, Run, RunDetail, RunEvent, RunEventKind, RunStatus,
+    ScoreSource, ScorerConfig, SpanError, SpanKind, SpanStatus, StepAttempt, StepConflict,
+    StepError, StepErrorClass, StepKind, StepLease, StepUsage, TokenUsage, Trajectory, WaitTimeout,
 };
 
 use std::sync::{Arc, Mutex};
@@ -156,6 +160,20 @@ pub enum Error {
     /// worker's `on_error`; the serve loop goes on.
     #[error("a worker hook panicked: {0}")]
     Hook(String),
+
+    /// An experiment that does not reach its pass marks, from
+    /// [`Mcpd::assert_passed`]. The message names each mark that does not hold.
+    #[error("{0}")]
+    NotPassed(String),
+
+    /// A tool an experiment's case declares no mock for, from
+    /// [`Mcpd::call_tool`]. The real tool was not called.
+    #[error("{0}")]
+    UndeclaredTool(String),
+
+    /// What a tool failed with, from [`Mcpd::call_tool`].
+    #[error("{0}")]
+    Tool(String),
 
     /// The client is misconfigured, or disabled and being asked to read.
     #[error("{0}")]

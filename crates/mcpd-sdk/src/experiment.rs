@@ -4,13 +4,14 @@
 //! process, once per dataset case inside a root span that names the experiment
 //! and the case, and then asks the daemon to score what was recorded.
 
+use crate::cases::CurrentCase;
 use crate::context::SpanContext;
 use crate::prompts::segment;
 use crate::span::Span;
 use crate::{Error, Mcpd};
 use mcpd_core::{
-    DatasetItem, Experiment, ExperimentResults, ExperimentStatus, ScoreRunResult, ScorerConfig,
-    SpanKind, SpanStatus, Trajectory,
+    DatasetItem, Experiment, ExperimentResults, ExperimentStatus, PassMarks, ScoreRunResult,
+    ScorerConfig, SpanKind, SpanStatus, Trajectory,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -23,6 +24,10 @@ use time::OffsetDateTime;
 
 /// The attribute the daemon reads to find the case a run answered.
 pub const DATASET_ITEM_ATTRIBUTE: &str = "mcpd.dataset_item_id";
+
+/// The attribute that says which turn of a multi-turn case a run answered,
+/// from 1.
+pub const DATASET_TURN_ATTRIBUTE: &str = "mcpd.dataset_turn";
 
 /// How many cases [`Mcpd::run_experiment`] runs at once unless told otherwise.
 pub const DEFAULT_EXPERIMENT_CONCURRENCY: usize = 4;
@@ -58,6 +63,13 @@ pub struct RunExperiment {
     /// Anything you want to keep with the experiment, such as the prompt
     /// version under test.
     pub metadata: Option<Value>,
+    /// A frozen version of the dataset to run. By default the daemon freezes
+    /// the cases as they are.
+    pub dataset_version: Option<u32>,
+    /// What the experiment has to reach. The results then carry its verdict.
+    pub pass_marks: Option<PassMarks>,
+    /// The experiment this one is compared with.
+    pub baseline_id: Option<String>,
 }
 
 impl Default for RunExperiment {
@@ -68,6 +80,9 @@ impl Default for RunExperiment {
             config: None,
             concurrency: DEFAULT_EXPERIMENT_CONCURRENCY,
             metadata: None,
+            dataset_version: None,
+            pass_marks: None,
+            baseline_id: None,
         }
     }
 }
@@ -112,6 +127,27 @@ impl RunExperiment {
         self
     }
 
+    /// Run this frozen version of the dataset.
+    #[must_use]
+    pub const fn dataset_version(mut self, version: u32) -> Self {
+        self.dataset_version = Some(version);
+        self
+    }
+
+    /// What the experiment has to reach. See [`pass_marks`](crate::pass_marks).
+    #[must_use]
+    pub fn pass_marks(mut self, marks: PassMarks) -> Self {
+        self.pass_marks = Some(marks);
+        self
+    }
+
+    /// Compare it with this experiment.
+    #[must_use]
+    pub fn baseline(mut self, experiment_id: impl Into<String>) -> Self {
+        self.baseline_id = Some(experiment_id.into());
+        self
+    }
+
     /// Keep this with the experiment.
     #[must_use]
     pub fn metadata(mut self, metadata: Value) -> Self {
@@ -133,8 +169,8 @@ impl Mcpd {
         .await
     }
 
-    /// The cases of a dataset. Sends `limit` only: the daemon finds the
-    /// project from the dataset.
+    /// The cases of a dataset, or of one frozen `version` of it. Sends no
+    /// project: the daemon finds it from the dataset.
     ///
     /// # Errors
     /// As [`Mcpd::list_traces`].
@@ -142,8 +178,12 @@ impl Mcpd {
         &self,
         dataset_id: &str,
         limit: Option<u32>,
+        version: Option<u32>,
     ) -> Result<Vec<DatasetItem>, Error> {
-        let params = limit.map(|l| vec![("limit", l.to_string())]).unwrap_or_default();
+        let params = [("limit", limit), ("version", version)]
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| (k, v.to_string())))
+            .collect();
         self.get(&format!("/v1/api/datasets/{}/items", segment(dataset_id)), params).await
     }
 
@@ -162,8 +202,10 @@ impl Mcpd {
     }
 
     /// Score every run of an experiment, each against the expected answer of
-    /// the dataset case it names. No scorers runs the code scorers that need
-    /// no settings.
+    /// the dataset case it names. No scorers runs the ones the experiment was
+    /// created with, or the code scorers that need no settings. When the runs
+    /// do not fit in one request this sends as many as it takes and adds the
+    /// answers up.
     ///
     /// # Errors
     /// As [`Mcpd::list_traces`].
@@ -177,12 +219,26 @@ impl Mcpd {
         if let Some(config) = config {
             body["config"] = serde_json::to_value(config)?;
         }
-        self.post(
-            &format!("/v1/api/experiments/{}/score", segment(experiment_id)),
-            vec![("project", self.project().to_owned())],
-            &body,
-        )
-        .await
+        let path = format!("/v1/api/experiments/{}/score", segment(experiment_id));
+        let mut total = ScoreRunResult {
+            traces_scored: 0,
+            scores_written: 0,
+            next_cursor: None,
+            skipped: Vec::new(),
+            scores: Vec::new(),
+        };
+        loop {
+            let params = vec![("project", self.project().to_owned())];
+            let page: ScoreRunResult = self.post(&path, params, &body).await?;
+            total.traces_scored += page.traces_scored;
+            total.scores_written += page.scores_written;
+            total.skipped.extend(page.skipped);
+            total.scores.extend(page.scores);
+            match page.next_cursor {
+                Some(cursor) => body["cursor"] = Value::String(cursor),
+                None => return Ok(total),
+            }
+        }
     }
 
     /// An experiment case by case, with a summary per scorer.
@@ -210,6 +266,10 @@ impl Mcpd {
     /// run and the next case still runs. Then the runs are flushed and scored,
     /// the experiment is marked `succeeded` with each scorer's mean, and the
     /// results are returned.
+    ///
+    /// A case with `turns` calls the target once per turn, in order, on one
+    /// thread id. [`Mcpd::current_case`] says which one is being answered, and
+    /// a turn that fails ends the conversation.
     ///
     /// # Errors
     /// [`Error::Config`] before any request when the client is disabled or
@@ -245,18 +305,18 @@ impl Mcpd {
             experiment_id: String::new(),
             name: options.name.clone().unwrap_or_else(|| dataset_id.to_owned()),
             dataset_id: dataset_id.to_owned(),
-            dataset_version: None,
+            dataset_version: options.dataset_version,
             status: ExperimentStatus::Running,
             started_at: Some(OffsetDateTime::now_utc()),
             finished_at: None,
             item_count: 0,
-            scorers: None,
-            config: None,
-            pass_marks: None,
+            scorers: (!options.scorers.is_empty()).then(|| options.scorers.clone()),
+            config: options.config.clone(),
+            pass_marks: options.pass_marks.clone(),
             verdict: None,
             workflow: None,
             summary: None,
-            baseline_id: None,
+            baseline_id: options.baseline_id.clone(),
             cost: None,
             error: None,
             metadata: options.metadata.clone(),
@@ -303,7 +363,11 @@ impl Mcpd {
         E: std::fmt::Display,
     {
         let experiment = created.insert(self.create_experiment(draft).await?).clone();
-        let items = self.list_dataset_items(&draft.dataset_id, Some(MAX_CASES)).await?;
+        // The version the daemon pinned, so what runs is what the answers are
+        // marked against even if somebody edits the dataset meanwhile.
+        let items = self
+            .list_dataset_items(&draft.dataset_id, Some(MAX_CASES), experiment.dataset_version)
+            .await?;
 
         // A fixed set of workers pulls the next case, so at most `concurrency`
         // targets are in flight however long the dataset is.
@@ -339,9 +403,39 @@ impl Mcpd {
         Ok(results)
     }
 
-    /// One case: a root span around the target. A target that fails or panics
-    /// fails its own span only.
+    /// One case. A conversation runs its turns one after another on one
+    /// thread, and stops at a turn that failed: the turns after it would
+    /// answer a user who had been told nothing.
     async fn run_case<F, Fut, T, E>(&self, experiment: &Experiment, item: &DatasetItem, target: &F)
+    where
+        F: Fn(Value) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
+        T: Serialize,
+        E: std::fmt::Display,
+    {
+        let case = CurrentCase { item: item.clone(), turn: None, thread_id: None };
+        let Some(turns) = &item.turns else {
+            self.run_turn(experiment, case, item.input.clone(), target).await;
+            return;
+        };
+        let thread_id = Some(format!("{}:{}", experiment.experiment_id, item.item_id));
+        for (n, turn) in (1..).zip(turns) {
+            let case = CurrentCase { turn: Some(n), thread_id: thread_id.clone(), ..case.clone() };
+            if !self.run_turn(experiment, case, turn.input.clone(), target).await {
+                return;
+            }
+        }
+    }
+
+    /// One root span around the target. `false` when the target failed or
+    /// panicked, which fails that span only.
+    async fn run_turn<F, Fut, T, E>(
+        &self,
+        experiment: &Experiment,
+        case: CurrentCase,
+        input: Value,
+        target: &F,
+    ) -> bool
     where
         F: Fn(Value) -> Fut,
         Fut: Future<Output = Result<T, E>>,
@@ -350,33 +444,45 @@ impl Mcpd {
     {
         let mut correlation = self.inner.correlation();
         correlation.experiment_id = Some(experiment.experiment_id.clone());
+        if case.thread_id.is_some() {
+            correlation.thread_id.clone_from(&case.thread_id);
+        }
         // Sampled whatever the rate: a sampled-out case would be a case with
         // no answer.
+        let context = SpanContext::root(true);
+        let trace_id = context.trace_id.clone();
         let span = Span::start(
             &self.inner,
-            SpanContext::root(true),
+            context,
             None,
             experiment.name.clone(),
             SpanKind::AgentRun,
             correlation,
         );
-        span.set_input(&item.input);
-        span.set_attributes(serde_json::json!({ DATASET_ITEM_ATTRIBUTE: item.item_id }));
+        span.set_input(&input);
+        let mut attributes = serde_json::json!({ DATASET_ITEM_ATTRIBUTE: case.item.item_id });
+        if let Some(turn) = case.turn {
+            attributes[DATASET_TURN_ATTRIBUTE] = Value::from(turn);
+        }
+        span.set_attributes(attributes);
+        let _bound = self.bind_case(&trace_id, case);
         // The call itself is inside the guard, so a target that panics before
         // its first await is caught too.
-        let input = item.input.clone();
         match span.scope(catch_panic(async move { target(input).await })).await {
             Ok(Ok(output)) => {
                 span.set_output(output);
                 span.end_with(SpanStatus::Ok);
+                true
             }
             Ok(Err(error)) => {
                 span.set_error(error.to_string());
                 span.end_with(SpanStatus::Error);
+                false
             }
             Err(panic) => {
                 span.set_error(format!("the target panicked: {panic}"));
                 span.end_with(SpanStatus::Error);
+                false
             }
         }
     }

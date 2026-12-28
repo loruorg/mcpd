@@ -967,7 +967,8 @@ const (
 	RunEventKindStepFailed RunEventKind = "step_failed"
 	// A `when` guard was false. Payload: `step_key`.
 	RunEventKindStepSkipped RunEventKind = "step_skipped"
-	// The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`.
+	// The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+	// `message` when the definition has one.
 	RunEventKindRunWaiting RunEventKind = "run_waiting"
 	// An event resumed a waiting run. Payload: `step_key`, `event_id`.
 	RunEventKindRunResumed RunEventKind = "run_resumed"
@@ -2835,6 +2836,9 @@ type ScoreRunResult struct {
 	TracesScored uint32 `json:"traces_scored"`
 	// Scores produced and stored.
 	ScoresWritten uint32 `json:"scores_written"`
+	// More runs are left than fit in one request. Send this as `cursor` to score the next
+	// ones. Only `score_experiment` returns it.
+	NextCursor *string `json:"next_cursor,omitempty"`
 	// Every scorer that declined, with its reason.
 	Skipped []SkippedScorer `json:"skipped"`
 	// The scores themselves, so the caller sees them without a second read.
@@ -3043,12 +3047,22 @@ type RunTimer struct {
 type RunWait struct {
 	// Which run.
 	RunID string `json:"run_id"`
-	// The `wait_event` step that is waiting.
+	// Which definition the run is of.
+	DefinitionID string `json:"definition_id"`
+	// The step that is waiting.
 	StepKey string `json:"step_key"`
 	// The event name an inbound event must match.
 	Event string `json:"event"`
 	// The rendered key that picks this run out of every run waiting on that event.
 	Key string `json:"key"`
+	// What is being asked, when the definition says: its `message` template, rendered when
+	// the run reached the wait.
+	Message *string `json:"message,omitempty"`
+	// The JSON Schema an answer has to satisfy, when the definition declares one. A
+	// payload that does not is a 400 and the wait stays open.
+	PayloadSchema json.RawMessage `json:"payload_schema,omitempty"`
+	// When the run reached the wait.
+	CreatedAt time.Time `json:"created_at"`
 	// When waiting stops and the node's `on_timeout` applies.
 	ExpiresAt time.Time `json:"expires_at"`
 }
@@ -3070,6 +3084,14 @@ type RunListResponse struct {
 	// The matching runs, newest first.
 	Runs []Run `json:"runs"`
 	// Cursor and totals.
+	Page Page `json:"page"`
+}
+
+// A page of open waits.
+type WaitListResponse struct {
+	// The waits that can still be answered, the one expiring soonest first.
+	Waits []RunWait `json:"waits"`
+	// The cursor for the next page.
 	Page Page `json:"page"`
 }
 
@@ -3366,7 +3388,11 @@ type EventReceipt struct {
 type SignalRequest struct {
 	// The event name. The run must hold an open wait on it.
 	Event string `json:"event"`
-	// Becomes the waiting step's output.
+	// Which wait, when the run holds several on the event. Absent takes the one that
+	// expires soonest.
+	StepKey *string `json:"step_key,omitempty"`
+	// Becomes the waiting step's output. Checked against the wait's `payload_schema` when
+	// it has one.
 	Payload json.RawMessage `json:"payload,omitempty"`
 	// Your own id for this event, deduplicated as on a published event.
 	EventID *string `json:"event_id,omitempty"`
@@ -4631,6 +4657,8 @@ type ExperimentScoreRequest struct {
 	// Settings for the code scorers. `expected` is filled per run from the dataset case
 	// the run answered, when the run names one.
 	Config *ScorerConfig `json:"config,omitempty"`
+	// Continue after this run: the `next_cursor` of the answer before.
+	Cursor *string `json:"cursor,omitempty"`
 	// Store nothing; report what would be stored.
 	DryRun bool `json:"dry_run"`
 }
@@ -4670,6 +4698,9 @@ type ScorerSummary struct {
 	ScorerID string `json:"scorer_id"`
 	// How many scores.
 	N uint64 `json:"n"`
+	// How many runs it should have marked and did not, because it declined. A scorer only
+	// some cases name is expected on those cases only.
+	Missing uint32 `json:"missing"`
 	// Their mean.
 	Mean float64 `json:"mean"`
 	// The lowest.
@@ -4680,11 +4711,24 @@ type ScorerSummary struct {
 	Direction ScoreDirection `json:"direction"`
 }
 
+// NewScorerSummary returns a ScorerSummary with every spec-declared default applied.
+func NewScorerSummary() ScorerSummary {
+	return ScorerSummary{
+		Missing: 0,
+	}
+}
+
 // An experiment case by case, with a summary per scorer. Two of these joined on
 // `item_id` are the per-case comparison of two versions.
 type ExperimentResults struct {
 	// The experiment.
 	ExperimentID string `json:"experiment_id"`
+	// The dataset version the runs answered.
+	DatasetVersion *uint32 `json:"dataset_version,omitempty"`
+	// What the experiment has to reach.
+	PassMarks *PassMarks `json:"pass_marks,omitempty"`
+	// Whether it did, as last decided.
+	Verdict *ExperimentVerdict `json:"verdict,omitempty"`
 	// One row per run recorded under the experiment, oldest first.
 	Items []ExperimentItemResult `json:"items"`
 	// Per scorer, across every run.
@@ -5059,6 +5103,57 @@ type DatasetDiff struct {
 	Changed []DatasetItemDiff `json:"changed"`
 	// How many cases are the same on both sides.
 	Unchanged uint32 `json:"unchanged"`
+}
+
+// What to hold an experiment to.
+type ExperimentVerdictRequest struct {
+	// The pass marks. Absent uses the ones the experiment has. Given, they are stored on
+	// it.
+	PassMarks *PassMarks `json:"pass_marks,omitempty"`
+}
+
+// A change to an experiment. Absent fields keep their value.
+type UpdateExperimentRequest struct {
+	// The new name.
+	Name *string `json:"name,omitempty"`
+	// The experiment to compare it against. An empty string removes it.
+	BaselineID *string `json:"baseline_id,omitempty"`
+	// The new metadata, replacing all of the old.
+	Metadata json.RawMessage `json:"metadata,omitempty"`
+	// What it has to reach. The verdict is decided again from the scores it has.
+	PassMarks *PassMarks `json:"pass_marks,omitempty"`
+	// The new status. `cancelled` also cancels the runs of an experiment the daemon is
+	// running.
+	Status *ExperimentStatus `json:"status,omitempty"`
+}
+
+// Run every case of a dataset through a workflow definition.
+type RunExperimentRequest struct {
+	// Which project. Required only when the key reaches several.
+	Project *string `json:"project,omitempty"`
+	// The experiment's name. Defaults to the definition and the dataset.
+	Name *string `json:"name,omitempty"`
+	// The cases to run.
+	DatasetID string `json:"dataset_id"`
+	// A frozen version of them. Absent freezes the cases as they are.
+	DatasetVersion *uint32 `json:"dataset_version,omitempty"`
+	// The workflow definition that answers them. Each case's input is a run's input, and
+	// the run's output is the answer.
+	DefinitionID string `json:"definition_id"`
+	// Which version of it. Absent takes the highest stored one.
+	DefinitionVersion *uint32 `json:"definition_version,omitempty"`
+	// Scorers to run on every case. Empty runs the code scorers that need no settings.
+	Scorers []string `json:"scorers"`
+	// Settings for them. Each case's expected answer is filled in.
+	Config *ScorerConfig `json:"config,omitempty"`
+	// What the experiment has to reach.
+	PassMarks *PassMarks `json:"pass_marks,omitempty"`
+	// The experiment to compare it against.
+	BaselineID *string `json:"baseline_id,omitempty"`
+	// How many cases run at once, 1 to 100. Default 4.
+	Concurrency *uint32 `json:"concurrency,omitempty"`
+	// Anything to keep with it, such as a git revision.
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 }
 
 // One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback

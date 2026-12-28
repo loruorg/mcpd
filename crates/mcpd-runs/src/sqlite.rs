@@ -8,6 +8,7 @@
 //! hot set of rows rather than a reporting database, so a reader pool would
 //! buy contention on the mutex and nothing else.
 
+use crate::columns::ADDED;
 use crate::db::{Arg, Conn, Db, DbError, DbResult, Dialect, Row, Tx, Val};
 use crate::engine::{retries_spent, Backend, Engine, CAS_RETRIES};
 use crate::store::RunConfig;
@@ -22,7 +23,7 @@ use time::OffsetDateTime;
 const SCHEMA: &str = include_str!("schema.sql");
 
 /// The schema this build writes.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// The durable run state, in SQLite.
 pub struct SqliteRunStore {
@@ -91,6 +92,12 @@ impl Backend for Sqlite {
         let conn = Arc::clone(&self.conn);
         tokio::task::spawn_blocking(move || {
             let guard = conn.lock().unwrap_or_else(PoisonError::into_inner);
+            // The columns first: an index in the schema file may name one.
+            for added in ADDED {
+                if lacks_column(&guard, added.table, added.column).map_err(be)? {
+                    guard.execute_batch(&added.statement(Dialect::Sqlite)).map_err(be)?;
+                }
+            }
             guard.execute_batch(SCHEMA).map_err(be)?;
             guard
                 .execute(
@@ -103,6 +110,17 @@ impl Backend for Sqlite {
         .await
         .map_err(|e| Error::Backend(format!("run store task failed: {e}")))?
     }
+}
+
+/// Whether the table is there and the column is not. A table that is not there
+/// yet is the schema file's to create, with every column.
+fn lacks_column(c: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT COUNT(*) > 0 AND SUM(name = ?2) = 0 FROM pragma_table_info(?1)",
+        rusqlite::params![table, column],
+        |r| r.get::<_, Option<bool>>(0),
+    )
+    .map(|lacks| lacks.unwrap_or(false))
 }
 
 fn now_ns() -> i64 {

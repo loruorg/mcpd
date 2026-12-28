@@ -16,7 +16,7 @@
 use crate::definitions::to_rule;
 use crate::eval::{plan, score_trace, Pass};
 use crate::state::AppState;
-use mcpd_core::{EvaluationRule, ScoreRunResult, ScoreSource, Trace};
+use mcpd_core::{EvaluationRule, ScoreSource, Trace};
 use mcpd_store::{DocKind, TraceQuery};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -266,12 +266,7 @@ async fn run_rule(
             dry_run: false,
             judge_by,
         };
-        let mut result = ScoreRunResult {
-            traces_scored: 0,
-            scores_written: 0,
-            skipped: Vec::new(),
-            scores: Vec::new(),
-        };
+        let mut result = crate::eval::nothing_scored();
         if let Err(e) = score_trace(state, &pass, &chosen, &trace.trace_id, &mut result).await {
             tracing::warn!(rule = %rule.id, trace_id = %trace.trace_id, error = %e,
                 "live scoring could not store a score");

@@ -23,7 +23,8 @@ wf =
     end,
     input: %{"kind" => "${steps.classify.output.kind}"}
   )
-  |> Workflow.wait_for("approval", event: "approved", key: "${input.ticket}", timeout_ms: 60_000, accept_parked: true)
+  |> Workflow.wait_for("approval", event: "approved", key: "${input.ticket}", timeout_ms: 60_000, accept_parked: true,
+    message: "Send the answer to ${input.ticket}?", payload_schema: %{"type" => "object", "required" => ["by"]})
   |> Workflow.step(
     "send",
     fn ctx, input, _prior ->

@@ -3,9 +3,9 @@
   "apiVersion": "v1",
   "counts": {
     "enums": 56,
-    "types": 185,
+    "types": 189,
     "entities": 23,
-    "endpoints": 177,
+    "endpoints": 182,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -568,6 +568,27 @@
       "summary": "Record an experiment"
     },
     {
+      "id": "run_experiment",
+      "tag": "Datasets",
+      "method": "POST",
+      "path": "/v1/api/experiments/run",
+      "summary": "Run a dataset through a workflow"
+    },
+    {
+      "id": "update_experiment",
+      "tag": "Datasets",
+      "method": "PATCH",
+      "path": "/v1/api/experiments/{experiment_id}",
+      "summary": "Change an experiment"
+    },
+    {
+      "id": "delete_experiment",
+      "tag": "Datasets",
+      "method": "DELETE",
+      "path": "/v1/api/experiments/{experiment_id}",
+      "summary": "Delete an experiment"
+    },
+    {
       "id": "score_experiment",
       "tag": "Datasets",
       "method": "POST",
@@ -580,6 +601,13 @@
       "method": "GET",
       "path": "/v1/api/experiments/{experiment_id}/results",
       "summary": "Read an experiment case by case"
+    },
+    {
+      "id": "decide_experiment_verdict",
+      "tag": "Datasets",
+      "method": "POST",
+      "path": "/v1/api/experiments/{experiment_id}/verdict",
+      "summary": "Decide an experiment's verdict"
     },
     {
       "id": "list_prompts",
@@ -734,6 +762,13 @@
       "method": "POST",
       "path": "/v1/api/runs/{run_id}/signal",
       "summary": "Deliver an event to one run"
+    },
+    {
+      "id": "list_waits",
+      "tag": "Runs",
+      "method": "GET",
+      "path": "/v1/api/waits",
+      "summary": "List open waits"
     },
     {
       "id": "publish_event",

@@ -13,10 +13,11 @@ use mcpd_core::cost::PriceBook;
 use mcpd_core::redact::Redactor;
 use mcpd_core::sampling::Policy;
 use mcpd_core::*;
+use mcpd_runs::{DefinitionDocument, DefinitionKind, RunStore, StartRun, StepCompletion};
 use mcpd_server::pipeline::Intake;
 use mcpd_server::AppState;
 use mcpd_store::{Batch, Store};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use time::{Duration, OffsetDateTime};
 
@@ -653,15 +654,21 @@ pub async fn seed_aspects(state: &Arc<AppState>, project: &str) -> Result<usize>
     Ok(n)
 }
 
-/// One workflow definition and one completed run of it, so the runs screen
-/// and the trace it leaves behind have something to show. Written through the
-/// same store methods a worker drives, in the order a worker would drive them,
-/// so what the interface shows is a run that happened rather than rows typed
-/// in by hand.
-pub async fn seed_runs(runs: &dyn mcpd_runs::RunStore, project: &str) -> Result<usize> {
-    use mcpd_runs::{DefinitionDocument, DefinitionKind, StartRun, StepCompletion};
-
-    let body = json!({
+/// Two workflow definitions, one completed run and one that waits for a person,
+/// so the workflows screen and the trace a run leaves behind have something to
+/// show. Written through the same store methods a worker drives, in the order a
+/// worker would drive them, so what the interface shows is a run that happened
+/// rather than rows typed in by hand.
+pub async fn seed_runs(runs: &dyn RunStore, project: &str) -> Result<usize> {
+    let ticket = json!({
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "order_id": { "type": "string", "title": "Order", "description": "Such as A-1042." },
+                "question": { "type": "string", "title": "Question" }
+            },
+            "required": ["order_id", "question"]
+        },
         "limits": { "max_steps": 20, "run_timeout_ms": 900_000 },
         "steps": [
             { "kind": "task", "id": "lookup_order",
@@ -669,59 +676,105 @@ pub async fn seed_runs(runs: &dyn mcpd_runs::RunStore, project: &str) -> Result<
             { "kind": "agent", "id": "draft_reply",
               "input": { "question": "${input.question}",
                          "order": "${steps.lookup_order.output}" } },
-            { "kind": "wait_event", "id": "approval", "event": "approved",
-              "key": "${input.order_id}", "timeout_ms": 259_200_000,
-              "when": { "path": "steps.lookup_order.output.refund_usd", "op": "gt", "value": 100 } },
             { "kind": "task", "id": "send_reply",
               "input": { "text": "${steps.draft_reply.output.text}" } }
         ],
         "output": { "reply": "${steps.draft_reply.output.text}" }
     });
+    let outputs = [
+        (json!({ "status": "in transit", "eta": "2026-09-02" }), None),
+        (
+            json!({ "text": "Your order A-1042 is in transit and should arrive on 2 September." }),
+            Some(json!({ "input_tokens": 412, "output_tokens": 58, "model": "gpt-4o",
+                         "provider": "openai" })),
+        ),
+        (json!({ "sent": true }), None),
+    ];
+    let input = json!({
+        "order_id": "A-1042",
+        "question": "My order has not arrived and the tracking has not moved."
+    });
+    let ticket = seed_run(runs, project, "support_ticket", ticket, input, outputs.into()).await?;
+
+    let refund = json!({
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "order_id": { "type": "string", "title": "Order" },
+                "amount_usd": { "type": "number", "title": "Amount in USD" },
+                "reason": { "type": "string", "title": "Reason",
+                            "enum": ["damaged", "late", "not_as_described"] }
+            },
+            "required": ["order_id", "amount_usd"]
+        },
+        "steps": [
+            { "kind": "task", "id": "check_order",
+              "input": { "order_id": "${input.order_id}" } },
+            { "kind": "wait_event", "id": "approval", "event": "refund_approved",
+              "key": "${input.order_id}", "timeout_ms": 259_200_000, "on_timeout": "continue",
+              "message": "Refund ${input.amount_usd} USD for order ${input.order_id}?",
+              "payload_schema": {
+                  "type": "object",
+                  "properties": {
+                      "approved": { "type": "boolean" },
+                      "note": { "type": "string", "title": "Note",
+                                "description": "Kept with the refund." }
+                  },
+                  "required": ["approved"]
+              } },
+            { "kind": "task", "id": "refund", "effect": "at_most_once",
+              "when": { "path": "steps.approval.output.approved", "op": "eq", "value": true },
+              "input": { "order_id": "${input.order_id}", "amount_usd": "${input.amount_usd}" } }
+        ],
+        "output": { "refunded": "${steps.approval.output.approved}" }
+    });
+    let input = json!({ "order_id": "A-1043", "amount_usd": 129.5, "reason": "damaged" });
+    let checked = vec![(json!({ "delivered": true, "paid_usd": 129.5 }), None)];
+    let refund = seed_run(runs, project, "refund_review", refund, input, checked).await?;
+    Ok(ticket + refund)
+}
+
+/// Store a definition, start one run of it, and finish a step with each of
+/// `outputs` and the usage beside it. Answers how many calls it made.
+async fn seed_run(
+    runs: &dyn RunStore,
+    project: &str,
+    id: &str,
+    body: Value,
+    input: Value,
+    outputs: Vec<(Value, Option<Value>)>,
+) -> Result<usize> {
+    // No version, so a data file that holds another body from an earlier
+    // release gets the next number rather than a refusal.
     runs.put_definition(DefinitionDocument {
         project: project.to_owned(),
-        id: "support_ticket".to_owned(),
+        id: id.to_owned(),
         kind: DefinitionKind::Workflow,
-        version: Some(1),
+        version: None,
         body,
     })
     .await?;
 
-    let now = OffsetDateTime::now_utc();
-    let mut clock = now - Duration::minutes(2);
+    let mut clock = OffsetDateTime::now_utc() - Duration::minutes(2);
     let run = runs
         .start_run(
             StartRun {
                 project: project.to_owned(),
-                definition_id: "support_ticket".to_owned(),
+                definition_id: id.to_owned(),
                 definition_version: None,
-                input: Some(json!({
-                    "order_id": "A-1042",
-                    "question": "My order has not arrived and the tracking has not moved."
-                })),
+                input: Some(input),
                 correlation: Some(json!({
                     "environment": "production", "service_name": "support-agent",
                     "session_id": "sess-demo-3", "user_id": "demo-user"
                 })),
-                idempotency_key: Some("demo-ticket-1042".to_owned()),
+                idempotency_key: Some(format!("demo-{id}")),
             },
             clock,
         )
         .await?;
 
-    let outputs = [
-        json!({ "status": "in transit", "eta": "2026-09-02", "refund_usd": 0 }),
-        json!({ "text": "Your order A-1042 is in transit and should arrive on 2 September." }),
-        json!({ "sent": true }),
-    ];
-    let usage = [
-        None,
-        Some(
-            json!({ "input_tokens": 412, "output_tokens": 58, "model": "gpt-4o", "provider": "openai" }),
-        ),
-        None,
-    ];
     let mut seeded = 1;
-    for (output, usage) in outputs.into_iter().zip(usage) {
+    for (output, usage) in outputs {
         clock += Duration::seconds(3);
         let leases = runs.claim(project, "demo-worker", 1, Some(&run.run_id), clock).await?;
         let Some(lease) = leases.into_iter().next() else { break };

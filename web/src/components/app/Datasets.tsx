@@ -12,6 +12,8 @@ import { useEffect, useState } from 'react'
 import type { Dataset, Experiment, ExperimentComparison } from '@/generated/types'
 import { DatasetForm } from './datasets/DatasetForm'
 import { DatasetPanel } from './datasets/DatasetPanel'
+import { ExperimentPanel } from './datasets/ExperimentPanel'
+import { StartExperiment } from './datasets/StartExperiment'
 import { Disconnected } from './Explorer'
 import { useConnection } from './shell'
 import { Empty, Failure, fixed, message, more, Section, Toolbar, when } from './screen-kit'
@@ -22,7 +24,9 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
   const [datasets, setDatasets] = useState<Dataset[] | null>(null)
   const [experiments, setExperiments] = useState<Experiment[] | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  const [openExperiment, setOpenExperiment] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [starting, setStarting] = useState(false)
   const [tick, setTick] = useState(0)
   const [baseline, setBaseline] = useState('')
   const [candidate, setCandidate] = useState('')
@@ -64,7 +68,9 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
     return <Disconnected conn={conn} endpoint={endpoint} onEndpoint={onEndpoint} onRetry={retry} />
   }
 
+  const refresh = () => setTick((n) => n + 1)
   const selected = datasets?.find((d) => d.dataset_id === open)
+  const experiment = experiments?.find((e) => e.experiment_id === openExperiment)
   return (
     <div className="min-h-[calc(100vh-11rem)]">
       <Toolbar
@@ -99,7 +105,7 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
                 onSaved={(d) => {
                   setCreating(false)
                   setOpen(d.dataset_id)
-                  setTick((n) => n + 1)
+                  refresh()
                 }}
               />
             </div>
@@ -149,20 +155,48 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
             key={selected.dataset_id}
             endpoint={endpoint}
             dataset={selected}
-            onChanged={() => setTick((n) => n + 1)}
+            onChanged={refresh}
             onDeleted={() => {
               setOpen(null)
-              setTick((n) => n + 1)
+              refresh()
             }}
             onOpenTrace={onOpenTrace}
           />
         )}
 
-        <Section title="Experiments">
+        <Section
+          title="Experiments"
+          aside={
+            datasets && datasets.length > 0 ? (
+              <button
+                type="button"
+                className="link text-[0.8125rem]"
+                aria-expanded={starting}
+                onClick={() => setStarting((s) => !s)}
+              >
+                run a dataset through a workflow
+              </button>
+            ) : undefined
+          }
+        >
+          {starting && datasets && (
+            <div className="mb-4">
+              <StartExperiment
+                endpoint={endpoint}
+                project={project}
+                datasets={datasets}
+                onStarted={(e) => {
+                  setStarting(false)
+                  setOpenExperiment(e.experiment_id)
+                  refresh()
+                }}
+              />
+            </div>
+          )}
           {experiments && experiments.length === 0 ? (
             <Empty>
-              No experiment recorded. Record one per version with <code>POST /v1/api/experiments</code> and tag
-              its scores with the experiment id.
+              No experiment yet. Run a dataset through a workflow here, or through your own code with an SDK&rsquo;s
+              experiment runner.
             </Empty>
           ) : (
             <div className="panel overflow-x-auto">
@@ -171,6 +205,7 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
                   <tr>
                     <th className="px-3 py-2">Experiment</th>
                     <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Verdict</th>
                     <th className="px-3 py-2">Cases</th>
                     <th className="px-3 py-2">Started</th>
                     <th className="px-3 py-2">Configuration</th>
@@ -180,9 +215,28 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
                   {experiments?.map((e) => (
                     <tr key={e.experiment_id} className="border-t border-scribe">
                       <td className="px-3 py-1.5">
-                        {e.name} <span className="data text-ink-3">{e.experiment_id}</span>
+                        <button
+                          type="button"
+                          className="link"
+                          aria-expanded={openExperiment === e.experiment_id}
+                          onClick={() => setOpenExperiment(openExperiment === e.experiment_id ? null : e.experiment_id)}
+                        >
+                          {e.name}
+                        </button>{' '}
+                        <span className="data text-ink-3">{e.experiment_id.slice(0, 12)}</span>
                       </td>
-                      <td className="px-3 py-1.5">{e.status}</td>
+                      <td className={`px-3 py-1.5 ${e.status === 'failed' ? 'text-oxide' : ''}`}>{e.status}</td>
+                      <td
+                        className={`px-3 py-1.5 ${
+                          e.verdict?.status === 'passed'
+                            ? 'text-olive'
+                            : e.verdict?.status === 'failed'
+                              ? 'text-oxide'
+                              : 'text-ink-3'
+                        }`}
+                      >
+                        {e.verdict?.status ?? ''}
+                      </td>
                       <td className="data px-3 py-1.5">{e.item_count}</td>
                       <td className="data px-3 py-1.5 whitespace-nowrap">{when(e.started_at)}</td>
                       <td className="data max-w-[28rem] truncate px-3 py-1.5 text-ink-2">
@@ -195,6 +249,21 @@ export default function Datasets({ endpoint, onEndpoint, project, onProject, onO
             </div>
           )}
         </Section>
+
+        {experiment && (
+          <ExperimentPanel
+            key={experiment.experiment_id}
+            endpoint={endpoint}
+            project={project}
+            experiment={experiment}
+            onChanged={refresh}
+            onDeleted={() => {
+              setOpenExperiment(null)
+              refresh()
+            }}
+            onOpenTrace={onOpenTrace}
+          />
+        )}
 
         {experiments && experiments.length >= 2 && (
           <Section

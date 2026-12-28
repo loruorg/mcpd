@@ -29,11 +29,11 @@ use crate::requirements::{
 };
 use crate::store::{
     CompleteOutcome, DefinitionDocument, EventPage, FailOutcome, LeaseAck, NodeAttempts,
-    ReconcileReport, RunConfig, RunFilter, RunPage, RunRetention, RunStore, StartRun,
-    StepCompletion, StepError, SubjectErasure, TimerReport,
+    ReconcileReport, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal, StartRun,
+    StepCompletion, StepError, SubjectErasure, TimerReport, WaitCursor, WaitFilter, WaitPage,
 };
 use crate::template::render;
-use crate::validate::validate;
+use crate::validate::{schema_violation, validate};
 use crate::{after_ms, new_id, new_span_id, new_trace_id, Error, Result};
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
@@ -41,6 +41,10 @@ use std::sync::Arc;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::sync::Notify;
+
+mod waits;
+
+use waits::{load_wait, open_wait, route_event, settle_wait, take_parked, Target, WaitRow};
 
 /// A connection or a transaction, as the engine's functions take it.
 type Connection<'a> = dyn crate::db::Db + 'a;
@@ -864,35 +868,6 @@ fn sleep_span(
     enqueue_span(tx, &run.run_id, &span_id, &key, "close", &payload, now)
 }
 
-struct WaitRow {
-    step_key: String,
-    event: String,
-    correlation_key: String,
-    expires_at: OffsetDateTime,
-    span_id: String,
-    created_at: OffsetDateTime,
-}
-
-fn load_wait(tx: &Connection, run_id: &str, step_key: &str) -> Result<Option<WaitRow>> {
-    tx.query_row(
-        "SELECT step_key, event, correlation_key, expires_at, span_id, created_at FROM waits
-          WHERE run_id = ?1 AND step_key = ?2",
-        params![run_id, step_key],
-        |r| {
-            Ok(WaitRow {
-                step_key: r.get(0)?,
-                event: r.get(1)?,
-                correlation_key: r.get(2)?,
-                expires_at: at(r.get(3)?),
-                span_id: r.get(4)?,
-                created_at: at(r.get(5)?),
-            })
-        },
-    )
-    .optional()
-    .map_err(be)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn wait_span(
     tx: &Connection,
@@ -1140,72 +1115,36 @@ fn apply(
                     )
                     .map_err(be)?;
             }
-            Requirement::Wait { step_key, event, correlation_key, expires_at } => {
-                let span_id = new_span_id();
-                let changed = tx
-                    .execute(
-                        "INSERT INTO waits (run_id, step_key, project, event, correlation_key,
-                                            expires_at, span_id, created_at)
-                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
-                           ON CONFLICT (run_id, step_key) DO NOTHING",
-                        params![
-                            run.run_id,
-                            step_key,
-                            run.project,
-                            event,
-                            correlation_key,
-                            ns(*expires_at),
-                            span_id,
-                            ns(now)
-                        ],
-                    )
-                    .map_err(be)?;
-                if changed > 0 {
-                    out.rows += changed;
-                    emit(
-                        tx,
-                        &run.run_id,
-                        RunEventKind::RunWaiting,
-                        json!({
-                            "step_key": step_key, "event": event, "key": correlation_key,
-                            "expires_at": rfc3339(*expires_at),
-                        }),
-                        now,
-                    )?;
-                    if let Some(w) = load_wait(tx, &run.run_id, step_key)? {
-                        wait_span(tx, run, &w, "open", "unset", None, json!({}), now)?;
-                    }
-                }
+            Requirement::Wait {
+                step_key,
+                event,
+                correlation_key,
+                expires_at,
+                message,
+                payload_schema,
+            } => {
+                let wait = WaitRow {
+                    step_key: step_key.clone(),
+                    event: event.clone(),
+                    correlation_key: correlation_key.clone(),
+                    expires_at: *expires_at,
+                    span_id: new_span_id(),
+                    created_at: now,
+                    message: message.clone(),
+                    payload_schema: payload_schema.clone(),
+                };
+                out.rows += open_wait(tx, run, &wait, now)?;
             }
-            Requirement::ParkedLookup { step_key, event, correlation_key } => {
-                if let Some((event_id, payload)) = tx
-                    .query_row(
-                        "SELECT event_id, payload FROM parked_events
-                          WHERE project = ?1 AND event = ?2 AND correlation_key = ?3
-                            AND consumed_by_run_id IS NULL AND expires_at > ?4
-                          ORDER BY received_at LIMIT 1",
-                        params![run.project, event, correlation_key, ns(now)],
-                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
-                    )
-                    .optional()
-                    .map_err(be)?
-                {
-                    tx.execute(
-                        "UPDATE parked_events SET consumed_by_run_id = ?1
-                          WHERE project = ?2 AND event_id = ?3",
-                        params![run.run_id, run.project, event_id],
-                    )
-                    .map_err(be)?;
-                    settle_wait(
-                        tx,
-                        run,
-                        step_key,
-                        AttemptStatus::Succeeded,
-                        unjson(payload),
-                        None,
-                        Some(&event_id),
-                        now,
-                    )?;
+            Requirement::ParkedLookup { step_key, event, correlation_key, payload_schema } => {
+                if take_parked(
+                    tx,
+                    run,
+                    step_key,
+                    event,
+                    correlation_key,
+                    payload_schema.as_ref(),
+                    now,
+                )? {
                     out.rows += 1;
                     out.delivered = true;
                 }
@@ -1285,69 +1224,6 @@ fn apply(
     Ok(out)
 }
 
-/// Write the attempt row a wait leaves behind, close its span, and remove the
-/// wait and its deadline together. A deadline that outlives the state it
-/// guards is the next stale row somebody has to reason about.
-///
-/// The wait's row is attempt 0, like every other first attempt in the
-/// journal.
-#[allow(clippy::too_many_arguments)]
-fn settle_wait(
-    tx: &Connection,
-    run: &Run,
-    step_key: &str,
-    status: AttemptStatus,
-    output: Option<Value>,
-    error: Option<&str>,
-    event_id: Option<&str>,
-    now: OffsetDateTime,
-) -> Result<()> {
-    let wait = load_wait(tx, &run.run_id, step_key)?;
-    let span_id = wait.as_ref().map_or_else(new_span_id, |w| w.span_id.clone());
-    tx.execute(
-        "INSERT INTO step_attempts
-             (run_id, step_key, attempt, kind, effect, status, output, error, span_id, ended_at,
-              created_at)
-         VALUES (?1, ?2, 0, 'wait', 'at_least_once', ?3, ?4, ?5, ?6, ?7, ?7)
-           ON CONFLICT (run_id, step_key, attempt)
-           DO UPDATE SET status = ?3, output = ?4, error = ?5, ended_at = ?7",
-        params![run.run_id, step_key, status.as_str(), json(&output), error, span_id, ns(now)],
-    )
-    .map_err(be)?;
-    if let Some(w) = &wait {
-        let (span_status, extra) = match status {
-            AttemptStatus::Succeeded => ("ok", json!({ "event_id": event_id })),
-            AttemptStatus::TimedOut => ("error", json!({})),
-            AttemptStatus::Failed | AttemptStatus::Skipped => ("cancelled", json!({})),
-            AttemptStatus::Pending
-            | AttemptStatus::Leased
-            | AttemptStatus::Started
-            | AttemptStatus::Orphaned => ("unset", json!({})),
-        };
-        wait_span(tx, run, w, "close", span_status, Some(now), extra, now)?;
-    }
-    if let Some(id) = event_id {
-        emit(
-            tx,
-            &run.run_id,
-            RunEventKind::RunResumed,
-            json!({ "step_key": step_key, "event_id": id }),
-            now,
-        )?;
-    }
-    tx.execute(
-        "DELETE FROM waits WHERE run_id = ?1 AND step_key = ?2",
-        params![run.run_id, step_key],
-    )
-    .map_err(be)?;
-    tx.execute(
-        "DELETE FROM timers WHERE run_id = ?1 AND step_key = ?2 AND kind = 'wait_timeout'",
-        params![run.run_id, step_key],
-    )
-    .map_err(be)?;
-    Ok(())
-}
-
 /// The identity of a child run, minted by the parent's transaction.
 struct ChildSpec<'a> {
     step_key: &'a str,
@@ -1408,7 +1284,7 @@ fn start_child(
             StepErrorClass::Fatal,
         ))
     } else {
-        schema_violation(&graph, input.as_ref()).map(|m| (m, StepErrorClass::InvalidInput))
+        input_violation(&graph, input.as_ref()).map(|m| (m, StepErrorClass::InvalidInput))
     };
 
     let mut child = Run {
@@ -1489,15 +1365,8 @@ fn correlation_with(base: &Value, project: &str, run_id: &str) -> Value {
 
 /// Why an input does not satisfy the definition's `input_schema`, if it does
 /// not.
-fn schema_violation(graph: &Graph, input: Option<&Value>) -> Option<String> {
-    let schema = graph.input_schema.as_ref()?;
-    let validator = jsonschema::validator_for(schema).ok()?;
-    let instance = input.cloned().unwrap_or(Value::Null);
-    let mut errors = validator.iter_errors(&instance);
-    let first = errors.next()?;
-    let path = first.instance_path().to_string();
-    let location = if path.is_empty() { "input".to_string() } else { format!("input{path}") };
-    Some(format!("{location}: {first}"))
+fn input_violation(graph: &Graph, input: Option<&Value>) -> Option<String> {
+    schema_violation(graph.input_schema.as_ref()?, input, "input")
 }
 
 /// Every `subworkflow` step's `definition_id@version`, resolved now so a
@@ -2564,125 +2433,6 @@ fn fire(tx: &Connection, t: &Timer, cfg: &RunConfig, now: OffsetDateTime) -> Res
 }
 
 // ---------------------------------------------------------------------------
-// Events
-// ---------------------------------------------------------------------------
-
-/// Route one inbound event: to the wait expiring soonest on its key, or to
-/// one run's own wait when `target` names it.
-fn route_event(
-    tx: &Connection,
-    event: &InboundEvent,
-    target: Option<&str>,
-    cfg: &RunConfig,
-    now: OffsetDateTime,
-) -> Result<Delivery> {
-    let seen: Option<i64> = tx
-        .query_row(
-            "SELECT 1 FROM parked_events WHERE project = ?1 AND event_id = ?2",
-            params![event.project, event.event_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(be)?;
-
-    // The lookup joins `runs` and matches only a non-terminal one, so a row a
-    // cancelled run left behind cannot eat a live run's approval, and it
-    // matches only a wait still inside its window: the nearest expiry is the
-    // stalest wait once the deadline has passed, and a `wait_timeout` fires on
-    // a tick, so there is always a gap between a wait expiring and its row
-    // being settled.
-    let waiting: Option<(String, String)> = tx
-        .query_row(
-            "SELECT w.run_id, w.step_key FROM waits w
-               JOIN runs r ON r.run_id = w.run_id
-              WHERE w.project = ?1 AND w.event = ?2 AND w.correlation_key = ?3
-                AND r.status = 'running' AND w.expires_at > ?4
-                AND (CAST(?5 AS TEXT) IS NULL OR w.run_id = ?5)
-              ORDER BY w.expires_at LIMIT 1",
-            params![event.project, event.event, event.correlation_key, ns(now), target],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .map_err(be)?;
-
-    // A supplied id is a promise about identity and is honoured on both
-    // paths. A derived id is a guess made from bytes: good enough to stop a
-    // spare event parking, not good enough to swallow a delivery.
-    if seen.is_some() && (!event.id_is_derived || waiting.is_none()) {
-        return Ok(Delivery { outcome: EventOutcome::Duplicate, event_id: event.event_id.clone() });
-    }
-
-    let outcome = match waiting {
-        Some((run_id, step_key)) => {
-            if seen.is_some() {
-                tx.execute(
-                    "UPDATE parked_events
-                        SET consumed_by_run_id = ?1, received_at = ?2, expires_at = ?3
-                      WHERE project = ?4 AND event_id = ?5",
-                    params![run_id, ns(now), ns(now + cfg.park_ttl), event.project, event.event_id],
-                )
-                .map_err(be)?;
-            } else {
-                // A delivery record: no payload, and it exists so the
-                // provider's fifth retry is a no-op rather than a spare event
-                // that jumps the next run's approval.
-                tx.execute(
-                    "INSERT INTO parked_events (project, event, correlation_key, event_id,
-                                                id_is_derived, payload, received_at, expires_at,
-                                                consumed_by_run_id)
-                     VALUES (?1,?2,?3,?4,?5,NULL,?6,?7,?8)",
-                    params![
-                        event.project,
-                        event.event,
-                        event.correlation_key,
-                        event.event_id,
-                        i64::from(event.id_is_derived),
-                        ns(now),
-                        ns(now + cfg.park_ttl),
-                        run_id
-                    ],
-                )
-                .map_err(be)?;
-            }
-            let run = load_run(tx, &run_id)?;
-            settle_wait(
-                tx,
-                &run,
-                &step_key,
-                AttemptStatus::Succeeded,
-                event.payload.clone(),
-                None,
-                Some(&event.event_id),
-                now,
-            )?;
-            let graph = load_graph(tx, &run)?;
-            advance_run(tx, &run, &graph, cfg, now)?;
-            EventOutcome::Delivered
-        }
-        None => {
-            tx.execute(
-                "INSERT INTO parked_events (project, event, correlation_key, event_id,
-                                            id_is_derived, payload, received_at, expires_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                params![
-                    event.project,
-                    event.event,
-                    event.correlation_key,
-                    event.event_id,
-                    i64::from(event.id_is_derived),
-                    json(&event.payload),
-                    ns(now),
-                    ns(now + cfg.park_ttl)
-                ],
-            )
-            .map_err(be)?;
-            EventOutcome::Parked
-        }
-    };
-    Ok(Delivery { outcome, event_id: event.event_id.clone() })
-}
-
-// ---------------------------------------------------------------------------
 // Definitions
 // ---------------------------------------------------------------------------
 
@@ -3019,7 +2769,7 @@ impl<B: Backend> RunStore for Engine<B> {
             };
             let definition = load_definition(&tx, &req.project, &req.definition_id, version)?;
             let graph = Graph::parse(&definition.body)?;
-            if let Some(message) = schema_violation(&graph, req.input.as_ref()) {
+            if let Some(message) = input_violation(&graph, req.input.as_ref()) {
                 return Err(Error::Invalid(format!(
                     "input does not satisfy input_schema: {message}"
                 )));
@@ -3751,51 +3501,18 @@ impl<B: Backend> RunStore for Engine<B> {
         let cfg = self.config;
         self.with_write_waking(Wake::Workers, move |conn| {
             let tx = conn.transaction().map_err(be)?;
-            let outcome = route_event(&tx, &event, None, &cfg, now)?;
+            let outcome = route_event(&tx, &event, Target::Key, &cfg, now)?;
             tx.commit().map_err(be)?;
             Ok(outcome)
         })
         .await
     }
 
-    async fn signal(
-        &self,
-        run_id: &str,
-        event: &str,
-        payload: Option<Value>,
-        event_id: Option<String>,
-        now: OffsetDateTime,
-    ) -> Result<Delivery> {
-        let (run_id, event) = (run_id.to_string(), event.to_string());
+    async fn signal(&self, signal: Signal, now: OffsetDateTime) -> Result<Delivery> {
         let cfg = self.config;
         self.with_write_waking(Wake::Workers, move |conn| {
             let tx = conn.transaction().map_err(be)?;
-            let run = load_run(&tx, &run_id)?;
-            let key: String = tx
-                .query_row(
-                    "SELECT correlation_key FROM waits WHERE run_id = ?1 AND event = ?2
-                      ORDER BY expires_at LIMIT 1",
-                    params![run_id, event],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(be)?
-                .ok_or_else(|| Error::NotFound { kind: "wait", id: format!("{run_id}:{event}") })?;
-            let (event_id, id_is_derived) = match &event_id {
-                Some(id) => (id.clone(), false),
-                None => {
-                    (InboundEvent::derived_id(&run.project, &event, &key, payload.as_ref()), true)
-                }
-            };
-            let inbound = InboundEvent {
-                project: run.project.clone(),
-                event: event.clone(),
-                correlation_key: key,
-                event_id,
-                id_is_derived,
-                payload: payload.clone(),
-            };
-            let outcome = route_event(&tx, &inbound, Some(&run_id), &cfg, now)?;
+            let outcome = waits::signal(&tx, &signal, &cfg, now)?;
             tx.commit().map_err(be)?;
             Ok(outcome)
         })
@@ -3919,35 +3636,17 @@ impl<B: Backend> RunStore for Engine<B> {
 
     async fn waits(&self, run_id: &str) -> Result<Vec<Wait>> {
         let run_id = run_id.to_string();
-        self.with_write(move |conn| {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT step_key, project, event, correlation_key, expires_at, span_id
-                       FROM waits WHERE run_id = ?1 ORDER BY step_key",
-                )
-                .map_err(be)?;
-            let rows = stmt
-                .query_map(params![run_id], |r| {
-                    Ok(Wait {
-                        run_id: String::new(),
-                        step_key: r.get(0)?,
-                        project: r.get(1)?,
-                        event: r.get(2)?,
-                        correlation_key: r.get(3)?,
-                        expires_at: at(r.get(4)?),
-                        span_id: r.get(5)?,
-                    })
-                })
-                .map_err(be)?;
-            let mut out = Vec::new();
-            for row in rows {
-                let mut w = row.map_err(be)?;
-                w.run_id.clone_from(&run_id);
-                out.push(w);
-            }
-            Ok(out)
-        })
-        .await
+        self.with_write(move |conn| waits::of_run(conn, &run_id)).await
+    }
+
+    async fn open_waits(
+        &self,
+        filter: WaitFilter,
+        limit: usize,
+        cursor: Option<String>,
+        now: OffsetDateTime,
+    ) -> Result<WaitPage> {
+        self.with_write(move |conn| waits::open(conn, &filter, limit, cursor.as_deref(), now)).await
     }
 
     async fn events(&self, run_id: &str, after: i64, limit: usize) -> Result<EventPage> {
@@ -4327,14 +4026,10 @@ macro_rules! forward_run_store {
             }
             async fn signal(
                 &self,
-                run_id: &str,
-                event: &str,
-                payload: Option<serde_json::Value>,
-                event_id: Option<String>,
+                signal: $crate::store::Signal,
                 now: time::OffsetDateTime,
             ) -> $crate::Result<$crate::model::Delivery> {
-                $crate::store::RunStore::signal(&self.engine, run_id, event, payload, event_id, now)
-                    .await
+                $crate::store::RunStore::signal(&self.engine, signal, now).await
             }
             async fn lease_run(&self, lease_id: &str) -> $crate::Result<$crate::model::Run> {
                 $crate::store::RunStore::lease_run(&self.engine, lease_id).await
@@ -4361,6 +4056,15 @@ macro_rules! forward_run_store {
             }
             async fn waits(&self, run_id: &str) -> $crate::Result<Vec<$crate::model::Wait>> {
                 $crate::store::RunStore::waits(&self.engine, run_id).await
+            }
+            async fn open_waits(
+                &self,
+                filter: $crate::store::WaitFilter,
+                limit: usize,
+                cursor: Option<String>,
+                now: time::OffsetDateTime,
+            ) -> $crate::Result<$crate::store::WaitPage> {
+                $crate::store::RunStore::open_waits(&self.engine, filter, limit, cursor, now).await
             }
             async fn events(
                 &self,

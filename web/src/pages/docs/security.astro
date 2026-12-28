@@ -397,13 +397,15 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>list_dataset_items</code>, <code>list_dataset_item_changes</code>,
     <code>diff_dataset_versions</code>, <code>capture_into_dataset</code>,
     <code>delete_dataset_item</code>, <code>delete_dataset</code>,
+    <code>get_experiment_results</code>, <code>delete_experiment</code>,
     <code>read_trace_aspect_notes</code>, <code>get_theme</code>,
     <code>get_theme_flow</code>, <code>list_theme_history</code>,
     <code>list_theme_examples</code>,
-    <code>delete_trace</code>, <code>erase_subject</code>, and five on durable
+    <code>delete_trace</code>, <code>erase_subject</code>, and seven on durable
     runs: <code>list_runs</code>, <code>get_run</code>,
-    <code>list_run_events</code>, <code>get_step_cause</code> and
-    <code>cancel_run</code>. The boundary is the payload, not the request.
+    <code>list_run_events</code>, <code>get_step_cause</code>,
+    <code>cancel_run</code>, <code>signal_run</code> and
+    <code>list_waits</code>. The boundary is the payload, not the request.
     Listing traces returns a projection of names, timings, token counts and
     cost with no prompt or completion in it, so it is not recorded; opening one
     of those traces is, because that is where the text is. A list asked for

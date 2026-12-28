@@ -96,6 +96,9 @@ data class Limits(
  * @property onError What happens after the retries. Default `fail_run`.
  * @property acceptParked Let a wait take an event that arrived before it opened.
  * @property onTimeout What a wait does when its deadline passes. Default `fail`.
+ * @property message What a wait asks of whoever answers it: a template, such as `Refund ${input.order_id}?`.
+ * @property payloadSchema The JSON Schema the daemon holds a wait's answer to.
+ *   A payload that does not satisfy it is refused and the wait stays open.
  * @property concurrency How many foreach items run at once.
  * @property until Ends a loop early; evaluated after each iteration.
  * @property version Pins a subworkflow's definition version.
@@ -112,6 +115,8 @@ data class StepOptions(
     val concurrency: Int? = null,
     val until: Predicate? = null,
     val version: Int? = null,
+    val message: String? = null,
+    val payloadSchema: Any? = null,
 )
 
 /**
@@ -229,6 +234,8 @@ class Workflow(
         )
         options.acceptParked?.let { n["accept_parked"] = JsonPrimitive(it) }
         options.onTimeout?.let { n["on_timeout"] = JsonPrimitive(it.wire) }
+        options.message?.let { n["message"] = JsonPrimitive(it) }
+        options.payloadSchema?.let { n["payload_schema"] = toJsonElement(it) }
         nodes.add(JsonObject(n))
         return this
     }

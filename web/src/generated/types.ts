@@ -650,7 +650,8 @@ export const RunEventKind = {
   StepFailed: 'step_failed',
   // A `when` guard was false. Payload: `step_key`.
   StepSkipped: 'step_skipped',
-  // The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`.
+  // The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+  // `message` when the definition has one.
   RunWaiting: 'run_waiting',
   // An event resumed a waiting run. Payload: `step_key`, `event_id`.
   RunResumed: 'run_resumed',
@@ -2730,6 +2731,11 @@ export interface ScoreRunResult {
    */
   scores_written: number
   /**
+   * More runs are left than fit in one request. Send this as `cursor` to score the next
+   * ones. Only `score_experiment` returns it.
+   */
+  next_cursor?: string
+  /**
    * Every scorer that declined, with its reason.
    */
   skipped: SkippedScorer[]
@@ -3064,7 +3070,11 @@ export interface RunWait {
    */
   run_id: string
   /**
-   * The `wait_event` step that is waiting.
+   * Which definition the run is of.
+   */
+  definition_id: string
+  /**
+   * The step that is waiting.
    */
   step_key: string
   /**
@@ -3075,6 +3085,20 @@ export interface RunWait {
    * The rendered key that picks this run out of every run waiting on that event.
    */
   key: string
+  /**
+   * What is being asked, when the definition says: its `message` template, rendered when
+   * the run reached the wait.
+   */
+  message?: string
+  /**
+   * The JSON Schema an answer has to satisfy, when the definition declares one. A
+   * payload that does not is a 400 and the wait stays open.
+   */
+  payload_schema?: unknown
+  /**
+   * When the run reached the wait.
+   */
+  created_at: string
   /**
    * When waiting stops and the node's `on_timeout` applies.
    */
@@ -3113,6 +3137,20 @@ export interface RunListResponse {
   runs: Run[]
   /**
    * Cursor and totals.
+   */
+  page: Page
+}
+
+/**
+ * A page of open waits.
+ */
+export interface WaitListResponse {
+  /**
+   * The waits that can still be answered, the one expiring soonest first.
+   */
+  waits: RunWait[]
+  /**
+   * The cursor for the next page.
    */
   page: Page
 }
@@ -3611,7 +3649,13 @@ export interface SignalRequest {
    */
   event: string
   /**
-   * Becomes the waiting step's output.
+   * Which wait, when the run holds several on the event. Absent takes the one that
+   * expires soonest.
+   */
+  step_key?: string
+  /**
+   * Becomes the waiting step's output. Checked against the wait's `payload_schema` when
+   * it has one.
    */
   payload?: unknown
   /**
@@ -5764,6 +5808,10 @@ export interface ExperimentScoreRequest {
    */
   config?: ScorerConfig
   /**
+   * Continue after this run: the `next_cursor` of the answer before.
+   */
+  cursor?: string
+  /**
    * Store nothing; report what would be stored.
    */
   dry_run: boolean
@@ -5829,6 +5877,11 @@ export interface ScorerSummary {
    */
   n: number
   /**
+   * How many runs it should have marked and did not, because it declined. A scorer only
+   * some cases name is expected on those cases only.
+   */
+  missing: number
+  /**
    * Their mean.
    */
   mean: number
@@ -5846,6 +5899,11 @@ export interface ScorerSummary {
   direction: ScoreDirection
 }
 
+/** Spec-declared defaults for `ScorerSummary`. Spread these when constructing one. */
+export const scorerSummaryDefaults = {
+  missing: 0,
+} satisfies Partial<ScorerSummary>
+
 /**
  * An experiment case by case, with a summary per scorer. Two of these joined on
  * `item_id` are the per-case comparison of two versions.
@@ -5855,6 +5913,18 @@ export interface ExperimentResults {
    * The experiment.
    */
   experiment_id: string
+  /**
+   * The dataset version the runs answered.
+   */
+  dataset_version?: number
+  /**
+   * What the experiment has to reach.
+   */
+  pass_marks?: PassMarks
+  /**
+   * Whether it did, as last decided.
+   */
+  verdict?: ExperimentVerdict
   /**
    * One row per run recorded under the experiment, oldest first.
    */
@@ -6521,6 +6591,99 @@ export interface DatasetDiff {
    * How many cases are the same on both sides.
    */
   unchanged: number
+}
+
+/**
+ * What to hold an experiment to.
+ */
+export interface ExperimentVerdictRequest {
+  /**
+   * The pass marks. Absent uses the ones the experiment has. Given, they are stored on
+   * it.
+   */
+  pass_marks?: PassMarks
+}
+
+/**
+ * A change to an experiment. Absent fields keep their value.
+ */
+export interface UpdateExperimentRequest {
+  /**
+   * The new name.
+   */
+  name?: string
+  /**
+   * The experiment to compare it against. An empty string removes it.
+   */
+  baseline_id?: string
+  /**
+   * The new metadata, replacing all of the old.
+   */
+  metadata?: unknown
+  /**
+   * What it has to reach. The verdict is decided again from the scores it has.
+   */
+  pass_marks?: PassMarks
+  /**
+   * The new status. `cancelled` also cancels the runs of an experiment the daemon is
+   * running.
+   */
+  status?: ExperimentStatus
+}
+
+/**
+ * Run every case of a dataset through a workflow definition.
+ */
+export interface RunExperimentRequest {
+  /**
+   * Which project. Required only when the key reaches several.
+   */
+  project?: string
+  /**
+   * The experiment's name. Defaults to the definition and the dataset.
+   */
+  name?: string
+  /**
+   * The cases to run.
+   */
+  dataset_id: string
+  /**
+   * A frozen version of them. Absent freezes the cases as they are.
+   */
+  dataset_version?: number
+  /**
+   * The workflow definition that answers them. Each case's input is a run's input, and
+   * the run's output is the answer.
+   */
+  definition_id: string
+  /**
+   * Which version of it. Absent takes the highest stored one.
+   */
+  definition_version?: number
+  /**
+   * Scorers to run on every case. Empty runs the code scorers that need no settings.
+   */
+  scorers: string[]
+  /**
+   * Settings for them. Each case's expected answer is filled in.
+   */
+  config?: ScorerConfig
+  /**
+   * What the experiment has to reach.
+   */
+  pass_marks?: PassMarks
+  /**
+   * The experiment to compare it against.
+   */
+  baseline_id?: string
+  /**
+   * How many cases run at once, 1 to 100. Default 4.
+   */
+  concurrency?: number
+  /**
+   * Anything to keep with it, such as a git revision.
+   */
+  metadata?: unknown
 }
 
 /**

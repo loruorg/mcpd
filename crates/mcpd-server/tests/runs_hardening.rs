@@ -13,8 +13,8 @@ use http_body_util::BodyExt;
 use mcpd_runs::{
     Attempt, CompleteOutcome, Definition, DefinitionDocument, Delivery, EventPage, FailOutcome,
     InboundEvent, Lease, LeaseAck, NodeAttempts, OutboxRow, ReconcileReport, Run, RunFilter,
-    RunPage, RunRetention, RunStore, SqliteRunStore, StartRun, StepCause, StepCompletion,
-    StepError, SubjectErasure, Timer, TimerReport, Wait,
+    RunPage, RunRetention, RunStore, Signal, SqliteRunStore, StartRun, StepCause, StepCompletion,
+    StepError, SubjectErasure, Timer, TimerReport, Wait, WaitFilter, WaitPage,
 };
 use mcpd_server::{router, AppState, ServerConfig};
 use mcpd_store::sqlite::SqliteStore;
@@ -162,15 +162,8 @@ impl RunStore for Counting {
     ) -> mcpd_runs::Result<Delivery> {
         self.inner.deliver_event(event, now).await
     }
-    async fn signal(
-        &self,
-        run_id: &str,
-        event: &str,
-        payload: Option<Value>,
-        event_id: Option<String>,
-        now: OffsetDateTime,
-    ) -> mcpd_runs::Result<Delivery> {
-        self.inner.signal(run_id, event, payload, event_id, now).await
+    async fn signal(&self, signal: Signal, now: OffsetDateTime) -> mcpd_runs::Result<Delivery> {
+        self.inner.signal(signal, now).await
     }
     async fn lease_run(&self, lease_id: &str) -> mcpd_runs::Result<Run> {
         self.inner.lease_run(lease_id).await
@@ -194,6 +187,15 @@ impl RunStore for Counting {
     }
     async fn waits(&self, run_id: &str) -> mcpd_runs::Result<Vec<Wait>> {
         self.inner.waits(run_id).await
+    }
+    async fn open_waits(
+        &self,
+        filter: WaitFilter,
+        limit: usize,
+        cursor: Option<String>,
+        now: OffsetDateTime,
+    ) -> mcpd_runs::Result<WaitPage> {
+        self.inner.open_waits(filter, limit, cursor, now).await
     }
     async fn events(&self, run_id: &str, after: i64, limit: usize) -> mcpd_runs::Result<EventPage> {
         self.inner.events(run_id, after, limit).await

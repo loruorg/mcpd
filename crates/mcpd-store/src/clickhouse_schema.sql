@@ -445,7 +445,15 @@ CREATE TABLE IF NOT EXISTS mcpd.dataset_item_changes (
     INDEX idx_source source_trace_id TYPE bloom_filter GRANULARITY 4
 ) ENGINE = ReplacingMergeTree ORDER BY (dataset_id, item_id, changed_at, change_id);
 
--- Version 8: what a span says about itself in its attributes, and the rest of
+-- How far each case of an experiment the daemon runs has got. The newest row
+-- for a case and turn wins.
+CREATE TABLE IF NOT EXISTS mcpd.experiment_cases (
+    project LowCardinality(String), experiment_id String, item_id String,
+    turn UInt32, run_id String, trace_id String,
+    state LowCardinality(String), updated_at DateTime64(9,'UTC')
+) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (project, experiment_id, item_id, turn);
+
+-- Version 9: what a span says about itself in its attributes, and the rest of
 -- the correlation, the root's metadata and the outcome on a run.
 --
 -- The span columns carry the rule as their default. A part written before the

@@ -662,12 +662,17 @@ SDK does, in the caller's process, so the target can be any function.
 
 ```
 get_trajectory(trace_id) -> Trajectory
-list_dataset_items(dataset_id, limit?) -> DatasetItem[]
+list_dataset_items(dataset_id, limit?, version?) -> DatasetItem[]
 create_experiment(experiment) -> Experiment
 score_experiment(experiment_id, scorers, config?) -> ScoreRunResult
 experiment_results(experiment_id) -> ExperimentResults
 run_experiment(dataset_id, target, name?, scorers?, config?, concurrency? = 4,
-               metadata?) -> ExperimentResults
+               metadata?, dataset_version?, pass_marks?, baseline_id?) -> ExperimentResults
+decide_verdict(experiment_id, pass_marks?) -> ExperimentVerdict
+assert_passed(experiment_id, pass_marks?) -> ExperimentVerdict
+pass_marks(gates?, min?, max?) -> PassMarks
+current_case() -> CurrentCase?
+call_tool(name, input, fn) -> output
 ```
 
 `list_traces` also takes `experiment_id` and `preview` (a boolean sent as
@@ -675,24 +680,30 @@ run_experiment(dataset_id, target, name?, scorers?, config?, concurrency? = 4,
 
 **The reads and writes.** `get_trajectory` reads
 `GET /v1/api/traces/{trace_id}/trajectory`. `list_dataset_items` reads
-`GET /v1/api/datasets/{dataset_id}/items` and sends `limit` only, because the
-endpoint documents nothing else; the daemon finds the project from the
-dataset. `create_experiment` posts an `Experiment` to `/v1/api/experiments`
+`GET /v1/api/datasets/{dataset_id}/items` and sends `limit` and `version` only,
+because the endpoint documents nothing else; the daemon finds the project from
+the dataset. `create_experiment` posts an `Experiment` to `/v1/api/experiments`
 with the client's project in its correlation when the caller left it empty. It
 is an upsert on `experiment_id`: an empty id gets a new one, and posting the
 same id again replaces the record, which is how a status is moved.
 `score_experiment` posts `ExperimentScoreRequest` to
 `/v1/api/experiments/{id}/score` and `experiment_results` reads
-`/v1/api/experiments/{id}/results`, both with the client's project. Each of
+`/v1/api/experiments/{id}/results`, both with the client's project. An answer
+with a `next_cursor` scored as many runs as fit in one request, so
+`score_experiment` posts again with that `cursor` until an answer has none, and
+returns the counts and lists of all of them together. Each of
 these raises on an error answer (Elixir returns `{:error, reason}`, as its
 other reads do): it is the caller's own code path, so B1 does not apply.
 
 **The runner.** `run_experiment` does these steps in order:
 
 1. Create the experiment: `name` (the dataset id when not given), the dataset
-   id, status `running`, `started_at` now, and `metadata` when given.
-2. Read the cases with `list_dataset_items(dataset_id, 5000)`, the most the
-   daemon answers in one page.
+   id, status `running`, `started_at` now, and `dataset_version`, `scorers`,
+   `config`, `pass_marks`, `baseline_id` and `metadata` when given.
+2. Read the cases with `list_dataset_items(dataset_id, 5000, version)`, the most
+   the daemon answers in one page, where `version` is the `dataset_version` of
+   the experiment the daemon answered with, so the cases that run are the ones
+   it pinned.
 3. For each case, open a root span of kind `agent_run` named after the
    experiment, with `correlation.experiment_id` set to the experiment's id, the
    attribute `mcpd.dataset_item_id` set to the case's `item_id`, and the
@@ -703,6 +714,14 @@ other reads do): it is the caller's own code path, so B1 does not apply.
    span `ok`. When the target raises, record the error on the span (B10), end
    it `error`, and carry on with the next case: one failing case is a result,
    not a reason to stop.
+
+   A case with `turns` is a conversation. For each turn, in order, open a root
+   span as above with the turn's `input` in place of the case's, the attribute
+   `mcpd.dataset_turn` set to the turn's number from 1, and
+   `correlation.thread_id` set to `{experiment_id}:{item_id}`, and call the
+   target with the turn's input. The turns of one case never overlap. A turn
+   whose target raises ends the conversation, because the turns after it would
+   answer a user who had been told nothing.
 4. At most `concurrency` cases run at once (4 by default, and at least 1). The
    runner holds the cases it read and the targets in flight, and never the
    answers once their spans have ended.
@@ -715,6 +734,45 @@ other reads do): it is the caller's own code path, so B1 does not apply.
    `succeeded`, `finished_at` now, `item_count` the number of cases, and
    `summary` an object from each scorer's id to its mean.
 8. Return the `ExperimentResults`.
+
+**Pass marks.** `pass_marks` builds the `PassMarks` the daemon takes from the
+three things a person says: `gates`, a list of scorer ids; and `min` and `max`,
+a limit per scorer id. A scorer in both becomes one threshold. An experiment
+created with pass marks has its verdict decided when it is scored, so the
+results the runner returns carry it.
+
+`decide_verdict` posts `{pass_marks}` to `/v1/api/experiments/{id}/verdict` with
+the client's project, leaving `pass_marks` out when none are given, so the marks
+stored on the experiment are used. `assert_passed` does the same and raises
+unless the status is `passed`, so a test framework reports it as a failed test.
+What it raises is the language's assertion failure (`AssertionError` in Python
+and Kotlin, an `AssertionError`-named error in TypeScript, `Error::NotPassed` in
+Rust, `Mcpd.NotPassedError` in Elixir; in Go the function takes the test's `t`
+and calls `t.Errorf`). The message has the experiment id and one line per mark
+that does not hold: the scorer, the kind of mark and the daemon's `reason`. A
+status of `scored` is not a pass: the message says that the experiment has no
+pass marks.
+
+**The case a target is answering.** Inside a target, `current_case` returns the
+dataset item, the turn's number when the case is a conversation, and the thread
+id. Outside one it returns nothing. It follows the current span: any code that
+runs under the case's root span is inside the case, in a task or a thread the
+target started as well.
+
+**Tools.** `call_tool` runs one tool call inside a `tool_call` span named after
+the tool, with the input and output recorded. What answers it:
+
+1. Inside a case whose `tool_mocks` is present, the mocks. The first mock for
+   the tool whose `input` equals the call's as JSON answers, or else the first
+   for the tool with no `input`. Its `output` is returned, or, when it has an
+   `error`, the call raises with that message. The span carries the attribute
+   `mcpd.tool_mocked` set to `true`. `fn` is not called.
+2. Inside such a case, with no mock for the call, nothing answers: the call
+   raises, naming the tool, and `fn` is not called. A case that declares its
+   tools has said what may happen, and a real refund is not it.
+3. Otherwise `fn` is called with the input.
+
+A raised error is recorded on the span and reaches the target.
 
 When any step of the runner itself fails (a read, a write, the flush), it
 posts the experiment with status `failed`, `finished_at` and `error` set to
@@ -760,13 +818,18 @@ step(id, body, options)         claimable, kind task
 agent(id, body, options)        claimable, kind agent
 sleep(id, ms)                   held by the daemon
 sleep_until(id, at_template)    held by the daemon
-wait_for(id, event, key_template, timeout_ms, on_timeout?, accept_parked?)
+wait_for(id, event, key_template, timeout_ms, on_timeout?, accept_parked?,
+         message?, payload_schema?)
 parallel(id, branches)          one claimable step per branch
 foreach(id, over, max_items, concurrency?, body)
 loop(id, max_iterations, until?, body)
 subworkflow(id, definition, version?, input?)
 output(template)
 ```
+
+`message` is a template saying what a wait asks of whoever answers it, and
+`payload_schema` is the JSON Schema an answer has to satisfy. Both go to the
+daemon as written.
 
 Step options: `when` (a predicate), `input` (a template), `effect`
 (`at_least_once` default, `at_most_once`), `step_timeout_ms`, `retry`
@@ -883,7 +946,8 @@ right thing to charge for it.
 
 `runs.start`, `runs.get`, `runs.list`, `runs.cancel`, `runs.events`,
 `runs.watch` (every event from `after` exclusive until `run_ended`, by polling
-or the SSE stream), `runs.wait`, `runs.start_and_wait`, `runs.signal`,
+or the SSE stream), `runs.wait`, `runs.start_and_wait`, `runs.signal` (with an
+optional `step_key`), `runs.waits` (the open waits of the project),
 `events.publish`, `definitions.put`, `definitions.get`, `definitions.list`,
 and the worker calls under `steps`, each mirroring its endpoint one for one.
 Run calls throw, like reads. A 409 from a worker call is thrown as a typed
@@ -964,6 +1028,13 @@ error. `start_and_wait` is the two in one call.
   running the cases after it, scoring with the scorers given, and posting
   `succeeded` with the summary; no more than `concurrency` targets in flight;
   and a failed read posting `failed` with the error and raising.
+- Tests for the rest of section 5.2: the pinned version read back; a
+  conversation sending its turns in order on one thread id and stopping at a
+  turn that fails; scoring followed through a `next_cursor`; `assert_passed`
+  returning on a pass, and on a failure naming each mark that does not hold;
+  `call_tool` answering from an exact mock before a general one, raising a
+  mock's error, refusing an undeclared tool without calling `fn`, and calling
+  `fn` outside a case and in a case with no `tool_mocks`.
 - Tests for `record_stream` (section 3.2): an OpenAI stream and an Anthropic
   stream each recording the model, usage, id, finish reason and output that
   `record_response` and `set_output` would; tool-call deltas joined; every

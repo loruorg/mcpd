@@ -1,4 +1,4 @@
--- The durable run core, in Postgres. Schema version 1.
+-- The durable run core, in Postgres. Schema version 2.
 --
 -- The same tables, columns and keys as `schema.sql`, which carries the reasons
 -- for each of them. Three things differ, and each keeps the two backends
@@ -125,9 +125,12 @@ CREATE TABLE IF NOT EXISTS waits (
     expires_at      BIGINT           NOT NULL,
     span_id         TEXT COLLATE "C" NOT NULL,
     created_at      BIGINT           NOT NULL,
+    message         TEXT COLLATE "C",
+    payload_schema  TEXT COLLATE "C",
     PRIMARY KEY (run_id, step_key)
 );
 CREATE INDEX IF NOT EXISTS waits_lookup ON waits (project, event, correlation_key);
+CREATE INDEX IF NOT EXISTS waits_open   ON waits (project, expires_at, run_id, step_key);
 
 CREATE TABLE IF NOT EXISTS run_events (
     run_id  TEXT COLLATE "C" NOT NULL,

@@ -852,8 +852,8 @@ enum class RunEventKind(val wire: String) {
     /** A `when` guard was false. Payload: `step_key`. */
     @SerialName("step_skipped") STEP_SKIPPED("step_skipped"),
     /**
-     * The run reached a `wait_event`. Payload: `step_key`, `event`, `key`,
-     * `expires_at`.
+     * The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+     * `message` when the definition has one.
      */
     @SerialName("run_waiting") RUN_WAITING("run_waiting"),
     /** An event resumed a waiting run. Payload: `step_key`, `event_id`. */
@@ -2758,7 +2758,12 @@ data class ScoreRunResult(
     /** Every scorer that declined, with its reason. */
     @SerialName("skipped") val skipped: List<SkippedScorer>,
     /** The scores themselves, so the caller sees them without a second read. */
-    @SerialName("scores") val scores: List<Score>
+    @SerialName("scores") val scores: List<Score>,
+    /**
+     * More runs are left than fit in one request. Send this as `cursor` to score the
+     * next ones. Only `score_experiment` returns it.
+     */
+    @SerialName("next_cursor") val nextCursor: String? = null
 ) {
 }
 
@@ -3019,14 +3024,28 @@ data class RunTimer(
 data class RunWait(
     /** Which run. */
     @SerialName("run_id") val runId: String,
-    /** The `wait_event` step that is waiting. */
+    /** Which definition the run is of. */
+    @SerialName("definition_id") val definitionId: String,
+    /** The step that is waiting. */
     @SerialName("step_key") val stepKey: String,
     /** The event name an inbound event must match. */
     @SerialName("event") val event: String,
     /** The rendered key that picks this run out of every run waiting on that event. */
     @SerialName("key") val key: String,
+    /** When the run reached the wait. */
+    @SerialName("created_at") val createdAt: Instant,
     /** When waiting stops and the node's `on_timeout` applies. */
-    @SerialName("expires_at") val expiresAt: Instant
+    @SerialName("expires_at") val expiresAt: Instant,
+    /**
+     * What is being asked, when the definition says: its `message` template, rendered
+     * when the run reached the wait.
+     */
+    @SerialName("message") val message: String? = null,
+    /**
+     * The JSON Schema an answer has to satisfy, when the definition declares one. A
+     * payload that does not is a 400 and the wait stays open.
+     */
+    @SerialName("payload_schema") val payloadSchema: JsonElement? = null
 ) {
 }
 
@@ -3050,6 +3069,16 @@ data class RunListResponse(
     /** The matching runs, newest first. */
     @SerialName("runs") val runs: List<Run>,
     /** Cursor and totals. */
+    @SerialName("page") val page: Page
+) {
+}
+
+/** A page of open waits. */
+@Serializable
+data class WaitListResponse(
+    /** The waits that can still be answered, the one expiring soonest first. */
+    @SerialName("waits") val waits: List<RunWait>,
+    /** The cursor for the next page. */
     @SerialName("page") val page: Page
 ) {
 }
@@ -3470,7 +3499,15 @@ data class EventReceipt(
 data class SignalRequest(
     /** The event name. The run must hold an open wait on it. */
     @SerialName("event") val event: String,
-    /** Becomes the waiting step's output. */
+    /**
+     * Which wait, when the run holds several on the event. Absent takes the one that
+     * expires soonest.
+     */
+    @SerialName("step_key") val stepKey: String? = null,
+    /**
+     * Becomes the waiting step's output. Checked against the wait's `payload_schema`
+     * when it has one.
+     */
     @SerialName("payload") val payload: JsonElement? = null,
     /** Your own id for this event, deduplicated as on a published event. */
     @SerialName("event_id") val eventId: String? = null
@@ -5165,7 +5202,9 @@ data class ExperimentScoreRequest(
      * Settings for the code scorers. `expected` is filled per run from the dataset
      * case the run answered, when the run names one.
      */
-    @SerialName("config") val config: ScorerConfig? = null
+    @SerialName("config") val config: ScorerConfig? = null,
+    /** Continue after this run: the `next_cursor` of the answer before. */
+    @SerialName("cursor") val cursor: String? = null
 ) {
 }
 
@@ -5213,7 +5252,12 @@ data class ScorerSummary(
     /** The highest. */
     @SerialName("max") val max: Double,
     /** Which way is better. */
-    @SerialName("direction") val direction: ScoreDirection
+    @SerialName("direction") val direction: ScoreDirection,
+    /**
+     * How many runs it should have marked and did not, because it declined. A scorer
+     * only some cases name is expected on those cases only.
+     */
+    @SerialName("missing") val missing: Int = 0
 ) {
 }
 
@@ -5232,7 +5276,13 @@ data class ExperimentResults(
     /** How many runs are recorded under it. */
     @SerialName("runs") val runs: Int,
     /** How many of them ended in an error. */
-    @SerialName("failed") val failed: Int
+    @SerialName("failed") val failed: Int,
+    /** The dataset version the runs answered. */
+    @SerialName("dataset_version") val datasetVersion: Int? = null,
+    /** What the experiment has to reach. */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null,
+    /** Whether it did, as last decided. */
+    @SerialName("verdict") val verdict: ExperimentVerdict? = null
 ) {
 }
 
@@ -5686,6 +5736,69 @@ data class DatasetDiff(
     @SerialName("unchanged") val unchanged: Int,
     /** The version compared to. Absent means the cases as they are now. */
     @SerialName("to") val to: Int? = null
+) {
+}
+
+/** What to hold an experiment to. */
+@Serializable
+data class ExperimentVerdictRequest(
+    /**
+     * The pass marks. Absent uses the ones the experiment has. Given, they are stored
+     * on it.
+     */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null
+) {
+}
+
+/** A change to an experiment. Absent fields keep their value. */
+@Serializable
+data class UpdateExperimentRequest(
+    /** The new name. */
+    @SerialName("name") val name: String? = null,
+    /** The experiment to compare it against. An empty string removes it. */
+    @SerialName("baseline_id") val baselineId: String? = null,
+    /** The new metadata, replacing all of the old. */
+    @SerialName("metadata") val metadata: JsonElement? = null,
+    /** What it has to reach. The verdict is decided again from the scores it has. */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null,
+    /**
+     * The new status. `cancelled` also cancels the runs of an experiment the daemon is
+     * running.
+     */
+    @SerialName("status") val status: ExperimentStatus? = null
+) {
+}
+
+/** Run every case of a dataset through a workflow definition. */
+@Serializable
+data class RunExperimentRequest(
+    /** The cases to run. */
+    @SerialName("dataset_id") val datasetId: String,
+    /**
+     * The workflow definition that answers them. Each case's input is a run's input,
+     * and the run's output is the answer.
+     */
+    @SerialName("definition_id") val definitionId: String,
+    /** Scorers to run on every case. Empty runs the code scorers that need no settings. */
+    @SerialName("scorers") val scorers: List<String>,
+    /** Which project. Required only when the key reaches several. */
+    @SerialName("project") val project: String? = null,
+    /** The experiment's name. Defaults to the definition and the dataset. */
+    @SerialName("name") val name: String? = null,
+    /** A frozen version of them. Absent freezes the cases as they are. */
+    @SerialName("dataset_version") val datasetVersion: Int? = null,
+    /** Which version of it. Absent takes the highest stored one. */
+    @SerialName("definition_version") val definitionVersion: Int? = null,
+    /** Settings for them. Each case's expected answer is filled in. */
+    @SerialName("config") val config: ScorerConfig? = null,
+    /** What the experiment has to reach. */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null,
+    /** The experiment to compare it against. */
+    @SerialName("baseline_id") val baselineId: String? = null,
+    /** How many cases run at once, 1 to 100. Default 4. */
+    @SerialName("concurrency") val concurrency: Int? = null,
+    /** Anything to keep with it, such as a git revision. */
+    @SerialName("metadata") val metadata: JsonElement? = null
 ) {
 }
 

@@ -1,0 +1,275 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import DurableRun from '@/components/DurableRun.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { exampleLanguages } from '@/lib/snippets'
+
+const langs = exampleLanguages('experiment')
+---
+
+<Doc
+  title="Experiments"
+  description="Run a dataset through your own code or a workflow, score each answer against its case, hold the result to pass marks, and compare two versions."
+  lede="One version of your agent, every case of a dataset, and a verdict at the end."
+  og="docs"
+>
+  <h2>Running one from code</h2>
+  <p>
+    Every SDK has an experiment runner. Give it a dataset and your own
+    function: it records an experiment, calls the function once per case inside
+    a run that names the experiment and the case, scores each answer against
+    that case&rsquo;s expected answer, and returns the results case by case
+    with a mean per scorer.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="experiment"
+    only={langs}
+    title="run a dataset through your code"
+  />
+
+  <p>
+    Four cases run at once unless you pass another <code>concurrency</code>.
+    A case whose function raises is recorded as a failed run with its error,
+    and the cases after it still run. Spans your function opens nest under the
+    case, so a failed case opens in the waterfall like any other run. When the
+    runner itself cannot finish, the experiment is marked <code>failed</code>
+    with the reason.
+  </p>
+  <p>
+    The experiment records the <a href="/docs/datasets" class="link">dataset
+    version</a> it ran. Pass <code>dataset_version</code> to run an earlier
+    one.
+  </p>
+
+  <h2>Running one through a workflow</h2>
+  <p>
+    When your agent is a <a href="/docs/workflows" class="link">workflow
+    definition</a>, the daemon can run the dataset for you. It starts one
+    durable run per case, your workers serve the steps, and the run&rsquo;s
+    output is the answer. Start it on the Datasets screen, or with one request.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="run a dataset through a definition"
+    command={`curl -X POST localhost:4317/v1/api/experiments/run \\
+  -H 'content-type: application/json' \\
+  -d '{"dataset_id": "regressions", "definition_id": "support_agent",
+       "scorers": ["exact_match", "no_errors"], "concurrency": 8,
+       "pass_marks": {"gates": ["no_errors"],
+                      "thresholds": [{"scorer_id": "exact_match", "min": 0.8}]}}'`}
+  />
+
+  <DurableRun class="not-prose my-8" />
+
+  <p>
+    The request answers at once with the experiment, <code>running</code>. Each
+    case&rsquo;s input is a run&rsquo;s input. A run that fails is a failed
+    case, and the others go on. When the last run ends the daemon scores the
+    answers, decides the verdict and marks the experiment
+    <code>succeeded</code>. A restart of the daemon or of a worker loses
+    nothing. Set the status to <code>cancelled</code> with
+    <code>PATCH /v1/api/experiments/{'{id}'}</code> to stop it and the runs
+    that are going.
+  </p>
+  <p>
+    The key needs the <code>write</code> and <code>execute</code> scopes, and
+    the dataset at most 5,000 cases.
+  </p>
+
+  <h2>Conversations</h2>
+  <p>
+    A case with <code>turns</code> is a conversation. Each turn has its own
+    <code>input</code>, and may have its own <code>expected</code> answer and
+    <code>scorers</code>. The runner sends the turns one after another, each as
+    a run of its own, on one thread id. Your function keeps the conversation
+    where it always does, under that thread id: the case and turn being
+    answered are in <code>current_case</code>. A turn that fails ends the
+    conversation.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="add a case with two turns"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/items \\
+  -H 'content-type: application/json' \\
+  -d '[{"item_id": "late-order", "dataset_id": "", "input": null, "turns": [
+        {"input": "Where is order 7?", "expected": "It left Leeds on Tuesday."},
+        {"input": "Can I still cancel it?", "scorers": ["not_a_refusal"]}]}]'`}
+  />
+
+  <h2>Tool mocks</h2>
+  <p>
+    A case that ends in a refund should not make one. Give the case
+    <code>tool_mocks</code>, and call your tools through the SDK&rsquo;s
+    <code>call_tool</code>.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="tools"
+    only={langs}
+    title="a tool an experiment can answer for"
+  />
+
+  <ul>
+    <li>
+      A mock names a <code>tool</code> and what it returns, in
+      <code>output</code>, or an <code>error</code> to fail with.
+    </li>
+    <li>
+      A mock with an <code>input</code> answers only a call with exactly those
+      arguments, and is chosen before one without.
+    </li>
+    <li>
+      A tool the case has no mock for is refused with an error, and the real
+      one is not called. An empty list allows no tool at all.
+    </li>
+    <li>A case with no <code>tool_mocks</code> runs the real tools.</li>
+  </ul>
+  <p>
+    Each call is a <code>tool_call</code> span, marked
+    <code>mcpd.tool_mocked</code> when a mock answered. Mocks work in the
+    SDK&rsquo;s runner. In an experiment the daemon runs, the tools are in your
+    workers and run for real.
+  </p>
+
+  <h2>Scorers for one case</h2>
+  <p>
+    A case may name <code>scorers</code> of its own. They run on that case as
+    well as the experiment&rsquo;s, so a check that makes sense for one
+    question does not have to pass on all of them.
+  </p>
+
+  <h2>Reading the results</h2>
+  <p>
+    Open an experiment on the Datasets screen for its scorers and every case:
+    the input, the answer, what was expected, each score, and a link to the
+    run. <code>GET /v1/api/experiments/{'{id}'}/results</code> returns the
+    same. Each scorer also says how many runs are <code>missing</code> a score
+    it should have given, such as a run that failed before it answered.
+  </p>
+
+  <h2>Pass marks</h2>
+  <p>
+    A pass mark says what good enough is, with nothing to compare against.
+  </p>
+  <ul>
+    <li>
+      A <strong>gate</strong> holds when every score is perfect: 1, or 0 for a
+      scorer where lower is better. A run with no score fails it.
+    </li>
+    <li>
+      A <strong>threshold</strong> holds when the scorer&rsquo;s mean is at
+      least <code>min</code>, at most <code>max</code>, or both.
+    </li>
+  </ul>
+  <p>
+    The verdict is <code>passed</code> when every mark holds,
+    <code>failed</code> when one does not, and <code>scored</code> when the
+    experiment has none. It is stored on the experiment with a reason per mark.
+    Give the marks when you create the experiment and scoring it decides the
+    verdict, or set them later on its page.
+  </p>
+  <p>
+    A threshold reads the mean of the scores there are. A run that failed has
+    no answer to score, so put a gate on <code>no_errors</code> beside it.
+  </p>
+
+  <h3>In a test</h3>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="gate"
+    only={langs}
+    title="fail the test unless it is good enough"
+  />
+
+  <h3>In CI</h3>
+
+  <Command
+    class="not-prose my-6"
+    title="fail the build unless it is good enough"
+    command={'mcpd eval --experiment "$EXPERIMENT" --gate no_errors --min faithfulness=0.7 --max toxicity=0.1'}
+  />
+
+  <p>
+    Without <code>--gate</code>, <code>--min</code> or <code>--max</code> the
+    experiment is held to the marks stored on it. The verdict is stored, which
+    needs a write key. With <code>--no-store</code> a read key is enough.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Exit code</th><th>Meaning</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>0</td><td>Every pass mark holds, or no scorer regressed.</td></tr>
+      <tr><td>1</td><td>A pass mark does not hold, or a scorer regressed.</td></tr>
+      <tr><td>2</td><td>Nothing was decided: the daemon did not answer, the key was refused, or the experiment has no score or no pass mark.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Comparing two versions</h2>
+  <p>
+    Run an experiment for each version, then ask mcpd for the difference.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="did the new prompt help"
+    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
+  />
+
+  <p>
+    The answer is a per-scorer delta with the sample size on each side, a 95%
+    confidence interval on the delta (<code>ci_low</code>,
+    <code>ci_high</code>) and a two-sided <code>p_value</code>, both from
+    Welch's t-test, which does not assume the two versions vary alike. Below
+    twenty observations a side, <code>decidable</code> is false and nothing is
+    called a regression.
+  </p>
+  <p>
+    A scorer has <code>regressed</code> when it is decidable and the whole
+    interval lies on the worse side of zero. Worse follows the scorer's
+    <code>direction</code>: a fall in <code>faithfulness</code> is a regression
+    and a fall in <code>toxicity</code> is an improvement. A mean that moved
+    inside its own noise is reported with its interval and not as a finding.
+  </p>
+
+  <p>
+    <code>mcpd eval --baseline v3 --candidate v4</code> asks for the same
+    comparison and exits with the codes above. With
+    <code>--require-decidable</code> it also exits 1 when a scorer has fewer
+    than twenty observations a side. It prints a table, or JSON with
+    <code>--json</code>, and reads <code>MCPD_ENDPOINT</code> and
+    <code>MCPD_API_KEY</code> like the SDKs.
+  </p>
+
+  <h2>Changing and deleting</h2>
+  <p>
+    <code>PATCH /v1/api/experiments/{'{id}'}</code> renames an experiment or
+    changes its baseline, metadata or pass marks. <code>DELETE</code> removes
+    the record. Its runs and their scores stay in the project.
+  </p>
+
+  <h2>Next</h2>
+  <ul>
+    <li>
+      The cases: <a href="/docs/datasets" class="link">Datasets</a>.
+    </li>
+    <li>
+      Every scorer, and the judge:
+      <a href="/docs/testing" class="link">Regression testing</a>.
+    </li>
+    <li>
+      A pull request that fails when answers get worse:
+      <a href="/docs/guides/llm-regression-tests-github-actions" class="link">Regression tests in GitHub Actions</a>.
+    </li>
+  </ul>
+</Doc>

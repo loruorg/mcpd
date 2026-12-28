@@ -50,7 +50,11 @@ fn the_document_spells_every_construct_the_way_the_daemon_reads_it() {
             "approved",
             "${input.ticket}",
             Duration::from_secs(1),
-            StepOptions::new().on_timeout(WaitTimeout::Continue).accept_parked(),
+            StepOptions::new()
+                .on_timeout(WaitTimeout::Continue)
+                .accept_parked()
+                .message("Send ${input.ticket}?")
+                .payload_schema(json!({"type": "object", "required": ["approved"]})),
         )
         .parallel(
             "checks",
@@ -110,7 +114,9 @@ fn the_document_spells_every_construct_the_way_the_daemon_reads_it() {
                 {"kind": "sleep", "id": "cool", "ms": 10},
                 {"kind": "sleep_until", "id": "bill", "at": "${input.billing_date}"},
                 {"kind": "wait_event", "id": "approval", "event": "approved", "key": "${input.ticket}",
-                 "timeout_ms": 1000, "accept_parked": true, "on_timeout": "continue"},
+                 "timeout_ms": 1000, "accept_parked": true, "on_timeout": "continue",
+                 "message": "Send ${input.ticket}?",
+                 "payload_schema": {"type": "object", "required": ["approved"]}},
                 {"kind": "parallel", "id": "checks",
                  "branches": [{"kind": "task", "id": "fraud"}, {"kind": "agent", "id": "policy"}]},
                 {"kind": "foreach", "id": "notify", "over": "input.recipients",

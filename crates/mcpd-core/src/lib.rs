@@ -28,6 +28,7 @@ pub mod scoring;
 pub mod sketch;
 pub mod stats;
 pub mod trajectory;
+pub mod verdict;
 pub mod zipkin;
 
 pub use generated::*;

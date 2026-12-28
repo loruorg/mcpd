@@ -125,7 +125,7 @@ CREATE INDEX IF NOT EXISTS spans_search ON spans USING GIN (search);
 -- Keyed by project and trace id together. A trace id crosses service
 -- boundaries by design, so two projects that call each other hold spans of the
 -- same trace, and each gets its own row built from its own spans. Before
--- schema version 5 the key was the trace id alone, and before version 11 the
+-- schema version 5 the key was the trace id alone, and before version 12 the
 -- columns from `service_version` to `outcome` below did not exist. `migrate`
 -- drops and rebuilds an older table, which it can do because every column here
 -- is derived.
@@ -666,7 +666,19 @@ CREATE INDEX IF NOT EXISTS dataset_item_changes_item ON dataset_item_changes
 CREATE INDEX IF NOT EXISTS dataset_item_changes_trace ON dataset_item_changes (source_trace_id)
     WHERE source_trace_id IS NOT NULL;
 
--- Version 11: what a span says about itself in its attributes, read at ingest.
+-- Version 11: how far each case of an experiment the daemon runs has got.
+CREATE TABLE IF NOT EXISTS experiment_cases (
+    project       TEXT    NOT NULL,
+    experiment_id TEXT    NOT NULL,
+    item_id       TEXT    NOT NULL,
+    turn          BIGINT  NOT NULL,
+    run_id        TEXT    NOT NULL,
+    trace_id      TEXT    NOT NULL,
+    state         TEXT    NOT NULL,
+    PRIMARY KEY (project, experiment_id, item_id, turn)
+);
+
+-- Version 12: what a span says about itself in its attributes, read at ingest.
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS ttft_ms DOUBLE PRECISION;
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS finish_reason TEXT;
 ALTER TABLE spans ADD COLUMN IF NOT EXISTS outcome TEXT;

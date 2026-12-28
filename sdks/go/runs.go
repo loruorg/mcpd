@@ -354,19 +354,52 @@ func (c *Client) StartRunAndWait(ctx context.Context, req StartRun) (*RunResult,
 	return c.WaitRun(ctx, run.RunID, -1)
 }
 
-// SignalRun delivers an event to one run through its own open wait. eventID
-// may be empty; a repeat of a supplied id is answered duplicate.
-func (c *Client) SignalRun(ctx context.Context, runID string, event string, payload any, eventID string) (*EventReceipt, error) {
-	raw, err := rawJSON(payload)
+// WaitQuery is what ListWaits takes.
+type WaitQuery struct {
+	Project string
+	// Event limits the list to waits on one event.
+	Event  string
+	Limit  int
+	Cursor string
+}
+
+// ListWaits reads what the project's running runs are waiting for, the wait
+// that expires soonest first, each with its message and the schema of an
+// answer.
+func (c *Client) ListWaits(ctx context.Context, query WaitQuery) (*WaitListResponse, error) {
+	values := c.projectValues(query.Project)
+	setString(values, "event", query.Event)
+	setInt(values, "limit", query.Limit)
+	setString(values, "cursor", query.Cursor)
+	out := &WaitListResponse{}
+	if err := c.getJSON(ctx, "/v1/api/waits", values, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Signal is what SignalRun takes.
+type Signal struct {
+	Event string
+	// StepKey names the wait when the run holds several on the event.
+	StepKey string
+	Payload any
+	// EventID is yours to supply; a repeat of a supplied id is answered duplicate.
+	EventID string
+}
+
+// SignalRun delivers an event to one run through its own open wait.
+func (c *Client) SignalRun(ctx context.Context, runID string, signal Signal) (*EventReceipt, error) {
+	raw, err := rawJSON(signal.Payload)
 	if err != nil {
 		return nil, err
 	}
-	body := map[string]any{"event": event}
-	if raw != nil {
-		body["payload"] = raw
+	body := SignalRequest{Event: signal.Event, Payload: raw}
+	if signal.StepKey != "" {
+		body.StepKey = &signal.StepKey
 	}
-	if eventID != "" {
-		body["event_id"] = eventID
+	if signal.EventID != "" {
+		body.EventID = &signal.EventID
 	}
 	out := &EventReceipt{}
 	if err := c.postJSON(ctx, "/v1/api/runs/"+url.PathEscape(runID)+"/signal", nil, body, out); err != nil {

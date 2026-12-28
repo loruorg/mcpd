@@ -14,11 +14,11 @@ use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_glob, is_hashed_identifier,
     unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
     AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
-    Discovered, DiscoveryQuery, ErasureOutcome, Error, IdentifierProbe, Include, LogQuery,
-    MetricQuery, Order, Paged, Partitioning, PolledSignal, Projects, Result, RetentionOutcome,
-    RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store,
-    StoreCapabilities, StoredNote, StoredTheme, TextSearch, ThemeMember, ThemeMemberQuery,
-    ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
+    Discovered, DiscoveryQuery, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include,
+    LogQuery, MetricQuery, Order, Paged, Partitioning, PolledSignal, Projects, Result,
+    RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery,
+    SpanSort, Store, StoreCapabilities, StoredNote, StoredTheme, TextSearch, ThemeMember,
+    ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
 };
 use mcpd_core::filter::Filter;
 use mcpd_core::{
@@ -94,11 +94,13 @@ use runner::{bound, within_deadline};
 /// 10 adds `project_documents` and `deliveries`, two new tables and additive in
 /// the sense of 2 to 4.
 ///
-/// 11 adds the five columns `mcpd_core::facts` fills to `spans`, by `ALTER
+/// 11 adds `experiment_cases`, one new table.
+///
+/// 12 adds the five columns `mcpd_core::facts` fills to `spans`, by `ALTER
 /// TABLE`, and reads them out of the attributes of every stored span. It also
 /// rebuilds `traces`, which gains the rest of the correlation, the root's
 /// metadata, the outcome and the number of tripped guardrails.
-const SCHEMA_VERSION: u32 = 11;
+const SCHEMA_VERSION: u32 = 12;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.
@@ -114,9 +116,9 @@ const LOG_CORRELATION_COLUMNS: [&str; 7] = [
 
 /// The version that last changed the `traces` table. An older one is dropped and
 /// built again from the spans.
-const TRACES_REBUILT: u32 = 11;
+const TRACES_REBUILT: u32 = 12;
 
-/// The columns version 11 adds to `spans`.
+/// The columns version 12 adds to `spans`.
 const SPAN_FACT_COLUMNS: [&str; 5] =
     ["ttft_ms REAL", "finish_reason TEXT", "outcome TEXT", "tool_version TEXT", "mcp_server TEXT"];
 
@@ -816,7 +818,7 @@ fn read_schema_version(conn: &Connection) -> Result<Option<u32>> {
         .map(Option::flatten)
 }
 
-/// Fill the version 11 columns of every span stored before them.
+/// Fill the version 12 columns of every span stored before them.
 ///
 /// The spans whose attributes name something `mcpd_core::facts` reads go
 /// through the same code as a new span, a page at a time, and each page commits
@@ -964,7 +966,7 @@ impl Store for SqliteStore {
                 add_column(conn, 9, table, column)?;
             }
             for column in SPAN_FACT_COLUMNS {
-                add_column(conn, 11, "spans", column)?;
+                add_column(conn, 12, "spans", column)?;
             }
             conn.execute_batch(
                 "CREATE INDEX IF NOT EXISTS logs_thread ON logs (project, thread_id, timestamp)
@@ -979,10 +981,10 @@ impl Store for SqliteStore {
                  CREATE INDEX IF NOT EXISTS spans_finish ON spans
                      (project, finish_reason, start_time DESC) WHERE finish_reason IS NOT NULL;",
             )
-            .map_err(|e| Error::Migration { version: 11, reason: e.to_string() })?;
+            .map_err(|e| Error::Migration { version: 12, reason: e.to_string() })?;
             if rebuild {
                 fill_span_facts(conn)
-                    .map_err(|e| Error::Migration { version: 11, reason: e.to_string() })?;
+                    .map_err(|e| Error::Migration { version: 12, reason: e.to_string() })?;
                 let rebuilt = rebuild_traces(conn).map_err(|e| Error::Migration {
                     version: TRACES_REBUILT,
                     reason: e.to_string(),
@@ -1342,6 +1344,24 @@ impl Store for SqliteStore {
     async fn delete_dataset(&self, project: &str, dataset_id: &str) -> Result<Option<u32>> {
         let (p, d) = (project.to_owned(), dataset_id.to_owned());
         self.with_write(move |conn| delete_dataset_sync(conn, &p, &d)).await
+    }
+
+    async fn running_workflow_experiments(&self) -> Result<Vec<Experiment>> {
+        self.with_read(running_experiments_sync).await
+    }
+
+    async fn put_experiment_case(&self, project: &str, case: &ExperimentCase) -> Result<()> {
+        let (p, c) = (project.to_owned(), case.clone());
+        self.with_write(move |conn| put_case_sync(conn, &p, &c)).await
+    }
+
+    async fn list_experiment_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>> {
+        let (p, e) = (project.to_owned(), experiment_id.to_owned());
+        self.with_read(move |conn| list_cases_sync(conn, &p, &e)).await
     }
 
     async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {

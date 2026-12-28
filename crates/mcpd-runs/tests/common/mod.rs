@@ -15,6 +15,8 @@
 
 #![allow(dead_code)]
 
+pub mod harness;
+
 use mcpd_runs::store::{RunConfig, RunStore};
 use mcpd_runs::SqliteRunStore;
 use std::path::PathBuf;
@@ -143,7 +145,66 @@ impl std::ops::Deref for TestStore {
 impl TestStore {
     /// A fresh, migrated store on the running test's backend.
     pub async fn open(config: RunConfig) -> Self {
-        let place = match current() {
+        let place = Self::place().await;
+        let store = Self::build(&place, config);
+        store.migrate().await.expect("migrate");
+        Self { store, place }
+    }
+
+    /// A store whose database an earlier version made and wrote rows to, not
+    /// migrated yet.
+    pub async fn from_old_database(config: RunConfig) -> Self {
+        let place = Self::place().await;
+        let store = Self::build(&place, config);
+        let old = Self { store, place };
+        old.batch(match current() {
+            Backend::Sqlite => include_str!("../schemas/sqlite_v2.sql"),
+            Backend::Postgres => include_str!("../schemas/postgres_v1.sql"),
+        })
+        .await;
+        old.batch(match current() {
+            Backend::Sqlite => "INSERT INTO run_schema_version VALUES (2, 0)",
+            Backend::Postgres => "INSERT INTO run_schema_version VALUES (1, 0)",
+        })
+        .await;
+        old.batch(include_str!("../schemas/rows.sql")).await;
+        old
+    }
+
+    /// Every table and column, sorted, as the backend reports them.
+    pub async fn columns(&self) -> Vec<String> {
+        match &self.place {
+            Place::Sqlite(path) => {
+                let conn = rusqlite::Connection::open(path).expect("raw connection");
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT m.name || '.' || c.name || ' ' || c.type
+                           FROM sqlite_master m JOIN pragma_table_info(m.name) c
+                          WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' ORDER BY 1",
+                    )
+                    .expect("prepare");
+                let rows = stmt.query_map([], |r| r.get(0)).expect("query");
+                rows.collect::<Result<_, _>>().expect("columns")
+            }
+            Place::Postgres { schema, .. } => {
+                let (client, task) = self.pg().await;
+                let rows = client
+                    .query(
+                        "SELECT table_name || '.' || column_name || ' ' || data_type
+                           FROM information_schema.columns WHERE table_schema = $1 ORDER BY 1",
+                        &[schema],
+                    )
+                    .await
+                    .expect("columns");
+                drop(client);
+                let _ = task.await;
+                rows.iter().map(|r| r.get(0)).collect()
+            }
+        }
+    }
+
+    async fn place() -> Place {
+        match current() {
             Backend::Sqlite => {
                 let dir = std::env::temp_dir().join(unique("mcpd-runs"));
                 std::fs::create_dir_all(&dir).expect("temp dir");
@@ -163,10 +224,7 @@ impl TestStore {
                 let _ = task.await;
                 Place::Postgres { url, schema }
             }
-        };
-        let store = Self::build(&place, config);
-        store.migrate().await.expect("migrate");
-        Self { store, place }
+        }
     }
 
     fn build(place: &Place, config: RunConfig) -> Arc<dyn RunStore> {

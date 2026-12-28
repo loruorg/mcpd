@@ -23,6 +23,12 @@ const langs = exampleLanguages('workflow')
     to workers, walks its sleeps and waits, and writes what happens to the
     journal.
   </p>
+  <p>
+    The <a href="/app?screen=workflows" class="link">Workflows screen</a>
+    starts one by hand. It makes the form from the definition's
+    <code>input_schema</code>, and takes the input as JSON when the definition
+    has none.
+  </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="start, answer, follow" />
 
@@ -81,7 +87,16 @@ const langs = exampleLanguages('workflow')
     says: fails, and then its <code>on_error</code> decides, or continues with
     no output. Sending to one run directly, through its own open wait, is
     <code>POST /v1/api/runs/{'{run}'}/signal</code>; it takes the same body
-    without a key, because the run is the address.
+    without a key, because the run is the address. Name the
+    <code>step_key</code> as well when the run holds several waits on one
+    event. Every signal is recorded in the audit log as
+    <code>signal_run</code>, because it is how an approval is given.
+  </p>
+  <p>
+    <code>GET /v1/api/waits</code> lists what the project's running runs are
+    waiting for, the wait that expires soonest first, each with its message and
+    the schema of an answer. <a href="/docs/workflows#approvals" class="link">Asking
+    a person</a> describes both.
   </p>
 
   <h2>Cancelling</h2>
@@ -239,8 +254,9 @@ const langs = exampleLanguages('workflow')
     Both hand back what the run was given, so both are recorded in the audit
     log, as <code>list_runs</code> and <code>get_run</code>, and so are the
     journal (<code>list_run_events</code>, once per request, a stream
-    included), the cause walk (<code>get_step_cause</code>) and a cancel
-    (<code>cancel_run</code>). A refused read is recorded against the project
+    included), the cause walk (<code>get_step_cause</code>), a cancel
+    (<code>cancel_run</code>), a signal (<code>signal_run</code>) and the list
+    of open waits (<code>list_waits</code>). A refused read is recorded against the project
     that owns the run. The worker calls are not recorded; see
     <a href="/docs/workers" class="link">Workers</a>.
   </p>

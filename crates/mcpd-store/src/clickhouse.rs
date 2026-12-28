@@ -16,12 +16,12 @@ use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier, is_replacing,
     unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
     AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
-    Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, IdentifierProbe,
-    Include, LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal,
-    Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite,
-    SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote, StoredTheme,
-    TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort,
-    ERASED_ITEM,
+    Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, ExperimentCase,
+    IdentifierProbe, Include, LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning,
+    PolledSignal, Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery,
+    SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote,
+    StoredTheme, TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery,
+    TraceSort, ERASED_ITEM,
 };
 use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, AuditResult, Correlation, Cost, Dataset, DatasetItem,
@@ -83,7 +83,7 @@ impl Default for ClickHouseConfig {
 /// Recorded in `mcpd.schema_version` beside a fingerprint of the statements
 /// that produced it, so `migrate` can tell "already applied" from "changed"
 /// without reading every table's definition.
-const SCHEMA_VERSION: u32 = 8;
+const SCHEMA_VERSION: u32 = 9;
 
 // 4 adds `aspect_notes`, `theme_snapshots`, `themes` and `theme_members`. The
 // fingerprint above covers the schema file, so appending the four tables is
@@ -96,12 +96,14 @@ const SCHEMA_VERSION: u32 = 8;
 //
 // 7 adds `project_documents` and `deliveries`.
 //
-// 8 adds the columns `mcpd_core::facts` fills to `spans`, whose defaults read
+// 8 adds `experiment_cases`.
+//
+// 9 adds the columns `mcpd_core::facts` fills to `spans`, whose defaults read
 // the attributes of the rows already stored, and seven columns to `traces`,
 // which `migrate` then projects again.
 
 /// The first version whose `traces` rows carry every column they do now.
-const TRACES_REBUILT: u32 = 8;
+const TRACES_REBUILT: u32 = 9;
 
 /// A ClickHouse-backed store.
 pub struct ClickHouseStore {
@@ -2683,6 +2685,22 @@ impl Store for ClickHouseStore {
 
     async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
         self.ch_list_experiments(project).await
+    }
+
+    async fn running_workflow_experiments(&self) -> Result<Vec<Experiment>> {
+        self.ch_running_experiments().await
+    }
+
+    async fn put_experiment_case(&self, project: &str, case: &ExperimentCase) -> Result<()> {
+        self.ch_put_case(project, case).await
+    }
+
+    async fn list_experiment_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>> {
+        self.ch_list_cases(project, experiment_id).await
     }
 
     async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {

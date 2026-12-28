@@ -175,6 +175,7 @@ pub(crate) fn is_replacing(table: &str) -> bool {
             | "dataset_items"
             | "dataset_item_changes"
             | "experiments"
+            | "experiment_cases"
             | "aspect_notes"
             | "theme_snapshots"
             | "themes"
@@ -458,6 +459,60 @@ impl DocKind {
             Self::EvalRule => "eval_rule",
             Self::Review => "review",
             Self::DatasetVersion => "dataset_version",
+        }
+    }
+}
+
+/// How far one case of an experiment the daemon runs has got.
+///
+/// The run engine keeps a start's idempotency key for a day and an experiment
+/// may take longer, so which run answers which case is kept here instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExperimentCase {
+    /// Which experiment.
+    pub experiment_id: String,
+    /// Which case of its dataset.
+    pub item_id: String,
+    /// Which turn of the case, from 1. A case with one input has turn 1 only.
+    pub turn: u32,
+    /// The durable run that answers it.
+    pub run_id: String,
+    /// The trace that run writes.
+    pub trace_id: String,
+    /// How far it has got.
+    pub state: CaseState,
+}
+
+/// Where a case of a running experiment is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaseState {
+    /// Its run is going.
+    Started,
+    /// Its run ended, however it ended.
+    Ended,
+    /// Its answer has been scored.
+    Scored,
+}
+
+impl CaseState {
+    /// The value stored in the `state` column.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Started => "started",
+            Self::Ended => "ended",
+            Self::Scored => "scored",
+        }
+    }
+
+    /// Read a stored value. An unknown one reads as `started`, so the case is
+    /// looked at again rather than taken as done.
+    #[must_use]
+    pub fn read(s: &str) -> Self {
+        match s {
+            "ended" => Self::Ended,
+            "scored" => Self::Scored,
+            _ => Self::Started,
         }
     }
 }
@@ -2274,8 +2329,26 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
     /// Every experiment in a project, newest first.
     async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>>;
 
-    /// Delete an experiment's record. Its runs and their scores stay. `false`
-    /// when the project has no such experiment.
+    /// Every experiment in any project that the daemon runs and has not
+    /// finished. For the loop that runs them, never for a request: it is not
+    /// scoped to a project.
+    async fn running_workflow_experiments(&self) -> Result<Vec<Experiment>>;
+
+    /// Record how far one case of an experiment the daemon runs has got.
+    /// Replaces the row for the same experiment, case and turn.
+    async fn put_experiment_case(&self, project: &str, case: &ExperimentCase) -> Result<()>;
+
+    /// How far each case of an experiment has got, by case and turn. Empty for
+    /// an experiment an SDK runs, which says which case a run answered on the
+    /// run itself.
+    async fn list_experiment_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>>;
+
+    /// Delete an experiment's record and how far its cases got. Its runs and
+    /// their scores stay. `false` when the project has no such experiment.
     async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool>;
 
     /// Delete everything a project keeps outside its signals: datasets, their

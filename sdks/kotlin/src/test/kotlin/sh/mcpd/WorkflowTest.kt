@@ -39,7 +39,10 @@ class WorkflowTest {
             .agent("draft", StepOptions(guard = predicate("steps.classify.output.kind", "eq", "question"), onError = OnError.CONTINUE), body)
             .sleep("cool", 10.milliseconds)
             .sleepUntil("bill", "\${input.billing_date}")
-            .waitFor("approval", "approved", "\${input.ticket}", 1.seconds, StepOptions(onTimeout = WaitTimeout.CONTINUE, acceptParked = true))
+            .waitFor("approval", "approved", "\${input.ticket}", 1.seconds, StepOptions(
+                onTimeout = WaitTimeout.CONTINUE, acceptParked = true, message = "Send \${input.ticket}?",
+                payloadSchema = mapOf("type" to "object", "required" to listOf("approved")),
+            ))
             .parallel("checks") { step("fraud", body = body).agent("policy", body = body) }
             .forEach("notify", "input.recipients", 10, StepOptions(concurrency = 2)) {
                 step("send", StepOptions(input = mapOf("to" to "\${item}", "position" to "\${index}")), body)
@@ -69,7 +72,8 @@ class WorkflowTest {
                {"kind": "sleep", "id": "cool", "ms": 10},
                {"kind": "sleep_until", "id": "bill", "at": "${'$'}{input.billing_date}"},
                {"kind": "wait_event", "id": "approval", "event": "approved", "key": "${'$'}{input.ticket}",
-                "timeout_ms": 1000, "accept_parked": true, "on_timeout": "continue"},
+                "timeout_ms": 1000, "accept_parked": true, "on_timeout": "continue", "message": "Send ${'$'}{input.ticket}?",
+                "payload_schema": {"type": "object", "required": ["approved"]}},
                {"kind": "parallel", "id": "checks",
                 "branches": [{"kind": "task", "id": "fraud"}, {"kind": "agent", "id": "policy"}]},
                {"kind": "foreach", "id": "notify", "over": "input.recipients",

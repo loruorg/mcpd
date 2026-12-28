@@ -10,154 +10,15 @@
 
 mod common;
 
-use common::TestStore;
+use common::harness::{at, derived, done, event, failure, t0, Harness};
 use mcpd_runs::model::{
-    AttemptStatus, ConflictReason, DefinitionKind, EventOutcome, InboundEvent, RunEventKind,
-    RunStatus, StepErrorClass, TimerKind,
+    AttemptStatus, ConflictReason, EventOutcome, RunEventKind, RunStatus, StepErrorClass, TimerKind,
 };
-use mcpd_runs::store::{
-    DefinitionDocument, RunConfig, RunFilter, StartRun, StepCompletion, StepError,
-};
+use mcpd_runs::store::{RunFilter, StartRun, StepCompletion, StepError};
 use mcpd_runs::Error;
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use time::{Duration, OffsetDateTime};
-
-fn t0() -> OffsetDateTime {
-    OffsetDateTime::from_unix_timestamp(1_700_000_000).expect("a valid instant")
-}
-
-fn at(seconds: i64) -> OffsetDateTime {
-    t0() + Duration::seconds(seconds)
-}
-
-fn done(output: Value) -> StepCompletion {
-    StepCompletion { output: Some(output), ..Default::default() }
-}
-
-fn failure(class: StepErrorClass, message: &str) -> StepError {
-    StepError { class, message: message.into(), details: None, retry_after_ms: None }
-}
-
-fn event(id: &str, key: &str) -> InboundEvent {
-    InboundEvent {
-        project: "shop".into(),
-        event: "approved".into(),
-        correlation_key: key.into(),
-        event_id: id.into(),
-        id_is_derived: false,
-        payload: Some(json!({ "by": "ops" })),
-    }
-}
-
-fn derived(key: &str, payload: Value) -> InboundEvent {
-    InboundEvent {
-        project: "shop".into(),
-        event: "approved".into(),
-        correlation_key: key.into(),
-        event_id: InboundEvent::derived_id("shop", "approved", key, Some(&payload)),
-        id_is_derived: true,
-        payload: Some(payload),
-    }
-}
-
-struct Harness {
-    store: TestStore,
-}
-
-impl Harness {
-    async fn open() -> Self {
-        Self { store: TestStore::open(RunConfig::default()).await }
-    }
-
-    fn document(id: &str, version: Option<u32>, body: Value) -> DefinitionDocument {
-        DefinitionDocument {
-            project: "shop".into(),
-            id: id.into(),
-            kind: DefinitionKind::Workflow,
-            version,
-            body,
-        }
-    }
-
-    async fn define(&self, id: &str, body: Value) {
-        self.store.put_definition(Self::document(id, Some(1), body)).await.expect("put definition");
-    }
-
-    async fn start(&self, id: &str, input: Value) -> String {
-        self.start_at(id, input, t0()).await
-    }
-
-    async fn start_at(&self, id: &str, input: Value, now: OffsetDateTime) -> String {
-        self.store
-            .start_run(
-                StartRun {
-                    project: "shop".into(),
-                    definition_id: id.into(),
-                    definition_version: None,
-                    input: Some(input),
-                    correlation: Some(json!({ "session_id": "sess_1", "user_id": "u_7" })),
-                    idempotency_key: None,
-                },
-                now,
-            )
-            .await
-            .expect("start run")
-            .run_id
-    }
-
-    /// One lease from one run, and the whole answer when there is none.
-    async fn claim_one(&self, run_id: &str, now: OffsetDateTime) -> mcpd_runs::model::Lease {
-        let mut leases =
-            self.store.claim("shop", "worker-1", 1, Some(run_id), now).await.expect("claim");
-        assert_eq!(leases.len(), 1, "expected one lease for run {run_id}");
-        leases.remove(0)
-    }
-
-    async fn claim_all(&self, run_id: &str, now: OffsetDateTime) -> Vec<mcpd_runs::model::Lease> {
-        self.store.claim("shop", "worker-1", 20, Some(run_id), now).await.expect("claim")
-    }
-
-    async fn run(&self, run_id: &str) -> mcpd_runs::model::Run {
-        self.store.get_run(run_id).await.expect("run")
-    }
-
-    async fn attempt(&self, run_id: &str, step_key: &str, n: i64) -> mcpd_runs::model::Attempt {
-        self.store
-            .attempts(run_id)
-            .await
-            .expect("attempts")
-            .into_iter()
-            .find(|a| a.step_key == step_key && a.attempt == n)
-            .unwrap_or_else(|| panic!("no attempt {n} of {step_key}"))
-    }
-
-    async fn pending(&self, run_id: &str) -> HashSet<String> {
-        self.store
-            .attempts(run_id)
-            .await
-            .expect("attempts")
-            .into_iter()
-            .filter(|a| a.status == AttemptStatus::Pending)
-            .map(|a| a.step_key)
-            .collect()
-    }
-
-    async fn event_kinds(&self, run_id: &str) -> Vec<RunEventKind> {
-        self.store
-            .events(run_id, -1, 1000)
-            .await
-            .expect("events")
-            .events
-            .into_iter()
-            .map(|e| e.kind)
-            .collect()
-    }
-
-    async fn timer_kinds(&self, run_id: &str) -> HashSet<TimerKind> {
-        self.store.timers(run_id).await.expect("timers").into_iter().map(|t| t.kind).collect()
-    }
-}
+use time::Duration;
 
 fn reason_of(err: &Error) -> ConflictReason {
     match err {
@@ -1233,12 +1094,11 @@ async fn a_signal_addresses_one_run_through_its_own_wait() {
     let run_id = h.start("approver", json!({ "order": "o1" })).await;
     let other = h.start("approver", json!({ "order": "o1" })).await;
     let missing =
-        h.store.signal(&run_id, "declined", None, None, at(1)).await.expect_err("no such wait");
+        h.signal(&run_id, "declined", None, at(1)).await.expect_err("no such wait");
     assert!(matches!(missing, Error::NotFound { kind: "wait", .. }), "got {missing}");
 
     let out = h
-        .store
-        .signal(&other, "approved", Some(json!({ "by": "me" })), None, at(1))
+        .signal(&other, "approved", Some(json!({ "by": "me" })), at(1))
         .await
         .expect("signal");
     assert_eq!(out.outcome, EventOutcome::Delivered);

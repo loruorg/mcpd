@@ -460,7 +460,7 @@ class RunEventKind(str, Enum):
     STEP_SKIPPED = "step_skipped"
     """A `when` guard was false. Payload: `step_key`."""
     RUN_WAITING = "run_waiting"
-    """The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`."""
+    """The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one."""
     RUN_RESUMED = "run_resumed"
     """An event resumed a waiting run. Payload: `step_key`, `event_id`."""
     RUN_ENDED = "run_ended"
@@ -1595,6 +1595,8 @@ class ScoreRunResult:
     """Every scorer that declined, with its reason."""
     scores: list[Score] = field(default_factory=list)
     """The scores themselves, so the caller sees them without a second read."""
+    next_cursor: str | None = None
+    """More runs are left than fit in one request. Send this as `cursor` to score the next ones. Only `score_experiment` returns it."""
 
 @dataclass(**_SLOTS)
 class ScorerDelta:
@@ -1767,14 +1769,22 @@ class RunWait:
 
     run_id: str
     """Which run."""
+    definition_id: str
+    """Which definition the run is of."""
     step_key: str
-    """The `wait_event` step that is waiting."""
+    """The step that is waiting."""
     event: str
     """The event name an inbound event must match."""
     key: str
     """The rendered key that picks this run out of every run waiting on that event."""
+    created_at: datetime
+    """When the run reached the wait."""
     expires_at: datetime
     """When waiting stops and the node's `on_timeout` applies."""
+    message: str | None = None
+    """What is being asked, when the definition says: its `message` template, rendered when the run reached the wait."""
+    payload_schema: Any | None = None
+    """The JSON Schema an answer has to satisfy, when the definition declares one. A payload that does not is a 400 and the wait stays open."""
 
 @dataclass(**_SLOTS)
 class RunDetail:
@@ -1799,6 +1809,16 @@ class RunListResponse:
     """Cursor and totals."""
     runs: list[Run] = field(default_factory=list)
     """The matching runs, newest first."""
+
+@dataclass(**_SLOTS)
+class WaitListResponse:
+    """A page of open waits.
+    """
+
+    page: Page
+    """The cursor for the next page."""
+    waits: list[RunWait] = field(default_factory=list)
+    """The waits that can still be answered, the one expiring soonest first."""
 
 @dataclass(**_SLOTS)
 class RunEventPage:
@@ -2067,8 +2087,10 @@ class SignalRequest:
 
     event: str
     """The event name. The run must hold an open wait on it."""
+    step_key: str | None = None
+    """Which wait, when the run holds several on the event. Absent takes the one that expires soonest."""
     payload: Any | None = None
-    """Becomes the waiting step's output."""
+    """Becomes the waiting step's output. Checked against the wait's `payload_schema` when it has one."""
     event_id: str | None = None
     """Your own id for this event, deduplicated as on a published event."""
 
@@ -3289,6 +3311,8 @@ class ExperimentScoreRequest:
     """Store nothing; report what would be stored."""
     config: ScorerConfig | None = None
     """Settings for the code scorers. `expected` is filled per run from the dataset case the run answered, when the run names one."""
+    cursor: str | None = None
+    """Continue after this run: the `next_cursor` of the answer before."""
 
 @dataclass(**_SLOTS)
 class ExperimentItemResult:
@@ -3331,6 +3355,8 @@ class ScorerSummary:
     """The highest."""
     direction: ScoreDirection
     """Which way is better."""
+    missing: int = 0
+    """How many runs it should have marked and did not, because it declined. A scorer only some cases name is expected on those cases only."""
 
 @dataclass(**_SLOTS)
 class ExperimentResults:
@@ -3347,6 +3373,12 @@ class ExperimentResults:
     """One row per run recorded under the experiment, oldest first."""
     scorers: list[ScorerSummary] = field(default_factory=list)
     """Per scorer, across every run."""
+    dataset_version: int | None = None
+    """The dataset version the runs answered."""
+    pass_marks: PassMarks | None = None
+    """What the experiment has to reach."""
+    verdict: ExperimentVerdict | None = None
+    """Whether it did, as last decided."""
 
 @dataclass(**_SLOTS)
 class CreateReviewItemRequest:
@@ -3737,6 +3769,60 @@ class DatasetDiff:
     """Cases both sides have, with different content."""
     to: int | None = None
     """The version compared to. Absent means the cases as they are now."""
+
+@dataclass(**_SLOTS)
+class ExperimentVerdictRequest:
+    """What to hold an experiment to.
+    """
+
+    pass_marks: PassMarks | None = None
+    """The pass marks. Absent uses the ones the experiment has. Given, they are stored on it."""
+
+@dataclass(**_SLOTS)
+class UpdateExperimentRequest:
+    """A change to an experiment. Absent fields keep their value.
+    """
+
+    name: str | None = None
+    """The new name."""
+    baseline_id: str | None = None
+    """The experiment to compare it against. An empty string removes it."""
+    metadata: Any | None = None
+    """The new metadata, replacing all of the old."""
+    pass_marks: PassMarks | None = None
+    """What it has to reach. The verdict is decided again from the scores it has."""
+    status: ExperimentStatus | None = None
+    """The new status. `cancelled` also cancels the runs of an experiment the daemon is running."""
+
+@dataclass(**_SLOTS)
+class RunExperimentRequest:
+    """Run every case of a dataset through a workflow definition.
+    """
+
+    dataset_id: str
+    """The cases to run."""
+    definition_id: str
+    """The workflow definition that answers them. Each case's input is a run's input, and the run's output is the answer."""
+    scorers: list[str] = field(default_factory=list)
+    """Scorers to run on every case. Empty runs the code scorers that need no settings."""
+    project: str | None = None
+    """Which project. Required only when the key reaches several."""
+    name: str | None = None
+    """The experiment's name. Defaults to the definition and the dataset."""
+    dataset_version: int | None = None
+    """A frozen version of them. Absent freezes the cases as they are."""
+    definition_version: int | None = None
+    """Which version of it. Absent takes the highest stored one."""
+    config: ScorerConfig | None = None
+    """Settings for them. Each case's expected answer is filled in."""
+    pass_marks: PassMarks | None = None
+    """What the experiment has to reach."""
+    baseline_id: str | None = None
+    """The experiment to compare it against."""
+    concurrency: int | None = None
+    """How many cases run at once, 1 to 100. Default 4."""
+    metadata: Any | None = None
+    """Anything to keep with it, such as a git revision."""
 
 @dataclass(**_SLOTS)
 class Span:

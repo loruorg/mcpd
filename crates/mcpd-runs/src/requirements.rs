@@ -13,6 +13,7 @@ use crate::model::{
     AttemptStatus, Construct, ConstructKind, Cursor, RunId, RunStatus, Slot, StepKey, StepKind,
     TimerKind,
 };
+use serde_json::Value;
 use time::OffsetDateTime;
 
 /// One row a cursor position requires to exist.
@@ -41,6 +42,10 @@ pub enum Requirement {
         correlation_key: String,
         /// When waiting stops.
         expires_at: OffsetDateTime,
+        /// What is being asked.
+        message: Option<String>,
+        /// What an answer has to satisfy.
+        payload_schema: Option<Value>,
     },
     /// Consume an event that arrived before the run reached the wait, so the
     /// run never enters `waiting` at all.
@@ -51,6 +56,8 @@ pub enum Requirement {
         event: String,
         /// The key that picks this run out.
         correlation_key: String,
+        /// What the event has to satisfy to be taken.
+        payload_schema: Option<Value>,
     },
     /// Claimable work on disk. The fan-out is written before anything is
     /// offered, so a crash between the cursor move and the offer costs a
@@ -186,12 +193,16 @@ pub fn cursor_requirements(run_deadline: Option<OffsetDateTime>, cursor: &Cursor
             expires_at,
             accept_parked,
             on_timeout: _,
+            message,
+            payload_schema,
         } => {
             rows.push(Requirement::Wait {
                 step_key: step.clone(),
                 event: event.clone(),
                 correlation_key: correlation_key.clone(),
                 expires_at: *expires_at,
+                message: message.clone(),
+                payload_schema: payload_schema.clone(),
             });
             // The deadline is a row here for the same reason a sleep's is. A
             // wait whose only record of expiry was a column on `waits` was
@@ -206,6 +217,7 @@ pub fn cursor_requirements(run_deadline: Option<OffsetDateTime>, cursor: &Cursor
                     step_key: step.clone(),
                     event: event.clone(),
                     correlation_key: correlation_key.clone(),
+                    payload_schema: payload_schema.clone(),
                 });
             }
         }

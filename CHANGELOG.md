@@ -60,6 +60,16 @@ rather than every commit.
   Wire-contract change: the `SpanOutcome` enum, five `Span` fields, two `Trace`
   fields and two query parameters.
 
+- **Start and answer runs from the interface.** The Workflows screen starts a
+  run with a form made from the definition's `input_schema`, and answers an
+  open wait with Approve and Reject buttons or a form. A new Waiting view lists
+  every open wait of the project. A `wait_event` takes a `message`, which says
+  what is asked, and a `payload_schema`: an answer that does not satisfy it is
+  refused with a 400 and the wait stays open. A signal can name the
+  `step_key` it answers, and signals are now recorded in the audit log.
+  Wire contract: `GET /v1/api/waits`, four `RunWait` fields and
+  `SignalRequest.step_key` added. In Go and Rust, `SignalRun` and `signal_run`
+  now take a `Signal`.
 - **Saved secrets are encrypted, with `--secret-key`.** The key encrypts what a
   project saves in the daemon, such as a Slack webhook URL, a webhook's signing
   secret or a model API key. Without it the daemon runs as before and refuses
@@ -81,6 +91,22 @@ rather than every commit.
   two versions can be compared. Deletions and history reads are in the audit
   log. Wire-contract change: seven endpoints, and fields on `Dataset`,
   `DatasetItem` and `Experiment`.
+- **Pass marks and verdicts.** Hold an experiment to its own scores with no
+  baseline: gates that must be perfect, and thresholds on a mean. The verdict
+  is stored with a reason per mark. `mcpd eval --experiment X --gate no_errors
+  --min faithfulness=0.7` exits 0, 1 or 2 on it, and each SDK has
+  `assert_passed` for a test. Wire-contract change: one endpoint, and fields on
+  `Experiment` and `ExperimentResults`.
+- **Experiments through a workflow.** Run a dataset through a workflow
+  definition from the Datasets screen or with `POST /v1/api/experiments/run`.
+  The daemon starts one durable run per case, your workers serve them, and the
+  answers are scored when the last one ends. It survives a restart.
+- **Experiment results in the app.** Each experiment opens on its scorers and
+  every case with its answer, scores and run. Experiments can be renamed,
+  cancelled and deleted. A case can name scorers of its own.
+- **Conversations and tool mocks in the SDK runners.** A case with `turns` is
+  sent turn by turn on one thread id. A case with `tool_mocks` answers the
+  tools called through `call_tool`, and refuses any other.
 - **Experiments pin their dataset version.** An experiment records the frozen
   version it ran against, in `dataset_version`. Name one to run it, or the
   daemon freezes the cases when the experiment is created. Results are read
@@ -325,12 +351,26 @@ rather than every commit.
   at most 500 rows, and no cursor for the next.
 - **Scores show on runs stored in ClickHouse.** The run list carried no score
   summary there, and every run sorted as if it had scored zero.
+- **The journal of a running run updates as it happens.** The Workflows screen
+  listened for unnamed stream events and the daemon names each one, so the
+  journal stood still until the run was opened again. It also sends the key or
+  session now, so it works on a daemon with keys.
+- **A link with `?run=` opens the project that owns the run.** The list beside
+  it showed another project's runs when the link named none, and the open run
+  was not in the address.
+
 - Adding a dataset case with the id of a stored one now replaces it on every
   backend. Postgres kept the old case and reported nothing added.
 - Erasing a person also empties the cases captured from their runs in frozen
   dataset versions. Only the live case was emptied before.
 - Deleting a project also deletes its datasets, experiments, prompts, scorer
   definitions, rules and review items. They were left behind before.
+- Scoring an experiment with a judge no longer times out on a large dataset. A
+  request scores what fits and returns a cursor, and the SDKs follow it.
+- A judge's own calls are no longer counted as runs of the experiment they
+  marked.
+- An experiment's results show the start of each input and answer. Both were
+  always empty.
 - ClickHouse reports how many cases a dataset holds. It reported 0.
 - **Every screen of the interface reads the project you are on.** Spend,
   Workflows, Evaluations, Monitors, Logs, Threads and Metrics opened on

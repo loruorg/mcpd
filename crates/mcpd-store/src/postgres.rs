@@ -23,12 +23,12 @@ use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
     unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
     AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
-    Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, IdentifierProbe,
-    Include, LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal,
-    Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite,
-    SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote, StoredTheme,
-    TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort,
-    ERASED_ITEM,
+    Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, ExperimentCase,
+    IdentifierProbe, Include, LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning,
+    PolledSignal, Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery,
+    SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote,
+    StoredTheme, TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery,
+    TraceSort, ERASED_ITEM,
 };
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime};
 use mcpd_core::filter::Filter;
@@ -238,15 +238,17 @@ const MIGRATION_LOCK: i64 = 0x6d63_7064_0001;
 ///
 /// 10 adds `project_documents` and `deliveries`, two new tables.
 ///
-/// 11 adds the five columns `mcpd_core::facts` fills to `spans`, reads them out
+/// 11 adds `experiment_cases`, one new table.
+///
+/// 12 adds the five columns `mcpd_core::facts` fills to `spans`, reads them out
 /// of the attributes of every stored span, and rebuilds `traces`, which gains
 /// the rest of the correlation, the root's metadata, the outcome and the number
 /// of tripped guardrails.
-const SCHEMA_VERSION: i32 = 11;
+const SCHEMA_VERSION: i32 = 12;
 
 /// The version that last changed the `traces` table. An older one is dropped and
 /// built again from the spans.
-const TRACES_REBUILT: i32 = 11;
+const TRACES_REBUILT: i32 = 12;
 
 /// Which span a run takes its name and identity from: the real root first,
 /// then the earliest span. The span id settles a tie, which two spans that
@@ -923,7 +925,7 @@ impl PostgresStore {
         tx.execute(&projection_sql(false), &[]).await.map_err(be)
     }
 
-    /// Fill the version 11 columns of every span stored before them.
+    /// Fill the version 12 columns of every span stored before them.
     ///
     /// The spans whose attributes name something `mcpd_core::facts` reads go
     /// through the same code as a new span, a page at a time and one statement
@@ -3331,6 +3333,22 @@ impl Store for PostgresStore {
 
     async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
         self.pg_list_experiments(project).await
+    }
+
+    async fn running_workflow_experiments(&self) -> Result<Vec<Experiment>> {
+        self.pg_running_experiments().await
+    }
+
+    async fn put_experiment_case(&self, project: &str, case: &ExperimentCase) -> Result<()> {
+        self.pg_put_case(project, case).await
+    }
+
+    async fn list_experiment_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>> {
+        self.pg_list_cases(project, experiment_id).await
     }
 
     async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {

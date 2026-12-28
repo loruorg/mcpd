@@ -572,16 +572,24 @@ defmodule Mcpd do
   @doc "An experiment case by case. See `Mcpd.Experiments.experiment_results/2`."
   defdelegate experiment_results(client, experiment_id), to: Mcpd.Experiments
 
+  @doc "Hold an experiment to pass marks. See `Mcpd.Experiments.decide_verdict/3`."
+  defdelegate decide_verdict(client, experiment_id, marks \\ nil), to: Mcpd.Experiments
+
+  @doc "Fail a test unless an experiment passes. See `Mcpd.Experiments.assert_passed/3`."
+  defdelegate assert_passed(client, experiment_id, marks \\ nil), to: Mcpd.Experiments
+
+  @doc "What an experiment has to reach. See `Mcpd.Cases.pass_marks/1`."
+  defdelegate pass_marks(opts), to: Mcpd.Cases
+
+  @doc "The case an experiment's target is answering. See `Mcpd.Cases.current_case/0`."
+  defdelegate current_case(), to: Mcpd.Cases
+
+  @doc "Call a tool, or its mock inside an experiment. See `Mcpd.Cases.call_tool/4`."
+  defdelegate call_tool(client, name, input, fun), to: Mcpd.Cases
+
   @doc "Run a function over a dataset and score it. See `Mcpd.Experiments.run_experiment/4`."
   defdelegate run_experiment(client, dataset_id, target, opts \\ []), to: Mcpd.Experiments
 
-  @doc """
-  Whether the daemon is alive, and which spec version it implements.
-
-  Compare `spec_version` with `Mcpd.Spec.spec_version/0` at connect time. A
-  mismatch caught there names the problem; the same mismatch found later shows
-  up as a field missing for no visible reason.
-  """
   # ------------------------------------------------------------- runs -------
 
   # The run surface, in full in `Mcpd.Runs`; every call is reachable from here
@@ -597,6 +605,7 @@ defmodule Mcpd do
   defdelegate watch_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate wait_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate start_run_and_wait(client, definition, opts \\ []), to: Mcpd.Runs
+  defdelegate list_waits(client, filters \\ []), to: Mcpd.Runs
   defdelegate signal_run(client, run_id, event, opts \\ []), to: Mcpd.Runs
   defdelegate publish_event(client, event, key, opts \\ []), to: Mcpd.Runs
   defdelegate register_worker(client, worker_id, definitions, opts \\ []), to: Mcpd.Runs
@@ -606,6 +615,13 @@ defmodule Mcpd do
   defdelegate complete_step(client, lease_id, opts \\ []), to: Mcpd.Runs
   defdelegate fail_step(client, lease_id, error), to: Mcpd.Runs
 
+  @doc """
+  Whether the daemon is alive, and which spec version it implements.
+
+  Compare `spec_version` with `Mcpd.Spec.spec_version/0` at connect time. A
+  mismatch caught there names the problem; the same mismatch found later shows
+  up as a field missing for no visible reason.
+  """
   @spec health(pid()) :: {:ok, Mcpd.HealthStatus.t()} | {:error, term()}
   def health(client) do
     case Worker.config(client) do
@@ -727,6 +743,9 @@ defmodule Mcpd do
       # word when it gave one, the client's otherwise (contract section 2.1).
       capture: Keyword.get(opts, :capture_payloads, config == nil or config.capture_payloads) == true,
       correlation: correlation(config, opts, parent),
+      # The dataset case this span answers, inside an experiment. A child
+      # inherits it, so a tool three calls down finds its mocks.
+      case: opts[:case] || (parent && parent[:case]),
       opts: opts
     }
   rescue
