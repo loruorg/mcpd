@@ -107,14 +107,14 @@ const langs = exampleLanguages('workflow')
 
   <h2>Templates and guards</h2>
   <p>
-    A template is JSON with <code>${'${path}'}</code> references in its strings. The
+    A template is JSON with <code>{'${path}'}</code> references in its strings. The
     daemon renders it when an attempt is created, from what the run holds then:
     <code>input</code>, the run's input; <code>steps.&lt;id&gt;</code>, what an earlier
     step answered, with <code>.output</code>, <code>.status</code> and
     <code>.error</code>; <code>run</code>, the run's own id and correlation; and inside
     a foreach or a loop, <code>item</code>, <code>index</code> and
     <code>iter.index</code>. A reference that is the whole string keeps its type, so
-    <code>"${'${steps.classify.output}'}"</code> hands the next step an object.
+    <code>{'"${steps.classify.output}"'}</code> hands the next step an object.
   </p>
   <p>
     A guard is a predicate on the same paths: <code>eq</code>, <code>ne</code>,

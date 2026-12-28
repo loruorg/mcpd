@@ -9,7 +9,7 @@ const locale = localeOf(Astro.url.pathname)
 
 <Doc
   title="Mastra'dan geçiş"
-  description="Mastra'nın gözlemlenebilirliğinden ve iş akışlarından mcpd'ye geçin: her kavramın karşılığı, izleri OpenTelemetry ile göndermek ve geçiş sırasında ikisini yan yana çalıştırmak."
+  description="Mastra'nın gözlemlenebilirliğinden ve iş akışlarından mcpd'ye geçin: her kavramın karşılığı, trace'leri OpenTelemetry ile göndermek ve geçiş sırasında ikisini yan yana çalıştırmak."
   lede="Mastra'nın her kavramının mcpd'deki karşılığı ve trace'lerinizi, iş akışlarınızı ve değerlendirmelerinizi nasıl taşıyacağınız."
   og="docs"
 >
@@ -64,7 +64,7 @@ const locale = localeOf(Astro.url.pathname)
       </tr>
       <tr>
         <td>Bir adımın içindeki ajan çağrısı</td>
-        <td>Bir <code>agent</code> adımı: kendi döngünüz, kaç model çağrısı yaparsa yapsın, izde bir ajan turu olarak görünen tek bir kalıcı adım olarak.</td>
+        <td>Bir <code>agent</code> adımı: kendi döngünüz, kaç model çağrısı yaparsa yapsın, trace'te bir ajan turu olarak görünen tek bir kalıcı adım olarak.</td>
       </tr>
       <tr>
         <td>AI tracing span'leri</td>
@@ -80,10 +80,10 @@ const locale = localeOf(Astro.url.pathname)
       </tr>
       <tr>
         <td>Oransal örnekleme</td>
-        <td>İz kimliğine göre deterministik örnekleme; her kopya aynı izleri tutar.</td>
+        <td>Trace id'ye göre deterministik örnekleme; her kopya aynı trace'leri tutar.</td>
       </tr>
       <tr>
-        <td>Puanlayıcılar ve değerlendirmeler</td> <td>Belirlenimci puanlayıcılar; bir yanıtı, adımı ya da konuşmayı modelin notladığı ölçütler; OpenAI biçimindeki herhangi bir uç noktayla kendi ölçütleriniz. Üretim çalıştırmalarından alınan veri kümeleri ve iki sürümü güven aralıklarıyla karşılaştıran deneyler.</td>
+        <td>Puanlayıcılar ve değerlendirmeler</td> <td>Deterministik puanlayıcılar; bir yanıtı, adımı ya da konuşmayı modelin notladığı ölçütler; OpenAI biçimindeki herhangi bir uç noktayla kendi ölçütleriniz. Üretim çalıştırmalarından alınan veri kümeleri ve iki sürümü güven aralıklarıyla karşılaştıran deneyler.</td>
       </tr>
       <tr>
         <td>Depolama</td> <td>Dizüstü için SQLite, ekip için Postgres ya da ClickHouse.</td>
@@ -129,7 +129,7 @@ const locale = localeOf(Astro.url.pathname)
 
   <h3>Örnekleme</h3>
   <p>
-    mcpd neyi tutacağına trace kimliğinin karmasıyla karar verir. Yük dengeleyicinin
+    mcpd neyi tutacağına trace id'nin hash'iyle karar verir. Yük dengeleyicinin
     arkasındaki her kopya aynı yanıta ulaşır; iki servisten geçen bir çalıştırma ya
     bütün olarak tutulur ya da hiç tutulmaz. Bkz. <a href={urlFor('/docs/sampling',
     locale)} class="link">Örnekleme</a>.
@@ -137,7 +137,7 @@ const locale = localeOf(Astro.url.pathname)
 
   <h2>Nasıl geçilir</h2>
 
-  <h3>İzlerinizi mcpd'ye gönderin</h3>
+  <h3>Trace'lerinizi mcpd'ye gönderin</h3>
   <p>
     Ajanınız zaten OpenTelemetry üretiyorsa iki ortam değişkeni ayarlayın. mcpd;
     trace'leri, logları ve metrikleri OTLP ile, JSON ya da protobuf olarak, HTTP ya da
@@ -176,20 +176,20 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     gövdelerini bir worker'a kaydedin. Bir Mastra adımının askıya alındığı yere
     bir <code>wait_event</code> koyun ve olayı, beklemenin istediği ad ve
     anahtarla <code>/v1/api/events</code> adresine gönderin. Olaylar ve
-    beklemeler için bakınız
+    beklemeler için bkz.
     <a href={urlFor('/docs/runs', locale)} class="link">Çalıştırmalar</a>.
   </p>
 
   <h3>Değerlendirmelerinizi taşıyın</h3>
   <p>
-    Yerleşik scorer'ları saklanan çalıştırmalar üzerinde çalıştırın, önem
+    Yerleşik puanlayıcıları saklanan çalıştırmalar üzerinde çalıştırın, önem
     verdiğiniz üretim çalıştırmalarını veri kümelerine yakalayın ve sürümleri
-    deneylerle karşılaştırın. Bakınız
+    deneylerle karşılaştırın. Bkz.
     <a href={urlFor('/docs/testing', locale)} class="link">Regresyon testi</a>.
   </p>
 
   <p>
-    Ajanınız henüz OpenTelemetry yaymıyorsa
+    Ajanınız henüz OpenTelemetry üretmiyorsa
     <a href={urlFor('/docs/quickstart', locale)} class="link">Hızlı başlangıç</a>
     ile başlayın ya da kenar çubuğundaki Ölçümleme altından dilinizi seçin.
   </p>

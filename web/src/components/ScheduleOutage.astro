@@ -7,10 +7,14 @@
  * are answered by one run for the latest of them, or by none. The markup is
  * the finished drawing, and playing only reveals it hour by hour.
  */
+import { localeOf } from '@/lib/i18n'
+import { strings } from '@/lib/ui-strings'
+
 interface Props {
   class?: string
 }
 const { class: className = '' } = Astro.props
+const s = strings(localeOf(Astro.url.pathname))
 
 /** Hours on the clock. The daemon is down between the two. */
 const HOURS = 9
@@ -53,7 +57,7 @@ const text = 'font-family:var(--font-data);font-size:11px'
 
 <figure class={`fig ${className}`} data-motion data-outage data-from={x(0)} data-to={x(HOURS - 1)} data-hours={HOURS - 1}>
   <div class="fig-head">
-    <span class="legend">An hourly schedule</span>
+    <span class="legend">{s('fig.outage.title')}</span>
     <span class="data ml-auto text-[0.75rem] text-ink-3">0 * * * *</span>
   </div>
   <div class="px-3 py-3">
@@ -61,7 +65,9 @@ const text = 'font-family:var(--font-data);font-size:11px'
       viewBox={`0 0 ${W} ${H}`}
       class="block h-auto w-full"
       role="img"
-      aria-label={`The daemon is down for the fires at ${LANES[0]!.marks.filter((m) => m.at === BACK).map((m) => clock(m.fire)).join(', ')}. With run_once it starts one run for the last of them when it is back. With skip it starts none.`}
+      aria-label={s('fig.outage.aria', {
+        times: LANES[0]!.marks.filter((m) => m.at === BACK).map((m) => clock(m.fire)).join(', '),
+      })}
     >
       <defs>
         <pattern id="outage-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -69,7 +75,7 @@ const text = 'font-family:var(--font-data);font-size:11px'
         </pattern>
       </defs>
       <rect x={x(DOWN)} y={TOP - 8} width={x(BACK) - x(DOWN)} height={ROW * LANES.length + 12} fill="url(#outage-hatch)" />
-      <text x={(x(DOWN) + x(BACK)) / 2} y={12} text-anchor="middle" fill="var(--color-ink-3)" style={text}>no daemon</text>
+      <text x={(x(DOWN) + x(BACK)) / 2} y={12} text-anchor="middle" fill="var(--color-ink-3)" style={text}>{s('fig.outage.down')}</text>
       {LANES.map((l, i) => (
         <g>
           <text x={0} y={y(i)} dominant-baseline="central" fill="var(--color-ink-2)" style={text}>{l.rule}</text>

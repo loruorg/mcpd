@@ -1,0 +1,153 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import Waterfall from '@/components/Waterfall.astro'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+---
+
+<Doc
+  title="Veri kümeleri"
+  description="Bir ajanın geçmesi gereken örnekleri toplayın: üretim çalıştırmalarını alın, CSV ya da JSONL içe aktarın, JSON Schema ile denetleyin, geçmişi koruyarak düzenleyin ve sürüm dondurun."
+  lede="Ajanınızın geçmesi gereken örnekleri üretim çalıştırmalarından, bir dosyadan ya da elle toplayın ve sürüm olarak dondurun."
+  og="docs"
+>
+  <h2>Örnekler</h2>
+  <p>
+    Bir örneğin, ajanınıza verilen bir <code>input</code> değeri ve isteğe bağlı bir
+    <code>expected</code> yanıtı vardır. İkisi de metin ya da herhangi bir JSON
+    olabilir. <code>metadata</code> sizindir. Bir çalıştırmadan alınan örnek
+    <code>source_trace_id</code> değerini de saklar; geldiği çalıştırmayı açabilirsiniz.
+  </p>
+  <p>
+    Datasets ekranında ya da <code>POST /v1/api/datasets</code> ile bir veri kümesi
+    oluşturun ve örnekleri tek tek, bir dosyadan ya da saklanan çalıştırmalardan
+    ekleyin.
+  </p>
+  <p>
+    Bir örnek ayrıca bir konuşma için <code>turns</code>, gerçek bir araç çalışmasın
+    diye <code>tool_mocks</code> ve kendi <code>scorers</code> değerlerini taşıyabilir.
+    Her birinin ne yaptığını <a href={url('/docs/experiments')}
+    class="link">Deneyler</a> anlatır.
+  </p>
+
+  <Waterfall class="not-prose my-8" />
+
+  <h2>Dosya içe aktarma</h2>
+  <p>
+    Başlık satırı olan bir CSV ya da satır başına bir nesne içeren bir JSONL dosyası,
+    satır başına bir örnek olur. <code>input</code>, <code>expected</code> ve
+    <code>item_id</code> adlı sütunlar adlarıyla kullanılır, diğer bütün sütunlar
+    metadata olarak saklanır. Başka adlar için bir eşleme gönderin. Birkaç girdi sütunu
+    tek bir nesne olur.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="bir dosyanın ne ürettiğini görün, sonra içe aktarın"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+  -H 'content-type: application/json' \\
+  -d '{"format": "csv", "dry_run": true,
+       "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",
+       "mapping": {"input": ["question"], "expected": ["answer"], "item_id": "id"}}'`}
+  />
+
+  <p>
+    <code>dry_run</code> hiçbir şey saklamaz. Yanıtta dosyanın sütunları, ilk beş örnek
+    ve saklanamayacak her satır numarasıyla bulunur. Kötü bir satırı olan dosya hiçbir
+    şey saklamaz; elinizde hiçbir zaman yarım bir dosya olmaz. Datasets ekranı içe
+    aktarmadan önce aynı önizlemeyi gösterir.
+  </p>
+  <ul>
+    <li>
+      JSON nesnesi ya da dizisi olan bir CSV değeri öyle okunur. Diğer her değer metin
+      kalır; <code>007</code>, 7'ye dönüşmez.
+    </li>
+    <li>
+      Saklanan bir örneğin id'sini taşıyan satır onun yerine geçer. Aynı dosyayı yeniden
+      içe aktarırsanız hiçbir şey yinelenmez.
+    </li>
+    <li>
+      Bir örneğin alanlarını taşıyan JSONL satırı, örneğin
+      <code>GET /v1/api/datasets/{'{id}'}/items</code> çıktısı, bütünüyle geri
+      aktarılır.
+    </li>
+    <li>Bir içe aktarma en çok 5.000 satır okur.</li>
+  </ul>
+
+  <h2>Örnekleri şemayla denetleme</h2>
+  <p>
+    Bir veri kümesine her biri JSON Schema olan bir <code>input_schema</code>, bir
+    <code>expected_schema</code> ya da ikisini verin. Bunlara uymayan bir örnek, hangi
+    yoldan gelirse gelsin, yazılırken hatalı alanı belirtilerek reddedilir. Beklenen
+    yanıtı olmayan bir örnek ikincisine göre denetlenmez. Bir şemayı değiştirdiğinizde
+    önce saklanan örnekler denetlenir ve biri bile geçmeyecekse değişiklik reddedilir.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="her girdide bir soru olmalı"
+    command={`curl -X PATCH localhost:4317/v1/api/datasets/regressions \\
+  -H 'content-type: application/json' \\
+  -d '{"input_schema": {"type": "object", "required": ["question"]}}'`}
+  />
+
+  <h2>Örnek düzenleme</h2>
+  <p>
+    <code>PATCH /v1/api/datasets/{'{id}'}/items/{'{item_id}'}</code> gönderdiğiniz
+    alanları değiştirir, gerisini korur. Birini kaldırmak için <code>null</code>
+    gönderin. Her değişiklik, kimin yaptığıyla birlikte
+    <code>/items/{'{item_id}'}/history</code> altında tutulur.
+  </p>
+  <p>
+    Aynı yolda <code>DELETE</code> örneği kaldırır ve geçmişini tutar. Hiçbir yerde
+    kalmaması gereken içerik için, geçmişi de silmek ve örneği dondurulmuş her sürümde
+    boşaltmak üzere <code>?purge=true</code> ekleyin.
+  </p>
+
+  <h2>Sürümler</h2>
+  <p>
+    Sürüm, örneklerin belli bir andaki numaralı kopyasıdır ve veri kümesi değiştiğinde
+    değişmez. <code>POST /v1/api/datasets/{'{id}'}/versions</code> ile bir tane
+    dondurun. Aynı örnekleri yeniden dondurmak en son sürümü doğrular, kopya oluşturmaz.
+  </p>
+  <p>
+    Bir deney her zaman hangi sürümle çalıştığını kaydeder. Belli bir sürümü çalıştırmak
+    için onu <code>dataset_version</code> içinde belirtin; vermezseniz örnekler deney
+    başlarken dondurulur. Sonuçları o sürümden okunur; gelecek hafta düzenlediğiniz bir
+    örnek, eski bir yanıtın neye göre değerlendirildiğini değiştirmez. Bir sürüm en çok
+    5.000 örnek tutar; daha büyük bir veri kümesindeki deney sürüm kaydetmez.
+  </p>
+  <p>
+    <code>GET /v1/api/datasets/{'{id}'}/versions/diff?from=1&amp;to=2</code>, iki sürüm
+    arasında eklenen, kaldırılan ve değişen örnekleri listeler. Örneklerin şimdiki
+    hâliyle karşılaştırmak için <code>to</code> değerini vermeyin. Bir sürümün
+    örneklerini <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code> ile okuyun.
+  </p>
+
+  <h2>Bir veri kümesini silme</h2>
+  <p>
+    <code>DELETE /v1/api/datasets/{'{id}'}</code> veri kümesini, örneklerini,
+    geçmişlerini ve bütün sürümlerini siler. Onunla çalışmış deneyler çalıştırmalarını
+    ve puanlarını korur, ama artık beklenen yanıt göstermez. Bir kişiyi silmek, onun
+    çalıştırmalarından alınmış örnekleri veri kümesinde, geçmişinde ve sürümlerinde
+    boşaltır. Bkz. <a href={url('/docs/privacy')} class="link">Maskeleme ve saklama</a>.
+  </p>
+
+  <h2>Sonraki adımlar</h2>
+  <ul>
+    <li>
+      Bütün örnekleri çalıştırıp sonucu değerlendirmek: <a
+      href={url('/docs/experiments')} class="link">Deneyler</a>.
+    </li>
+    <li>
+      Her uç nokta ve alan: <a href={url('/docs/reference/api')} class="link">HTTP
+      API</a>.
+    </li>
+  </ul>
+</Doc>

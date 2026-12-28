@@ -13,6 +13,8 @@ import { Code } from 'astro:components'
 import { SHIKI_THEMES } from '@/lib/shiki-theme'
 import { snippetSet } from '@/lib/snippets'
 import type { LanguageId } from '@/lib/site'
+import { localeOf } from '@/lib/i18n'
+import { strings } from '@/lib/ui-strings'
 
 interface Props {
   /** Region marker to read from the example programs. */
@@ -28,6 +30,7 @@ interface Props {
 
 const { region, example = 'quickstart', samples: given, only, title, class: className = '' } = Astro.props
 const samples = given ?? snippetSet(region!, only, example)
+const say = strings(localeOf(Astro.url.pathname))
 const id = `cs-${Math.random().toString(36).slice(2, 9)}`
 ---
 
@@ -66,8 +69,10 @@ const id = `cs-${Math.random().toString(36).slice(2, 9)}`
     <button
       type="button"
       data-copy
+      data-copy-done={say('command.copied')}
+      data-copy-manual={say('command.copyByHand')}
       class="shrink-0 self-start border-l border-scribe-2 px-3.5 py-2.5 text-[0.8125rem] text-ink-3 transition-colors hover:text-ink"
-      >Copy</button
+      >{say('command.copy')}</button
     >
   </div>
 
@@ -155,17 +160,18 @@ const id = `cs-${Math.random().toString(36).slice(2, 9)}`
       const block = copy.closest('[data-code-switcher]')
       const visible = block?.querySelector<HTMLElement>('[data-panel]:not([hidden]) code')
       if (!visible) return
+      const idle = copy.textContent
       navigator.clipboard
         .writeText(visible.innerText)
         .then(() => {
-          copy.textContent = 'Copied'
-          setTimeout(() => (copy.textContent = 'Copy'), 1400)
+          copy.textContent = copy.dataset.copyDone ?? idle
+          setTimeout(() => (copy.textContent = idle), 1400)
         })
         .catch(() => {
           // Clipboard access can be refused. Say so rather than silently
           // doing nothing and leaving the reader to wonder.
-          copy.textContent = 'Press ⌘C'
-          setTimeout(() => (copy.textContent = 'Copy'), 2000)
+          copy.textContent = copy.dataset.copyManual ?? idle
+          setTimeout(() => (copy.textContent = idle), 2000)
         })
     }
   })

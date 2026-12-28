@@ -3,68 +3,59 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* I link interni restano scritti come route inglesi e vengono localizzati qui.
+   Una route senza pagina italiana porta alla pagina inglese. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 const langs = exampleLanguages('workflow')
-const loc = localeOf(Astro.url.pathname)
-const link = (route: string) => urlFor(route, loc)
 ---
 
 <Doc
   title="Workflow"
-  description="Un workflow durevole in mcpd: la definizione che il daemon percorre, i nove costrutti, template e guardie, nuovi tentativi ed effetti, e il builder che lo scrive in sei linguaggi."
-  lede="Un workflow è dati che il daemon tiene e corpi che il daemon non vede mai. Questa pagina sono i dati: che cosa può dire una definizione, e che cosa ogni costrutto fa fare al daemon."
+  description="Scrivere un workflow durevole in mcpd: costrutti, template e guardie, tentativi ed effetti, approvazioni e limiti, con un builder in sei linguaggi."
+  lede="Scrivi i passi di un workflow nel tuo codice. mcpd archivia il grafo, tiene l’esecuzione tra un passo e l’altro, e ne gestisce tentativi, timer e attese."
   og="docs"
 >
-  <h2>La divisione del lavoro</h2>
+  <h2>Come gira un workflow</h2>
   <p>
-    Un’esecuzione durevole ha due proprietari. Il daemon possiede l’esecuzione fra
-    un passo e l’altro: il cursore, il diario, il budget dei nuovi tentativi, i
-    timer e le attese. Il tuo processo possiede tutto quello che sta dentro un
-    passo: il modello che chiami, il prompt che mandi, gli strumenti che usi, le
-    credenziali che tieni. Al daemon non viene consegnato niente di tutto
-    questo, e non esegue mai un modello per tuo conto.
+    Tra un passo e l’altro l’esecuzione la tiene il daemon: il cursore, il diario, il
+    budget dei tentativi, i timer e le attese. Tutto quello che c’è dentro un passo lo
+    fa il tuo processo: le chiamate al modello, i prompt, gli strumenti e le
+    credenziali. Il daemon non li riceve mai, e non esegue mai un modello per conto tuo.
   </p>
   <p>
-    Così un workflow arriva in due parti da un solo file. Il grafo va al daemon
-    come definizione, un documento che il daemon percorre. I corpi dei passi
-    restano nel tuo processo, nel linguaggio in cui li hai scritti, perché li
-    serva un <a href={link('/docs/workers')} class="link">worker</a>. Non c’è
-    niente di cui fare il deploy sul daemon, e un corpo può cambiare senza che la
-    definizione cambi affatto.
+    Scrivi entrambe le parti in un solo file. Il grafo va al daemon come definizione, e
+    i corpi dei passi restano nel tuo processo, serviti da un <a
+    href={url('/docs/workers')} class="link">worker</a>. Sul daemon non installi nulla,
+    e puoi cambiare un corpo senza cambiare la definizione.
   </p>
 
   <DurableRun class="not-prose my-8" />
 
-  <h2>Scriverne uno</h2>
+  <h2>Scrivere un workflow</h2>
   <p>
-    Il builder produce tutte e due le parti. <code>document()</code> è la
-    definizione, e ogni chiamata a <code>step</code> o a <code>agent</code>
-    trattiene il proprio corpo per il worker. Ogni SDK ha lo stesso builder con
-    gli stessi nove costrutti, così un workflow scritto in un linguaggio si
-    legge uguale in un altro, e il daemon archivia lo stesso documento
-    qualunque linguaggio l’abbia scritto.
+    Il builder produce entrambe le parti. <code>document()</code> è la definizione, e
+    ogni chiamata <code>step</code> o <code>agent</code> tiene il suo corpo per il
+    worker. Ogni SDK ha lo stesso builder e archivia lo stesso documento.
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="workflow" only={langs} title="un workflow di assistenza" />
 
   <p>
-    Tre cose di quell’esempio sono la forma di ogni workflow. L’input di un
-    passo è un template che il daemon rende a ogni tentativo, così
-    <code>draft</code> legge quello che ha risposto <code>classify</code> senza
-    che nessuno dei due corpi sappia dell’altro. Una guardia decide se un nodo
-    gira o no: una domanda viene mandata così com’è, un bug aspetta una persona.
-    E l’ultimo passo è <code>at_most_once</code> con una politica di nuovi
-    tentativi, che è la combinazione di cui ha bisogno un effetto collaterale:
-    il daemon riprova dopo un guasto passeggero, e non esegue mai un corpo due
-    volte senza che gli sia stato detto.
+    Il daemon compila l’input di un passo da un template a ogni tentativo, quindi
+    <code>draft</code> legge quello che ha risposto <code>classify</code>. Una guardia
+    decide se un nodo gira: qui una domanda viene inviata così com’è, e un bug aspetta
+    una persona. L’ultimo passo ha un effetto esterno, quindi è
+    <code>at_most_once</code> con una politica di tentativi: il daemon ritenta un errore
+    temporaneo, e non esegue di nuovo il corpo dopo un lease perso.
   </p>
 
-  <h2>I costrutti</h2>
-  <p>
-    Nove, e ogni SDK li ha tutti e nove. Due si prendono in carico, cioè li
-    serve un worker; gli altri sono del daemon.
-  </p>
+  <h2>Costrutti</h2>
+  <p>Un worker serve i costrutti che si possono prendere in carico, e il daemon esegue gli altri.</p>
   <table>
     <thead>
       <tr><th>Costrutto</th><th>Chi lo esegue</th><th>Che cosa fa</th></tr>
@@ -76,186 +67,235 @@ const link = (route: string) => urlFor(route, loc)
         <td>Lavoro da prendere in carico. Il worker esegue il codice che ha registrato sotto questo id.</td>
       </tr>
       <tr>
-        <td><code>agent</code></td>
-        <td>Un worker</td>
-        <td>La stessa cosa a livello di protocollo, registrata come un turno di agente: il tuo ciclo, con quante chiamate al modello vuoi, come un solo passo durevole. La traccia e l’interfaccia lo distinguono da un task semplice.</td>
+        <td><code>agent</code></td> <td>Un worker</td> <td>Un’attività registrata come turno di un agente: il tuo ciclo, con tutte le chiamate al modello che servono, come un solo passo durevole.</td>
       </tr>
       <tr>
         <td><code>sleep</code></td>
         <td>Il daemon</td>
-        <td>Un ritardo di tanti millisecondi. Durante il ritardo non è vivo nessun processo.</td>
+        <td>Un ritardo di un certo numero di millisecondi. Nel frattempo nessun processo è attivo.</td>
       </tr>
       <tr>
         <td><code>sleep_until</code></td>
         <td>Il daemon</td>
-        <td>Un ritardo fino a un istante reso da un template, per esempio una data di fatturazione che arriva nell’input.</td>
+        <td>Un ritardo fino a un istante compilato da un template, come una data di fatturazione portata dall’input.</td>
       </tr>
       <tr>
         <td><code>wait_event</code></td>
         <td>Il daemon</td>
-        <td>Una pausa finché non arriva un evento con questo nome e questa chiave, oppure finché non passa la scadenza. La chiave è resa per ogni esecuzione, così un’attesa si rivolge a un solo ordine e a nessun altro.</td>
+        <td>Una pausa finché arriva un evento con questo nome e questa chiave, o finché passa la scadenza. La chiave si compila per esecuzione, quindi un’attesa riguarda un ordine e nessun altro.</td>
       </tr>
       <tr>
         <td><code>parallel</code></td>
-        <td>Tutti e due</td>
-        <td>Rami con un nome, ognuno un passo da prendere in carico, tutti su disco prima che ne venga offerto uno. L’esecuzione va avanti quando finisce l’ultimo ramo.</td>
+        <td>Entrambi</td>
+        <td>Rami con un nome, tutti su disco prima che uno venga offerto: passi, esecuzioni figlie, o un <code>wait_event</code> che aspetta accanto a loro. L’esecuzione prosegue quando finisce l’ultimo ramo.</td>
       </tr>
       <tr>
         <td><code>foreach</code></td>
-        <td>Tutti e due</td>
-        <td>Un passo da prendere in carico per ogni elemento dell’array a un percorso, limitato da <code>max_items</code> e, se lo dici, da quanti ne girano insieme. Gli output tornano come array nell’ordine degli elementi.</td>
+        <td>Entrambi</td>
+        <td>Un passo o un’esecuzione figlia per ogni elemento dell’array in un percorso, con il limite <code>max_items</code> e, se lo indichi, con un limite a quanti girano insieme. Gli output tornano come array nell’ordine degli elementi.</td>
       </tr>
       <tr>
         <td><code>loop</code></td>
-        <td>Tutti e due</td>
-        <td>Un ciclo limitato su un solo passo da prendere in carico. <code>until</code> è valutato dopo ogni giro e lo può chiudere in anticipo.</td>
+        <td>Entrambi</td>
+        <td>Un ciclo limitato su un passo o un’esecuzione figlia. <code>until</code> si valuta dopo ogni iterazione e può chiuderlo prima.</td>
       </tr>
       <tr>
         <td><code>subworkflow</code></td>
         <td>Il daemon</td>
-        <td>Un’esecuzione figlia di un’altra definizione, con un diario suo. Il suo output diventa l’output di questo passo, e annullare il genitore annulla anche questa.</td>
+        <td>Un’esecuzione figlia di un’altra definizione, con il proprio diario. Il suo output diventa l’output di questo passo, e annullare il genitore la annulla.</td>
       </tr>
     </tbody>
   </table>
   <p>
-    Un ramo, un corpo di foreach e un corpo di loop sono un passo da prendere in
-    carico ciascuno. Un corpo che ha bisogno di più passi è un subworkflow, ed è
-    questo che tiene piatto ogni diario: un’esecuzione è una lista, mai un
-    albero di liste.
+    Un ramo, il corpo di un foreach e quello di un loop sono un passo ciascuno. Per un
+    corpo con più passi usa un <code>subworkflow</code>. In un <code>foreach</code> su
+    esecuzioni figlie, <code>concurrency</code> dice quante girano insieme.
   </p>
 
   <h2>Template e guardie</h2>
   <p>
-    Un template è JSON con riferimenti <code>${'${path}'}</code> dentro le sue
-    stringhe. Il daemon lo rende quando crea un tentativo, a partire da quello
-    che l’esecuzione tiene in quel momento: <code>input</code>, l’input
-    dell’esecuzione; <code>steps.&lt;id&gt;</code>, quello che ha risposto un
-    passo precedente, con <code>.output</code>, <code>.status</code> e
-    <code>.error</code>; <code>run</code>, l’id e la correlazione
-    dell’esecuzione stessa; e dentro un foreach o un loop, <code>item</code>,
-    <code>index</code> e <code>iter.index</code>. Un riferimento che occupa
-    tutta la stringa conserva il proprio tipo, così
-    <code>"${'${steps.classify.output}'}"</code> consegna al passo successivo un
-    oggetto, non una stringa che ne contiene uno.
+    Un template è JSON con riferimenti <code>{'${path}'}</code> nelle stringhe. Il
+    daemon lo compila quando crea un tentativo, da quello che l’esecuzione contiene in
+    quel momento: <code>input</code>, l’input dell’esecuzione;
+    <code>steps.&lt;id&gt;</code>, quello che ha risposto un passo precedente, con
+    <code>.output</code>, <code>.status</code> ed <code>.error</code>; <code>run</code>,
+    l’id e la correlazione dell’esecuzione; e, dentro un foreach o un loop,
+    <code>item</code>, <code>index</code> e <code>iter.index</code>. Un riferimento che
+    è l’intera stringa mantiene il suo tipo, quindi
+    <code>{'"${steps.classify.output}"'}</code> passa al passo successivo un oggetto.
   </p>
   <p>
-    Una guardia è un predicato sugli stessi percorsi: <code>eq</code>,
-    <code>ne</code>, <code>lt</code>, <code>lte</code>, <code>gt</code>,
-    <code>gte</code>, <code>in</code>, <code>exists</code> e
-    <code>matches</code>, messi insieme con <code>all</code>, <code>any</code> e
-    <code>not</code>. Una guardia falsa scrive il nodo come
-    <code>skipped</code> e l’esecuzione va avanti. Un percorso assente rende
-    falso ogni confronto invece di sollevare un errore, perché un’esecuzione che
-    muore su un campo mancante è un’esecuzione che nessuno può portare a
-    termine.
+    Una guardia è un predicato sugli stessi percorsi: <code>eq</code>, <code>ne</code>,
+    <code>lt</code>, <code>lte</code>, <code>gt</code>, <code>gte</code>,
+    <code>in</code>, <code>exists</code> e <code>matches</code>, combinati con
+    <code>all</code>, <code>any</code> e <code>not</code>. Quando è falsa, il nodo viene
+    scritto come <code>skipped</code> e l’esecuzione prosegue. Su un percorso assente
+    ogni confronto è falso.
   </p>
   <p>
-    Il daemon convalida il documento quando lo archivia. Una guardia che nomina
-    un percorso che nessuno può produrre, un template che legge un passo
-    dichiarato più tardi, un foreach su qualcosa che non è un percorso, un
-    id che non corrisponde a <code>^[a-z][a-z0-9_]*$</code>: ognuno
-    di questi è rifiutato con un 400 che nomina il campo. Anche i campi
-    sconosciuti sono rifiutati, così una guardia scritta male è un errore e non
-    un’esecuzione che salta la sua guardia.
+    Il daemon convalida il documento quando lo archivia. Rifiuta questi con un 400 che
+    nomina il campo: una guardia che nomina un percorso che nulla può produrre, un
+    template che legge un passo dichiarato dopo, un foreach su qualcosa che non è un
+    percorso, un id che non corrisponde a <code>^[a-z][a-z0-9_]*$</code>, e qualsiasi
+    campo sconosciuto.
   </p>
   <p>
-    Ogni durata ha un tetto oltre che un minimo. <code>run_timeout_ms</code>,
-    <code>step_timeout_ms</code>, l’<code>initial_ms</code> e il
-    <code>max_ms</code> di un nuovo tentativo, il <code>ms</code> di uno sleep
-    e il <code>timeout_ms</code> di un’attesa valgono ciascuno al massimo
-    <code>315360000000</code>, cioè 3650 giorni, e uno più lungo viene
-    rifiutato con un 400 che nomina il campo, il tetto e il valore che hai
-    mandato. Una scadenza più lontana di così non entrerebbe nell’orologio su
-    cui il daemon la archivia.
+    <code>run_timeout_ms</code>, <code>step_timeout_ms</code>, <code>initial_ms</code> e
+    <code>max_ms</code> di un retry, il <code>ms</code> di uno sleep e il
+    <code>timeout_ms</code> di un’attesa sono al massimo <code>315360000000</code>
+    ciascuno, cioè 3650 giorni. Un valore più lungo viene rifiutato con un 400.
   </p>
 
-  <h2>Nuovi tentativi, effetti e fallimento</h2>
+  <h2 id="approvals">Chiedere a una persona</h2>
   <p>
-    Un corpo che fallisce dice al daemon come, con una classe.
-    <code>retryable</code> vale un altro tentativo, e il daemon ne fa uno
-    finché dura il budget <code>retry</code> del nodo, con il backoff del nodo,
-    aspettando almeno il <code>retry_after_ms</code> che il corpo ha chiesto,
-    che è tenuto allo stesso tetto di 3650 giorni di ogni altra durata.
-    <code>fatal</code> e <code>invalid_input</code> non vengono ritentati.
-    <code>unservable</code> vuol dire che questo worker non tiene la definizione
-    o il passo, e il tentativo torna in coda per un altro worker senza consumare
-    il budget. Un corpo che solleva qualunque altra cosa è <code>fatal</code>.
+    Dai a un <code>wait_event</code> un <code>message</code>, un template compilato
+    quando l’esecuzione arriva all’attesa, come
+    <code>{'Refund ${input.amount} for ${input.order_id}?'}</code>, e un
+    <code>payload_schema</code>, il JSON Schema di una risposta. Una risposta che non
+    rispetta lo schema viene rifiutata con un 400 che nomina il passo e il campo.
+    L’attesa resta aperta, e puoi inviare il payload corretto con lo stesso id di
+    evento.
   </p>
   <p>
-    <code>max_attempts</code> conta ogni tentativo compreso il primo, quindi il
-    valore predefinito di uno vuol dire nessun nuovo tentativo. Finito il
-    budget, decide <code>on_error</code>: <code>fail_run</code>, il valore
-    predefinito, chiude l’esecuzione con il messaggio del passo come errore;
-    <code>continue</code> segna il passo come fallito e va avanti, così una
-    guardia successiva può leggere <code>steps.&lt;id&gt;.status</code> e
-    aggirarlo.
+    La <a href="/app?screen=workflows&view=waiting" class="link">vista Waiting</a>
+    dell’interfaccia elenca ogni attesa aperta del progetto, da quella che scade prima,
+    con un modulo creato dal suo schema. Uno schema con un booleano
+    <code>approved</code> ha due pulsanti, Approve e Reject, che lo impostano a true e a
+    false. Lo stesso vale per un’attesa senza schema. Una guardia su
+    <code>steps.&lt;id&gt;.output.approved</code> porta poi l’esecuzione da una parte o
+    dall’altra. Lo stesso elenco è <code>GET /v1/api/waits</code>, per una tua console.
   </p>
   <p>
-    <code>effect</code> dice quanto costerebbe un corpo eseguito due volte.
-    Sotto <code>at_least_once</code>, il valore predefinito, un lease perso
-    rimette il tentativo in coda e il corpo può girare di nuovo. Sotto
-    <code>at_most_once</code> il worker deve scrivere <code>started</code> prima
-    del corpo, e un tentativo già partito che perde il lease fallisce invece di
-    girare di nuovo. Usalo per il passo che manda l’email o addebita la carta, e
-    dai a quel corpo l’<code>idempotency_key</code> del lease da passare alla
-    terza parte: è stabile fra i nuovi tentativi dello stesso passo, così un
-    tentativo dopo una risposta persa viene riconosciuto anche dall’altro lato.
+    Un evento che arriva prima che un’esecuzione lo aspetti viene parcheggiato senza
+    controlli. L’esecuzione che arriva all’attesa prende l’evento parcheggiato più
+    vecchio che il suo schema accetta e lascia gli altri.
   </p>
 
-  <h2>Le versioni</h2>
+  <h2 id="suspend">Sospendere un passo</h2>
   <p>
-    Una definizione è immutabile una volta archiviata. Manda di nuovo lo stesso
-    corpo e ti torna indietro la stessa versione; manda un corpo diverso sotto
-    una versione che esiste già e il daemon rifiuta con un 409, perché
-    altrimenti un’esecuzione che ha fissato quella versione se la vedrebbe
-    cambiare sotto i piedi. Lascia fuori la versione e il daemon assegna il
-    numero successivo, che è quello che fa un worker all’avvio. Un’esecuzione
-    fissa la versione con cui è partita e non la risolve mai una seconda volta,
-    così un deploy che archivia la versione 3 porta a termine le esecuzioni
-    sulla versione 2 come erano state scritte.
+    A volte solo il corpo sa che deve decidere una persona: l’importo è alto, o uno
+    strumento richiede un permesso. Il corpo può allora sospendersi. Il tentativo
+    finisce come <code>suspended</code>, nessun worker resta occupato, e la domanda è
+    un’attesa aperta nella vista Waiting.
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="suspend" only={langs} title="un rimborso che una persona può dover approvare" />
+  <p>
+    La risposta fa girare di nuovo il corpo dalla prima riga, su qualsiasi worker, con
+    la risposta in <code>resume</code>. Leggi <code>resume</code> prima di fare
+    qualsiasi cosa che non deve avvenire due volte, e usa <code>keep</code> per quello
+    che il primo tentativo ha scoperto. Una sospensione non consuma i tentativi del
+    passo. Quando nessuno risponde in tempo, il passo fallisce e vale il suo
+    <code>on_error</code>. Con <code>on_timeout</code> impostato su
+    <code>continue</code>, il corpo gira di nuovo e trova <code>timed_out</code>
+    impostato.
+  </p>
+  <p>
+    Un corpo può anche chiudere l’esecuzione. L’esecuzione riesce subito con l’output
+    del passo, e tutto quello che era ancora in corso viene chiuso. In un’esecuzione
+    figlia questo chiude la figlia, e il genitore prosegue.
   </p>
 
-  <h2>I limiti</h2>
+  <h2>Tentativi ed errori</h2>
   <p>
-    Una definizione può dichiarare <code>max_steps</code>,
-    <code>run_timeout_ms</code> e <code>max_cost_usd</code>. Il primo conta ogni
-    tentativo, il secondo l’età dell’esecuzione, il terzo il consumo valorizzato
-    che i passi riferiscono; al tetto il daemon chiude l’esecuzione come
-    <code>timed_out</code> o <code>failed</code>, con il tetto nominato come
-    errore. Un loop che non converge e un passo di agente che non smette di
-    spendere sono lo stesso problema per il daemon, e lo stesso flag li ferma
-    tutti e due.
+    Un corpo che fallisce dà al daemon una classe. <code>retryable</code> ha un altro
+    tentativo finché dura il budget <code>retry</code> del nodo, con il backoff del
+    nodo, aspettando almeno il <code>retry_after_ms</code> chiesto dal corpo, fino a
+    3650 giorni. <code>fatal</code> e <code>invalid_input</code> non si ritentano.
+    <code>unservable</code> significa che questo worker non ha la definizione o il
+    passo, e il tentativo torna in coda senza consumare il budget. Un corpo che lancia
+    qualsiasi altra cosa è <code>fatal</code>.
+  </p>
+  <p>
+    <code>max_attempts</code> conta ogni tentativo compreso il primo, quindi il valore
+    predefinito di uno significa nessun nuovo tentativo. Finito il budget, decide
+    <code>on_error</code>. <code>fail_run</code>, il valore predefinito, chiude
+    l’esecuzione con il messaggio del passo come errore. <code>continue</code> segna il
+    passo come fallito e prosegue, quindi una guardia successiva può leggere
+    <code>steps.&lt;id&gt;.status</code>.
+  </p>
+  <p>
+    <code>effect</code> dice che cosa succede quando si perde un lease. Con
+    <code>at_least_once</code>, il valore predefinito, il tentativo torna in coda e il
+    corpo può girare di nuovo. Con <code>at_most_once</code> il worker invia
+    <code>started</code> prima del corpo, e un tentativo iniziato il cui lease si perde
+    fallisce. Usalo per il passo che invia l’email o addebita la carta, e passa al terzo
+    la <code>idempotency_key</code> del lease: è la stessa in tutti i tentativi del
+    passo.
   </p>
 
-  <h2>Che cosa tiene il daemon</h2>
+  <h2>Versioni</h2>
   <p>
-    L’input di un’esecuzione, il suo stato, il suo output e l’input e l’output
-    di ogni passo sono tenuti nello storage delle esecuzioni esattamente come
-    sono stati mandati. Non sono oscurati: sono lo stato di lavoro del workflow
-    stesso, un passo successivo li rilegge, e un valore che l’oscuratore avesse
-    riscritto cambierebbe quello che fa l’esecuzione. Gli span che
-    un’esecuzione scrive nello storage delle tracce sono oscurati come ogni
-    altro span. Anche la conservazione e la cancellazione raggiungono lo
-    storage delle esecuzioni, per le esecuzioni finite.
-    <a href={`${link('/docs/runs')}#storage`} class="link">Esecuzioni</a> dice
-    esattamente che cosa cancella ciascuna.
+    Una definizione archiviata non cambia. Invia di nuovo lo stesso corpo e ricevi la
+    stessa versione. Invia un corpo diverso sotto una versione che esiste e il daemon
+    rifiuta con un 409. Ometti la versione e il daemon assegna il numero successivo,
+    come fa un worker all’avvio. Un’esecuzione mantiene la versione con cui è partita,
+    quindi un deploy che archivia la versione 3 finisce le esecuzioni sulla versione 2
+    com’erano scritte.
   </p>
 
-  <h2>Poi</h2>
+  <h2>Limiti</h2>
+  <p>
+    Una definizione può dichiarare <code>max_steps</code>, <code>run_timeout_ms</code> e
+    <code>max_cost_usd</code>. Il daemon confronta ogni tentativo con il primo, l’età
+    dell’esecuzione con il secondo, e il costo dell’utilizzo riportato dai passi con il
+    terzo. Al limite chiude l’esecuzione come <code>timed_out</code> o
+    <code>failed</code>, con il limite nominato come errore. Così si ferma un ciclo che
+    non converge e un passo agente che continua a spendere.
+  </p>
+
+  <h2 id="concurrency">Concorrenza e priorità</h2>
+  <p>
+    <code>concurrency</code> limita quante esecuzioni di una definizione sono in corso
+    nello stesso momento. <code>{'{ "limit": 2, "key": "${input.customer}" }'}</code> ne
+    permette due a ogni cliente. La chiave si compila quando l’esecuzione inizia, dal
+    suo input, e le esecuzioni con la stessa chiave condividono il limite. Ometti la
+    chiave e lo condividono tutte le esecuzioni della definizione.
+  </p>
+  <p>
+    Un’esecuzione prende il suo posto quando un worker prende in carico il suo primo
+    passo e lo lascia quando finisce, quindi lo tiene mentre dorme o aspetta
+    un’approvazione. Se è troppo, imposta <code>per</code> su <code>step</code>: il
+    limite conta allora i passi tenuti dai worker, che è quello che serve davanti a un
+    fornitore che ammette poche chiamate alla volta. Un’esecuzione senza posto resta
+    <code>running</code>, i suoi passi restano <code>pending</code>, e il suo timeout
+    continua a scorrere.
+  </p>
+  <p>
+    <code>priority</code>, da -100 a 100, dice quali esecuzioni ricevono prima un
+    worker. Un avvio può indicare la propria. L’ordine è rigido, quindi le esecuzioni a
+    bassa priorità aspettano finché quelle più alte tengono occupati i worker.
+  </p>
+
+  <h2>Dati archiviati</h2>
+  <p>
+    Input, stato e output di un’esecuzione, e input e output di ogni passo, restano
+    nell’archivio delle esecuzioni esattamente come sono stati inviati. Non vengono
+    oscurati, perché un passo successivo li rilegge. Gli span che un’esecuzione scrive
+    nell’archivio delle tracce sono oscurati come tutti gli altri. Conservazione e
+    cancellazione raggiungono l’archivio delle esecuzioni per quelle terminate. Vedi <a
+    href={`${url('/docs/runs')}#storage`} class="link">Esecuzioni</a>.
+  </p>
+
+  <h2>Prossimi passi</h2>
   <ul>
     <li>
-      Servire i corpi, e il protocollo che parla un worker:
-      <a href={link('/docs/workers')} class="link">Worker</a>.
+      Servire i corpi, e il protocollo parlato da un worker: <a
+      href={url('/docs/workers')} class="link">Worker</a>.
     </li>
     <li>
-      Avviare, seguire, segnalare e annullare un’esecuzione:
-      <a href={link('/docs/runs')} class="link">Esecuzioni</a>.
+      Avviare, seguire, segnalare e annullare un’esecuzione: <a href={url('/docs/runs')}
+      class="link">Esecuzioni</a>.
     </li>
     <li>
-      Il documento in sé, campo per campo:
-      <a href="https://github.com/loruorg/mcpd/blob/main/spec/definition.schema.json" class="link">definition.schema.json</a>,
-      e il contratto vincolante in
-      <a href="https://github.com/loruorg/mcpd/blob/main/internal/run-contract-v1.md" class="link">run-contract-v1.md</a>.
+      Avviare esecuzioni con un’espressione cron o una volta sola: <a
+      href={url('/docs/schedules')} class="link">Pianificazioni</a>.
+    </li>
+    <li>
+      Il documento, campo per campo: <a
+      href="https://github.com/loruorg/mcpd/blob/main/spec/definition.schema.json"
+      class="link">definition.schema.json</a>, e il contratto vincolante in <a
+      href="https://github.com/loruorg/mcpd/blob/main/internal/run-contract-v1.md"
+      class="link">run-contract-v1.md</a>.
     </li>
   </ul>
 </Doc>
