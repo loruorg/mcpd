@@ -8,6 +8,7 @@
 
 import { contextReady, contextStore } from './context.js'
 import type { CurrentCase } from './cases.js'
+import { scorerConfigDefaults } from './generated.js'
 import type { DatasetItem, Experiment, ExperimentResults, PassMarks, ScorerConfig } from './generated.js'
 import { runInSpan } from './span.js'
 import type { McpdSpan } from './span.js'
@@ -65,6 +66,21 @@ export interface ExperimentHost {
   bindCase(traceId: string, current: CurrentCase | undefined): void
 }
 
+/** The settings as an experiment stores them: every list the caller left out is empty. */
+function settings(config: Partial<ScorerConfig>): ScorerConfig {
+  return {
+    forbidden: [],
+    keywords: [],
+    expectedTools: [],
+    forbiddenTools: [],
+    context: [],
+    rubric: [],
+    availableTools: [],
+    ...scorerConfigDefaults,
+    ...config,
+  }
+}
+
 /** Run `target` over every case of a dataset, score the answers and return the results. */
 export async function runExperiment(
   host: ExperimentHost,
@@ -91,7 +107,7 @@ export async function runExperiment(
   if (options.metadata !== undefined) draft.metadata = options.metadata
   if (options.datasetVersion !== undefined) draft.datasetVersion = options.datasetVersion
   if (options.scorers !== undefined) draft.scorers = options.scorers
-  if (options.config !== undefined) draft.config = options.config
+  if (options.config !== undefined) draft.config = settings(options.config)
   if (options.passMarks !== undefined) draft.passMarks = options.passMarks
   if (options.baselineId !== undefined) draft.baselineId = options.baselineId
 
