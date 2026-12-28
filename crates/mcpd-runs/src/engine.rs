@@ -27,6 +27,7 @@ use crate::model::{
 use crate::requirements::{
     attempt_requirements, cursor_requirements, settles_on_arrival, Requirement, Requirements,
 };
+use crate::schedule::ScheduleStore;
 use crate::store::{
     CompleteOutcome, DefinitionDocument, EventPage, FailOutcome, LeaseAck, NodeAttempts,
     ReconcileReport, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal, StartRun,
@@ -42,6 +43,7 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 
+mod schedules;
 mod waits;
 
 use waits::{load_wait, open_wait, route_event, settle_wait, take_parked, Target, WaitRow};
@@ -102,7 +104,8 @@ const RUN_COLUMNS: &str =
     "run_id, project, definition_id, definition_version, status, cursor, input,
         output, error, error_class, trace_id, root_span_id, state, correlation, idempotency_key,
         bindings, version, steps_used, max_steps, cost_usd, max_cost_usd, deadline_at,
-        root_run_id, parent_run_id, parent_step_key, depth, created_at, updated_at";
+        root_run_id, parent_run_id, parent_step_key, depth, created_at, updated_at,
+        schedule_id";
 
 /// An instant as the integer nanoseconds a column holds.
 ///
@@ -368,6 +371,7 @@ fn row_to_run(r: &Row) -> DbResult<Run> {
         depth: r.get(25)?,
         created_at: at(r.get(26)?),
         updated_at: at(r.get(27)?),
+        schedule_id: r.get(28)?,
     })
 }
 
@@ -1307,6 +1311,7 @@ fn start_child(
         state: Value::Object(Map::new()),
         correlation: correlation_with(&parent.correlation, &parent.project, spec.child_run_id),
         idempotency_key: None,
+        schedule_id: None,
         bindings: pin_bindings(tx, &parent.project, &graph)?,
         version: 0,
         steps_used: 0,
@@ -1788,6 +1793,129 @@ fn materialise(
     Ok(rows)
 }
 
+/// The version a start names, or the highest stored one.
+fn resolve_version(
+    tx: &Connection,
+    project: &str,
+    definition_id: &str,
+    named: Option<u32>,
+) -> Result<u32> {
+    match named {
+        Some(v) => Ok(v),
+        None => latest_version(tx, project, definition_id)?
+            .ok_or_else(|| Error::NotFound { kind: "definition", id: definition_id.to_string() }),
+    }
+}
+
+/// Start a run in the caller's transaction, with everything its first cursor
+/// requires. A repost of a held idempotency key answers the run it started.
+///
+/// A start that is refused, for a definition that is not there or an input the
+/// schema does not take, is refused before anything is written.
+fn start_in(tx: &Connection, req: &StartRun, cfg: &RunConfig, now: OffsetDateTime) -> Result<Run> {
+    if let Some(key) = &req.idempotency_key {
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT run_id FROM runs WHERE project = ?1 AND idempotency_key = ?2",
+                params![req.project, key],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(be)?;
+        if let Some(run_id) = existing {
+            return load_run(tx, &run_id);
+        }
+    }
+    let version = resolve_version(tx, &req.project, &req.definition_id, req.definition_version)?;
+    let definition = load_definition(tx, &req.project, &req.definition_id, version)?;
+    let graph = Graph::parse(&definition.body)?;
+    if let Some(message) = input_violation(&graph, req.input.as_ref()) {
+        return Err(Error::Invalid(format!("input does not satisfy input_schema: {message}")));
+    }
+    let run_id = new_id("run");
+    let mut run = Run {
+        run_id: run_id.clone(),
+        project: req.project.clone(),
+        definition_id: req.definition_id.clone(),
+        definition_version: version,
+        status: RunStatus::Running,
+        cursor: Cursor {
+            index: 0,
+            at: Construct::End { status: RunStatus::Succeeded },
+            skipped: false,
+        },
+        input: req.input.clone(),
+        output: None,
+        error: None,
+        error_class: None,
+        trace_id: new_trace_id(),
+        root_span_id: new_span_id(),
+        state: Value::Object(Map::new()),
+        correlation: correlation_with(
+            req.correlation.as_ref().unwrap_or(&Value::Null),
+            &req.project,
+            &run_id,
+        ),
+        idempotency_key: req.idempotency_key.clone(),
+        schedule_id: req.schedule_id.clone(),
+        bindings: pin_bindings(tx, &req.project, &graph)?,
+        version: 0,
+        steps_used: 0,
+        max_steps: graph.limits.max_steps,
+        cost_usd: 0.0,
+        max_cost_usd: graph.limits.max_cost_usd,
+        deadline_at: graph.limits.run_timeout_ms.map(|ms| after_ms(now, ms)),
+        root_run_id: run_id.clone(),
+        parent_run_id: None,
+        parent_step_key: None,
+        depth: 0,
+        created_at: now,
+        updated_at: now,
+    };
+    let first = graph.start(&run, &Journal::default(), now);
+    if let Ok(cursor) = &first {
+        run.cursor = cursor.clone();
+    }
+    match insert_run(tx, &run) {
+        Ok(()) => {}
+        Err(Error::Backend(message)) if message.contains("idempotency_key") => {
+            // The unique index is the guarantee; the check above is
+            // the fast path. A key that landed between the two is
+            // this branch.
+            let key = req.idempotency_key.clone().unwrap_or_default();
+            let winner: String = tx
+                .query_row(
+                    "SELECT run_id FROM runs WHERE project = ?1 AND idempotency_key = ?2",
+                    params![req.project, key],
+                    |r| r.get(0),
+                )
+                .map_err(be)?;
+            return load_run(tx, &winner);
+        }
+        Err(e) => return Err(e),
+    }
+    emit(
+        tx,
+        &run_id,
+        RunEventKind::RunStarted,
+        json!({ "definition_id": req.definition_id, "definition_version": version }),
+        now,
+    )?;
+    open_root_span(tx, &run, None, now)?;
+    match first {
+        Ok(cursor) => {
+            // The cursor is already where the row says it is, so this
+            // is the repair path's own call: write what it requires
+            // and nothing else.
+            materialise(tx, &run_id, cursor, Move::Repair, cfg, now)?;
+        }
+        Err(Refusal(message)) => {
+            fail_run(tx, &run_id, &message, StepErrorClass::Fatal, cfg, now)?;
+        }
+    }
+    load_run(tx, &run_id)
+}
+
 fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
     tx.execute(
         "INSERT INTO runs (run_id, project, definition_id, definition_version, status, cursor,
@@ -1795,9 +1923,9 @@ fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
                            correlation, idempotency_key, bindings, version, next_event_seq,
                            steps_used, max_steps, cost_usd, max_cost_usd, deadline_at,
                            root_run_id, parent_run_id, parent_step_key, depth, created_at,
-                           updated_at)
+                           updated_at, schedule_id)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,0,0,0,?17,0,?18,?19,
-                 ?20,?21,?22,?23,?24,?24)",
+                 ?20,?21,?22,?23,?24,?24,?25)",
         params![
             r.run_id,
             r.project,
@@ -1822,7 +1950,8 @@ fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
             r.parent_run_id,
             r.parent_step_key,
             r.depth,
-            ns(r.created_at)
+            ns(r.created_at),
+            r.schedule_id
         ],
     )
     .map_err(be)?;
@@ -2689,6 +2818,10 @@ impl<B: Backend> RunStore for Engine<B> {
         Arc::clone(&self.runnable)
     }
 
+    fn schedules(&self) -> &dyn ScheduleStore {
+        self
+    }
+
     async fn put_definition(&self, def: DefinitionDocument) -> Result<()> {
         self.assign_definition(def).await.map(|_| ())
     }
@@ -2746,115 +2879,7 @@ impl<B: Backend> RunStore for Engine<B> {
         let cfg = self.config;
         self.with_write_waking(Wake::Workers, move |conn| {
             let tx = conn.transaction().map_err(be)?;
-            if let Some(key) = &req.idempotency_key {
-                let existing: Option<String> = tx
-                    .query_row(
-                        "SELECT run_id FROM runs WHERE project = ?1 AND idempotency_key = ?2",
-                        params![req.project, key],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .map_err(be)?;
-                if let Some(run_id) = existing {
-                    return load_run(&tx, &run_id);
-                }
-            }
-            let version = match req.definition_version {
-                Some(v) => v,
-                None => {
-                    latest_version(&tx, &req.project, &req.definition_id)?.ok_or_else(|| {
-                        Error::NotFound { kind: "definition", id: req.definition_id.clone() }
-                    })?
-                }
-            };
-            let definition = load_definition(&tx, &req.project, &req.definition_id, version)?;
-            let graph = Graph::parse(&definition.body)?;
-            if let Some(message) = input_violation(&graph, req.input.as_ref()) {
-                return Err(Error::Invalid(format!(
-                    "input does not satisfy input_schema: {message}"
-                )));
-            }
-            let run_id = new_id("run");
-            let mut run = Run {
-                run_id: run_id.clone(),
-                project: req.project.clone(),
-                definition_id: req.definition_id.clone(),
-                definition_version: version,
-                status: RunStatus::Running,
-                cursor: Cursor {
-                    index: 0,
-                    at: Construct::End { status: RunStatus::Succeeded },
-                    skipped: false,
-                },
-                input: req.input.clone(),
-                output: None,
-                error: None,
-                error_class: None,
-                trace_id: new_trace_id(),
-                root_span_id: new_span_id(),
-                state: Value::Object(Map::new()),
-                correlation: correlation_with(
-                    req.correlation.as_ref().unwrap_or(&Value::Null),
-                    &req.project,
-                    &run_id,
-                ),
-                idempotency_key: req.idempotency_key.clone(),
-                bindings: pin_bindings(&tx, &req.project, &graph)?,
-                version: 0,
-                steps_used: 0,
-                max_steps: graph.limits.max_steps,
-                cost_usd: 0.0,
-                max_cost_usd: graph.limits.max_cost_usd,
-                deadline_at: graph.limits.run_timeout_ms.map(|ms| after_ms(now, ms)),
-                root_run_id: run_id.clone(),
-                parent_run_id: None,
-                parent_step_key: None,
-                depth: 0,
-                created_at: now,
-                updated_at: now,
-            };
-            let first = graph.start(&run, &Journal::default(), now);
-            if let Ok(cursor) = &first {
-                run.cursor = cursor.clone();
-            }
-            match insert_run(&tx, &run) {
-                Ok(()) => {}
-                Err(Error::Backend(message)) if message.contains("idempotency_key") => {
-                    // The unique index is the guarantee; the check above is
-                    // the fast path. A key that landed between the two is
-                    // this branch.
-                    let key = req.idempotency_key.clone().unwrap_or_default();
-                    let winner: String = tx
-                        .query_row(
-                            "SELECT run_id FROM runs WHERE project = ?1 AND idempotency_key = ?2",
-                            params![req.project, key],
-                            |r| r.get(0),
-                        )
-                        .map_err(be)?;
-                    return load_run(&tx, &winner);
-                }
-                Err(e) => return Err(e),
-            }
-            emit(
-                &tx,
-                &run_id,
-                RunEventKind::RunStarted,
-                json!({ "definition_id": req.definition_id, "definition_version": version }),
-                now,
-            )?;
-            open_root_span(&tx, &run, None, now)?;
-            match first {
-                Ok(cursor) => {
-                    // The cursor is already where the row says it is, so this
-                    // is the repair path's own call: write what it requires
-                    // and nothing else.
-                    materialise(&tx, &run_id, cursor, Move::Repair, &cfg, now)?;
-                }
-                Err(Refusal(message)) => {
-                    fail_run(&tx, &run_id, &message, StepErrorClass::Fatal, &cfg, now)?;
-                }
-            }
-            let run = load_run(&tx, &run_id)?;
+            let run = start_in(&tx, &req, &cfg, now)?;
             tx.commit().map_err(be)?;
             Ok(run)
         })
@@ -3777,6 +3802,7 @@ impl<B: Backend> RunStore for Engine<B> {
         // copies its parent's correlation, so in practice the whole tree
         // matches; the tree is the unit either way, because a parent's later
         // steps read what its children returned.
+        let (schedule_project, schedule_user) = (project.clone(), user_id.clone());
         let trees: Vec<(String, i64)> = self
             .with_write(move |conn| {
                 let user = correlation_user(conn.dialect());
@@ -3806,7 +3832,14 @@ impl<B: Backend> RunStore for Engine<B> {
         // returned. Sending the erasure again finishes it, because a tree that
         // has gone is not found again. Whether a tree is live is read inside
         // its own batch, so a run that ended since the list was read is erased.
-        let mut out = SubjectErasure::default();
+        // The schedules first, so none of them starts another run for the
+        // person while their runs are being erased.
+        let schedules_erased = self
+            .with_write(move |conn| {
+                in_tx(conn, |tx| schedules::erase_subject(tx, &schedule_project, &schedule_user))
+            })
+            .await?;
+        let mut out = SubjectErasure { schedules_erased, ..Default::default() };
         for batch in trees.chunks(RETENTION_BATCH) {
             let batch = batch.to_vec();
             let part = self
@@ -3835,6 +3868,11 @@ impl<B: Backend> RunStore for Engine<B> {
 
     async fn apply_retention(&self, project: &str, cutoff: OffsetDateTime) -> Result<RunRetention> {
         let mut total = RunRetention::default();
+        {
+            let project = project.to_string();
+            total.rows_deleted +=
+                self.with_write(move |conn| schedules::trim(conn, &project, cutoff)).await?;
+        }
         loop {
             let project = project.to_string();
             // One batch per transaction, so the writer is free between them.
@@ -3904,6 +3942,9 @@ macro_rules! forward_run_store {
             }
             fn runnable(&self) -> std::sync::Arc<tokio::sync::Notify> {
                 $crate::store::RunStore::runnable(&self.engine)
+            }
+            fn schedules(&self) -> &dyn $crate::schedule::ScheduleStore {
+                &self.engine
             }
             async fn put_definition(
                 &self,

@@ -1,6 +1,6 @@
 /**
- * The workflows screen: the durable runs the daemon holds, and what they are
- * waiting for.
+ * The workflows screen: the durable runs the daemon holds, what they are
+ * waiting for, and the schedules that start them.
  *
  * A run is a row the daemon walks, so this screen is the row drawn: where the
  * cursor is, what each attempt answered, who served it, what the run waits
@@ -18,6 +18,7 @@ import { DaemonTile, ProjectPicker, useConnection } from './shell'
 import { Inbox } from './workflows/Inbox'
 import { NO_FILTERS, RunFilterBar, RunList, useRunList } from './workflows/RunList'
 import { RunInspector } from './workflows/RunInspector'
+import { Schedules } from './workflows/Schedules'
 import { StartRun } from './workflows/StartRun'
 import { useRun } from './workflows/use-run'
 import { Action } from './workflows/parts'
@@ -28,6 +29,7 @@ const PANEL_ID = 'mcpd-run-panel'
 const VIEWS = [
   { id: 'runs', label: 'Runs' },
   { id: 'waiting', label: 'Waiting' },
+  { id: 'schedules', label: 'Schedules' },
 ] as const
 type View = (typeof VIEWS)[number]['id']
 
@@ -133,6 +135,7 @@ export default function Workflows({
       </div>
 
       {view === 'waiting' && <Inbox endpoint={endpoint} project={project} onOpenRun={openRun} />}
+      {view === 'schedules' && <Schedules endpoint={endpoint} project={project} onOpenRun={openRun} />}
 
       {view === 'runs' && (
         <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] 2xl:grid-rows-1">

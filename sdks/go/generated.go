@@ -1040,6 +1040,147 @@ func (v WaitTimeout) Valid() bool {
 	return false
 }
 
+// What a schedule does when a fire comes due while a run it started is still running.
+// Default `skip`.
+type ScheduleOverlap string
+
+const (
+	// Start nothing, and record the fire as `skipped`.
+	ScheduleOverlapSkip ScheduleOverlap = "skip"
+	// Cancel the running runs, then start.
+	ScheduleOverlapCancelPrevious ScheduleOverlap = "cancel_previous"
+	// Start beside them.
+	ScheduleOverlapAllow ScheduleOverlap = "allow"
+)
+
+// AllScheduleOverlaps lists every ScheduleOverlap value, in declaration order.
+var AllScheduleOverlaps = []ScheduleOverlap{ScheduleOverlapSkip, ScheduleOverlapCancelPrevious, ScheduleOverlapAllow}
+
+// String returns the wire representation.
+func (v ScheduleOverlap) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v ScheduleOverlap) Valid() bool {
+	for _, c := range AllScheduleOverlaps {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What the fires that passed while no daemon was running come to. A fire handled more
+// than 60 seconds after its time was missed. Default `run_once`.
+type ScheduleMissed string
+
+const (
+	// One catch-up run, for the latest of them.
+	ScheduleMissedRunOnce ScheduleMissed = "run_once"
+	// Nothing is started.
+	ScheduleMissedSkip ScheduleMissed = "skip"
+)
+
+// AllScheduleMisseds lists every ScheduleMissed value, in declaration order.
+var AllScheduleMisseds = []ScheduleMissed{ScheduleMissedRunOnce, ScheduleMissedSkip}
+
+// String returns the wire representation.
+func (v ScheduleMissed) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v ScheduleMissed) Valid() bool {
+	for _, c := range AllScheduleMisseds {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// Where a schedule is.
+type ScheduleState string
+
+const (
+	// It will fire again, at `next_fire_at`.
+	ScheduleStateActive ScheduleState = "active"
+	// It fires nothing until it is resumed.
+	ScheduleStatePaused ScheduleState = "paused"
+	// It has nothing left to fire: its `run_at` or its `end_at` passed.
+	ScheduleStateFinished ScheduleState = "finished"
+)
+
+// AllScheduleStates lists every ScheduleState value, in declaration order.
+var AllScheduleStates = []ScheduleState{ScheduleStateActive, ScheduleStatePaused, ScheduleStateFinished}
+
+// String returns the wire representation.
+func (v ScheduleState) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v ScheduleState) Valid() bool {
+	for _, c := range AllScheduleStates {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What asked for a fire.
+type FireTrigger string
+
+const (
+	// Its time came.
+	FireTriggerSchedule FireTrigger = "schedule"
+	// Somebody asked for a run now.
+	FireTriggerManual FireTrigger = "manual"
+)
+
+// AllFireTriggers lists every FireTrigger value, in declaration order.
+var AllFireTriggers = []FireTrigger{FireTriggerSchedule, FireTriggerManual}
+
+// String returns the wire representation.
+func (v FireTrigger) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v FireTrigger) Valid() bool {
+	for _, c := range AllFireTriggers {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What became of a fire.
+type FireOutcome string
+
+const (
+	// It started the run in `run_id`.
+	FireOutcomeStarted FireOutcome = "started"
+	// A run of the schedule was still running and `overlap` is `skip`.
+	FireOutcomeSkipped FireOutcome = "skipped"
+	// No daemon was running at its time. The row stands for every fire from `fire_time` to
+	// `until` that started no run of its own.
+	FireOutcomeMissed FireOutcome = "missed"
+	// The run could not be started. `message` says why.
+	FireOutcomeFailed FireOutcome = "failed"
+)
+
+// AllFireOutcomes lists every FireOutcome value, in declaration order.
+var AllFireOutcomes = []FireOutcome{FireOutcomeStarted, FireOutcomeSkipped, FireOutcomeMissed, FireOutcomeFailed}
+
+// String returns the wire representation.
+func (v FireOutcome) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v FireOutcome) Valid() bool {
+	for _, c := range AllFireOutcomes {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // The JSON type of a value. Used where mcpd reports the shape of something it holds
 // without returning the thing itself.
 type ValueKind string
@@ -2621,6 +2762,10 @@ type ErasureResult struct {
 	// Cancel them, or let them end, then send the erasure again. Absent when this daemon
 	// does not serve runs.
 	RunsInFlight *uint32 `json:"runs_in_flight,omitempty"`
+	// How many schedules were deleted because the `user_id` in their correlation is this
+	// person. Their input is data about the person. Not part of `deleted`. Absent when
+	// this daemon does not serve runs.
+	SchedulesErased *uint32 `json:"schedules_erased,omitempty"`
 	// How many aspect notes were removed, matched by the run they describe and by the
 	// person stamped on them. Not part of `deleted`. Absent only from a store that holds
 	// no notes.
@@ -2748,6 +2893,125 @@ type WaitListResponse struct {
 	Waits []RunWait `json:"waits"`
 	// The cursor for the next page.
 	Page Page `json:"page"`
+}
+
+// A schedule as you store it: which definition to run, and when. Exactly one of `cron`
+// and `run_at` is given.
+type ScheduleDocument struct {
+	// Which definition each fire runs.
+	DefinitionID string `json:"definition_id"`
+	// Which version. Absent runs the highest stored version at each fire.
+	Version *uint32 `json:"version,omitempty"`
+	// The input of each run. A template that can read `${fire_time}`, the time the fire
+	// was for, and `${schedule_id}`. Checked against the definition's `input_schema` when
+	// it is stored and again at each fire.
+	Input json.RawMessage `json:"input,omitempty"`
+	// Context for each run, as on a started one. `project` and `run_id` inside it are
+	// ignored.
+	Correlation *Correlation `json:"correlation,omitempty"`
+	// Five fields: minute, hour, day of month, month and day of week, with lists, ranges,
+	// steps and month and day names. Or one of `@hourly`, `@daily`, `@weekly`, `@monthly`
+	// and `@yearly`. When both day fields are restricted, a day that matches either one
+	// matches.
+	Cron *string `json:"cron,omitempty"`
+	// The IANA name of the timezone `cron` is read in, such as `Europe/Rome`. Default
+	// `UTC`. A local time the clock skips fires when the clock lands, and one it repeats
+	// fires once, unless the hour field is `*`.
+	Timezone *string `json:"timezone,omitempty"`
+	// Fire once, at this instant. It has to be in the future when the schedule is new.
+	RunAt *time.Time `json:"run_at,omitempty"`
+	// No fire is later than this.
+	EndAt *time.Time `json:"end_at,omitempty"`
+	// What a fire does while a run of this schedule is still running. Default `skip`.
+	Overlap *ScheduleOverlap `json:"overlap,omitempty"`
+	// What the fires that passed while no daemon was running come to. Default `run_once`.
+	Missed *ScheduleMissed `json:"missed,omitempty"`
+}
+
+// One row of a schedule's history. Kept for 90 days, or for the project's retention
+// window when that is shorter.
+type ScheduleFire struct {
+	// Its identifier.
+	FireID string `json:"fire_id"`
+	// Which schedule.
+	ScheduleID string `json:"schedule_id"`
+	// The time it was for.
+	FireTime time.Time `json:"fire_time"`
+	// On a `missed` row, the last of the fire times it stands for.
+	Until *time.Time `json:"until,omitempty"`
+	// What asked for it.
+	Trigger FireTrigger `json:"trigger"`
+	// What became of it.
+	Outcome FireOutcome `json:"outcome"`
+	// The run it started.
+	RunID *string `json:"run_id,omitempty"`
+	// Why it started none.
+	Message *string `json:"message,omitempty"`
+	// When the daemon handled it.
+	At time.Time `json:"at"`
+}
+
+// A stored schedule and where it is. Each fire is claimed in the transaction that
+// starts its run, so one fire is one run however many daemons share the store.
+type Schedule struct {
+	// Which project owns it.
+	Project string `json:"project"`
+	// Its name, unique within the project.
+	ScheduleID string `json:"schedule_id"`
+	// Which definition each fire runs.
+	DefinitionID string `json:"definition_id"`
+	// Which version, when it is pinned.
+	Version *uint32 `json:"version,omitempty"`
+	// The input of each run, as stored.
+	Input json.RawMessage `json:"input,omitempty"`
+	// Context for each run.
+	Correlation *Correlation `json:"correlation,omitempty"`
+	// The cron expression, on a schedule that repeats.
+	Cron *string `json:"cron,omitempty"`
+	// The timezone `cron` is read in.
+	Timezone *string `json:"timezone,omitempty"`
+	// The one instant, on a schedule that fires once.
+	RunAt *time.Time `json:"run_at,omitempty"`
+	// The last instant it may fire at.
+	EndAt *time.Time `json:"end_at,omitempty"`
+	// What a fire does while a run of this schedule is still running.
+	Overlap ScheduleOverlap `json:"overlap"`
+	// What an outage comes to.
+	Missed ScheduleMissed `json:"missed"`
+	// Where it is.
+	State ScheduleState `json:"state"`
+	// When it fires next. Absent when it is paused or finished.
+	NextFireAt *time.Time `json:"next_fire_at,omitempty"`
+	// The next five fire times, the first of them `next_fire_at`.
+	Upcoming []time.Time `json:"upcoming"`
+	// The latest row of its history.
+	LastFire *ScheduleFire `json:"last_fire,omitempty"`
+	// When it was first stored.
+	CreatedAt time.Time `json:"created_at"`
+	// When it was last changed.
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// A page of schedules.
+type ScheduleListResponse struct {
+	// The schedules, by id.
+	Schedules []Schedule `json:"schedules"`
+	// The cursor for the next page.
+	Page Page `json:"page"`
+}
+
+// A page of a schedule's history.
+type ScheduleFireListResponse struct {
+	// The rows, newest first.
+	Fires []ScheduleFire `json:"fires"`
+	// The cursor for the next page.
+	Page Page `json:"page"`
+}
+
+// A request to run a schedule now.
+type RunScheduleRequest struct {
+	// Makes the call idempotent per project for 24 hours, as on a started run.
+	IdempotencyKey *string `json:"idempotency_key,omitempty"`
 }
 
 // A page of a run's event log.
@@ -5263,6 +5527,8 @@ type Run struct {
 	// The key the start request carried, when it carried one. A repost of it within 24
 	// hours returns this run.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+	// The schedule that started it, when one did.
+	ScheduleID *string `json:"schedule_id,omitempty"`
 	// The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
 	// a root.
 	RootRunID string `json:"root_run_id"`

@@ -364,6 +364,55 @@ What a `wait_event` node does when its deadline passes with no event. Default `f
 | `fail` | The node fails. Its `on_error` decides what the run does next. |
 | `continue` | The wait ends and the run moves on to the next node. |
 
+### ScheduleOverlap
+
+What a schedule does when a fire comes due while a run it started is still running. Default `skip`.
+
+| Value | Meaning |
+| --- | --- |
+| `skip` | Start nothing, and record the fire as `skipped`. |
+| `cancel_previous` | Cancel the running runs, then start. |
+| `allow` | Start beside them. |
+
+### ScheduleMissed
+
+What the fires that passed while no daemon was running come to. A fire handled more than 60 seconds after its time was missed. Default `run_once`.
+
+| Value | Meaning |
+| --- | --- |
+| `run_once` | One catch-up run, for the latest of them. |
+| `skip` | Nothing is started. |
+
+### ScheduleState
+
+Where a schedule is.
+
+| Value | Meaning |
+| --- | --- |
+| `active` | It will fire again, at `next_fire_at`. |
+| `paused` | It fires nothing until it is resumed. |
+| `finished` | It has nothing left to fire: its `run_at` or its `end_at` passed. |
+
+### FireTrigger
+
+What asked for a fire.
+
+| Value | Meaning |
+| --- | --- |
+| `schedule` | Its time came. |
+| `manual` | Somebody asked for a run now. |
+
+### FireOutcome
+
+What became of a fire.
+
+| Value | Meaning |
+| --- | --- |
+| `started` | It started the run in `run_id`. |
+| `skipped` | A run of the schedule was still running and `overlap` is `skip`. |
+| `missed` | No daemon was running at its time. The row stands for every fire from `fire_time` to `until` that started no run of its own. |
+| `failed` | The run could not be started. `message` says why. |
+
 ### ValueKind
 
 The JSON type of a value. Used where mcpd reports the shape of something it holds without returning the thing itself.
@@ -1153,6 +1202,7 @@ What an erasure request removed, counted per signal. The subject is not echoed b
 | `deleted` | `u32` <span class="req">required</span> | The total across every signal, so a caller that wants one number does not add them up. |
 | `runs_erased` | `u32` | How many durable runs were removed from the run store, each with its step attempts, event log, deadlines, waits, the events it consumed and any span still queued for the trace store. A run is matched on the `user_id` in its correlation, as it was started with it, and removed with the whole tree of subworkflow runs it belongs to. Not part of `deleted`, which counts the trace store. Absent when this daemon does not serve runs. |
 | `runs_in_flight` | `u32` | How many runs attributed to this person were left untouched because a run in their tree has not ended. Removing a live run would corrupt the workflow it is part of, so these are counted rather than skipped in silence, and `note` names the root runs. Cancel them, or let them end, then send the erasure again. Absent when this daemon does not serve runs. |
+| `schedules_erased` | `u32` | How many schedules were deleted because the `user_id` in their correlation is this person. Their input is data about the person. Not part of `deleted`. Absent when this daemon does not serve runs. |
 | `aspect_notes_erased` | `u32` | How many aspect notes were removed, matched by the run they describe and by the person stamped on them. Not part of `deleted`. Absent only from a store that holds no notes. |
 | `dataset_items_erased` | `u32` | How many dataset cases captured from an erased run were emptied in place. They are not deleted, because a case was kept on purpose, so they are not part of `deleted`. |
 | `datasets` | `string`[] <span class="req">required</span> | The datasets those emptied cases sit in, so the reply can say where they are. |
@@ -1246,6 +1296,90 @@ A page of open waits.
 | --- | --- | --- |
 | `waits` | [`RunWait`](#runwait)[] <span class="req">required</span> | The waits that can still be answered, the one expiring soonest first. |
 | `page` | [`Page`](#page) <span class="req">required</span> | The cursor for the next page. |
+
+### ScheduleDocument
+
+A schedule as you store it: which definition to run, and when. Exactly one of `cron` and `run_at` is given.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `definition_id` | `string` <span class="req">required</span> | Which definition each fire runs. |
+| `version` | `u32` | Which version. Absent runs the highest stored version at each fire. |
+| `input` | `json` | The input of each run. A template that can read `${fire_time}`, the time the fire was for, and `${schedule_id}`. Checked against the definition's `input_schema` when it is stored and again at each fire. |
+| `correlation` | [`Correlation`](#correlation) | Context for each run, as on a started one. `project` and `run_id` inside it are ignored. |
+| `cron` | `string` | Five fields: minute, hour, day of month, month and day of week, with lists, ranges, steps and month and day names. Or one of `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly`. When both day fields are restricted, a day that matches either one matches. |
+| `timezone` | `string` | The IANA name of the timezone `cron` is read in, such as `Europe/Rome`. Default `UTC`. A local time the clock skips fires when the clock lands, and one it repeats fires once, unless the hour field is `*`. |
+| `run_at` | `timestamp` | Fire once, at this instant. It has to be in the future when the schedule is new. |
+| `end_at` | `timestamp` | No fire is later than this. |
+| `overlap` | [`ScheduleOverlap`](#scheduleoverlap) | What a fire does while a run of this schedule is still running. Default `skip`. |
+| `missed` | [`ScheduleMissed`](#schedulemissed) | What the fires that passed while no daemon was running come to. Default `run_once`. |
+
+### ScheduleFire
+
+One row of a schedule's history. Kept for 90 days, or for the project's retention window when that is shorter.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `fire_id` | `string` <span class="req">required</span> | Its identifier. |
+| `schedule_id` | `string` <span class="req">required</span> | Which schedule. |
+| `fire_time` | `timestamp` <span class="req">required</span> | The time it was for. |
+| `until` | `timestamp` | On a `missed` row, the last of the fire times it stands for. |
+| `trigger` | [`FireTrigger`](#firetrigger) <span class="req">required</span> | What asked for it. |
+| `outcome` | [`FireOutcome`](#fireoutcome) <span class="req">required</span> | What became of it. |
+| `run_id` | `string` | The run it started. |
+| `message` | `string` | Why it started none. |
+| `at` | `timestamp` <span class="req">required</span> | When the daemon handled it. |
+
+### Schedule
+
+A stored schedule and where it is. Each fire is claimed in the transaction that starts its run, so one fire is one run however many daemons share the store.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` <span class="req">required</span> | Which project owns it. |
+| `schedule_id` | `string` <span class="req">required</span> | Its name, unique within the project. |
+| `definition_id` | `string` <span class="req">required</span> | Which definition each fire runs. |
+| `version` | `u32` | Which version, when it is pinned. |
+| `input` | `json` | The input of each run, as stored. |
+| `correlation` | [`Correlation`](#correlation) | Context for each run. |
+| `cron` | `string` | The cron expression, on a schedule that repeats. |
+| `timezone` | `string` | The timezone `cron` is read in. |
+| `run_at` | `timestamp` | The one instant, on a schedule that fires once. |
+| `end_at` | `timestamp` | The last instant it may fire at. |
+| `overlap` | [`ScheduleOverlap`](#scheduleoverlap) <span class="req">required</span> | What a fire does while a run of this schedule is still running. |
+| `missed` | [`ScheduleMissed`](#schedulemissed) <span class="req">required</span> | What an outage comes to. |
+| `state` | [`ScheduleState`](#schedulestate) <span class="req">required</span> | Where it is. |
+| `next_fire_at` | `timestamp` | When it fires next. Absent when it is paused or finished. |
+| `upcoming` | `timestamp`[] <span class="req">required</span> | The next five fire times, the first of them `next_fire_at`. |
+| `last_fire` | [`ScheduleFire`](#schedulefire) | The latest row of its history. |
+| `created_at` | `timestamp` <span class="req">required</span> | When it was first stored. |
+| `updated_at` | `timestamp` <span class="req">required</span> | When it was last changed. |
+
+### ScheduleListResponse
+
+A page of schedules.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `schedules` | [`Schedule`](#schedule)[] <span class="req">required</span> | The schedules, by id. |
+| `page` | [`Page`](#page) <span class="req">required</span> | The cursor for the next page. |
+
+### ScheduleFireListResponse
+
+A page of a schedule's history.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `fires` | [`ScheduleFire`](#schedulefire)[] <span class="req">required</span> | The rows, newest first. |
+| `page` | [`Page`](#page) <span class="req">required</span> | The cursor for the next page. |
+
+### RunScheduleRequest
+
+A request to run a schedule now.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `idempotency_key` | `string` | Makes the call idempotent per project for 24 hours, as on a started run. |
 
 ### RunEventPage
 
@@ -3083,6 +3217,7 @@ Stored in the `runs` table.
 | `max_cost_usd` | `f64` | The spend ceiling from `limits`, when declared. A claim refused for a spent ceiling ends the run `failed`. |
 | `deadline_at` | `timestamp` | When `limits.run_timeout_ms` passes. Absent when the definition declares no timeout, and once the run has ended. |
 | `idempotency_key` | `string` | The key the start request carried, when it carried one. A repost of it within 24 hours returns this run. |
+| `schedule_id` | `string` | The schedule that started it, when one did. |
 | `root_run_id` | `string` <span class="req">required</span> | The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root. |
 | `parent_run_id` | `string` | The run whose `subworkflow` step started this one. |
 | `parent_step_key` | `string` | The step in the parent that this run is the body of. |

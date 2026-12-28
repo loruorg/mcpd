@@ -16,6 +16,7 @@ use crate::model::{
     Attempt, Definition, DefinitionKind, Delivery, InboundEvent, Lease, OutboxRow, Run, RunEvent,
     RunId, RunStatus, StepErrorClass, Timer, Wait,
 };
+use crate::schedule::ScheduleStore;
 use crate::{Error, Result};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -38,6 +39,8 @@ pub struct StartRun {
     pub correlation: Option<Value>,
     /// Unique per project while held. A repost returns the same run.
     pub idempotency_key: Option<String>,
+    /// The schedule this start is a fire of.
+    pub schedule_id: Option<String>,
 }
 
 /// A definition document to store under the rule of section 4.
@@ -338,6 +341,9 @@ pub struct SubjectErasure {
     /// The roots of those trees, sorted: the runs to cancel, or wait for,
     /// before the erasure is sent again.
     pub in_flight_roots: Vec<RunId>,
+    /// How many schedules were deleted because their runs are attributed to
+    /// the person: a schedule's input is data about them as much as a run's.
+    pub schedules_erased: usize,
 }
 
 /// What one retention pass did to the run store.
@@ -388,6 +394,9 @@ pub trait RunStore: Send + Sync {
     /// was cancelled or repaired. The claim long-poll waits on this and on
     /// nothing else, so its own empty claim can never wake it.
     fn runnable(&self) -> Arc<Notify>;
+
+    /// The schedules of this store.
+    fn schedules(&self) -> &dyn ScheduleStore;
 
     /// Store a definition at the version it names, under the rule of section
     /// 4: a taken version with an identical body is a no-op, and a taken

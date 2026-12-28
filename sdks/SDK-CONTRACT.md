@@ -931,6 +931,25 @@ error. `start_and_wait` is the two in one call.
   the run, its events and its trace back, plus a wait answered by `publish`
   and a run ended by `cancel`.
 
+### 7.6 Schedules
+
+`schedules.put(id, definition, options)`, `schedules.get`, `schedules.list`,
+`schedules.delete`, `schedules.pause`, `schedules.resume`, `schedules.run` and
+`schedules.fires`, each mirroring its endpoint one for one. In the languages
+whose run calls are methods of the client they are named `put_schedule`,
+`get_schedule` and so on.
+
+`put` takes one kind of time and never both: a cron expression with its
+timezone, or one instant. The type says so where the language can express it,
+and the call refuses the rest before anything is sent. The input goes to the
+daemon as written, with its `${fire_time}` and `${schedule_id}` unrendered. An
+SDK computes no fire time: `next_fire_at` and `upcoming` are the daemon's.
+
+Tests every SDK carries: the stored document on the wire for a cron schedule
+and for a one-time one, a schedule with no time or two refused where the type
+does not already, the fire times read back as the language's own instant, and
+each call named by its method and path.
+
 ## 8. What every SDK ships
 
 - A README whose first code block is a complete working example.

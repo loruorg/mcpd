@@ -20,6 +20,15 @@ rather than every commit.
 
 ### Added
 
+- **Schedules.** Start runs of a definition on a cron expression, in a
+  timezone, or once at an instant. A schedule says what a fire does while a run
+  is still running and what happens to fires that passed while the daemon was
+  down: one catch-up run, or none. Each fire is claimed in the transaction
+  that starts its run, so replicas start one run for one fire. Pause, resume,
+  run now and read the history over the API, in all six SDKs and in the new
+  Schedules view. The timezone database is compiled in. Wire contract: eight
+  `/v1/api/schedules` endpoints, `Run.schedule_id` and
+  `ErasureResult.schedules_erased` added.
 - **Start and answer runs from the interface.** The Workflows screen starts a
   run with a form made from the definition's `input_schema`, and answers an
   open wait with Approve and Reject buttons or a form. A new Waiting view lists

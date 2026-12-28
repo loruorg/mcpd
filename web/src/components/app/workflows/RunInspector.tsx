@@ -68,6 +68,7 @@ export function RunInspector({
           value={run.cost_usd > 0 ? money(run.cost_usd) : 'nothing priced'}
           muted={run.cost_usd === 0}
         />
+        {run.schedule_id && <Fact label="Schedule" value={run.schedule_id} />}
         {run.idempotency_key && <Fact label="Idempotency key" value={run.idempotency_key} />}
       </dl>
 

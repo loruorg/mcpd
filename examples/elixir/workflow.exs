@@ -76,5 +76,18 @@ mcpd |> Mcpd.watch_run(run.run_id) |> Enum.each(&IO.inspect({&1.seq, &1.kind}))
 IO.inspect({detail.run.status, detail.run.output})
 # #endregion run
 
+# #region schedule
+# Start a run every weekday at nine in Rome. Storing it again replaces it, so
+# this belongs in the same place as your deploy.
+{:ok, daily} =
+  Mcpd.put_schedule(mcpd, "daily_check", support,
+    cron: "0 9 * * mon-fri",
+    timezone: "Europe/Rome",
+    input: %{"ticket" => "Q: what is still open at ${fire_time}?"}
+  )
+
+IO.inspect(daily.next_fire_at, label: "next")
+# #endregion schedule
+
 :ok = StepWorker.stop(worker)
 Mcpd.shutdown(mcpd)

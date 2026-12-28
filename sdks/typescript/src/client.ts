@@ -71,6 +71,7 @@ import {
 import { PromptCache, fallbackPrompt } from './prompts.js'
 import type { PromptFallback } from './prompts.js'
 import { DefinitionsApi, EventsApi, RunsApi, StepsApi } from './runs.js'
+import { SchedulesApi } from './schedules.js'
 
 /** Every setting, and the environment variable that also sets it. */
 export interface McpdOptions {
@@ -316,6 +317,8 @@ export class Mcpd implements SpanHost {
   readonly runs: RunsApi
   /** The versioned definitions the daemon walks. */
   readonly definitions: DefinitionsApi
+  /** Runs the daemon starts by itself, on a cron expression or once. */
+  readonly schedules: SchedulesApi
   /** The door a webhook or an approval posts to. */
   readonly events: EventsApi
   /** The worker protocol, call for call. `Worker` drives it. */
@@ -356,6 +359,7 @@ export class Mcpd implements SpanHost {
     })
     this.runs = new RunsApi(this.#transport, project)
     this.definitions = new DefinitionsApi(this.#transport, project)
+    this.schedules = new SchedulesApi(this.#transport, project)
     this.events = new EventsApi(this.#transport, project)
     this.steps = new StepsApi(this.#transport, project)
     this.#queue = new SignalQueue(

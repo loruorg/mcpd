@@ -226,7 +226,7 @@ pub struct ClaimSteps {
 }
 
 impl Mcpd {
-    fn project_param(&self, project: Option<&str>) -> Vec<(&'static str, String)> {
+    pub(crate) fn project_param(&self, project: Option<&str>) -> Vec<(&'static str, String)> {
         vec![("project", project.unwrap_or(self.project()).to_owned())]
     }
 

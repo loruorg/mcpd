@@ -336,6 +336,28 @@ defmodule Mcpd.Runs do
     end
   end
 
+  @doc false
+  # One call of the run surface for the modules beside this one: `method`, the
+  # path under the API root, the query, the body and the struct the answer is.
+  def call(client, method, path, params, body, module) do
+    with_config(client, fn config ->
+      url = Config.api_url(config, path <> "?" <> query(Keyword.put_new(params, :project, config.project)))
+
+      answer =
+        case method do
+          :get -> Http.get_json(url, http_opts(config))
+          :delete -> Http.delete_json(url, http_opts(config))
+          :post -> Http.post_json(url, wire(body), http_opts(config))
+          :put -> Http.put_json(url, wire(body), http_opts(config))
+        end
+
+      case answer do
+        {:ok, decoded} -> {:ok, Codec.decode(module, decoded)}
+        failure -> failure
+      end
+    end)
+  end
+
   defp get(config, path, module) do
     case Http.get_json(Config.api_url(config, path), http_opts(config)) do
       {:ok, body} -> {:ok, Codec.decode(module, body)}

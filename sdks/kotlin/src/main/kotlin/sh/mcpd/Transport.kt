@@ -217,6 +217,13 @@ internal class Transport(
         deserializer: DeserializationStrategy<T>,
     ): T = sendJson("PUT", path, params, body, deserializer, Duration.ZERO)
 
+    /** DELETE a resource and decode the answer, on the same terms as [postJson]. */
+    suspend fun <T> deleteJson(
+        path: String,
+        params: List<Pair<String, String?>>,
+        deserializer: DeserializationStrategy<T>,
+    ): T = sendJson("DELETE", path, params, "{}", deserializer, Duration.ZERO)
+
     private suspend fun <T> sendJson(
         method: String,
         path: String,

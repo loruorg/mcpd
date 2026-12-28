@@ -21,19 +21,19 @@ export interface JsonForm {
 
 /**
  * State for a form over `schema`. `omit` leaves out a property the caller
- * draws its own control for.
+ * draws its own control for, and `value` is what is being edited.
  */
-export function useJsonForm(schema: unknown, omit?: string): JsonForm {
+export function useJsonForm(schema: unknown, { omit, value }: { omit?: string; value?: unknown } = {}): JsonForm {
   const fields = useMemo(() => fieldsOf(schema)?.filter((f) => f.name !== omit) ?? null, [schema, omit])
-  const [draft, setDraft] = useState<Draft>(() => draftOf(fields ?? []))
-  const [text, setText] = useState('{}')
+  const [draft, setDraft] = useState<Draft>(() => draftOf(fields ?? [], value))
+  const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2))
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   // A new schema is a new form: what was typed for the last one means nothing.
   const [of, setOf] = useState(fields)
   if (of !== fields) {
     setOf(fields)
-    setDraft(draftOf(fields ?? []))
+    setDraft(draftOf(fields ?? [], value))
     setErrors({})
   }
 

@@ -81,5 +81,17 @@ const detail = await mcpd.runs.get(run.runId)
 console.log(detail.run.status, detail.run.output)
 // #endregion run
 
+// #region schedule
+// Start a run every weekday at nine in Rome. Storing it again replaces it, so
+// this belongs in the same place as your deploy.
+const daily = await mcpd.schedules.put('daily_check', {
+  definitionId: 'support_ticket',
+  cron: '0 9 * * mon-fri',
+  timezone: 'Europe/Rome',
+  input: { ticket: 'Q: what is still open at ${fire_time}?' },
+})
+console.log('next:', daily.nextFireAt)
+// #endregion schedule
+
 await worker.stop()
 await mcpd.shutdown()

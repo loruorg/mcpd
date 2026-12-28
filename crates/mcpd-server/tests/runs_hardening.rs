@@ -77,6 +77,9 @@ impl RunStore for Counting {
     fn runnable(&self) -> Arc<Notify> {
         self.inner.runnable()
     }
+    fn schedules(&self) -> &dyn mcpd_runs::schedule::ScheduleStore {
+        self.inner.schedules()
+    }
     async fn put_definition(&self, def: DefinitionDocument) -> mcpd_runs::Result<()> {
         self.inner.put_definition(def).await
     }

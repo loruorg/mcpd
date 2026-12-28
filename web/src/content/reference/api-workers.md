@@ -1,7 +1,7 @@
 ---
 title: "Workers"
 description: "The workers endpoints of the mcpd HTTP API."
-order: 16
+order: 17
 generated: true
 ---
 

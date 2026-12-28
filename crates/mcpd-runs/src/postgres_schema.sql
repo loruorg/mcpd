@@ -1,4 +1,4 @@
--- The durable run core, in Postgres. Schema version 2.
+-- The durable run core, in Postgres. Schema version 3.
 --
 -- The same tables, columns and keys as `schema.sql`, which carries the reasons
 -- for each of them. Three things differ, and each keeps the two backends
@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS runs (
     parent_step_key    TEXT COLLATE "C",
     depth              BIGINT           NOT NULL DEFAULT 0,
     created_at         BIGINT           NOT NULL,
-    updated_at         BIGINT           NOT NULL
+    updated_at         BIGINT           NOT NULL,
+    schedule_id        TEXT COLLATE "C"
 );
 CREATE INDEX IF NOT EXISTS runs_open   ON runs (status, updated_at);
 CREATE INDEX IF NOT EXISTS runs_parent ON runs (parent_run_id);
@@ -72,6 +73,8 @@ CREATE INDEX IF NOT EXISTS runs_root   ON runs (root_run_id);
 CREATE INDEX IF NOT EXISTS runs_list   ON runs (project, updated_at, run_id);
 CREATE UNIQUE INDEX IF NOT EXISTS runs_idempotency
     ON runs (project, idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS runs_schedule ON runs (project, schedule_id, status)
+    WHERE schedule_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS step_attempts (
     run_id            TEXT COLLATE "C" NOT NULL,
@@ -195,3 +198,40 @@ EXCEPTION WHEN others THEN
     RETURN NULL;
 END
 $$;
+
+CREATE TABLE IF NOT EXISTS schedules (
+    project            TEXT COLLATE "C" NOT NULL,
+    schedule_id        TEXT COLLATE "C" NOT NULL,
+    definition_id      TEXT COLLATE "C" NOT NULL,
+    definition_version BIGINT,
+    input              TEXT COLLATE "C",
+    correlation        TEXT COLLATE "C",
+    cron               TEXT COLLATE "C",
+    timezone           TEXT COLLATE "C",
+    run_at             BIGINT,
+    end_at             BIGINT,
+    overlap            TEXT COLLATE "C" NOT NULL,
+    missed             TEXT COLLATE "C" NOT NULL,
+    paused             BIGINT NOT NULL DEFAULT 0,
+    next_fire_at       BIGINT,
+    created_at         BIGINT NOT NULL,
+    updated_at         BIGINT NOT NULL,
+    PRIMARY KEY (project, schedule_id)
+);
+CREATE INDEX IF NOT EXISTS schedules_due ON schedules (next_fire_at)
+    WHERE next_fire_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS schedule_fires (
+    fire_id      TEXT COLLATE "C"    PRIMARY KEY,
+    project      TEXT COLLATE "C" NOT NULL,
+    schedule_id  TEXT COLLATE "C" NOT NULL,
+    fire_time    BIGINT NOT NULL,
+    until_time   BIGINT,
+    trigger_kind TEXT COLLATE "C" NOT NULL,
+    outcome      TEXT COLLATE "C" NOT NULL,
+    run_id       TEXT COLLATE "C",
+    message      TEXT COLLATE "C",
+    at           BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS schedule_fires_list ON schedule_fires (project, schedule_id, at, fire_id);
+CREATE INDEX IF NOT EXISTS schedule_fires_age ON schedule_fires (at);

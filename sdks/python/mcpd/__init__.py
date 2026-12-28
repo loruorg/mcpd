@@ -44,6 +44,10 @@ from ._generated import (
     RunEventPage,
     RunListResponse,
     RunWait,
+    Schedule,
+    ScheduleFire,
+    ScheduleMissed,
+    ScheduleOverlap,
     WaitListResponse,
     RunStatus,
     StepAck,
@@ -138,6 +142,7 @@ from .logs import (
 )
 from .prompts import PromptRenderError, render_prompt
 from .runs import DefinitionsApi, EventsApi, RunFailedError, RunResult, RunsApi, StepConflictError, StepsApi
+from .schedules import SchedulesApi
 from .sinks import ConsoleSink, RecordingSink, Sink
 from .span import Span
 from .stream import STREAM_MAX_TOOL_CALLS, STREAM_TEXT_BUDGET
@@ -240,6 +245,11 @@ __all__ = [
     "RunEventPage",
     "RunListResponse",
     "RunWait",
+    "Schedule",
+    "ScheduleFire",
+    "ScheduleMissed",
+    "ScheduleOverlap",
+    "SchedulesApi",
     "WaitListResponse",
     "RunStatus",
     "StepAck",

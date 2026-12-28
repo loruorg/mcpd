@@ -123,6 +123,10 @@ pub fn sync_quotas(state: &AppState) {
 pub async fn erase_project(state: &AppState, project: &str) {
     let far = OffsetDateTime::now_utc() + time::Duration::days(1);
     if let Some(runs) = &state.runs {
+        // First, so none of them starts a run after the last one is cancelled.
+        if let Err(e) = runs.schedules().erase_project(project).await {
+            tracing::error!(project, "erasing the project's schedules failed: {e}");
+        }
         for _ in 0..100 {
             let page = runs
                 .list_runs(

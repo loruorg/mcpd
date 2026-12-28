@@ -1,4 +1,4 @@
--- The durable run core. Schema version 3.
+-- The durable run core. Schema version 4.
 --
 -- Every statement here is safe on a database that already has the table, so
 -- `migrate` runs the whole file on each start. A column added to a table that
@@ -70,7 +70,9 @@ CREATE TABLE IF NOT EXISTS runs (
     parent_step_key    TEXT,
     depth              INTEGER NOT NULL DEFAULT 0,
     created_at         INTEGER NOT NULL,
-    updated_at         INTEGER NOT NULL
+    updated_at         INTEGER NOT NULL,
+    -- The schedule that started it.
+    schedule_id        TEXT
 );
 CREATE INDEX IF NOT EXISTS runs_open   ON runs (status, updated_at);
 CREATE INDEX IF NOT EXISTS runs_parent ON runs (parent_run_id);
@@ -83,6 +85,9 @@ CREATE INDEX IF NOT EXISTS runs_list   ON runs (project, updated_at, run_id);
 -- here, and the conflict path reads the winning row.
 CREATE UNIQUE INDEX IF NOT EXISTS runs_idempotency
     ON runs (project, idempotency_key) WHERE idempotency_key IS NOT NULL;
+-- The runs a schedule started: its overlap rule asks which are still running.
+CREATE INDEX IF NOT EXISTS runs_schedule ON runs (project, schedule_id, status)
+    WHERE schedule_id IS NOT NULL;
 
 -- The journal, and the authority. One row per attempt, append only.
 --
@@ -218,3 +223,45 @@ CREATE TABLE IF NOT EXISTS span_outbox (
     created_at    INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS span_outbox_span ON span_outbox (run_id, span_id, seq);
+
+-- Schedules, section 5.2. `next_fire_at` is what the tick reads and what a
+-- fire is claimed by: it moves on in the transaction that starts the run. A
+-- schedule that is paused or has nothing left holds none.
+CREATE TABLE IF NOT EXISTS schedules (
+    project            TEXT    NOT NULL,
+    schedule_id        TEXT    NOT NULL,
+    definition_id      TEXT    NOT NULL,
+    definition_version INTEGER,
+    input              TEXT,
+    correlation        TEXT,
+    cron               TEXT,
+    timezone           TEXT,
+    run_at             INTEGER,
+    end_at             INTEGER,
+    overlap            TEXT    NOT NULL,
+    missed             TEXT    NOT NULL,
+    paused             INTEGER NOT NULL DEFAULT 0,
+    next_fire_at       INTEGER,
+    created_at         INTEGER NOT NULL,
+    updated_at         INTEGER NOT NULL,
+    PRIMARY KEY (project, schedule_id)
+);
+CREATE INDEX IF NOT EXISTS schedules_due ON schedules (next_fire_at)
+    WHERE next_fire_at IS NOT NULL;
+
+-- What became of each fire. `until_time` is set on a row that stands for an
+-- outage and is the last of the fire times it covers.
+CREATE TABLE IF NOT EXISTS schedule_fires (
+    fire_id      TEXT    PRIMARY KEY,
+    project      TEXT    NOT NULL,
+    schedule_id  TEXT    NOT NULL,
+    fire_time    INTEGER NOT NULL,
+    until_time   INTEGER,
+    trigger_kind TEXT    NOT NULL,
+    outcome      TEXT    NOT NULL,
+    run_id       TEXT,
+    message      TEXT,
+    at           INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS schedule_fires_list ON schedule_fires (project, schedule_id, at, fire_id);
+CREATE INDEX IF NOT EXISTS schedule_fires_age ON schedule_fires (at);

@@ -72,5 +72,18 @@ detail = mcpd.runs.get(run.run_id)
 print(detail.run.status, detail.run.output)
 # #endregion run
 
+# #region schedule
+# Start a run every weekday at nine in Rome. Storing it again replaces it, so
+# this belongs in the same place as your deploy.
+daily = mcpd.schedules.put(
+    "daily_check",
+    support,
+    cron="0 9 * * mon-fri",
+    timezone="Europe/Rome",
+    input={"ticket": "Q: what is still open at ${fire_time}?"},
+)
+print("next:", daily.next_fire_at)
+# #endregion schedule
+
 worker.stop()
 mcpd.shutdown()

@@ -36,6 +36,7 @@ export const DOCS: DocSection[] = [
       { href: '/docs/workflows', title: 'Workflows', blurb: 'The definition the daemon walks: nine constructs, templates, guards, retries and effects.' },
       { href: '/docs/workers', title: 'Workers', blurb: 'Your process serving the steps: leases, heartbeats, the four refusals, scaling out.' },
       { href: '/docs/runs', title: 'Runs', blurb: 'Starting, following, answering, cancelling, and where a run appears in its trace.' },
+      { href: '/docs/schedules', title: 'Schedules', blurb: 'Runs on a cron expression or once, with clock changes, overlap and missed fires.' },
     ],
   },
   {

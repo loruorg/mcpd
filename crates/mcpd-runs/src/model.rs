@@ -1110,6 +1110,8 @@ pub struct Run {
     pub correlation: Value,
     /// The caller's key, unique per project while it is held.
     pub idempotency_key: Option<String>,
+    /// The schedule that started it, when one did.
+    pub schedule_id: Option<String>,
     /// Every `subworkflow` step's pinned version, keyed by step id:
     /// `{ "<step id>": { "definition_id": ..., "version": n } }`.
     pub bindings: Value,

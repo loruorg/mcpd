@@ -452,6 +452,54 @@ class WaitTimeout(str, Enum):
     CONTINUE = "continue"
     """The wait ends and the run moves on to the next node."""
 
+class ScheduleOverlap(str, Enum):
+    """What a schedule does when a fire comes due while a run it started is still running. Default `skip`."""
+
+    SKIP = "skip"
+    """Start nothing, and record the fire as `skipped`."""
+    CANCEL_PREVIOUS = "cancel_previous"
+    """Cancel the running runs, then start."""
+    ALLOW = "allow"
+    """Start beside them."""
+
+class ScheduleMissed(str, Enum):
+    """What the fires that passed while no daemon was running come to. A fire handled more than 60 seconds after its time was missed. Default `run_once`."""
+
+    RUN_ONCE = "run_once"
+    """One catch-up run, for the latest of them."""
+    SKIP = "skip"
+    """Nothing is started."""
+
+class ScheduleState(str, Enum):
+    """Where a schedule is."""
+
+    ACTIVE = "active"
+    """It will fire again, at `next_fire_at`."""
+    PAUSED = "paused"
+    """It fires nothing until it is resumed."""
+    FINISHED = "finished"
+    """It has nothing left to fire: its `run_at` or its `end_at` passed."""
+
+class FireTrigger(str, Enum):
+    """What asked for a fire."""
+
+    SCHEDULE = "schedule"
+    """Its time came."""
+    MANUAL = "manual"
+    """Somebody asked for a run now."""
+
+class FireOutcome(str, Enum):
+    """What became of a fire."""
+
+    STARTED = "started"
+    """It started the run in `run_id`."""
+    SKIPPED = "skipped"
+    """A run of the schedule was still running and `overlap` is `skip`."""
+    MISSED = "missed"
+    """No daemon was running at its time. The row stands for every fire from `fire_time` to `until` that started no run of its own."""
+    FAILED = "failed"
+    """The run could not be started. `message` says why."""
+
 class ValueKind(str, Enum):
     """The JSON type of a value. Used where mcpd reports the shape of something it holds without returning the thing itself."""
 
@@ -1447,6 +1495,8 @@ class ErasureResult:
     """How many durable runs were removed from the run store, each with its step attempts, event log, deadlines, waits, the events it consumed and any span still queued for the trace store. A run is matched on the `user_id` in its correlation, as it was started with it, and removed with the whole tree of subworkflow runs it belongs to. Not part of `deleted`, which counts the trace store. Absent when this daemon does not serve runs."""
     runs_in_flight: int | None = None
     """How many runs attributed to this person were left untouched because a run in their tree has not ended. Removing a live run would corrupt the workflow it is part of, so these are counted rather than skipped in silence, and `note` names the root runs. Cancel them, or let them end, then send the erasure again. Absent when this daemon does not serve runs."""
+    schedules_erased: int | None = None
+    """How many schedules were deleted because the `user_id` in their correlation is this person. Their input is data about the person. Not part of `deleted`. Absent when this daemon does not serve runs."""
     aspect_notes_erased: int | None = None
     """How many aspect notes were removed, matched by the run they describe and by the person stamped on them. Not part of `deleted`. Absent only from a store that holds no notes."""
     dataset_items_erased: int | None = None
@@ -1567,6 +1617,126 @@ class WaitListResponse:
     """The cursor for the next page."""
     waits: list[RunWait] = field(default_factory=list)
     """The waits that can still be answered, the one expiring soonest first."""
+
+@dataclass(**_SLOTS)
+class ScheduleDocument:
+    """A schedule as you store it: which definition to run, and when. Exactly one of `cron` and `run_at` is given.
+    """
+
+    definition_id: str
+    """Which definition each fire runs."""
+    version: int | None = None
+    """Which version. Absent runs the highest stored version at each fire."""
+    input: Any | None = None
+    """The input of each run. A template that can read `${fire_time}`, the time the fire was for, and `${schedule_id}`. Checked against the definition's `input_schema` when it is stored and again at each fire."""
+    correlation: Correlation | None = None
+    """Context for each run, as on a started one. `project` and `run_id` inside it are ignored."""
+    cron: str | None = None
+    """Five fields: minute, hour, day of month, month and day of week, with lists, ranges, steps and month and day names. Or one of `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly`. When both day fields are restricted, a day that matches either one matches."""
+    timezone: str | None = None
+    """The IANA name of the timezone `cron` is read in, such as `Europe/Rome`. Default `UTC`. A local time the clock skips fires when the clock lands, and one it repeats fires once, unless the hour field is `*`."""
+    run_at: datetime | None = None
+    """Fire once, at this instant. It has to be in the future when the schedule is new."""
+    end_at: datetime | None = None
+    """No fire is later than this."""
+    overlap: ScheduleOverlap | None = None
+    """What a fire does while a run of this schedule is still running. Default `skip`."""
+    missed: ScheduleMissed | None = None
+    """What the fires that passed while no daemon was running come to. Default `run_once`."""
+
+@dataclass(**_SLOTS)
+class ScheduleFire:
+    """One row of a schedule's history. Kept for 90 days, or for the project's retention window when that is shorter.
+    """
+
+    fire_id: str
+    """Its identifier."""
+    schedule_id: str
+    """Which schedule."""
+    fire_time: datetime
+    """The time it was for."""
+    trigger: FireTrigger
+    """What asked for it."""
+    outcome: FireOutcome
+    """What became of it."""
+    at: datetime
+    """When the daemon handled it."""
+    until: datetime | None = None
+    """On a `missed` row, the last of the fire times it stands for."""
+    run_id: str | None = None
+    """The run it started."""
+    message: str | None = None
+    """Why it started none."""
+
+@dataclass(**_SLOTS)
+class Schedule:
+    """A stored schedule and where it is. Each fire is claimed in the transaction that starts its run, so one fire is one run however many daemons share the store.
+    """
+
+    project: str
+    """Which project owns it."""
+    schedule_id: str
+    """Its name, unique within the project."""
+    definition_id: str
+    """Which definition each fire runs."""
+    overlap: ScheduleOverlap
+    """What a fire does while a run of this schedule is still running."""
+    missed: ScheduleMissed
+    """What an outage comes to."""
+    state: ScheduleState
+    """Where it is."""
+    created_at: datetime
+    """When it was first stored."""
+    updated_at: datetime
+    """When it was last changed."""
+    upcoming: list[datetime] = field(default_factory=list)
+    """The next five fire times, the first of them `next_fire_at`."""
+    version: int | None = None
+    """Which version, when it is pinned."""
+    input: Any | None = None
+    """The input of each run, as stored."""
+    correlation: Correlation | None = None
+    """Context for each run."""
+    cron: str | None = None
+    """The cron expression, on a schedule that repeats."""
+    timezone: str | None = None
+    """The timezone `cron` is read in."""
+    run_at: datetime | None = None
+    """The one instant, on a schedule that fires once."""
+    end_at: datetime | None = None
+    """The last instant it may fire at."""
+    next_fire_at: datetime | None = None
+    """When it fires next. Absent when it is paused or finished."""
+    last_fire: ScheduleFire | None = None
+    """The latest row of its history."""
+
+@dataclass(**_SLOTS)
+class ScheduleListResponse:
+    """A page of schedules.
+    """
+
+    page: Page
+    """The cursor for the next page."""
+    schedules: list[Schedule] = field(default_factory=list)
+    """The schedules, by id."""
+
+@dataclass(**_SLOTS)
+class ScheduleFireListResponse:
+    """A page of a schedule's history.
+    """
+
+    page: Page
+    """The cursor for the next page."""
+    fires: list[ScheduleFire] = field(default_factory=list)
+    """The rows, newest first."""
+
+@dataclass(**_SLOTS)
+class RunScheduleRequest:
+    """A request to run a schedule now.
+    """
+
+    idempotency_key: str | None = None
+    """Makes the call idempotent per project for 24 hours, as on a started run."""
 
 @dataclass(**_SLOTS)
 class RunEventPage:
@@ -3997,6 +4167,8 @@ class Run:
     """When `limits.run_timeout_ms` passes. Absent when the definition declares no timeout, and once the run has ended."""
     idempotency_key: str | None = None
     """The key the start request carried, when it carried one. A repost of it within 24 hours returns this run."""
+    schedule_id: str | None = None
+    """The schedule that started it, when one did."""
     parent_run_id: str | None = None
     """The run whose `subworkflow` step started this one."""
     parent_step_key: str | None = None

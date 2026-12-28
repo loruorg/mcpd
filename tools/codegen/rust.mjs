@@ -104,7 +104,8 @@ export function emitRust(spec) {
       } else if (array) {
         o.push('    #[serde(default)]')
       }
-      if (base === 'timestamp') o.push('    #[serde(with = "time::serde::rfc3339' + (optional ? '::option' : '') + '")]')
+      if (base === 'timestamp' && array) o.push('    #[serde(with = "crate::instants")]')
+      else if (base === 'timestamp') o.push('    #[serde(with = "time::serde::rfc3339' + (optional ? '::option' : '') + '")]')
       o.push(`    pub ${snake(f.name)}: ${ty(f.type)},`)
     }
     o.push('}', '')

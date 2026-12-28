@@ -243,6 +243,16 @@ impl Transport {
         self.decode(response).await
     }
 
+    /// DELETE a resource and decode the answer. Not retried, like a POST.
+    pub(crate) async fn delete<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<T, Error> {
+        let response = self.request(reqwest::Method::DELETE, path).query(params).send().await?;
+        self.decode(response).await
+    }
+
     async fn decode<T: DeserializeOwned>(&self, response: reqwest::Response) -> Result<T, Error> {
         let status = response.status();
         if !status.is_success() {

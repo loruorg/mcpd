@@ -1709,6 +1709,225 @@ impl std::fmt::Display for WaitTimeout {
     }
 }
 
+/// What a schedule does when a fire comes due while a run it started is still running.
+/// Default `skip`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScheduleOverlap {
+    /// Start nothing, and record the fire as `skipped`.
+    Skip,
+    /// Cancel the running runs, then start.
+    CancelPrevious,
+    /// Start beside them.
+    Allow,
+}
+
+impl ScheduleOverlap {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Skip => "skip",
+            Self::CancelPrevious => "cancel_previous",
+            Self::Allow => "allow",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Skip, Self::CancelPrevious, Self::Allow];
+}
+
+impl std::str::FromStr for ScheduleOverlap {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "skip" => Ok(Self::Skip),
+            "cancel_previous" => Ok(Self::CancelPrevious),
+            "allow" => Ok(Self::Allow),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ScheduleOverlap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What the fires that passed while no daemon was running come to. A fire handled more
+/// than 60 seconds after its time was missed. Default `run_once`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScheduleMissed {
+    /// One catch-up run, for the latest of them.
+    RunOnce,
+    /// Nothing is started.
+    Skip,
+}
+
+impl ScheduleMissed {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::RunOnce => "run_once",
+            Self::Skip => "skip",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::RunOnce, Self::Skip];
+}
+
+impl std::str::FromStr for ScheduleMissed {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "run_once" => Ok(Self::RunOnce),
+            "skip" => Ok(Self::Skip),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ScheduleMissed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Where a schedule is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScheduleState {
+    /// It will fire again, at `next_fire_at`.
+    Active,
+    /// It fires nothing until it is resumed.
+    Paused,
+    /// It has nothing left to fire: its `run_at` or its `end_at` passed.
+    Finished,
+}
+
+impl ScheduleState {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Paused => "paused",
+            Self::Finished => "finished",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Active, Self::Paused, Self::Finished];
+}
+
+impl std::str::FromStr for ScheduleState {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "active" => Ok(Self::Active),
+            "paused" => Ok(Self::Paused),
+            "finished" => Ok(Self::Finished),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ScheduleState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What asked for a fire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FireTrigger {
+    /// Its time came.
+    Schedule,
+    /// Somebody asked for a run now.
+    Manual,
+}
+
+impl FireTrigger {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Schedule => "schedule",
+            Self::Manual => "manual",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Schedule, Self::Manual];
+}
+
+impl std::str::FromStr for FireTrigger {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "schedule" => Ok(Self::Schedule),
+            "manual" => Ok(Self::Manual),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for FireTrigger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What became of a fire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FireOutcome {
+    /// It started the run in `run_id`.
+    Started,
+    /// A run of the schedule was still running and `overlap` is `skip`.
+    Skipped,
+    /// No daemon was running at its time. The row stands for every fire from `fire_time` to
+    /// `until` that started no run of its own.
+    Missed,
+    /// The run could not be started. `message` says why.
+    Failed,
+}
+
+impl FireOutcome {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Started => "started",
+            Self::Skipped => "skipped",
+            Self::Missed => "missed",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Started, Self::Skipped, Self::Missed, Self::Failed];
+}
+
+impl std::str::FromStr for FireOutcome {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "started" => Ok(Self::Started),
+            "skipped" => Ok(Self::Skipped),
+            "missed" => Ok(Self::Missed),
+            "failed" => Ok(Self::Failed),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for FireOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The JSON type of a value. Used where mcpd reports the shape of something it holds
 /// without returning the thing itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -4050,6 +4269,11 @@ pub struct ErasureResult {
     /// does not serve runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs_in_flight: Option<u32>,
+    /// How many schedules were deleted because the `user_id` in their correlation is this
+    /// person. Their input is data about the person. Not part of `deleted`. Absent when
+    /// this daemon does not serve runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedules_erased: Option<u32>,
     /// How many aspect notes were removed, matched by the run they describe and by the
     /// person stamped on them. Not part of `deleted`. Absent only from a store that holds
     /// no notes.
@@ -4205,6 +4429,173 @@ pub struct WaitListResponse {
     pub waits: Vec<RunWait>,
     /// The cursor for the next page.
     pub page: Page,
+}
+
+/// A schedule as you store it: which definition to run, and when. Exactly one of `cron`
+/// and `run_at` is given.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleDocument {
+    /// Which definition each fire runs.
+    pub definition_id: String,
+    /// Which version. Absent runs the highest stored version at each fire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    /// The input of each run. A template that can read `${fire_time}`, the time the fire
+    /// was for, and `${schedule_id}`. Checked against the definition's `input_schema` when
+    /// it is stored and again at each fire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<serde_json::Value>,
+    /// Context for each run, as on a started one. `project` and `run_id` inside it are
+    /// ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation: Option<Correlation>,
+    /// Five fields: minute, hour, day of month, month and day of week, with lists, ranges,
+    /// steps and month and day names. Or one of `@hourly`, `@daily`, `@weekly`, `@monthly`
+    /// and `@yearly`. When both day fields are restricted, a day that matches either one
+    /// matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cron: Option<String>,
+    /// The IANA name of the timezone `cron` is read in, such as `Europe/Rome`. Default
+    /// `UTC`. A local time the clock skips fires when the clock lands, and one it repeats
+    /// fires once, unless the hour field is `*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    /// Fire once, at this instant. It has to be in the future when the schedule is new.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub run_at: Option<time::OffsetDateTime>,
+    /// No fire is later than this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub end_at: Option<time::OffsetDateTime>,
+    /// What a fire does while a run of this schedule is still running. Default `skip`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlap: Option<ScheduleOverlap>,
+    /// What the fires that passed while no daemon was running come to. Default `run_once`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed: Option<ScheduleMissed>,
+}
+
+/// One row of a schedule's history. Kept for 90 days, or for the project's retention
+/// window when that is shorter.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleFire {
+    /// Its identifier.
+    pub fire_id: String,
+    /// Which schedule.
+    pub schedule_id: String,
+    /// The time it was for.
+    #[serde(with = "time::serde::rfc3339")]
+    pub fire_time: time::OffsetDateTime,
+    /// On a `missed` row, the last of the fire times it stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub until: Option<time::OffsetDateTime>,
+    /// What asked for it.
+    pub trigger: FireTrigger,
+    /// What became of it.
+    pub outcome: FireOutcome,
+    /// The run it started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    /// Why it started none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// When the daemon handled it.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: time::OffsetDateTime,
+}
+
+/// A stored schedule and where it is. Each fire is claimed in the transaction that
+/// starts its run, so one fire is one run however many daemons share the store.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Schedule {
+    /// Which project owns it.
+    pub project: String,
+    /// Its name, unique within the project.
+    pub schedule_id: String,
+    /// Which definition each fire runs.
+    pub definition_id: String,
+    /// Which version, when it is pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    /// The input of each run, as stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<serde_json::Value>,
+    /// Context for each run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correlation: Option<Correlation>,
+    /// The cron expression, on a schedule that repeats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cron: Option<String>,
+    /// The timezone `cron` is read in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+    /// The one instant, on a schedule that fires once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub run_at: Option<time::OffsetDateTime>,
+    /// The last instant it may fire at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub end_at: Option<time::OffsetDateTime>,
+    /// What a fire does while a run of this schedule is still running.
+    pub overlap: ScheduleOverlap,
+    /// What an outage comes to.
+    pub missed: ScheduleMissed,
+    /// Where it is.
+    pub state: ScheduleState,
+    /// When it fires next. Absent when it is paused or finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub next_fire_at: Option<time::OffsetDateTime>,
+    /// The next five fire times, the first of them `next_fire_at`.
+    #[serde(default)]
+    #[serde(with = "crate::instants")]
+    pub upcoming: Vec<time::OffsetDateTime>,
+    /// The latest row of its history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_fire: Option<ScheduleFire>,
+    /// When it was first stored.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    /// When it was last changed.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: time::OffsetDateTime,
+}
+
+/// A page of schedules.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleListResponse {
+    /// The schedules, by id.
+    #[serde(default)]
+    pub schedules: Vec<Schedule>,
+    /// The cursor for the next page.
+    pub page: Page,
+}
+
+/// A page of a schedule's history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleFireListResponse {
+    /// The rows, newest first.
+    #[serde(default)]
+    pub fires: Vec<ScheduleFire>,
+    /// The cursor for the next page.
+    pub page: Page,
+}
+
+/// A request to run a schedule now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunScheduleRequest {
+    /// Makes the call idempotent per project for 24 hours, as on a started run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+}
+
+impl Default for RunScheduleRequest {
+    fn default() -> Self {
+        Self { idempotency_key: None }
+    }
 }
 
 /// A page of a run's event log.
@@ -7421,6 +7812,9 @@ pub struct Run {
     /// hours returns this run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
+    /// The schedule that started it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_id: Option<String>,
     /// The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
     /// a root.
     pub root_run_id: String,

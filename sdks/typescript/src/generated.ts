@@ -677,6 +677,87 @@ export type WaitTimeout = typeof WaitTimeout[keyof typeof WaitTimeout]
 export const ALL_WAIT_TIMEOUT: readonly WaitTimeout[] = ['fail', 'continue']
 
 /**
+  * What a schedule does when a fire comes due while a run it started is still running.
+  * Default `skip`. */
+export const ScheduleOverlap = {
+  // Start nothing, and record the fire as `skipped`.
+  Skip: 'skip',
+  // Cancel the running runs, then start.
+  CancelPrevious: 'cancel_previous',
+  // Start beside them.
+  Allow: 'allow',
+} as const
+
+export type ScheduleOverlap = typeof ScheduleOverlap[keyof typeof ScheduleOverlap]
+
+/** Every `ScheduleOverlap` value, in declaration order. */
+export const ALL_SCHEDULE_OVERLAP: readonly ScheduleOverlap[] = ['skip', 'cancel_previous', 'allow']
+
+/**
+  * What the fires that passed while no daemon was running come to. A fire handled more
+  * than 60 seconds after its time was missed. Default `run_once`. */
+export const ScheduleMissed = {
+  // One catch-up run, for the latest of them.
+  RunOnce: 'run_once',
+  // Nothing is started.
+  Skip: 'skip',
+} as const
+
+export type ScheduleMissed = typeof ScheduleMissed[keyof typeof ScheduleMissed]
+
+/** Every `ScheduleMissed` value, in declaration order. */
+export const ALL_SCHEDULE_MISSED: readonly ScheduleMissed[] = ['run_once', 'skip']
+
+/**
+  * Where a schedule is. */
+export const ScheduleState = {
+  // It will fire again, at `next_fire_at`.
+  Active: 'active',
+  // It fires nothing until it is resumed.
+  Paused: 'paused',
+  // It has nothing left to fire: its `run_at` or its `end_at` passed.
+  Finished: 'finished',
+} as const
+
+export type ScheduleState = typeof ScheduleState[keyof typeof ScheduleState]
+
+/** Every `ScheduleState` value, in declaration order. */
+export const ALL_SCHEDULE_STATE: readonly ScheduleState[] = ['active', 'paused', 'finished']
+
+/**
+  * What asked for a fire. */
+export const FireTrigger = {
+  // Its time came.
+  Schedule: 'schedule',
+  // Somebody asked for a run now.
+  Manual: 'manual',
+} as const
+
+export type FireTrigger = typeof FireTrigger[keyof typeof FireTrigger]
+
+/** Every `FireTrigger` value, in declaration order. */
+export const ALL_FIRE_TRIGGER: readonly FireTrigger[] = ['schedule', 'manual']
+
+/**
+  * What became of a fire. */
+export const FireOutcome = {
+  // It started the run in `run_id`.
+  Started: 'started',
+  // A run of the schedule was still running and `overlap` is `skip`.
+  Skipped: 'skipped',
+  // No daemon was running at its time. The row stands for every fire from `fire_time` to
+  // `until` that started no run of its own.
+  Missed: 'missed',
+  // The run could not be started. `message` says why.
+  Failed: 'failed',
+} as const
+
+export type FireOutcome = typeof FireOutcome[keyof typeof FireOutcome]
+
+/** Every `FireOutcome` value, in declaration order. */
+export const ALL_FIRE_OUTCOME: readonly FireOutcome[] = ['started', 'skipped', 'missed', 'failed']
+
+/**
   * The JSON type of a value. Used where mcpd reports the shape of something it holds
   * without returning the thing itself. */
 export const ValueKind = {
@@ -2500,6 +2581,12 @@ export interface ErasureResult {
    */
   runsInFlight?: number
   /**
+   * How many schedules were deleted because the `user_id` in their correlation is this
+   * person. Their input is data about the person. Not part of `deleted`. Absent when
+   * this daemon does not serve runs.
+   */
+  schedulesErased?: number
+  /**
    * How many aspect notes were removed, matched by the run they describe and by the
    * person stamped on them. Not part of `deleted`. Absent only from a store that holds
    * no notes.
@@ -2716,6 +2803,221 @@ export interface WaitListResponse {
    * The cursor for the next page.
    */
   page: Page
+}
+
+/**
+ * A schedule as you store it: which definition to run, and when. Exactly one of `cron`
+ * and `run_at` is given.
+ */
+export interface ScheduleDocument {
+  /**
+   * Which definition each fire runs.
+   */
+  definitionId: string
+  /**
+   * Which version. Absent runs the highest stored version at each fire.
+   */
+  version?: number
+  /**
+   * The input of each run. A template that can read `${fire_time}`, the time the fire
+   * was for, and `${schedule_id}`. Checked against the definition's `input_schema` when
+   * it is stored and again at each fire.
+   */
+  input?: unknown
+  /**
+   * Context for each run, as on a started one. `project` and `run_id` inside it are
+   * ignored.
+   */
+  correlation?: Correlation
+  /**
+   * Five fields: minute, hour, day of month, month and day of week, with lists, ranges,
+   * steps and month and day names. Or one of `@hourly`, `@daily`, `@weekly`, `@monthly`
+   * and `@yearly`. When both day fields are restricted, a day that matches either one
+   * matches.
+   */
+  cron?: string
+  /**
+   * The IANA name of the timezone `cron` is read in, such as `Europe/Rome`. Default
+   * `UTC`. A local time the clock skips fires when the clock lands, and one it repeats
+   * fires once, unless the hour field is `*`.
+   */
+  timezone?: string
+  /**
+   * Fire once, at this instant. It has to be in the future when the schedule is new.
+   */
+  runAt?: string
+  /**
+   * No fire is later than this.
+   */
+  endAt?: string
+  /**
+   * What a fire does while a run of this schedule is still running. Default `skip`.
+   */
+  overlap?: ScheduleOverlap
+  /**
+   * What the fires that passed while no daemon was running come to. Default `run_once`.
+   */
+  missed?: ScheduleMissed
+}
+
+/**
+ * One row of a schedule's history. Kept for 90 days, or for the project's retention
+ * window when that is shorter.
+ */
+export interface ScheduleFire {
+  /**
+   * Its identifier.
+   */
+  fireId: string
+  /**
+   * Which schedule.
+   */
+  scheduleId: string
+  /**
+   * The time it was for.
+   */
+  fireTime: string
+  /**
+   * On a `missed` row, the last of the fire times it stands for.
+   */
+  until?: string
+  /**
+   * What asked for it.
+   */
+  trigger: FireTrigger
+  /**
+   * What became of it.
+   */
+  outcome: FireOutcome
+  /**
+   * The run it started.
+   */
+  runId?: string
+  /**
+   * Why it started none.
+   */
+  message?: string
+  /**
+   * When the daemon handled it.
+   */
+  at: string
+}
+
+/**
+ * A stored schedule and where it is. Each fire is claimed in the transaction that
+ * starts its run, so one fire is one run however many daemons share the store.
+ */
+export interface Schedule {
+  /**
+   * Which project owns it.
+   */
+  project: string
+  /**
+   * Its name, unique within the project.
+   */
+  scheduleId: string
+  /**
+   * Which definition each fire runs.
+   */
+  definitionId: string
+  /**
+   * Which version, when it is pinned.
+   */
+  version?: number
+  /**
+   * The input of each run, as stored.
+   */
+  input?: unknown
+  /**
+   * Context for each run.
+   */
+  correlation?: Correlation
+  /**
+   * The cron expression, on a schedule that repeats.
+   */
+  cron?: string
+  /**
+   * The timezone `cron` is read in.
+   */
+  timezone?: string
+  /**
+   * The one instant, on a schedule that fires once.
+   */
+  runAt?: string
+  /**
+   * The last instant it may fire at.
+   */
+  endAt?: string
+  /**
+   * What a fire does while a run of this schedule is still running.
+   */
+  overlap: ScheduleOverlap
+  /**
+   * What an outage comes to.
+   */
+  missed: ScheduleMissed
+  /**
+   * Where it is.
+   */
+  state: ScheduleState
+  /**
+   * When it fires next. Absent when it is paused or finished.
+   */
+  nextFireAt?: string
+  /**
+   * The next five fire times, the first of them `next_fire_at`.
+   */
+  upcoming: string[]
+  /**
+   * The latest row of its history.
+   */
+  lastFire?: ScheduleFire
+  /**
+   * When it was first stored.
+   */
+  createdAt: string
+  /**
+   * When it was last changed.
+   */
+  updatedAt: string
+}
+
+/**
+ * A page of schedules.
+ */
+export interface ScheduleListResponse {
+  /**
+   * The schedules, by id.
+   */
+  schedules: Schedule[]
+  /**
+   * The cursor for the next page.
+   */
+  page: Page
+}
+
+/**
+ * A page of a schedule's history.
+ */
+export interface ScheduleFireListResponse {
+  /**
+   * The rows, newest first.
+   */
+  fires: ScheduleFire[]
+  /**
+   * The cursor for the next page.
+   */
+  page: Page
+}
+
+/**
+ * A request to run a schedule now.
+ */
+export interface RunScheduleRequest {
+  /**
+   * Makes the call idempotent per project for 24 hours, as on a started run.
+   */
+  idempotencyKey?: string
 }
 
 /**
@@ -6993,6 +7295,10 @@ export interface Run {
    * hours returns this run.
    */
   idempotencyKey?: string
+  /**
+   * The schedule that started it, when one did.
+   */
+  scheduleId?: string
   /**
    * The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
    * a root.

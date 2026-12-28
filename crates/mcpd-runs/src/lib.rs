@@ -69,6 +69,7 @@ pub mod model;
 pub mod postgres;
 pub mod predicate;
 pub mod requirements;
+pub mod schedule;
 pub mod sqlite;
 pub mod store;
 pub mod template;

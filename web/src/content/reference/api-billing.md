@@ -1,7 +1,7 @@
 ---
 title: "Billing"
 description: "The billing endpoints of the mcpd HTTP API."
-order: 21
+order: 22
 generated: true
 ---
 

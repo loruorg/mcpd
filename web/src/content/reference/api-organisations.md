@@ -1,7 +1,7 @@
 ---
 title: "Organisations"
 description: "The organisations endpoints of the mcpd HTTP API."
-order: 20
+order: 21
 generated: true
 ---
 

@@ -8,6 +8,7 @@ import sh.mcpd.Mcpd
 import sh.mcpd.McpdConfig
 import sh.mcpd.RetryPolicy
 import sh.mcpd.RetryableException
+import sh.mcpd.ScheduleTiming
 import sh.mcpd.SpanKind
 import sh.mcpd.StepOptions
 import sh.mcpd.Worker
@@ -15,6 +16,7 @@ import sh.mcpd.Workflow
 import sh.mcpd.getRun
 import sh.mcpd.predicate
 import sh.mcpd.publishEvent
+import sh.mcpd.putSchedule
 import sh.mcpd.startRun
 import sh.mcpd.watchRun
 import kotlinx.coroutines.launch
@@ -89,6 +91,18 @@ fun main() = runBlocking {
     val detail = mcpd.getRun(run.runId)
     println("${detail.run.status} ${detail.run.output}")
     // #endregion run
+
+    // #region schedule
+    // Start a run every weekday at nine in Rome. Storing it again replaces it,
+    // so this belongs in the same place as your deploy.
+    val daily = mcpd.putSchedule(
+        "daily_check",
+        "support_ticket",
+        ScheduleTiming.Cron("0 9 * * mon-fri", "Europe/Rome"),
+        input = mapOf("ticket" to "Q: what is still open at \${fire_time}?"),
+    )
+    println("next: ${daily.nextFireAt}")
+    // #endregion schedule
 
     worker.stop()
     mcpd.shutdown()

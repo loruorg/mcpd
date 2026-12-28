@@ -387,7 +387,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>admin</code> scope.
   </p>
   <p>
-    Sixty-two actions are recorded. Twenty-six are reads and deletions of data:
+    Seventy actions are recorded. Thirty-four are reads and deletions of data:
     <code>get_trace</code>, <code>get_trajectory</code>,
     <code>list_traces</code> when it is asked for previews, <code>list_spans</code>,
     <code>list_logs</code>, <code>list_feedback</code>,
@@ -401,7 +401,11 @@ import TerminalCast from '@/components/TerminalCast.astro'
     runs: <code>list_runs</code>, <code>get_run</code>,
     <code>list_run_events</code>, <code>get_step_cause</code>,
     <code>cancel_run</code>, <code>signal_run</code> and
-    <code>list_waits</code>. The boundary is the payload, not the request.
+    <code>list_waits</code>. Eight more are on schedules, one for each
+    schedule call: <code>put_schedule</code>, <code>list_schedules</code>,
+    <code>get_schedule</code>, <code>delete_schedule</code>,
+    <code>pause_schedule</code>, <code>resume_schedule</code>,
+    <code>run_schedule</code> and <code>list_schedule_fires</code>. The boundary is the payload, not the request.
     Listing traces returns a projection of names, timings, token counts and
     cost with no prompt or completion in it, so it is not recorded; opening one
     of those traces is, because that is where the text is. A list asked for

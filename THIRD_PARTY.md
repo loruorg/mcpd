@@ -40,7 +40,7 @@ obligations of both licences do not extend to mcpd's release artefacts.
 That is the project's reading, recorded here so the question has an answer
 on file; it is not legal advice.
 
-## Rust crates (351 crates, 28 licence expressions)
+## Rust crates (357 crates, 28 licence expressions)
 
 Reachable from a workspace member through a normal or build dependency,
 with every Cargo feature on, on every target. A crate that is only used on
@@ -85,7 +85,7 @@ one platform is still listed.
 - rustls 0.23.49 (https://github.com/rustls/rustls)
 - rustls-native-certs 0.8.5 (https://github.com/rustls/rustls-native-certs)
 
-### Apache-2.0 OR MIT (29)
+### Apache-2.0 OR MIT (31)
 
 - atomic-waker 1.1.2 (https://github.com/smol-rs/atomic-waker)
 - autocfg 1.5.2 (https://github.com/cuviper/autocfg)
@@ -104,6 +104,8 @@ one platform is still listed.
 - idna_adapter 1.2.2 (https://github.com/hsivonen/idna_adapter)
 - indexmap 2.15.0 (https://github.com/indexmap-rs/indexmap)
 - pin-project-lite 0.2.19 (https://github.com/taiki-e/pin-project-lite)
+- portable-atomic 1.15.0 (https://github.com/taiki-e/portable-atomic)
+- portable-atomic-util 0.2.8 (https://github.com/taiki-e/portable-atomic-util)
 - rustc-hash 2.1.5 (https://github.com/rust-lang/rustc-hash)
 - signature 2.2.0 (https://github.com/RustCrypto/traits/tree/master/signature)
 - simd_cesu8 1.2.1 (https://github.com/seancroach/simd_cesu8)
@@ -462,12 +464,16 @@ one platform is still listed.
 - zerovec 0.11.9 (https://github.com/unicode-org/icu4x)
 - zerovec-derive 0.11.7 (https://github.com/unicode-org/icu4x)
 
-### Unlicense OR MIT (5)
+### Unlicense OR MIT (9)
 
 - aho-corasick 1.1.5 (https://github.com/BurntSushi/aho-corasick)
 - byteorder 1.5.1 (https://github.com/BurntSushi/byteorder)
 - csv 1.4.0 (https://github.com/BurntSushi/rust-csv)
 - csv-core 0.1.13 (https://github.com/BurntSushi/rust-csv)
+- jiff 1.1.1 (https://github.com/BurntSushi/jiff)
+- jiff-core 1.1.1 (https://github.com/BurntSushi/jiff)
+- jiff-static 1.1.1 (https://github.com/BurntSushi/jiff)
+- jiff-tzdb 1.0.0 (https://github.com/BurntSushi/jiff)
 - memchr 2.8.4 (https://github.com/BurntSushi/memchr)
 
 ### Zlib (2)

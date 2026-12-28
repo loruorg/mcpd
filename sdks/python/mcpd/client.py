@@ -73,6 +73,7 @@ from .logs import encode_fields, meets_level, parse_log_level
 from .prompts import PromptCache, fallback_prompt
 from .queue import BoundedQueue, Throttle
 from .runs import DefinitionsApi, EventsApi, RunsApi, StepsApi
+from .schedules import SchedulesApi
 from .sinks import Sink, TransportSink
 from .span import Span
 from .experiment import ExperimentTarget
@@ -297,9 +298,10 @@ class Mcpd:
         self._failed_batches = 0
         self._rejected = 0
 
-        #: The run surface: definitions, runs, events and the worker protocol.
+        #: The run surface: definitions, runs, schedules, events and the worker protocol.
         self.definitions = DefinitionsApi(self._transport, self.project)
         self.runs = RunsApi(self._transport, self.project)
+        self.schedules = SchedulesApi(self._transport, self.project)
         self.events = EventsApi(self._transport, self.project)
         self.steps = StepsApi(self._transport, self.project)
         #: Prompts fetched by `get_prompt`, per client so two clients for two

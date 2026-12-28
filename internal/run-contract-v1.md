@@ -43,6 +43,10 @@ generators can turn it into an identifier in six languages.
 | `StepErrorClass` | `retryable`, `fatal`, `invalid_input`, `unservable`, `cancelled` | Section 7.6. |
 | `OnError` | `fail_run`, `continue` | Default `fail_run`. `compensate` is not v1. |
 | `Backoff` | `fixed`, `exponential` | Retry spacing. |
+| `ScheduleOverlap` | `skip`, `cancel_previous`, `allow` | Default `skip`. Section 5.2. |
+| `ScheduleMissed` | `run_once`, `skip` | Default `run_once`. |
+| `FireTrigger` | `schedule`, `manual` | What asked for a fire. |
+| `FireOutcome` | `started`, `skipped`, `missed`, `failed` | What became of it. |
 | `WaitTimeout` | `fail`, `continue` | What a `wait_event` does when its deadline passes. Default `fail`. |
 
 Scopes gain two values: `execute` (start, cancel, signal, publish an event) and
@@ -251,6 +255,78 @@ the trace store holds the redacted, hashed copy.
   machine loop that claims many times a minute. `POST /v1/api/runs` is not
   recorded either; a repost of a held `idempotency_key` answers with the run
   that key started, so an execute key can read the runs it starts.
+
+### 5.2 Schedules
+
+A schedule starts runs of one definition at times the daemon works out. It is
+named by the caller, unique per project, and stored whole:
+`PUT /v1/api/schedules/{schedule_id}` creates it or replaces it, so a deploy
+can send the same document every time.
+
+```json
+{ "definition_id": "nightly_report", "version": 3, "input": { "...": "..." },
+  "correlation": { "user_id": "u_7" },
+  "cron": "30 2 * * 1-5", "timezone": "Europe/Rome",
+  "end_at": "2027-01-01T00:00:00Z",
+  "overlap": "skip", "missed": "run_once" }
+```
+
+- Exactly one of `cron` and `run_at` is given. `cron` has five fields (minute,
+  hour, day of month, month, day of week) with lists, ranges, steps and the
+  names `jan`-`dec` and `sun`-`sat`, or is one of `@hourly`, `@daily`,
+  `@weekly`, `@monthly` and `@yearly`. When both day fields are restricted a
+  day that matches either one matches. An expression that never matches is
+  refused. `run_at` is one instant, and must be in the future when it is new.
+- `timezone` is an IANA name, default `UTC`, and applies to `cron` only. The
+  timezone database is compiled into the daemon, so the host's own is never
+  read.
+- A local time that a clock change skips fires at the first instant after the
+  gap. A local time that a clock change repeats fires once, the first time,
+  unless the hour field is `*`: an hourly schedule follows elapsed time and
+  fires in both.
+- No fire is later than `end_at`. A schedule with nothing left to fire has no
+  `next_fire_at` and stays, with its history, until it is deleted.
+- `version` absent resolves the highest stored version at each fire, and a
+  fire whose definition is gone, or whose input the version's `input_schema`
+  refuses, is recorded as `failed` and does not stop the ones after it. Both
+  are also checked when the schedule is stored.
+
+`overlap` decides a fire that comes due while a run of the same schedule is
+still running: `skip` (the default) starts nothing and records the fire as
+`skipped`, `cancel_previous` cancels those runs and starts, `allow` starts
+beside them.
+
+**Fires that pass while no daemon runs.** A fire handled more than 60 seconds
+after its time was missed. Under `missed: run_once`, the default, all the fires
+missed in one outage are answered by one catch-up run, for the latest of them.
+Under `missed: skip` they start nothing. Either way one history row with the
+outcome `missed` names the first and the last fire time that started no run of
+its own. When the latest due fire is on time it starts as usual and no
+catch-up run is added.
+
+**One fire, one run.** A fire is claimed in the transaction that starts its
+run: the schedule's `next_fire_at` moves on, the run is written with the
+idempotency key `schedule_id:fire_time` (RFC 3339, UTC), and the history row is
+written, or none of them is. Two daemons on one store therefore start one run,
+and a daemon that stops between two fires loses neither.
+
+`POST .../pause` stops the fires and `POST .../resume` works out the next one
+from that moment: times that pass while a schedule is paused are not missed
+fires, and a `run_at` that passed while paused is a 400 on resume. A `PUT`
+keeps a paused schedule paused. `POST .../run` starts one run at once whatever
+`overlap` says, recorded with the trigger `manual`; `next_fire_at` does not
+move. `DELETE` removes the schedule and its history and leaves its runs.
+
+`GET .../fires` is the history, newest first, kept for 90 days or for the
+project's retention window when that is shorter. A run a schedule started
+carries `schedule_id`.
+
+Erasing a person (section 5.1) also deletes the project's schedules whose
+`correlation.user_id` is that person, because their input is data about them,
+and reports them as `schedules_erased`.
+
+Every schedule call is audited. A change needs the scope `execute`, because a
+schedule starts runs, and a read needs `read`.
 
 ## 6. Events and waits
 

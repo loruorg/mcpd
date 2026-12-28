@@ -1627,7 +1627,10 @@ fn erasure_note(outcome: &ErasureOutcome) -> Advisory {
     // store and leaves the trace store at zero, and the two lines below read
     // that zero as "Nothing matched" beside `runs_erased: 1`.
     let runs_erased = outcome.result.runs_erased.unwrap_or(0);
-    let runs_matched = runs_erased.saturating_add(outcome.result.runs_in_flight.unwrap_or(0));
+    let schedules_erased = outcome.result.schedules_erased.unwrap_or(0);
+    let runs_matched = runs_erased
+        .saturating_add(outcome.result.runs_in_flight.unwrap_or(0))
+        .saturating_add(schedules_erased);
 
     if outcome.result.deleted == 0 && runs_matched > 0 {
         // A run left whole has its own line, added by the caller.
@@ -1639,6 +1642,11 @@ fn erasure_note(outcome: &ErasureOutcome) -> Advisory {
         } else {
             String::new()
         };
+        if schedules_erased > 0 {
+            line.push_str(&format!(
+                "{schedules_erased} schedules that start runs for this person were deleted. "
+            ));
+        }
         if ids.nothing_attributed && ids.unmatchable == 0 {
             line.push_str(
                 "Nothing in the trace store matched, and nothing there is attributed to any \
@@ -1815,6 +1823,8 @@ pub async fn erase_subject(
     if let Some(r) = &runs {
         erased.result.runs_erased = Some(u32::try_from(r.runs_erased).unwrap_or(u32::MAX));
         erased.result.runs_in_flight = Some(u32::try_from(r.runs_in_flight).unwrap_or(u32::MAX));
+        erased.result.schedules_erased =
+            Some(u32::try_from(r.schedules_erased).unwrap_or(u32::MAX));
     }
     let mut advisory = erasure_note(&erased);
     // A run left whole is something the operator has to act on, so it is a
@@ -1879,6 +1889,7 @@ pub async fn erase_subject(
         unmatchable = erased.identifiers.unmatchable,
         runs = runs.as_ref().map(|r| r.runs_erased),
         runs_in_flight = runs.as_ref().map(|r| r.runs_in_flight),
+        schedules = runs.as_ref().map(|r| r.schedules_erased),
         "subject erased"
     );
     // The generated wire type, every field of it. This was a hand-written
@@ -3596,6 +3607,7 @@ mod tests {
                 deleted,
                 runs_erased: None,
                 runs_in_flight: None,
+                schedules_erased: None,
                 // The rest of the reply, filled in by the server from the outcome.
                 aspect_notes_erased: None,
                 dataset_items_erased: None,
