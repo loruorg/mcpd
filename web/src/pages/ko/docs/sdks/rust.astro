@@ -5,9 +5,6 @@ import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
 const guard = `let run = mcpd.trace("support agent");
 {
     let step = run.child_of("retrieve", SpanKind::Retrieval);
@@ -74,39 +71,33 @@ async fn main() {
         eprintln!("mcpd could not export: {e}");
     }
 }`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Rust"
-  description="Rust를 위한 mcpd SDK. 드롭될 때 끝나는 RAII 스팬 가드, 컨텍스트를 나르는 tokio 태스크 로컬, 그리고 오류를 돌려주지도 패닉을 일으키지도 않는 계측입니다."
-  lede="스팬은 드롭될 때 끝나는 가드입니다. 그래서 이른 반환이나 오류가 스팬을 열어 둔 채 남길 수 없습니다. 컨텍스트는 tokio 태스크 로컬에 실려 다닙니다."
+  description="Rust용 mcpd SDK입니다. 스팬은 drop될 때 끝나는 RAII 가드이고, 컨텍스트는 tokio 태스크 로컬로 전달됩니다. 계측은 오류를 돌려주지도 패닉을 일으키지도 않습니다."
+  lede="Rust에서 스팬, 로그, 메트릭, 점수, 피드백을 기록합니다. 스팬은 drop되면 끝나는 가드이고, 컨텍스트는 tokio 태스크 로컬로 전달됩니다."
   og="docs"
 >
   <h2>설치</h2>
-  <p>
-    SDK는 백그라운드 tokio 태스크에서 내보내므로, 런타임이 있으리라 기대합니다. 런타임
-    없이도 돌아가지만 그때는 <code>flush()</code>를 호출하기 전까지 아무것도 보내지
-    않습니다. 동기 도구에는 그것이 맞는 동작이지만, 오래 사는 서비스가 원하는 동작은
-    아닙니다.
-  </p>
+  <p>SDK는 백그라운드 tokio 태스크에서 내보냅니다. 런타임이 없으면 <code>flush()</code>를 호출할 때까지 아무것도 보내지 않습니다.</p>
 
   <Command
     command="cargo add mcpd-sdk"
     primaryLabel="SDK"
-    secondary={[{ label: '크레이트에 런타임이 없다면', command: 'cargo add tokio --features macros,rt-multi-thread' }]}
+    secondary={[{ label: '런타임(크레이트에 없을 때)', command: 'cargo add tokio --features macros,rt-multi-thread' }]}
   />
 
   <h2>클라이언트 만들기</h2>
   <p>
-    프로세스마다 클라이언트 하나입니다. <code>Mcpd::new()</code>는 환경 변수를 읽고,
-    아무것도 설정하지 않아도 로컬 mcpd와 대화합니다. 생성은 절대 실패하지 않습니다.
-    mcpd가 쓸 수 없는 설정이면 클라이언트를 끄고 그 이유를 로그로 남깁니다. 관측 가능성
-    호출은 프로그램이 오류를 받아 처리해야 할 대상이 아니기 때문입니다.
+    프로세스마다 클라이언트를 하나 만드십시오. <code>Mcpd::new()</code>는 환경 변수를 읽고, 아무것도 없으면 로컬 mcpd와 통신합니다. 생성은 실패하지 않습니다. mcpd가 쓸 수 없는 설정이면 클라이언트를 끄고 이유를 로그에 남깁니다.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['rust']} region="init" title="연결" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} region="init" title="연결하기" />
 
-  <p><code>Config::from_env()</code> 뒤에 빌더에서 정한 것은 환경 변수를 이깁니다.</p>
+  <p><code>Config::from_env()</code> 뒤에 빌더에서 설정한 것은 환경 변수보다 우선합니다.</p>
 
   <table>
     <thead>
@@ -131,19 +122,12 @@ async fn main() {
   </table>
 
   <p>
-    파싱되지 않는 설정은 경고와 함께 건너뛰고 기본값을 씁니다. 배포 환경 변수의 오타가
-    프로그램을 멈춰 세워서는 안 되기 때문입니다. <code>enabled = false</code>는 모든
-    호출을 아무 일도 하지 않는 호출로 만들면서도 올바른 객체는 그대로 돌려줍니다. id는
-    여전히 제대로 된 형태이고 <code>traceparent</code>도 그대로 전파되므로, 테스트가
-    시험 대상 코드를 건드리지 않고 mcpd를 끌 수 있습니다.
+    해석할 수 없는 설정은 경고를 내고 건너뛰며 기본값을 씁니다. <code>enabled = false</code>면 모든 호출이 아무 일도 하지 않으면서 올바른 형식의 ID를 가진 유효한 객체를 돌려주고, <code>traceparent</code>는 계속 전파됩니다.
   </p>
 
   <h2>실행 기록하기</h2>
   <p>
-    <code>Span</code>은 RAII 가드입니다. 드롭될 때 끝나며, 그것이 Rust에서 범위를 가진
-    형태입니다. 블록이든, 스코프든, 함수의 끝이든 마찬가지입니다. <code>end()</code>를
-    직접 호출해도 같은 일을 합니다. 가드가 있는 이유는 이른 반환이나 패닉이 스팬을 열린
-    채, 끝나지 않은 채로 남기지 못하게 하기 위해서입니다.
+    <code>Span</code>은 RAII 가드입니다. drop되면 끝나며, 일찍 반환하거나 패닉이 나도 마찬가지입니다. <code>end()</code>를 직접 호출할 수도 있습니다.
   </p>
 
   <CodeSwitcher
@@ -156,12 +140,7 @@ async fn main() {
 
   <h2>컨텍스트</h2>
   <p>
-    프로세스 안에서 컨텍스트는 tokio 태스크 로컬에 실려 다닙니다. 스팬을 들고 있다고 해서
-    그것이 현재 스팬이 되지는 않습니다. <code>Span::scope</code>는 future에 대해,
-    <code>Span::sync_scope</code>는 클로저에 대해 태스크 로컬을 설정합니다. 그 안에서는
-    <code>Mcpd::span</code>이 진행 중인 실행에 붙으므로, 몇 겹 아래에 있는 헬퍼도 부모를
-    건네받지 않고 제대로 중첩됩니다. 이미 부모를 들고 있을 때는
-    <code>Span::child_of</code>가 명시적인 대안입니다.
+    프로세스 안에서는 컨텍스트가 tokio 태스크 로컬로 전달됩니다. 스팬을 가지고 있다고 현재 스팬이 되지는 않습니다. <code>Span::scope</code>는 future에, <code>Span::sync_scope</code>는 클로저에 태스크 로컬을 설정합니다. 그 안에서 <code>Mcpd::span</code>은 진행 중인 실행에 붙습니다. 부모를 가지고 있다면 대신 <code>Span::child_of</code>를 쓸 수 있습니다.
   </p>
 
   <CodeSwitcher
@@ -170,160 +149,76 @@ async fn main() {
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: taskLocal }]}
   />
 
-  <p>
-    프로세스 사이에서 컨텍스트는 W3C <code>traceparent</code> 헤더에 실려 갑니다. 샘플링
-    플래그가 함께 실려 가므로, 트레이스를 남기고 있는지에 대해 트레이스의 양쪽 절반이 같은
-    답을 냅니다.
-  </p>
+  <p>프로세스 사이에서는 컨텍스트가 W3C <code>traceparent</code> 헤더로 샘플링 플래그와 함께 전달됩니다.</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="서비스 경계를 넘어"
+    title="서비스 경계 넘기"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: propagation }]}
   />
 
   <h2>모델, 사용량, 오류</h2>
   <p>
-    mcpd가 수집 시점에 값을 매기는 대상이 토큰 수이므로, 트레이스에 적힌 비용이 곧
-    청구받은 비용입니다. 오류를 기록하면 같은 동작으로 스팬의 상태도 <code>error</code>가
-    되므로 둘이 어긋날 수 없고, 메시지는 선택이 아니라 반드시 넘겨야 하는 인자입니다.
+    mcpd는 수집할 때 토큰 수로 가격을 매기므로 제공자가 돌려준 수를 그대로 보고하십시오. 오류를 기록하려면 메시지가 필요하며, 스팬의 상태가 <code>error</code>가 됩니다.
   </p>
-
   <p>
-    <code>set_model_parameters</code>는 호출에 쓴 설정을 기록합니다.
-    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
-    <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code>,
-    <code>has_response_format</code>입니다. 이것들은 페이로드가 아니라 설정이므로
-    <code>with_capture_payloads(false)</code>에서도 남습니다. 중요한 것이 바로 이
-    경우입니다. 실행을 재현하려는 사람이 맞춰야 하는 값이 이것들이기 때문입니다.
-    <code>None</code>은 없는 것이고 <code>Some(0)</code>은 값이므로, 0인 시드도
-    시드입니다. <code>has_response_format</code> 뒤의 스키마는 기록하지 않고,
-    스키마가 적용되었는지만 기록합니다.
+    <code>set_model_parameters</code>는 호출에 쓴 설정 <code>temperature</code>, <code>top_p</code>, <code>top_k</code>, <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code>, <code>has_response_format</code>을 기록합니다. 페이로드 수집을 꺼도 스팬에 남으므로 다른 사람이 실행을 재현할 수 있습니다. <code>has_response_format</code>은 스키마를 썼는지만 기록하고 스키마 자체는 기록하지 않습니다. 생략한 필드는 없는 것으로 남고 0은 유지됩니다. <code>Some(0)</code>도 시드 값입니다.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="스팬이 싣는 것"
+    title="스팬에 담기는 것"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: payload }]}
   />
 
   <p>
-    나머지 세터는 <code>set_input</code>, <code>set_output</code>,
-    <code>set_attributes</code>, <code>set_metadata</code>,
-    <code>set_tags</code>, <code>set_entity</code>, <code>set_session</code>,
-    <code>set_user</code>, <code>set_status</code>,
-    <code>set_error_detail</code>입니다. 모두 <code>&amp;self</code>를 받으므로, 스팬은
-    그것을 빌려 간 곳 어디에서든 채울 수 있습니다.
+    나머지 설정 메서드는 <code>set_input</code>, <code>set_output</code>, <code>set_attributes</code>, <code>set_metadata</code>, <code>set_tags</code>, <code>set_entity</code>, <code>set_session</code>, <code>set_user</code>, <code>set_status</code>, <code>set_error_detail</code>입니다. 모두 <code>&amp;self</code>를 받으므로 스팬을 빌린 곳 어디에서나 채울 수 있습니다.
   </p>
 
   <h3>스트리밍 호출</h3>
   <p>
-    제공업체의 스트림을 <code>span.record_stream</code>에 넘기고, 대신 그것이
-    돌려주는 스트림을 읽으십시오. 항목은 <code>Result</code>이고, 청크는 OpenAI
-    chat-completion 청크나 Anthropic 메시지 이벤트일 수 있으며, 각각
-    <code>serde_json::Value</code>이거나 그것으로 직렬화되는 어떤 타입이어도 됩니다.
-    모든 항목은 바뀌지 않은 채 지나갑니다. 텍스트나 도구 호출이 담긴 첫 청크가 첫
-    토큰까지의 시간을 표시합니다. 래퍼가 스팬을 소유합니다. 스트림이 끝나거나,
-    <code>Err</code>를 내거나, 일찍 드롭되면 스팬은 같은 호출을 스트리밍 없이 했을 때
-    <code>record_response</code>가 기록했을 내용과 출력으로서의 텍스트를 받고
-    끝납니다. <code>Err</code>는 그 <code>Display</code> 텍스트로 스팬에 표시되고,
-    여전히 여러분에게 전달됩니다.
-    보관하는 텍스트는 32,768자에서 잘리며, 그 한도에 이르면
-    <code>mcpd.stream.truncated</code>가 설정됩니다.
+    제공자의 스트림을 <code>span.record_stream</code>에 넘기고, 돌려받은 스트림을 대신 읽으십시오. 항목은 <code>Result</code>이고, 청크는 OpenAI chat-completion 청크나 Anthropic message 이벤트이며 <code>serde_json::Value</code>이거나 그것으로 직렬화되는 타입이면 됩니다. 모든 항목이 그대로 나옵니다. 텍스트나 도구 호출이 있는 첫 청크가 첫 토큰까지 걸린 시간을 정합니다. 래퍼가 스팬을 소유합니다. 스트림이 끝나거나, <code>Err</code>를 내거나, 일찍 drop되면 스팬에 같은 호출을 스트리밍 없이 했을 때 <code>record_response</code>가 기록했을 내용과 출력으로서의 텍스트가 들어가고 스팬이 끝납니다. <code>Err</code>는 <code>Display</code> 텍스트로 스팬에 표시되고 그대로 전달됩니다. 보관하는 텍스트는 32,768자까지이며, 한도에 닿으면 <code>mcpd.stream.truncated</code>가 설정됩니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="stream" title="스트리밍 호출" />
 
   <h2>페이로드, 싱크, 끝난 스팬</h2>
   <p>
-    <code>Config::with_capture_payloads(false)</code>는 프롬프트와 컴플리션을 프로세스
-    안에 붙들어 둡니다. 스팬은 시각과 상태와 사용량과 모델과 상관 정보와 오류를 그대로
-    싣고, <code>input</code>과 <code>output</code>은 큐에 닿기 전에 버려집니다. 스팬
-    하나는 <code>span.capture_payloads(..)</code>로 자기 몫에 대해 클라이언트의 설정을
-    어느 방향으로든 덮어씁니다.
+    <code>Config::with_capture_payloads(false)</code>면 프롬프트와 답변이 프로세스 안에 남습니다. 스팬은 시간, 상태, 사용량, 모델, 모델 매개변수, 상관 정보, 오류를 담고 <code>input</code>과 <code>output</code>은 큐에 들어가기 전에 버려집니다. 스팬은 <code>span.capture_payloads(..)</code>로 켜거나 끄는 어느 쪽으로든 이를 바꿀 수 있습니다.
   </p>
   <p>
-    익스포터는 모든 배치를 클라이언트의 싱크에 넘깁니다. 기본값은 HTTP 전송 계층입니다.
-    <code>Config::with_sink</code>는 <code>RecordingSink</code>나
-    <code>ConsoleSink</code>를 받습니다. 앞의 것은 배치를 메모리에 들고 있어서 테스트가
-    서버 없이 무엇이 기록되었는지 검증하게 하고, 뒤의 것은 시그널마다 JSON 한 줄을
-    출력합니다. 실패한 싱크는 실패한 내보내기이며, 한 주기에 한 번 보고될 뿐 예외로
-    올라오지 않습니다. <code>mcpd.stats()</code>는 <code>queued</code>,
-    <code>dropped</code>, <code>capacity</code>, <code>exported</code>,
-    <code>failed</code>, <code>rejected</code>를 답합니다.
+    익스포터는 모든 배치를 클라이언트의 싱크에 넘깁니다. 기본값은 HTTP 전송입니다. <code>Config::with_sink</code>에는 배치를 메모리에 보관해 서버 없이 기록을 확인할 수 있는 <code>RecordingSink</code>나, 신호마다 JSON 한 줄을 출력하는 <code>ConsoleSink</code>를 넘길 수 있습니다. 싱크가 실패하면 내보내기 실패로 간격마다 한 번 알릴 뿐 예외를 내지 않습니다. <code>mcpd.stats()</code>는 <code>queued</code>, <code>dropped</code>, <code>capacity</code>, <code>exported</code>, <code>failed</code>, <code>rejected</code>를 돌려줍니다.
   </p>
   <p>
-    <code>mcpd_sdk::testing::TestClient</code>는 메모리에 기록하는 클라이언트를
-    감쌉니다. 코드가 <code>&amp;Mcpd</code>를 받는 곳 어디에든
-    <code>test.client()</code>를 넘긴 다음, 기록된 것을 다시 읽으십시오.
-    <code>spans(name, kind)</code>, 반드시 있어야 하는 스팬 하나를 찾는
-    <code>span(name)</code>, 실행마다 트리로 돌려주는 <code>trees()</code>,
-    <code>logs()</code>, <code>metrics()</code>, <code>scores()</code>,
-    <code>recorded_feedback()</code>, <code>reset()</code>이 있습니다.
-    각 접근자는 먼저 플러시합니다. 담긴 것은 데몬으로 갈 때와 똑같이
-    샘플링, 페이로드 수집, <code>redact</code>를 거쳤고,
-    <code>TestClient::new()</code>는 테스트 실행에 <code>MCPD_ENABLED=false</code>를
-    설정해도 켜진 채로 남습니다.
+    <code>mcpd_sdk::testing::TestClient</code>는 메모리에 기록하는 클라이언트를 감쌉니다. 코드가 <code>&amp;Mcpd</code>를 받는 곳에 <code>test.client()</code>를 넘긴 뒤 기록된 내용을 읽으십시오. <code>spans(name, kind)</code>, 반드시 있어야 할 스팬 하나를 돌려주는 <code>span(name)</code>, 각 실행을 트리로 돌려주는 <code>trees()</code>, <code>logs()</code>, <code>metrics()</code>, <code>scores()</code>, <code>recorded_feedback()</code>, <code>reset()</code>이 있습니다. 읽는 메서드는 모두 먼저 플러시합니다. 내용은 데몬으로 갈 때와 똑같이 샘플링, 페이로드 수집, <code>redact</code>를 거치며, 테스트에서 <code>MCPD_ENABLED=false</code>를 설정해도 <code>TestClient::new()</code>는 켜져 있습니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="testing" title="단위 테스트" />
-
   <p>
-    <code>mcpd.record(span)</code>은 이미 끝난 스팬을, 어댑터나 가져오기가 들고 있는
-    그대로 id와 부모와 시작과 끝까지 함께 큐에 넣습니다. 부모가 다시 매겨지지도, 시각이
-    다시 매겨지지도, 샘플링이 다시 결정되지도 않습니다. 형식이 깨진 레코드는 버려지고
-    <code>rejected</code>로 셉니다. <code>span.set_external_parent</code>는 mcpd가 아닌
-    트레이싱 시스템의 부모를 상관 정보로만 실어 나릅니다.
+    <code>mcpd.record(span)</code>은 이미 끝난 스팬을 ID, 부모, 시작, 종료 그대로 큐에 넣습니다. 어댑터나 가져오기에 쓰십시오. 형식이 잘못된 기록은 버리고 <code>rejected</code>로 집계합니다. <code>span.set_external_parent</code>에는 mcpd가 아닌 트레이싱 시스템의 부모를 담으며 상관 정보로만 씁니다.
   </p>
 
-  <h2>지속성 실행</h2>
+  <h2>내구성 실행</h2>
   <p>
-    같은 클라이언트가 데몬의 지속성 실행도 다룹니다. <code>Workflow::new</code>는 정의를
-    만들고 단계 본문을 async 클로저로 들고 있습니다. <code>Worker</code>는 그 정의를
-    등록하고, 리스를 롱 폴링으로 기다렸다가 태스크 위에서 하나씩 처리합니다.
-    <code>start_run</code>, <code>watch_run</code>, <code>publish_event</code>와 나머지는
-    실행 표면을 하나씩 그대로 옮겨 놓은 것입니다. 본문은 단계의 예산 안에서 다시
-    시도되도록 <code>StepFailure::retryable</code>을 돌려주고,
-    <code>StepContext</code>를 통해 자기 단계 아래에 스팬을 기록합니다. 그렇게 연 모든
-    스팬과 그 아래에 중첩된 모든 스팬은 끝날 때 자기 사용량을 그 단계에 더합니다. 그래서
-    데몬은 본문이 토큰을 손으로 합산하지 않아도 트레이스가 보여 주는 그대로 값을
-    매깁니다. <code>set_usage</code>가 명시적인 덮어쓰기입니다. 빌더의
-    <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>,
-    <code>on_conflict</code> 훅과 <code>worker.stats()</code>가 워커를 안쪽에서 들여다볼
-    수 있게 합니다.
+    <code>Workflow::new</code>는 정의를 만들고 단계 본문을 비동기 클로저로 보관합니다. <code>Worker</code>는 정의를 등록하고, 롱 폴링으로 리스를 받아 각각 태스크에서 처리합니다. <code>start_run</code>, <code>watch_run</code>, <code>publish_event</code> 등은 실행 엔드포인트를 호출합니다. 본문이 <code>StepFailure::retryable</code>을 돌려주면 단계의 한도 안에서 재시도하고, 스팬은 <code>StepContext</code>를 통해 자기 단계 아래에 기록합니다. 그 스팬들의 사용량은 단계의 사용량에 더해지며 <code>set_usage</code>로 바꿀 수 있습니다. 빌더의 <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>, <code>on_conflict</code> 훅과 <code>worker.stats()</code>가 워커가 하는 일을 알려 줍니다.
   </p>
-  <CodeSwitcher class="not-prose my-6" only={['rust']} example="workflow" region="workflow" title="워크플로 하나" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} example="workflow" region="workflow" title="워크플로" />
   <p>
-    각 구성 요소가 무엇을 하는지, 리스 프로토콜, 실행 API는
-    <a href={linkTo('/docs/workflows')} class="link">워크플로</a>,
-    <a href={linkTo('/docs/workers')} class="link">워커</a>,
-    <a href={linkTo('/docs/runs')} class="link">실행</a>에 있습니다.
+    구성 요소, 리스 프로토콜, 실행 API는 <a href={urlFor('/docs/workflows', code)} class="link">워크플로</a>, <a href={urlFor('/docs/workers', code)} class="link">워커</a>, <a href={urlFor('/docs/runs', code)} class="link">실행</a>에서 설명합니다.
   </p>
 
   <h2>점수와 피드백</h2>
   <p>
-    <code>Scale</code>은 선택이 아니라 반드시 넘겨야 하는 인자입니다. 범위를 밝히지 않은
-    맨 0.9는 무엇과도 비교할 수 없고, 누군가 차트를 읽고 있을 때쯤이면 그것이 무슨
-    뜻이었는지 물어보기에는 이미 늦습니다. 흔히 쓰는 것은 0.0에서 1.0까지인
-    <code>Scale::UNIT</code>입니다. 피드백은 사람의 판단이고 점수와 떼어 둡니다. 둘은
-    서로 다른 질문에 답하는 것이라 함께 평균 내서는 안 되기 때문입니다.
+    척도가 없는 점수는 다른 점수와 비교할 수 없으므로 <code>Scale</code>은 필수입니다. 보통은 0.0에서 1.0인 <code>Scale::UNIT</code>을 씁니다. 피드백은 사람의 판단이며 점수와 따로 저장됩니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="score" title="점수와 피드백" />
 
   <h2>플러시와 종료</h2>
   <p>
-    기록은 메모리 안의 큐에 덧붙이고 바로 돌아옵니다. <code>flush()</code>는 큐에 있는
-    것을 보내고, <code>shutdown()</code>은 플러시하고 워커를 멈추며 두 번 호출해도
-    안전합니다. 둘 다 await할 수 있고, 마지막 내보내기 실패를 돌려주므로 로그로 남길 수
-    있습니다.
+    <code>flush()</code>는 큐에 있는 것을 보냅니다. <code>shutdown()</code>은 플러시한 뒤 워커를 멈추며 두 번 호출해도 안전합니다. 둘 다 await할 수 있고, 마지막 내보내기 실패를 돌려주므로 로그에 남길 수 있습니다.
   </p>
-  <p>
-    짧게 사는 프로세스는 둘 중 하나를 반드시 호출해야 합니다. 종료하지 않고 끝나는
-    바이너리는 스팬을 메모리에 그대로 둔 채 끝납니다. 서버리스 함수에서는 런타임이
-    핸들러가 돌아오는 순간 프로세스를 얼리므로, 백그라운드 태스크에 다시 차례가 오지
-    않습니다.
-  </p>
+  <p>짧게 실행되는 프로세스가 끝나기 전, 그리고 서버리스 핸들러가 돌아가기 전에 둘 중 하나를 호출하십시오. 그러지 않으면 메모리에 남은 스팬을 잃습니다.</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -331,21 +226,14 @@ async fn main() {
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: shutdown }]}
   />
 
-  <p>
-    플러시가 실패해 잃은 시그널은 큐에 다시 넣지 않습니다. 전송 계층이 이미 재시도한
-    뒤이고, 실패할 때마다 스스로를 다시 채우는 큐야말로 장애를 메모리 부족으로 인한 강제
-    종료로 바꿔 놓는 방식이기 때문입니다.
-  </p>
+  <p>전송 계층이 이미 재시도했으므로, 실패한 플러시에서 잃은 신호는 다시 큐에 넣지 않습니다.</p>
 
-  <h2>믿어도 되는 것</h2>
-  <p>
-    데몬을 멈춘 상태에서도 예제는 끝까지 돌고, 하지 못한 일을 출력하고, 0으로
-    종료합니다.
-  </p>
+  <h2>보장하는 것</h2>
+  <p>데몬이 멈춰 있어도 예제는 끝까지 실행되고, 하지 못한 일을 출력하고, 0으로 끝납니다.</p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="데몬이 돌고 있지 않을 때"
+    title="데몬이 실행 중이 아닐 때"
     lines={[
       { cmd: 'cargo run -p mcpd-sdk --example quickstart' },
       { out: '    Finished `dev` profile [unoptimized + debuginfo]' },
@@ -358,45 +246,23 @@ async fn main() {
   />
 
   <ul>
+    <li>계측 호출은 오류를 돌려주지도 패닉을 일으키지도 않습니다. 실패는 <code>tracing</code>으로 플러시 간격마다 최대 한 번 로그에 남깁니다.</li>
+    <li>기록은 막히지 않습니다. 네트워크 작업은 백그라운드 워커가 하므로 에이전트의 지연 시간은 mcpd에 좌우되지 않습니다.</li>
     <li>
-      어떤 계측 호출도 오류를 돌려주거나 패닉을 일으키지 않습니다. 닿지 않는 mcpd,
-      직렬화 실패, 가득 찬 큐는 플러시 주기에 많아야 한 번 <code>tracing</code>으로 로그를
-      남기고 삼킵니다. 관측 가능성이 관측 대상을 무너뜨리는 일은 절대 없어야 합니다.
+      큐의 한도는 <code>max_queue</code>입니다. 가득 차면 가장 오래된 신호를 버리고 <code>mcpd.stats().dropped</code>에 집계합니다.
     </li>
-    <li>
-      기록은 절대 블로킹하지 않습니다. 내보내기는 백그라운드 tokio 태스크에서 일어나므로,
-      에이전트의 지연 시간이 mcpd가 빠른지, 살아 있는지에 달리지 않습니다.
-    </li>
-    <li>
-      큐의 상한은 <code>max_queue</code>입니다. 가득 차면 가장 오래된 시그널부터 버리고
-      <code>mcpd.stats().dropped</code>가 그 수를 셉니다. 가장 오래된 것을 버리는 쪽이
-      메모리 부족으로 인한 강제 종료보다 작은 실패입니다.
-    </li>
-    <li>
-      1.0 미만의 샘플링은 무작위가 아니라 트레이스 id에 대해 결정론적입니다. 그래서 한
-      무리의 모든 프로세스가 같은 트레이스에 대해 같은 결정을 내리고, 서비스 경계를 넘는
-      트레이스가 절반만 기록되는 일이 없습니다.
-    </li>
-    <li>
-      스팬은 시작할 때 내보내고 끝날 때 갱신하므로, 도중에 죽은 실행도 그대로 읽을 수
-      있습니다.
-    </li>
+    <li>1.0보다 작은 샘플링은 트레이스 ID로 정해지므로 모든 프로세스가 같은 트레이스에 같은 결정을 내립니다.</li>
+    <li>스팬은 시작할 때 내보내고 끝날 때 갱신하므로, 충돌한 실행도 보입니다.</li>
   </ul>
 
-  <h2>다시 읽기</h2>
+  <h2>데이터 읽기</h2>
   <p>
-    읽기도 같은 클라이언트로 합니다. 모든 메서드는 HTTP 엔드포인트 하나를 그대로 옮긴
-    것이고 생성된 타입을 돌려줍니다. 그 타입들은 명세에서 <code>mcpd-core</code>를 거쳐
-    나오고 <code>mcpd_sdk::model</code>로 다시 내보내집니다. 읽기는
-    <code>Result</code>를 돌려줍니다. await 해 놓고 답을 얻지 못한 쿼리는 알려야 할
-    소식이기 때문입니다.
+    읽기 메서드는 각각 HTTP 엔드포인트 하나를 호출하고, <code>mcpd_sdk::model</code>로 다시 내보낸 생성된 타입을 돌려줍니다. 읽기는 <code>Result</code>를 돌려줍니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="query" title="검색과 분석" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">실행 찾기</a>가 필터 전체를
-    다룹니다. <a href={linkTo('/docs/reference/data-model')} class="link">데이터 모델</a>은
-    이 타입들이 싣는 모든 필드를 나열합니다.
+    모든 필터는 <a href={urlFor('/docs/searching', code)} class="link">실행 찾기</a>에서 설명하고, 이 타입들의 모든 필드는 <a href="/docs/reference/data-model" class="link">데이터 모델</a>에 있습니다.
   </p>
 </Doc>

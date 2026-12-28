@@ -6,43 +6,33 @@ import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Elixir"
-  description="Elixir 向けの mcpd SDK。ワーカーは GenServer、スパンのツリーはプロセス辞書から組み上がり、依存は 1 つもありません。JSON コーデックも HTTP クライアントも OTP に入っているからです。"
-  lede="ワーカーには GenServer、コンテキストにはプロセス。依存ツリーには何も足しません。"
+  description="Elixir 用の mcpd SDK です。GenServer のワーカーが送信し、アクティブなスパンはプロセス辞書にあります。依存はありません。"
+  lede="Elixir から、スパン、ログ、メトリクス、スコア、フィードバックを記録します。パッケージに依存はありません。"
   og="docs"
 >
   <h2>インストール</h2>
-  <p>
-    <code>mix.exs</code> に追加します。ほかには何も付いてきません。
-  </p>
+  <p><code>mix.exs</code> に追加します。</p>
 
   <pre><code class="language-elixir">{`defp deps do
   [{:mcpd, "~> 0.2"}]
 end`}</code></pre>
 
   <p>
-    依存の一覧はこれで全部で、そうしているのは意図的です。OTP 27 には JSON
-    コーデック（<code>:json</code>）と HTTP クライアント（<code>:inets</code>）が
-    入っています。システムを見張るのが仕事のライブラリが、そのシステムのビルドを
-    変える理由になってはいけません。ほかの 5 つの SDK も、それぞれの言語で同じ
-    約束をしています。
+    OTP 27 が必要です。SDK が使う JSON のコーデック（<code>:json</code>）と HTTP クライアント（<code>:inets</code>）が含まれています。
   </p>
 
-  <h2>クライアントの構築</h2>
+  <h2>クライアントを作る</h2>
   <p>
-    どのオプションも、指定がなければ環境変数を読みます。コードのほうが優先されます。
-    引数なしの <code>Mcpd.start_link()</code> は、ローカルのデーモンに接続します。
+    どのオプションも、指定がなければ環境変数を使い、両方あればコードが優先します。引数なしの <code>Mcpd.start_link()</code> は、ローカルのデーモンと通信します。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="init" title="接続" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="init" title="接続する" />
 
-  <p>
-    スーパービジョンツリーに入れれば、ほかのワーカーと同じように振る舞います。
-  </p>
+  <p>ほかのワーカーと同じように、スーパービジョンツリーに入れます。</p>
 
   <pre><code class="language-elixir">{`children = [
   {Mcpd, project: "support-desk", environment: "production"}
@@ -50,18 +40,12 @@ end`}</code></pre>
 
 Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
 
-  <h2>実行の記録</h2>
-  <p>
-    <code>span</code> はマクロなので、実行はブロックとして書け、その値はブロックの
-    値になります。
-  </p>
+  <h2>実行を記録する</h2>
+  <p><code>span</code> はマクロなので、実行は 1 つのブロックになり、その値はブロックの値です。</p>
 
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="trace" title="実行の記録" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="trace" title="実行を記録する" />
 
-  <p>
-    マクロは、呼ぶ前に require しておく必要があります。これはこの SDK の選択では
-    なく、言語のルールです。<code>use Mcpd</code> がそれを済ませます。
-  </p>
+  <p>マクロは、呼ぶ前に require する必要があります。<code>use Mcpd</code> がそれを行います。</p>
 
   <pre><code class="language-elixir">{`defmodule MyAgent do
   use Mcpd
@@ -73,25 +57,13 @@ Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
   end
 end`}</code></pre>
 
-  <p>
-    本体がブロックではなく、すでに関数になっている場合は、代わりに
-    <code>Mcpd.with_span/4</code> を呼びます。マクロを使わないだけで、中身は
-    同じです。
-  </p>
+  <p>本体がすでに関数なら、代わりに <code>Mcpd.with_span/4</code> を呼びます。</p>
 
-  <h2>ツリーの組み上がり方</h2>
-  <p>
-    アクティブなスパンはプロセス辞書に入ります。これは手抜きではなく、Elixir に
-    限っては正しい置き場所です。ここでは並行性の単位がプロセスなので、同時に
-    処理される 2 つのリクエストが互いのスパンを見ることはありませんし、ツリーを
-    つなぐために何かをすべての関数へ引き回す必要もありません。
-  </p>
-  <p>
-    3 段下の呼び出しで開いた子も、自分で親を見つけます。
-  </p>
+  <h2>コンテキスト</h2>
+  <p>アクティブなスパンはプロセス辞書にあるので、並行するリクエストは混ざらず、スパンをほかの関数に渡す必要もありません。3 段下の呼び出しで始めた子も、親を見つけます。</p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "agent", kind: :agent_run do
-  plan(mcpd)          # 言われなくても "agent" の子を開く
+  plan(mcpd)          # opens a child of "agent" without being told
 end
 
 defp plan(mcpd) do
@@ -101,60 +73,30 @@ defp plan(mcpd) do
 end`}</code></pre>
 
   <p>
-    知っておくべき帰結があります。<code>Task.async</code> の中で開いたスパンは、
-    別のプロセスなので新しいトレースを始めます。トレースを渡すには
-    <code>Mcpd.traceparent/0</code> と <code>Mcpd.continue/2</code> を使います。
-    HTTP の境界をまたぐときと同じ組み合わせです。
+    <code>Task.async</code> の中は別のプロセスなので、そこで開いたスパンは新しいトレースを始めます。HTTP の境界を越えるときと同じように、<code>Mcpd.traceparent/0</code> と <code>Mcpd.continue/2</code> でトレースを渡してください。
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>ブロックしない、例外を投げない</h2>
+  <h2>エラーと制限</h2>
+  <p>記録はブロックしません。通信はバックグラウンドのワーカーが行うので、エージェントのレイテンシーは mcpd に左右されません。</p>
+  <p>ブロックの中で出た例外は、エラーとしてスパンに記録し、そのまま投げ直します。</p>
   <p>
-    スパンの記録は、ワーカーにメッセージを送って戻るだけです。ネットワークはその
-    ワーカーが担うので、エージェントのレイテンシが、mcpd の速さや、mcpd が動いて
-    いるかどうか、そもそも起動しているかどうかに左右されることはありません。
-  </p>
-  <p>
-    ブロックの中で送出された例外は、スパンにエラーとして記録され、そのまま再送出
-    されます。mcpd の仕事は起きたことを見ることであって、それに対してあなたの
-    コードがどうするかを決めることではありません。
-  </p>
-  <p>
-    キューには上限があり、いっぱいになると古いシグナルから捨てられます。この向きは
-    選んだ結果です。デーモンに到達できないとき、いま起きていることを説明するのは
-    新しいシグナルのほうで、復旧したときに誰かが見たいのもそちらだからです。
-    <code>Mcpd.stats/1</code> は、クライアントが何をしたかを返します。
-    <code>queued</code>、<code>dropped</code>、<code>capacity</code>、
-    <code>exported</code>、<code>failed</code>、<code>rejected</code> です。
+    キューには上限があり、いっぱいになると最も古いシグナルを捨てます。<code>Mcpd.stats/1</code> は <code>queued</code>、<code>dropped</code>、<code>capacity</code>、<code>exported</code>、<code>failed</code>、<code>rejected</code> を返します。
   </p>
 
   <p>
-    <code>log_level:</code>、または <code>MCPD_LOG_LEVEL</code> は、
-    <code>Mcpd.log/4</code> の下限を決めます。既定は <code>debug</code> で、
-    すべてを残します。下限より下の行はレコードを組み立てる前に捨てられるので、
-    本番環境のデバッグ行にかかるのは比較 1 回分です。この下限が効くのはログだけで、
-    スパン、メトリクス、スコア、フィードバックには影響しません。
+    <code>log_level:</code> か <code>MCPD_LOG_LEVEL</code> は、<code>Mcpd.log/4</code> が記録する最低のレベルを決めます。既定の <code>debug</code> は、すべてを残します。対象はログだけです。
   </p>
 
-  <h2>ペイロードのプロセス内保持</h2>
+  <h2>ペイロードの記録</h2>
   <p>
-    <code>capture_payloads: false</code>、または
-    <code>MCPD_CAPTURE_PAYLOADS=false</code> にすると、プロンプトと補完は
-    その場に留まります。スパンは所要時間、ステータス、使用量、モデル、モデルパラメーター、相関、
-    エラーを持って出ていきますが、<code>input:</code>、<code>output:</code>、
-    ブロックが返した値は、キューに入る前に捨てられます。機密がキューに入ることも、
-    フラッシュで外に出ることもありません。個々のスパンは
-    <code>capture_payloads: true</code> で別の扱いにできます。
+    <code>capture_payloads: false</code> か <code>MCPD_CAPTURE_PAYLOADS=false</code> にすると、プロンプトと回答はプロセスの外に出ません。スパンは時刻、ステータス、使用量、モデル、モデルのパラメーター、相関、エラーとともに送り、<code>input:</code>、<code>output:</code>、ブロックの値はキューに入る前に捨てます。スパンごとに <code>capture_payloads: true</code> で上書きできます。
   </p>
 
-  <h2>モデルをどう呼び出したか</h2>
+  <h2>モデルのパラメーター</h2>
   <p>
-    <code>model_parameters:</code> は、モデル呼び出しに使った設定を記録します。
-    <code>temperature</code>、<code>top_p</code>、<code>top_k</code>、
-    <code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code>、
-    <code>has_response_format</code> です。キーワードリストを渡すか、すでに
-    手元にあるなら <code>%Mcpd.ModelParameters&#123;&#125;</code> を渡してください。
+    <code>model_parameters:</code> は、モデル呼び出しに使った設定 <code>temperature</code>、<code>top_p</code>、<code>top_k</code>、<code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code>、<code>has_response_format</code> を記録します。キーワードリストか、すでにあれば <code>%Mcpd.ModelParameters&#123;&#125;</code> を渡します。
   </p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "answer",
@@ -164,112 +106,53 @@ end`}</code></pre>
 end`}</code></pre>
 
   <p>
-    これらはペイロードではなく設定なので、<code>capture_payloads: false</code>
-    でも残ります。そして大事なのはまさにその場合です。実行を再現する人が合わせ
-    なければならないのは、これらの値だからです。省いたフィールドは存在せず、
-    渡したフィールドは値が何であれ保たれるので、<code>seed: 0</code> もシード
-    です。<code>has_response_format</code> の背後にあるスキーマは記録されず、
-    それが有効だったかどうかだけが記録されます。これがセッターではなくオプション
-    なのは、Elixir のスパンは開いたときのオプションで記述されるからです。
-    <code>model:</code>、<code>provider:</code>、<code>usage:</code> もすでに
-    そうなっています。
+    ペイロードの記録をオフにしてもスパンに残るので、ほかの人が実行を再現できます。<code>has_response_format</code> が記録するのはスキーマを使ったかどうかだけで、スキーマそのものは記録しません。省いたフィールドは記録されず、ゼロは残ります。<code>seed: 0</code> も 1 つのシード値です。
   </p>
 
   <h3>ストリーミングの呼び出し</h3>
   <p>
-    プロバイダーのストリームを <code>Mcpd.ModelCall.record_stream/4</code> に
-    渡し、代わりに返ってきたストリームを読んでください。OpenAI の chat completion
-    のチャンクと Anthropic の message イベントを受け取り、すべてのチャンクは
-    そのまま通ります。スパンは、最初にストリームを読んだときに、あなたの
-    プロセスでアクティブなスパンの下に開き、テキストかツール呼び出しを持つ最初の
-    チャンクが、最初のトークンまでの時間を記録します。ストリームが終わったとき、
-    例外を投げたとき、<code>Enum.take/2</code> や <code>Enum.find/2</code> で
-    途中でやめたときに、スパンは、同じ呼び出しをストリーミングなしで行った場合に
-    <code>Mcpd.ModelCall.options/2</code> が返す内容と、出力としてのテキストを
-    受け取り、終了します。ストリームからのエラーはスパンに記録され、そのまま
-    あなたに届きます。保持するテキストは 32,768 文字までで、上限に達したときは
-    <code>mcpd.stream.truncated</code> が設定されます。
+    プロバイダーのストリームを <code>Mcpd.ModelCall.record_stream/4</code> に渡し、返されたストリームを代わりに読みます。OpenAI の chat-completion のチャンクと Anthropic の message イベントに対応し、チャンクはすべてそのまま流れます。スパンは、ストリームを初めて読んだときに、プロセスでアクティブなスパンの下に開きます。文章かツール呼び出しを含む最初のチャンクで、最初のトークンまでの時間を記録します。ストリームが終わるか、例外を出すか、<code>Enum.take/2</code> や <code>Enum.find/2</code> で途中で止まると、同じ呼び出しをストリーミングなしで行ったときに <code>Mcpd.ModelCall.options/2</code> が返す内容と、出力としての文章がスパンに入り、スパンは終了します。ストリームのエラーはスパンに記録し、そのまま届きます。残す文章は 32,768 文字までで、上限に達すると <code>mcpd.stream.truncated</code> が付きます。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="stream" title="ストリーミングの呼び出し" />
 
-  <h2>記録した内容の検証</h2>
+  <h2>計装をテストする</h2>
   <p>
-    <code>Mcpd.Testing.start/1</code> は、メモリに記録するクライアントを、
-    テストにリンクして起動します。あなたのコードがクライアントを受け取る場所に
-    <code>testing.client</code> を渡し、記録された内容を読み返してください。
-    名前や種別で引く <code>spans/2</code>、必ず存在するはずの 1 つのスパンを引く
-    <code>span/2</code>、実行ごとのツリーを返す <code>trees/1</code>、そして
-    <code>logs/1</code>、<code>metrics/1</code>、<code>scores/1</code>、
-    <code>recorded_feedback/1</code>、<code>reset/1</code> です。どの読み出しも
-    先にフラッシュします。保持される内容は、デーモンへ向かうときと同じように
-    サンプリング、ペイロードの取り込み、<code>redact</code> を通っており、テストの
-    実行に <code>MCPD_ENABLED=false</code> が設定されていても有効なままです。
+    <code>Mcpd.Testing.start/1</code> は、メモリに記録し、テストにリンクしたクライアントを起動します。コードがクライアントを受け取るところに <code>testing.client</code> を渡し、記録された内容を読み返します。<code>spans/2</code> は名前か種別で、<code>span/2</code> は必ずあるはずの 1 つのスパンを、<code>trees/1</code> は各実行を木として返します。ほかに <code>logs/1</code>、<code>metrics/1</code>、<code>scores/1</code>、<code>recorded_feedback/1</code>、<code>reset/1</code> があります。どれも先に flush します。内容は、デーモンに送るときと同じく、サンプリング、ペイロードの記録、<code>redact</code> を通ります。テストで <code>MCPD_ENABLED=false</code> を設定していても有効です。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="testing" title="ユニットテスト" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="testing" title="単体テスト" />
 
   <p>
-    シンクは、吐き出されたバッチの行き先です。既定は HTTP トランスポート
-    です。<code>Mcpd.Sink.Recorder</code> はすべてのバッチをメモリに保持するので、
-    テストはデーモンなしで、計装が記録したスパン、ログ、メトリクス、スコア、
-    フィードバックを読み返せます。<code>Mcpd.Sink.Console</code> は、シグナル
-    1 件につき JSON を 1 行、標準エラー出力に書きます。自分のシンクは
-    <code>Mcpd.Sink</code> を実装します。例外を投げるシンクはバッチの失敗として
-    数えられ、報告されるだけで、呼び出し側に例外が届くことはありません。
+    シンクは、キューから取り出したバッチの行き先です。既定は HTTP のトランスポートです。<code>Mcpd.Sink.Recorder</code> はバッチをすべてメモリに残すので、計装が記録したスパン、ログ、メトリクス、スコア、フィードバックを、デーモンなしのテストで読み返せます。<code>Mcpd.Sink.Console</code> は、シグナルごとに JSON を 1 行 stderr に表示します。独自のシンクは <code>Mcpd.Sink</code> を実装します。シンクが例外を出しても、失敗したバッチとして数えて知らせるだけで、呼び出し側には届きません。
   </p>
   <p>
-    <code>Mcpd.record/3</code> は、すでに終了したスパンを渡されたままキューに
-    入れます。id、親、開始時刻、終了時刻はそのままで、親を付け替えたり、時刻を
-    打ち直したり、サンプリングをやり直したりはしません。別のトレーシングシステムの
-    アダプターや一括インポートが持っているのが、これです。id が OpenTelemetry の
-    形式でないレコードは受け付けられずに数えられ、例外にはなりません。どのスパン
-    でも <code>external_parent_span_id:</code> は、mcpd 以外のトレーシング
-    システムの親を、相関のためだけに運びます。
+    <code>Mcpd.record/3</code> は、すでに終わったスパンを、自身の ID、親、開始、終了のままキューに入れます。アダプターやインポートに使います。ID が OpenTelemetry の形式でない記録は拒否して数えます。どのスパンでも、<code>external_parent_span_id:</code> に mcpd 以外のトレーシングシステムの親を入れられます。使うのは相関のためだけです。
   </p>
 
   <h2>永続実行</h2>
   <p>
-    同じクライアントがデーモンの永続実行も扱います。<code>Mcpd.Workflow</code> が
-    定義を組み立て、ステップの本体を 3 引数の関数として保持します。
-    <code>Mcpd.StepWorker</code> がそれを登録し、リースをロングポーリングで受け
-    取って、1 件ずつ専用のプロセスで処理します。<code>Mcpd.start_run/3</code>、
-    <code>Mcpd.watch_run/3</code>、<code>Mcpd.publish_event/4</code> なども、
-    実行の API を 1 対 1 で写しています。本体は <code>class: :retryable</code> を
-    付けた <code>Mcpd.StepException</code> を送出するとステップの予算の範囲で
-    リトライされ、<code>Mcpd.StepContext.span/4</code> を通して自分のステップの下に
-    スパンを記録します。本体が閉じたスパンはすべて、その使用量をステップの使用量に
-    足し込み、最後に見えたモデルが採用されるので、デーモンはトレースに出ている
-    とおりに料金を計算します。<code>set_usage/2</code> は、それを明示的に上書き
-    します。ワーカーには <code>on_error</code> の隣に <code>on_lease</code>、
-    <code>on_step_start</code>、<code>on_step_end</code>、
-    <code>on_conflict</code> があり、<code>StepWorker.stats/1</code> は取得した数、
-    完了した数、クラス別に失敗した数、理由別に手放した数を数えます。
+    <code>Mcpd.Workflow</code> は定義を組み立て、ステップの本体を 3 引数の関数として保持します。<code>Mcpd.StepWorker</code> は定義を登録し、ロングポーリングでリースを取得し、それぞれを専用のプロセスで処理します。<code>Mcpd.start_run/3</code>、<code>Mcpd.watch_run/3</code>、<code>Mcpd.publish_event/4</code> などは実行のエンドポイントを呼びます。本体が <code>class: :retryable</code> の <code>Mcpd.StepException</code> を出すと、ステップの上限の範囲でリトライします。スパンは <code>Mcpd.StepContext.span/4</code> を通して自分のステップの下に記録します。そのスパンの使用量はステップに加算され、<code>set_usage/2</code> で上書きできます。<code>on_lease</code>、<code>on_step_start</code>、<code>on_step_end</code>、<code>on_conflict</code>、<code>on_error</code> のフックはワーカーの動きを知らせ、<code>StepWorker.stats/1</code> は取得、完了、種類ごとの失敗、理由ごとの放棄を数えます。
   </p>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} example="workflow" region="workflow" title="ワークフロー" />
   <p>
-    それぞれの構成要素の働き、リースのプロトコル、実行の API は
-    <a href={linkTo('/docs/workflows')} class="link">ワークフロー</a>、
-    <a href={linkTo('/docs/workers')} class="link">ワーカー</a>、
-    <a href={linkTo('/docs/runs')} class="link">実行</a>のページにあります。
+    構文、リースのプロトコル、実行の API は、<a href={urlFor('/docs/workflows', code)} class="link">ワークフロー</a>、<a href={urlFor('/docs/workers', code)} class="link">ワーカー</a>、<a href={urlFor('/docs/runs', code)} class="link">実行</a>で説明しています。
   </p>
 
   <h2>スコアとフィードバック</h2>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="score" title="スコアとフィードバック" />
 
-  <h2>読み出し</h2>
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="query" title="実行の読み出し" />
+  <h2>データを読む</h2>
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="query" title="実行を読む" />
 
-  <h2>短命なプロセスにはフラッシュが必要</h2>
+  <h2>送信と終了</h2>
   <p>
-    すぐに終了するスクリプトやタスクは、送りきれなかったものを失います。
-    <code>Mcpd.shutdown/1</code> はフラッシュしてワーカーを止めます。2 回呼んでも
-    問題ありません。
+    すぐに終わるスクリプトやタスクは、まだ送っていないものを失います。<code>Mcpd.shutdown/1</code> は送ってからワーカーを止め、2 回呼んでも問題ありません。
   </p>
 
   <Command
     class="not-prose my-6"
-    title="ローカルのデーモンで例を実行"
+    title="ローカルのデーモンに対して例を動かす"
     command={`mcpd serve --data ./mcpd.db
 elixir examples/elixir/quickstart.exs`}
   />
@@ -277,16 +160,9 @@ elixir examples/elixir/quickstart.exs`}
   <h2>次に</h2>
   <ul>
     <li>
-      この SDK がほかの 5 つと共有している振る舞いのすべて：
-      <a href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md" class="link">SDK コントラクト</a>。
+      ほかの 5 つの SDK と共通の動作：<a href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md" class="link">SDK の契約</a>。
     </li>
-    <li>
-      スパンが持つもの：
-      <a href={linkTo('/docs/reference/data-model')} class="link">データモデル</a>。
-    </li>
-    <li>
-      あとから目的の実行を見つける方法：
-      <a href={linkTo('/docs/searching')} class="link">実行を探す</a>。
-    </li>
+    <li>スパンが持つもの：<a href="/docs/reference/data-model" class="link">データモデル</a>。</li>
+    <li>後から目当ての実行を見つける：<a href={urlFor('/docs/searching', code)} class="link">実行を探す</a>。</li>
   </ul>
 </Doc>

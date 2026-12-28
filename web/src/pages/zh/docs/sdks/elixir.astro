@@ -6,42 +6,29 @@ import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Elixir"
-  description="面向 Elixir 的 mcpd SDK：worker 是一个 GenServer，span 树由进程字典拼起来，而且完全没有依赖，因为 OTP 已经自带了 JSON 编解码器和 HTTP 客户端。"
-  lede="worker 用一个 GenServer，上下文靠进程，而你的依赖树里不会多出任何东西。"
+  description="mcpd 的 Elixir SDK：GenServer worker，活动 span 保存在进程字典中，没有任何依赖。"
+  lede="从 Elixir 记录 span、日志、指标、评分和反馈。这个包没有依赖。"
   og="docs"
 >
   <h2>安装</h2>
-  <p>
-    把它加到 <code>mix.exs</code> 里。它不会带来别的任何东西。
-  </p>
+  <p>把它添加到 <code>mix.exs</code>：</p>
 
   <pre><code class="language-elixir">{`defp deps do
   [{:mcpd, "~> 0.2"}]
 end`}</code></pre>
 
-  <p>
-    这就是全部的依赖列表，而且是有意为之。OTP 27 自带一个 JSON 编解码器
-    （<code>:json</code>）和一个 HTTP 客户端（<code>:inets</code>），所以一个
-    以观察你的系统为职责的库，不必成为你的系统构建发生变化的原因。另外五个
-    SDK 在各自的语言里做的是同样的承诺。
-  </p>
+  <p>需要 OTP 27，它自带 SDK 使用的 JSON 编解码器（<code>:json</code>）和 HTTP 客户端（<code>:inets</code>）。</p>
 
-  <h2>构造客户端</h2>
-  <p>
-    每个选项都回退到它对应的环境变量，而代码优先。不带参数的
-    <code>Mcpd.start_link()</code> 和一个本地的守护进程通信。
-  </p>
+  <h2>创建客户端</h2>
+  <p>每个选项都会回退到对应的环境变量，以代码为准。不带参数的 <code>Mcpd.start_link()</code> 连接本地的守护进程。</p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="init" title="连接" />
 
-  <p>
-    把它放进你的监督树里，它的行为和其他任何一个 worker 一样：
-  </p>
+  <p>像其他 worker 一样把它放进监督树：</p>
 
   <pre><code class="language-elixir">{`children = [
   {Mcpd, project: "support-desk", environment: "production"}
@@ -50,16 +37,11 @@ end`}</code></pre>
 Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
 
   <h2>记录一次运行</h2>
-  <p>
-    <code>span</code> 是一个宏，所以一次运行就是一个块，而它的值就是这个块的值。
-  </p>
+  <p><code>span</code> 是一个宏，所以一次运行就是一个代码块，它的值就是代码块的值。</p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="trace" title="记录一次运行" />
 
-  <p>
-    宏必须先 require 才能调用，这是这门语言的规则，不是这里的选择。
-    <code>use Mcpd</code> 会替你做这件事：
-  </p>
+  <p>宏必须先 require 才能调用。<code>use Mcpd</code> 会替你完成：</p>
 
   <pre><code class="language-elixir">{`defmodule MyAgent do
   use Mcpd
@@ -71,20 +53,10 @@ Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
   end
 end`}</code></pre>
 
-  <p>
-    如果主体本来就是一个函数而不是一个块，请改调
-    <code>Mcpd.with_span/4</code>。它是同一件事，只是不用宏。
-  </p>
+  <p>如果主体已经是一个函数，请改为调用 <code>Mcpd.with_span/4</code>。</p>
 
-  <h2>这棵树自己拼起来</h2>
-  <p>
-    活动的 span 存在进程字典里，而在 Elixir 里，这恰恰是对的存放处，不是一条
-    捷径。在这里，进程就是并发的单位，所以同时处理的两个请求看不到对方的 span，
-    也不需要把什么东西一路穿过每一个函数，才能把这棵树保持在一起。
-  </p>
-  <p>
-    在往下三层调用的地方开出来的一个子 span，自己就能找到它的父级：
-  </p>
+  <h2>上下文</h2>
+  <p>活动 span 保存在进程字典中，所以并发的请求互不干扰，你也不必把 span 传给其他函数。隔了三层调用开始的子 span 也能找到父级：</p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "agent", kind: :agent_run do
   plan(mcpd)          # opens a child of "agent" without being told
@@ -97,57 +69,30 @@ defp plan(mcpd) do
 end`}</code></pre>
 
   <p>
-    有一个后果值得知道：在 <code>Task.async</code> 里面开的 span 会开一条新的
-    trace，因为那是另一个进程。请用 <code>Mcpd.traceparent/0</code> 和
-    <code>Mcpd.continue/2</code> 把这条 trace 递过去，这一对也正是你跨越一个
-    HTTP 边界时会用的。
+    在 <code>Task.async</code> 中打开的 span 会开始一条新的追踪，因为那是另一个进程。请用 <code>Mcpd.traceparent/0</code> 和 <code>Mcpd.continue/2</code> 把追踪传过去，就像跨越 HTTP 边界一样。
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>什么都不阻塞，什么都不抛出</h2>
+  <h2>错误与限制</h2>
+  <p>记录不会阻塞。网络工作由后台 worker 完成，所以智能体的延迟与 mcpd 无关。</p>
+  <p>代码块中抛出的异常会作为错误记录在 span 上，然后原样重新抛出。</p>
   <p>
-    记录一个 span，就是给 worker 发一条消息然后返回。网络工作发生在那个 worker
-    上，所以你的智能体的延迟，从不取决于 mcpd 快不快、活没活着，或者压根有没有
-    在跑。
-  </p>
-  <p>
-    块里抛出的异常，会作为一个错误记在这个 span 上，然后原样再抛出去。mcpd 的
-    职责是看见发生了什么，绝不是替你的代码决定要拿它怎么办。
-  </p>
-  <p>
-    队列有上限，装满时最旧的信号会被丢弃。这个方向是选出来的：守护进程不可达
-    时，最新的那些信号讲的是现在正在发生什么，而等它回来之后，有人想要的正是
-    这些。<code>Mcpd.stats/1</code> 回答这个客户端做过什么：
-    <code>queued</code>、<code>dropped</code>、<code>capacity</code>、
-    <code>exported</code>、<code>failed</code> 和 <code>rejected</code>。
+    队列有上限，满时丢弃最旧的信号。<code>Mcpd.stats/1</code> 返回 <code>queued</code>、<code>dropped</code>、<code>capacity</code>、<code>exported</code>、<code>failed</code> 和 <code>rejected</code>。
   </p>
 
   <p>
-    <code>log_level:</code>，或者 <code>MCPD_LOG_LEVEL</code>，为
-    <code>Mcpd.log/4</code> 设一个下限。默认是 <code>debug</code>，也就是全都
-    留下。低于这个下限的一行，会在记录被构造出来之前就丢掉，所以在一个生产部署
-    里，一行 debug 日志只花一次比较。这个下限只管日志；span、指标、评分和反馈
-    都不受影响。
+    <code>log_level:</code> 或 <code>MCPD_LOG_LEVEL</code> 设置 <code>Mcpd.log/4</code> 记录的最低级别。默认为 <code>debug</code>，即全部保留。它只适用于日志。
   </p>
 
-  <h2>把载荷留在进程里</h2>
+  <h2>载荷采集</h2>
   <p>
-    <code>capture_payloads: false</code>，或者
-    <code>MCPD_CAPTURE_PAYLOADS=false</code>，把提示词和补全留在原地。span
-    照样发出去，带着它的时间、状态、用量、模型、模型参数、关联信息和错误；
-    <code>input:</code>、<code>output:</code> 以及一个块捕获到的值，会在进入
-    队列之前就被丢掉，所以没有敏感内容会排进队列，一次刷出也带不走任何敏感
-    内容。单个 span 可以用 <code>capture_payloads: true</code> 说自己不一样。
+    <code>capture_payloads: false</code> 或 <code>MCPD_CAPTURE_PAYLOADS=false</code> 让提示词和回答留在进程内。span 仍会带着时间、状态、用量、模型、模型参数、关联字段和错误发出；<code>input:</code>、<code>output:</code> 和代码块的捕获值在进入队列之前就会丢弃。单个 span 可以用 <code>capture_payloads: true</code> 覆盖这个设置。
   </p>
 
-  <h2>模型是怎么被调用的</h2>
+  <h2>模型参数</h2>
   <p>
-    <code>model_parameters:</code> 记录一次模型调用所用的设置：
-    <code>temperature</code>、<code>top_p</code>、<code>top_k</code>、
-    <code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code> 和
-    <code>has_response_format</code>。传一个关键字列表，或者在你手上已经有一个
-    时，传一个 <code>%Mcpd.ModelParameters&#123;&#125;</code>。
+    <code>model_parameters:</code> 记录模型调用使用的设置：<code>temperature</code>、<code>top_p</code>、<code>top_k</code>、<code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code> 和 <code>has_response_format</code>。可以传入关键字列表，或已有的 <code>%Mcpd.ModelParameters&#123;&#125;</code>。
   </p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "answer",
@@ -157,120 +102,61 @@ end`}</code></pre>
 end`}</code></pre>
 
   <p>
-    它们是设置而不是载荷，所以在 <code>capture_payloads: false</code> 下也会
-    保留，而这正是要紧的情况：想重现这次运行的人必须对上它们。你没传的字段表示
-    没有，你传了的字段不论是什么值都会保留，所以 <code>seed: 0</code> 也是一个
-    种子。<code>has_response_format</code> 背后的 schema 不会被记录，只记录当时
-    是否有一个在生效。它是一个选项而不是一个 setter，因为一个 Elixir span 由它
-    打开时的选项来描述，<code>model:</code>、<code>provider:</code> 和
-    <code>usage:</code> 也已经是这样。
+    关闭载荷采集时它们仍保留在 span 上，所以别人可以重现这次运行。<code>has_response_format</code> 只记录是否使用了 schema，不记录 schema 本身。没有给出的字段不会出现，而零会保留：<code>seed: 0</code> 也是一个种子值。
   </p>
 
   <h3>流式调用</h3>
   <p>
-    把供应商的流交给 <code>Mcpd.ModelCall.record_stream/4</code>，然后改读它
-    返回的流。它接受 OpenAI 的 chat-completion 分片和 Anthropic 的 message
-    事件，每一个分片都原样通过。span 在你第一次读这个流时打开，挂在你进程里当前
-    活动的 span 下面，第一个带文本或工具调用的分片标记首个 token 的时间。当流
-    结束、抛出异常，或者你用 <code>Enum.take/2</code> 或
-    <code>Enum.find/2</code> 提前停下时，span 会得到
-    <code>Mcpd.ModelCall.options/2</code> 对同一次非流式调用会给出的内容，以
-    文本作为输出，然后结束。来自流的错误会标记到 span 上，并原样交给你。保留的
-    文本上限是 32,768 个字符，达到上限时会设置 <code>mcpd.stream.truncated</code>。
+    把提供商的流传给 <code>Mcpd.ModelCall.record_stream/4</code>，并改为读取它返回的流。它接受 OpenAI chat-completion 分块和 Anthropic message 事件，每个分块都会原样传出。span 在你首次读取流时打开，位于进程中活动的 span 之下。第一个带有文本或工具调用的分块标记首个 token 的时间。流结束、抛出异常，或你用 <code>Enum.take/2</code> 或 <code>Enum.find/2</code> 提前停止时，span 会得到同一次调用在非流式情况下 <code>Mcpd.ModelCall.options/2</code> 会给出的内容，以文本作为输出，然后结束。流中的错误会标记在 span 上，并原样传给你。保留的文本上限为 32,768 个字符，达到上限时会设置 <code>mcpd.stream.truncated</code>。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="stream" title="一次流式调用" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="stream" title="流式调用" />
 
-  <h2>断言你记下了什么</h2>
+  <h2>测试你的埋点</h2>
   <p>
-    <code>Mcpd.Testing.start/1</code> 启动一个记录到内存里的客户端，并链接到你的
-    测试上。把 <code>testing.client</code> 传给你的代码里任何接收客户端的地方，
-    然后把它记下的东西读回来：<code>spans/2</code> 按名称或类型读，
-    <code>span/2</code> 读那个必须存在的 span，<code>trees/1</code> 把每次运行
-    读成一棵树，还有 <code>logs/1</code>、<code>metrics/1</code>、
-    <code>scores/1</code>、<code>recorded_feedback/1</code> 和
-    <code>reset/1</code>。每个读取函数都会先刷出。它持有的内容，像发往守护进程时
-    一样经过了采样、载荷采集和 <code>redact</code>；测试运行时设置了
-    <code>MCPD_ENABLED=false</code>，它也照样开着。
+    <code>Mcpd.Testing.start/1</code> 启动一个记录到内存并与你的测试链接的客户端。在代码接受客户端的地方传入 <code>testing.client</code>，然后读回记录的内容：<code>spans/2</code> 按名称或类型，<code>span/2</code> 用于必须存在的那个 span，<code>trees/1</code> 以树的形式给出每次运行，还有 <code>logs/1</code>、<code>metrics/1</code>、<code>scores/1</code>、<code>recorded_feedback/1</code> 和 <code>reset/1</code>。每个读取函数都会先发送队列。其中的内容与发往守护进程时一样，经过采样、载荷采集和 <code>redact</code>；即使测试时设置了 <code>MCPD_ENABLED=false</code>，它仍然启用。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="testing" title="一个单元测试" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="testing" title="单元测试" />
 
   <p>
-    sink 就是一个批次被排空之后去的地方。默认是 HTTP 传输层；
-    <code>Mcpd.Sink.Recorder</code> 把每个批次留在内存里，于是一个测试不需要
-    守护进程，就能把接入代码记下的 span、日志、指标、评分和反馈读回来，而
-    <code>Mcpd.Sink.Console</code> 把每个信号打印成一行 JSON 到标准错误。你
-    自己的 sink 实现 <code>Mcpd.Sink</code> 就可以；抛异常的 sink 算一个失败的
-    批次，会被计数、被上报，绝不会抛到调用方那里。
+    sink 是取出的批次的去处。默认为 HTTP 传输；<code>Mcpd.Sink.Recorder</code> 把每个批次保存在内存中，所以测试不需要守护进程就能读回埋点记录的 span、日志、指标、评分和反馈；<code>Mcpd.Sink.Console</code> 向 stderr 为每个信号打印一行 JSON。你自己的 sink 需要实现 <code>Mcpd.Sink</code>；抛出异常的 sink 只算一个失败的批次，会计数并报告，绝不会抛给调用方。
   </p>
   <p>
-    <code>Mcpd.record/3</code> 把一个已经结束的 span 按给的样子排进队列：它
-    自己的 id、父级、开始和结束时间，绝不重新指定父级、重新计时或者重新采样。
-    这正是另一套 tracing 系统的适配器，或者一次批量导入手上有的那些东西。id
-    不是 OpenTelemetry 那个形状的记录会被拒绝并计数，而且绝不抛出。任何 span
-    上的 <code>external_parent_span_id:</code> 携带的都是一个来自非 mcpd 的
-    tracing 系统的父级，只用于关联。
+    <code>Mcpd.record/3</code> 把一个已经结束的 span 连同其自身的 id、父级、开始和结束时间原样放入队列，用于适配器或导入。id 不符合 OpenTelemetry 格式的记录会被拒绝并计数。任何 span 上的 <code>external_parent_span_id:</code> 都可以带上来自非 mcpd 追踪系统的父级，仅用于关联。
   </p>
 
-  <h2>持久化运行</h2>
+  <h2>持久运行</h2>
   <p>
-    同一个客户端也服务守护进程的持久化运行。<code>Mcpd.Workflow</code> 构建
-    定义，并把那些步骤主体作为三元函数持有；一个 <code>Mcpd.StepWorker</code>
-    注册它，用长轮询要租约，并在各自的一个进程上逐份服务，而
-    <code>Mcpd.start_run/3</code>、<code>Mcpd.watch_run/3</code>、
-    <code>Mcpd.publish_event/4</code> 以及其余的，与运行接口一一对应。步骤
-    主体抛出带 <code>class: :retryable</code> 的
-    <code>Mcpd.StepException</code>，表示要在这个步骤的预算内重试，并通过
-    <code>Mcpd.StepContext.span/4</code> 把 span 记在自己这个步骤下面。步骤
-    主体关掉的每一个 span，都会把自己的用量加到这个步骤上，看到的最后一个模型
-    胜出，所以守护进程按 trace 显示出来的东西定价；<code>set_usage/2</code>
-    是那个显式的覆盖。worker 上，<code>on_lease</code>、
-    <code>on_step_start</code>、<code>on_step_end</code> 和
-    <code>on_conflict</code> 就在 <code>on_error</code> 旁边，而
-    <code>StepWorker.stats/1</code> 统计它领取了多少、完成了多少、按类别分
-    失败了多少，以及按原因分放弃了多少。
+    <code>Mcpd.Workflow</code> 构建定义，并以三参数函数保存步骤主体。<code>Mcpd.StepWorker</code> 注册定义，用长轮询获取租约，并让每个租约在自己的进程中处理。<code>Mcpd.start_run/3</code>、<code>Mcpd.watch_run/3</code>、<code>Mcpd.publish_event/4</code> 等函数调用运行相关的端点。主体抛出带有 <code>class: :retryable</code> 的 <code>Mcpd.StepException</code> 时，会在步骤的重试预算内重试；它通过 <code>Mcpd.StepContext.span/4</code> 在自己的步骤下记录 span。这些 span 的用量会加到步骤的用量中，<code>set_usage/2</code> 可以覆盖它。<code>on_lease</code>、<code>on_step_start</code>、<code>on_step_end</code>、<code>on_conflict</code> 和 <code>on_error</code> 钩子报告 worker 在做什么，<code>StepWorker.stats/1</code> 统计领取数、完成数、按类别的失败数和按原因的放弃数。
   </p>
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} example="workflow" region="workflow" title="一个工作流" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} example="workflow" region="workflow" title="工作流" />
   <p>
-    每种构造做什么、租约协议和运行 API，在
-    <a href={linkTo('/docs/workflows')} class="link">工作流</a>、
-    <a href={linkTo('/docs/workers')} class="link">Worker</a> 和
-    <a href={linkTo('/docs/runs')} class="link">运行</a>这几页上。
+    各种构造、租约协议和运行 API 见<a href={urlFor('/docs/workflows', code)} class="link">工作流</a>、<a href={urlFor('/docs/workers', code)} class="link">Worker</a> 和<a href={urlFor('/docs/runs', code)} class="link">运行</a>。
   </p>
 
   <h2>评分与反馈</h2>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="score" title="评分与反馈" />
 
-  <h2>把它读回来</h2>
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="query" title="读这次运行" />
+  <h2>读取数据</h2>
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="query" title="读取运行" />
 
-  <h2>短命的进程必须刷出</h2>
-  <p>
-    一个很快就退出的脚本或者任务，会丢掉所有还没发出去的东西。
-    <code>Mcpd.shutdown/1</code> 先刷出，再停掉 worker，而且调两次也是安全的。
-  </p>
+  <h2>发送与关闭</h2>
+  <p>很快退出的脚本或任务会丢失尚未发送的内容。<code>Mcpd.shutdown/1</code> 先发送再停止 worker，重复调用也没有问题。</p>
 
   <Command
     class="not-prose my-6"
-    title="对着一个本地的守护进程跑这个示例"
+    title="对本地守护进程运行示例"
     command={`mcpd serve --data ./mcpd.db
 elixir examples/elixir/quickstart.exs`}
   />
 
-  <h2>接下来</h2>
+  <h2>下一步</h2>
   <ul>
     <li>
-      这个 SDK 和另外五个共有的每一条行为：
-      <a href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md" class="link">SDK 契约</a>。
+      这个 SDK 与另外五个共有的所有行为：<a href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md" class="link">SDK 契约</a>。
     </li>
-    <li>
-      一个 span 带着什么：
-      <a href={linkTo('/docs/reference/data-model')} class="link">数据模型</a>。
-    </li>
-    <li>
-      事后找到你关心的那次运行：
-      <a href={linkTo('/docs/searching')} class="link">查找一次运行</a>。
-    </li>
+    <li>span 带有什么：<a href="/docs/reference/data-model" class="link">数据模型</a>。</li>
+    <li>之后找到你关心的运行：<a href={urlFor('/docs/searching', code)} class="link">查找运行</a>。</li>
   </ul>
 </Doc>

@@ -6,42 +6,33 @@ import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Elixir"
-  description="Elixir를 위한 mcpd SDK. GenServer 워커, 프로세스 딕셔너리로 조립되는 스팬 트리, 그리고 의존성이 하나도 없습니다. OTP에 이미 JSON 코덱과 HTTP 클라이언트가 있기 때문입니다."
-  lede="워커는 GenServer가, 컨텍스트는 프로세스가 맡고, 의존성 트리에는 아무것도 더하지 않습니다."
+  description="Elixir용 mcpd SDK입니다. GenServer 워커가 보내고, 활성 스팬은 프로세스 딕셔너리에 있으며, 의존성이 없습니다."
+  lede="Elixir에서 스팬, 로그, 메트릭, 점수, 피드백을 기록합니다. 패키지에는 의존성이 없습니다."
   og="docs"
 >
   <h2>설치</h2>
-  <p>
-    <code>mix.exs</code>에 추가하십시오. 딸려 오는 것은 없습니다.
-  </p>
+  <p><code>mix.exs</code>에 추가하십시오.</p>
 
   <pre><code class="language-elixir">{`defp deps do
   [{:mcpd, "~> 0.2"}]
 end`}</code></pre>
 
   <p>
-    그것이 의존성 목록의 전부이고, 그렇게 한 것은 의도입니다. OTP 27에는 JSON
-    코덱(<code>:json</code>)과 HTTP 클라이언트(<code>:inets</code>)가 들어 있으므로,
-    시스템을 지켜보는 것이 일인 라이브러리가 그 시스템의 빌드를 바꾸는 이유가 될
-    필요는 없습니다. 나머지 다섯 SDK도 각자의 언어에서 같은 약속을 합니다.
+    OTP 27이 필요합니다. SDK가 쓰는 JSON 코덱(<code>:json</code>)과 HTTP 클라이언트(<code>:inets</code>)가 들어 있습니다.
   </p>
 
   <h2>클라이언트 만들기</h2>
   <p>
-    모든 옵션은 자기 환경 변수로 물러나고, 코드가 이깁니다. 인자가 없는
-    <code>Mcpd.start_link()</code>는 로컬 데몬과 대화합니다.
+    모든 옵션은 지정하지 않으면 환경 변수를 쓰고, 둘 다 있으면 코드가 우선합니다. 인수 없는 <code>Mcpd.start_link()</code>는 로컬 데몬과 통신합니다.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="init" title="연결" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} region="init" title="연결하기" />
 
-  <p>
-    감독 트리에 넣으면 다른 워커와 똑같이 동작합니다.
-  </p>
+  <p>다른 워커처럼 감독 트리에 넣으십시오.</p>
 
   <pre><code class="language-elixir">{`children = [
   {Mcpd, project: "support-desk", environment: "production"}
@@ -50,16 +41,11 @@ end`}</code></pre>
 Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
 
   <h2>실행 기록하기</h2>
-  <p>
-    <code>span</code>은 매크로입니다. 그래서 실행은 블록이고, 그 값은 블록의 값입니다.
-  </p>
+  <p><code>span</code>은 매크로이므로 실행은 블록이 되고, 그 값은 블록의 값입니다.</p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="trace" title="실행 기록하기" />
 
-  <p>
-    매크로는 호출하기 전에 require 해야 합니다. 여기서 고른 것이 아니라 언어의
-    규칙입니다. <code>use Mcpd</code>가 그 일을 대신해 줍니다.
-  </p>
+  <p>매크로는 호출하기 전에 require해야 합니다. <code>use Mcpd</code>가 대신 해 줍니다.</p>
 
   <pre><code class="language-elixir">{`defmodule MyAgent do
   use Mcpd
@@ -71,21 +57,10 @@ Supervisor.start_link(children, strategy: :one_for_one)`}</code></pre>
   end
 end`}</code></pre>
 
-  <p>
-    본문이 블록이 아니라 이미 함수라면 대신 <code>Mcpd.with_span/4</code>를
-    호출하십시오. 매크로만 뺀 같은 것입니다.
-  </p>
+  <p>본문이 이미 함수라면 대신 <code>Mcpd.with_span/4</code>를 호출하십시오.</p>
 
-  <h2>트리는 스스로 조립됩니다</h2>
-  <p>
-    활성 스팬은 프로세스 딕셔너리에 삽니다. 이것은 지름길이 아니라 Elixir에서만큼은 옳은
-    저장소입니다. 여기서는 프로세스가 동시성의 단위이므로, 같은 시각에 처리되는 두 요청이
-    서로의 스팬을 볼 수 없고, 트리를 하나로 묶어 두기 위해 무언가를 모든 함수에 꿰어
-    넘길 필요도 없습니다.
-  </p>
-  <p>
-    세 번 호출을 타고 내려간 곳에서 시작한 자식도 스스로 부모를 찾습니다.
-  </p>
+  <h2>컨텍스트</h2>
+  <p>활성 스팬은 프로세스 딕셔너리에 있으므로 동시에 오는 요청이 섞이지 않고, 스팬을 다른 함수에 넘길 필요도 없습니다. 세 단계 아래에서 시작한 자식도 부모를 찾습니다.</p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "agent", kind: :agent_run do
   plan(mcpd)          # opens a child of "agent" without being told
@@ -98,59 +73,30 @@ defp plan(mcpd) do
 end`}</code></pre>
 
   <p>
-    알아 둘 만한 결과가 하나 있습니다. <code>Task.async</code> 안에서 연 스팬은 새
-    트레이스를 시작합니다. 그것이 다른 프로세스이기 때문입니다. 트레이스를 건네주려면
-    <code>Mcpd.traceparent/0</code>과 <code>Mcpd.continue/2</code>를 쓰십시오. HTTP
-    경계를 넘을 때 쓰는 것과 같은 짝입니다.
+    <code>Task.async</code> 안은 다른 프로세스이므로 거기서 연 스팬은 새 트레이스를 시작합니다. HTTP 경계를 넘을 때처럼 <code>Mcpd.traceparent/0</code>과 <code>Mcpd.continue/2</code>로 트레이스를 넘기십시오.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>아무것도 막지 않고, 아무것도 예외를 일으키지 않습니다</h2>
+  <h2>오류와 한도</h2>
+  <p>기록은 막히지 않습니다. 네트워크 작업은 백그라운드 워커가 하므로 에이전트의 지연 시간은 mcpd에 좌우되지 않습니다.</p>
+  <p>블록 안에서 난 예외는 스팬에 오류로 기록한 뒤 그대로 다시 발생시킵니다.</p>
   <p>
-    스팬을 기록하는 것은 워커에 메시지를 보내고 돌아오는 일입니다. 네트워크는 그 워커에서
-    일어나므로, 에이전트의 지연 시간이 mcpd가 빠른지, 살아 있는지, 아예 돌고 있기는
-    한지에 달리는 일이 없습니다.
-  </p>
-  <p>
-    블록 안에서 일어난 예외는 스팬에 오류로 기록된 다음 바뀌지 않은 채로 다시
-    일어납니다. mcpd가 할 일은 무슨 일이 있었는지 보는 것이지, 그것에 대해 코드가
-    무엇을 할지 정하는 것이 아닙니다.
-  </p>
-  <p>
-    큐에는 상한이 있고, 가득 차면 가장 오래된 시그널부터 버립니다. 그 방향은 골라서 정한
-    것입니다. 데몬에 닿지 않을 때 지금 무슨 일이 벌어지고 있는지 말해 주는 것은 가장 새로운
-    시그널이고, 데몬이 돌아왔을 때 누군가 보고 싶어 할 것도 그것이기 때문입니다.
-    <code>Mcpd.stats/1</code>은 클라이언트가 무엇을 했는지 답합니다.
-    <code>queued</code>, <code>dropped</code>, <code>capacity</code>,
-    <code>exported</code>, <code>failed</code>, <code>rejected</code>입니다.
+    큐에는 한도가 있으며 가득 차면 가장 오래된 신호를 버립니다. <code>Mcpd.stats/1</code>은 <code>queued</code>, <code>dropped</code>, <code>capacity</code>, <code>exported</code>, <code>failed</code>, <code>rejected</code>를 돌려줍니다.
   </p>
 
   <p>
-    <code>log_level:</code>, 또는 <code>MCPD_LOG_LEVEL</code>은
-    <code>Mcpd.log/4</code> 아래에 바닥을 놓습니다. 기본값은 전부를 남기는
-    <code>debug</code>입니다. 바닥 아래에 있는 줄은 레코드를 만들기 전에 버리므로, 운영
-    배포에 남아 있는 디버그 한 줄이 치르는 비용은 비교 한 번입니다. 이 바닥은 로그에만
-    해당합니다. 스팬, 메트릭, 점수, 피드백은 영향을 받지 않습니다.
+    <code>log_level:</code>이나 <code>MCPD_LOG_LEVEL</code>은 <code>Mcpd.log/4</code>가 기록하는 가장 낮은 수준을 정합니다. 기본값 <code>debug</code>는 모두 남깁니다. 로그에만 적용됩니다.
   </p>
 
-  <h2>페이로드를 프로세스 안에 두기</h2>
+  <h2>페이로드 수집</h2>
   <p>
-    <code>capture_payloads: false</code>, 또는
-    <code>MCPD_CAPTURE_PAYLOADS=false</code>는 프롬프트와 컴플리션을 있던 자리에 그대로
-    둡니다. 스팬은 여전히 시각과 상태와 사용량과 모델과 모델 매개변수와 상관 정보와 오류를 싣고 나가고,
-    <code>input:</code>과 <code>output:</code>과 블록이 담은 값은 큐에 닿기 전에
-    버려집니다. 그래서 민감한 것은 큐에 들어가지도 않고, 플러시를 타고 나가지도 않습니다.
-    스팬 하나는 <code>capture_payloads: true</code>로 자기 몫만 달리 정할 수 있습니다.
+    <code>capture_payloads: false</code>나 <code>MCPD_CAPTURE_PAYLOADS=false</code>면 프롬프트와 답변이 프로세스 안에 남습니다. 스팬은 시간, 상태, 사용량, 모델, 모델 매개변수, 상관 정보, 오류와 함께 나가고 <code>input:</code>, <code>output:</code>, 블록에서 수집한 값은 큐에 들어가기 전에 버려집니다. 스팬은 <code>capture_payloads: true</code>로 이를 바꿀 수 있습니다.
   </p>
 
-  <h2>모델을 어떻게 호출했는지</h2>
+  <h2>모델 매개변수</h2>
   <p>
-    <code>model_parameters:</code>는 모델 호출에 쓴 설정을 기록합니다.
-    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
-    <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code>,
-    <code>has_response_format</code>입니다. 키워드 리스트를 넘기거나, 이미 들고
-    있다면 <code>%Mcpd.ModelParameters&#123;&#125;</code>를 넘기십시오.
+    <code>model_parameters:</code>는 모델 호출에 쓴 설정 <code>temperature</code>, <code>top_p</code>, <code>top_k</code>, <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code>, <code>has_response_format</code>을 기록합니다. 키워드 목록이나, 이미 가지고 있다면 <code>%Mcpd.ModelParameters&#123;&#125;</code>를 넘기십시오.
   </p>
 
   <pre><code class="language-elixir">{`Mcpd.span mcpd, "answer",
@@ -160,105 +106,53 @@ end`}</code></pre>
 end`}</code></pre>
 
   <p>
-    이것들은 페이로드가 아니라 설정이므로 <code>capture_payloads: false</code>에서도
-    남습니다. 중요한 것이 바로 이 경우입니다. 실행을 재현하려는 사람이 맞춰야 하는
-    값이 이것들이기 때문입니다. 빠뜨린 필드는 없는 것이고 넘긴 필드는 무엇이든
-    보관되므로, <code>seed: 0</code>도 시드입니다. <code>has_response_format</code>
-    뒤의 스키마는 기록하지 않고, 스키마가 적용되었는지만 기록합니다. 세터가 아니라
-    옵션인 이유는 Elixir 스팬을 여는 옵션이 그 스팬을 기술하기 때문입니다.
-    <code>model:</code>, <code>provider:</code>, <code>usage:</code>도 이미 그렇습니다.
+    페이로드 수집을 꺼도 스팬에 남으므로 다른 사람이 실행을 재현할 수 있습니다. <code>has_response_format</code>은 스키마를 썼는지만 기록하고 스키마 자체는 기록하지 않습니다. 생략한 필드는 없는 것으로 남고 0은 유지됩니다. <code>seed: 0</code>도 시드 값입니다.
   </p>
 
   <h3>스트리밍 호출</h3>
   <p>
-    제공업체의 스트림을 <code>Mcpd.ModelCall.record_stream/4</code>에 넘기고, 대신
-    그것이 돌려주는 스트림을 읽으십시오. OpenAI chat-completion 청크와 Anthropic
-    메시지 이벤트를 받고, 모든 청크는 바뀌지 않은 채 지나갑니다. 스팬은 스트림을
-    처음 읽을 때 프로세스에서 활성인 스팬 아래에 열리고, 텍스트나 도구 호출이 담긴
-    첫 청크가 첫 토큰까지의 시간을 표시합니다. 스트림이 끝나거나, 예외를 일으키거나,
-    <code>Enum.take/2</code>나 <code>Enum.find/2</code>로 일찍 멈추면, 스팬은 같은
-    호출을 스트리밍 없이 했을 때 <code>Mcpd.ModelCall.options/2</code>가 줄 내용과
-    출력으로서의 텍스트를 받고 끝납니다. 스트림에서 난 오류는 스팬에 표시되고
-    바뀌지 않은 채 전달됩니다.
-    보관하는 텍스트는 32,768자에서 잘리며, 그 한도에 이르면
-    <code>mcpd.stream.truncated</code>가 설정됩니다.
+    제공자의 스트림을 <code>Mcpd.ModelCall.record_stream/4</code>에 넘기고, 돌려받은 스트림을 대신 읽으십시오. OpenAI chat-completion 청크와 Anthropic message 이벤트를 받으며 모든 청크가 그대로 나옵니다. 스팬은 스트림을 처음 읽을 때 프로세스의 활성 스팬 아래에 열립니다. 텍스트나 도구 호출이 있는 첫 청크가 첫 토큰까지 걸린 시간을 정합니다. 스트림이 끝나거나, 예외를 내거나, <code>Enum.take/2</code>나 <code>Enum.find/2</code>로 일찍 멈추면 스팬에 같은 호출을 스트리밍 없이 했을 때 <code>Mcpd.ModelCall.options/2</code>가 줄 내용과 출력으로서의 텍스트가 들어가고 스팬이 끝납니다. 스트림의 오류는 스팬에 표시되고 그대로 전달됩니다. 보관하는 텍스트는 32,768자까지이며, 한도에 닿으면 <code>mcpd.stream.truncated</code>가 설정됩니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="stream" title="스트리밍 호출" />
 
-  <h2>기록한 것을 검증하기</h2>
+  <h2>계측 테스트하기</h2>
   <p>
-    <code>Mcpd.Testing.start/1</code>은 메모리에 기록하는 클라이언트를 테스트에
-    연결해 시작합니다. 코드가 클라이언트를 받는 곳 어디에든
-    <code>testing.client</code>를 넘긴 다음, 기록된 것을 다시 읽으십시오. 이름이나
-    종류로 찾는 <code>spans/2</code>, 반드시 있어야 하는 스팬 하나를 찾는
-    <code>span/2</code>, 실행마다 트리로 돌려주는 <code>trees/1</code>,
-    <code>logs/1</code>, <code>metrics/1</code>, <code>scores/1</code>,
-    <code>recorded_feedback/1</code>, <code>reset/1</code>이 있습니다. 각 읽기
-    함수는 먼저 플러시합니다. 담긴 것은 데몬으로 갈 때와 똑같이 샘플링, 페이로드
-    수집, <code>redact</code>를 거쳤고, 테스트 실행에
-    <code>MCPD_ENABLED=false</code>를 설정해도 켜진 채로 남습니다.
+    <code>Mcpd.Testing.start/1</code>은 메모리에 기록하고 테스트에 링크된 클라이언트를 시작합니다. 코드가 클라이언트를 받는 곳에 <code>testing.client</code>를 넘긴 뒤 기록된 내용을 읽으십시오. <code>spans/2</code>는 이름이나 종류로, <code>span/2</code>는 반드시 있어야 할 스팬 하나를, <code>trees/1</code>은 각 실행을 트리로 돌려줍니다. <code>logs/1</code>, <code>metrics/1</code>, <code>scores/1</code>, <code>recorded_feedback/1</code>, <code>reset/1</code>도 있습니다. 읽는 함수는 모두 먼저 플러시합니다. 내용은 데몬으로 갈 때와 똑같이 샘플링, 페이로드 수집, <code>redact</code>를 거치며, 테스트에서 <code>MCPD_ENABLED=false</code>를 설정해도 켜져 있습니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="testing" title="단위 테스트" />
 
   <p>
-    싱크는 비워 낸 배치가 가는 곳입니다. 기본값은 HTTP 전송 계층입니다.
-    <code>Mcpd.Sink.Recorder</code>는 모든 배치를 메모리에 들고 있어서, 테스트가 데몬
-    없이 계측이 기록한 스팬과 로그와 메트릭과 점수와 피드백을 다시 읽습니다.
-    <code>Mcpd.Sink.Console</code>은 시그널마다 JSON 한 줄을 stderr로 출력합니다. 직접
-    만든 싱크는 <code>Mcpd.Sink</code>를 구현합니다. 예외를 일으키는 싱크는 실패한
-    배치이고, 세어서 보고할 뿐 호출자에게 올라오지 않습니다.
+    싱크는 꺼낸 배치가 가는 곳입니다. 기본값은 HTTP 전송입니다. <code>Mcpd.Sink.Recorder</code>는 모든 배치를 메모리에 보관하므로, 계측이 기록한 스팬, 로그, 메트릭, 점수, 피드백을 데몬 없이 테스트에서 읽을 수 있습니다. <code>Mcpd.Sink.Console</code>은 신호마다 JSON 한 줄을 stderr에 출력합니다. 직접 만드는 싱크는 <code>Mcpd.Sink</code>를 구현합니다. 싱크가 예외를 내면 실패한 배치로 집계하고 알릴 뿐, 호출자에게 예외가 가지는 않습니다.
   </p>
   <p>
-    <code>Mcpd.record/3</code>은 이미 끝난 스팬을 준 그대로 큐에 넣습니다. 자기 id와
-    부모와 시작과 끝을 그대로 두고, 부모를 다시 매기지도, 시각을 다시 매기지도, 샘플링을
-    다시 결정하지도 않습니다. 다른 트레이싱 시스템의 어댑터나 일괄 가져오기가 들고 있는
-    것이 바로 그것입니다. id가 OpenTelemetry 형태가 아닌 레코드는 거절하고 세며, 예외를
-    일으키지 않습니다. 어느 스팬에서든 <code>external_parent_span_id:</code>는 mcpd가
-    아닌 트레이싱 시스템의 부모를 상관 정보로만 실어 나릅니다.
+    <code>Mcpd.record/3</code>은 이미 끝난 스팬을 자체 ID, 부모, 시작, 종료 그대로 큐에 넣습니다. 어댑터나 가져오기에 쓰십시오. ID가 OpenTelemetry 형식이 아닌 기록은 거부하고 집계합니다. 모든 스팬의 <code>external_parent_span_id:</code>에는 mcpd가 아닌 트레이싱 시스템의 부모를 담을 수 있으며, 상관 정보로만 씁니다.
   </p>
 
-  <h2>지속성 실행</h2>
+  <h2>내구성 실행</h2>
   <p>
-    같은 클라이언트가 데몬의 지속성 실행도 다룹니다. <code>Mcpd.Workflow</code>는 정의를
-    만들고 단계 본문을 인자 셋짜리 함수로 들고 있습니다. <code>Mcpd.StepWorker</code>는
-    그 정의를 등록하고, 리스를 롱 폴링으로 기다렸다가 각각을 자기 프로세스 하나에서
-    처리합니다. <code>Mcpd.start_run/3</code>, <code>Mcpd.watch_run/3</code>,
-    <code>Mcpd.publish_event/4</code>와 나머지는 실행 표면을 하나씩 그대로 옮겨 놓은
-    것입니다. 본문은 단계의 예산 안에서 다시 시도되도록 <code>class: :retryable</code>을
-    붙인 <code>Mcpd.StepException</code>을 일으키고,
-    <code>Mcpd.StepContext.span/4</code>를 통해 자기 단계 아래에 스팬을 기록합니다.
-    본문이 닫는 모든 스팬은 자기 사용량을 그 단계의 사용량에 더하고, 마지막으로 본 모델이
-    이깁니다. 그래서 데몬은 트레이스가 보여 주는 그대로 값을 매깁니다.
-    <code>set_usage/2</code>가 명시적인 덮어쓰기입니다. 워커에는 <code>on_error</code>
-    옆에 <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>,
-    <code>on_conflict</code>가 있고, <code>StepWorker.stats/1</code>은 확보한 것, 완료한
-    것, 분류별 실패, 사유별 포기를 셉니다.
+    <code>Mcpd.Workflow</code>는 정의를 만들고 단계 본문을 인수 세 개짜리 함수로 보관합니다. <code>Mcpd.StepWorker</code>는 정의를 등록하고, 롱 폴링으로 리스를 받아 각각 별도의 프로세스에서 처리합니다. <code>Mcpd.start_run/3</code>, <code>Mcpd.watch_run/3</code>, <code>Mcpd.publish_event/4</code> 등은 실행 엔드포인트를 호출합니다. 본문이 <code>class: :retryable</code>인 <code>Mcpd.StepException</code>을 내면 단계의 한도 안에서 재시도하고, 스팬은 <code>Mcpd.StepContext.span/4</code>를 통해 자기 단계 아래에 기록합니다. 그 스팬들의 사용량은 단계의 사용량에 더해지며 <code>set_usage/2</code>로 바꿀 수 있습니다. <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>, <code>on_conflict</code>, <code>on_error</code> 훅은 워커가 하는 일을 알려 주고, <code>StepWorker.stats/1</code>은 가져간 수, 완료, 종류별 실패, 이유별 포기를 셉니다.
   </p>
-  <CodeSwitcher class="not-prose my-6" only={['elixir']} example="workflow" region="workflow" title="워크플로 하나" />
+  <CodeSwitcher class="not-prose my-6" only={['elixir']} example="workflow" region="workflow" title="워크플로" />
   <p>
-    각 구성 요소가 무엇을 하는지, 리스 프로토콜, 실행 API는
-    <a href={linkTo('/docs/workflows')} class="link">워크플로</a>,
-    <a href={linkTo('/docs/workers')} class="link">워커</a>,
-    <a href={linkTo('/docs/runs')} class="link">실행</a>에 있습니다.
+    구성 요소, 리스 프로토콜, 실행 API는 <a href={urlFor('/docs/workflows', code)} class="link">워크플로</a>, <a href={urlFor('/docs/workers', code)} class="link">워커</a>, <a href={urlFor('/docs/runs', code)} class="link">실행</a>에서 설명합니다.
   </p>
 
   <h2>점수와 피드백</h2>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="score" title="점수와 피드백" />
 
-  <h2>다시 읽기</h2>
+  <h2>데이터 읽기</h2>
   <CodeSwitcher class="not-prose my-6" only={['elixir']} region="query" title="실행 읽기" />
 
-  <h2>짧게 사는 프로세스는 플러시해야 합니다</h2>
+  <h2>플러시와 종료</h2>
   <p>
-    빨리 끝나는 스크립트나 태스크는 아직 보내지 않은 것을 잃습니다.
-    <code>Mcpd.shutdown/1</code>은 플러시하고 워커를 멈추며, 두 번 호출해도 안전합니다.
+    빨리 끝나는 스크립트나 작업은 아직 보내지 못한 것을 잃습니다. <code>Mcpd.shutdown/1</code>은 플러시한 뒤 워커를 멈추며 두 번 호출해도 안전합니다.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="로컬 데몬을 상대로 예제 돌리기"
+    title="로컬 데몬에 예제 실행하기"
     command={`mcpd serve --data ./mcpd.db
 elixir examples/elixir/quickstart.exs`}
   />
@@ -266,16 +160,9 @@ elixir examples/elixir/quickstart.exs`}
   <h2>다음</h2>
   <ul>
     <li>
-      이 SDK가 나머지 다섯과 함께 지키는 모든 동작:
-      <a href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md" class="link">SDK 계약</a>.
+      다른 다섯 SDK와 공유하는 모든 동작: <a href="https://github.com/loruorg/mcpd/blob/main/sdks/SDK-CONTRACT.md" class="link">SDK 계약</a>.
     </li>
-    <li>
-      스팬이 싣는 것:
-      <a href={linkTo('/docs/reference/data-model')} class="link">데이터 모델</a>.
-    </li>
-    <li>
-      그 뒤에 원하는 실행을 찾기:
-      <a href={linkTo('/docs/searching')} class="link">실행 찾기</a>.
-    </li>
+    <li>스팬에 담기는 것: <a href="/docs/reference/data-model" class="link">데이터 모델</a>.</li>
+    <li>나중에 원하는 실행 찾기: <a href={urlFor('/docs/searching', code)} class="link">실행 찾기</a>.</li>
   </ul>
 </Doc>
