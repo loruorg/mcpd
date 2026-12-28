@@ -5058,6 +5058,24 @@ export interface SsoCallbackRequest {
 }
 
 /**
+ * A prompt whose text is part of another one, and the version that was used.
+ */
+export interface PromptPart {
+  /**
+   * The part's name.
+   */
+  name: string
+  /**
+   * The label it was named by. `latest` when the prompt names none.
+   */
+  label: string
+  /**
+   * The version that label pointed at.
+   */
+  version: number
+}
+
+/**
  * A new version of a prompt. Posting a body identical to the latest version stores
  * nothing new and returns that version, so a deploy that posts its prompts on every
  * start is a no-op when nothing changed.
@@ -7407,7 +7425,8 @@ export interface Prompt {
    */
   kind: PromptKind
   /**
-   * The template, for a `text` prompt. Variables are written `{{name}}`.
+   * The template, for a `text` prompt. Variables are written `{{name}}`, and `{{>
+   * other@label}}` is the text of another prompt.
    */
   template?: string
   /**
@@ -7428,6 +7447,11 @@ export interface Prompt {
    * The labels that point at this version now.
    */
   labels: string[]
+  /**
+   * The other prompts whose text was put into this one, on an answer where they were.
+   * Absent when it has none, and on a list, which gives the body as it was stored.
+   */
+  parts?: PromptPart[]
   /**
    * What changed in this version, written by whoever stored it.
    */

@@ -1,20 +1,27 @@
 ---
 name: mcpd-investigate
-description: Use when an agent run failed, stalled, looped, timed out, got slower or cost more than expected, and mcpd is recording its traces. Covers finding the run, reading its waterfall, naming the step that failed, reading the prompt and completion behind it, and deciding whether one run is broken or the whole deployment is. Needs the mcpd MCP server (`mcpd mcp`) connected, which serves find_runs, get_run and run_stats. Not for changing configuration or writing data: every tool here reads.
+description: Use when an agent run failed, stalled, looped, timed out, got slower or cost more than expected, and mcpd is recording its traces. Covers finding the run, reading its waterfall, naming the step that failed, reading the prompt and completion behind it, and deciding whether one run is broken or the whole deployment is. Covers failed durable workflow runs too. Needs the mcpd MCP server connected, over HTTP at `/mcp` on the daemon or as `mcpd mcp`. Not for changing configuration or writing data: every tool here reads.
 user-invocable: true
 argument-hint: "[trace id | run name | what went wrong]"
 license: Apache 2.0
 ---
 
-You have three read-only tools over one mcpd daemon.
+You have ten read-only tools over one mcpd daemon.
 
 | Tool | Answers |
 | --- | --- |
 | `find_runs` | Which run are we talking about. |
 | `get_run` | What happened inside it, step by step. |
 | `run_stats` | Whether this is one run or all of them. |
+| `find_spans` | Where else one step fails, or is slow. |
+| `find_scores` | What an evaluator said about it, and why. |
+| `experiments` | Whether a version got better or worse. |
+| `workflow_runs` | What a durable workflow run did, and what it waits for. |
+| `step_cause` | Which earlier step gave a workflow step its bad input. |
+| `prompts` | What a prompt says now, and what changed. |
+| `search_docs` | How mcpd itself works. |
 
-Work in that order. Do not open the store, read a database file, or reach for
+Start with the first three, in that order. Do not open the store, read a database file, or reach for
 the HTTP API: the tools carry the same key scopes the daemon enforces, and going
 around them reads data the key is not entitled to.
 
@@ -39,8 +46,26 @@ around them reads data the key is not entitled to.
    `group_by: "model"` or `"name"`. A 40% failure rate means the run you read is
    a symptom. A single failure in 2,000 runs means it is not a regression.
 
-5. **Report.** Name the step number, quote the error text exactly, say what the
+5. **Follow the lead.** Use one of these only when the run points at it:
+   - one tool or model fails: `find_spans({ name, status: "error" })` shows
+     every failing call of it, across runs;
+   - it got worse after a prompt changed: `prompts({ name })` lists the versions
+     and their notes, and `find_spans({ prompt: name })` the steps that used it;
+   - the answer was poor and nothing failed: `find_scores({ trace_id })`.
+
+6. **Report.** Name the step number, quote the error text exactly, say what the
    model decided, and state whether other runs fail the same way.
+
+## A durable workflow run
+
+A run id from `workflow_runs` is not a trace id. When someone says a workflow
+failed or is stuck, start there:
+
+1. `workflow_runs({ status: "failed" })`, or with the `run_id`. Read the step
+   table for the attempt that failed, and `Waits for` when it is still running.
+2. `step_cause({ run_id, step })` for that step. A step that succeeded without a
+   usable value further up is where to look first.
+3. `get_run` with the `trace_id` it prints, for the model calls inside the step.
 
 ## Reading a waterfall
 
@@ -74,7 +99,7 @@ across the whole run.
 
 - *Cannot reach the mcpd daemon*: the daemon is down, or `mcpd mcp` was started
   with the wrong `--endpoint`. Report it; do not fall back to another source.
-- *The daemon refused the credential*: `mcpd mcp` needs a read key, passed with
-  `--api-key` or `MCPD_API_KEY`.
+- *The daemon refused the credential*: the server needs a read key, as a bearer
+  token over HTTP, or with `--api-key` or `MCPD_API_KEY` for `mcpd mcp`.
 - *That key is not allowed to read this*: the key is scoped to other projects.
   Name the project you need and stop.

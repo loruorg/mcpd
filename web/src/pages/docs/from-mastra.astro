@@ -70,7 +70,7 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
       </tr>
       <tr>
         <td>Exporters</td>
-        <td>Forwarding: mcpd sends the spans it stores on to any OTLP endpoint you name.</td>
+        <td>Forwarding: mcpd sends the traces, logs and metrics it stores on to any OTLP endpoint you name, and to the vendors it knows by name.</td>
       </tr>
       <tr>
         <td><code>SensitiveDataFilter</code></td>
@@ -159,9 +159,8 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
   <h3>1. Send your traces to mcpd</h3>
   <p>
     If your agent already emits OpenTelemetry, this is two environment
-    variables. mcpd speaks OTLP over HTTP, on the endpoints every
-    OpenTelemetry SDK already knows. Traces can be JSON or protobuf; logs and
-    metrics are JSON.
+    variables. mcpd takes traces, logs and metrics over OTLP, as JSON or
+    protobuf, over HTTP or gRPC.
   </p>
 
   <Command
@@ -172,17 +171,17 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
   />
 
   <p>
-    Set the protocol line as well as the endpoint. mcpd speaks HTTP on port
-    4317, and <code>http/json</code> tells the SDK to do the same.
+    HTTP and gRPC share port 4317, so the protocol line can name whichever one
+    your SDK already uses.
     <a href="/docs/opentelemetry" class="link">OpenTelemetry</a> covers this and
     the rest of the settings.
   </p>
 
   <h3>2. Run both side by side</h3>
   <p>
-    mcpd forwards the spans it stores to the destination you already use, so
-    you can compare the two on the same traces before you switch. Logs,
-    metrics, scores, feedback and aspect notes stay in mcpd.
+    mcpd forwards the traces, logs and metrics it stores to the destination you
+    already use, so you can compare the two on the same data before you switch.
+    Scores, feedback and aspect notes stay in mcpd.
   </p>
 
   <Command

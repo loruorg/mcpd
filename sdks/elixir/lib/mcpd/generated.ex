@@ -5417,6 +5417,25 @@ defmodule Mcpd.SsoCallbackRequest do
   ]
 end
 
+defmodule Mcpd.PromptPart do
+  @moduledoc """
+  A prompt whose text is part of another one, and the version that was used.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t(),
+          label: String.t(),
+          version: non_neg_integer()
+        }
+
+  @enforce_keys [:name, :label, :version]
+  defstruct [
+    name: nil,
+    label: nil,
+    version: nil,
+  ]
+end
+
 defmodule Mcpd.CreatePromptRequest do
   @moduledoc """
   A new version of a prompt. Posting a body identical to the latest version stores nothing new and returns that version, so a deploy that posts its prompts on every start is a no-op when nothing changed.
@@ -7247,6 +7266,7 @@ defmodule Mcpd.Prompt do
           template: String.t() | nil,
           messages: term() | nil,
           config: term() | nil,
+          parts: [Mcpd.PromptPart.t()] | nil,
           note: String.t() | nil,
           created_by: String.t() | nil
         }
@@ -7263,6 +7283,7 @@ defmodule Mcpd.Prompt do
     template: nil,
     messages: nil,
     config: nil,
+    parts: [],
     note: nil,
     created_by: nil,
   ]

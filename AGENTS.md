@@ -36,6 +36,7 @@ The last step of every row is `make check`.
    reader; the validator rejects one without.
 2. Run `make gen`. This rewrites:
    - `crates/mcpd-core/src/generated.rs`
+   - `crates/mcpd/src/api_endpoints.rs` (the table behind `mcpd api`)
    - `sdks/typescript/src/generated.ts` (camelCase, mapped at the SDK transport)
    - `sdks/python/mcpd/_generated.py`
    - `sdks/go/generated.go`

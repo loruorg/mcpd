@@ -291,6 +291,7 @@ fn fallback_prompt(project: &str, name: &str, fallback: &PromptFallback) -> Prom
         config: None,
         variables,
         labels: Vec::new(),
+        parts: None,
         note: None,
         created_by: None,
         created_at: OffsetDateTime::now_utc(),

@@ -26,7 +26,8 @@ sha2.workspace = true
 axum = { version = "0.8", features = ["macros", "http2"] }
 # The trailers a gRPC answer ends with.
 http-body-util = "0.1"
-tower = "0.5"
+# `util` for `oneshot`: the MCP tools call the API routes in-process.
+tower = { version = "0.5", features = ["util"] }
 # `catch-panic` turns a panic in a handler into a 500 in the JSON error shape,
 # rather than a dropped connection the client can read nothing from.
 tower-http = { version = "0.7", features = ["cors", "trace", "compression-gzip", "set-header", "limit", "timeout", "catch-panic"] }

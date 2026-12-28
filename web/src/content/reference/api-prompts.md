@@ -30,7 +30,7 @@ The latest version of every prompt in the project, each with its labels, sorted 
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/prompts</code></div>
 
-Stores a new version of a prompt and returns it. A `text` prompt needs `template`, a `chat` prompt needs `messages`. A body identical to the latest version is not stored again: the latest version comes back, with any `labels` applied.
+Stores a new version of a prompt and returns it. A `text` prompt needs `template`, a `chat` prompt needs `messages`. A body identical to the latest version is not stored again: the latest version comes back, with any `labels` applied. A body that names a part, `{{> name@label}}`, is put together once before it is stored, and refused when that fails.
 
 **Query parameters**
 
@@ -42,6 +42,12 @@ Stores a new version of a prompt and returns it. A `text` prompt needs `template
 
 **Response:** `Prompt`
 
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `409` | · | The body names a part that does not exist, is a chat prompt, or is part of itself. |
+
 **Authentication:** an API key with `write` scope.
 
 ---
@@ -50,7 +56,7 @@ Stores a new version of a prompt and returns it. A `text` prompt needs `template
 
 <div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/prompts/{name}</code></div>
 
-One version of a prompt: the one `label` points at, or the one numbered `version`, or the latest when neither is given. This is what an SDK reads before it renders a prompt.
+One version of a prompt: the one `label` points at, or the one numbered `version`, or the latest when neither is given. This is what an SDK reads before it renders a prompt. Where the body names another prompt as `{{> name@label}}`, the text of that prompt is in its place, and `parts` lists which versions were used. Parts may name parts, five deep.
 
 **Path parameters**
 
@@ -65,6 +71,7 @@ One version of a prompt: the one `label` points at, or the one numbered `version
 | `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
 | `label` | `string` | · | Read the version this label points at, such as `production`. |
 | `version` | `u32` | · | Read this version. Not with `label`. |
+| `resolve` | `bool` | · | `false` gives the body as it was stored, with `{{> name@label}}` left in it. Defaults to `true`. |
 
 **Response:** `Prompt`
 
@@ -73,6 +80,7 @@ One version of a prompt: the one `label` points at, or the one numbered `version
 | Status | Body | When |
 | --- | --- | --- |
 | `404` | · | No prompt with that name in the project, no version with that number, or no version carries that label. |
+| `409` | · | A part cannot be put in: no prompt has that name or label, it is a chat prompt, or it is part of itself. |
 
 **Authentication:** an API key with `read` scope.
 

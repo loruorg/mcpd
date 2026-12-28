@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The MCP server, over stdio, against a live daemon.
+ * The MCP server, over stdio and over HTTP, against a live daemon.
  *
  * `mcpd mcp` is what lets an agent read its own traces, so the thing that has
  * to be true is not that a function returns a string: it is that a real child
@@ -503,11 +503,19 @@ check(
 
 const list = await mcp.send('tools/list', {})
 const tools = list.result?.tools ?? []
-check('three tools, and no more', tools.length === 3, JSON.stringify(tools.map((t) => t.name)))
-check(
-  'the tools are find_runs, get_run and run_stats',
-  JSON.stringify(tools.map((t) => t.name).sort()) === JSON.stringify(['find_runs', 'get_run', 'run_stats']),
-)
+const TOOLS = [
+  'find_runs',
+  'get_run',
+  'run_stats',
+  'find_spans',
+  'find_scores',
+  'experiments',
+  'workflow_runs',
+  'step_cause',
+  'prompts',
+  'search_docs',
+]
+check('the ten tools, in the order an agent needs them', JSON.stringify(tools.map((t) => t.name)) === JSON.stringify(TOOLS), JSON.stringify(tools.map((t) => t.name)))
 for (const tool of tools) {
   check(`${tool.name} declares an object schema`, tool.inputSchema?.type === 'object')
   check(`${tool.name} describes itself`, (tool.description || '').length > 40)
@@ -601,9 +609,62 @@ const badGroup = await mcp.call('run_stats', { group_by: 'nonsense' })
 check('an invalid group_by is refused', badGroup.isError, badGroup.text)
 contains('the refusal lists what is allowed', badGroup.text, 'model')
 
+/* --- the tools for steps, scores, prompts and documentation --- */
+
+const spans = await mcp.call('find_spans', { kind: 'tool_call', status: 'error' })
+check('find_spans succeeded', !spans.isError, spans.text)
+contains('find_spans names the failing step', spans.text, 'estimate_delivery')
+contains('find_spans names the run it is in', spans.text, TRACE)
+absent('find_spans leaves out the steps that did not fail', spans.text, 'load_cart')
+
+const scores = await mcp.call('find_scores', { max_value: '0.5' })
+contains('find_scores gives the reason', scores.text, 'never gave a delivery date')
+
+for (const name of ['experiments', 'workflow_runs', 'prompts']) {
+  const empty = await mcp.call(name, {})
+  check(`${name} answers on a project that has none`, !empty.isError, empty.text)
+}
+const noRun = await mcp.call('step_cause', { run_id: 'no-such-run', step: 'pay' })
+check('step_cause of a run that is not there is a readable failure', noRun.isError, noRun.text)
+
+const docs = await mcp.call('search_docs', { query: 'redaction' })
+check('search_docs answers, or says the build has no pages', docs.text.length > 40, docs.text)
+
+/* --- the same tools over HTTP --- */
+
+async function overHttp(message, key = READ_KEY, headers = {}) {
+  const res = await fetch(`${ENDPOINT}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...headers },
+    body: JSON.stringify(message),
+  })
+  const text = await res.text()
+  return { status: res.status, body: text ? JSON.parse(text) : null }
+}
+const rpc = (method, params = {}) => ({ jsonrpc: '2.0', id: 1, method, params })
+
+const httpTools = await overHttp(rpc('tools/list'))
+check(
+  'both transports serve the same tools',
+  JSON.stringify(httpTools.body?.result?.tools) === JSON.stringify(tools),
+)
+const httpRun = await overHttp(
+  rpc('tools/call', { name: 'get_run', arguments: { trace_id: TRACE, payloads: 'errors' } }),
+)
+check(
+  'both transports give one answer about a run, with no project named over HTTP',
+  httpRun.body?.result?.content?.[0]?.text === onlyErrors.text,
+  JSON.stringify(httpRun.body),
+)
+const notified = await overHttp({ jsonrpc: '2.0', method: 'notifications/initialized' })
+check('a notification over HTTP is a 202 with no body', notified.status === 202 && notified.body === null)
+const httpCrossed = await overHttp(rpc('tools/call', { name: 'find_runs', arguments: { project: OTHER } }))
+check('the key scopes hold over HTTP', httpCrossed.body?.result?.isError === true, JSON.stringify(httpCrossed.body))
+check('a key that may not read is refused over HTTP', (await overHttp(rpc('ping'), INGEST_KEY)).status === 403)
+
 /* --- the protocol's edges --- */
 
-const unknownMethod = await mcp.send('resources/list', {})
+const unknownMethod = await mcp.send('completion/complete', {})
 check('an unimplemented method is method-not-found', unknownMethod.error?.code === -32601, JSON.stringify(unknownMethod))
 
 const unknownTool = await mcp.send('tools/call', { name: 'delete_everything', arguments: {} })
@@ -660,7 +721,7 @@ if (failures.length) {
   process.exit(1)
 }
 
-console.log('the MCP server answered every tool over stdio, and obeyed the key scopes.')
+console.log('the MCP server answered every tool over stdio and HTTP, and obeyed the key scopes.')
 // Explicit, not left to the `exit` handler: an open pipe to a live child keeps
 // the event loop alive, so the suite would sit there after its last check.
 stop()

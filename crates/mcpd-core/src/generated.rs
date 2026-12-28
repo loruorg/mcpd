@@ -5918,6 +5918,17 @@ pub struct SsoCallbackRequest {
     pub binding: String,
 }
 
+/// A prompt whose text is part of another one, and the version that was used.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptPart {
+    /// The part's name.
+    pub name: String,
+    /// The label it was named by. `latest` when the prompt names none.
+    pub label: String,
+    /// The version that label pointed at.
+    pub version: u32,
+}
+
 /// A new version of a prompt. Posting a body identical to the latest version stores
 /// nothing new and returns that version, so a deploy that posts its prompts on every
 /// start is a no-op when nothing changed.
@@ -7762,7 +7773,8 @@ pub struct Prompt {
     pub version: u32,
     /// Whether the body is one template or a list of messages.
     pub kind: PromptKind,
-    /// The template, for a `text` prompt. Variables are written `{{name}}`.
+    /// The template, for a `text` prompt. Variables are written `{{name}}`, and `{{>
+    /// other@label}}` is the text of another prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
     /// The messages, for a `chat` prompt: an array of objects with `role` and `content`,
@@ -7779,6 +7791,10 @@ pub struct Prompt {
     /// The labels that point at this version now.
     #[serde(default)]
     pub labels: Vec<String>,
+    /// The other prompts whose text was put into this one, on an answer where they were.
+    /// Absent when it has none, and on a list, which gives the body as it was stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<PromptPart>>,
     /// What changed in this version, written by whoever stored it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,

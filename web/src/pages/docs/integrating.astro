@@ -19,7 +19,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     a client of it.
   </p>
 
-  <h2>One port, four surfaces</h2>
+  <h2>One port, five surfaces</h2>
   <p>
     A single process serves all of it on one port, 4317 by default. There is no
     sidecar, no collector to run beside it and no static-file server for the
@@ -44,6 +44,11 @@ import TerminalCast from '@/components/TerminalCast.astro'
         <td><code>/v1/api/…</code></td>
         <td>The query API. The interface and the SDKs both read through this and nothing else.</td>
         <td>Read, write, admin, execute or worker, declared per endpoint</td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>The MCP server: tools an agent reads its own runs with.</td>
+        <td>Read</td>
       </tr>
       <tr>
         <td><code>/</code></td>
@@ -195,6 +200,31 @@ import TerminalCast from '@/components/TerminalCast.astro'
     and read it as text.
   </p>
 
+  <h3>The API from a shell</h3>
+  <p>
+    <code>mcpd api</code> calls any endpoint by its id. The arguments are one
+    JSON object, and each goes into the path, the query or the body, wherever the
+    endpoint takes it. The daemon and the key come from
+    <code>MCPD_ENDPOINT</code> and <code>MCPD_API_KEY</code>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="the failed runs of the last hour"
+    command={`mcpd api list_traces '{"status": "error", "from": "-1h", "limit": 5}'`}
+    primaryLabel="Call one"
+    secondary={[
+      { label: 'List them', command: 'mcpd api --list' },
+      { label: 'Describe one', command: 'mcpd api --list list_traces' },
+      { label: 'From a file', command: 'mcpd api create_prompt - < prompt.json' },
+    ]}
+  />
+
+  <p>
+    The answer is printed as JSON. A refusal is printed with the daemon's reason,
+    and the command exits 1, so a script stops there.
+  </p>
+
   <h2>The SDKs</h2>
   <p>
     Six languages: <a href="/docs/sdks/typescript" class="link">TypeScript</a>,
@@ -335,12 +365,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     exposes that through the Model Context Protocol.
   </p>
 
-  <h3>The three tools</h3>
-  <p>
-    Three, not thirty. They are the three moves of one investigation: which run,
-    what happened inside it, and whether it is one run or all of them.
-  </p>
-
+  <h3>The tools</h3>
   <table>
     <thead>
       <tr><th>Tool</th><th>What it answers</th></tr>
@@ -350,67 +375,104 @@ import TerminalCast from '@/components/TerminalCast.astro'
         <td><code>find_runs</code></td>
         <td>
           Which run. One line each: id, age, status, duration, cost, steps.
-          Filter by status, model, user, session or free text; sort by duration
-          to get the slowest. Defaults to the last 24 hours.
+          Filter by status, model, user, session or free text. Defaults to the
+          last 24 hours.
         </td>
       </tr>
       <tr>
         <td><code>get_run</code></td>
         <td>
-          What happened. The waterfall, the step that failed and why, the prompts
-          and completions, the logs, the scores. Payloads are capped so one run
-          cannot fill a context window.
+          What happened in it: the waterfall, the step that failed and why, the
+          prompts and completions, the logs, the scores. Payloads are capped, so
+          one run cannot fill a context window.
         </td>
       </tr>
       <tr>
         <td><code>run_stats</code></td>
         <td>
-          One run or all of them. Cost, failure rate, latency and tokens over a
-          window, grouped by model, name, status, environment or user. A 40%
-          failure rate means the run you are reading is not the problem.
+          Whether it is one run or all of them: cost, failure rate, latency and
+          tokens over a window, grouped by model, name, status or user.
+        </td>
+      </tr>
+      <tr>
+        <td><code>find_spans</code></td>
+        <td>Single steps across every run, such as each failing call of one tool.</td>
+      </tr>
+      <tr>
+        <td><code>find_scores</code></td>
+        <td>Evaluation scores, with the judge's reason and the run each graded.</td>
+      </tr>
+      <tr>
+        <td><code>experiments</code></td>
+        <td>The experiments, the results of one, or two compared.</td>
+      </tr>
+      <tr>
+        <td><code>workflow_runs</code></td>
+        <td>Durable workflow runs, and every step attempt of one.</td>
+      </tr>
+      <tr>
+        <td><code>step_cause</code></td>
+        <td>Which earlier step gave a workflow step the input it failed on.</td>
+      </tr>
+      <tr>
+        <td><code>prompts</code></td>
+        <td>The stored prompts, their labels, and the text of a version.</td>
+      </tr>
+      <tr>
+        <td><code>search_docs</code></td>
+        <td>
+          This documentation, at the version of the daemon that answers. It needs
+          no internet access.
         </td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    Results come back as text rather than JSON, which is a deliberate choice
-    about whose context this spends. Forty span objects is mostly punctuation;
-    the same run drawn as a waterfall is a few hundred tokens and the agent can
-    see the shape of it.
+    Every tool only reads. Results are text, because forty span objects are
+    mostly punctuation and the same run drawn as a waterfall is a few hundred
+    tokens.
+  </p>
+  <p>
+    A tool reads through the HTTP API with the key you gave the client, so it
+    reaches the projects that key reaches, and the audit log records what it
+    read.
   </p>
 
-  <h3>The shape of it</h3>
+  <h3>Connecting over HTTP</h3>
   <p>
-    The MCP server is a subcommand of the same binary rather than a second
-    service. It runs as <code>mcpd mcp</code>, speaks JSON-RPC over standard
-    input and output, and holds no data of its own. There is no port to open, no
-    process to keep alive and nothing to deploy: the agent host starts it as a
-    child process when a conversation needs it and stops it afterwards.
-  </p>
-  <p>
-    What it does hold is a connection to a daemon. Every tool call becomes a
-    request to the same query API described above, with the same read key and
-    the same project scoping, so an agent cannot reach a project the key it was
-    given does not reach. The blast radius of handing an agent this server is
-    exactly the blast radius of handing it that key, which is the property to
-    check before you configure one.
-  </p>
-  <p>
-    The tool set is deliberately small. A large surface makes a model choose
-    badly, and most questions about an agent's behaviour reduce to listing runs,
-    opening one, and asking a numeric question over a window. A client discovers
-    the current set with the protocol's own <code>tools/list</code> call rather
-    than from a list written down here that could fall behind.
+    The daemon serves the tools at <code>POST /mcp</code>, over the streamable
+    HTTP transport. Give your client the URL and a read key as a bearer token.
+    There is nothing to install.
   </p>
 
-  <h3>Configuring a client</h3>
+  <Command
+    class="not-prose my-6"
+    label="Claude Code"
+    command={'claude mcp add --transport http mcpd https://mcpd.internal/mcp --header "Authorization: Bearer $READ"'}
+  />
+
   <p>
-    An MCP host launches a server from a command, some arguments and an
-    environment. The exact file and the exact key are the host's, not mcpd's, so
-    check its documentation; the three values it needs from you are the same
-    everywhere.
+    A client that reads a JSON file takes the same two values:
   </p>
+
+  <pre is:raw><code>{
+  "mcpServers": {
+    "mcpd": {
+      "type": "http",
+      "url": "https://mcpd.internal/mcp",
+      "headers": { "Authorization": "Bearer YOUR_READ_KEY" }
+    }
+  }
+}</code></pre>
+
+  <h3>Connecting over stdio</h3>
+  <p>
+    For a client that starts a program, <code>mcpd mcp</code> serves the same
+    tools over standard input and output. It holds no data: it asks the daemon
+    you name.
+  </p>
+
   <table>
     <thead>
       <tr><th>What the host needs</th><th>Value</th></tr>
