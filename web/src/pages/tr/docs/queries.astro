@@ -1,0 +1,227 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import QueryDemo from '@/components/QueryDemo.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { snippetSet } from '@/lib/snippets'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+
+const filter = snippetSet('filter', undefined, 'search')
+const analytics = snippetSet('analytics', undefined, 'search')
+
+const answer = [
+  {
+    lang: 'curl' as const,
+    label: '200 OK',
+    shiki: 'json',
+    code: `{
+  "from": "2026-12-14T09:00:00Z",
+  "to": "2026-12-21T09:00:00Z",
+  "groups": [
+    { "group": { "release": "2.4.0" },
+      "values": { "count": 19, "p95": 8420.0 },
+      "previous": { "count": 4, "p95": 3110.0 } },
+    { "group": { "release": null },
+      "values": { "count": 2, "p95": 900.5 },
+      "previous": { "count": 0, "p95": null } }
+  ],
+  "truncated": false
+}`,
+  },
+]
+---
+
+<Doc
+  title="Sorgular ve panolar"
+  description="Ajan çalıştırmalarını ve adımlarını and, or ve not içeren tek bir süzgeçle bulun. Onları her alana göre ve zaman içinde sayın, birkaç projeyi birlikte okuyun, yanıtları bir panoda tutun."
+>
+  <p>
+    <a href={url('/docs/searching')} class="link">Çalıştırma bulma</a> sayfasındaki
+    listeler, hepsinin eşleşmesi gereken parametreler alır. Ajanınızla ilgili bir soru
+    çoğu zaman daha fazlasını ister: ücret ödeyen müşterilerin başarısız olan ya da
+    engellenen ve belli bir aracın çağrıldığı çalıştırmaları gibi. Bu sayfa bunu
+    söyleyen süzgeci ve aynı süzgecin başka nerelerde kullanıldığını anlatır.
+  </p>
+
+  <QueryDemo class="not-prose my-8" />
+
+  <h2>Bir süzgeç</h2>
+  <p>
+    Bir koşul bir alan, bir işleç ve bir değer belirtir. Koşullar <code>and</code>,
+    <code>or</code> ve <code>not</code> ile, bir de şununla birleşir: çalıştırmalarda
+    <code>some_span</code>, çalıştırmanın en az bir adımının içindeki süzgeçle
+    eşleşmesini ister. Her SDK'da belgeyi yazan işlevler vardır; ayraçlarını elle
+    yazmazsınız.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={filter} title="çalıştırmaları bulmak" />
+
+  <p>
+    <code>POST /v1/api/spans/query</code> aynısını adımlar için yapar; orada
+    <code>in_trace</code>, adımın ait olduğu çalıştırmayı sorar. Çalıştırma, adım ve
+    konuşma dizisi listeleri de belgeyi diğer parametrelerinin yanında
+    <code>filter</code> parametresinde alır. Runs ekranındaki “advanced” bunun için bir
+    düzenleyici açar ve kodunuz için JSON olarak kopyalar.
+  </p>
+
+  <h3>Alanlar</h3>
+  <table>
+    <thead><tr><th>Nerede</th><th>Alanlar</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>çalıştırmalar ve adımlar</td>
+        <td>
+          <code>trace_id</code>, <code>name</code>, <code>kind</code>,
+          <code>status</code>, <code>outcome</code>, <code>start_time</code>,
+          <code>duration_ms</code>, <code>cost</code>, <code>input_tokens</code>,
+          <code>output_tokens</code>, <code>total_tokens</code>, <code>tag</code>,
+          <code>metadata.&lt;key&gt;</code>, <code>text</code>, <code>project</code>,
+          <code>environment</code>, <code>service_name</code>,
+          <code>service_version</code>, <code>session_id</code>, <code>thread_id</code>,
+          <code>user_id</code>, <code>resource_id</code>, <code>run_id</code>,
+          <code>request_id</code>, <code>experiment_id</code>, <code>release</code>
+        </td>
+      </tr>
+      <tr>
+        <td>çalıştırmalar</td>
+        <td>
+          <code>span_count</code>, <code>error_count</code>, <code>blocked_count</code>,
+          <code>model_count</code>, <code>tool_count</code>, <code>min_score</code>,
+          <code>is_complete</code>
+        </td>
+      </tr>
+      <tr>
+        <td>adımlar</td>
+        <td>
+          <code>span_id</code>, <code>parent_span_id</code>, <code>finish_reason</code>,
+          <code>time_to_first_token_ms</code>, <code>entity_kind</code>,
+          <code>entity_id</code>, <code>entity_name</code>, <code>tool_version</code>,
+          <code>mcp_server</code>, <code>model</code>, <code>provider</code>,
+          <code>is_root</code>, <code>is_event</code>,
+          <code>attributes.&lt;key&gt;</code>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    <code>metadata.</code> ya da <code>attributes.</code> sonrasındaki anahtar, noktalar
+    dahil tek bir üst düzey anahtardır: <code>attributes.gen_ai.request.model</code> o
+    addaki özniteliği okur. Sinyalde olmayan bir alan, olanların listesiyle reddedilir.
+  </p>
+
+  <h3>İşleçler</h3>
+  <table>
+    <thead><tr><th>İşleç</th><th>Kullanıldığı yer</th></tr></thead>
+    <tbody>
+      <tr><td><code>eq</code>, <code>ne</code></td><td>Zaman dışında her şey. Bir etikette, listenin onu içerip içermediği. <code>text</code> üzerinde, her sözcüğün bulunup bulunmadığı.</td></tr>
+      <tr><td><code>in</code>, <code>not_in</code></td><td>En çok 100 değerlik bir liste.</td></tr>
+      <tr><td><code>gt</code>, <code>gte</code>, <code>lt</code>, <code>lte</code></td><td>Sayılar, zamanlar ve sayı olan metadata değerleri. Zaman <code>-24h</code> gibi göreli olabilir.</td></tr>
+      <tr><td><code>contains</code>, <code>starts_with</code></td><td>Metin; büyük küçük harf aynı olmalıdır.</td></tr>
+      <tr><td><code>exists</code></td><td><code>true</code> ya da <code>false</code> ile, bir değer olup olmadığı.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    Bulunmayan bir değer üzerindeki koşul yanlıştır. Bu yüzden <code>ne</code>,
+    <code>not_in</code> ve <code>not</code> hiç değeri olmayan bir çalıştırmayla da
+    eşleşir: <code>metadata.tier ne gold</code>, tier değeri olmayan çalıştırmaları da
+    bulur. Onları dışarıda bırakmak için <code>exists</code> ekleyin.
+  </p>
+  <p>
+    <code>user_id</code> bir özet olarak saklanır ve sizinki karşılaştırmadan önce aynı
+    biçimde hash'lenir; id'yi düz hâliyle gönderin. Bir özette yalnızca eşitlik
+    anlamlıdır.
+  </p>
+  <p>
+    Bir süzgeç en çok 8 düzey iç içe olabilir ve en çok 200 tutabilir: düz bir alan 1;
+    bir metadata anahtarı, etiket ya da <code>contains</code> 4; metin araması 20;
+    adımlarla ilgili bir soru 10 artı içindekinin iki katı. Ret, sizinkinin kaç
+    tuttuğunu söyler. 20 saniye süren bir sorgu 400 ile durdurulur.
+  </p>
+
+  <h2>Sayma ve ortalama alma</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> satırlarla değil sayılarla yanıt verir.
+    <code>source</code>; <code>traces</code>, <code>spans</code>, <code>scores</code>,
+    <code>feedback</code> ya da <code>metrics</code> olur.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={analytics} title="aynı çalıştırmaları saymak" />
+  <CodeSwitcher class="not-prose my-6" samples={answer} title="yanıt" />
+
+  <p>
+    Ölçü bir işlev ve çoğunda bir alandır: <code>count</code>,
+    <code>count_distinct</code>, <code>sum</code>, <code>mean</code>, <code>min</code>,
+    <code>max</code>, <code>p50</code>, <code>p90</code>, <code>p95</code>,
+    <code>p99</code> ve ölçünün kendi <code>filter</code> değeriyle eşleşen satırların
+    oranı olan <code>share</code>. Bir sorgu en çok on tane alır ve grupları ilki
+    sıralar. Yüzdelikler kesindir, ara değerle bulunur ve üç depolama arka ucu aynı
+    sayıyı verir.
+  </p>
+  <ul>
+    <li>
+      <code>group_by</code> en çok dört alan alır. İki etiketi olan bir çalıştırma iki
+      grupta da sayılır; değeri olmayan satırlar <code>null</code> grubudur.
+    </li>
+    <li>
+      <code>bucket</code> bir seri ekler: <code>5m</code>, <code>1h</code>,
+      <code>1d</code> ya da yaklaşık altmış nokta için <code>auto</code>. İçinde hiçbir
+      şey olmayan aralık yazılmaz.
+    </li>
+    <li>
+      <code>compare_previous</code>, bundan hemen önceki aynı uzunluktaki pencerenin
+      sayılarını ekler.
+    </li>
+    <li>
+      <code>limit</code> kaç grubun döneceğidir, belirtmezseniz 20;
+      <code>truncated</code> daha fazlası olup olmadığını söyler.
+    </li>
+  </ul>
+  <p>
+    Bu haftaki farklı kullanıcılar için <code>user_id</code> üzerinde
+    <code>count_distinct</code> isteyin. Bir guardrail'in durdurduğu çalıştırmaların
+    payı için <code>outcome eq blocked</code> süzgeciyle <code>share</code> isteyin.
+  </p>
+
+  <h2>Birkaç proje birden</h2>
+  <p>
+    Bir listenin, aramanın ya da analiz çağrısının <code>project</code> aldığı yerde,
+    virgülle ayrılmış birkaç proje ya da anahtarın eriştiği her proje için
+    <code>*</code> verilebilir; en çok 100. Anahtar her birine göre denetlenir ve
+    denetlenmesi gereken bir okuma, kapsadığı her projenin denetim günlüğüne yazılır.
+    Her satır hangi projeden geldiğini söyler; <code>project</code>, süzülecek ve
+    gruplanacak bir alandır. Arayüzde Runs, Threads, Logs ya da Spend ekranında “all
+    projects” seçin.
+  </p>
+
+  <h2>Panolar</h2>
+  <p>
+    Pano, bir widget sayfasıdır; widget ise başlığı ve biçimi olan tek bir analiz
+    sorgusudur: bir sayı, zaman içinde bir çizgi, çubuklu gruplar ya da bir tablo.
+    Dashboards ekranında alışılmış sayılardan ya da sıfırdan bir tane oluşturun. Siz
+    widget'ı yazarken göstereceği sayı formun yanında durur.
+  </p>
+  <p>
+    Bir pano projeye aittir. Projeyi okuyabilen herkes onu açabilir; “Copy the link”,
+    aynı pano ve pencereyle açılan bir adres verir. Soruları saklar, yanıtları saklamaz:
+    soruları her okuyanın kendi anahtarı sorar, bu yüzden bir pano kimseye okuyamayacağı
+    bir şey göstermez. Değiştirmek yazma kapsamı ister ve aynı anda düzenleyen iki kişi
+    birbirinin üzerine yazmaz: ikincisine değiştiği söylenir.
+  </p>
+  <p>
+    Bir widget'taki “Create a monitor”, <a href={url('/docs/alerting')}
+    class="link">izleyici</a> formunu widget'ın sayısı ve süzgeciyle doldurulmuş olarak
+    açar. Geçmemesi gereken eşiği verin.
+  </p>
+  <p>
+    HTTP üzerinden pano, <a href={`${url('/docs/reference/api')}#dashboards`}
+    class="link"><code>/v1/api/dashboards</code></a> altında bir JSON belgesidir; birini
+    deponuzda tutup her projeye gönderebilirsiniz. Her widget, çalıştıracağı sorgu
+    olarak denetlenir ve hiçbir zaman çizilemeyecek olan, belgedeki yeriyle reddedilir.
+    Bir proje, her birinde en çok 24 widget olan en çok 100 pano saklar.
+  </p>
+</Doc>

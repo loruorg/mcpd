@@ -1,0 +1,168 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import ScheduleOutage from '@/components/ScheduleOutage.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
+
+const langs = exampleLanguages('workflow')
+---
+
+<Doc
+  title="Zamanlamalar"
+  description="Çalıştırmaları cron ifadesiyle ya da bir kez başlatmak: saat dilimleri ve saat değişimleri, çakışan çalıştırmalar, kaçırılan tetiklemeler ve her tetiklemenin geçmişi."
+  lede="Bir iş akışının çalıştırmalarını cron ifadesiyle ya da belli bir zamanda başlatın. Zamanı daemon tutar; başka hiçbir şeyin çalışıyor olması gerekmez."
+  og="docs"
+>
+  <h2>Zamanlama oluşturma</h2>
+  <p>
+    Bir zamanlamanın sizin seçtiğiniz bir adı vardır. Aynı adla yeniden saklamak onun
+    yerine geçer; bir dağıtım aynı zamanlamayı her seferinde saklayabilir.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="hafta içi her gün dokuzda" />
+
+  <p>
+    Arayüzdeki <a href="/app?screen=workflows&view=schedules" class="link">Schedules
+    görünümü</a> aynısını bir formla yapar; sonraki beş tetikleme zamanını ve her
+    tetiklemenin ne yaptığını gösterir. API <code>PUT /v1/api/schedules/{'{id}'}</code>
+    adresidir ve zamanlama çalıştırma başlattığı için <code>execute</code> kapsamlı bir
+    anahtar ister.
+  </p>
+  <p>
+    Tanım ve girdi, zamanlama saklanırken denetlenir. Girdi; çalıştırmanın ait olduğu
+    zamanı veren <code>{'${fire_time}'}</code> ve <code>{'${schedule_id}'}</code>
+    değerlerini okuyabilen bir şablondur. <code>version</code> verilmezse her tetikleme
+    saklanan en yüksek sürümü çalıştırır; zamanlama dağıtımlarınızı izler. Tanımı artık
+    olmayan ya da girdisini yeni sürümün reddettiği bir tetikleme <code>failed</code>
+    olarak kaydedilir ve sonraki her zamanki gibi denenir.
+  </p>
+
+  <h2>Tetikleme zamanları</h2>
+  <p>
+    <code>cron</code> beş alandan oluşur: dakika, saat, ayın günü, ay ve haftanın günü.
+    Bir alan liste, aralık, <code>*/15</code> gibi bir adım ve <code>mon-fri</code>,
+    <code>jan</code> gibi adlar alır. <code>@hourly</code>, <code>@daily</code>,
+    <code>@weekly</code>, <code>@monthly</code> ve <code>@yearly</code> de geçerlidir.
+    İki gün alanı da kısıtlıysa birine uyan gün yeterlidir. 30 Şubat gibi hiç gelmeyen
+    bir günü belirten ifade reddedilir.
+  </p>
+  <p>
+    <code>run_at</code>, <code>cron</code> yerine geçer ve bir kez tetiklenir.
+    <code>end_at</code>, bir tetiklemenin olabileceği son andır. Tetikleyecek bir şeyi
+    kalmayan zamanlama <code>finished</code> olur ve siz silene kadar geçmişiyle kalır.
+  </p>
+  <p>
+    <code>timezone</code>, <code>Europe/Rome</code> gibi bir IANA adıdır; varsayılan
+    UTC'dir. Saat dilimi veritabanı ikili dosyanın içindedir, küçük bir imajın saat
+    dilimi dosyalarına ihtiyacı yoktur. Saat değiştiğinde:
+  </p>
+  <ul>
+    <li>
+      Saatin atladığı bir zaman, saat ilerlediği anda tetiklenir. Saatin ikiden üçe
+      geçtiği gece iki buçuk, üçte tetiklenir.
+    </li>
+    <li>
+      Saatin yinelediği bir zaman bir kez, ilk seferde tetiklenir. Saat alanı
+      <code>*</code> ise iki seferde de tetiklenir; saatlik bir zamanlama 25 saatlik
+      günün her saatinde çalışır.
+    </li>
+  </ul>
+
+  <h2>Çakışan çalıştırmalar</h2>
+  <p>
+    <code>overlap</code>, aynı zamanlamanın bir çalıştırması bitmemişken tetiklemenin ne
+    yapacağını söyler.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Puan</th><th>Tetikleme ne yapar</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>skip</code></td><td>Hiçbir şey başlatmaz ve <code>skipped</code> olarak kaydedilir. Varsayılandır.</td></tr>
+      <tr><td><code>cancel_previous</code></td><td>Süren çalıştırmaları iptal eder, sonra başlatır.</td></tr>
+      <tr><td><code>allow</code></td><td>Onların yanında başlatır.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Kaçırılan tetiklemeler</h2>
+  <p>
+    Zamanından 60 saniyeden fazla sonra ele alınan bir tetikleme kaçırılmıştır.
+    <code>missed</code>, bir kesintiden sonra ne olacağını söyler. Varsayılan
+    <code>run_once</code>, kaçırılan en son tetikleme için tek bir çalıştırma başlatır.
+    <code>skip</code> hiçbir şey başlatmaz. İki durumda da geçmişte, çalıştırma
+    başlatmamış ilk ve son tetikleme zamanını veren bir satır olur.
+  </p>
+
+  <ScheduleOutage class="not-prose my-8" />
+
+  <p>
+    Her tetikleme, çalıştırmasını başlatan veritabanı işleminde,
+    <code>schedule_id:fire_time</code> idempotency anahtarıyla alınır. Bu yüzden bir
+    Postgres çalıştırma deposunu paylaşan kopyalar bir tetikleme için tek bir çalıştırma
+    başlatır ve yeniden başlayan bir daemon hiçbirini kaybetmez.
+  </p>
+  <p>
+    Bir zamanlamayı aynı zamanlarla yeniden saklamak, beklediği tetiklemeyi korur.
+    Kesintiden sonraki bir dağıtım kaçırılan bir tetiklemeyi atlamaz ve tetiklenmiş tek
+    seferlik bir zamanlama yeniden tetiklenmez.
+  </p>
+
+  <h2>Duraklatma, başlatma ve silme</h2>
+
+  <Command
+    class="not-prose my-6"
+    label="bir zamanlamayı duraklatmak"
+    command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
+  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  />
+
+  <p>
+    Duraklatılmış bir zamanlama hiçbir şey tetiklemez ve yeniden saklamak onu
+    duraklatılmış bırakır. <code>/resume</code> onu o andan sonraki ilk tetikleme
+    zamanından başlatır: duraklama sırasında geçen zamanlar kaçırılmış tetikleme
+    sayılmaz. <code>/run</code>, <code>overlap</code> ne derse desin ve zamanlama
+    duraklatılmış olsa bile hemen bir çalıştırma başlatır; sonraki tetikleme kaymaz.
+    <code>DELETE</code> zamanlamayı ve geçmişini siler, başlattığı çalıştırmalar kalır.
+  </p>
+
+  <h2>Zamanlama geçmişi</h2>
+  <p>
+    <code>GET /v1/api/schedules/{'{id}'}/fires</code>, en yeniden başlayan geçmiştir:
+    her tetiklemenin zamanı, <code>started</code>, <code>skipped</code>,
+    <code>missed</code> ya da <code>failed</code> olduğu, başlattığı çalıştırma ve
+    başlatmadıysa nedeni. 90 gün ya da daha kısaysa projenin saklama penceresi kadar
+    tutulur. Bir zamanlamanın başlattığı çalıştırma onun <code>schedule_id</code>
+    değerini taşır.
+  </p>
+  <p>
+    <code>correlation</code> alanı bir <code>user_id</code> belirten zamanlama, o
+    kişiyle ilgili veridir. <a href={url('/docs/privacy')} class="link">Kişiyi
+    silmek</a> onu da siler ve yanıt bunu <code>schedules_erased</code> içinde sayar.
+    Her zamanlama çağrısı denetim günlüğüne yazılır.
+  </p>
+
+  <h2>Sonraki adımlar</h2>
+  <ul>
+    <li>
+      Bir tanımda neler olabilir: <a href={url('/docs/workflows')} class="link">İş
+      akışları</a>.
+    </li>
+    <li>
+      Bir zamanlamanın başlattığı çalıştırmaları izlemek: <a href={url('/docs/runs')}
+      class="link">Çalıştırmalar</a>.
+    </li>
+    <li>
+      Tanımdan üretilen bütün zamanlama uç noktaları: <a
+      href={`${url('/docs/reference/api')}#schedules`} class="link">HTTP API,
+      Schedules</a>.
+    </li>
+  </ul>
+</Doc>
