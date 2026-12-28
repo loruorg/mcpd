@@ -8,20 +8,18 @@ import path from 'node:path'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
 /* I link interni restano scritti come route inglesi e vengono localizzati qui.
-   Una route la cui pagina italiana non è ancora scritta porta alla pagina
-   inglese, invece che a un URL italiano senza niente dietro. */
+   Una route senza pagina italiana porta alla pagina inglese. */
 const code = localeOf(Astro.url.pathname)
 const url = (route: string) =>
   urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
-/* Il listino integrato, letto in fase di build dal file che il daemon incorpora,
-   così i conteggi e le date qui sotto non possono discostarsi da quello con cui
-   valorizza il binario. */
+/* The built-in book, read at build time from the file the daemon embeds, so
+   the counts and dates below cannot drift from what the binary prices with. */
 const book = JSON.parse(
   fs.readFileSync(path.resolve(process.cwd(), '..', 'crates/mcpd-core/prices/builtin.json'), 'utf8'),
 )
 const bookTables = [
-  { name: 'models', note: 'prezzi di listino dei produttori, usati quando non si applica nessuna tabella di provider', count: Object.keys(book.models).length },
+  { name: 'models', note: 'prezzi di listino diretti, usati quando non vale nessuna tabella di fornitore', count: Object.keys(book.models).length },
   ...Object.entries(book.providers as Record<string, Record<string, unknown>>)
     .map(([name, t]) => ({ name: `providers.${name}`, note: '', count: Object.keys(t).length }))
     .sort((a, b) => b.count - a.count),
@@ -30,8 +28,8 @@ const tiered = Object.values(book.models as Record<string, { tiers?: unknown[] }
 const multipliers = Object.entries(book.service_tier_multipliers as Record<string, Record<string, number>>)
   .flatMap(([p, t]) => Object.entries(t).map(([tier, m]) => ({ provider: p, tier, m })))
 
-/* Scritte qui invece che lette da un programma di esempio: sono query che chi
-   legge esegue contro il proprio daemon, non codice che la CI può eseguire. */
+/* Written here rather than read from an example program: these are queries a
+   reader runs against their own daemon, not code CI can execute. */
 const breakdown = [
   {
     lang: 'curl' as const,
@@ -42,7 +40,8 @@ curl -s --get http://localhost:4317/v1/api/analytics/cost \\
   --data-urlencode 'from=-7d' \\
   --data-urlencode 'group_by=model'
 
-# La stessa settimana come serie giornaliera, per vedere il giorno in cui è cambiata.
+# La stessa settimana come serie giornaliera, per vedere il giorno in cui è
+# cambiata.
 curl -s --get http://localhost:4317/v1/api/analytics/cost \\
   --data-urlencode 'from=-7d' \\
   --data-urlencode 'group_by=model' \\
@@ -119,132 +118,111 @@ const response = [
   },
 ]
 ---
+
 <Doc
   title="Contabilità dei costi"
-  description="Come mcpd trasforma un conteggio di token in una cifra di costo: valorizzata all’ingest perché la storia non si riscriva, i token in cache addebitati a parte, i modelli sconosciuti senza prezzo."
-  lede="Una cifra di costo vale la pena averla solo se sai dire da dove viene. Ecco ogni passo fra un conteggio di token e un numero sullo schermo."
+  description="Come mcpd calcola il costo delle chiamate al modello: tariffe applicate all’ingest, token in cache a parte, modelli sconosciuti senza prezzo, e come caricare un tuo listino."
+  lede="mcpd ricava quanto è costata ogni chiamata al modello dai conteggi dei token e da un listino, e archivia la cifra sullo span."
   og="docs"
 >
-  <h2>Valorizzata una volta sola, all’ingest</h2>
+  <h2>Quando si calcola un costo</h2>
   <p>
-    Quando arriva uno span che porta l’id di un modello e un conteggio di token,
-    mcpd cerca quel modello in un listino, calcola quanto è costata la chiamata e
-    archivia il risultato sullo span. In lettura non viene ricalcolato niente.
+    Quando arriva uno span con un id di modello e un conteggio di token, mcpd cerca il
+    modello in un listino, calcola quanto è costata la chiamata e archivia il risultato
+    sullo span con l’id del listino. In lettura non si ricalcola nulla, quindi un cambio
+    di prezzo successivo non altera il costo delle esecuzioni passate.
   </p>
   <p>
-    È la decisione che conta, in questa pagina. I prezzi cambiano. Se il costo
-    fosse ricavato al momento della query dal listino che quel giorno si trova
-    caricato, un taglio di tariffa il mese prossimo riscriverebbe in silenzio
-    quanto è costato il mese scorso, e il numero che hai riferito a qualcuno non
-    ci sarebbe più quando quel qualcuno va a controllarlo. Valorizzare
-    all’ingest congela la cifra contro le tariffe che valevano quando la
-    chiamata è stata fatta. Ogni costo archiviato registra anche l’id del
-    listino che lo ha prodotto, così una cifra si può ricondurre alle tariffe
-    che ci stanno dietro.
-  </p>
-  <p>
-    Uno span che porta già un costo viene lasciato esattamente come è arrivato.
-    Se il tuo provider ti dà una cifra vera e tu la registri, mcpd tiene la tua e
-    non ci scrive sopra la sua. Il flag <code>is_estimated</code> separa i due
-    casi: tutto quello che mcpd ha ricavato da un listino è segnato come stimato,
-    perché lo è.
+    Uno span che porta già un costo lo mantiene. Se il tuo fornitore ti dà una cifra
+    reale, registrala e mcpd non la sovrascrive. <code>is_estimated</code> segna una
+    cifra che mcpd ha ricavato da un listino.
   </p>
 
   <h2>Le tariffe sono per milione di token</h2>
   <p>
-    Ogni tariffa di un listino è in unità di valuta per milione di token, che è
-    come le pubblicano tutti i provider. Una tariffa copiata da una pagina dei
-    prezzi entra nel listino così com’è, senza nessuna divisione da sbagliare
-    alle tre di notte. Il conto per un contatore è
-    <code>token × tariffa ÷ 1.000.000</code>.
+    Le tariffe sono in unità di valuta per milione di token, come le pubblicano i
+    fornitori, quindi puoi copiare una tariffa da una pagina dei prezzi senza cambiarla.
+    Un contatore costa <code>tokens × rate ÷ 1,000,000</code>.
   </p>
 
-  <h2>Il costo sta sul passo, non sull’esecuzione</h2>
+  <h2>Costi di passi ed esecuzioni</h2>
   <p>
-    Ogni chiamata al modello porta la sua cifra. Il totale di un’esecuzione è la
-    somma dei suoi span, e mcpd ricalcola quella somma dagli span ogni volta che
-    ne arriva uno, invece di incrementare un contatore. Gli span arrivano fuori
-    ordine, vengono ritentati e vengono aggiornati sul posto, e un totale che si
-    incrementa va alla deriva sotto tutte e tre le cose. Un numero di testata che
-    non torna con le righe che ci stanno sotto distrugge la fiducia in ogni
-    altro numero della pagina.
+    Ogni chiamata al modello ha il suo costo, e il totale di un’esecuzione è la somma
+    dei suoi span. mcpd ricalcola la somma dagli span ogni volta che ne arriva uno,
+    quindi span in ritardo, ritentati e aggiornati non la falsano.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    Le tre chiamate al modello qui sopra sono valorizzate a $0.00015, $0.00018 e
-    $0.00021. Il totale dell’esecuzione nell’intestazione è la loro somma e
-    nient’altro: le chiamate agli strumenti, la ricerca in memoria e il
-    guardrail non hanno consumato token, quindi non portano nessun costo e non
-    ne aggiungono.
+    Le tre chiamate al modello qui sopra costano $0.00015, $0.00018 e $0.00021, e il
+    totale nell’intestazione è la loro somma. Le chiamate agli strumenti, la lettura
+    della memoria e il guardrail non hanno usato token, quindi non hanno un costo.
   </p>
 
-  <h2>I contatori</h2>
+  <h2>Contatori dei token</h2>
   <p>
-    Una chiamata al modello non è un solo numero di token. I provider fatturano
-    più contatori a tariffe diverse, e un listino dà una tariffa per ognuno di
-    essi.
+    I fornitori fatturano diversi tipi di token a tariffe diverse, e un listino dà una
+    tariffa per ognuno.
   </p>
 
   <table>
     <thead>
-      <tr><th>Tariffa</th><th>Si applica a</th><th>Quando il listino non ce l’ha</th></tr>
+      <tr><th>Tariffa</th><th>Si applica a</th><th>Quando manca nel listino</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>input</code></td>
-        <td>Token di input ordinari.</td>
+        <td>Token di input normali.</td>
         <td>Obbligatoria.</td>
       </tr>
       <tr>
         <td><code>output</code></td>
-        <td>Token di completion ordinari.</td>
+        <td>Token di completion normali.</td>
         <td>Obbligatoria.</td>
       </tr>
       <tr>
         <td><code>cache_read</code></td>
-        <td>Token serviti da una cache di prompt.</td>
-        <td>Addebitati a <code>input</code>.</td>
+        <td>Token serviti da una cache dei prompt.</td>
+        <td>Si paga come <code>input</code>.</td>
       </tr>
       <tr>
         <td><code>cache_write</code></td>
-        <td>Token scritti dentro una cache di prompt.</td>
-        <td>Addebitati a <code>input</code>.</td>
+        <td>Token scritti in una cache dei prompt.</td>
+        <td>Si paga come <code>input</code>.</td>
       </tr>
       <tr>
         <td><code>cache_write_5m</code></td>
-        <td>Scritture su una cache da cinque minuti, dove il provider valorizza i TTL a parte.</td>
+        <td>Scritture in una cache da cinque minuti, dove il fornitore distingue i prezzi per TTL.</td>
         <td>Ripiega su <code>cache_write</code>, poi su <code>input</code>.</td>
       </tr>
       <tr>
         <td><code>cache_write_1h</code></td>
-        <td>Scritture su una cache da un’ora.</td>
+        <td>Scritture in una cache da un’ora.</td>
         <td>Ripiega su <code>cache_write</code>, poi su <code>input</code>.</td>
       </tr>
       <tr>
         <td><code>audio_input</code></td>
-        <td>Token di input audio.</td>
-        <td>Addebitati a <code>input</code>.</td>
+        <td>Token audio di input.</td>
+        <td>Si paga come <code>input</code>.</td>
       </tr>
       <tr>
         <td><code>audio_output</code></td>
-        <td>Token di output audio.</td>
-        <td>Addebitati a <code>output</code>.</td>
+        <td>Token audio di output.</td>
+        <td>Si paga come <code>output</code>.</td>
       </tr>
       <tr>
         <td><code>image_input</code>, <code>image_output</code></td>
-        <td>Token di immagine, dove un provider li valorizza a parte rispetto al testo.</td>
-        <td>Addebitati a <code>input</code> o a <code>output</code>.</td>
+        <td>Token di immagine, dove un fornitore li prezza a parte dal testo.</td>
+        <td>Si paga come <code>input</code> o <code>output</code>.</td>
       </tr>
       <tr>
         <td><code>reasoning</code></td>
-        <td>Token di ragionamento nascosti, dove un provider li fattura a parte.</td>
+        <td>Token di ragionamento nascosti, dove un fornitore li fattura a parte.</td>
         <td>
-          Nessun ripiego. Vengono addebitati a <code>output</code> come parte del
-          totale di output, che è come li fatturano i provider principali, a meno
-          che il provider non abbia riportato anche un conteggio
-          <code>text</code> separato. Vedi qui sotto.
+          Nessun ripiego. Si pagano come <code>output</code> dentro il totale di output,
+          che è come li fatturano i principali fornitori, a meno che il fornitore non
+          abbia riportato anche un conteggio <code>text</code> separato. Vedi sotto.
         </td>
       </tr>
     </tbody>
@@ -252,104 +230,86 @@ const response = [
 
   <h2>Prompt lunghi e livelli di servizio</h2>
   <p>
-    Diversi provider fanno pagare di più ogni token di un prompt lungo. La voce
-    di un modello può portare dei <code>tiers</code>, ognuno con una soglia
-    <code>above_input_tokens</code> e tariffe proprie. Il prompt si misura
-    insieme ai suoi token in cache, e quando supera una soglia l’intera
-    chiamata viene valorizzata a quel livello: un prompt da 300.000 token a
-    <code>gemini-2.5-pro</code> paga la tariffa di contesto lungo su tutti i
-    300.000. Un contatore che il livello tralascia tiene la tariffa base.
+    Diversi fornitori fanno pagare di più ogni token di un prompt lungo. La voce di un
+    modello può avere dei <code>tiers</code>, ognuno con una soglia
+    <code>above_input_tokens</code> e tariffe proprie. Il prompt si misura con i suoi
+    token in cache, e quando supera una soglia l’intera chiamata si paga a quel livello:
+    un prompt di 300.000 token a <code>gemini-2.5-pro</code> paga la tariffa per
+    contesti lunghi su tutti i 300.000. Un contatore che il livello non indica mantiene
+    la tariffa base.
   </p>
   <p>
-    Una chiamata su un livello di servizio più economico, come una richiesta
-    batch, viene valorizzata con lo sconto del provider. mcpd legge il livello
-    da <code>gen_ai.response.service_tier</code>, poi da
-    <code>gen_ai.openai.response.service_tier</code>,
-    <code>mcpd.service_tier</code>, <code>llm.service_tier</code> e dagli
-    attributi di richiesta corrispondenti. <code>default</code>,
-    <code>standard</code> e <code>auto</code> valgono come livello standard. Un
-    modello può portare tariffe proprie per un livello sotto
-    <code>service_tiers</code>; altrimenti si applicano i
-    <code>service_tier_multipliers</code> del listino per quel provider. La
-    cifra registra il livello, quindi una chiamata batch archivia
-    <code>builtin+batch</code> come listino e si legge a metà prezzo per una
-    ragione precisa.
+    Una chiamata su un livello di servizio più economico, come una richiesta batch, si
+    calcola con lo sconto del fornitore. mcpd legge il livello da
+    <code>gen_ai.response.service_tier</code>, poi da
+    <code>gen_ai.openai.response.service_tier</code>, <code>mcpd.service_tier</code>,
+    <code>llm.service_tier</code> e dagli attributi di richiesta corrispondenti.
+    <code>default</code>, <code>standard</code> e <code>auto</code> valgono come livello
+    standard. Un modello può avere tariffe proprie per un livello sotto
+    <code>service_tiers</code>; altrimenti valgono i
+    <code>service_tier_multipliers</code> del listino per quel fornitore. La cifra
+    registra il livello: una chiamata batch archivia <code>builtin+batch</code> come
+    listino.
   </p>
 
-  <h2>Un token in cache si addebita una volta sola</h2>
+  <h2>Token in cache</h2>
   <p>
-    Il modo classico di gonfiare una fattura è addebitare due volte un token in
-    cache: una alla tariffa di cache, e una come parte del totale di input
-    riportato, dentro cui sta già. Quindi quando un provider riporta una
-    ripartizione, quella ripartizione vince. mcpd valorizza ogni contatore alla sua
-    tariffa e addebita alla tariffa di input semplice solo quello che resta.
+    Il totale di input riportato da un fornitore comprende già i token in cache. mcpd
+    calcola ogni contatore alla sua tariffa e applica la tariffa di input semplice solo
+    al resto, quindi nessun token in cache si paga due volte.
   </p>
   <p>
-    Una chiamata a <code>claude-sonnet-4</code> che riporta un milione di token
-    di input, di cui novecentomila letti dalla cache, contro il listino
-    integrato si valorizza così:
+    Una chiamata a <code>claude-sonnet-4</code> che riporta un milione di token di
+    input, di cui novecentomila letti dalla cache, con il listino incorporato si calcola
+    così:
   </p>
   <ul>
-    <li>900.000 letture da cache a $0.30 per milione, che fanno $0.27.</li>
-    <li>100.000 token di input rimanenti a $3.00 per milione, che fanno $0.30.</li>
+    <li>900.000 letture dalla cache a $0.30 per milione, cioè $0.27.</li>
+    <li>100.000 token di input rimanenti a $3.00 per milione, cioè $0.30.</li>
     <li>
-      $0.57 di costo di input, invece dei $3.00 che il totale riportato avrebbe
-      prodotto da solo.
+      $0.57 di costo di input, invece dei $3.00 che avrebbe dato il solo totale
+      riportato.
     </li>
   </ul>
   <p>
-    Dove un provider dà un conteggio <code>text</code> esplicito, quel conteggio
-    è usato direttamente come quello che resta. Dove non lo dà, quello che resta
-    è il totale riportato meno ogni campo contato.
+    Il resto è il conteggio <code>text</code> del fornitore quando c’è, altrimenti il
+    totale riportato meno ogni campo con un contatore.
   </p>
   <p>
-    Un contatore per cui il listino non tiene nessuna tariffa viene addebitato
-    come parte di quello che resta. Dai ai token di ragionamento o di immagine
-    una tariffa propria quando il tuo provider li fattura a parte e riporta
-    anche un conteggio <code>text</code> separato.
+    Un contatore senza tariffa nel listino si paga come parte del resto. Dai una tariffa
+    propria ai token di ragionamento o di immagine quando il tuo fornitore li fattura a
+    parte e riporta anche un conteggio <code>text</code> separato.
   </p>
 
-  <h2>Un modello sconosciuto non ha costo, non ha un costo di zero</h2>
+  <h2>Modelli sconosciuti</h2>
   <p>
-    Se il listino non tiene nessuna tariffa per il modello, mcpd archivia lo span
-    senza nessun campo di costo. Non archivia uno zero.
+    Se il listino non ha tariffe per il modello, mcpd archivia lo span senza costo.
+    Un’esecuzione i cui span non hanno costo non ne ha nemmeno lei, quindi una colonna
+    di costo vuota significa <em>senza prezzo</em>, mai <em>gratis</em>.
   </p>
   <p>
-    Zero è un’affermazione: questa chiamata era gratis. Assente è un’ammissione:
-    non sappiamo quanto è costata questa chiamata. Portano a decisioni diverse, e
-    uno strumento che riporta la seconda come la prima sta mentendo su una
-    fattura. La stessa regola attraversa il percorso di lettura, dove
-    un’esecuzione i cui span non sommano niente viene restituita senza cifra di
-    costo, invece che con un costo di zero, così una colonna di costo vuota vuol
-    dire <em>senza prezzo</em> e mai <em>gratis</em>.
-  </p>
-  <p>
-    La conseguenza pratica va tenuta a mente: un modello che manca dal
-    listino manca da ogni totale. La sua spesa non compare in
-    <code>/v1/api/analytics/cost</code>, e le sue esecuzioni restano fuori da
-    qualunque filtro <code>min_cost</code> positivo. Un totale settimanale che
-    sembra troppo basso di solito è l’id di un modello che non si risolve, non
-    una settimana tranquilla.
+    Un modello che manca dal listino manca da ogni totale. La sua spesa non compare in
+    <code>/v1/api/analytics/cost</code>, e qualsiasi filtro <code>min_cost</code>
+    positivo esclude le sue esecuzioni. Se un totale settimanale sembra troppo basso,
+    controlla prima se c’è un id di modello che non viene riconosciuto.
   </p>
 
-  <h2>Risolvere l’id di un modello</h2>
+  <h2>Come si riconosce l’id di un modello</h2>
   <p>
-    L’id su uno span è quello che ha mandato il tuo client, e i client lo
-    decorano. Un gateway ci mette davanti il fornitore, un cloud ci mette davanti
-    la regione, un provider ci appunta una data di rilascio. Quando lo span
-    nomina un provider, si cerca prima nella tabella di quel provider nel
-    listino e poi nella tabella <code>models</code> dei produttori. In ogni
-    tabella, la ricerca prova questi passi in ordine e si ferma al primo che va
-    a segno.
+    I client decorano gli id dei modelli: un gateway aggiunge il suo fornitore, un cloud
+    la sua regione, un fornitore fissa una data di rilascio. Quando lo span nomina un
+    fornitore, mcpd cerca prima nella tabella di quel fornitore e poi nella tabella
+    diretta <code>models</code>. In ogni tabella prova questi passaggi in ordine e si
+    ferma alla prima corrispondenza.
   </p>
 
   <table>
     <thead>
-      <tr><th>Passo</th><th>Esempio</th></tr>
+      <tr><th>Passaggio</th><th>Esempio</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td>L’id così com’è, senza distinzione fra maiuscole e minuscole</td>
+        <td>L’id così com’è, senza distinguere maiuscole e minuscole</td>
         <td><code>GPT-4o</code> trova <code>gpt-4o</code></td>
       </tr>
       <tr>
@@ -357,14 +317,13 @@ const response = [
         <td><code>openai/gpt-4o</code> trova <code>gpt-4o</code></td>
       </tr>
       <tr>
-        <td>La coda puntata di un id di cloud</td>
+        <td>La coda dopo i punti di un id cloud</td>
         <td>
-          <code>us.anthropic.claude-sonnet-4</code> trova
-          <code>claude-sonnet-4</code>
+          <code>us.anthropic.claude-sonnet-4</code> trova <code>claude-sonnet-4</code>
         </td>
       </tr>
       <tr>
-        <td>L’id con la data finale tolta, con o senza il suo prefisso</td>
+        <td>L’id senza la data finale, con o senza il suo prefisso</td>
         <td>
           <code>openai/gpt-4o-2024-08-06</code> trova <code>gpt-4o</code>
         </td>
@@ -373,31 +332,27 @@ const response = [
   </table>
 
   <p>
-    Vengono riconosciuti sia i suffissi <code>-YYYY-MM-DD</code> sia i suffissi
-    <code>-YYYYMMDD</code>. Quando nessuno dei quattro trova il modello, girano
-    di nuovo sull’id senza l’etichetta di versione del cloud, così
+    Vengono riconosciuti sia i suffissi <code>-YYYY-MM-DD</code> sia
+    <code>-YYYYMMDD</code>. Quando nessuno dei quattro trova il modello, si ripetono
+    sull’id senza il tag di versione del cloud, così
     <code>claude-sonnet-4-5@20250929</code> su Vertex AI e
-    <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> su Bedrock si
-    risolvono, e poi con i punti fra le cifre scritti come trattini, così
+    <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> su Bedrock vengono
+    riconosciuti, e poi con i punti tra le cifre scritti come trattini, così
     <code>claude-sonnet-4.5</code> trova <code>claude-sonnet-4-5</code>.
-    Nessuna corrispondenza vuol dire nessun costo, come sopra.
   </p>
   <p>
-    Un provider si trova nello stesso modo tollerante: il nome così com’è, un
-    alias che il listino elenca (<code>azure</code> per
-    <code>az.ai.openai</code>), e il nome senza un segmento iniziale di
-    fornitore, così <code>aws.bedrock</code> trova la tabella
+    Un fornitore si riconosce dal nome così com’è, da un alias elencato nel listino
+    (<code>azure</code> per <code>az.ai.openai</code>), o dal nome senza un segmento
+    iniziale di fornitore, così <code>aws.bedrock</code> trova la tabella
     <code>bedrock</code>.
   </p>
 
-  <h2>Il listino che arriva insieme</h2>
+  <h2>Il listino incorporato</h2>
   <p>
-    mcpd porta un listino integrato, così <code>docker run</code> produce cifre
-    vere senza nessuna configurazione. Si chiama <code>builtin</code>, valorizza
-    in USD, e ogni costo che produce registra quel nome. Contiene i prezzi di
-    listino di tutti i principali fornitori di modelli e dei cloud e dei
-    gateway che rivendono i loro modelli, come stavano al {book.as_of}. {tiered}
-    dei suoi modelli dei produttori portano livelli di contesto lungo.
+    Il listino incorporato si chiama <code>builtin</code> e ha prezzi in USD. Contiene i
+    prezzi di listino dei principali fornitori di modelli e dei cloud e gateway che ne
+    rivendono i modelli, com’erano il {book.as_of}. {tiered} dei suoi modelli diretti
+    hanno livelli per contesti lunghi.
   </p>
 
   <table>
@@ -413,7 +368,7 @@ const response = [
 
   <table>
     <thead>
-      <tr><th>Provider</th><th>Livello di servizio</th><th>Moltiplicatore</th></tr>
+      <tr><th>Fornitore</th><th>Livello di servizio</th><th>Moltiplicatore</th></tr>
     </thead>
     <tbody>
       {multipliers.map((m) => (
@@ -422,22 +377,18 @@ const response = [
     </tbody>
   </table>
 
-  <p>
-    Questi sono prezzi di listino pubblicati. Per vedere a quanto è valorizzato
-    un modello, chiedilo al binario, che usa la stessa ricerca dell’ingest:
-  </p>
+  <p>Per vedere il prezzo di un modello, chiedi al binario, che usa la stessa ricerca dell’ingest:</p>
 
   <Command class="not-prose my-6" command="mcpd prices show claude-sonnet-4-5 --provider aws.bedrock" />
 
-  <h2>Il tuo listino</h2>
+  <h2>Usare i tuoi prezzi</h2>
   <p>
     Carica un listino tuo con <code>--price-book</code>, o con la chiave
     <code>price_book</code> del file di configurazione. Un listino è JSON: un
-    <code>id</code>, una <code>currency</code> ISO 4217, e le tabelle
-    <code>models</code> e <code>providers</code>, ognuna delle quali associa un
-    id di modello alle tariffe qui sopra. Con <code>"extends": "builtin"</code>
-    viene steso sopra il listino integrato, quindi gli servono solo le tariffe
-    che paghi in modo diverso:
+    <code>id</code>, una <code>currency</code> ISO 4217 e le tabelle <code>models</code>
+    e <code>providers</code>, che associano un id di modello alle tariffe qui sopra. Con
+    <code>"extends": "builtin"</code> si sovrappone al listino incorporato, quindi gli
+    bastano le tariffe che paghi in modo diverso:
   </p>
 
   <pre><code>{`{
@@ -455,37 +406,33 @@ const response = [
 }`}</code></pre>
 
   <p>
-    mcpd controlla il listino all’avvio e rifiuta, nominando la voce, un
-    listino con una tariffa negativa, livelli fuori ordine o una valuta che non
-    è un codice di tre lettere. Le cifre prodotte dal tuo listino registrano il
-    suo id, così a cose fatte si distinguono dalle stime a prezzo di listino.
-    Le esecuzioni di un progetto sommano i propri span per aritmetica, quindi
-    tieni ogni tariffa di un listino in una sola valuta.
+    mcpd controlla il listino all’avvio e ne rifiuta uno con una tariffa negativa,
+    livelli fuori ordine o una valuta che non è un codice di tre lettere, nominando la
+    voce. Le cifre del tuo listino ne registrano l’id. Tieni tutte le tariffe di un
+    listino in una sola valuta, perché il totale di un’esecuzione è una semplice somma
+    dei suoi span.
   </p>
 
-  <h2>Aggiornare le tariffe</h2>
+  <h2>Aggiornare i prezzi</h2>
   <p>
-    Le tariffe si muovono ogni poche settimane. <code>mcpd prices refresh</code>
-    scrive un listino a partire da un catalogo pubblico di modelli, così un
-    deployment può prendere le tariffe nuove senza una nuova release:
+    Le tariffe cambiano ogni poche settimane. <code>mcpd prices refresh</code> scrive un
+    listino da un catalogo pubblico di modelli, quindi un’installazione può prendere
+    tariffe nuove senza una nuova versione:
   </p>
 
   <Command class="not-prose my-6" command="mcpd prices refresh --out /etc/mcpd/prices.json" />
 
   <p>
-    Punta <code>--price-book</code> sul file e riavvia. Un modello che il
-    listino in <code>--out</code> già valorizza e che il catalogo non elenca
-    più viene tenuto, perché il traffico verso un modello ritirato continua ad
-    arrivare; <code>--prune</code> lo toglie. <code>--source</code> legge un
-    altro catalogo, un URL o un file, nella stessa forma. Il listino integrato
-    è scritto dallo stesso comando.
+    Punta <code>--price-book</code> al file e riavvia. Un modello che il listino in
+    <code>--out</code> prezza già e che il catalogo non elenca più viene conservato,
+    perché il traffico verso un modello ritirato continua ad arrivare;
+    <code>--prune</code> lo toglie. <code>--source</code> legge un altro catalogo, un
+    URL o un file, nella stessa forma. Il listino incorporato è scritto dallo stesso
+    comando.
   </p>
 
-  <h2>Rileggere i soldi</h2>
-  <p>
-    <code>GET /v1/api/analytics/cost</code> risponde a dove sono andati i soldi
-    lungo una finestra, senza esportare niente su un foglio di calcolo.
-  </p>
+  <h2>Interrogare la spesa</h2>
+  <p><code>GET /v1/api/analytics/cost</code> restituisce la spesa in una finestra.</p>
 
   <Command
     class="not-prose my-6"
@@ -500,68 +447,60 @@ const response = [
       <tr>
         <td><code>from</code>, <code>to</code></td>
         <td>
-          La finestra. RFC 3339 oppure la forma breve relativa. Se non dici
-          altro, gli ultimi sette giorni, che finiscono adesso.
+          La finestra. RFC 3339 o la forma relativa breve. Il valore predefinito sono
+          gli ultimi sette giorni, fino a ora.
         </td>
       </tr>
       <tr>
         <td><code>group_by</code></td>
         <td>
-          <code>model</code> se non dici altro. Anche <code>provider</code>,
-          <code>entity_name</code>, <code>environment</code>,
-          <code>status</code>, <code>session_id</code>, <code>user_id</code>,
-          <code>service_name</code> o <code>name</code>.
+          <code>model</code> se non indichi altro. Anche <code>provider</code>,
+          <code>entity_name</code>, <code>environment</code>, <code>status</code>,
+          <code>session_id</code>, <code>user_id</code>, <code>service_name</code> o
+          <code>name</code>.
         </td>
       </tr>
       <tr>
         <td><code>bucket</code></td>
         <td>
-          <code>30s</code>, <code>5m</code>, <code>1h</code> o <code>1d</code>.
-          Lascialo fuori per avere solo i totali; passalo per avere accanto una
-          serie temporale.
+          <code>30s</code>, <code>5m</code>, <code>1h</code> o <code>1d</code>. Omettilo
+          per avere solo i totali; indicalo per avere anche una serie temporale.
         </td>
       </tr>
       <tr>
         <td><code>project</code></td>
-        <td>Quale progetto leggere. Se non dici altro, il progetto predefinito del daemon.</td>
+        <td>Quale progetto leggere. Il valore predefinito è il progetto predefinito del daemon.</td>
       </tr>
     </tbody>
   </table>
 
-  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="dove sono andati" />
+  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="dove è andata" />
 
   <p>
-    I gruppi tornano indietro dal più grande, con un tetto di cento righe, e una
-    serie a intervalli ha un tetto di cinquemila punti.
+    I gruppi arrivano dal più grande, fino a un massimo di cento righe, e una serie per
+    intervalli arriva a un massimo di cinquemila punti.
   </p>
 
   <CodeSwitcher class="not-prose my-6" samples={response} title="risposta" />
 
   <p>
-    Una sottigliezza dentro <code>count</code>. Raggruppare per
-    <code>model</code>, <code>provider</code> o <code>entity_name</code> legge
-    gli span, quindi <code>count</code> è un numero di chiamate al modello.
-    Raggruppare per qualunque altra cosa legge la proiezione delle esecuzioni,
-    quindi <code>count</code> è un numero di esecuzioni. Servono tutti e due; non
-    sono lo stesso numero, e confrontare l’uno con l’altro è l’errore più facile
-    da fare qui dentro.
+    Il significato di <code>count</code> dipende dal raggruppamento. Per
+    <code>model</code>, <code>provider</code> o <code>entity_name</code> è un numero di
+    chiamate al modello. Per qualsiasi altro campo è un numero di esecuzioni. Non
+    confrontare l’uno con l’altro.
   </p>
   <p>
-    La latenza per gruppo in questa risposta porta solo una media e un massimo. I
-    percentili vengono da <code>GET /v1/api/analytics/summary</code>, che li
-    calcola sulla finestra.
+    La latenza per gruppo in questa risposta ha solo una media e un massimo. I
+    percentili vengono da <code>GET /v1/api/analytics/summary</code>, che li calcola
+    sulla finestra.
   </p>
 
-  <h2>Dove andare adesso</h2>
+  <h2>Prossimi passi</h2>
   <p>
-    Il costo è una colonna in un elenco di esecuzioni, ed è dall’elenco delle
-    esecuzioni che parte davvero un’indagine:
-    <a href={url('/docs/searching')} class="link">Trovare un’esecuzione</a> copre
-    <code>min_cost</code> e l’ordinamento per spesa. Se le tue cifre sembrano
-    sbagliate perché i payload vengono scartati prima di essere valorizzati,
-    controlla il <a href={url('/docs/sampling')} class="link">Campionamento</a>,
-    che decide che cosa viene registrato. Ogni campo nominato in questa pagina è
-    elencato nel
-    <a href={url('/docs/reference/data-model')} class="link">modello dei dati</a>.
+    <a href={url('/docs/searching')} class="link">Trovare un’esecuzione</a> descrive
+    <code>min_cost</code> e l’ordinamento per spesa. Se le cifre sembrano basse,
+    controlla <a href={url('/docs/sampling')} class="link">Campionamento</a>, che decide
+    che cosa viene registrato. Il <a href={url('/docs/reference/data-model')}
+    class="link">modello dei dati</a> elenca ogni campo.
   </p>
 </Doc>
