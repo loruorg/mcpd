@@ -20,6 +20,10 @@ rather than every commit.
 
 ### Added
 
+- **Saved secrets are encrypted, with `--secret-key`.** The key encrypts what a
+  project saves in the daemon, such as a Slack webhook URL, a webhook's signing
+  secret or a model API key. Without it the daemon runs as before and refuses
+  to save one. The chart takes it as `keys.secret`.
 - **An admin MCP server for the operator, with `--operator-account` and
   `--operator-token-sha256`.** One bearer token acts as one account at
   `POST /mcp/admin`: an agent can create a project for a new product, rename
