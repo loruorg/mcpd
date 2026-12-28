@@ -70,8 +70,8 @@ impl Graded {
     /// A trace of its own, not a step inside the run it scored: adding the
     /// judge's tokens and cost to the scored run would change the very
     /// figures a reader compares runs by. A link names the scored run, and
-    /// the span carries the scored run's correlation so it lands in the same
-    /// project and environment.
+    /// the span carries the scored run's correlation, its thread left out, so
+    /// it lands in the same project and environment.
     #[must_use]
     pub fn into_parts(mut self) -> (Score, Span) {
         let trace_id = mcpd_core::ids::new_trace_id();
@@ -119,7 +119,12 @@ impl Graded {
                 }]
             }),
             tags: None,
-            correlation: self.score.correlation.clone(),
+            // Not the thread: the call is no turn of the conversation, and a
+            // thread is listed by its turns.
+            correlation: mcpd_core::Correlation {
+                thread_id: None,
+                ..self.score.correlation.clone()
+            },
             model: Some(self.call.model.clone()),
             provider: None,
             received_at: OffsetDateTime::now_utc(),
