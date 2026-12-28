@@ -134,6 +134,7 @@ live piece of real UI:
 | `SignalFlow` | Six signals land on one run's timeline, keyed by one trace id. |
 | `PipelineDiagram` | A payload rides the ingest pipeline; its credential is redacted before storage, then it is priced and stored. |
 | `SamplingGate` | Trace ids hash to a number; every service makes the same keep or drop decision. |
+| `QueryDemo` | Conditions are added to one filter and the count of each release falls to its answer. |
 | `SearchDemo` | A query is typed and runs come back with the matching line of the prompt or answer. |
 | `LeaseProtocol` | The worker protocol as a sequence diagram, each message sent in turn. |
 | `TerminalCast` | A recorded terminal session, revealed line by line. |

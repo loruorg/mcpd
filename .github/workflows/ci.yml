@@ -242,6 +242,7 @@ jobs:
           set -euo pipefail
           mix run ../../examples/elixir/quickstart.exs
           mix run ../../examples/elixir/workflow.exs
+          mix run ../../examples/elixir/search.exs
           mix run --no-start -e 'Code.string_to_quoted!(File.read!("../../examples/elixir/experiment.exs"))'
 
   # The examples are what the documentation shows. If they stop compiling, the
@@ -267,11 +268,11 @@ jobs:
       # resolve it.
       - run: cd sdks/typescript && npm ci --no-audit --no-fund && npm run build
       - run: cd examples/typescript && npm ci --no-audit --no-fund && npx tsrs --noEmit
-      - run: python -m py_compile examples/python/quickstart.py examples/python/experiment.py
+      - run: python -m py_compile examples/python/quickstart.py examples/python/experiment.py examples/python/search.py
       - run: cargo build --example quickstart -p mcpd-sdk || cargo check -p mcpd-sdk
-      - run: cargo build --example experiment -p mcpd-sdk
+      - run: cargo build --example experiment --example search -p mcpd-sdk
       - run: cd examples/go && go vet ./...
-      - run: bash -n examples/curl/quickstart.sh
+      - run: bash -n examples/curl/quickstart.sh && bash -n examples/curl/search.sh
 
   clickhouse:
     name: clickhouse backend

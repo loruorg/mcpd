@@ -283,6 +283,16 @@ const TITLES: Record<string, Row> = {
     tr: 'Çalıştırma bulma',
     pt: 'Encontrar uma execução',
   },
+  '/docs/queries': {
+    fr: 'Requêtes et tableaux de bord',
+    es: 'Consultas y paneles',
+    zh: '查询与仪表板',
+    ja: 'クエリとダッシュボード',
+    ko: '쿼리와 대시보드',
+    it: 'Query e dashboard',
+    tr: 'Sorgular ve panolar',
+    pt: 'Consultas e painéis',
+  },
   '/docs/cost': {
     fr: 'Comptabilité des coûts',
     es: 'Contabilidad de costos',
