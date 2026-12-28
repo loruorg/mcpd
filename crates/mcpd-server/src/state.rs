@@ -142,6 +142,10 @@ pub struct ServerConfig {
     /// organisation gets. See `crate::accounts`.
     pub account_settings: crate::accounts::AccountSettings,
 
+    /// The Stripe account this daemon sells plans through. `None`, the default,
+    /// is a daemon with no plans and no limits from one. See `crate::billing`.
+    pub stripe: Option<crate::billing::stripe::StripeSettings>,
+
     /// Where a request came from, for the per-address limits on sign-up and
     /// log-in. The peer address unless a proxy header is configured and the
     /// peer is one of the trusted proxies.
@@ -861,6 +865,7 @@ impl Default for ServerConfig {
             trusted_identity: crate::identity::TrustedIdentity::default(),
             signup: false,
             account_settings: crate::accounts::AccountSettings::default(),
+            stripe: None,
             client_ip: crate::identity::ClientIp::default(),
             cors_origins: Vec::new(),
             derived_metrics: crate::derive::DerivedMetrics::default(),
@@ -1223,6 +1228,9 @@ pub struct AppState {
     /// The accounts, when the daemon runs with `--signup`. `None` otherwise,
     /// and then no credential is looked up anywhere but the configuration.
     pub accounts: Option<Arc<crate::accounts::AccountStore>>,
+    /// Plans and what each organisation has stored, when this daemon sells
+    /// plans.
+    pub billing: Option<Arc<crate::billing::Billing>>,
     /// The rate limits and the hashing bound on sign-up and log-in.
     pub account_guards: crate::accounts::AccountGuards,
     /// The mailer and the single sign-on provider cache.
@@ -1325,6 +1333,7 @@ impl AppState {
             runs: None,
             outbox_gate: tokio::sync::Mutex::new(()),
             accounts: None,
+            billing: None,
             account_guards: crate::accounts::AccountGuards::default(),
             account_runtime,
             replica: crate::lease::replica_name(),
@@ -1347,6 +1356,11 @@ impl AppState {
             &accounts,
             self.config.account_settings.org_quota_per_minute,
         );
+        self.billing = self
+            .config
+            .stripe
+            .clone()
+            .map(|s| Arc::new(crate::billing::Billing::new(s, Arc::clone(&accounts))));
         self.accounts = Some(accounts);
         self
     }
@@ -1361,10 +1375,18 @@ impl AppState {
     pub async fn drain(&self, grace: std::time::Duration) -> usize {
         self.shutdown.cancel();
         self.tasks.close();
-        match tokio::time::timeout(grace, self.tasks.wait()).await {
+        let left = match tokio::time::timeout(grace, self.tasks.wait()).await {
             Ok(()) => 0,
             Err(_) => self.tasks.len(),
+        };
+        // After the requests that add to it, so the last seconds are counted.
+        if let Some(b) = &self.billing {
+            b.save();
         }
+        if let Some(Err(e)) = self.accounts.as_ref().map(|a| a.save_key_use()) {
+            tracing::error!("key use could not be written: {e}");
+        }
+        left
     }
 
     /// Replace the redactor, for a deployment with its own rules.

@@ -1095,6 +1095,25 @@ export type ReviewStatus = typeof ReviewStatus[keyof typeof ReviewStatus]
 export const ALL_REVIEW_STATUS: readonly ReviewStatus[] = ['pending', 'reviewed', 'dismissed']
 
 /**
+  * A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from
+  * one. */
+export const PlanId = {
+  // No price. Ingest stops at the included events until the next month.
+  Free: 'free',
+  // A monthly price and a price for each event past the included ones.
+  Pro: 'pro',
+  // More events, a year of data, single sign-on, SCIM and the audit log.
+  Scale: 'scale',
+  // Agreed by contract and set by the operator.
+  Enterprise: 'enterprise',
+} as const
+
+export type PlanId = typeof PlanId[keyof typeof PlanId]
+
+/** Every `PlanId` value, in declaration order. */
+export const ALL_PLAN_ID: readonly PlanId[] = ['free', 'pro', 'scale', 'enterprise']
+
+/**
  * Input tokens broken down by how the provider billed them. Every field is optional;
  * absent means the provider did not report it, which is different from zero.
  */
@@ -4173,6 +4192,15 @@ export interface AccountKey {
    * an admin can see whose key it is.
    */
   created_by?: string
+  /**
+   * When the key stops working. Absent for a key that does not expire.
+   */
+  expires_at?: string
+  /**
+   * When the key last authorised a request, to within a minute. Absent when it never
+   * has.
+   */
+  last_used_at?: string
 }
 
 /**
@@ -4192,6 +4220,10 @@ export interface CreateAccountKeyRequest {
    * project must allow the scope.
    */
   project?: string
+  /**
+   * Days until the key stops working, 1 to 3650. Absent for a key that does not expire.
+   */
+  expires_in_days?: number
 }
 
 /**
@@ -5444,6 +5476,166 @@ export interface CreateDatasetVersionRequest {
    * What changed since the version before.
    */
   note?: string
+}
+
+/**
+ * What a plan costs and allows. A limit that is absent is no limit.
+ */
+export interface BillingPlan {
+  /**
+   * Which plan.
+   */
+  id: PlanId
+  /**
+   * Its name.
+   */
+  name: string
+  /**
+   * The price of a month in US cents. Absent when the price is agreed by contract.
+   */
+  monthly_cents?: number
+  /**
+   * Events a period includes.
+   */
+  events_included?: number
+  /**
+   * The price in US cents of a million events past the included ones. Absent when ingest
+   * stops there instead.
+   */
+  overage_cents_per_million?: number
+  /**
+   * How long data is kept, in days.
+   */
+  retention_days?: number
+  /**
+   * Members the organisation may have, waiting invitations included.
+   */
+  seats?: number
+  /**
+   * Projects the organisation may own.
+   */
+  projects?: number
+  /**
+   * Whether a member may have a role on one project.
+   */
+  project_roles: boolean
+  /**
+   * Whether single sign-on can be set up.
+   */
+  sso: boolean
+  /**
+   * Whether SCIM provisioning can be set up.
+   */
+  scim: boolean
+  /**
+   * Whether admins can read the organisation's audit log.
+   */
+  audit_log: boolean
+  /**
+   * Who answers, and how fast.
+   */
+  support: string
+}
+
+/**
+ * An organisation's plan and what it has used in the current period.
+ */
+export interface OrgBilling {
+  /**
+   * The organisation.
+   */
+  org_id: string
+  /**
+   * The plan in force.
+   */
+  plan: BillingPlan
+  /**
+   * Every plan, cheapest first.
+   */
+  plans: BillingPlan[]
+  /**
+   * The operator set the plan, so there is no subscription behind it.
+   */
+  granted: boolean
+  /**
+   * The subscription's status in Stripe, such as `active` or `past_due`. Absent without
+   * a subscription.
+   */
+  status?: string
+  /**
+   * The subscription ends with the current period.
+   */
+  cancel_at_period_end: boolean
+  /**
+   * When the current period began. A calendar month in UTC without a subscription.
+   */
+  period_start: string
+  /**
+   * When it ends and the count starts again.
+   */
+  period_end: string
+  /**
+   * Events stored in the current period. One event is one span, log line, metric point,
+   * score, feedback record or aspect note. A durable run and each attempt of a step
+   * write one span each. Metrics mcpd derives are not counted.
+   */
+  events_used: number
+  /**
+   * Where ingest stops in the current period: the plan's included events on the free
+   * plan, or the limit an owner set. Absent when ingest never stops.
+   */
+  event_limit?: number
+  /**
+   * What the events past the included ones cost so far, in US cents.
+   */
+  overage_cents: number
+  /**
+   * Members and waiting invitations.
+   */
+  members: number
+  /**
+   * Projects.
+   */
+  projects: number
+  /**
+   * Whether owners get a mail when usage reaches 80% and 100%.
+   */
+  usage_mail: boolean
+}
+
+/**
+ * Which plan to buy.
+ */
+export interface CheckoutRequest {
+  /**
+   * `pro` or `scale`.
+   */
+  plan: PlanId
+}
+
+/**
+ * A page at Stripe to open.
+ */
+export interface BillingLink {
+  /**
+   * Where to send the browser. It works once and expires.
+   */
+  url: string
+}
+
+/**
+ * Billing settings an owner can change. An absent field is left as it is.
+ */
+export interface UpdateBillingRequest {
+  /**
+   * Stop ingest after this many events in a period, so a bill cannot pass a number you
+   * chose. `0` removes the limit. Only on a paid plan.
+   */
+  event_limit?: number
+  /**
+   * Whether owners get a mail when usage reaches 80% and 100%.
+   */
+  usage_mail?: boolean
 }
 
 /**

@@ -252,7 +252,7 @@ impl AccountStore {
         Ok(n > 0)
     }
 
-    /// The name of an organisation that requires single sign-on of this
+    /// The id and name of an organisation that requires single sign-on of this
     /// account, when one does: the account is a member, the organisation
     /// enforces it, and the address is in one of its claimed domains.
     ///
@@ -262,17 +262,17 @@ impl AccountStore {
         &self,
         account_id: &str,
         email: &str,
-    ) -> Result<Option<String>, AccountError> {
+    ) -> Result<Option<(String, String)>, AccountError> {
         let conn = self.conn()?;
         Ok(conn
             .query_row(
-                "SELECT o.name FROM org_members m
+                "SELECT o.id, o.name FROM org_members m
                  JOIN org_sso s ON s.org_id = m.org_id AND s.enforced = 1
                  JOIN org_domains d ON d.org_id = m.org_id AND d.domain = ?2
                  JOIN orgs o ON o.id = m.org_id
                  WHERE m.account_id = ?1 LIMIT 1",
                 params![account_id, email_domain(email)],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?)
     }

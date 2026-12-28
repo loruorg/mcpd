@@ -2,10 +2,10 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 47,
-    "types": 156,
+    "enums": 48,
+    "types": 161,
     "entities": 23,
-    "endpoints": 160,
+    "endpoints": 166,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -1077,6 +1077,48 @@
       "method": "GET",
       "path": "/v1/api/orgs/{org_id}/audit",
       "summary": "Read the organisation's audit log"
+    },
+    {
+      "id": "get_org_billing",
+      "tag": "Billing",
+      "method": "GET",
+      "path": "/v1/api/orgs/{org_id}/billing",
+      "summary": "Read the plan and usage"
+    },
+    {
+      "id": "update_org_billing",
+      "tag": "Billing",
+      "method": "PATCH",
+      "path": "/v1/api/orgs/{org_id}/billing",
+      "summary": "Set the event limit"
+    },
+    {
+      "id": "create_checkout",
+      "tag": "Billing",
+      "method": "POST",
+      "path": "/v1/api/orgs/{org_id}/billing/checkout",
+      "summary": "Buy a plan"
+    },
+    {
+      "id": "change_plan",
+      "tag": "Billing",
+      "method": "PUT",
+      "path": "/v1/api/orgs/{org_id}/billing/plan",
+      "summary": "Change the plan"
+    },
+    {
+      "id": "create_billing_portal",
+      "tag": "Billing",
+      "method": "POST",
+      "path": "/v1/api/orgs/{org_id}/billing/portal",
+      "summary": "Open the billing portal"
+    },
+    {
+      "id": "stripe_webhook",
+      "tag": "Billing",
+      "method": "POST",
+      "path": "/v1/billing/stripe",
+      "summary": "Receive a Stripe event"
     },
     {
       "id": "get_group_roles",

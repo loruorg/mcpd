@@ -152,9 +152,8 @@ const chartValues = [
     ressemblent à des oublis. Le port est publié sur <code>127.0.0.1</code> :
     rien hors de l’hôte ne peut donc l’atteindre pendant que vous posez encore
     les clés. Et le fichier n’a pas de healthcheck parce que l’image en a un :
-    elle interroge <code>/healthz</code> toutes les 30 secondes avec le
-    <code>wget</code> de busybox qu’elle contient, sur le port de
-    <code>MCPD_LISTEN</code>, et <code>docker compose ps</code> en affiche le
+    <code>mcpd healthcheck</code> interroge <code>/healthz</code> toutes les 30 secondes
+    sur le port de <code>MCPD_LISTEN</code>, et <code>docker compose ps</code> en affiche le
     résultat. Docker ne redémarre pas un conteneur parce qu’il est en mauvaise
     santé ; la politique de redémarrage agit quand le processus sort.
   </p>

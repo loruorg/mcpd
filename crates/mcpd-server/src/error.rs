@@ -90,6 +90,13 @@ pub enum ApiError {
     #[error("{0}")]
     TooLarge(String),
 
+    /// The organisation's plan does not include this, or its events for the
+    /// period are spent. A 402 under its own code, so a client can send the
+    /// reader to the billing screen: neither a new key nor waiting a minute
+    /// changes the answer. Only a daemon that sells plans gives it.
+    #[error("{0}")]
+    PlanLimit(String),
+
     /// The project has spent its ingest ceiling for this window.
     ///
     /// A 429 rather than a 403, because the key is permitted here and the
@@ -237,6 +244,7 @@ impl IntoResponse for ApiError {
             Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "unauthorized", None, None),
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "forbidden", None, None),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found", None, None),
+            Self::PlanLimit(_) => (StatusCode::PAYMENT_REQUIRED, "plan_limit", None, None),
             Self::TooLarge(_) => (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", None, None),
             Self::TooManyRequests(_) => (StatusCode::TOO_MANY_REQUESTS, "over_quota", None, None),
             Self::RateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, "rate_limited", None, None),

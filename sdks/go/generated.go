@@ -1686,6 +1686,37 @@ func (v ReviewStatus) Valid() bool {
 	return false
 }
 
+// A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from
+// one.
+type PlanID string
+
+const (
+	// No price. Ingest stops at the included events until the next month.
+	PlanIDFree PlanID = "free"
+	// A monthly price and a price for each event past the included ones.
+	PlanIDPro PlanID = "pro"
+	// More events, a year of data, single sign-on, SCIM and the audit log.
+	PlanIDScale PlanID = "scale"
+	// Agreed by contract and set by the operator.
+	PlanIDEnterprise PlanID = "enterprise"
+)
+
+// AllPlanIDs lists every PlanID value, in declaration order.
+var AllPlanIDs = []PlanID{PlanIDFree, PlanIDPro, PlanIDScale, PlanIDEnterprise}
+
+// String returns the wire representation.
+func (v PlanID) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v PlanID) Valid() bool {
+	for _, c := range AllPlanIDs {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // Input tokens broken down by how the provider billed them. Every field is optional;
 // absent means the provider did not report it, which is different from zero.
 type InputTokenDetails struct {
@@ -3541,6 +3572,11 @@ type AccountKey struct {
 	// The email of the account that created the key. Set in an organisation's key list, so
 	// an admin can see whose key it is.
 	CreatedBy *string `json:"created_by,omitempty"`
+	// When the key stops working. Absent for a key that does not expire.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// When the key last authorised a request, to within a minute. Absent when it never
+	// has.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 }
 
 // A request for a new API key.
@@ -3552,6 +3588,8 @@ type CreateAccountKeyRequest struct {
 	// The project the key reaches. Defaults to the account's own project. Your role on the
 	// project must allow the scope.
 	Project *string `json:"project,omitempty"`
+	// Days until the key stops working, 1 to 3650. Absent for a key that does not expire.
+	ExpiresInDays *uint32 `json:"expires_in_days,omitempty"`
 }
 
 // A new API key, with its secret. This is the only time the secret is shown.
@@ -4258,6 +4296,94 @@ type DatasetVersion struct {
 type CreateDatasetVersionRequest struct {
 	// What changed since the version before.
 	Note *string `json:"note,omitempty"`
+}
+
+// What a plan costs and allows. A limit that is absent is no limit.
+type BillingPlan struct {
+	// Which plan.
+	ID PlanID `json:"id"`
+	// Its name.
+	Name string `json:"name"`
+	// The price of a month in US cents. Absent when the price is agreed by contract.
+	MonthlyCents *uint32 `json:"monthly_cents,omitempty"`
+	// Events a period includes.
+	EventsIncluded *uint64 `json:"events_included,omitempty"`
+	// The price in US cents of a million events past the included ones. Absent when ingest
+	// stops there instead.
+	OverageCentsPerMillion *uint32 `json:"overage_cents_per_million,omitempty"`
+	// How long data is kept, in days.
+	RetentionDays *uint32 `json:"retention_days,omitempty"`
+	// Members the organisation may have, waiting invitations included.
+	Seats *uint32 `json:"seats,omitempty"`
+	// Projects the organisation may own.
+	Projects *uint32 `json:"projects,omitempty"`
+	// Whether a member may have a role on one project.
+	ProjectRoles bool `json:"project_roles"`
+	// Whether single sign-on can be set up.
+	Sso bool `json:"sso"`
+	// Whether SCIM provisioning can be set up.
+	Scim bool `json:"scim"`
+	// Whether admins can read the organisation's audit log.
+	AuditLog bool `json:"audit_log"`
+	// Who answers, and how fast.
+	Support string `json:"support"`
+}
+
+// An organisation's plan and what it has used in the current period.
+type OrgBilling struct {
+	// The organisation.
+	OrgID string `json:"org_id"`
+	// The plan in force.
+	Plan BillingPlan `json:"plan"`
+	// Every plan, cheapest first.
+	Plans []BillingPlan `json:"plans"`
+	// The operator set the plan, so there is no subscription behind it.
+	Granted bool `json:"granted"`
+	// The subscription's status in Stripe, such as `active` or `past_due`. Absent without
+	// a subscription.
+	Status *string `json:"status,omitempty"`
+	// The subscription ends with the current period.
+	CancelAtPeriodEnd bool `json:"cancel_at_period_end"`
+	// When the current period began. A calendar month in UTC without a subscription.
+	PeriodStart time.Time `json:"period_start"`
+	// When it ends and the count starts again.
+	PeriodEnd time.Time `json:"period_end"`
+	// Events stored in the current period. One event is one span, log line, metric point,
+	// score, feedback record or aspect note. A durable run and each attempt of a step
+	// write one span each. Metrics mcpd derives are not counted.
+	EventsUsed uint64 `json:"events_used"`
+	// Where ingest stops in the current period: the plan's included events on the free
+	// plan, or the limit an owner set. Absent when ingest never stops.
+	EventLimit *uint64 `json:"event_limit,omitempty"`
+	// What the events past the included ones cost so far, in US cents.
+	OverageCents uint64 `json:"overage_cents"`
+	// Members and waiting invitations.
+	Members uint32 `json:"members"`
+	// Projects.
+	Projects uint32 `json:"projects"`
+	// Whether owners get a mail when usage reaches 80% and 100%.
+	UsageMail bool `json:"usage_mail"`
+}
+
+// Which plan to buy.
+type CheckoutRequest struct {
+	// `pro` or `scale`.
+	Plan PlanID `json:"plan"`
+}
+
+// A page at Stripe to open.
+type BillingLink struct {
+	// Where to send the browser. It works once and expires.
+	URL string `json:"url"`
+}
+
+// Billing settings an owner can change. An absent field is left as it is.
+type UpdateBillingRequest struct {
+	// Stop ingest after this many events in a period, so a bill cannot pass a number you
+	// chose. `0` removes the limit. Only on a paid plan.
+	EventLimit *uint64 `json:"event_limit,omitempty"`
+	// Whether owners get a mail when usage reaches 80% and 100%.
+	UsageMail *bool `json:"usage_mail,omitempty"`
 }
 
 // One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback

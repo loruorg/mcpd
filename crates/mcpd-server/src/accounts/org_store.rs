@@ -828,7 +828,8 @@ impl AccountStore {
     /// Returns an [`AccountError`] when the file cannot be read.
     pub fn org_keys(&self, org_id: &str) -> Result<Vec<AccountKey>, AccountError> {
         self.key_rows(
-            "SELECT k.id, k.scope, k.name, k.prefix, k.created_at, k.project, a.email
+            "SELECT k.id, k.scope, k.name, k.prefix, k.created_at, k.project, a.email,
+                    k.expires_at, k.last_used_at
              FROM account_keys k JOIN org_projects p ON p.project = k.project
              JOIN accounts a ON a.id = k.account_id
              WHERE p.org_id = ?1 ORDER BY k.created_at DESC, k.rowid DESC",

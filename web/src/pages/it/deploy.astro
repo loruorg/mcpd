@@ -155,9 +155,8 @@ const chartValues = [
     entrambe delle dimenticanze. La porta è pubblicata su
     <code>127.0.0.1</code>, così niente fuori dall’host può raggiungerla mentre
     stai ancora impostando le chiavi. E il file non ha un healthcheck perché ce
-    l’ha l’immagine: interroga <code>/healthz</code> ogni 30 secondi con il
-    <code>wget</code> di busybox che contiene, sulla porta di
-    <code>MCPD_LISTEN</code>, e <code>docker compose ps</code> ne mostra il
+    l’ha l’immagine: <code>mcpd healthcheck</code> interroga <code>/healthz</code> ogni
+    30 secondi sulla porta di <code>MCPD_LISTEN</code>, e <code>docker compose ps</code> ne mostra il
     risultato. Docker non riavvia un container perché non è in salute; la
     politica di riavvio interviene quando il processo esce.
   </p>

@@ -70,17 +70,8 @@ pub(crate) fn decompress(headers: &HeaderMap, body: Bytes, max_bytes: usize) -> 
 
 /// Apply sampling, redaction and costing, then persist.
 ///
-/// Shared by every ingest door so the four steps cannot drift apart.
-pub(crate) async fn finish(
-    state: &Arc<AppState>,
-    spans: Vec<Span>,
-    batch: Batch,
-    grant: &Grant,
-) -> ApiResult<IngestResult> {
-    finish_pinned(state, spans, batch, grant, None).await
-}
-
-/// [`finish`], with every signal first moved into `pin` when it is set.
+/// Shared by every ingest door so the steps cannot drift apart. Every signal is
+/// first moved into `pin` when it is set.
 ///
 /// `pin` is an account's project, from `auth::pinned_project`. The idempotency
 /// key is put under the project as well: the store holds those keys in one
@@ -90,9 +81,41 @@ pub(crate) async fn finish(
 pub(crate) async fn finish_pinned(
     state: &Arc<AppState>,
     spans: Vec<Span>,
+    batch: Batch,
+    grant: &Grant,
+    pin: Option<&str>,
+) -> ApiResult<IngestResult> {
+    store_batch(state, spans, batch, grant, pin, Origin::Sender).await
+}
+
+/// [`finish_pinned`], for a span of a durable run this daemon carried.
+///
+/// The step has already happened, so a spent plan does not refuse its record;
+/// it is still counted. New runs are what a spent plan refuses.
+pub(crate) async fn finish_run_span(
+    state: &Arc<AppState>,
+    span: Span,
+    batch: Batch,
+) -> ApiResult<IngestResult> {
+    store_batch(state, vec![span], batch, &Grant::All, None, Origin::Run).await
+}
+
+/// Who made a batch, which decides whether a spent plan refuses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// A sender outside the daemon.
+    Sender,
+    /// The daemon's own record of a run.
+    Run,
+}
+
+async fn store_batch(
+    state: &Arc<AppState>,
+    spans: Vec<Span>,
     mut batch: Batch,
     grant: &Grant,
     pin: Option<&str>,
+    origin: Origin,
 ) -> ApiResult<IngestResult> {
     batch.spans = spans;
     if let Some(project) = pin {
@@ -123,6 +146,11 @@ pub(crate) async fn finish_pinned(
     // and charging a project for traces its sampling had already discarded would
     // make the same number mean something different on every project.
     let over_quota = enforce_quotas(&mut batch, &state.quotas);
+    let events = events_by_project(&batch);
+    let over_plan = match origin {
+        Origin::Sender => enforce_plans(state, &mut batch, &events),
+        Origin::Run => Vec::new(),
+    };
 
     // An idempotency key claims that everything it names was written. Both of
     // the steps above take signals back out of the batch after the key was
@@ -130,7 +158,7 @@ pub(crate) async fn finish_pinned(
     // recorded against the remainder would answer that retry with "already
     // stored" for records that were never stored at all. So the key is dropped
     // rather than made to describe a subset of what it covers.
-    if refused > 0 || over_quota.cuts.iter().any(|c| c.rejected > 0) {
+    if refused > 0 || !over_plan.is_empty() || over_quota.cuts.iter().any(|c| c.rejected > 0) {
         batch.ingest_key = None;
     }
 
@@ -159,6 +187,13 @@ pub(crate) async fn finish_pinned(
     let tally = crate::state::SelfMetrics::model_tally(&batch.spans);
     let mut result = state.store.ingest(batch).await?;
     state.metrics.add_models(tally);
+    // A replay stored nothing, so it is not charged for.
+    if result.duplicate == 0 {
+        for (project, stored) in &events {
+            let cut = over_plan.iter().find(|(p, _)| p == project).map_or(0, |(_, n)| *n);
+            crate::billing::count(state, project, stored - cut);
+        }
+    }
 
     // The sender is told about the batch it sent, not about the batch that was
     // written. Rows the daemon derived for itself are subtracted back out
@@ -189,6 +224,15 @@ pub(crate) async fn finish_pinned(
         result.rejected += cut.rejected;
         over += u64::from(cut.rejected);
         result.errors.get_or_insert_with(Vec::new).push(quota_error(cut));
+    }
+    for (project, rejected) in &over_plan {
+        result.rejected += rejected;
+        over += u64::from(*rejected);
+        result.errors.get_or_insert_with(Vec::new).push(IngestError {
+            signal: SignalType::Span,
+            index: 0,
+            message: crate::billing::spent(state, project, *rejected).message,
+        });
     }
     if over > 0 {
         state.metrics.over_quota.fetch_add(over, Ordering::Relaxed);
@@ -1298,6 +1342,49 @@ fn enforce_quotas(batch: &mut Batch, quotas: &ProjectQuotas) -> QuotaOutcome {
     QuotaOutcome { cuts, unbounded }
 }
 
+/// How many signals of a batch belong to each project.
+fn events_by_project(batch: &Batch) -> std::collections::BTreeMap<String, u32> {
+    let projects = (batch.spans.iter().map(|s| &s.correlation.project))
+        .chain(batch.logs.iter().map(|l| &l.correlation.project))
+        .chain(batch.metrics.iter().map(|m| &m.correlation.project))
+        .chain(batch.scores.iter().map(|s| &s.correlation.project))
+        .chain(batch.feedback.iter().map(|f| &f.correlation.project))
+        .chain(batch.aspect_notes.iter().map(|n| &n.correlation.project));
+    let mut out = std::collections::BTreeMap::new();
+    for p in projects {
+        if let Some(n) = out.get_mut(p) {
+            *n += 1;
+        } else {
+            out.insert(p.clone(), 1);
+        }
+    }
+    out
+}
+
+/// Refuse what is past each organisation's plan, whole traces first as
+/// [`trim_project`] does it. Returns the projects that were cut, and by how
+/// much.
+fn enforce_plans(
+    state: &AppState,
+    batch: &mut Batch,
+    events: &std::collections::BTreeMap<String, u32>,
+) -> Vec<(String, u32)> {
+    if state.billing.is_none() {
+        return Vec::new();
+    }
+    events
+        .iter()
+        .filter_map(|(project, wanted)| {
+            let allowed = crate::billing::allowed(state, project, *wanted);
+            if allowed >= *wanted {
+                return None;
+            }
+            let (_, rejected) = trim_project(batch, project, allowed);
+            (rejected > 0).then(|| (project.clone(), rejected))
+        })
+        .collect()
+}
+
 /// Count signals per project, ignoring every project without a ceiling, and
 /// return how many of them that was.
 ///
@@ -1447,6 +1534,11 @@ pub(crate) fn over_ceiling(rejected: u32, project: &str, limit: u32, shared: boo
 /// no partial answer to give, so it refuses the request.
 #[must_use]
 pub fn charge_one(state: &AppState, project: &str) -> Option<QuotaRefusal> {
+    if crate::billing::allowed(state, project, 1) == 0 {
+        state.metrics.over_quota.fetch_add(1, Ordering::Relaxed);
+        state.metrics.rejected.fetch_add(1, Ordering::Relaxed);
+        return Some(crate::billing::spent(state, project, 1));
+    }
     let Some(limit) = state.quotas.limit_for(project) else {
         // No ceiling covers this project, so nothing is charged and nothing is
         // refused. Counted so the bypass is visible whichever door a sender
@@ -1493,6 +1585,7 @@ pub fn charge_one(state: &AppState, project: &str) -> Option<QuotaRefusal> {
 ///
 /// Returns `wanted` unchanged when no ceiling covers the project.
 pub fn charge_many(state: &AppState, project: &str, wanted: u32) -> u32 {
+    let wanted = crate::billing::allowed(state, project, wanted);
     if state.quotas.limit_for(project).is_none() {
         if !state.quotas.is_empty() {
             state.metrics.unbounded.fetch_add(u64::from(wanted), Ordering::Relaxed);
@@ -1831,8 +1924,9 @@ mod tests {
 
         let mut spans = one_span_traces("alpha", 25);
         spans.extend(one_span_traces("beta", 3));
-        let result =
-            finish(&state, spans, Batch::default(), &Grant::All).await.expect("the batch stores");
+        let result = finish_pinned(&state, spans, Batch::default(), &Grant::All, None)
+            .await
+            .expect("the batch stores");
 
         assert_eq!(result.accepted, 13, "alpha's ten plus beta's three");
         assert_eq!(result.rejected, 15, "alpha's excess, counted");
@@ -1852,10 +1946,15 @@ mod tests {
         let state = Arc::new(crate::state::AppState::new(store().await, config));
         assert!(state.quotas.is_empty());
 
-        let result =
-            finish(&state, one_span_traces("default", 5_000), Batch::default(), &Grant::All)
-                .await
-                .expect("the batch stores");
+        let result = finish_pinned(
+            &state,
+            one_span_traces("default", 5_000),
+            Batch::default(),
+            &Grant::All,
+            None,
+        )
+        .await
+        .expect("the batch stores");
         assert_eq!(result.accepted, 5_000);
         assert_eq!(result.rejected, 0);
         assert!(result.errors.is_none());
@@ -1876,11 +1975,12 @@ mod tests {
         let state = Arc::new(crate::state::AppState::new(store().await, limited(&[("alpha", 10)])));
         assert!(state.quotas.unnamed_are_unbounded(), "the configuration under test");
 
-        let result = finish(
+        let result = finish_pinned(
             &state,
             one_span_traces("invented-by-the-sender", 5_000),
             Batch::default(),
             &Grant::All,
+            None,
         )
         .await
         .expect("the batch stores");
@@ -1895,9 +1995,15 @@ mod tests {
         );
 
         // And the ceiling that was written still holds for the project it names.
-        let over = finish(&state, one_span_traces("alpha", 40), Batch::default(), &Grant::All)
-            .await
-            .expect("the batch stores");
+        let over = finish_pinned(
+            &state,
+            one_span_traces("alpha", 40),
+            Batch::default(),
+            &Grant::All,
+            None,
+        )
+        .await
+        .expect("the batch stores");
         assert_eq!(over.accepted, 10, "alpha keeps the ceiling its configuration gave it");
         assert_eq!(over.rejected, 30);
         assert_eq!(
@@ -1923,11 +2029,12 @@ mod tests {
         // ceiling, and this is the batch door proving it is no longer one.
         let state = Arc::new(crate::state::AppState::new(store().await, ceiling(10)));
 
-        let result = finish(
+        let result = finish_pinned(
             &state,
             one_span_traces("not-in-any-config-file", 40),
             Batch::default(),
             &Grant::All,
+            None,
         )
         .await
         .expect("the batch stores");
@@ -1952,7 +2059,9 @@ mod tests {
         for n in 0..20 {
             spans.extend(one_span_traces(&format!("invented-{n}"), 10));
         }
-        let result = finish(&state, spans, Batch::default(), &Grant::All).await.expect("it stores");
+        let result = finish_pinned(&state, spans, Batch::default(), &Grant::All, None)
+            .await
+            .expect("it stores");
 
         assert_eq!(result.accepted, 10, "two hundred arrived across twenty names");
         assert_eq!(result.rejected, 190);
@@ -2011,7 +2120,7 @@ mod tests {
         // its allowance on spans has none left for scores, which is the whole
         // point of a number that bounds the disk.
         let state = Arc::new(crate::state::AppState::new(store().await, limited(&[("alpha", 5)])));
-        finish(&state, one_span_traces("alpha", 5), Batch::default(), &Grant::All)
+        finish_pinned(&state, one_span_traces("alpha", 5), Batch::default(), &Grant::All, None)
             .await
             .expect("the batch stores");
 

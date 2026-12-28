@@ -148,8 +148,8 @@ const chartValues = [
     Bu dosyadaki iki karar açıklanmaya değer, çünkü ikisi de eksiklik gibi
     görünüyor. Port <code>127.0.0.1</code> üzerinde yayımlanır, böylece siz hâlâ
     anahtarları ayarlarken makinenin dışından hiçbir şey ona erişemez. Ve
-    dosyada bir sağlık denetimi yoktur, çünkü imajda bir tane vardır: imajdaki
-    busybox <code>wget</code> ile <code>MCPD_LISTEN</code> içindeki porta her 30
+    dosyada bir sağlık denetimi yoktur, çünkü imajda bir tane vardır:
+    <code>mcpd healthcheck</code>, <code>MCPD_LISTEN</code> içindeki porta her 30
     saniyede bir <code>/healthz</code> isteği gönderir ve sonucu
     <code>docker compose ps</code> gösterir. Docker, sağlıksız diye bir
     konteyneri yeniden başlatmaz; yeniden başlatma politikası süreç çıktığında

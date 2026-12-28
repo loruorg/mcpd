@@ -19,7 +19,7 @@
 # Two SBOM tools, because they see different things. cargo-cyclonedx reads the
 # resolved crate graph, so it knows which crates a feature actually pulls in and
 # it carries every crate's licence expression, which is the half procurement
-# cares about. Syft reads the image, so it sees the Alpine packages around the
+# cares about. Syft reads the image, so it sees whatever is around the
 # binary, which the crate graph knows nothing about. Neither tool covers the
 # other's half.
 #
@@ -289,9 +289,8 @@ jobs:
       # finding, fixed or not: an unfixed advisory is still a question a
       # reviewer asks, and the answer belongs in a commit that adds a
       # .trivyignore entry with the reason, not in a flag that hides the class.
-      # The surface is Alpine plus one static binary, so a finding here is
-      # almost always the base image, and the fix is the digest pin in the
-      # Dockerfile.
+      # The image is one static binary and a certificate bundle, so a finding
+      # here is a crate, and the fix is in Cargo.lock.
       - name: known vulnerabilities in the image
         if: steps.image.outputs.scan == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

@@ -152,7 +152,7 @@ const chartValues = [
     のように見えるからです。ポートは <code>127.0.0.1</code> に公開されて
     いるので、キーをまだ設定している最中に、ホストの外から届くことはあり
     ません。そしてこのファイルにヘルスチェックがないのは、イメージが
-    持っているからです。イメージの中の busybox の <code>wget</code> で、
+    持っているからです。<code>mcpd healthcheck</code> が、
     <code>MCPD_LISTEN</code> のポートの <code>/healthz</code> に 30 秒ごとに
     リクエストし、結果は <code>docker compose ps</code> に表示されます。
     Docker は unhealthy になったコンテナを再起動しません。再起動ポリシーが

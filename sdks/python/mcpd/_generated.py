@@ -676,6 +676,18 @@ class ReviewStatus(str, Enum):
     DISMISSED = "dismissed"
     """A person looked at it and it needed nothing."""
 
+class PlanId(str, Enum):
+    """A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one."""
+
+    FREE = "free"
+    """No price. Ingest stops at the included events until the next month."""
+    PRO = "pro"
+    """A monthly price and a price for each event past the included ones."""
+    SCALE = "scale"
+    """More events, a year of data, single sign-on, SCIM and the audit log."""
+    ENTERPRISE = "enterprise"
+    """Agreed by contract and set by the operator."""
+
 @dataclass(**_SLOTS)
 class InputTokenDetails:
     """Input tokens broken down by how the provider billed them. Every field is optional; absent means the provider did not report it, which is different from zero.
@@ -2327,6 +2339,10 @@ class AccountKey:
     """The label given when the key was created."""
     created_by: str | None = None
     """The email of the account that created the key. Set in an organisation's key list, so an admin can see whose key it is."""
+    expires_at: datetime | None = None
+    """When the key stops working. Absent for a key that does not expire."""
+    last_used_at: datetime | None = None
+    """When the key last authorised a request, to within a minute. Absent when it never has."""
 
 @dataclass(**_SLOTS)
 class CreateAccountKeyRequest:
@@ -2339,6 +2355,8 @@ class CreateAccountKeyRequest:
     """A label for the key, such as the service that will hold it. At most 100 characters."""
     project: str | None = None
     """The project the key reaches. Defaults to the account's own project. Your role on the project must allow the scope."""
+    expires_in_days: int | None = None
+    """Days until the key stops working, 1 to 3650. Absent for a key that does not expire."""
 
 @dataclass(**_SLOTS)
 class CreatedAccountKey:
@@ -3107,6 +3125,98 @@ class CreateDatasetVersionRequest:
 
     note: str | None = None
     """What changed since the version before."""
+
+@dataclass(**_SLOTS)
+class BillingPlan:
+    """What a plan costs and allows. A limit that is absent is no limit.
+    """
+
+    id: PlanId
+    """Which plan."""
+    name: str
+    """Its name."""
+    project_roles: bool
+    """Whether a member may have a role on one project."""
+    sso: bool
+    """Whether single sign-on can be set up."""
+    scim: bool
+    """Whether SCIM provisioning can be set up."""
+    audit_log: bool
+    """Whether admins can read the organisation's audit log."""
+    support: str
+    """Who answers, and how fast."""
+    monthly_cents: int | None = None
+    """The price of a month in US cents. Absent when the price is agreed by contract."""
+    events_included: int | None = None
+    """Events a period includes."""
+    overage_cents_per_million: int | None = None
+    """The price in US cents of a million events past the included ones. Absent when ingest stops there instead."""
+    retention_days: int | None = None
+    """How long data is kept, in days."""
+    seats: int | None = None
+    """Members the organisation may have, waiting invitations included."""
+    projects: int | None = None
+    """Projects the organisation may own."""
+
+@dataclass(**_SLOTS)
+class OrgBilling:
+    """An organisation's plan and what it has used in the current period.
+    """
+
+    org_id: str
+    """The organisation."""
+    plan: BillingPlan
+    """The plan in force."""
+    granted: bool
+    """The operator set the plan, so there is no subscription behind it."""
+    cancel_at_period_end: bool
+    """The subscription ends with the current period."""
+    period_start: datetime
+    """When the current period began. A calendar month in UTC without a subscription."""
+    period_end: datetime
+    """When it ends and the count starts again."""
+    events_used: int
+    """Events stored in the current period. One event is one span, log line, metric point, score, feedback record or aspect note. A durable run and each attempt of a step write one span each. Metrics mcpd derives are not counted."""
+    overage_cents: int
+    """What the events past the included ones cost so far, in US cents."""
+    members: int
+    """Members and waiting invitations."""
+    projects: int
+    """Projects."""
+    usage_mail: bool
+    """Whether owners get a mail when usage reaches 80% and 100%."""
+    plans: list[BillingPlan] = field(default_factory=list)
+    """Every plan, cheapest first."""
+    status: str | None = None
+    """The subscription's status in Stripe, such as `active` or `past_due`. Absent without a subscription."""
+    event_limit: int | None = None
+    """Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops."""
+
+@dataclass(**_SLOTS)
+class CheckoutRequest:
+    """Which plan to buy.
+    """
+
+    plan: PlanId
+    """`pro` or `scale`."""
+
+@dataclass(**_SLOTS)
+class BillingLink:
+    """A page at Stripe to open.
+    """
+
+    url: str
+    """Where to send the browser. It works once and expires."""
+
+@dataclass(**_SLOTS)
+class UpdateBillingRequest:
+    """Billing settings an owner can change. An absent field is left as it is.
+    """
+
+    event_limit: int | None = None
+    """Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan."""
+    usage_mail: bool | None = None
+    """Whether owners get a mail when usage reaches 80% and 100%."""
 
 @dataclass(**_SLOTS)
 class Span:

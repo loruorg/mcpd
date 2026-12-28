@@ -1,10 +1,8 @@
 # mcpd: a single static binary with its interface compiled in.
 #
-# The image is the binary on the Alpine base, with nothing installed on top.
-# That base has busybox, a shell and apk, and they stay for one reason: the
-# HEALTHCHECK below runs busybox wget inside the container. A distroless or
-# scratch base would need a health subcommand in the binary first. The binary
-# itself is static and needs none of them.
+# The image is the binary, a certificate bundle, a user and an empty data
+# directory, on no base at all. There is no shell and no package in it, so
+# there is nothing in it to patch but mcpd.
 #
 # One Dockerfile for every platform. The interface and the compiler run on the
 # machine doing the build (BUILDPLATFORM) and the compiler cross-compiles to
@@ -97,18 +95,21 @@ RUN xx-cargo build --locked --profile dist -p mcpd \
 FROM --platform=$BUILDPLATFORM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS user
 RUN addgroup -g 10001 mcpd \
  && adduser -D -H -h /data -s /sbin/nologin -u 10001 -G mcpd mcpd \
- && mkdir -p /data
+ && mkdir -p /data /rootfs/etc/ssl/certs \
+ && install -d -m 1777 /rootfs/tmp \
+ && grep -E '^(root|mcpd):' /etc/passwd > /rootfs/etc/passwd \
+ && grep -E '^(root|mcpd):' /etc/group > /rootfs/etc/group \
+ && cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/
 
 # --- the image ---------------------------------------------------------------
-# The base carries the Mozilla certificate bundle (ca-certificates-bundle) at
-# /etc/ssl/certs/ca-certificates.crt. reqwest 0.13 verifies TLS peers against
-# the platform's roots rather than a bundle compiled into the binary, so the
-# OTLP forward endpoint, the judge and a ClickHouse over HTTPS read that file.
-# It also means an operator's own CA works by mounting it into
-# /etc/ssl/certs, which a compiled-in bundle could not honour.
-FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+# The Mozilla certificate bundle comes from the Alpine stage above. reqwest 0.13
+# verifies TLS peers against the platform's roots, not a bundle compiled into
+# the binary, so the OTLP forward endpoint, the judge and a ClickHouse over
+# HTTPS read /etc/ssl/certs/ca-certificates.crt. An operator's own CA works by
+# mounting a bundle over that file.
+FROM scratch
 
-COPY --from=user /etc/passwd /etc/group /etc/shadow /etc/
+COPY --from=user /rootfs /
 COPY --from=user --chown=10001:10001 /data /data
 COPY --from=build /mcpd /usr/local/bin/mcpd
 
@@ -120,12 +121,10 @@ EXPOSE 4317
 ENV MCPD_LISTEN=0.0.0.0:4317 \
     MCPD_DATA=/data/mcpd.db
 
-# The liveness endpoint, not the readiness one: /readyz touches storage, and a
-# slow query must not make the container report unhealthy. The port is read
-# from MCPD_LISTEN so an operator who moves the listener does not silently
-# break the probe. busybox wget is in the base image; curl is not.
+# `mcpd healthcheck` asks /healthz on the port in MCPD_LISTEN, so moving the
+# listener does not break it.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -q -T 2 -O /dev/null "http://127.0.0.1:${MCPD_LISTEN##*:}/healthz" || exit 1
+  CMD ["/usr/local/bin/mcpd", "healthcheck"]
 
 ENTRYPOINT ["/usr/local/bin/mcpd"]
 CMD ["serve"]

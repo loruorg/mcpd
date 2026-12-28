@@ -144,9 +144,9 @@ const chartValues = [
     Two decisions in this file are worth explaining, because both look like
     omissions. The port is published on <code>127.0.0.1</code>, so nothing
     outside the host can reach it while you are still setting keys. And the file
-    has no healthcheck because the image has one: it requests
-    <code>/healthz</code> every 30 seconds with the busybox <code>wget</code> in
-    the image, on the port in <code>MCPD_LISTEN</code>, and
+    has no healthcheck because the image has one: <code>mcpd healthcheck</code>
+    asks <code>/healthz</code> every 30 seconds on the port in
+    <code>MCPD_LISTEN</code>, and
     <code>docker compose ps</code> shows the result. Docker does not restart a
     container for being unhealthy; the restart policy acts when the process
     exits.

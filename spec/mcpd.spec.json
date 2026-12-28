@@ -1165,6 +1165,27 @@
           "doc": "A person looked at it and it needed nothing."
         }
       ]
+    },
+    "PlanId": {
+      "doc": "A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one.",
+      "values": [
+        {
+          "name": "free",
+          "doc": "No price. Ingest stops at the included events until the next month."
+        },
+        {
+          "name": "pro",
+          "doc": "A monthly price and a price for each event past the included ones."
+        },
+        {
+          "name": "scale",
+          "doc": "More events, a year of data, single sign-on, SCIM and the audit log."
+        },
+        {
+          "name": "enterprise",
+          "doc": "Agreed by contract and set by the operator."
+        }
+      ]
     }
   },
   "types": {
@@ -4296,6 +4317,16 @@
           "name": "created_by",
           "type": "string?",
           "doc": "The email of the account that created the key. Set in an organisation's key list, so an admin can see whose key it is."
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamp?",
+          "doc": "When the key stops working. Absent for a key that does not expire."
+        },
+        {
+          "name": "last_used_at",
+          "type": "timestamp?",
+          "doc": "When the key last authorised a request, to within a minute. Absent when it never has."
         }
       ]
     },
@@ -4316,6 +4347,11 @@
           "name": "project",
           "type": "string?",
           "doc": "The project the key reaches. Defaults to the account's own project. Your role on the project must allow the scope."
+        },
+        {
+          "name": "expires_in_days",
+          "type": "u32?",
+          "doc": "Days until the key stops working, 1 to 3650. Absent for a key that does not expire."
         }
       ]
     },
@@ -5687,6 +5723,186 @@
           "name": "note",
           "type": "string?",
           "doc": "What changed since the version before."
+        }
+      ]
+    },
+    "BillingPlan": {
+      "doc": "What a plan costs and allows. A limit that is absent is no limit.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "PlanId",
+          "doc": "Which plan."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name."
+        },
+        {
+          "name": "monthly_cents",
+          "type": "u32?",
+          "doc": "The price of a month in US cents. Absent when the price is agreed by contract."
+        },
+        {
+          "name": "events_included",
+          "type": "u64?",
+          "doc": "Events a period includes."
+        },
+        {
+          "name": "overage_cents_per_million",
+          "type": "u32?",
+          "doc": "The price in US cents of a million events past the included ones. Absent when ingest stops there instead."
+        },
+        {
+          "name": "retention_days",
+          "type": "u32?",
+          "doc": "How long data is kept, in days."
+        },
+        {
+          "name": "seats",
+          "type": "u32?",
+          "doc": "Members the organisation may have, waiting invitations included."
+        },
+        {
+          "name": "projects",
+          "type": "u32?",
+          "doc": "Projects the organisation may own."
+        },
+        {
+          "name": "project_roles",
+          "type": "bool",
+          "doc": "Whether a member may have a role on one project."
+        },
+        {
+          "name": "sso",
+          "type": "bool",
+          "doc": "Whether single sign-on can be set up."
+        },
+        {
+          "name": "scim",
+          "type": "bool",
+          "doc": "Whether SCIM provisioning can be set up."
+        },
+        {
+          "name": "audit_log",
+          "type": "bool",
+          "doc": "Whether admins can read the organisation's audit log."
+        },
+        {
+          "name": "support",
+          "type": "string",
+          "doc": "Who answers, and how fast."
+        }
+      ]
+    },
+    "OrgBilling": {
+      "doc": "An organisation's plan and what it has used in the current period.",
+      "fields": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation."
+        },
+        {
+          "name": "plan",
+          "type": "BillingPlan",
+          "doc": "The plan in force."
+        },
+        {
+          "name": "plans",
+          "type": "BillingPlan[]",
+          "doc": "Every plan, cheapest first."
+        },
+        {
+          "name": "granted",
+          "type": "bool",
+          "doc": "The operator set the plan, so there is no subscription behind it."
+        },
+        {
+          "name": "status",
+          "type": "string?",
+          "doc": "The subscription's status in Stripe, such as `active` or `past_due`. Absent without a subscription."
+        },
+        {
+          "name": "cancel_at_period_end",
+          "type": "bool",
+          "doc": "The subscription ends with the current period."
+        },
+        {
+          "name": "period_start",
+          "type": "timestamp",
+          "doc": "When the current period began. A calendar month in UTC without a subscription."
+        },
+        {
+          "name": "period_end",
+          "type": "timestamp",
+          "doc": "When it ends and the count starts again."
+        },
+        {
+          "name": "events_used",
+          "type": "u64",
+          "doc": "Events stored in the current period. One event is one span, log line, metric point, score, feedback record or aspect note. A durable run and each attempt of a step write one span each. Metrics mcpd derives are not counted."
+        },
+        {
+          "name": "event_limit",
+          "type": "u64?",
+          "doc": "Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops."
+        },
+        {
+          "name": "overage_cents",
+          "type": "u64",
+          "doc": "What the events past the included ones cost so far, in US cents."
+        },
+        {
+          "name": "members",
+          "type": "u32",
+          "doc": "Members and waiting invitations."
+        },
+        {
+          "name": "projects",
+          "type": "u32",
+          "doc": "Projects."
+        },
+        {
+          "name": "usage_mail",
+          "type": "bool",
+          "doc": "Whether owners get a mail when usage reaches 80% and 100%."
+        }
+      ]
+    },
+    "CheckoutRequest": {
+      "doc": "Which plan to buy.",
+      "fields": [
+        {
+          "name": "plan",
+          "type": "PlanId",
+          "doc": "`pro` or `scale`."
+        }
+      ]
+    },
+    "BillingLink": {
+      "doc": "A page at Stripe to open.",
+      "fields": [
+        {
+          "name": "url",
+          "type": "string",
+          "doc": "Where to send the browser. It works once and expires."
+        }
+      ]
+    },
+    "UpdateBillingRequest": {
+      "doc": "Billing settings an owner can change. An absent field is left as it is.",
+      "fields": [
+        {
+          "name": "event_limit",
+          "type": "u64?",
+          "doc": "Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan."
+        },
+        {
+          "name": "usage_mail",
+          "type": "bool?",
+          "doc": "Whether owners get a mail when usage reaches 80% and 100%."
         }
       ]
     }
@@ -11391,6 +11607,174 @@
       }
     },
     {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "get_org_billing",
+      "method": "GET",
+      "path": "/v1/api/orgs/{org_id}/billing",
+      "summary": "Read the plan and usage",
+      "doc": "The organisation's plan, what it has used in the current period and every plan on sale. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "response": {
+        "type": "OrgBilling"
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "update_org_billing",
+      "method": "PATCH",
+      "path": "/v1/api/orgs/{org_id}/billing",
+      "summary": "Set the event limit",
+      "doc": "Sets the number of events at which ingest stops, and whether usage mail is sent. Owner. Audited as `billing_update`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "request": {
+        "type": "UpdateBillingRequest"
+      },
+      "response": {
+        "type": "OrgBilling"
+      },
+      "responses": {
+        "402": {
+          "doc": "The free plan already stops at its included events."
+        },
+        "403": {
+          "doc": "Only an owner may change billing."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "create_checkout",
+      "method": "POST",
+      "path": "/v1/api/orgs/{org_id}/billing/checkout",
+      "summary": "Buy a plan",
+      "doc": "Opens a Stripe Checkout page for a plan. The plan is in force when Stripe confirms the subscription. Owner. Audited as `billing_checkout`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "request": {
+        "type": "CheckoutRequest"
+      },
+      "response": {
+        "type": "BillingLink"
+      },
+      "responses": {
+        "403": {
+          "doc": "Only an owner may change billing."
+        },
+        "409": {
+          "doc": "The organisation already has a subscription; change its plan instead."
+        },
+        "503": {
+          "doc": "Stripe did not answer."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "change_plan",
+      "method": "PUT",
+      "path": "/v1/api/orgs/{org_id}/billing/plan",
+      "summary": "Change the plan",
+      "doc": "Moves the subscription to another paid plan now. The period ends and is invoiced with its usage, the unused part of the old price is credited, and a new period starts. To go back to the free plan, cancel in the portal. Owner. Audited as `billing_plan_change`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "request": {
+        "type": "CheckoutRequest"
+      },
+      "response": {
+        "type": "OrgBilling"
+      },
+      "responses": {
+        "403": {
+          "doc": "Only an owner may change billing."
+        },
+        "409": {
+          "doc": "The organisation has no subscription, or is on that plan already."
+        },
+        "503": {
+          "doc": "Stripe did not answer."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "create_billing_portal",
+      "method": "POST",
+      "path": "/v1/api/orgs/{org_id}/billing/portal",
+      "summary": "Open the billing portal",
+      "doc": "Opens Stripe's page for the card, the invoices, the tax details and cancelling. Owner. Audited as `billing_portal`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "response": {
+        "type": "BillingLink"
+      },
+      "responses": {
+        "403": {
+          "doc": "Only an owner may change billing."
+        },
+        "409": {
+          "doc": "The organisation has never bought a plan."
+        },
+        "503": {
+          "doc": "Stripe did not answer."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "none",
+      "id": "stripe_webhook",
+      "method": "POST",
+      "path": "/v1/billing/stripe",
+      "summary": "Receive a Stripe event",
+      "doc": "Where Stripe reports a subscription. The `Stripe-Signature` header is checked against the endpoint's signing secret, and the subscription is then read back from Stripe, so an event that arrives late or twice changes nothing. Answers 404 when the daemon sells no plans.",
+      "request": {
+        "type": "json"
+      },
+      "response": {
+        "type": "json"
+      },
+      "responses": {
+        "400": {
+          "doc": "The signature does not match, or the body is not a Stripe event."
+        },
+        "503": {
+          "doc": "Stripe did not answer when the subscription was read back; Stripe sends the event again."
+        }
+      }
+    },
+    {
       "tag": "Organisations",
       "auth": "session",
       "id": "get_group_roles",
@@ -11906,7 +12290,7 @@
       "method": "POST",
       "path": "/mcp/admin",
       "summary": "The admin MCP server",
-      "doc": "A Model Context Protocol server over streamable HTTP, for an agent that sets up products on this daemon. Each POST carries one JSON-RPC message or a batch, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. Its tools act as the account `--operator-account` names: overview, list_orgs, list_projects, get_project, create_project, update_project, delete_project, create_project_key, rotate_project_key, revoke_project_key and list_audit. No tool returns a key's secret: a key tool answers with the key's id, its prefix and the pickup URL below. Every tool call is audited as `operator_<tool>` under the account's organisation. Answers 404 when the daemon has no operator token.",
+      "doc": "A Model Context Protocol server over streamable HTTP, for an agent that sets up products on this daemon. Each POST carries one JSON-RPC message or a batch, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. Its tools act as the account `--operator-account` names: overview, list_orgs, list_projects, get_project, create_project, update_project, delete_project, create_project_key, rotate_project_key, revoke_project_key, set_org_plan and list_audit. No tool returns a key's secret: a key tool answers with the key's id, its prefix and the pickup URL below. Every tool call is audited as `operator_<tool>` under the account's organisation. Answers 404 when the daemon has no operator token.",
       "request": {
         "type": "json"
       },

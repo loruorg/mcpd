@@ -149,8 +149,8 @@ const chartValues = [
     이 파일에서 설명할 값이 있는 결정이 둘 있습니다. 둘 다 빠뜨린 것처럼 보이기
     때문입니다. 포트는 <code>127.0.0.1</code>에 게시되므로, 아직 키를
     설정하는 동안 호스트 밖에서는 아무것도 닿을 수 없습니다. 그리고 이 파일에
-    헬스체크가 없는 것은 이미지에 이미 있기 때문입니다. 이미지 안의 busybox
-    <code>wget</code>으로 <code>MCPD_LISTEN</code>의 포트에 30초마다
+    헬스체크가 없는 것은 이미지에 이미 있기 때문입니다.
+    <code>mcpd healthcheck</code>가 <code>MCPD_LISTEN</code>의 포트에 30초마다
     <code>/healthz</code>를 요청하고, 그 결과는 <code>docker compose ps</code>에
     나옵니다. Docker는 unhealthy라는 이유로 컨테이너를 다시 시작하지 않습니다.
     재시작 정책은 프로세스가 끝났을 때 동작합니다.

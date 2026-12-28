@@ -1159,6 +1159,7 @@ pub async fn create_score(
         )));
     };
     state.store.ingest(batch).await?;
+    crate::billing::count(&state, &score.correlation.project, 1);
     Ok(Json(score))
 }
 
@@ -1196,6 +1197,7 @@ pub async fn create_feedback(
         )));
     };
     state.store.ingest(batch).await?;
+    crate::billing::count(&state, &feedback.correlation.project, 1);
     Ok(Json(feedback))
 }
 

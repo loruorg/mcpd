@@ -29,6 +29,7 @@ import type {
 } from '@/generated/types'
 import { ALL_ORG_ROLE, ALL_PROJECT_ROLE } from '@/generated/types'
 import { Alert, failureText } from './AccountAuth'
+import { Billing } from './Billing'
 
 const ROLE_TEXT: Record<OrgRole, string> = {
   owner: 'everything, including owners and quotas',
@@ -59,7 +60,8 @@ function Th({ children }: { children?: ReactNode }) {
 export function OrgsPanel({ endpoint }: { endpoint: string }) {
   const o = { endpoint }
   const [orgs, setOrgs] = useState<Org[] | null>(null)
-  const [chosen, setChosen] = useState<string | null>(null)
+  // A link from a usage mail or from Stripe names its organisation.
+  const [chosen, setChosen] = useState<string | null>(() => new URLSearchParams(location.search).get('org'))
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
 
@@ -124,6 +126,7 @@ function OrgView({ endpoint, org, onChanged }: { endpoint: string; org: Org; onC
   const base = `/v1/api/orgs/${seg(org.id)}`
   return (
     <div>
+      <Billing endpoint={endpoint} base={base} owner={org.role === 'owner'} onChanged={onChanged} />
       <Usage endpoint={endpoint} base={base} org={org} onChanged={onChanged} />
       <Projects endpoint={endpoint} base={base} manages={manages} />
       <Members endpoint={endpoint} base={base} org={org} manages={manages} />
