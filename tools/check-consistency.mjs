@@ -2068,6 +2068,7 @@ function checkLicensing() {
     { dir: 'sdks/go', manifest: 'go.mod', declares: null },
     { dir: 'sdks/kotlin', manifest: 'build.gradle.kts', declares: /Apache License, Version 2\.0/ },
     { dir: 'sdks/elixir', manifest: 'mix.exs', declares: /licenses:\s*\["Apache-2\.0"\]/ },
+    { dir: 'crates/mcpd-core', manifest: 'Cargo.toml', declares: /license\.workspace\s*=\s*true/ },
     { dir: 'crates/mcpd-sdk', manifest: 'Cargo.toml', declares: /license\.workspace\s*=\s*true/ },
   ]
   let carried = 0

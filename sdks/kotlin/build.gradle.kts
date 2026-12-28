@@ -68,6 +68,14 @@ tasks.withType<Test>().configureEach {
 // consumer scanning its dependency tree sees an unlicensed artefact. The
 // licence text itself ships beside this file, in sdks/kotlin/LICENSE.
 publishing {
+    // Central's portal takes one zip of a repository layout, so a release is
+    // published into this folder first. tools/publish-maven.sh sends it.
+    repositories {
+        maven {
+            name = "staging"
+            url = uri(layout.buildDirectory.dir("staging"))
+        }
+    }
     publications {
         create<MavenPublication>("maven") {
             from(components["java"])
@@ -117,11 +125,9 @@ publishing {
 
 // Central also refuses unsigned artefacts. The key is read only when one is
 // given, as the Gradle properties signingKey (an ASCII-armoured private key)
-// and signingPassword, for example from ORG_GRADLE_PROJECT_signingKey in a
-// release job. With no key, signing is not configured at all, so a local
-// build and `publishToMavenLocal` work as before on any machine. Nothing in
-// this repository publishes to Central yet: that needs an account and a key
-// the maintainers have not created.
+// and signingPassword, which the release job sets through
+// ORG_GRADLE_PROJECT_signingKey. With no key, signing is not configured at
+// all, so a local build and `publishToMavenLocal` work on any machine.
 val signingKey = providers.gradleProperty("signingKey").orNull
 if (!signingKey.isNullOrBlank()) {
     signing {

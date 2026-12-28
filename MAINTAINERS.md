@@ -61,8 +61,7 @@ LLC, since those are the copyright holder's to decide.
 
 ## Response times
 
-These are what we aim for, not a contractual commitment. mcpd has no paid
-support tier funding a rota.
+These are what we aim for. A paid plan at mcpd.sh states its own times.
 
 | Kind | Aim |
 | --- | --- |
@@ -86,17 +85,14 @@ what it works to; there is no separate path with a firmer number behind it.
    for `ci.yml` to pass on `main`.
 3. Tag that commit `vX.Y.Z` and push the tag. `release.yml` does the rest: the
    archives and `SHA256SUMS`, the image for `linux/amd64` and `linux/arm64`
-   with an SBOM, the Helm chart at `oci://ghcr.io/loruorg/charts/mcpd`, the Go
-   module tag `sdks/go/vX.Y.Z`, provenance for each, and the GitHub release.
-4. On the first release only, the `public` job fails, because GitHub makes a
-   new package private. Open the package settings for the image and for
-   `charts/mcpd`, set each to public, link each to this repository, and re-run
-   the failed jobs.
+   with an SBOM, the Helm chart at `oci://ghcr.io/loruorg/charts/mcpd`, the
+   five SDK packages, the Go module tag `sdks/go/vX.Y.Z`, provenance, and the
+   GitHub release.
 
-Nothing publishes the npm, PyPI, crates.io, Maven Central or Hex packages yet.
-Each needs an account and a token in this repository's secrets, and neither
-exists. The Kotlin build signs only when a key is given as the `signingKey`
-Gradle property, so it is ready for that step and does not require it.
+The same workflow publishes the SDKs. npm, PyPI and crates.io trust it by its
+OIDC identity. Hex and Maven Central use secrets of the `release` environment,
+which only a `v*` tag can reach. A job skips a version that its registry already
+has, so re-running failed jobs is safe.
 
 ## Becoming a maintainer
 

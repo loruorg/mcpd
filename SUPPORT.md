@@ -64,9 +64,6 @@ message usually carries the answer.
 
 ## Deprecation, and the support window
 
-mcpd is before 1.0 and has no tagged release yet, so this is the policy the
-first release will be cut under, written down now so nobody has to infer it.
-
 **The support window is the latest release.** Fixes, including security fixes,
 land on `main` and ship in the next release. There are no maintained older
 branches and no long-term-support line; the remediation for any advisory is
