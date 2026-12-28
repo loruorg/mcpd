@@ -55,6 +55,7 @@ pub mod prompts;
 mod queue;
 pub mod runs;
 pub mod schedules;
+pub mod search;
 pub mod sink;
 pub mod span;
 pub mod stream;
@@ -86,6 +87,7 @@ pub use runs::{
     ClaimSteps, PublishEvent, Rerun, RunFilter, RunResult, Signal, StartRun, WaitFilter,
 };
 pub use schedules::{FireFilter, ScheduleFilter, ScheduleSpec};
+pub use search::ThreadFilter;
 pub use sink::{ConsoleSink, RecordingSink, Sink};
 pub use span::Span;
 pub use stream::{RecordedStream, STREAM_MAX_TOOL_CALLS, STREAM_TEXT_BUDGET};

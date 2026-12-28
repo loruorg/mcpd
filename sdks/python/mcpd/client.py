@@ -29,8 +29,11 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import _generated as records
 from ._generated import (
+    AnalyticsQuery,
+    AnalyticsResult,
     AnalyticsSummary,
     CostBreakdown,
+    CreatePromptRequest,
     DatasetItem,
     DeleteResult,
     Experiment,
@@ -41,22 +44,27 @@ from ._generated import (
     HealthStatus,
     LogLevel,
     LogListResponse,
+    Measure,
     MetricKind,
     MetricSeriesResponse,
-    CreatePromptRequest,
     PassMarks,
     Prompt,
     PromptKind,
     PromptLabelRequest,
+    QuerySource,
     ScoreListResponse,
     ScoreRunResult,
     ScoreSource,
     ScorerConfig,
     SpanKind,
     SpanListResponse,
+    SpanOutcome,
+    SpanSearch,
     SpanStatus,
+    ThreadListResponse,
     TraceDetail,
     TraceListResponse,
+    TraceSearch,
     Trajectory,
     VerdictStatus,
 )
@@ -87,6 +95,7 @@ from .cases import (
     mock_for,
 )
 from .experiment import ExperimentTarget
+from .search import Filter
 from .transport import McpdError, Transport, TransportError, decode, encode, encode_params
 
 __all__ = ["Mcpd", "Stats"]
@@ -988,9 +997,19 @@ class Mcpd:
                     min_tokens: Optional[int] = None, has_score: Optional[str] = None,
                     score_below: Optional[float] = None, score_above: Optional[float] = None,
                     has_feedback: Optional[bool] = None, experiment_id: Optional[str] = None,
-                    preview: Optional[bool] = None, sort: Optional[str] = None,
-                    order: Optional[str] = None, limit: Optional[int] = None, cursor: Optional[str] = None) -> TraceListResponse:
-        """A page of runs. `from_`/`to` take a datetime or a shorthand like `-1h`."""
+                    preview: Optional[bool] = None,
+                    outcome: Optional[Union[SpanOutcome, str]] = None,
+                    finish_reason: Optional[str] = None, resource_id: Optional[str] = None,
+                    run_id: Optional[str] = None, request_id: Optional[str] = None,
+                    service_name: Optional[str] = None, service_version: Optional[str] = None,
+                    release: Optional[str] = None, metadata: Optional[Mapping[str, Any]] = None,
+                    sort: Optional[str] = None, order: Optional[str] = None,
+                    limit: Optional[int] = None, cursor: Optional[str] = None) -> TraceListResponse:
+        """A page of runs. `from_`/`to` take a datetime or a shorthand like `-1h`.
+
+        `metadata={"tier": "gold"}` keeps the runs with that value under the
+        top-level key `tier` of the root step's metadata.
+        """
         return decode(TraceListResponse, self._transport.get("/v1/api/traces", {
             "project": project or self.project, "q": q, "status": status, "kind": kind,
             "name": name, "tags": tags, "session_id": session_id, "thread_id": thread_id,
@@ -1001,6 +1020,72 @@ class Mcpd:
             # A bool, so `_param` writes `true` or `false`, the only values the daemon reads.
             "has_feedback": None if has_feedback is None else bool(has_feedback),
             "experiment_id": experiment_id,
+            "preview": None if preview is None else bool(preview),
+            "outcome": outcome, "finish_reason": finish_reason, "resource_id": resource_id,
+            "run_id": run_id, "request_id": request_id, "service_name": service_name,
+            "service_version": service_version, "release": release, **_metadata(metadata),
+            "sort": sort, "order": order, "limit": limit, "cursor": cursor,
+        }))
+
+    def query_traces(self, filter: Optional[Filter] = None, *,  # noqa: A002 - the wire name
+                     project: Optional[str] = None, from_: Optional[Any] = None,
+                     to: Optional[Any] = None, preview: Optional[bool] = None,
+                     sort: Optional[str] = None, order: Optional[str] = None,
+                     limit: Optional[int] = None, cursor: Optional[str] = None) -> TraceListResponse:
+        """Runs, by a filter that combines conditions freely. See `mcpd.search`."""
+        return decode(TraceListResponse, self._transport.post("/v1/api/traces/query", TraceSearch(
+            project=project or self.project, filter=filter, from_=from_, to=to, preview=preview,
+            sort=sort, order=order, limit=limit, cursor=cursor)))
+
+    def query_spans(self, filter: Optional[Filter] = None, *,  # noqa: A002 - the wire name
+                    project: Optional[str] = None, from_: Optional[Any] = None,
+                    to: Optional[Any] = None, sort: Optional[str] = None,
+                    order: Optional[str] = None, limit: Optional[int] = None,
+                    cursor: Optional[str] = None) -> SpanListResponse:
+        """Steps across every run, by a filter that combines conditions freely."""
+        return decode(SpanListResponse, self._transport.post("/v1/api/spans/query", SpanSearch(
+            project=project or self.project, filter=filter, from_=from_, to=to, sort=sort,
+            order=order, limit=limit, cursor=cursor)))
+
+    def query_analytics(self, source: Union[QuerySource, str], measures: Sequence[Measure], *,
+                        filter: Optional[Filter] = None,  # noqa: A002 - the wire name
+                        group_by: Optional[Sequence[str]] = None, bucket: Optional[str] = None,
+                        compare_previous: Optional[bool] = None, from_: Optional[Any] = None,
+                        to: Optional[Any] = None, order: Optional[str] = None,
+                        limit: Optional[int] = None, project: Optional[str] = None) -> AnalyticsResult:
+        """Counts, sums, means and percentiles over a window of `source`.
+
+        Each `Measure` names a function and, for most of them, a field. The rows
+        of the answer hold `group`, `values` and `previous` as dictionaries keyed
+        by the field names and labels you asked with.
+        """
+        return decode(AnalyticsResult, self._transport.post("/v1/api/analytics/query", AnalyticsQuery(
+            source=QuerySource(source), measures=list(measures), project=project or self.project,
+            filter=filter, from_=from_, to=to, group_by=None if group_by is None else list(group_by),
+            bucket=bucket, compare_previous=compare_previous, order=order, limit=limit)))
+
+    def list_threads(self, *, project: Optional[str] = None, q: Optional[str] = None,
+                     thread_id: Optional[str] = None, resource_id: Optional[str] = None,
+                     user_id: Optional[str] = None, session_id: Optional[str] = None,
+                     name: Optional[str] = None, outcome: Optional[Union[SpanOutcome, str]] = None,
+                     tags: Optional[Sequence[str]] = None, environment: Optional[str] = None,
+                     service_name: Optional[str] = None, release: Optional[str] = None,
+                     metadata: Optional[Mapping[str, Any]] = None, from_: Optional[Any] = None,
+                     to: Optional[Any] = None, min_runs: Optional[int] = None,
+                     preview: Optional[bool] = None, sort: Optional[str] = None,
+                     order: Optional[str] = None, limit: Optional[int] = None,
+                     cursor: Optional[str] = None) -> ThreadListResponse:
+        """Conversation threads, each with the totals of its runs.
+
+        The filters choose which runs count, and a thread is listed when it has
+        at least one.
+        """
+        return decode(ThreadListResponse, self._transport.get("/v1/api/threads", {
+            "project": project or self.project, "q": q, "thread_id": thread_id,
+            "resource_id": resource_id, "user_id": user_id, "session_id": session_id,
+            "name": name, "outcome": outcome, "tags": tags, "environment": environment,
+            "service_name": service_name, "release": release, **_metadata(metadata),
+            "from_": from_, "to": to, "min_runs": min_runs,
             "preview": None if preview is None else bool(preview),
             "sort": sort, "order": order, "limit": limit, "cursor": cursor,
         }))
@@ -1029,16 +1114,36 @@ class Mcpd:
                    model: Optional[str] = None, trace_id: Optional[str] = None,
                    prompt: Optional[str] = None, prompt_version: Optional[int] = None,
                    from_: Optional[Any] = None, to: Optional[Any] = None,
-                   min_duration_ms: Optional[int] = None, sort: Optional[str] = None,
-                   order: Optional[str] = None, limit: Optional[int] = None,
-                   cursor: Optional[str] = None) -> SpanListResponse:
+                   min_duration_ms: Optional[int] = None, max_duration_ms: Optional[int] = None,
+                   min_time_to_first_token_ms: Optional[float] = None,
+                   max_time_to_first_token_ms: Optional[float] = None,
+                   outcome: Optional[Union[SpanOutcome, str]] = None,
+                   finish_reason: Optional[str] = None, provider: Optional[str] = None,
+                   entity_name: Optional[str] = None, tool_version: Optional[str] = None,
+                   mcp_server: Optional[str] = None, tags: Optional[Sequence[str]] = None,
+                   environment: Optional[str] = None, service_name: Optional[str] = None,
+                   service_version: Optional[str] = None, session_id: Optional[str] = None,
+                   thread_id: Optional[str] = None, user_id: Optional[str] = None,
+                   resource_id: Optional[str] = None, run_id: Optional[str] = None,
+                   request_id: Optional[str] = None, experiment_id: Optional[str] = None,
+                   release: Optional[str] = None, metadata: Optional[Mapping[str, Any]] = None,
+                   sort: Optional[str] = None, order: Optional[str] = None,
+                   limit: Optional[int] = None, cursor: Optional[str] = None) -> SpanListResponse:
         """A page of steps, across runs."""
         return decode(SpanListResponse, self._transport.get("/v1/api/spans", {
             "project": project or self.project, "q": q, "kind": kind, "status": status,
             "name": name, "model": model, "trace_id": trace_id, "prompt": prompt,
             "prompt_version": prompt_version, "from_": from_, "to": to,
-            "min_duration_ms": min_duration_ms, "sort": sort, "order": order, "limit": limit,
-            "cursor": cursor,
+            "min_duration_ms": min_duration_ms, "max_duration_ms": max_duration_ms,
+            "min_time_to_first_token_ms": min_time_to_first_token_ms,
+            "max_time_to_first_token_ms": max_time_to_first_token_ms, "outcome": outcome,
+            "finish_reason": finish_reason, "provider": provider, "entity_name": entity_name,
+            "tool_version": tool_version, "mcp_server": mcp_server, "tags": tags,
+            "environment": environment, "service_name": service_name,
+            "service_version": service_version, "session_id": session_id, "thread_id": thread_id,
+            "user_id": user_id, "resource_id": resource_id, "run_id": run_id,
+            "request_id": request_id, "experiment_id": experiment_id, "release": release,
+            **_metadata(metadata), "sort": sort, "order": order, "limit": limit, "cursor": cursor,
         }))
 
     def list_logs(self, *, project: Optional[str] = None, q: Optional[str] = None,
@@ -1445,6 +1550,11 @@ def _encodable(signal: str, record: Any) -> Any:
 def _segment(value: str) -> str:
     # A prompt name may contain `/`, which must stay inside one path segment.
     return urllib.parse.quote(str(value), safe="")
+
+
+def _metadata(metadata: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Each entry as the parameter the daemon reads it from, the key as written."""
+    return {f"metadata.{key}": value for key, value in (metadata or {}).items()}
 
 
 def _metric_filter(filter: Optional[Mapping[str, Any]]) -> Optional[str]:

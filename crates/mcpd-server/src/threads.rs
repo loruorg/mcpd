@@ -34,6 +34,7 @@ pub const THREAD_PARAMS: &[&str] = &[
     "service_name",
     "release",
     "metadata",
+    "filter",
     "from",
     "to",
     "min_runs",
@@ -132,7 +133,7 @@ async fn fill_previews(state: &AppState, threads: &mut [ThreadSummary]) -> ApiRe
         for ids in ids.chunks(mcpd_core::filter::MAX_VALUES) {
             let filter = Filter::new(QuerySource::Traces)
                 .and("trace_id", FilterOp::In, &json!(ids), now)
-                .map_err(crate::analytics::refused)?;
+                .map_err(ApiError::from)?;
             let q = TraceQuery {
                 project: project.to_owned(),
                 filter: Some(filter),

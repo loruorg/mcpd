@@ -27,8 +27,8 @@ use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, AuditResult, Correlation, Cost, Dataset, DatasetItem,
     DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult,
     LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse,
-    Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme,
-    ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
+    ModelParameters, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome,
+    SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -83,7 +83,7 @@ impl Default for ClickHouseConfig {
 /// Recorded in `mcpd.schema_version` beside a fingerprint of the statements
 /// that produced it, so `migrate` can tell "already applied" from "changed"
 /// without reading every table's definition.
-const SCHEMA_VERSION: u32 = 9;
+const SCHEMA_VERSION: u32 = 10;
 
 // 4 adds `aspect_notes`, `theme_snapshots`, `themes` and `theme_members`. The
 // fingerprint above covers the schema file, so appending the four tables is
@@ -101,6 +101,8 @@ const SCHEMA_VERSION: u32 = 9;
 // 9 adds the columns `mcpd_core::facts` fills to `spans`, whose defaults read
 // the attributes of the rows already stored, and seven columns to `traces`,
 // which `migrate` then projects again.
+//
+// 10 adds `parameters_json` to `spans`, the settings a model was called with.
 
 /// The first version whose `traces` rows carry every column they do now.
 const TRACES_REBUILT: u32 = 9;
@@ -777,6 +779,7 @@ struct SpanRow {
     outcome: String,
     tool_version: String,
     mcp_server: String,
+    parameters_json: String,
 }
 
 impl From<SpanRow> for Span {
@@ -805,10 +808,8 @@ impl From<SpanRow> for Span {
             usage: parse_json(&r.usage_json)
                 .and_then(|v| serde_json::from_value::<TokenUsage>(v).ok()),
             cost: parse_json(&r.cost_json).and_then(|v| serde_json::from_value::<Cost>(v).ok()),
-            // No column holds these yet. The spec carries the shape; the
-            // storage column, the migration and the write path are the
-            // model-parameter track's work.
-            model_parameters: None,
+            model_parameters: parse_json(&r.parameters_json)
+                .and_then(|v| serde_json::from_value::<ModelParameters>(v).ok()),
             time_to_first_token_ms: r.ttft_ms,
             finish_reason: opt(r.finish_reason),
             outcome: SpanOutcome::from_str(&r.outcome).ok(),
@@ -892,6 +893,7 @@ fn span_row(s: &Span) -> Value {
         "outcome": s.outcome.map(|o| o.as_str()).unwrap_or_default(),
         "tool_version": s.tool_version.clone().unwrap_or_default(),
         "mcp_server": s.mcp_server.clone().unwrap_or_default(),
+        "parameters_json": s.model_parameters.as_ref().map(|p| serde_json::to_string(p).unwrap_or_default()).unwrap_or_default(),
     })
 }
 

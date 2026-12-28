@@ -416,10 +416,18 @@ defmodule Mcpd do
   # with the list a caller can pick from.
   @trace_filters ~w(project q status kind name tags session_id thread_id user_id environment
                     model from to min_duration_ms max_duration_ms min_cost max_cost min_tokens
-                    has_score score_below score_above has_feedback experiment_id preview sort order
-                    limit cursor)a
+                    has_score score_below score_above has_feedback experiment_id preview outcome
+                    finish_reason resource_id run_id request_id service_name service_version
+                    release metadata sort order limit cursor)a
   @span_filters ~w(project q kind status name model trace_id prompt prompt_version from to
-                   min_duration_ms sort order limit cursor)a
+                   min_duration_ms max_duration_ms min_time_to_first_token_ms
+                   max_time_to_first_token_ms outcome finish_reason provider entity_name
+                   tool_version mcp_server tags environment service_name service_version
+                   session_id thread_id user_id resource_id run_id request_id experiment_id
+                   release metadata sort order limit cursor)a
+  @thread_filters ~w(project q thread_id resource_id user_id session_id name outcome tags
+                     environment service_name release metadata from to min_runs preview sort order
+                     limit cursor)a
 
   @doc """
   A page of runs. Filters are the HTTP API's query parameters, as a keyword
@@ -427,9 +435,11 @@ defmodule Mcpd do
   `min_duration_ms`, `max_duration_ms`, `min_cost`, `max_cost`, `min_tokens`,
   `has_score` with `score_below` or `score_above`, `has_feedback` (a boolean),
   `experiment_id`, `preview` (a boolean, which fills `input_preview` and
-  `output_preview`), `limit`, `cursor` and the rest. `from` and `to` take a `DateTime` or a
-  shorthand such as `"-1h"`. A key the endpoint does not take raises
-  `ArgumentError` before a request is made.
+  `output_preview`), `outcome`, `metadata`, `limit`, `cursor` and the rest.
+  `from` and `to` take a `DateTime` or a shorthand such as `"-1h"`. `metadata`
+  is a map, and keeps the runs whose root step has these top-level metadata
+  values. A key the endpoint does not take raises `ArgumentError` before a
+  request is made.
   """
   @spec list_traces(pid(), keyword()) :: {:ok, Mcpd.TraceListResponse.t()} | {:error, term()}
   def list_traces(client, filters \\ []) do
@@ -452,6 +462,30 @@ defmodule Mcpd do
   def list_spans(client, filters \\ []) do
     read(client, "/spans", documented!(filters, @span_filters, "list_spans"), Mcpd.SpanListResponse)
   end
+
+  @doc """
+  Conversation threads, each with the totals of its runs.
+
+  The filters choose which runs count, and a thread is listed when it has at
+  least one: `thread_id`, `resource_id`, `user_id`, `session_id`, `name`,
+  `outcome`, `tags`, `environment`, `service_name`, `release`, `metadata`,
+  `from`, `to` and `q`. `min_runs` is a condition on the thread. `sort` is
+  `last_active`, `started`, `runs`, `errors`, `cost` or `tokens`. A key the
+  endpoint does not take raises `ArgumentError` before a request is made.
+  """
+  @spec list_threads(pid(), keyword()) :: {:ok, Mcpd.ThreadListResponse.t()} | {:error, term()}
+  def list_threads(client, filters \\ []) do
+    read(client, "/threads", documented!(filters, @thread_filters, "list_threads"), Mcpd.ThreadListResponse)
+  end
+
+  @doc "Runs, by a filter that combines conditions freely. See `Mcpd.Search.query_traces/3`."
+  defdelegate query_traces(client, filter, opts \\ []), to: Mcpd.Search
+
+  @doc "Steps, by a filter that combines conditions freely. See `Mcpd.Search.query_spans/3`."
+  defdelegate query_spans(client, filter, opts \\ []), to: Mcpd.Search
+
+  @doc "Counts, sums and percentiles over a window. See `Mcpd.Search.query_analytics/4`."
+  defdelegate query_analytics(client, source, measures, opts \\ []), to: Mcpd.Search
 
   defp documented!(filters, allowed, call) do
     case Enum.reject(Keyword.keys(filters), &(&1 in allowed)) do
@@ -703,7 +737,11 @@ defmodule Mcpd do
   defp encode_query(filters) do
     filters
     |> Enum.reject(fn {_k, v} -> v == nil end)
-    |> Enum.map(fn {k, v} -> {Atom.to_string(k), param(v)} end)
+    |> Enum.flat_map(fn
+      # Each entry is a parameter of its own, the key as the caller wrote it.
+      {:metadata, map} -> for {k, v} <- map, do: {"metadata.#{k}", param(v)}
+      {k, v} -> [{Atom.to_string(k), param(v)}]
+    end)
     |> URI.encode_query()
   end
 

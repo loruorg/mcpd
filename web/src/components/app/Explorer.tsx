@@ -40,11 +40,15 @@ import { useCapabilities } from './capabilities'
 import { ColumnDialog } from './Columns'
 import { FilterBar, FILTER_BY_ID, filterPhrase, anyApplied, toParams } from './Filters'
 import type { FilterValues } from './Filters'
+import { FilterDialog } from './FilterEditor'
+import { describeFilter, parseFilter } from '@/lib/filter'
+import type { Filter } from '@/lib/filter'
 import { RangePicker, DEFAULT_RANGE, rangeBounded, rangeParams, rangePhrase } from './TimeRange'
 import type { Range } from './TimeRange'
 import { DEFAULT_PREFS, clearPrefs, loadPrefs, savePrefs, visibleColumns } from './list-prefs'
 import type { ListPrefs } from './list-prefs'
 import { TraceTable } from './TraceTable'
+import { FieldGroup } from './list-ui'
 
 /** One page of runs. The daemon allows up to 500; 60 fills a tall screen twice. */
 const PAGE = 60
@@ -108,6 +112,8 @@ export function initialEndpoint(): string {
 interface View {
   q: string
   filters: FilterValues
+  /** The advanced filter, on top of the simple ones. */
+  where: Filter | null
   range: Range
   sort: string
   order: 'asc' | 'desc'
@@ -124,6 +130,7 @@ function readView(): View {
   return {
     q: p.get('q') ?? '',
     filters,
+    where: parseFilter(p.get('where')),
     range: {
       preset: p.get('range') || DEFAULT_RANGE.preset,
       from: p.get('from') ?? '',
@@ -155,6 +162,7 @@ function writeView(v: View) {
   }
   set('q', v.q)
   for (const [k, value] of Object.entries(v.filters)) if (value.trim()) p.set(`f.${k}`, value)
+  set('where', v.where && JSON.stringify(v.where))
   set('range', v.range.preset === DEFAULT_RANGE.preset ? null : v.range.preset)
   set('from', v.range.preset === 'custom' ? v.range.from : null)
   set('to', v.range.preset === 'custom' ? v.range.to : null)
@@ -344,15 +352,16 @@ export default function Explorer({
       project,
       q: debouncedQuery.trim() || undefined,
       ...filters,
+      filter: view.where ? JSON.stringify(view.where) : undefined,
       ...rangeParams(view.range),
       preview: previews ? 'true' : undefined,
       sort: view.sort,
       order: view.order,
       limit: PAGE,
     }
-  }, [project, view.filters, view.range, view.sort, view.order, debouncedQuery, previews])
+  }, [project, view.filters, view.where, view.range, view.sort, view.order, debouncedQuery, previews])
 
-  const filtered = anyApplied(view.filters) || Boolean(debouncedQuery.trim()) || rangeBounded(view.range)
+  const filtered = anyApplied(view.filters) || view.where !== null || Boolean(debouncedQuery.trim()) || rangeBounded(view.range)
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -623,6 +632,14 @@ export default function Explorer({
           onChange={(filters) => setView((v) => ({ ...v, filters }))}
           endpoint={endpoint}
           project={project}
+          advanced={
+            <Advanced
+              where={view.where}
+              onWhere={(where) => setView((v) => ({ ...v, where }))}
+              endpoint={endpoint}
+              project={project}
+            />
+          }
         >
           <RangePicker range={view.range} onChange={(range) => setView((v) => ({ ...v, range }))} />
         </FilterBar>
@@ -669,12 +686,12 @@ export default function Explorer({
                     filtered={filtered}
                     presence={presence}
                     project={project}
-                    phrase={[filterPhrase(view.filters), debouncedQuery.trim() ? `text “${debouncedQuery.trim()}”` : '']
+                    phrase={[filterPhrase(view.filters), view.where ? describeFilter(view.where, 'traces') : '', debouncedQuery.trim() ? `text “${debouncedQuery.trim()}”` : '']
                       .filter(Boolean)
                       .join(', ')}
                     range={rangePhrase(view.range)}
                     onClear={() =>
-                      setView((v) => ({ ...v, filters: {}, q: '', range: DEFAULT_RANGE }))
+                      setView((v) => ({ ...v, filters: {}, where: null, q: '', range: DEFAULT_RANGE }))
                     }
                   />
                 )
@@ -705,6 +722,44 @@ export default function Explorer({
         />
       </div>
     </TooltipProvider>
+  )
+}
+
+/** The advanced filter on the bar: what it says once it is set, and the way in. */
+function Advanced({
+  where,
+  onWhere,
+  endpoint,
+  project,
+}: {
+  where: Filter | null
+  onWhere: (f: Filter | null) => void
+  endpoint: string
+  project: string
+}) {
+  const said = where && describeFilter(where, 'traces')
+  const dialog = (trigger: React.ReactNode) => (
+    <FilterDialog filter={where} source="traces" scope={{ endpoint, project }} onApply={onWhere} trigger={trigger} />
+  )
+  if (!said) {
+    return dialog(
+      <button
+        type="button"
+        title="Combine conditions with all, any and none, and ask about the steps of a run"
+        className="legend shrink-0 px-1 py-1 text-[0.5625rem] text-ink-3 transition-colors hover:text-ink"
+      >
+        advanced
+      </button>,
+    )
+  }
+  return (
+    <FieldGroup label="advanced" onRemove={() => onWhere(null)}>
+      {dialog(
+        <button type="button" title={said} className="data max-w-[28rem] truncate text-[0.8125rem] text-ink hover:underline">
+          {said}
+        </button>,
+      )}
+    </FieldGroup>
   )
 }
 

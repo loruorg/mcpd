@@ -328,6 +328,7 @@ export function FilterBar({
   endpoint,
   project,
   only,
+  advanced,
   children,
 }: {
   values: FilterValues
@@ -336,6 +337,8 @@ export function FilterBar({
   project: string
   /** The dimensions this list takes, where it does not take them all. */
   only?: readonly string[]
+  /** The combined filter, where the list takes one. */
+  advanced?: React.ReactNode
   /** The time range and anything else that belongs on this band. */
   children?: React.ReactNode
 }) {
@@ -392,6 +395,8 @@ export function FilterBar({
           </button>
         }
       />
+
+      {advanced}
 
       {on.length > 0 && (
         <button

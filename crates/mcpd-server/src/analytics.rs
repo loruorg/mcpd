@@ -12,7 +12,7 @@ use crate::state::AppState;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::Json;
-use mcpd_core::filter::{instant, Field, FieldKind, Filter, FilterError};
+use mcpd_core::filter::{instant, Field, FieldKind, Filter};
 use mcpd_core::{AggregateFn, AnalyticsQuery, AnalyticsResult, AnalyticsRow, QuerySource};
 use mcpd_store::{AggregateQuery, AggregateRow, Counted, Fold, Measure, Order, Projects};
 use serde_json::{json, Map, Value};
@@ -80,10 +80,6 @@ fn is_content(field: &Field) -> bool {
         || (field.source() == QuerySource::Feedback && matches!(field.name(), "value" | "comment"))
 }
 
-pub(crate) fn refused(e: FilterError) -> ApiError {
-    ApiError::BadParam { field: e.path, message: e.message }
-}
-
 fn bad<T>(field: impl Into<String>, message: impl Into<String>) -> ApiResult<T> {
     Err(ApiError::BadParam { field: field.into(), message: message.into() })
 }
@@ -99,7 +95,7 @@ pub(crate) fn read(
     let time = |raw: &Option<String>, name: &str| -> ApiResult<Option<OffsetDateTime>> {
         raw.as_deref()
             .filter(|s| !s.is_empty())
-            .map(|s| instant(&json!(s), now, name).map_err(refused))
+            .map(|s| instant(&json!(s), now, name).map_err(ApiError::from))
             .transpose()
     };
     let to = time(&body.to, "to")?.unwrap_or(now);
@@ -111,7 +107,7 @@ pub(crate) fn read(
         let Some(json) = json else { return Ok(None) };
         let mut f = Filter::parse(source, json, now).map_err(|mut e| {
             e.path = e.path.replacen("filter", path, 1);
-            refused(e)
+            ApiError::from(e)
         })?;
         hash_people(&mut f, state);
         Ok(Some(f))
@@ -145,7 +141,7 @@ pub(crate) fn read(
     let mut group_by: Vec<Field> = Vec::with_capacity(names.len());
     for (i, name) in names.iter().enumerate() {
         let path = format!("group_by[{i}]");
-        let field = Field::parse(source, name, &path).map_err(refused)?;
+        let field = Field::parse(source, name, &path).map_err(ApiError::from)?;
         if matches!(field.kind(), FieldKind::Number | FieldKind::Time | FieldKind::Words) {
             return bad(path, format!("{name:?} has too many values to be a group; filter on it"));
         }
@@ -214,7 +210,7 @@ fn counted(
             return bad(at, format!("`{agg}` counts rows and takes no field"));
         }
         (_, None) => return bad(at, format!("`{agg}` needs a field to read")),
-        (_, Some(name)) => Some(Field::parse(source, name, &at).map_err(refused)?),
+        (_, Some(name)) => Some(Field::parse(source, name, &at).map_err(ApiError::from)?),
     };
     let fold = match agg {
         AggregateFn::Count => return Ok((Counted::Rows, only)),

@@ -11490,6 +11490,15 @@
             }
           },
           {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "description": "Only the runs this matches as well: a filter as a JSON document, in the form `POST /v1/api/traces/query` takes, such as `{\"some_span\": {\"field\": \"tool_version\", \"value\": \"2.1\"}}`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "environment",
             "in": "query",
             "required": false,
@@ -11874,6 +11883,15 @@
             "in": "query",
             "required": false,
             "description": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the run's metadata.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "description": "Only the runs this matches as well: a filter as a JSON document, in the form `POST /v1/api/traces/query` takes, such as `{\"field\": \"total_tokens\", \"op\": \"gt\", \"value\": 10000}`.",
             "schema": {
               "type": "string"
             }
@@ -12607,6 +12625,15 @@
             "in": "query",
             "required": false,
             "description": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the step's metadata, as text, so `3` matches the number 3.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "description": "Only the steps this matches as well: a filter as a JSON document, in the form `POST /v1/api/spans/query` takes, such as `{\"field\": \"duration_ms\", \"op\": \"gt\", \"value\": 500}`.",
             "schema": {
               "type": "string"
             }

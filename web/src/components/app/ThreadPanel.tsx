@@ -131,14 +131,13 @@ export default function Threads({
   const [threadId, setThreadId] = useState<string | null>(initialThread ?? null)
   /** The row it was opened from, when it was opened from the index. */
   const [picked, setPicked] = useState<ThreadSummary | null>(null)
-  const [view, setView] = useState<'runs' | 'memory'>('runs')
+  const [view, setView] = useState<'runs' | 'memory' | 'score'>('runs')
   const [typed, setTyped] = useState(initialThread ?? '')
   const [runs, setRuns] = useState<Trace[]>([])
   const [runsLoading, setRunsLoading] = useState(false)
   const [runsError, setRunsError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(initialTrace ?? null)
   const [openSpan, setOpenSpan] = useState<string | null>(null)
-  const [scoring, setScoring] = useState(false)
 
   /* ---- one thread's own list ---- */
 
@@ -169,7 +168,6 @@ export default function Threads({
   }, [threadId, project, endpoint, conn.state])
 
   const chooseThread = useCallback((id: string, summary?: ThreadSummary) => {
-    setScoring(false)
     setThreadId(id)
     setPicked(summary ?? null)
     setView('runs')
@@ -263,16 +261,16 @@ export default function Threads({
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
                   {!open && (
                     <>
-                      <Action pressed={view === 'runs' && !scoring} onClick={() => { setView('runs'); setScoring(false) }}>
+                      <Action pressed={view === 'runs'} onClick={() => setView('runs')}>
                         runs
                       </Action>
-                      <Action pressed={view === 'memory' && !scoring} onClick={() => { setView('memory'); setScoring(false) }}>
+                      <Action pressed={view === 'memory'} onClick={() => setView('memory')}>
                         memory and retrieval
                       </Action>
                       {runs.length > 0 && (
                         <Action
-                          onClick={() => setScoring((s) => !s)}
-                          pressed={scoring}
+                          pressed={view === 'score'}
+                          onClick={() => setView('score')}
                           title="Score the conversation as a whole"
                         >
                           score
@@ -343,7 +341,18 @@ export default function Threads({
                     </Action>
                   }
                 />
-              ) : scoring ? (
+              ) : view === 'memory' ? (
+                <ThreadMemory
+                  endpoint={endpoint}
+                  project={project}
+                  threadId={threadId}
+                  resourceId={picked?.resource_id ?? runs.find((r) => r.correlation.resource_id)?.correlation.resource_id}
+                  onOpen={(trace, span) => {
+                    setOpen(trace)
+                    setOpenSpan(span)
+                  }}
+                />
+              ) : view === 'score' ? (
                 <div className="min-h-0 overflow-y-auto">
                   <ScoreThread
                     key={threadId}
@@ -356,17 +365,6 @@ export default function Threads({
                     }}
                   />
                 </div>
-              ) : view === 'memory' ? (
-                <ThreadMemory
-                  endpoint={endpoint}
-                  project={project}
-                  threadId={threadId}
-                  resourceId={picked?.resource_id ?? runs.find((r) => r.correlation.resource_id)?.correlation.resource_id}
-                  onOpen={(trace, span) => {
-                    setOpen(trace)
-                    setOpenSpan(span)
-                  }}
-                />
               ) : (
                 <ThreadRuns
                   traces={runs}

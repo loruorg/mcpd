@@ -13,7 +13,7 @@
 mod backends;
 
 use backends::{reach, span, unique, Backend};
-use mcpd_core::{SpanKind, SpanOutcome, SpanStatus};
+use mcpd_core::{ModelParameters, SpanKind, SpanOutcome, SpanStatus};
 use mcpd_store::{Batch, Include, Order, SpanQuery, SpanSort, Store};
 use serde_json::json;
 use time::Duration;
@@ -100,12 +100,35 @@ async fn a_new_span_is_stored_with_its_facts() {
 }
 
 #[tokio::test]
+async fn a_model_call_keeps_the_settings_it_was_made_with() {
+    let sent = ModelParameters {
+        temperature: Some(0.2),
+        top_p: Some(0.95),
+        top_k: Some(40),
+        max_tokens: Some(1024),
+        seed: Some(-7),
+        stop_sequences: Some(vec!["END".into(), "\n\n".into()]),
+        has_response_format: true,
+    };
+    for Backend { store, .. } in reach("facts").await {
+        let (p, t) = (unique("settings"), unique("trace"));
+        let mut call = span(&p, &t, 1, None, SpanKind::ModelGeneration);
+        call.model_parameters = Some(sent.clone());
+        let without = span(&p, &t, 2, Some(1), SpanKind::ToolCall);
+        // Twice, because the second write of a span takes another path.
+        for _ in 0..2 {
+            let batch = Batch { spans: vec![call.clone(), without.clone()], ..Batch::default() };
+            store.ingest(batch).await.expect("ingest");
+        }
+        let read = store.get_trace(&p, &t, &Include::default()).await.expect("the run").spans;
+        let settings: Vec<_> = read.iter().map(|s| s.model_parameters.clone()).collect();
+        assert_eq!(settings, [Some(sent.clone()), None], "{}", store.name());
+    }
+}
+
+#[tokio::test]
 async fn a_walk_over_first_token_times_visits_every_step_once() {
     for Backend { store, .. } in reach("facts").await {
-        if store.name() == "clickhouse" {
-            // The ClickHouse lists return one page.
-            continue;
-        }
         let (p, t) = (unique("walk"), unique("trace"));
         let mut batch = run(&p, &t);
         for n in 10..40 {

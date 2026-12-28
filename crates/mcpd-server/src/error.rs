@@ -236,6 +236,14 @@ impl ApiError {
     }
 }
 
+/// A filter or a query field that is not valid is a bad request, at its place in
+/// the document.
+impl From<mcpd_core::filter::FilterError> for ApiError {
+    fn from(e: mcpd_core::filter::FilterError) -> Self {
+        Self::BadParam { field: e.path, message: e.message }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         if let Self::StepConflict(conflict) = self {

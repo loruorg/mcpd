@@ -44,6 +44,7 @@ Search individual steps rather than whole runs. This is how you answer 'which to
 | `experiment_id` | `string` | · | Restrict to one experiment. |
 | `release` | `string` | · | Restrict to one release. |
 | `metadata` | `string` | · | Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the step's metadata, as text, so `3` matches the number 3. |
+| `filter` | `string` | · | Only the steps this matches as well: a filter as a JSON document, in the form `POST /v1/api/spans/query` takes, such as `{"field": "duration_ms", "op": "gt", "value": 500}`. |
 | `prompt` | `string` | · | Only spans that used this prompt, as linked by an SDK's prompt helper. |
 | `prompt_version` | `u32` | · | With `prompt`: only spans that used this version of it. |
 | `from` | `timestamp` | · | Start of the window. |

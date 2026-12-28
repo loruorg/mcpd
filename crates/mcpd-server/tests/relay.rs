@@ -124,7 +124,12 @@ async fn the_secondary_takes_over_while_the_primary_is_down_and_hands_back() {
     send(&r, 1).await;
     wait_stored(&secondary, 1).await;
     assert_eq!(primary.seen().len(), 1, "the primary was tried first");
-    assert_eq!(sample(&r.render(), "mcpd_relay_failovers_total"), Some(1.0));
+    // The secondary stores the run before the relay has its answer to count.
+    let started = Instant::now();
+    while sample(&r.render(), "mcpd_relay_failovers_total") != Some(1.0) {
+        assert!(started.elapsed() < WAIT, "the failover was never counted");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 
     // The primary's cool-off is at most a second on its first failure.
     tokio::time::sleep(Duration::from_millis(1100)).await;

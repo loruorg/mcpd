@@ -47,6 +47,31 @@ async fn a_combined_filter_reads_runs_and_steps() {
 }
 
 #[tokio::test]
+async fn a_list_takes_the_same_filter_beside_its_own_parameters() {
+    let (app, _) = app().await;
+    let list = async |path: &str, filter: &str| {
+        let filter: String = url::form_urlencoded::byte_serialize(filter.as_bytes()).collect();
+        get(&app, &format!("/v1/api/{path}&filter={filter}"), "one-read").await
+    };
+    let ended = r#"{"field":"outcome","op":"ne","value":"succeeded"}"#;
+    let (_, all) = list("traces?project=one", ended).await;
+    let (_, his) = list("traces?project=one&user_id=ann", ended).await;
+    let count = |r: &Value| r["traces"].as_array().expect("a list").len();
+    assert!(count(&his) < count(&all), "both narrow the list: {his} {all}");
+    let (_, steps) =
+        list("spans?project=one", r#"{"in_trace":{"field":"metadata.tier","value":"gold"}}"#).await;
+    assert_eq!(steps["spans"].as_array().map(Vec::len), Some(1), "{steps}");
+    let (_, threads) = list("threads?project=one", r#"{"field":"name","value":"nobody"}"#).await;
+    assert_eq!(threads["threads"], json!([]));
+    for (filter, says) in [("{", "JSON"), (r#"{"field":"colour"}"#, "not a field of traces")] {
+        let (status, r) = list("traces?project=one", filter).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(r["field"], "filter");
+        assert!(r["message"].as_str().is_some_and(|m| m.contains(says)), "{r}");
+    }
+}
+
+#[tokio::test]
 async fn a_search_pages_with_its_cursor_and_refuses_a_foreign_one() {
     let (app, _) = app().await;
     let mut body = json!({ "project": "one", "sort": "duration", "order": "asc", "limit": 2 });

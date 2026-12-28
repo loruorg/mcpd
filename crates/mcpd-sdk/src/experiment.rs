@@ -5,6 +5,7 @@
 //! and the case, and then asks the daemon to score what was recorded.
 
 use crate::cases::CurrentCase;
+use crate::client::NO_PARAMS;
 use crate::context::SpanContext;
 use crate::prompts::segment;
 use crate::span::Span;
@@ -198,7 +199,7 @@ impl Mcpd {
         if experiment.correlation.project.trim().is_empty() {
             experiment.correlation.project = self.project().to_owned();
         }
-        self.post("/v1/api/experiments", Vec::new(), &experiment).await
+        self.post("/v1/api/experiments", NO_PARAMS, &experiment).await
     }
 
     /// Score every run of an experiment, each against the expected answer of

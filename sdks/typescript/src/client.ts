@@ -8,6 +8,8 @@
  */
 
 import type {
+  AnalyticsQuery,
+  AnalyticsResult,
   AnalyticsSummary,
   Correlation,
   CostBreakdown,
@@ -37,8 +39,12 @@ import type {
   Span as SpanData,
   SpanKind,
   SpanListResponse,
+  SpanOutcome,
+  SpanSearch,
+  ThreadListResponse,
   TraceDetail,
   TraceListResponse,
+  TraceSearch,
   Trajectory,
 } from './generated.js'
 import { TOOL_MOCKED_ATTRIBUTE, UndeclaredToolError, mockFor } from './cases.js'
@@ -60,12 +66,14 @@ import type { SpanHost, SpanOptions } from './span.js'
 import { McpdSpan, createSpan, runInSpan } from './span.js'
 import { Exporter, SignalQueue } from './queue.js'
 import type { Signal } from './queue.js'
+import type { Filter } from './search.js'
 import type { Sink } from './sinks.js'
 import { encodeFields, meetsLevel, parseLogLevel } from './logging.js'
 import type { Diagnostics, FetchLike, QueryValue } from './transport.js'
 import {
   McpdError,
   PROMPT_OPAQUE_KEYS,
+  QUERY_OPAQUE_KEYS,
   RESULTS_OPAQUE_KEYS,
   SCORER_OPAQUE_KEYS,
   RateLimitedDiagnostics,
@@ -725,7 +733,7 @@ export class Mcpd implements SpanHost {
     if (!this.#enabled) return { traces: [], page: { hasMore: false } }
     return await this.#transport.get<TraceListResponse>(
       '/v1/api/traces',
-      this.#scoped(documented(query, TRACE_PARAMS)),
+      this.#scoped(documented({ ...query }, TRACE_PARAMS)),
     )
   }
 
@@ -747,7 +755,57 @@ export class Mcpd implements SpanHost {
     if (!this.#enabled) return { spans: [], page: { hasMore: false } }
     return await this.#transport.get<SpanListResponse>(
       '/v1/api/spans',
-      this.#scoped(documented(query, SPAN_PARAMS)),
+      this.#scoped(documented({ ...query }, SPAN_PARAMS)),
+    )
+  }
+
+  /**
+   * Runs, by a filter that combines conditions freely.
+   *
+   * ```ts
+   * await mcpd.queryTraces({ filter: allOf(where('outcome', 'eq', 'failed'), someSpan(where('model', 'eq', 'gpt-4o'))) })
+   * ```
+   */
+  async queryTraces(search: TraceSearch & { filter?: Filter } = {}): Promise<TraceListResponse> {
+    if (!this.#enabled) return { traces: [], page: { hasMore: false } }
+    return await this.#query('/v1/api/traces/query', search)
+  }
+
+  /** Steps across every run, by a filter that combines conditions freely. */
+  async querySpans(search: SpanSearch & { filter?: Filter } = {}): Promise<SpanListResponse> {
+    if (!this.#enabled) return { spans: [], page: { hasMore: false } }
+    return await this.#query('/v1/api/spans/query', search)
+  }
+
+  /**
+   * Counts, sums, means and percentiles over a window of runs, steps, scores,
+   * feedback or metric points, by group and over time.
+   *
+   * `group`, `values` and `previous` in the answer are keyed by the field names
+   * and labels you asked with.
+   */
+  async queryAnalytics(query: AnalyticsQuery & { filter?: Filter }): Promise<AnalyticsResult> {
+    if (!this.#enabled) {
+      const now = new Date().toISOString()
+      return { from: now, to: now, groups: [], truncated: false }
+    }
+    return await this.#query('/v1/api/analytics/query', query)
+  }
+
+  /** Conversation threads, each with the totals of its runs. */
+  async listThreads(query: ThreadQuery = {}): Promise<ThreadListResponse> {
+    if (!this.#enabled) return { threads: [], page: { hasMore: false } }
+    return await this.#transport.get<ThreadListResponse>(
+      '/v1/api/threads',
+      this.#scoped(documented({ ...query }, THREAD_PARAMS)),
+    )
+  }
+
+  async #query<T>(path: string, body: { project?: string }): Promise<T> {
+    return await this.#transport.post<T>(
+      path,
+      { ...body, project: body.project ?? this.project },
+      { opaque: QUERY_OPAQUE_KEYS },
     )
   }
 
@@ -1262,20 +1320,37 @@ const TRACE_PARAMS: ReadonlySet<keyof TraceQuery & string> = new Set([
   'project', 'q', 'status', 'kind', 'name', 'tags', 'sessionId', 'threadId', 'userId',
   'environment', 'model', 'from', 'to', 'minDurationMs', 'maxDurationMs', 'minCost', 'maxCost',
   'minTokens', 'hasScore', 'scoreBelow', 'scoreAbove', 'hasFeedback', 'experimentId', 'preview',
-  'sort', 'order', 'limit',
-  'cursor',
+  'outcome', 'finishReason', 'resourceId', 'runId', 'requestId', 'serviceName', 'serviceVersion',
+  'release', 'metadata', 'sort', 'order', 'limit', 'cursor',
 ])
 
 const SPAN_PARAMS: ReadonlySet<keyof SpanQuery & string> = new Set([
   'project', 'q', 'kind', 'status', 'name', 'model', 'traceId', 'prompt', 'promptVersion', 'from',
-  'to', 'minDurationMs', 'sort', 'order', 'limit', 'cursor',
+  'to', 'minDurationMs', 'maxDurationMs', 'minTimeToFirstTokenMs', 'maxTimeToFirstTokenMs',
+  'outcome', 'finishReason', 'provider', 'entityName', 'toolVersion', 'mcpServer', 'tags',
+  'environment', 'serviceName', 'serviceVersion', 'sessionId', 'threadId', 'userId', 'resourceId',
+  'runId', 'requestId', 'experimentId', 'release', 'metadata', 'sort', 'order', 'limit', 'cursor',
 ])
 
-/** The documented keys of a list query, in the order the caller wrote them. */
-function documented(query: Record<string, QueryValue>, allowed: ReadonlySet<string>): Record<string, QueryValue> {
+const THREAD_PARAMS: ReadonlySet<keyof ThreadQuery & string> = new Set([
+  'project', 'q', 'threadId', 'resourceId', 'userId', 'sessionId', 'name', 'outcome', 'tags',
+  'environment', 'serviceName', 'release', 'metadata', 'from', 'to', 'minRuns', 'preview', 'sort',
+  'order', 'limit', 'cursor',
+])
+
+/**
+ * The documented keys of a list query, in the order the caller wrote them, with
+ * each metadata entry as the parameter the daemon reads it from.
+ */
+function documented(query: ListQuery, allowed: ReadonlySet<string>): Record<string, QueryValue> {
   const out: Record<string, QueryValue> = {}
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (allowed.has(key) && value !== undefined) out[key] = value
+    if (!allowed.has(key) || value === undefined) continue
+    if (key === 'metadata') {
+      for (const [k, v] of Object.entries(value as MetadataFilter)) out[`metadata.${k}`] = String(v)
+    } else {
+      out[key] = value as QueryValue
+    }
   }
   return out
 }
@@ -1389,17 +1464,60 @@ export interface BaseQuery extends Record<string, QueryValue> {
   cursor?: string
 }
 
-export interface TraceQuery extends BaseQuery {
+/** Values to match under the run's or the step's top-level metadata keys. */
+export type MetadataFilter = Record<string, string | number | boolean>
+
+/** Any list query: the plain parameters, and metadata, which is a map. */
+type ListQuery = Record<string, QueryValue | MetadataFilter>
+
+/** What the run, step and thread lists all filter on. */
+export interface CommonQuery {
+  /** Which project. Defaults to the client's. */
+  project?: string
+  /** Start of the window, inclusive. RFC 3339, or relative to now, such as `-1h`. */
+  from?: string
+  /** End of the window, exclusive, in the same forms. */
+  to?: string
+  /** Page size. */
+  limit?: number
+  /** Opaque cursor from a previous page. */
+  cursor?: string
+  /** How it ended: `running`, `succeeded`, `failed`, `cancelled` or `blocked`. */
+  outcome?: SpanOutcome
+  /** Runs or steps of this resource, the owner a memory thread belongs to. */
+  resourceId?: string
+  sessionId?: string
+  threadId?: string
+  userId?: string
+  environment?: string
+  serviceName?: string
+  release?: string
+  /** Carrying every one of these tags. */
+  tags?: string[]
+  /** `{ tier: 'gold' }` matches that value under the top-level key `tier`. */
+  metadata?: MetadataFilter
+}
+
+/** Which threads to list. The filters choose the runs that count. */
+export interface ThreadQuery extends CommonQuery {
+  /** Only runs whose names, inputs or outputs hold every one of these words. */
+  q?: string
+  /** Only runs with this name. */
+  name?: string
+  /** Only threads with at least this many of those runs. */
+  minRuns?: number
+  /** `true` fills each thread's `lastInputPreview`. */
+  preview?: boolean
+  sort?: 'last_active' | 'started' | 'runs' | 'errors' | 'cost' | 'tokens'
+  order?: 'asc' | 'desc'
+}
+
+export interface TraceQuery extends CommonQuery {
   /** Full text across span names, prompts and completions. */
   q?: string
   status?: string
   kind?: SpanKind
   name?: string
-  tags?: string[]
-  sessionId?: string
-  threadId?: string
-  userId?: string
-  environment?: string
   model?: string
   minDurationMs?: number
   /** Only traces at most this slow. */
@@ -1419,13 +1537,18 @@ export interface TraceQuery extends BaseQuery {
   hasFeedback?: boolean
   /** Only the runs of this experiment. */
   experimentId?: string
+  /** Only traces in which a model call stopped for this reason, such as `length`. */
+  finishReason?: string
+  runId?: string
+  requestId?: string
+  serviceVersion?: string
   /** `true` fills each trace's `inputPreview` and `outputPreview`. */
   preview?: boolean
   sort?: string
   order?: 'asc' | 'desc'
 }
 
-export interface SpanQuery extends BaseQuery {
+export interface SpanQuery extends CommonQuery {
   q?: string
   kind?: SpanKind
   status?: string
@@ -1437,6 +1560,22 @@ export interface SpanQuery extends BaseQuery {
   /** With `prompt`: only spans that used this version of it. */
   promptVersion?: number
   minDurationMs?: number
+  maxDurationMs?: number
+  /** Only streamed model calls whose first token took at least this long. */
+  minTimeToFirstTokenMs?: number
+  /** Only streamed model calls whose first token took at most this long. */
+  maxTimeToFirstTokenMs?: number
+  /** Only model calls that stopped for this reason, such as `length`. */
+  finishReason?: string
+  provider?: string
+  /** The agent, tool or workflow the step belongs to. */
+  entityName?: string
+  toolVersion?: string
+  mcpServer?: string
+  serviceVersion?: string
+  runId?: string
+  requestId?: string
+  experimentId?: string
   sort?: string
   order?: 'asc' | 'desc'
 }

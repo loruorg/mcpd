@@ -688,3 +688,6 @@ CREATE INDEX IF NOT EXISTS spans_ttft ON spans (project, ttft_ms)
     WHERE ttft_ms IS NOT NULL;
 CREATE INDEX IF NOT EXISTS spans_finish ON spans (project, finish_reason, start_time DESC)
     WHERE finish_reason IS NOT NULL;
+
+-- Version 13: the settings a model was called with.
+ALTER TABLE spans ADD COLUMN IF NOT EXISTS parameters_json TEXT;

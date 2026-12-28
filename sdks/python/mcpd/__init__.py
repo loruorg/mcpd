@@ -21,6 +21,7 @@ is also re-exported here as `SpanRecord`.
 from __future__ import annotations
 
 from . import _generated as records
+from . import search
 from ._generated import (
     AnalyticsSummary,
     AttemptStatus,
@@ -187,6 +188,8 @@ __all__ = [
     "new_trace_id",
     "parse_traceparent",
     "records",
+    # Filters for the combined searches and the analytics query (contract 5.0).
+    "search",
     "PromptRenderError",
     "render_prompt",
     # The logging signal: severity numbers both ways, the level floor, and the

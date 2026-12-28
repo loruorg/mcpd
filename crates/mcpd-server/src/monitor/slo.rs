@@ -218,12 +218,12 @@ pub async fn evaluate_slo(
     let condition = if enough && burning { Condition::Tripped } else { Condition::Nominal };
     let detail = if !enough {
         format!(
-            "{:.3}% of runs succeeded over {} days, {:.0}% of the error budget left. \
+            "{:.3}% of runs succeeded over {} days, {}. \
              Burn is not judged: {fast_n} run(s) in the last hour and {slow_n} in six, \
              needs {} in each",
             success_rate * 100.0,
             slo.window_days,
-            budget_remaining * 100.0,
+            budget_phrase(budget_remaining),
             slo.min_samples
         )
     } else if burning {

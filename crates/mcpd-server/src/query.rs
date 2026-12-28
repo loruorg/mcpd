@@ -221,6 +221,7 @@ pub const TRACE_PARAMS: &[&str] = &[
     "service_version",
     "release",
     "metadata",
+    "filter",
     "environment",
     "experiment_id",
     "model",
@@ -270,6 +271,7 @@ pub const SPAN_PARAMS: &[&str] = &[
     "experiment_id",
     "release",
     "metadata",
+    "filter",
     "prompt",
     "prompt_version",
     "from",
@@ -371,7 +373,8 @@ const SPAN_EQUALS: &[&str] = &[
 ];
 
 /// The filter the query string of a list spells out: one equality for each
-/// name in `equals` that is set, and one for each `metadata.<key>`.
+/// name in `equals` that is set, one for each `metadata.<key>`, and whatever the
+/// JSON document in `filter` says.
 ///
 /// Person identifiers are hashed here, as every filter's are before it reaches
 /// a store.
@@ -394,6 +397,15 @@ pub(crate) fn simple_filter(
         filter = filter
             .and(field, FilterOp::Eq, &value.into(), now)
             .map_err(|e| ApiError::BadParam { field: field.to_owned(), message: e.message })?;
+    }
+    if let Some(text) = get(p, "filter") {
+        let json = serde_json::from_str(text).map_err(|e| ApiError::BadParam {
+            field: "filter".to_owned(),
+            message: format!("this takes a filter as a JSON document: {e}"),
+        })?;
+        filter = Filter::parse(source, &json, now)
+            .and_then(|combined| filter.and_filter(combined))
+            .map_err(ApiError::from)?;
     }
     hash_people(&mut filter, state);
     Ok(filter)

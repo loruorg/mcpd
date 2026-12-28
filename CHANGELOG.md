@@ -99,7 +99,11 @@ rather than every commit.
 - **Search runs and steps with and, or and not.** `POST /v1/api/traces/query`
   and `POST /v1/api/spans/query` take one filter over every field, any metadata
   or attribute key, and, with `some_span` and `in_trace`, the steps of a run or
-  the run of a step. Wire-contract change: two endpoints and two types.
+  the run of a step. The run, step and thread lists take the same filter in
+  their `filter` parameter. Each SDK has functions that build one
+  (`search.where`, `all_of`, `some_span` and the rest) and calls for the
+  searches, the thread list and the analytics query below. Wire-contract change:
+  two endpoints, two types and a query parameter.
 - **Trends for scores, feedback and everything else.**
   `POST /v1/api/analytics/query` reports counts, distinct counts, sums, means,
   percentiles and shares over a window of runs, steps, scores, feedback or
@@ -128,7 +132,6 @@ rather than every commit.
   guardrails. Spans already stored are read again on the first start.
   Wire-contract change: the `SpanOutcome` enum, five `Span` fields, two `Trace`
   fields and two query parameters.
-
 - **Start and answer runs from the interface.** The Workflows screen starts a
   run with a form made from the definition's `input_schema`, and answers an
   open wait with Approve and Reject buttons or a form. A new Waiting view lists

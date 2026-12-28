@@ -489,3 +489,6 @@ ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS request_id String;
 ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS metadata String;
 ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS blocked_count UInt32;
 ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS outcome LowCardinality(String) DEFAULT 'running';
+
+-- Version 10: the settings a model was called with.
+ALTER TABLE mcpd.spans ADD COLUMN IF NOT EXISTS parameters_json String;
