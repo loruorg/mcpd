@@ -3151,6 +3151,18 @@ class SsoCallbackRequest:
     """The binding from the start of the flow."""
 
 @dataclass(**_SLOTS)
+class PromptPart:
+    """A prompt whose text is part of another one, and the version that was used.
+    """
+
+    name: str
+    """The part's name."""
+    label: str
+    """The label it was named by. `latest` when the prompt names none."""
+    version: int
+    """The version that label pointed at."""
+
+@dataclass(**_SLOTS)
 class CreatePromptRequest:
     """A new version of a prompt. Posting a body identical to the latest version stores nothing new and returns that version, so a deploy that posts its prompts on every start is a no-op when nothing changed.
     """
@@ -4554,11 +4566,13 @@ class Prompt:
     labels: list[str] = field(default_factory=list)
     """The labels that point at this version now."""
     template: str | None = None
-    """The template, for a `text` prompt. Variables are written `{{name}}`."""
+    """The template, for a `text` prompt. Variables are written `{{name}}`, and `{{> other@label}}` is the text of another prompt."""
     messages: Any | None = None
     """The messages, for a `chat` prompt: an array of objects with `role` and `content`, where `content` is a template."""
     config: Any | None = None
     """Model settings stored with the prompt, such as `model` and `temperature`. The daemon stores them and does not read them."""
+    parts: list[PromptPart] | None = None
+    """The other prompts whose text was put into this one, on an answer where they were. Absent when it has none, and on a list, which gives the body as it was stored."""
     note: str | None = None
     """What changed in this version, written by whoever stored it."""
     created_by: str | None = None

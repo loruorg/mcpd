@@ -5,6 +5,7 @@
 //   node tools/codegen --check    exit 1 if anything would change (CI drift gate)
 import { loadSpec, write, ROOT } from './lib.mjs'
 import { emitRust } from './rust.mjs'
+import { emitCli } from './cli.mjs'
 import { emitTypeScript } from './typescript.mjs'
 import { emitPython } from './python.mjs'
 import { emitGo } from './go.mjs'
@@ -20,6 +21,7 @@ const spec = loadSpec()
 
 const outputs = [
   ['crates/mcpd-core/src/generated.rs', emitRust(spec)],
+  ['crates/mcpd/src/api_endpoints.rs', emitCli(spec)],
   ['sdks/typescript/src/generated.ts', emitTypeScript(spec)],
   // The operator interface is TypeScript too, and must never drift from the
   // SDK's view of the model. Same emitter, second destination.

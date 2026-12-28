@@ -54,6 +54,7 @@ pub mod model_call;
 pub mod prompts;
 mod queue;
 pub mod runs;
+pub mod search;
 pub mod sink;
 pub mod span;
 pub mod stream;
@@ -82,6 +83,7 @@ pub use prompts::{
     DEFAULT_PROMPT_TTL,
 };
 pub use runs::{ClaimSteps, PublishEvent, RunFilter, RunResult, Signal, StartRun, WaitFilter};
+pub use search::ThreadFilter;
 pub use sink::{ConsoleSink, RecordingSink, Sink};
 pub use span::Span;
 pub use stream::{RecordedStream, STREAM_MAX_TOOL_CALLS, STREAM_TEXT_BUDGET};

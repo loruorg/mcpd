@@ -542,7 +542,8 @@ class Mcpd(
      * A page of runs. Every filter is optional except the project.
      *
      * [experimentId] keeps the runs an experiment recorded. [preview] fills
-     * each run's `input_preview` and `output_preview`.
+     * each run's `input_preview` and `output_preview`. [metadata] keeps the runs
+     * whose root step has these top-level metadata values, each key as written.
      */
     suspend fun listTraces(
         q: String? = null,
@@ -568,6 +569,15 @@ class Mcpd(
         hasFeedback: Boolean? = null,
         experimentId: String? = null,
         preview: Boolean? = null,
+        outcome: SpanOutcome? = null,
+        finishReason: String? = null,
+        resourceId: String? = null,
+        runId: String? = null,
+        requestId: String? = null,
+        serviceName: String? = null,
+        serviceVersion: String? = null,
+        release: String? = null,
+        metadata: Map<String, Any>? = null,
         sort: String? = null,
         order: String? = null,
         limit: Int? = null,
@@ -583,6 +593,9 @@ class Mcpd(
             "min_cost" to minCost, "max_cost" to maxCost, "min_tokens" to minTokens,
             "has_score" to hasScore, "score_below" to scoreBelow, "score_above" to scoreAbove,
             "has_feedback" to hasFeedback, "experiment_id" to experimentId, "preview" to preview,
+            "outcome" to outcome, "finish_reason" to finishReason, "resource_id" to resourceId,
+            "run_id" to runId, "request_id" to requestId, "service_name" to serviceName,
+            "service_version" to serviceVersion, "release" to release, *metadataPairs(metadata),
             "sort" to sort, "order" to order, "limit" to limit, "cursor" to cursor,
         ),
         TraceListResponse.serializer(),
@@ -628,6 +641,28 @@ class Mcpd(
         from: Instant? = null,
         to: Instant? = null,
         minDurationMs: Long? = null,
+        maxDurationMs: Long? = null,
+        minTimeToFirstTokenMs: Double? = null,
+        maxTimeToFirstTokenMs: Double? = null,
+        provider: String? = null,
+        entityName: String? = null,
+        toolVersion: String? = null,
+        mcpServer: String? = null,
+        tags: List<String>? = null,
+        sessionId: String? = null,
+        threadId: String? = null,
+        userId: String? = null,
+        environment: String? = null,
+        experimentId: String? = null,
+        outcome: SpanOutcome? = null,
+        finishReason: String? = null,
+        resourceId: String? = null,
+        runId: String? = null,
+        requestId: String? = null,
+        serviceName: String? = null,
+        serviceVersion: String? = null,
+        release: String? = null,
+        metadata: Map<String, Any>? = null,
         sort: String? = null,
         order: String? = null,
         limit: Int? = null,
@@ -639,10 +674,91 @@ class Mcpd(
             "project" to project, "q" to q, "kind" to kind, "status" to status, "name" to name,
             "model" to model, "trace_id" to traceId, "prompt" to prompt,
             "prompt_version" to promptVersion, "from" to from, "to" to to,
-            "min_duration_ms" to minDurationMs, "sort" to sort, "order" to order,
-            "limit" to limit, "cursor" to cursor,
+            "min_duration_ms" to minDurationMs, "max_duration_ms" to maxDurationMs,
+            "min_time_to_first_token_ms" to minTimeToFirstTokenMs,
+            "max_time_to_first_token_ms" to maxTimeToFirstTokenMs, "provider" to provider,
+            "entity_name" to entityName, "tool_version" to toolVersion, "mcp_server" to mcpServer,
+            "tags" to tags, "session_id" to sessionId, "thread_id" to threadId, "user_id" to userId,
+            "environment" to environment, "experiment_id" to experimentId,
+            "outcome" to outcome, "finish_reason" to finishReason, "resource_id" to resourceId,
+            "run_id" to runId, "request_id" to requestId, "service_name" to serviceName,
+            "service_version" to serviceVersion, "release" to release, *metadataPairs(metadata),
+            "sort" to sort, "order" to order, "limit" to limit, "cursor" to cursor,
         ),
         SpanListResponse.serializer(),
+    )
+
+    /**
+     * The runs that match a filter which combines conditions freely, built with
+     * the functions of [sh.mcpd.search]. A search with no project reads the
+     * client's.
+     */
+    suspend fun queryTraces(search: TraceSearch): TraceListResponse = transport.postJson(
+        "/v1/api/traces/query",
+        emptyList(),
+        json.encodeToString(TraceSearch.serializer(), search.copy(project = search.project ?: config.project)),
+        TraceListResponse.serializer(),
+    )
+
+    /** The steps, across every run, that match such a filter. */
+    suspend fun querySpans(search: SpanSearch): SpanListResponse = transport.postJson(
+        "/v1/api/spans/query",
+        emptyList(),
+        json.encodeToString(SpanSearch.serializer(), search.copy(project = search.project ?: config.project)),
+        SpanListResponse.serializer(),
+    )
+
+    /**
+     * Count, sum and average one signal over a window, in groups and over time
+     * when asked. The `group`, `values` and `previous` of a row are JSON objects
+     * whose keys are the fields and labels of the query.
+     */
+    suspend fun queryAnalytics(query: AnalyticsQuery): AnalyticsResult = transport.postJson(
+        "/v1/api/analytics/query",
+        emptyList(),
+        json.encodeToString(AnalyticsQuery.serializer(), query.copy(project = query.project ?: config.project)),
+        AnalyticsResult.serializer(),
+    )
+
+    /**
+     * Conversation threads, each with the totals of its runs.
+     *
+     * The filters choose which runs count, and a thread is listed when it has at
+     * least one. [preview] fills each thread's `last_input_preview`.
+     */
+    suspend fun listThreads(
+        q: String? = null,
+        threadId: String? = null,
+        resourceId: String? = null,
+        userId: String? = null,
+        sessionId: String? = null,
+        name: String? = null,
+        outcome: SpanOutcome? = null,
+        tags: List<String>? = null,
+        environment: String? = null,
+        serviceName: String? = null,
+        release: String? = null,
+        metadata: Map<String, Any>? = null,
+        from: Instant? = null,
+        to: Instant? = null,
+        minRuns: Int? = null,
+        preview: Boolean? = null,
+        sort: String? = null,
+        order: String? = null,
+        limit: Int? = null,
+        cursor: String? = null,
+        project: String = config.project,
+    ): ThreadListResponse = transport.getJson(
+        "/v1/api/threads",
+        query(
+            "project" to project, "q" to q, "thread_id" to threadId, "resource_id" to resourceId,
+            "user_id" to userId, "session_id" to sessionId, "name" to name, "outcome" to outcome,
+            "tags" to tags, "environment" to environment, "service_name" to serviceName,
+            "release" to release, *metadataPairs(metadata), "from" to from, "to" to to,
+            "min_runs" to minRuns, "preview" to preview, "sort" to sort, "order" to order,
+            "limit" to limit, "cursor" to cursor,
+        ),
+        ThreadListResponse.serializer(),
     )
 
     /** Search logs. `level` is a minimum severity, inclusive. */
@@ -1544,6 +1660,10 @@ class Mcpd(
             "$key:$value"
         }
     }
+
+    /** Each entry as the parameter the daemon reads it from, the key as written. */
+    private fun metadataPairs(metadata: Map<String, Any>?): Array<Pair<String, Any?>> =
+        metadata.orEmpty().map { (key, value) -> "metadata.$key" to value }.toTypedArray()
 
     /** Render query parameters, dropping the ones that were not supplied. */
     internal fun query(vararg pairs: Pair<String, Any?>): List<Pair<String, String?>> =

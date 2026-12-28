@@ -3,9 +3,9 @@
   "apiVersion": "v1",
   "counts": {
     "enums": 56,
-    "types": 189,
+    "types": 190,
     "entities": 23,
-    "endpoints": 182,
+    "endpoints": 183,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -1406,6 +1406,13 @@
       "method": "DELETE",
       "path": "/scim/v2/Groups/{id}",
       "summary": "Delete a group"
+    },
+    {
+      "id": "project_mcp",
+      "tag": "MCP",
+      "method": "POST",
+      "path": "/mcp",
+      "summary": "The project MCP server"
     },
     {
       "id": "operator_mcp",

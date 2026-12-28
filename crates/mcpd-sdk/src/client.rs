@@ -11,8 +11,11 @@ use mcpd_core::{
     ids, AnalyticsSummary, Correlation, CostBreakdown, Feedback, FeedbackKind,
     FeedbackListResponse, HealthStatus, LogLevel, LogListResponse, LogRecord, MetricKind,
     MetricPoint, MetricSeriesResponse, SamplingKind, Score, ScoreListResponse, ScoreSource,
-    Span as SpanRecord, SpanKind, SpanListResponse, SpanStatus, TraceDetail, TraceListResponse,
+    Span as SpanRecord, SpanKind, SpanListResponse, SpanOutcome, SpanStatus, TraceDetail,
+    TraceListResponse,
 };
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -730,24 +733,24 @@ impl Mcpd {
     /// # Errors
     /// As [`Mcpd::list_traces`].
     pub async fn health(&self) -> Result<HealthStatus, Error> {
-        self.get("/healthz", Vec::new()).await
+        self.get("/healthz", NO_PARAMS).await
     }
 
     pub(crate) async fn get<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
-        params: Vec<(&'static str, String)>,
+        params: Vec<(impl AsRef<str>, String)>,
     ) -> Result<T, Error> {
-        self.transport()?.get(path, &params).await
+        self.transport()?.get(path, &pairs(&params)).await
     }
 
     pub(crate) async fn post<B: serde::Serialize + ?Sized, T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
-        params: Vec<(&'static str, String)>,
+        params: Vec<(impl AsRef<str>, String)>,
         body: &B,
     ) -> Result<T, Error> {
-        self.transport()?.post(path, &params, body).await
+        self.transport()?.post(path, &pairs(&params), body).await
     }
 
     pub(crate) fn transport(&self) -> Result<&Transport, Error> {
@@ -1066,18 +1069,32 @@ impl Include {
     }
 }
 
-fn rfc3339(t: OffsetDateTime) -> String {
+pub(crate) fn rfc3339(t: OffsetDateTime) -> String {
     t.format(&time::format_description::well_known::Rfc3339).unwrap_or_default()
 }
 
 /// Push a parameter when it is set.
-fn put<T: ToString>(
-    params: &mut Vec<(&'static str, String)>,
-    key: &'static str,
-    value: &Option<T>,
-) {
+/// A query string in parts. A key is the SDK's own word, or one made from a
+/// metadata key of the caller's.
+pub(crate) type Params = Vec<(Cow<'static, str>, String)>;
+
+/// For a call that takes no query.
+pub(crate) const NO_PARAMS: Params = Vec::new();
+
+fn pairs(params: &[(impl AsRef<str>, String)]) -> Vec<(&str, String)> {
+    params.iter().map(|(key, value)| (key.as_ref(), value.clone())).collect()
+}
+
+pub(crate) fn put<T: ToString>(params: &mut Params, key: &'static str, value: &Option<T>) {
     if let Some(v) = value {
-        params.push((key, v.to_string()));
+        params.push((key.into(), v.to_string()));
+    }
+}
+
+/// Each entry as the parameter the daemon reads it from, the key as written.
+pub(crate) fn metadata_params(params: &mut Params, metadata: &BTreeMap<String, String>) {
+    for (key, value) in metadata {
+        params.push((format!("metadata.{key}").into(), value.clone()));
     }
 }
 
@@ -1133,6 +1150,24 @@ pub struct TraceFilter {
     pub experiment_id: Option<String>,
     /// `true` to fill each trace's `input_preview` and `output_preview`.
     pub preview: Option<bool>,
+    /// Only what ended this way.
+    pub outcome: Option<SpanOutcome>,
+    /// Only model calls that stopped for this reason.
+    pub finish_reason: Option<String>,
+    /// Only what was done for this resource.
+    pub resource_id: Option<String>,
+    /// Only the spans of this workflow run.
+    pub run_id: Option<String>,
+    /// Only what served this request.
+    pub request_id: Option<String>,
+    /// Restrict to one service.
+    pub service_name: Option<String>,
+    /// Restrict to one version of a service.
+    pub service_version: Option<String>,
+    /// Restrict to one release.
+    pub release: Option<String>,
+    /// Only what has these top-level metadata values. A key is sent as written.
+    pub metadata: BTreeMap<String, String>,
     /// `start_time`, `duration`, `cost`, `span_count`, `tokens` or `score`.
     pub sort: Option<String>,
     /// `asc` or `desc`.
@@ -1144,14 +1179,14 @@ pub struct TraceFilter {
 }
 
 impl TraceFilter {
-    fn params(&self, project: &str) -> Vec<(&'static str, String)> {
-        let mut p = vec![("project", project.to_owned())];
+    fn params(&self, project: &str) -> Params {
+        let mut p = vec![("project".into(), project.to_owned())];
         put(&mut p, "q", &self.q);
         put(&mut p, "status", &self.status);
         put(&mut p, "kind", &self.kind);
         put(&mut p, "name", &self.name);
         if !self.tags.is_empty() {
-            p.push(("tags", self.tags.join(",")));
+            p.push(("tags".into(), self.tags.join(",")));
         }
         put(&mut p, "session_id", &self.session_id);
         put(&mut p, "thread_id", &self.thread_id);
@@ -1171,6 +1206,15 @@ impl TraceFilter {
         put(&mut p, "has_feedback", &self.has_feedback);
         put(&mut p, "experiment_id", &self.experiment_id);
         put(&mut p, "preview", &self.preview);
+        put(&mut p, "outcome", &self.outcome);
+        put(&mut p, "finish_reason", &self.finish_reason);
+        put(&mut p, "resource_id", &self.resource_id);
+        put(&mut p, "run_id", &self.run_id);
+        put(&mut p, "request_id", &self.request_id);
+        put(&mut p, "service_name", &self.service_name);
+        put(&mut p, "service_version", &self.service_version);
+        put(&mut p, "release", &self.release);
+        metadata_params(&mut p, &self.metadata);
         put(&mut p, "sort", &self.sort);
         put(&mut p, "order", &self.order);
         put(&mut p, "limit", &self.limit);
@@ -1204,7 +1248,51 @@ pub struct SpanFilter {
     pub to: Option<OffsetDateTime>,
     /// Only spans at least this slow.
     pub min_duration_ms: Option<u64>,
-    /// `start_time`, `duration` or `cost`.
+    /// Only spans at most this slow.
+    pub max_duration_ms: Option<u64>,
+    /// Only model calls whose first token took at least this long.
+    pub min_time_to_first_token_ms: Option<f64>,
+    /// Only model calls whose first token took at most this long.
+    pub max_time_to_first_token_ms: Option<f64>,
+    /// Only calls to this model provider.
+    pub provider: Option<String>,
+    /// Only the spans of this named tool, scorer or guardrail.
+    pub entity_name: Option<String>,
+    /// Only calls of this version of a tool.
+    pub tool_version: Option<String>,
+    /// Only calls to this MCP server.
+    pub mcp_server: Option<String>,
+    /// Spans carrying all of these tags.
+    pub tags: Vec<String>,
+    /// Restrict to one session.
+    pub session_id: Option<String>,
+    /// Restrict to one thread.
+    pub thread_id: Option<String>,
+    /// Restrict to one end user.
+    pub user_id: Option<String>,
+    /// Restrict to one environment.
+    pub environment: Option<String>,
+    /// Only the spans recorded under this experiment.
+    pub experiment_id: Option<String>,
+    /// Only what ended this way.
+    pub outcome: Option<SpanOutcome>,
+    /// Only model calls that stopped for this reason.
+    pub finish_reason: Option<String>,
+    /// Only what was done for this resource.
+    pub resource_id: Option<String>,
+    /// Only the spans of this workflow run.
+    pub run_id: Option<String>,
+    /// Only what served this request.
+    pub request_id: Option<String>,
+    /// Restrict to one service.
+    pub service_name: Option<String>,
+    /// Restrict to one version of a service.
+    pub service_version: Option<String>,
+    /// Restrict to one release.
+    pub release: Option<String>,
+    /// Only what has these top-level metadata values. A key is sent as written.
+    pub metadata: BTreeMap<String, String>,
+    /// `start_time`, `duration`, `cost` or `time_to_first_token`.
     pub sort: Option<String>,
     /// `asc` or `desc`.
     pub order: Option<String>,
@@ -1215,8 +1303,8 @@ pub struct SpanFilter {
 }
 
 impl SpanFilter {
-    fn params(&self, project: &str) -> Vec<(&'static str, String)> {
-        let mut p = vec![("project", project.to_owned())];
+    fn params(&self, project: &str) -> Params {
+        let mut p = vec![("project".into(), project.to_owned())];
         put(&mut p, "q", &self.q);
         put(&mut p, "kind", &self.kind);
         put(&mut p, "status", &self.status);
@@ -1228,6 +1316,30 @@ impl SpanFilter {
         put(&mut p, "from", &self.from.map(rfc3339));
         put(&mut p, "to", &self.to.map(rfc3339));
         put(&mut p, "min_duration_ms", &self.min_duration_ms);
+        put(&mut p, "max_duration_ms", &self.max_duration_ms);
+        put(&mut p, "min_time_to_first_token_ms", &self.min_time_to_first_token_ms);
+        put(&mut p, "max_time_to_first_token_ms", &self.max_time_to_first_token_ms);
+        put(&mut p, "provider", &self.provider);
+        put(&mut p, "entity_name", &self.entity_name);
+        put(&mut p, "tool_version", &self.tool_version);
+        put(&mut p, "mcp_server", &self.mcp_server);
+        if !self.tags.is_empty() {
+            p.push(("tags".into(), self.tags.join(",")));
+        }
+        put(&mut p, "session_id", &self.session_id);
+        put(&mut p, "thread_id", &self.thread_id);
+        put(&mut p, "user_id", &self.user_id);
+        put(&mut p, "environment", &self.environment);
+        put(&mut p, "experiment_id", &self.experiment_id);
+        put(&mut p, "outcome", &self.outcome);
+        put(&mut p, "finish_reason", &self.finish_reason);
+        put(&mut p, "resource_id", &self.resource_id);
+        put(&mut p, "run_id", &self.run_id);
+        put(&mut p, "request_id", &self.request_id);
+        put(&mut p, "service_name", &self.service_name);
+        put(&mut p, "service_version", &self.service_version);
+        put(&mut p, "release", &self.release);
+        metadata_params(&mut p, &self.metadata);
         put(&mut p, "sort", &self.sort);
         put(&mut p, "order", &self.order);
         put(&mut p, "limit", &self.limit);
@@ -1258,8 +1370,8 @@ pub struct LogFilter {
 }
 
 impl LogFilter {
-    fn params(&self, project: &str) -> Vec<(&'static str, String)> {
-        let mut p = vec![("project", project.to_owned())];
+    fn params(&self, project: &str) -> Params {
+        let mut p = vec![("project".into(), project.to_owned())];
         put(&mut p, "q", &self.q);
         put(&mut p, "level", &self.level);
         put(&mut p, "trace_id", &self.trace_id);
@@ -1310,20 +1422,20 @@ impl MetricQuery {
         }
     }
 
-    fn params(&self, project: &str) -> Result<Vec<(&'static str, String)>, Error> {
+    fn params(&self, project: &str) -> Result<Params, Error> {
         let mut p = vec![
-            ("project", project.to_owned()),
-            ("name", self.name.clone()),
-            ("from", rfc3339(self.from)),
-            ("to", rfc3339(self.to)),
+            ("project".into(), project.to_owned()),
+            ("name".into(), self.name.clone()),
+            ("from".into(), rfc3339(self.from)),
+            ("to".into(), rfc3339(self.to)),
         ];
         put(&mut p, "bucket", &self.bucket);
         put(&mut p, "agg", &self.agg);
         if !self.group_by.is_empty() {
-            p.push(("group_by", self.group_by.join(",")));
+            p.push(("group_by".into(), self.group_by.join(",")));
         }
         if !self.filter.is_empty() {
-            p.push(("filter", metric_filter(&self.filter)?));
+            p.push(("filter".into(), metric_filter(&self.filter)?));
         }
         Ok(p)
     }
@@ -1376,8 +1488,8 @@ pub struct ScoreFilter {
 }
 
 impl ScoreFilter {
-    fn params(&self, project: &str) -> Vec<(&'static str, String)> {
-        let mut p = vec![("project", project.to_owned())];
+    fn params(&self, project: &str) -> Params {
+        let mut p = vec![("project".into(), project.to_owned())];
         put(&mut p, "scorer_id", &self.scorer_id);
         put(&mut p, "source", &self.source);
         put(&mut p, "trace_id", &self.trace_id);
@@ -1408,7 +1520,7 @@ mod tests {
     #[test]
     fn a_default_filter_asks_only_for_a_project() {
         let p = TraceFilter::default().params("shop");
-        assert_eq!(p, vec![("project", "shop".to_owned())]);
+        assert_eq!(p, vec![("project".into(), "shop".to_owned())]);
     }
 
     #[test]
@@ -1421,10 +1533,10 @@ mod tests {
             ..TraceFilter::default()
         };
         let p = f.params("shop");
-        assert!(p.contains(&("status", "error".to_owned())));
-        assert!(p.contains(&("kind", "agent_run".to_owned())));
-        assert!(p.contains(&("tags", "billing,beta".to_owned())));
-        assert!(p.contains(&("limit", "10".to_owned())));
+        assert!(p.contains(&("status".into(), "error".to_owned())));
+        assert!(p.contains(&("kind".into(), "agent_run".to_owned())));
+        assert!(p.contains(&("tags".into(), "billing,beta".to_owned())));
+        assert!(p.contains(&("limit".into(), "10".to_owned())));
     }
 
     #[test]
@@ -1433,7 +1545,7 @@ mod tests {
             MetricQuery::new("calls", OffsetDateTime::UNIX_EPOCH, OffsetDateTime::UNIX_EPOCH);
         q.filter = vec![("model".into(), "gpt-4o".into()), ("status".into(), "ok".into())];
         let p = q.params("shop").expect("a well-formed filter is sent");
-        assert!(p.contains(&("filter", "model:gpt-4o,status:ok".to_owned())), "{p:?}");
+        assert!(p.contains(&("filter".into(), "model:gpt-4o,status:ok".to_owned())), "{p:?}");
 
         for (key, value) in [("a:b", "x"), ("a,b", "x"), ("", "x"), ("model", "a,b")] {
             q.filter = vec![(key.into(), value.into())];

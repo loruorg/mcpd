@@ -5783,6 +5783,26 @@
         }
       ]
     },
+    "PromptPart": {
+      "doc": "A prompt whose text is part of another one, and the version that was used.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The part's name."
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "doc": "The label it was named by. `latest` when the prompt names none."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "The version that label pointed at."
+        }
+      ]
+    },
     "CreatePromptRequest": {
       "doc": "A new version of a prompt. Posting a body identical to the latest version stores nothing new and returns that version, so a deploy that posts its prompts on every start is a no-op when nothing changed.",
       "fields": [
@@ -8745,7 +8765,7 @@
         {
           "name": "template",
           "type": "string?",
-          "doc": "The template, for a `text` prompt. Variables are written `{{name}}`."
+          "doc": "The template, for a `text` prompt. Variables are written `{{name}}`, and `{{> other@label}}` is the text of another prompt."
         },
         {
           "name": "messages",
@@ -8766,6 +8786,11 @@
           "name": "labels",
           "type": "string[]",
           "doc": "The labels that point at this version now."
+        },
+        {
+          "name": "parts",
+          "type": "PromptPart[]?",
+          "doc": "The other prompts whose text was put into this one, on an answer where they were. Absent when it has none, and on a list, which gives the body as it was stored."
         },
         {
           "name": "note",
@@ -11382,7 +11407,7 @@
       "method": "POST",
       "path": "/v1/api/prompts",
       "summary": "Store a prompt version",
-      "doc": "Stores a new version of a prompt and returns it. A `text` prompt needs `template`, a `chat` prompt needs `messages`. A body identical to the latest version is not stored again: the latest version comes back, with any `labels` applied.",
+      "doc": "Stores a new version of a prompt and returns it. A `text` prompt needs `template`, a `chat` prompt needs `messages`. A body identical to the latest version is not stored again: the latest version comes back, with any `labels` applied. A body that names a part, `{{> name@label}}`, is put together once before it is stored, and refused when that fails.",
       "query": [
         {
           "name": "project",
@@ -11396,6 +11421,11 @@
       "response": {
         "type": "Prompt"
       },
+      "responses": {
+        "409": {
+          "doc": "The body names a part that does not exist, is a chat prompt, or is part of itself."
+        }
+      },
       "auth": "write"
     },
     {
@@ -11404,7 +11434,7 @@
       "method": "GET",
       "path": "/v1/api/prompts/{name}",
       "summary": "Get a prompt",
-      "doc": "One version of a prompt: the one `label` points at, or the one numbered `version`, or the latest when neither is given. This is what an SDK reads before it renders a prompt.",
+      "doc": "One version of a prompt: the one `label` points at, or the one numbered `version`, or the latest when neither is given. This is what an SDK reads before it renders a prompt. Where the body names another prompt as `{{> name@label}}`, the text of that prompt is in its place, and `parts` lists which versions were used. Parts may name parts, five deep.",
       "params": [
         {
           "name": "name",
@@ -11427,6 +11457,11 @@
           "name": "version",
           "type": "u32?",
           "doc": "Read this version. Not with `label`."
+        },
+        {
+          "name": "resolve",
+          "type": "bool?",
+          "doc": "`false` gives the body as it was stored, with `{{> name@label}}` left in it. Defaults to `true`."
         }
       ],
       "response": {
@@ -11435,6 +11470,9 @@
       "responses": {
         "404": {
           "doc": "No prompt with that name in the project, no version with that number, or no version carries that label."
+        },
+        "409": {
+          "doc": "A part cannot be put in: no prompt has that name or label, it is a chat prompt, or it is part of itself."
         }
       },
       "auth": "read"
@@ -14235,6 +14273,29 @@
           "doc": "The resource's `id`."
         }
       ]
+    },
+    {
+      "id": "project_mcp",
+      "tag": "MCP",
+      "method": "POST",
+      "path": "/mcp",
+      "summary": "The project MCP server",
+      "doc": "A Model Context Protocol server over streamable HTTP, for an agent that reads what its project recorded. Connect to this URL with a read key as `Authorization: Bearer <key>`. Each POST carries one JSON-RPC message or a batch of up to 20, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. The tools are `find_runs`, `get_run`, `run_stats`, `find_spans`, `find_scores`, `experiments`, `workflow_runs`, `step_cause`, `prompts` and `search_docs`, the same ones `mcpd mcp` serves over stdio. Every tool only reads. A tool reads through this API with the caller's key, so the key's project and scope apply, and what it reads is audited like any other read.",
+      "request": {
+        "type": "json"
+      },
+      "response": {
+        "type": "json"
+      },
+      "responses": {
+        "401": {
+          "doc": "No key, or one that may not read."
+        },
+        "403": {
+          "doc": "The request comes from a web page on an origin that `--cors-origin` does not allow."
+        }
+      },
+      "auth": "read"
     },
     {
       "id": "operator_mcp",

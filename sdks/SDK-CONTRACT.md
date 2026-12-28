@@ -605,8 +605,9 @@ a caller never types its punctuation:
 | `in_trace(filter)` | `{"in_trace": filter}`, a condition on the run of a step |
 
 They live in a module of their own, called `search`, because the workflow guards
-of section 7.1 use several of these names. A language that can export them at the
-top level without a clash does that as well.
+of section 7.1 use several of these names. Go and TypeScript, where nothing
+clashes, have them at the top level. `where` is a reserved word in Rust, which
+calls it `condition`.
 
 Field names are the daemon's, in snake case, in every language, and a key after
 `metadata.`, `attributes.` or `labels.` is sent as written. The SDK does not
@@ -635,6 +636,11 @@ the SDK asks for the label `production`, and when the daemon answers 404 for it
 asks again with no selector, which returns the latest version. A prompt with no
 `production` label yet still works, and labelling a version later changes what
 the same call returns without a deploy.
+
+**Parts.** A body may name another prompt as `{{> name@label}}`. The daemon puts
+its text in before it answers, so an SDK never sees one in a fetched prompt and
+does nothing about them. In a fallback, which the daemon never saw, it is not a
+variable and stays as written.
 
 **Caching.** Each client keeps fetched prompts in memory, keyed by project, name
 and selector (the label, the version, or the default). The cache holds at most

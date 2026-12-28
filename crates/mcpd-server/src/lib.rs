@@ -39,6 +39,7 @@ pub mod layers;
 pub mod lease;
 pub mod live;
 pub mod mail;
+pub mod mcp;
 pub mod monitor;
 pub mod operator;
 pub mod orgs;
@@ -92,6 +93,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(ops_router())
         .merge(scim::router())
         .merge(operator::router())
+        // No CORS and an origin check of its own: an agent is not a page.
+        .route("/mcp", get(mcp::mcp_get))
+        .route("/mcp", post(mcp::project_mcp))
         .merge(billing::webhook_routes())
         .merge(ui::router())
         .layer(axum::middleware::from_fn(grpc::refuse_unknown));

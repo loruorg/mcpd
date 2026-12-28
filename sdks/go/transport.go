@@ -369,7 +369,26 @@ type TraceQuery struct {
 	// Preview, when set to true, fills each trace's InputPreview and
 	// OutputPreview. Nil sends nothing.
 	Preview *bool
-	// Sort is start_time, duration, cost or span_count.
+	// Outcome keeps only what ended this way.
+	Outcome SpanOutcome
+	// FinishReason keeps the model calls that stopped for this reason.
+	FinishReason string
+	// ResourceID keeps what was done for one resource.
+	ResourceID string
+	// RunID keeps the spans of one workflow run.
+	RunID string
+	// RequestID keeps what served one request.
+	RequestID string
+	// ServiceName keeps one service.
+	ServiceName string
+	// ServiceVersion keeps one version of a service.
+	ServiceVersion string
+	// Release keeps one release.
+	Release string
+	// Metadata keeps what has these top-level metadata values. A key is sent as
+	// it is written here.
+	Metadata map[string]string
+	// Sort is start_time, duration, cost, span_count, tokens or score.
 	Sort string
 	// Order is asc or desc.
 	Order string
@@ -386,7 +405,7 @@ func (c *Client) ListTraces(ctx context.Context, query TraceQuery) (*TraceListRe
 	setString(values, "status", string(query.Status))
 	setString(values, "kind", string(query.Kind))
 	setString(values, "name", query.Name)
-	setString(values, "tags", strings.Join(query.Tags, ","))
+	setList(values, "tags", query.Tags)
 	setString(values, "session_id", query.SessionID)
 	setString(values, "thread_id", query.ThreadID)
 	setString(values, "user_id", query.UserID)
@@ -406,13 +425,18 @@ func (c *Client) ListTraces(ctx context.Context, query TraceQuery) (*TraceListRe
 	if query.ScoreAbove != nil {
 		values.Set("score_above", formatFloat(*query.ScoreAbove))
 	}
-	if query.HasFeedback != nil {
-		values.Set("has_feedback", strconv.FormatBool(*query.HasFeedback))
-	}
+	setBool(values, "has_feedback", query.HasFeedback)
 	setString(values, "experiment_id", query.ExperimentID)
-	if query.Preview != nil {
-		values.Set("preview", strconv.FormatBool(*query.Preview))
-	}
+	setBool(values, "preview", query.Preview)
+	setString(values, "outcome", string(query.Outcome))
+	setString(values, "finish_reason", query.FinishReason)
+	setString(values, "resource_id", query.ResourceID)
+	setString(values, "run_id", query.RunID)
+	setString(values, "request_id", query.RequestID)
+	setString(values, "service_name", query.ServiceName)
+	setString(values, "service_version", query.ServiceVersion)
+	setString(values, "release", query.Release)
+	setMetadata(values, query.Metadata)
 	setString(values, "sort", query.Sort)
 	setString(values, "order", query.Order)
 	setInt(values, "limit", query.Limit)
@@ -486,7 +510,54 @@ type SpanQuery struct {
 	To time.Time
 	// MinDurationMs keeps only spans at least this slow.
 	MinDurationMs uint64
-	// Sort is start_time, duration or cost.
+	// MaxDurationMs keeps only spans at most this slow.
+	MaxDurationMs uint64
+	// MinTimeToFirstTokenMs keeps only model calls whose first token took at
+	// least this long.
+	MinTimeToFirstTokenMs float64
+	// MaxTimeToFirstTokenMs keeps only model calls whose first token took at
+	// most this long.
+	MaxTimeToFirstTokenMs float64
+	// Provider keeps only calls to this model provider.
+	Provider string
+	// EntityName keeps the spans of one named tool, scorer or guardrail.
+	EntityName string
+	// ToolVersion keeps the calls of one version of a tool.
+	ToolVersion string
+	// MCPServer keeps the calls to one MCP server.
+	MCPServer string
+	// Tags keeps spans carrying all of these tags.
+	Tags []string
+	// SessionID keeps one session.
+	SessionID string
+	// ThreadID keeps one thread.
+	ThreadID string
+	// UserID keeps one end user's spans.
+	UserID string
+	// Environment restricts to one environment.
+	Environment string
+	// ExperimentID keeps only the spans recorded under this experiment.
+	ExperimentID string
+	// Outcome keeps only what ended this way.
+	Outcome SpanOutcome
+	// FinishReason keeps the model calls that stopped for this reason.
+	FinishReason string
+	// ResourceID keeps what was done for one resource.
+	ResourceID string
+	// RunID keeps the spans of one workflow run.
+	RunID string
+	// RequestID keeps what served one request.
+	RequestID string
+	// ServiceName keeps one service.
+	ServiceName string
+	// ServiceVersion keeps one version of a service.
+	ServiceVersion string
+	// Release keeps one release.
+	Release string
+	// Metadata keeps what has these top-level metadata values. A key is sent as
+	// it is written here.
+	Metadata map[string]string
+	// Sort is start_time, duration, cost or time_to_first_token.
 	Sort string
 	// Order is asc or desc.
 	Order string
@@ -511,6 +582,28 @@ func (c *Client) ListSpans(ctx context.Context, query SpanQuery) (*SpanListRespo
 	setTime(values, "from", query.From)
 	setTime(values, "to", query.To)
 	setUint(values, "min_duration_ms", query.MinDurationMs)
+	setUint(values, "max_duration_ms", query.MaxDurationMs)
+	setFloat(values, "min_time_to_first_token_ms", query.MinTimeToFirstTokenMs)
+	setFloat(values, "max_time_to_first_token_ms", query.MaxTimeToFirstTokenMs)
+	setString(values, "provider", query.Provider)
+	setString(values, "entity_name", query.EntityName)
+	setString(values, "tool_version", query.ToolVersion)
+	setString(values, "mcp_server", query.MCPServer)
+	setList(values, "tags", query.Tags)
+	setString(values, "session_id", query.SessionID)
+	setString(values, "thread_id", query.ThreadID)
+	setString(values, "user_id", query.UserID)
+	setString(values, "environment", query.Environment)
+	setString(values, "experiment_id", query.ExperimentID)
+	setString(values, "outcome", string(query.Outcome))
+	setString(values, "finish_reason", query.FinishReason)
+	setString(values, "resource_id", query.ResourceID)
+	setString(values, "run_id", query.RunID)
+	setString(values, "request_id", query.RequestID)
+	setString(values, "service_name", query.ServiceName)
+	setString(values, "service_version", query.ServiceVersion)
+	setString(values, "release", query.Release)
+	setMetadata(values, query.Metadata)
 	setString(values, "sort", query.Sort)
 	setString(values, "order", query.Order)
 	setInt(values, "limit", query.Limit)
@@ -835,6 +928,17 @@ func setUint(values url.Values, key string, value uint64) {
 	if value > 0 {
 		values.Set(key, strconv.FormatUint(value, 10))
 	}
+}
+
+func setBool(values url.Values, key string, value *bool) {
+	if value != nil {
+		values.Set(key, strconv.FormatBool(*value))
+	}
+}
+
+// setList writes a list as the one comma-separated value the daemon reads.
+func setList(values url.Values, key string, list []string) {
+	setString(values, key, strings.Join(list, ","))
 }
 
 func setFloat(values url.Values, key string, value float64) {

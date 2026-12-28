@@ -6128,6 +6128,31 @@
           "binding"
         ]
       },
+      "PromptPart": {
+        "type": "object",
+        "description": "A prompt whose text is part of another one, and the version that was used.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The part's name."
+          },
+          "label": {
+            "type": "string",
+            "description": "The label it was named by. `latest` when the prompt names none."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version that label pointed at."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "version"
+        ]
+      },
       "CreatePromptRequest": {
         "type": "object",
         "description": "A new version of a prompt. Posting a body identical to the latest version stores nothing new and returns that version, so a deploy that posts its prompts on every start is a no-op when nothing changed.",
@@ -9058,7 +9083,7 @@
           },
           "template": {
             "type": "string",
-            "description": "The template, for a `text` prompt. Variables are written `{{name}}`."
+            "description": "The template, for a `text` prompt. Variables are written `{{name}}`, and `{{> other@label}}` is the text of another prompt."
           },
           "messages": {
             "description": "The messages, for a `chat` prompt: an array of objects with `role` and `content`, where `content` is a template."
@@ -9079,6 +9104,13 @@
               "type": "string"
             },
             "description": "The labels that point at this version now."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptPart"
+            },
+            "description": "The other prompts whose text was put into this one, on an answer where they were. Absent when it has none, and on a list, which gives the body as it was stored."
           },
           "note": {
             "type": "string",
@@ -14540,7 +14572,7 @@
           "Prompts"
         ],
         "summary": "Store a prompt version",
-        "description": "Stores a new version of a prompt and returns it. A `text` prompt needs `template`, a `chat` prompt needs `messages`. A body identical to the latest version is not stored again: the latest version comes back, with any `labels` applied.",
+        "description": "Stores a new version of a prompt and returns it. A `text` prompt needs `template`, a `chat` prompt needs `messages`. A body identical to the latest version is not stored again: the latest version comes back, with any `labels` applied. A body that names a part, `{{> name@label}}`, is put together once before it is stored, and refused when that fails.",
         "parameters": [
           {
             "name": "project",
@@ -14579,6 +14611,9 @@
           "401": {
             "description": "No credential, or one this endpoint does not accept."
           },
+          "409": {
+            "description": "The body names a part that does not exist, is a chat prompt, or is part of itself."
+          },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."
           }
@@ -14597,7 +14632,7 @@
           "Prompts"
         ],
         "summary": "Get a prompt",
-        "description": "One version of a prompt: the one `label` points at, or the one numbered `version`, or the latest when neither is given. This is what an SDK reads before it renders a prompt.",
+        "description": "One version of a prompt: the one `label` points at, or the one numbered `version`, or the latest when neither is given. This is what an SDK reads before it renders a prompt. Where the body names another prompt as `{{> name@label}}`, the text of that prompt is in its place, and `parts` lists which versions were used. Parts may name parts, five deep.",
         "parameters": [
           {
             "name": "name",
@@ -14636,6 +14671,15 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "resolve",
+            "in": "query",
+            "required": false,
+            "description": "`false` gives the body as it was stored, with `{{> name@label}}` left in it. Defaults to `true`.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14657,6 +14701,9 @@
           },
           "404": {
             "description": "No prompt with that name in the project, no version with that number, or no version carries that label."
+          },
+          "409": {
+            "description": "A part cannot be put in: no prompt has that name or label, it is a chat prompt, or it is part of itself."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."
@@ -20752,6 +20799,51 @@
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/mcp": {
+      "post": {
+        "operationId": "project_mcp",
+        "tags": [
+          "MCP"
+        ],
+        "summary": "The project MCP server",
+        "description": "A Model Context Protocol server over streamable HTTP, for an agent that reads what its project recorded. Connect to this URL with a read key as `Authorization: Bearer <key>`. Each POST carries one JSON-RPC message or a batch of up to 20, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. The tools are `find_runs`, `get_run`, `run_stats`, `find_spans`, `find_scores`, `experiments`, `workflow_runs`, `step_cause`, `prompts` and `search_docs`, the same ones `mcpd mcp` serves over stdio. Every tool only reads. A tool reads through this API with the caller's key, so the key's project and scope apply, and what it reads is audited like any other read.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No key, or one that may not read."
+          },
+          "403": {
+            "description": "The request comes from a web page on an origin that `--cors-origin` does not allow."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

@@ -17,6 +17,7 @@ use mcpd_core::{
 use serde_json::Value;
 
 use crate::client::Mcpd;
+use crate::client::NO_PARAMS;
 use crate::Error;
 
 /// What [`Mcpd::start_run`] takes.
@@ -302,7 +303,7 @@ impl Mcpd {
             correlation,
             idempotency_key: req.idempotency_key,
         };
-        self.post("/v1/api/runs", Vec::new(), &body).await
+        self.post("/v1/api/runs", NO_PARAMS, &body).await
     }
 
     /// One run and everything durable about it: its journal, deadlines and
@@ -311,7 +312,7 @@ impl Mcpd {
     /// # Errors
     /// As [`Mcpd::list_traces`].
     pub async fn get_run(&self, run_id: &str) -> Result<RunDetail, Error> {
-        self.get(&format!("/v1/api/runs/{run_id}"), Vec::new()).await
+        self.get(&format!("/v1/api/runs/{run_id}"), NO_PARAMS).await
     }
 
     /// Runs in the project, most recently updated first.
@@ -343,7 +344,7 @@ impl Mcpd {
     pub async fn cancel_run(&self, run_id: &str) -> Result<Run, Error> {
         self.post(
             &format!("/v1/api/runs/{run_id}/cancel"),
-            Vec::new(),
+            NO_PARAMS,
             &Value::Object(Default::default()),
         )
         .await
@@ -530,7 +531,7 @@ impl Mcpd {
             payload: signal.payload,
             event_id: signal.event_id,
         };
-        self.post(&format!("/v1/api/runs/{run_id}/signal"), Vec::new(), &body).await
+        self.post(&format!("/v1/api/runs/{run_id}/signal"), NO_PARAMS, &body).await
     }
 
     /// Route an event by name and key to the run waiting for it.
@@ -545,7 +546,7 @@ impl Mcpd {
             payload: ev.payload,
             event_id: ev.event_id,
         };
-        self.post("/v1/api/events", Vec::new(), &body).await
+        self.post("/v1/api/events", NO_PARAMS, &body).await
     }
 
     /// Announce a worker and store what it serves.
@@ -563,7 +564,7 @@ impl Mcpd {
             worker_id: worker_id.to_owned(),
             definitions,
         };
-        self.post("/v1/api/workers/register", Vec::new(), &body).await
+        self.post("/v1/api/workers/register", NO_PARAMS, &body).await
     }
 
     /// Offer up to `max` runnable steps, waiting up to `wait` for one.
@@ -587,7 +588,7 @@ impl Mcpd {
     /// [`Error::Conflict`] with the daemon's reason; otherwise as
     /// [`Mcpd::list_traces`].
     pub async fn step_started(&self, lease_id: &str) -> Result<LeaseState, Error> {
-        self.post(&format!("/v1/api/steps/{lease_id}/started"), Vec::new(), &empty()).await
+        self.post(&format!("/v1/api/steps/{lease_id}/started"), NO_PARAMS, &empty()).await
     }
 
     /// Extend the lease. The only evidence the daemon has that a worker is
@@ -596,7 +597,7 @@ impl Mcpd {
     /// # Errors
     /// As [`Mcpd::step_started`].
     pub async fn step_heartbeat(&self, lease_id: &str) -> Result<LeaseState, Error> {
-        self.post(&format!("/v1/api/steps/{lease_id}/heartbeat"), Vec::new(), &empty()).await
+        self.post(&format!("/v1/api/steps/{lease_id}/heartbeat"), NO_PARAMS, &empty()).await
     }
 
     /// Finish the step.
@@ -608,7 +609,7 @@ impl Mcpd {
         lease_id: &str,
         result: &StepResult,
     ) -> Result<StepAck, Error> {
-        self.post(&format!("/v1/api/steps/{lease_id}/complete"), Vec::new(), result).await
+        self.post(&format!("/v1/api/steps/{lease_id}/complete"), NO_PARAMS, result).await
     }
 
     /// Fail the step, with the class that decides whether it is retried.
@@ -617,7 +618,7 @@ impl Mcpd {
     /// As [`Mcpd::step_started`].
     pub async fn fail_step(&self, lease_id: &str, error: StepError) -> Result<StepAck, Error> {
         let body = StepFailure { error };
-        self.post(&format!("/v1/api/steps/{lease_id}/fail"), Vec::new(), &body).await
+        self.post(&format!("/v1/api/steps/{lease_id}/fail"), NO_PARAMS, &body).await
     }
 }
 
