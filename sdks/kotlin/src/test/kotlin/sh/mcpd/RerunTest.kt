@@ -70,7 +70,7 @@ class RerunTest {
             )
             assertEquals(
                 Json.parseToJsonElement(
-                    """{"definition_id": "order", "cron": "@daily", "on_end": {"destination_id": "dst_1"}}""",
+                    """{"definition_id": "order", "cron": "@daily", "timezone": "UTC", "on_end": {"destination_id": "dst_1"}}""",
                 ),
                 Json.parseToJsonElement(server.requests[1].body),
             )
