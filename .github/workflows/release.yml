@@ -552,7 +552,13 @@ jobs:
     # nobody but this workflow can pull, sends people to an error. The same
     # goes for the packages, which a pre-release skips.
     needs: [tag, binaries, image, chart, public, npm, pypi, crates, hex, maven]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.public.result == 'success' }}
+    # Every result is named, because a job that never got a runner ends as
+    # `cancelled`, the jobs behind it as `skipped`, and neither is a failure.
+    if: >-
+      ${{ !cancelled() && needs.binaries.result == 'success' && needs.public.result == 'success' &&
+      (needs.tag.outputs.prerelease == 'true' || (needs.npm.result == 'success' &&
+      needs.pypi.result == 'success' && needs.crates.result == 'success' &&
+      needs.hex.result == 'success' && needs.maven.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
