@@ -113,64 +113,49 @@ const response = [
 
 <Doc
   title="Cost accounting"
-  description="How mcpd turns token counts into a cost figure: priced at ingest so history cannot be rewritten, cached tokens charged apart, and unknown models left unpriced rather than free."
-  lede="A cost figure is only worth having if you can say where it came from. This is every step between a token count and a number on the screen."
+  description="How mcpd prices model calls: rates applied at ingest, cached tokens charged apart, unknown models left unpriced, and how to load your own price book."
+  lede="mcpd works out what each model call cost from its token counts and a price book, and stores the figure on the span."
   og="docs"
 >
-  <h2>Priced once, at ingest</h2>
+  <h2>When a cost is computed</h2>
   <p>
-    When a span arrives carrying a model id and a token count, mcpd looks that
-    model up in a price book, computes what the call cost and stores the result
-    on the span. Nothing is recomputed on read.
+    When a span arrives with a model id and a token count, mcpd looks the model up in a
+    price book, computes what the call cost and stores the result on the span with the
+    id of the book. Nothing is recomputed on read, so a later price change does not
+    alter the cost of past runs.
   </p>
   <p>
-    That is the important decision on this page. Prices change. If cost were
-    derived at query time from whatever book happened to be loaded that day, a
-    rate cut next month would quietly rewrite what last month cost, and the
-    number you reported to somebody would not be there when they went to check
-    it. Costing at ingest freezes the figure against the rates that were true
-    when the call was made. Every stored cost also records the id of the book
-    that produced it, so a figure can be traced back to the rates behind it.
-  </p>
-  <p>
-    A span that already carries a cost is left exactly as it arrived. If your
-    provider hands you a real figure and you record it, mcpd keeps yours and does
-    not price over it. The <code>is_estimated</code> flag separates the two:
-    anything mcpd derived from a book is marked estimated, because it is.
+    A span that already carries a cost keeps it. If your provider gives you a real
+    figure, record it and mcpd does not price over it. <code>is_estimated</code> marks a
+    figure that mcpd derived from a book.
   </p>
 
   <h2>Rates are per million tokens</h2>
   <p>
-    Every rate in a price book is currency units per million tokens, which is how
-    every provider publishes them. A rate copied off a pricing page goes into a
-    book unchanged, with no division to get wrong at three in the morning. The
-    arithmetic for one meter is
-    <code>tokens × rate ÷ 1,000,000</code>.
+    Rates are in currency units per million tokens, as providers publish them, so you
+    can copy a rate from a pricing page unchanged. One meter costs <code>tokens × rate ÷
+    1,000,000</code>.
   </p>
 
-  <h2>Cost lives on the step, not on the run</h2>
+  <h2>Costs on steps and runs</h2>
   <p>
-    Each model call carries its own figure. A run's total is the sum of its
-    spans, and mcpd recomputes that sum from the spans every time one of them
-    arrives rather than incrementing a counter. Spans arrive out of order, get
-    retried and get updated in place, and an incrementing total drifts under all
-    three. A headline number that does not match the rows underneath it destroys
-    trust in every other number on the page.
+    Each model call has its own cost, and a run's total is the sum of its spans. mcpd
+    recomputes the sum from the spans each time one arrives, so late, retried and
+    updated spans do not make it drift.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    The three model calls above are priced at $0.00015, $0.00018 and $0.00021.
-    The run total in the header is their sum and nothing else: the tool calls,
-    the memory lookup and the guardrail consumed no tokens, so they carry no cost
-    and contribute none.
+    The three model calls above are priced at $0.00015, $0.00018 and $0.00021, and the
+    total in the header is their sum. The tool calls, the memory lookup and the
+    guardrail used no tokens, so they have no cost.
   </p>
 
-  <h2>The meters</h2>
+  <h2>Token meters</h2>
   <p>
-    A model call is not one number of tokens. Providers bill several meters at
-    different rates, and a price book gives a rate for each of them.
+    Providers bill several kinds of token at different rates, and a price book gives a
+    rate for each.
   </p>
 
   <table>
@@ -249,23 +234,20 @@ const response = [
     A call on a cheaper service tier, such as a batch request, is priced at the
     provider's discount. mcpd reads the tier from
     <code>gen_ai.response.service_tier</code>, then
-    <code>gen_ai.openai.response.service_tier</code>,
-    <code>mcpd.service_tier</code>, <code>llm.service_tier</code> and the
-    matching request attributes. <code>default</code>, <code>standard</code> and
-    <code>auto</code> read as the standard tier. A model can carry its own rates
-    for a tier under <code>service_tiers</code>; otherwise the book's
-    <code>service_tier_multipliers</code> for the provider apply. The figure
-    records the tier, so a batch call stores
-    <code>builtin+batch</code> as its book and reads as half price for a reason.
+    <code>gen_ai.openai.response.service_tier</code>, <code>mcpd.service_tier</code>,
+    <code>llm.service_tier</code> and the matching request attributes.
+    <code>default</code>, <code>standard</code> and <code>auto</code> read as the
+    standard tier. A model can carry its own rates for a tier under
+    <code>service_tiers</code>; otherwise the book's
+    <code>service_tier_multipliers</code> for the provider apply. The figure records the
+    tier: a batch call stores <code>builtin+batch</code> as its book.
   </p>
 
-  <h2>A cached token is charged once</h2>
+  <h2>Cached tokens</h2>
   <p>
-    The classic way to overstate a bill is to charge a cached token twice: once
-    at the cache rate, and again as part of the reported input total it is
-    already inside. So when a provider reports a breakdown, that breakdown wins.
-    mcpd prices each meter at its own rate and charges only the remainder at the
-    plain input rate.
+    The input total a provider reports already includes the cached tokens. mcpd prices
+    each meter at its own rate and charges only the remainder at the plain input rate,
+    so no cached token is charged twice.
   </p>
   <p>
     A <code>claude-sonnet-4</code> call reporting one million input tokens, of
@@ -281,9 +263,8 @@ const response = [
     </li>
   </ul>
   <p>
-    Where a provider gives an explicit <code>text</code> count, that count is
-    used as the remainder directly. Where it does not, the remainder is the
-    reported total minus every metered field.
+    The remainder is the provider's <code>text</code> count when it gives one, and
+    otherwise the reported total minus every metered field.
   </p>
   <p>
     A meter the book holds no rate for is charged as part of the remainder.
@@ -291,35 +272,25 @@ const response = [
     bills them apart and also reports a separate <code>text</code> count.
   </p>
 
-  <h2>An unknown model has no cost, not a cost of zero</h2>
+  <h2>Unknown models</h2>
   <p>
-    If the book holds no rates for the model, mcpd stores the span with no cost
-    field at all. It does not store a zero.
+    If the book holds no rates for the model, mcpd stores the span with no cost. A run
+    whose spans have no cost has none either, so a blank cost column means <em>not
+    priced</em>, never <em>free</em>.
   </p>
   <p>
-    Zero is a claim: this call was free. Absent is an admission: we do not know
-    what this call cost. They lead to different decisions, and a tool that
-    reports the second as the first is lying about a bill. The same rule runs
-    through the read path, where a run whose spans total nothing is returned with
-    no cost figure rather than a cost of zero, so a blank cost column means
-    <em>not priced</em> and never <em>free</em>.
-  </p>
-  <p>
-    The practical consequence is worth internalising: a model missing from the
-    book is missing from every total. Its spend does not appear in
-    <code>/v1/api/analytics/cost</code>, and its runs are excluded by any
-    positive <code>min_cost</code> filter. A weekly total that looks too low is
-    usually a model id that is not resolving, not a quiet week.
+    A model missing from the book is missing from every total. Its spend does not appear
+    in <code>/v1/api/analytics/cost</code>, and any positive <code>min_cost</code>
+    filter excludes its runs. If a weekly total looks too low, check first for a model
+    id that does not resolve.
   </p>
 
-  <h2>Resolving a model id</h2>
+  <h2>How a model id is matched</h2>
   <p>
-    The id on a span is whatever your client sent, and clients decorate it. A
-    gateway prefixes its vendor, a cloud prefixes its region, a provider pins a
-    release date. When the span names a provider, that provider's table in the
-    book is searched first and the first-party <code>models</code> table after
-    it. In each table, lookup tries these steps in order and stops at the first
-    hit.
+    Clients decorate model ids: a gateway adds its vendor, a cloud adds its region, a
+    provider pins a release date. When the span names a provider, mcpd searches that
+    provider's table first and the first-party <code>models</code> table after it. In
+    each table it tries these steps in order and stops at the first match.
   </p>
 
   <table>
@@ -352,30 +323,26 @@ const response = [
   </table>
 
   <p>
-    Both <code>-YYYY-MM-DD</code> and <code>-YYYYMMDD</code> suffixes are
-    recognised. When none of the four finds the model, they run again on the id
-    with a cloud version tag removed, so
-    <code>claude-sonnet-4-5@20250929</code> on Vertex AI and
-    <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> on Bedrock resolve,
-    and then with dots between digits written as dashes, so
-    <code>claude-sonnet-4.5</code> finds <code>claude-sonnet-4-5</code>. No
-    match at all means no cost, as above.
+    Both <code>-YYYY-MM-DD</code> and <code>-YYYYMMDD</code> suffixes are recognised.
+    When none of the four finds the model, they run again on the id with a cloud version
+    tag removed, so <code>claude-sonnet-4-5@20250929</code> on Vertex AI and
+    <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> on Bedrock resolve, and then
+    with dots between digits written as dashes, so <code>claude-sonnet-4.5</code> finds
+    <code>claude-sonnet-4-5</code>.
   </p>
   <p>
-    A provider is matched the same forgiving way: the name as given, an alias
-    the book lists (<code>azure</code> for <code>az.ai.openai</code>), and the
-    name with one leading vendor segment removed, so
-    <code>aws.bedrock</code> finds the <code>bedrock</code> table.
+    A provider is matched by the name as given, by an alias the book lists
+    (<code>azure</code> for <code>az.ai.openai</code>), or by the name with one leading
+    vendor segment removed, so <code>aws.bedrock</code> finds the <code>bedrock</code>
+    table.
   </p>
 
-  <h2>The book that ships</h2>
+  <h2>The built-in price book</h2>
   <p>
-    mcpd carries a built-in book so that <code>docker run</code> produces real
-    figures with no configuration. It is called <code>builtin</code>, it prices
-    in USD, and every cost it produces records that name. It holds the list
-    prices of every major model vendor and of the clouds and gateways that
-    resell their models, as they stood on {book.as_of}. {tiered} of its
-    first-party models carry long-context tiers.
+    The built-in book is called <code>builtin</code> and prices in USD. It holds the
+    list prices of the major model vendors and of the clouds and gateways that resell
+    their models, as they stood on {book.as_of}. {tiered} of its first-party models
+    carry long-context tiers.
   </p>
 
   <table>
@@ -400,14 +367,11 @@ const response = [
     </tbody>
   </table>
 
-  <p>
-    These are published list prices. To see what any model is priced at, ask
-    the binary, which uses the same lookup ingest does:
-  </p>
+  <p>To see what a model is priced at, ask the binary, which uses the same lookup as ingest:</p>
 
   <Command class="not-prose my-6" command="mcpd prices show claude-sonnet-4-5 --provider aws.bedrock" />
 
-  <h2>Your own book</h2>
+  <h2>Using your own prices</h2>
   <p>
     Load a book of your own with <code>--price-book</code>, or the
     <code>price_book</code> key of the config file. A book is JSON: an
@@ -432,14 +396,13 @@ const response = [
 }`}</code></pre>
 
   <p>
-    mcpd checks the book when it starts and refuses one with a negative rate,
-    tiers out of order or a currency that is not a three-letter code, naming
-    the entry. Figures from your book record its id, so they can be told apart
-    from list-price estimates after the fact. A project's runs sum their spans
-    arithmetically, so keep every rate in one book to one currency.
+    mcpd checks the book when it starts and refuses one with a negative rate, tiers out
+    of order or a currency that is not a three-letter code, naming the entry. Figures
+    from your book record its id. Keep every rate in one book to one currency, because a
+    run's total is a plain sum of its spans.
   </p>
 
-  <h2>Refreshing the rates</h2>
+  <h2>Refreshing the prices</h2>
   <p>
     Rates move every few weeks. <code>mcpd prices refresh</code> writes a book
     from a public model catalogue, so a deployment can take new rates without a
@@ -456,11 +419,8 @@ const response = [
     the same shape. The built-in book is written by the same command.
   </p>
 
-  <h2>Reading the money back</h2>
-  <p>
-    <code>GET /v1/api/analytics/cost</code> answers where the money went over a
-    window, without exporting anything to a spreadsheet.
-  </p>
+  <h2>Querying spend</h2>
+  <p><code>GET /v1/api/analytics/cost</code> returns the spend over a window.</p>
 
   <Command
     class="not-prose my-6"
@@ -512,12 +472,9 @@ const response = [
   <CodeSwitcher class="not-prose my-6" samples={response} title="response" />
 
   <p>
-    One subtlety in <code>count</code>. Grouping by <code>model</code>,
-    <code>provider</code> or <code>entity_name</code> reads the spans, so
-    <code>count</code> is a number of model calls. Grouping by anything else
-    reads the run projection, so <code>count</code> is a number of runs. Both are
-    useful; they are not the same number, and comparing one against the other is
-    the easiest mistake to make here.
+    What <code>count</code> means depends on the grouping. By <code>model</code>,
+    <code>provider</code> or <code>entity_name</code>, it is a number of model calls. By
+    anything else, it is a number of runs. Do not compare one with the other.
   </p>
   <p>
     The per-group latency in this response carries a mean and a maximum only.
@@ -526,15 +483,12 @@ const response = [
     window.
   </p>
 
-  <h2>Where to go next</h2>
+  <h2>Next</h2>
   <p>
-    Cost is one column in a run list, and the run list is where an investigation
-    actually starts:
     <a href="/docs/searching" class="link">Finding a run</a> covers
-    <code>min_cost</code> and sorting by spend. If your figures look wrong
-    because payloads are being dropped before they are priced, check
-    <a href="/docs/sampling" class="link">Sampling</a>, which decides what is
-    recorded at all. Every field named on this page is listed in the
-    <a href="/docs/reference/data-model" class="link">data model</a>.
+    <code>min_cost</code> and sorting by spend. If figures look low, check <a
+    href="/docs/sampling" class="link">Sampling</a>, which decides what is recorded at
+    all. The <a href="/docs/reference/data-model" class="link">data model</a> lists
+    every field.
   </p>
 </Doc>

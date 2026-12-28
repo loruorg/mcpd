@@ -6,53 +6,40 @@ import MonitorChart from '@/components/MonitorChart.astro'
 
 <Doc
   title="Monitors and alerts"
-  description="How mcpd watches error rate, latency, cost, scores and run shape, why a monitor latches, and how it tells Slack, PagerDuty, email or a webhook."
-  lede="A condition worth watching, watched. mcpd evaluates on a timer, latches what it finds, and tells you once."
+  description="Watch error rate, latency, cost, scores and run shape with mcpd monitors and SLOs, and send alerts to Slack, PagerDuty, email or a webhook."
+  lede="mcpd checks a condition on a timer and tells you once when it starts and once when it ends."
   og="docs"
 >
-  <h2>What a monitor is</h2>
+  <h2>Monitors</h2>
   <p>
-    A monitor is a saved question mcpd asks itself on a timer: is the error rate
-    in this project above five percent over the last five minutes? Is the mean
-    of this scorer below the number we agreed on? It reads the same storage the
-    interface reads, so a monitor can only assert something you could have
-    looked up yourself.
+    A monitor checks one number on a timer: is the error rate in this project above five
+    percent over the last five minutes? Is the mean of this scorer below the number we
+    agreed on? It reads the same data as the interface, so you can look up everything it
+    reports.
   </p>
-  <p>
-    There are none until you make one, on the Monitors screen or over the API.
-    mcpd does not guess a threshold for you, because a threshold that nobody
-    chose is a threshold nobody trusts.
-  </p>
+  <p>Make one on the Monitors screen or over the API. There are none by default.</p>
 
   <MonitorChart class="not-prose my-8" />
 
-  <h2>It latches</h2>
+  <h2>When alerts are sent</h2>
   <p>
-    A monitor that fires on every evaluation while a condition persists gets
-    muted within a day, and a muted monitor is worse than no monitor because it
-    looks like coverage. So mcpd reports the transition and not the state: once
-    on the way into trouble, once on the way out, and nothing in between.
+    mcpd reports a change of state: once when the condition starts, and once when it
+    ends. It sends nothing in between.
   </p>
 
-  <h2>Silence is not recovery</h2>
+  <h2>Windows with too little data</h2>
   <p>
-    This is the rule that costs people outages. When traffic stops, the window
-    holds too few runs to judge, and the obvious implementation reports
-    &ldquo;nothing wrong&rdquo; and clears the alert. But an agent that has
-    stopped serving requests is the failure, not the recovery from it.
+    When traffic stops, the window holds too few runs to judge. mcpd then leaves a
+    standing alert where it is, because an agent that has stopped serving requests has
+    not recovered. A monitor returns to nominal only when a reading with enough samples
+    is back inside the threshold.
   </p>
   <p>
-    A window with too few runs in it leaves a standing alert exactly where it
-    was. A monitor returns to nominal only when a reading with enough samples
-    behind it comes back inside the threshold.
-  </p>
-  <p>
-    The same reasoning sets <code>min_samples</code>. One failed run in a quiet
-    hour is a hundred percent error rate, and mcpd will not call that a fault.
-    The default is twenty.
+    <code>min_samples</code> sets how many runs are enough. The default is twenty, so
+    one failed run in a quiet hour does not count as a hundred percent error rate.
   </p>
 
-  <h2>What can be watched</h2>
+  <h2>Watches</h2>
   <table>
     <thead>
       <tr><th>Watch</th><th>Measures</th></tr>
@@ -71,11 +58,7 @@ import MonitorChart from '@/components/MonitorChart.astro'
         <td>Total spend in the window, in the price book's currency.</td>
       </tr>
       <tr>
-        <td><code>score_mean</code></td>
-        <td>
-          Mean of one scorer, named by <code>scorer_id</code>. This is the one
-          that catches a quality regression a latency chart cannot see.
-        </td>
+        <td><code>score_mean</code></td> <td>Mean of one scorer, named by <code>scorer_id</code>. Use it to catch a drop in quality.</td>
       </tr>
       <tr>
         <td><code>trace_count</code></td>
@@ -105,12 +88,7 @@ import MonitorChart from '@/components/MonitorChart.astro'
         </td>
       </tr>
       <tr>
-        <td><code>step_count_divergence</code></td>
-        <td>
-          Runs in the window that took an unusual number of steps for their own
-          definition. The only watch here with no threshold in the units of the
-          thing it measures. It reads durable runs, not traces.
-        </td>
+        <td><code>step_count_divergence</code></td> <td>Runs in the window that took an unusual number of steps for their own definition. It reads durable runs, not traces.</td>
       </tr>
       <tr>
         <td><code>run_repetition</code></td>
@@ -124,7 +102,7 @@ import MonitorChart from '@/components/MonitorChart.astro'
     </tbody>
   </table>
 
-  <h2>Watching part of a project</h2>
+  <h2>Filters and groups</h2>
   <p>
     A <code>filter</code> narrows what is counted, in the shape the query API
     takes: <code>{'{"field": "environment", "value": "production"}'}</code>, with
@@ -136,137 +114,88 @@ import MonitorChart from '@/components/MonitorChart.astro'
   </p>
   <p>
     <code>group_by</code> judges each <code>agent</code>, <code>tool</code> or
-    <code>model</code> by itself, and each has its own alert to acknowledge. One
-    broken tool among twenty moves the project's error rate very little and its
-    own to a hundred percent. A grouped monitor counts steps, because a run has no
-    one tool or model. It judges the 50 names with the most data in the window,
-    and a monitor has at most 100 alerts standing, so a name that is new on every
-    run cannot send an alert for every run.
+    <code>model</code> by itself, and each has its own alert to acknowledge. This finds
+    one broken tool among twenty, which barely moves the project's error rate. A grouped
+    monitor counts steps, because a run has no one tool or model. It judges the 50 names
+    with the most data in the window, and a monitor has at most 100 alerts standing.
   </p>
 
-  <h2>An alert that flaps</h2>
+  <h2>Recovery threshold</h2>
   <p>
-    A value that moves around its threshold trips, recovers and trips again. Give
-    the monitor a <code>recovery_threshold</code> on the safe side: with a
-    threshold of 0.05 and a recovery at 0.02, an alert that went off above 5%
-    stays until the rate is back under 2%.
+    When a value moves around its threshold, the alert trips, recovers and trips again.
+    Set a <code>recovery_threshold</code> on the safe side: with a threshold of 0.05 and
+    a recovery at 0.02, an alert that went off above 5% stays until the rate is back
+    under 2%.
   </p>
 
-  <h2>Trying one first</h2>
+  <h2>Testing a monitor</h2>
   <p>
-    The form has a <strong>Try it</strong> button, which is
-    <code>POST /v1/api/monitors/backtest</code>. It evaluates the monitor over
-    data you already have, up to 288 moments across a day, a week or a month, with
-    the same code and the same latch, and shows how many alerts you would have
-    got. Nothing is saved and nothing is sent. Move the threshold until the number
-    of alerts is one you would read.
+    The form has a <strong>Try it</strong> button, which is <code>POST
+    /v1/api/monitors/backtest</code>. It evaluates the monitor over data you already
+    have, up to 288 moments across a day, a week or a month, and shows how many alerts
+    you would have got. Nothing is saved or sent.
   </p>
 
-  <h2>When you cannot name the number</h2>
+  <h2>Unusual step counts</h2>
   <p>
-    Every watch above compares a measurement against a ceiling you chose. That
-    works while you know what the measurement should be. The hardest runaway to
-    catch is the one that never reaches any ceiling you would have thought to
-    set: a run that loops eight times instead of twice, finishes, costs four
-    times what it should, and reports no error at all. Its step count is not
-    high in absolute terms. It is high <em>for that definition</em>, and only
-    that definition&rsquo;s own recent runs can say so.
+    Some runaways never reach a ceiling you would think to set: a run loops eight times
+    instead of twice, finishes, costs four times what it should, and reports no error.
+    Its step count is only high for its own definition.
   </p>
   <p>
-    <code>step_count_divergence</code> sets no threshold in steps. For each
-    definition version it takes the step counts of that version&rsquo;s recently
-    completed runs, takes the middle of them as the usual shape, and reports the
-    runs that sit further out than a standardised bound allows. Nobody has to know
-    that <code>checkout</code> normally takes eleven steps, and nobody has to
-    revisit the number when it starts taking fourteen.
+    <code>step_count_divergence</code> compares each run with the recent completed runs
+    of the same definition version, and reports the ones that are too far from the
+    median. You do not have to know how many steps <code>checkout</code> normally takes.
   </p>
 
-  <h3>The statistic, and why it is this one</h3>
+  <h3>How a run is scored</h3>
   <p>
-    The measure of how far out a run sits is the modified z-score:
-    <span class="data">0.6745 &times; (steps &minus; median) &divide; MAD</span>,
-    where MAD is the median of the absolute deviations from the median. A run
-    diverges when that score passes <code>z_bound</code>, which defaults to
-    <span class="data">3.5</span>.
+    The distance is the modified z-score: <span class="data">0.6745 &times; (steps
+    &minus; median) &divide; MAD</span>, where MAD is the median of the absolute
+    deviations from the median. A run diverges when that score passes
+    <code>z_bound</code>, which defaults to <span class="data">3.5</span>. The median
+    and the MAD are used because a single extreme run barely moves them, while it would
+    shift a mean and a standard deviation enough to hide itself.
   </p>
   <p>
-    Both constants are the conventional ones and neither is arbitrary. For
-    normally distributed data the median absolute deviation converges to
-    0.6745&sigma; rather than to &sigma;, so the raw ratio is measured in units
-    of about two thirds of a standard deviation. Multiplying by 0.6745 puts it
-    back into units of &sigma;, which is what lets 3.5 mean what everyone reads
-    it to mean. 3.5 is the bound published with the statistic, about one run in
-    two thousand on normal data. Step counts are not normally distributed, so
-    treat it as the value to tune away from rather than a promised false alarm
-    rate.
-  </p>
-  <p>
-    The median and the MAD are used rather than a mean and a standard deviation
-    because they survive the thing being looked for. A single run that took
-    forty times the usual number of steps moves a mean and inflates a standard
-    deviation enough to hide itself; the median absolute deviation tolerates up
-    to half its sample being outliers before it moves at all.
+    The factor 0.6745 puts the score in units of a standard deviation. On normal data,
+    3.5 flags about one run in two thousand. Step counts are not normally distributed,
+    so treat 3.5 as a starting value to tune.
   </p>
 
-  <h3>Built-in safeguards</h3>
+  <h3>What counts</h3>
   <ul>
     <li>
-      <strong>A sample large enough to judge.</strong> A definition version needs
-      <span class="data">12</span> completed runs in the window before the watch
-      will compare anything against it. The median of twelve sits between the
-      sixth and seventh value, so no single run decides where the middle is.
-      Below that, one unusual run moves the middle itself, so the baseline
-      describes the outlier rather than the norm. A version with too few reads
-      as insufficient, which leaves a standing alert exactly where it was. The
-      twelve are counted inside the monitor&rsquo;s own window, so set the two
-      together: a definition that runs a few times an hour needs a
-      <code>window_seconds</code> measured in hours to reach them.
+      A definition version needs <span class="data">12</span> completed runs in the
+      window before the watch compares anything. With fewer it reads as insufficient,
+      which leaves a standing alert where it was. A definition that runs a few times an
+      hour therefore needs a <code>window_seconds</code> of several hours.
     </li>
     <li>
-      <strong>No division by zero.</strong> A definition with no loop and no branch
-      takes the same number of steps every time, so its MAD is zero and every
-      departure from it is infinitely anomalous. Emitting infinity is not an
-      answer: it cannot be compared, it prints as <code>inf</code> in a sentence
-      somebody has to act on, and it reaches a webhook as <code>null</code>.
-      mcpd falls back to the mean absolute deviation, scaled by
-      &radic;(&pi;/2) so it estimates the same &sigma;. When even that is zero,
-      because every run in the sample took exactly the same number of steps,
-      there is no ratio to report and the alert says it in steps instead:
-      &ldquo;every one of the last 12 completed runs took 9&rdquo;. In that one
-      case <code>z_bound</code> does not apply, because there is no score to
-      hold against it: raising the bound widens what counts as ordinary
-      variation, and a cohort with no variation has none to widen.
+      When the runs are so regular that the MAD is zero, mcpd uses the mean absolute
+      deviation, scaled by &radic;(&pi;/2). When every run took exactly the same number
+      of steps, there is no score: any other number is reported, as &ldquo;every one of
+      the last 12 completed runs took 9&rdquo;, and <code>z_bound</code> does not apply.
     </li>
     <li>
-      <strong>One version of a definition at a time.</strong> Runs are grouped by
-      definition <em>version</em>. A new version is a deliberate change of
-      shape, so a run of v3 is not anomalous for differing from a run of v2, and
-      pooling them makes a two-humped sample whose median describes neither. A
-      freshly published version therefore reports nothing until it has twelve
-      completed runs of its own, which is the right way round.
+      Runs are grouped by definition <em>version</em>, so a run of v3 is not compared
+      with runs of v2. A new version reports nothing until it has twelve completed runs
+      of its own.
     </li>
     <li>
-      <strong>One report per failure.</strong> Only completed runs join the
-      baseline, and only a completed run is reported for taking too
-      <em>few</em> steps. Ending short is what failing, being cancelled, timing
-      out and not having finished yet all mean, and this is the one watch that
-      exists to see what the error rate cannot. A run still in flight is scored,
-      though: a run that has already gone long is reported while it is still
-      going, which is the whole point of the watch.
+      Only completed runs join the baseline, and only a completed run is reported for
+      taking too <em>few</em> steps. A run still in flight is reported as soon as it has
+      gone long.
     </li>
   </ul>
 
   <h3>Configuring it</h3>
   <p>
-    This watch has two numbers because it asks two questions.
-    <code>z_bound</code> asks how far out a single run has to be, and it is a
-    standardised score, so the same 3.5 serves a definition that usually takes
-    four steps and one that usually takes four hundred. <code>threshold</code>
-    then asks how many such runs a window may hold before anyone is told, which
-    is an operational choice. Set it to <code>0</code> with
-    <code>above</code> to be told about any of them. <code>below</code> has no
-    use on this watch: every run being ordinary is the healthy state, not the
-    one worth waking somebody for.
+    <code>z_bound</code> says how far out a single run has to be, and the same 3.5 works
+    for a definition of four steps and one of four hundred. <code>threshold</code> says
+    how many such runs a window may hold. Set it to <code>0</code> with
+    <code>above</code> to be told about any of them. <code>below</code> has no use on
+    this watch.
   </p>
 
   <pre><code class="language-json">{`{
@@ -286,90 +215,51 @@ import MonitorChart from '@/components/MonitorChart.astro'
 }`}</code></pre>
 
   <p>
-    The measured value is the number of runs that diverged, so
-    <code>compare</code> and <code>threshold</code> count runs and not steps.
-    The detail names the worst three: <code>checkout v1 run r_9f2 took 40 steps
-    against a usual 10 (z 20.2)</code>.
+    The measured value is the number of runs that diverged. The detail names the worst
+    three: <code>checkout v1 run r_9f2 took 40 steps against a usual 10 (z 20.2)</code>.
   </p>
   <p>
-    This watch reads the durable run store rather than stored traces, because
-    only a run header knows which definition version a run pinned and how many
-    steps it has taken. <code>run_repetition</code> below reads it too, and
-    those two are the only ones that do. A daemon that serves no runs reports
-    this as insufficient and says so. <code>min_samples</code> is not read here:
-    the sample that matters is per definition version, not per window.
+    A daemon that serves no runs reports this watch as insufficient. It does not read
+    <code>min_samples</code>.
   </p>
 
-  <h2>When a run keeps doing the same thing</h2>
+  <h2>Repeated steps</h2>
   <p>
-    Divergence asks how far a run strays from the shape its own definition
-    usually takes, and it needs a cohort of recent runs before it can answer.
-    There is a narrower question that needs no cohort at all: how many times did
-    a run go round the same node?
+    A loop that keeps re-entering one node succeeds, and so does a retry storm that gets
+    there in the end. Both repeat work while the error rate stays at zero.
   </p>
   <p>
-    Two faults hide from the error rate here. A loop that keeps re-entering one
-    node succeeds, and a retry storm that gets there in the end is a success.
-    Both do the same work over and over while the error rate stays at zero. It
-    is also the reading a step count cannot give on its own: a run of forty
-    steps that visited forty nodes once is a long definition, and a run of forty
-    steps that visited one node forty times is stuck.
+    <code>run_repetition</code> finds them. For each run in the window it takes the most
+    attempts made at any one node of the definition, and reads the mean of that number
+    across the window. A retry counts, and so does a loop iteration. <span
+    class="data">1</span> means no node ran twice.
   </p>
   <p>
-    <code>run_repetition</code> counts attempts. For each run in the window it
-    takes the number of attempts made at each node of that run&rsquo;s
-    definition, keeps the largest, and reads the mean of that number across the
-    window. A retry writes another attempt at the node it retried, and a loop
-    iteration writes a new position at the node it re-entered, so both count.
-    <span class="data">1</span> means no node ran twice.
-  </p>
-  <p>
-    Unlike divergence, this one has a threshold in the units it measures. A
-    definition that is forty steps long and a definition that is four steps long
-    both read <span class="data">1</span> when nothing repeats, so the number
-    means the same thing in every project and you can name a ceiling for it.
-    That makes it an ordinary threshold watch, and only its reading of the run
-    store is borrowed from the watch above.
+    The number means the same for a short definition and a long one, so you can set an
+    ordinary threshold for it.
   </p>
 
   <h3>What it counts</h3>
   <ul>
     <li>
-      <strong>A fan-out counts.</strong> A <code>foreach</code> over nine items
-      is nine attempts at one node, and the journal cannot tell that apart from
-      a loop that went round nine times: both are indexed positions under one
-      node, and only the definition knows which construct wrote them. So a
-      project whose definitions fan out sits high, and its threshold has to be
-      set for that. Every evaluation carries its value, tripped or not, so read
-      what an ordinary window reports before you choose one.
+      A <code>foreach</code> over nine items counts as nine attempts at one node, the
+      same as a loop of nine. If your definitions fan out, look at what an ordinary
+      window reports before you set the threshold.
     </li>
+    <li>A position skipped by a false <code>when</code> guard does not count.</li>
+    <li>A run that attempted nothing is left out of the mean.</li>
     <li>
-      <strong>A skipped position does not count.</strong> A false
-      <code>when</code> guard writes an attempt row and the node never ran, so
-      counting it would let a <code>foreach</code> over a filtered list read as
-      repetition.
-    </li>
-    <li>
-      <strong>A run that attempted nothing is left out.</strong> Not counted as
-      zero: it has not repeated anything because it has not run anything, and a
-      zero in the sample would pull the mean below the
-      <span class="data">1</span> that the threshold is set against.
-    </li>
-    <li>
-      <strong>A run still in flight is counted.</strong> That is most of the
-      point. A run stuck in a retry loop is in the reading while it is still
-      looping, rather than after it finally gives up.
+      A run still in flight is counted, so a run stuck in a retry loop shows up while it
+      is looping.
     </li>
   </ul>
 
   <h3>Configuring it</h3>
   <p>
-    One number, unlike divergence. <code>threshold</code> is the mean attempt
-    count the window may reach before anyone is told, and
-    <span class="data">1.2</span> is a fifth of a window&rsquo;s runs going round
-    twice. <code>below</code> has no use here: every run in the sample attempted
-    at least one node at least once, so the reading has a floor of
-    <span class="data">1</span> and can never fall through it.
+    <code>threshold</code> is the mean attempt count the window may reach. <span
+    class="data">1.2</span> means that about a fifth of the runs went round twice.
+    <code>below</code> has no use here, because the reading is never under <span
+    class="data">1</span>.
   </p>
 
   <pre><code class="language-json">{`{
@@ -389,52 +279,37 @@ import MonitorChart from '@/components/MonitorChart.astro'
 }`}</code></pre>
 
   <p>
-    <code>min_samples</code> is read here, and it counts the runs the watch read
-    from the run store rather than traces, so a deployment whose spans are
-    ingested somewhere else is still judged on its runs. A window under it
-    reports as insufficient, which leaves a standing alert exactly where it was.
+    <code>min_samples</code> counts the runs read from the run store, not traces. A
+    window under it reports as insufficient, which leaves a standing alert where it was.
   </p>
   <p>
     The detail names the worst three runs and the node each one went round:
-    <code>checkout v1 run r_9f2 attempted settle 11 times</code>. Runs that
-    repeated nothing are not named, because there is nothing in them to open.
+    <code>checkout v1 run r_9f2 attempted settle 11 times</code>.
   </p>
 
-  <h2>An objective, when a threshold is the wrong question</h2>
+  <h2>Service level objectives</h2>
   <p>
-    A monitor asks whether the error rate is above five percent right now. An
-    SLO asks something more useful: are we going to miss the target we promised,
-    and how fast are we heading there.
-  </p>
-  <p>
-    The difference matters because a threshold cannot tell a two minute blip
-    apart from a slow leak, and those want opposite responses. Set a threshold
-    tight enough to catch the leak and the blip pages you at three in the
-    morning. Set it loose enough to sleep through the blip and the leak runs for
-    a week.
+    An SLO tells you whether you are going to miss a target you promised, and how fast.
+    Use one when a threshold cannot fit both cases: tight enough to catch a slow leak,
+    it also fires on every two minute blip.
   </p>
 
-  <h3>The budget, and the rate it burns</h3>
+  <h3>Error budget and burn rate</h3>
   <p>
     An objective of <code>0.995</code> over thirty days says half a percent of
     runs may fail. That half percent is the error budget. A burn rate of 1 spends
     it exactly over the thirty days; a burn rate of 10 spends it in three.
   </p>
   <p>
-    mcpd measures the burn over two windows at once and trips only when both
-    agree: faster than <span class="data">14.4x</span> over the last hour
-    <em>and</em> faster than <span class="data">6x</span> over the last six. That
-    is what separates the two cases. A five minute outage moves the one hour
-    number and cannot move the six, so it does not page. A leak that has been
-    running all afternoon moves both.
+    mcpd measures the burn over two windows and trips only when both agree: faster than
+    <span class="data">14.4x</span> over the last hour <em>and</em> faster than <span
+    class="data">6x</span> over the last six. A five minute outage moves only the one
+    hour number, so it does not page. A leak that has run all afternoon moves both.
   </p>
   <p>
-    Worth knowing before you rely on it: on a 99.5% objective those thresholds
-    are an error rate of about 7.2%. A steady 5% failure rate burns the budget
-    ten times too fast and will exhaust it early, but it does not wake anyone.
-    Watch <code>budget_remaining</code> for that, and keep a
-    <code>score_mean</code> or <code>error_rate</code> monitor if you want to
-    know sooner.
+    On a 99.5% objective those thresholds are an error rate of about 7.2%. A steady 5%
+    failure rate burns the budget ten times too fast and does not trip the alert. Watch
+    <code>budget_remaining</code> for that, or add an <code>error_rate</code> monitor.
   </p>
 
   <pre><code class="language-json">{`{
@@ -452,24 +327,21 @@ import MonitorChart from '@/components/MonitorChart.astro'
 }`}</code></pre>
 
   <p>
-    <code>GET /v1/api/slos</code> returns each objective with its success rate,
-    the fraction of budget left, and both burn rates.
-    <code>POST /v1/api/slos/&#123;id&#125;/ack</code> acknowledges one. They
-    latch and acknowledge exactly as monitors do, and a window too thin to judge
-    never clears a standing alert.
+    <code>GET /v1/api/slos</code> returns each objective with its success rate, the
+    fraction of budget left, and both burn rates. <code>POST
+    /v1/api/slos/&#123;id&#125;/ack</code> acknowledges one. They latch and acknowledge
+    as monitors do, and a window with too few runs never clears a standing alert.
   </p>
   <p>
-    <code>budget_remaining</code> goes negative once the budget is overspent,
-    rather than stopping at zero. Zero and "missed the target by a factor of a
-    hundred" are different situations and the number says which.
+    <code>budget_remaining</code> goes below zero once the budget is overspent, so you
+    can see by how much.
   </p>
 
-  <h2>Keeping them in a file</h2>
+  <h2>Monitors in the config file</h2>
   <p>
-    If you run the daemon yourself, monitors and objectives can live in its
-    configuration file, where they are reviewed like code. The interface and the
-    API show these and do not change them. The file mounts as a Kubernetes
-    ConfigMap unchanged.
+    If you run the daemon yourself, you can keep monitors and objectives in its
+    configuration file and review them like code. The interface and the API show these
+    and do not change them.
   </p>
 
   <pre><code class="language-json">{`{
@@ -506,20 +378,19 @@ import MonitorChart from '@/components/MonitorChart.astro'
   />
 
   <p>
-    An unknown key fails the start rather than being ignored. A typo in
-    <code>threshold</code> that silently watches nothing is the worst outcome
-    available, so mcpd refuses it out loud.
+    An unknown key fails the start, so a typo in <code>threshold</code> cannot leave you
+    with a monitor that watches nothing.
   </p>
   <p>
     Set <code>"enabled": false</code> to keep a monitor's definition without
     evaluating it. <code>mcpd config</code> prints how many are armed.
   </p>
 
-  <h2>Where an alert goes</h2>
+  <h2>Destinations</h2>
   <p>
-    Every transition is logged. To be told, add a destination on the Monitors
-    screen and choose it on the monitor. An admin of the project adds them, and
-    <strong>send a test</strong> shows what the receiver answered.
+    Every transition is logged. To be told, add a destination on the Monitors screen and
+    choose it on the monitor. An admin of the project adds them, and <strong>send a
+    test</strong> shows what the receiver answered.
   </p>
   <table>
     <thead>
@@ -550,19 +421,18 @@ import MonitorChart from '@/components/MonitorChart.astro'
     <a href="/docs/configuration" class="link"><code>--secret-key</code></a>.
   </p>
   <p>
-    An alert is written down before it is sent. If the receiver is down, mcpd tries
-    again after ten seconds, a minute, five minutes, and then further apart for
-    about 21 hours. After that it gives up, and the notification stays on the
-    Monitors screen with the reason and a button to send it again. A daemon that
-    restarts goes on from where it was, and with several replicas one of them
-    sends.
+    If the receiver is down, mcpd tries again after ten seconds, a minute, five minutes,
+    and then further apart for about 21 hours. After that it gives up, and the
+    notification stays on the Monitors screen with the reason and a button to send it
+    again. Alerts are stored before they are sent, so a restart does not lose one, and
+    with several replicas one of them sends.
   </p>
   <p>
     On a daemon with accounts, a webhook URL must be https and must lead to the
     public internet. Redirects are not followed.
   </p>
 
-  <h3>What a webhook receives</h3>
+  <h3>Webhook body</h3>
   <pre><code class="language-json">{`{
   "id": "monitor:mon_4f1c2a9b7e3d5a60:refunds:tripped:1788056034687391446",
   "type": "monitor.tripped",
@@ -580,14 +450,13 @@ import MonitorChart from '@/components/MonitorChart.astro'
   "detail": "Agent errors for refunds is 0.5000, threshold above 0.0500, over 40 step(s)"
 }`}</code></pre>
   <p>
-    <code>type</code> is <code>monitor.tripped</code>,
-    <code>monitor.recovered</code>, <code>slo.tripped</code>,
-    <code>slo.recovered</code> or <code>test</code>. A notification can arrive
-    twice, when your answer was lost on the way back. Its <code>id</code> is the
-    same both times.
+    <code>type</code> is <code>monitor.tripped</code>, <code>monitor.recovered</code>,
+    <code>slo.tripped</code>, <code>slo.recovered</code> or <code>test</code>. A
+    notification can arrive twice, when your answer was lost on the way back. Its
+    <code>id</code> is the same both times.
   </p>
 
-  <h3>Checking the signature</h3>
+  <h3>Webhook signature</h3>
   <p>
     With a secret set, each request carries one header:
     <code>mcpd-signature: t=1788056034,v1=5257a8…</code>. <code>v1</code> is the
@@ -604,23 +473,20 @@ def from_mcpd(secret: str, header: str, body: bytes) -> bool:
     recent = abs(time.time() - int(parts["t"])) < 300
     return recent and hmac.compare_digest(expected, parts["v1"])`}</code></pre>
 
-  <h2>Reading and acknowledging</h2>
+  <h2>Reading and acknowledging alerts</h2>
   <p>
     <code>GET /v1/api/monitors</code> returns every monitor with its latched
     condition, its last reading and when it tripped, and for a grouped one each
     group's.
   </p>
   <p>
-    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> acknowledges one, or one
-    group of it with <code>?group=</code>. Acknowledging silences the transition
-    without pretending the condition cleared: the monitor stays acknowledged while
-    it still breaches, and returns to nominal on its own when the number recovers.
-    Nobody has to remember to un-mute it.
+    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> acknowledges one, or one group
+    of it with <code>?group=</code>. The monitor stays acknowledged while it still
+    breaches, and returns to nominal when the number recovers.
   </p>
   <p>
-    The condition is stored, so a restart does not announce a standing alert
-    again. Changing what a monitor measures starts it from no reading. Changing
-    only its threshold does not.
+    The condition is stored, so a restart does not announce a standing alert again.
+    Changing what a monitor measures resets it. Changing only its threshold does not.
   </p>
 
   <h2>Next</h2>
