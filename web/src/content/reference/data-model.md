@@ -1625,6 +1625,7 @@ A schedule as you store it: which definition to run, and when. Exactly one of `c
 | `end_at` | `timestamp` | No fire is later than this. |
 | `overlap` | [`ScheduleOverlap`](#scheduleoverlap) | What a fire does while a run of this schedule is still running. Default `skip`. |
 | `missed` | [`ScheduleMissed`](#schedulemissed) | What the fires that passed while no daemon was running come to. Default `run_once`. |
+| `on_end` | [`OnEnd`](#onend) | Whom to tell when a run it started ends: a saved destination. |
 
 ### ScheduleFire
 
@@ -1660,6 +1661,7 @@ A stored schedule and where it is. Each fire is claimed in the transaction that 
 | `end_at` | `timestamp` | The last instant it may fire at. |
 | `overlap` | [`ScheduleOverlap`](#scheduleoverlap) <span class="req">required</span> | What a fire does while a run of this schedule is still running. |
 | `missed` | [`ScheduleMissed`](#schedulemissed) <span class="req">required</span> | What an outage comes to. |
+| `on_end` | [`OnEndTarget`](#onendtarget) | Whom each run it starts tells when it ends. |
 | `state` | [`ScheduleState`](#schedulestate) <span class="req">required</span> | Where it is. |
 | `next_fire_at` | `timestamp` | When it fires next. Absent when it is paused or finished. |
 | `upcoming` | `timestamp`[] <span class="req">required</span> | The next five fire times, the first of them `next_fire_at`. |
@@ -1745,6 +1747,29 @@ A request to start a run.
 | `correlation` | [`Correlation`](#correlation) | Context to store on the run and copy onto every span the daemon writes for it. `project` and `run_id` inside it are ignored: the run's own values win. |
 | `priority` | `i64` | From -100 to 100. Steps of the higher priority are offered to workers first. Absent takes the definition's `priority`, which is 0 unless it says otherwise. |
 | `idempotency_key` | `string` | Makes the start idempotent per project for 24 hours: a repost returns the same run and starts nothing, and two simultaneous posts of one key produce one run. |
+| `on_end` | [`OnEnd`](#onend) | Whom to tell when the run ends. Sent from an outbox, so a daemon that restarts or a receiver that is down delays it and does not lose it. |
+
+### OnEnd
+
+Whom to tell when a run ends. Exactly one of `destination_id` and `url` is given. What is sent says which run ended and how, and carries no input, output or state.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `destination_id` | `string` | A saved destination of the project: a webhook, Slack, PagerDuty or email. |
+| `url` | `string` | A URL to POST JSON to. On a daemon with accounts it has to be https and public. A schedule cannot carry one: save a destination for it. |
+| `secret` | `string` | Signs what is posted to `url`, 16 characters or more. The header is `mcpd-signature: t=<unix seconds>,v1=<hex>`, where the hex is the HMAC-SHA256 of `<unix seconds>.<body>`. Stored encrypted and never returned. |
+| `statuses` | [`RunStatus`](#runstatus)[] | Only when the run ends as one of these. Absent means every ending. |
+
+### OnEndTarget
+
+Whom a run tells when it ends, as it is shown. The parts that let their holder post are never returned.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `destination_id` | `string` | The saved destination, when it names one. |
+| `host` | `string` | The host of the URL, when it has one. The rest of the URL is not returned, because it is often a credential. |
+| `signed` | `bool` <span class="req">required</span> | Whether what is posted to the URL is signed. |
+| `statuses` | [`RunStatus`](#runstatus)[] <span class="req">required</span> | The endings it is told about. Empty means every one. |
 
 ### RerunRequest
 
@@ -3903,6 +3928,7 @@ Stored in the `runs` table.
 | `priority` | `i64` | Which runs are offered to workers first: the higher. From the start request, or the definition. |
 | `concurrency_key` | `string` | What the definition's `concurrency.key` rendered to, when it declares `concurrency`. Runs of the definition with the same key share the limit. Empty when the rule has no key. |
 | `slot_at` | `timestamp` | When it took its slot, under a `concurrency` rule that counts runs. A running run with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts steps. |
+| `on_end` | [`OnEndTarget`](#onendtarget) | Whom it tells when it ends, when a start named somebody. |
 | `root_run_id` | `string` <span class="req">required</span> | The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root. |
 | `parent_run_id` | `string` | The run whose `subworkflow` step started this one. |
 | `parent_step_key` | `string` | The step in the parent that this run is the body of. |

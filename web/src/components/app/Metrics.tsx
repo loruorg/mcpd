@@ -224,7 +224,7 @@ function Distribution({ series, unit }: { series: HistogramSeries; unit?: string
         {series.counts.map((c, i) =>
           c === 0 && (i === 0 || i === series.counts.length - 1) ? null : (
             <div key={i} role="listitem" className="grid grid-cols-[8rem_1fr_3.5rem] items-center gap-2">
-              <span className="data truncate text-right text-[0.6875rem] text-ink-3">{label(i)}</span>
+              <span className="data truncate text-right text-[0.75rem] text-ink-3">{label(i)}</span>
               <span className="h-3 bg-chart">
                 <span
                   className="block h-3"
@@ -234,7 +234,7 @@ function Distribution({ series, unit }: { series: HistogramSeries; unit?: string
                   }}
                 />
               </span>
-              <span className="data text-[0.6875rem] text-ink-2">{c}</span>
+              <span className="data text-[0.75rem] text-ink-2">{c}</span>
             </div>
           ),
         )}

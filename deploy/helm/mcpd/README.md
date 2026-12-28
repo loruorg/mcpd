@@ -2,8 +2,7 @@
 
 One Deployment, one Service, one Secret for the keys, and a
 PersistentVolumeClaim for the embedded database. Everything else in
-`templates/` is off until you turn it on. `values.yaml` explains every setting
-and the question it answers.
+`templates/` is off until you turn it on. `values.yaml` explains every setting.
 
 ## Install
 
@@ -22,11 +21,10 @@ helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace \
   --set keys.admin=$ADMIN_KEY
 ```
 
-`keys.admin` is optional to the chart and not optional in practice. Left empty,
-the daemon accepts the read keys for admin work, so every read key can delete
-traces, erase subjects and read the audit log. The chart keeps the empty default
-so an upgrade of an existing release changes nothing, and it says so in the
-notes it prints after every install until the key is set.
+Set `keys.admin`, although the chart does not require it. Left empty, the daemon
+accepts the read keys for admin work, so every read key can delete traces, erase
+subjects and read the audit log. The chart says so in the notes it prints after
+every install until the key is set.
 
 Without `--version` this takes the newest release. From a clone of the
 repository, use `./deploy/helm/mcpd` as the chart.
@@ -65,7 +63,7 @@ To keep the connection string out of your values, put it in a Secret you
 manage under `postgres-url` (or `clickhouse-url` and `clickhouse-password`,
 and `runs-postgres-url` for the run store), beside the keys, and name it in
 `keys.existingSecret`. Set `externalStore.type` and `runs.store` all the same:
-the type, not the URL, selects the backend.
+they select the backend.
 
 ## The config file
 
@@ -78,9 +76,8 @@ set `configFile.kind=Secret`, or name a Secret you manage in
 
 ## What the chart refuses to render
 
-Each refusal names the setting and the fix, so it is a message at install time
-rather than a crash loop after it. `bash deploy/helm/test-chart.sh` checks that
-every one of them still fires.
+Each refusal names the setting and the fix. `bash deploy/helm/test-chart.sh`
+checks them.
 
 Keys and exposure:
 
@@ -88,8 +85,10 @@ Keys and exposure:
   Secret you manage,
 - `ingress.enabled` with either of those keys missing, because an Ingress puts
   an open prompt store on a hostname,
-- `identity.header` without `identity.trustedProxyCidrs`, because a header is a
-  string anyone who can reach the port may send,
+- `identity.header` or `identity.clientIpHeader` without
+  `identity.trustedProxyCidrs`, because a header is a string anyone who can
+  reach the port may send,
+- `smtp.host` without `smtp.from`,
 - `networkPolicy.enabled` with no ingress source, because the policy would
   refuse every connection, the agents' included.
 
@@ -100,8 +99,8 @@ Stores and replicas:
   names another backend or none, because the URL would be ignored,
 - `externalStore.type` `postgres` or `clickhouse` with no URL and no
   `keys.existingSecret` to carry one,
-- a URL or the ClickHouse password set beside `keys.existingSecret`, because
-  the chart then creates no Secret to hold it,
+- a URL, the ClickHouse password or `forward.headers` set beside
+  `keys.existingSecret`, because the chart then creates no Secret to hold it,
 - `replicaCount` below 1,
 - `replicaCount` above 1 on the embedded store, because an SQLite file has one
   writer,
@@ -120,6 +119,15 @@ The config file:
 - a `configFile.kind` other than `ConfigMap` or `Secret`,
 - `configFile.content` that carries per-project keys, `judge.api_key` or
   `forward.headers` while `configFile.kind` is `ConfigMap`.
+
+The relay:
+
+- a `mode` other than `daemon` or `relay`,
+- `mode` `relay` with no `relay.upstreams`, or `relay.upstreams` set while
+  `mode` is `daemon`,
+- `mode` `relay` with an `externalStore.type`, because a relay opens no store,
+- `mode` `relay` with `replicaCount` above 1 and `persistence.enabled`, because
+  the pods would share one spool volume.
 
 The disruption budget:
 

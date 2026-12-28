@@ -52,4 +52,22 @@ defmodule Mcpd.RerunTest do
     {_daemon, client} = against(409, refusal)
     assert {:error, {:would_repeat, ["charge"]}} = Mcpd.rerun_run(client, "run-1")
   end
+
+  test "a start and a schedule say whom to tell" do
+    {daemon, client} = against(200, %{})
+    target = %{url: "https://x.test/h", secret: "sixteen characters", statuses: [:failed]}
+    {:ok, _} = Mcpd.start_run(client, "order", priority: 3, on_end: target)
+    {:ok, _} = Mcpd.put_schedule(client, "nightly", "order", cron: "@daily", on_end: %{destination_id: "dst_1"})
+    [first, second] = daemon |> FakeDaemon.requests() |> Enum.map(&:json.decode(&1.body))
+
+    assert first["priority"] == 3
+
+    assert first["on_end"] == %{
+             "url" => "https://x.test/h",
+             "secret" => "sixteen characters",
+             "statuses" => ["failed"]
+           }
+
+    assert second["on_end"] == %{"destination_id" => "dst_1"}
+  end
 end

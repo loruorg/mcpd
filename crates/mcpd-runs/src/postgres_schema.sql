@@ -1,4 +1,4 @@
--- The durable run core, in Postgres. Schema version 5.
+-- The durable run core, in Postgres. Schema version 6.
 --
 -- The same tables, columns and keys as `schema.sql`, which carries the reasons
 -- for each of them. Three things differ, and each keeps the two backends
@@ -75,8 +75,13 @@ CREATE TABLE IF NOT EXISTS runs (
     concurrency_limit  BIGINT,
     concurrency_per    TEXT COLLATE "C",
     -- When it took its slot, under a rule that counts runs.
-    slot_at            BIGINT
+    slot_at            BIGINT,
+    -- Whom to tell when it ends, as the daemon wrote it, and since when that
+    -- is due. The end of the run sets the second and the pass that tells clears it.
+    on_end             TEXT COLLATE "C",
+    notify_at          BIGINT
 );
+CREATE INDEX IF NOT EXISTS runs_notify ON runs (notify_at) WHERE notify_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS runs_concurrency ON runs (project, definition_id, concurrency_key)
     WHERE concurrency_key IS NOT NULL AND status = 'running';
 CREATE INDEX IF NOT EXISTS runs_rerun ON runs (rerun_of) WHERE rerun_of IS NOT NULL;
@@ -238,6 +243,8 @@ CREATE TABLE IF NOT EXISTS schedules (
     next_fire_at       BIGINT,
     created_at         BIGINT NOT NULL,
     updated_at         BIGINT NOT NULL,
+    -- Whom to tell when a run it started ends.
+    on_end             TEXT COLLATE "C",
     PRIMARY KEY (project, schedule_id)
 );
 CREATE INDEX IF NOT EXISTS schedules_due ON schedules (next_fire_at)

@@ -112,7 +112,7 @@ const RUN_COLUMNS: &str =
         bindings, version, steps_used, max_steps, cost_usd, max_cost_usd, deadline_at,
         root_run_id, parent_run_id, parent_step_key, depth, created_at, updated_at,
         schedule_id, rerun_of, rerun_from, COALESCE(priority, 0), concurrency_key,
-        concurrency_limit, concurrency_per, slot_at";
+        concurrency_limit, concurrency_per, slot_at, on_end";
 
 /// An instant as the integer nanoseconds a column holds.
 ///
@@ -393,6 +393,7 @@ fn row_to_run(r: &Row) -> DbResult<Run> {
         priority: r.get(31)?,
         concurrency: held_to(r)?,
         slot_at: r.get::<_, Option<i64>>(35)?.map(at),
+        on_end: unjson(r.get(36)?),
     })
 }
 
@@ -1348,6 +1349,7 @@ fn start_child(
         priority: parent.priority,
         concurrency: None,
         slot_at: None,
+        on_end: None,
         bindings: pin_bindings(tx, &parent.project, &graph)?,
         version: 0,
         steps_used: 0,
@@ -1544,6 +1546,13 @@ fn finish(
         json!({ "status": status.as_str(), "error": run.error }),
         now,
     )?;
+    if run.on_end.is_some() {
+        tx.execute(
+            "UPDATE runs SET notify_at = ?2 WHERE run_id = ?1",
+            params![run.run_id, ns(now)],
+        )
+        .map_err(be)?;
+    }
     let parent_span = parent_step_span(tx, &run)?;
     close_root_span(tx, &run, parent_span.as_deref(), now)?;
 
@@ -1932,6 +1941,7 @@ fn begin(
         priority,
         concurrency: None,
         slot_at: None,
+        on_end: req.on_end.clone(),
         bindings: pin_bindings(tx, &req.project, &graph)?,
         version: 0,
         steps_used: 0,
@@ -2033,9 +2043,9 @@ fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
                            steps_used, max_steps, cost_usd, max_cost_usd, deadline_at,
                            root_run_id, parent_run_id, parent_step_key, depth, created_at,
                            updated_at, schedule_id, rerun_of, rerun_from, priority,
-                           concurrency_key, concurrency_limit, concurrency_per)
+                           concurrency_key, concurrency_limit, concurrency_per, on_end)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,0,0,0,?17,0,?18,?19,
-                 ?20,?21,?22,?23,?24,?24,?25,?26,?27,?28,?29,?30,?31)",
+                 ?20,?21,?22,?23,?24,?24,?25,?26,?27,?28,?29,?30,?31,?32)",
         params![
             r.run_id,
             r.project,
@@ -2067,7 +2077,8 @@ fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
             r.priority,
             r.concurrency.as_ref().map(|c| &c.key),
             r.concurrency.as_ref().map(|c| c.limit),
-            r.concurrency.as_ref().map(|c| c.per.as_str())
+            r.concurrency.as_ref().map(|c| c.per.as_str()),
+            json(&r.on_end)
         ],
     )
     .map_err(be)?;
@@ -3768,6 +3779,36 @@ impl<B: Backend> RunStore for Engine<B> {
         .await
     }
 
+    async fn runs_to_notify(&self, limit: usize, now: OffsetDateTime) -> Result<Vec<Run>> {
+        self.with_write(move |conn| {
+            conn.prepare(&format!(
+                "SELECT {RUN_COLUMNS} FROM runs WHERE notify_at <= ?1
+                  ORDER BY notify_at, run_id LIMIT ?2"
+            ))
+            .map_err(be)?
+            .query_map(params![ns(now), limit as i64], row_to_run)
+            .map_err(be)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(be)
+        })
+        .await
+    }
+
+    async fn settle_notice(&self, run_id: &str, again: Option<OffsetDateTime>) -> Result<()> {
+        let run_id = run_id.to_string();
+        self.with_write(move |conn| {
+            in_tx(conn, |tx| {
+                tx.execute(
+                    "UPDATE runs SET notify_at = ?2 WHERE run_id = ?1",
+                    params![run_id, again.map(ns)],
+                )
+                .map(drop)
+                .map_err(be)
+            })
+        })
+        .await
+    }
+
     async fn claim_outbox(&self, limit: usize, now: OffsetDateTime) -> Result<Vec<OutboxRow>> {
         let cfg = self.config;
         self.with_write(move |conn| {
@@ -4176,6 +4217,20 @@ macro_rules! forward_run_store {
                 limit: usize,
             ) -> $crate::Result<$crate::store::EventPage> {
                 $crate::store::RunStore::events(&self.engine, run_id, after, limit).await
+            }
+            async fn runs_to_notify(
+                &self,
+                limit: usize,
+                now: time::OffsetDateTime,
+            ) -> $crate::Result<Vec<$crate::model::Run>> {
+                $crate::store::RunStore::runs_to_notify(&self.engine, limit, now).await
+            }
+            async fn settle_notice(
+                &self,
+                run_id: &str,
+                again: Option<time::OffsetDateTime>,
+            ) -> $crate::Result<()> {
+                $crate::store::RunStore::settle_notice(&self.engine, run_id, again).await
             }
             async fn claim_outbox(
                 &self,

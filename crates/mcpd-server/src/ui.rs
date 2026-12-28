@@ -6,7 +6,7 @@
 //! story fits on one line.
 //!
 //! When the binary is built without running the web build first, the routes
-//! below still work and say exactly what to do about it — an empty page with
+//! below still work and say exactly what to do about it, because an empty page with
 //! no explanation would be the worse failure.
 
 use axum::body::Body;
@@ -124,6 +124,9 @@ fn serve(path: &str) -> Response {
             // to be framed by anyone.
             headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
             headers.insert("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
+            // The binary carries the whole site, so a daemon on the public
+            // internet would otherwise be indexed as a copy of mcpd.sh.
+            headers.insert("x-robots-tag", HeaderValue::from_static("noindex"));
             res
         }
         None if have_ui() => {
@@ -150,14 +153,14 @@ fn placeholder() -> impl IntoResponse {
     const BODY: &str = r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>mcpd — API is running, UI was not built</title>
+<title>mcpd: the interface was not built</title>
 <style>
   :root { color-scheme: light }
   body { margin:0; min-height:100vh; display:grid; place-items:center;
          background:#e8e6e1; color:#1a1a19;
          font:16px/1.6 ui-sans-serif, system-ui, sans-serif }
   main { max-width:34rem; padding:2.5rem }
-  h1 { font-size:1.25rem; margin:0 0 .75rem; letter-spacing:.02em }
+  h1 { font-size:1.25rem; margin:0 0 .75rem }
   p { margin:0 0 1rem; color:#4a4a46 }
   code { background:#dbd8d1; padding:.15em .4em; border-radius:2px;
          font:0.875em ui-monospace, monospace }
@@ -165,15 +168,14 @@ fn placeholder() -> impl IntoResponse {
 </style></head>
 <body><main>
   <h1>mcpd is running. Its interface was not built into this binary.</h1>
-  <p>The API is live and accepting data — only the operator interface is
-     missing. Build it and rebuild the binary:</p>
+  <p>The API accepts data. To get the interface, build it and then the binary:</p>
   <p><code>make ui &amp;&amp; cargo build --release</code></p>
   <p>Meanwhile these all work:</p>
   <ul>
-    <li><code>POST /v1/traces</code> — OpenTelemetry ingest</li>
-    <li><code>POST /v1/ingest</code> — native ingest</li>
-    <li><code>GET  /v1/api/traces</code> — the trace list</li>
-    <li><code>GET  /healthz</code> — liveness</li>
+    <li><code>POST /v1/traces</code>: OpenTelemetry ingest</li>
+    <li><code>POST /v1/ingest</code>: native ingest</li>
+    <li><code>GET  /v1/api/traces</code>: the trace list</li>
+    <li><code>GET  /healthz</code>: liveness</li>
   </ul>
 </main></body></html>"#;
     (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], BODY)
@@ -212,6 +214,13 @@ mod tests {
         assert_eq!(content_type_for("app"), "application/octet-stream");
         assert_eq!(content_type_for("app.html"), "text/html; charset=utf-8");
         assert_eq!(content_type_for("docs/quickstart.html"), "text/html; charset=utf-8");
+    }
+
+    #[test]
+    fn pages_ask_not_to_be_indexed() {
+        if have_ui() {
+            assert_eq!(serve("/").headers()["x-robots-tag"], "noindex");
+        }
     }
 
     #[test]

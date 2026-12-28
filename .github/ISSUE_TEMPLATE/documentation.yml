@@ -5,18 +5,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        Some of the documentation is not written by hand, so the fix goes to
-        the source rather than to the page:
+        Two parts of the documentation are fixed at their source:
 
         - Everything under `/docs/reference` is generated from
           `spec/mcpd.spec.json`, down to the description of each field.
-        - Code samples are read out of `examples/` when the site is built. A
-          page names a file and a region in it and keeps no copy of the code,
-          so a sample that is wrong on the page is wrong in the example, and
-          the example is run in CI.
+        - Code samples are read out of `examples/` when the site is built.
 
-        Report it here either way. Naming the page is enough, and we will find
-        which of the two it is.
+        Report it here either way. Naming the page is enough.
 
   - type: input
     id: page
@@ -48,8 +43,8 @@ body:
     attributes:
       label: What were you trying to do, and where did the page leave you?
       description: >-
-        The task, then the sentence or the sample that stopped being enough.
-        Quote the line if you can. That is usually the whole bug.
+        The task, then the sentence or the sample that stopped you. Quote the
+        line if you can.
       placeholder: |
         I wanted to keep one run in ten. The sampling page says the decision is
         made at the root and inherited, and I could not tell whether a span

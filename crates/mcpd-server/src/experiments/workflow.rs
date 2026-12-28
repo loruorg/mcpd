@@ -387,6 +387,7 @@ async fn start(
                 )),
                 schedule_id: None,
                 priority: None,
+                on_end: None,
             },
             OffsetDateTime::now_utc(),
         )

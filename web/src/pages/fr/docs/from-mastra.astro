@@ -164,7 +164,7 @@ const locale = localeOf(Astro.url.pathname)
 
   <h2>Comment migrer</h2>
 
-  <h3>1. Envoyez vos traces à mcpd</h3>
+  <h3>Envoyez vos traces à mcpd</h3>
   <p>
     Si votre agent émet déjà de l’OpenTelemetry, ce sont deux variables
     d’environnement. mcpd parle OTLP sur HTTP, sur les endpoints que tout SDK
@@ -186,7 +186,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     détaille ce point et le reste des réglages.
   </p>
 
-  <h3>2. Faites tourner les deux en parallèle</h3>
+  <h3>Faites tourner les deux en parallèle</h3>
   <p>
     mcpd transfère les spans qu’il stocke vers la destination que vous utilisez
     déjà, pour que vous compariez les deux sur les mêmes traces avant de
@@ -200,7 +200,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     command="mcpd serve --forward-endpoint https://your-existing-collector"
   />
 
-  <h3>3. Migrez vos workflows</h3>
+  <h3>Migrez vos workflows</h3>
   <p>
     Écrivez chaque workflow comme une définition avec le builder de votre SDK,
     et enregistrez le corps de ses étapes dans un worker. Là où une étape Mastra
@@ -210,7 +210,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     événements et les attentes.
   </p>
 
-  <h3>4. Migrez vos évaluations</h3>
+  <h3>Migrez vos évaluations</h3>
   <p>
     Lancez les scorers intégrés sur les exécutions stockées, capturez dans des
     jeux de données les exécutions de production qui comptent pour vous, et

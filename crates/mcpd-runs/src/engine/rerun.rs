@@ -224,6 +224,7 @@ pub(super) fn rerun(
         idempotency_key: req.idempotency_key.clone(),
         schedule_id: None,
         priority: Some(source.priority),
+        on_end: source.on_end.clone(),
     };
     let lineage = Lineage {
         rerun_of: source.run_id.clone(),

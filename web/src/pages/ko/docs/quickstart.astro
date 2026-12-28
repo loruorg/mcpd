@@ -19,7 +19,7 @@ const to = (route: string) => urlFor(route, code)
   lede="데몬을 띄우고, 에이전트를 계측하고, 화면에서 트레이스를 봅니다. 가입할 것도, 옆에 같이 설치할 것도 없습니다."
   og="quickstart"
 >
-  <h2>1. 데몬 실행</h2>
+  <h2>데몬 실행</h2>
   <SourceBuild class="not-prose my-6" />
   <p>
     mcpd는 스토리지가 안에 컴파일된 프로세스 하나입니다. 따로 세울
@@ -57,7 +57,7 @@ const to = (route: string) => urlFor(route, code)
     <a href={to('/deploy')} class="link">배포</a> 문서를 읽으십시오.
   </p>
 
-  <h2>2. 무언가 보내기</h2>
+  <h2>무언가 보내기</h2>
   <p>
     들어오는 길은 두 가지이고, mcpd 쪽 길을 골라야 하는 것도 아닙니다.
     에이전트가 이미 OpenTelemetry를 내보내고 있다면, 그것을 mcpd로 향하게 하기만
@@ -73,7 +73,7 @@ const to = (route: string) => urlFor(route, code)
 
   <CodeSwitcher class="not-prose my-6" region="init" title="연결" />
 
-  <h2>3. 실행 계측하기</h2>
+  <h2>실행 계측하기</h2>
   <p>
     에이전트가 하는 작업을 감쌉니다. 스팬은 무엇이 들어갔고, 무엇이 나왔고,
     얼마나 걸렸고, 얼마가 들었는지를 기록합니다. 자식 스팬은 자동으로 그 안에
@@ -83,7 +83,7 @@ const to = (route: string) => urlFor(route, code)
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="실행 기록하기" />
 
-  <h2>4. 읽기</h2>
+  <h2>읽기</h2>
   <p>
     <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>을
     엽니다. 방금 그 실행이 목록에 있습니다. 열어 보면 트리 전체가 나옵니다.
@@ -93,7 +93,7 @@ const to = (route: string) => urlFor(route, code)
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>5. 눈여겨볼 실행 찾기</h2>
+  <h2>눈여겨볼 실행 찾기</h2>
   <p>
     시간을 쓰게 되는 곳은 목록이 아니라 검색입니다. mcpd는 모든 프롬프트와
     응답에 색인을 걸어 두므로, 고객이 항의한 그 말을 모델이 했던 실행으로 곧장

@@ -4554,7 +4554,8 @@ defmodule Mcpd.ScheduleDocument do
           run_at: DateTime.t() | nil,
           end_at: DateTime.t() | nil,
           overlap: Mcpd.ScheduleOverlap.t() | nil,
-          missed: Mcpd.ScheduleMissed.t() | nil
+          missed: Mcpd.ScheduleMissed.t() | nil,
+          on_end: Mcpd.OnEnd.t() | nil
         }
 
   @enforce_keys [:definition_id]
@@ -4569,6 +4570,7 @@ defmodule Mcpd.ScheduleDocument do
     end_at: nil,
     overlap: nil,
     missed: nil,
+    on_end: nil,
   ]
 end
 
@@ -4625,6 +4627,7 @@ defmodule Mcpd.Schedule do
           timezone: String.t() | nil,
           run_at: DateTime.t() | nil,
           end_at: DateTime.t() | nil,
+          on_end: Mcpd.OnEndTarget.t() | nil,
           next_fire_at: DateTime.t() | nil,
           last_fire: Mcpd.ScheduleFire.t() | nil
         }
@@ -4647,6 +4650,7 @@ defmodule Mcpd.Schedule do
     timezone: nil,
     run_at: nil,
     end_at: nil,
+    on_end: nil,
     next_fire_at: nil,
     last_fire: nil,
   ]
@@ -4787,7 +4791,8 @@ defmodule Mcpd.StartRunRequest do
           input: term() | nil,
           correlation: Mcpd.Correlation.t() | nil,
           priority: integer() | nil,
-          idempotency_key: String.t() | nil
+          idempotency_key: String.t() | nil,
+          on_end: Mcpd.OnEnd.t() | nil
         }
 
   @enforce_keys [:definition_id]
@@ -4799,6 +4804,48 @@ defmodule Mcpd.StartRunRequest do
     correlation: nil,
     priority: nil,
     idempotency_key: nil,
+    on_end: nil,
+  ]
+end
+
+defmodule Mcpd.OnEnd do
+  @moduledoc """
+  Whom to tell when a run ends. Exactly one of `destination_id` and `url` is given. What is sent says which run ended and how, and carries no input, output or state.
+  """
+
+  @type t :: %__MODULE__{
+          destination_id: String.t() | nil,
+          url: String.t() | nil,
+          secret: String.t() | nil,
+          statuses: [Mcpd.RunStatus.t()] | nil
+        }
+
+  defstruct [
+    destination_id: nil,
+    url: nil,
+    secret: nil,
+    statuses: nil,
+  ]
+end
+
+defmodule Mcpd.OnEndTarget do
+  @moduledoc """
+  Whom a run tells when it ends, as it is shown. The parts that let their holder post are never returned.
+  """
+
+  @type t :: %__MODULE__{
+          signed: boolean(),
+          statuses: [Mcpd.RunStatus.t()],
+          destination_id: String.t() | nil,
+          host: String.t() | nil
+        }
+
+  @enforce_keys [:signed, :statuses]
+  defstruct [
+    signed: nil,
+    statuses: [],
+    destination_id: nil,
+    host: nil,
   ]
 end
 
@@ -8860,6 +8907,7 @@ defmodule Mcpd.Run do
           priority: integer() | nil,
           concurrency_key: String.t() | nil,
           slot_at: DateTime.t() | nil,
+          on_end: Mcpd.OnEndTarget.t() | nil,
           parent_run_id: String.t() | nil,
           parent_step_key: String.t() | nil,
           ended_at: DateTime.t() | nil
@@ -8895,6 +8943,7 @@ defmodule Mcpd.Run do
     priority: nil,
     concurrency_key: nil,
     slot_at: nil,
+    on_end: nil,
     parent_run_id: nil,
     parent_step_key: nil,
     ended_at: nil,

@@ -97,6 +97,9 @@ export function RunInspector({
             }
           />
         )}
+        {run.on_end && (
+          <Fact label="Tells when it ends" value={run.on_end.destination_id ?? run.on_end.host ?? 'a URL'} />
+        )}
         {run.schedule_id && <Fact label="Schedule" value={run.schedule_id} />}
         {run.rerun_of && (
           <Fact label="Started again" value={run.rerun_from ? `from ${run.rerun_from}` : 'from the first step'} />

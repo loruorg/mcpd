@@ -71,7 +71,7 @@ export const RIVALS: Rival[] = [
       'You want the same tool to run the agent’s long jobs: retries, timers and waits that survive a restart.',
     ],
     moving:
-      'Send your OpenTelemetry exporter to mcpd. If you use the Langfuse SDK, mcpd can forward a copy of new traces to Langfuse while you compare the two.',
+      '`mcpd import langfuse --since 30d` copies your traces, scores and feedback. Then point your OpenTelemetry exporter at mcpd. mcpd can forward a copy of new traces to Langfuse while you compare the two.',
     free: '50,000 units a month',
     paid: '$29 for 100,000 units, then $8 per 100,000',
     unit: 'A trace, an observation or a score',
@@ -104,7 +104,7 @@ export const RIVALS: Rival[] = [
       'More than a few people need access. LangSmith Plus is $39 a member each month.',
       'You use several frameworks, or none.',
     ],
-    moving: 'LangChain and LangGraph export OpenTelemetry. Set the exporter’s endpoint to mcpd and the runs arrive with their steps and tool calls.',
+    moving: '`mcpd import langsmith` copies your traces and feedback. LangChain and LangGraph export OpenTelemetry, so new runs arrive when you set the exporter’s endpoint to mcpd.',
     free: '5,000 traces a month',
     paid: '$39 a member with 10,000 traces, then $5 per 1,000',
     unit: 'A trace: one full run',

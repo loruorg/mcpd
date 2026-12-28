@@ -254,6 +254,34 @@ const langs = exampleLanguages('workflow')
     sees a second request.
   </p>
 
+  <h2 id="on-end">Being told when a run ends</h2>
+  <p>
+    Give the start request an <code>on_end</code> and the daemon tells somebody
+    when the run ends, so nothing has to poll. Name a saved
+    <a href="/docs/alerting" class="link">destination</a> with
+    <code>destination_id</code>, or a <code>url</code> of your own with a
+    <code>secret</code> that signs what is posted to it. Add
+    <code>statuses</code> to hear about some endings only, such as
+    <code>["failed", "timed_out"]</code>. A schedule takes an
+    <code>on_end</code> too, with a destination.
+  </p>
+  <p>
+    The notice is JSON: a <code>type</code> such as <code>run.succeeded</code>,
+    the run's id, definition, trace id and idempotency key, its error and its
+    cost. It holds no input, output or state. Read those with the run id. The
+    notice goes through the same outbox as alerts, so a receiver that is down is
+    asked again for about 21 hours, and the Monitors screen lists what happened.
+    It arrives at least once and carries the same <code>id</code> each time.
+    <a href="/docs/alerting" class="link">Monitors and alerts</a> shows how to
+    check the signature.
+  </p>
+  <p>
+    The URL and the secret are never returned: a run shows the host and whether
+    the notice is signed. On a daemon with accounts the URL must be https and
+    lead to a public address. A start that names whom to tell is recorded in the
+    audit log as <code>start_run</code>.
+  </p>
+
   <h2>The run in its trace</h2>
   <p>
     Every run is also a trace. The daemon opens a root span for the run and

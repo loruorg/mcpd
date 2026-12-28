@@ -53,7 +53,7 @@ const QUERIES = [
       <span class="sd-q data min-w-0 truncate text-[0.8125rem] text-ink">{QUERIES[0]!.q}</span>
       <span class="sd-caret h-[1.05em] w-px shrink-0 bg-ink" aria-hidden="true"></span>
     </div>
-    <span class="sd-filter data rounded-[4px] border border-scribe bg-panel-1 px-2 py-1 text-[0.6875rem] text-ink-2">{QUERIES[0]!.filters[0]}</span>
+    <span class="sd-filter data rounded-[4px] border border-scribe bg-panel-1 px-2 py-1 text-[0.75rem] text-ink-2">{QUERIES[0]!.filters[0]}</span>
   </div>
 
   {QUERIES.map((query, qi) => (
@@ -64,7 +64,7 @@ const QUERIES = [
             <span class="h-1.5 w-1.5 shrink-0 rounded-full" style={`background:${h.error ? 'var(--color-oxide)' : 'var(--color-olive)'}`} aria-hidden="true"></span>
             <span class="data text-[0.75rem] text-ink">{h.name}</span>
           </span>
-          <span class="data text-[0.6875rem] text-ink-3">{h.ms}</span>
+          <span class="data text-[0.75rem] text-ink-3">{h.ms}</span>
           <span class="col-span-2 mt-0.5 truncate pl-3.5 text-[0.8125rem] text-ink-2">
             {h.pre}<mark class="rounded-[3px] px-0.5 text-ink" style="background:color-mix(in oklab, var(--color-amber) 22%, transparent)">{h.match}</mark>{h.post}
           </span>

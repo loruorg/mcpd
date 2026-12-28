@@ -654,6 +654,7 @@ async fn start_run(
             idempotency_key: None,
             schedule_id: None,
             priority: None,
+            on_end: None,
         },
         at,
     )
@@ -877,6 +878,7 @@ async fn start_of(
             idempotency_key: None,
             schedule_id: None,
             priority: None,
+            on_end: None,
         },
         at,
     )

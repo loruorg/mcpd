@@ -5533,6 +5533,9 @@ pub struct ScheduleDocument {
     /// What the fires that passed while no daemon was running come to. Default `run_once`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missed: Option<ScheduleMissed>,
+    /// Whom to tell when a run it started ends: a saved destination.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_end: Option<OnEnd>,
 }
 
 /// One row of a schedule's history. Kept for 90 days, or for the project's retention
@@ -5602,6 +5605,9 @@ pub struct Schedule {
     pub overlap: ScheduleOverlap,
     /// What an outage comes to.
     pub missed: ScheduleMissed,
+    /// Whom each run it starts tells when it ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_end: Option<OnEndTarget>,
     /// Where it is.
     pub state: ScheduleState,
     /// When it fires next. Absent when it is paused or finished.
@@ -5769,6 +5775,55 @@ pub struct StartRunRequest {
     /// and starts nothing, and two simultaneous posts of one key produce one run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<String>,
+    /// Whom to tell when the run ends. Sent from an outbox, so a daemon that restarts or a
+    /// receiver that is down delays it and does not lose it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_end: Option<OnEnd>,
+}
+
+/// Whom to tell when a run ends. Exactly one of `destination_id` and `url` is given.
+/// What is sent says which run ended and how, and carries no input, output or state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnEnd {
+    /// A saved destination of the project: a webhook, Slack, PagerDuty or email.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination_id: Option<String>,
+    /// A URL to POST JSON to. On a daemon with accounts it has to be https and public. A
+    /// schedule cannot carry one: save a destination for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Signs what is posted to `url`, 16 characters or more. The header is `mcpd-signature:
+    /// t=<unix seconds>,v1=<hex>`, where the hex is the HMAC-SHA256 of `<unix
+    /// seconds>.<body>`. Stored encrypted and never returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+    /// Only when the run ends as one of these. Absent means every ending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statuses: Option<Vec<RunStatus>>,
+}
+
+impl Default for OnEnd {
+    fn default() -> Self {
+        Self { destination_id: None, url: None, secret: None, statuses: None }
+    }
+}
+
+/// Whom a run tells when it ends, as it is shown. The parts that let their holder post
+/// are never returned.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OnEndTarget {
+    /// The saved destination, when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination_id: Option<String>,
+    /// The host of the URL, when it has one. The rest of the URL is not returned, because
+    /// it is often a credential.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// Whether what is posted to the URL is signed.
+    pub signed: bool,
+    /// The endings it is told about. Empty means every one.
+    #[serde(default)]
+    pub statuses: Vec<RunStatus>,
 }
 
 /// A request to start a new run from one that has ended. An empty body starts the same
@@ -9712,6 +9767,9 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(with = "time::serde::rfc3339::option")]
     pub slot_at: Option<time::OffsetDateTime>,
+    /// Whom it tells when it ends, when a start named somebody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_end: Option<OnEndTarget>,
     /// The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
     /// a root.
     pub root_run_id: String,

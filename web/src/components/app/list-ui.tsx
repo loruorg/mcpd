@@ -236,7 +236,7 @@ export function FieldGroup({
 }) {
   return (
     <div className="well flex max-w-full min-w-0 items-center gap-2 py-1 pl-2.5 pr-1.5" title={title}>
-      <span className="legend shrink-0 text-[0.5625rem] text-ink-3">{label}</span>
+      <span className="legend shrink-0 text-[0.75rem] text-ink-3">{label}</span>
       {children}
       {onRemove && (
         <button

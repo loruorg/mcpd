@@ -5,6 +5,7 @@ import type { ClientOptions } from '@/lib/api'
 import type {
   Definition,
   DeleteResult,
+  Destination,
   EventReceipt,
   RerunRequest,
   Run,
@@ -65,6 +66,12 @@ export const definitionsApi = {
     request<Definition[]>(`/v1/api/definitions${qs({ project })}`, o),
   get: (project: string, id: string, version: number, o?: ClientOptions) =>
     request<Definition>(`/v1/api/definitions/${seg(id)}${qs({ project, version })}`, o),
+}
+
+export const destinationsApi = {
+  /** Where the project's notices can go. */
+  list: (project: string, o?: ClientOptions) =>
+    request<Destination[]>(`/v1/api/destinations${qs({ project })}`, o),
 }
 
 const schedulePath = (project: string, id: string, call = '') => `/v1/api/schedules/${seg(id)}${call}${qs({ project })}`

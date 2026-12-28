@@ -2,6 +2,20 @@ import { expect, it } from 'vitest'
 import { Mcpd } from '../src/index.js'
 import { fakeFetch } from './helpers.js'
 
+it('says whom to tell when a run or a schedule ends', async () => {
+  const fake = fakeFetch([{ status: 200, body: { run_id: 'run-1' } }])
+  const mcpd = new Mcpd({ endpoint: 'http://daemon.test', project: 'test', fetch: fake.fetch, flushOnExit: false })
+  const secret = 'sixteen characters'
+  await mcpd.runs.start({ definitionId: 'order', priority: 3, onEnd: { url: 'https://x.test/h', secret, statuses: ['failed'] } })
+  expect(fake.calls[0]?.body).toMatchObject({
+    priority: 3,
+    on_end: { url: 'https://x.test/h', secret, statuses: ['failed'] },
+  })
+  await mcpd.schedules.put('nightly', { definitionId: 'order', cron: '@daily', onEnd: { destinationId: 'dst_1' } })
+  expect(fake.calls[1]?.body).toMatchObject({ on_end: { destination_id: 'dst_1' } })
+  await mcpd.shutdown()
+})
+
 it('narrows the run list by every filter the daemon takes', async () => {
   const fake = fakeFetch([{ status: 200, body: { runs: [], page: { has_more: false } } }])
   const mcpd = new Mcpd({ endpoint: 'http://daemon.test', project: 'test', fetch: fake.fetch, flushOnExit: false })

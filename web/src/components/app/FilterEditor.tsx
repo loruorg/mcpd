@@ -20,7 +20,7 @@ interface Scope {
 }
 
 const SMALL = 'field py-1 text-[0.8125rem]'
-const QUIET = 'legend px-1 py-1 text-[0.5625rem] text-ink-3 transition-colors hover:text-ink'
+const QUIET = 'legend px-1 py-1 text-[0.75rem] text-ink-3 transition-colors hover:text-ink'
 
 function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (

@@ -125,6 +125,8 @@ pub struct ScheduleDocument {
     pub overlap: Overlap,
     /// What an outage comes to.
     pub missed: Missed,
+    /// Whom to tell when a run it started ends, as on a start.
+    pub on_end: Option<Value>,
 }
 
 /// A stored schedule and where it is.

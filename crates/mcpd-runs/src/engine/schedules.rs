@@ -14,7 +14,7 @@ const DUE_BATCH: usize = 256;
 
 const SCHEDULE_COLUMNS: &str = "project, schedule_id, definition_id, definition_version, input,
         correlation, cron, timezone, run_at, end_at, overlap, missed, paused, next_fire_at,
-        created_at, updated_at";
+        created_at, updated_at, on_end";
 
 const FIRE_COLUMNS: &str =
     "fire_id, schedule_id, fire_time, until_time, trigger_kind, outcome, run_id, message, at";
@@ -45,6 +45,7 @@ fn row_to_schedule(r: &Row) -> DbResult<Schedule> {
                 .ok_or_else(|| bad_column(10, format!("unknown overlap {overlap}")))?,
             missed: Missed::parse(&missed)
                 .ok_or_else(|| bad_column(11, format!("unknown missed rule {missed}")))?,
+            on_end: unjson(r.get(16)?),
         },
         paused: r.get::<_, i64>(12)? != 0,
         next_fire_at: r.get::<_, Option<i64>>(13)?.map(at),
@@ -185,12 +186,12 @@ fn put(tx: &Connection, doc: &ScheduleDocument, now: OffsetDateTime) -> Result<S
     tx.execute(
         "INSERT INTO schedules (project, schedule_id, definition_id, definition_version, input,
                                 correlation, cron, timezone, run_at, end_at, overlap, missed,
-                                paused, next_fire_at, created_at, updated_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15)
+                                paused, next_fire_at, created_at, updated_at, on_end)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16)
            ON CONFLICT (project, schedule_id) DO UPDATE
              SET definition_id = ?3, definition_version = ?4, input = ?5, correlation = ?6,
                  cron = ?7, timezone = ?8, run_at = ?9, end_at = ?10, overlap = ?11, missed = ?12,
-                 next_fire_at = ?14, updated_at = ?15",
+                 next_fire_at = ?14, updated_at = ?15, on_end = ?16",
         params![
             doc.project,
             doc.schedule_id,
@@ -206,7 +207,8 @@ fn put(tx: &Connection, doc: &ScheduleDocument, now: OffsetDateTime) -> Result<S
             doc.missed.as_str(),
             i64::from(paused),
             next.filter(|_| !paused).map(ns),
-            ns(now)
+            ns(now),
+            json(&doc.on_end)
         ],
     )
     .map_err(be)?;
@@ -292,6 +294,7 @@ fn start_for(
         idempotency_key,
         schedule_id: Some(doc.schedule_id.clone()),
         priority: None,
+        on_end: doc.on_end.clone(),
     };
     start_in(tx, &req, cfg, now)
 }

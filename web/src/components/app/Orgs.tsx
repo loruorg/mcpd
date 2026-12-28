@@ -50,7 +50,7 @@ function Section({ title, lede, children }: { title: string; lede?: string; chil
 }
 
 const btn = 'legend panel-raised px-3 py-2 text-ink transition-colors hover:bg-panel-3 disabled:opacity-60'
-const small = 'legend panel-raised px-2.5 py-1.5 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink'
+const small = 'legend panel-raised px-2.5 py-1.5 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink'
 const input = 'well w-full px-3 py-2 text-[0.875rem] text-ink outline-none'
 
 function Th({ children }: { children?: ReactNode }) {

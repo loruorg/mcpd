@@ -1,7 +1,6 @@
 # Support
 
-mcpd is open-source software, maintained by Internet Technology Services LLC.
-Support for a daemon that you run yourself is this page. The
+This page covers a daemon that you run yourself. The
 [paid plans](https://mcpd.sh/pricing) of the hosted version come with answers by
 email, sent from the address on your account to hi@mcpd.sh.
 
@@ -17,27 +16,20 @@ email, sent from the address on your account to hi@mcpd.sh.
 
 ## Where to ask
 
-**A bug, or a feature request:** open an issue at
-<https://github.com/loruorg/mcpd/issues>. Search first, since the answer may
-already be there in a closed one.
+Open an issue at <https://github.com/loruorg/mcpd/issues> for a bug, a feature
+request or a question about using mcpd. Search the closed ones first, and say in
+the title when it is a question. There is no separate forum.
 
-**A question about using mcpd:** open an issue as well, and say in the title
-that it is a question. There is no separate forum, and a question with an answer
-attached is more useful to the next person than a private reply.
-
-**A security issue:** never in public. Follow [`SECURITY.md`](SECURITY.md) and
+Never report a security issue in public. Follow [`SECURITY.md`](SECURITY.md) and
 email hi@mcpd.sh.
 
-**Anything about conduct:** [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), also
-hi@mcpd.sh.
-
-**Anything else,** including licensing and the contributor agreement:
-hi@mcpd.sh.
+Email hi@mcpd.sh for anything else: conduct (see
+[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)), licensing or the contributor
+agreement.
 
 ## What to put in a bug report
 
-The daemon prints the configuration an invocation resolved to, which answers
-most of the questions a maintainer would otherwise have to ask:
+The daemon prints the configuration an invocation resolved to:
 
 ```shell
 mcpd config
@@ -51,47 +43,43 @@ Paste that, with any secret removed, along with:
 - what you expected, and what happened instead,
 - the smallest way to reproduce it.
 
-Two things narrow a report down fast, and both are quick:
+Two checks narrow a report down fast:
 
-1. **Does it reproduce with demo data?** `mcpd demo --data /tmp/mcpd-bug.db`
-   starts a daemon with a sample run in it, on nothing else.
-2. **Does it reproduce on the embedded store?** If yes, the storage backend is
-   not the cause, and that removes half of the search.
+1. Does it reproduce with demo data? `mcpd demo --data /tmp/mcpd-bug.db`
+   starts a daemon with a sample run in it.
+2. Does it reproduce on the embedded store? If yes, the storage backend is not
+   the cause.
 
 If mcpd rejected something you sent, include the request and the exact error
-text. Errors here are written to name the problem and the recovery, so the
-message usually carries the answer.
+text.
 
 ## Deprecation, and the support window
 
-**The support window is the latest release.** Fixes, including security fixes,
-land on `main` and ship in the next release. There are no maintained older
-branches and no long-term-support line; the remediation for any advisory is
-to upgrade. If that ever changes, this file will say which releases are
-maintained and for how long.
+The support window is the latest release. Fixes, including security fixes, land
+on `main` and ship in the next release. There are no maintained older branches
+and no long-term-support line; the remediation for any advisory is to upgrade.
 
-**A breaking change to the wire contract is announced before it lands.** The
-wire contract is `spec/mcpd.spec.json`: the HTTP API and every generated SDK
-type, in six languages at once. Removing or renaming an endpoint or a field,
-or changing what an existing value means, is a breaking change. Before 1.0 the
-minimum notice is one minor release and 30 days, whichever is longer: the
-release that announces the change keeps the old behaviour working and marks it
-as deprecated in `CHANGELOG.md`, in the reference documentation and, where the
-SDKs can, in a deprecation warning, and a later release removes it. Adding a
-field, an endpoint or an enum value is not a breaking change and carries no
-notice. The daemon's flags follow the same rule; an old flag keeps working for
-the notice period and says what replaced it.
+A breaking change to the wire contract is announced before it lands. The wire
+contract is `spec/mcpd.spec.json`: the HTTP API and every generated SDK type, in
+six languages. Removing or renaming an endpoint or a field, or changing what an
+existing value means, is a breaking change. Adding a field, an endpoint or an
+enum value is not, and carries no notice.
 
-**After 1.0**, a breaking wire-contract change is a major version, and the
-notice becomes one minor release and 90 days.
+Before 1.0 the minimum notice is one minor release and 30 days, whichever is
+longer. The release that announces the change keeps the old behaviour working and
+marks it as deprecated in `CHANGELOG.md`, in the reference documentation and,
+where the SDKs can, in a deprecation warning. A later release removes it. The
+daemon's flags follow the same rule: an old flag keeps working for the notice
+period and says what replaced it.
+
+After 1.0, a breaking wire-contract change is a major version, and the notice
+becomes one minor release and 90 days.
 
 ## What is not supported
 
-- **Older releases.** mcpd is before 1.0. Fixes land on `main` and in the next
-  release, and there are no maintained older branches. See the support window
-  above.
-- **Private debugging of your deployment.** Ask in the open, where the answer
-  helps everyone. We cannot read your logs for you.
+- Older releases.
+- Private debugging of a deployment you run yourself. Ask in an issue. We cannot
+  read your logs for you.
 
 ## Response times
 
@@ -103,17 +91,14 @@ These are aims, not commitments. There is no rota.
 | Issue | Triaged within 10 working days |
 | Pull request | A first response within 5 working days |
 
-If a thread has gone quiet past that, post a reminder on it. That is welcome,
-not a nuisance.
+If a thread has gone quiet past that, post a reminder on it.
 
 ## Escalation
 
-There is no separate escalation path, no phone number and nobody on call. The
-escalation contact is the maintainers, at **hi@mcpd.sh**, and the aims above
-are the response times that mailbox works to: a security report is acknowledged
-within 3 working days, an issue is triaged within 10, a pull request gets a
-first response within 5. Put "escalation" and the issue number in the subject
-so it is not read as a duplicate. If you are assessing mcpd for an estate that
-needs more than an aim, that is the honest answer, and the alternatives are a
-second organisation with commit rights or an escrow arrangement, which is a
-conversation to have at the same address.
+Email the maintainers at **hi@mcpd.sh**, with "escalation" and the issue number
+in the subject so it is not read as a duplicate. There is no phone number and
+nobody on call, and the aims above are the response times that mailbox works to.
+
+If your organisation needs more than an aim, write to the same address. The
+alternatives are a second organisation with commit rights or an escrow
+arrangement.

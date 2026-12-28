@@ -83,7 +83,9 @@ suspend fun Mcpd.listDefinitions(id: String? = null, project: String = config.pr
  *
  * [idempotencyKey] is unique per project while held: a retry of this call
  * returns the same run. [priority], from -100 to 100, says which runs are
- * offered to workers first; null takes the definition's.
+ * offered to workers first; null takes the definition's. [onEnd] says whom to
+ * tell when the run ends: a saved destination, or a URL and the secret that
+ * signs what it gets.
  */
 suspend fun Mcpd.startRun(
     definition: String,
@@ -93,6 +95,7 @@ suspend fun Mcpd.startRun(
     idempotencyKey: String? = null,
     project: String = config.project,
     priority: Long? = null,
+    onEnd: OnEnd? = null,
 ): Run {
     val body = StartRunRequest(
         definitionId = definition,
@@ -101,6 +104,7 @@ suspend fun Mcpd.startRun(
         input = input?.let { toJsonElement(it) },
         correlation = correlation?.let { if (it.project.isEmpty()) it.copy(project = project) else it },
         priority = priority,
+        onEnd = onEnd,
         idempotencyKey = idempotencyKey,
     )
     return transport.postJson("/v1/api/runs", emptyList(), json.encodeToString(StartRunRequest.serializer(), body), Run.serializer())
@@ -250,8 +254,9 @@ suspend fun Mcpd.startRunAndWait(
     timeout: Duration? = null,
     poll: Duration = 500.milliseconds,
     priority: Long? = null,
+    onEnd: OnEnd? = null,
 ): RunResult {
-    val run = startRun(definition, input, version, correlation, idempotencyKey, project, priority)
+    val run = startRun(definition, input, version, correlation, idempotencyKey, project, priority, onEnd)
     return waitRun(run.runId, timeout = timeout, poll = poll)
 }
 

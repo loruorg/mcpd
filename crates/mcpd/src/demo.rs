@@ -770,6 +770,7 @@ async fn seed_run(
                 idempotency_key: Some(format!("demo-{id}")),
                 schedule_id: None,
                 priority: None,
+                on_end: None,
             },
             clock,
         )

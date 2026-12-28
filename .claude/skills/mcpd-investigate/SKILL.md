@@ -21,9 +21,9 @@ You have ten read-only tools over one mcpd daemon.
 | `prompts` | What a prompt says now, and what changed. |
 | `search_docs` | How mcpd itself works. |
 
-Start with the first three, in that order. Do not open the store, read a database file, or reach for
-the HTTP API: the tools carry the same key scopes the daemon enforces, and going
-around them reads data the key is not entitled to.
+Start with the first three, in that order. Do not open the store, read a
+database file, or call the HTTP API: that can read data the key is not entitled
+to.
 
 ## Procedure
 
@@ -37,10 +37,9 @@ around them reads data the key is not entitled to.
    - the waterfall, for the shape of the run;
    - the failing step's detail: `error`, `kind`, `retryable`, and its input.
 
-3. **Find the decision, not only the failure.** A failing tool call is usually
+3. **Find the decision behind the failure.** A failing tool call is usually
    the consequence. Read the model call above it: its prompt is what the agent
-   was told, its completion is what it decided. Most agent bugs are visible
-   there and nowhere else.
+   was told, its completion is what it decided.
 
 4. **Ask how wide it is.** `run_stats({ since: "-24h" })`, then again with
    `group_by: "model"` or `"name"`. A 40% failure rate means the run you read is
@@ -87,13 +86,13 @@ across the whole run.
 - Never describe a payload you did not read. If you called `get_run` with
   `payloads: "none"`, say the prompts were not read.
 - One failing run is not a regression until `run_stats` says so.
-- A tool that reports a key does not reach a project is telling you the answer,
-  not asking you to retry. Say which project needs to be reachable.
-- Cost is context. `get_run` returns every payload by default; use
+- When a tool reports that a key does not reach a project, do not retry. Say
+  which project needs to be reachable.
+- `get_run` returns every payload by default, which fills your context. Use
   `payloads: "errors"` when the failure is all you need, and `"none"` when only
   the shape matters. `max_payload_chars` caps each one.
-- `find_runs` prints `next_cursor` when more match. Pass it as `cursor` rather
-  than raising `limit` past what you will read.
+- `find_runs` prints `next_cursor` when more match. Pass it as `cursor`; do not
+  raise `limit` past what you will read.
 
 ## When the tools do not answer
 

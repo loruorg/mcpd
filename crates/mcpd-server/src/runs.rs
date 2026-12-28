@@ -256,6 +256,7 @@ pub(crate) fn to_run(r: mcpd_runs::Run) -> ApiResult<wire::Run> {
         priority: Some(r.priority),
         concurrency_key: r.concurrency.map(|held| held.key),
         slot_at: r.slot_at,
+        on_end: crate::on_end::shown(r.on_end.as_ref()),
         root_run_id: r.root_run_id,
         parent_run_id: r.parent_run_id,
         parent_step_key: r.parent_step_key,
@@ -457,10 +458,32 @@ pub async fn get_definition(
 pub async fn start_run(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
+    peer: Peer,
     Json(req): Json<wire::StartRunRequest>,
 ) -> ApiResult<Json<wire::Run>> {
-    let grant = authorize(&state, &headers, Scope::Execute)?;
-    let project = select_project(&state, &grant, req.project.as_deref())?;
+    let decision = authorize(&state, &headers, Scope::Execute);
+    let requested = req.project.as_deref();
+    let (project, on_end) = match req.on_end {
+        None => (select_project(&state, &decision?, requested)?, None),
+        // Audited when it says whom to tell: that is where something leaves
+        // the daemon for.
+        Some(on_end) => {
+            let resource = Some(req.definition_id.as_str());
+            let (project, ()) = audited_project(
+                &state,
+                &headers,
+                peer.0,
+                decision,
+                requested,
+                || Ok(()),
+                "start_run",
+                resource,
+            )
+            .await?;
+            let on_end = crate::on_end::read(&state, &project, on_end).await?;
+            (project, Some(on_end))
+        }
+    };
     crate::billing::need_events(&state, &project)?;
     let store = runs(&state)?;
     let run = store
@@ -474,6 +497,7 @@ pub async fn start_run(
                 idempotency_key: req.idempotency_key.filter(|k| !k.trim().is_empty()),
                 schedule_id: None,
                 priority: req.priority,
+                on_end,
             },
             OffsetDateTime::now_utc(),
         )
@@ -1245,6 +1269,7 @@ pub fn spawn(state: Arc<AppState>) {
                 async move {
                     let now = OffsetDateTime::now_utc();
                     fire_schedules(&state, store.as_ref(), now).await;
+                    crate::on_end::tell(&state, store.as_ref(), now).await;
                     if let Err(e) = store.run_due_timers(now).await {
                         tracing::error!(error = %e, "the run store's deadline tick failed");
                     }

@@ -84,7 +84,7 @@ pub use prompts::{
     DEFAULT_PROMPT_TTL,
 };
 pub use runs::{
-    ClaimSteps, PublishEvent, Rerun, RunFilter, RunResult, Signal, StartRun, WaitFilter,
+    ClaimSteps, OnEnd, PublishEvent, Rerun, RunFilter, RunResult, Signal, StartRun, WaitFilter,
 };
 pub use schedules::{FireFilter, ScheduleFilter, ScheduleSpec};
 pub use search::ThreadFilter;

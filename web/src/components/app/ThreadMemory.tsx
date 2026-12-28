@@ -106,7 +106,7 @@ export function ThreadMemory({
                 </button>
                 <span className="text-[0.75rem] text-ink-3">{s.kind.replaceAll('_', ' ')}</span>
                 {s.outcome === 'failed' && <span className="text-[0.75rem] text-oxide">failed</span>}
-                <span className="data ml-auto text-[0.6875rem] text-ink-3" title={s.start_time}>
+                <span className="data ml-auto text-[0.75rem] text-ink-3" title={s.start_time}>
                   {s.duration_ns != null && `${duration(s.duration_ns)}, `}
                   {ago(s.start_time)}
                 </span>

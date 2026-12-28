@@ -169,7 +169,7 @@ const url = (route: string) =>
 
   <h2>Come passare</h2>
 
-  <h3>1. Invia le tue tracce a mcpd</h3>
+  <h3>Invia le tue tracce a mcpd</h3>
   <p>
     Se il tuo agente emette già OpenTelemetry, sono due variabili d’ambiente.
     mcpd parla OTLP su HTTP, sugli endpoint che ogni SDK OpenTelemetry conosce
@@ -191,7 +191,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     rassegna questo e il resto delle impostazioni.
   </p>
 
-  <h3>2. Falli girare in parallelo</h3>
+  <h3>Falli girare in parallelo</h3>
   <p>
     mcpd inoltra gli span che archivia alla destinazione che usi già, così puoi
     confrontare i due sulle stesse tracce prima di passare. Log, metriche,
@@ -204,7 +204,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     command="mcpd serve --forward-endpoint https://your-existing-collector"
   />
 
-  <h3>3. Sposta i tuoi workflow</h3>
+  <h3>Sposta i tuoi workflow</h3>
   <p>
     Scrivi ogni workflow come definizione con il builder del tuo SDK e registra
     i corpi dei suoi passi in un worker. Dove un passo di Mastra si sospendeva,
@@ -214,7 +214,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     <a href={url('/docs/runs')} class="link">Esecuzioni</a>.
   </p>
 
-  <h3>4. Sposta le tue valutazioni</h3>
+  <h3>Sposta le tue valutazioni</h3>
   <p>
     Fai girare gli scorer integrati sulle esecuzioni archiviate, cattura in
     dataset le esecuzioni di produzione che ti interessano e confronta le

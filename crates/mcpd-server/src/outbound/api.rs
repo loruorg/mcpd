@@ -113,6 +113,19 @@ fn seal(
         .map_err(|e| ApiError::Conflict(e.to_string()))
 }
 
+/// Check and seal the secret that signs what is posted to a URL.
+pub(crate) fn signing_secret(
+    state: &AppState,
+    project: &str,
+    field: &str,
+    raw: &str,
+) -> ApiResult<Sealed> {
+    if raw.trim().chars().count() < MIN_SECRET_CHARS {
+        return Err(bad(field, format!("use {MIN_SECRET_CHARS} characters or more")));
+    }
+    seal(state, project, field, WEBHOOK_SECRET, raw)
+}
+
 /// Read a request into a channel. `held` is what a change replaces, and gives
 /// back each secret the request leaves out.
 async fn channel_of(
@@ -153,10 +166,7 @@ async fn channel_of(
             let secret = match r.secret.as_deref().map(str::trim) {
                 None => old_secret,
                 Some("") => None,
-                Some(s) if s.chars().count() < MIN_SECRET_CHARS => {
-                    return Err(bad("secret", format!("use {MIN_SECRET_CHARS} characters or more")))
-                }
-                Some(s) => Some(seal(state, project, "secret", WEBHOOK_SECRET, s)?),
+                Some(s) => Some(signing_secret(state, project, "secret", s)?),
             };
             Channel::Webhook { url, secret }
         }

@@ -69,7 +69,7 @@ const ticks = [0, 1000, 2000, 3000]
     <div class="relative h-4">
       {ticks.map((t, i) => (
         <span
-          class="data absolute top-0 text-[0.625rem] text-ink-3"
+          class="data absolute top-0 text-[0.75rem] text-ink-3"
           style={`left:${pct(t)}; transform:translateX(${i === 0 ? '0' : '-50%'})`}
         >{t === 0 ? '0' : `${t / 1000}s`}</span>
       ))}
@@ -81,14 +81,14 @@ const ticks = [0, 1000, 2000, 3000]
       {ROWS.map((r) => (
         <li class="lt-row lt-grid items-center px-4 py-[0.4rem]" data-kind={r.kind} data-at={r.at} data-ms={r.ms} data-tokens={r.tokens ?? 0} data-cost={r.cost ?? 0}>
           <span class="lt-src min-w-0 items-center gap-1.5">
-            <span class="data shrink-0 rounded-[3px] border border-scribe px-1 text-[0.5625rem] leading-[1.15rem] text-ink-3">{r.lang}</span>
+            <span class="data shrink-0 rounded-[3px] border border-scribe px-1 text-[0.75rem] leading-[1.15rem] text-ink-3">{r.lang}</span>
             <span class="truncate text-[0.75rem] text-ink-2">{r.source}</span>
           </span>
           <span class="flex min-w-0 items-center gap-2" style={`padding-left:${r.depth * 0.75}rem`}>
             <span class="h-2 w-2 shrink-0 rounded-[2px]" style="background:var(--kind)" aria-hidden="true"></span>
             <span class="min-w-0">
               <span class="data block truncate text-[0.75rem] text-ink">{r.name}</span>
-              <span class="block truncate text-[0.625rem] leading-tight text-ink-3 lt-sub">{r.source} · {r.lang}</span>
+              <span class="block truncate text-[0.75rem] leading-tight text-ink-3 lt-sub">{r.source} · {r.lang}</span>
             </span>
           </span>
           <span class="relative h-[0.9rem]">

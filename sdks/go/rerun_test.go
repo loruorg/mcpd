@@ -62,3 +62,26 @@ func TestARerunNamesTheStepsThatWouldRunTwice(t *testing.T) {
 		t.Fatalf("unwraps to %v", api)
 	}
 }
+
+func TestAStartAndAScheduleSayWhomToTell(t *testing.T) {
+	h := newHarness(t, map[string][]reply{
+		"/runs": {{http.StatusOK, map[string]any{}}}, "/nightly": {{http.StatusOK, storedSchedule}},
+	})
+	ctx := context.Background()
+	priority := int64(3)
+	to := TellURL("https://x.test/h", "sixteen characters", RunStatusFailed)
+	if _, err := h.client.StartRun(ctx, StartRun{Definition: "order", Priority: &priority, OnEnd: to}); err != nil {
+		t.Fatal(err)
+	}
+	equalJSON(t, h.daemon.call(0).body, map[string]any{
+		"project": "test", "definition_id": "order", "priority": 3,
+		"on_end": map[string]any{"url": "https://x.test/h", "secret": "sixteen characters", "statuses": []any{"failed"}},
+	})
+	spec := ScheduleSpec{Definition: "order", Cron: "@daily", OnEnd: TellDestination("dst_1")}
+	if _, err := h.client.PutSchedule(ctx, "nightly", spec); err != nil {
+		t.Fatal(err)
+	}
+	equalJSON(t, h.daemon.call(1).body, map[string]any{
+		"definition_id": "order", "cron": "@daily", "on_end": map[string]any{"destination_id": "dst_1"},
+	})
+}

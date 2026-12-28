@@ -114,7 +114,7 @@ const locale = localeOf(Astro.url.pathname)
 
   <h2>移行の手順</h2>
 
-  <h3>1. トレースを mcpd に送る</h3>
+  <h3>トレースを mcpd に送る</h3>
   <p>エージェントがすでに OpenTelemetry を出しているなら、環境変数 2 つで済みます。mcpd は HTTP で OTLP を話し、どの OpenTelemetry SDK もすでに知っているエンドポイントを使います。トレースは JSON でも protobuf でもかまいません。ログとメトリクスは JSON です。</p>
 
   <Command
@@ -126,7 +126,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
 
   <p>エンドポイントに加えて、プロトコルの行も設定してください。mcpd はポート 4317 で HTTP を話し、<code>http/json</code> は SDK にも同じようにするよう伝えます。この点と残りの設定は <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a> で説明しています。</p>
 
-  <h3>2. 両方を並べて動かす</h3>
+  <h3>両方を並べて動かす</h3>
   <p>mcpd は保存したスパンを、今使っている送り先に転送します。そのため、切り替える前に同じトレースで 2 つを比べられます。ログ、メトリクス、スコア、フィードバック、観点ノートは mcpd に残ります。</p>
 
   <Command
@@ -135,10 +135,10 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     command="mcpd serve --forward-endpoint https://your-existing-collector"
   />
 
-  <h3>3. ワークフローを移す</h3>
+  <h3>ワークフローを移す</h3>
   <p>各ワークフローを SDK のビルダーで定義として書き、そのステップの本体をワーカーに登録します。Mastra のステップが suspend していたところには <code>wait_event</code> を置き、その待ち受けが求める名前とキーを付けて、イベントを <code>/v1/api/events</code> に送ります。イベントと待ち受けについては <a href={urlFor('/docs/runs', locale)} class="link">実行</a>を参照してください。</p>
 
-  <h3>4. 評価を移す</h3>
+  <h3>評価を移す</h3>
   <p>保存された実行に組み込みのスコアラーをかけ、大事な本番の実行をデータセットに取り込み、実験でバージョンを比べます。<a href={urlFor('/docs/testing', locale)} class="link">回帰テスト</a>を参照してください。</p>
 
   <p>エージェントがまだ OpenTelemetry を出していないなら、<a href={urlFor('/docs/quickstart', locale)} class="link">クイックスタート</a>から始めるか、サイドバーの「計装」から言語を選んでください。</p>

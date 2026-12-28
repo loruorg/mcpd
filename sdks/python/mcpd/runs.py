@@ -32,6 +32,7 @@ from ._generated import (
     RunStatus,
     StartRunRequest,
     StepAck,
+    OnEnd,
     RerunRequest,
     StepConflict,
     StepError,
@@ -123,6 +124,10 @@ def _typed(call: Callable[[], T]) -> T:
         raise
 
 
+def _on_end(on_end: Optional[Union[OnEnd, Mapping[str, Any]]]) -> Optional[OnEnd]:
+    return on_end if on_end is None or isinstance(on_end, OnEnd) else OnEnd(**dict(on_end))
+
+
 def _definition_id(definition: Union[str, Workflow]) -> str:
     return definition.id if isinstance(definition, Workflow) else definition
 
@@ -161,12 +166,15 @@ class RunsApi:
 
     def start(self, definition: Union[str, Workflow], *, version: Optional[int] = None, input: Any = None,
               correlation: Optional[Mapping[str, Any]] = None, idempotency_key: Optional[str] = None,
-              priority: Optional[int] = None, project: Optional[str] = None) -> Run:
+              priority: Optional[int] = None, on_end: Optional[Union[OnEnd, Mapping[str, Any]]] = None,
+              project: Optional[str] = None) -> Run:
         """Start a run. The response is the run as stored, with its trace id.
 
         `idempotency_key` is unique per project while held: a retry of this
         call returns the same run. `priority`, from -100 to 100, says which
         runs are offered to workers first; None takes the definition's.
+        `on_end` says whom to tell when the run ends: a `destination_id`, or a
+        `url` and the `secret` that signs what it gets, and optionally `statuses`.
         """
         project = project or self._project
         request = StartRunRequest(
@@ -177,6 +185,7 @@ class RunsApi:
             correlation=Correlation(**{"project": project, **dict(correlation)}) if correlation is not None else None,
             idempotency_key=idempotency_key,
             priority=priority,
+            on_end=_on_end(on_end),
         )
         return decode(Run, self._transport.post("/v1/api/runs", request))
 

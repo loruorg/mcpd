@@ -66,6 +66,12 @@ Each GitHub release also lists the merged pull requests.
   returned. Wire contract: four `/v1/api/model-settings` endpoints.
 - **`score_mean` counts scores.** A monitor's `min_samples` is the number of
   scores in the window for this watch, not the number of runs.
+- **Be told when a run ends.** A start can name a saved destination, or a URL and
+  a secret that signs what is posted to it. The notice says which run ended and
+  how, holds no payload, and goes through the notification outbox, so it is
+  retried. A schedule can name a destination. Wire contract:
+  `StartRunRequest.on_end`, `ScheduleDocument.on_end`, `Run.on_end` and
+  `Schedule.on_end` added.
 - **Limits by key, and priority.** A definition can say how many of its runs, or
   how many of their steps, are under way at once, for each value of a key such
   as the customer. The claim enforces it, so it holds across replicas. A

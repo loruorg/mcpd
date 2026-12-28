@@ -138,8 +138,26 @@ type StartRun struct {
 	Priority *int64
 	// IdempotencyKey is unique per project while held: a retry of this call returns the same run.
 	IdempotencyKey string
+	// OnEnd is whom to tell when the run ends; see TellDestination and TellURL.
+	OnEnd *OnEnd
 	// Project is which project. Needed only when the key reaches several.
 	Project string
+}
+
+// TellDestination tells a saved destination when a run ends as one of statuses,
+// or however it ends when none is given.
+func TellDestination(id string, statuses ...RunStatus) *OnEnd {
+	return &OnEnd{DestinationID: &id, Statuses: statuses}
+}
+
+// TellURL posts to a URL when a run ends. secret signs what is posted; empty
+// leaves it unsigned.
+func TellURL(url, secret string, statuses ...RunStatus) *OnEnd {
+	out := &OnEnd{URL: &url, Statuses: statuses}
+	if secret != "" {
+		out.Secret = &secret
+	}
+	return out
 }
 
 // StartRun starts a run. The response is the run as stored, with its trace id.
@@ -153,6 +171,7 @@ func (c *Client) StartRun(ctx context.Context, req StartRun) (*Run, error) {
 		DefinitionID: req.Definition,
 		Input:        input,
 		Priority:     req.Priority,
+		OnEnd:        req.OnEnd,
 	}
 	if req.Version > 0 {
 		body.Version = &req.Version

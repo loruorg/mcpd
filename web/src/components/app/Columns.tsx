@@ -64,7 +64,7 @@ export function ColumnDialog({
         <button
           type="button"
           title="Choose the columns this list shows"
-          className="legend panel-raised shrink-0 px-2 py-1 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink data-[state=open]:bg-panel-3 data-[state=open]:text-ink"
+          className="legend panel-raised shrink-0 px-2 py-1 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink data-[state=open]:bg-panel-3 data-[state=open]:text-ink"
         >
           columns {shown}
         </button>
@@ -100,7 +100,7 @@ export function ColumnDialog({
                     type="button"
                     onClick={() => onPrefs({ ...prefs, density: d })}
                     aria-pressed={prefs.density === d}
-                    className={`legend panel-raised px-2.5 py-1 text-[0.5625rem] transition-colors ${
+                    className={`legend panel-raised px-2.5 py-1 text-[0.75rem] transition-colors ${
                       prefs.density === d
                         ? 'bg-panel-3 text-ink'
                         : 'text-ink-3 hover:bg-panel-3 hover:text-ink'
@@ -152,7 +152,7 @@ export function ColumnDialog({
               )}
               <div className="mt-2.5 flex items-center gap-2">
                 <div className="well flex min-w-0 items-center gap-2 py-1 pl-2.5 pr-1.5">
-                  <span className="legend shrink-0 text-[0.5625rem] text-ink-3">key</span>
+                  <span className="legend shrink-0 text-[0.75rem] text-ink-3">key</span>
                   <ValueField
                     value={key}
                     onCommit={addMeta}
@@ -180,7 +180,7 @@ export function ColumnDialog({
                       ? 'Eight columns of your own is the most the header can carry'
                       : 'Add this key as a column'
                   }
-                  className="legend panel-raised px-2.5 py-1.5 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:hover:bg-transparent"
+                  className="legend panel-raised px-2.5 py-1.5 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:hover:bg-transparent"
                 >
                   add column
                 </button>
@@ -198,7 +198,7 @@ export function ColumnDialog({
               type="button"
               onClick={onReset}
               title="Put every column, the density and the split back to how they started"
-              className="legend px-1 py-1 text-[0.5625rem] text-ink-3 transition-colors hover:text-oxide"
+              className="legend px-1 py-1 text-[0.75rem] text-ink-3 transition-colors hover:text-oxide"
             >
               reset to defaults
             </button>
