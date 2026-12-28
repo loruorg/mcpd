@@ -241,12 +241,16 @@ class Workflow:
         return self
 
     def wait_for(self, id: str, *, event: str, key: str, timeout_ms: int, accept_parked: Optional[bool] = None,
-                 on_timeout: Optional[Union[WaitTimeout, str]] = None, when: Optional[Predicate] = None,
+                 on_timeout: Optional[Union[WaitTimeout, str]] = None, message: Optional[str] = None,
+                 payload_schema: Any = None, when: Optional[Predicate] = None,
                  on_error: Optional[Union[OnError, str]] = None) -> "Workflow":
         """A pause until an event arrives.
 
         The daemon holds the deadline and the mailbox; the key is rendered per
-        run, so `${input.order_id}` addresses this run and no other.
+        run, so `${input.order_id}` addresses this run and no other. `message`
+        is a template saying what is asked of whoever answers, and
+        `payload_schema` is the JSON Schema the daemon holds an answer to: a
+        payload that does not satisfy it is refused and the wait stays open.
         """
         node = _common({"kind": "wait_event", "id": _check_id(id), "event": event, "key": key,
                         "timeout_ms": timeout_ms}, when, on_error)
@@ -254,6 +258,10 @@ class Workflow:
             node["accept_parked"] = accept_parked
         if on_timeout is not None:
             node["on_timeout"] = _plain(on_timeout)
+        if message is not None:
+            node["message"] = message
+        if payload_schema is not None:
+            node["payload_schema"] = payload_schema
         self._nodes.append(node)
         return self
 

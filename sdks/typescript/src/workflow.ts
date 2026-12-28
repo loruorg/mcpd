@@ -266,7 +266,9 @@ export class Workflow {
   /**
    * A pause until an event arrives. The daemon holds the deadline and the
    * mailbox; the key is rendered per run, so `${input.order_id}` addresses this
-   * run and no other.
+   * run and no other. `message` is a template saying what is asked of whoever
+   * answers, and `payloadSchema` is the JSON Schema the daemon holds an answer
+   * to: a payload that does not satisfy it is refused and the wait stays open.
    */
   waitFor(
     id: string,
@@ -276,6 +278,8 @@ export class Workflow {
       timeoutMs: number
       acceptParked?: boolean
       onTimeout?: WaitTimeout
+      message?: string
+      payloadSchema?: unknown
     } & NodeOptions,
   ): this {
     const node: WireNode = withCommon(
@@ -290,6 +294,8 @@ export class Workflow {
     )
     if (options.acceptParked !== undefined) node['accept_parked'] = options.acceptParked
     if (options.onTimeout !== undefined) node['on_timeout'] = options.onTimeout
+    if (options.message !== undefined) node['message'] = options.message
+    if (options.payloadSchema !== undefined) node['payload_schema'] = options.payloadSchema
     this.#nodes.push(node)
     return this
   }

@@ -100,9 +100,12 @@ The kinds:
   body; the daemon does not care.
 - `sleep`: `{ "ms": integer }`. No process is alive during it.
 - `sleep_until`: `{ "at": template string }` rendering to an RFC 3339 timestamp.
-- `wait_event`: `{ "event": string, "key": template string, "timeout_ms": integer, "accept_parked": true, "on_timeout": "fail" }`.
+- `wait_event`: `{ "event": string, "key": template string, "timeout_ms": integer, "accept_parked": true, "on_timeout": "fail", "message": template string?, "payload_schema": JSON Schema? }`.
   `key` is rendered per run, so `"${input.order_id}"` addresses this run and no
-  other. The event payload becomes the step's output.
+  other. The event payload becomes the step's output. `message` is rendered
+  when the run reaches the wait and says, to whoever answers it, what is being
+  asked. `payload_schema` is what an answer has to satisfy; section 6 says what
+  happens to one that does not.
 - `parallel`: `{ "branches": [ Node(task|agent)... ] }`. Each branch is one
   claimable step keyed `<id>/<branch id>`, all on disk before any is offered.
   The node is done when every branch has ended. A branch that fails follows its
@@ -239,10 +242,12 @@ the trace store holds the redacted, hashed copy.
   and is not reached; it is deleted when it expires, after 24 hours.
 - Audit. `GET /v1/api/runs`, `GET /v1/api/runs/{run_id}`, `GET
   /v1/api/runs/{run_id}/events` (a stream counts once), `GET
-  /v1/api/runs/{run_id}/cause` and `POST /v1/api/runs/{run_id}/cancel` are
-  recorded in the audit log as `list_runs`, `get_run`, `list_run_events`,
-  `get_step_cause` and `cancel_run`, allowed or refused, under the project that
-  owns the run. The worker calls of section 7 are not recorded: they are a
+  /v1/api/runs/{run_id}/cause`, `POST /v1/api/runs/{run_id}/cancel`, `POST
+  /v1/api/runs/{run_id}/signal` and `GET /v1/api/waits` are recorded in the
+  audit log as `list_runs`, `get_run`, `list_run_events`, `get_step_cause`,
+  `cancel_run`, `signal_run` and `list_waits`, allowed or refused, under the
+  project that owns the run. A signal is recorded because it is how an approval
+  is given. The worker calls of section 7 are not recorded: they are a
   machine loop that claims many times a minute. `POST /v1/api/runs` is not
   recorded either; a repost of a held `idempotency_key` answers with the run
   that key started, so an execute key can read the runs it starts.
@@ -269,6 +274,32 @@ delivers to one run by id: the daemon reads that run's open wait on `event`,
 takes its key, and routes as above. 404 when the run holds no such wait.
 
 Parked events past their expiry are deleted by the tick.
+
+`signal` also takes `step_key`, which names one wait when a run holds several
+on one event. Without it the wait that expires soonest is taken.
+
+### 6.1 A wait with a `payload_schema`
+
+The daemon checks a payload before it is delivered, so a step after the wait
+never reads an answer the definition did not ask for. An absent payload is
+checked as JSON null.
+
+- An event or a signal goes to the wait that expires soonest among those whose
+  schema accepts it. When runs are waiting on the key and none accepts it, the
+  call is a 400 that names the step and the field. Nothing is written: the
+  waits stay open and the `event_id` is not spent, so the corrected payload can
+  be sent under the same id.
+- An event nothing waits for is parked unchecked, because there is no schema to
+  check it against yet. A run reaching the wait takes the oldest parked event
+  its schema accepts and leaves the others on the shelf.
+
+### 6.2 The open waits of a project
+
+`GET /v1/api/waits?project=&event=&limit=&cursor` (scope `read`) answers every
+wait still inside its window on a run that is still running, the one that
+expires soonest first, with the rendered `message`, the `payload_schema` and
+the definition the run is of. It is the list a person answers from. It is
+audited as `list_waits`, because a message is rendered from the run's own data.
 
 ## 7. The worker protocol
 
@@ -438,7 +469,7 @@ every row below it.
 | `step_finished` | `{ step_key, attempt }` |
 | `step_failed` | `{ step_key, attempt, class, message, attempts_left }` |
 | `step_skipped` | `{ step_key }` |
-| `run_waiting` | `{ step_key, event, key, expires_at }` |
+| `run_waiting` | `{ step_key, event, key, expires_at, message? }` |
 | `run_resumed` | `{ step_key, event_id }` |
 | `run_ended` | `{ status, error? }` |
 

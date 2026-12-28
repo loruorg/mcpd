@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "id": "a",
+      "kind": "wait_event",
+      "event": "e",
+      "key": "k",
+      "timeout_ms": 1000,
+      "payload_schema": {
+        "type": "nonsense"
+      }
+    }
+  ]
+}

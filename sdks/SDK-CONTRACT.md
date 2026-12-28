@@ -765,13 +765,18 @@ step(id, body, options)         claimable, kind task
 agent(id, body, options)        claimable, kind agent
 sleep(id, ms)                   held by the daemon
 sleep_until(id, at_template)    held by the daemon
-wait_for(id, event, key_template, timeout_ms, on_timeout?, accept_parked?)
+wait_for(id, event, key_template, timeout_ms, on_timeout?, accept_parked?,
+         message?, payload_schema?)
 parallel(id, branches)          one claimable step per branch
 foreach(id, over, max_items, concurrency?, body)
 loop(id, max_iterations, until?, body)
 subworkflow(id, definition, version?, input?)
 output(template)
 ```
+
+`message` is a template saying what a wait asks of whoever answers it, and
+`payload_schema` is the JSON Schema an answer has to satisfy. Both go to the
+daemon as written.
 
 Step options: `when` (a predicate), `input` (a template), `effect`
 (`at_least_once` default, `at_most_once`), `step_timeout_ms`, `retry`
@@ -888,7 +893,8 @@ right thing to charge for it.
 
 `runs.start`, `runs.get`, `runs.list`, `runs.cancel`, `runs.events`,
 `runs.watch` (every event from `after` exclusive until `run_ended`, by polling
-or the SSE stream), `runs.wait`, `runs.start_and_wait`, `runs.signal`,
+or the SSE stream), `runs.wait`, `runs.start_and_wait`, `runs.signal` (with an
+optional `step_key`), `runs.waits` (the open waits of the project),
 `events.publish`, `definitions.put`, `definitions.get`, `definitions.list`,
 and the worker calls under `steps`, each mirroring its endpoint one for one.
 Run calls throw, like reads. A 409 from a worker call is thrown as a typed

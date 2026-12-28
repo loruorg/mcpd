@@ -22,7 +22,8 @@ class DocumentTest(unittest.TestCase):
             .sleep("cool", 10)
             .sleep_until("bill", "${input.billing_date}")
             .wait_for("approval", event="approved", key="${input.ticket}", timeout_ms=1_000,
-                      on_timeout="continue", accept_parked=True)
+                      on_timeout="continue", accept_parked=True, message="Send ${input.ticket}?",
+                      payload_schema={"type": "object", "required": ["approved"]})
             .parallel("checks", lambda b: b.step("fraud", body).agent("policy", body))
             .foreach("notify", lambda b: b.step("send", body, input={"to": "${item}", "position": "${index}"}),
                      over="input.recipients", max_items=10, concurrency=2)
@@ -50,7 +51,9 @@ class DocumentTest(unittest.TestCase):
                     {"kind": "sleep", "id": "cool", "ms": 10},
                     {"kind": "sleep_until", "id": "bill", "at": "${input.billing_date}"},
                     {"kind": "wait_event", "id": "approval", "event": "approved", "key": "${input.ticket}",
-                     "timeout_ms": 1_000, "accept_parked": True, "on_timeout": "continue"},
+                     "timeout_ms": 1_000, "accept_parked": True, "on_timeout": "continue",
+                     "message": "Send ${input.ticket}?",
+                     "payload_schema": {"type": "object", "required": ["approved"]}},
                     {"kind": "parallel", "id": "checks",
                      "branches": [{"kind": "task", "id": "fraud"}, {"kind": "agent", "id": "policy"}]},
                     {"kind": "foreach", "id": "notify", "over": "input.recipients",

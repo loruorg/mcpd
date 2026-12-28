@@ -1,0 +1,1 @@
+rust-only: `name` is not a root a template can read. The schema cannot see inside a template.

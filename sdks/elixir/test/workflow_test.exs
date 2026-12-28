@@ -28,7 +28,9 @@ defmodule Mcpd.WorkflowTest do
         key: "${input.ticket}",
         timeout_ms: 1_000,
         on_timeout: :continue,
-        accept_parked: true
+        accept_parked: true,
+        message: "Send ${input.ticket}?",
+        payload_schema: %{"type" => "object", "required" => ["approved"]}
       )
       |> Workflow.parallel("checks", fn b -> b |> Workflow.step("fraud", &body/3) |> Workflow.agent("policy", &body/3) end)
       |> Workflow.foreach(
@@ -82,7 +84,9 @@ defmodule Mcpd.WorkflowTest do
                  "key" => "${input.ticket}",
                  "timeout_ms" => 1_000,
                  "accept_parked" => true,
-                 "on_timeout" => "continue"
+                 "on_timeout" => "continue",
+                 "message" => "Send ${input.ticket}?",
+                 "payload_schema" => %{"type" => "object", "required" => ["approved"]}
                },
                %{
                  "kind" => "parallel",

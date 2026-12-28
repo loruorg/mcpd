@@ -162,6 +162,8 @@ pub struct StepOptions {
     on_error: Option<OnError>,
     accept_parked: Option<bool>,
     on_timeout: Option<WaitTimeout>,
+    message: Option<String>,
+    payload_schema: Option<Value>,
     concurrency: Option<u32>,
     until: Option<Predicate>,
     version: Option<u32>,
@@ -242,6 +244,22 @@ impl StepOptions {
     #[must_use]
     pub fn on_timeout(mut self, on_timeout: WaitTimeout) -> Self {
         self.on_timeout = Some(on_timeout);
+        self
+    }
+
+    /// A template saying what a wait asks of whoever answers it, such as
+    /// `Refund ${input.order_id}?`.
+    #[must_use]
+    pub fn message(mut self, template: impl Into<String>) -> Self {
+        self.message = Some(template.into());
+        self
+    }
+
+    /// The JSON Schema the daemon holds a wait's answer to. A payload that
+    /// does not satisfy it is refused and the wait stays open.
+    #[must_use]
+    pub fn payload_schema(mut self, schema: Value) -> Self {
+        self.payload_schema = Some(schema);
         self
     }
 
@@ -581,6 +599,12 @@ impl Workflow {
         }
         if let Some(t) = &options.on_timeout {
             n.insert("on_timeout".into(), json!(t));
+        }
+        if let Some(m) = &options.message {
+            n.insert("message".into(), m.as_str().into());
+        }
+        if let Some(s) = &options.payload_schema {
+            n.insert("payload_schema".into(), s.clone());
         }
         self.nodes.push(Value::Object(n));
         self

@@ -21,7 +21,8 @@ const wf = workflow({ id: canonical.definition_id })
     },
     { input: { kind: '${steps.classify.output.kind}' } },
   )
-  .waitFor('approval', { event: 'approved', key: '${input.ticket}', timeoutMs: 60_000, acceptParked: true })
+  .waitFor('approval', { event: 'approved', key: '${input.ticket}', timeoutMs: 60_000, acceptParked: true,
+    message: 'Send the answer to ${input.ticket}?', payloadSchema: { type: 'object', required: ['by'] } })
   .step(
     'send',
     (ctx, input: { text: string; by: string }) => {

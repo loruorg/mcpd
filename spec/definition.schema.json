@@ -563,6 +563,14 @@
           ],
           "default": "fail",
           "description": "What the wait does when its deadline passes. `fail` treats the passed deadline as the node failing, so `on_error` applies. `continue` moves the cursor on with no event delivered, so a later `when` can read `steps.<id>.status`."
+        },
+        "message": {
+          "$ref": "#/$defs/TemplateString",
+          "description": "What is being asked, for whoever answers. Rendered when the run reaches the wait, shown beside it, and listed with every open wait of the project."
+        },
+        "payload_schema": {
+          "type": "object",
+          "description": "A JSON Schema an answer has to satisfy. A payload that does not is refused with a 400 that names the field, and the wait stays open."
         }
       },
       "required": [

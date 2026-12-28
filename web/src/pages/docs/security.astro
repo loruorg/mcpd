@@ -387,7 +387,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>admin</code> scope.
   </p>
   <p>
-    Sixty actions are recorded. Twenty-four are reads and deletions of data:
+    Sixty-two actions are recorded. Twenty-six are reads and deletions of data:
     <code>get_trace</code>, <code>get_trajectory</code>,
     <code>list_traces</code> when it is asked for previews, <code>list_spans</code>,
     <code>list_logs</code>, <code>list_feedback</code>,
@@ -397,10 +397,11 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>read_trace_aspect_notes</code>, <code>get_theme</code>,
     <code>get_theme_flow</code>, <code>list_theme_history</code>,
     <code>list_theme_examples</code>,
-    <code>delete_trace</code>, <code>erase_subject</code>, and five on durable
+    <code>delete_trace</code>, <code>erase_subject</code>, and seven on durable
     runs: <code>list_runs</code>, <code>get_run</code>,
-    <code>list_run_events</code>, <code>get_step_cause</code> and
-    <code>cancel_run</code>. The boundary is the payload, not the request.
+    <code>list_run_events</code>, <code>get_step_cause</code>,
+    <code>cancel_run</code>, <code>signal_run</code> and
+    <code>list_waits</code>. The boundary is the payload, not the request.
     Listing traces returns a projection of names, timings, token counts and
     cost with no prompt or completion in it, so it is not recorded; opening one
     of those traces is, because that is where the text is. A list asked for

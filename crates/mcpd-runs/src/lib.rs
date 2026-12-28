@@ -59,6 +59,7 @@
 
 pub mod canonical;
 pub mod cause;
+mod columns;
 pub mod context;
 mod db;
 mod engine;
@@ -91,8 +92,9 @@ pub use requirements::{
 pub use sqlite::SqliteRunStore;
 pub use store::{
     CompleteOutcome, DefinitionDocument, EventPage, FailOutcome, LeaseAck, NodeAttempts,
-    ReconcileReport, RunConfig, RunFilter, RunPage, RunRetention, RunStore, StartRun,
-    StepCompletion, StepError, SubjectErasure, TickReport, TimerReport,
+    ReconcileReport, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal, StartRun,
+    StepCompletion, StepError, SubjectErasure, TickReport, TimerReport, WaitCursor, WaitFilter,
+    WaitPage,
 };
 pub use tick::tick;
 

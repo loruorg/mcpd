@@ -35,6 +35,16 @@ rather than every commit.
   experiments, durable workflow runs, the cause of a failed step, prompts, and a
   search over this documentation that works with no internet access. Wire
   contract: one endpoint added.
+- **Start and answer runs from the interface.** The Workflows screen starts a
+  run with a form made from the definition's `input_schema`, and answers an
+  open wait with Approve and Reject buttons or a form. A new Waiting view lists
+  every open wait of the project. A `wait_event` takes a `message`, which says
+  what is asked, and a `payload_schema`: an answer that does not satisfy it is
+  refused with a 400 and the wait stays open. A signal can name the
+  `step_key` it answers, and signals are now recorded in the audit log.
+  Wire contract: `GET /v1/api/waits`, four `RunWait` fields and
+  `SignalRequest.step_key` added. In Go and Rust, `SignalRun` and `signal_run`
+  now take a `Signal`.
 - **Saved secrets are encrypted, with `--secret-key`.** The key encrypts what a
   project saves in the daemon, such as a Slack webhook URL, a webhook's signing
   secret or a model API key. Without it the daemon runs as before and refuses
@@ -289,6 +299,14 @@ rather than every commit.
   stall behind a large one.
 
 ### Fixed
+
+- **The journal of a running run updates as it happens.** The Workflows screen
+  listened for unnamed stream events and the daemon names each one, so the
+  journal stood still until the run was opened again. It also sends the key or
+  session now, so it works on a daemon with keys.
+- **A link with `?run=` opens the project that owns the run.** The list beside
+  it showed another project's runs when the link named none, and the open run
+  was not in the address.
 
 - Adding a dataset case with the id of a stored one now replaces it on every
   backend. Postgres kept the old case and reported nothing added.

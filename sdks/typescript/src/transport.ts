@@ -108,6 +108,9 @@ const OPAQUE_KEYS = new Set([
   // A run event's detail, and a lease's prior steps and run state: keyed by
   // step ids the user chose, which must reach the body spelled as written.
   'payload',
+  // A wait's JSON Schema, which is the user's own document.
+  'payloadSchema',
+  'payload_schema',
   'prior',
   'redaction',
   'sampling',

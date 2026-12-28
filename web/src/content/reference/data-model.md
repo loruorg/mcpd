@@ -292,7 +292,7 @@ What a row in a run's event log records. Every row is written in the transaction
 | `step_finished` | An attempt succeeded. Payload: `step_key`, `attempt`. |
 | `step_failed` | An attempt failed. Payload: `step_key`, `attempt`, `class`, `message`, `attempts_left`. |
 | `step_skipped` | A `when` guard was false. Payload: `step_key`. |
-| `run_waiting` | The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`. |
+| `run_waiting` | The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one. |
 | `run_resumed` | An event resumed a waiting run. Payload: `step_key`, `event_id`. |
 | `run_ended` | The run reached a terminal status. Payload: `status`, and `error` when there is one. |
 
@@ -1209,9 +1209,13 @@ A suspension waiting for an event.
 | Field | Type | Description |
 | --- | --- | --- |
 | `run_id` | `string` <span class="req">required</span> | Which run. |
-| `step_key` | `string` <span class="req">required</span> | The `wait_event` step that is waiting. |
+| `definition_id` | `string` <span class="req">required</span> | Which definition the run is of. |
+| `step_key` | `string` <span class="req">required</span> | The step that is waiting. |
 | `event` | `string` <span class="req">required</span> | The event name an inbound event must match. |
 | `key` | `string` <span class="req">required</span> | The rendered key that picks this run out of every run waiting on that event. |
+| `message` | `string` | What is being asked, when the definition says: its `message` template, rendered when the run reached the wait. |
+| `payload_schema` | `json` | The JSON Schema an answer has to satisfy, when the definition declares one. A payload that does not is a 400 and the wait stays open. |
+| `created_at` | `timestamp` <span class="req">required</span> | When the run reached the wait. |
 | `expires_at` | `timestamp` <span class="req">required</span> | When waiting stops and the node's `on_timeout` applies. |
 
 ### RunDetail
@@ -1233,6 +1237,15 @@ A page of runs.
 | --- | --- | --- |
 | `runs` | [`Run`](#run)[] <span class="req">required</span> | The matching runs, newest first. |
 | `page` | [`Page`](#page) <span class="req">required</span> | Cursor and totals. |
+
+### WaitListResponse
+
+A page of open waits.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `waits` | [`RunWait`](#runwait)[] <span class="req">required</span> | The waits that can still be answered, the one expiring soonest first. |
+| `page` | [`Page`](#page) <span class="req">required</span> | The cursor for the next page. |
 
 ### RunEventPage
 
@@ -1435,7 +1448,8 @@ An event for one run, addressed by run id rather than by key. The daemon reads t
 | Field | Type | Description |
 | --- | --- | --- |
 | `event` | `string` <span class="req">required</span> | The event name. The run must hold an open wait on it. |
-| `payload` | `json` | Becomes the waiting step's output. |
+| `step_key` | `string` | Which wait, when the run holds several on the event. Absent takes the one that expires soonest. |
+| `payload` | `json` | Becomes the waiting step's output. Checked against the wait's `payload_schema` when it has one. |
 | `event_id` | `string` | Your own id for this event, deduplicated as on a published event. |
 
 ### WorkerRegistration

@@ -56,6 +56,7 @@ pub mod state;
 pub mod tail;
 pub mod totp;
 pub mod ui;
+pub mod waits;
 
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
@@ -278,8 +279,9 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/runs/{run_id}/cancel", post(runs::cancel_run))
         .route("/v1/api/runs/{run_id}/events", get(runs::list_run_events))
         .route("/v1/api/runs/{run_id}/cause", get(runs::get_step_cause))
-        .route("/v1/api/runs/{run_id}/signal", post(runs::signal_run))
-        .route("/v1/api/events", post(runs::publish_event))
+        .route("/v1/api/runs/{run_id}/signal", post(waits::signal_run))
+        .route("/v1/api/waits", get(waits::list_waits))
+        .route("/v1/api/events", post(waits::publish_event))
         .route("/v1/api/workers/register", post(runs::register_worker))
         .route("/v1/api/steps/claim", post(runs::claim_steps))
         .route("/v1/api/steps/{lease_id}/started", post(runs::step_started))

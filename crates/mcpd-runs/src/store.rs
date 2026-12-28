@@ -16,7 +16,7 @@ use crate::model::{
     Attempt, Definition, DefinitionKind, Delivery, InboundEvent, Lease, OutboxRow, Run, RunEvent,
     RunId, RunStatus, StepErrorClass, Timer, Wait,
 };
-use crate::Result;
+use crate::{Error, Result};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::sync::Arc;
@@ -238,6 +238,70 @@ pub struct RunPage {
     pub next_cursor: Option<String>,
 }
 
+/// An event for one run, addressed by the run rather than by a key.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Signal {
+    /// Which run.
+    pub run_id: RunId,
+    /// The event name. The run must hold an open wait on it.
+    pub event: String,
+    /// Which wait, when the run holds several on the event. Absent takes the
+    /// one that expires soonest.
+    pub step_key: Option<String>,
+    /// What it carries.
+    pub payload: Option<Value>,
+    /// The caller's own id for it, or none to derive one.
+    pub event_id: Option<String>,
+}
+
+/// Which open waits to list.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct WaitFilter {
+    /// Which project.
+    pub project: String,
+    /// Only waits on this event.
+    pub event: Option<String>,
+}
+
+/// One page of open waits, the one expiring soonest first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaitPage {
+    /// The rows.
+    pub waits: Vec<Wait>,
+    /// Pass back to get the next page, or none when this was the last.
+    pub next_cursor: Option<String>,
+}
+
+/// Where a page of open waits ended: `nanoseconds:run_id:step_key`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitCursor {
+    pub(crate) expires_at: i64,
+    pub(crate) run_id: RunId,
+    pub(crate) step_key: String,
+}
+
+impl WaitCursor {
+    /// Read a cursor back.
+    ///
+    /// # Errors
+    /// Fails on text no page of waits ended with.
+    pub fn parse(text: &str) -> Result<Self> {
+        let mut parts = text.splitn(3, ':');
+        match (parts.next().map(str::parse), parts.next(), parts.next()) {
+            (Some(Ok(expires_at)), Some(run_id), Some(step_key)) => {
+                Ok(Self { expires_at, run_id: run_id.to_owned(), step_key: step_key.to_owned() })
+            }
+            _ => Err(Error::Invalid(format!("cursor \"{text}\" is not one this store issued"))),
+        }
+    }
+}
+
+impl std::fmt::Display for WaitCursor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.expires_at, self.run_id, self.step_key)
+    }
+}
+
 /// How many attempts one run made at one node of its definition.
 ///
 /// A *node* is a step key with its item or iteration index removed, so
@@ -411,16 +475,8 @@ pub trait RunStore: Send + Sync {
     /// Take an event from outside and route it by `(project, event, key)`.
     async fn deliver_event(&self, event: InboundEvent, now: OffsetDateTime) -> Result<Delivery>;
 
-    /// Deliver an event to one run by id, through that run's own open wait on
-    /// `event`.
-    async fn signal(
-        &self,
-        run_id: &str,
-        event: &str,
-        payload: Option<Value>,
-        event_id: Option<String>,
-        now: OffsetDateTime,
-    ) -> Result<Delivery>;
+    /// Deliver an event to one run by id, through that run's own open wait.
+    async fn signal(&self, signal: Signal, now: OffsetDateTime) -> Result<Delivery>;
 
     /// The run a lease belongs to, so a call addressed by lease id can be
     /// authorised against the run's project before anything is written.
@@ -458,6 +514,16 @@ pub trait RunStore: Send + Sync {
 
     /// Every suspension of one run.
     async fn waits(&self, run_id: &str) -> Result<Vec<Wait>>;
+
+    /// Every wait of a project that can still be answered, the one expiring
+    /// soonest first, with a keyset cursor.
+    async fn open_waits(
+        &self,
+        filter: WaitFilter,
+        limit: usize,
+        cursor: Option<String>,
+        now: OffsetDateTime,
+    ) -> Result<WaitPage>;
 
     /// One run's event stream, from `after` exclusive, at most `limit` rows.
     async fn events(&self, run_id: &str, after: i64, limit: usize) -> Result<EventPage>;

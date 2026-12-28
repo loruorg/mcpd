@@ -16,7 +16,9 @@
         "event": "approved",
         "key": "${input.ticket}",
         "timeout_ms": 60000,
-        "accept_parked": true
+        "accept_parked": true,
+        "message": "Send the answer to ${input.ticket}?",
+        "payload_schema": { "type": "object", "required": ["by"] }
       },
       {
         "kind": "task",
