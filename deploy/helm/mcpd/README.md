@@ -7,17 +7,16 @@ and the question it answers.
 
 ## Install
 
-No release has been cut yet, so the chart is not in a registry: install it
-from a clone of the repository. Generate the three keys first, and keep them:
-the ingest key goes to every agent, the read key to whoever reads the
-interface, and the admin key to whoever may delete data.
+Generate the three keys first, and keep them: the ingest key goes to every
+agent, the read key to whoever reads the interface, and the admin key to whoever
+may delete data.
 
 ```shell
 INGEST_KEY=$(openssl rand -hex 32)
 READ_KEY=$(openssl rand -hex 32)
 ADMIN_KEY=$(openssl rand -hex 32)
 
-helm install mcpd ./deploy/helm/mcpd -n mcpd --create-namespace \
+helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace \
   --set keys.ingest=$INGEST_KEY \
   --set keys.read=$READ_KEY \
   --set keys.admin=$ADMIN_KEY
@@ -29,10 +28,8 @@ traces, erase subjects and read the audit log. The chart keeps the empty default
 so an upgrade of an existing release changes nothing, and it says so in the
 notes it prints after every install until the key is set.
 
-The release workflow pushes the chart to `oci://ghcr.io/loruorg/charts/mcpd`
-beside the image, with the same version. Once a release exists, the same
-install is `helm install mcpd oci://ghcr.io/loruorg/charts/mcpd --version <version>`
-with the same `--set` flags.
+Without `--version` this takes the newest release. From a clone of the
+repository, use `./deploy/helm/mcpd` as the chart.
 
 ## An external store, and the run surface
 

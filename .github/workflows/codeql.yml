@@ -25,7 +25,8 @@
 # repository is skipped with a warning, because Kotlin extraction hooks the
 # compiler. So java-kotlin runs in `manual` mode and the job compiles the SDK
 # with Gradle, with the daemon off, which is the only way that compilation is
-# seen by the tracer.
+# seen by the tracer. The extractor knows Kotlin up to a version of its own and
+# fails on a newer one, so the Kotlin plugin moves only when CodeQL has.
 name: codeql
 
 on:
@@ -93,7 +94,7 @@ jobs:
       # it that way. It is left out because it is one caller of the SDK, not
       # code that runs in anyone's process, and the analysis is of the SDK.
       # No Gradle wrapper is tracked, hence the version chosen here. It is the
-      # one ci.yml uses: 9.8.1, the newest Gradle the Kotlin 2.5.0 plugin in
+      # one ci.yml uses: 9.7.0, the newest Gradle the Kotlin 2.4.20 plugin in
       # sdks/kotlin/build.gradle.kts lists as fully supported.
       - name: JDK and Gradle for the Kotlin SDK
         if: matrix.build-mode == 'manual'
@@ -104,7 +105,7 @@ jobs:
       - if: matrix.build-mode == 'manual'
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          gradle-version: '9.8.1'
+          gradle-version: '9.7.0'
       - name: compile the Kotlin SDK
         if: matrix.build-mode == 'manual'
         working-directory: sdks/kotlin

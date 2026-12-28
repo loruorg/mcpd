@@ -215,7 +215,7 @@ export MCPD_TEST_ENDPOINT=http://127.0.0.1:4317
 | Python | `cd sdks/python && python3 -m pytest -q` |
 | Rust | `cargo test -p mcpd-sdk` |
 | Go | `cd sdks/go && go vet ./... && go test ./...` |
-| Kotlin | `cd sdks/kotlin && gradle build` (no wrapper is tracked; CI installs Gradle 9.8.1) |
+| Kotlin | `cd sdks/kotlin && gradle build` (no wrapper is tracked; CI installs Gradle 9.7.0) |
 | Elixir | `cd sdks/elixir && mix test` |
 
 ### Postgres and ClickHouse
