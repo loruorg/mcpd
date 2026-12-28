@@ -295,7 +295,7 @@ const TITLES: Record<string, Row> = {
   },
   '/docs/cost': {
     fr: 'Comptabilité des coûts',
-    es: 'Contabilidad de costos',
+    es: 'Contabilidad de costes',
     zh: '成本核算',
     ja: 'コスト集計',
     ko: '비용 집계',
@@ -305,13 +305,13 @@ const TITLES: Record<string, Row> = {
   },
   '/docs/evaluation': {
     fr: 'Scores et retours',
-    es: 'Puntuaciones y comentarios',
+    es: 'Puntuaciones y feedback',
     zh: '评分与反馈',
     ja: 'スコアとフィードバック',
     ko: '점수와 피드백',
     it: 'Punteggi e feedback',
     tr: 'Puanlar ve geri bildirim',
-    pt: 'Pontuações e feedback',
+    pt: 'Notas e feedback',
   },
   /* `aspect` is the axis and `aspect note` is the sentence recorded against it,
      and the two nouns have to stay distinct in every language: a locale that

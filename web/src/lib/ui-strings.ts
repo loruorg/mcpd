@@ -730,7 +730,7 @@ export const UI_STRINGS = {
   'fig.waterfall.cost': {
     en: "Cost",
     fr: "Coût",
-    es: "Costo",
+    es: "Coste",
     zh: "成本",
     ja: "コスト",
     ko: "비용",
@@ -1176,12 +1176,12 @@ export const UI_STRINGS = {
     ko: "점수",
     it: "Punteggi",
     tr: "Skorlar",
-    pt: "Pontuações",
+    pt: "Notas",
   },
   'fig.signals.feedback': {
     en: "Feedback",
     fr: "Retours",
-    es: "Comentarios",
+    es: "Feedback",
     zh: "反馈",
     ja: "フィードバック",
     ko: "피드백",
@@ -1374,7 +1374,7 @@ export const UI_STRINGS = {
     ko: "모든 프롬프트와 완성을 전문 검색하고, 상태, 모델, 소요 시간, 점수로 필터링합니다.",
     it: "Testo completo su ogni prompt e ogni completamento, con filtri per stato, modello, durata e punteggio.",
     tr: "Her prompt ve yanıtta tam metin arama; durum, model, süre ve skora göre filtreler.",
-    pt: "Texto completo em cada prompt e cada resposta, com filtros por status, modelo, duração e pontuação.",
+    pt: "Texto completo em cada prompt e cada resposta, com filtros por status, modelo, duração e nota.",
   },
   'fig.query.title': {
     en: "One filter, one answer per release",
@@ -1544,7 +1544,7 @@ export const UI_STRINGS = {
   'fig.views.cost': {
     en: "Cost",
     fr: "Coût",
-    es: "Costo",
+    es: "Coste",
     zh: "成本",
     ja: "コスト",
     ko: "비용",
