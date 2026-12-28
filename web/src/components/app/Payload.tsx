@@ -168,9 +168,9 @@ export function Payload({
     <section className="mt-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <h4 className="legend text-ink-3">{label}</h4>
-        <span className="data text-[0.625rem] text-ink-3">{size(full.length)}</span>
+        <span className="data text-[0.75rem] text-ink-3">{size(full.length)}</span>
         {query && (
-          <span className="data text-[0.625rem] text-ink-3">
+          <span className="data text-[0.75rem] text-ink-3">
             {inFull === 0
               ? 'no match here'
               : inShown === inFull
@@ -211,8 +211,8 @@ export function Payload({
           >
             {tall ? 'shrink' : 'expand'}
           </Action>
-          <CopyValue value={full} className="legend text-[0.5625rem] text-ink-3 hover:text-ink">
-            <span className="legend text-[0.5625rem]">copy</span>
+          <CopyValue value={full} className="legend text-[0.75rem] text-ink-3 hover:text-ink">
+            <span className="legend text-[0.75rem]">copy</span>
           </CopyValue>
         </div>
       </div>
@@ -261,7 +261,7 @@ export function Payload({
           it. */}
       {hidden > 0 && (
         <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-          <span className="text-[0.6875rem] text-ink-3">
+          <span className="text-[0.75rem] text-ink-3">
             {size(hidden)} of this payload is not rendered yet.
           </span>
           <Action onClick={() => setChunks((c) => c + 1)} title="Render the next part">

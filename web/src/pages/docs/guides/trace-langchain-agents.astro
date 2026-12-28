@@ -69,7 +69,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     <a href="/docs/quickstart" class="link">Quickstart</a>).
   </p>
 
-  <h2>1. Install the packages</h2>
+  <h2>Install the packages</h2>
   <p>
     Install the OpenInference instrumentor for LangChain and the OpenTelemetry
     SDK with its OTLP over HTTP exporter. The instrumentor covers LangGraph too,
@@ -77,14 +77,14 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
   </p>
   <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
 
-  <h2>2. Point the exporter at mcpd</h2>
+  <h2>Point the exporter at mcpd</h2>
   <p>
     mcpd takes OTLP on the same port as everything else, 4317, over HTTP and
     gRPC. The HTTP exporter defaults to port 4318, so name the endpoint.
   </p>
   <CodeSwitcher class="not-prose my-6" title="environment" samples={[{ lang: 'curl', label: 'Environment', shiki: 'bash', code: env }]} />
 
-  <h2>3. Instrument LangChain before the agent runs</h2>
+  <h2>Instrument LangChain before the agent runs</h2>
   <p>
     Create the tracer provider and call the instrumentor once, at the start of
     the process. The service name becomes the run's <code>service_name</code> in
@@ -92,7 +92,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
   </p>
   <CodeSwitcher class="not-prose my-6" title="tracing setup" samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: setup }]} />
 
-  <h2>4. Run the agent with a session and a user</h2>
+  <h2>Run the agent with a session and a user</h2>
   <p>
     Nothing in the agent changes. Wrap the call in
     <code>using_attributes</code> to put a session id and a user id on every span
@@ -103,7 +103,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
   </p>
   <CodeSwitcher class="not-prose my-6" title="agent.py" samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: agent }]} />
 
-  <h2>5. Read the trace</h2>
+  <h2>Read the trace</h2>
   <p>
     Open <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>
     and select the newest run in <strong>Runs</strong>. The root span is named

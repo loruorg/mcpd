@@ -112,7 +112,7 @@ curl -s -X POST http://localhost:4317/v1/api/monitors/support-error-rate/ack`
     small server.
   </p>
 
-  <h2>1. Create a Slack incoming webhook</h2>
+  <h2>Create a Slack incoming webhook</h2>
   <p>
     In your Slack app's settings, turn on incoming webhooks and add one for the
     channel that should get the alerts. Slack gives you a URL that starts with
@@ -120,7 +120,7 @@ curl -s -X POST http://localhost:4317/v1/api/monitors/support-error-rate/ack`
     the URL can post to the channel.
   </p>
 
-  <h2>2. Deploy the relay</h2>
+  <h2>Deploy the relay</h2>
   <p>
     mcpd posts one generic JSON body to a webhook, the same for every receiver.
     Slack's incoming webhooks want a <code>text</code> field instead, so the
@@ -152,7 +152,7 @@ curl -s -X POST http://localhost:4317/v1/api/monitors/support-error-rate/ack`
     ]}
   />
 
-  <h2>3. Add the monitors</h2>
+  <h2>Add the monitors</h2>
   <p>
     Monitors live in the daemon's JSON configuration file. Point each one's
     <code>webhook</code> at the relay, with the token.
@@ -175,7 +175,7 @@ curl -s -X POST http://localhost:4317/v1/api/monitors/support-error-rate/ack`
     watch, including the two that read durable runs.
   </p>
 
-  <h2>4. Start mcpd with the file</h2>
+  <h2>Start mcpd with the file</h2>
   <p>
     mcpd refuses to start on an unknown key, so a misspelled
     <code>threshold</code> fails loudly instead of watching nothing.
@@ -183,7 +183,7 @@ curl -s -X POST http://localhost:4317/v1/api/monitors/support-error-rate/ack`
   <CodeSwitcher class="not-prose my-6" title="start" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: start }]} />
   <p><code>mcpd config</code> prints a line such as <code>monitors        2, every 60s</code>.</p>
 
-  <h2>5. Read and acknowledge alerts</h2>
+  <h2>Read and acknowledge alerts</h2>
   <MonitorChart class="not-prose my-8" />
   <p>
     A monitor latches. Once it trips it stays tripped until the number recovers,

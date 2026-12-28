@@ -310,7 +310,7 @@ export function FilterBar({
           <button
             type="button"
             title="Filter on another dimension"
-            className="legend panel-raised shrink-0 px-2 py-1 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink data-[state=open]:bg-panel-3 data-[state=open]:text-ink"
+            className="legend panel-raised shrink-0 px-2 py-1 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink data-[state=open]:bg-panel-3 data-[state=open]:text-ink"
           >
             + filter
           </button>
@@ -322,7 +322,7 @@ export function FilterBar({
           type="button"
           onClick={() => onChange({})}
           title="Remove every filter"
-          className="legend shrink-0 px-1 py-1 text-[0.5625rem] text-ink-3 transition-colors hover:text-oxide"
+          className="legend shrink-0 px-1 py-1 text-[0.75rem] text-ink-3 transition-colors hover:text-oxide"
         >
           clear all
         </button>
@@ -420,7 +420,7 @@ function Applied({
       )}
       {def.id === 'has_score' && (
         <>
-          <span className="legend shrink-0 text-[0.5625rem] text-ink-3">over</span>
+          <span className="legend shrink-0 text-[0.75rem] text-ink-3">over</span>
           <ValueField
             value={values[FLOOR] ?? ''}
             onCommit={(v) => onSet(FLOOR, v)}
@@ -429,7 +429,7 @@ function Applied({
             numeric
             width="w-[3.25rem]"
           />
-          <span className="legend shrink-0 text-[0.5625rem] text-ink-3">under</span>
+          <span className="legend shrink-0 text-[0.75rem] text-ink-3">under</span>
           <ValueField
             value={values[CEILING] ?? ''}
             onCommit={(v) => onSet(CEILING, v)}

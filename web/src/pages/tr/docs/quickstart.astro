@@ -21,7 +21,7 @@ const url = (route: string) =>
   lede="Daemon çalışıyor, ajan ölçümlendi, trace ekranda. Kaydolunacak bir yer ve yanına kurulacak bir şey yok."
   og="quickstart"
 >
-  <h2>1. Daemon'u çalıştırın</h2>
+  <h2>Daemon'u çalıştırın</h2>
   <SourceBuild class="not-prose my-6" />
   <p>
     mcpd, depolaması içine derlenmiş tek bir süreçtir. Ayağa kaldırılacak bir
@@ -59,7 +59,7 @@ const url = (route: string) =>
     <a href={url('/deploy')} class="link">Dağıtım</a> sayfasını okuyun.
   </p>
 
-  <h2>2. Ona bir şey gönderin</h2>
+  <h2>Ona bir şey gönderin</h2>
   <p>
     İki giriş yolu var ve bizimkini seçmek zorunda değilsiniz. Ajanınız zaten
     OpenTelemetry üretiyorsa onu mcpd'ye yöneltin ve tek satır yeni kod
@@ -75,7 +75,7 @@ const url = (route: string) =>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="bağlanma" />
 
-  <h2>3. Bir çalıştırmayı ölçümleyin</h2>
+  <h2>Bir çalıştırmayı ölçümleyin</h2>
   <p>
     Ajanınızın yaptığı işi sarın. Bir span; neyin girdiğini, neyin çıktığını, ne
     kadar sürdüğünü ve ne kadara mal olduğunu kaydeder. Alt span'ler onun içine
@@ -85,7 +85,7 @@ const url = (route: string) =>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="bir çalıştırmayı kaydetme" />
 
-  <h2>4. Okuyun</h2>
+  <h2>Okuyun</h2>
   <p>
     <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>
     adresini açın. Çalıştırmanız listede. Onu açtığınızda ağacın tamamını
@@ -95,7 +95,7 @@ const url = (route: string) =>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>5. İlginç olanı bulun</h2>
+  <h2>İlginç olanı bulun</h2>
   <p>
     Vaktinizi listede değil, aramada geçireceksiniz. mcpd her prompt'u ve her
     tamamlamayı dizinler; böylece bir müşterinin şikâyet ettiği şeyi modelin

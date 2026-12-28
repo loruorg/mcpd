@@ -70,7 +70,7 @@ const year = new Date().getUTCFullYear()
   <div class="relative mx-auto max-w-[86rem] px-5 pt-16 sm:px-8">
     <div class="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
       <div>
-        <p class="text-[1.25rem] font-semibold leading-none tracking-[-0.03em] text-floor-ink">
+        <p class="text-[1.25rem] font-semibold leading-none text-floor-ink">
           {SITE.name}
         </p>
         <p class="mt-3 max-w-[26ch] text-[0.9375rem] leading-relaxed text-floor-ink/80">
@@ -140,21 +140,5 @@ const year = new Date().getUTCFullYear()
         {s('colophon.promise')}
       </p>
     </div>
-  </div>
-
-  {/* The signature. Flush to the bottom edge with nothing beneath it, bleeding
-      off that one edge on purpose while every glyph stays whole above. The
-      generous tracking is what keeps it a composition rather than big text. */}
-  <div class="relative mt-10 select-none" aria-hidden="true">
-    {/* `letter-spacing` adds a trailing space after the final glyph, and
-        `text-align: center` centres the line box including it, which pushed the
-        word half a letter-space left of true centre. The negative right margin
-        cancels exactly that. */}
-    <p
-      class="translate-y-[0.18em] whitespace-nowrap text-center font-semibold leading-[0.78] tracking-[-0.04em] text-white/[0.06]"
-      style="font-size: clamp(5rem, 24vw, 22rem);"
-    >
-      {SITE.name}
-    </p>
   </div>
 </footer>

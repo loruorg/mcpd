@@ -19,7 +19,7 @@ const to = (route: string) => urlFor(route, code)
   lede="守护进程跑起来，智能体接入好，trace 出现在屏幕上。不用注册，旁边也不用再装别的东西。"
   og="quickstart"
 >
-  <h2>1. 运行守护进程</h2>
+  <h2>运行守护进程</h2>
   <SourceBuild class="not-prose my-6" />
   <p>mcpd 是一个进程，存储已经编译在里面。没有数据库要搭，也没有配置文件要写。</p>
 
@@ -46,7 +46,7 @@ const to = (route: string) => urlFor(route, code)
 
   <p>警告排在最前面，这是有意的。在你自己的机器上它们无关紧要。在这个端口能被别的东西访问到之前，先读<a href={to('/deploy')} class="link">部署</a>。</p>
 
-  <h2>2. 给它发点东西</h2>
+  <h2>给它发点东西</h2>
   <p>有两条路进来，而且你不必选我们这条。如果你的智能体已经在输出 OpenTelemetry，把它指向 mcpd，一行新代码都不用写：</p>
 
   <Command command="export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317" />
@@ -55,17 +55,17 @@ const to = (route: string) => urlFor(route, code)
 
   <CodeSwitcher class="not-prose my-6" region="init" title="连接" />
 
-  <h2>3. 接入一次运行</h2>
+  <h2>接入一次运行</h2>
   <p>把智能体做的工作包起来。一个 span 会记录进去了什么、出来了什么、花了多久、花了多少钱；子 span 会自动嵌套进去，所以在这段代码里发出的工具调用，不用告诉它归属，就会落在树里正确的位置。</p>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="记录一次运行" />
 
-  <h2>4. 读它</h2>
+  <h2>读它</h2>
   <p>打开 <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>。你这次运行就在列表里。点开它就能看到整棵树：每次模型调用连同它的提示词和补全，每次工具调用连同它的参数和结果，还有耗时、token 和成本。</p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>5. 找到值得看的那一次</h2>
+  <h2>找到值得看的那一次</h2>
   <p>你的时间不会花在列表上，而会花在搜索上。mcpd 会为每一条提示词和补全建索引，所以你可以直接找到模型说出那句被客户投诉的话的那次运行：</p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="搜索与分析" />

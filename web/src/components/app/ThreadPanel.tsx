@@ -129,16 +129,16 @@ function ThreadIndex({
                     <span className="data truncate text-[0.8125rem] text-ink" title={t.id}>
                       {t.id}
                     </span>
-                    <span className="data ml-auto shrink-0 text-[0.6875rem] text-ink-3" title={t.last}>
+                    <span className="data ml-auto shrink-0 text-[0.75rem] text-ink-3" title={t.last}>
                       {ago(t.last)}
                     </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3">
-                    <span className="data text-[0.6875rem] text-ink-3">
+                    <span className="data text-[0.75rem] text-ink-3">
                       {t.runs} run{t.runs === 1 ? '' : 's'} in the sample
                     </span>
                     {t.faults > 0 && (
-                      <span className="data text-[0.6875rem] text-oxide">{t.faults} faulted</span>
+                      <span className="data text-[0.75rem] text-oxide">{t.faults} faulted</span>
                     )}
                   </div>
                 </button>
@@ -207,7 +207,7 @@ function ThreadRuns({
             className="grid w-full grid-cols-[2.5rem_minmax(0,1fr)] items-baseline gap-x-4 px-5 py-3.5 text-left transition-colors hover:bg-panel-2"
           >
             {/* Position in the thread, which is what prev and next walk. */}
-            <span className="data text-right text-[0.6875rem] text-ink-3">{i + 1}</span>
+            <span className="data text-right text-[0.75rem] text-ink-3">{i + 1}</span>
             <span className="min-w-0">
               <span className="flex items-baseline gap-2">
                 <span
@@ -218,25 +218,25 @@ function ThreadRuns({
                   {t.name}
                 </span>
                 {t.status === 'error' && (
-                  <span className="data shrink-0 text-[0.625rem] text-oxide">fault</span>
+                  <span className="data shrink-0 text-[0.75rem] text-oxide">fault</span>
                 )}
-                <span className="data ml-auto shrink-0 text-[0.6875rem] text-ink-3" title={t.start_time}>
+                <span className="data ml-auto shrink-0 text-[0.75rem] text-ink-3" title={t.start_time}>
                   {ago(t.start_time)}
                 </span>
               </span>
               <span className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 {t.duration_ns != null && (
-                  <span className="data text-[0.6875rem] text-ink-3">
+                  <span className="data text-[0.75rem] text-ink-3">
                     {duration(t.duration_ns)}
                   </span>
                 )}
-                <span className="data text-[0.6875rem] text-ink-3">{t.span_count} steps</span>
+                <span className="data text-[0.75rem] text-ink-3">{t.span_count} steps</span>
                 {t.cost?.total_cost != null && (
-                  <span className="data text-[0.6875rem] text-ink-3">
+                  <span className="data text-[0.75rem] text-ink-3">
                     {money(t.cost.total_cost, t.cost.currency)}
                   </span>
                 )}
-                {!t.is_complete && <span className="data text-[0.6875rem] text-amber">running</span>}
+                {!t.is_complete && <span className="data text-[0.75rem] text-amber">running</span>}
               </span>
             </span>
           </button>
@@ -388,7 +388,6 @@ export default function Threads({
               : `${threads.length} thread${threads.length === 1 ? '' : 's'}`}
           </span>
         </div>
-        <div className="ticks opacity-40" aria-hidden="true" />
       </div>
 
       <div className="grid min-h-0 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -417,7 +416,7 @@ export default function Threads({
                 <CopyValue value={threadId} className="data text-[0.8125rem] text-ink">
                   <span>{threadId}</span>
                 </CopyValue>
-                <span className="data text-[0.6875rem] text-ink-3">
+                <span className="data text-[0.75rem] text-ink-3">
                   {runsLoading
                     ? 'reading…'
                     : `${runs.length} run${runs.length === 1 ? '' : 's'}`}
@@ -450,7 +449,7 @@ export default function Threads({
                       >
                         next
                       </Action>
-                      <span className="data text-[0.6875rem] text-ink-3">
+                      <span className="data text-[0.75rem] text-ink-3">
                         run {at + 1} of {runs.length}
                       </span>
                     </>

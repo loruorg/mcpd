@@ -88,7 +88,7 @@ curl -s --get http://localhost:4317/v1/api/traces \\
     the framework guides set them up.
   </p>
 
-  <h2>1. Put the user's id on every run</h2>
+  <h2>Put the user's id on every run</h2>
   <p>
     Set the user id on the root span of each run. With an SDK it is a
     correlation field. With OpenTelemetry, mcpd reads <code>user.id</code>,
@@ -113,7 +113,7 @@ curl -s --get http://localhost:4317/v1/api/traces \\
     is all the report needs.
   </p>
 
-  <h2>2. Set the key mcpd hashes user ids with</h2>
+  <h2>Set the key mcpd hashes user ids with</h2>
   <p>
     mcpd does not store the id you send. At ingest it replaces it with a keyed
     digest, <code>sha256:</code> and 24 hex characters. The same id always gives
@@ -131,7 +131,7 @@ curl -s --get http://localhost:4317/v1/api/traces \\
     <a href="/docs/privacy">Redaction and retention</a>.
   </Callout>
 
-  <h2>3. Get cost per user</h2>
+  <h2>Get cost per user</h2>
   <p>
     <code>GET /v1/api/analytics/cost</code> with <code>group_by=user_id</code>
     returns one row per user: the number of runs, the cost, and the input and
@@ -172,7 +172,7 @@ curl -s --get http://localhost:4317/v1/api/traces \\
     by <strong>user</strong>.
   </p>
 
-  <h2>4. Turn digests back into your users</h2>
+  <h2>Turn digests back into your users</h2>
   <p>
     The report shows digests. Your application knows the ids and the key, so it
     can compute the same digest for each customer and look the rows up. The

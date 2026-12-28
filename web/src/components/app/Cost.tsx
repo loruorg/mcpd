@@ -170,7 +170,6 @@ export default function Cost({
                 : ''}
           </span>
         </div>
-        <div className="ticks opacity-40" aria-hidden="true" />
       </div>
 
       {error ? (
@@ -420,7 +419,7 @@ function Series({
   return (
     <div>
       <div className="rounded-[2px] border border-scribe border-b-lip bg-chart p-3">
-        <p className="data text-[0.6875rem] text-ink-3">
+        <p className="data text-[0.75rem] text-ink-3">
           peak {money(max, currency)} per {bucket}
         </p>
         <div className="mt-2 flex h-40 items-end gap-[2px] border-b border-scribe">
@@ -452,13 +451,12 @@ function Series({
         </div>
       </div>
 
-      <div className="ticks mt-1 opacity-40" aria-hidden="true" />
       <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
-        <span className="data text-[0.6875rem] text-ink-3">{stamp(stamps[0])}</span>
-        <span className="data text-[0.6875rem] text-ink-3">
+        <span className="data text-[0.75rem] text-ink-3">{stamp(stamps[0])}</span>
+        <span className="data text-[0.75rem] text-ink-3">
           {stamps.length} {stamps.length === 1 ? 'column' : 'columns'} of {bucket}
         </span>
-        <span className="data text-[0.6875rem] text-ink-3">
+        <span className="data text-[0.75rem] text-ink-3">
           {stamp(stamps[stamps.length - 1])}
         </span>
       </div>

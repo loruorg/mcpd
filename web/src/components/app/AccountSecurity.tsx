@@ -272,12 +272,12 @@ function Sessions({ endpoint }: { endpoint: string }) {
                   <td className="data py-2 pr-4 text-ink-2">{new Date(s.created_at).toLocaleString()}</td>
                   <td className="py-2 text-right">
                     {s.current ? (
-                      <span className="legend text-[0.5625rem] text-ink-3">This one</span>
+                      <span className="legend text-[0.75rem] text-ink-3">This one</span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => void end(s.id)}
-                        className="legend panel-raised px-2.5 py-1.5 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink"
+                        className="legend panel-raised px-2.5 py-1.5 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink"
                       >
                         End
                       </button>

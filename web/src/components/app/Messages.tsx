@@ -146,7 +146,7 @@ function Block({
       </div>
       {long && !expanded && (
         <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-          <span className="text-[0.6875rem] text-ink-3">
+          <span className="text-[0.75rem] text-ink-3">
             {withheld(body.length - LONG)} are not rendered.
           </span>
           <Action onClick={onExpand} title="Render the rest of this">
@@ -177,7 +177,7 @@ function TurnView({
   if (turn.voice === 'handoff') {
     return (
       <article className={`${spaceAbove(turn, previous)} ${TURN_GRID}`}>
-        <span className="data pt-[0.15rem] text-right text-[0.6875rem] text-ink-3">
+        <span className="data pt-[0.15rem] text-right text-[0.75rem] text-ink-3">
           {offsetLabel(turn.offsetMs)}
         </span>
         <p className="min-w-0 text-[0.875rem] text-ink-2">
@@ -186,7 +186,7 @@ function TurnView({
             type="button"
             onClick={() => onOpenStep(turn.spanId)}
             title={`Read ${turn.spanName} as a step`}
-            className="data ml-3 text-[0.6875rem] text-ink-3 transition-colors hover:text-amber"
+            className="data ml-3 text-[0.75rem] text-ink-3 transition-colors hover:text-amber"
           >
             {turn.spanName}
           </button>
@@ -202,7 +202,7 @@ function TurnView({
       {/* The clock hangs in the margin in the measurement face, right-aligned so
           the figures line up on their units rather than on their first digit. */}
       <span
-        className="data pt-[0.2rem] text-right text-[0.6875rem] text-ink-3"
+        className="data pt-[0.2rem] text-right text-[0.75rem] text-ink-3"
         title={`This step started ${offsetLabel(turn.offsetMs)} into the run`}
       >
         {offsetLabel(turn.offsetMs)}
@@ -214,14 +214,14 @@ function TurnView({
           {/* The step's own name is already a control on this line, so an
               attribution that repeats it would print the same word twice. */}
           {turn.attribution && turn.attribution !== turn.spanName && (
-            <span className="data text-[0.6875rem] text-ink-3">{turn.attribution}</span>
+            <span className="data text-[0.75rem] text-ink-3">{turn.attribution}</span>
           )}
-          {turn.running && <span className="data text-[0.6875rem] text-amber">running</span>}
+          {turn.running && <span className="data text-[0.75rem] text-amber">running</span>}
           <button
             type="button"
             onClick={() => onOpenStep(turn.spanId)}
             title={`Read ${turn.spanName} as a step`}
-            className="data text-[0.6875rem] text-ink-3 transition-colors hover:text-amber"
+            className="data text-[0.75rem] text-ink-3 transition-colors hover:text-amber"
           >
             {turn.spanName}
           </button>
@@ -238,7 +238,7 @@ function TurnView({
         )}
         {longText && !expanded && (
           <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-            <span className="text-[0.6875rem] text-ink-3">
+            <span className="text-[0.75rem] text-ink-3">
               {withheld(text.length - LONG)} are not rendered.
             </span>
             <Action onClick={expand} title="Render the rest of this turn">
@@ -258,7 +258,7 @@ function TurnView({
           <p className="mt-2 max-w-[62ch] text-[0.875rem] leading-relaxed text-oxide">
             {turn.error.message}
             {turn.error.kind && (
-              <span className="data ml-2 text-[0.6875rem] text-ink-3">{turn.error.kind}</span>
+              <span className="data ml-2 text-[0.75rem] text-ink-3">{turn.error.kind}</span>
             )}
           </p>
         )}
@@ -412,9 +412,9 @@ function RunList({
                 <span className={`truncate text-[0.875rem] ${failed ? 'text-oxide' : 'text-ink'}`}>
                   {t.name}
                 </span>
-                {failed && <span className="data shrink-0 text-[0.625rem] text-oxide">fault</span>}
+                {failed && <span className="data shrink-0 text-[0.75rem] text-oxide">fault</span>}
                 <span
-                  className="data ml-auto shrink-0 text-[0.6875rem] text-ink-3"
+                  className="data ml-auto shrink-0 text-[0.75rem] text-ink-3"
                   title={t.start_time}
                 >
                   {ago(t.start_time)}
@@ -422,21 +422,21 @@ function RunList({
               </div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 {/* What this screen is about: how much of the run is speech. */}
-                <span className="data text-[0.6875rem] text-ink-3">
+                <span className="data text-[0.75rem] text-ink-3">
                   {t.model_count} model{t.model_count === 1 ? '' : 's'}
                 </span>
-                <span className="data text-[0.6875rem] text-ink-3">
+                <span className="data text-[0.75rem] text-ink-3">
                   {t.tool_count} tool{t.tool_count === 1 ? '' : 's'}
                 </span>
                 {t.correlation.thread_id && (
                   <span
-                    className="data max-w-[12rem] truncate text-[0.6875rem] text-ink-3"
+                    className="data max-w-[12rem] truncate text-[0.75rem] text-ink-3"
                     title={`Thread ${t.correlation.thread_id}`}
                   >
                     {t.correlation.thread_id}
                   </span>
                 )}
-                {!t.is_complete && <span className="data text-[0.6875rem] text-amber">running</span>}
+                {!t.is_complete && <span className="data text-[0.75rem] text-amber">running</span>}
               </div>
             </button>
           </li>
@@ -644,7 +644,6 @@ export default function Messages({
             {loading ? 'reading…' : `${traces.length} run${traces.length === 1 ? '' : 's'}`}
           </span>
         </div>
-        <div className="ticks opacity-40" aria-hidden="true" />
       </div>
 
       <div className="grid min-h-0 lg:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]">
@@ -686,11 +685,11 @@ export default function Messages({
               <header className="border-b border-scribe-2 px-5 py-3.5">
                 <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5">
                   <h2 className="display text-[1.125rem]">{trace.name}</h2>
-                  <CopyValue value={trace.trace_id} className="data text-[0.6875rem] text-ink-3">
+                  <CopyValue value={trace.trace_id} className="data text-[0.75rem] text-ink-3">
                     <span>{trace.trace_id}</span>
                   </CopyValue>
                   {trace.status === 'error' && (
-                    <span className="annunciator py-1 text-[0.625rem]" data-lit="oxide">
+                    <span className="annunciator py-1 text-[0.75rem]" data-lit="oxide">
                       Fault
                     </span>
                   )}

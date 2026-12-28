@@ -108,10 +108,10 @@ const labels = { ok: s('fig.monitor.ok'), firing: s('fig.monitor.firing'), resol
         <li class="flex items-center gap-3 px-4 py-2.5">
           <span class="min-w-0 flex-1">
             <span class="data block truncate text-[0.75rem] text-ink">{m.watch}</span>
-            <span class="data block truncate text-[0.6875rem] text-ink-3">{m.rule}</span>
+            <span class="data block truncate text-[0.75rem] text-ink-3">{m.rule}</span>
           </span>
           <span
-            class:list={['annunciator py-0.5 text-[0.625rem]', m.live && 'mon-state']}
+            class:list={['annunciator py-0.5 text-[0.75rem]', m.live && 'mon-state']}
             data-lit={m.live ? 'olive' : 'olive'}
           >{m.live ? labels.resolved : labels.ok}</span>
         </li>

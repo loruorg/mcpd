@@ -123,7 +123,6 @@ export function Toolbar({
         {children}
         <span className="data ml-auto text-[0.75rem] text-ink-3">{status ?? ''}</span>
       </div>
-      <div className="ticks opacity-40" aria-hidden="true" />
     </div>
   )
 }

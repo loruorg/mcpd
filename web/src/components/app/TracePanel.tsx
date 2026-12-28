@@ -327,9 +327,9 @@ export function TracePanel({
       <header className="border-b border-scribe-2 px-5 py-3.5">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h2 className="display text-[1.125rem]">{trace.name}</h2>
-          <span className="data text-[0.6875rem] text-ink-3">{trace.trace_id}</span>
+          <span className="data text-[0.75rem] text-ink-3">{trace.trace_id}</span>
           {trace.status === 'error' && (
-            <span className="annunciator py-1 text-[0.625rem]" data-lit="oxide">
+            <span className="annunciator py-1 text-[0.75rem]" data-lit="oxide">
               Fault
             </span>
           )}

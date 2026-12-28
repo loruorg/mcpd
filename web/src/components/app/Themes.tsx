@@ -968,7 +968,7 @@ function ThemeDrawer({
                   {examples.map((x) => (
                     <li key={x.note_id} className="flex items-baseline gap-4 py-2">
                       <p className="min-w-0 flex-1 text-[0.8125rem] leading-snug text-ink">{x.text}</p>
-                      <span className="data shrink-0 text-[0.6875rem] text-ink-3">{when(x.trace_started_at)}</span>
+                      <span className="data shrink-0 text-[0.75rem] text-ink-3">{when(x.trace_started_at)}</span>
                       <button
                         type="button"
                         className="link shrink-0 text-[0.8125rem]"

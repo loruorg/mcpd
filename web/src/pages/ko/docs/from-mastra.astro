@@ -164,7 +164,7 @@ const locale = localeOf(Astro.url.pathname)
 
   <h2>옮기는 방법</h2>
 
-  <h3>1. 트레이스를 mcpd로 보내기</h3>
+  <h3>트레이스를 mcpd로 보내기</h3>
   <p>
     에이전트가 이미 OpenTelemetry를 내보내고 있다면 환경 변수 두 개로
     끝납니다. mcpd는 HTTP 위에서 OTLP를 말하며, 모든 OpenTelemetry SDK가 이미
@@ -186,7 +186,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     이 점과 나머지 설정을 다룹니다.
   </p>
 
-  <h3>2. 둘을 나란히 돌리기</h3>
+  <h3>둘을 나란히 돌리기</h3>
   <p>
     mcpd는 저장한 스팬을 지금 쓰는 목적지로 전달하므로, 바꾸기 전에 같은
     트레이스로 둘을 비교할 수 있습니다. 로그, 메트릭, 점수, 피드백, 관점 노트는
@@ -199,7 +199,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     command="mcpd serve --forward-endpoint https://your-existing-collector"
   />
 
-  <h3>3. 워크플로 옮기기</h3>
+  <h3>워크플로 옮기기</h3>
   <p>
     각 워크플로를 SDK의 빌더로 정의로 쓰고, 그 단계 본문을 워커에 등록하십시오.
     Mastra 단계가 suspend하던 곳에는 <code>wait_event</code>를 두고, 그 대기가
@@ -209,7 +209,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     참고하십시오.
   </p>
 
-  <h3>4. 평가 옮기기</h3>
+  <h3>평가 옮기기</h3>
   <p>
     저장된 실행에 내장 스코어러를 돌리고, 중요한 프로덕션 실행을 데이터셋으로
     수집하고, 실험으로 버전을 비교하십시오.

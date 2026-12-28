@@ -148,7 +148,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE?project=support" \\
     <a href="/docs/sdks/python" class="link">Python</a>.
   </p>
 
-  <h2>1. Create the clients</h2>
+  <h2>Create the clients</h2>
   <p>
     Create one mcpd client per process, next to your OpenAI client. The project
     groups the runs in mcpd, and the service name tells you which program sent
@@ -175,7 +175,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE?project=support" \\
     </tbody>
   </table>
 
-  <h2>2. Wrap each call in a model span</h2>
+  <h2>Wrap each call in a model span</h2>
   <p>
     Open a root span for the request, and a <code>model_generation</code> span
     around the OpenAI call. Pass the response to
@@ -212,7 +212,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE?project=support" \\
     rates and how to add your own.
   </p>
 
-  <h2>3. Record streamed calls</h2>
+  <h2>Record streamed calls</h2>
   <p>
     For a streamed completion, read the stream through
     <code>recordStream</code> (<code>record_stream</code>). Every chunk comes
@@ -234,7 +234,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE?project=support" \\
     no token counts has no cost.
   </p>
 
-  <h2>4. Send it and read it back</h2>
+  <h2>Send it and read it back</h2>
   <p>
     The SDK queues spans and sends them in batches every two seconds. A script
     that exits straight after its work has to flush first; a long-running server
