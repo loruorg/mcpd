@@ -976,7 +976,7 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
     assert_eq!((set.name.as_str(), set.item_count, set.input_schema), ("old set", 1, None));
     let mut case = s.list_dataset_items("d", 10).await.unwrap().remove(0);
     case.scorers = Some(vec!["answered".into()]);
-    s.add_dataset_items("d", &[case.clone()], None).await.unwrap();
+    s.add_dataset_items("d", std::slice::from_ref(&case), None).await.unwrap();
     assert_eq!(s.list_dataset_items("d", 10).await.unwrap(), [case]);
     let run = s.list_experiments("pg-test").await.unwrap().remove(0);
     assert_eq!((run.name.as_str(), run.dataset_version, run.verdict), ("old run", None, None));

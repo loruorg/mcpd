@@ -1332,8 +1332,8 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
     let mut case = s.list_dataset_items("d", 10).await.unwrap().remove(0);
     assert_eq!((&case.input, &case.turns), (&serde_json::json!("q"), &None));
     case.scorers = Some(vec!["answered".into()]);
-    s.add_dataset_items("d", &[case.clone()], None).await.unwrap();
-    assert_eq!(s.list_dataset_items("d", 10).await.unwrap(), [case.clone()]);
+    s.add_dataset_items("d", std::slice::from_ref(&case), None).await.unwrap();
+    assert_eq!(s.list_dataset_items("d", 10).await.unwrap(), std::slice::from_ref(&case));
     assert_eq!(s.list_dataset_item_changes("d", "i", 10).await.unwrap().len(), 1);
     let run = s.list_experiments("default").await.unwrap().remove(0);
     assert_eq!((run.name.as_str(), run.dataset_version, run.verdict), ("old run", None, None));

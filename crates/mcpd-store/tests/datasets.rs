@@ -581,13 +581,22 @@ async fn a_case_written_again_is_replaced_and_its_history_says_so() {
     for (backend, store) in backends().await {
         store.put_dataset(&dataset(&id, &project)).await.expect("put the dataset");
         let first = item(&id, 1);
-        store.add_dataset_items(&id, &[first.clone()], Some("alice")).await.expect("add");
-        store.add_dataset_items(&id, &[first.clone()], Some("alice")).await.expect("repeat");
+        store
+            .add_dataset_items(&id, std::slice::from_ref(&first), Some("alice"))
+            .await
+            .expect("add");
+        store
+            .add_dataset_items(&id, std::slice::from_ref(&first), Some("alice"))
+            .await
+            .expect("repeat");
         let edited = DatasetItem { input: json!("edited"), expected: None, ..first.clone() };
-        let n = store.add_dataset_items(&id, &[edited.clone()], Some("bob")).await.expect("edit");
+        let n = store
+            .add_dataset_items(&id, std::slice::from_ref(&edited), Some("bob"))
+            .await
+            .expect("edit");
         assert_eq!(n, 1, "{backend} did not count a replaced case as stored");
         let held = store.list_dataset_items(&id, 10).await.expect("read");
-        assert_eq!(held, [edited.clone()], "{backend} kept the old case");
+        assert_eq!(held, std::slice::from_ref(&edited), "{backend} kept the old case");
         let one = store.get_dataset_item(&id, &first.item_id).await.expect("read one");
         assert_eq!(one, Some(edited.clone()), "{backend} reads one case differently");
         let elsewhere = store.get_dataset_item("another", &first.item_id).await.expect("read one");
@@ -705,7 +714,7 @@ async fn erasing_a_person_empties_every_copy_of_a_captured_case() {
 
         let out = store.erase_subject(&project, &user).await.expect("erase");
         assert_eq!(out.dataset_items, 1, "{backend} miscounted the emptied cases");
-        assert_eq!(out.datasets, [id.clone()], "{backend}");
+        assert_eq!(out.datasets, std::slice::from_ref(&id), "{backend}");
         let erased = json!({ "erased": true });
         let held = store.list_dataset_items(&id, 10).await.unwrap();
         assert_eq!(held[0].input, erased, "{backend} kept the case");
@@ -761,7 +770,7 @@ async fn an_experiment_is_replaced_whole_and_deleted_in_its_own_project() {
         store.put_experiment(&first).await.expect("put");
         store.put_experiment(&second).await.expect("replace");
         let held = store.list_experiments(&project).await.expect("list");
-        assert_eq!(held, [second.clone()], "{backend} kept part of the old record");
+        assert_eq!(held, std::slice::from_ref(&second), "{backend} kept part of the old record");
         assert!(!store.delete_experiment("somebody-else", &id).await.unwrap(), "{backend}");
         assert!(store.delete_experiment(&project, &id).await.unwrap(), "{backend}");
         assert!(!store.delete_experiment(&project, &id).await.unwrap(), "{backend}");

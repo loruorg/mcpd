@@ -32,12 +32,16 @@ const OWN_FIELDS: [&str; 4] = ["turns", "tool_mocks", "scorers", "source_trace_i
 
 type Record = (u32, Result<Map<String, Value>, String>);
 
+/// Why a file cannot be read at all: the field of the request at fault, and
+/// what is wrong with it.
+type Unreadable = (&'static str, String);
+
 /// Read a file. The error is one that makes every row unreadable.
 ///
 /// # Errors
 /// The field at fault and a message: a file with no row, a file with too many,
 /// or a mapping that names a column the file does not have.
-pub fn read(req: &ImportDatasetRequest) -> Result<Parsed, (&'static str, String)> {
+pub fn read(req: &ImportDatasetRequest) -> Result<Parsed, Unreadable> {
     let (columns, records) = match req.format {
         ImportFormat::Csv => csv_records(&req.content)?,
         ImportFormat::Jsonl => jsonl_records(&req.content),
@@ -82,7 +86,7 @@ fn cell(s: &str) -> Value {
     Value::String(s.to_owned())
 }
 
-fn csv_records(text: &str) -> Result<(Vec<String>, Vec<Record>), (&'static str, String)> {
+fn csv_records(text: &str) -> Result<(Vec<String>, Vec<Record>), Unreadable> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(text.as_bytes());
     let columns: Vec<String> = reader
@@ -154,10 +158,7 @@ struct Plan {
 }
 
 impl Plan {
-    fn new(
-        columns: &[String],
-        mapping: Option<&ImportMapping>,
-    ) -> Result<Self, (&'static str, String)> {
+    fn new(columns: &[String], mapping: Option<&ImportMapping>) -> Result<Self, Unreadable> {
         let m = mapping.cloned().unwrap_or_default();
         let has = |c: &str| columns.iter().any(|h| h == c);
         let named = m.input.iter().chain(&m.expected).chain(&m.metadata).chain(&m.item_id);
