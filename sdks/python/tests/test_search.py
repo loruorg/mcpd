@@ -9,7 +9,7 @@ from mcpd import records
 from mcpd.search import all_of, any_of, exists, in_trace, none_of, some_span, where
 from mcpd.transport import encode, encode_params
 
-from .test_client import FakeTransport, client
+from tests.test_client import FakeTransport, client
 
 
 class Recording(FakeTransport):
