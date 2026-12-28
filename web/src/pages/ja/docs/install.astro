@@ -25,7 +25,7 @@ const url = (route: string) =>
    file with no language tabs, because there is only one language it can be. */
 const compose = `services:
   mcpd:
-    image: ghcr.io/mcpd/mcpd:latest
+    image: ghcr.io/loruorg/mcpd:latest
     restart: unless-stopped
     ports:
       - "4317:4317"
@@ -56,7 +56,7 @@ volumes:
 
   <Command
     class="not-prose my-6"
-    command="docker run -p 4317:4317 -v mcpd-data:/data -e MCPD_DATA=/data/mcpd.db ghcr.io/mcpd/mcpd"
+    command="docker run -p 4317:4317 -v mcpd-data:/data -e MCPD_DATA=/data/mcpd.db ghcr.io/loruorg/mcpd"
   />
 
   <p>ボリュームは重要です。mcpd は <code>MCPD_DATA</code> が指すパスに SQLite のデータベースを書きます。ボリュームのないコンテナは、停止するときにトレースも一緒に持っていきます。パスを明示するのはフラグ 1 つ分の手間で、ファイルがどこへ行ったのかという疑問がなくなります。</p>
@@ -81,7 +81,7 @@ volumes:
 
   <Command
     class="not-prose my-6"
-    command="helm install mcpd oci://ghcr.io/mcpd/charts/mcpd -n mcpd --create-namespace --set keys.ingest=$INGEST_KEY --set keys.read=$READ_KEY"
+    command="helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace --set keys.ingest=$INGEST_KEY --set keys.read=$READ_KEY"
     secondary={[
       { label: 'キーを生成する', command: 'export INGEST_KEY=$(openssl rand -hex 32) READ_KEY=$(openssl rand -hex 32)' },
     ]}
@@ -98,7 +98,7 @@ volumes:
 
   <Command
     class="not-prose my-6"
-    command="git clone https://github.com/mcpd/mcpd && cd mcpd && make dist"
+    command="git clone https://github.com/loruorg/mcpd && cd mcpd && make dist"
     primaryLabel="配布用ビルド"
     secondary={[{ label: '速いビルド', command: 'make build' }]}
   />

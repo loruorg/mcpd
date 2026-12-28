@@ -47,10 +47,10 @@ with `include_dir!` from `crates/mcpd-server/ui`, which `make ui` generates and
 the repository does not track, so a plain `cargo build` on a fresh clone has no
 interface to embed. The build needs Node as well as Rust.
 
-The container image is `ghcr.io/mcpd/mcpd`:
+The container image is `ghcr.io/loruorg/mcpd`:
 
 ```shell
-docker run -p 4317:4317 ghcr.io/mcpd/mcpd
+docker run -p 4317:4317 ghcr.io/loruorg/mcpd
 ```
 
 ## Why this exists
@@ -92,11 +92,11 @@ coordinates:
 
 | Language | Package |
 | --- | --- |
-| TypeScript | `npm install @mcpd/sdk` |
-| Python | `pip install mcpd` |
+| TypeScript | `npm install mcpd-sdk` |
+| Python | `pip install mcpd-sdk` |
 | Rust | `cargo add mcpd-sdk` |
-| Go | `go get github.com/mcpd/mcpd/sdks/go` |
-| Kotlin | `implementation("dev.mcpd:mcpd-kotlin:0.1.0")` |
+| Go | `go get github.com/loruorg/mcpd/sdks/go` |
+| Kotlin | `implementation("sh.mcpd:mcpd-kotlin:0.1.0")` |
 | Elixir | `{:mcpd, "~> 0.1"}` |
 
 Each one writes the

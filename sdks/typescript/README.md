@@ -1,4 +1,4 @@
-# @mcpd/sdk
+# mcpd-sdk
 
 Agent observability and durable runs for TypeScript and JavaScript. Records
 what your agent did, what the model was sent, what it returned, what it cost,
@@ -11,7 +11,7 @@ No runtime dependencies. Built-in `fetch` and `node:zlib` only.
 ## A complete example
 
 ```ts
-import { Mcpd } from '@mcpd/sdk'
+import { Mcpd } from 'mcpd-sdk'
 
 // Reads MCPD_ENDPOINT, MCPD_PROJECT and the rest of the environment. With no
 // arguments at all it talks to a daemon on http://localhost:4317.
@@ -73,7 +73,7 @@ await mcpd.shutdown()
 ## Install
 
 ```sh
-npm install @mcpd/sdk
+npm install mcpd-sdk
 ```
 
 Run a daemon on the same port and read the run back in the browser:
@@ -243,12 +243,12 @@ for await (const chunk of span.recordStream(stream)) {
 
 ## Assert what you recorded
 
-`TestClient` from `@mcpd/sdk/testing` is an `Mcpd` that records into memory.
+`TestClient` from `mcpd-sdk/testing` is an `Mcpd` that records into memory.
 Pass it to the code under test and read back what it recorded. Each accessor
 flushes first:
 
 ```ts
-import { TestClient } from '@mcpd/sdk/testing'
+import { TestClient } from 'mcpd-sdk/testing'
 
 const mcpd = new TestClient()
 await answerQuestion(mcpd)
@@ -262,7 +262,7 @@ spans, logs, metrics, scores and feedback the code under test produced, with no
 server and no port:
 
 ```ts
-import { Mcpd, RecordingSink } from '@mcpd/sdk'
+import { Mcpd, RecordingSink } from 'mcpd-sdk'
 
 const sink = new RecordingSink()
 const mcpd = new Mcpd({ sink })
@@ -331,7 +331,7 @@ the timers and the waits, so a run survives a deploy, a crash and a week-long
 approval. No model, prompt or credential ever reaches the daemon.
 
 ```ts
-import { Mcpd, RetryableError, Worker, when, workflow } from '@mcpd/sdk'
+import { Mcpd, RetryableError, Worker, when, workflow } from 'mcpd-sdk'
 
 const mcpd = new Mcpd({ project: 'support' })
 

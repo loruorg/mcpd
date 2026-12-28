@@ -2,7 +2,7 @@
 // code, score each answer against its case, and read the results.
 //
 // The regions are read into the documentation at build time.
-import { Mcpd } from '@mcpd/sdk'
+import { Mcpd } from 'mcpd-sdk'
 
 const mcpd = new Mcpd({ project: 'support' })
 

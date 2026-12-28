@@ -25,7 +25,7 @@ const CARDS = [
     slug: 'default',
     title: 'Every step your agent took, and what it cost.',
     legend: 'Agent observability',
-    note: 'docker run -p 4317:4317 ghcr.io/mcpd/mcpd',
+    note: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd',
   },
   {
     slug: 'docs',

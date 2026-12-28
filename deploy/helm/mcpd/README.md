@@ -29,9 +29,9 @@ traces, erase subjects and read the audit log. The chart keeps the empty default
 so an upgrade of an existing release changes nothing, and it says so in the
 notes it prints after every install until the key is set.
 
-The release workflow pushes the chart to `oci://ghcr.io/mcpd/charts/mcpd`
+The release workflow pushes the chart to `oci://ghcr.io/loruorg/charts/mcpd`
 beside the image, with the same version. Once a release exists, the same
-install is `helm install mcpd oci://ghcr.io/mcpd/charts/mcpd --version <version>`
+install is `helm install mcpd oci://ghcr.io/loruorg/charts/mcpd --version <version>`
 with the same `--set` flags.
 
 ## An external store, and the run surface

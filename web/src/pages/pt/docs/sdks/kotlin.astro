@@ -12,7 +12,7 @@ const linkTo = (route: string) =>
   urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 const install = `dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }`
 
 const scoped = `// The block's value is the value of span, so instrumentation does not force
@@ -295,7 +295,7 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    <code>dev.mcpd.testing.TestClient</code> grava em memória, e o seu
+    <code>sh.mcpd.testing.TestClient</code> grava em memória, e o seu
     <code>client</code> é um <code>Mcpd</code>. Passe-o onde quer que o seu
     código receba um cliente e leia de volta o que ele gravou:
     <code>spans()</code> por nome ou tipo, <code>span(name)</code> para o span

@@ -64,7 +64,7 @@ generation.setError('the provider timed out', {
 // Un instant à l’intérieur du span, sans durée propre.
 generation.event('first_token', { kind: 'model_chunk' })`
 
-const recording = `import { Mcpd, RecordingSink } from '@mcpd/sdk'
+const recording = `import { Mcpd, RecordingSink } from 'mcpd-sdk'
 
 const sink = new RecordingSink()
 const mcpd = new Mcpd({ sink })
@@ -120,7 +120,7 @@ const serverless = `export default async function handler(request: Request): Pro
     chargées à l’exécution et ignorées là où elles n’existent pas.
   </p>
 
-  <Command command="npm install @mcpd/sdk" />
+  <Command command="npm install mcpd-sdk" />
 
   <h2>Construire le client</h2>
   <p>
@@ -368,7 +368,7 @@ const serverless = `export default async function handler(request: Request): Pro
 
   <h2>Vérifier ce que vous avez enregistré</h2>
   <p>
-    <code>TestClient</code>, de <code>@mcpd/sdk/testing</code>, est un
+    <code>TestClient</code>, de <code>mcpd-sdk/testing</code>, est un
     <code>Mcpd</code> qui enregistre en mémoire. Passez-le partout où votre code
     prend un client, puis relisez ce qu’il a enregistré : <code>spans()</code>
     par nom ou par type, <code>span(name)</code> pour le span qui doit exister,

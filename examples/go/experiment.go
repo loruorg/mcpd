@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"strings"
 
-	mcpd "github.com/mcpd/mcpd/sdks/go"
+	mcpd "github.com/loruorg/mcpd/sdks/go"
 )
 
 func experimentExample() {

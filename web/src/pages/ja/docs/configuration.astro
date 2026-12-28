@@ -11,7 +11,7 @@ const to = (route: string) => urlFor(route, code)
 
 const composeEnv = `services:
   mcpd:
-    image: ghcr.io/mcpd/mcpd
+    image: ghcr.io/loruorg/mcpd
     ports: ['4317:4317']
     volumes: ['mcpd-data:/data']
     environment:

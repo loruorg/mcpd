@@ -1,12 +1,12 @@
 {
-  "name": "@mcpd/sdk",
+  "name": "mcpd-sdk",
   "version": "0.1.0",
   "description": "Agent observability and durable runs for TypeScript and JavaScript. Sends traces, logs, metrics, scores and feedback to an mcpd daemon, and serves workflows from your own process.",
   "license": "Apache-2.0",
   "homepage": "https://mcpd.sh",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mcpd/mcpd.git",
+    "url": "git+https://github.com/loruorg/mcpd.git",
     "directory": "sdks/typescript"
   },
   "keywords": [

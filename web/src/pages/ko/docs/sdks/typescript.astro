@@ -64,7 +64,7 @@ generation.setError('the provider timed out', {
 // A point in time inside the span, with no duration of its own.
 generation.event('first_token', { kind: 'model_chunk' })`
 
-const recording = `import { Mcpd, RecordingSink } from '@mcpd/sdk'
+const recording = `import { Mcpd, RecordingSink } from 'mcpd-sdk'
 
 const sink = new RecordingSink()
 const mcpd = new Mcpd({ sink })
@@ -120,7 +120,7 @@ const serverless = `export default async function handler(request: Request): Pro
     없는 곳에서는 건너뜁니다.
   </p>
 
-  <Command command="npm install @mcpd/sdk" />
+  <Command command="npm install mcpd-sdk" />
 
   <h2>클라이언트 만들기</h2>
   <p>
@@ -339,7 +339,7 @@ const serverless = `export default async function handler(request: Request): Pro
 
   <h2>기록한 것을 검증하기</h2>
   <p>
-    <code>@mcpd/sdk/testing</code>의 <code>TestClient</code>는 메모리에 기록하는
+    <code>mcpd-sdk/testing</code>의 <code>TestClient</code>는 메모리에 기록하는
     <code>Mcpd</code>입니다. 코드가 클라이언트를 받는 곳 어디에든 넘긴 다음, 기록된
     것을 다시 읽으십시오. 이름이나 종류로 찾는 <code>spans()</code>, 반드시 있어야
     하는 스팬 하나를 찾는 <code>span(name)</code>, 실행마다 트리로 돌려주는

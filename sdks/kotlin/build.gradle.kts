@@ -8,7 +8,7 @@ plugins {
     kotlin("plugin.serialization") version "2.4.20"
 }
 
-group = "dev.mcpd"
+group = "sh.mcpd"
 version = "0.1.0"
 
 repositories {
@@ -102,13 +102,13 @@ publishing {
                     }
                 }
                 scm {
-                    url.set("https://github.com/mcpd/mcpd")
-                    connection.set("scm:git:https://github.com/mcpd/mcpd.git")
-                    developerConnection.set("scm:git:ssh://git@github.com/mcpd/mcpd.git")
+                    url.set("https://github.com/loruorg/mcpd")
+                    connection.set("scm:git:https://github.com/loruorg/mcpd.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/loruorg/mcpd.git")
                 }
                 issueManagement {
                     system.set("GitHub")
-                    url.set("https://github.com/mcpd/mcpd/issues")
+                    url.set("https://github.com/loruorg/mcpd/issues")
                 }
             }
         }

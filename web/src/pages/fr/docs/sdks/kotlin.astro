@@ -8,7 +8,7 @@ const code = localeOf(Astro.url.pathname)
 const linkTo = (href: string) => urlFor(href, code)
 
 const install = `dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }`
 
 const scoped = `// La valeur du bloc est celle de span, si bien que l’instrumentation ne vous
@@ -300,7 +300,7 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    <code>dev.mcpd.testing.TestClient</code> enregistre en mémoire, et son
+    <code>sh.mcpd.testing.TestClient</code> enregistre en mémoire, et son
     <code>client</code> est un <code>Mcpd</code>. Passez-le partout où votre
     code prend un client, puis relisez ce qu’il a enregistré :
     <code>spans()</code> par nom ou par type, <code>span(name)</code> pour le

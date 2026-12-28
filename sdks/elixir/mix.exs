@@ -43,7 +43,7 @@ defmodule Mcpd.MixProject do
   defp package do
     [
       licenses: ["Apache-2.0"],
-      links: %{"Source" => "https://github.com/mcpd/mcpd"}
+      links: %{"Source" => "https://github.com/loruorg/mcpd"}
     ]
   end
 end

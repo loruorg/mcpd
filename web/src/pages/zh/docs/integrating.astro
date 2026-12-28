@@ -410,7 +410,7 @@ const linkTo = (route: string) => urlFor(route, code)
     primaryLabel="用环境变量"
     secondary={[
       { label: '用命令行参数', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
-      { label: '从 Docker', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/mcpd/mcpd mcp' },
+      { label: '从 Docker', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
     ]}
   />
 

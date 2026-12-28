@@ -7,7 +7,7 @@
 # you manage yourself.
 
 image:
-  repository: ghcr.io/mcpd/mcpd
+  repository: ghcr.io/loruorg/mcpd
   # Empty means the chart's appVersion. Pin it in production.
   tag: ""
   pullPolicy: IfNotPresent

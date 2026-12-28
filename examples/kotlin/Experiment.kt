@@ -6,10 +6,10 @@
 // Its own package, so its `main` sits beside the quickstart's and the workflow's.
 package examples.experiment
 
-import dev.mcpd.Mcpd
-import dev.mcpd.McpdConfig
-import dev.mcpd.SpanKind
-import dev.mcpd.SpanStatus
+import sh.mcpd.Mcpd
+import sh.mcpd.McpdConfig
+import sh.mcpd.SpanKind
+import sh.mcpd.SpanStatus
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject

@@ -10,16 +10,16 @@
 
 package examples
 
-import dev.mcpd.FeedbackKind
-import dev.mcpd.LogLevel
-import dev.mcpd.Mcpd
-import dev.mcpd.McpdConfig
-import dev.mcpd.MetricKind
-import dev.mcpd.PromptFallback
-import dev.mcpd.SpanKind
-import dev.mcpd.renderText
-import dev.mcpd.recordStream
-import dev.mcpd.testing.TestClient
+import sh.mcpd.FeedbackKind
+import sh.mcpd.LogLevel
+import sh.mcpd.Mcpd
+import sh.mcpd.McpdConfig
+import sh.mcpd.MetricKind
+import sh.mcpd.PromptFallback
+import sh.mcpd.SpanKind
+import sh.mcpd.renderText
+import sh.mcpd.recordStream
+import sh.mcpd.testing.TestClient
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow

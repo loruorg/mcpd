@@ -1,3 +1,3 @@
-module github.com/mcpd/mcpd/sdks/go
+module github.com/loruorg/mcpd/sdks/go
 
 go 1.21

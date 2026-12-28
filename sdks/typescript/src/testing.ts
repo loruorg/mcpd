@@ -2,7 +2,7 @@
  * A client for your own unit tests (SDK contract 2.5).
  *
  * ```ts
- * import { TestClient } from '@mcpd/sdk/testing'
+ * import { TestClient } from 'mcpd-sdk/testing'
  *
  * const mcpd = new TestClient()
  * await answerQuestion(mcpd)

@@ -15,7 +15,7 @@
  */
 
 // #region init
-import { Mcpd } from '@mcpd/sdk'
+import { Mcpd } from 'mcpd-sdk'
 
 // Every field here also reads an environment variable, so the same code runs
 // unchanged in development and in production. With no arguments at all this
@@ -28,9 +28,9 @@ const mcpd = new Mcpd({
 })
 // #endregion init
 
-import { renderPrompt, type McpdSpan } from '@mcpd/sdk'
+import { renderPrompt, type McpdSpan } from 'mcpd-sdk'
 import assert from 'node:assert/strict'
-import { TestClient } from '@mcpd/sdk/testing'
+import { TestClient } from 'mcpd-sdk/testing'
 
 // ---------------------------------------------------------------------------
 // The agent

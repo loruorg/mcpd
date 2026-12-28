@@ -13,6 +13,11 @@ function goName(s) {
   return p
 }
 
+// AllSpanStatuses, not AllSpanStatuss: the name is public API and is read aloud.
+function plural(name) {
+  return /(s|x|ch|sh)$/.test(name) ? `${name}es` : `${name}s`
+}
+
 // gofmt aligns a run of one-line declarations into columns. The output has to
 // match it byte for byte, or `gofmt -l` flags a file nobody may edit by hand.
 function aligned(rows, indent = '') {
@@ -62,13 +67,14 @@ export function emitGo(spec) {
       o.push(`\t${T}${goName(v.name)} ${T} = "${v.name}"`)
     }
     o.push(')', '')
-    o.push(`// All${T}s lists every ${T} value, in declaration order.`)
-    o.push(`var All${T}s = []${T}{${e.values.map(v => `${T}${goName(v.name)}`).join(', ')}}`, '')
+    const all = `All${plural(T)}`
+    o.push(`// ${all} lists every ${T} value, in declaration order.`)
+    o.push(`var ${all} = []${T}{${e.values.map(v => `${T}${goName(v.name)}`).join(', ')}}`, '')
     o.push(`// String returns the wire representation.`)
     o.push(`func (v ${T}) String() string { return string(v) }`, '')
     o.push(`// Valid reports whether v is a value this version of the spec defines.`)
     o.push(`func (v ${T}) Valid() bool {`)
-    o.push(`\tfor _, c := range All${T}s {`, '\t\tif c == v {', '\t\t\treturn true', '\t\t}', '\t}', '\treturn false', '}', '')
+    o.push(`\tfor _, c := range ${all} {`, '\t\tif c == v {', '\t\t\treturn true', '\t\t}', '\t}', '\treturn false', '}', '')
     if (e.values.every(v => 'severity' in v)) {
       o.push(`// Severity returns the ordered severity. Filtering is always >=.`)
       o.push(`func (v ${T}) Severity() int {`)

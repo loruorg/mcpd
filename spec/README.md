@@ -12,7 +12,7 @@ Nothing here is documentation *about* the code; the code is derived from this.
 | TypeScript types | `sdks/typescript/src/generated.ts` | `tools/codegen` |
 | Python types | `sdks/python/mcpd/_generated.py` | `tools/codegen` |
 | Go types | `sdks/go/generated.go` | `tools/codegen` |
-| Kotlin types | `sdks/kotlin/src/main/kotlin/dev/mcpd/Generated.kt` | `tools/codegen` |
+| Kotlin types | `sdks/kotlin/src/main/kotlin/sh/mcpd/Generated.kt` | `tools/codegen` |
 | Elixir types | `sdks/elixir/lib/mcpd/generated.ex` | `tools/codegen` |
 | OpenAPI 3.1 document | `spec/openapi.json` | `tools/codegen` |
 | Docs API reference | `web/src/content/reference/api-*.md` | `tools/codegen` |

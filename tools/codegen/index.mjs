@@ -26,7 +26,7 @@ const outputs = [
   ['web/src/generated/types.ts', emitTypeScript(spec, { wire: true })],
   ['sdks/python/mcpd/_generated.py', emitPython(spec)],
   ['sdks/go/generated.go', emitGo(spec)],
-  ['sdks/kotlin/src/main/kotlin/dev/mcpd/Generated.kt', emitKotlin(spec)],
+  ['sdks/kotlin/src/main/kotlin/sh/mcpd/Generated.kt', emitKotlin(spec)],
   ['sdks/elixir/lib/mcpd/generated.ex', emitElixir(spec)],
   ['spec/openapi.json', emitOpenApi(spec)],
   ['web/src/content/reference/data-model.md', emitDataModelDoc(spec)],

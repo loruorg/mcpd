@@ -39,7 +39,7 @@ The last step of every row is `make check`.
    - `sdks/typescript/src/generated.ts` (camelCase, mapped at the SDK transport)
    - `sdks/python/mcpd/_generated.py`
    - `sdks/go/generated.go`
-   - `sdks/kotlin/src/main/kotlin/dev/mcpd/Generated.kt`
+   - `sdks/kotlin/src/main/kotlin/sh/mcpd/Generated.kt`
    - `sdks/elixir/lib/mcpd/generated.ex`
    - `web/src/generated/types.ts` (wire names, used with raw `fetch`)
    - `web/src/generated/spec-index.json`

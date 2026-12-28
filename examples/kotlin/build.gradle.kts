@@ -8,7 +8,7 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }
 
 kotlin {

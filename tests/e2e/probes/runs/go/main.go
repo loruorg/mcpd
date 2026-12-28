@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	mcpd "github.com/mcpd/mcpd/sdks/go"
+	mcpd "github.com/loruorg/mcpd/sdks/go"
 )
 
 type canonicalRun struct {

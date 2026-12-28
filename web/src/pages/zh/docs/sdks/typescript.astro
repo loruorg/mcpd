@@ -64,7 +64,7 @@ generation.setError('the provider timed out', {
 // A point in time inside the span, with no duration of its own.
 generation.event('first_token', { kind: 'model_chunk' })`
 
-const recording = `import { Mcpd, RecordingSink } from '@mcpd/sdk'
+const recording = `import { Mcpd, RecordingSink } from 'mcpd-sdk'
 
 const sink = new RecordingSink()
 const mcpd = new Mcpd({ sink })
@@ -120,7 +120,7 @@ const serverless = `export default async function handler(request: Request): Pro
     它们的地方跳过。
   </p>
 
-  <Command command="npm install @mcpd/sdk" />
+  <Command command="npm install mcpd-sdk" />
 
   <h2>构造客户端</h2>
   <p>
@@ -330,7 +330,7 @@ const serverless = `export default async function handler(request: Request): Pro
 
   <h2>断言你记下了什么</h2>
   <p>
-    <code>@mcpd/sdk/testing</code> 里的 <code>TestClient</code> 是一个记录到内存
+    <code>mcpd-sdk/testing</code> 里的 <code>TestClient</code> 是一个记录到内存
     里的 <code>Mcpd</code>。把它传给你的代码里任何接收客户端的地方，然后把它记下
     的东西读回来：<code>spans()</code> 按名称或类型读，<code>span(name)</code>
     读那个必须存在的 span，<code>trees()</code> 把每次运行读成一棵树，还有

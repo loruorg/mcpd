@@ -25,7 +25,7 @@ const url = (route: string) =>
   <SourceBuild class="not-prose my-6" />
   <p>mcpd はストレージを組み込んだ 1 つのプロセスです。立ち上げるデータベースも、書く設定ファイルもありません。</p>
 
-  <Command command="docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/mcpd/mcpd" />
+  <Command command="docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd" />
 
   <p>ボリュームは任意ですが、付ける価値があります。付けないと、コンテナが消えるときにトレースも一緒に消えます。バイナリのほうがよいですか。<a href={url('/docs/install')} class="link">直接インストールする</a>。</p>
 
@@ -33,7 +33,7 @@ const url = (route: string) =>
     class="not-prose my-8"
     title="表示されるはずの出力"
     lines={[
-      { cmd: 'docker run -p 4317:4317 ghcr.io/mcpd/mcpd' },
+      { cmd: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd' },
       { out: 'WARN listening on 0.0.0.0:4317 with open ingest. Anyone who can reach this port can write to it. Set --ingest-key (or MCPD_INGEST_KEYS) before exposing it.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open read API. Stored prompts and completions are readable by anyone who can reach this port. Set --read-key to require a key.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open run surface. Anyone who can reach this port can start runs and claim steps. Set --execute-key and --worker-key before exposing it.', tone: 'warn' },

@@ -178,10 +178,10 @@ Every SDK ships a test client in a module of its own:
 
 | Language | Name |
 | --- | --- |
-| TypeScript | `TestClient` from `@mcpd/sdk/testing`, a subclass of `Mcpd` |
+| TypeScript | `TestClient` from `mcpd-sdk/testing`, a subclass of `Mcpd` |
 | Python | `mcpd.testing.TestClient`, a subclass of `Mcpd` |
 | Go | `mcpdtest.New(options...)`, whose `Client` field is a `*mcpd.Client` |
-| Kotlin | `dev.mcpd.testing.TestClient`, whose `client` is an `Mcpd` |
+| Kotlin | `sh.mcpd.testing.TestClient`, whose `client` is an `Mcpd` |
 | Rust | `mcpd_sdk::testing::TestClient`, whose `client()` is a `Mcpd` |
 | Elixir | `Mcpd.Testing.start(opts)`, whose `client` is an `Mcpd` client |
 

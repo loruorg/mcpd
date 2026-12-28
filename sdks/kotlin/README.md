@@ -5,10 +5,10 @@ dependency on mcpd being up: recording a span appends to a bounded in-memory
 queue and returns, and a background worker batches and sends.
 
 ```kotlin
-import dev.mcpd.FeedbackKind
-import dev.mcpd.Mcpd
-import dev.mcpd.McpdConfig
-import dev.mcpd.SpanKind
+import sh.mcpd.FeedbackKind
+import sh.mcpd.Mcpd
+import sh.mcpd.McpdConfig
+import sh.mcpd.SpanKind
 import kotlinx.coroutines.runBlocking
 
 fun main() = runBlocking {
@@ -48,7 +48,7 @@ Built with Kotlin 2.4, for JVM 17 or later.
 
 ```kotlin
 dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }
 ```
 
@@ -426,5 +426,5 @@ cd examples/kotlin && gradle run
 
 ## Types
 
-Everything in `dev.mcpd.Generated.kt` is generated from `spec/mcpd.spec.json`.
+Everything in `sh.mcpd.Generated.kt` is generated from `spec/mcpd.spec.json`.
 Do not edit it; edit the spec and run `make gen`.

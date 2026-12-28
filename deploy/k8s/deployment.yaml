@@ -38,7 +38,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: mcpd
-          image: ghcr.io/mcpd/mcpd:0.1.0
+          image: ghcr.io/loruorg/mcpd:0.1.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

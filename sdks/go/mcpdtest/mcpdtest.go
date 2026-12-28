@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	mcpd "github.com/mcpd/mcpd/sdks/go"
+	mcpd "github.com/loruorg/mcpd/sdks/go"
 )
 
 // Recorder holds a client that records into memory. Pass its Client wherever

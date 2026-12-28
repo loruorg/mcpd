@@ -64,7 +64,7 @@ generation.setError('the provider timed out', {
 // スパンの中の一点。それ自体は長さを持たない。
 generation.event('first_token', { kind: 'model_chunk' })`
 
-const recording = `import { Mcpd, RecordingSink } from '@mcpd/sdk'
+const recording = `import { Mcpd, RecordingSink } from 'mcpd-sdk'
 
 const sink = new RecordingSink()
 const mcpd = new Mcpd({ sink })
@@ -120,7 +120,7 @@ const serverless = `export default async function handler(request: Request): Pro
     読み込み、存在しない環境では読み飛ばします。
   </p>
 
-  <Command command="npm install @mcpd/sdk" />
+  <Command command="npm install mcpd-sdk" />
 
   <h2>クライアントの構築</h2>
   <p>
@@ -345,7 +345,7 @@ const serverless = `export default async function handler(request: Request): Pro
 
   <h2>記録した内容の検証</h2>
   <p>
-    <code>@mcpd/sdk/testing</code> の <code>TestClient</code> は、メモリに記録する
+    <code>mcpd-sdk/testing</code> の <code>TestClient</code> は、メモリに記録する
     <code>Mcpd</code> です。あなたのコードがクライアントを受け取る場所に渡し、
     記録された内容を読み返してください。名前や種別で引く <code>spans()</code>、
     必ず存在するはずの 1 つのスパンを引く <code>span(name)</code>、実行ごとの

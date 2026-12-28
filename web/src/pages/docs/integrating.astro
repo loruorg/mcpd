@@ -444,7 +444,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     primaryLabel="As environment"
     secondary={[
       { label: 'As flags', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
-      { label: 'From Docker', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/mcpd/mcpd mcp' },
+      { label: 'From Docker', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
     ]}
   />
 

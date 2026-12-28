@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	mcpd "github.com/mcpd/mcpd/sdks/go"
-	"github.com/mcpd/mcpd/sdks/go/mcpdtest"
+	mcpd "github.com/loruorg/mcpd/sdks/go"
+	"github.com/loruorg/mcpd/sdks/go/mcpdtest"
 )
 
 // The tests in this file cover section 2.5 of sdks/SDK-CONTRACT.md: the test

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	mcpd "github.com/mcpd/mcpd/sdks/go"
-	"github.com/mcpd/mcpd/sdks/go/mcpdtest"
+	mcpd "github.com/loruorg/mcpd/sdks/go"
+	"github.com/loruorg/mcpd/sdks/go/mcpdtest"
 )
 
 // The tests in this file cover section 3.2 of sdks/SDK-CONTRACT.md: streamed

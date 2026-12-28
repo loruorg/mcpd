@@ -369,7 +369,7 @@ function checkGeneratedBanners() {
     'web/src/generated/types.ts',
     'sdks/python/mcpd/_generated.py',
     'sdks/go/generated.go',
-    'sdks/kotlin/src/main/kotlin/dev/mcpd/Generated.kt',
+    'sdks/kotlin/src/main/kotlin/sh/mcpd/Generated.kt',
   ]
   for (const f of generated) {
     if (!exists(f)) { fail(f, 'generated file is missing; run `make gen`'); continue }
@@ -698,7 +698,7 @@ function checkSdkEnvNames() {
     'sdks/typescript/src', 'sdks/typescript/test',
     'sdks/python/mcpd', 'sdks/python/tests',
     'sdks/go',
-    'sdks/kotlin/src/main/kotlin/dev/mcpd', 'sdks/kotlin/src/test/kotlin/dev/mcpd',
+    'sdks/kotlin/src/main/kotlin/sh/mcpd', 'sdks/kotlin/src/test/kotlin/sh/mcpd',
     'crates/mcpd-sdk/src', 'crates/mcpd-sdk/tests',
     'sdks/elixir/lib', 'sdks/elixir/test',
   ]
@@ -729,7 +729,7 @@ function checkSdkEnvNames() {
     typescript: 'sdks/typescript/src',
     python: 'sdks/python/mcpd',
     go: 'sdks/go',
-    kotlin: 'sdks/kotlin/src/main/kotlin/dev/mcpd',
+    kotlin: 'sdks/kotlin/src/main/kotlin/sh/mcpd',
     rust: 'crates/mcpd-sdk/src',
     elixir: 'sdks/elixir/lib',
   }
@@ -2181,8 +2181,8 @@ function checkVersions() {
   hold('sdks/python/mcpd/client.py', 'the user agent version', /"mcpd-python\/([^"]+)"/)
   hold('sdks/go/transport.go', 'Version, which the user agent carries', /^\s*Version\s*=\s*"([^"]+)"/m)
   hold('sdks/kotlin/build.gradle.kts', 'the project version', /^version\s*=\s*"([^"]+)"/m)
-  hold('sdks/kotlin/src/main/kotlin/dev/mcpd/Client.kt', 'the user agent version', /"mcpd-kotlin\/([^"]+)"/)
-  hold('examples/kotlin/build.gradle.kts', 'the SDK version it depends on', /"dev\.mcpd:mcpd-kotlin:([^"]+)"/)
+  hold('sdks/kotlin/src/main/kotlin/sh/mcpd/Client.kt', 'the user agent version', /"mcpd-kotlin\/([^"]+)"/)
+  hold('examples/kotlin/build.gradle.kts', 'the SDK version it depends on', /"sh\.mcpd:mcpd-kotlin:([^"]+)"/)
   hold('sdks/elixir/mix.exs', 'the project version', /^\s*version:\s*"([^"]+)"/m)
   hold('sdks/elixir/lib/mcpd/http.ex', 'the user agent version', /"mcpd-elixir\/([^"]+)"/)
 

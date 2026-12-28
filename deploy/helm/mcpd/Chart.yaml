@@ -6,7 +6,7 @@ version: 0.1.0
 appVersion: "0.1.0"
 home: https://mcpd.sh
 sources:
-  - https://github.com/mcpd/mcpd
+  - https://github.com/loruorg/mcpd
 keywords:
   - observability
   - opentelemetry

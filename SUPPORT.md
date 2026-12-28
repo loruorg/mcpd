@@ -17,7 +17,7 @@ to buy. Everything below is what exists.
 ## Where to ask
 
 **A bug, or a feature request:** open an issue at
-<https://github.com/mcpd/mcpd/issues>. Search first, since the answer may
+<https://github.com/loruorg/mcpd/issues>. Search first, since the answer may
 already be there in a closed one.
 
 **A question about using mcpd:** open an issue as well, and say in the title

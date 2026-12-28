@@ -9,10 +9,8 @@ conduct report, a security issue, or a change too large to open cold as a pull
 request. Security reports follow [`SECURITY.md`](SECURITY.md), not a public
 issue.
 
-Individual maintainers are listed as the GitHub team `@mcpd/maintainers`, which
-is what [`.github/CODEOWNERS`](.github/CODEOWNERS) resolves to. That team is the
-current list. This file describes what the role covers, so nobody has to guess
-who decides what.
+[`.github/CODEOWNERS`](.github/CODEOWNERS) names the individual maintainers.
+This file describes what the role covers.
 
 ## Who reviews what
 
@@ -88,7 +86,7 @@ what it works to; there is no separate path with a firmer number behind it.
    for `ci.yml` to pass on `main`.
 3. Tag that commit `vX.Y.Z` and push the tag. `release.yml` does the rest: the
    archives and `SHA256SUMS`, the image for `linux/amd64` and `linux/arm64`
-   with an SBOM, the Helm chart at `oci://ghcr.io/mcpd/charts/mcpd`, the Go
+   with an SBOM, the Helm chart at `oci://ghcr.io/loruorg/charts/mcpd`, the Go
    module tag `sdks/go/vX.Y.Z`, provenance for each, and the GitHub release.
 4. On the first release only, the `public` job fails, because GitHub makes a
    new package private. Open the package settings for the image and for

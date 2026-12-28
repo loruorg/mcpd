@@ -2,7 +2,7 @@
  * mcpd for TypeScript and JavaScript.
  *
  * ```ts
- * import { Mcpd } from '@mcpd/sdk'
+ * import { Mcpd } from 'mcpd-sdk'
  *
  * const mcpd = new Mcpd({ endpoint: 'http://localhost:4317', project: 'support' })
  *

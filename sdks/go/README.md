@@ -13,7 +13,7 @@ import (
 	"errors"
 	"fmt"
 
-	mcpd "github.com/mcpd/mcpd/sdks/go"
+	mcpd "github.com/loruorg/mcpd/sdks/go"
 )
 
 func main() {
@@ -67,7 +67,7 @@ func main() {
 Install:
 
 ```
-go get github.com/mcpd/mcpd/sdks/go
+go get github.com/loruorg/mcpd/sdks/go
 ```
 
 Requires Go 1.21 and no third-party dependencies.
@@ -214,7 +214,7 @@ records into memory. Pass it to the code under test and read back what it
 recorded. Each accessor flushes first:
 
 ```go
-import "github.com/mcpd/mcpd/sdks/go/mcpdtest"
+import "github.com/loruorg/mcpd/sdks/go/mcpdtest"
 
 func TestAnswer(t *testing.T) {
 	rec := mcpdtest.New()

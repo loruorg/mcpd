@@ -2,21 +2,21 @@
 // the step bodies stay in this process for a Worker to serve.
 //
 // The regions are read into the documentation at build time.
-import dev.mcpd.Backoff
-import dev.mcpd.Effect
-import dev.mcpd.Mcpd
-import dev.mcpd.McpdConfig
-import dev.mcpd.RetryPolicy
-import dev.mcpd.RetryableException
-import dev.mcpd.SpanKind
-import dev.mcpd.StepOptions
-import dev.mcpd.Worker
-import dev.mcpd.Workflow
-import dev.mcpd.getRun
-import dev.mcpd.predicate
-import dev.mcpd.publishEvent
-import dev.mcpd.startRun
-import dev.mcpd.watchRun
+import sh.mcpd.Backoff
+import sh.mcpd.Effect
+import sh.mcpd.Mcpd
+import sh.mcpd.McpdConfig
+import sh.mcpd.RetryPolicy
+import sh.mcpd.RetryableException
+import sh.mcpd.SpanKind
+import sh.mcpd.StepOptions
+import sh.mcpd.Worker
+import sh.mcpd.Workflow
+import sh.mcpd.getRun
+import sh.mcpd.predicate
+import sh.mcpd.publishEvent
+import sh.mcpd.startRun
+import sh.mcpd.watchRun
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject

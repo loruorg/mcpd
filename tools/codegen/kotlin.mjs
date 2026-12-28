@@ -25,7 +25,7 @@ function ty(t) {
 }
 
 export function emitKotlin(spec) {
-  const o = [banner('// '), '', 'package dev.mcpd', '',
+  const o = [banner('// '), '', 'package sh.mcpd', '',
     'import kotlinx.serialization.SerialName',
     'import kotlinx.serialization.Serializable',
     'import kotlinx.serialization.json.JsonElement',

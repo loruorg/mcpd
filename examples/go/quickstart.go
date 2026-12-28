@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	mcpd "github.com/mcpd/mcpd/sdks/go"
-	"github.com/mcpd/mcpd/sdks/go/mcpdtest"
+	mcpd "github.com/loruorg/mcpd/sdks/go"
+	"github.com/loruorg/mcpd/sdks/go/mcpdtest"
 )
 
 func main() {

@@ -436,7 +436,7 @@ const linkTo = (route: string) => urlFor(route, code)
     primaryLabel="환경 변수로"
     secondary={[
       { label: '플래그로', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
-      { label: 'Docker에서', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/mcpd/mcpd mcp' },
+      { label: 'Docker에서', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
     ]}
   />
 

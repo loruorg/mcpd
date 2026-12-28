@@ -4,7 +4,7 @@ import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 
 const install = `dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }`
 
 const scoped = `// The block's value is the value of span, so instrumentation does not force
@@ -284,7 +284,7 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    <code>dev.mcpd.testing.TestClient</code> records into memory, and its
+    <code>sh.mcpd.testing.TestClient</code> records into memory, and its
     <code>client</code> is an <code>Mcpd</code>. Pass that wherever your code
     takes a client, then read back what it recorded: <code>spans()</code> by
     name or kind, <code>span(name)</code> for the one span that must exist,

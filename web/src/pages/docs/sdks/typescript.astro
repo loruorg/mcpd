@@ -60,7 +60,7 @@ generation.setError('the provider timed out', {
 // A point in time inside the span, with no duration of its own.
 generation.event('first_token', { kind: 'model_chunk' })`
 
-const recording = `import { Mcpd, RecordingSink } from '@mcpd/sdk'
+const recording = `import { Mcpd, RecordingSink } from 'mcpd-sdk'
 
 const sink = new RecordingSink()
 const mcpd = new Mcpd({ sink })
@@ -116,7 +116,7 @@ const serverless = `export default async function handler(request: Request): Pro
     skipped where they do not exist.
   </p>
 
-  <Command command="npm install @mcpd/sdk" />
+  <Command command="npm install mcpd-sdk" />
 
   <h2>Construct the client</h2>
   <p>
@@ -342,7 +342,7 @@ const serverless = `export default async function handler(request: Request): Pro
 
   <h2>Assert what you recorded</h2>
   <p>
-    <code>TestClient</code> from <code>@mcpd/sdk/testing</code> is an
+    <code>TestClient</code> from <code>mcpd-sdk/testing</code> is an
     <code>Mcpd</code> that records into memory. Pass it wherever your code
     takes a client, then read back what it recorded:
     <code>spans()</code> by name or kind, <code>span(name)</code> for the one

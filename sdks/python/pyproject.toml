@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mcpd"
+name = "mcpd-sdk"
 version = "0.1.0"
 description = "Agent observability and durable runs for Python. Traces, logs, metrics, scores and feedback sent to an mcpd daemon, and workflows served from your own process."
 readme = "README.md"
@@ -38,7 +38,7 @@ httpx = ["httpx>=0.24"]
 [project.urls]
 Homepage = "https://mcpd.sh"
 Documentation = "https://mcpd.sh/docs"
-Source = "https://github.com/mcpd/mcpd"
+Source = "https://github.com/loruorg/mcpd"
 
 [tool.hatch.build.targets.wheel]
 packages = ["mcpd"]

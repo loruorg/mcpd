@@ -454,7 +454,7 @@ const link = (route: string) => urlFor(route, loc)
     primaryLabel="Ortam olarak"
     secondary={[
       { label: 'Seçenek olarak', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
-      { label: 'Docker ile', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/mcpd/mcpd mcp' },
+      { label: 'Docker ile', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
     ]}
   />
 

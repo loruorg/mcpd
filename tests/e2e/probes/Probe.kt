@@ -1,11 +1,11 @@
 // The canonical run, in Kotlin. Prints its trace id on the last line.
-import dev.mcpd.FeedbackKind
-import dev.mcpd.LogLevel
-import dev.mcpd.Mcpd
-import dev.mcpd.McpdConfig
-import dev.mcpd.MetricKind
-import dev.mcpd.ScoreSource
-import dev.mcpd.SpanKind
+import sh.mcpd.FeedbackKind
+import sh.mcpd.LogLevel
+import sh.mcpd.Mcpd
+import sh.mcpd.McpdConfig
+import sh.mcpd.MetricKind
+import sh.mcpd.ScoreSource
+import sh.mcpd.SpanKind
 import kotlinx.coroutines.runBlocking
 
 fun main() = runBlocking {

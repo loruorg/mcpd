@@ -149,6 +149,11 @@ rather than every commit.
 
 ### Changed
 
+- **Package names and links.** The TypeScript SDK is `mcpd-sdk` on npm, the
+  Python SDK is `mcpd-sdk` on PyPI and still imports as `mcpd`, and the Kotlin
+  SDK is `sh.mcpd:mcpd-kotlin`, package `sh.mcpd`. The Go module, the image and
+  the chart live under `loruorg`.
+- **Go enum lists have correct plurals**, such as `AllSpanStatuses`.
 - **Wire contract: sign-up answers the same way whether or not the address is
   in use.** `POST /v1/api/account/signup` returns `AccountNotice` and mails a
   link; `POST /v1/api/account/verify` confirms the address and returns the
@@ -241,6 +246,14 @@ rather than every commit.
 
 ### Fixed
 
+- **Every screen of the interface reads the project you are on.** Spend,
+  Workflows, Evaluations, Monitors, Logs, Threads and Metrics opened on
+  `default` whatever the daemon held, so on a daemon with one project of
+  another name they were empty. All screens now follow `?project=`, open on a
+  project that exists, and name it.
+- **A read key pasted on one screen works on all of them.** It was sent by the
+  runs screen only, and the others answered 401. The browser now keeps the key
+  with the daemon it was pasted for, so paste it once more after upgrading.
 - **Elixir records a JSON null as null.** A null inside a dataset case's
   input, a span payload or a run's input was sent as the string `"null"`, and
   a `nil` inside one as `"nil"`. `create_experiment` with no `experiment_id`
@@ -556,7 +569,7 @@ rather than every commit.
   refuses a ConfigMap that would hold a key or a credential.
 - **Each release builds the image for linux/amd64 and linux/arm64** with an
   SBOM and provenance, publishes the Helm chart at
-  `oci://ghcr.io/mcpd/charts/mcpd` and tags the Go module `sdks/go/vX.Y.Z`. The
+  `oci://ghcr.io/loruorg/charts/mcpd` and tags the Go module `sdks/go/vX.Y.Z`. The
   release fails until the image and the chart pull without a login. No SDK is
   published to a package registry yet.
 - **The TypeScript package builds when it is packed** and carries CommonJS
@@ -1167,5 +1180,5 @@ fixed, and the suite's list of known gaps is empty.
   and the endpoint does not reach it. Several suites had been reporting success
   having contacted no server at all.
 
-[Unreleased]: https://github.com/mcpd/mcpd/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/mcpd/mcpd/releases/tag/v0.1.0
+[Unreleased]: https://github.com/loruorg/mcpd/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/loruorg/mcpd/releases/tag/v0.1.0

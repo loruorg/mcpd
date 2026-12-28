@@ -8,7 +8,7 @@ const code = localeOf(Astro.url.pathname)
 const linkTo = (route: string) => urlFor(route, code)
 
 const install = `dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }`
 
 const scoped = `// The block's value is the value of span, so instrumentation does not force
@@ -271,7 +271,7 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    <code>dev.mcpd.testing.TestClient</code> 记录到内存里，它的
+    <code>sh.mcpd.testing.TestClient</code> 记录到内存里，它的
     <code>client</code> 是一个 <code>Mcpd</code>。把它传给你的代码里任何接收
     客户端的地方，然后把它记下的东西读回来：<code>spans()</code> 按名称或类型读，
     <code>span(name)</code> 读那个必须存在的 span，<code>trees()</code> 把每次

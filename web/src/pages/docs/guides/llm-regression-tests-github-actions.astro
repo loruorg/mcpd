@@ -42,7 +42,7 @@ mcpd.shutdown()`
 
 const runTs = `// eval/run-experiment.ts: runs every case through the agent and scores it.
 import { appendFileSync } from 'node:fs'
-import { Mcpd } from '@mcpd/sdk'
+import { Mcpd } from 'mcpd-sdk'
 import { answer } from '../src/support-agent.ts' // your agent
 
 const mcpd = new Mcpd({ project: 'support' })

@@ -2,7 +2,7 @@
 // definition, the step bodies stay in this process for a Worker to serve.
 //
 // The regions are read into the documentation at build time.
-import { Mcpd, RetryableError, Worker, when, workflow } from '@mcpd/sdk'
+import { Mcpd, RetryableError, Worker, when, workflow } from 'mcpd-sdk'
 
 const mcpd = new Mcpd({ project: 'support' })
 

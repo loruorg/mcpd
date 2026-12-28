@@ -12,7 +12,7 @@ const linkTo = (route: string) =>
   urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 const install = `dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }`
 
 const scoped = `// Il valore del blocco è il valore di span, così la strumentazione non ti
@@ -304,7 +304,7 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    <code>dev.mcpd.testing.TestClient</code> registra in memoria, e il suo
+    <code>sh.mcpd.testing.TestClient</code> registra in memoria, e il suo
     <code>client</code> è un <code>Mcpd</code>. Passalo ovunque il tuo codice
     prenda un client, poi rileggi quello che ha registrato: <code>spans()</code>
     per nome o per tipo, <code>span(name)</code> per l’unico span che deve

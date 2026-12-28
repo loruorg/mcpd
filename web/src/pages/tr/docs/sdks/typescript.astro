@@ -64,7 +64,7 @@ generation.setError('the provider timed out', {
 // Span içinde bir an; kendine ait bir süresi yoktur.
 generation.event('first_token', { kind: 'model_chunk' })`
 
-const recording = `import { Mcpd, RecordingSink } from '@mcpd/sdk'
+const recording = `import { Mcpd, RecordingSink } from 'mcpd-sdk'
 
 const sink = new RecordingSink()
 const mcpd = new Mcpd({ sink })
@@ -120,7 +120,7 @@ const serverless = `export default async function handler(request: Request): Pro
     bulunmadıkları yerde atlanır.
   </p>
 
-  <Command command="npm install @mcpd/sdk" />
+  <Command command="npm install mcpd-sdk" />
 
   <h2>İstemciyi oluşturma</h2>
   <p>
@@ -350,7 +350,7 @@ const serverless = `export default async function handler(request: Request): Pro
 
   <h2>Kaydettiğinizi doğrulama</h2>
   <p>
-    <code>@mcpd/sdk/testing</code> içindeki <code>TestClient</code>, belleğe
+    <code>mcpd-sdk/testing</code> içindeki <code>TestClient</code>, belleğe
     kaydeden bir <code>Mcpd</code>'dir. Kodunuz bir istemci aldığı her yerde
     onu verin, sonra kaydettiğini geri okuyun: ada ya da türe göre
     <code>spans()</code>, var olması gereken tek span için

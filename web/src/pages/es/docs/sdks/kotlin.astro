@@ -7,7 +7,7 @@ import { localeOf, urlFor } from '@/lib/i18n'
 const locale = localeOf(Astro.url.pathname)
 
 const install = `dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }`
 
 const scoped = `// The block's value is the value of span, so instrumentation does not force
@@ -288,7 +288,7 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    <code>dev.mcpd.testing.TestClient</code> registra en memoria, y su
+    <code>sh.mcpd.testing.TestClient</code> registra en memoria, y su
     <code>client</code> es un <code>Mcpd</code>. Pásalo allí donde tu código
     acepte un cliente, y luego vuelve a leer lo que registró:
     <code>spans()</code> por nombre o por tipo, <code>span(name)</code> para el

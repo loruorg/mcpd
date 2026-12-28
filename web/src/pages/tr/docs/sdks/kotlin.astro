@@ -8,7 +8,7 @@ const code = localeOf(Astro.url.pathname)
 const linkTo = (href: string) => urlFor(href, code)
 
 const install = `dependencies {
-    implementation("dev.mcpd:mcpd-kotlin:0.1.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.1.0")
 }`
 
 const scoped = `// Bloğun değeri span'in değeridir, yani ölçümleme sizi kodu onun çevresinde
@@ -288,7 +288,7 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    <code>dev.mcpd.testing.TestClient</code> belleğe kaydeder ve
+    <code>sh.mcpd.testing.TestClient</code> belleğe kaydeder ve
     <code>client</code> alanı bir <code>Mcpd</code>'dir. Kodunuz bir istemci
     aldığı her yerde onu verin, sonra kaydettiğini geri okuyun: ada ya da türe
     göre <code>spans()</code>, var olması gereken tek span için

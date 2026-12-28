@@ -135,15 +135,15 @@ const (
 	SpanStatusCancelled SpanStatus = "cancelled"
 )
 
-// AllSpanStatuss lists every SpanStatus value, in declaration order.
-var AllSpanStatuss = []SpanStatus{SpanStatusUnset, SpanStatusOk, SpanStatusError, SpanStatusCancelled}
+// AllSpanStatuses lists every SpanStatus value, in declaration order.
+var AllSpanStatuses = []SpanStatus{SpanStatusUnset, SpanStatusOk, SpanStatusError, SpanStatusCancelled}
 
 // String returns the wire representation.
 func (v SpanStatus) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v SpanStatus) Valid() bool {
-	for _, c := range AllSpanStatuss {
+	for _, c := range AllSpanStatuses {
 		if c == v {
 			return true
 		}
@@ -513,15 +513,15 @@ const (
 	ExperimentStatusCancelled ExperimentStatus = "cancelled"
 )
 
-// AllExperimentStatuss lists every ExperimentStatus value, in declaration order.
-var AllExperimentStatuss = []ExperimentStatus{ExperimentStatusPending, ExperimentStatusRunning, ExperimentStatusSucceeded, ExperimentStatusFailed, ExperimentStatusCancelled}
+// AllExperimentStatuses lists every ExperimentStatus value, in declaration order.
+var AllExperimentStatuses = []ExperimentStatus{ExperimentStatusPending, ExperimentStatusRunning, ExperimentStatusSucceeded, ExperimentStatusFailed, ExperimentStatusCancelled}
 
 // String returns the wire representation.
 func (v ExperimentStatus) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v ExperimentStatus) Valid() bool {
-	for _, c := range AllExperimentStatuss {
+	for _, c := range AllExperimentStatuses {
 		if c == v {
 			return true
 		}
@@ -577,15 +577,15 @@ const (
 	RunStatusCancelled RunStatus = "cancelled"
 )
 
-// AllRunStatuss lists every RunStatus value, in declaration order.
-var AllRunStatuss = []RunStatus{RunStatusRunning, RunStatusSucceeded, RunStatusFailed, RunStatusTimedOut, RunStatusCancelled}
+// AllRunStatuses lists every RunStatus value, in declaration order.
+var AllRunStatuses = []RunStatus{RunStatusRunning, RunStatusSucceeded, RunStatusFailed, RunStatusTimedOut, RunStatusCancelled}
 
 // String returns the wire representation.
 func (v RunStatus) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v RunStatus) Valid() bool {
-	for _, c := range AllRunStatuss {
+	for _, c := range AllRunStatuses {
 		if c == v {
 			return true
 		}
@@ -620,15 +620,15 @@ const (
 	AttemptStatusSkipped AttemptStatus = "skipped"
 )
 
-// AllAttemptStatuss lists every AttemptStatus value, in declaration order.
-var AllAttemptStatuss = []AttemptStatus{AttemptStatusPending, AttemptStatusLeased, AttemptStatusStarted, AttemptStatusOrphaned, AttemptStatusSucceeded, AttemptStatusFailed, AttemptStatusTimedOut, AttemptStatusSkipped}
+// AllAttemptStatuses lists every AttemptStatus value, in declaration order.
+var AllAttemptStatuses = []AttemptStatus{AttemptStatusPending, AttemptStatusLeased, AttemptStatusStarted, AttemptStatusOrphaned, AttemptStatusSucceeded, AttemptStatusFailed, AttemptStatusTimedOut, AttemptStatusSkipped}
 
 // String returns the wire representation.
 func (v AttemptStatus) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v AttemptStatus) Valid() bool {
-	for _, c := range AllAttemptStatuss {
+	for _, c := range AllAttemptStatuses {
 		if c == v {
 			return true
 		}
@@ -942,15 +942,15 @@ const (
 	StepErrorClassCancelled StepErrorClass = "cancelled"
 )
 
-// AllStepErrorClasss lists every StepErrorClass value, in declaration order.
-var AllStepErrorClasss = []StepErrorClass{StepErrorClassRetryable, StepErrorClassFatal, StepErrorClassInvalidInput, StepErrorClassUnservable, StepErrorClassCancelled}
+// AllStepErrorClasses lists every StepErrorClass value, in declaration order.
+var AllStepErrorClasses = []StepErrorClass{StepErrorClassRetryable, StepErrorClassFatal, StepErrorClassInvalidInput, StepErrorClassUnservable, StepErrorClassCancelled}
 
 // String returns the wire representation.
 func (v StepErrorClass) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v StepErrorClass) Valid() bool {
-	for _, c := range AllStepErrorClasss {
+	for _, c := range AllStepErrorClasses {
 		if c == v {
 			return true
 		}
@@ -1108,15 +1108,15 @@ const (
 	MonitorWatchRunRepetition MonitorWatch = "run_repetition"
 )
 
-// AllMonitorWatchs lists every MonitorWatch value, in declaration order.
-var AllMonitorWatchs = []MonitorWatch{MonitorWatchErrorRate, MonitorWatchLatencyP95, MonitorWatchCost, MonitorWatchTraceCount, MonitorWatchScoreMean, MonitorWatchStepCountDivergence, MonitorWatchRunRepetition}
+// AllMonitorWatches lists every MonitorWatch value, in declaration order.
+var AllMonitorWatches = []MonitorWatch{MonitorWatchErrorRate, MonitorWatchLatencyP95, MonitorWatchCost, MonitorWatchTraceCount, MonitorWatchScoreMean, MonitorWatchStepCountDivergence, MonitorWatchRunRepetition}
 
 // String returns the wire representation.
 func (v MonitorWatch) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v MonitorWatch) Valid() bool {
-	for _, c := range AllMonitorWatchs {
+	for _, c := range AllMonitorWatches {
 		if c == v {
 			return true
 		}
@@ -1201,15 +1201,15 @@ const (
 	TextSearchWords TextSearch = "words"
 )
 
-// AllTextSearchs lists every TextSearch value, in declaration order.
-var AllTextSearchs = []TextSearch{TextSearchNone, TextSearchSubstring, TextSearchWords}
+// AllTextSearches lists every TextSearch value, in declaration order.
+var AllTextSearches = []TextSearch{TextSearchNone, TextSearchSubstring, TextSearchWords}
 
 // String returns the wire representation.
 func (v TextSearch) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v TextSearch) Valid() bool {
-	for _, c := range AllTextSearchs {
+	for _, c := range AllTextSearches {
 		if c == v {
 			return true
 		}
@@ -1339,15 +1339,15 @@ const (
 	AspectReadinessReady AspectReadiness = "ready"
 )
 
-// AllAspectReadinesss lists every AspectReadiness value, in declaration order.
-var AllAspectReadinesss = []AspectReadiness{AspectReadinessCollecting, AspectReadinessProcessing, AspectReadinessReady}
+// AllAspectReadinesses lists every AspectReadiness value, in declaration order.
+var AllAspectReadinesses = []AspectReadiness{AspectReadinessCollecting, AspectReadinessProcessing, AspectReadinessReady}
 
 // String returns the wire representation.
 func (v AspectReadiness) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v AspectReadiness) Valid() bool {
-	for _, c := range AllAspectReadinesss {
+	for _, c := range AllAspectReadinesses {
 		if c == v {
 			return true
 		}
@@ -1670,15 +1670,15 @@ const (
 	ReviewStatusDismissed ReviewStatus = "dismissed"
 )
 
-// AllReviewStatuss lists every ReviewStatus value, in declaration order.
-var AllReviewStatuss = []ReviewStatus{ReviewStatusPending, ReviewStatusReviewed, ReviewStatusDismissed}
+// AllReviewStatuses lists every ReviewStatus value, in declaration order.
+var AllReviewStatuses = []ReviewStatus{ReviewStatusPending, ReviewStatusReviewed, ReviewStatusDismissed}
 
 // String returns the wire representation.
 func (v ReviewStatus) String() string { return string(v) }
 
 // Valid reports whether v is a value this version of the spec defines.
 func (v ReviewStatus) Valid() bool {
-	for _, c := range AllReviewStatuss {
+	for _, c := range AllReviewStatuses {
 		if c == v {
 			return true
 		}

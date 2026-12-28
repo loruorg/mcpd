@@ -50,10 +50,10 @@ $ mcpd demo --data ./mcpd.db
 ## Install
 
 ```console
-$ pip install mcpd
+$ pip install mcpd-sdk
 ```
 
-Python 3.9 or newer. `pip install "mcpd[httpx]"` adds connection reuse through
+Python 3.9 or newer. `pip install "mcpd-sdk[httpx]"` adds connection reuse through
 `httpx`; the SDK behaves identically without it.
 
 ## What it guarantees
