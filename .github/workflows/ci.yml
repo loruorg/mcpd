@@ -6,6 +6,8 @@ name: ci
 on:
   push:
     branches: [main, master]
+  # So a branch can be tested before it is merged: a push to main deploys.
+  workflow_dispatch:
   pull_request:
     branches: [main, master]
 
