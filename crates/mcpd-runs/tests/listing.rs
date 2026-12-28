@@ -36,7 +36,7 @@ async fn a_list_is_narrowed_by_who_and_what_a_run_was_for() {
     assert_eq!(ids(&h, user("ann")).await, [both.clone(), ann.clone()]);
     assert_eq!(ids(&h, user("7")).await, [] as [String; 0]);
     let session = RunFilter { session_id: Some("s1".into()), ..Default::default() };
-    assert_eq!(ids(&h, session).await, [ann.clone()]);
+    assert_eq!(ids(&h, session).await, std::slice::from_ref(&ann));
     let resource = RunFilter { resource_id: Some("acme".into()), ..Default::default() };
     assert_eq!(ids(&h, resource.clone()).await, [both.clone(), bob]);
     assert_eq!(ids(&h, RunFilter { user_id: Some("ann".into()), ..resource }).await, [both]);
