@@ -968,6 +968,6 @@ are in the crate list above.
   Gradle writes no lock file, so their transitive dependencies are not
   enumerated here.
 
-  - org.jetbrains.kotlinx:kotlinx-serialization-json 1.13.0, Apache-2.0
+  - org.jetbrains.kotlinx:kotlinx-serialization-json 1.11.0, Apache-2.0
   - org.jetbrains.kotlinx:kotlinx-coroutines-core 1.11.0, Apache-2.0
 
