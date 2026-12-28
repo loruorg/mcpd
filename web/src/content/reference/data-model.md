@@ -1068,7 +1068,7 @@ Scoring reads stored runs rather than running inline, so an evaluation can never
 | `limit` | `u32` | Most runs to score in one request, newest first, when `trace_ids` is empty. Unset, it is 100 for deterministic scorers, and for a pass with a judged scorer it is as many runs as fit in the request deadline. A judged pass that names more runs than fit, through `limit` or `trace_ids`, is refused with the cap. |
 | `scorers` | `string`[] <span class="req">required</span> | Which scorers to run, by id. Empty means every scorer that needs no configuration. |
 | `config` | [`ScorerConfig`](#scorerconfig) | Settings for the scorers that need them. |
-| `span` | [`SpanTarget`](#spantarget) | Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps. |
+| `span` | [`StepFilter`](#stepfilter) | Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps. |
 | `source` | [`ScoreSource`](#scoresource) | What to record as the origin of these scores. |
 | `dry_run` | `bool` <span class="req">required</span> | Report what would happen and store nothing. |
 
@@ -2370,7 +2370,7 @@ A new version of a live scoring rule. Posting the same body as the latest versio
 | `tags` | `string`[] | Only runs carrying all of these tags. |
 | `status` | [`SpanStatus`](#spanstatus) | Only runs with this outcome. |
 | `config` | [`ScorerConfig`](#scorerconfig) | Settings for the code scorers that need them. |
-| `span` | [`SpanTarget`](#spantarget) | Score each step this matches instead of the run. |
+| `span` | [`StepFilter`](#stepfilter) | Score each step this matches instead of the run. |
 | `max_judged_per_minute` | `u32` | The most judged scores per minute. Defaults to 30. |
 | `note` | `string` | What changed. |
 
@@ -2813,7 +2813,7 @@ One thing a rubric asks of an answer.
 | `required` | `bool` <span class="req">required</span> | Whether the whole rubric scores 0 when this one is not met. |
 | `weight` | `f64` <span class="req">required</span> | How much it counts next to the others. |
 
-### SpanTarget
+### StepFilter
 
 Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.
 
@@ -3416,7 +3416,7 @@ Stored in the `documents` table.
 | `tags` | `string`[] <span class="req">required</span> | Only runs carrying all of these tags. |
 | `status` | [`SpanStatus`](#spanstatus) | Only runs with this outcome. |
 | `config` | [`ScorerConfig`](#scorerconfig) | Settings for the code scorers that need them. |
-| `span` | [`SpanTarget`](#spantarget) | Score each step this matches instead of the run. |
+| `span` | [`StepFilter`](#stepfilter) | Score each step this matches instead of the run. |
 | `max_judged_per_minute` | `u32` <span class="req">required</span> | The most judged scores the rule may produce in one minute, across the daemon. Each one is a model call, so this caps what the rule can spend. Runs over it are skipped, not queued. |
 | `note` | `string` | What changed in this version. |
 | `created_by` | `string` | Which key or account stored it. |

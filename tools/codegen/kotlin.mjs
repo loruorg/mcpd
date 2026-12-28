@@ -72,7 +72,10 @@ export function emitKotlin(spec) {
       o.push(blockComment(f.doc, '    '))
       const dflt = f.default !== undefined
         ? ` = ${defaultLiteral('kotlin', f.type, f.default)}`
-        : parseType(f.type).optional ? ' = null' : ''
+        : parseType(f.type).optional ? ' = null'
+          // A list a caller leaves out is an empty one, so a list the spec gains
+          // later does not break the code that builds the type today.
+          : parseType(f.type).array ? ' = emptyList()' : ''
       o.push(`    @SerialName("${f.name}") val ${prop(f.name)}: ${ty(f.type)}${dflt}${i < fields.length - 1 ? ',' : ''}`)
     })
     o.push(') {')

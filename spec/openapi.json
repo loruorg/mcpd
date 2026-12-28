@@ -2292,7 +2292,7 @@
             "description": "Settings for the scorers that need them."
           },
           "span": {
-            "$ref": "#/components/schemas/SpanTarget",
+            "$ref": "#/components/schemas/StepFilter",
             "description": "Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."
           },
           "source": {
@@ -5939,7 +5939,7 @@
             "description": "Settings for the code scorers that need them."
           },
           "span": {
-            "$ref": "#/components/schemas/SpanTarget",
+            "$ref": "#/components/schemas/StepFilter",
             "description": "Score each step this matches instead of the run."
           },
           "max_judged_per_minute": {
@@ -7250,7 +7250,7 @@
           "weight"
         ]
       },
-      "SpanTarget": {
+      "StepFilter": {
         "type": "object",
         "description": "Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.",
         "properties": {
@@ -8921,7 +8921,7 @@
             "description": "Settings for the code scorers that need them."
           },
           "span": {
-            "$ref": "#/components/schemas/SpanTarget",
+            "$ref": "#/components/schemas/StepFilter",
             "description": "Score each step this matches instead of the run."
           },
           "max_judged_per_minute": {

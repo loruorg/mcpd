@@ -3912,7 +3912,7 @@ pub struct ScoreRunRequest {
     /// a run of its own: its input is the question, its output the answer, and the steps
     /// under it are its steps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub span: Option<SpanTarget>,
+    pub span: Option<StepFilter>,
     /// What to record as the origin of these scores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ScoreSource>,
@@ -6149,7 +6149,7 @@ pub struct CreateEvaluationRuleRequest {
     pub config: Option<ScorerConfig>,
     /// Score each step this matches instead of the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub span: Option<SpanTarget>,
+    pub span: Option<StepFilter>,
     /// The most judged scores per minute. Defaults to 30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_judged_per_minute: Option<u32>,
@@ -6951,7 +6951,7 @@ fn rubric_criterion_default_weight() -> f64 {
 /// Which steps of a run to score, instead of the run as a whole. Name a kind, a name or
 /// both.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SpanTarget {
+pub struct StepFilter {
     /// Only steps of this kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<SpanKind>,
@@ -6960,7 +6960,7 @@ pub struct SpanTarget {
     pub name: Option<String>,
 }
 
-impl Default for SpanTarget {
+impl Default for StepFilter {
     fn default() -> Self {
         Self { kind: None, name: None }
     }
@@ -8192,7 +8192,7 @@ pub struct EvaluationRule {
     pub config: Option<ScorerConfig>,
     /// Score each step this matches instead of the run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub span: Option<SpanTarget>,
+    pub span: Option<StepFilter>,
     /// The most judged scores the rule may produce in one minute, across the daemon. Each
     /// one is a model call, so this caps what the rule can spend. Runs over it are skipped,
     /// not queued.

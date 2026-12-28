@@ -1333,7 +1333,7 @@ Scoring reads stored runs rather than running inline, so an evaluation can never
     """Most runs to score in one request, newest first, when `trace_ids` is empty. Unset, it is 100 for deterministic scorers, and for a pass with a judged scorer it is as many runs as fit in the request deadline. A judged pass that names more runs than fit, through `limit` or `trace_ids`, is refused with the cap."""
     config: ScorerConfig | None = None
     """Settings for the scorers that need them."""
-    span: SpanTarget | None = None
+    span: StepFilter | None = None
     """Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."""
     source: ScoreSource | None = None
     """What to record as the origin of these scores."""
@@ -3029,7 +3029,7 @@ class CreateEvaluationRuleRequest:
     """Only runs with this outcome."""
     config: ScorerConfig | None = None
     """Settings for the code scorers that need them."""
-    span: SpanTarget | None = None
+    span: StepFilter | None = None
     """Score each step this matches instead of the run."""
     max_judged_per_minute: int | None = None
     """The most judged scores per minute. Defaults to 30."""
@@ -3627,7 +3627,7 @@ class RubricCriterion:
     """How much it counts next to the others."""
 
 @dataclass(**_SLOTS)
-class SpanTarget:
+class StepFilter:
     """Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.
     """
 
@@ -4451,7 +4451,7 @@ class EvaluationRule:
     """Only runs with this outcome."""
     config: ScorerConfig | None = None
     """Settings for the code scorers that need them."""
-    span: SpanTarget | None = None
+    span: StepFilter | None = None
     """Score each step this matches instead of the run."""
     note: str | None = None
     """What changed in this version."""

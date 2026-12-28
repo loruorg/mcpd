@@ -19,8 +19,6 @@ import type {
   MetricPointListResponse,
   MonitorState,
   ScoreListResponse,
-  ScoreRunRequest,
-  ScoreRunResult,
   ScorerInfo,
   SloState,
 } from '@/generated/types'
@@ -42,8 +40,6 @@ export const more = {
     params: { project: string; scorer_id?: string; trace_id?: string; experiment_id?: string; limit?: number },
     o?: ClientOptions,
   ) => request<ScoreListResponse>(`/v1/api/scores${qs(params)}`, o),
-  scoreRuns: (body: ScoreRunRequest, o?: ClientOptions) =>
-    request<ScoreRunResult>('/v1/api/score', o, body),
   datasets: (project: string, o?: ClientOptions) =>
     request<Dataset[]>(`/v1/api/datasets${qs({ project })}`, o),
   datasetItems: (id: string, o?: ClientOptions) =>

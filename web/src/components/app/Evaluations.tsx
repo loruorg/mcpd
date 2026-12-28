@@ -8,8 +8,11 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import type { EvaluationRule, Score, ScoreRunResult, ScorerDefinition, ScorerInfo } from '@/generated/types'
-import { evalSetup, LiveRules, ScorerDefinitions } from './EvalSetup'
+import type { EvaluationRule, Score, ScorerDefinition, ScorerInfo } from '@/generated/types'
+import { evaluations } from './evaluations/api'
+import { ScorerDefinitions } from './evaluations/Definitions'
+import { LiveRules } from './evaluations/LiveRules'
+import { ScoreNow } from './evaluations/ScoreNow'
 import { Disconnected } from './Explorer'
 import { useConnection } from './shell'
 import { Empty, Failure, fixed, message, more, Section, Toolbar, when } from './screen-kit'
@@ -33,8 +36,8 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
     Promise.all([
       more.scorers(o, project),
       more.scores({ project, scorer_id: scorerFilter || undefined, limit: 100 }, o),
-      evalSetup.rules(project, o),
-      evalSetup.definitions(project, o),
+      evaluations.rules(project, o),
+      evaluations.definitions(project, o),
     ])
       .then(([c, s, r, d]) => {
         setScorers(c)
@@ -114,7 +117,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
               project={project}
               rules={rules}
               scorers={scorers}
-              judgedIds={(definitions ?? []).filter((d) => d.kind === 'judge').map((d) => d.id)}
+              judgedIds={(definitions ?? []).filter((d) => d.kind !== 'code').map((d) => d.id)}
               onChanged={() => setNonce((n) => n + 1)}
             />
           )}
@@ -173,7 +176,10 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
                   {scores.map((s) => (
                     <tr key={s.score_id} className="border-t border-scribe align-top">
                       <td className="data px-3 py-1.5 whitespace-nowrap">{when(s.timestamp)}</td>
-                      <td className="data px-3 py-1.5">{s.scorer_id}</td>
+                      <td className="data px-3 py-1.5">
+                        {s.scorer_id}
+                        {s.span_id && <span className="text-ink-3"> on step {s.span_id.slice(0, 8)}</span>}
+                      </td>
                       <td className="data px-3 py-1.5">
                         {fixed(s.value, 3)}
                         <span className="text-ink-3">
@@ -230,6 +236,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
                       <td className="data px-3 py-1.5">{s.id}</td>
                       <td className="px-3 py-1.5">
                         {s.kind}
+                        {s.scope === 'thread' && ', whole conversation'}
                         {!s.available && ', needs a judge'}
                       </td>
                       <td className="px-3 py-1.5">{s.direction === 'lower_is_better' ? 'lower' : 'higher'}</td>
@@ -243,110 +250,6 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
           )}
         </Section>
       </div>
-    </div>
-  )
-}
-
-/** A small form for `POST /v1/api/score`: which scorers, how many runs, store or not. */
-function ScoreNow({
-  endpoint,
-  project,
-  scorers,
-  onDone,
-  onOpenTrace,
-}: {
-  endpoint: string
-  project: string
-  scorers: ScorerInfo[]
-  onDone: () => void
-  onOpenTrace: (id: string) => void
-}) {
-  const runnable = scorers.filter((s) => s.available && s.config_keys.length === 0)
-  const [chosen, setChosen] = useState<string[]>([])
-  const [limit, setLimit] = useState(20)
-  const [dryRun, setDryRun] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<ScoreRunResult | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const toggle = (id: string) =>
-    setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))
-
-  const run = () => {
-    setBusy(true)
-    setError(null)
-    more
-      .scoreRuns({ project, scorers: chosen, limit, dry_run: dryRun, trace_ids: [] }, { endpoint })
-      .then((r) => {
-        setResult(r)
-        if (!dryRun) onDone()
-      })
-      .catch((e) => setError(message(e)))
-      .finally(() => setBusy(false))
-  }
-
-  return (
-    <div className="panel p-4">
-      <p className="text-[0.8125rem] text-ink-3">
-        Scorers that need no settings. Leave all unticked for the default code set. Judged scorers make one
-        model call per run.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
-        {runnable.map((s) => (
-          <label key={s.id} className="flex items-center gap-1.5 text-[0.8125rem]">
-            <input type="checkbox" checked={chosen.includes(s.id)} onChange={() => toggle(s.id)} />
-            <span className="data">{s.id}</span>
-          </label>
-        ))}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-1.5 text-[0.8125rem]">
-          newest
-          <input
-            type="number"
-            min={1}
-            max={500}
-            value={limit}
-            onChange={(e) => setLimit(Math.max(1, Math.min(500, Number(e.target.value) || 1)))}
-            className="field w-20"
-          />
-          runs
-        </label>
-        <label className="flex items-center gap-1.5 text-[0.8125rem]">
-          <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />
-          dry run, store nothing
-        </label>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={run}
-          className="legend panel-raised px-3 py-2 text-ink transition-colors hover:bg-panel-3"
-        >
-          {busy ? 'Scoring…' : 'Score'}
-        </button>
-      </div>
-      {error && <Failure title="Scoring refused" error={error} />}
-      {result && (
-        <div className="mt-4">
-          <p className="data text-[0.8125rem] text-ink-2">
-            {result.traces_scored} runs read, {result.scores.length} scores
-            {dryRun ? ' (not stored)' : `, ${result.scores_written} stored`}, {result.skipped.length} declined
-          </p>
-          {result.skipped.length > 0 && (
-            <ul className="mt-2 space-y-1 text-[0.8125rem] text-ink-2">
-              {result.skipped.slice(0, 20).map((s, i) => (
-                <li key={i}>
-                  <span className="data">{s.scorer_id}</span> on{' '}
-                  <button type="button" className="link data" onClick={() => onOpenTrace(s.trace_id)}>
-                    {s.trace_id.slice(0, 8)}
-                  </button>
-                  : {s.reason}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
     </div>
   )
 }

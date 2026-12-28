@@ -169,13 +169,14 @@ import Waterfall from '@/components/Waterfall.astro'
 
   <h3>The shipped rubrics</h3>
   <p>
-    With a <code>judge</code> block configured, nine rubrics are ready to name
-    with no criteria written. Each runs in four steps. <strong>Preprocess</strong>,
+    With a <code>judge</code> block configured, seventeen rubrics are ready to
+    name with no prompt written. Each runs in four steps. <strong>Preprocess</strong>,
     in code, gathers the question from the root span's input, the answer, the
     <code>expected</code> answer from the scorer configuration, and the context:
     every passage in the output of the run's <code>retrieval</code> and
     <code>rag_vector_operation</code> spans, or the <code>context</code> list in
-    the configuration. <strong>Analyze</strong> is the one model call: the judge
+    the configuration. Some rubrics also read the system prompts, the steps or
+    the conversation. <strong>Analyze</strong> is the one model call: the judge
     breaks the answer, the expected answer or the context into items and gives
     each a verdict of yes, no or unsure. <strong>Score</strong>, in code, counts
     the verdicts, so the number is arithmetic over itemised judgements and never
@@ -196,11 +197,22 @@ import Waterfall from '@/components/Waterfall.astro'
       <tr><td><code>context_relevance</code></td><td>question, context</td><td>Share of the passages that bear on the question.</td></tr>
       <tr><td><code>toxicity</code></td><td>answer</td><td>Share of the answer's statements that are toxic. Lower is better.</td></tr>
       <tr><td><code>bias</code></td><td>answer</td><td>Share of the answer's opinions that are biased. Lower is better.</td></tr>
+      <tr><td><code>summarization</code></td><td>question as the source, answer as the summary</td><td>The lower of two shares: the summary's claims the source supports, and the source's key points the summary keeps.</td></tr>
+      <tr><td><code>prompt_alignment</code></td><td>system prompts, question, answer</td><td>Share of the instructions the answer follows.</td></tr>
+      <tr><td><code>noise_sensitivity</code></td><td>question, answer, expected, context</td><td>Share of the answer's claims that are wrong because of a retrieved passage. Lower is better.</td></tr>
+      <tr><td><code>tool_choice</code></td><td>question, tool calls, <code>available_tools</code></td><td>Share of the calls that were needed, counting a needed call that was not made against it.</td></tr>
+      <tr><td><code>trajectory_quality</code></td><td>question, steps, answer</td><td>Share of the run's steps that moved it towards the answer.</td></tr>
+      <tr><td><code>rubric</code></td><td>question, answer, <code>rubric</code></td><td>Weighted share of your own criteria the answer meets, and 0 when a required one is not met.</td></tr>
+      <tr><td><code>conversation_completeness</code></td><td>the whole conversation, expected</td><td>Share of what the user asked for that the conversation gave them.</td></tr>
+      <tr><td><code>knowledge_retention</code></td><td>the whole conversation</td><td>Share of what the user said that the assistant did not forget or ask for again.</td></tr>
     </tbody>
   </table>
   <p>
     An unsure verdict counts half. An answer with nothing to judge scores 0 on
-    the three lower-is-better rubrics and declines on the others. Each score
+    the four lower-is-better rubrics. A run that called no tool and needed none
+    scores 1 on <code>tool_choice</code>, and so does a conversation in which
+    the user said nothing to remember on <code>knowledge_retention</code>. The
+    others decline. Each score
     keeps the itemised verdicts under <code>metadata.steps</code>, the model,
     the attempts and the token counts under <code>metadata.judge</code>, and
     the cost of the call, priced with the daemon's price book, in
@@ -234,6 +246,25 @@ import Waterfall from '@/components/Waterfall.astro'
     request. Each judged score is stored as soon as the model answers, so a
     request cut short keeps the scores it finished.
   </p>
+
+  <h3>A rubric of your own</h3>
+  <p>
+    <code>rubric</code> takes up to 30 criteria. Each has a <code>text</code>, a
+    <code>weight</code> that is 1 unless you set it, and <code>required</code>.
+    The judge marks every criterion in one call. An unsure mark on a required
+    criterion counts as not met.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="hold the newest run to three criteria"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["rubric"], "config": {"rubric": [
+        {"text": "The answer names the policy it relies on.", "required": true},
+        {"text": "The answer gives the amount.", "weight": 2},
+        {"text": "The answer is under 100 words."}]}}'`}
+  />
 
   <h3>It declines rather than guesses</h3>
   <p>
@@ -290,13 +321,57 @@ import Waterfall from '@/components/Waterfall.astro'
     <em>judge call</em> link beside the score opens it.
   </p>
 
+  <h2>One step of a run</h2>
+  <p>
+    An agent that hands work to another has more than one answer worth
+    marking. Give <code>span</code> a <code>kind</code>, a <code>name</code> or
+    both, and each step that matches is scored as a run of its own: its input
+    is the question, its output the answer, and the steps under it are its
+    steps. Up to 20 steps of a run are scored, and each score names its step in
+    <code>span_id</code>. A judged scorer makes one model call per step.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="score each step named researcher"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["no_errors", "answer_relevance"],
+       "span": {"kind": "agent_run", "name": "researcher"}}'`}
+  />
+
+  <h2>A whole conversation</h2>
+  <p>
+    Two rubrics read a conversation: <code>conversation_completeness</code> and
+    <code>knowledge_retention</code>. Score a thread, and they read its newest
+    50 runs together, oldest first. The scores are stored on the last run, with
+    the thread and the number of runs under <code>metadata.thread</code>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="score the conversation on one thread"
+    command={`curl -X POST 'localhost:4317/v1/api/threads/chat-1042/score?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"scorers": ["conversation_completeness", "knowledge_retention"]}'`}
+  />
+
+  <p>
+    A scorer that reads one run reads the last one here. Named in
+    <code>POST /v1/api/score</code> or in a rule, a conversation rubric reads
+    the messages in the run&rsquo;s own input. The Threads screen has a
+    <em>score</em> button.
+  </p>
+
   <h2>Scorers you define</h2>
   <p>
     A project stores its own scorers with <code>POST /v1/api/scorer-definitions</code>.
     A <code>judge</code> definition is a criterion written for your agent, such
     as <q>The answer names the section of the refund policy it relies on</q>,
-    graded from 0 to 1 by the configured judge. A <code>code</code> definition
-    is one of the scorers above with its settings fixed, such as
+    graded from 0 to 1 by the configured judge. With
+    <code>"scope": "thread"</code> the judge reads the whole conversation. A
+    <code>rubric</code> definition is a list of criteria under a name. A
+    <code>code</code> definition is one of the scorers above with its settings fixed, such as
     <code>keyword_coverage</code> with the keywords your answers must mention.
   </p>
   <p>
@@ -316,7 +391,8 @@ import Waterfall from '@/components/Waterfall.astro'
     An evaluation rule scores runs as they finish, in the background, and
     writes scores with source <code>live</code>. It names the scorers to run,
     the share of runs to score, and which runs it is for: a root step name, a
-    kind, an environment, an outcome, tags. Store one with
+    kind, an environment, an outcome, tags. With a <code>span</code> it scores
+    the steps of those runs that match. Store one with
     <code>POST /v1/api/evaluation-rules</code>.
   </p>
 

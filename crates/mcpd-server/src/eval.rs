@@ -12,7 +12,7 @@ use mcpd_core::judged::Judged;
 use mcpd_core::scoring::{Builtin, ScorerConfig, Target};
 use mcpd_core::{
     Correlation, Score, ScoreDirection, ScoreSource, ScorerDelta, ScorerKind, ScorerScope,
-    SkippedScorer, Span, SpanKind, SpanTarget, Trace,
+    SkippedScorer, Span, SpanKind, StepFilter, Trace,
 };
 use mcpd_store::{Batch, DocKind, Include, TraceQuery};
 use serde_json::{json, Value};
@@ -336,7 +336,7 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
     check_settings(&chosen, &config, false)?;
 
     if let Some(span) = &req.span {
-        check_span_target(span)?;
+        check_step_filter(span)?;
     }
 
     // How many of the newest runs to read when no ids are named.
@@ -458,7 +458,7 @@ pub struct Pass<'a> {
     /// When every judged call must have ended.
     pub judge_by: std::time::Instant,
     /// Score the steps this matches instead of the run.
-    pub span: Option<&'a SpanTarget>,
+    pub span: Option<&'a StepFilter>,
     /// The conversation the run is the last turn of, for the scorers that read
     /// one. Without it they read the run alone.
     pub thread: Option<Thread<'a>>,
@@ -480,7 +480,7 @@ const MAX_STEPS_PER_RUN: usize = 20;
 ///
 /// # Errors
 /// [`ApiError::BadParam`] naming `span`.
-pub fn check_span_target(span: &SpanTarget) -> ApiResult<()> {
+pub fn check_step_filter(span: &StepFilter) -> ApiResult<()> {
     if span.kind.is_none() && span.name.as_deref().is_none_or(|n| n.trim().is_empty()) {
         return Err(ApiError::BadParam {
             field: "span".to_owned(),
@@ -492,7 +492,7 @@ pub fn check_span_target(span: &SpanTarget) -> ApiResult<()> {
 
 /// Each step `target` matches, read as a run of its own: the step as the root,
 /// then everything under it.
-fn steps_of(spans: &[Span], target: &SpanTarget) -> Vec<Vec<Span>> {
+fn steps_of(spans: &[Span], target: &StepFilter) -> Vec<Vec<Span>> {
     let wanted = |s: &&Span| {
         !s.is_event
             && target.kind.is_none_or(|k| k == s.kind)

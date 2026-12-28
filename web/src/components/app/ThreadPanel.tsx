@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ago, duration, money } from '@/lib/api'
 import type { Trace } from '@/generated/types'
+import { ScoreThread } from './evaluations/ScoreThread'
 import { Disconnected } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
 import { TracePanel } from './TracePanel'
@@ -279,6 +280,7 @@ export default function Threads({
   const [runsError, setRunsError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(initialTrace ?? null)
   const [openSpan, setOpenSpan] = useState<string | null>(null)
+  const [scoring, setScoring] = useState(false)
 
   /* ---- the index ---- */
 
@@ -330,6 +332,7 @@ export default function Threads({
   }, [threadId, project, endpoint, conn.state])
 
   const chooseThread = useCallback((id: string) => {
+    setScoring(false)
     setThreadId(id)
     setTyped(id)
     setOpen(null)
@@ -424,6 +427,15 @@ export default function Threads({
                 </span>
 
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                  {!open && runs.length > 0 && (
+                    <Action
+                      onClick={() => setScoring((s) => !s)}
+                      pressed={scoring}
+                      title="Score the conversation as a whole"
+                    >
+                      score
+                    </Action>
+                  )}
                   {/* Prev and next are drawn only while a run is open, because
                       with nothing open they have no run to be previous to, and
                       a disabled control whose reason names a position the
@@ -487,6 +499,19 @@ export default function Threads({
                     </Action>
                   }
                 />
+              ) : scoring ? (
+                <div className="min-h-0 overflow-y-auto">
+                  <ScoreThread
+                    key={threadId}
+                    endpoint={endpoint}
+                    project={project}
+                    threadId={threadId}
+                    onOpenTrace={(id) => {
+                      setOpen(id)
+                      setOpenSpan(null)
+                    }}
+                  />
+                </div>
               ) : (
                 <ThreadRuns
                   traces={runs}

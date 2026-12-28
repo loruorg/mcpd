@@ -2504,7 +2504,7 @@ type ScoreRunRequest struct {
 	// Score each step this matches, up to 20 a run, instead of the run. A step is read as
 	// a run of its own: its input is the question, its output the answer, and the steps
 	// under it are its steps.
-	Span *SpanTarget `json:"span,omitempty"`
+	Span *StepFilter `json:"span,omitempty"`
 	// What to record as the origin of these scores.
 	Source *ScoreSource `json:"source,omitempty"`
 	// Report what would happen and store nothing.
@@ -4309,7 +4309,7 @@ type CreateEvaluationRuleRequest struct {
 	// Settings for the code scorers that need them.
 	Config *ScorerConfig `json:"config,omitempty"`
 	// Score each step this matches instead of the run.
-	Span *SpanTarget `json:"span,omitempty"`
+	Span *StepFilter `json:"span,omitempty"`
 	// The most judged scores per minute. Defaults to 30.
 	MaxJudgedPerMinute *uint32 `json:"max_judged_per_minute,omitempty"`
 	// What changed.
@@ -4896,7 +4896,7 @@ func NewRubricCriterion() RubricCriterion {
 
 // Which steps of a run to score, instead of the run as a whole. Name a kind, a name or
 // both.
-type SpanTarget struct {
+type StepFilter struct {
 	// Only steps of this kind.
 	Kind *SpanKind `json:"kind,omitempty"`
 	// Only steps with exactly this name.
@@ -5845,7 +5845,7 @@ type EvaluationRule struct {
 	// Settings for the code scorers that need them.
 	Config *ScorerConfig `json:"config,omitempty"`
 	// Score each step this matches instead of the run.
-	Span *SpanTarget `json:"span,omitempty"`
+	Span *StepFilter `json:"span,omitempty"`
 	// The most judged scores the rule may produce in one minute, across the daemon. Each
 	// one is a model call, so this caps what the rule can spend. Runs over it are skipped,
 	// not queued.

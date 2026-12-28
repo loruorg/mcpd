@@ -2288,7 +2288,7 @@ export interface ScoreRunRequest {
    * a run of its own: its input is the question, its output the answer, and the steps
    * under it are its steps.
    */
-  span?: SpanTarget
+  span?: StepFilter
   /**
    * What to record as the origin of these scores.
    */
@@ -5327,7 +5327,7 @@ export interface CreateEvaluationRuleRequest {
   /**
    * Score each step this matches instead of the run.
    */
-  span?: SpanTarget
+  span?: StepFilter
   /**
    * The most judged scores per minute. Defaults to 30.
    */
@@ -6358,7 +6358,7 @@ export const rubricCriterionDefaults = {
  * Which steps of a run to score, instead of the run as a whole. Name a kind, a name or
  * both.
  */
-export interface SpanTarget {
+export interface StepFilter {
   /**
    * Only steps of this kind.
    */
@@ -7880,7 +7880,7 @@ export interface EvaluationRule {
   /**
    * Score each step this matches instead of the run.
    */
-  span?: SpanTarget
+  span?: StepFilter
   /**
    * The most judged scores the rule may produce in one minute, across the daemon. Each
    * one is a model call, so this caps what the rule can spend. Runs over it are skipped,

@@ -378,7 +378,7 @@ pub async fn create_evaluation_rule(
         return Err(bad("kind", "a scorer_run is a judge's own call, which no rule scores"));
     }
     if let Some(span) = &req.span {
-        crate::eval::check_span_target(span)?;
+        crate::eval::check_step_filter(span)?;
     }
     // Every scorer is resolved now, so a rule that could never run is refused
     // when it is written rather than skipped in the background for ever.

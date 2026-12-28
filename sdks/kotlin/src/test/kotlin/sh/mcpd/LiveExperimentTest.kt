@@ -30,11 +30,6 @@ class LiveExperimentTest {
             val datasetId = seedDataset(endpoint, project, listOf(nested to "\"hi\"", JsonNull to "\"x\""))
             val seen = java.util.Collections.synchronizedList(mutableListOf<JsonElement>())
             val config = ScorerConfig(
-                forbidden = emptyList(),
-                keywords = emptyList(),
-                expectedTools = emptyList(),
-                forbiddenTools = emptyList(),
-                context = emptyList(),
                 needle = "hi",
             )
             val results = mcpd.runExperiment(datasetId, config = config) { input ->

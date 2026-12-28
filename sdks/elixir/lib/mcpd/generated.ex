@@ -3157,7 +3157,7 @@ defmodule Mcpd.ScoreRunRequest do
           from: DateTime.t() | nil,
           limit: non_neg_integer() | nil,
           config: Mcpd.ScorerConfig.t() | nil,
-          span: Mcpd.SpanTarget.t() | nil,
+          span: Mcpd.StepFilter.t() | nil,
           source: Mcpd.ScoreSource.t() | nil
         }
 
@@ -5635,7 +5635,7 @@ defmodule Mcpd.CreateEvaluationRuleRequest do
           tags: [String.t()] | nil,
           status: Mcpd.SpanStatus.t() | nil,
           config: Mcpd.ScorerConfig.t() | nil,
-          span: Mcpd.SpanTarget.t() | nil,
+          span: Mcpd.StepFilter.t() | nil,
           max_judged_per_minute: non_neg_integer() | nil,
           note: String.t() | nil
         }
@@ -6493,7 +6493,7 @@ defmodule Mcpd.RubricCriterion do
   ]
 end
 
-defmodule Mcpd.SpanTarget do
+defmodule Mcpd.StepFilter do
   @moduledoc """
   Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.
   """
@@ -7591,7 +7591,7 @@ defmodule Mcpd.EvaluationRule do
           environment: String.t() | nil,
           status: Mcpd.SpanStatus.t() | nil,
           config: Mcpd.ScorerConfig.t() | nil,
-          span: Mcpd.SpanTarget.t() | nil,
+          span: Mcpd.StepFilter.t() | nil,
           note: String.t() | nil,
           created_by: String.t() | nil
         }

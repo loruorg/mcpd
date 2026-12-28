@@ -30,7 +30,7 @@ export interface RunExperimentOptions {
   /** The scorers, as `POST /v1/api/score` takes them. Empty runs the code scorers that need no settings. */
   scorers?: string[]
   /** Settings for the scorers. Each case's expected answer is filled in by the daemon. */
-  config?: ScorerConfig
+  config?: Partial<ScorerConfig>
   /** How many cases run at once. 4 by default. */
   concurrency?: number
   /** Anything you want to keep with the experiment, such as the prompt version under test. */
@@ -58,7 +58,7 @@ export interface ExperimentHost {
   flush(): Promise<boolean>
   createExperiment(experiment: Experiment): Promise<Experiment>
   listDatasetItems(datasetId: string, options?: { limit?: number; version?: number }): Promise<DatasetItem[]>
-  scoreExperiment(experimentId: string, scorers: string[], config?: ScorerConfig): Promise<unknown>
+  scoreExperiment(experimentId: string, scorers: string[], config?: Partial<ScorerConfig>): Promise<unknown>
   experimentResults(experimentId: string): Promise<ExperimentResults>
   diagnose(operation: string, error: unknown): void
   /** Say which case the trace is answering, or that it is done. */

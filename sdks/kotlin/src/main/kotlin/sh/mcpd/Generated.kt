@@ -1909,7 +1909,7 @@ data class IngestResult(
 @Serializable
 data class TraceListResponse(
     /** The matching traces, in the requested order. */
-    @SerialName("traces") val traces: List<Trace>,
+    @SerialName("traces") val traces: List<Trace> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -1924,7 +1924,7 @@ data class TraceDetail(
      * Every span, ordered by start time then by depth, so a waterfall renders without
      * sorting.
      */
-    @SerialName("spans") val spans: List<Span>,
+    @SerialName("spans") val spans: List<Span> = emptyList(),
     /** Logs, when `include` asked for them. */
     @SerialName("logs") val logs: List<LogRecord>? = null,
     /** Scores, when `include` asked for them. */
@@ -1938,7 +1938,7 @@ data class TraceDetail(
 @Serializable
 data class SpanListResponse(
     /** The matching spans. */
-    @SerialName("spans") val spans: List<Span>,
+    @SerialName("spans") val spans: List<Span> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -1948,7 +1948,7 @@ data class SpanListResponse(
 @Serializable
 data class LogListResponse(
     /** The matching records. */
-    @SerialName("logs") val logs: List<LogRecord>,
+    @SerialName("logs") val logs: List<LogRecord> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -1994,7 +1994,7 @@ data class MetricHistogram(
      */
     @SerialName("truncated") val truncated: Boolean,
     /** One distribution per label combination. */
-    @SerialName("series") val series: List<HistogramSeries>,
+    @SerialName("series") val series: List<HistogramSeries> = emptyList(),
     /** UCUM unit of the observations, for axis labelling. */
     @SerialName("unit") val unit: String? = null
 ) {
@@ -2004,9 +2004,9 @@ data class MetricHistogram(
 @Serializable
 data class HistogramSeries(
     /** Upper bound of each bucket but the last, which is unbounded above. */
-    @SerialName("bounds") val bounds: List<Double>,
+    @SerialName("bounds") val bounds: List<Double> = emptyList(),
     /** Observations per bucket: one more entry than `bounds`. */
-    @SerialName("counts") val counts: List<Long>,
+    @SerialName("counts") val counts: List<Long> = emptyList(),
     /** Every observation counted. */
     @SerialName("count") val count: Long,
     /**
@@ -2045,7 +2045,7 @@ data class HistogramSeries(
 @Serializable
 data class MetricPointListResponse(
     /** The matching points. */
-    @SerialName("points") val points: List<MetricPoint>,
+    @SerialName("points") val points: List<MetricPoint> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -2055,7 +2055,7 @@ data class MetricPointListResponse(
 @Serializable
 data class MetricSeries(
     /** Bucketed values, oldest first. */
-    @SerialName("points") val points: List<MetricSeriesPoint>,
+    @SerialName("points") val points: List<MetricSeriesPoint> = emptyList(),
     /** The label values that identify this series. */
     @SerialName("labels") val labels: JsonElement? = null
 ) {
@@ -2072,7 +2072,7 @@ data class MetricSeriesResponse(
      */
     @SerialName("bucket") val bucket: String,
     /** One entry per label combination. */
-    @SerialName("series") val series: List<MetricSeries>,
+    @SerialName("series") val series: List<MetricSeries> = emptyList(),
     /** UCUM unit, for axis labelling. */
     @SerialName("unit") val unit: String? = null
 ) {
@@ -2082,7 +2082,7 @@ data class MetricSeriesResponse(
 @Serializable
 data class ScoreListResponse(
     /** The matching scores. */
-    @SerialName("scores") val scores: List<Score>,
+    @SerialName("scores") val scores: List<Score> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -2092,7 +2092,7 @@ data class ScoreListResponse(
 @Serializable
 data class FeedbackListResponse(
     /** The matching feedback. */
-    @SerialName("feedback") val feedback: List<Feedback>,
+    @SerialName("feedback") val feedback: List<Feedback> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -2192,7 +2192,7 @@ data class CostBreakdown(
     /** Total spend across the window. */
     @SerialName("total_cost") val totalCost: Double,
     /** Totals per group, largest first. */
-    @SerialName("groups") val groups: List<GroupedStat>,
+    @SerialName("groups") val groups: List<GroupedStat> = emptyList(),
     /** Currency of every figure in this response. */
     @SerialName("currency") val currency: String = "USD",
     /** A time series, when `bucket` was supplied. */
@@ -2265,7 +2265,7 @@ data class ScorerInfo(
     /** Whether it reads one run or a whole conversation. */
     @SerialName("scope") val scope: ScorerScope,
     /** The `ScorerConfig` settings it reads. Empty when it needs none. */
-    @SerialName("config_keys") val configKeys: List<String>,
+    @SerialName("config_keys") val configKeys: List<String> = emptyList(),
     /**
      * Whether this daemon can run it now. A judged scorer is unavailable until a
      * `judge` block names an endpoint and a model.
@@ -2281,32 +2281,32 @@ data class ScorerInfo(
 @Serializable
 data class ScorerConfig(
     /** Text the answer must not contain, for `excludes`. Any one of them fails the run. */
-    @SerialName("forbidden") val forbidden: List<String>,
+    @SerialName("forbidden") val forbidden: List<String> = emptyList(),
     /**
      * Words or phrases the answer should mention, for `keyword_coverage`. The score is
      * the share that appear.
      */
-    @SerialName("keywords") val keywords: List<String>,
+    @SerialName("keywords") val keywords: List<String> = emptyList(),
     /**
      * The tools the run should call, for `tool_call_accuracy`, and the order it should
      * call them in, for `tool_order`. Matched exactly against tool-call span names.
      */
-    @SerialName("expected_tools") val expectedTools: List<String>,
+    @SerialName("expected_tools") val expectedTools: List<String> = emptyList(),
     /** Tools the run must not call, for `tool_not_called`. */
-    @SerialName("forbidden_tools") val forbiddenTools: List<String>,
+    @SerialName("forbidden_tools") val forbiddenTools: List<String> = emptyList(),
     /**
      * The passages the answer should rest on, for the judged scorers that read
      * context. When empty, the outputs of the run's `retrieval` and
      * `rag_vector_operation` spans are used.
      */
-    @SerialName("context") val context: List<String>,
+    @SerialName("context") val context: List<String> = emptyList(),
     /** What the answer is held to, for `rubric`. */
-    @SerialName("rubric") val rubric: List<RubricCriterion>,
+    @SerialName("rubric") val rubric: List<RubricCriterion> = emptyList(),
     /**
      * The tools the agent could have called, for `tool_choice`. When empty, the judge
      * sees only the tools the run called.
      */
-    @SerialName("available_tools") val availableTools: List<String>,
+    @SerialName("available_tools") val availableTools: List<String> = emptyList(),
     /** Case sensitivity for text comparisons. */
     @SerialName("case_sensitive") val caseSensitive: Boolean = false,
     /** Text the answer must contain, for `contains`. */
@@ -2367,12 +2367,12 @@ data class ScorerConfig(
 @Serializable
 data class ScoreRunRequest(
     /** Score exactly these runs. Takes precedence over the window. */
-    @SerialName("trace_ids") val traceIds: List<String>,
+    @SerialName("trace_ids") val traceIds: List<String> = emptyList(),
     /**
      * Which scorers to run, by id. Empty means every scorer that needs no
      * configuration.
      */
-    @SerialName("scorers") val scorers: List<String>,
+    @SerialName("scorers") val scorers: List<String> = emptyList(),
     /** Report what would happen and store nothing. */
     @SerialName("dry_run") val dryRun: Boolean = false,
     /** Which project's runs to score. Defaults to the server's default project. */
@@ -2393,7 +2393,7 @@ data class ScoreRunRequest(
      * as a run of its own: its input is the question, its output the answer, and the
      * steps under it are its steps.
      */
-    @SerialName("span") val span: SpanTarget? = null,
+    @SerialName("span") val span: StepFilter? = null,
     /** What to record as the origin of these scores. */
     @SerialName("source") val source: ScoreSource? = null
 ) {
@@ -2422,9 +2422,9 @@ data class ScoreRunResult(
     /** Scores produced and stored. */
     @SerialName("scores_written") val scoresWritten: Int,
     /** Every scorer that declined, with its reason. */
-    @SerialName("skipped") val skipped: List<SkippedScorer>,
+    @SerialName("skipped") val skipped: List<SkippedScorer> = emptyList(),
     /** The scores themselves, so the caller sees them without a second read. */
-    @SerialName("scores") val scores: List<Score>,
+    @SerialName("scores") val scores: List<Score> = emptyList(),
     /**
      * More runs are left than fit in one request. Send this as `cursor` to score the
      * next ones. Only `score_experiment` returns it.
@@ -2490,7 +2490,7 @@ data class ExperimentComparison(
     /** The candidate's identifier. */
     @SerialName("candidate") val candidate: String,
     /** One row per scorer present on either side. */
-    @SerialName("scorers") val scorers: List<ScorerDelta>,
+    @SerialName("scorers") val scorers: List<ScorerDelta> = emptyList(),
     /** Whether any decidable scorer moved down. */
     @SerialName("regressed") val regressed: Boolean
 ) {
@@ -2503,7 +2503,7 @@ data class CaptureRequest(
      * The runs to capture. Each becomes one item, keeping its trace id so anyone can
      * go back and read what actually happened.
      */
-    @SerialName("trace_ids") val traceIds: List<String>,
+    @SerialName("trace_ids") val traceIds: List<String> = emptyList(),
     /**
      * Record each run's own output as the expected answer. Leave this off for a run
      * that went wrong: capturing a bad answer as the reference would enshrine the bug.
@@ -2557,7 +2557,7 @@ data class ErasureResult(
      */
     @SerialName("deleted") val deleted: Int,
     /** The datasets those emptied cases sit in, so the reply can say where they are. */
-    @SerialName("datasets") val datasets: List<String>,
+    @SerialName("datasets") val datasets: List<String> = emptyList(),
     /**
      * How many durable runs were removed from the run store, each with its step
      * attempts, event log, deadlines, waits, the events it consumed and any span still
@@ -2721,11 +2721,11 @@ data class RunDetail(
     /** The run. */
     @SerialName("run") val run: Run,
     /** Every attempt, in the order they were written. */
-    @SerialName("attempts") val attempts: List<StepAttempt>,
+    @SerialName("attempts") val attempts: List<StepAttempt> = emptyList(),
     /** The deadlines currently held. Empty once the run has ended. */
-    @SerialName("timers") val timers: List<RunTimer>,
+    @SerialName("timers") val timers: List<RunTimer> = emptyList(),
     /** The suspensions currently open. Empty once the run has ended. */
-    @SerialName("waits") val waits: List<RunWait>
+    @SerialName("waits") val waits: List<RunWait> = emptyList()
 ) {
 }
 
@@ -2733,7 +2733,7 @@ data class RunDetail(
 @Serializable
 data class RunListResponse(
     /** The matching runs, newest first. */
-    @SerialName("runs") val runs: List<Run>,
+    @SerialName("runs") val runs: List<Run> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -2743,7 +2743,7 @@ data class RunListResponse(
 @Serializable
 data class WaitListResponse(
     /** The waits that can still be answered, the one expiring soonest first. */
-    @SerialName("waits") val waits: List<RunWait>,
+    @SerialName("waits") val waits: List<RunWait> = emptyList(),
     /** The cursor for the next page. */
     @SerialName("page") val page: Page
 ) {
@@ -2753,7 +2753,7 @@ data class WaitListResponse(
 @Serializable
 data class RunEventPage(
     /** The rows after the requested sequence number, in order. */
-    @SerialName("events") val events: List<RunEvent>,
+    @SerialName("events") val events: List<RunEvent> = emptyList(),
     /**
      * Whether rows beyond the last one here existed when the page was read. A run that
      * is still moving will write more.
@@ -2844,7 +2844,7 @@ data class StepCause(
      * two calls against one run return the same list in the same order. Empty when the
      * step reads nothing but the run input.
      */
-    @SerialName("chain") val chain: List<CauseLink>,
+    @SerialName("chain") val chain: List<CauseLink> = emptyList(),
     /**
      * True when the walk stopped at `max_depth` with ancestors left unvisited, so
      * `chain` is a prefix of the answer rather than the whole of it.
@@ -3001,7 +3001,7 @@ data class StepLease(
 @Serializable
 data class ClaimResponse(
     /** Zero to `max` leases. Empty when nothing became runnable within `wait_ms`. */
-    @SerialName("leases") val leases: List<StepLease>
+    @SerialName("leases") val leases: List<StepLease> = emptyList()
 ) {
 }
 
@@ -3192,7 +3192,7 @@ data class WorkerRegistration(
      * Each is stored under the versioning rule, exactly as if posted to the
      * definitions endpoint.
      */
-    @SerialName("definitions") val definitions: List<DefinitionDocument>,
+    @SerialName("definitions") val definitions: List<DefinitionDocument> = emptyList(),
     /**
      * Which project. A selector: refused with 403 on a mismatch with the key's grant,
      * filled in for a single-project key, and a 400 when a multi-project key names
@@ -3208,7 +3208,7 @@ data class WorkerRegistered(
     /** The id you registered with. */
     @SerialName("worker_id") val workerId: String,
     /** Where each definition landed, in the order posted. */
-    @SerialName("registered") val registered: List<DefinitionVersion>,
+    @SerialName("registered") val registered: List<DefinitionVersion> = emptyList(),
     /** How long a lease lasts without a heartbeat. */
     @SerialName("lease_ttl_ms") val leaseTtlMs: Long,
     /** How often to heartbeat a held lease: a third of `lease_ttl_ms`. */
@@ -3482,7 +3482,7 @@ data class DiscoveryResponse(
     /** Which dimension was asked for. */
     @SerialName("facet") val facet: Facet,
     /** The values, ordered by value, ascending. */
-    @SerialName("values") val values: List<DiscoveredValue>,
+    @SerialName("values") val values: List<DiscoveredValue> = emptyList(),
     /**
      * The label key the values belong to, echoed back for `metric_label_value`. Absent
      * for every other facet.
@@ -3588,7 +3588,7 @@ data class AspectCatalogue(
      * already recorded under one stay readable and a name that vanished from this list
      * would make them look like a mistake.
      */
-    @SerialName("aspects") val aspects: List<Aspect>,
+    @SerialName("aspects") val aspects: List<Aspect> = emptyList(),
     /** The bounds a pass runs under in this deployment. */
     @SerialName("limits") val limits: AspectLimits
 ) {
@@ -3643,7 +3643,7 @@ data class EntityIndexRow(
 @Serializable
 data class EntityIndexResponse(
     /** The matching entities, most recently written to first. */
-    @SerialName("entities") val entities: List<EntityIndexRow>,
+    @SerialName("entities") val entities: List<EntityIndexRow> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -3691,7 +3691,7 @@ data class AspectProgress(
     /** How many of this entity's traces carry at least one note. */
     @SerialName("trace_count") val traceCount: Long,
     /** One row per enabled aspect, in catalogue order. */
-    @SerialName("aspects") val aspects: List<AspectProgressRow>,
+    @SerialName("aspects") val aspects: List<AspectProgressRow> = emptyList(),
     /**
      * The newest snapshot for this entity, when a pass has written one. Absent while
      * every aspect is still collecting.
@@ -3721,7 +3721,7 @@ data class SnapshotLandmark(
 @Serializable
 data class SnapshotListResponse(
     /** The selected snapshots, oldest first. */
-    @SerialName("snapshots") val snapshots: List<SnapshotLandmark>,
+    @SerialName("snapshots") val snapshots: List<SnapshotLandmark> = emptyList(),
     /**
      * How many snapshots the entity has in the requested range. This is the number the
      * selection was drawn from and not the number returned, so a timeline can say what
@@ -3779,7 +3779,7 @@ data class ThemeStage(
     /** How many traces this stage accounts for. */
     @SerialName("trace_count") val traceCount: Long,
     /** The stage's nodes, largest first, with the noise and overflow nodes last. */
-    @SerialName("nodes") val nodes: List<ThemeNode>
+    @SerialName("nodes") val nodes: List<ThemeNode> = emptyList()
 ) {
 }
 
@@ -3820,12 +3820,12 @@ data class ThemeFlow(
      */
     @SerialName("snapshot") val snapshot: ThemeSnapshot,
     /** One stage per aspect, in the order they were asked for. */
-    @SerialName("stages") val stages: List<ThemeStage>,
+    @SerialName("stages") val stages: List<ThemeStage> = emptyList(),
     /**
      * The links between neighbouring stages. There are none between stages that are
      * not neighbours, which is why the order of the aspects matters.
      */
-    @SerialName("links") val links: List<ThemeLink>
+    @SerialName("links") val links: List<ThemeLink> = emptyList()
 ) {
 }
 
@@ -3882,7 +3882,7 @@ data class ThemeExample(
 @Serializable
 data class ThemeExampleListResponse(
     /** The notes, most like the theme's label first. */
-    @SerialName("examples") val examples: List<ThemeExample>,
+    @SerialName("examples") val examples: List<ThemeExample> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -3916,17 +3916,17 @@ data class ThemeHistoryPoint(
      */
     @SerialName("coverage") val coverage: Double,
     /** The themes this one came out of at this point. Empty unless `state` is `split`. */
-    @SerialName("split_from") val splitFrom: List<String>,
+    @SerialName("split_from") val splitFrom: List<String> = emptyList(),
     /**
      * The themes that came out of this one at this point. Both directions are stored,
      * so a caller never has to read a second theme's history to learn what happened to
      * this one.
      */
-    @SerialName("split_into") val splitInto: List<String>,
+    @SerialName("split_into") val splitInto: List<String> = emptyList(),
     /** The themes that became this one at this point. Empty unless `state` is `merge`. */
-    @SerialName("merged_from") val mergedFrom: List<String>,
+    @SerialName("merged_from") val mergedFrom: List<String> = emptyList(),
     /** The theme this one became at this point, when it stopped being its own theme. */
-    @SerialName("merged_into") val mergedInto: List<String>
+    @SerialName("merged_into") val mergedInto: List<String> = emptyList()
 ) {
 }
 
@@ -3950,7 +3950,7 @@ data class ThemeHistory(
      * The series, oldest first, so nothing has to be reordered before it is drawn or
      * differenced.
      */
-    @SerialName("points") val points: List<ThemeHistoryPoint>,
+    @SerialName("points") val points: List<ThemeHistoryPoint> = emptyList(),
     /** Cursor and totals. */
     @SerialName("page") val page: Page
 ) {
@@ -3970,7 +3970,7 @@ data class TraceAspectNotes(
      * The notes, in catalogue order. Empty when nothing has written one yet, which is
      * ordinary for a recent trace.
      */
-    @SerialName("notes") val notes: List<AspectNote>
+    @SerialName("notes") val notes: List<AspectNote> = emptyList()
 ) {
 }
 
@@ -4203,7 +4203,7 @@ data class AccountDeletion(
      * Projects whose stored signals and runs were erased, because their organisation
      * was deleted.
      */
-    @SerialName("projects_erased") val projectsErased: List<String>
+    @SerialName("projects_erased") val projectsErased: List<String> = emptyList()
 ) {
 }
 
@@ -4259,7 +4259,7 @@ data class TotpEnabled(
      * Ten single-use codes that stand in for the authenticator app. They are shown
      * once: the daemon keeps only their digests.
      */
-    @SerialName("recovery_codes") val recoveryCodes: List<String>
+    @SerialName("recovery_codes") val recoveryCodes: List<String> = emptyList()
 ) {
 }
 
@@ -4333,7 +4333,7 @@ data class UpdateOrgRequest(
 @Serializable
 data class OrgDeletion(
     /** Projects whose stored signals and runs were erased. */
-    @SerialName("projects_erased") val projectsErased: List<String>
+    @SerialName("projects_erased") val projectsErased: List<String> = emptyList()
 ) {
 }
 
@@ -4361,7 +4361,7 @@ data class OrgMember(
     /** When they joined. */
     @SerialName("joined_at") val joinedAt: Instant,
     /** Roles on single projects that replace the organisation role there. */
-    @SerialName("project_roles") val projectRoles: List<ProjectRoleGrant>,
+    @SerialName("project_roles") val projectRoles: List<ProjectRoleGrant> = emptyList(),
     /** True when this organisation created the account through single sign-on or SCIM. */
     @SerialName("managed") val managed: Boolean,
     /** Whether the member has two-step log-in on. */
@@ -4403,7 +4403,7 @@ data class OrgInvite(
     /** The role it grants. */
     @SerialName("role") val role: OrgRole,
     /** Project roles it grants as well. */
-    @SerialName("project_roles") val projectRoles: List<ProjectRoleGrant>,
+    @SerialName("project_roles") val projectRoles: List<ProjectRoleGrant> = emptyList(),
     /** When it was sent. */
     @SerialName("created_at") val createdAt: Instant,
     /** When it stops working. */
@@ -4538,7 +4538,7 @@ data class SsoConfig(
      * Email domains this organisation claims. Single sign-on creates accounts only for
      * these domains, and "Log in with SSO" finds the organisation by them.
      */
-    @SerialName("domains") val domains: List<String>,
+    @SerialName("domains") val domains: List<String> = emptyList(),
     /**
      * When true, members whose email is in a claimed domain cannot log in with a
      * password.
@@ -4576,7 +4576,7 @@ data class PutSsoConfigRequest(
      * Email domains to claim. You can claim the domain of your own verified address. A
      * domain belongs to one organisation.
      */
-    @SerialName("domains") val domains: List<String>,
+    @SerialName("domains") val domains: List<String> = emptyList(),
     /**
      * Refuse password log-in for members in the claimed domains. Turning it on ends
      * their password sessions.
@@ -4734,7 +4734,7 @@ data class PromptVersionsResponse(
     /** The prompt's name. */
     @SerialName("name") val name: String,
     /** Its versions, newest first, each with the labels that point at it. */
-    @SerialName("versions") val versions: List<Prompt>
+    @SerialName("versions") val versions: List<Prompt> = emptyList()
 ) {
 }
 
@@ -4776,7 +4776,7 @@ data class ScorerDefinitionVersions(
     /** The definition's id. */
     @SerialName("id") val id: String,
     /** Its versions, newest first. */
-    @SerialName("versions") val versions: List<ScorerDefinition>
+    @SerialName("versions") val versions: List<ScorerDefinition> = emptyList()
 ) {
 }
 
@@ -4789,7 +4789,7 @@ data class CreateEvaluationRuleRequest(
     /** The rule's id: lower-case letters, digits, `-` and `_`, up to 64. */
     @SerialName("id") val id: String,
     /** The scorers to run. At least one. */
-    @SerialName("scorers") val scorers: List<String>,
+    @SerialName("scorers") val scorers: List<String> = emptyList(),
     /**
      * Whether it runs. Defaults to `false`, so a rule is read back and checked before
      * it spends anything.
@@ -4810,7 +4810,7 @@ data class CreateEvaluationRuleRequest(
     /** Settings for the code scorers that need them. */
     @SerialName("config") val config: ScorerConfig? = null,
     /** Score each step this matches instead of the run. */
-    @SerialName("span") val span: SpanTarget? = null,
+    @SerialName("span") val span: StepFilter? = null,
     /** The most judged scores per minute. Defaults to 30. */
     @SerialName("max_judged_per_minute") val maxJudgedPerMinute: Int? = null,
     /** What changed. */
@@ -4859,9 +4859,9 @@ data class Trajectory(
     /** The run. */
     @SerialName("trace_id") val traceId: String,
     /** Every action, in start order. */
-    @SerialName("steps") val steps: List<TrajectoryStep>,
+    @SerialName("steps") val steps: List<TrajectoryStep> = emptyList(),
     /** The names of the tool calls, in order. What `expected_tools` is compared with. */
-    @SerialName("tool_sequence") val toolSequence: List<String>,
+    @SerialName("tool_sequence") val toolSequence: List<String> = emptyList(),
     /** How many steps. */
     @SerialName("step_count") val stepCount: Int,
     /** How many of them were tool calls. */
@@ -4882,7 +4882,7 @@ data class ExperimentScoreRequest(
      * The scorers, as `POST /v1/api/score` takes them. Empty runs the code scorers
      * that need no settings.
      */
-    @SerialName("scorers") val scorers: List<String>,
+    @SerialName("scorers") val scorers: List<String> = emptyList(),
     /** Store nothing; report what would be stored. */
     @SerialName("dry_run") val dryRun: Boolean = false,
     /**
@@ -4961,9 +4961,9 @@ data class ExperimentResults(
     /** The experiment. */
     @SerialName("experiment_id") val experimentId: String,
     /** One row per run recorded under the experiment, oldest first. */
-    @SerialName("items") val items: List<ExperimentItemResult>,
+    @SerialName("items") val items: List<ExperimentItemResult> = emptyList(),
     /** Per scorer, across every run. */
-    @SerialName("scorers") val scorers: List<ScorerSummary>,
+    @SerialName("scorers") val scorers: List<ScorerSummary> = emptyList(),
     /** How many runs are recorded under it. */
     @SerialName("runs") val runs: Int,
     /** How many of them ended in an error. */
@@ -5009,7 +5009,7 @@ data class UpdateReviewItemRequest(
 @Serializable
 data class ReviewQueueResponse(
     /** The items that matched, newest change first. */
-    @SerialName("items") val items: List<ReviewItem>,
+    @SerialName("items") val items: List<ReviewItem> = emptyList(),
     /** How many items in the project are still pending, whatever the filter. */
     @SerialName("pending") val pending: Int
 ) {
@@ -5087,7 +5087,7 @@ data class OrgBilling(
     /** The plan in force. */
     @SerialName("plan") val plan: BillingPlan,
     /** Every plan, cheapest first. */
-    @SerialName("plans") val plans: List<BillingPlan>,
+    @SerialName("plans") val plans: List<BillingPlan> = emptyList(),
     /** The operator set the plan, so there is no subscription behind it. */
     @SerialName("granted") val granted: Boolean,
     /** The subscription ends with the current period. */
@@ -5216,9 +5216,9 @@ data class PassMarks(
      * Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower
      * is better. A run the scorer should have marked and did not also fails the gate.
      */
-    @SerialName("gates") val gates: List<String>,
+    @SerialName("gates") val gates: List<String> = emptyList(),
     /** Scorers whose mean must stay inside limits. */
-    @SerialName("thresholds") val thresholds: List<ScoreThreshold>
+    @SerialName("thresholds") val thresholds: List<ScoreThreshold> = emptyList()
 ) {
 }
 
@@ -5252,7 +5252,7 @@ data class ExperimentVerdict(
     /** `passed`, `failed` or `scored`. */
     @SerialName("status") val status: VerdictStatus,
     /** One row per pass mark, gates first. */
-    @SerialName("marks") val marks: List<PassMarkResult>,
+    @SerialName("marks") val marks: List<PassMarkResult> = emptyList(),
     /** When it was decided. */
     @SerialName("decided_at") val decidedAt: Instant
 ) {
@@ -5336,17 +5336,17 @@ data class ImportMapping(
      * The columns that make the input. One column is the input itself. Several become
      * an object keyed by column. Empty means the column called `input`.
      */
-    @SerialName("input") val input: List<String>,
+    @SerialName("input") val input: List<String> = emptyList(),
     /**
      * The same for the expected answer. Empty means the column called `expected`, when
      * there is one.
      */
-    @SerialName("expected") val expected: List<String>,
+    @SerialName("expected") val expected: List<String> = emptyList(),
     /**
      * Columns to keep as metadata, keyed by column. Empty keeps every column nothing
      * else uses.
      */
-    @SerialName("metadata") val metadata: List<String>,
+    @SerialName("metadata") val metadata: List<String> = emptyList(),
     /**
      * The column that holds each case's id. A row with the id of a stored case
      * replaces it. Absent means the column called `item_id`, when there is one.
@@ -5390,11 +5390,11 @@ data class ImportDatasetResult(
     /** How many cases were stored. Zero for a dry run. */
     @SerialName("imported") val imported: Int,
     /** The file's columns, in the order they first appear. */
-    @SerialName("columns") val columns: List<String>,
+    @SerialName("columns") val columns: List<String> = emptyList(),
     /** The first five cases the file makes. */
-    @SerialName("sample") val sample: List<DatasetItem>,
+    @SerialName("sample") val sample: List<DatasetItem> = emptyList(),
     /** Rows that cannot be stored, up to 100. A file with one stores nothing. */
-    @SerialName("errors") val errors: List<ImportError>
+    @SerialName("errors") val errors: List<ImportError> = emptyList()
 ) {
 }
 
@@ -5418,11 +5418,11 @@ data class DatasetDiff(
     /** The version compared from. */
     @SerialName("from") val from: Int,
     /** Cases only the newer side has. */
-    @SerialName("added") val added: List<DatasetItem>,
+    @SerialName("added") val added: List<DatasetItem> = emptyList(),
     /** Cases only the older side has. */
-    @SerialName("removed") val removed: List<DatasetItem>,
+    @SerialName("removed") val removed: List<DatasetItem> = emptyList(),
     /** Cases both sides have, with different content. */
-    @SerialName("changed") val changed: List<DatasetItemDiff>,
+    @SerialName("changed") val changed: List<DatasetItemDiff> = emptyList(),
     /** How many cases are the same on both sides. */
     @SerialName("unchanged") val unchanged: Int,
     /** The version compared to. Absent means the cases as they are now. */
@@ -5471,7 +5471,7 @@ data class RunExperimentRequest(
      */
     @SerialName("definition_id") val definitionId: String,
     /** Scorers to run on every case. Empty runs the code scorers that need no settings. */
-    @SerialName("scorers") val scorers: List<String>,
+    @SerialName("scorers") val scorers: List<String> = emptyList(),
     /** Which project. Required only when the key reaches several. */
     @SerialName("project") val project: String? = null,
     /** The experiment's name. Defaults to the definition and the dataset. */
@@ -5510,7 +5510,7 @@ data class RubricCriterion(
  * name or both.
  */
 @Serializable
-data class SpanTarget(
+data class StepFilter(
     /** Only steps of this kind. */
     @SerialName("kind") val kind: SpanKind? = null,
     /** Only steps with exactly this name. */
@@ -5525,7 +5525,7 @@ data class ThreadScoreRequest(
      * The scorers. Those that read a conversation get every run of the thread. Any
      * other reads the last run.
      */
-    @SerialName("scorers") val scorers: List<String>,
+    @SerialName("scorers") val scorers: List<String> = emptyList(),
     /** Store nothing; report what would be stored. */
     @SerialName("dry_run") val dryRun: Boolean = false,
     /** Settings for them. `expected` is what the conversation should have ended with. */
@@ -6481,7 +6481,7 @@ data class ThemeSnapshot(
      * when the pass ran is absent, so a missing name means it is still collecting and
      * not that anything failed.
      */
-    @SerialName("aspects") val aspects: List<String>,
+    @SerialName("aspects") val aspects: List<String> = emptyList(),
     /**
      * Where this snapshot falls in the entity's series, counting from one at the
      * oldest snapshot still stored.
@@ -6601,9 +6601,9 @@ data class Prompt(
     /** Whether the body is one template or a list of messages. */
     @SerialName("kind") val kind: PromptKind,
     /** Every variable the body names, in order of first use, without duplicates. */
-    @SerialName("variables") val variables: List<String>,
+    @SerialName("variables") val variables: List<String> = emptyList(),
     /** The labels that point at this version now. */
-    @SerialName("labels") val labels: List<String>,
+    @SerialName("labels") val labels: List<String> = emptyList(),
     /** When this version was stored. */
     @SerialName("created_at") val createdAt: Instant,
     /**
@@ -6709,14 +6709,14 @@ data class EvaluationRule(
      * The scorers to run: shipped ids, criteria from the config file, or stored
      * definitions as `id` or `id@version`.
      */
-    @SerialName("scorers") val scorers: List<String>,
+    @SerialName("scorers") val scorers: List<String> = emptyList(),
     /**
      * The share of matching runs to score, from 0 to 1. Chosen by a hash of the trace
      * id, so the same run is in or out on every replica and every restart.
      */
     @SerialName("sample_rate") val sampleRate: Double,
     /** Only runs carrying all of these tags. */
-    @SerialName("tags") val tags: List<String>,
+    @SerialName("tags") val tags: List<String> = emptyList(),
     /**
      * The most judged scores the rule may produce in one minute, across the daemon.
      * Each one is a model call, so this caps what the rule can spend. Runs over it are
@@ -6736,7 +6736,7 @@ data class EvaluationRule(
     /** Settings for the code scorers that need them. */
     @SerialName("config") val config: ScorerConfig? = null,
     /** Score each step this matches instead of the run. */
-    @SerialName("span") val span: SpanTarget? = null,
+    @SerialName("span") val span: StepFilter? = null,
     /** What changed in this version. */
     @SerialName("note") val note: String? = null,
     /** Which key or account stored it. */
