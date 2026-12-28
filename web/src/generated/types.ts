@@ -2299,6 +2299,11 @@ export interface ScoreRunResult {
    */
   scores_written: number
   /**
+   * More runs are left than fit in one request. Send this as `cursor` to score the next
+   * ones. Only `score_experiment` returns it.
+   */
+  next_cursor?: string
+  /**
    * Every scorer that declined, with its reason.
    */
   skipped: SkippedScorer[]
@@ -5389,6 +5394,10 @@ export interface ExperimentScoreRequest {
    */
   config?: ScorerConfig
   /**
+   * Continue after this run: the `next_cursor` of the answer before.
+   */
+  cursor?: string
+  /**
    * Store nothing; report what would be stored.
    */
   dry_run: boolean
@@ -5454,6 +5463,11 @@ export interface ScorerSummary {
    */
   n: number
   /**
+   * How many runs it should have marked and did not, because it declined. A scorer only
+   * some cases name is expected on those cases only.
+   */
+  missing: number
+  /**
    * Their mean.
    */
   mean: number
@@ -5471,6 +5485,11 @@ export interface ScorerSummary {
   direction: ScoreDirection
 }
 
+/** Spec-declared defaults for `ScorerSummary`. Spread these when constructing one. */
+export const scorerSummaryDefaults = {
+  missing: 0,
+} satisfies Partial<ScorerSummary>
+
 /**
  * An experiment case by case, with a summary per scorer. Two of these joined on
  * `item_id` are the per-case comparison of two versions.
@@ -5480,6 +5499,18 @@ export interface ExperimentResults {
    * The experiment.
    */
   experiment_id: string
+  /**
+   * The dataset version the runs answered.
+   */
+  dataset_version?: number
+  /**
+   * What the experiment has to reach.
+   */
+  pass_marks?: PassMarks
+  /**
+   * Whether it did, as last decided.
+   */
+  verdict?: ExperimentVerdict
   /**
    * One row per run recorded under the experiment, oldest first.
    */
@@ -6146,6 +6177,99 @@ export interface DatasetDiff {
    * How many cases are the same on both sides.
    */
   unchanged: number
+}
+
+/**
+ * What to hold an experiment to.
+ */
+export interface ExperimentVerdictRequest {
+  /**
+   * The pass marks. Absent uses the ones the experiment has. Given, they are stored on
+   * it.
+   */
+  pass_marks?: PassMarks
+}
+
+/**
+ * A change to an experiment. Absent fields keep their value.
+ */
+export interface UpdateExperimentRequest {
+  /**
+   * The new name.
+   */
+  name?: string
+  /**
+   * The experiment to compare it against. An empty string removes it.
+   */
+  baseline_id?: string
+  /**
+   * The new metadata, replacing all of the old.
+   */
+  metadata?: unknown
+  /**
+   * What it has to reach. The verdict is decided again from the scores it has.
+   */
+  pass_marks?: PassMarks
+  /**
+   * The new status. `cancelled` also cancels the runs of an experiment the daemon is
+   * running.
+   */
+  status?: ExperimentStatus
+}
+
+/**
+ * Run every case of a dataset through a workflow definition.
+ */
+export interface RunExperimentRequest {
+  /**
+   * Which project. Required only when the key reaches several.
+   */
+  project?: string
+  /**
+   * The experiment's name. Defaults to the definition and the dataset.
+   */
+  name?: string
+  /**
+   * The cases to run.
+   */
+  dataset_id: string
+  /**
+   * A frozen version of them. Absent freezes the cases as they are.
+   */
+  dataset_version?: number
+  /**
+   * The workflow definition that answers them. Each case's input is a run's input, and
+   * the run's output is the answer.
+   */
+  definition_id: string
+  /**
+   * Which version of it. Absent takes the highest stored one.
+   */
+  definition_version?: number
+  /**
+   * Scorers to run on every case. Empty runs the code scorers that need no settings.
+   */
+  scorers: string[]
+  /**
+   * Settings for them. Each case's expected answer is filled in.
+   */
+  config?: ScorerConfig
+  /**
+   * What the experiment has to reach.
+   */
+  pass_marks?: PassMarks
+  /**
+   * The experiment to compare it against.
+   */
+  baseline_id?: string
+  /**
+   * How many cases run at once, 1 to 100. Default 4.
+   */
+  concurrency?: number
+  /**
+   * Anything to keep with it, such as a git revision.
+   */
+  metadata?: unknown
 }
 
 /**

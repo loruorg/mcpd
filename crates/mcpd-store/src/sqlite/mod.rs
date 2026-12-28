@@ -13,10 +13,11 @@ use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_glob, is_hashed_identifier,
     unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
     AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, ErasureOutcome,
-    Error, IdentifierProbe, Include, LogQuery, MetricQuery, Order, Paged, Partitioning,
-    PolledSignal, Result, RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery,
-    SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredNote, StoredTheme,
-    TextSearch, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
+    Error, ExperimentCase, IdentifierProbe, Include, LogQuery, MetricQuery, Order, Paged,
+    Partitioning, PolledSignal, Result, RetentionOutcome, RetentionPolicy, ScoreQuery,
+    SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredNote,
+    StoredTheme, TextSearch, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort,
+    ERASED_ITEM,
 };
 use mcpd_core::{
     AnalyticsSummary, AuditEvent, Correlation, Cost, CostBreakdown, CostBucket, Dataset,
@@ -88,7 +89,9 @@ use queries::*;
 ///
 /// 10 adds `project_documents` and `deliveries`, two new tables and additive in
 /// the sense of 2 to 4.
-const SCHEMA_VERSION: u32 = 10;
+///
+/// 11 adds `experiment_cases`, one new table.
+const SCHEMA_VERSION: u32 = 11;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.
@@ -1226,6 +1229,24 @@ impl Store for SqliteStore {
     async fn delete_dataset(&self, project: &str, dataset_id: &str) -> Result<Option<u32>> {
         let (p, d) = (project.to_owned(), dataset_id.to_owned());
         self.with_write(move |conn| delete_dataset_sync(conn, &p, &d)).await
+    }
+
+    async fn running_workflow_experiments(&self) -> Result<Vec<Experiment>> {
+        self.with_read(running_experiments_sync).await
+    }
+
+    async fn put_experiment_case(&self, project: &str, case: &ExperimentCase) -> Result<()> {
+        let (p, c) = (project.to_owned(), case.clone());
+        self.with_write(move |conn| put_case_sync(conn, &p, &c)).await
+    }
+
+    async fn list_experiment_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>> {
+        let (p, e) = (project.to_owned(), experiment_id.to_owned());
+        self.with_read(move |conn| list_cases_sync(conn, &p, &e)).await
     }
 
     async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {

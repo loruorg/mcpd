@@ -9,6 +9,7 @@ from mcpd import (
     DATASET_ITEM_ATTRIBUTE,
     Correlation,
     Experiment,
+    ExperimentNotPassed,
     ExperimentResults,
     ExperimentStatus,
     McpdError,
@@ -17,6 +18,8 @@ from mcpd import (
     SpanKind,
     SpanStatus,
     Trajectory,
+    UndeclaredTool,
+    pass_marks,
 )
 from mcpd.testing import TestClient
 from mcpd.transport import TransportError, encode, encode_params
@@ -39,6 +42,9 @@ class Daemon(FakeTransport):
         self.items = list(items)
         self.items_error = items_error
         self.fail_failed_post = fail_failed_post
+        self.pinned = {}
+        self.pages = []
+        self.verdicts = []
         self.requests = []
         self.lock_requests = threading.Lock()
 
@@ -70,10 +76,14 @@ class Daemon(FakeTransport):
         path, _, query = path.partition("?")
         body = encode(value)
         self.note("POST", path, query, body)
+        if self.pages and path.endswith("/score"):
+            return self.pages.pop(0)
+        if path.endswith("/verdict"):
+            return self.verdicts.pop(0)
         if path == "/v1/api/experiments":
             if body["status"] == "failed" and self.fail_failed_post:
                 raise TransportError("the daemon went away", status=503)
-            return {**body, "experiment_id": body["experiment_id"] or "exp-1"}
+            return {**body, **self.pinned, "experiment_id": body["experiment_id"] or "exp-1"}
         if path.endswith("/score"):
             return {"traces_scored": 3, "scores_written": 3}
         raise AssertionError(f"unexpected POST {path}")
@@ -358,6 +368,165 @@ class RunnerTest(unittest.TestCase):
             off.run_experiment("qs", lambda input: "ok")
         self.assertIn("enabled", str(caught.exception))
         self.assertEqual(d.requests, [], "refused before the first request")
+
+
+    def test_a_conversation_sends_its_turns_in_order_and_stops_at_a_failure(self):
+        def talk(case_id, *turns):
+            return {"item_id": case_id, "dataset_id": "qs", "input": None,
+                    "turns": [{"input": t} for t in turns]}
+
+        def check(run, c, d, seen):
+            run()
+            self.assertEqual([s for s in seen if s[0] == "talk"],
+                             [("talk", 1, "one"), ("talk", 2, "two"), ("talk", 3, "three")])
+            self.assertEqual([s for s in seen if s[0] == "cut"], [("cut", 1, "boom")])
+            self.assertIsNone(c.current_case())
+            spans = [s for s in c.spans("qs") if s.correlation.thread_id == "exp-1:talk"]
+            self.assertEqual([s.attributes["mcpd.dataset_turn"] for s in spans], [1, 2, 3])
+            self.assertEqual(len({s.trace_id for s in spans}), 3)
+            read = [r for r in d.requests if r[1].endswith("/items")]
+            self.assertEqual(read[0][2], "limit=5000&version=7", "the pinned version is what runs")
+            created = d.experiment_posts()[0]
+            self.assertEqual(created["pass_marks"], {"gates": ["no_errors"], "thresholds": []})
+            self.assertEqual((created["dataset_version"], created["baseline_id"]), (7, "exp-0"))
+            c.shutdown()
+
+        options = {"pass_marks": pass_marks(gates=["no_errors"]), "dataset_version": 7,
+                   "baseline_id": "exp-0"}
+        for is_async in (False, True):
+            with self.subTest(is_async=is_async):
+                d = Daemon(items=[talk("talk", "one", "two", "three"), talk("cut", "boom", "no")])
+                d.pinned = {"dataset_version": 7}
+                c = client(d)
+                seen = []
+
+                def note(value):
+                    now = c.current_case()
+                    seen.append((now.item.item_id, now.turn, value))
+                    if value == "boom":
+                        raise RuntimeError("no")
+                    return value
+
+                async def anote(value):
+                    await asyncio.sleep(0.001)
+                    return note(value)
+
+                target = anote if is_async else note
+                check(lambda: c.run_experiment("qs", target, **options), c, d, seen)
+
+
+class ScoringTest(unittest.TestCase):
+    def test_scoring_follows_a_cursor_to_the_last_run(self):
+        d = Daemon()
+        d.pages = [
+            {"traces_scored": 2, "scores_written": 2, "next_cursor": "t2"},
+            {"traces_scored": 1, "scores_written": 0,
+             "skipped": [{"scorer_id": "x", "trace_id": "t3", "reason": "r"}]},
+        ]
+        c = client(d)
+        total = c.score_experiment("exp-1", ["x"])
+        self.assertEqual((total.traces_scored, total.scores_written, len(total.skipped)), (3, 2, 1))
+        self.assertEqual([r[3] for r in d.requests],
+                         [{"scorers": ["x"]}, {"scorers": ["x"], "cursor": "t2"}])
+        c.shutdown()
+
+    def test_assert_passed_returns_on_a_pass_and_names_each_mark_that_fails(self):
+        def mark(scorer, passed, reason):
+            return {"scorer_id": scorer, "kind": "gate", "passed": passed, "n": 3, "missing": 0,
+                    "reason": reason}
+
+        when = "2026-01-01T00:00:00Z"
+        d = Daemon()
+        d.verdicts = [
+            {"status": "passed", "decided_at": when, "marks": [mark("no_errors", True, "all")]},
+            {"status": "failed", "decided_at": when,
+             "marks": [mark("no_errors", True, "all"), mark("contains", False, "the worst is 0")]},
+            {"status": "scored", "decided_at": when, "marks": []},
+        ]
+        c = client(d)
+        marks = pass_marks(gates=["no_errors"], min={"faithfulness": 0.7},
+                           max={"faithfulness": 0.9, "toxicity": 0.1})
+        self.assertEqual(c.assert_passed("exp/1", marks).marks[0].scorer_id, "no_errors")
+        self.assertEqual(d.requests[0], ("POST", "/v1/api/experiments/exp%2F1/verdict",
+                                         "project=tests", {"pass_marks": {
+                                             "gates": ["no_errors"],
+                                             "thresholds": [
+                                                 {"scorer_id": "faithfulness", "min": 0.7,
+                                                  "max": 0.9},
+                                                 {"scorer_id": "toxicity", "max": 0.1}]}}))
+        with self.assertRaises(ExperimentNotPassed) as caught:
+            c.assert_passed("exp-1")
+        self.assertIsInstance(caught.exception, AssertionError)
+        self.assertIn("contains (gate): the worst is 0", str(caught.exception))
+        self.assertNotIn("no_errors", str(caught.exception))
+        self.assertEqual(d.requests[1][3], {}, "no marks uses the stored ones")
+        with self.assertRaisesRegex(AssertionError, "no pass marks"):
+            c.assert_passed("exp-1")
+        c.shutdown()
+
+
+class ToolTest(unittest.TestCase):
+    def test_a_case_answers_from_its_mocks_and_refuses_what_it_does_not_declare(self):
+        mocks = [
+            {"tool": "find", "output": {"city": "anywhere"}},
+            {"tool": "find", "input": {"id": 1, "by": "x"}, "output": {"city": "Leeds"}},
+            {"tool": "refund", "error": "card expired"},
+        ]
+        cases = [
+            {"item_id": "mocked", "dataset_id": "qs", "input": "mocked", "tool_mocks": mocks},
+            {"item_id": "none", "dataset_id": "qs", "input": "none", "tool_mocks": []},
+            {"item_id": "real", "dataset_id": "qs", "input": "real"},
+        ]
+        calls = [("find", {"by": "x", "id": 1}), ("find", {"id": 2}), ("refund", {}),
+                 ("delete", {})]
+        for is_async in (False, True):
+            with self.subTest(is_async=is_async):
+                d = Daemon(items=cases)
+                c = client(d)
+                real, told = [], {}
+
+                def tool(value):
+                    real.append(value)
+                    return "real"
+
+                async def atool(value):
+                    return tool(value)
+
+                def target(value):
+                    out = told.setdefault(value, [])
+                    for name, args in calls:
+                        try:
+                            with c.span("plan"):
+                                out.append(c.call_tool(name, args, tool))
+                        except Exception as exc:  # noqa: BLE001 - what the target sees
+                            out.append(exc)
+
+                async def atarget(value):
+                    out = told.setdefault(value, [])
+                    for name, args in calls:
+                        try:
+                            task = asyncio.ensure_future(c.acall_tool(name, args, atool))
+                            out.append(await task)
+                        except Exception as exc:  # noqa: BLE001 - what the target sees
+                            out.append(exc)
+
+                c.run_experiment("qs", atarget if is_async else target)
+                self.assertEqual(told["mocked"][:2], [{"city": "Leeds"}, {"city": "anywhere"}])
+                self.assertEqual(str(told["mocked"][2]), "card expired")
+                self.assertIsInstance(told["mocked"][3], UndeclaredTool)
+                self.assertRegex(str(told["mocked"][3]), "'delete'.*find, refund")
+                self.assertTrue(all(isinstance(o, UndeclaredTool) for o in told["none"]))
+                self.assertEqual(told["real"], ["real"] * 4)
+                self.assertEqual(len(real), 4, "a mocked or refused call reached the real tool")
+                found = [s for s in c.spans("find")
+                         if (s.attributes or {}).get("mcpd.tool_mocked") is True]
+                self.assertEqual([(s.kind, s.output) for s in found],
+                                 [(SpanKind.TOOL_CALL, {"city": "Leeds"}),
+                                  (SpanKind.TOOL_CALL, {"city": "anywhere"})])
+                failed = [s for s in c.spans("delete") if s.status is SpanStatus.ERROR]
+                self.assertEqual(len(failed), 2)
+                self.assertEqual(c.call_tool("find", 1, tool), "real", "outside a case")
+                c.shutdown()
 
 
 if __name__ == "__main__":

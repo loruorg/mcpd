@@ -1,38 +1,40 @@
-//! Experiments, case by case: scoring each run against its own case, and
-//! reading the results back.
+//! Experiments: a dataset answered by one version of something, scored, and
+//! compared.
 //!
-//! The daemon never runs the agent under test. An SDK's experiment runner
-//! does: it reads the dataset, calls the target once per case inside a span
-//! that carries the experiment id and the case id, and then asks this module
-//! to score what was recorded. Keeping the call in the caller's process is
-//! what lets the target be any function at all.
+//! Who calls the code under test decides how an experiment runs. An SDK's
+//! runner does it in the caller's process: it reads the dataset, calls the
+//! target once per case inside a span that carries the experiment id and the
+//! case id, and asks this module to score what was recorded, which is what
+//! lets the target be any function at all. Or the target is a workflow
+//! definition, and then [`workflow`] starts a durable run per case. Either way
+//! the daemon itself never runs the agent under test.
+
+pub mod answers;
+pub mod results;
+pub mod scoring;
+pub mod workflow;
 
 use crate::auth::{authorize, authorize_project, principal, Grant, Scope};
 use crate::datasets::{self, MAX_VERSION_ITEMS};
 use crate::error::{ApiError, ApiResult};
-use crate::eval::{plan, score_trace, Pass, Planned};
+use crate::query::{audited, Peer};
 use crate::runs::select_project;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use mcpd_core::{
-    DatasetItem, Experiment, ExperimentComparison, ExperimentItemResult, ExperimentResults,
-    ExperimentScoreRequest, Score, ScoreDirection, ScoreRunResult, ScoreSource, ScorerSummary,
-    Span, Trace,
+    DatasetItem, DeleteResult, Experiment, ExperimentComparison, ExperimentStatus, Score,
+    ScoreDirection, SpanKind, Trace, UpdateExperimentRequest,
 };
-use mcpd_store::{DocKind, Include, ScoreQuery, TraceQuery};
+use mcpd_store::{DocKind, ScoreQuery, TraceQuery};
 use serde::Deserialize;
-use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use time::OffsetDateTime;
 
-/// The attribute an SDK writes the dataset case a run answered under.
-pub const ITEM_ATTRIBUTE: &str = "mcpd.dataset_item_id";
-
 /// The most runs one experiment is read or scored over in one request.
-const MAX_RUNS: usize = 2000;
+const MAX_RUNS: usize = 10_000;
 
 /// The most scores one experiment is read over: every run, marked by twenty
 /// scorers.
@@ -56,6 +58,25 @@ impl ProjectOnly {
     }
 }
 
+impl ProjectOnly {
+    /// The key's decision and the project it is about, for an audit row: a
+    /// refusal is filed under the project that was asked for.
+    fn decide(
+        &self,
+        state: &AppState,
+        granted: ApiResult<Grant>,
+        headers: &HeaderMap,
+    ) -> (ApiResult<Grant>, String) {
+        let chosen = granted.and_then(|grant| {
+            select_project(state, &grant, self.project.as_deref()).map(|project| (grant, project))
+        });
+        match chosen {
+            Ok((grant, project)) => (Ok(grant), project),
+            Err(e) => (Err(e), self.named(state, headers)),
+        }
+    }
+}
+
 async fn experiment(state: &AppState, project: &str, id: &str) -> ApiResult<Experiment> {
     state
         .store
@@ -66,7 +87,12 @@ async fn experiment(state: &AppState, project: &str, id: &str) -> ApiResult<Expe
         .ok_or_else(|| ApiError::NotFound(format!("no experiment {id:?} in project {project:?}")))
 }
 
-/// Every run recorded under an experiment, oldest first.
+/// Every run recorded under an experiment, oldest first, with the start of its
+/// input and output.
+///
+/// A judge's own call is recorded as a run too, with the correlation of the
+/// run it marked, so it carries the experiment's id. It answered no case and
+/// is left out.
 async fn runs_of(state: &AppState, project: &str, id: &str) -> ApiResult<Vec<Trace>> {
     let mut out = Vec::new();
     let mut cursor = None;
@@ -77,12 +103,13 @@ async fn runs_of(state: &AppState, project: &str, id: &str) -> ApiResult<Vec<Tra
                 project: project.to_owned(),
                 experiment_id: Some(id.to_owned()),
                 order: mcpd_store::Order::Asc,
+                previews: true,
                 limit: 500,
                 cursor: cursor.clone(),
                 ..Default::default()
             })
             .await?;
-        out.extend(page.items);
+        out.extend(page.items.into_iter().filter(|t| t.kind != SpanKind::ScorerRun));
         match page.next_cursor {
             Some(c) if out.len() < MAX_RUNS => cursor = Some(c),
             _ => break,
@@ -203,6 +230,9 @@ pub async fn create_experiment(
         e.verdict = held.verdict;
         e.workflow = held.workflow;
     }
+    if let Some(marks) = &e.pass_marks {
+        results::check_marks(marks)?;
+    }
     e.dataset_version = pin(&state, &grant, &e, principal(&headers)).await?;
     if e.experiment_id.is_empty() {
         e.experiment_id = mcpd_core::ids::new_trace_id();
@@ -212,6 +242,70 @@ pub async fn create_experiment(
     }
     state.store.put_experiment(&e).await?;
     Ok(Json(e))
+}
+
+/// `PATCH /v1/api/experiments/{experiment_id}`
+pub async fn update_experiment(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<ProjectOnly>,
+    Json(req): Json<UpdateExperimentRequest>,
+) -> ApiResult<Json<Experiment>> {
+    let grant = authorize(&state, &headers, Scope::Write)?;
+    let project = select_project(&state, &grant, q.project.as_deref())?;
+    let mut e = experiment(&state, &project, &id).await?;
+    if let Some(name) = req.name {
+        if name.trim().is_empty() {
+            return Err(ApiError::BadParam {
+                field: "name".to_owned(),
+                message: "an experiment needs a name".to_owned(),
+            });
+        }
+        e.name = name;
+    }
+    if let Some(b) = req.baseline_id {
+        e.baseline_id = Some(b).filter(|b| !b.is_empty());
+    }
+    if let Some(m) = req.metadata {
+        e.metadata = Some(m).filter(|m| !m.is_null());
+    }
+    if let Some(marks) = req.pass_marks {
+        results::check_marks(&marks)?;
+        e.pass_marks = Some(marks);
+        results::decide(&state, &grant, &project, &mut e).await?;
+    }
+    if let Some(status) = req.status.filter(|s| *s != e.status) {
+        if status == ExperimentStatus::Cancelled {
+            workflow::cancel_runs(&state, &project, &e).await?;
+        } else if e.workflow.is_some() {
+            return Err(ApiError::Conflict(
+                "the daemon runs this experiment and moves its status; it can only be cancelled"
+                    .to_owned(),
+            ));
+        }
+        e.status = status;
+        let ended = !matches!(status, ExperimentStatus::Pending | ExperimentStatus::Running);
+        e.finished_at = ended.then(OffsetDateTime::now_utc);
+    }
+    state.store.put_experiment(&e).await?;
+    Ok(Json(e))
+}
+
+/// `DELETE /v1/api/experiments/{experiment_id}`
+pub async fn delete_experiment(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    peer: Peer,
+    Path(id): Path<String>,
+    Query(q): Query<ProjectOnly>,
+) -> ApiResult<Json<DeleteResult>> {
+    let (decision, project) = q.decide(&state, authorize(&state, &headers, Scope::Write), &headers);
+    audited(&state, &headers, peer.0, decision, "delete_experiment", &project, Some(&id)).await?;
+    let e = experiment(&state, &project, &id).await?;
+    workflow::cancel_runs(&state, &project, &e).await?;
+    state.store.delete_experiment(&project, &id).await?;
+    Ok(Json(DeleteResult { deleted: 1 }))
 }
 
 /// The query `compare` takes.
@@ -282,167 +376,5 @@ async fn scores_of(state: &AppState, project: &str, id: &str) -> ApiResult<Vec<S
             Some(c) if out.len() < MAX_SCORES => cursor = Some(c),
             _ => return Ok(out),
         }
-    }
-}
-
-/// The case a run says it answered.
-fn item_of(spans: &[Span]) -> Option<String> {
-    let root = spans.iter().find(|s| s.is_root).or_else(|| spans.first())?;
-    root.attributes.as_ref()?.get(ITEM_ATTRIBUTE)?.as_str().map(str::to_owned)
-}
-
-/// A case's expected answer as the text the code scorers compare with.
-fn expected_text(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
-/// `POST /v1/api/experiments/{experiment_id}/score`
-pub async fn score_experiment(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-    Query(q): Query<ProjectOnly>,
-    Json(req): Json<ExperimentScoreRequest>,
-) -> ApiResult<Json<ScoreRunResult>> {
-    let grant = authorize(&state, &headers, Scope::Write)?;
-    let project = select_project(&state, &grant, q.project.as_deref())?;
-    let e = experiment(&state, &project, &id).await?;
-    let chosen = plan(&state, &project, &req.scorers).await?;
-    let base = req.config.clone().unwrap_or_default();
-    for p in &chosen {
-        if let Planned::Code { builtin, config: None, .. } = p {
-            // `expected` comes from each case, so a scorer that needs only it
-            // is not refused for lacking it here.
-            if builtin.config_keys() != ["expected"] {
-                builtin.check_config(&base).map_err(|message| ApiError::BadParam {
-                    field: "config".to_owned(),
-                    message: format!("{}: {message}", builtin.id()),
-                })?;
-            }
-        }
-    }
-    let items = cases(&state, &grant, &e).await?;
-    let runs = runs_of(&state, &project, &id).await?;
-    let mut result = ScoreRunResult {
-        traces_scored: 0,
-        scores_written: 0,
-        skipped: Vec::new(),
-        scores: Vec::new(),
-    };
-    for run in runs {
-        let detail = state.store.get_trace(&project, &run.trace_id, &Include::default()).await?;
-        let mut config = base.clone();
-        if let Some(expected) =
-            item_of(&detail.spans).and_then(|i| items.get(&i)).and_then(|i| i.expected.as_ref())
-        {
-            config.expected = Some(expected_text(expected));
-        }
-        // Each run gets the whole judge deadline the request has left, which
-        // is how `POST /v1/api/score` paces itself too.
-        let pass = Pass {
-            project: &project,
-            config: &config,
-            source: ScoreSource::Experiment,
-            dry_run: req.dry_run,
-            judge_by: std::time::Instant::now()
-                + std::time::Duration::from_secs(state.config.request_timeout_seconds.max(1)),
-        };
-        score_trace(&state, &pass, &chosen, &run.trace_id, &mut result).await?;
-    }
-    Ok(Json(result))
-}
-
-/// `GET /v1/api/experiments/{experiment_id}/results`
-pub async fn get_experiment_results(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-    Query(q): Query<ProjectOnly>,
-) -> ApiResult<Json<ExperimentResults>> {
-    let grant = authorize(&state, &headers, Scope::Read)?;
-    let project = select_project(&state, &grant, q.project.as_deref())?;
-    let e = experiment(&state, &project, &id).await?;
-    let items = cases(&state, &grant, &e).await?;
-    let runs = runs_of(&state, &project, &id).await?;
-
-    // Every score recorded under the experiment, keyed by run then scorer.
-    let mut by_run: HashMap<String, BTreeMap<String, (f64, u32)>> = HashMap::new();
-    let mut by_scorer: BTreeMap<String, Vec<f64>> = BTreeMap::new();
-    for s in scores_of(&state, &project, &id).await? {
-        if let Some(t) = s.trace_id {
-            let e = by_run.entry(t).or_default().entry(s.scorer_id.clone()).or_default();
-            e.0 += s.value;
-            e.1 += 1;
-        }
-        by_scorer.entry(s.scorer_id).or_default().push(s.value);
-    }
-    let defined = directions(&state, &project).await?;
-
-    let mut out = Vec::with_capacity(runs.len());
-    for run in &runs {
-        let detail = state.store.get_trace(&project, &run.trace_id, &Include::default()).await?;
-        let item_id = item_of(&detail.spans);
-        let scores: serde_json::Map<String, Value> = by_run
-            .get(&run.trace_id)
-            .map(|m| {
-                m.iter()
-                    .map(|(k, (sum, n))| (k.clone(), Value::from(sum / f64::from((*n).max(1)))))
-                    .collect()
-            })
-            .unwrap_or_default();
-        out.push(ExperimentItemResult {
-            trace_id: run.trace_id.clone(),
-            expected: item_id.as_ref().and_then(|i| items.get(i)).and_then(|i| i.expected.clone()),
-            item_id,
-            status: run.status,
-            duration_ns: run.duration_ns,
-            cost: run.cost.as_ref().and_then(|c| c.total_cost),
-            input_preview: run.input_preview.clone(),
-            output_preview: run.output_preview.clone(),
-            scores: Value::Object(scores),
-        });
-    }
-    let scorers = by_scorer
-        .into_iter()
-        .map(|(scorer_id, v)| {
-            let n = v.len();
-            let mean = v.iter().sum::<f64>() / n.max(1) as f64;
-            ScorerSummary {
-                direction: defined
-                    .get(&scorer_id)
-                    .copied()
-                    .unwrap_or_else(|| crate::eval::direction_of(&scorer_id)),
-                n: n as u64,
-                mean,
-                min: v.iter().copied().fold(f64::INFINITY, f64::min),
-                max: v.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-                scorer_id,
-            }
-        })
-        .collect();
-    Ok(Json(ExperimentResults {
-        experiment_id: id,
-        runs: u32::try_from(runs.len()).unwrap_or(u32::MAX),
-        failed: u32::try_from(
-            runs.iter().filter(|r| r.status == mcpd_core::SpanStatus::Error).count(),
-        )
-        .unwrap_or(u32::MAX),
-        items: out,
-        scorers,
-    }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn an_expected_answer_reads_as_text() {
-        assert_eq!(expected_text(&json!("Paris")), "Paris");
-        assert_eq!(expected_text(&json!({"city": "Paris"})), r#"{"city":"Paris"}"#);
     }
 }

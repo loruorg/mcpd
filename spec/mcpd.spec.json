@@ -2431,6 +2431,11 @@
           "doc": "Scores produced and stored."
         },
         {
+          "name": "next_cursor",
+          "type": "string?",
+          "doc": "More runs are left than fit in one request. Send this as `cursor` to score the next ones. Only `score_experiment` returns it."
+        },
+        {
           "name": "skipped",
           "type": "SkippedScorer[]",
           "doc": "Every scorer that declined, with its reason."
@@ -5614,6 +5619,11 @@
           "doc": "Settings for the code scorers. `expected` is filled per run from the dataset case the run answered, when the run names one."
         },
         {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "Continue after this run: the `next_cursor` of the answer before."
+        },
+        {
           "name": "dry_run",
           "type": "bool",
           "doc": "Store nothing; report what would be stored.",
@@ -5685,6 +5695,12 @@
           "doc": "How many scores."
         },
         {
+          "name": "missing",
+          "type": "u32",
+          "doc": "How many runs it should have marked and did not, because it declined. A scorer only some cases name is expected on those cases only.",
+          "default": 0
+        },
+        {
           "name": "mean",
           "type": "f64",
           "doc": "Their mean."
@@ -5713,6 +5729,21 @@
           "name": "experiment_id",
           "type": "string",
           "doc": "The experiment."
+        },
+        {
+          "name": "dataset_version",
+          "type": "u32?",
+          "doc": "The dataset version the runs answered."
+        },
+        {
+          "name": "pass_marks",
+          "type": "PassMarks?",
+          "doc": "What the experiment has to reach."
+        },
+        {
+          "name": "verdict",
+          "type": "ExperimentVerdict?",
+          "doc": "Whether it did, as last decided."
         },
         {
           "name": "items",
@@ -6449,6 +6480,111 @@
           "name": "unchanged",
           "type": "u32",
           "doc": "How many cases are the same on both sides."
+        }
+      ]
+    },
+    "ExperimentVerdictRequest": {
+      "doc": "What to hold an experiment to.",
+      "fields": [
+        {
+          "name": "pass_marks",
+          "type": "PassMarks?",
+          "doc": "The pass marks. Absent uses the ones the experiment has. Given, they are stored on it."
+        }
+      ]
+    },
+    "UpdateExperimentRequest": {
+      "doc": "A change to an experiment. Absent fields keep their value.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string?",
+          "doc": "The new name."
+        },
+        {
+          "name": "baseline_id",
+          "type": "string?",
+          "doc": "The experiment to compare it against. An empty string removes it."
+        },
+        {
+          "name": "metadata",
+          "type": "json?",
+          "doc": "The new metadata, replacing all of the old."
+        },
+        {
+          "name": "pass_marks",
+          "type": "PassMarks?",
+          "doc": "What it has to reach. The verdict is decided again from the scores it has."
+        },
+        {
+          "name": "status",
+          "type": "ExperimentStatus?",
+          "doc": "The new status. `cancelled` also cancels the runs of an experiment the daemon is running."
+        }
+      ]
+    },
+    "RunExperimentRequest": {
+      "doc": "Run every case of a dataset through a workflow definition.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. Required only when the key reaches several."
+        },
+        {
+          "name": "name",
+          "type": "string?",
+          "doc": "The experiment's name. Defaults to the definition and the dataset."
+        },
+        {
+          "name": "dataset_id",
+          "type": "string",
+          "doc": "The cases to run."
+        },
+        {
+          "name": "dataset_version",
+          "type": "u32?",
+          "doc": "A frozen version of them. Absent freezes the cases as they are."
+        },
+        {
+          "name": "definition_id",
+          "type": "string",
+          "doc": "The workflow definition that answers them. Each case's input is a run's input, and the run's output is the answer."
+        },
+        {
+          "name": "definition_version",
+          "type": "u32?",
+          "doc": "Which version of it. Absent takes the highest stored one."
+        },
+        {
+          "name": "scorers",
+          "type": "string[]",
+          "doc": "Scorers to run on every case. Empty runs the code scorers that need no settings."
+        },
+        {
+          "name": "config",
+          "type": "ScorerConfig?",
+          "doc": "Settings for them. Each case's expected answer is filled in."
+        },
+        {
+          "name": "pass_marks",
+          "type": "PassMarks?",
+          "doc": "What the experiment has to reach."
+        },
+        {
+          "name": "baseline_id",
+          "type": "string?",
+          "doc": "The experiment to compare it against."
+        },
+        {
+          "name": "concurrency",
+          "type": "u32?",
+          "doc": "How many cases run at once, 1 to 100. Default 4."
+        },
+        {
+          "name": "metadata",
+          "type": "json?",
+          "doc": "Anything to keep with it, such as a git revision."
         }
       ]
     }
@@ -10208,12 +10344,100 @@
       "auth": "write"
     },
     {
+      "id": "run_experiment",
+      "tag": "Datasets",
+      "method": "POST",
+      "path": "/v1/api/experiments/run",
+      "summary": "Run a dataset through a workflow",
+      "doc": "Starts one durable run of the definition per case and answers at once with the experiment, `running`. Your workers serve the runs. A run that fails is a failed case, and the others go on. When every case has ended the daemon scores the answers, decides the verdict and marks the experiment `succeeded`. All of it survives a restart of the daemon or of a worker. The key needs the `execute` scope as well, because this starts runs. A case with `turns` runs one after another on one thread id, and `tool_mocks` are not applied, because the tools are in your worker.",
+      "request": {
+        "type": "RunExperimentRequest"
+      },
+      "response": {
+        "type": "Experiment"
+      },
+      "responses": {
+        "404": {
+          "doc": "No such dataset, version or definition."
+        },
+        "503": {
+          "doc": "This daemon does not serve runs."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "update_experiment",
+      "tag": "Datasets",
+      "method": "PATCH",
+      "path": "/v1/api/experiments/{experiment_id}",
+      "summary": "Change an experiment",
+      "doc": "Renames an experiment, changes what it is compared with or has to reach, or cancels it.",
+      "params": [
+        {
+          "name": "experiment_id",
+          "type": "string",
+          "doc": "Which experiment."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project it is in. Required only when the key reaches several."
+        }
+      ],
+      "request": {
+        "type": "UpdateExperimentRequest"
+      },
+      "response": {
+        "type": "Experiment"
+      },
+      "responses": {
+        "404": {
+          "doc": "No such experiment."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "delete_experiment",
+      "tag": "Datasets",
+      "method": "DELETE",
+      "path": "/v1/api/experiments/{experiment_id}",
+      "summary": "Delete an experiment",
+      "doc": "Deletes the experiment's record. Its runs and their scores stay in the project. An experiment the daemon is running is cancelled first. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "experiment_id",
+          "type": "string",
+          "doc": "Which experiment."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project it is in. Required only when the key reaches several."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No such experiment."
+        }
+      },
+      "auth": "write"
+    },
+    {
       "id": "score_experiment",
       "tag": "Datasets",
       "method": "POST",
       "path": "/v1/api/experiments/{experiment_id}/score",
       "summary": "Score an experiment's runs",
-      "doc": "Runs scorers over every run recorded under the experiment and stores the scores with source `experiment`. A run that names its dataset case in the `mcpd.dataset_item_id` attribute is scored against that case's expected answer, so `exact_match`, `similarity` and the judged rubrics that read `expected` compare each answer with its own case. This is the step an SDK's experiment runner calls after the target has answered every case.",
+      "doc": "Runs scorers over every run recorded under the experiment and stores the scores with source `experiment`. A run that names its dataset case in the `mcpd.dataset_item_id` attribute is scored against that case's expected answer, so `exact_match`, `similarity` and the judged rubrics that read `expected` compare each answer with its own case. This is the step an SDK's experiment runner calls after the target has answered every case. When the runs do not all fit in one request, the answer has a `next_cursor`; send it back to go on. The verdict is decided after the last of them, for an experiment with pass marks.",
       "params": [
         {
           "name": "experiment_id",
@@ -10271,6 +10495,40 @@
         }
       },
       "auth": "read"
+    },
+    {
+      "id": "decide_experiment_verdict",
+      "tag": "Datasets",
+      "method": "POST",
+      "path": "/v1/api/experiments/{experiment_id}/verdict",
+      "summary": "Decide an experiment's verdict",
+      "doc": "Holds the scores the experiment has to pass marks and stores the result. A gate holds when every score is perfect and no run is missing one. A threshold holds when the mean is inside its limits. No baseline is involved. `mcpd eval --experiment` and each SDK's `assert_passed` call this.",
+      "params": [
+        {
+          "name": "experiment_id",
+          "type": "string",
+          "doc": "Which experiment."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project it is in. Required only when the key reaches several."
+        }
+      ],
+      "request": {
+        "type": "ExperimentVerdictRequest"
+      },
+      "response": {
+        "type": "ExperimentVerdict"
+      },
+      "responses": {
+        "404": {
+          "doc": "No such experiment."
+        }
+      },
+      "auth": "write"
     },
     {
       "id": "list_prompts",

@@ -19,10 +19,13 @@ defmodule Mcpd.Experiments do
   request is made.
   """
 
-  alias Mcpd.{Codec, Config, Http, Worker}
+  alias Mcpd.{Cases, Codec, Config, Http, Worker}
 
   # The attribute the daemon reads to find the case a run answered.
   @item_attribute "mcpd.dataset_item_id"
+
+  # Which turn of a multi-turn case a run answered, from 1.
+  @turn_attribute "mcpd.dataset_turn"
 
   # The most cases the daemon answers in one page.
   @max_cases 5_000
@@ -43,18 +46,20 @@ defmodule Mcpd.Experiments do
   end
 
   @doc """
-  The cases of a dataset. `limit:` is the one option, because it is the one
-  parameter the endpoint documents: the daemon finds the project from the
-  dataset.
+  The cases of a dataset, or of one frozen version of it.
+
+  `limit:` and `version:` are the options, because they are the parameters the
+  endpoint documents: the daemon finds the project from the dataset.
   """
   @spec list_dataset_items(client(), String.t(), keyword()) ::
           {:ok, [Mcpd.DatasetItem.t()]} | {:error, term()}
   def list_dataset_items(client, dataset_id, opts \\ []) do
     check_id!(dataset_id, "list_dataset_items", "a dataset id")
-    opts = Keyword.validate!(opts, [:limit])
+    opts = Keyword.validate!(opts, [:limit, :version])
 
     with_config(client, fn config ->
-      url = url(config, "/datasets/" <> segment(dataset_id) <> "/items", limit: opts[:limit])
+      query = [limit: opts[:limit], version: opts[:version]]
+      url = url(config, "/datasets/" <> segment(dataset_id) <> "/items", query)
 
       case Http.get_json(url, http_opts(config)) do
         {:ok, items} when is_list(items) ->
@@ -95,9 +100,11 @@ defmodule Mcpd.Experiments do
   dataset case it names.
 
   `scorers` are the scorer ids `POST /v1/api/score` takes. With none, the
-  daemon runs the code scorers that need no settings. `config` is a
-  `%Mcpd.ScorerConfig{}`, a map or a keyword list, and is left off the request
-  when not given.
+  daemon runs the ones the experiment was created with, or the code scorers
+  that need no settings. `config` is a `%Mcpd.ScorerConfig{}`, a map or a
+  keyword list, and is left off the request when not given. When the runs do
+  not fit in one request this sends as many as it takes and adds the answers
+  up.
   """
   @spec score_experiment(
           client(),
@@ -119,11 +126,78 @@ defmodule Mcpd.Experiments do
       body = if config == nil, do: body, else: Map.put(body, "config", scorer_config(config))
       path = "/experiments/" <> segment(experiment_id) <> "/score"
 
+      score_pages(c, url(c, path, project: c.project), body, nil)
+    end)
+  end
+
+  defp score_pages(config, url, body, total) do
+    case decode(Http.post_json(url, body, http_opts(config)), Mcpd.ScoreRunResult) do
+      {:ok, page} ->
+        total = add_page(total, page)
+
+        if page.next_cursor == nil,
+          do: {:ok, total},
+          else: score_pages(config, url, Map.put(body, "cursor", page.next_cursor), total)
+
+      {:error, _} = failure ->
+        failure
+    end
+  end
+
+  defp add_page(nil, page), do: %{page | next_cursor: nil}
+
+  defp add_page(total, page) do
+    %{
+      total
+      | traces_scored: total.traces_scored + page.traces_scored,
+        scores_written: total.scores_written + page.scores_written,
+        skipped: total.skipped ++ page.skipped,
+        scores: total.scores ++ page.scores
+    }
+  end
+
+  @doc """
+  Hold an experiment's scores to pass marks and store the verdict.
+
+  `marks` is what `Mcpd.pass_marks/1` builds. Without them, the ones stored on
+  the experiment are used.
+  """
+  @spec decide_verdict(client(), String.t(), Mcpd.PassMarks.t() | nil) ::
+          {:ok, Mcpd.ExperimentVerdict.t()} | {:error, term()}
+  def decide_verdict(client, experiment_id, marks \\ nil) do
+    check_id!(experiment_id, "decide_verdict", "an experiment id")
+
+    with_config(client, fn config ->
+      body = if marks == nil, do: %{}, else: %{"pass_marks" => Mcpd.Runs.wire(marks)}
+      path = "/experiments/" <> segment(experiment_id) <> "/verdict"
+
       decode(
-        Http.post_json(url(c, path, project: c.project), body, http_opts(c)),
-        Mcpd.ScoreRunResult
+        Http.post_json(url(config, path, project: config.project), body, http_opts(config)),
+        Mcpd.ExperimentVerdict
       )
     end)
+  end
+
+  @doc """
+  `decide_verdict/3` for a test: returns the verdict when the experiment
+  passes.
+
+  Raises `Mcpd.NotPassedError`, whose message names each mark that does not
+  hold, and `RuntimeError` when the daemon could not decide.
+  """
+  @spec assert_passed(client(), String.t(), Mcpd.PassMarks.t() | nil) ::
+          Mcpd.ExperimentVerdict.t()
+  def assert_passed(client, experiment_id, marks \\ nil) do
+    case decide_verdict(client, experiment_id, marks) do
+      {:ok, %{status: :passed} = verdict} ->
+        verdict
+
+      {:ok, verdict} ->
+        raise Mcpd.NotPassedError, experiment_id: experiment_id, verdict: verdict
+
+      {:error, reason} ->
+        raise "the verdict of experiment #{experiment_id} could not be decided: #{describe(reason)}"
+    end
   end
 
   @doc "An experiment case by case, with a summary per scorer."
@@ -158,6 +232,10 @@ defmodule Mcpd.Experiments do
   a step of the runner itself fails, the experiment is marked `failed` with
   the message and the step's error is returned.
 
+  A case with `turns` calls `target` once per turn, in order, on one thread
+  id. `Mcpd.current_case/0` says which one is being answered, and a turn that
+  fails ends the conversation.
+
   Options:
 
     * `:name`, the experiment's name and its runs' span name. The dataset id
@@ -168,6 +246,11 @@ defmodule Mcpd.Experiments do
     * `:concurrency`, how many cases run at once. 4 by default, at least 1.
     * `:metadata`, anything to keep with the experiment, such as the prompt
       version under test.
+    * `:dataset_version`, a frozen version of the dataset to run. By default
+      the daemon freezes the cases as they are.
+    * `:pass_marks`, what the experiment has to reach, from
+      `Mcpd.pass_marks/1`. The results then carry its verdict.
+    * `:baseline_id`, the experiment this one is compared with.
 
   A disabled client and a concurrency below 1 raise `ArgumentError` before any
   request, because none of the runs would reach the daemon to be scored.
@@ -175,7 +258,18 @@ defmodule Mcpd.Experiments do
   @spec run_experiment(client(), String.t(), (term() -> term()), keyword()) ::
           {:ok, Mcpd.ExperimentResults.t()} | {:error, term()}
   def run_experiment(client, dataset_id, target, opts \\ []) do
-    opts = Keyword.validate!(opts, [:name, :scorers, :config, :concurrency, :metadata])
+    opts =
+      Keyword.validate!(opts, [
+        :name,
+        :scorers,
+        :config,
+        :concurrency,
+        :metadata,
+        :dataset_version,
+        :pass_marks,
+        :baseline_id
+      ])
+
     check_id!(dataset_id, "run_experiment", "a dataset id")
     concurrency = Keyword.get(opts, :concurrency, @default_concurrency)
 
@@ -205,7 +299,12 @@ defmodule Mcpd.Experiments do
       started_at: DateTime.utc_now(),
       item_count: 0,
       correlation: %Mcpd.Correlation{project: config.project},
-      metadata: opts[:metadata]
+      metadata: opts[:metadata],
+      dataset_version: opts[:dataset_version],
+      scorers: opts[:scorers],
+      config: opts[:config],
+      pass_marks: opts[:pass_marks],
+      baseline_id: opts[:baseline_id]
     }
 
     case create_experiment(client, draft) do
@@ -219,7 +318,13 @@ defmodule Mcpd.Experiments do
   defp run_created(client, experiment, target, concurrency, opts) do
     result =
       with {:items, {:ok, items}} <-
-             {:items, list_dataset_items(client, experiment.dataset_id, limit: @max_cases)},
+             {:items,
+              # The version the daemon pinned, so what runs is what the answers
+              # are marked against even if somebody edits the dataset meanwhile.
+              list_dataset_items(client, experiment.dataset_id,
+                limit: @max_cases,
+                version: experiment.dataset_version
+              )},
            :ok <- run_cases(client, experiment, items, target, concurrency),
            {:flush, :ok} <- {:flush, Mcpd.flush(client)},
            {:score, {:ok, _}} <-
@@ -287,27 +392,54 @@ defmodule Mcpd.Experiments do
     end
   end
 
-  # One case: a root span around the target. A fresh task starts with no
-  # active span, so the case span is a root and the target's spans, opened in
-  # this same process, are its children.
+  # One case. A conversation runs its turns one after another on one thread,
+  # and stops at a turn that failed: the turns after it would answer a user who
+  # had been told nothing.
+  defp run_case(client, experiment, %{turns: turns} = item, target) when is_list(turns) do
+    thread_id = "#{experiment.experiment_id}:#{item.item_id}"
+
+    turns
+    |> Enum.with_index(1)
+    |> Enum.reduce_while(:ok, fn {turn, n}, :ok ->
+      current = %Cases.Current{item: item, turn: n, thread_id: thread_id}
+
+      case run_turn(client, experiment, current, turn.input, target) do
+        :ok -> {:cont, :ok}
+        :failed -> {:halt, :ok}
+      end
+    end)
+  end
+
   defp run_case(client, experiment, item, target) do
+    run_turn(client, experiment, %Cases.Current{item: item}, item.input, target)
+    :ok
+  end
+
+  # One root span around the target. A fresh task starts with no active span,
+  # so the case span is a root and the target's spans, opened in this same
+  # process, are its children.
+  defp run_turn(client, experiment, current, input, target) do
+    turn = if current.turn, do: %{@turn_attribute => current.turn}, else: %{}
+
     opts = [
       kind: :agent_run,
       # A sampled-out case would be a case with no answer.
       sampled: true,
-      input: item.input,
+      input: input,
       capture_output: true,
-      attributes: %{@item_attribute => item.item_id},
-      experiment_id: experiment.experiment_id
+      attributes: Map.put(turn, @item_attribute, current.item.item_id),
+      experiment_id: experiment.experiment_id,
+      case: current
     ]
 
-    Mcpd.with_span(client, experiment.name, opts, fn -> target.(item.input) end)
+    opts = if current.thread_id, do: [{:thread_id, current.thread_id} | opts], else: opts
+    Mcpd.with_span(client, experiment.name, opts, fn -> target.(input) end)
     :ok
   rescue
     # Recorded on the span by `with_span/4`; the next case still runs.
-    _ -> :ok
+    _ -> :failed
   catch
-    _, _ -> :ok
+    _, _ -> :failed
   end
 
   defp finished(experiment, items, results) do
@@ -364,6 +496,7 @@ defmodule Mcpd.Experiments do
     {metadata, fields} = pop_either(fields, :metadata)
     {summary, fields} = pop_either(fields, :summary)
     {correlation, fields} = pop_either(fields, :correlation)
+    {config, fields} = pop_either(fields, :config)
 
     correlation = correlation |> fields() |> Mcpd.Runs.wire()
 
@@ -379,6 +512,7 @@ defmodule Mcpd.Experiments do
     |> Map.put_new("experiment_id", "")
     |> Map.put_new("item_count", 0)
     |> Map.put("correlation", correlation)
+    |> put_raw("config", config && scorer_config(config))
     |> put_raw("metadata", metadata)
     |> put_raw("summary", summary)
   end

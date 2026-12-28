@@ -15,14 +15,26 @@ import kotlin.time.Clock
 /** The attribute the daemon reads to find the case a run answered. */
 const val DATASET_ITEM_ATTRIBUTE: String = "mcpd.dataset_item_id"
 
+/** The attribute that says which turn of a multi-turn case a run answered, from 1. */
+const val DATASET_TURN_ATTRIBUTE: String = "mcpd.dataset_turn"
+
 /** The most cases the daemon answers in one page. */
 private const val MAX_CASES = 5000
 
 /**
  * The code under test in [Mcpd.runExperiment]: called with each case's input,
- * and what it returns is the answer, recorded as the case span's output.
+ * and what it returns is the answer, recorded as the case span's output. For a
+ * case with `turns` it is called once per turn, in order, with the turn's input.
  */
 typealias ExperimentTarget = suspend (input: JsonElement) -> Any?
+
+/** What an experiment is created with besides its scorers. */
+internal data class ExperimentExtras(
+    val metadata: Map<String, Any?>?,
+    val datasetVersion: Int?,
+    val passMarks: PassMarks?,
+    val baselineId: String?,
+)
 
 /**
  * The experiment runner (SDK contract 5.2).
@@ -39,7 +51,7 @@ internal class ExperimentRunner(private val client: Mcpd) {
         scorers: List<String>,
         config: ScorerConfig?,
         concurrency: Int,
-        metadata: Map<String, Any?>?,
+        extras: ExperimentExtras,
         target: ExperimentTarget,
     ): ExperimentResults {
         check(client.config.enabled) {
@@ -56,13 +68,20 @@ internal class ExperimentRunner(private val client: Mcpd) {
             itemCount = 0,
             correlation = Correlation(project = client.config.project),
             startedAt = Clock.System.now(),
-            metadata = metadata?.let(::toJsonElement),
+            metadata = extras.metadata?.let(::toJsonElement),
+            datasetVersion = extras.datasetVersion,
+            scorers = scorers.ifEmpty { null },
+            config = config,
+            passMarks = extras.passMarks,
+            baselineId = extras.baselineId,
         )
         var created: Experiment? = null
         try {
             val experiment = client.createExperiment(draft)
             created = experiment
-            val items = client.listDatasetItems(datasetId, MAX_CASES)
+            // The version the daemon pinned, so what runs is what the answers
+            // are marked against even if somebody edits the dataset meanwhile.
+            val items = client.listDatasetItems(datasetId, MAX_CASES, experiment.datasetVersion)
 
             // A fixed set of workers pulls the next case, so at most
             // `concurrency` targets are in flight however long the dataset is.
@@ -101,16 +120,42 @@ internal class ExperimentRunner(private val client: Mcpd) {
         }
     }
 
-    /** One case: a root span around the target. A target that throws fails its own span only. */
+    /**
+     * One case. A conversation runs its turns one after another on one thread,
+     * and stops at a turn that failed: the turns after it would answer a user
+     * who had been told nothing.
+     */
     private suspend fun runCase(experiment: Experiment, item: DatasetItem, target: ExperimentTarget) {
+        val turns = item.turns
+        if (turns == null) {
+            runTurn(experiment, CurrentCase(item), item.input, target)
+            return
+        }
+        val threadId = "${experiment.experimentId}:${item.itemId}"
+        for ((index, turn) in turns.withIndex()) {
+            val current = CurrentCase(item, turn = index + 1, threadId = threadId)
+            if (!runTurn(experiment, current, turn.input, target)) return
+        }
+    }
+
+    /** One root span around the target. False when the target threw, which fails that span only. */
+    private suspend fun runTurn(
+        experiment: Experiment,
+        current: CurrentCase,
+        input: JsonElement,
+        target: ExperimentTarget,
+    ): Boolean {
         val span = client.newSpan(
             name = experiment.name,
             kind = SpanKind.AGENT_RUN,
             parent = null,
             remote = null,
             isEvent = false,
-            input = item.input,
-            attributes = mapOf(DATASET_ITEM_ATTRIBUTE to item.itemId),
+            input = input,
+            attributes = buildMap {
+                put(DATASET_ITEM_ATTRIBUTE, current.item.itemId)
+                current.turn?.let { put(DATASET_TURN_ATTRIBUTE, it) }
+            },
             metadata = null,
             tags = null,
             model = null,
@@ -118,15 +163,17 @@ internal class ExperimentRunner(private val client: Mcpd) {
             entityKind = null,
             entityId = null,
             entityName = null,
+            threadId = current.threadId,
             experimentId = experiment.experimentId,
             // A sampled-out case would be a case with no answer.
             alwaysSampled = true,
         )
         try {
-            val output = withContext(McpdContext(span)) { target(item.input) }
+            val output = withContext(McpdContext(span) + CaseContext(current)) { target(input) }
             // A target whose last line returns nothing hands back Unit, which is no answer.
             if (output != null && output != Unit) span.setOutput(output)
             span.end()
+            return true
         } catch (e: Throwable) {
             // A cancelled runner stops here. A target's own timeout is also a
             // CancellationException, but the runner is still active, so that
@@ -137,6 +184,7 @@ internal class ExperimentRunner(private val client: Mcpd) {
             }
             span.setError(e)
             span.end(SpanStatus.ERROR)
+            return false
         }
     }
 

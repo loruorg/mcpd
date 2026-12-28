@@ -3898,6 +3898,10 @@ pub struct ScoreRunResult {
     pub traces_scored: u32,
     /// Scores produced and stored.
     pub scores_written: u32,
+    /// More runs are left than fit in one request. Send this as `cursor` to score the next
+    /// ones. Only `score_experiment` returns it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
     /// Every scorer that declined, with its reason.
     #[serde(default)]
     pub skipped: Vec<SkippedScorer>,
@@ -6151,6 +6155,9 @@ pub struct ExperimentScoreRequest {
     /// the run answered, when the run names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<ScorerConfig>,
+    /// Continue after this run: the `next_cursor` of the answer before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
     /// Store nothing; report what would be stored.
     #[serde(default = "experiment_score_request_default_dry_run")]
     pub dry_run: bool,
@@ -6166,6 +6173,7 @@ impl Default for ExperimentScoreRequest {
         Self {
             scorers: Vec::new(),
             config: None,
+            cursor: None,
             dry_run: experiment_score_request_default_dry_run(),
         }
     }
@@ -6207,6 +6215,10 @@ pub struct ScorerSummary {
     pub scorer_id: String,
     /// How many scores.
     pub n: u64,
+    /// How many runs it should have marked and did not, because it declined. A scorer only
+    /// some cases name is expected on those cases only.
+    #[serde(default = "scorer_summary_default_missing")]
+    pub missing: u32,
     /// Their mean.
     pub mean: f64,
     /// The lowest.
@@ -6217,12 +6229,26 @@ pub struct ScorerSummary {
     pub direction: ScoreDirection,
 }
 
+/// Spec-declared default for [`ScorerSummary::missing`].
+fn scorer_summary_default_missing() -> u32 {
+    0
+}
+
 /// An experiment case by case, with a summary per scorer. Two of these joined on
 /// `item_id` are the per-case comparison of two versions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExperimentResults {
     /// The experiment.
     pub experiment_id: String,
+    /// The dataset version the runs answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_version: Option<u32>,
+    /// What the experiment has to reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_marks: Option<PassMarks>,
+    /// Whether it did, as last decided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<ExperimentVerdict>,
     /// One row per run recorded under the experiment, oldest first.
     #[serde(default)]
     pub items: Vec<ExperimentItemResult>,
@@ -6736,6 +6762,88 @@ pub struct DatasetDiff {
     pub changed: Vec<DatasetItemDiff>,
     /// How many cases are the same on both sides.
     pub unchanged: u32,
+}
+
+/// What to hold an experiment to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentVerdictRequest {
+    /// The pass marks. Absent uses the ones the experiment has. Given, they are stored on
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_marks: Option<PassMarks>,
+}
+
+impl Default for ExperimentVerdictRequest {
+    fn default() -> Self {
+        Self { pass_marks: None }
+    }
+}
+
+/// A change to an experiment. Absent fields keep their value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateExperimentRequest {
+    /// The new name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The experiment to compare it against. An empty string removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_id: Option<String>,
+    /// The new metadata, replacing all of the old.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
+    /// What it has to reach. The verdict is decided again from the scores it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_marks: Option<PassMarks>,
+    /// The new status. `cancelled` also cancels the runs of an experiment the daemon is
+    /// running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ExperimentStatus>,
+}
+
+impl Default for UpdateExperimentRequest {
+    fn default() -> Self {
+        Self { name: None, baseline_id: None, metadata: None, pass_marks: None, status: None }
+    }
+}
+
+/// Run every case of a dataset through a workflow definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunExperimentRequest {
+    /// Which project. Required only when the key reaches several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The experiment's name. Defaults to the definition and the dataset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The cases to run.
+    pub dataset_id: String,
+    /// A frozen version of them. Absent freezes the cases as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_version: Option<u32>,
+    /// The workflow definition that answers them. Each case's input is a run's input, and
+    /// the run's output is the answer.
+    pub definition_id: String,
+    /// Which version of it. Absent takes the highest stored one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition_version: Option<u32>,
+    /// Scorers to run on every case. Empty runs the code scorers that need no settings.
+    #[serde(default)]
+    pub scorers: Vec<String>,
+    /// Settings for them. Each case's expected answer is filled in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ScorerConfig>,
+    /// What the experiment has to reach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass_marks: Option<PassMarks>,
+    /// The experiment to compare it against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_id: Option<String>,
+    /// How many cases run at once, 1 to 100. Default 4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concurrency: Option<u32>,
+    /// Anything to keep with it, such as a git revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
 }
 
 /// One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback

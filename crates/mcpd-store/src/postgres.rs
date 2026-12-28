@@ -22,8 +22,8 @@ use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
     unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
     AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, DocKind,
-    DocumentLabel, ErasureOutcome, Error, IdentifierProbe, Include, LogQuery, MetricQuery,
-    NewDocument, Order, Paged, Partitioning, PolledSignal, Result, RetentionOutcome,
+    DocumentLabel, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include, LogQuery,
+    MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal, Result, RetentionOutcome,
     RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store,
     StoreCapabilities, StoredDocument, StoredNote, StoredTheme, TextSearch, ThemeLineage,
     ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
@@ -234,7 +234,9 @@ const MIGRATION_LOCK: i64 = 0x6d63_7064_0001;
 /// `dataset_items` and `experiments`.
 ///
 /// 10 adds `project_documents` and `deliveries`, two new tables.
-const SCHEMA_VERSION: i32 = 10;
+///
+/// 11 adds `experiment_cases`, one new table.
+const SCHEMA_VERSION: i32 = 11;
 
 /// The first version whose `traces` table is keyed by project as well.
 const TRACES_BY_PROJECT: i32 = 5;
@@ -3460,6 +3462,22 @@ impl Store for PostgresStore {
 
     async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
         self.pg_list_experiments(project).await
+    }
+
+    async fn running_workflow_experiments(&self) -> Result<Vec<Experiment>> {
+        self.pg_running_experiments().await
+    }
+
+    async fn put_experiment_case(&self, project: &str, case: &ExperimentCase) -> Result<()> {
+        self.pg_put_case(project, case).await
+    }
+
+    async fn list_experiment_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>> {
+        self.pg_list_cases(project, experiment_id).await
     }
 
     async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {

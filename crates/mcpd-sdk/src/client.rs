@@ -72,6 +72,8 @@ pub(crate) struct ClientInner {
     /// Fetched prompts, and the transport that fetches them even when the
     /// client is disabled.
     pub(crate) prompts: crate::prompts::PromptStore,
+    /// The case each running experiment trace answers, by trace id.
+    pub(crate) cases: Mutex<std::collections::HashMap<String, Arc<crate::cases::CurrentCase>>>,
     /// Rate limiter for the "something is wrong with mcpd" messages. Without it
     /// an unreachable server turns into a second outage in the log pipeline.
     pub(crate) warn: Throttle,
@@ -156,6 +158,7 @@ impl Mcpd {
             rejected: AtomicU64::new(0),
             redaction_failures: AtomicU64::new(0),
             prompts: crate::prompts::PromptStore::default(),
+            cases: Mutex::default(),
             warn: Throttle::new(config.flush_interval),
             send_lock: Arc::new(tokio::sync::Mutex::new(())),
             worker_started: AtomicBool::new(false),

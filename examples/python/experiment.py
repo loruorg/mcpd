@@ -4,7 +4,7 @@ score each answer against its case, and read the results.
 The regions are read into the documentation at build time.
 """
 
-from mcpd import Mcpd
+from mcpd import Mcpd, pass_marks
 
 mcpd = Mcpd(project="support")
 
@@ -41,5 +41,34 @@ if results.items:
     trajectory = mcpd.get_trajectory(results.items[0].trace_id)
     print(f"{trajectory.step_count} steps, tools: {' > '.join(trajectory.tool_sequence)}")
 # #endregion experiment
+
+# #region gate
+# In a test: fail it unless the experiment is good enough on its own scores.
+# The AssertionError names each mark that does not hold.
+mcpd.assert_passed(
+    results.experiment_id,
+    pass_marks(
+        gates=["no_errors"],
+        min={"exact_match": 0.8, "similarity": 0.9},
+    ),
+)
+# #endregion gate
+
+
+def refund_in_stripe(input):
+    return {"refunded": bool(input["order"])}
+
+
+# #region tools
+# Your agent calls its tools through `call_tool`. In production it runs the
+# real one. In an experiment, a case with tool mocks answers from them, and a
+# tool the case does not declare is refused, so no real refund is made.
+def refund(order):
+    answer = mcpd.call_tool("refund", {"order": order}, refund_in_stripe)
+    return "Refunded." if answer["refunded"] else "We could not refund this order."
+# #endregion tools
+
+
+print(refund("ord_1"))
 
 mcpd.shutdown()

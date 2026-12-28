@@ -690,6 +690,25 @@ mod tests {
             async fn delete_dataset(&self, _: &str, _: &str) -> mcpd_store::Result<Option<u32>> {
                 unimplemented!()
             }
+            async fn running_workflow_experiments(
+                &self,
+            ) -> mcpd_store::Result<Vec<mcpd_core::Experiment>> {
+                unimplemented!()
+            }
+            async fn put_experiment_case(
+                &self,
+                _: &str,
+                _: &mcpd_store::ExperimentCase,
+            ) -> mcpd_store::Result<()> {
+                unimplemented!()
+            }
+            async fn list_experiment_cases(
+                &self,
+                _: &str,
+                _: &str,
+            ) -> mcpd_store::Result<Vec<mcpd_store::ExperimentCase>> {
+                unimplemented!()
+            }
             async fn delete_experiment(&self, _: &str, _: &str) -> mcpd_store::Result<bool> {
                 unimplemented!()
             }

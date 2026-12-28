@@ -10,8 +10,10 @@ import sh.mcpd.Mcpd
 import sh.mcpd.McpdConfig
 import sh.mcpd.SpanKind
 import sh.mcpd.SpanStatus
+import sh.mcpd.passMarks
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -25,6 +27,19 @@ suspend fun answer(input: JsonElement): String {
         if ("refund" in question) "Refunds take five days." else "It ships tomorrow."
     }
 }
+
+fun refundInStripe(input: Any?): Map<String, Boolean> = mapOf("refunded" to (input != null))
+
+// #region tools
+// Your agent calls its tools through `callTool`. In production it runs the
+// real one. In an experiment, a case with tool mocks answers from them, and a
+// tool the case does not declare is refused, so no real refund is made.
+suspend fun refund(order: String): String {
+    val answer = mcpd.callTool("refund", mapOf("order" to order)) { refundInStripe(it) }
+    val refunded = answer.jsonObject.getValue("refunded").jsonPrimitive.boolean
+    return if (refunded) "Refunded." else "We could not refund this order."
+}
+// #endregion tools
 
 fun main() = runBlocking {
     // #region experiment
@@ -52,6 +67,20 @@ fun main() = runBlocking {
         println("${trajectory.stepCount} steps, tools: $tools")
     }
     // #endregion experiment
+
+    // #region gate
+    // In a test: fail it unless the experiment is good enough on its own
+    // scores. The AssertionError names each mark that does not hold.
+    mcpd.assertPassed(
+        results.experimentId,
+        passMarks(
+            gates = listOf("no_errors"),
+            min = mapOf("exact_match" to 0.8, "similarity" to 0.9),
+        ),
+    )
+    // #endregion gate
+
+    println(refund("ord_1"))
 
     mcpd.shutdown()
 }

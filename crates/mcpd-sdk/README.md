@@ -519,7 +519,10 @@ shape.
 For experiments, `get_trajectory`, `list_dataset_items`, `create_experiment`,
 `score_experiment` and `experiment_results` mirror their endpoints, and
 `run_experiment` runs an async closure over every case of a dataset, each in
-its own root span, then scores the answers and returns the results.
+its own root span, then scores the answers and returns the results. A case with
+turns is a conversation on one thread id. `call_tool` answers from the case's
+tool mocks inside an experiment, and `assert_passed` fails a test when an
+experiment does not reach its pass marks.
 
 ## Flushing
 

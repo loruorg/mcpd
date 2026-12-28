@@ -129,7 +129,7 @@ async fn each_read_and_write_goes_to_its_path_with_its_body() {
     let trajectory = mcpd.get_trajectory("run/1").await.unwrap();
     assert_eq!(trajectory.tool_sequence, ["lookup"]);
 
-    let cases = mcpd.list_dataset_items("support qs", Some(10)).await.unwrap();
+    let cases = mcpd.list_dataset_items("support qs", Some(10), None).await.unwrap();
     assert_eq!(cases.len(), 2);
     assert_eq!(cases[1].expected, Some(json!({ "answerText": "a1" })));
 

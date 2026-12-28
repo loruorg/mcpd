@@ -2417,7 +2417,7 @@ defmodule Mcpd.ModelParameters do
     top_k: nil,
     max_tokens: nil,
     seed: nil,
-    stop_sequences: [],
+    stop_sequences: nil,
   ]
 end
 
@@ -2539,12 +2539,12 @@ defmodule Mcpd.IngestBatch do
         }
 
   defstruct [
-    spans: [],
-    logs: [],
-    metrics: [],
-    scores: [],
-    feedback: [],
-    aspect_notes: [],
+    spans: nil,
+    logs: nil,
+    metrics: nil,
+    scores: nil,
+    feedback: nil,
+    aspect_notes: nil,
     ingest_key: nil,
   ]
 end
@@ -2585,7 +2585,7 @@ defmodule Mcpd.IngestResult do
     accepted: nil,
     rejected: nil,
     duplicate: nil,
-    errors: [],
+    errors: nil,
   ]
 end
 
@@ -2623,9 +2623,9 @@ defmodule Mcpd.TraceDetail do
   defstruct [
     trace: nil,
     spans: [],
-    logs: [],
-    scores: [],
-    feedback: [],
+    logs: nil,
+    scores: nil,
+    feedback: nil,
   ]
 end
 
@@ -2921,7 +2921,7 @@ defmodule Mcpd.AnalyticsSummary do
     output_tokens: nil,
     total_cost: nil,
     currency: "USD",
-    groups: [],
+    groups: nil,
   ]
 end
 
@@ -2969,7 +2969,7 @@ defmodule Mcpd.CostBreakdown do
     total_cost: nil,
     groups: [],
     currency: "USD",
-    series: [],
+    series: nil,
   ]
 end
 
@@ -3158,7 +3158,8 @@ defmodule Mcpd.ScoreRunResult do
           traces_scored: non_neg_integer(),
           scores_written: non_neg_integer(),
           skipped: [Mcpd.SkippedScorer.t()],
-          scores: [Mcpd.Score.t()]
+          scores: [Mcpd.Score.t()],
+          next_cursor: String.t() | nil
         }
 
   @enforce_keys [:traces_scored, :scores_written, :skipped, :scores]
@@ -3167,6 +3168,7 @@ defmodule Mcpd.ScoreRunResult do
     scores_written: nil,
     skipped: [],
     scores: [],
+    next_cursor: nil,
   ]
 end
 
@@ -4177,9 +4179,9 @@ defmodule Mcpd.DeltaResponse do
     signal: nil,
     cursor: nil,
     has_more: nil,
-    traces: [],
-    spans: [],
-    logs: [],
+    traces: nil,
+    spans: nil,
+    logs: nil,
   ]
 end
 
@@ -5140,7 +5142,7 @@ defmodule Mcpd.CreateInviteRequest do
   defstruct [
     email: nil,
     role: nil,
-    project_roles: [],
+    project_roles: nil,
   ]
 end
 
@@ -5486,7 +5488,7 @@ defmodule Mcpd.CreatePromptRequest do
     messages: nil,
     config: nil,
     note: nil,
-    labels: [],
+    labels: nil,
   ]
 end
 
@@ -5597,7 +5599,7 @@ defmodule Mcpd.CreateEvaluationRuleRequest do
     name: nil,
     kind: nil,
     environment: nil,
-    tags: [],
+    tags: nil,
     status: nil,
     config: nil,
     max_judged_per_minute: nil,
@@ -5677,7 +5679,8 @@ defmodule Mcpd.ExperimentScoreRequest do
   @type t :: %__MODULE__{
           scorers: [String.t()],
           dry_run: boolean(),
-          config: Mcpd.ScorerConfig.t() | nil
+          config: Mcpd.ScorerConfig.t() | nil,
+          cursor: String.t() | nil
         }
 
   @enforce_keys [:scorers]
@@ -5685,6 +5688,7 @@ defmodule Mcpd.ExperimentScoreRequest do
     scorers: [],
     dry_run: false,
     config: nil,
+    cursor: nil,
   ]
 end
 
@@ -5730,7 +5734,8 @@ defmodule Mcpd.ScorerSummary do
           mean: float(),
           min: float(),
           max: float(),
-          direction: Mcpd.ScoreDirection.t()
+          direction: Mcpd.ScoreDirection.t(),
+          missing: non_neg_integer()
         }
 
   @enforce_keys [:scorer_id, :n, :mean, :min, :max, :direction]
@@ -5741,6 +5746,7 @@ defmodule Mcpd.ScorerSummary do
     min: nil,
     max: nil,
     direction: nil,
+    missing: 0,
   ]
 end
 
@@ -5754,7 +5760,10 @@ defmodule Mcpd.ExperimentResults do
           items: [Mcpd.ExperimentItemResult.t()],
           scorers: [Mcpd.ScorerSummary.t()],
           runs: non_neg_integer(),
-          failed: non_neg_integer()
+          failed: non_neg_integer(),
+          dataset_version: non_neg_integer() | nil,
+          pass_marks: Mcpd.PassMarks.t() | nil,
+          verdict: Mcpd.ExperimentVerdict.t() | nil
         }
 
   @enforce_keys [:experiment_id, :items, :scorers, :runs, :failed]
@@ -5764,6 +5773,9 @@ defmodule Mcpd.ExperimentResults do
     scorers: [],
     runs: nil,
     failed: nil,
+    dataset_version: nil,
+    pass_marks: nil,
+    verdict: nil,
   ]
 end
 
@@ -6005,7 +6017,7 @@ defmodule Mcpd.DatasetTurn do
   defstruct [
     input: nil,
     expected: nil,
-    scorers: [],
+    scorers: nil,
   ]
 end
 
@@ -6173,9 +6185,9 @@ defmodule Mcpd.UpdateDatasetItemRequest do
     input: nil,
     expected: nil,
     metadata: nil,
-    turns: [],
-    tool_mocks: [],
-    scorers: [],
+    turns: nil,
+    tool_mocks: nil,
+    scorers: nil,
   ]
 end
 
@@ -6334,6 +6346,79 @@ defmodule Mcpd.DatasetDiff do
   ]
 end
 
+defmodule Mcpd.ExperimentVerdictRequest do
+  @moduledoc """
+  What to hold an experiment to.
+  """
+
+  @type t :: %__MODULE__{
+          pass_marks: Mcpd.PassMarks.t() | nil
+        }
+
+  defstruct [
+    pass_marks: nil,
+  ]
+end
+
+defmodule Mcpd.UpdateExperimentRequest do
+  @moduledoc """
+  A change to an experiment. Absent fields keep their value.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t() | nil,
+          baseline_id: String.t() | nil,
+          metadata: term() | nil,
+          pass_marks: Mcpd.PassMarks.t() | nil,
+          status: Mcpd.ExperimentStatus.t() | nil
+        }
+
+  defstruct [
+    name: nil,
+    baseline_id: nil,
+    metadata: nil,
+    pass_marks: nil,
+    status: nil,
+  ]
+end
+
+defmodule Mcpd.RunExperimentRequest do
+  @moduledoc """
+  Run every case of a dataset through a workflow definition.
+  """
+
+  @type t :: %__MODULE__{
+          dataset_id: String.t(),
+          definition_id: String.t(),
+          scorers: [String.t()],
+          project: String.t() | nil,
+          name: String.t() | nil,
+          dataset_version: non_neg_integer() | nil,
+          definition_version: non_neg_integer() | nil,
+          config: Mcpd.ScorerConfig.t() | nil,
+          pass_marks: Mcpd.PassMarks.t() | nil,
+          baseline_id: String.t() | nil,
+          concurrency: non_neg_integer() | nil,
+          metadata: term() | nil
+        }
+
+  @enforce_keys [:dataset_id, :definition_id, :scorers]
+  defstruct [
+    dataset_id: nil,
+    definition_id: nil,
+    scorers: [],
+    project: nil,
+    name: nil,
+    dataset_version: nil,
+    definition_version: nil,
+    config: nil,
+    pass_marks: nil,
+    baseline_id: nil,
+    concurrency: nil,
+    metadata: nil,
+  ]
+end
+
 defmodule Mcpd.Span do
   @moduledoc """
   One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.
@@ -6401,8 +6486,8 @@ defmodule Mcpd.Span do
     cost: nil,
     model_parameters: nil,
     error: nil,
-    links: [],
-    tags: [],
+    links: nil,
+    tags: nil,
     model: nil,
     provider: nil,
     ingest_key: nil,
@@ -6470,7 +6555,7 @@ defmodule Mcpd.Trace do
     cost: nil,
     input_preview: nil,
     output_preview: nil,
-    tags: [],
+    tags: nil,
     score_summary: nil,
     feedback_summary: nil,
   ]
@@ -6777,9 +6862,9 @@ defmodule Mcpd.DatasetItem do
     dataset_id: nil,
     input: nil,
     expected: nil,
-    turns: [],
-    tool_mocks: [],
-    scorers: [],
+    turns: nil,
+    tool_mocks: nil,
+    scorers: nil,
     metadata: nil,
     source_trace_id: nil,
   ]
@@ -6833,7 +6918,7 @@ defmodule Mcpd.Experiment do
     dataset_version: nil,
     started_at: nil,
     finished_at: nil,
-    scorers: [],
+    scorers: nil,
     config: nil,
     pass_marks: nil,
     verdict: nil,
@@ -7310,7 +7395,7 @@ defmodule Mcpd.Prompt do
     template: nil,
     messages: nil,
     config: nil,
-    parts: [],
+    parts: nil,
     note: nil,
     created_by: nil,
   ]

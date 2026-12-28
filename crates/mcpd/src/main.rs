@@ -1394,6 +1394,9 @@ async fn main() -> Result<()> {
     // The run store's deadline tick and its span outbox drain. A no-op when
     // the daemon serves no runs.
     mcpd_server::runs::spawn(Arc::clone(&state));
+
+    // Experiments run through a workflow definition, one run per case.
+    mcpd_server::experiments::workflow::spawn(Arc::clone(&state));
     // Aspect clustering, on the same terms: `spawn` returns before spawning
     // anything unless the config file switched it on, so this costs nothing by
     // default.
