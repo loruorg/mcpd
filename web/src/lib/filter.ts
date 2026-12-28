@@ -15,8 +15,8 @@ import {
   ALL_SPAN_KIND,
   ALL_SPAN_OUTCOME,
   ALL_SPAN_STATUS,
-} from '@/generated/types'
-import type { Facet, FilterOp, QuerySource } from '@/generated/types'
+} from '../generated/types.ts'
+import type { Facet, FilterOp, QuerySource } from '../generated/types.ts'
 
 export type Filter =
   | { field: string; op?: FilterOp; value?: unknown }
