@@ -198,11 +198,11 @@ jobs:
         if: matrix.lang == 'kotlin'
         with: { distribution: temurin, java-version: '17' }
       # No Gradle wrapper is tracked in sdks/kotlin, so `./gradlew` does not
-      # exist there and the Gradle version is chosen here instead. 9.8.1 is the
-      # newest Gradle the Kotlin 2.5.0 plugin lists as fully supported.
+      # exist there and the Gradle version is chosen here instead. 9.7.0 is the
+      # newest Gradle the Kotlin 2.4.20 plugin lists as fully supported.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         if: matrix.lang == 'kotlin'
-        with: { gradle-version: '9.8.1' }
+        with: { gradle-version: '9.7.0' }
       - name: kotlin
         if: matrix.lang == 'kotlin'
         working-directory: sdks/kotlin
