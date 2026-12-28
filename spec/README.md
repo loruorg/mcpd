@@ -1,40 +1,43 @@
-# `spec/` — the single source of truth
+# `spec/`: the single source of truth
 
-Everything in this repository that describes **what mcpd's data looks like** or
-**what its HTTP API accepts and returns** is generated from `mcpd.spec.json`.
-Nothing here is documentation *about* the code; the code is derived from this.
+Everything in this repository that describes what mcpd's data looks like, or what
+its HTTP API accepts and returns, is generated from `mcpd.spec.json`.
 
 ## What is generated from this file
 
-| Target | Path | Generator |
-| --- | --- | --- |
-| Rust model types | `crates/mcpd-core/src/generated.rs` | `tools/codegen` |
-| TypeScript types | `sdks/typescript/src/generated.ts` | `tools/codegen` |
-| Python types | `sdks/python/mcpd/_generated.py` | `tools/codegen` |
-| Go types | `sdks/go/generated.go` | `tools/codegen` |
-| Kotlin types | `sdks/kotlin/src/main/kotlin/sh/mcpd/Generated.kt` | `tools/codegen` |
-| Elixir types | `sdks/elixir/lib/mcpd/generated.ex` | `tools/codegen` |
-| OpenAPI 3.1 document | `spec/openapi.json` | `tools/codegen` |
-| Docs API reference | `web/src/content/reference/api-*.md` | `tools/codegen` |
-| Docs data-model reference | `web/src/content/reference/data-model.md` | `tools/codegen` |
+`tools/codegen` writes all of these:
+
+| Target | Path |
+| --- | --- |
+| Rust model types | `crates/mcpd-core/src/generated.rs` |
+| The table behind `mcpd api` | `crates/mcpd/src/api_endpoints.rs` |
+| TypeScript types | `sdks/typescript/src/generated.ts` |
+| Python types | `sdks/python/mcpd/_generated.py` |
+| Go types | `sdks/go/generated.go` |
+| Kotlin types | `sdks/kotlin/src/main/kotlin/sh/mcpd/Generated.kt` |
+| Elixir types | `sdks/elixir/lib/mcpd/generated.ex` |
+| Interface types | `web/src/generated/types.ts` |
+| Docs index | `web/src/generated/spec-index.json` |
+| OpenAPI 3.1 document | `spec/openapi.json` |
+| Docs API reference | `web/src/content/reference/api-*.md` |
+| Docs data-model reference | `web/src/content/reference/data-model.md` |
 
 ## The rule
 
 > Change the spec, run `make gen`, commit the result.
 
-`make check` fails when any generated file differs from what the spec produces,
-so drift cannot reach `main`. See [`AGENTS.md`](../AGENTS.md) for the full
-contract that agents and humans both follow.
+`make check` fails when any generated file differs from what the spec produces.
+[`AGENTS.md`](../AGENTS.md) says what else has to change with the spec.
 
 ## Layout of `mcpd.spec.json`
 
-- `enums` — closed value sets (span kinds, statuses, signal types).
-- `types` — reusable object shapes referenced by entities and endpoints.
-- `entities` — the persisted domain objects.
-- `endpoints` — the HTTP surface, grouped by tag.
+- `enums`: closed value sets (span kinds, statuses, signal types).
+- `types`: reusable object shapes referenced by entities and endpoints.
+- `entities`: the persisted domain objects.
+- `endpoints`: the HTTP surface, grouped by tag.
 
-Every field carries a `doc` string. Those strings are the *only* source of the
-prose in the generated reference documentation, so write them for a reader.
+Every field carries a `doc` string. The generated reference documentation prints
+it, so write it for a reader.
 
 ## `definition.schema.json`
 
