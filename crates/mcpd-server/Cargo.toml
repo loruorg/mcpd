@@ -61,7 +61,7 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 url = "2"
 # The schemas a dataset puts on its cases. The same validator the run engine
 # checks a run's input with, and like there it resolves no remote reference.
-jsonschema = { version = "0.56", default-features = false }
+jsonschema = { version = "0.67", default-features = false }
 # An imported dataset file.
 csv = "1"
 

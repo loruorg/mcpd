@@ -24,7 +24,7 @@ rand.workspace = true
 async-trait = "0.1"
 rusqlite = { version = "0.44", features = ["bundled", "serde_json", "time"] }
 regex = "1"
-jsonschema = { version = "0.56", default-features = false }
+jsonschema = { version = "0.67", default-features = false }
 sha2.workspace = true
 # Timezones for schedules. Only the database compiled into the crate, never the
 # host's: the release image holds none, and replicas must agree on a fire time.
