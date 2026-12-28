@@ -1901,6 +1901,47 @@ The answer to what an earlier attempt of the step asked.
 | `timed_out` | `bool` <span class="req">required</span> | Whether the deadline passed with no answer. |
 | `output` | `json` | What the suspended attempt kept. |
 
+### AppendDeltas
+
+Some of what a body says while it runs.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `index` | `u64` <span class="req">required</span> | The number of the first item within the attempt, from zero. A call that is sent again names the same one, and nothing is kept twice. |
+| `items` | `json`[] <span class="req">required</span> | What it said, in order, 1000 at most. A string is text to be joined to the text before it. Anything else is yours to read. |
+
+### DeltaAck
+
+What became of the output that was sent.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `next` | `u64` <span class="req">required</span> | The index the next item has. |
+| `full` | `bool` <span class="req">required</span> | Whether the attempt has kept the 4 MiB it may. Nothing sent after is kept, so stop sending. |
+
+### StepDelta
+
+Live output of one attempt, as one call sent it.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `n` | `u64` <span class="req">required</span> | Its number in the run, from one, increasing across every step. Read on after it to reattach. |
+| `step_key` | `string` <span class="req">required</span> | Which step. |
+| `attempt` | `u32` <span class="req">required</span> | Which attempt. A later attempt starts its output over. |
+| `index` | `u64` <span class="req">required</span> | How many items the attempt had sent before these. |
+| `items` | `json`[] <span class="req">required</span> | What it said, in order. |
+| `at` | `timestamp` <span class="req">required</span> | When it was written. |
+
+### RunDeltaPage
+
+The live output of a run after a number.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `deltas` | [`StepDelta`](#stepdelta)[] <span class="req">required</span> | The output, in order. |
+| `next` | `u64` <span class="req">required</span> | The `after` of the next call. |
+| `ended` | `bool` <span class="req">required</span> | Whether the run has ended and nothing will follow. |
+
 ### StepError
 
 Why a step failed, as the worker reports it.

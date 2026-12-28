@@ -1,0 +1,147 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import QueryDemo from '@/components/QueryDemo.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { snippetSet } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const filter = snippetSet('filter', undefined, 'search')
+const analytics = snippetSet('analytics', undefined, 'search')
+
+const answer = [
+  {
+    lang: 'curl' as const,
+    label: '200 OK',
+    shiki: 'json',
+    code: `{
+  "from": "2026-12-14T09:00:00Z",
+  "to": "2026-12-21T09:00:00Z",
+  "groups": [
+    { "group": { "release": "2.4.0" },
+      "values": { "count": 19, "p95": 8420.0 },
+      "previous": { "count": 4, "p95": 3110.0 } },
+    { "group": { "release": null },
+      "values": { "count": 2, "p95": 900.5 },
+      "previous": { "count": 0, "p95": null } }
+  ],
+  "truncated": false
+}`,
+  },
+]
+
+const locale = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="クエリとダッシュボード"
+  description="and、or、not を組み合わせた 1 つのフィルターで、エージェントの実行とステップを探します。任意のフィールドや時間で集計し、複数のプロジェクトをまとめて読み、答えをダッシュボードに残します。"
+>
+  <p>
+    <a href={urlFor('/docs/searching', locale)} class="link">実行を探す</a>にある一覧のパラメーターは、すべてに一致する必要があります。エージェントについての疑問には、それ以上の条件が要ることがよくあります。たとえば、有料の顧客の実行のうち、失敗したかブロックされ、特定のツールを呼んだものです。このページでは、それを表すフィルターと、同じフィルターを使えるほかの機能を説明します。
+  </p>
+
+  <QueryDemo class="not-prose my-8" />
+
+  <h2>フィルター</h2>
+  <p>
+    条件は、フィールド、演算子、値から成ります。条件は <code>and</code>、<code>or</code>、<code>not</code> で組み合わせます。実行にはもう 1 つ <code>some_span</code> があり、中のフィルターに一致するステップが少なくとも 1 つあることを求めます。各 SDK にこの文書を組み立てる関数があるので、括弧を手で書く必要はありません。
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={filter} title="実行を探す" />
+
+  <p>
+    <code>POST /v1/api/spans/query</code> はステップに対して同じことをします。こちらの <code>in_trace</code> は、ステップが属する実行についての条件です。実行、ステップ、スレッドの一覧も、ほかのパラメーターと並べて <code>filter</code> パラメーターでこの文書を受け取ります。Runs 画面では、「advanced」でエディターが開き、コードで使えるように JSON でコピーできます。
+  </p>
+
+  <h3>フィールド</h3>
+  <table>
+    <thead><tr><th>対象</th><th>フィールド</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>実行とステップ</td>
+        <td><code>trace_id</code>、<code>name</code>、<code>kind</code>、<code>status</code>、<code>outcome</code>、<code>start_time</code>、<code>duration_ms</code>、<code>cost</code>、<code>input_tokens</code>、<code>output_tokens</code>、<code>total_tokens</code>、<code>tag</code>、<code>metadata.&lt;key&gt;</code>、<code>text</code>、<code>project</code>、<code>environment</code>、<code>service_name</code>、<code>service_version</code>、<code>session_id</code>、<code>thread_id</code>、<code>user_id</code>、<code>resource_id</code>、<code>run_id</code>、<code>request_id</code>、<code>experiment_id</code>、<code>release</code></td>
+      </tr>
+      <tr>
+        <td>実行</td>
+        <td><code>span_count</code>、<code>error_count</code>、<code>blocked_count</code>、<code>model_count</code>、<code>tool_count</code>、<code>min_score</code>、<code>is_complete</code></td>
+      </tr>
+      <tr>
+        <td>ステップ</td>
+        <td><code>span_id</code>、<code>parent_span_id</code>、<code>finish_reason</code>、<code>time_to_first_token_ms</code>、<code>entity_kind</code>、<code>entity_id</code>、<code>entity_name</code>、<code>tool_version</code>、<code>mcp_server</code>、<code>model</code>、<code>provider</code>、<code>is_root</code>、<code>is_event</code>、<code>attributes.&lt;key&gt;</code></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    <code>metadata.</code> と <code>attributes.</code> の後のキーは、ドットも含めて 1 つの最上位のキーです。<code>attributes.gen_ai.request.model</code> は、その名前の属性を読みます。シグナルにないフィールドは拒否し、使えるフィールドの一覧を返します。
+  </p>
+
+  <h3>演算子</h3>
+  <table>
+    <thead><tr><th>演算子</th><th>使える対象</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>eq</code>、<code>ne</code></td>
+        <td>時刻以外のすべて。タグでは一覧に含まれるかどうか、<code>text</code> ではすべての語が見つかるかどうかを調べます。</td>
+      </tr>
+      <tr><td><code>in</code>、<code>not_in</code></td><td>100 個までの値のリスト。</td></tr>
+      <tr>
+        <td><code>gt</code>、<code>gte</code>、<code>lt</code>、<code>lte</code></td>
+        <td>数値、時刻、数値のメタデータ。時刻は <code>-24h</code> のような相対指定もできます。</td>
+      </tr>
+      <tr><td><code>contains</code>、<code>starts_with</code></td><td>テキスト。大文字と小文字を区別します。</td></tr>
+      <tr>
+        <td><code>exists</code></td>
+        <td>値があるかどうか。<code>true</code> か <code>false</code> を指定します。</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    値がない場合、その条件は偽になります。そのため <code>ne</code>、<code>not_in</code>、<code>not</code> は、値をまったく持たない実行にも一致します。<code>metadata.tier ne gold</code> は、tier のない実行も見つけます。除くには <code>exists</code> を加えてください。
+  </p>
+  <p>
+    <code>user_id</code> はダイジェストとして保存します。送った値も同じ方法でハッシュしてから比べるので、元の ID を送ってください。意味があるのは等値の比較だけです。
+  </p>
+  <p>
+    フィルターの入れ子は 8 段まで、コストは合計 200 までです。通常のフィールドは 1、メタデータのキー、タグ、<code>contains</code> は 4、テキスト検索は 20、ステップについての条件は 10 に中身の 2 倍を加えた値です。拒否したときは、そのフィルターのコストを示します。20 秒動いたクエリは 400 で打ち切ります。
+  </p>
+
+  <h2>集計と平均</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> は、行ではなく数値を返します。<code>source</code> は <code>traces</code>、<code>spans</code>、<code>scores</code>、<code>feedback</code>、<code>metrics</code> のどれかです。
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={analytics} title="同じ実行を集計する" />
+  <CodeSwitcher class="not-prose my-6" samples={answer} title="応答" />
+
+  <p>
+    メジャーは関数と、多くの場合はフィールドから成ります。関数は <code>count</code>、<code>count_distinct</code>、<code>sum</code>、<code>mean</code>、<code>min</code>、<code>max</code>、<code>p50</code>、<code>p90</code>、<code>p95</code>、<code>p99</code>、<code>share</code> です。<code>share</code> は、メジャー自身の <code>filter</code> に一致する行の割合です。1 つのクエリに 10 個まで指定でき、最初のものがグループの順位を決めます。パーセンタイルは補間した正確な値で、3 つのストレージバックエンドで同じ結果になります。
+  </p>
+  <ul>
+    <li>
+      <code>group_by</code> には 4 つまでフィールドを指定できます。タグが 2 つある実行は両方のグループに数え、値のない行は <code>null</code> のグループに入ります。
+    </li>
+    <li>
+      <code>bucket</code> は時系列を加えます。<code>5m</code>、<code>1h</code>、<code>1d</code>、または約 60 点になる <code>auto</code> です。中身のない区間は省きます。
+    </li>
+    <li><code>compare_previous</code> は、直前の同じ長さの期間について同じ数値を加えます。</li>
+    <li><code>limit</code> は返すグループの数で、既定は 20 です。<code>truncated</code> は、ほかにもあったかどうかを示します。</li>
+  </ul>
+  <p>
+    今週の異なるユーザー数は、<code>user_id</code> の <code>count_distinct</code> で調べます。ガードレールが止めた実行の割合は、フィルターを <code>outcome eq blocked</code> とした <code>share</code> で調べます。
+  </p>
+
+  <h2>複数のプロジェクトをまとめて読む</h2>
+  <p>
+    一覧、検索、分析の呼び出しの <code>project</code> には、カンマで区切って複数のプロジェクトを指定できます。<code>*</code> は、キーが届くすべてのプロジェクトで、100 個までです。キーはプロジェクトごとに確認し、監査対象の読み取りは、対象になった各プロジェクトの監査ログに記録します。どの行にも元のプロジェクトが入り、<code>project</code> は絞り込みとグループ化に使えるフィールドです。インターフェースでは、Runs、Threads、Logs、Spend の画面で「all projects」を選びます。
+  </p>
+
+  <h2>ダッシュボード</h2>
+  <p>ダッシュボードはウィジェットを並べたページです。ウィジェットは、タイトルと表示形式を持つ 1 つの分析クエリで、単一の数値、時系列の線、棒付きのグループ、表のどれかで表示します。Dashboards 画面で、よく使う数値から、または白紙から作れます。ウィジェットの作成中は、表示される図がフォームの横に出ます。</p>
+  <p>ダッシュボードはプロジェクトに属します。プロジェクトを読める人なら誰でも開けます。「Copy the link」で得られるアドレスは、同じダッシュボードを同じ期間で開きます。保存するのは問いだけで、答えは保存しません。閲覧者それぞれのキーで問い合わせるので、本来読めないものが見えることはありません。変更には write スコープが必要です。2 人が同時に編集しても上書きし合うことはなく、後の人には変更があったことを知らせます。</p>
+  <p>
+    ウィジェットの「Create a monitor」を選ぶと、数値とフィルターが入力された<a href={urlFor('/docs/alerting', locale)} class="link">モニター</a>のフォームが開きます。越えてはならない線だけを指定してください。
+  </p>
+  <p>
+    HTTP では、ダッシュボードは <a href="/docs/reference/api#dashboards" class="link"><code>/v1/api/dashboards</code></a> にある JSON 文書です。リポジトリに置いて、すべてのプロジェクトに送れます。各ウィジェットは実際に動かすクエリとして検査し、描画できないものは、文書内の位置を示して拒否します。1 つのプロジェクトに保存できるのは、ダッシュボード 100 個、それぞれウィジェット 24 個までです。
+  </p>
+</Doc>

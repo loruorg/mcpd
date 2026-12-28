@@ -17,9 +17,12 @@ import sh.mcpd.Workflow
 import sh.mcpd.getRun
 import sh.mcpd.publishEvent
 import sh.mcpd.startRun
+import sh.mcpd.watchOutput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -51,6 +54,9 @@ fun main() = runBlocking {
                 span.setModel("claude-sonnet-4", "anthropic")
                 span.setUsage(inputTokens = 120, outputTokens = 40)
             }
+            ctx.emit("an answer")
+            ctx.emit(" to a $kind")
+            ctx.emit(mapOf("draftedFor" to kind))
             "an answer to a $kind"
         }
         .waitFor("approval", "approved", "\${input.ticket}", 60.seconds, StepOptions(acceptParked = true,
@@ -106,6 +112,8 @@ fun main() = runBlocking {
         detail = mcpd.getRun(run.runId)
         if (detail.run.status == RunStatus.RUNNING) delay(100)
     }
+    val said = mutableListOf<JsonElement>()
+    mcpd.watchOutput(run.runId) { delta -> said += delta.items }
     mcpd.shutdown()
-    println("""{"run_id":"${run.runId}","trace_id":"${run.traceId}","status":"${detail.run.status.wire}","publish":["${first.outcome.wire}","${second.outcome.wire}"]}""")
+    println("""{"run_id":"${run.runId}","trace_id":"${run.traceId}","status":"${detail.run.status.wire}","publish":["${first.outcome.wire}","${second.outcome.wire}"],"said":${JsonArray(said)}}""")
 }

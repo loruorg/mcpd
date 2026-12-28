@@ -93,6 +93,6 @@ export const schedulesApi = {
     request<ScheduleFireListResponse>(`/v1/api/schedules/${seg(id)}/fires${qs({ project, ...q })}`, o),
 }
 
-/** Where a run's event stream is, for a reader that has seen `after`. */
-export const eventStreamUrl = (endpoint: string, id: string, after: number) =>
-  `${endpoint.replace(/\/$/, '')}/v1/api/runs/${seg(id)}/events?after=${after}`
+/** Where a run's stream is, for a reader that has seen events up to `after` and output up to `said`. */
+export const eventStreamUrl = (endpoint: string, id: string, after: number, said: number) =>
+  `${endpoint.replace(/\/$/, '')}/v1/api/runs/${seg(id)}/events?after=${after}&deltas_after=${said}`

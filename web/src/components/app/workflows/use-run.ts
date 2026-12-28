@@ -1,8 +1,9 @@
 /** One run and its journal, followed while the run is going. */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { RunDetail, RunEvent } from '@/generated/types'
+import type { RunDetail, RunEvent, StepDelta } from '@/generated/types'
 import { readStream } from '@/lib/event-stream'
+import { addDelta, type Said } from '@/lib/live-output'
 import { message } from '../screen-kit'
 import { eventStreamUrl, runsApi } from './calls'
 
@@ -29,6 +30,7 @@ const pause = (ms: number, signal: AbortSignal) =>
 export function useRun(runId: string, endpoint: string, onEnded: () => void) {
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [events, setEvents] = useState<RunEvent[]>([])
+  const [said, setSaid] = useState<Said>({})
   const [error, setError] = useState<string | null>(null)
 
   // At most one read of the run in flight and one waiting. A burst of events
@@ -61,6 +63,7 @@ export function useRun(runId: string, endpoint: string, onEnded: () => void) {
   useEffect(() => {
     const ac = new AbortController()
     let after = -1
+    let heard = 0
     void reload()
     void (async () => {
       const running = () => runsApi.get(runId, { endpoint, signal: ac.signal }).then((d) => d.run.status === 'running')
@@ -68,12 +71,18 @@ export function useRun(runId: string, endpoint: string, onEnded: () => void) {
       let done = false
       // The daemon replays from `after`, streams what follows, and closes the
       // stream when the run ends. A stream that breaks is read again from the
-      // last sequence number seen, so nothing committed is missed.
+      // last event and the last output seen, so nothing is missed or read twice.
       while (!done && !ac.signal.aborted) {
         try {
           const going = await running()
           live ||= going
-          await readStream(eventStreamUrl(endpoint, runId, after), endpoint, ac.signal, (f) => {
+          await readStream(eventStreamUrl(endpoint, runId, after, heard), endpoint, ac.signal, (f) => {
+            if (f.event === 'step_delta') {
+              const delta = JSON.parse(f.data) as StepDelta
+              heard = Math.max(heard, delta.n)
+              setSaid((held) => addDelta(held, delta))
+              return
+            }
             const event = JSON.parse(f.data) as RunEvent
             after = Math.max(after, event.seq)
             setEvents((held) => merge(held, [event]))
@@ -92,5 +101,5 @@ export function useRun(runId: string, endpoint: string, onEnded: () => void) {
     return () => ac.abort()
   }, [runId, endpoint, reload])
 
-  return { detail, events, error, reload }
+  return { detail, events, said, error, reload }
 }

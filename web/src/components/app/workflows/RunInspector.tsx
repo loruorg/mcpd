@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Definition, Run, RunDetail, RunEvent, StepAttempt } from '@/generated/types'
 import { ago, money } from '@/lib/api'
+import { attemptKey, type Said } from '@/lib/live-output'
 import { boxOf, insideOf, statesOf, stepsOf } from '@/lib/workflow-graph'
 import { message, when } from '../screen-kit'
 import { clock } from '../shell'
@@ -17,6 +18,7 @@ export function RunInspector({
   endpoint,
   detail,
   events,
+  said,
   error,
   reload,
   onOpenTrace,
@@ -26,6 +28,7 @@ export function RunInspector({
   endpoint: string
   detail: RunDetail | null
   events: RunEvent[]
+  said: Said
   error: string | null
   reload: () => Promise<void>
   onOpenTrace: (traceId: string) => void
@@ -176,6 +179,16 @@ export function RunInspector({
         </section>
       )}
 
+      {detail.attempts
+        .filter((a) => a.status === 'started' && said[attemptKey(a.step_key, a.attempt)])
+        .map((a) => (
+          <LiveText
+            key={attemptKey(a.step_key, a.attempt)}
+            label={`${a.step_key} says`}
+            text={said[attemptKey(a.step_key, a.attempt)]!}
+          />
+        ))}
+
       <Payload label="Input" value={run.input} />
       <Payload label="Output" value={run.output} />
       <Payload label="State" value={isEmpty(run.state) ? undefined : run.state} />
@@ -199,7 +212,11 @@ export function RunInspector({
           {attempts.length === 0 && <p className="mt-2 text-[0.8125rem] text-ink-2">None. A child run, a sleep or a wait keeps no attempt here.</p>}
           <ol className="mt-2 divide-y divide-scribe-2">
             {attempts.map((a) => (
-              <Attempt key={`${a.step_key}/${a.attempt}`} attempt={a} />
+              <Attempt
+                key={attemptKey(a.step_key, a.attempt)}
+                attempt={a}
+                said={a.status === 'started' ? undefined : said[attemptKey(a.step_key, a.attempt)]}
+              />
             ))}
           </ol>
         </section>
@@ -263,7 +280,19 @@ function useDefinitionOf(run: Run | undefined, endpoint: string): Definition | u
   return held
 }
 
-function Attempt({ attempt: a }: { attempt: StepAttempt }) {
+/** Text that grows at its end, which stays in view while the reader is there. */
+function LiveText({ label, text }: { label: string; text: string }) {
+  return (
+    <section className="mt-4" aria-label={label}>
+      <p className="legend text-ink-3">{label}</p>
+      <div className="mt-1 flex max-h-[18rem] flex-col-reverse overflow-auto rounded-[2px] bg-well p-3">
+        <p className="whitespace-pre-wrap break-words text-[0.8125rem] leading-relaxed text-ink">{text}</p>
+      </div>
+    </section>
+  )
+}
+
+function Attempt({ attempt: a, said }: { attempt: StepAttempt; said: string | undefined }) {
   const [open, setOpen] = useState(false)
   return (
     <li>
@@ -298,6 +327,7 @@ function Attempt({ attempt: a }: { attempt: StepAttempt }) {
           <Payload label="Answer" value={a.resume?.timed_out ? 'none before the deadline' : a.resume?.payload} />
           <Payload label={a.status === 'suspended' ? 'Kept' : 'Output'} value={a.output} />
           <Payload label="State" value={a.state} />
+          <Payload label="Said while it ran" value={said} />
         </div>
       )}
     </li>

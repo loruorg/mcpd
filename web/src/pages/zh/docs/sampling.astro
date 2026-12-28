@@ -5,35 +5,21 @@ import SamplingGate from '@/components/SamplingGate.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="采样"
-  description="mcpd 实现的五种采样策略，这个决定为什么在根部只做一次，确定性哈希为什么能让一支机群意见一致，以及头部决定和尾部决定有何不同。"
-  lede="只留下一部分 trace，而不是把每一条 trace 都只留下一部分。"
+  description="在 mcpd 中只保留一部分追踪：采样策略、如何设置比例、多个实例如何得出一致的决定，以及头部采样与尾部采样的区别。"
+  lede="只保留一部分追踪，保留下来的每一条都是完整的。"
   og="docs"
 >
-  <h2>这个决定在根部只做一次</h2>
-  <p>
-    一条 trace 要么整条留下，要么整条丢掉。这个决定在根 span 开始时做出，并被
-    每一个子 span 继承，所以一次运行绝不会只被记录一半。
-  </p>
-  <p>
-    其余的一切都由这条规则推出来。一条随机缺了 30% 的 span 的 trace，读起来不像是
-    一条被采样过的 trace。它读起来像是你正在观测的那个系统里的一个缺陷：一次好像
-    从没发生过的工具调用，一次没有父级的模型调用，本该有检索的地方却是一个空档。
-    你会为它花掉一个下午，才想明白那个空档是你的可观测性工具，不是你的智能体。
-  </p>
+  <h2>采样保留什么</h2>
+  <p>一条追踪要么整条保留，要么整条丢弃。决定在根 span 开始时做出，所有子 span 都继承它，所以运行不会只记录一半。</p>
 
-  <h2>默认全都留下</h2>
-  <p>
-    没有配置采样时，策略是 <code>always</code>，而在量级说不行之前，这就是对的
-    默认。采样换走的，是那次你之后会想读的运行。只有在存储或者带宽逼你这么做的
-    时候，才付这个代价。
-  </p>
+  <h2>默认行为</h2>
+  <p>除非你配置采样，否则 mcpd 会保留全部数据。在存储或带宽成为问题之前，请保持这样，因为丢弃的运行以后无法再查看。</p>
 
-  <h2>五种策略</h2>
+  <h2>策略</h2>
   <table>
     <thead>
       <tr><th>策略</th><th>行为</th></tr>
@@ -41,120 +27,75 @@ const linkTo = (route: string) => urlFor(route, code)
     <tbody>
       <tr>
         <td><code>always</code></td>
-        <td>全都留下。默认。</td>
+        <td>全部保留。默认值。</td>
       </tr>
       <tr>
         <td><code>never</code></td>
-        <td>什么也不留。</td>
+        <td>全部不保留。</td>
       </tr>
       <tr>
         <td><code>ratio</code></td>
-        <td>留下固定的一部分，在根部每条 trace 随机抽取一次。</td>
+        <td>保留固定比例，每条追踪在根 span 处随机决定一次。</td>
       </tr>
       <tr>
         <td><code>deterministic</code></td>
-        <td>留下固定的一部分，由对 trace id 做哈希来决定。每一个 collector 都得到同一个答案，彼此不需要通信。</td>
+        <td>保留固定比例，由追踪 id 的哈希决定。各个 collector 不用互相通信就能得出相同的结果。</td>
       </tr>
       <tr>
         <td><code>tail</code></td>
-        <td>把决定推迟到 trace 结束之后，然后无论比率怎么说，都留下每一次出错和每一次跑得慢的运行。</td>
+        <td>等追踪结束后再决定。不论比例是多少，都保留所有出错的运行和所有慢的运行。</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>设置一个比率</h2>
+  <h2>设置比例</h2>
   <p>
-    <code>--sample</code>，或者 <code>MCPD_SAMPLE</code>，接受一个 0.0 到 1.0 之间
-    的分数，配置的是确定性策略。超出这个范围的值会让守护进程在启动时停下，并给出
-    一条写明你传了什么的消息。它不做截断，因为一个打错了又悄悄变成 1.0 的比率，
-    要等一个月后由存储账单来发现。
+    <code>--sample</code> 或 <code>MCPD_SAMPLE</code> 接受 0.0 到 1.0 之间的小数，并配置 deterministic 策略。超出范围时，守护进程会在启动时停止，并在消息中指出你传入的值。
   </p>
 
   <Command
     class="not-prose my-6"
-    label="十条 trace 留一条"
+    label="每十条追踪保留一条"
     command="mcpd --sample 0.1"
-    primaryLabel="作为参数"
+    primaryLabel="用参数"
     secondary={[
       { label: '用环境变量', command: 'MCPD_SAMPLE=0.1 mcpd' },
-      { label: '确认它读到了什么', command: 'mcpd config' },
+      { label: '确认读取到的值', command: 'mcpd config' },
     ]}
   />
 
   <p>
-    每个 SDK 都读同一个分数，在客户端配置里叫 <code>sample</code>，在环境里叫
-    <code>MCPD_SAMPLE</code>。在客户端采样更便宜：一个没被采到的 span 从不入队，
-    也从不导出，所以它完全不占带宽。在守护进程里采样，代价是那一个来回，但比率
-    留在一个地方，当十几个服务都上报到同一个实例时，这正是你想要的。
+    每个 SDK 都读取同样的比例：客户端配置中的 <code>sample</code>，或环境变量 <code>MCPD_SAMPLE</code>。在客户端采样更省：未被采样的 span 不会排队也不会导出，所以不占带宽。在守护进程中采样则把比例集中在一处，十几个服务向同一个实例发送数据时更方便。
   </p>
   <p>
-    守护进程用 <code>always</code> 或 <code>deterministic</code> 采样：
-    <code>--sample</code> 和配置文件里某个项目的 <code>sample</code>，设置的都是
-    deterministic 策略。
+    守护进程使用 <code>always</code> 或 <code>deterministic</code> 采样：<code>--sample</code> 和配置文件中项目的 <code>sample</code> 设置的都是 deterministic 策略。
   </p>
 
-  <h2>哈希为什么能让一支机群意见一致</h2>
+  <h2>多个实例如何保持一致</h2>
+  <p>多个 mcpd 实例在负载均衡器后面运行时，一条追踪的 span 不会全部到达同一个实例。deterministic 策略把追踪 id 映射到完整的 64 位范围，当结果低于该比例对应的阈值时保留追踪。每个实例从同一个 id 算出同一个数，所以不需要共享状态也能保持一致，重发的批次也会得到同样的结果。</p>
+  <p>哈希读取 id <strong>末尾</strong>的十六个十六进制字符，因为有些生产者用时间戳生成开头的字节。不是十六进制的 id 会先做哈希，所以实际比例接近你设置的比例。</p>
+
+  <h2>来自上游的决定</h2>
   <p>
-    在一个负载均衡器后面跑好几个 mcpd 实例，同一条 trace 的那些 span 不会全都到达
-    同一个实例。一个每个实例、或者每个 span 抛一次硬币的采样器，会留下一条 trace
-    的一部分而丢掉其余，这正是第一条规则要防的那种失败。
+    SDK 从入站的 W3C <code>traceparent</code> 延续追踪时，会一并采用其中的采样标志，并忽略自己的比例。标志置位则保留追踪，未置位则丢弃，所以共享一条追踪的服务不会各自保留不同的部分。
   </p>
   <p>
-    确定性策略把 trace id 映射到完整的 64 位范围上，当这个值落在比率所隐含的阈值
-    以下时就留下这条 trace。每个实例都从同一个 id 算出同一个数字，于是它们全都
-    一致，不需要共享状态，不需要协调协议，也没有什么会失去同步。同一个 id 在重试
-    时也给出同一个答案，所以一个被重放的批次不会只到达一半。
-  </p>
-  <p>
-    有两处细节让这个映射保持准确。它读的是这个 id <em>末尾</em>的十六个十六进制
-    字符：OpenTelemetry 要求 trace id 是随机的，但有些生产方会用时间戳推出开头
-    那几个字节，而一个去读那几个字节的采样器，得到的会是和一天中的时刻相关，
-    而不是采样。当这个 id 根本不是十六进制时，它会退回到一个带收尾混合的真正哈希，
-    而不是退化成全都留下，这样实际得到的比率就贴近你要的那个比率。
+    守护进程使用自己的比例。它的 OTLP 入口把 trace-flags 字节保存在每个 span 的 <code>mcpd.otlp.flags</code> 属性中，而设置了比例的守护进程会对每条追踪应用这个比例，不管标志是什么。
   </p>
 
-  <h2>在 SDK 里，上游的决定说了算</h2>
-  <p>
-    当 SDK 从传入的 W3C <code>traceparent</code> 接着一条 trace 往下走时，它把
-    sampled 标志和 ID 一起继承下来，不再施加自己的比率。这在两个方向上都成立：
-    标志置位时，不管本地比率是多少都留下这条 trace；标志清零时，不管本地比率是
-    多少都丢掉它。
-  </p>
-  <p>
-    守护进程施加它自己的比率。对经 OTLP 到达的 span，守护进程把它的
-    trace-flags 字节保存在属性 <code>mcpd.otlp.flags</code> 里，而设了比率的
-    守护进程会对每一条 trace 施加这个比率，不管标志怎么说。
-  </p>
-  <p>
-    另一种做法比听起来更糟。如果每个服务都施加自己的比率，一条穿过四个服务的
-    trace 会被其中两个留下、被另外两个丢掉，而你最后拿到的不是一条分布式 trace。
-    那是一组按它的形状排布的窟窿。
-  </p>
+  <h2>头部采样与尾部采样</h2>
+  <p>头部采样在追踪开始时只根据追踪 id 做决定。它不在内存中保留任何东西，比例均匀地适用：设为十分之一时，失败的运行也只保留十分之一。</p>
 
-  <h2>头部决定与尾部决定</h2>
-  <p>
-    头部采样器在 trace 开始时做决定，只依据 trace id。它便宜，不在内存里留任何
-    东西，而且比率均匀地生效：在十分之一的比率下，它也留下十分之一的失败。
-  </p>
-
-  {/* 笔停在 200 单位处，而不是组件的默认位置。这里每个桌面尺寸下的正文栏都是
-      662px 宽，而默认的笔臂停在 760，所以这张图表从来没有画出过它的笔：让一台
-      记录仪之所以是记录仪的那个元件，在每一种宽度下都在画幅之外，手机上也一样。 */}
+  {/* The pen stands 200 units in rather than at the component's default. An
+      article column is 662px wide at every desktop size here, and the default
+      arm stands at 760, so this chart had never once drawn its pen: the one
+      element that makes a recorder a recorder was outside the field at every
+      width, including a phone's. */}
   <SamplingGate class="not-prose my-8" />
 
+  <p>尾部采样等到追踪结束。如果其中有错误，或耗时超过阈值，就保留；其余的用同样的 deterministic 哈希决定。</p>
   <p>
-    一份延迟记录就长这样：一条平直的基线，加上少数几次偏离。量在基线那里，答案在
-    偏离那里。尾部决定要等到 trace 结束，然后：里面有任何东西出错，或者它跑得比
-    某个阈值久，就留下它，其余情况则施加同样的确定性哈希。
-  </p>
-  <p>
-    守护进程的摄取路径做的是头部决定，所以它不会扣住任何 trace。尾部采样在运行
-    存下之后进行：一次运行结束满 <code>decide_after_seconds</code> 之后，一个后台
-    过程会检查它。有步骤失败、跑得慢、花费太高、被评分器打了低分，或者有人对它
-    给过反馈，就留下它；其余的按 trace id 的哈希以 <code>rate</code> 的比率留下，
-    丢掉的就删除。没有东西在内存里等待，每个副本都做出同样的选择，同一时间只有一个副本
-    执行这个过程，而摄取时派生的
-    指标仍然计入每一次运行。在配置文件里按项目开启：
+    守护进程在摄取时做头部决定。尾部采样在运行存储之后进行：运行结束 <code>decide_after_seconds</code> 秒后，后台任务会保留有步骤失败、速度慢、成本过高、被评分器打了低分或有人给过反馈的运行。其余的按追踪 id 的哈希以 <code>rate</code> 的比例保留，其他的则删除。同一时间只有一个副本执行这个任务，摄取时派生的指标仍然统计每次运行。在配置文件中按项目启用：
   </p>
 
   <pre class="not-prose my-6"><code>{`projects:
@@ -166,31 +107,17 @@ const linkTo = (route: string) => urlFor(route, code)
       keep_score_below: 0.5
       decide_after_seconds: 300`}</code></pre>
 
+  <h2>统计丢弃的追踪</h2>
   <p>
-    每一次被丢掉的运行都计入 <code>mcpd_traces_sampled_out_total</code>。
+    每条被丢弃的追踪都计入 <code>mcpd_traces_sampled_out_total</code>，它以 Prometheus 文本格式在 <code>/metrics</code> 导出。请把比例写在团队能看到的地方，这样缺少一条追踪时不会被当成 bug。
   </p>
 
-  <h2>知道什么被丢掉了</h2>
-  <p>
-    采样器丢弃的每一个 span，都会让 <code>mcpd_traces_sampled_out_total</code>
-    加一，它以 Prometheus 文本格式在 <code>/metrics</code> 上导出。请把这个比率
-    写在你团队会看的地方。一条缺失的 trace，配上一个写在文档里的采样率，是一个
-    解释；一条缺失的 trace，什么解释也没有，就是一张工单，而提交它的人通常是你。
-  </p>
-
-  <h2>接下来</h2>
+  <h2>下一步</h2>
   <ul>
+    <li>另一种减少存储的方法：<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>。</li>
+    <li>所有参数和环境变量：<a href={urlFor('/docs/configuration', code)} class="link">配置</a>。</li>
     <li>
-      另一条少存一些的路：
-      <a href={linkTo('/docs/privacy')} class="link">脱敏与保留期</a>。
-    </li>
-    <li>
-      每一个参数和环境变量：
-      <a href={linkTo('/docs/configuration')} class="link">配置</a>。
-    </li>
-    <li>
-      读 <code>/metrics</code>，以及守护进程自己其余的那些信号：
-      <a href={linkTo('/docs/operations')} class="link">把它跑起来</a>。
+      读取 <code>/metrics</code> 和守护进程自身的其他信号：<a href={urlFor('/docs/operations', code)} class="link">运维</a>。
     </li>
   </ul>
 </Doc>

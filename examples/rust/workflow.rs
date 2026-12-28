@@ -23,6 +23,10 @@ async fn deliver(text: &str, idempotency_key: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn write(topic: &str) -> [String; 3] {
+    ["A note ".to_owned(), "about ".to_owned(), topic.to_owned()]
+}
+
 #[tokio::main]
 async fn main() -> Result<(), mcpd_sdk::Error> {
     let mcpd = Mcpd::new();
@@ -110,10 +114,32 @@ async fn main() -> Result<(), mcpd_sdk::Error> {
     );
     // #endregion suspend
 
+    // #region emit
+    // Each piece of the answer goes to whoever is watching, as the model writes it.
+    let notes = Workflow::new("note").step(
+        "write",
+        |ctx: StepContext| async move {
+            let input: Value = ctx.input()?;
+            let mut text = String::new();
+            for piece in write(input["topic"].as_str().unwrap_or_default()) {
+                ctx.emit(piece.as_str());
+                text.push_str(&piece);
+            }
+            Ok::<_, StepFailure>(json!({ "text": text }))
+        },
+        StepOptions::new(),
+    );
+    // #endregion emit
+
     // #region worker
     // Serve step bodies for as long as this process lives: register, long-poll
     // for leases, heartbeat while a body runs, answer every 409 by its reason.
-    let worker = Worker::builder(&mcpd).concurrency(8).register(support).register(refunds).build();
+    let worker = Worker::builder(&mcpd)
+        .concurrency(8)
+        .register(support)
+        .register(refunds)
+        .register(notes)
+        .build();
     let serving = {
         let worker = worker.clone();
         tokio::spawn(async move { worker.serve().await })
@@ -135,6 +161,18 @@ async fn main() -> Result<(), mcpd_sdk::Error> {
     let detail = mcpd.get_run(&run.run_id).await?;
     println!("{:?} {:?}", detail.run.status, detail.run.output);
     // #endregion run
+
+    // #region output
+    // Print what the bodies of a run say, as they say it, until the run ends.
+    let topic = json!({ "topic": "refunds" });
+    let note = mcpd.start_run(StartRun::new("note").input(topic)).await?;
+    mcpd.watch_output(&note.run_id, 0, |delta| {
+        for item in &delta.items {
+            print!("{}", item.as_str().unwrap_or_default());
+        }
+    })
+    .await?;
+    // #endregion output
 
     // #region schedule
     // Start a run every weekday at nine in Rome. Storing it again replaces it,

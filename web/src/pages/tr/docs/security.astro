@@ -336,13 +336,13 @@ const url = (route: string) =>
     <code>delete_score</code>, <code>delete_feedback</code>, <code>delete_trace</code>,
     <code>erase_subject</code>; kalıcı çalıştırmalarda da bittiğinde kime haber
     verileceğini belirttiğinde <code>start_run</code>, <code>list_runs</code>,
-    <code>get_run</code>, <code>list_run_events</code>, <code>get_step_cause</code>,
-    <code>cancel_run</code>, <code>rerun_run</code>, <code>signal_run</code> ve
-    <code>list_waits</code>. Her zamanlama çağrısı da kaydedilir:
-    <code>put_schedule</code>, <code>list_schedules</code>, <code>get_schedule</code>,
-    <code>delete_schedule</code>, <code>pause_schedule</code>,
-    <code>resume_schedule</code>, <code>run_schedule</code> ve
-    <code>list_schedule_fires</code>. Trace'leri önizlemesiz listelemek kaydedilmez,
+    <code>get_run</code>, <code>list_run_events</code>, <code>list_run_deltas</code>,
+    <code>get_step_cause</code>, <code>cancel_run</code>, <code>rerun_run</code>,
+    <code>signal_run</code> ve <code>list_waits</code>. Her zamanlama çağrısı da
+    kaydedilir: <code>put_schedule</code>, <code>list_schedules</code>,
+    <code>get_schedule</code>, <code>delete_schedule</code>,
+    <code>pause_schedule</code>, <code>resume_schedule</code>, <code>run_schedule</code>
+    ve <code>list_schedule_fires</code>. Trace'leri önizlemesiz listelemek kaydedilmez,
     çünkü adları, süreleri, token sayılarını ve maliyeti döner, metin dönmez. Kalıcı
     çalıştırmaları listelemek kaydedilir, çünkü listedeki her çalıştırma girdisini,
     çıktısını ve durumunu taşır. Bir çalıştırmanın reddedilen okunuşu, çalıştırmanın ait
@@ -390,12 +390,13 @@ const url = (route: string) =>
   </p>
   <p>
     Worker çağrıları kaydedilmez: bir adımı üstlenmek, başladığını bildirmek, heartbeat,
-    complete ve fail. Bir worker dakikada pek çok kez claim yapar ve bir lease adımın
-    girdisini ve önceki çıktıları taşır; bu yüzden <code>worker</code> anahtarına,
-    hizmet verdiği çalıştırmaların her payload'ını okuyan bir anahtar gözüyle bakın.
-    Çalıştırma başlatmak da kaydedilmez. Yinelenen bir idempotency anahtarı, o anahtarın
-    başlattığı çalıştırmayla yanıt verir; bu yüzden <code>execute</code> anahtarını,
-    başlattığı çalıştırmaları okuyabilen bir anahtar sayın.
+    canlı çıktı, complete ve fail. Bir worker dakikada pek çok kez claim yapar ve bir
+    lease adımın girdisini ve önceki çıktıları taşır; bu yüzden <code>worker</code>
+    anahtarına, hizmet verdiği çalıştırmaların her payload'ını okuyan bir anahtar
+    gözüyle bakın. Çalıştırma başlatmak da kaydedilmez. Yinelenen bir idempotency
+    anahtarı, o anahtarın başlattığı çalıştırmayla yanıt verir; bu yüzden
+    <code>execute</code> anahtarını, başlattığı çalıştırmaları okuyabilen bir anahtar
+    sayın.
   </p>
   <p>Bir inceleme için:</p>
   <ul>

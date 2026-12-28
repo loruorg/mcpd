@@ -24,6 +24,7 @@ import type {
   StepUsage,
   WaitTimeout,
 } from './generated.js'
+import { OutputSender } from './output.js'
 import { StepConflictError } from './runs.js'
 import type { SpanOptions, UsageReport } from './span.js'
 import { McpdSpan, runInSpan } from './span.js'
@@ -80,6 +81,7 @@ export class StepContext {
   /** The step's span, which the daemon opened; record your own spans under it. */
   readonly parent: SpanContext
   readonly #mcpd: Mcpd
+  readonly #output: OutputSender
   #endRun = false
   #state: Record<string, unknown> | undefined
   #usage: StepUsage | undefined
@@ -94,6 +96,7 @@ export class StepContext {
     this.idempotencyKey = lease.idempotencyKey
     this.signal = signal
     this.parent = { traceId: lease.traceId, spanId: lease.spanId, sampled: true }
+    this.#output = new OutputSender((deltas) => mcpd.steps.appendDeltas(lease.leaseId, deltas))
   }
 
   /** The run's accumulated state as of this lease. */
@@ -137,6 +140,21 @@ export class StepContext {
    */
   suspend(on: Suspension): never {
     throw new Suspended(on)
+  }
+
+  /**
+   * Say something while the body runs, to whoever is watching the run: a string
+   * is text joined to the text before it, and anything else is sent as JSON.
+   * Returns at once, and throws only when `item` cannot be written as JSON.
+   * What the run goes on with is what the body returns.
+   */
+  emit(item: unknown): void {
+    this.#output.push(item)
+  }
+
+  /** What the body said, for the worker to finish or stop when the body ends. */
+  output(): OutputSender {
+    return this.#output
   }
 
   /** End the run when this body returns, succeeded, with what it returns as the run's output. */
@@ -614,6 +632,7 @@ export class Worker {
         }
         output = outcome.value
       } catch (error) {
+        await ctx.output().finish()
         if (abort.signal.aborted) return
         if (error instanceof Suspended) {
           await this.#suspended(ctx, error.on)
@@ -633,6 +652,7 @@ export class Worker {
         )
         return
       }
+      await ctx.output().finish()
       if (abort.signal.aborted) return
       this.#counts.completed++
       this.#hook('onStepEnd', () => this.#hooks.onStepEnd?.(ctx, { status: 'completed' }))
@@ -646,6 +666,7 @@ export class Worker {
         }),
       )
     } finally {
+      ctx.output().stop()
       clearInterval(beat)
       if (deadline !== undefined) clearTimeout(deadline)
     }

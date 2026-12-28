@@ -1,0 +1,186 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import DurableRun from '@/components/DurableRun.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const langs = exampleLanguages('experiment')
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="实验"
+  description="用你自己的代码或工作流运行数据集，对照用例给每个回答评分，按及格标准判断结果，并比较两个版本。"
+  lede="让智能体跑完数据集中的每个用例，给回答评分，并比较两个版本。"
+  og="docs"
+>
+  <h2>从代码运行实验</h2>
+  <p>每个 SDK 都有实验运行器。给它一个数据集和你自己的函数：它会记录一个实验，对每个用例调用一次函数（所在的运行会注明实验和用例），按该用例的预期答案给回答评分，并逐个用例返回结果，以及每个评分器的平均值。</p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="experiment"
+    only={langs}
+    title="用你的代码运行数据集"
+  />
+
+  <p>
+    除非传入其他 <code>concurrency</code>，否则同时运行四个用例。函数抛出错误的用例会记录为失败的运行并附上错误，后面的用例继续执行。你的函数打开的 span 会嵌套在用例下，所以失败的用例可以像其他运行一样在瀑布图中打开。如果运行器本身无法完成，实验会标记为 <code>failed</code> 并附上原因。
+  </p>
+  <p>
+    实验会记录它所用的<a href={urlFor('/docs/datasets', code)} class="link">数据集版本</a>。传入 <code>dataset_version</code> 可以运行较早的版本。
+  </p>
+
+  <h2>通过工作流运行实验</h2>
+  <p>
+    如果你的智能体是一个<a href={urlFor('/docs/workflows', code)} class="link">工作流定义</a>，守护进程可以替你运行数据集。它为每个用例启动一次持久运行，由你的 worker 执行步骤，运行的输出就是回答。可以在 Datasets 界面启动，也可以用一个请求启动。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="用工作流定义运行数据集"
+    command={`curl -X POST localhost:4317/v1/api/experiments/run \\
+  -H 'content-type: application/json' \\
+  -d '{"dataset_id": "regressions", "definition_id": "support_agent",
+       "scorers": ["exact_match", "no_errors"], "concurrency": 8,
+       "pass_marks": {"gates": ["no_errors"],
+                      "thresholds": [{"scorer_id": "exact_match", "min": 0.8}]}}'`}
+  />
+
+  <DurableRun class="not-prose my-8" />
+
+  <p>
+    请求会立即返回状态为 <code>running</code> 的实验。每个用例的输入就是一次运行的输入。失败的运行算作失败的用例，其他用例继续。最后一次运行结束后，守护进程给回答评分、做出判定，并把实验标记为 <code>succeeded</code>。守护进程或 worker 重启都不会丢失任何内容。用 <code>PATCH /v1/api/experiments/{'{id}'}</code> 把状态设为 <code>cancelled</code>，可以停止实验和正在进行的运行。
+  </p>
+  <p>密钥需要 <code>write</code> 和 <code>execute</code> 作用域，数据集最多 5,000 个用例。</p>
+
+  <h2>对话</h2>
+  <p>
+    带有 <code>turns</code> 的用例是一段对话。每一轮有自己的 <code>input</code>，也可以有自己的 <code>expected</code> 答案和 <code>scorers</code>。运行器依次发送各轮，每轮是一次单独的运行，共用一个线程 id。你的函数照常把对话保存在这个线程 id 下：正在回答的用例和轮次在 <code>current_case</code> 中。某一轮失败，对话就结束。
+  </p>
+  <p>
+    每一轮按自己的回答评分。读取整段对话的评分器（例如 <code>conversation_completeness</code>）只运行一次，针对所有轮次和用例自身的 <code>expected</code>，分数记在最后一轮上。列表见<a href={urlFor('/docs/testing', code)} class="link">回归测试</a>。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="添加一个两轮的用例"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/items \\
+  -H 'content-type: application/json' \\
+  -d '[{"item_id": "late-order", "dataset_id": "", "input": null, "turns": [
+        {"input": "Where is order 7?", "expected": "It left Leeds on Tuesday."},
+        {"input": "Can I still cancel it?", "scorers": ["not_a_refusal"]}]}]'`}
+  />
+
+  <h2>工具 mock</h2>
+  <p>
+    如果某个用例会让智能体调用真实的工具，例如退款，请为用例设置 <code>tool_mocks</code>，并通过 SDK 的 <code>call_tool</code> 调用你的工具。
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="tools"
+    only={langs}
+    title="可由实验代为响应的工具"
+  />
+
+  <ul>
+    <li>mock 指定一个 <code>tool</code>，以及它返回的 <code>output</code>，或用来模拟失败的 <code>error</code>。</li>
+    <li>带有 <code>input</code> 的 mock 只响应参数完全一致的调用，并优先于不带 <code>input</code> 的 mock。</li>
+    <li>用例没有为其设置 mock 的工具会以错误拒绝，不会调用真实的工具。空列表表示不允许任何工具。</li>
+    <li>没有 <code>tool_mocks</code> 的用例会运行真实的工具。</li>
+  </ul>
+  <p>
+    每次调用都是一个 <code>tool_call</code> span，由 mock 响应时标记 <code>mcpd.tool_mocked</code>。Mock 在 SDK 的运行器中生效。由守护进程运行的实验中，工具在你的 worker 里，会真实执行。
+  </p>
+
+  <h2>单个用例的评分器</h2>
+  <p>用例可以指定自己的 <code>scorers</code>。它们与实验的评分器一起在该用例上运行，所以只对某个问题有意义的检查，不必在所有用例上都通过。</p>
+
+  <h2>查看结果</h2>
+  <p>
+    在 Datasets 界面打开实验，可以查看它的评分器和每个用例：输入、回答、预期答案、各项评分，以及运行的链接。<code>GET /v1/api/experiments/{'{id}'}/results</code> 返回同样的内容。每个评分器还会说明有多少次运行缺少（<code>missing</code>）本应给出的评分，例如在回答之前就失败的运行。
+  </p>
+
+  <h2>及格标准</h2>
+  <p>及格标准决定一个实验是否通过，不需要与另一个实验比较。</p>
+  <ul>
+    <li><strong>gate</strong> 要求每个评分都是满分：1，或者对于越低越好的评分器为 0。没有评分的运行会使它不通过。</li>
+    <li><strong>threshold</strong> 要求评分器的平均值不低于 <code>min</code>、不高于 <code>max</code>，或同时满足两者。</li>
+  </ul>
+  <p>
+    所有标准都满足时判定为 <code>passed</code>，有一个不满足为 <code>failed</code>，实验没有设置标准时为 <code>scored</code>。判定存储在实验上，每条标准都附有原因。可以在创建实验时给出标准，评分后即得出判定；也可以之后在实验页面上设置。
+  </p>
+  <p>threshold 只计算已有评分的平均值。失败的运行没有可评分的回答，所以请同时为 <code>no_errors</code> 设置 gate。</p>
+
+  <h3>在测试中</h3>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    example="experiment"
+    region="gate"
+    only={langs}
+    title="达不到标准就让测试失败"
+  />
+
+  <h3>在 CI 中</h3>
+
+  <Command
+    class="not-prose my-6"
+    title="达不到标准就让构建失败"
+    command={'mcpd eval --experiment "$EXPERIMENT" --gate no_errors --min faithfulness=0.7 --max toxicity=0.1'}
+  />
+
+  <p>
+    不带 <code>--gate</code>、<code>--min</code> 或 <code>--max</code> 时，按实验上存储的标准判断。判定会被存储，这需要 write 密钥。加上 <code>--no-store</code> 时，read 密钥就够了。
+  </p>
+  <table>
+    <thead>
+      <tr><th>退出码</th><th>含义</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>0</td><td>所有及格标准都满足，或没有评分器退化。</td></tr>
+      <tr><td>1</td><td>有一条及格标准不满足，或有评分器退化。</td></tr>
+      <tr><td>2</td><td>没有做出判定：守护进程没有响应、密钥被拒绝，或实验没有评分或没有及格标准。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>比较两个版本</h2>
+  <p>为每个版本运行一个实验，然后向 mcpd 查询差异。</p>
+
+  <Command
+    class="not-prose my-6"
+    title="新提示词有没有改进"
+    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
+  />
+
+  <p>
+    响应给出每个评分器的差值、两边的样本量、差值的 95% 置信区间（<code>ci_low</code>、<code>ci_high</code>）和双侧 <code>p_value</code>。后两者来自 Welch t 检验，它不假定两个版本的方差相同。任一边少于二十个观测值时，<code>decidable</code> 为 false，不会判定为退化。
+  </p>
+  <p>
+    当评分器可判定，并且整个区间位于零的较差一侧时，它就是 <code>regressed</code>。哪一侧较差由评分器的 <code>direction</code> 决定：<code>faithfulness</code> 下降是退化，<code>toxicity</code> 下降是改进。
+  </p>
+
+  <p>
+    <code>mcpd eval --baseline v3 --candidate v4</code> 做同样的比较，并以上面的退出码退出。加上 <code>--require-decidable</code> 时，如果某个评分器任一边少于二十个观测值，也会以 1 退出。它输出表格，加 <code>--json</code> 则输出 JSON，并像 SDK 一样读取 <code>MCPD_ENDPOINT</code> 和 <code>MCPD_API_KEY</code>。
+  </p>
+
+  <h2>修改与删除</h2>
+  <p>
+    <code>PATCH /v1/api/experiments/{'{id}'}</code> 重命名实验，或修改它的基线、元数据或及格标准。<code>DELETE</code> 删除实验记录。它的运行和评分保留在项目中。
+  </p>
+
+  <h2>下一步</h2>
+  <ul>
+    <li>用例：<a href={urlFor('/docs/datasets', code)} class="link">数据集</a>。</li>
+    <li>所有评分器和评判模型：<a href={urlFor('/docs/testing', code)} class="link">回归测试</a>。</li>
+    <li>
+      回答变差时让 pull request 失败：<a href="/docs/guides/llm-regression-tests-github-actions" class="link">GitHub Actions 中的回归测试</a>。
+    </li>
+  </ul>
+</Doc>

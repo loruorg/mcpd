@@ -346,13 +346,13 @@ const url = (route: string) =>
     <code>delete_score</code>, <code>delete_feedback</code>, <code>delete_trace</code>,
     <code>erase_subject</code>, e queste sulle esecuzioni durevoli:
     <code>start_run</code> quando nomina chi avvisare alla fine, <code>list_runs</code>,
-    <code>get_run</code>, <code>list_run_events</code>, <code>get_step_cause</code>,
-    <code>cancel_run</code>, <code>rerun_run</code>, <code>signal_run</code> e
-    <code>list_waits</code>. Lo è anche ogni chiamata sulle pianificazioni:
-    <code>put_schedule</code>, <code>list_schedules</code>, <code>get_schedule</code>,
-    <code>delete_schedule</code>, <code>pause_schedule</code>,
-    <code>resume_schedule</code>, <code>run_schedule</code> e
-    <code>list_schedule_fires</code>. Elencare le tracce senza anteprime non viene
+    <code>get_run</code>, <code>list_run_events</code>, <code>list_run_deltas</code>,
+    <code>get_step_cause</code>, <code>cancel_run</code>, <code>rerun_run</code>,
+    <code>signal_run</code> e <code>list_waits</code>. Lo è anche ogni chiamata sulle
+    pianificazioni: <code>put_schedule</code>, <code>list_schedules</code>,
+    <code>get_schedule</code>, <code>delete_schedule</code>,
+    <code>pause_schedule</code>, <code>resume_schedule</code>, <code>run_schedule</code>
+    e <code>list_schedule_fires</code>. Elencare le tracce senza anteprime non viene
     registrato, perché restituisce nomi, tempi, conteggi dei token e costo, e nessun
     testo. Elencare le esecuzioni durevoli sì, perché ogni esecuzione dell’elenco porta
     input, output e stato. La lettura rifiutata di un’esecuzione viene registrata sotto
@@ -399,12 +399,13 @@ const url = (route: string) =>
   </p>
   <p>
     Le chiamate dei worker non vengono registrate: prendere in carico un passo,
-    dichiararlo iniziato, l’heartbeat, complete e fail. Un worker fa claim molte volte
-    al minuto, e un lease porta l’input del passo e gli output precedenti, quindi tratta
-    la chiave <code>worker</code> come una che legge ogni payload delle esecuzioni che
-    serve. Nemmeno avviare un’esecuzione viene registrato. Una chiave di idempotenza
-    ripetuta risponde con l’esecuzione avviata con quella chiave, quindi tratta la
-    chiave <code>execute</code> come una che può leggere le esecuzioni che avvia.
+    dichiararlo iniziato, l’heartbeat, l’output dal vivo, complete e fail. Un worker fa
+    claim molte volte al minuto, e un lease porta l’input del passo e gli output
+    precedenti, quindi tratta la chiave <code>worker</code> come una che legge ogni
+    payload delle esecuzioni che serve. Nemmeno avviare un’esecuzione viene registrato.
+    Una chiave di idempotenza ripetuta risponde con l’esecuzione avviata con quella
+    chiave, quindi tratta la chiave <code>execute</code> come una che può leggere le
+    esecuzioni che avvia.
   </p>
   <p>Per una revisione:</p>
   <ul>

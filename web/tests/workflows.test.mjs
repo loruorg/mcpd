@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { diffDefinitions } from '../src/lib/definition-diff.ts'
+import { addDelta } from '../src/lib/live-output.ts'
 import { boxOf, layout, statesOf } from '../src/lib/workflow-graph.ts'
 
 const task = (id, more = {}) => ({ kind: 'task', id, ...more })
@@ -108,4 +109,10 @@ test('a difference names the step and the field', () => {
 test('a step put in between moves nothing', () => {
   const d = diffDefinitions({ steps: [task('a'), task('b')] }, { steps: [task('a'), task('x'), task('b')] })
   assert.deepEqual(d.steps, [{ id: 'x', change: 'added', fields: [] }])
+})
+
+test('what an attempt said is joined, and another attempt starts over', () => {
+  const delta = (attempt, ...items) => ({ n: 1, step_key: 'draft', attempt, index: 0, items, at: '' })
+  const said = [delta(0, 'Hel', 'lo'), delta(0, { tool: 'search' }, 'more'), delta(1, 'again')].reduce(addDelta, {})
+  assert.deepEqual(said, { 'draft/0': 'Hello\n{"tool":"search"}\nmore', 'draft/1': 'again' })
 })

@@ -1,0 +1,100 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import Waterfall from '@/components/Waterfall.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="データセット"
+  description="エージェントが合格すべきケースの集まりを作ります。本番の実行の取り込み、CSV や JSONL のインポート、JSON Schema による検査、履歴を残す編集、バージョンの固定を説明します。"
+  lede="エージェントが合格すべきケースを、本番の実行、ファイル、手入力から集め、バージョンとして固定します。"
+  og="docs"
+>
+  <h2>ケース</h2>
+  <p>
+    ケースは、エージェントに渡す <code>input</code> と、省略できる <code>expected</code> の答えを持ちます。どちらもテキストか任意の JSON です。<code>metadata</code> は自由に使えます。実行から取り込んだケースは <code>source_trace_id</code> も持つので、元の実行を開けます。
+  </p>
+  <p>
+    データセットは Datasets 画面か <code>POST /v1/api/datasets</code> で作ります。ケースは、1 件ずつ、ファイルから、または保存された実行から追加します。
+  </p>
+  <p>
+    ケースには、会話のための <code>turns</code>、本物のツールを動かさないための <code>tool_mocks</code>、ケース専用の <code>scorers</code> も持たせられます。それぞれの働きは<a href="/docs/experiments" class="link">実験</a>にあります。
+  </p>
+
+  <Waterfall class="not-prose my-8" />
+
+  <h2>ファイルをインポートする</h2>
+  <p>
+    ヘッダー行のある CSV か、1 行に 1 オブジェクトの JSONL ファイルを、1 行につき 1 ケースとして読み込みます。<code>input</code>、<code>expected</code>、<code>item_id</code> という列は名前のとおりに使い、ほかの列はメタデータとして残します。列名が違うときは対応付けを送ってください。入力の列が複数あれば、1 つのオブジェクトにまとめます。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="ファイルの読み込み結果を確かめてからインポートする"
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+  -H 'content-type: application/json' \\
+  -d '{"format": "csv", "dry_run": true,
+       "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",
+       "mapping": {"input": ["question"], "expected": ["answer"], "item_id": "id"}}'`}
+  />
+
+  <p>
+    <code>dry_run</code> は何も保存しません。応答には、ファイルの列、最初の 5 ケース、保存できない行とその行番号が入ります。1 行でも問題があれば何も保存しないので、ファイルが途中まで入ることはありません。Datasets 画面でも、インポートの前に同じプレビューを表示します。
+  </p>
+  <ul>
+    <li>
+      CSV の値が JSON のオブジェクトか配列なら、JSON として読みます。ほかの値はテキストのままなので、<code>007</code> が 7 になることはありません。
+    </li>
+    <li>保存済みのケースと同じ ID を持つ行は、そのケースを置き換えます。同じファイルをもう一度インポートしても重複しません。</li>
+    <li>
+      ケースのフィールドを持つ JSONL の行は、そのまま元どおりにインポートできます。たとえば <code>GET /v1/api/datasets/{'{id}'}/items</code> の出力です。
+    </li>
+    <li>1 回のインポートで読むのは 5,000 行までです。</li>
+  </ul>
+
+  <h2>スキーマでケースを検査する</h2>
+  <p>
+    データセットには <code>input_schema</code> と <code>expected_schema</code> の一方または両方を、JSON Schema で設定できます。満たさないケースは、どの経路で届いても書き込み時に拒否し、問題のあるフィールドを示します。期待する答えのないケースには、2 つ目のスキーマを適用しません。スキーマを変更すると、先に保存済みのケースを検査し、1 件でも通らなければ変更を拒否します。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="すべての入力に question を必須にする"
+    command={`curl -X PATCH localhost:4317/v1/api/datasets/regressions \\
+  -H 'content-type: application/json' \\
+  -d '{"input_schema": {"type": "object", "required": ["question"]}}'`}
+  />
+
+  <h2>ケースを編集する</h2>
+  <p>
+    <code>PATCH /v1/api/datasets/{'{id}'}/items/{'{item_id}'}</code> は、送ったフィールドだけを変え、残りはそのままにします。フィールドを消すには <code>null</code> を送ります。変更はすべて、変更した人とともに <code>/items/{'{item_id}'}/history</code> に残ります。
+  </p>
+  <p>
+    同じパスへの <code>DELETE</code> はケースを削除し、履歴は残します。どこにも残してはいけない内容なら、<code>?purge=true</code> を付けてください。履歴も削除し、固定したすべてのバージョンでそのケースを空にします。
+  </p>
+
+  <h2>バージョン</h2>
+  <p>
+    バージョンは、ある時点のケースのコピーです。番号が付き、データセットが変わっても変わりません。<code>POST /v1/api/datasets/{'{id}'}/versions</code> で固定します。同じケースをもう一度固定すると、最新のバージョンを確認するだけで、コピーは作りません。
+  </p>
+  <p>
+    実験は、対象にしたバージョンを必ず記録します。使うバージョンは <code>dataset_version</code> で指定します。省略すると、実験の開始時にケースを固定します。結果はそのバージョンから読むので、来週ケースを編集しても、以前の回答を何と照らしたかは変わりません。1 つのバージョンに入るのは 5,000 ケースまでで、それより大きいデータセットでの実験はバージョンを記録しません。
+  </p>
+  <p>
+    <code>GET /v1/api/datasets/{'{id}'}/versions/diff?from=1&amp;to=2</code> は、2 つのバージョンの間で追加、削除、変更されたケースを返します。<code>to</code> を省くと、現在のケースと比べます。あるバージョンのケースは <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code> で読めます。
+  </p>
+
+  <h2>データセットを削除する</h2>
+  <p>
+    <code>DELETE /v1/api/datasets/{'{id}'}</code> は、データセット、そのケースと履歴、すべてのバージョンを削除します。対象にした実験の実行とスコアは残りますが、以後、期待する答えは表示されません。ある人のデータを消去すると、その人の実行から取り込んだケースは、データセット、履歴、バージョンのすべてで空になります。<a href={urlFor('/docs/privacy', code)} class="link">マスキングと保持</a>を参照してください。
+  </p>
+
+  <h2>次に</h2>
+  <ul>
+    <li>すべてのケースを動かして結果を評価する：<a href="/docs/experiments" class="link">実験</a>。</li>
+    <li>すべてのエンドポイントとフィールド：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
+  </ul>
+</Doc>

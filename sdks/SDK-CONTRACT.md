@@ -896,6 +896,18 @@ A `Worker(client, options)` takes `worker_id`, `concurrency`, `project`,
    ignores the signal keeps running where the language cannot stop it, but it
    no longer holds a slot.
 
+6. What the body emits goes to `POST /v1/api/steps/{lease_id}/deltas` beside the
+   body, in order, one request at a time. A batch waits 100 ms for company and
+   holds at most 500 items. `index` is the place of its first item among all
+   the attempt emitted. A string is joined to the string before it, up to 8,192
+   characters, but never to one that was sent, because the daemon may have it.
+   A batch that did not arrive is sent again after a second with the same
+   `index`. While the daemon cannot be reached at most 10,000 items are held and
+   the rest are dropped. A `full` answer, a 409 or any other answer that will
+   not change stops it for the attempt. When the body ends, what is left is sent
+   before `complete` or `fail`, for at most five seconds, and not at all when the
+   lease was given up. None of this fails a step or reaches `on_error`.
+
 The 409 table is applied by reason and never collapsed: `already_applied` is a
 success and nothing more is posted; `fenced` and `run_terminal` abandon the
 lease silently; `not_started` is reported through `on_error` as a bug in the
@@ -971,6 +983,11 @@ body the way the language stops one: it throws in TypeScript, Python, Kotlin
 (`suspendStep`) and Elixir, past the body's own broad catch where the language
 has a way to say so, and in Go and Rust it gives the error the body returns.
 
+`emit(item)` says something to whoever is watching the run while the body runs.
+It returns at once. An item is taken as it is at the call, and one that cannot
+be written as JSON raises there (Go returns the error, and Kotlin sends its text
+form).
+
 ### 7.4 The run API
 
 `runs.start`, `runs.get`, `runs.list`, `runs.cancel`, `runs.rerun`, `runs.events`,
@@ -992,6 +1009,13 @@ conflict carrying the daemon's reason.
 it was given. The 409 `would_repeat` is a typed failure that holds the step
 keys (`WouldRepeatError`, `Error::WouldRepeat`, `*WouldRepeatError`,
 `WouldRepeatException`, `{:error, {:would_repeat, steps}}`).
+
+`runs.deltas` reads a page of what the bodies emitted: `after`, `step`, `limit`
+and a wait, which is added to the request's timeout as it is for a claim.
+`runs.watch_output` (`WatchOutput`, `watchOutput`) repeats it with a wait of
+twenty seconds and hands over each delta until a page says `ended`. A read that
+fails in a way that may pass is made again after a second from the last delta,
+and the sixth failure in a row is the caller's.
 
 `wait` follows the journal to `run_ended` and answers a run result: the
 status, the output, the cost, the steps used, the trace id and the run in
@@ -1021,6 +1045,11 @@ error. `start_and_wait` is the two in one call.
   not succeed, the timeout while it is still going, and `start_and_wait`.
 - A body that suspends: the `complete` it posts, the outcome the hook hears, and
   the counters. One that is resumed: the answer it reads. One that ends the run.
+- A body that emits: the items on the wire, joined and in order, before the
+  `complete`. A batch that is answered 503: sent again with the same `index`, and
+  nothing joined to it. A refusal: the step completes and nothing is reported.
+- `watch_output`: the second read goes on from the first one's `next`, and it
+  stops at `ended`.
 - `rerun`: the body with every option and with none, and the steps of a
   `would_repeat`.
 - Usage accumulation: a body that sets usage on two spans under the context

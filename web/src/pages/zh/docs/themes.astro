@@ -1,0 +1,179 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+/*
+ * Two reads of the same entity, an hour apart. The point of the transcript is
+ * the pair of lines a reader would otherwise have to derive: `notes_needed`
+ * counting down, and the entity's overall readiness sitting at the least
+ * advanced of its aspects rather than at the best one. Every field name and
+ * every value is one the specification publishes, and the arithmetic holds
+ * against the floor of 50 the same document states.
+ */
+const progress = [
+  { cmd: 'E="project=support&entity_kind=agent&entity_name=support_agent"' },
+  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { out: '"readiness": "collecting",' },
+  { out: '"aspects": [' },
+  { out: '  { "aspect": "goal",      "readiness": "collecting", "note_count":  31, "notes_needed": 19 },' },
+  { out: '  { "aspect": "behaviour", "readiness": "collecting", "note_count":   8, "notes_needed": 42 },' },
+  { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 812, "notes_needed":  0 }]' },
+  { cmd: '# an hour later, the same request' },
+  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { out: '"readiness": "processing",', tone: 'ok' },
+  { out: '"aspects": [' },
+  { out: '  { "aspect": "goal",      "readiness": "processing", "note_count":   63, "notes_needed": 0 },' },
+  { out: '  { "aspect": "behaviour", "readiness": "processing", "note_count":   57, "notes_needed": 0 },' },
+  { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 1204, "notes_needed": 0 }]' },
+]
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="主题与快照"
+  description="mcpd 不用模型，按共同的措辞给方面注释分组。说明所需的注释数量、就绪状态、快照，以及如何按时间阅读主题。"
+  lede="主题是一组措辞相近的方面注释。mcpd 构建主题时不使用模型，也不使用 embedding。"
+  og="docs"
+>
+  <h2>主题如何构建</h2>
+  <p>聚类由守护进程自己的定时器触发，对每个实体的每个方面各运行一次。实体是 span 已经带有的类型和名称，例如智能体及其名称。每一轮读取该实体在一个方面下的注释，从最新的开始，把它们分组，并把结果写成快照。</p>
+  <p>存储注释时，守护进程会规范化文本、转为小写，取出其中的单词和相邻两词的组合，用固定的种子做哈希，并保留最小的 64 个值。这份摘要每条注释占 512 字节，存放在普通的二进制列中，所以不需要数据库扩展。</p>
+  <p>比较两条注释时，会统计这 64 个值中有多少相同。注释围绕领头注释聚集，平局按固定规则决定，每组的标签是与组内其他注释最相似的那一条。</p>
+
+  <h2>主题能说明什么</h2>
+  <p>守护进程比较的是措辞，不是含义。阅读主题时请记住这一点：</p>
+  <ul>
+    <li>同一个问题可能出现两次。“订单一直没到”和“包裹没有送达”是两个主题。</li>
+    <li>标签是关于某次真实运行的一条真实注释的原文，不是总结。<code>label_trace_id</code> 指明这次运行，所以你可以打开它。标签在不同快照之间可能改变。</li>
+    <li>
+      主题不说明其中的注释对运行的描述是否正确。要核对，请打开运行。见<a href={urlFor('/docs/aspects', code)} class="link">方面注释</a>。
+    </li>
+  </ul>
+
+  <h2>限制</h2>
+  <p>如果一个实体的某个方面少于 50 条注释，就不会运行聚类，也不会写入快照，因为少量句子总能分成一些没有意义的组。</p>
+  <p><code>GET /v1/api/aspects</code> 会随目录返回这些限制：</p>
+
+  <table>
+    <thead>
+      <tr><th>限制</th><th>默认值</th><th>影响</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>min_notes_to_cluster</code></td>
+        <td>50</td>
+        <td>低于此值时，该方面显示为 <code>collecting</code>，没有快照可读。</td>
+      </tr>
+      <tr>
+        <td><code>max_notes_per_pass</code></td>
+        <td>20,000</td>
+        <td>窗口内的注释更多时，只对最新的这些聚类，并把快照标记为 <code>capped</code>。</td>
+      </tr>
+      <tr>
+        <td><code>page_size</code></td>
+        <td>500</td>
+        <td>每次在内存中保留多少条。它限制内存，不影响覆盖范围。</td>
+      </tr>
+      <tr>
+        <td><code>max_aspects</code></td>
+        <td>32</td>
+        <td>一个项目最多可有多少个方面，包括四个内置方面。固定值。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    引用百分比之前请先看 <code>capped</code>。快照中的每个占比都以 <code>note_count</code> 为分母，也就是这一轮读取的注释数。在 capped 的快照中，它小于窗口内的注释总数。
+  </p>
+
+  <h2>就绪状态</h2>
+  <p>主题界面为空时，<code>GET /v1/api/aspects/progress</code> 会说明原因。</p>
+
+  <table>
+    <thead>
+      <tr><th>状态</th><th>实际情况</th><th>怎么做</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>collecting</code></td>
+        <td>注释数低于下限。还没有运行过聚类，暂时也不会运行。</td>
+        <td>等待，或写入更多注释。<code>notes_needed</code> 说明还差多少。</td>
+      </tr>
+      <tr>
+        <td><code>processing</code></td>
+        <td>注释足够，但还没有快照覆盖这个方面。</td>
+        <td>不用做什么。下一轮会写入快照。</td>
+      </tr>
+      <tr>
+        <td><code>ready</code></td>
+        <td>已有快照覆盖这个方面。所有主题路由都能响应。</td>
+        <td>直接读取。如果界面为空，说明你选了别的方面或实体。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>就绪状态按实体和方面分别计算。实体自身的状态，取它已启用的方面中进度最慢的那个。</p>
+
+  <TerminalCast class="not-prose my-8" title="观察一个实体逐步就绪" lines={progress} />
+
+  <p>
+    没有注释的实体不会有任何行。第一条关于它的注释写入后，<code>GET /v1/api/aspects/entities</code> 中才会出现一行，并列出 <code>ready_aspects</code> 和 <code>enabled_aspects</code>，例如 4 个中的 2 个。
+  </p>
+  <p>
+    没有实现主题功能的存储后端对所有路由返回 501，并在响应体中写明 <code>theme_analysis</code>。<code>GET /v1/api/capabilities</code> 也会给出这个词，所以连接时读取一次即可。
+  </p>
+
+  <h2>快照</h2>
+  <p>快照是对一个实体运行一轮聚类的结果，覆盖一个窗口内的注释。每个主题都属于一个快照，查询主题时要指明快照。</p>
+  <p>
+    快照包含它读取的窗口（<code>window_from</code> 和 <code>window_to</code>）、它成为当前状态的时刻（<code>cutoff_at</code>）、它在该实体序列中的位置（<code>ordinal</code>）、读取了多少条注释、这些注释涉及多少条追踪，以及 <code>capped</code>。
+  </p>
+  <p>不要把两个快照的计数相加。它们的窗口有重叠，所以注释落在三个窗口内的一条追踪，会在每个窗口中各计一次。</p>
+  <p>读取返回的是上一轮写入的内容，所以在下一轮之前刷新页面，数字不会变。</p>
+
+  <h2>主题随时间的变化</h2>
+  <p>
+    <code>GET /v1/api/themes/snapshots</code> 从最早的开始返回一个实体的各轮结果。<code>inventory</code> 返回连续的快照，用来遍历整个序列。<code>landmarks</code> 返回数量有限的一部分，始终包含最早和最新的快照，其余按时间抽样。每个 landmark 行都说明入选原因：范围的起点、终点，或时间抽样。<code>total</code> 说明是从多少个快照中选出的。
+  </p>
+  <p>
+    <code>GET /v1/api/themes/{'{theme_id}'}/history</code> 返回一个主题的序列。只要措辞保持不变，主题的 id 就不变；历史会记录每两个相邻快照之间发生了什么：<code>birth</code>、<code>continue</code>、<code>split</code>、<code>merge</code>、<code>resurrection</code> 和 <code>death</code>。
+  </p>
+  <p>序列受保留期限制。最早的点是仍在存储中的最早快照，所以主题本身可能更早就存在。</p>
+
+  <h2>跨方面的主题</h2>
+  <p>
+    <code>GET /v1/api/themes/flow</code> 在一个快照上同时读取两到四个方面，每个方面是一个阶段，相邻阶段之间有连线。连线的数字是同时归入两端的追踪数。
+  </p>
+  <p>目标主题与结果主题之间的连线，说明两者写的是同一批运行，不说明其中一个导致了另一个。</p>
+  <p>连线只连接相邻的阶段，所以请求中方面的顺序有影响。少于两个方面的请求会被拒绝。</p>
+  <p>每个阶段包含它的主题和最多两个其他节点，合起来涵盖该阶段的每条追踪。</p>
+  <ul>
+    <li>
+      噪声是没有归入任何主题的注释：少见的请求、没有其他注释匹配的措辞，以及还没有重复出现的模式。噪声占比高，说明流量多样或注释太少。用 <code>noise</code> 作为主题 id，可以从示例路由读取这些句子。
+    </li>
+    <li>溢出是超过 <code>theme_limit_per_stage</code> 的所有主题，合并成一个节点。它没有主题 id，也不能打开。</li>
+  </ul>
+  <p><code>GET /v1/api/themes/{'{theme_id}'}/examples</code> 返回主题中的注释，最相似的在前，每条都带有它所描述的运行。</p>
+
+  <h2>副本与存储后端</h2>
+  <p>共用一个数据库的两个守护进程会写入相同的主题，因为比较只用整数，每次平局都按固定规则决定。</p>
+  <p>聚类在守护进程中运行，不在 SQL 中运行，所以 SQLite、Postgres 和 ClickHouse 得出相同的主题。</p>
+
+  <h2>启用</h2>
+  <p>在配置文件中设置 <code>aspects.enabled</code>。不设置时不会运行聚类，也不会写入 outcome 注释。你的进程提交的注释仍会存储，也可以读取。</p>
+  <p>分析不需要其他配置。<code>outcome</code> 注释由守护进程自己写入，所以这个方面会由你已有的运行填充。</p>
+
+  <h2>在界面中</h2>
+  <p>
+    <code>/app</code> 的 <strong>Themes</strong> 界面每次为一个实体读取这些路由。它列出有注释的实体、每个方面的就绪状态和还差多少条注释，以及最新快照中的主题、占比和占比在之前各快照中的变化。下方是跨方面的流向图，阶段按你选择的顺序排列。点开主题会显示侧栏，其中有它的历史和背后的注释；点开注释会打开它所描述的运行。运行面板列出关于该运行的注释。<code>mcpd demo</code> 会预置注释和四个快照，所以首次启动时界面就有内容。
+  </p>
+
+  <h2>下一步</h2>
+  <ul>
+    <li>写入注释：<a href={urlFor('/docs/aspects', code)} class="link">方面注释</a>。</li>
+    <li>注释保留多久：<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>。</li>
+    <li>主题路由的所有参数：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
+  </ul>
+</Doc>

@@ -28,6 +28,11 @@ defmodule Mcpd.Runs do
 
   alias Mcpd.{Codec, Config, Http, Worker, Workflow}
 
+  # How long one read of a run's output waits for more.
+  @output_wait_ms 20_000
+  # How many reads of a run's output in a row may fail before a watch gives up.
+  @output_retries 5
+
   @type client :: pid()
   @type result(t) :: {:ok, t} | {:error, term()}
 
@@ -174,6 +179,58 @@ defmodule Mcpd.Runs do
       end,
       fn _ -> :ok end
     )
+  end
+
+  @doc """
+  What the bodies of a run have said while they run. What was said is kept for
+  one hour. Options: `after`, the `n` of the last delta that was read, `step`,
+  `limit`, and `wait_ms`, how long the daemon may wait for output when there is
+  none.
+  """
+  @spec run_deltas(client(), String.t(), keyword()) :: result(Mcpd.RunDeltaPage.t())
+  def run_deltas(client, run_id, opts \\ []) do
+    params = Keyword.take(opts, [:after, :step, :limit, :wait_ms])
+
+    with_config(client, fn config ->
+      get(config, "/runs/#{run_id}/deltas?" <> query(params), Mcpd.RunDeltaPage, wait_ms: opts[:wait_ms] || 0)
+    end)
+  end
+
+  @doc """
+  A stream of what the bodies of a run say, as they say it, until the run ends.
+
+  A connection that is lost is made again and goes on where it was. Reads that
+  keep failing raise `Mcpd.RunError`, and `after:` with the `n` of the last delta
+  goes on from there. Options: `after` and `step`.
+  """
+  @spec watch_output(client(), String.t(), keyword()) :: Enumerable.t()
+  def watch_output(client, run_id, opts \\ []) do
+    Stream.resource(
+      fn -> opts[:after] || 0 end,
+      fn
+        :ended ->
+          {:halt, nil}
+
+        last ->
+          page = next_output(client, run_id, [after: last, step: opts[:step], wait_ms: @output_wait_ms], 0)
+          {page.deltas, if(page.ended, do: :ended, else: page.next)}
+      end,
+      fn _ -> :ok end
+    )
+  end
+
+  defp next_output(client, run_id, params, failed) do
+    case run_deltas(client, run_id, params) do
+      {:ok, page} ->
+        page
+
+      {:error, reason} ->
+        if reason == :no_client or failed >= @output_retries or not Http.retryable?(reason),
+          do: raise(Mcpd.RunError, reason: reason)
+
+        Process.sleep(1_000)
+        next_output(client, run_id, params, failed + 1)
+    end
   end
 
   @doc """
@@ -337,6 +394,12 @@ defmodule Mcpd.Runs do
   @spec step_heartbeat(client(), String.t()) :: result(Mcpd.LeaseState.t())
   def step_heartbeat(client, lease_id), do: with_config(client, &post(&1, "/steps/#{lease_id}/heartbeat", %{}, Mcpd.LeaseState))
 
+  @doc "Send some of what a body says while it runs. A worker does this for `Mcpd.StepContext.emit/2`."
+  @spec append_deltas(client(), String.t(), non_neg_integer(), [term()]) :: result(Mcpd.DeltaAck.t())
+  def append_deltas(client, lease_id, index, items) do
+    with_config(client, &post(&1, "/steps/#{lease_id}/deltas", %{"index" => index, "items" => items}, Mcpd.DeltaAck))
+  end
+
   @doc """
   Finish the step. Options: `output`, `state`, `usage`, and one of `end_run`
   (true ends the whole run) and `wait` (a map that suspends the step).
@@ -394,8 +457,8 @@ defmodule Mcpd.Runs do
     end)
   end
 
-  defp get(config, path, module) do
-    case Http.get_json(Config.api_url(config, path), http_opts(config)) do
+  defp get(config, path, module, extra \\ []) do
+    case Http.get_json(Config.api_url(config, path), Keyword.merge(http_opts(config), extra)) do
       {:ok, body} -> {:ok, Codec.decode(module, body)}
       failure -> failure
     end

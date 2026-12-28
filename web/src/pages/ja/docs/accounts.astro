@@ -1,0 +1,118 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="アカウントと組織"
+  description="アカウント、組織、ロール、任意の OpenID Connect プロバイダーによるシングルサインオン、SCIM、2 段階ログイン、組織ごとのクォータを説明します。ホスト版と自分のクラスターの両方が対象です。"
+  lede="一人ひとりにログインを用意し、組織に入れ、ロールごとに使える範囲を決めます。"
+  og="docs"
+>
+  <h2>アカウントを有効にする</h2>
+  <p>
+    <code>--signup</code> を付けると、mcpd.sh のホスト版と同じく、誰でもアカウントを作れます。<code>--accounts</code> は、公開の登録なしで、同じアカウント、組織、ロール、シングルサインオン、SCIM を有効にします。参加の方法は招待、シングルサインオン、SCIM です。どちらの場合も、設定済みのキーはそのまま使え、資格情報のないリクエストは拒否します。
+  </p>
+
+  <p>
+    mcpd を自分でホストする場合は、すべて無料です。ホスト版では、プロジェクトのロールは Pro プラン、シングルサインオン、SCIM、監査ログは Scale プランに含まれます。<a href="/pricing" class="link">料金</a>を参照してください。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="自分のクラスターで、シングルサインオンを設定ファイルから読む"
+    command={`mcpd serve --accounts --config-file mcpd.json \\
+  --public-url https://mcpd.example.com \\
+  --smtp-host smtp.example.com --smtp-from no-reply@example.com`}
+  />
+
+  <h2>組織とロール</h2>
+  <p>アカウントのプロジェクトは、必ず 1 つの組織に属します。登録で作ったアカウントには、プロジェクトが 1 つ入った専用の組織ができます。1 つの組織が持てるプロジェクトは 100 個までで、メンバーは招待で参加します。メンバーのロールは 1 つで、組織のすべてのプロジェクトについて、6 つのキースコープに対応します。</p>
+  <table>
+    <thead>
+      <tr><th>ロール</th><th>スコープ</th><th>組織の管理</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>viewer</code></td><td><code>read</code></td><td>不可</td></tr>
+      <tr>
+        <td><code>member</code></td>
+        <td><code>ingest</code>、<code>read</code>、<code>write</code>、<code>execute</code>、<code>worker</code></td>
+        <td>不可</td>
+      </tr>
+      <tr><td><code>admin</code></td><td>6 つすべて</td><td>owner より下のメンバー、プロジェクト、キー、SSO、SCIM</td></tr>
+      <tr><td><code>owner</code></td><td>6 つすべて</td><td>owner、クォータ、組織の削除を含むすべて</td></tr>
+    </tbody>
+  </table>
+  <p>
+    プロジェクトのロールは、1 つのプロジェクトで viewer や member のロールを置き換えます。値は <code>none</code>、<code>viewer</code>、<code>member</code>、<code>admin</code> です。admin と owner の権限は、どのプロジェクトでも変わりません。
+  </p>
+  <p>セッションは、所属する組織の各プロジェクトで、アカウントのロールが許すスコープを持ちます。API キーは 1 つのプロジェクトの 1 つのスコープだけを持ち、作成したアカウントのロールがそのスコープを許している間だけ使えます。そのため、メンバーを降格または削除すると、そのキーはすぐに使えなくなります。アカウントが持つ資格情報では、所属していない組織のプロジェクトに届きません。自分のものではない組織 ID には 404 を返すので、応答からどの組織が存在するかはわかりません。</p>
+
+  <TerminalCast
+    class="not-prose my-8"
+    title="viewer を招待する"
+    lines={[
+      { cmd: 'curl -s -X POST $MCPD/v1/api/orgs/org_7c1e08b53a9f/invites -H "Authorization: Bearer $SESSION" -d \'{"email":"kim@example.com","role":"viewer"}\'' },
+      { out: '{"id":"inv_3f9c2e1b","email":"kim@example.com","role":"viewer",...}', tone: 'ok' },
+      { cmd: 'curl -s -X POST $MCPD/v1/api/account/keys -H "Authorization: Bearer $KIM" -d \'{"scope":"ingest","project":"prj_a3f9c2e1b7d4"}\'' },
+      { out: '{"error":"forbidden","message":"your role on the project \\"prj_a3f9c2e1b7d4\\" does not allow the ingest scope"}', tone: 'warn' },
+    ]}
+  />
+
+  <h2>登録、ログイン、メール</h2>
+  <p>アドレスが使用中かどうかに関係なく、登録の応答は同じで、リンクをメールで送ります。新しいアカウントなら、リンクはアドレスを確認してログインさせます。使用中のアドレスなら、そのことを伝え、パスワードの再設定を案内します。パスワードの再設定も同じしくみです。アドレスを確認するまで、アカウントはログインできません。パスワードを変えると、ほかのセッションは終了します。アドレスは、新しいアドレスに届いたリンクを開いた時点で変わります。セッションの一覧を見て終了させることも、アカウントを削除することもできます。削除すると、自分だけがメンバーの組織も一緒に削除され、そのプロジェクトに保存されたシグナルと実行も消去されます。</p>
+  <p>2 段階ログインには認証アプリを使います。設定するとシークレットと QR コードが返り、コードを 1 つ確認すると有効になって、1 回だけ使える回復コードが 10 個返ります。以後は、ログイン、パスワードの再設定、アカウントの削除にコードが必要です。一度使ったコードは、もう一度送っても拒否します。</p>
+  <p>
+    メールは <code>--smtp-host</code> の SMTP サーバーから送ります。設定がなければ、リンクをデーモンのログに info レベルで書きます。ノート PC や閉じたクラスターではこれで足ります。公開アドレスで <code>--signup</code> を使い、SMTP サーバーがない場合は、メールが必要なエンドポイントは 503 を返し、デーモンは起動時に警告します。ログにあるリンクは運用者が使えてしまうためです。
+  </p>
+  <p>
+    SMTP のポートが閉じている環境では、HTTPS でメールを送れます。<code>--mail-http-url</code> にエンドポイント、<code>--mail-http-token</code> にその Bearer トークンを指定します。メール 1 通が <code>to</code>、<code>subject</code>、<code>text</code> を持つ JSON の <code>POST</code> 1 回で、送信元のアドレスはエンドポイントが決めます。Cloudflare Email Worker なら数行です。
+  </p>
+  <pre><code>{`export default {
+  async fetch(request, env) {
+    if (request.headers.get('authorization') !== \`Bearer \${env.MAIL_TOKEN}\`)
+      return new Response('unauthorized', { status: 401 })
+    const { to, subject, text } = await request.json()
+    await env.EMAIL.send({ from: 'no-reply@example.com', to, subject, text })
+    return Response.json({ sent: true })
+  },
+}`}</code></pre>
+
+  <h2>シングルサインオン</h2>
+  <p>組織のメンバーは、Google、Microsoft Entra ID、Okta、Auth0、自前のものなど、任意の OpenID Connect プロバイダーでログインできます。GitHub は OAuth アプリ経由で使えます。管理者は、組織の SSO 設定に issuer、client id、client secret を入力し、そこに表示されるリダイレクト URL をプロバイダーに登録します。自分のクラスターでは同じ設定を設定ファイルに書き、シークレットは環境変数から読みます。</p>
+  <p>
+    PKCE 付きの認可コードフローに、1 回限りの <code>state</code> と <code>nonce</code>、ログインを始めたブラウザーが保持するシークレットを組み合わせているので、ログインのリンクをほかの人に渡しても使えません。ID トークンは、プロバイダーが公開する鍵で署名を検証し、issuer、audience、有効期限、nonce も確認します。
+  </p>
+  <p>組織はメールのドメインを登録できます。「Log in with SSO」はアドレスのドメインから組織を見つけ、登録済みのドメインのアドレスにだけ新しいアカウントを作ります。本人の特定にはプロバイダーでの ID を使い、既存のアカウントを乗っ取ることはありません。メンバーでないアカウントは、先に招待を受けて承諾する必要があります。シングルサインオンのセッションはその組織のプロジェクトだけに届き、24 時間で切れます。強制を有効にすると、登録済みドメインのアドレスを持つメンバーはパスワードでログインできなくなり、有効にした時点でパスワードのセッションも終了します。</p>
+  <p>ホスト版では、管理者は自分の確認済みアドレスのドメインを登録できます。1 つのドメインが属する組織は 1 つだけです。</p>
+
+  <h2>グループと SCIM</h2>
+  <p>
+    グループのロールは、ID プロバイダーのグループをロールに対応付けます。groups クレームを設定すると、シングルサインオンは、メンバーのグループの中で最も高いロールを与えます。対応するものがなければ既定のロールです。グループが <code>owner</code> を与えることはなく、owner のロールも変わりません。
+  </p>
+  <p>
+    SCIM 2.0 を使うと、ID プロバイダーからユーザーとグループを作成、変更、削除できます。組織の SSO 設定で SCIM トークンを作り、一緒に表示されるベース URL をプロバイダーに設定してください。対応するパスは <code>/scim/v2/Users</code>、<code>/scim/v2/Groups</code>、<code>/scim/v2/ServiceProviderConfig</code>、<code>/scim/v2/Schemas</code>、<code>/scim/v2/ResourceTypes</code> です。<code>userName</code>、<code>externalId</code>、<code>emails.value</code>、<code>displayName</code> での絞り込みと PATCH も使えます。
+  </p>
+  <ul>
+    <li>登録済みドメインでアカウントのないユーザーには、組織が管理するアカウントを作ります。</li>
+    <li>アドレスにすでにアカウントがあるユーザーには招待を送り、承諾するとメンバーになります。</li>
+    <li>
+      <code>active: false</code> は、メンバーの資格、組織のプロジェクトに対するそのアカウントのキー、セッションを終了させます。組織が管理するアカウントは無効になります。
+    </li>
+    <li>ユーザーを削除すると、同じように権限を外し、組織が管理するアカウントは削除します。</li>
+  </ul>
+
+  <h2>クォータと使用量</h2>
+  <p>
+    組織のプロジェクトは、1 分あたりのシグナル数の上限を共有します。1 つのテナントがほかを圧迫することはなく、プロジェクトを増やしても上限は増えません。<code>--org-quota-per-minute</code> は、組織に与える上限であり、組織が設定できる最大値でもあります。<code>--signup</code> を使うと 60000 です。<code>--org-retention-days</code> は組織のプロジェクトがデータを保持する日数を決め、owner はより短い期間を選べます。使用量のパネルには、上限、今の 1 分間に保存した数、デーモンの起動以降に保存した数と拒否した数が出ます。
+  </p>
+
+  <h2>監査ログ</h2>
+  <p>
+    メンバー、ロール、プロジェクト、キー、シングルサインオン、SCIM への変更は、許可されたものも拒否されたものも、操作したアカウントのメールアドレスとともに、組織の ID で監査ログに記録します。admin と owner は、インターフェースか <code>GET /v1/api/orgs/{'{org_id}'}/audit</code> で読めます。すべての操作は<a href={urlFor('/docs/security', code)}>セキュリティ</a>にあります。
+  </p>
+</Doc>

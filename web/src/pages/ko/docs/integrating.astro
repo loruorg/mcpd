@@ -67,7 +67,7 @@ const linkTo = (route: string) => urlFor(route, code)
     title="거기 있는가"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
-      { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",…}', tone: 'ok' },
+      { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
       { out: '# readyz 는 저장소까지 확인하므로, 여기서 503 이 나오면 데몬은 떠 있고' },
