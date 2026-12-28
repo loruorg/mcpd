@@ -19,6 +19,7 @@
 #![warn(missing_docs)]
 
 pub mod accounts;
+pub mod analytics;
 pub mod annotations;
 pub mod aspects;
 pub mod auth;
@@ -42,6 +43,7 @@ pub mod lease;
 pub mod live;
 pub mod mail;
 pub mod mcp;
+pub mod model;
 pub mod monitor;
 pub mod operator;
 pub mod orgs;
@@ -53,10 +55,12 @@ pub mod relay;
 pub mod runs;
 pub mod scim;
 pub mod sealed;
+pub mod search;
 pub mod spool;
 pub mod sso;
 pub mod state;
 pub mod tail;
+pub mod threads;
 pub mod totp;
 pub mod ui;
 pub mod waits;
@@ -177,10 +181,13 @@ fn ingest_router() -> Router<Arc<AppState>> {
 fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
     let routes = Router::new()
         .route("/v1/api/traces", get(query::list_traces))
+        .route("/v1/api/traces/query", post(search::query_traces))
+        .route("/v1/api/threads", get(threads::list_threads))
         .route("/v1/api/traces/{trace_id}", get(query::get_trace))
         .route("/v1/api/traces/{trace_id}/trajectory", get(query::get_trajectory))
         .route("/v1/api/traces/{trace_id}", delete(query::delete_trace))
         .route("/v1/api/spans", get(query::list_spans))
+        .route("/v1/api/spans/query", post(search::query_spans))
         .route("/v1/api/logs", get(query::list_logs))
         .route("/v1/api/metrics", get(query::query_metrics))
         .route("/v1/api/metrics/histogram", get(query::metric_histogram))
@@ -192,6 +199,7 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/feedback", post(query::create_feedback))
         .route("/v1/api/analytics/summary", get(query::analytics_summary))
         .route("/v1/api/analytics/cost", get(query::analytics_cost))
+        .route("/v1/api/analytics/query", post(analytics::query_analytics))
         .route("/v1/api/projects", get(query::list_projects))
         // What this deployment's storage backend can do. Under the query API
         // rather than beside /healthz because it takes the read scope: it says
@@ -213,6 +221,10 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
             "/v1/api/scorer-definitions/{id}/versions",
             get(definitions::list_scorer_definition_versions),
         )
+        .route("/v1/api/model-settings", get(model::api::get_model_settings))
+        .route("/v1/api/model-settings", put(model::api::put_model_settings))
+        .route("/v1/api/model-settings", delete(model::api::delete_model_settings))
+        .route("/v1/api/model-settings/test", post(model::api::test_model_settings))
         .route("/v1/api/evaluation-rules", get(definitions::list_evaluation_rules))
         .route("/v1/api/evaluation-rules", post(definitions::create_evaluation_rule))
         .route("/v1/api/experiments/compare", get(experiments::compare_experiments))
@@ -258,12 +270,27 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/prompts", post(prompts::create_prompt))
         .route("/v1/api/prompts/{name}", get(prompts::get_prompt))
         .route("/v1/api/prompts/{name}/versions", get(prompts::list_prompt_versions))
+        .route("/v1/api/prompts/{name}/run", post(prompts::playground::run_prompt))
         .route("/v1/api/prompts/{name}/labels/{label}", put(prompts::set_prompt_label))
         .route("/v1/api/prompts/{name}/labels/{label}", delete(prompts::delete_prompt_label))
-        .route("/v1/api/monitors", get(query::list_monitors))
-        .route("/v1/api/monitors/{id}/ack", post(query::ack_monitor))
-        .route("/v1/api/slos", get(query::list_slos))
-        .route("/v1/api/slos/{id}/ack", post(query::ack_slo))
+        .route("/v1/api/monitors", get(monitor::api::list_monitors))
+        .route("/v1/api/monitors", post(monitor::api::create_monitor))
+        .route("/v1/api/monitors/backtest", post(monitor::api::backtest_monitor))
+        .route("/v1/api/monitors/{id}", put(monitor::api::update_monitor))
+        .route("/v1/api/monitors/{id}", delete(monitor::api::delete_monitor))
+        .route("/v1/api/monitors/{id}/ack", post(monitor::api::ack_monitor))
+        .route("/v1/api/slos", get(monitor::api::list_slos))
+        .route("/v1/api/slos", post(monitor::api::create_slo))
+        .route("/v1/api/slos/{id}", put(monitor::api::update_slo))
+        .route("/v1/api/slos/{id}", delete(monitor::api::delete_slo))
+        .route("/v1/api/slos/{id}/ack", post(monitor::api::ack_slo))
+        .route("/v1/api/destinations", get(outbound::api::list_destinations))
+        .route("/v1/api/destinations", post(outbound::api::create_destination))
+        .route("/v1/api/destinations/{id}", put(outbound::api::update_destination))
+        .route("/v1/api/destinations/{id}", delete(outbound::api::delete_destination))
+        .route("/v1/api/destinations/{id}/test", post(outbound::api::test_destination))
+        .route("/v1/api/deliveries", get(outbound::api::list_deliveries))
+        .route("/v1/api/deliveries/{id}/retry", post(outbound::api::retry_delivery))
         // The nine Intelligence routes. Every one of them is a lookup of what
         // the analysis pass wrote: none recomputes a clustering, so refreshing
         // a screen re-reads one snapshot rather than building another.

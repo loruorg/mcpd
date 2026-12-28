@@ -119,6 +119,115 @@ export type SpanStatus = typeof SpanStatus[keyof typeof SpanStatus]
 export const ALL_SPAN_STATUS: readonly SpanStatus[] = ['unset', 'ok', 'error', 'cancelled']
 
 /**
+  * How a step or a run ended, as one word to filter and count by. mcpd derives it from
+  * the status, the error, the end time and a guardrail's verdict, so a producer never
+  * sends it. */
+export const SpanOutcome = {
+  // Not finished yet.
+  Running: 'running',
+  // Finished, and nothing said it failed.
+  Succeeded: 'succeeded',
+  // The status is `error`, or the step carries an `error`. For a run, at least one step
+  // failed.
+  Failed: 'failed',
+  // Abandoned deliberately, by a caller or a timeout.
+  Cancelled: 'cancelled',
+  // A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped`
+  // attribute is true. For a run, a guardrail in it tripped and no step failed.
+  Blocked: 'blocked',
+} as const
+
+export type SpanOutcome = typeof SpanOutcome[keyof typeof SpanOutcome]
+
+/** Every `SpanOutcome` value, in declaration order. */
+export const ALL_SPAN_OUTCOME: readonly SpanOutcome[] = ['running', 'succeeded', 'failed', 'cancelled', 'blocked']
+
+/**
+  * Which stored signal a query reads. */
+export const QuerySource = {
+  // Whole runs, one row each.
+  Traces: 'traces',
+  // Steps.
+  Spans: 'spans',
+  // Machine evaluations.
+  Scores: 'scores',
+  // Human judgements.
+  Feedback: 'feedback',
+  // Metric points, as they were recorded.
+  Metrics: 'metrics',
+} as const
+
+export type QuerySource = typeof QuerySource[keyof typeof QuerySource]
+
+/** Every `QuerySource` value, in declaration order. */
+export const ALL_QUERY_SOURCE: readonly QuerySource[] = ['traces', 'spans', 'scores', 'feedback', 'metrics']
+
+/**
+  * What a filter condition asks of its field. A condition on a field with no value is
+  * false, so `ne` and `not_in`, which are its opposites, match a row that has none. */
+export const FilterOp = {
+  // Equal. On a tag, the run carries it. On `text`, every word is found.
+  Eq: 'eq',
+  // Not equal, or no value.
+  Ne: 'ne',
+  // One of a list, up to 100 values.
+  In: 'in',
+  // None of a list, or no value.
+  NotIn: 'not_in',
+  // Greater than, on a number or later on a time.
+  Gt: 'gt',
+  // At least.
+  Gte: 'gte',
+  // Less than, or earlier on a time.
+  Lt: 'lt',
+  // At most.
+  Lte: 'lte',
+  // The text holds the value anywhere, case included.
+  Contains: 'contains',
+  // The text starts with the value, case included.
+  StartsWith: 'starts_with',
+  // There is a value. With `false`, there is none.
+  Exists: 'exists',
+} as const
+
+export type FilterOp = typeof FilterOp[keyof typeof FilterOp]
+
+/** Every `FilterOp` value, in declaration order. */
+export const ALL_FILTER_OP: readonly FilterOp[] = ['eq', 'ne', 'in', 'not_in', 'gt', 'gte', 'lt', 'lte', 'contains', 'starts_with', 'exists']
+
+/**
+  * How a measure turns the rows of a group into one number. */
+export const AggregateFn = {
+  // How many rows. Takes no field.
+  Count: 'count',
+  // How many different values the field takes, such as `user_id` for how many users.
+  CountDistinct: 'count_distinct',
+  // The field added up. Nothing adds up to zero.
+  Sum: 'sum',
+  // Arithmetic mean.
+  Mean: 'mean',
+  // Smallest.
+  Min: 'min',
+  // Largest.
+  Max: 'max',
+  // Median, interpolated between the two values either side.
+  P50: 'p50',
+  // Ninetieth percentile.
+  P90: 'p90',
+  // Ninety-fifth percentile.
+  P95: 'p95',
+  // Ninety-ninth percentile.
+  P99: 'p99',
+  // What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field.
+  Share: 'share',
+} as const
+
+export type AggregateFn = typeof AggregateFn[keyof typeof AggregateFn]
+
+/** Every `AggregateFn` value, in declaration order. */
+export const ALL_AGGREGATE_FN: readonly AggregateFn[] = ['count', 'count_distinct', 'sum', 'mean', 'min', 'max', 'p50', 'p90', 'p95', 'p99', 'share']
+
+/**
   * The six signals mcpd stores. Every one of them is correlated by trace id, most of
   * them by span id as well, and every one of them passes through the same redaction
   * pipeline. */
@@ -733,12 +842,16 @@ export const MonitorWatch = {
   // node ran twice. A loop that re-enters the same node, and a retry storm, both raise
   // this before either reaches `error_rate`.
   RunRepetition: 'run_repetition',
+  // One stored metric, named by `metric` and reduced over the window by `aggregation`.
+  // This is how a monitor watches anything the others do not, such as
+  // `mcpd.model.time_to_first_token` at its 95th percentile.
+  Metric: 'metric',
 } as const
 
 export type MonitorWatch = typeof MonitorWatch[keyof typeof MonitorWatch]
 
 /** Every `MonitorWatch` value, in declaration order. */
-export const ALL_MONITOR_WATCH: readonly MonitorWatch[] = ['error_rate', 'latency_p95', 'cost', 'trace_count', 'score_mean', 'step_count_divergence', 'run_repetition']
+export const ALL_MONITOR_WATCH: readonly MonitorWatch[] = ['error_rate', 'latency_p95', 'cost', 'trace_count', 'score_mean', 'step_count_divergence', 'run_repetition', 'metric']
 
 /**
   * Which way a monitor's threshold is breached. */
@@ -775,6 +888,73 @@ export type MonitorCondition = typeof MonitorCondition[keyof typeof MonitorCondi
 
 /** Every `MonitorCondition` value, in declaration order. */
 export const ALL_MONITOR_CONDITION: readonly MonitorCondition[] = ['nominal', 'tripped', 'acknowledged', 'insufficient']
+
+/**
+  * What a grouped monitor splits on. Each value is judged by itself and has its own
+  * alert. */
+export const MonitorGroupBy = {
+  // The agent a step belongs to.
+  Agent: 'agent',
+  // The tool a step called.
+  Tool: 'tool',
+  // The model a step called.
+  Model: 'model',
+} as const
+
+export type MonitorGroupBy = typeof MonitorGroupBy[keyof typeof MonitorGroupBy]
+
+/** Every `MonitorGroupBy` value, in declaration order. */
+export const ALL_MONITOR_GROUP_BY: readonly MonitorGroupBy[] = ['agent', 'tool', 'model']
+
+/**
+  * Where a monitor or an objective is defined. */
+export const AlertSource = {
+  // The daemon's configuration file. Read only here.
+  Config: 'config',
+  // The product: created, changed and deleted through the API or the interface.
+  Stored: 'stored',
+} as const
+
+export type AlertSource = typeof AlertSource[keyof typeof AlertSource]
+
+/** Every `AlertSource` value, in declaration order. */
+export const ALL_ALERT_SOURCE: readonly AlertSource[] = ['config', 'stored']
+
+/**
+  * How a destination is reached. */
+export const DestinationChannel = {
+  // A JSON POST to a URL, signed when a secret is set.
+  Webhook: 'webhook',
+  // A Slack incoming webhook.
+  Slack: 'slack',
+  // PagerDuty, through the Events API v2. A recovery resolves the incident the alert
+  // opened.
+  Pagerduty: 'pagerduty',
+  // Mail, through the daemon's own mail server.
+  Email: 'email',
+} as const
+
+export type DestinationChannel = typeof DestinationChannel[keyof typeof DestinationChannel]
+
+/** Every `DestinationChannel` value, in declaration order. */
+export const ALL_DESTINATION_CHANNEL: readonly DestinationChannel[] = ['webhook', 'slack', 'pagerduty', 'email']
+
+/**
+  * Where a notification stands. */
+export const DeliveryState = {
+  // Waiting for its next attempt.
+  Pending: 'pending',
+  // The receiver took it.
+  Delivered: 'delivered',
+  // Every attempt failed, or the receiver refused it for good. It can be sent again by
+  // hand.
+  Dead: 'dead',
+} as const
+
+export type DeliveryState = typeof DeliveryState[keyof typeof DeliveryState]
+
+/** Every `DeliveryState` value, in declaration order. */
+export const ALL_DELIVERY_STATE: readonly DeliveryState[] = ['pending', 'delivered', 'dead']
 
 /**
   * What the `q` parameter matches on this deployment's storage backend. Reported by
@@ -1198,6 +1378,22 @@ export type ScorerScope = typeof ScorerScope[keyof typeof ScorerScope]
 export const ALL_SCORER_SCOPE: readonly ScorerScope[] = ['run', 'thread']
 
 /**
+  * Where the model a project uses comes from. */
+export const ModelSettingsSource = {
+  // The project's own settings.
+  Project: 'project',
+  // The `judge` block of the daemon's configuration.
+  Daemon: 'daemon',
+  // Nowhere: judged scorers and the playground cannot run.
+  None: 'none',
+} as const
+
+export type ModelSettingsSource = typeof ModelSettingsSource[keyof typeof ModelSettingsSource]
+
+/** Every `ModelSettingsSource` value, in declaration order. */
+export const ALL_MODEL_SETTINGS_SOURCE: readonly ModelSettingsSource[] = ['project', 'daemon', 'none']
+
+/**
   * What a reviewer fills an annotation field with. */
 export const AnnotationFieldKind = {
   // Free text.
@@ -1615,6 +1811,188 @@ export interface TraceListResponse {
   traces: Trace[]
   /**
    * Cursor and totals.
+   */
+  page: Page
+}
+
+/**
+ * A list of runs, by a filter that combines conditions freely.
+ */
+export interface TraceSearch {
+  /**
+   * Which project to read. The key's own project, or the daemon's default, when left
+   * out.
+   */
+  project?: string
+  /**
+   * Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
+   * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+   * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+   * `{"some_span": {...}}` asks that one step of the run matches the filter in it, which
+   * is over the fields of a span.
+   */
+  filter?: unknown
+  /**
+   * Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+   * as `-7d`.
+   */
+  from?: string
+  /**
+   * Only what started before this, in the same forms.
+   */
+  to?: string
+  /**
+   * Fill each run's input and output previews. Recorded in the audit log.
+   */
+  preview?: boolean
+  /**
+   * `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or
+   * `score`.
+   */
+  sort?: string
+  /**
+   * `desc`, which is the default, or `asc`.
+   */
+  order?: string
+  /**
+   * Page size, 1 to 500. 50 when left out.
+   */
+  limit?: number
+  /**
+   * The `next_cursor` of the page before. Send the same filter and sort with it.
+   */
+  cursor?: string
+}
+
+/**
+ * A list of steps, by a filter that combines conditions freely.
+ */
+export interface SpanSearch {
+  /**
+   * Which project to read. The key's own project, or the daemon's default, when left
+   * out.
+   */
+  project?: string
+  /**
+   * Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
+   * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+   * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+   * `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in
+   * it, which is over the fields of a trace.
+   */
+  filter?: unknown
+  /**
+   * Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+   * as `-7d`.
+   */
+  from?: string
+  /**
+   * Only what started before this, in the same forms.
+   */
+  to?: string
+  /**
+   * `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`.
+   */
+  sort?: string
+  /**
+   * `desc`, which is the default, or `asc`.
+   */
+  order?: string
+  /**
+   * Page size, 1 to 500. 50 when left out.
+   */
+  limit?: number
+  /**
+   * The `next_cursor` of the page before. Send the same filter and sort with it.
+   */
+  cursor?: string
+}
+
+/**
+ * One conversation thread: the runs that carry its `thread_id`, added up. Totals are
+ * of the runs the request asked about.
+ */
+export interface ThreadSummary {
+  /**
+   * The project the runs are in.
+   */
+  project: string
+  /**
+   * The thread.
+   */
+  thread_id: string
+  /**
+   * How many runs.
+   */
+  run_count: number
+  /**
+   * How many of them failed.
+   */
+  error_count: number
+  /**
+   * How many guardrails tripped in them.
+   */
+  blocked_count: number
+  /**
+   * When the first run started.
+   */
+  started_at: string
+  /**
+   * When the last one ended, or started if it is still going.
+   */
+  last_active_at: string
+  /**
+   * Input tokens across the runs.
+   */
+  input_tokens: number
+  /**
+   * Output tokens across them.
+   */
+  output_tokens: number
+  /**
+   * What they cost together, when any was priced.
+   */
+  total_cost?: number
+  /**
+   * How many different users.
+   */
+  user_count: number
+  /**
+   * The user of the newest run, hashed as it is stored.
+   */
+  user_id?: string
+  /**
+   * The resource of the newest run.
+   */
+  resource_id?: string
+  /**
+   * The newest run.
+   */
+  last_trace_id?: string
+  /**
+   * Its name.
+   */
+  last_name?: string
+  /**
+   * How it ended.
+   */
+  last_outcome?: SpanOutcome
+  /**
+   * The start of its input as plain text. Filled when `preview` is asked for.
+   */
+  last_input_preview?: string
+}
+
+/**
+ * A page of threads.
+ */
+export interface ThreadListResponse {
+  /**
+   * The threads on this page.
+   */
+  threads: ThreadSummary[]
+  /**
+   * Where the next page is.
    */
   page: Page
 }
@@ -2053,6 +2431,147 @@ export interface CostBreakdown {
 export const costBreakdownDefaults = {
   currency: "USD",
 } satisfies Partial<CostBreakdown>
+
+/**
+ * One number to report for each group and each bucket.
+ */
+export interface Measure {
+  /**
+   * How the rows become a number.
+   */
+  agg: AggregateFn
+  /**
+   * The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for
+   * `count_distinct`.
+   */
+  field?: string
+  /**
+   * What the answer calls this number. Left out, it is the function and the field:
+   * `p95_duration_ms`, `count`.
+   */
+  label?: string
+  /**
+   * Count only the rows this matches, leaving the group and the window as they are. A
+   * condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a
+   * `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`,
+   * `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one
+   * step matches.
+   */
+  filter?: unknown
+}
+
+/**
+ * A question about a window of one signal.
+ */
+export interface AnalyticsQuery {
+  /**
+   * Which project to read. The key's own project, or the daemon's default, when left
+   * out.
+   */
+  project?: string
+  /**
+   * Which signal to read.
+   */
+  source: QuerySource
+  /**
+   * Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+   * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+   * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+   * runs, `{"some_span": {...}}` asks that one step matches.
+   */
+  filter?: unknown
+  /**
+   * Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A
+   * day before `to` when left out.
+   */
+  from?: string
+  /**
+   * End of the window, in the same forms. Now when left out.
+   */
+  to?: string
+  /**
+   * What to report, 1 to 10 of them. The first one ranks the groups.
+   */
+  measures: Measure[]
+  /**
+   * Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+   * run with two tags counts in both groups.
+   */
+  group_by?: string[]
+  /**
+   * Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for
+   * about sixty points.
+   */
+  bucket?: string
+  /**
+   * Also report the same numbers for the window of the same length just before this one.
+   */
+  compare_previous?: boolean
+  /**
+   * `desc` for the largest groups first, which is the default, or `asc`.
+   */
+  order?: string
+  /**
+   * How many groups to return, 1 to 200. 20 when left out.
+   */
+  limit?: number
+}
+
+/**
+ * The numbers of one group, or of one group in one bucket.
+ */
+export interface AnalyticsRow {
+  /**
+   * When the bucket starts. On a point of a series only.
+   */
+  timestamp?: string
+  /**
+   * The group, as an object from each `group_by` field to its value as text, or to null
+   * for the rows that have none. Absent when nothing is grouped.
+   */
+  group?: unknown
+  /**
+   * An object from each measure's label to its number, or to null when there was nothing
+   * to measure.
+   */
+  values: unknown
+  /**
+   * The same object for the window before, when it was asked for.
+   */
+  previous?: unknown
+}
+
+/**
+ * The answer to an `AnalyticsQuery`.
+ */
+export interface AnalyticsResult {
+  /**
+   * Start of the window that was read.
+   */
+  from: string
+  /**
+   * End of it.
+   */
+  to: string
+  /**
+   * How wide each bucket of the series is.
+   */
+  bucket_seconds?: number
+  /**
+   * One row per group, ranked by the first measure. One row in all when nothing is
+   * grouped.
+   */
+  groups: AnalyticsRow[]
+  /**
+   * Those groups over time, oldest first, when a bucket was asked for. A bucket that
+   * holds nothing is left out.
+   */
+  series?: AnalyticsRow[]
+  /**
+   * Whether there were more groups than `limit`.
+   */
+  truncated: boolean
+}
 
 /**
  * What a deletion removed.
@@ -3334,10 +3853,19 @@ export interface WorkerRegistered {
 }
 
 /**
- * A saved condition the daemon evaluates on a schedule. Monitors are configured in the
- * daemon's configuration file, not through the API.
+ * A saved condition the daemon evaluates on a schedule, and tells its destinations
+ * about when it trips and when it recovers. Create one through the API or the
+ * interface, or define it in the daemon's configuration file, where it is read only.
  */
 export interface Monitor {
+  /**
+   * Where it is defined.
+   */
+  source: AlertSource
+  /**
+   * Its version, which a change names. Absent for one in the configuration file.
+   */
+  version?: number
   /**
    * Stable identifier.
    */
@@ -3359,6 +3887,15 @@ export interface Monitor {
    */
   scorer_id?: string
   /**
+   * Which metric, when `watch` is `metric`.
+   */
+  metric?: string
+  /**
+   * How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
+   * `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+   */
+  aggregation?: string
+  /**
    * Which direction trips it.
    */
   compare: MonitorCompare
@@ -3366,6 +3903,12 @@ export interface Monitor {
    * The threshold.
    */
   threshold: number
+  /**
+   * Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value
+   * that hovers around the threshold does not trip and recover again and again. Defaults
+   * to `threshold`.
+   */
+  recovery_threshold?: number
   /**
    * How far back each evaluation looks.
    */
@@ -3377,8 +3920,30 @@ export interface Monitor {
    */
   min_samples: number
   /**
-   * Where to POST when it trips or clears. Set as a full URL in the config file; the API
-   * returns only its host, because a webhook URL is often its own credential.
+   * How far one run may stray from the usual step count of its definition before it
+   * counts as divergent, as a modified z-score. Read only by `step_count_divergence`.
+   * The threshold then says how many such runs a window may hold.
+   */
+  z_bound: number
+  /**
+   * Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+   * `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+   * `not`.
+   */
+  filter?: unknown
+  /**
+   * Judge each value by itself, with an alert for each. The 50 values with the most data
+   * in the window are judged.
+   */
+  group_by?: MonitorGroupBy
+  /**
+   * The ids of the destinations it notifies.
+   */
+  destinations: string[]
+  /**
+   * The host of the webhook set in the configuration file, never the whole URL, because
+   * a webhook URL is often its own credential. A monitor made in the product uses
+   * `destinations` instead.
    */
   webhook?: string
   /**
@@ -3391,6 +3956,7 @@ export interface Monitor {
 export const monitorDefaults = {
   window_seconds: 300,
   min_samples: 20,
+  z_bound: 3.5,
   enabled: true,
 } satisfies Partial<Monitor>
 
@@ -3433,11 +3999,39 @@ export interface MonitorState {
    */
   monitor: Monitor
   /**
+   * Its current condition. For a grouped monitor, the worst among its groups.
+   */
+  condition: MonitorCondition
+  /**
+   * The most recent reading. Absent before the first evaluation. For a grouped monitor,
+   * the reading of its worst group.
+   */
+  last?: MonitorReading
+  /**
+   * When it first tripped, while it stays tripped.
+   */
+  tripped_at?: string
+  /**
+   * Each value of `group_by` and the condition it is latched in, the worst first. Empty
+   * when the monitor is not grouped.
+   */
+  groups: MonitorGroup[]
+}
+
+/**
+ * One value of a grouped monitor, judged by itself.
+ */
+export interface MonitorGroup {
+  /**
+   * The value, such as a model id.
+   */
+  key: string
+  /**
    * Its current condition.
    */
   condition: MonitorCondition
   /**
-   * The most recent reading. Absent before the first evaluation.
+   * The most recent reading.
    */
   last?: MonitorReading
   /**
@@ -3447,14 +4041,165 @@ export interface MonitorState {
 }
 
 /**
+ * A monitor to create, or the whole of one that replaces what is stored.
+ */
+export interface PutMonitorRequest {
+  /**
+   * What a person should read when it trips.
+   */
+  name: string
+  /**
+   * What it measures.
+   */
+  watch: MonitorWatch
+  /**
+   * Which scorer, when `watch` is `score_mean`.
+   */
+  scorer_id?: string
+  /**
+   * Which metric, when `watch` is `metric`.
+   */
+  metric?: string
+  /**
+   * How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
+   * `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+   */
+  aggregation?: string
+  /**
+   * Which direction trips it.
+   */
+  compare: MonitorCompare
+  /**
+   * The threshold.
+   */
+  threshold: number
+  /**
+   * Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value
+   * that hovers around the threshold does not trip and recover again and again. Defaults
+   * to `threshold`.
+   */
+  recovery_threshold?: number
+  /**
+   * How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300.
+   */
+  window_seconds?: number
+  /**
+   * The fewest runs, or points for a metric, the window must contain before it will
+   * trip. Defaults to 20.
+   */
+  min_samples?: number
+  /**
+   * The modified z-score past which a run is divergent. Defaults to 3.5.
+   */
+  z_bound?: number
+  /**
+   * Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+   * `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+   * `not`. Not taken by `score_mean` or by the two watches that read durable runs.
+   */
+  filter?: unknown
+  /**
+   * Judge each value by itself, with an alert for each. Taken by `error_rate`,
+   * `latency_p95`, `cost`, `trace_count` and `metric`.
+   */
+  group_by?: MonitorGroupBy
+  /**
+   * The ids of the destinations to notify. None means the alert is only shown and
+   * logged.
+   */
+  destinations?: string[]
+  /**
+   * Whether it is evaluated. Defaults to `true`.
+   */
+  enabled?: boolean
+  /**
+   * When changing one, the version it replaces. Refused with 409 when somebody changed
+   * it since. Leave it out to create.
+   */
+  version?: number
+}
+
+/**
+ * A monitor to try on stored data. Nothing is saved and nothing is sent.
+ */
+export interface BacktestRequest {
+  /**
+   * The monitor.
+   */
+  monitor: PutMonitorRequest
+  /**
+   * Where to start. Defaults to 24 hours before `to`.
+   */
+  from?: string
+  /**
+   * Where to stop. Defaults to now.
+   */
+  to?: string
+}
+
+/**
+ * What one value of a backtested monitor would have done.
+ */
+export interface BacktestSeries {
+  /**
+   * The value of `group_by`. Absent when the monitor is not grouped.
+   */
+  key?: string
+  /**
+   * How many times it would have tripped.
+   */
+  alerts: number
+  /**
+   * Each evaluation, oldest first, with the condition it would have been latched in.
+   */
+  readings: MonitorReading[]
+}
+
+/**
+ * What a monitor would have done over stored data.
+ */
+export interface Backtest {
+  /**
+   * The first evaluation.
+   */
+  from: string
+  /**
+   * The last one.
+   */
+  to: string
+  /**
+   * The time between two evaluations. Wider than the daemon's own interval on a long
+   * range, so a breach shorter than this and than the monitor's window can be missed.
+   */
+  step_seconds: number
+  /**
+   * How many alerts it would have sent, recoveries not counted.
+   */
+  alerts: number
+  /**
+   * One for each value of `group_by`, the one with the most alerts first, or one for a
+   * monitor that is not grouped.
+   */
+  series: BacktestSeries[]
+}
+
+/**
  * A service level objective: the fraction of runs that must succeed over a window. A
  * monitor asks whether a number is over a line right now. An objective asks whether
  * the promise is going to be missed and how fast the error budget is burning, over two
  * windows at once, so a two minute blip and a slow leak get the different answers they
- * need. Objectives are configured in the daemon's configuration file, not through the
- * API.
+ * need. Create one through the API or the interface, or define it in the daemon's
+ * configuration file, where it is read only.
  */
 export interface Slo {
+  /**
+   * Where it is defined.
+   */
+  source: AlertSource
+  /**
+   * Its version, which a change names. Absent for one in the configuration file.
+   */
+  version?: number
   /**
    * Stable identifier.
    */
@@ -3481,8 +4226,13 @@ export interface Slo {
    */
   min_samples: number
   /**
-   * Where to POST on a transition. Set as a full URL in the config file; the API returns
-   * only its host, because a webhook URL is often its own credential.
+   * The ids of the destinations it notifies.
+   */
+  destinations: string[]
+  /**
+   * The host of the webhook set in the configuration file, never the whole URL, because
+   * a webhook URL is often its own credential. An objective made in the product uses
+   * `destinations` instead.
    */
   webhook?: string
   /**
@@ -3564,6 +4314,181 @@ export interface SloState {
    * When it first tripped, while it stays tripped.
    */
   tripped_at?: string
+}
+
+/**
+ * An objective to create, or the whole of one that replaces what is stored.
+ */
+export interface PutSloRequest {
+  /**
+   * What a person should read.
+   */
+  name: string
+  /**
+   * The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995.
+   */
+  objective: number
+  /**
+   * How long the promise is measured over, from 1 to 365. Defaults to 30.
+   */
+  window_days?: number
+  /**
+   * The fewest runs a burn window must hold before it may trip. Defaults to 20.
+   */
+  min_samples?: number
+  /**
+   * The ids of the destinations to notify.
+   */
+  destinations?: string[]
+  /**
+   * Whether it is evaluated. Defaults to `true`.
+   */
+  enabled?: boolean
+  /**
+   * When changing one, the version it replaces. Refused with 409 when somebody changed
+   * it since. Leave it out to create.
+   */
+  version?: number
+}
+
+/**
+ * Somewhere a project sends alerts. The parts that let their holder post are written
+ * and never returned.
+ */
+export interface Destination {
+  /**
+   * Its id.
+   */
+  id: string
+  /**
+   * Which project it belongs to.
+   */
+  project: string
+  /**
+   * What a person calls it.
+   */
+  name: string
+  /**
+   * How it is reached.
+   */
+  channel: DestinationChannel
+  /**
+   * The host a webhook posts to. The rest of the URL is not returned, because it is
+   * often a credential.
+   */
+  host?: string
+  /**
+   * Whether a webhook is signed.
+   */
+  signed: boolean
+  /**
+   * The recipients of an email destination.
+   */
+  to: string[]
+  /**
+   * Its version, which a change names.
+   */
+  version: number
+  /**
+   * When it was created.
+   */
+  created_at: string
+  /**
+   * When it was last changed.
+   */
+  updated_at: string
+}
+
+/**
+ * A destination to create, or a change to one. A secret left out of a change keeps the
+ * stored one.
+ */
+export interface PutDestinationRequest {
+  /**
+   * What a person calls it.
+   */
+  name: string
+  /**
+   * How it is reached. A change cannot alter it.
+   */
+  channel: DestinationChannel
+  /**
+   * The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be
+   * https and on the public internet.
+   */
+  url?: string
+  /**
+   * What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of
+   * `<t>.<body>` with it and compares the result with `v1` in the header
+   * `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it.
+   */
+  secret?: string
+  /**
+   * The routing key of a `pagerduty` integration.
+   */
+  routing_key?: string
+  /**
+   * The recipients of an `email` destination, up to 20. On a daemon with accounts each
+   * must be a member who can read the project.
+   */
+  to?: string[]
+  /**
+   * When changing one, the version it replaces. Refused with 409 when somebody changed
+   * it since. Leave it out to create.
+   */
+  version?: number
+}
+
+/**
+ * One notification to one receiver, and what became of it. Kept for 14 days after it
+ * ended.
+ */
+export interface Delivery {
+  /**
+   * Its id.
+   */
+  id: string
+  /**
+   * Which project it belongs to.
+   */
+  project: string
+  /**
+   * The destination it goes to. Absent for a webhook from the configuration file or a
+   * run.
+   */
+  destination_id?: string
+  /**
+   * What happened, such as `monitor.tripped`.
+   */
+  event: string
+  /**
+   * The line a person reads.
+   */
+  summary: string
+  /**
+   * Where it stands.
+   */
+  state: DeliveryState
+  /**
+   * How many attempts have been made.
+   */
+  attempts: number
+  /**
+   * When the next attempt is due, while it is pending.
+   */
+  next_attempt_at?: string
+  /**
+   * Why the last attempt failed.
+   */
+  last_error?: string
+  /**
+   * When it was written.
+   */
+  created_at: string
+  /**
+   * When it last changed.
+   */
+  updated_at: string
 }
 
 /**
@@ -5238,6 +6163,97 @@ export interface PromptVersionsResponse {
 }
 
 /**
+ * Which version of a prompt to try, and on what.
+ */
+export interface RunPromptRequest {
+  /**
+   * Try the version this label points at.
+   */
+  label?: string
+  /**
+   * Try this version. Not with `label`. The newest when neither is given.
+   */
+  version?: number
+  /**
+   * An object with a value for each variable the prompt names. A value that is not text
+   * is written as JSON.
+   */
+  variables?: unknown
+  /**
+   * Take the variables from a case of this dataset: each field of its input, or the
+   * whole input as `input` when it is not an object. A value in `variables` replaces the
+   * case's.
+   */
+  dataset_id?: string
+  /**
+   * Which case. Given with `dataset_id`.
+   */
+  item_id?: string
+  /**
+   * Model settings for this call, over the ones stored with the prompt: an object such
+   * as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's
+   * model at the same endpoint.
+   */
+  config?: unknown
+}
+
+/**
+ * One call of the playground: what was sent, what came back and what it cost.
+ */
+export interface PromptRun {
+  /**
+   * The prompt.
+   */
+  name: string
+  /**
+   * The version that ran.
+   */
+  version: number
+  /**
+   * The model that was asked.
+   */
+  model: string
+  /**
+   * What was sent, with every variable and part in place.
+   */
+  messages: unknown
+  /**
+   * The text of the answer. Absent when the call failed or the model answered with tool
+   * calls only.
+   */
+  output?: string
+  /**
+   * The whole answer, tool calls included.
+   */
+  message?: unknown
+  /**
+   * Why the model stopped.
+   */
+  finish_reason?: string
+  /**
+   * The tokens it used, when the endpoint said.
+   */
+  usage?: TokenUsage
+  /**
+   * What it cost, when the price book knows the model.
+   */
+  cost?: Cost
+  /**
+   * How long the answer took.
+   */
+  latency_ms: number
+  /**
+   * Why there was no answer.
+   */
+  error?: string
+  /**
+   * The run it was recorded as. Absent when the project's sampling or its limit kept it
+   * from being stored.
+   */
+  trace_id?: string
+}
+
+/**
  * A new version of a scorer definition. A body identical to the latest version is not
  * stored again.
  */
@@ -6420,6 +7436,91 @@ export const threadScoreRequestDefaults = {
 } satisfies Partial<ThreadScoreRequest>
 
 /**
+ * The model a project's judged scorers and playground call. The API key is written and
+ * never returned.
+ */
+export interface ModelSettings {
+  /**
+   * Whose settings these are.
+   */
+  source: ModelSettingsSource
+  /**
+   * The base URL of an OpenAI-shaped API. For the daemon's own model, its host only.
+   */
+  base_url?: string
+  /**
+   * The model's name.
+   */
+  model?: string
+  /**
+   * Whether a key is stored.
+   */
+  has_api_key: boolean
+  /**
+   * The longest one call may take.
+   */
+  timeout_seconds?: number
+  /**
+   * The version of the project's settings, which a change names. Absent when the project
+   * has none.
+   */
+  version?: number
+  /**
+   * When the project's settings were last changed.
+   */
+  updated_at?: string
+}
+
+/**
+ * The project's model settings, whole. They replace the daemon's for this project.
+ */
+export interface PutModelSettingsRequest {
+  /**
+   * The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`.
+   * `/chat/completions` is added to it. On a daemon with accounts it must be https and
+   * on the public internet.
+   */
+  base_url: string
+  /**
+   * The model to call. Scores name it, because scores from two models do not compare.
+   */
+  model: string
+  /**
+   * Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is
+   * stored. Leave it out to keep the stored one, which is refused when `base_url` names
+   * another host. An empty string removes it.
+   */
+  api_key?: string
+  /**
+   * The longest one call may take, from 1 to 300. Defaults to 30.
+   */
+  timeout_seconds?: number
+  /**
+   * When changing the settings, the version they replace. Refused with 409 when somebody
+   * changed them since.
+   */
+  version?: number
+}
+
+/**
+ * What one short call to the model answered.
+ */
+export interface ModelTest {
+  /**
+   * Whether the model answered.
+   */
+  ok: boolean
+  /**
+   * The start of its answer, or why there was none.
+   */
+  detail: string
+  /**
+   * How long it took.
+   */
+  latency_ms: number
+}
+
+/**
  * One question a project asks its reviewers.
  */
 export interface AnnotationField {
@@ -6602,6 +7703,32 @@ export interface Span {
    */
   model_parameters?: ModelParameters
   /**
+   * Milliseconds from the start of a streamed model call to its first token. Read at
+   * ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from
+   * OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds.
+   */
+  time_to_first_token_ms?: number
+  /**
+   * Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from
+   * `gen_ai.response.finish_reasons`; with several choices, the first one.
+   */
+  finish_reason?: string
+  /**
+   * How the step ended. Derived by the daemon at ingest, and overwritten if a producer
+   * sends it.
+   */
+  outcome?: SpanOutcome
+  /**
+   * The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or
+   * `gen_ai.tool.version`.
+   */
+  tool_version?: string
+  /**
+   * The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or
+   * `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
+   */
+  mcp_server?: string
+  /**
    * Failure detail, when `status` is `error`.
    */
   error?: SpanError
@@ -6687,6 +7814,16 @@ export interface Trace {
    */
   error_count: number
   /**
+   * How many guardrails tripped in the run.
+   */
+  blocked_count: number
+  /**
+   * How the run ended: `failed` when any step failed, else `cancelled` when the root
+   * was, else `blocked` when a guardrail tripped, else `running` until the run is
+   * complete.
+   */
+  outcome?: SpanOutcome
+  /**
    * Token usage summed across every model span in the trace.
    */
   usage?: TokenUsage
@@ -6739,6 +7876,11 @@ export interface Trace {
    */
   received_at: string
 }
+
+/** Spec-declared defaults for `Trace`. Spread these when constructing one. */
+export const traceDefaults = {
+  blocked_count: 0,
+} satisfies Partial<Trace>
 
 /**
  * A structured log line, correlated to the span that produced it. Logs are stored

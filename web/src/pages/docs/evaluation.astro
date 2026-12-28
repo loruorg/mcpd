@@ -427,6 +427,34 @@ mcpd.feedback({
     has a delete link beside each score and each piece of feedback.
   </p>
 
+  <h2>Trends and breakdowns</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> does arithmetic over every score or
+    piece of feedback in a window. This asks how each scorer moved over the last
+    week, one point per few hours, against the week before:
+  </p>
+  <pre><code class="language-json">{`{
+  "source": "scores",
+  "from": "-7d",
+  "measures": [{ "agg": "mean", "field": "value" }, { "agg": "count" }],
+  "group_by": ["scorer_id"],
+  "bucket": "auto",
+  "compare_previous": true
+}`}</code></pre>
+  <p>
+    Swap <code>source</code> for <code>feedback</code> to work on what people
+    said. <code>rating</code> is the value when it is a number, so
+    <code>{'{'}"agg": "mean", "field": "rating"{'}'}</code> averages ratings and
+    passes over thumbs. <code>{'{'}"agg": "count_distinct", "field": "author_id"{'}'}</code>
+    counts the people. Grouping by <code>kind</code> and <code>value</code>
+    counts how many gave each answer.
+  </p>
+  <p>
+    The Evaluations screen draws these for the window you choose: a chart for
+    each scorer, what people gave and how often, and the newest feedback with
+    the run it is about.
+  </p>
+
   <h2>What the trace list carries</h2>
   <p>
     Each stored trace keeps two rollups so the list needs no join. One is the

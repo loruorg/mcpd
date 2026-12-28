@@ -79,9 +79,11 @@ impl<'a> Grader<'a> {
         Ok(Self { state, project, items, base, common, extra })
     }
 
-    /// The most model calls one run can cost.
-    pub fn judged_calls(&self) -> u64 {
-        self.common.iter().chain(self.extra.values()).filter(|p| p.is_judged()).count() as u64
+    /// The longest the model calls of one run can take together, in seconds.
+    pub async fn judge_seconds(&self) -> u64 {
+        let all = self.common.iter().chain(self.extra.values());
+        let calls = all.filter(|p| p.is_judged()).count() as u64;
+        crate::judge::seconds_per_call(self.state, self.project).await.saturating_mul(calls)
     }
 
     /// The scorers for one run: the experiment's, then the case's and the

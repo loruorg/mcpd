@@ -29,6 +29,14 @@
   --color-well:    light-dark(#f0f2ef, #0d100f);   /* sunken: code, inputs */
   --color-chart:   light-dark(#fbfcfa, #111413);   /* the ground a chart is drawn on */
 
+  /* The series of a chart, in the order they are given out. The order keeps
+     neighbours apart for a reader who sees fewer colours, and the dark steps
+     are pulled toward the ground so a line does not glow. */
+  --chart-1: light-dark(var(--color-slate), color-mix(in oklab, var(--color-slate) 80%, var(--color-chart)));
+  --chart-2: light-dark(var(--color-amber), color-mix(in oklab, var(--color-amber) 80%, var(--color-chart)));
+  --chart-3: light-dark(var(--color-violet), color-mix(in oklab, var(--color-violet) 80%, var(--color-chart)));
+  --chart-4: light-dark(var(--color-accent), color-mix(in oklab, var(--color-accent) 80%, var(--color-chart)));
+
   /* The inverse band. Near-black in both themes; in the dark theme it is a
      step below the page and carries an edge, so it still reads as a band. */
   --color-floor:     light-dark(#0e1211, #070908);

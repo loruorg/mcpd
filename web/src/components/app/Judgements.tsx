@@ -14,10 +14,12 @@ export const deleteScore = (project: string, id: string, o?: ClientOptions) =>
 const deleteFeedback = (project: string, id: string, o?: ClientOptions) =>
   request(`/v1/api/feedback/${enc(id)}?project=${enc(project)}`, o, undefined, 'DELETE')
 
-function said(f: Feedback): string {
-  const v = f.value as { field?: string; value?: unknown } | null
-  if (f.kind === 'annotation' && v?.field) return `${v.field}: ${JSON.stringify(v.value)}`
-  return `${f.kind}: ${JSON.stringify(f.value)}`
+const text = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v))
+
+/** What a person gave, as one line: `tone: curt` for an annotation. */
+export function givenText(kind: string, value: unknown): string {
+  const v = value as { field?: string; value?: unknown } | null
+  return kind === 'annotation' && v?.field ? `${v.field}: ${text(v.value)}` : text(value)
 }
 
 export function Judgements({
@@ -75,7 +77,10 @@ export function Judgements({
           {heard.map((f) => (
             <div key={f.feedback_id} className="mt-2">
               <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="data min-w-0 text-[0.8125rem] break-words text-ink">{said(f)}</span>
+                <span className="data min-w-0 text-[0.8125rem] break-words text-ink">
+                  {f.kind === 'annotation' ? '' : `${f.kind}: `}
+                  {givenText(f.kind, f.value)}
+                </span>
                 <span className="ml-auto text-[0.75rem]">
                   <Remove
                     label="delete"

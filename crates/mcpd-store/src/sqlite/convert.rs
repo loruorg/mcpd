@@ -66,13 +66,18 @@ pub(super) fn status_of(s: &str) -> SpanStatus {
     SpanStatus::from_str(s).unwrap_or(SpanStatus::Unset)
 }
 
+pub(super) fn outcome_of(s: Option<String>) -> Option<SpanOutcome> {
+    s.and_then(|s| SpanOutcome::from_str(&s).ok())
+}
+
 /// The columns [`row_to_span`] expects, in order.
 pub(super) const SPAN_COLUMNS: &str = "\
     trace_id, span_id, parent_span_id, external_parent_span_id, name, kind, status, \
     start_time, end_time, duration_ns, is_root, is_event, entity_kind, entity_id, entity_name, \
     input, output, attributes, metadata, usage_json, cost_json, error_json, links_json, tags, \
     project, environment, service_name, service_version, session_id, thread_id, user_id, \
-    resource_id, run_id, request_id, experiment_id, release, model, provider, received_at";
+    resource_id, run_id, request_id, experiment_id, release, model, provider, received_at, \
+    ttft_ms, finish_reason, outcome, tool_version, mcp_server";
 
 pub(super) fn row_to_span(r: &rusqlite::Row<'_>) -> rusqlite::Result<Span> {
     Ok(Span {
@@ -101,6 +106,11 @@ pub(super) fn row_to_span(r: &rusqlite::Row<'_>) -> rusqlite::Result<Span> {
         // column, the migration and the write path are the model-parameter
         // track's work.
         model_parameters: None,
+        time_to_first_token_ms: r.get(39)?,
+        finish_reason: r.get(40)?,
+        outcome: outcome_of(r.get(41)?),
+        tool_version: r.get(42)?,
+        mcp_server: r.get(43)?,
         error: dec::<SpanError>(r.get(21)?),
         links: dec::<Vec<SpanLink>>(r.get(22)?),
         tags: tags_in(r.get(23)?),
@@ -131,7 +141,8 @@ pub(super) const TRACE_COLUMNS: &str = "\
     span_count, error_count, input_tokens, output_tokens, total_cost, currency, \
     model_count, tool_count, tags, project, environment, service_name, session_id, \
     thread_id, user_id, experiment_id, release, score_summary, feedback_summary, \
-    is_complete, received_at";
+    is_complete, received_at, service_version, resource_id, run_id, request_id, \
+    blocked_count, outcome";
 
 pub(super) fn row_to_trace(r: &rusqlite::Row<'_>) -> rusqlite::Result<Trace> {
     let input_tokens: i64 = r.get(10)?;
@@ -148,6 +159,8 @@ pub(super) fn row_to_trace(r: &rusqlite::Row<'_>) -> rusqlite::Result<Trace> {
         duration_ns: r.get::<_, Option<i64>>(7)?.map(|v| v.max(0) as u64),
         span_count: r.get::<_, i64>(8)?.max(0) as u32,
         error_count: r.get::<_, i64>(9)?.max(0) as u32,
+        blocked_count: r.get::<_, i64>(33)?.max(0) as u32,
+        outcome: outcome_of(r.get(34)?),
         // Zero tokens and zero cost are reported as absent rather than as a
         // figure, because "we did not price this" and "this was free" are
         // different claims and the UI renders them differently.
@@ -175,13 +188,13 @@ pub(super) fn row_to_trace(r: &rusqlite::Row<'_>) -> rusqlite::Result<Trace> {
             project: r.get(17)?,
             environment: r.get(18)?,
             service_name: r.get(19)?,
-            service_version: None,
+            service_version: r.get(29)?,
             session_id: r.get(20)?,
             thread_id: r.get(21)?,
             user_id: r.get(22)?,
-            resource_id: None,
-            run_id: None,
-            request_id: None,
+            resource_id: r.get(30)?,
+            run_id: r.get(31)?,
+            request_id: r.get(32)?,
             experiment_id: r.get(23)?,
             release: r.get(24)?,
         },

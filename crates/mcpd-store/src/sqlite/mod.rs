@@ -9,22 +9,24 @@
 //! reader connections. That is exactly what WAL is designed for, and it keeps
 //! the ingest path from ever being blocked by a slow dashboard query.
 
+use crate::sql::{fts_query, too_slow, Flavour, Sql};
 use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_glob, is_hashed_identifier,
-    unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
-    AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, ErasureOutcome,
-    Error, ExperimentCase, IdentifierProbe, Include, Judgement, LogQuery, MetricQuery, Order,
-    Paged, Partitioning, PolledSignal, Result, RetentionOutcome, RetentionPolicy, ScoreQuery,
-    SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredNote,
-    StoredTheme, TextSearch, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort,
-    ERASED_ITEM,
+    unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
+    AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
+    Discovered, DiscoveryQuery, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include,
+    Judgement, LogQuery, MetricQuery, Order, Paged, Partitioning, PolledSignal, Projects, Result,
+    RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery,
+    SpanSort, Store, StoreCapabilities, StoredNote, StoredTheme, TextSearch, ThemeMember,
+    ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
 };
+use mcpd_core::filter::Filter;
 use mcpd_core::{
-    AnalyticsSummary, AuditEvent, Correlation, Cost, CostBreakdown, CostBucket, Dataset,
-    DatasetItem, DatasetItemChange, ErasureResult, Experiment, Feedback, FeedbackKind, GroupedStat,
-    IngestResult, LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint,
-    MetricSeriesResponse, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanStatus,
-    ThemeSnapshot, TokenUsage, Trace, TraceDetail,
+    AnalyticsSummary, AuditEvent, Correlation, Cost, Dataset, DatasetItem, DatasetItemChange,
+    ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult, LatencyStats, LogLevel,
+    LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span,
+    SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, ThemeSnapshot, TokenUsage, Trace,
+    TraceDetail,
 };
 use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension, ToSql};
 use serde_json::Value;
@@ -41,10 +43,12 @@ mod documents;
 mod leases;
 mod project_documents;
 mod queries;
+mod runner;
 use aspects::*;
 use convert::*;
 use datasets::*;
 use queries::*;
+use runner::{bound, within_deadline};
 
 /// The current schema version. Bumping this and adding a migration is the only
 /// supported way to change the tables.
@@ -91,7 +95,12 @@ use queries::*;
 /// the sense of 2 to 4.
 ///
 /// 11 adds `experiment_cases`, one new table.
-const SCHEMA_VERSION: u32 = 11;
+///
+/// 12 adds the five columns `mcpd_core::facts` fills to `spans`, by `ALTER
+/// TABLE`, and reads them out of the attributes of every stored span. It also
+/// rebuilds `traces`, which gains the rest of the correlation, the root's
+/// metadata, the outcome and the number of tripped guardrails.
+const SCHEMA_VERSION: u32 = 12;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.
@@ -105,8 +114,13 @@ const LOG_CORRELATION_COLUMNS: [&str; 7] = [
     "release",
 ];
 
-/// The first version whose `traces` table is keyed by project as well.
-const TRACES_BY_PROJECT: u32 = 5;
+/// The version that last changed the `traces` table. An older one is dropped and
+/// built again from the spans.
+const TRACES_REBUILT: u32 = 12;
+
+/// The columns version 12 adds to `spans`.
+const SPAN_FACT_COLUMNS: [&str; 5] =
+    ["ttft_ms REAL", "finish_reason TEXT", "outcome TEXT", "tool_version TEXT", "mcp_server TEXT"];
 
 const SCHEMA: &str = include_str!("schema.sql");
 
@@ -239,6 +253,7 @@ impl SqliteStore {
                 .unwrap_or_else(PoisonError::into_inner)
                 .execute_batch("PRAGMA busy_timeout = 5000;")
                 .map_err(be)?;
+            runner::teach(&r.lock().unwrap_or_else(PoisonError::into_inner))?;
         }
 
         Ok(Self {
@@ -335,16 +350,34 @@ impl SqliteStore {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T> + Send + 'static,
     {
+        self.with_reader(move |conn| f(conn)).await
+    }
+
+    /// The same, for a query whose shape a caller chose: it is stopped when it
+    /// runs too long.
+    async fn with_bounded_read<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T> + Send + 'static,
+    {
+        self.with_reader(move |conn| within_deadline(conn, f)).await
+    }
+
+    async fn with_reader<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    {
         let readers = Arc::clone(&self.readers);
         tokio::task::spawn_blocking(move || {
             // Take the first free reader; fall back to waiting on the first.
             for r in readers.iter() {
-                if let Ok(guard) = r.try_lock() {
-                    return f(&guard);
+                if let Ok(mut guard) = r.try_lock() {
+                    return f(&mut guard);
                 }
             }
-            let guard = readers[0].lock().unwrap_or_else(PoisonError::into_inner);
-            f(&guard)
+            let mut guard = readers[0].lock().unwrap_or_else(PoisonError::into_inner);
+            f(&mut guard)
         })
         .await
         .map_err(|e| Error::Backend(format!("read task failed: {e}")))?
@@ -364,6 +397,10 @@ fn add_column(conn: &Connection, version: u32, table: &str, column: &str) -> Res
 }
 
 fn be(e: rusqlite::Error) -> Error {
+    // Only `within_deadline` ever interrupts a statement.
+    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) {
+        return too_slow();
+    }
     Error::Backend(e.to_string())
 }
 
@@ -379,6 +416,12 @@ impl Where {
     fn push(&mut self, clause: &str, value: impl ToSql + Send + 'static) {
         self.clauses.push(clause.to_owned());
         self.binds.push(Box::new(value));
+    }
+    /// Add a typed filter over the table called `alias`.
+    fn filter(&mut self, filter: &Filter, project: &str, alias: &str) {
+        let mut sql = Sql::new(Flavour::Sqlite, self.binds.len());
+        self.clauses.push(sql.filter(filter, &Projects::one(project), alias));
+        self.binds.extend(sql.binds.into_iter().map(bound));
     }
     fn sql(&self) -> String {
         if self.clauses.is_empty() {
@@ -425,21 +468,6 @@ fn decode_cursor_f64(cursor: &str) -> Result<(f64, String)> {
     let (v, id) = cursor_parts(cursor)?;
     let v = v.parse().map_err(|_| Error::InvalidQuery("malformed cursor".into()))?;
     Ok((v, id))
-}
-
-/// Turn a user's search words into an FTS5 query.
-///
-/// User input goes nowhere near FTS5 syntax: a stray quote or `NEAR` would
-/// otherwise be a syntax error rather than a search. Each word is quoted and
-/// the terms are ANDed, which is what a person typing two words expects.
-fn fts_query(raw: &str) -> Option<String> {
-    let terms: Vec<String> = raw
-        .split_whitespace()
-        .map(|w| w.replace('"', ""))
-        .filter(|w| !w.is_empty())
-        .map(|w| format!("\"{w}\""))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" AND "))
 }
 
 /// Delete every row this erasure reaches, and empty the cases it captured.
@@ -790,6 +818,78 @@ fn read_schema_version(conn: &Connection) -> Result<Option<u32>> {
         .map(Option::flatten)
 }
 
+/// Fill the version 12 columns of every span stored before them.
+///
+/// The spans whose attributes name something `mcpd_core::facts` reads go
+/// through the same code as a new span, a page at a time, and each page commits
+/// on its own. The outcome of all the others depends on three columns, so one
+/// statement does it. Both only touch rows with no outcome yet, so a start that
+/// was interrupted carries on where it stopped.
+fn fill_span_facts(conn: &mut Connection) -> Result<()> {
+    const PAGE: usize = 2_000;
+    let names = mcpd_core::facts::ATTRIBUTES
+        .iter()
+        .map(|a| format!("instr(attributes, '\"{a}\"') > 0"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    // Walked by primary key, so a page starts where the last one ended and never
+    // reads the rows before it again.
+    let mut after = (String::new(), String::new());
+    loop {
+        let tx = conn.transaction().map_err(be)?;
+        let page: Vec<Span> = tx
+            .prepare_cached(&format!(
+                "SELECT {SPAN_COLUMNS} FROM spans
+                 WHERE (trace_id, span_id) > (?1, ?2)
+                   AND outcome IS NULL AND attributes IS NOT NULL AND ({names})
+                 ORDER BY trace_id, span_id LIMIT {PAGE}"
+            ))
+            .map_err(be)?
+            .query_map([&after.0, &after.1], row_to_span)
+            .map_err(be)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(be)?;
+        {
+            let mut set = tx
+                .prepare_cached(
+                    "UPDATE spans SET ttft_ms = ?3, finish_reason = ?4, outcome = ?5,
+                            tool_version = ?6, mcp_server = ?7
+                     WHERE trace_id = ?1 AND span_id = ?2",
+                )
+                .map_err(be)?;
+            for mut s in page.iter().cloned() {
+                mcpd_core::facts::fill(&mut s);
+                set.execute(rusqlite::params![
+                    s.trace_id,
+                    s.span_id,
+                    s.time_to_first_token_ms,
+                    s.finish_reason,
+                    s.outcome.map(|o| o.as_str()),
+                    s.tool_version,
+                    s.mcp_server
+                ])
+                .map_err(be)?;
+            }
+        }
+        tx.commit().map_err(be)?;
+        match page.last() {
+            Some(s) if page.len() == PAGE => after = (s.trace_id.clone(), s.span_id.clone()),
+            _ => break,
+        }
+    }
+    conn.execute(
+        "UPDATE spans SET outcome = CASE
+            WHEN error_json IS NOT NULL OR status = 'error' THEN 'failed'
+            WHEN status = 'cancelled' THEN 'cancelled'
+            WHEN end_time IS NULL AND is_event = 0 THEN 'running'
+            ELSE 'succeeded' END
+         WHERE outcome IS NULL",
+        [],
+    )
+    .map_err(be)?;
+    Ok(())
+}
+
 #[async_trait::async_trait]
 impl Store for SqliteStore {
     fn name(&self) -> &'static str {
@@ -843,16 +943,16 @@ impl Store for SqliteStore {
                 return Ok(());
             }
 
-            // A database from before version 5 holds one projection row per
-            // trace id, merged across projects. It is dropped here and the file
-            // below creates it again with the new key. Each step commits on its
+            // An older projection lacks columns, and before version 5 it held
+            // one row per trace id, merged across projects. It is dropped here
+            // and the file below creates it again. Each step commits on its
             // own, and that is safe: until the version is recorded at the end,
             // every start lands here again and repeats the rebuild from the
             // spans, which are never touched.
-            let rebuild = before.is_some_and(|v| v < TRACES_BY_PROJECT);
+            let rebuild = before.is_some_and(|v| v < TRACES_REBUILT);
             if rebuild {
                 conn.execute("DROP TABLE IF EXISTS traces", []).map_err(|e| Error::Migration {
-                    version: TRACES_BY_PROJECT,
+                    version: TRACES_REBUILT,
                     reason: e.to_string(),
                 })?;
             }
@@ -865,6 +965,9 @@ impl Store for SqliteStore {
             for (table, column) in COLUMNS_V9 {
                 add_column(conn, 9, table, column)?;
             }
+            for column in SPAN_FACT_COLUMNS {
+                add_column(conn, 12, "spans", column)?;
+            }
             conn.execute_batch(
                 "CREATE INDEX IF NOT EXISTS logs_thread ON logs (project, thread_id, timestamp)
                      WHERE thread_id IS NOT NULL;
@@ -872,9 +975,18 @@ impl Store for SqliteStore {
                      WHERE run_id IS NOT NULL;",
             )
             .map_err(|e| Error::Migration { version: 6, reason: e.to_string() })?;
+            conn.execute_batch(
+                "CREATE INDEX IF NOT EXISTS spans_ttft ON spans (project, ttft_ms)
+                     WHERE ttft_ms IS NOT NULL;
+                 CREATE INDEX IF NOT EXISTS spans_finish ON spans
+                     (project, finish_reason, start_time DESC) WHERE finish_reason IS NOT NULL;",
+            )
+            .map_err(|e| Error::Migration { version: 12, reason: e.to_string() })?;
             if rebuild {
+                fill_span_facts(conn)
+                    .map_err(|e| Error::Migration { version: 12, reason: e.to_string() })?;
                 let rebuilt = rebuild_traces(conn).map_err(|e| Error::Migration {
-                    version: TRACES_BY_PROJECT,
+                    version: TRACES_REBUILT,
                     reason: e.to_string(),
                 })?;
                 tracing::info!("rebuilt {rebuilt} trace projections, one per project and trace id");
@@ -924,7 +1036,7 @@ impl Store for SqliteStore {
 
     async fn list_traces(&self, q: &TraceQuery) -> Result<Paged<Trace>> {
         let q = q.clone();
-        self.with_read(move |conn| list_traces_sync(conn, &q)).await
+        self.with_bounded_read(move |conn| list_traces_sync(conn, &q)).await
     }
 
     async fn get_trace(
@@ -1035,7 +1147,7 @@ impl Store for SqliteStore {
 
     async fn list_spans(&self, q: &SpanQuery) -> Result<Paged<Span>> {
         let q = q.clone();
-        self.with_read(move |conn| list_spans_sync(conn, &q)).await
+        self.with_bounded_read(move |conn| list_spans_sync(conn, &q)).await
     }
 
     async fn list_logs(&self, q: &LogQuery) -> Result<Paged<LogRecord>> {
@@ -1073,20 +1185,23 @@ impl Store for SqliteStore {
         to: OffsetDateTime,
         group_by: Option<&str>,
     ) -> Result<AnalyticsSummary> {
-        let (p, g) = (project.to_owned(), group_by.map(str::to_owned));
-        self.with_read(move |conn| summary_sync(conn, &p, from, to, g.as_deref())).await
+        let p = project.to_owned();
+        let mut s = self.with_read(move |conn| summary_sync(conn, &p, from, to)).await?;
+        if let Some(dim) = group_by {
+            s.groups = Some(crate::breakdown::groups(self, project, from, to, dim).await?);
+        }
+        Ok(s)
     }
 
-    async fn analytics_cost(
+    async fn aggregate(&self, q: &AggregateQuery) -> Result<Aggregates> {
+        crate::sql::aggregate::run(self, q).await
+    }
+
+    async fn list_threads(
         &self,
-        project: &str,
-        from: OffsetDateTime,
-        to: OffsetDateTime,
-        group_by: &str,
-        bucket_seconds: Option<u32>,
-    ) -> Result<CostBreakdown> {
-        let (p, g) = (project.to_owned(), group_by.to_owned());
-        self.with_read(move |conn| cost_sync(conn, &p, from, to, &g, bucket_seconds)).await
+        q: &crate::ThreadQuery,
+    ) -> Result<Paged<mcpd_core::ThreadSummary>> {
+        crate::sql::threads::run(self, q).await
     }
 
     async fn discover(&self, q: &DiscoveryQuery) -> Result<Vec<Discovered>> {

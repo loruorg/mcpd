@@ -133,6 +133,20 @@ import Waterfall from '@/components/Waterfall.astro'
     feature you find out about on an invoice.
   </p>
 
+  <p>
+    An admin of a project sets its model under <strong>Judge model</strong> on the
+    Evaluations screen: the base URL of an OpenAI-shaped API, a model and a key.
+    Judged scores and live scoring rules of that project use it from the next run.
+    The key is encrypted with the daemon's
+    <a href="/docs/configuration" class="link"><code>--secret-key</code></a> and
+    never returned.
+  </p>
+  <p>
+    If you run the daemon, you can set one model for every project that has none of
+    its own, in the configuration file. This is also where criteria of your own
+    live:
+  </p>
+
   <pre><code class="language-json">{`{
   "judge": {
     "endpoint": "http://localhost:11434/v1",
@@ -169,7 +183,7 @@ import Waterfall from '@/components/Waterfall.astro'
 
   <h3>The shipped rubrics</h3>
   <p>
-    With a <code>judge</code> block configured, seventeen rubrics are ready to
+    With a model set, seventeen rubrics are ready to
     name with no prompt written. Each runs in four steps. <strong>Preprocess</strong>,
     in code, gathers the question from the root span's input, the answer, the
     <code>expected</code> answer from the scorer configuration, and the context:

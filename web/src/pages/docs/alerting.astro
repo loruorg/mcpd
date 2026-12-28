@@ -6,7 +6,7 @@ import MonitorChart from '@/components/MonitorChart.astro'
 
 <Doc
   title="Monitors and alerts"
-  description="How mcpd watches error rate, latency, cost, score means, structural divergence and run repetition, why a monitor latches, why a quiet window never clears a standing alert, and its webhook."
+  description="How mcpd watches error rate, latency, cost, score means, structural divergence and run repetition, why a monitor latches, why a quiet window never clears a standing alert, and how it tells Slack, PagerDuty, email or a webhook."
   lede="A condition worth watching, watched. mcpd evaluates on a timer, latches what it finds, and tells you once."
   og="docs"
 >
@@ -19,8 +19,9 @@ import MonitorChart from '@/components/MonitorChart.astro'
     looked up yourself.
   </p>
   <p>
-    Monitors are off until you configure one. mcpd does not guess a threshold
-    for you, because a threshold that nobody chose is a threshold nobody trusts.
+    There are none until you make one, on the Monitors screen or over the API.
+    mcpd does not guess a threshold for you, because a threshold that nobody
+    chose is a threshold nobody trusts.
   </p>
 
   <MonitorChart class="not-prose my-8" />
@@ -81,6 +82,17 @@ import MonitorChart from '@/components/MonitorChart.astro'
         <td>Runs in the window. Watch it with <code>below</code> to catch a pipeline that went silent.</td>
       </tr>
       <tr>
+        <td><code>metric</code></td>
+        <td>
+          Any stored metric, named by <code>metric</code> and reduced over the
+          window by <code>aggregation</code>: <code>sum</code>,
+          <code>count</code>, <code>mean</code>, <code>min</code>,
+          <code>max</code> or a percentile from <code>p50</code> to
+          <code>p99</code>. Your own metrics, and the ones mcpd derives, such as
+          <code>mcpd.model.time_to_first_token</code>.
+        </td>
+      </tr>
+      <tr>
         <td><code>step_count_divergence</code></td>
         <td>
           Runs in the window that took an unusual number of steps for their own
@@ -99,6 +111,43 @@ import MonitorChart from '@/components/MonitorChart.astro'
       </tr>
     </tbody>
   </table>
+
+  <h2>Watching part of a project</h2>
+  <p>
+    A <code>filter</code> narrows what is counted, in the shape the query API
+    takes: <code>{'{"field": "environment", "value": "production"}'}</code>, with
+    <code>and</code>, <code>or</code> and <code>not</code> around as many
+    conditions as you need. It filters runs, or whatever the watch reads: scores
+    for <code>score_mean</code>, points for <code>metric</code>. The two watches
+    over durable runs take no filter.
+  </p>
+  <p>
+    <code>group_by</code> judges each <code>agent</code>, <code>tool</code> or
+    <code>model</code> by itself, and each has its own alert to acknowledge. One
+    broken tool among twenty moves the project's error rate very little and its
+    own to a hundred percent. A grouped monitor counts steps, because a run has no
+    one tool or model. It judges the 50 names with the most data in the window,
+    and a monitor has at most 100 alerts standing, so a name that is new on every
+    run cannot send an alert for every run.
+  </p>
+
+  <h2>An alert that flaps</h2>
+  <p>
+    A value that moves around its threshold trips, recovers and trips again. Give
+    the monitor a <code>recovery_threshold</code> on the safe side: with a
+    threshold of 0.05 and a recovery at 0.02, an alert that went off above 5%
+    stays until the rate is back under 2%.
+  </p>
+
+  <h2>Trying one first</h2>
+  <p>
+    The form has a <strong>Try it</strong> button, which is
+    <code>POST /v1/api/monitors/backtest</code>. It evaluates the monitor over
+    data you already have, up to 288 moments across a day, a week or a month, with
+    the same code and the same latch, and shows how many alerts you would have
+    got. Nothing is saved and nothing is sent. Move the threshold until the number
+    of alerts is one you would read.
+  </p>
 
   <h2>When you cannot name the number</h2>
   <p>
@@ -402,11 +451,12 @@ import MonitorChart from '@/components/MonitorChart.astro'
     hundred" are different situations and the number says which.
   </p>
 
-  <h2>Configuring one</h2>
+  <h2>Keeping them in a file</h2>
   <p>
-    Monitors live in a JSON file rather than on the command line, because a
-    threshold, a window and a comparison do not fit on a flag and should be
-    reviewed like code. The file mounts as a Kubernetes ConfigMap unchanged.
+    If you run the daemon yourself, monitors and objectives can live in its
+    configuration file, where they are reviewed like code. The interface and the
+    API show these and do not change them. The file mounts as a Kubernetes
+    ConfigMap unchanged.
   </p>
 
   <pre><code class="language-json">{`{
@@ -452,57 +502,112 @@ import MonitorChart from '@/components/MonitorChart.astro'
     evaluating it. <code>mcpd config</code> prints how many are armed.
   </p>
 
-  <h2>Where a transition goes</h2>
+  <h2>Where an alert goes</h2>
   <p>
-    Every transition is logged with the monitor id, the project, the threshold
-    and the measured value as structured fields, so a log pipeline can route it
-    without parsing a sentence. If you already run one, that is the whole
-    integration.
+    Every transition is logged. To be told, add a destination on the Monitors
+    screen and choose it on the monitor. An admin of the project adds them, and
+    <strong>send a test</strong> shows what the receiver answered.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Channel</th><th>What it needs</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Webhook</td><td>A URL, and a secret to sign with if you want one.</td></tr>
+      <tr><td>Slack</td><td>The URL of an incoming webhook.</td></tr>
+      <tr>
+        <td>PagerDuty</td>
+        <td>
+          The routing key of an Events API v2 integration. A recovery resolves the
+          incident the alert opened.
+        </td>
+      </tr>
+      <tr>
+        <td>Email</td>
+        <td>
+          Up to 20 addresses. It uses the daemon's own mail server. On a daemon
+          with accounts, each must be a member who can read the project.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Slack URLs, routing keys and signing secrets are encrypted before they are
+    stored and are never returned. That needs a key on the daemon, set with
+    <a href="/docs/configuration" class="link"><code>--secret-key</code></a>.
   </p>
   <p>
-    Give a monitor a <code>webhook</code> and mcpd also POSTs the transition.
-    The body is generic on purpose: Slack, PagerDuty, Opsgenie and every
-    workflow tool accept an inbound webhook, and shaping the payload for one of
-    them would mean maintaining a set of vendor integrations that go stale.
-    With several replicas on one store, one of them at a time holds the
-    monitors lease and posts the transition, so a receiver gets it once.
+    An alert is written down before it is sent. If the receiver is down, mcpd tries
+    again after ten seconds, a minute, five minutes, and then further apart for
+    about 21 hours. After that it gives up, and the notification stays on the
+    Monitors screen with the reason and a button to send it again. A daemon that
+    restarts goes on from where it was, and with several replicas one of them
+    sends.
+  </p>
+  <p>
+    On a daemon with accounts, a webhook URL must be https and must lead to the
+    public internet. Redirects are not followed.
   </p>
 
+  <h3>What a webhook receives</h3>
   <pre><code class="language-json">{`{
-  "monitor_id": "support-error-rate",
-  "name": "Support agent error rate above 5%",
+  "id": "monitor:mon_4f1c2a9b7e3d5a60:refunds:tripped:1788056034687391446",
+  "type": "monitor.tripped",
+  "at": "2026-08-28T02:13:54.687391446Z",
   "project": "support-desk",
+  "summary": "Agent errors for refunds is alerting",
+  "monitor_id": "mon_4f1c2a9b7e3d5a60",
+  "name": "Agent errors",
+  "group": "refunds",
   "condition": "tripped",
   "watch": "error_rate",
   "threshold": 0.05,
   "value": 0.5,
   "samples": 40,
-  "detail": "error rate is 0.5000, threshold above 0.0500, over 40 run(s)",
-  "at": "2026-08-28T02:13:54.687391446Z"
+  "detail": "Agent errors for refunds is 0.5000, threshold above 0.0500, over 40 step(s)"
 }`}</code></pre>
-
   <p>
-    A failed delivery is logged and dropped. Retrying would either block the
-    evaluation loop or need a durable outbound queue, and an alerting path that
-    can quietly fall behind is worse than one that visibly missed a message.
+    <code>type</code> is <code>monitor.tripped</code>,
+    <code>monitor.recovered</code>, <code>slo.tripped</code>,
+    <code>slo.recovered</code> or <code>test</code>. A notification can arrive
+    twice, when your answer was lost on the way back. Its <code>id</code> is the
+    same both times.
   </p>
+
+  <h3>Checking the signature</h3>
+  <p>
+    With a secret set, each request carries one header:
+    <code>mcpd-signature: t=1788056034,v1=5257a8…</code>. <code>v1</code> is the
+    hex HMAC-SHA256 of <code>t</code>, a full stop and the raw body, made with your
+    secret. Compute it over the bytes you received, compare the two in constant
+    time, and refuse a <code>t</code> more than five minutes old.
+  </p>
+  <pre><code class="language-python">{`import hashlib, hmac, time
+
+def from_mcpd(secret: str, header: str, body: bytes) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    signed = parts["t"].encode() + b"." + body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    recent = abs(time.time() - int(parts["t"])) < 300
+    return recent and hmac.compare_digest(expected, parts["v1"])`}</code></pre>
 
   <h2>Reading and acknowledging</h2>
   <p>
     <code>GET /v1/api/monitors</code> returns every monitor with its latched
-    condition, its last reading and when it tripped.
+    condition, its last reading and when it tripped, and for a grouped one each
+    group's.
   </p>
   <p>
-    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> acknowledges one.
-    Acknowledging silences the transition without pretending the condition
-    cleared: the monitor stays acknowledged while it still breaches, and returns
-    to nominal on its own when the number recovers. Nobody has to remember to
-    un-mute it.
+    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> acknowledges one, or one
+    group of it with <code>?group=</code>. Acknowledging silences the transition
+    without pretending the condition cleared: the monitor stays acknowledged while
+    it still breaches, and returns to nominal on its own when the number recovers.
+    Nobody has to remember to un-mute it.
   </p>
   <p>
-    Monitor state is held in memory and rebuilt from readings on every start. It
-    is not persisted, because a restart that resurrects an alert which has
-    already recovered is a worse failure than a restart that re-evaluates.
+    The condition is stored, so a restart does not announce a standing alert
+    again. Changing what a monitor measures starts it from no reading. Changing
+    only its threshold does not.
   </p>
 
   <h2>Next</h2>

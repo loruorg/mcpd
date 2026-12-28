@@ -20,6 +20,31 @@ rather than every commit.
 
 ### Added
 
+- **Try a prompt before you release it.** On the Prompts screen, run a stored
+  version on values you type or on cases of a dataset, and compare two versions
+  side by side with their answers, tokens, cost and time. The calls use the
+  project's own model and are recorded as runs tagged `playground`. Wire
+  contract: `POST /v1/api/prompts/{name}/run`.
+- **Monitors and objectives in the product.** Create, change and delete them on
+  the Monitors screen or over the API; the ones in the configuration file stay
+  and are read only there. A monitor can filter what it counts, alert for each
+  agent, tool or model by itself, recover at a level of its own, and watch any
+  stored metric at any percentile. Try it on the data you have before you save
+  it. The condition is stored, so a restart no longer sends a standing alert
+  again. Wire contract: thirteen endpoints and their types, fields on `Monitor`,
+  `MonitorState` and `Slo`, `Monitor.z_bound`, and the watch `metric`.
+- **Alerts to Slack, PagerDuty, email and signed webhooks.** A project's admin
+  adds destinations and sends a test. An alert is stored before it is sent, tried
+  again for about 21 hours when the receiver is down, and listed with the reason
+  when mcpd gave up. The webhooks in the configuration file go the same way, and
+  their body gained `id`, `type` and `summary`. On a daemon with accounts a
+  destination must be on the public internet.
+- **A model for each project.** An admin sets an OpenAI-shaped URL, a model and
+  a key under Evaluations, and the project's judged and live scores use it
+  in place of the daemon's `judge` block. The key is encrypted and never
+  returned. Wire contract: four `/v1/api/model-settings` endpoints.
+- **`score_mean` counts scores.** A monitor's `min_samples` is the number of
+  scores in the window for this watch, not the number of runs.
 - **Prompts made of parts.** Write `{{> tone@production}}` in a prompt and a
   reader gets the text of the prompt `tone` in its place, so moving one label
   releases a shared rule to every prompt that names it. The daemon puts parts in
@@ -35,6 +60,46 @@ rather than every commit.
   experiments, durable workflow runs, the cause of a failed step, prompts, and a
   search over this documentation that works with no internet access. Wire
   contract: one endpoint added.
+- **A thread list, and what each thread looked up.** `GET /v1/api/threads` lists
+  every thread with its runs, failures, tokens, cost, users and last activity,
+  filtered, sorted and paged. The Threads screen reads it, so it shows every
+  thread a project holds, and each thread has a view of its memory and
+  retrieval steps with the passages they returned and their scores, for the
+  thread or for all threads of its resource. Wire-contract change: one endpoint
+  and two types.
+- **Search runs and steps with and, or and not.** `POST /v1/api/traces/query`
+  and `POST /v1/api/spans/query` take one filter over every field, any metadata
+  or attribute key, and, with `some_span` and `in_trace`, the steps of a run or
+  the run of a step. Wire-contract change: two endpoints and two types.
+- **Trends for scores, feedback and everything else.**
+  `POST /v1/api/analytics/query` reports counts, distinct counts, sums, means,
+  percentiles and shares over a window of runs, steps, scores, feedback or
+  metric points, split by up to four fields, as totals and as a series, and
+  against the window before. Counting distinct users or threads is one measure.
+  The Evaluations screen shows a chart for each scorer, what people gave as
+  feedback and how that moved, and a feedback list. Wire-contract change: one
+  endpoint, four types and the `AggregateFn` enum.
+- **Filter runs and steps on what you recorded with them.**
+  `GET /v1/api/traces` and `GET /v1/api/spans` take `metadata.<key>=<value>`,
+  `resource_id`, `run_id`, `request_id`, `service_name`, `service_version`,
+  `release`, `outcome` and `finish_reason`. Spans also take `tool_version`,
+  `mcp_server`, `entity_name`, `provider`, `tags`, `max_duration_ms` and the
+  rest of the correlation. Cost and analytics break down by tag, tool version,
+  MCP server, finish reason, outcome, release, resource and any metadata key.
+  The run list and the Cost screen offer all of them. Wire-contract change:
+  query parameters, and the `QuerySource` and `FilterOp` enums.
+- **Time to first token.** The daemon reads how long a streamed model call took
+  to answer from the SDKs' `mcpd.time_to_first_token_ms` or OpenTelemetry's
+  `gen_ai.response.time_to_first_chunk`. Spans filter on
+  `min_time_to_first_token_ms` and `max_time_to_first_token_ms` and sort by
+  `time_to_first_token`, and each call writes one
+  `mcpd.model.time_to_first_token` metric point, labelled by model and
+  provider. Spans also carry their finish reason, tool version, MCP server and
+  outcome as fields, and runs carry an outcome and a count of tripped
+  guardrails. Spans already stored are read again on the first start.
+  Wire-contract change: the `SpanOutcome` enum, five `Span` fields, two `Trace`
+  fields and two query parameters.
+
 - **Start and answer runs from the interface.** The Workflows screen starts a
   run with a form made from the definition's `input_schema`, and answers an
   open wait with Approve and Reject buttons or a form. A new Waiting view lists
@@ -338,6 +403,16 @@ rather than every commit.
 
 ### Fixed
 
+- **Metric charts work on ClickHouse.** Every `GET /v1/api/metrics` request
+  there failed with a 500.
+- **Metadata with an escaped NUL no longer breaks filters on Postgres.** One
+  such document made every prompt or label filter on the project fail.
+- **Metric labels with a dot in the name, such as `gen_ai.model`, can be
+  grouped and filtered on SQLite.** They matched nothing.
+- **Run and span lists page on ClickHouse.** They returned the first page, of
+  at most 500 rows, and no cursor for the next.
+- **Scores show on runs stored in ClickHouse.** The run list carried no score
+  summary there, and every run sorted as if it had scored zero.
 - **The journal of a running run updates as it happens.** The Workflows screen
   listened for unnamed stream events and the daemon names each one, so the
   journal stood still until the run was opened again. It also sends the key or

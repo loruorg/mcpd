@@ -1207,7 +1207,14 @@ volumes:
     Monitors and service level objectives are covered in
     <a href="/docs/alerting" class="link">Monitors and alerts</a>; objectives go
     in an <code>slos</code> array beside <code>monitors</code> and are evaluated
-    on the same timer. The
+    on the same timer. A monitor here takes the settings the form on the Monitors
+    screen has: <code>id</code>, <code>name</code>, <code>project</code>,
+    <code>watch</code>, <code>scorer_id</code>, <code>metric</code>,
+    <code>aggregation</code>, <code>compare</code>, <code>threshold</code>,
+    <code>recovery_threshold</code>, <code>window_seconds</code>,
+    <code>min_samples</code>, <code>z_bound</code>, <code>filter</code>,
+    <code>group_by</code>, <code>destinations</code>, <code>webhook</code> and
+    <code>enabled</code>. The
     <code>judge</code> block turns on model-graded scoring and is covered in
     <a href="/docs/testing" class="link">Regression testing</a>. It is off until
     you set it, and a judged scorer never runs unless a request names it,
@@ -1230,7 +1237,8 @@ volumes:
     Which metrics the daemon derives from the spans it stores. Both halves are
     on when the block is absent. <code>durations</code> writes one duration
     point for every finished agent, tool, workflow, model-generation or
-    processor span. <code>tokens</code> writes up to thirteen token counters for
+    processor span, and one <code>mcpd.model.time_to_first_token</code> point
+    for every streamed model generation that recorded its first token. <code>tokens</code> writes up to thirteen token counters for
     every model-generation span that reported usage, and only the lines the
     provider reported. Set either to <code>false</code> to stop writing it; a
     field left out stays on, so <code>{'{'}"tokens": false{'}'}</code> keeps the

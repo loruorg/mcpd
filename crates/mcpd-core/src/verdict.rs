@@ -55,7 +55,7 @@ pub fn check(marks: &PassMarks) -> Result<(), String> {
     Ok(())
 }
 
-fn scores(n: u32) -> String {
+fn scores(n: u64) -> String {
     if n == 1 {
         "1 score".to_owned()
     } else {

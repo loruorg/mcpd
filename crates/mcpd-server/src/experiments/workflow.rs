@@ -445,18 +445,13 @@ async fn score(
             late = true;
         }
     }
-    let judge_window = state
-        .config
-        .judge
-        .as_ref()
-        .map_or(crate::judge::DEFAULT_TIMEOUT_SECONDS, |j| j.timeout_seconds);
     let none = HashSet::new();
     for batch in ready.chunks_mut(AT_ONCE) {
         if started.elapsed() > SCORING_SLICE {
             return Ok(false);
         }
-        let judge_by = Instant::now()
-            + Duration::from_secs(judge_window.saturating_mul(grader.judged_calls().max(1)) + 1);
+        let judge_by =
+            Instant::now() + Duration::from_secs(grader.judge_seconds().await.max(1) + 1);
         let graded = futures::future::join_all(batch.iter().map(|(case, answer)| {
             let done = have.get(&case.trace_id).unwrap_or(&none);
             let (grader, all) = (&grader, found.as_slice());

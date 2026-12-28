@@ -1,14 +1,15 @@
 //! Prompt management: versioned prompts with labels.
 //!
-//! The daemon stores prompts and hands them out. It never renders one and
-//! never calls a model with one: rendering happens in the SDK, in the caller's
-//! process, so a prompt fetch is one indexed read and the daemon stays out of
-//! the request path of the agent it observes.
+//! The daemon stores prompts and hands them out. An agent renders one in its
+//! own process and calls its model itself, so a prompt fetch is one indexed
+//! read and the daemon stays out of the request path of the agent it observes.
 //!
-//! The one thing it does put together is a prompt made of others: see
-//! [`parts`].
+//! * [`parts`] puts together a prompt made of others.
+//! * [`playground`] tries a stored version on a model, for a person at a
+//!   screen.
 
 mod parts;
+pub mod playground;
 
 use crate::auth::{authorize, principal, Scope};
 use crate::error::{ApiError, ApiResult};
@@ -17,6 +18,7 @@ use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
+use mcpd_core::prompt::{variables_in, variables_in_value};
 use mcpd_core::{
     CreatePromptRequest, DeleteResult, Prompt, PromptKind, PromptLabelRequest,
     PromptVersionsResponse,
@@ -79,36 +81,6 @@ fn check_label(label: &str) -> ApiResult<()> {
         });
     }
     Ok(())
-}
-
-/// Every `{{variable}}` a template names, in order of first use.
-///
-/// Whitespace inside the braces is allowed, so `{{ name }}` is `name`. A pair
-/// of braces around anything that is not a name is left alone and names
-/// nothing, so a JSON example inside a prompt does not invent variables.
-pub fn variables_in(template: &str, out: &mut Vec<String>) {
-    let mut rest = template;
-    while let Some(open) = rest.find("{{") {
-        let after = &rest[open + 2..];
-        let Some(close) = after.find("}}") else { break };
-        let name = after[..close].trim();
-        let valid = !name.is_empty()
-            && name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
-        if valid && !out.iter().any(|v| v == name) {
-            out.push(name.to_owned());
-        }
-        rest = &after[close + 2..];
-    }
-}
-
-fn variables_in_value(v: &Value, out: &mut Vec<String>) {
-    match v {
-        Value::String(s) => variables_in(s, out),
-        Value::Array(a) => a.iter().for_each(|x| variables_in_value(x, out)),
-        Value::Object(o) => o.values().for_each(|x| variables_in_value(x, out)),
-        _ => {}
-    }
 }
 
 /// The stored body of a request, checked: the parts that make a version.
@@ -316,17 +288,17 @@ fn reserved() -> ApiError {
     }
 }
 
-/// `GET /v1/api/prompts/{name}`
-pub async fn get_prompt(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(name): Path<String>,
-    Query(q): Query<PromptQuery>,
-) -> ApiResult<Json<Prompt>> {
-    let grant = authorize(&state, &headers, Scope::Read)?;
-    let project = select_project(&state, &grant, q.project.as_deref())?;
-    let labels = state.store.list_document_labels(&project, DocKind::Prompt, Some(&name)).await?;
-    let version = match (q.label.as_deref(), q.version) {
+/// The version a label or a number names, or the newest, with the prompt's
+/// labels.
+async fn select(
+    state: &AppState,
+    project: &str,
+    name: &str,
+    label: Option<&str>,
+    version: Option<u32>,
+) -> ApiResult<(StoredDocument, Vec<DocumentLabel>)> {
+    let labels = state.store.list_document_labels(project, DocKind::Prompt, Some(name)).await?;
+    let version = match (label, version) {
         (Some(_), Some(_)) => {
             return Err(ApiError::BadParam {
                 field: "version".to_owned(),
@@ -344,13 +316,25 @@ pub async fn get_prompt(
         },
         (None, Some(v)) => Some(v),
     };
-    let doc =
-        state.store.get_document(&project, DocKind::Prompt, &name, version).await?.ok_or_else(
-            || match version {
-                Some(v) => ApiError::NotFound(format!("prompt {name:?} has no version {v}")),
-                None => no_prompt(&name, &project),
-            },
-        )?;
+    let doc = state.store.get_document(project, DocKind::Prompt, name, version).await?.ok_or_else(
+        || match version {
+            Some(v) => ApiError::NotFound(format!("prompt {name:?} has no version {v}")),
+            None => no_prompt(name, project),
+        },
+    )?;
+    Ok((doc, labels))
+}
+
+/// `GET /v1/api/prompts/{name}`
+pub async fn get_prompt(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Query(q): Query<PromptQuery>,
+) -> ApiResult<Json<Prompt>> {
+    let grant = authorize(&state, &headers, Scope::Read)?;
+    let project = select_project(&state, &grant, q.project.as_deref())?;
+    let (doc, labels) = select(&state, &project, &name, q.label.as_deref(), q.version).await?;
     if q.resolve == Some(false) {
         return Ok(Json(to_prompt(doc, &labels)));
     }
@@ -430,13 +414,6 @@ pub async fn delete_prompt_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn variables_are_named_once_in_order_of_first_use() {
-        let mut v = Vec::new();
-        variables_in("Hi {{ name }}, about {{topic}}. Bye {{name}}. {\"a\": {{1}}}", &mut v);
-        assert_eq!(v, ["name", "topic"]);
-    }
 
     #[test]
     fn a_chat_prompt_needs_messages_with_a_role_and_content() {

@@ -126,6 +126,12 @@ fn alerts() -> (Vec<Monitor>, Vec<Slo>) {
             window_seconds: 3600,
             min_samples: 1,
             z_bound: 3.5,
+            metric: None,
+            aggregation: None,
+            recovery_threshold: None,
+            filter: None,
+            group_by: None,
+            destinations: Vec::new(),
             webhook: None,
             enabled: true,
         }],
@@ -136,6 +142,7 @@ fn alerts() -> (Vec<Monitor>, Vec<Slo>) {
             objective: 0.99,
             window_days: 30,
             min_samples: 1,
+            destinations: Vec::new(),
             webhook: None,
             enabled: true,
         }],
@@ -1394,7 +1401,7 @@ async fn acknowledging_a_tripped_monitor_moves_it_to_acknowledged() {
     // on is the one `tick` produces or the test proves nothing about the daemon.
     let changed = mcpd_server::monitor::tick(&state, now).await;
     assert_eq!(changed.len(), 1, "the fixture monitor did not trip: {changed:?}");
-    assert_eq!(changed[0].condition, mcpd_server::monitor::Condition::Tripped);
+    assert_eq!(changed[0].latch.condition, mcpd_server::monitor::Condition::Tripped);
 
     let res = send(&app, post(&format!("/v1/api/monitors/{MONITOR_ID}/ack"), None, "")).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.text());

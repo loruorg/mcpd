@@ -64,6 +64,66 @@ The outcome of an operation.
 | `error` | Failed. `error` carries the detail. |
 | `cancelled` | Abandoned deliberately, by a caller or a timeout. |
 
+### SpanOutcome
+
+How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.
+
+| Value | Meaning |
+| --- | --- |
+| `running` | Not finished yet. |
+| `succeeded` | Finished, and nothing said it failed. |
+| `failed` | The status is `error`, or the step carries an `error`. For a run, at least one step failed. |
+| `cancelled` | Abandoned deliberately, by a caller or a timeout. |
+| `blocked` | A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed. |
+
+### QuerySource
+
+Which stored signal a query reads.
+
+| Value | Meaning |
+| --- | --- |
+| `traces` | Whole runs, one row each. |
+| `spans` | Steps. |
+| `scores` | Machine evaluations. |
+| `feedback` | Human judgements. |
+| `metrics` | Metric points, as they were recorded. |
+
+### FilterOp
+
+What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+
+| Value | Meaning |
+| --- | --- |
+| `eq` | Equal. On a tag, the run carries it. On `text`, every word is found. |
+| `ne` | Not equal, or no value. |
+| `in` | One of a list, up to 100 values. |
+| `not_in` | None of a list, or no value. |
+| `gt` | Greater than, on a number or later on a time. |
+| `gte` | At least. |
+| `lt` | Less than, or earlier on a time. |
+| `lte` | At most. |
+| `contains` | The text holds the value anywhere, case included. |
+| `starts_with` | The text starts with the value, case included. |
+| `exists` | There is a value. With `false`, there is none. |
+
+### AggregateFn
+
+How a measure turns the rows of a group into one number.
+
+| Value | Meaning |
+| --- | --- |
+| `count` | How many rows. Takes no field. |
+| `count_distinct` | How many different values the field takes, such as `user_id` for how many users. |
+| `sum` | The field added up. Nothing adds up to zero. |
+| `mean` | Arithmetic mean. |
+| `min` | Smallest. |
+| `max` | Largest. |
+| `p50` | Median, interpolated between the two values either side. |
+| `p90` | Ninetieth percentile. |
+| `p95` | Ninety-fifth percentile. |
+| `p99` | Ninety-ninth percentile. |
+| `share` | What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field. |
+
 ### SignalType
 
 The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -391,6 +451,7 @@ What a monitor measures over its window.
 | `score_mean` | The mean of the scorer named by `scorer_id`. |
 | `step_count_divergence` | How far a run strays from the usual shape of its own definition. This watch sets no threshold in steps, because a step count is never high in absolute terms, only high for that definition. It reads the recent completed runs of one definition version, takes the median step count as the usual shape, and reports a run whose modified z-score against the median absolute deviation exceeds the monitor's bound, 3.5 by default. The median absolute deviation is used rather than a mean and a standard deviation because it tolerates up to half its sample being outliers, which is the case here: a runaway cohort must not be allowed to redefine normal. Fewer than twelve completed runs and the watch says nothing rather than guessing. A run that takes several times its usual number of steps trips this long before it reaches `max_steps`, and while its error rate is still zero. |
 | `run_repetition` | How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`. |
+| `metric` | One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile. |
 
 ### MonitorCompare
 
@@ -411,6 +472,46 @@ Where a monitor or an objective stands. A tripped condition latches: it stays tr
 | `tripped` | Tripped, and not yet acknowledged. |
 | `acknowledged` | Tripped, acknowledged, and still breaching. Returns to `nominal` on its own when the number recovers. |
 | `insufficient` | Not enough data in the window to judge. Also the state before the first evaluation. |
+
+### MonitorGroupBy
+
+What a grouped monitor splits on. Each value is judged by itself and has its own alert.
+
+| Value | Meaning |
+| --- | --- |
+| `agent` | The agent a step belongs to. |
+| `tool` | The tool a step called. |
+| `model` | The model a step called. |
+
+### AlertSource
+
+Where a monitor or an objective is defined.
+
+| Value | Meaning |
+| --- | --- |
+| `config` | The daemon's configuration file. Read only here. |
+| `stored` | The product: created, changed and deleted through the API or the interface. |
+
+### DestinationChannel
+
+How a destination is reached.
+
+| Value | Meaning |
+| --- | --- |
+| `webhook` | A JSON POST to a URL, signed when a secret is set. |
+| `slack` | A Slack incoming webhook. |
+| `pagerduty` | PagerDuty, through the Events API v2. A recovery resolves the incident the alert opened. |
+| `email` | Mail, through the daemon's own mail server. |
+
+### DeliveryState
+
+Where a notification stands.
+
+| Value | Meaning |
+| --- | --- |
+| `pending` | Waiting for its next attempt. |
+| `delivered` | The receiver took it. |
+| `dead` | Every attempt failed, or the receiver refused it for good. It can be sent again by hand. |
 
 ### TextSearch
 
@@ -631,6 +732,16 @@ What a scorer reads.
 | `run` | One run. |
 | `thread` | A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn. |
 
+### ModelSettingsSource
+
+Where the model a project uses comes from.
+
+| Value | Meaning |
+| --- | --- |
+| `project` | The project's own settings. |
+| `daemon` | The `judge` block of the daemon's configuration. |
+| `none` | Nowhere: judged scorers and the playground cannot run. |
+
 ### AnnotationFieldKind
 
 What a reviewer fills an annotation field with.
@@ -804,6 +915,70 @@ A page of traces.
 | --- | --- | --- |
 | `traces` | [`Trace`](#trace)[] <span class="req">required</span> | The matching traces, in the requested order. |
 | `page` | [`Page`](#page) <span class="req">required</span> | Cursor and totals. |
+
+### TraceSearch
+
+A list of runs, by a filter that combines conditions freely.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `filter` | `json` | Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span. |
+| `from` | `string` | Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`. |
+| `to` | `string` | Only what started before this, in the same forms. |
+| `preview` | `bool` | Fill each run's input and output previews. Recorded in the audit log. |
+| `sort` | `string` | `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`. |
+| `order` | `string` | `desc`, which is the default, or `asc`. |
+| `limit` | `u32` | Page size, 1 to 500. 50 when left out. |
+| `cursor` | `string` | The `next_cursor` of the page before. Send the same filter and sort with it. |
+
+### SpanSearch
+
+A list of steps, by a filter that combines conditions freely.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `filter` | `json` | Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace. |
+| `from` | `string` | Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`. |
+| `to` | `string` | Only what started before this, in the same forms. |
+| `sort` | `string` | `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`. |
+| `order` | `string` | `desc`, which is the default, or `asc`. |
+| `limit` | `u32` | Page size, 1 to 500. 50 when left out. |
+| `cursor` | `string` | The `next_cursor` of the page before. Send the same filter and sort with it. |
+
+### ThreadSummary
+
+One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` <span class="req">required</span> | The project the runs are in. |
+| `thread_id` | `string` <span class="req">required</span> | The thread. |
+| `run_count` | `u32` <span class="req">required</span> | How many runs. |
+| `error_count` | `u32` <span class="req">required</span> | How many of them failed. |
+| `blocked_count` | `u32` <span class="req">required</span> | How many guardrails tripped in them. |
+| `started_at` | `timestamp` <span class="req">required</span> | When the first run started. |
+| `last_active_at` | `timestamp` <span class="req">required</span> | When the last one ended, or started if it is still going. |
+| `input_tokens` | `u64` <span class="req">required</span> | Input tokens across the runs. |
+| `output_tokens` | `u64` <span class="req">required</span> | Output tokens across them. |
+| `total_cost` | `f64` | What they cost together, when any was priced. |
+| `user_count` | `u32` <span class="req">required</span> | How many different users. |
+| `user_id` | `string` | The user of the newest run, hashed as it is stored. |
+| `resource_id` | `string` | The resource of the newest run. |
+| `last_trace_id` | `string` | The newest run. |
+| `last_name` | `string` | Its name. |
+| `last_outcome` | [`SpanOutcome`](#spanoutcome) | How it ended. |
+| `last_input_preview` | `string` | The start of its input as plain text. Filled when `preview` is asked for. |
+
+### ThreadListResponse
+
+A page of threads.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `threads` | [`ThreadSummary`](#threadsummary)[] <span class="req">required</span> | The threads on this page. |
+| `page` | [`Page`](#page) <span class="req">required</span> | Where the next page is. |
 
 ### TraceDetail
 
@@ -997,6 +1172,59 @@ Where the money went.
 | `total_cost` | `f64` <span class="req">required</span> | Total spend across the window. |
 | `groups` | [`GroupedStat`](#groupedstat)[] <span class="req">required</span> | Totals per group, largest first. |
 | `series` | [`CostBucket`](#costbucket)[] | A time series, when `bucket` was supplied. |
+
+### Measure
+
+One number to report for each group and each bucket.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `agg` | [`AggregateFn`](#aggregatefn) <span class="req">required</span> | How the rows become a number. |
+| `field` | `string` | The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`. |
+| `label` | `string` | What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`. |
+| `filter` | `json` | Count only the rows this matches, leaving the group and the window as they are. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches. |
+
+### AnalyticsQuery
+
+A question about a window of one signal.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `source` | [`QuerySource`](#querysource) <span class="req">required</span> | Which signal to read. |
+| `filter` | `json` | Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches. |
+| `from` | `string` | Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out. |
+| `to` | `string` | End of the window, in the same forms. Now when left out. |
+| `measures` | [`Measure`](#measure)[] <span class="req">required</span> | What to report, 1 to 10 of them. The first one ranks the groups. |
+| `group_by` | `string`[] | Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups. |
+| `bucket` | `string` | Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points. |
+| `compare_previous` | `bool` | Also report the same numbers for the window of the same length just before this one. |
+| `order` | `string` | `desc` for the largest groups first, which is the default, or `asc`. |
+| `limit` | `u32` | How many groups to return, 1 to 200. 20 when left out. |
+
+### AnalyticsRow
+
+The numbers of one group, or of one group in one bucket.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `timestamp` | `timestamp` | When the bucket starts. On a point of a series only. |
+| `group` | `json` | The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped. |
+| `values` | `json` <span class="req">required</span> | An object from each measure's label to its number, or to null when there was nothing to measure. |
+| `previous` | `json` | The same object for the window before, when it was asked for. |
+
+### AnalyticsResult
+
+The answer to an `AnalyticsQuery`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `from` | `timestamp` <span class="req">required</span> | Start of the window that was read. |
+| `to` | `timestamp` <span class="req">required</span> | End of it. |
+| `bucket_seconds` | `u32` | How wide each bucket of the series is. |
+| `groups` | [`AnalyticsRow`](#analyticsrow)[] <span class="req">required</span> | One row per group, ranked by the first measure. One row in all when nothing is grouped. |
+| `series` | [`AnalyticsRow`](#analyticsrow)[] | Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out. |
+| `truncated` | `bool` <span class="req">required</span> | Whether there were more groups than `limit`. |
 
 ### DeleteResult
 
@@ -1502,20 +1730,29 @@ What registering answered.
 
 ### Monitor
 
-A saved condition the daemon evaluates on a schedule. Monitors are configured in the daemon's configuration file, not through the API.
+A saved condition the daemon evaluates on a schedule, and tells its destinations about when it trips and when it recovers. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `source` | [`AlertSource`](#alertsource) <span class="req">required</span> | Where it is defined. |
+| `version` | `u32` | Its version, which a change names. Absent for one in the configuration file. |
 | `id` | `string` <span class="req">required</span> | Stable identifier. |
 | `name` | `string` <span class="req">required</span> | What a person should read when it trips. |
 | `project` | `string` <span class="req">required</span> | Which project it watches. |
 | `watch` | [`MonitorWatch`](#monitorwatch) <span class="req">required</span> | What it measures. |
 | `scorer_id` | `string` | Which scorer, when `watch` is `score_mean`. |
+| `metric` | `string` | Which metric, when `watch` is `metric`. |
+| `aggregation` | `string` | How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`. |
 | `compare` | [`MonitorCompare`](#monitorcompare) <span class="req">required</span> | Which direction trips it. |
 | `threshold` | `f64` <span class="req">required</span> | The threshold. |
+| `recovery_threshold` | `f64` | Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`. |
 | `window_seconds` | `u32` <span class="req">required</span> | How far back each evaluation looks. |
 | `min_samples` | `u64` <span class="req">required</span> | The fewest runs the window must contain before the monitor will trip. Without it a single failed run in a quiet hour is a 100% error rate, and the first thing anyone does with an alert that cries wolf is mute it. |
-| `webhook` | `string` | Where to POST when it trips or clears. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential. |
+| `z_bound` | `f64` <span class="req">required</span> | How far one run may stray from the usual step count of its definition before it counts as divergent, as a modified z-score. Read only by `step_count_divergence`. The threshold then says how many such runs a window may hold. |
+| `filter` | `json` | Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. |
+| `group_by` | [`MonitorGroupBy`](#monitorgroupby) | Judge each value by itself, with an alert for each. The 50 values with the most data in the window are judged. |
+| `destinations` | `string`[] <span class="req">required</span> | The ids of the destinations it notifies. |
+| `webhook` | `string` | The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. A monitor made in the product uses `destinations` instead. |
 | `enabled` | `bool` <span class="req">required</span> | Whether it is evaluated at all. |
 
 ### MonitorReading
@@ -1538,23 +1775,93 @@ A monitor and the condition it is latched in.
 | Field | Type | Description |
 | --- | --- | --- |
 | `monitor` | [`Monitor`](#monitor) <span class="req">required</span> | The monitor. |
-| `condition` | [`MonitorCondition`](#monitorcondition) <span class="req">required</span> | Its current condition. |
-| `last` | [`MonitorReading`](#monitorreading) | The most recent reading. Absent before the first evaluation. |
+| `condition` | [`MonitorCondition`](#monitorcondition) <span class="req">required</span> | Its current condition. For a grouped monitor, the worst among its groups. |
+| `last` | [`MonitorReading`](#monitorreading) | The most recent reading. Absent before the first evaluation. For a grouped monitor, the reading of its worst group. |
 | `tripped_at` | `timestamp` | When it first tripped, while it stays tripped. |
+| `groups` | [`MonitorGroup`](#monitorgroup)[] <span class="req">required</span> | Each value of `group_by` and the condition it is latched in, the worst first. Empty when the monitor is not grouped. |
 
-### Slo
+### MonitorGroup
 
-A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Objectives are configured in the daemon's configuration file, not through the API.
+One value of a grouped monitor, judged by itself.
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `key` | `string` <span class="req">required</span> | The value, such as a model id. |
+| `condition` | [`MonitorCondition`](#monitorcondition) <span class="req">required</span> | Its current condition. |
+| `last` | [`MonitorReading`](#monitorreading) | The most recent reading. |
+| `tripped_at` | `timestamp` | When it first tripped, while it stays tripped. |
+
+### PutMonitorRequest
+
+A monitor to create, or the whole of one that replaces what is stored.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | What a person should read when it trips. |
+| `watch` | [`MonitorWatch`](#monitorwatch) <span class="req">required</span> | What it measures. |
+| `scorer_id` | `string` | Which scorer, when `watch` is `score_mean`. |
+| `metric` | `string` | Which metric, when `watch` is `metric`. |
+| `aggregation` | `string` | How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`. |
+| `compare` | [`MonitorCompare`](#monitorcompare) <span class="req">required</span> | Which direction trips it. |
+| `threshold` | `f64` <span class="req">required</span> | The threshold. |
+| `recovery_threshold` | `f64` | Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`. |
+| `window_seconds` | `u32` | How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300. |
+| `min_samples` | `u64` | The fewest runs, or points for a metric, the window must contain before it will trip. Defaults to 20. |
+| `z_bound` | `f64` | The modified z-score past which a run is divergent. Defaults to 3.5. |
+| `filter` | `json` | Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs. |
+| `group_by` | [`MonitorGroupBy`](#monitorgroupby) | Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`. |
+| `destinations` | `string`[] | The ids of the destinations to notify. None means the alert is only shown and logged. |
+| `enabled` | `bool` | Whether it is evaluated. Defaults to `true`. |
+| `version` | `u32` | When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create. |
+
+### BacktestRequest
+
+A monitor to try on stored data. Nothing is saved and nothing is sent.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `monitor` | [`PutMonitorRequest`](#putmonitorrequest) <span class="req">required</span> | The monitor. |
+| `from` | `timestamp` | Where to start. Defaults to 24 hours before `to`. |
+| `to` | `timestamp` | Where to stop. Defaults to now. |
+
+### BacktestSeries
+
+What one value of a backtested monitor would have done.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `key` | `string` | The value of `group_by`. Absent when the monitor is not grouped. |
+| `alerts` | `u32` <span class="req">required</span> | How many times it would have tripped. |
+| `readings` | [`MonitorReading`](#monitorreading)[] <span class="req">required</span> | Each evaluation, oldest first, with the condition it would have been latched in. |
+
+### Backtest
+
+What a monitor would have done over stored data.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `from` | `timestamp` <span class="req">required</span> | The first evaluation. |
+| `to` | `timestamp` <span class="req">required</span> | The last one. |
+| `step_seconds` | `u32` <span class="req">required</span> | The time between two evaluations. Wider than the daemon's own interval on a long range, so a breach shorter than this and than the monitor's window can be missed. |
+| `alerts` | `u32` <span class="req">required</span> | How many alerts it would have sent, recoveries not counted. |
+| `series` | [`BacktestSeries`](#backtestseries)[] <span class="req">required</span> | One for each value of `group_by`, the one with the most alerts first, or one for a monitor that is not grouped. |
+
+### Slo
+
+A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `source` | [`AlertSource`](#alertsource) <span class="req">required</span> | Where it is defined. |
+| `version` | `u32` | Its version, which a change names. Absent for one in the configuration file. |
 | `id` | `string` <span class="req">required</span> | Stable identifier. |
 | `name` | `string` <span class="req">required</span> | What a person should read. |
 | `project` | `string` <span class="req">required</span> | Which project it covers. |
 | `objective` | `f64` <span class="req">required</span> | The fraction of runs that must succeed, between 0 and 1. `0.995` is ninety-nine and a half percent of runs. |
 | `window_days` | `u32` <span class="req">required</span> | How long the promise is measured over. |
 | `min_samples` | `u64` <span class="req">required</span> | The fewest runs a burn window must hold before it may trip. |
-| `webhook` | `string` | Where to POST on a transition. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential. |
+| `destinations` | `string`[] <span class="req">required</span> | The ids of the destinations it notifies. |
+| `webhook` | `string` | The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. An objective made in the product uses `destinations` instead. |
 | `enabled` | `bool` <span class="req">required</span> | Whether it is evaluated at all. |
 
 ### SloReading
@@ -1583,6 +1890,69 @@ An objective and the condition it is latched in.
 | `condition` | [`MonitorCondition`](#monitorcondition) <span class="req">required</span> | Its current condition. |
 | `last` | [`SloReading`](#sloreading) | The most recent reading. Absent before the first evaluation. |
 | `tripped_at` | `timestamp` | When it first tripped, while it stays tripped. |
+
+### PutSloRequest
+
+An objective to create, or the whole of one that replaces what is stored.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | What a person should read. |
+| `objective` | `f64` <span class="req">required</span> | The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995. |
+| `window_days` | `u32` | How long the promise is measured over, from 1 to 365. Defaults to 30. |
+| `min_samples` | `u64` | The fewest runs a burn window must hold before it may trip. Defaults to 20. |
+| `destinations` | `string`[] | The ids of the destinations to notify. |
+| `enabled` | `bool` | Whether it is evaluated. Defaults to `true`. |
+| `version` | `u32` | When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create. |
+
+### Destination
+
+Somewhere a project sends alerts. The parts that let their holder post are written and never returned.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` <span class="req">required</span> | Its id. |
+| `project` | `string` <span class="req">required</span> | Which project it belongs to. |
+| `name` | `string` <span class="req">required</span> | What a person calls it. |
+| `channel` | [`DestinationChannel`](#destinationchannel) <span class="req">required</span> | How it is reached. |
+| `host` | `string` | The host a webhook posts to. The rest of the URL is not returned, because it is often a credential. |
+| `signed` | `bool` <span class="req">required</span> | Whether a webhook is signed. |
+| `to` | `string`[] <span class="req">required</span> | The recipients of an email destination. |
+| `version` | `u32` <span class="req">required</span> | Its version, which a change names. |
+| `created_at` | `timestamp` <span class="req">required</span> | When it was created. |
+| `updated_at` | `timestamp` <span class="req">required</span> | When it was last changed. |
+
+### PutDestinationRequest
+
+A destination to create, or a change to one. A secret left out of a change keeps the stored one.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | What a person calls it. |
+| `channel` | [`DestinationChannel`](#destinationchannel) <span class="req">required</span> | How it is reached. A change cannot alter it. |
+| `url` | `string` | The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be https and on the public internet. |
+| `secret` | `string` | What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of `<t>.<body>` with it and compares the result with `v1` in the header `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it. |
+| `routing_key` | `string` | The routing key of a `pagerduty` integration. |
+| `to` | `string`[] | The recipients of an `email` destination, up to 20. On a daemon with accounts each must be a member who can read the project. |
+| `version` | `u32` | When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create. |
+
+### Delivery
+
+One notification to one receiver, and what became of it. Kept for 14 days after it ended.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` <span class="req">required</span> | Its id. |
+| `project` | `string` <span class="req">required</span> | Which project it belongs to. |
+| `destination_id` | `string` | The destination it goes to. Absent for a webhook from the configuration file or a run. |
+| `event` | `string` <span class="req">required</span> | What happened, such as `monitor.tripped`. |
+| `summary` | `string` <span class="req">required</span> | The line a person reads. |
+| `state` | [`DeliveryState`](#deliverystate) <span class="req">required</span> | Where it stands. |
+| `attempts` | `u32` <span class="req">required</span> | How many attempts have been made. |
+| `next_attempt_at` | `timestamp` | When the next attempt is due, while it is pending. |
+| `last_error` | `string` | Why the last attempt failed. |
+| `created_at` | `timestamp` <span class="req">required</span> | When it was written. |
+| `updated_at` | `timestamp` <span class="req">required</span> | When it last changed. |
 
 ### StoreCapabilities
 
@@ -2340,6 +2710,38 @@ Every version of one prompt, newest first.
 | `name` | `string` <span class="req">required</span> | The prompt's name. |
 | `versions` | [`Prompt`](#prompt)[] <span class="req">required</span> | Its versions, newest first, each with the labels that point at it. |
 
+### RunPromptRequest
+
+Which version of a prompt to try, and on what.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `label` | `string` | Try the version this label points at. |
+| `version` | `u32` | Try this version. Not with `label`. The newest when neither is given. |
+| `variables` | `json` | An object with a value for each variable the prompt names. A value that is not text is written as JSON. |
+| `dataset_id` | `string` | Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's. |
+| `item_id` | `string` | Which case. Given with `dataset_id`. |
+| `config` | `json` | Model settings for this call, over the ones stored with the prompt: an object such as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint. |
+
+### PromptRun
+
+One call of the playground: what was sent, what came back and what it cost.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | The prompt. |
+| `version` | `u32` <span class="req">required</span> | The version that ran. |
+| `model` | `string` <span class="req">required</span> | The model that was asked. |
+| `messages` | `json` <span class="req">required</span> | What was sent, with every variable and part in place. |
+| `output` | `string` | The text of the answer. Absent when the call failed or the model answered with tool calls only. |
+| `message` | `json` | The whole answer, tool calls included. |
+| `finish_reason` | `string` | Why the model stopped. |
+| `usage` | [`TokenUsage`](#tokenusage) | The tokens it used, when the endpoint said. |
+| `cost` | [`Cost`](#cost) | What it cost, when the price book knows the model. |
+| `latency_ms` | `u64` <span class="req">required</span> | How long the answer took. |
+| `error` | `string` | Why there was no answer. |
+| `trace_id` | `string` | The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored. |
+
 ### CreateScorerDefinitionRequest
 
 A new version of a scorer definition. A body identical to the latest version is not stored again.
@@ -2845,6 +3247,42 @@ Which scorers to run over a conversation.
 | `config` | [`ScorerConfig`](#scorerconfig) | Settings for them. `expected` is what the conversation should have ended with. |
 | `dry_run` | `bool` <span class="req">required</span> | Store nothing; report what would be stored. |
 
+### ModelSettings
+
+The model a project's judged scorers and playground call. The API key is written and never returned.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `source` | [`ModelSettingsSource`](#modelsettingssource) <span class="req">required</span> | Whose settings these are. |
+| `base_url` | `string` | The base URL of an OpenAI-shaped API. For the daemon's own model, its host only. |
+| `model` | `string` | The model's name. |
+| `has_api_key` | `bool` <span class="req">required</span> | Whether a key is stored. |
+| `timeout_seconds` | `u32` | The longest one call may take. |
+| `version` | `u32` | The version of the project's settings, which a change names. Absent when the project has none. |
+| `updated_at` | `timestamp` | When the project's settings were last changed. |
+
+### PutModelSettingsRequest
+
+The project's model settings, whole. They replace the daemon's for this project.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `base_url` | `string` <span class="req">required</span> | The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet. |
+| `model` | `string` <span class="req">required</span> | The model to call. Scores name it, because scores from two models do not compare. |
+| `api_key` | `string` | Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it. |
+| `timeout_seconds` | `u32` | The longest one call may take, from 1 to 300. Defaults to 30. |
+| `version` | `u32` | When changing the settings, the version they replace. Refused with 409 when somebody changed them since. |
+
+### ModelTest
+
+What one short call to the model answered.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `ok` | `bool` <span class="req">required</span> | Whether the model answered. |
+| `detail` | `string` <span class="req">required</span> | The start of its answer, or why there was none. |
+| `latency_ms` | `u64` <span class="req">required</span> | How long it took. |
+
 ### AnnotationField
 
 One question a project asks its reviewers.
@@ -2910,6 +3348,11 @@ Stored in the `spans` table.
 | `usage` | [`TokenUsage`](#tokenusage) | Token counts, on model and embedding spans. |
 | `cost` | [`Cost`](#cost) | Computed cost, on spans that consumed tokens. |
 | `model_parameters` | [`ModelParameters`](#modelparameters) | How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them. |
+| `time_to_first_token_ms` | `f64` | Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds. |
+| `finish_reason` | `string` | Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one. |
+| `outcome` | [`SpanOutcome`](#spanoutcome) | How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it. |
+| `tool_version` | `string` | The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`. |
+| `mcp_server` | `string` | The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`. |
 | `error` | [`SpanError`](#spanerror) | Failure detail, when `status` is `error`. |
 | `links` | [`SpanLink`](#spanlink)[] | Causal references to other spans or traces. |
 | `tags` | `string`[] | Free labels for filtering. Only meaningful on a root span, where they label the whole trace. |
@@ -2947,6 +3390,8 @@ Stored in the `traces` table.
 | `duration_ns` | `u64` | Wall-clock span of the whole trace. |
 | `span_count` | `u32` <span class="req">required</span> | How many spans have arrived. |
 | `error_count` | `u32` <span class="req">required</span> | How many of them failed. |
+| `blocked_count` | `u32` <span class="req">required</span> | How many guardrails tripped in the run. |
+| `outcome` | [`SpanOutcome`](#spanoutcome) | How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete. |
 | `usage` | [`TokenUsage`](#tokenusage) | Token usage summed across every model span in the trace. |
 | `cost` | [`Cost`](#cost) | Cost summed across the trace. This is the number a bill is reconciled against. |
 | `model_count` | `u32` <span class="req">required</span> | How many model calls the run made. |

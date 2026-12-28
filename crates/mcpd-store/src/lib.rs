@@ -20,17 +20,24 @@
 // row alone has forty columns, which is past `json!`'s default expansion depth.
 #![recursion_limit = "512"]
 
+use mcpd_core::filter::Filter;
 use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, CostBreakdown, Dataset, DatasetItem,
     DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback, IngestResult, LogLevel,
     LogRecord, MetricPoint, MetricSeriesResponse, Score, ScoreSource, Span, SpanKind, SpanStatus,
-    Theme, ThemeSnapshot, Trace, TraceDetail,
+    Theme, ThemeSnapshot, ThreadSummary, Trace, TraceDetail,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
 
+mod breakdown;
 mod cases;
+mod sql;
+
+pub use sql::aggregate::{AggregateQuery, AggregateRow, Aggregates, Counted, Fold, Measure};
+pub use sql::threads::{ThreadQuery, ThreadSort};
+
 #[cfg(feature = "clickhouse")]
 pub mod clickhouse;
 #[cfg(feature = "sqlite")]
@@ -121,6 +128,62 @@ pub enum Error {
 /// Convenience alias.
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The projects one read covers. Never empty, so a read is always scoped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Projects(Vec<String>);
+
+impl Projects {
+    /// One project.
+    #[must_use]
+    pub fn one(name: impl Into<String>) -> Self {
+        Self(vec![name.into()])
+    }
+
+    /// Several, each once, or `None` when there are none.
+    #[must_use]
+    pub fn many(names: impl IntoIterator<Item = String>) -> Option<Self> {
+        let set: std::collections::BTreeSet<String> = names.into_iter().collect();
+        (!set.is_empty()).then(|| Self(set.into_iter().collect()))
+    }
+
+    /// Their names, in a fixed order.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.0
+    }
+}
+
+/// Nanoseconds since the epoch, clamped to what a 64-bit integer holds.
+pub(crate) fn nanos_of(t: OffsetDateTime) -> i64 {
+    t.unix_timestamp_nanos().clamp(i64::MIN.into(), i64::MAX.into()) as i64
+}
+
+/// Whether ClickHouse keeps this table as a ReplacingMergeTree, and so needs
+/// `FINAL` to be read or counted one row per key.
+///
+/// Taken from `clickhouse_schema.sql`. Keep the two in step: a table that
+/// becomes replacing and is not named here is counted with its duplicates, and
+/// the count of an erasure is the one number a person is told.
+pub(crate) fn is_replacing(table: &str) -> bool {
+    matches!(
+        table,
+        "spans"
+            | "traces"
+            | "scores"
+            | "feedback"
+            | "datasets"
+            | "dataset_items"
+            | "dataset_item_changes"
+            | "experiments"
+            | "experiment_cases"
+            | "aspect_notes"
+            | "theme_snapshots"
+            | "themes"
+            | "theme_members"
+            | "deliveries"
+    )
+}
+
 /// How to order a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -201,9 +264,20 @@ pub enum SpanSort {
     Duration,
     /// What it cost.
     Cost,
+    /// How long a streamed model call took to answer its first token.
+    ///
+    /// A step that recorded none sorts as a zero, as an absent duration and an
+    /// absent cost do.
+    TimeToFirstToken,
 }
 
 impl SpanSort {
+    /// Whether the sort key is a decimal, so a cursor over it is read as one.
+    #[must_use]
+    pub const fn is_decimal(self) -> bool {
+        matches!(self, Self::Cost | Self::TimeToFirstToken)
+    }
+
     /// The value a page cursor carries for `span` under this sort, as text.
     ///
     /// Every backend orders on the matching column and resumes from this, so
@@ -223,6 +297,7 @@ impl SpanSort {
                 .to_string(),
             Self::Duration => span.duration_ns.unwrap_or(0).to_string(),
             Self::Cost => span.cost.as_ref().and_then(|c| c.total_cost).unwrap_or(0.0).to_string(),
+            Self::TimeToFirstToken => span.time_to_first_token_ms.unwrap_or(0.0).to_string(),
         }
     }
 }
@@ -231,7 +306,7 @@ impl SpanSort {
 ///
 /// Every field is optional and they combine with AND. An empty filter, apart
 /// from `project`, means "everything in this project".
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct TraceQuery {
     /// The project to read. The only required field.
     pub project: String,
@@ -280,6 +355,8 @@ pub struct TraceQuery {
     pub score_above: Option<f64>,
     /// Only runs with feedback (`true`) or with none (`false`).
     pub has_feedback: Option<bool>,
+    /// Every condition with no field of its own above, as one typed filter.
+    pub filter: Option<Filter>,
     /// Fill each run's input and output previews.
     pub previews: bool,
     /// Sort key.
@@ -293,7 +370,7 @@ pub struct TraceQuery {
 }
 
 /// Filters for a span search.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct SpanQuery {
     /// The project to read.
     pub project: String,
@@ -313,8 +390,14 @@ pub struct SpanQuery {
     pub from: Option<OffsetDateTime>,
     /// Window end.
     pub to: Option<OffsetDateTime>,
+    /// Every condition with no field of its own here, as one typed filter.
+    pub filter: Option<Filter>,
     /// Only spans at least this slow.
     pub min_duration_ms: Option<u64>,
+    /// Only model calls whose first token took at least this long.
+    pub min_time_to_first_token_ms: Option<f64>,
+    /// Only model calls whose first token took at most this long.
+    pub max_time_to_first_token_ms: Option<f64>,
     /// Only spans an SDK linked to this prompt, by the `mcpd.prompt.name`
     /// attribute.
     pub prompt: Option<String>,
@@ -2043,7 +2126,24 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
         group_by: Option<&str>,
     ) -> Result<AnalyticsSummary>;
 
+    /// Totals, breakdowns and series over a window of any signal.
+    ///
+    /// # Errors
+    /// [`Error::InvalidQuery`] when the window is empty, when nothing is
+    /// measured, or when the query runs past the time one may take.
+    async fn aggregate(&self, q: &AggregateQuery) -> Result<Aggregates>;
+
+    /// List threads, each with the totals of its runs.
+    ///
+    /// # Errors
+    /// [`Error::InvalidQuery`] for a cursor this store did not issue, or when
+    /// the query runs past the time one may take.
+    async fn list_threads(&self, q: &ThreadQuery) -> Result<Paged<ThreadSummary>>;
+
     /// Cost, broken down.
+    ///
+    /// Written once over [`aggregate`](Self::aggregate), so the bars of the
+    /// series and the table beside them count the same rows on every backend.
     async fn analytics_cost(
         &self,
         project: &str,
@@ -2051,7 +2151,9 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
         to: OffsetDateTime,
         group_by: &str,
         bucket_seconds: Option<u32>,
-    ) -> Result<CostBreakdown>;
+    ) -> Result<CostBreakdown> {
+        breakdown::cost(self, project, from, to, group_by, bucket_seconds).await
+    }
 
     /// Delete signals older than the retention window. Returns how many rows
     /// went. Called on a timer by the server.
@@ -2790,6 +2892,11 @@ mod tests {
             usage: None,
             cost: None,
             model_parameters: None,
+            time_to_first_token_ms: None,
+            finish_reason: None,
+            outcome: None,
+            tool_version: None,
+            mcp_server: None,
             error: None,
             links: None,
             tags: Some(vec![String::new(), "real".into()]),

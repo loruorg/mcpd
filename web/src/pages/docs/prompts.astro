@@ -83,6 +83,25 @@ curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
     title="fetch, render, link"
   />
 
+  <h2>Trying a version</h2>
+  <p>
+    Open a prompt on the Prompts screen and run a version of it: on values you type,
+    or on the first cases of a dataset. Choose a second version to see both answers
+    side by side, with the tokens, the cost and the time of each. No worker and no
+    code of yours is needed.
+  </p>
+  <p>
+    The calls go to the model an admin set for the project, under
+    <strong>Judge model</strong> on the Evaluations screen. A <code>model</code> in the
+    prompt's settings is asked at the same address. If you run the daemon without
+    accounts, the <code>judge</code> model of its configuration file serves as well.
+  </p>
+  <p>
+    Each call is recorded as a run tagged <code>playground</code> and linked to the
+    version, so filter that tag out of a chart that should show your agents only. The
+    endpoint is <code>POST /v1/api/prompts/{'{name}'}/run</code>.
+  </p>
+
   <h2>Linking a step to its prompt</h2>
   <p>
     Link the model span to the prompt it ran and the span carries

@@ -20,8 +20,8 @@ use mcpd_server::query::{
 };
 use mcpd_server::{router, AppState, ServerConfig};
 use mcpd_store::sqlite::SqliteStore;
-use mcpd_store::Store;
-use serde_json::Value;
+use mcpd_store::{Batch, Store};
+use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use tower::ServiceExt;
@@ -45,10 +45,15 @@ fn temp_db() -> std::path::PathBuf {
 }
 
 async fn app() -> Router {
+    app_and_store().await.0
+}
+
+async fn app_and_store() -> (Router, Arc<SqliteStore>) {
     let store = Arc::new(SqliteStore::open(temp_db(), 2).expect("open the store"));
     store.migrate().await.expect("migrate the store");
     let config = ServerConfig { read_keys: vec![READ_KEY.to_owned()], ..ServerConfig::default() };
-    router(Arc::new(AppState::new(store as Arc<dyn Store>, config)))
+    let state = AppState::new(Arc::clone(&store) as Arc<dyn Store>, config);
+    (router(Arc::new(state)), store)
 }
 
 struct Res {
@@ -218,49 +223,70 @@ async fn every_documented_trace_parameter_is_served() {
 // -------------------------------------------------------------- the refusals ---
 
 /// The failure this whole file exists for: a real correlation field, on the
-/// row, offered by discovery, that the list cannot filter on. It used to be
-/// accepted and dropped.
+/// row, that the list accepted and dropped. Each of them now narrows the list,
+/// on runs and on steps, and a value no row has answers with no row.
 #[tokio::test]
-async fn a_recorded_but_unfilterable_dimension_says_so() {
-    let app = app().await;
-    let res = get(&app, "/v1/api/traces?service_name=checkout-api").await;
-    assert_eq!(
-        res.status,
-        StatusCode::BAD_REQUEST,
-        "the trace list accepted a filter it does not apply: {}",
-        res.text()
-    );
-    let body = res.json();
-    assert_eq!(body["error"], "bad_parameter");
-    assert_eq!(body["field"], "service_name", "the refusal did not name the parameter: {body}");
-    let message = body["message"].as_str().unwrap_or_default();
-    assert!(
-        message.contains("does not filter"),
-        "the message should say the filter is not applied: {message}"
-    );
-    assert!(
-        message.contains("discovery"),
-        "the message should say where the values can still be seen: {message}"
-    );
+async fn every_recorded_dimension_narrows_both_lists() {
+    let (app, store) = app_and_store().await;
+    let span = |id: &str, value: &str| -> mcpd_core::Span {
+        serde_json::from_value(json!({
+            "trace_id": format!("{id:0>32}"), "span_id": format!("{id:0>16}"),
+            "name": "step", "kind": "tool_call", "status": "ok",
+            "start_time": "2026-03-01T00:00:00Z", "end_time": "2026-03-01T00:00:01Z",
+            "is_root": true, "is_event": false, "received_at": "2026-03-01T00:00:01Z",
+            "metadata": { "tier": value, "seats": 3 },
+            "attributes": { "mcpd.tool.version": value },
+            "correlation": {
+                "project": "default", "service_name": value, "service_version": value,
+                "resource_id": value, "run_id": value, "request_id": value, "release": value
+            }
+        }))
+        .expect("a span")
+    };
+    let batch = Batch { spans: vec![span("1", "one"), span("2", "two")], ..Batch::default() };
+    store.ingest(batch).await.expect("ingest");
+
+    let count = |uri: String, list: &'static str| {
+        let app = app.clone();
+        async move {
+            let res = get(&app, &uri).await;
+            assert_eq!(res.status, StatusCode::OK, "{uri}: {}", res.text());
+            res.json()[list].as_array().map_or(0, Vec::len)
+        }
+    };
+    let shared = [
+        "service_name",
+        "service_version",
+        "resource_id",
+        "run_id",
+        "request_id",
+        "release",
+        "metadata.tier",
+    ];
+    for name in shared {
+        for list in ["traces", "spans"] {
+            assert_eq!(count(format!("/v1/api/{list}?{name}=one"), list).await, 1, "{list} {name}");
+            assert_eq!(count(format!("/v1/api/{list}?{name}=no"), list).await, 0, "{list} {name}");
+        }
+    }
+    assert_eq!(count("/v1/api/spans?tool_version=two".into(), "spans").await, 1);
+    let both = "/v1/api/traces?metadata.seats=3&metadata.tier=two";
+    assert_eq!(count(both.into(), "traces").await, 1, "two keys are both required");
 }
 
-/// Every correlation field in the same position answers the same way. A list
-/// where one of them is handled and the others fall through to "unknown
-/// parameter" is the inconsistency this table exists to prevent.
+/// A metadata filter with no key, or with one no backend can be asked about, is
+/// refused with what to write instead.
 #[tokio::test]
-async fn every_recorded_dimension_answers_the_same_way() {
+async fn a_metadata_filter_needs_a_usable_key() {
     let app = app().await;
-    for name in
-        ["service_name", "service_version", "resource_id", "run_id", "request_id", "release"]
-    {
-        let res = get(&app, &format!("/v1/api/traces?{name}=x")).await;
-        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{name} was accepted and ignored");
+    for list in ["traces", "spans"] {
+        let res = get(&app, &format!("/v1/api/{list}?metadata=gold")).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{}", res.text());
         let body = res.json();
-        assert_eq!(body["field"], name);
-        assert!(
-            body["message"].as_str().unwrap_or_default().contains("does not filter"),
-            "{name} was refused as an unknown parameter rather than as an unfiltered one: {body}"
-        );
+        assert_eq!(body["field"], "metadata");
+        assert!(body["message"].as_str().unwrap_or_default().contains("metadata.tier"), "{body}");
+        let res = get(&app, &format!("/v1/api/{list}?metadata.a%22b=x")).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{}", res.text());
     }
 }
 
@@ -301,13 +327,13 @@ async fn two_unknown_parameters_are_reported_the_same_way_every_time() {
     }
 }
 
-/// The span list carries no tags, session or user of its own: those belong to
-/// the run. The reference has always said so, and the door dropped all three in
-/// silence, so a span search narrowed by session returned the whole project.
+/// A score, feedback and a run's total cost belong to the run, not to one of
+/// its steps. A span list that took one of these and dropped it would answer
+/// with the whole project.
 #[tokio::test]
 async fn the_span_list_refuses_a_run_level_filter() {
     let app = app().await;
-    for name in ["session_id", "thread_id", "user_id", "tags"] {
+    for name in ["has_score", "score_below", "has_feedback", "min_cost", "min_tokens"] {
         let res = get(&app, &format!("/v1/api/spans?{name}=x")).await;
         assert_eq!(
             res.status,

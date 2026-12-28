@@ -9,7 +9,7 @@
 use crate::auth::{authorize, principal, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::eval::Planned;
-use crate::judge::JudgeConfig;
+use crate::judge::Judge;
 use crate::runs::select_project;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -103,7 +103,7 @@ pub fn to_definition(doc: &StoredDocument) -> ScorerDefinition {
 /// # Errors
 /// A definition whose code scorer this build no longer ships, which can only
 /// be a definition stored by another version of mcpd.
-pub fn planned_from(doc: &StoredDocument, judge: Option<&JudgeConfig>) -> ApiResult<Planned> {
+pub fn planned_from(doc: &StoredDocument, judge: Option<&Judge>) -> ApiResult<Planned> {
     let d = to_definition(doc);
     match d.kind {
         ScorerDefinitionKind::Code => {
@@ -126,7 +126,11 @@ pub fn planned_from(doc: &StoredDocument, judge: Option<&JudgeConfig>) -> ApiRes
             })
         }
         ScorerDefinitionKind::Judge => Ok(Planned::Criterion {
-            version: format!("{}:{}", d.version, judge.map(|j| j.model.as_str()).unwrap_or("")),
+            version: format!(
+                "{}:{}",
+                d.version,
+                judge.map(|j| j.model.name.as_str()).unwrap_or("")
+            ),
             id: d.id,
             text: d.prompt.unwrap_or_default(),
             scope: d.scope,

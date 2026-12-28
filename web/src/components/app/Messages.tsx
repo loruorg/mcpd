@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ago, capabilityNote, duration, money, tokens } from '@/lib/api'
+import type { TraceQuery } from '@/lib/api'
 import type { Trace, TraceDetail } from '@/generated/types'
 import { Disconnected, useDebounced } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
@@ -29,25 +30,6 @@ const PAGE = 60
 
 /** Characters of one turn shown before the reader asks for the rest. */
 const LONG = 1400
-
-/**
- * The query this screen sends.
- *
- * `api.traces` types fifteen of the daemon's twenty-one parameters and
- * `thread_id` is not among them, though the route reads it and the spec
- * documents it. The client serialises whatever it is handed, so declaring the
- * shape here keeps this file type-checked without widening a signature that
- * belongs to another screen's file. `Logs.tsx` does the same, for the same
- * reason.
- */
-export interface TraceQuery {
-  project: string
-  q?: string
-  thread_id?: string
-  sort?: string
-  order?: string
-  limit?: number
-}
 
 /* --------------------------------------------------------------- voice --- */
 
