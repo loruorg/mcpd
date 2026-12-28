@@ -34,27 +34,25 @@ const destinations = `{
 <Doc
   title="Forwarding"
   description="Copy what mcpd stores to Langfuse, Datadog, Honeycomb and fifteen more destinations at once, each with its own filter, redaction and durable spool."
-  lede="mcpd speaks OTLP in both directions. Nothing that arrives is stuck here."
+  lede="Send a copy of what mcpd stores to other tools, with a filter, redaction and retries for each destination."
   og="docs"
 >
-  <h2>One store, as many copies as you need</h2>
+  <h2>How forwarding works</h2>
   <p>
-    mcpd receives OTLP, and it sends OTLP. A destination is one entry in the
-    config file: a vendor name, a credential, and optionally a filter, a
-    redaction rule and the signals it takes. mcpd knows the endpoint, the
-    authentication header and the attribute names each vendor reads, so you
-    write the key and not the integration.
+    mcpd receives OTLP, and it sends OTLP. A destination is one entry in the config
+    file: a vendor name, a credential, and optionally a filter, a redaction rule and the
+    signals it takes. mcpd knows each vendor's endpoint, authentication header and
+    attribute names.
   </p>
   <p>
-    It also means adopting mcpd is reversible. Point it at whatever you were
-    using before, run both for a fortnight, and decide with the data in front of
-    you rather than on a migration you cannot undo.
+    You can use this to try mcpd beside the tool you already have, and compare the two
+    on the same data.
   </p>
 
-  <h2>Turning it on</h2>
+  <h2>One destination</h2>
   <p>
-    For one OTLP receiver, the flags are enough. Give the base URL and not
-    <code>/v1/traces</code>: the path of each signal is appended.
+    For one OTLP receiver, use the flags. Give the base URL without
+    <code>/v1/traces</code>: mcpd appends the path of each signal.
   </p>
 
   <Command
@@ -90,19 +88,17 @@ const destinations = `{
 
   <h2>Several destinations</h2>
   <p>
-    The <code>forward</code> block in the config file takes one destination as
-    an object, which is the form earlier releases read and still works, or an
-    array of them. Each destination gets its own copy, its own spool and its
-    own retries, so a slow vendor never holds back a fast one.
+    The <code>forward</code> block in the config file takes one destination as an
+    object, or an array of them. Each destination gets its own copy, its own spool and
+    its own retries, so a slow vendor does not hold back a fast one.
   </p>
 
   <pre><code class="language-json">{destinations}</code></pre>
 
   <p>
-    Any string may be written <code>$&#123;ENV_NAME&#125;</code>. It is read
-    from the environment once, at start. A variable that is not set refuses
-    the start and names the variable, so a credential missing from a secret is
-    an error you see at deploy time and not a 401 you find a week later.
+    Any string may be written <code>$&#123;ENV_NAME&#125;</code>. It is read from the
+    environment once, at start. If the variable is not set, mcpd refuses to start and
+    names it.
   </p>
 
   <div class="scroll-x">
@@ -300,30 +296,28 @@ const destinations = `{
     </table>
   </div>
 
-  <h2>What every copy carries</h2>
+  <h2>What each copy contains</h2>
   <p>
     Whichever conventions a destination uses, the copy also carries the
-    <code>gen_ai.*</code> attributes: the operation name, the request model,
-    the system and provider name, input and output tokens, the conversation id,
-    the agent and tool names, and the request's temperature, top_p and
-    max_tokens. It carries <code>session.id</code> and <code>user.id</code>,
-    which is already the hash when mcpd hashes it. And it carries the
-    <code>mcpd.*</code> attributes, the span kind, entity name, cost and tags,
-    with <code>mcpd.project</code> on the resource. A copy sent to another mcpd
-    therefore lands unchanged, in the same project.
+    <code>gen_ai.*</code> attributes: the operation name, the request model, the system
+    and provider name, input and output tokens, the conversation id, the agent and tool
+    names, and the request's temperature, top_p and max_tokens. It carries
+    <code>session.id</code> and <code>user.id</code>, which is already the hash when
+    mcpd hashes it. It also carries the <code>mcpd.*</code> attributes (the span kind,
+    entity name, cost and tags), with <code>mcpd.project</code> on the resource, so a
+    copy sent to another mcpd lands unchanged in the same project.
   </p>
   <p>
-    Spans keep their links, with the link kind as <code>mcpd.link.kind</code>,
-    and their events: an event span goes back onto its carrier as an OTLP span
-    event when the carrier is in the same batch. Logs are sent with the logger
-    as the instrumentation scope. Metric points the sender sent are forwarded,
-    counters as delta monotonic sums, gauges and histograms. The points mcpd
-    derives from spans are not sent: they repeat what the spans already say,
-    and the destination would count them twice.
+    Spans keep their links, with the link kind as <code>mcpd.link.kind</code>, and their
+    events: an event span goes back onto its carrier as an OTLP span event when the
+    carrier is in the same batch. Logs are sent with the logger as the instrumentation
+    scope. Metric points the sender sent are forwarded, counters as delta monotonic
+    sums, gauges and histograms. The points mcpd derives from spans are not sent,
+    because the destination would count them twice.
   </p>
   <p>
-    Spans are grouped by service into <code>resourceSpans</code>, the shape a
-    receiver expects. Scores, feedback and aspect notes stay in mcpd.
+    Spans are grouped by service into <code>resourceSpans</code>. Scores, feedback and
+    aspect notes stay in mcpd.
   </p>
 
   <h2>Filters</h2>
@@ -341,21 +335,16 @@ const destinations = `{
       the trace.
     </li>
   </ul>
-  <p>
-    What a filter holds back is counted in
-    <code>mcpd_forward_filtered_total</code>, so a destination that receives
-    less than you expect shows why.
-  </p>
+  <p>What a filter holds back is counted in <code>mcpd_forward_filtered_total</code>.</p>
 
   <h2>Redaction</h2>
   <p>
-    Forwarding happens after the intake pipeline, which redacts in place before
-    anything is written. Whatever mcpd was told to hide never reaches a
-    destination either.
+    mcpd forwards data after its own redaction, so whatever it was told to hide does not
+    reach a destination either.
   </p>
   <p>
-    <code>redact</code> goes further for one destination. It changes that
-    destination's copy only, never what mcpd stores.
+    <code>redact</code> goes further for one destination. It changes only that
+    destination's copy and leaves what mcpd stores as it is.
   </p>
   <ul>
     <li>
@@ -368,8 +357,8 @@ const destinations = `{
     </li>
   </ul>
   <p>
-    So you can keep full payloads in your own store and send a vendor the shape
-    of each run without its content.
+    With these you can keep full payloads in your own store and send a vendor only the
+    shape of each run.
   </p>
 
   {/* The diagram belongs here, not at the top. It draws the intake ending at
@@ -378,24 +367,22 @@ const destinations = `{
       begins. */}
   <PipelineDiagram class="not-prose my-8" />
 
-  <h2>Local storage happens first</h2>
+  <h2>Delivery</h2>
   <p>
-    A batch is written to mcpd's own store before anything is forwarded. The
-    copy is taken after the local write and handed to each destination's
-    spool. A slow destination never adds its latency to the request that
-    produced the span, and a destination that is down never turns into a
-    rejected ingest.
+    A batch is written to mcpd's own store first, and then a copy goes to each
+    destination's spool. A slow destination therefore adds no latency to ingest, and one
+    that is down does not cause a rejected ingest.
   </p>
 
   <h3>The spool</h3>
   <p>
-    Each destination has a spool directory, <code>&lt;spool-dir&gt;/forward-&lt;name&gt;/</code>.
-    A copy is written to a temporary file, synced and renamed into place, with
-    mode 0600, so a crash leaves a whole entry or none. The spool directory
-    defaults to a <code>.spool</code> directory beside <code>--data</code>, such
-    as <code>/data/mcpd.spool</code>, and is held in memory when
-    <code>--data</code> is <code>:memory:</code>. <code>--spool-dir memory</code>
-    keeps it in memory on purpose.
+    Each destination has a spool directory,
+    <code>&lt;spool-dir&gt;/forward-&lt;name&gt;/</code>. A copy is written to a
+    temporary file, synced and renamed into place, with mode 0600, so a crash leaves a
+    whole entry or none. The spool directory defaults to a <code>.spool</code> directory
+    beside <code>--data</code>, such as <code>/data/mcpd.spool</code>, and is held in
+    memory when <code>--data</code> is <code>:memory:</code>. <code>--spool-dir
+    memory</code> always keeps it in memory.
   </p>
   <p>
     A spool is bounded by <code>spool_max_bytes</code>, 256 MiB per destination
@@ -414,22 +401,21 @@ const destinations = `{
     honoured, up to 300 seconds.
   </p>
   <p>
-    Retried: 401, 403, 404, 408, 409, 425, 429, every 5xx, transport errors,
-    and the gRPC codes <code>CANCELLED</code>, <code>DEADLINE_EXCEEDED</code>,
+    Retried: 401, 403, 404, 408, 409, 425, 429, every 5xx, transport errors, and the
+    gRPC codes <code>CANCELLED</code>, <code>DEADLINE_EXCEEDED</code>,
     <code>PERMISSION_DENIED</code>, <code>RESOURCE_EXHAUSTED</code>,
     <code>ABORTED</code>, <code>OUT_OF_RANGE</code>, <code>UNAVAILABLE</code>,
-    <code>DATA_LOSS</code> and <code>UNAUTHENTICATED</code>. An expired key or a
-    destination still being created therefore waits rather than losing data.
+    <code>DATA_LOSS</code> and <code>UNAUTHENTICATED</code>. So with an expired key, or
+    a destination that is still being created, the data waits.
   </p>
   <p>
-    Any other 4xx is final, because the batch will stay malformed for that
-    destination. The entry is moved to <code>dead/</code> in the spool
-    directory, the newest 100 are kept, and it is counted. An entry still
-    undelivered after a day is moved to <code>dead/</code> too. Bodies over
-    1 KiB are gzipped for OTLP/HTTP.
+    Any other 4xx is final. The entry is moved to <code>dead/</code> in the spool
+    directory, where the newest 100 are kept, and it is counted. An entry still
+    undelivered after a day is moved to <code>dead/</code> too. Bodies over 1 KiB are
+    gzipped for OTLP/HTTP.
   </p>
 
-  <h2>Watching it</h2>
+  <h2>Monitoring forwarding</h2>
   <p>
     Every metric carries the <code>destination</code> and <code>vendor</code>
     labels.
@@ -455,27 +441,24 @@ const destinations = `{
   </div>
   <p>
     Alert on a growing <code>mcpd_forward_spool_bytes</code> and a stale
-    <code>mcpd_forward_last_success_timestamp_seconds</code>: together they say
-    a destination has stopped taking data while mcpd keeps it for you.
+    <code>mcpd_forward_last_success_timestamp_seconds</code>. Together they say that a
+    destination has stopped taking data and mcpd is keeping it.
   </p>
   <p>
-    <code>mcpd doctor</code> reports one finding per destination. It sends an
-    export that carries nothing, in the destination's own protocol, so the
-    endpoint and the credential are proved without writing data. Helicone is
-    skipped. It also reads the
-    spool directory and reports its entries, bytes, the age of the oldest entry
-    and the dead-letter count, and warns when there are dead letters or the
-    oldest entry is over an hour old.
+    <code>mcpd doctor</code> reports one finding per destination. It sends an empty
+    export in the destination's own protocol, which tests the endpoint and the
+    credential without writing data. Helicone is skipped. It also reads the spool
+    directory and reports its entries, bytes, the age of the oldest entry and the
+    dead-letter count, and warns when there are dead letters or the oldest entry is over
+    an hour old.
   </p>
 
-  <h2>mcpd forwarding to mcpd</h2>
+  <h2>Forwarding from mcpd to mcpd</h2>
   <p>
-    Because both ends speak the same protocol, a local mcpd can forward to a
-    shared one. Developers keep a fast store on their own machine with full
-    payloads, and the team's instance gets the same runs with its own retention
-    and its own redaction rules applied on arrival. To put a collector in front
-    of a daemon that stores nothing itself, use
-    <a href="/docs/relay" class="link">the relay</a>.
+    A local mcpd can forward to a shared one. Developers keep full payloads in a store
+    on their own machine, and the team's instance gets the same runs with its own
+    retention and redaction rules applied on arrival. To put a collector that stores
+    nothing in front of a daemon, use <a href="/docs/relay" class="link">the relay</a>.
   </p>
 
   <h2>Next</h2>

@@ -7,17 +7,22 @@ import TerminalCast from '@/components/TerminalCast.astro'
 <Doc
   title="Accounts and organisations"
   description="Accounts, organisations, roles, single sign-on with any OpenID Connect provider, SCIM provisioning, two-step log-in and per-organisation quotas, on the hosted mcpd and on your own cluster."
-  lede="People log in, belong to organisations, and reach projects through a role."
+  lede="Give people their own log-in, put them in organisations, and set what each role can reach."
   og="docs"
 >
-  <h2>Two ways to turn it on</h2>
+  <h2>Turning accounts on</h2>
   <p>
-    <code>--signup</code> lets anyone create an account. This is how the hosted
-    mcpd at mcpd.sh runs. <code>--accounts</code> turns on the same accounts,
-    organisations, roles, single sign-on and SCIM without public sign-up, so a
-    deployment on your own cluster lets people in by invitation, by single
-    sign-on or by SCIM. In both, configured keys keep working beside accounts,
-    and a request with no credential is refused.
+    <code>--signup</code> lets anyone create an account, as on the hosted mcpd at
+    mcpd.sh. <code>--accounts</code> turns on the same accounts, organisations, roles,
+    single sign-on and SCIM without public sign-up, so people join by invitation, single
+    sign-on or SCIM. In both, configured keys keep working, and a request with no
+    credential is refused.
+  </p>
+
+  <p>
+    All of this is free when you host mcpd yourself. On the hosted mcpd, project roles
+    come with the Pro plan, and single sign-on, SCIM and the audit log with the Scale
+    plan. See <a href="/pricing" class="link">Pricing</a>.
   </p>
 
   <Command
@@ -73,7 +78,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     ]}
   />
 
-  <h2>The account lifecycle</h2>
+  <h2>Sign-up, log-in and mail</h2>
   <p>
     Sign-up answers the same way whether or not the address is in use, and
     mails a link: for a new account it confirms the address and logs in; for an
