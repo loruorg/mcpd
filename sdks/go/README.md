@@ -289,6 +289,22 @@ Also `ListSpans`, `ListLogs`, `QueryMetrics`, `ListScores`, `ListFeedback`,
 and `RunExperiment`, which runs your code over every case of a dataset and
 scores the answers.
 
+`QueryTraces` and `QuerySpans` take a filter with `and`, `or`, `not` and conditions on
+the steps of a run. `QueryAnalytics` counts and averages what a filter matches,
+and `ListThreads` lists conversations with their totals. The functions that
+build a filter are in this package.
+
+```go
+failed := mcpd.AllOf(
+	mcpd.Where("metadata.tier", mcpd.FilterOpEq, "gold"),
+	mcpd.SomeSpan(mcpd.Where("outcome", mcpd.FilterOpEq, "failed")),
+)
+runs, err := m.QueryTraces(ctx, mcpd.TraceSearch{Filter: failed, From: mcpd.Ptr("-7d")})
+```
+
+See
+[Queries and dashboards](https://mcpd.sh/docs/queries).
+
 ## Durable runs
 
 You write a workflow in code. The graph goes to the daemon as a definition, and

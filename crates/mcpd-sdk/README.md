@@ -509,6 +509,31 @@ for trace in &failures.traces {
 Also `list_spans`, `list_logs`, `query_metrics`, `list_scores`, `list_feedback`,
 `analytics_summary`, `analytics_cost` and `health`.
 
+`query_traces` and `query_spans` take a filter with `and`, `or`, `not` and conditions on
+the steps of a run. `query_analytics` counts and averages what a filter matches,
+and `list_threads` lists conversations with their totals. The functions that
+build a filter are in `mcpd_sdk::search`.
+
+```rust
+# use mcpd_sdk::Mcpd;
+use mcpd_sdk::model::{FilterOp, TraceSearch};
+use mcpd_sdk::search::{all_of, condition, some_span};
+
+# async fn f(mcpd: &Mcpd) -> Result<(), mcpd_sdk::Error> {
+let failed = all_of([
+    condition("metadata.tier", FilterOp::Eq, "gold"),
+    some_span(condition("outcome", FilterOp::Eq, "failed")),
+]);
+let runs = mcpd
+    .query_traces(&TraceSearch { filter: Some(failed), ..TraceSearch::default() })
+    .await?;
+# Ok(())
+# }
+```
+
+See
+[Queries and dashboards](https://mcpd.sh/docs/queries).
+
 For experiments, `get_trajectory`, `list_dataset_items`, `create_experiment`,
 `score_experiment` and `experiment_results` mirror their endpoints, and
 `run_experiment` runs an async closure over every case of a dataset, each in
