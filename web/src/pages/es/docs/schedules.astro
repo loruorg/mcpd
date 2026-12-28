@@ -1,0 +1,172 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import ScheduleOutage from '@/components/ScheduleOutage.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
+const langs = exampleLanguages('workflow')
+---
+
+<Doc
+  title="Programaciones"
+  description="Inicia ejecuciones con una expresión cron o una sola vez: zonas horarias y cambios de hora, ejecuciones que se solapan, disparos perdidos y el historial de cada disparo."
+  lede="Inicia ejecuciones de un workflow con una expresión cron o a una hora concreta. El daemon lleva el horario, así que no tiene que haber nada más en marcha."
+  og="docs"
+>
+  <h2>Crear una programación</h2>
+  <p>
+    Una programación tiene un nombre que eliges tú. Guardarla otra vez con ese nombre la
+    sustituye, así que un despliegue puede guardar la misma programación cada vez.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="cada día laborable a las nueve" />
+
+  <p>
+    La <a href="/app?screen=workflows&view=schedules" class="link">vista Schedules</a> de
+    la interfaz hace lo mismo con un formulario, y muestra las cinco próximas horas de
+    disparo y qué hizo cada disparo. La API es
+    <code>{'PUT /v1/api/schedules/{id}'}</code>, y necesita una clave con el ámbito
+    <code>execute</code>, porque una programación inicia ejecuciones.
+  </p>
+  <p>
+    La definición y la entrada se comprueban al guardar la programación. La entrada es una
+    plantilla que puede leer <code>{'${fire_time}'}</code>, la hora a la que corresponde
+    la ejecución, y <code>{'${schedule_id}'}</code>. Sin una <code>version</code> cada
+    disparo usa la versión guardada más alta, así que una programación sigue tus
+    despliegues. Un disparo cuya definición ya no existe, o cuya entrada rechaza la
+    versión nueva, se registra como <code>failed</code> y el siguiente se intenta como
+    siempre.
+  </p>
+
+  <h2>Horas de disparo</h2>
+  <p>
+    <code>cron</code> tiene cinco campos: minuto, hora, día del mes, mes y día de la
+    semana. Un campo acepta una lista, un rango, un paso como <code>*/15</code> y nombres
+    como <code>mon-fri</code> y <code>jan</code>. También funcionan <code>@hourly</code>,
+    <code>@daily</code>, <code>@weekly</code>, <code>@monthly</code> y
+    <code>@yearly</code>. Cuando los dos campos de día están restringidos, vale un día que
+    cumpla cualquiera de los dos. Una expresión con un día que nunca llega, como el 30 de
+    febrero, se rechaza.
+  </p>
+  <p>
+    <code>run_at</code> ocupa el lugar de <code>cron</code> y se dispara una vez.
+    <code>end_at</code> es el último instante en que puede haber un disparo. Una
+    programación sin nada más que disparar queda como <code>finished</code>, y se conserva
+    con su historial hasta que la borres.
+  </p>
+  <p>
+    <code>timezone</code> es un nombre IANA como <code>Europe/Rome</code>, y por defecto
+    es UTC. La base de datos de zonas horarias está en el binario, así que una imagen
+    mínima no necesita archivos de zonas horarias. Cuando cambia la hora:
+  </p>
+  <ul>
+    <li>
+      Una hora que el reloj se salta se dispara cuando el reloj llega. Las dos y media, la
+      noche que pasa de las dos a las tres, se dispara a las tres.
+    </li>
+    <li>
+      Una hora que el reloj repite se dispara una vez, la primera. Si el campo de la hora
+      es <code>*</code> se dispara las dos veces, así que una programación horaria se
+      ejecuta en cada hora de un día de 25 horas.
+    </li>
+  </ul>
+
+  <h2>Ejecuciones que se solapan</h2>
+  <p>
+    <code>overlap</code> dice qué hace un disparo mientras no ha terminado una ejecución
+    de la misma programación.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Valor</th><th>Qué hace el disparo</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>skip</code></td><td>
+        No inicia nada y se registra como <code>skipped</code>. Es el valor por defecto.
+      </td></tr>
+      <tr><td><code>cancel_previous</code></td><td>
+        Cancela las ejecuciones en curso y después inicia.
+      </td></tr>
+      <tr><td><code>allow</code></td><td>Inicia junto a ellas.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Disparos perdidos</h2>
+  <p>
+    Un disparo que se atiende más de 60 segundos después de su hora se perdió.
+    <code>missed</code> dice qué pasa después de una caída. <code>run_once</code>, el
+    valor por defecto, inicia una ejecución para el último disparo perdido.
+    <code>skip</code> no inicia nada. En los dos casos el historial tiene una fila con la
+    primera y la última hora de disparo que no iniciaron ninguna ejecución.
+  </p>
+
+  <ScheduleOutage class="not-prose my-8" />
+
+  <p>
+    Cada disparo se reclama en la transacción de base de datos que inicia su ejecución,
+    con la clave de idempotencia <code>schedule_id:fire_time</code>. Por eso las réplicas
+    que comparten un almacén de ejecuciones en Postgres inician una sola ejecución por
+    disparo, y un daemon que se reinicia no pierde ninguno.
+  </p>
+  <p>
+    Guardar otra vez una programación con el mismo horario conserva el disparo que
+    esperaba. Así, un despliegue después de una caída no pasa por alto un disparo perdido,
+    y una programación de una sola vez que ya se disparó no se dispara otra vez.
+  </p>
+
+  <h2>Pausar, iniciar y borrar</h2>
+
+  <Command
+    class="not-prose my-6"
+    label="pausar una programación"
+    command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
+  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  />
+
+  <p>
+    Una programación en pausa no dispara nada, y guardarla otra vez la mantiene en pausa.
+    <code>/resume</code> la reanuda desde la siguiente hora de disparo posterior a ese
+    momento: las horas que pasan durante una pausa no son disparos perdidos.
+    <code>/run</code> inicia una ejecución enseguida, diga lo que diga
+    <code>overlap</code> y también en pausa, y el siguiente disparo no se mueve.
+    <code>DELETE</code> elimina la programación y su historial, y las ejecuciones que
+    inició se quedan.
+  </p>
+
+  <h2>Historial de una programación</h2>
+  <p>
+    <code>{'GET /v1/api/schedules/{id}/fires'}</code> es el historial, de lo más reciente
+    a lo más antiguo: la hora a la que correspondía cada disparo, si quedó
+    <code>started</code>, <code>skipped</code>, <code>missed</code> o <code>failed</code>,
+    la ejecución que inició y por qué no inició ninguna. Se conserva 90 días, o el plazo
+    de retención del proyecto cuando es menor. Una ejecución iniciada por una programación
+    lleva su <code>schedule_id</code>.
+  </p>
+  <p>
+    Una programación cuya <code>correlation</code> nombra un <code>user_id</code> es un
+    dato sobre esa persona. <a href={href('/docs/privacy')} class="link">Borrar a la
+    persona</a> la borra, y la respuesta la cuenta en <code>schedules_erased</code>. Cada
+    llamada sobre programaciones queda en el registro de auditoría.
+  </p>
+
+  <h2>Siguiente</h2>
+  <ul>
+    <li>
+      Qué puede decir una definición: <a href={href('/docs/workflows')}
+      class="link">Workflows</a>.
+    </li>
+    <li>
+      Seguir las ejecuciones que inicia una programación: <a href={href('/docs/runs')}
+      class="link">Ejecuciones</a>.
+    </li>
+    <li>
+      Todos los endpoints de programaciones, generados a partir de la especificación: <a
+      href="/docs/reference/api#schedules" class="link">API HTTP, Schedules</a>.
+    </li>
+  </ul>
+</Doc>

@@ -5,6 +5,9 @@ import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
 /* These samples are written here rather than read from an example program,
    because they are queries a reader runs against their own daemon, not code
    that CI can execute. Every parameter in them is one the server parses. */
@@ -182,99 +185,70 @@ while True:
     cursor = page.page.next_cursor`,
   },
 ]
-
-const locale = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Encontrar una ejecución"
-  description="Búsqueda de texto completo sobre prompts y completions, todos los filtros que mcpd acepta en trazas y spans, y la consulta que encuentra las respuestas que un evaluador puntuó bajo."
-  lede="Una investigación empieza con una queja, no con un panel. Esta página es cómo conviertes una queja en la única ejecución que la causó."
+  description="Busca en los prompts y las respuestas guardados en mcpd, filtra ejecuciones y pasos, sigue las ejecuciones nuevas a medida que llegan y recorre los resultados por páginas."
+  lede="Busca en el texto de los prompts y las respuestas, y acota los resultados por estado, modelo, usuario, coste, puntuación y más."
   og="docs"
 >
-  <h2>Busca en el payload, no en la etiqueta</h2>
+  <h2>Buscar texto</h2>
   <p>
-    La mayoría de las herramientas de trazado indexan nombres y atributos. mcpd
-    indexa además el prompt y la completion, porque de lo que se
-    queja una persona es de algo que dijo el modelo, y las palabras que te cita
-    son el único asidero que tienes. El parámetro <code>q</code> es ese índice.
+    El parámetro <code>q</code> busca en el nombre, el prompt y la respuesta de cada span,
+    así que puedes encontrar una ejecución por las palabras que te cita un cliente.
   </p>
 
   <SearchDemo class="not-prose my-8" />
 
-  <h2>Qué cubre q, exactamente</h2>
+  <h2>Cómo se compara</h2>
   <p>
-    El índice guarda tres campos por span: su nombre, su entrada y su salida.
-    La entrada y la salida son JSON, así que antes de indexar mcpd recorre el
-    payload y se queda solo con sus cadenas y sus números, y descarta las
-    llaves, las comillas y las claves. Indexar el JSON en crudo convertiría
-    cada signo de puntuación en un token y enterraría las palabras que de
-    verdad buscas.
+    El índice tiene tres campos por span: su nombre, su entrada y su salida. La entrada y
+    la salida son JSON, y mcpd indexa solo sus cadenas y sus números.
   </p>
-  <p>Seis consecuencias que conviene conocer antes de confiar en él:</p>
   <ul>
     <li>
-      Una ejecución coincide cuando coincide <strong>cualquiera de sus
-      spans</strong>. Lo que recibes son ejecuciones enteras; abre una para ver
-      de qué paso se trataba.
+      Una ejecución coincide cuando <strong>coincide cualquiera de sus spans por sí
+      solo</strong>. Recibes ejecuciones enteras; abre una para ver qué paso era.
     </li>
     <li>
-      Las palabras se combinan con AND. <code>q=refund delayed</code> encuentra
-      los spans que contienen las dos, en cualquier punto del texto indexado,
-      no una junto a la otra.
+      Las palabras se combinan con AND. <code>q=refund delayed</code> encuentra spans que
+      contienen las dos, en cualquier parte del texto indexado, no una junto a otra.
     </li>
     <li>
-      La coincidencia es por palabra completa, no distingue mayúsculas de
-      minúsculas, y los diacríticos se pliegan, así que <code>resume</code>
-      encuentra <code>résumé</code>. No hay lematización:
-      <code>refund</code> no encuentra <code>refunds</code>.
+      Se comparan palabras enteras, sin distinguir mayúsculas ni signos diacríticos, así
+      que <code>resume</code> encuentra <code>résumé</code>. No se reducen las palabras a
+      su raíz: <code>refund</code> no encuentra <code>refunds</code>.
     </li>
     <li>
-      Al índice van los primeros 64 KiB de la entrada y los primeros 64 KiB de
-      la salida. Los payloads más largos se almacenan y se muestran enteros; lo
-      único que no se puede buscar es la cola de un prompt muy grande.
+      Los primeros 64 KiB de la entrada y de la salida van al índice. El contenido más
+      largo se guarda y se muestra entero.
     </li>
     <li>
-      La ocultación se aplica antes del almacenamiento, así que lo que se quitó
-      ahí tampoco llegó a indexarse. Consulta
-      <a href={urlFor('/docs/privacy', locale)} class="link">Ocultación y retención</a>.
+      Lo que quitó la ocultación nunca se indexó. Consulta <a href={href('/docs/privacy')}
+      class="link">Ocultación y retención</a>.
     </li>
     <li>
-      Un span escrito más de una vez, como le ocurre a un span de larga
-      duración cuando termina, reemplaza su fila del índice, así que la
-      búsqueda refleja siempre la versión actual.
+      Un span que se escribe otra vez, como uno de larga duración cuando termina,
+      sustituye su fila del índice.
     </li>
   </ul>
 
-  <h2>Una comilla suelta es una búsqueda, no un error</h2>
+  <h2>Caracteres especiales</h2>
   <p>
-    El índice que hay debajo tiene su propio lenguaje de consulta: una comilla
-    doble abre una frase, y <code>NEAR</code>, <code>OR</code> y <code>*</code>
-    son operadores. Pasarle tu texto sin tocar significaría que el mensaje de
-    un cliente que lleva una comilla vuelve como error de sintaxis en vez de
-    como resultado, y una caja de búsqueda que puede reventar es una caja de
-    búsqueda que la gente deja de usar.
+    No hay operadores de búsqueda. mcpd separa tu texto por espacios, quita las comillas
+    dobles y busca cada palabra que queda. <code>q=say "no"</code> busca las palabras
+    <em>say</em> y <em>no</em>, y <code>q=NEAR</code> la palabra NEAR. Nada de lo que
+    escribas es un error de sintaxis.
   </p>
   <p>
-    Por eso tu texto nunca llega a ese analizador. mcpd parte lo que escribiste
-    por los espacios, quita toda comilla doble de cada palabra, envuelve cada
-    palabra como término literal y las une con AND. <code>q=say "no"</code>
-    busca las palabras <em>say</em> y <em>no</em>. <code>q=NEAR</code> busca la
-    palabra NEAR. Nada de lo que puedas escribir es un error de sintaxis, y no
-    tienes ningún operador a mano. Ese es el canje, hecho en esa dirección a
-    propósito.
-  </p>
-  <p>
-    Un <code>q</code> que solo tiene espacios se descarta en vez de no coincidir
-    con nada, y un <code>q=</code> vacío se trata como ausente. Todos los
-    parámetros se comportan así, para que un formulario que envía sus cajas de
-    filtro vacías no acabe filtrando por la cadena vacía sin querer.
+    Un parámetro vacío, o un <code>q</code> con solo espacios, se ignora. Vale para todos
+    los parámetros, así que un formulario puede enviar sus filtros vacíos.
   </p>
 
-  <h2>Acotar una lista de ejecuciones</h2>
+  <h2>Filtrar ejecuciones</h2>
   <p>
-    <code>GET /v1/api/traces</code> acepta lo siguiente. Lo que omitas no se
-    aplica.
+    <code>GET /v1/api/traces</code> acepta lo siguiente. Lo que omitas no se aplica.
   </p>
 
   <table>
@@ -290,15 +264,30 @@ const locale = localeOf(Astro.url.pathname)
         <td><code>status</code></td>
         <td>
           <code>unset</code>, <code>ok</code>, <code>error</code> o
-          <code>cancelled</code>. Una ejecución es <code>error</code> cuando
-          falló cualquiera de sus spans, incluso uno cuyo error se capturó.
+          <code>cancelled</code>. Una ejecución es <code>error</code> cuando falló
+          cualquiera de sus spans, aunque el error se capturara.
+        </td>
+      </tr>
+      <tr>
+        <td><code>outcome</code></td>
+        <td>
+          <code>running</code>, <code>succeeded</code>, <code>failed</code>,
+          <code>cancelled</code> o <code>blocked</code>, que es una ejecución en la que
+          saltó un guardrail y no falló ningún paso.
+        </td>
+      </tr>
+      <tr>
+        <td><code>finish_reason</code></td>
+        <td>
+          Ejecuciones en las que una llamada al modelo se detuvo por este motivo, por
+          ejemplo <code>length</code> para una respuesta cortada.
         </td>
       </tr>
       <tr>
         <td><code>kind</code></td>
         <td>
-          El tipo del span raíz de la ejecución, por ejemplo
-          <code>agent_run</code> o <code>workflow_run</code>.
+          El tipo del span raíz de la ejecución, por ejemplo <code>agent_run</code> o
+          <code>workflow_run</code>.
         </td>
       </tr>
       <tr>
@@ -308,82 +297,102 @@ const locale = localeOf(Astro.url.pathname)
       <tr>
         <td><code>tags</code></td>
         <td>
-          Separadas por comas. Una ejecución debe llevar <em>todas</em> las
-          etiquetas de la lista, no una cualquiera.
+          Separadas por comas. Una ejecución debe llevar <em>todas</em> las etiquetas
+          listadas, no una cualquiera.
         </td>
       </tr>
       <tr><td><code>session_id</code></td><td>Todas las ejecuciones de una conversación.</td></tr>
       <tr><td><code>thread_id</code></td><td>Todas las ejecuciones de un hilo.</td></tr>
       <tr><td><code>user_id</code></td><td>Todas las ejecuciones de un usuario final.</td></tr>
-      <tr><td><code>environment</code></td><td>Un entorno, por ejemplo <code>production</code>.</td></tr>
+      <tr>
+        <td><code>resource_id</code>, <code>run_id</code>, <code>request_id</code></td>
+        <td>Todas las ejecuciones de un recurso, una ejecución de workflow o una petición.</td>
+      </tr>
+      <tr>
+        <td><code>metadata.&lt;key&gt;</code></td>
+        <td>
+          Ejecuciones cuyo span raíz tiene este valor en esta clave de metadatos de primer
+          nivel: <code>metadata.tier=gold</code>. El valor se compara como texto, así que
+          <code>metadata.seats=3</code> coincide con el número 3. Si das varias claves,
+          deben coincidir todas.
+        </td>
+      </tr>
+      <tr>
+        <td><code>service_name</code>, <code>service_version</code>, <code>release</code></td>
+        <td>Ejecuciones que envió un servicio, una versión suya o una publicación.</td>
+      </tr>
+      <tr><td><code>environment</code></td><td>
+        Un entorno, por ejemplo <code>production</code>.
+      </td></tr>
       <tr>
         <td><code>model</code></td>
-        <td>Ejecuciones con al menos un span contra este id de modelo.</td>
+        <td>Ejecuciones con al menos un span de este id de modelo.</td>
       </tr>
       <tr>
         <td><code>from</code>, <code>to</code></td>
-        <td>La ventana, medida contra la hora de inicio de la ejecución.</td>
+        <td>La ventana, comparada con la hora de inicio de la ejecución.</td>
       </tr>
       <tr>
         <td><code>min_duration_ms</code>, <code>max_duration_ms</code></td>
-        <td>Ejecuciones al menos, o como mucho, así de lentas, en milisegundos.</td>
+        <td>Ejecuciones que duran al menos, o como máximo, esto, en milisegundos.</td>
       </tr>
       <tr>
         <td><code>min_cost</code></td>
         <td>
-          Ejecuciones que costaron al menos esto. Una ejecución sin spans
-          tarifados cuenta como cero, así que cualquier valor positivo la deja
-          fuera.
+          Ejecuciones que costaron al menos esto. Una sin spans con precio cuenta como
+          cero, así que cualquier valor positivo la excluye.
         </td>
       </tr>
       <tr>
         <td><code>max_cost</code></td>
-        <td>Ejecuciones que costaron como mucho esto.</td>
+        <td>Ejecuciones que costaron como máximo esto.</td>
       </tr>
       <tr>
         <td><code>min_tokens</code></td>
-        <td>Ejecuciones que usaron al menos esta cantidad de tokens, sumando entrada y salida.</td>
+        <td>Ejecuciones que usaron al menos este número de tokens, entrada y salida juntas.</td>
       </tr>
       <tr>
         <td><code>has_score</code></td>
-        <td>Ejecuciones que llevan una puntuación de este id de evaluador.</td>
+        <td>Ejecuciones con una puntuación de este id de evaluador.</td>
       </tr>
       <tr>
         <td><code>score_below</code></td>
-        <td>Con <code>has_score</code>: las ejecuciones que ese evaluador dejó por debajo de este valor.</td>
+        <td>
+          Con <code>has_score</code>: ejecuciones que ese evaluador puntuó por debajo de
+          este valor.
+        </td>
       </tr>
       <tr>
         <td><code>score_above</code></td>
         <td>
-          Con <code>has_score</code>: las ejecuciones que ese evaluador dejó por
-          encima de este valor. Si además va <code>score_below</code>, una misma
-          puntuación tiene que quedar entre los dos.
+          Con <code>has_score</code>: ejecuciones que ese evaluador puntuó por encima de
+          este valor. Si además hay <code>score_below</code>, una misma puntuación tiene
+          que estar entre los dos.
         </td>
       </tr>
       <tr>
         <td><code>preview</code></td>
         <td>
-          <code>true</code> para rellenar el <code>input_preview</code> y el
-          <code>output_preview</code> de cada ejecución. Queda anotado en el
-          registro de auditoría.
+          <code>true</code> para rellenar <code>input_preview</code> y
+          <code>output_preview</code> de cada ejecución. Queda en el registro de
+          auditoría.
         </td>
       </tr>
       <tr>
         <td><code>has_feedback</code></td>
         <td>
-          <code>true</code> para las ejecuciones sobre las que una persona dio
-          feedback, <code>false</code> para las que no tienen ninguno.
+          <code>true</code> para ejecuciones sobre las que una persona dejó feedback,
+          <code>false</code> para las que no tienen ninguno.
         </td>
       </tr>
       <tr>
         <td><code>sort</code></td>
         <td>
           <code>start_time</code>, <code>duration</code>, <code>cost</code>,
-          <code>span_count</code> o <code>score</code>. Por defecto,
-          <code>start_time</code>. <code>score</code> ordena las ejecuciones por
-          la puntuación más baja que les puso cualquier evaluador, así que en orden
-          ascendente la peor va primero; una ejecución sin puntuación cuenta
-          como cero.
+          <code>span_count</code>, <code>tokens</code> o <code>score</code>. Por defecto,
+          <code>start_time</code>. <code>score</code> ordena las ejecuciones por la
+          puntuación más baja que les dio cualquier evaluador, así que el orden ascendente
+          pone primero la peor; una sin puntuación cuenta como cero.
         </td>
       </tr>
       <tr>
@@ -392,7 +401,7 @@ const locale = localeOf(Astro.url.pathname)
       </tr>
       <tr>
         <td><code>limit</code></td>
-        <td>Tamaño de página, sujeto al rango de 1 a 500. Por defecto, 50.</td>
+        <td>Tamaño de página, ajustado entre 1 y 500. Por defecto, 50.</td>
       </tr>
       <tr>
         <td><code>cursor</code></td>
@@ -401,176 +410,177 @@ const locale = localeOf(Astro.url.pathname)
       <tr>
         <td><code>project</code></td>
         <td>
-          Qué proyecto leer. Por defecto, el proyecto por defecto del propio
-          daemon, así que una instalación de un solo proyecto no tiene que
-          pasarlo nunca.
+          Qué proyecto leer. Por defecto, el del propio daemon, así que una instalación
+          con un solo proyecto nunca tiene que pasarlo.
         </td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    <code>name</code>, los ids de correlación y <code>environment</code> son
-    pruebas de igualdad, y eso es lo que los hace baratos. Si quieres una
-    coincidencia parcial sobre un nombre, usa <code>q</code>: los nombres de
-    los spans también están en el índice de texto.
+    <code>name</code>, los ids de correlación y <code>environment</code> se comparan
+    exactamente. Para una coincidencia parcial en un nombre, usa <code>q</code>.
   </p>
 
-  <h2>Lo que cuesta una fila de la lista</h2>
+  <h2>Filtrar pasos</h2>
   <p>
-    No hay una segunda lista de ejecuciones más ligera, porque la primera ya lo
-    es. La proyección de traza almacenada no lleva entrada, ni salida, ni
-    atributos: nombres, recuentos, tiempos, costo, etiquetas y correlación.
-    Pide con <code>preview=true</code> y cada fila añade
-    <code>input_preview</code> y <code>output_preview</code>, el comienzo de la
-    entrada y de la salida del paso raíz como texto plano, como mucho 240
-    caracteres cada uno; para una entrada de chat, la vista previa es el último
-    mensaje del usuario. Una lectura de la lista con vistas previas lleva texto
-    que vio un modelo, así que queda anotada en el registro de auditoría. Lo que
-    trae el payload completo es abrir una ejecución.
-  </p>
-  <p>
-    Medido sobre una ejecución realista, un agente de soporte de ocho pasos que
-    recupera tres documentos de política, llama a dos herramientas y hace dos
-    llamadas al modelo con prompts y completions reales: la fila de la lista
-    ocupa <strong>577 bytes</strong> y la ejecución entera
-    <strong>10,717 bytes</strong>, una <strong>reducción del 94.6%</strong>.
-    Eso es este daemon, sobre esa ejecución, por la superficie HTTP real. Tus
-    ejecuciones serán distintas, y lo que importa es la dirección: el ahorro
-    crece con el tamaño de los prompts, porque la parte que crece es la parte
-    que la lista no lleva.
-  </p>
-  <p>
-    La cifra la produce una prueba en lugar de estar escrita aquí a mano, así
-    que no puede quedarse obsoleta en un sitio sin fallar en el otro. Ejecuta
-    <code>cargo test -p mcpd-server --test payload_size -- --nocapture</code>
-    y te imprime los dos recuentos de bytes. Un campo añadido a la proyección
-    que lleve payload hace fallar esa prueba.
-  </p>
-
-  <h2>Cualquier otra cosa se rechaza, por su nombre</h2>
-  <p>
-    Esa tabla es todo el vocabulario. Un parámetro que no esté en ella se
-    rechaza con un 400 que lo nombra, en vez de aceptarse y descartarse, así
-    que una errata como <code>?statuss=error</code> se detecta al momento en
-    lugar de devolver todas las ejecuciones del proyecto. Una respuesta equivocada pero verosímil es peor que un error,
-    porque no hay nada de lo que darse cuenta.
-  </p>
-  <p>
-    Un cliente que envía un filtro que solo un daemon más nuevo entiende recibe
-    de uno más antiguo un 400 que nombra el parámetro, en lugar de un conjunto
-    de resultados más amplio.
-  </p>
-  <p>
-    Algunos rechazos dicen más que «desconocido». mcpd registra
-    <code>service_name</code>, <code>service_version</code>,
-    <code>resource_id</code>, <code>run_id</code>, <code>request_id</code>,
-    <code>experiment_id</code> y <code>release</code> en cada traza, y los
-    lees en la propia ejecución en lugar de filtrar la lista de ejecuciones por
-    ellos. De los siete, solo
-    <code>service_name</code> es una faceta de
-    <a href="#filling-a-filter-box" class="link">discovery</a>, así que
-    discovery lista sus valores y no los de los demás. Esos siete se rechazan
-    con un mensaje que lo dice, porque <code>service_name=checkout-api</code> no
-    es una errata, y decirle a alguien que es un parámetro desconocido lo manda
-    a buscar una falta de ortografía que no está ahí.
-  </p>
-
-  <p>
-    La regla no es solo de la lista de ejecuciones.
-    <code>GET /v1/api/spans</code>, <code>/v1/api/logs</code>,
-    <code>/v1/api/scores</code>, <code>/v1/api/metrics</code> y
-    <code>/v1/api/feedback</code> imponen cada uno su propio vocabulario de la
-    misma manera. La lista de puntuaciones no acepta <code>order</code>,
-    porque va de más nueva a más antigua y su cursor solo compara en un
-    sentido. La lista de feedback lee un proyecto entero, de más nuevo a más
-    antiguo, y se acota por <code>trace_id</code>, <code>span_id</code>,
-    <code>kind</code>, <code>author_kind</code> y una ventana
-    <code>from</code> y <code>to</code>, con un cursor para la página
-    siguiente. La lista de logs filtra por la correlación de una línea:
-    <code>environment</code>, <code>service_name</code>,
-    <code>service_version</code>, <code>session_id</code>,
-    <code>thread_id</code>, <code>user_id</code>, <code>run_id</code>,
-    <code>request_id</code>, <code>experiment_id</code> y
-    <code>release</code>, cada uno una coincidencia exacta. Envía un id de
-    usuario tal como lo conoces; se le aplica el hash igual que al almacenado.
-  </p>
-
-  <h2 id="filling-a-filter-box">Rellenar una caja de filtro</h2>
-  <p>
-    Un filtro solo sirve si sabes qué escribir en él, y los valores no son una
-    lista fija: son lo que envíen los servicios que reportan a un proyecto.
-    <code>GET /v1/api/discovery</code> responde a eso. Pide una dimensión cada
-    vez con <code>facet</code>, y devuelve los valores que esa dimensión ha
-    tomado en el proyecto, ordenados por valor, cada uno con la última vez que
-    una señal lo llevó.
+    <code>GET /v1/api/spans</code> busca pasos en todas las ejecuciones. Úsalo para saber
+    qué llamada a una herramienta es lenta, qué llamadas a un modelo fallaron o cuánto
+    tarda una recuperación. Acepta <code>q</code>, <code>kind</code>, <code>status</code>,
+    <code>outcome</code>, <code>name</code>, <code>tags</code>, <code>model</code>,
+    <code>provider</code>, <code>trace_id</code>, la ventana, los límites de duración y
+    los parámetros de paginación, los ids de correlación de la tabla de arriba y
+    <code>metadata.&lt;key&gt;</code>, que aquí lee los metadatos del propio paso. Estos
+    existen solo en los pasos:
   </p>
   <table>
     <thead>
-      <tr><th>Faceta</th><th>Qué lista</th></tr>
+      <tr><th>Parámetro</th><th>Qué selecciona</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>entity_kind</code></td><td>Agente, workflow, herramienta, modelo, evaluador, procesador, pipeline o servicio.</td></tr>
-      <tr><td><code>entity_name</code></td><td>Los nombres que tienen esas cosas, por ejemplo las herramientas que se llamaron.</td></tr>
-      <tr><td><code>service_name</code></td><td>Los servicios que han reportado.</td></tr>
-      <tr><td><code>environment</code></td><td>Los entornos vistos, por ejemplo <code>production</code>.</td></tr>
-      <tr><td><code>tag</code></td><td>Todas las etiquetas que lleva cualquier ejecución.</td></tr>
-      <tr><td><code>metric_name</code></td><td>Los nombres de métrica registrados, incluidos los que deriva mcpd.</td></tr>
-      <tr><td><code>metric_label_key</code></td><td>Todas las claves de etiqueta vistas en el proyecto.</td></tr>
-      <tr><td><code>metric_label_value</code></td><td>Los valores de una etiqueta. Necesita <code>key</code>.</td></tr>
+      <tr>
+        <td><code>finish_reason</code></td>
+        <td>Llamadas al modelo que se detuvieron por este motivo.</td>
+      </tr>
+      <tr>
+        <td><code>min_time_to_first_token_ms</code>, <code>max_time_to_first_token_ms</code></td>
+        <td>
+          Llamadas al modelo en streaming cuyo primer token tardó al menos, o como máximo,
+          esto. Ordena con <code>sort=time_to_first_token</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>entity_name</code></td>
+        <td>Pasos de un agente, una herramienta o un workflow.</td>
+      </tr>
+      <tr>
+        <td><code>tool_version</code></td>
+        <td>
+          Llamadas a una versión de una herramienta, leída del atributo
+          <code>mcpd.tool.version</code> o <code>gen_ai.tool.version</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>mcp_server</code></td>
+        <td>
+          Llamadas a un servidor MCP, leído de <code>mcpd.mcp.server</code>,
+          <code>mcp.server.name</code> o, en una llamada a una herramienta MCP,
+          <code>server.address</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>prompt</code>, <code>prompt_version</code></td>
+        <td>Pasos que usaron un prompt guardado, o una versión suya.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Vistas previas en la lista de ejecuciones</h2>
+  <p>
+    Una fila de la lista de ejecuciones tiene nombres, recuentos, tiempos, coste,
+    etiquetas y correlación, y ninguna entrada ni salida. Con <code>preview=true</code>,
+    cada fila añade <code>input_preview</code> y <code>output_preview</code>, el principio
+    de la entrada y la salida del paso raíz como texto plano, con 240 caracteres como
+    máximo cada uno. En una entrada de chat, la vista previa es el último mensaje del
+    usuario. Una lista leída con vistas previas queda en el registro de auditoría.
+  </p>
+  <p>
+    En una ejecución de ocho pasos de un agente de soporte, con dos llamadas al modelo y
+    tres documentos recuperados, la fila de la lista ocupa <strong>617 bytes</strong> y la
+    ejecución entera <strong>10 956 bytes</strong>, una <strong>reducción del 94.3
+    %</strong>. Para medirlo tú, ejecuta <code>cargo test -p mcpd-server --test
+    payload_size -- --nocapture</code>.
+  </p>
+
+  <h2>Parámetros desconocidos</h2>
+  <p>
+    Un parámetro que no está en la tabla se rechaza con un 400 que lo nombra, así que una
+    errata como <code>?statuss=error</code> no devuelve todas las ejecuciones del
+    proyecto. Un daemon más antiguo rechaza un filtro que solo conoce uno más nuevo.
+  </p>
+  <p>
+    <code>GET /v1/api/spans</code>, <code>/v1/api/logs</code>,
+    <code>/v1/api/scores</code>, <code>/v1/api/metrics</code> y
+    <code>/v1/api/feedback</code> hacen lo mismo con sus propios parámetros. La lista de
+    puntuaciones no acepta <code>order</code> y va de lo más reciente a lo más antiguo. La
+    de feedback va de lo más reciente a lo más antiguo y se acota por
+    <code>trace_id</code>, <code>span_id</code>, <code>kind</code>,
+    <code>author_kind</code> y una ventana <code>from</code> y <code>to</code>, con un
+    cursor para la página siguiente. La lista de logs filtra por la correlación de una
+    línea: <code>environment</code>, <code>service_name</code>,
+    <code>service_version</code>, <code>session_id</code>, <code>thread_id</code>,
+    <code>user_id</code>, <code>run_id</code>, <code>request_id</code>,
+    <code>experiment_id</code> y <code>release</code>, cada uno con coincidencia exacta.
+    Envía un id de usuario como lo conoces; mcpd le aplica el mismo hash que al guardado.
+  </p>
+
+  <h2 id="filling-a-filter-box">Listar los valores de los filtros</h2>
+  <p>
+    <code>GET /v1/api/discovery</code> lista los valores que han enviado los servicios de
+    un proyecto, para un campo de filtro. Pide una dimensión cada vez con
+    <code>facet</code>. Devuelve los valores ordenados por valor, cada uno con cuándo lo
+    llevó una señal por última vez.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Facet</th><th>Qué lista</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>entity_kind</code></td><td>
+        Agente, workflow, herramienta, modelo, evaluador, procesador, pipeline o servicio.
+      </td></tr>
+      <tr><td><code>entity_name</code></td><td>
+        Los nombres de esas cosas, por ejemplo las herramientas que se llamaron.
+      </td></tr>
+      <tr><td><code>service_name</code></td><td>Los servicios que han enviado datos.</td></tr>
+      <tr><td><code>environment</code></td><td>
+        Los entornos vistos, por ejemplo <code>production</code>.
+      </td></tr>
+      <tr><td><code>tag</code></td><td>Todas las etiquetas que lleva alguna ejecución.</td></tr>
+      <tr><td><code>metric_name</code></td><td>
+        Los nombres de métricas registrados, incluidas las que calcula mcpd.
+      </td></tr>
+      <tr><td><code>metric_label_key</code></td><td>
+        Todas las claves de etiqueta vistas en el proyecto.
+      </td></tr>
+      <tr><td><code>metric_label_value</code></td><td>
+        Los valores de una etiqueta. Necesita <code>key</code>.
+      </td></tr>
     </tbody>
   </table>
   <p>
-    <code>prefix</code> acota la lista para el autocompletado, y coincide de
-    forma literal y distinguiendo mayúsculas de minúsculas, porque estos
-    valores son contra lo que se comparará un filtro y plegarlos aquí ofrecería
-    uno que luego no coincide con nada. <code>limit</code> limita la respuesta
-    a 1000. Los valores se ordenan por valor y no por novedad, para que una
-    lista que alguien está leyendo no se le reordene entre dos sondeos.
+    <code>prefix</code> acota la lista para el autocompletado. Compara literalmente y
+    distingue mayúsculas, igual que los filtros. <code>limit</code> tiene un máximo de
+    1000.
   </p>
   <p>
-    Conoce un detalle antes de construir sobre esto.
-    <code>metric_label_key</code> lista todas las claves de etiqueta vistas en
-    cualquier punto del proyecto, no las claves de una métrica concreta: la
-    lista de valores distintos se indexa por la etiqueta, no por la métrica que
-    la llevaba.
+    <code>metric_label_key</code> lista todas las claves de etiqueta vistas en cualquier
+    parte del proyecto, no las de una métrica concreta.
   </p>
 
-  <h2>Refrescar una lista sin volver a ejecutarla</h2>
+  <h2>Consultar periódicamente las filas nuevas</h2>
   <p>
-    <code>GET /v1/api/deltas</code> devuelve lo que ha llegado desde un cursor,
-    de lo más antiguo a lo más nuevo, para <code>traces</code>,
-    <code>spans</code> o <code>logs</code>. Guarda el cursor del último sondeo,
-    devuélvelo, y aplica las filas a la lista que ya tienes.
+    <code>GET /v1/api/deltas</code> devuelve lo que ha llegado desde un cursor, de lo más
+    antiguo a lo más reciente, para <code>traces</code>, <code>spans</code> o
+    <code>logs</code>. Envía el cursor de la última consulta y añade las filas a la lista
+    que ya tienes.
   </p>
   <p>
-    Un sondeo no es una página, y los dos cursores no son intercambiables a
-    propósito. La paginación recorre hacia atrás un conjunto de resultados fijo
-    en el orden que elegiste; el sondeo avanza en orden de llegada y no termina
-    nunca. La marca de agua es la hora de llegada de una fila junto con su id,
-    porque un lote escribe todas sus filas con la misma marca de tiempo y una
-    marca de agua que solo pudiera decir «después de este nanosegundo» o
-    repetiría el lote entero o se saltaría el resto. Un sondeo vacío devuelve el
-    cursor sin cambios: adelantarlo dejaría fuera una fila que aterriza un
-    momento después con una hora de llegada anterior.
+    Un cursor de este tipo no es un cursor de paginación, y no puedes usar uno en lugar
+    del otro. Una consulta sin novedades devuelve el cursor sin cambios.
   </p>
   <p>
-    El sondeo cubre trazas, spans y logs. Las puntuaciones y el feedback
-    llevan la marca de tiempo que envió quien llamó y ninguna hora de llegada puesta por el
-    servidor, así que una marca de agua sobre ellos o se saltaría una fila
-    tardía o repetiría todas las filas para siempre.
-    <code>signal=scores</code> se rechaza en vez de responderse con una página
-    vacía.
+    <code>signal=scores</code> y <code>signal=feedback</code> se rechazan, porque esos
+    registros no llevan una hora de llegada puesta por el servidor.
   </p>
 
-  <h3>Un seguimiento en vivo</h3>
+  <h3>Seguimiento en vivo</h3>
   <p>
-    Envía la misma solicitud con <code>Accept: text/event-stream</code> y se
-    queda abierta. El daemon sondea cada segundo y envía cada lote que trae
-    filas como un evento <code>delta</code> que contiene la respuesta de
-    arriba, con el cursor posterior como id del evento. Un cliente que se cae
-    se reconecta con ese cursor y no se pierde nada. Un seguimiento se cierra a
-    los treinta minutos, y el cliente se reconecta de la misma manera.
+    Envía la misma petición con <code>Accept: text/event-stream</code> y queda abierta. El
+    daemon consulta cada segundo y envía cada lote que trae filas como un evento
+    <code>delta</code> con la respuesta de arriba, con el cursor siguiente como id del
+    evento. Después de un corte, reconéctate con ese cursor y no te pierdes nada. Un
+    seguimiento se cierra a los treinta minutos, y el cliente se reconecta igual.
   </p>
 
   <Command
@@ -579,160 +589,100 @@ const locale = localeOf(Astro.url.pathname)
     command="curl -N -H 'accept: text/event-stream' 'localhost:4317/v1/api/deltas?signal=traces'"
   />
 
-  <h2>Lo que puede hacer este despliegue</h2>
+  <h2>Diferencias entre almacenes</h2>
   <p>
-    mcpd tiene un solo trait de almacenamiento y tres backends detrás de él, y
-    difieren en algunos puntos. En ClickHouse un borrado se acepta y se aplica después de
-    que la llamada vuelve, así que los recuentos de su respuesta dicen lo que
-    coincidió y no lo que ya ha salido del disco. En SQLite y Postgres las
-    filas ya no están cuando la llamada vuelve.
-    <code>GET /v1/api/capabilities</code> es donde eso está escrito: qué
-    backend hay detrás del daemon, con qué coincide <code>q</code>, si el
-    plegado de mayúsculas llega más allá de ASCII, si un borrado está en disco
-    cuando la llamada vuelve, y si discovery y el sondeo de deltas responden
-    siquiera.
+    <code>GET /v1/api/capabilities</code> dice qué almacén hay detrás del daemon, qué
+    compara <code>q</code>, si se ignoran las mayúsculas fuera de ASCII, si un borrado
+    está en disco cuando la llamada vuelve, y si responden el descubrimiento y las
+    consultas de deltas. En ClickHouse un borrado se aplica después de que vuelva la
+    llamada. En SQLite y Postgres las filas ya no están cuando vuelve.
   </p>
   <p>
-    Léelo una vez al conectar y ofrece solo lo que el despliegue responde. Un
-    endpoint cuya capacidad es falsa rechaza con un <code>501</code> y un
-    cuerpo cuyo campo <code>capability</code> nombra la misma palabra que
-    publica el conjunto de capacidades, así que los dos no pueden discrepar
-    nunca y un cliente que se topó con el rechazo puede consultarlo en vez de
-    reintentar algo que no va a cambiar.
+    Un endpoint que el almacén no admite se rechaza con <code>501</code> y un cuerpo cuyo
+    campo <code>capability</code> nombra la capacidad. Lee las capacidades una vez, al
+    conectarte.
   </p>
   <p>
-    SQLite, Postgres y ClickHouse responden todos tanto a discovery como al
-    sondeo de deltas, así que el 501 de abajo muestra la forma de un rechazo y
-    no una respuesta que vayas a ver de ellos. Lee igualmente el conjunto de
-    capacidades: los tres difieren en si un borrado está en disco cuando la
-    llamada vuelve, y en cómo se aplica la retención.
-    Los tres pliegan mayúsculas fuera de ASCII.
+    SQLite, Postgres y ClickHouse responden tanto al descubrimiento como a las consultas
+    de deltas, e ignoran las mayúsculas fuera de ASCII. El 501 de abajo muestra la forma
+    de un rechazo.
   </p>
 
   <CodeSwitcher class="not-prose my-6" samples={discovery} title="¿por qué puedo filtrar?" />
 
-  <h2>Ventanas</h2>
+  <h2>Ventanas de tiempo</h2>
   <p>
-    <code>from</code> y <code>to</code> aceptan una marca de tiempo RFC 3339, o
-    una abreviatura relativa: un signo menos, un número y una de <code>s</code>,
-    <code>m</code>, <code>h</code> o <code>d</code>. <code>-15m</code>,
-    <code>-1h</code> y <code>-7d</code> valen todas. La abreviatura existe
-    porque escribir a mano una marca de tiempo ISO para mirar la última hora es
-    una fricción que nadie debería pagar.
+    <code>from</code> y <code>to</code> aceptan una marca de tiempo RFC 3339 o una forma
+    relativa: un signo menos, un número y <code>s</code>, <code>m</code>, <code>h</code> o
+    <code>d</code>, como <code>-15m</code>, <code>-1h</code> o <code>-7d</code>.
   </p>
   <p>
-    <code>from</code> es inclusivo y <code>to</code> es exclusivo, y los dos
-    comparan contra la hora en que la ejecución <em>empezó</em>. Una ejecución
-    larga que arrancó antes de tu ventana y seguía en marcha dentro de ella no
-    se devuelve. Si persigues algo que estaba corriendo a las 09:00, ensancha
-    <code>from</code> hacia atrás en vez de estrecharlo.
+    <code>from</code> se incluye y <code>to</code> se excluye, y los dos se comparan con
+    la hora en que la ejecución <em>empezó</em>. Para encontrar una ejecución larga que
+    estaba en curso a las 09:00, pon en <code>from</code> una hora anterior.
   </p>
-  <p>
-    Un valor que no es ni una marca de tiempo ni una duración se rechaza por su
-    nombre en vez de ignorarse. Todos los parámetros de todos los endpoints de
-    listado fallan así, porque un filtro descartado en silencio devuelve una
-    respuesta equivocada pero verosímil, y una respuesta equivocada pero
-    verosímil es peor que un error.
-  </p>
+  <p>Un valor que no es una marca de tiempo ni una duración se rechaza por su nombre:</p>
 
   <CodeSwitcher class="not-prose my-6" samples={badParam} title="from=yesterday" />
 
-  <h2>La consulta que encuentra las malas respuestas</h2>
+  <h2>Encontrar respuestas malas</h2>
   <p>
-    <code>has_score=answer_relevance&amp;score_below=0.5</code> devuelve todas
-    las ejecuciones que ese evaluador dejó por debajo de la mitad. Es la consulta a
-    la que recurrir cuando la queja es de calidad y no de un fallo, porque una
-    mala respuesta suele venir de una ejecución que terminó bien.
+    <code>has_score=answer_relevance&amp;score_below=0.5</code> devuelve todas las
+    ejecuciones que ese evaluador puntuó por debajo de un medio. Una mala respuesta suele
+    ser una ejecución que terminó bien, así que <code>status=error</code> no la encuentra.
   </p>
   <p>
-    <code>has_score</code> por sí solo devuelve todas las ejecuciones que ese
-    evaluador ha mirado. <code>score_below</code> por sí solo no hace nada: un
-    umbral sin un evaluador al lado no significa nada, y mcpd tendría que adivinar
-    a qué evaluador te referías. No adivina.
-    <a href={urlFor('/docs/evaluation', locale)} class="link">Puntuaciones y feedback</a>
-    cuenta de dónde salen esos valores.
+    <code>has_score</code> por sí solo devuelve todas las ejecuciones que ha mirado ese
+    evaluador. <code>score_below</code> por sí solo no hace nada. <a
+    href={href('/docs/evaluation')} class="link">Puntuaciones y feedback</a> explica de
+    dónde salen esos valores.
   </p>
 
-  <h2>Buscar pasos en vez de ejecuciones</h2>
+  <h2>Ejemplos</h2>
   <p>
-    <code>GET /v1/api/spans</code> busca pasos individuales en todas las
-    ejecuciones a la vez. Úsalo para preguntas sobre un paso y no sobre una
-    sesión: qué llamada a una herramienta es lenta, qué llamadas a un modelo
-    dieron error, cuánto tarda una recuperación.
-  </p>
-  <p>
-    Los pasos también admiten <code>tags</code>, <code>session_id</code>,
-    <code>user_id</code> y los demás ids de correlación, <code>outcome</code>,
-    <code>provider</code>, <code>prompt</code>, <code>prompt_version</code> y los
-    límites de duración. Un parámetro desconocido se rechaza con un 400 que lo nombra.
-  </p>
-  <p>
-    En los pasos, <code>sort</code> admite <code>start_time</code>,
-    <code>duration</code>, <code>cost</code> y <code>time_to_first_token</code>.
-  </p>
-  <p>
-    En una ejecución, <code>model</code> pregunta si algún span lo usó. En un
-    span, <code>model</code> es el modelo de ese span. La misma palabra, dos
-    preguntas.
+    Una ejecución fallida que menciona dos palabras, y las llamadas lentas y fallidas a un
+    modelo en todas las ejecuciones:
   </p>
 
-  <CodeSwitcher class="not-prose my-6" samples={finding} title="encontrarlo" />
+  <CodeSwitcher class="not-prose my-6" samples={finding} title="encontrarla" />
 
-  <h2>Paginación, y por qué el cursor es opaco</h2>
+  <h2>Paginación</h2>
   <p>
-    Una lista devuelve como mucho <code>limit</code> filas y un objeto
-    <code>page</code>. <code>page.next_cursor</code> está presente cuando hay
-    más, y <code>page.has_more</code> dice lo mismo como booleano.
+    Una lista devuelve como máximo <code>limit</code> filas y un objeto <code>page</code>.
+    <code>page.next_cursor</code> está presente cuando hay más, y
+    <code>page.has_more</code> dice lo mismo como booleano.
   </p>
   <p>
-    La paginación es por keyset, no por offset. El cursor nombra la última fila
-    que te dieron, y la página siguiente empieza estrictamente después de ella.
-    Una paginación por offset se desviaría: las trazas llegan sin parar, así
-    que para cuando pediste las filas de la 50 a la 99 la ventana ya se ha
-    movido bajo tus pies y lees una ejecución dos veces mientras otra no
-    aparece nunca. En una investigación, la ejecución que se te escapa es la
-    que estabas buscando.
+    El cursor nombra la última fila que recibiste, y la página siguiente empieza después
+    de ella. Las trazas nuevas que llegan entre dos peticiones no hacen que te saltes ni
+    repitas una fila.
   </p>
+  <p>No leas ni construyas un cursor. Su codificación puede cambiar.</p>
   <p>
-    El cursor es un par codificado en hexadecimal con el valor de orden y el id
-    de la fila, y deberías tratarlo como si no significara nada. Es opaco para
-    que la codificación pueda cambiar sin romper a todo el que llama, y porque
-    el valor que lleva dentro es una magnitud distinta para cada orden:
-    nanosegundos para <code>start_time</code> y <code>duration</code>, un entero
-    escalado para <code>cost</code>, un recuento simple para
-    <code>span_count</code>, y la puntuación más baja de la ejecución para
-    <code>score</code>.
-  </p>
-  <p>
-    Eso lleva una regla asociada. <strong>Devuelve un cursor con los mismos
-    filtros, el mismo <code>sort</code> y el mismo <code>order</code> que lo
-    produjeron.</strong> mcpd no comprueba que lo hayas hecho, y un cursor
-    reproducido contra un orden distinto compara contra la columna equivocada y
-    se salta filas. Un cursor editado o truncado se rechaza con
+    <strong>Envía un cursor con los mismos filtros, el mismo <code>sort</code> y el mismo
+    <code>order</code> que lo produjeron.</strong> mcpd no lo comprueba, y con otro orden
+    la página siguiente se salta filas. Un cursor editado o truncado se rechaza con
     <code>invalid_query</code> y el mensaje <code>malformed cursor</code>.
   </p>
   <p>
-    Itera sobre <code>has_more</code> en vez de contar hacia un número.
-    <code>page.total</code> está reservado para un backend que pueda contar
-    coincidencias de forma barata, y el almacén SQLite que viene de serie lo
-    deja vacío.
+    Itera con <code>has_more</code>. <code>page.total</code> está reservado, y el almacén
+    SQLite incluido lo deja vacío.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" samples={paging} title="paginar por ella" />
+  <CodeSwitcher class="not-prose my-6" samples={paging} title="recorrer las páginas" />
 
-  <h2>Cuando ya tienes la ejecución</h2>
+  <h2>Abrir una ejecución</h2>
   <p>
-    Un id de traza salido de cualquiera de estas consultas va a
-    <code>GET /v1/api/traces/{'{trace_id}'}</code>, que devuelve la ejecución y
-    todos sus spans, ya ordenados para que una cascada se dibuje sin una
-    segunda solicitud. Añade <code>include=logs,scores,feedback</code> para
-    recibir en la misma respuesta todo lo que va adjunto a ella.
+    <code>{'GET /v1/api/traces/{trace_id}'}</code> devuelve la ejecución y todos sus
+    spans, en el orden de la cascada. Añade <code>include=logs,scores,feedback</code> para
+    tener todo lo asociado en la misma respuesta.
   </p>
   <p>
-    A partir de ahí,
-    <a href={urlFor('/docs/cost', locale)} class="link">Contabilidad de costos</a>
-    explica las cifras de cada paso, y la
-    <a href={urlFor('/docs/reference/api', locale)} class="link">referencia de la API HTTP</a>
-    lista cada endpoint y cada campo tal como los declara la especificación.
+    Para combinar condiciones con <code>or</code> y <code>not</code>, preguntar por los
+    pasos de una ejecución o contar ejecuciones, consulta <a href={href('/docs/queries')}
+    class="link">Consultas y paneles</a>. <a href={href('/docs/cost')}
+    class="link">Contabilidad de costes</a> explica las cifras de cada paso, y la <a
+    href="/docs/reference/api" class="link">referencia de la API HTTP</a> lista todos los
+    endpoints y campos.
   </p>
 </Doc>

@@ -1,0 +1,309 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+
+/*
+ * Two reads of the same entity, an hour apart. The point of the transcript is
+ * the pair of lines a reader would otherwise have to derive: `notes_needed`
+ * counting down, and the entity's overall readiness sitting at the least
+ * advanced of its aspects rather than at the best one. Every field name and
+ * every value is one the specification publishes, and the arithmetic holds
+ * against the floor of 50 the same document states.
+ */
+const progress = [
+  { cmd: 'E="project=support&entity_kind=agent&entity_name=support_agent"' },
+  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { out: '"readiness": "collecting",' },
+  { out: '"aspects": [' },
+  { out: '  { "aspect": "goal",      "readiness": "collecting", "note_count":  31, "notes_needed": 19 },' },
+  { out: '  { "aspect": "behaviour", "readiness": "collecting", "note_count":   8, "notes_needed": 42 },' },
+  { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 812, "notes_needed":  0 }]' },
+  { cmd: '# an hour later, the same request' },
+  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { out: '"readiness": "processing",', tone: 'ok' },
+  { out: '"aspects": [' },
+  { out: '  { "aspect": "goal",      "readiness": "processing", "note_count":   63, "notes_needed": 0 },' },
+  { out: '  { "aspect": "behaviour", "readiness": "processing", "note_count":   57, "notes_needed": 0 },' },
+  { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 1204, "notes_needed": 0 }]' },
+]
+---
+
+<Doc
+  title="Temas e instantáneas"
+  description="mcpd agrupa las notas de aspecto por redacción compartida, sin un modelo. Cuántas notas necesita, los estados de preparación, las instantáneas y cómo leer los temas a lo largo del tiempo."
+  lede="Un tema es un grupo de notas de aspecto que comparten su redacción. mcpd construye los temas sin un modelo ni embeddings."
+  og="docs"
+>
+  <h2>Cómo se construyen los temas</h2>
+  <p>
+    La agrupación corre una vez por aspecto y por entidad, con el temporizador del propio
+    daemon. Una entidad es el tipo y el nombre que ya llevan los spans, por ejemplo un
+    agente y su nombre. Una pasada lee las notas de esa entidad para un aspecto, las más
+    recientes primero, las agrupa y escribe el resultado como una instantánea.
+  </p>
+  <p>
+    Cuando se guarda una nota, el daemon normaliza el texto, lo pasa a minúsculas, toma
+    sus secuencias de una y dos palabras, les aplica un hash con una semilla fija y
+    conserva los 64 valores más pequeños. Ese resumen ocupa 512 bytes por nota, en una
+    columna binaria normal, así que no hace falta ninguna extensión de la base de datos.
+  </p>
+  <p>
+    Dos notas se comparan contando cuántos de esos 64 valores comparten. Las notas se
+    reúnen alrededor de notas líder, los empates se resuelven con una regla fija, y la
+    etiqueta de cada grupo es la nota que más se parece a las demás.
+  </p>
+
+  <h2>Qué te dice un tema</h2>
+  <p>El daemon compara la redacción, no el significado. Tenlo en cuenta al leer un tema:</p>
+  <ul>
+    <li>
+      El mismo problema puede aparecer dos veces. «El pedido nunca llegó» y «no entregaron
+      el paquete» son dos temas.
+    </li>
+    <li>
+      La etiqueta es el texto de una nota real sobre una ejecución real, no un resumen.
+      <code>label_trace_id</code> nombra esa ejecución, para que puedas abrirla. La
+      etiqueta puede cambiar de una instantánea a otra.
+    </li>
+    <li>
+      Un tema no dice si sus notas acertaban sobre las ejecuciones. Abre la ejecución para
+      comprobarlo. Consulta <a href={href('/docs/aspects')} class="link">Notas de
+      aspecto</a>.
+    </li>
+  </ul>
+
+  <h2>Límites</h2>
+  <p>
+    Con menos de 50 notas para un aspecto de una entidad, no corre ninguna pasada ni se
+    escribe ninguna instantánea, porque unas pocas frases siempre se pueden ordenar en
+    grupos que no significan nada.
+  </p>
+  <p><code>GET /v1/api/aspects</code> devuelve estos límites con el catálogo:</p>
+
+  <table>
+    <thead>
+      <tr><th>Límite</th><th>Valor por defecto</th><th>Qué cambia</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>min_notes_to_cluster</code></td>
+        <td>50</td>
+        <td>
+          Por debajo, el aspecto indica <code>collecting</code> y no hay instantánea que
+          leer.
+        </td>
+      </tr>
+      <tr>
+        <td><code>max_notes_per_pass</code></td>
+        <td>20,000</td>
+        <td>
+          Una ventana con más se agrupa a partir de las más recientes, y la instantánea se
+          marca como <code>capped</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><code>page_size</code></td>
+        <td>500</td>
+        <td>Cuántas tiene en memoria una pasada a la vez. Limita la memoria, no la cobertura.</td>
+      </tr>
+      <tr>
+        <td><code>max_aspects</code></td>
+        <td>32</td>
+        <td>
+          Cuántos aspectos puede tener un proyecto, incluidos los cuatro que trae mcpd. Es
+          un valor fijo.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    Lee <code>capped</code> antes de citar un porcentaje. Cada proporción de una
+    instantánea lo es sobre <code>note_count</code>, las notas que leyó la pasada. En una
+    instantánea recortada son menos que las notas de la ventana.
+  </p>
+
+  <h2>Estado de preparación</h2>
+  <p>
+    Cuando una pantalla de temas está vacía, <code>GET /v1/api/aspects/progress</code> te
+    dice por qué.
+  </p>
+
+  <table>
+    <thead>
+      <tr><th>Estado</th><th>Qué ocurre</th><th>Qué hacer</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>collecting</code></td>
+        <td>
+          Menos notas que el mínimo. No ha corrido ninguna pasada y todavía no correrá
+          ninguna.
+        </td>
+        <td>Esperar o escribir más notas. <code>notes_needed</code> dice cuántas.</td>
+      </tr>
+      <tr>
+        <td><code>processing</code></td>
+        <td>Hay notas suficientes, y ninguna instantánea cubre todavía este aspecto.</td>
+        <td>Nada. La siguiente pasada escribe una.</td>
+      </tr>
+      <tr>
+        <td><code>ready</code></td> <td>
+          Una instantánea cubre este aspecto. Todas las rutas de temas responden.
+        </td> <td>
+          Leerla. Si la pantalla está vacía, elegiste otro aspecto u otra entidad.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    El estado de preparación es por entidad y por aspecto. El de una entidad es el de su
+    aspecto activado menos avanzado.
+  </p>
+
+  <TerminalCast class="not-prose my-8" title="ver cómo se llena una entidad" lines={progress} />
+
+  <p>
+    Una entidad sin notas no tiene ninguna fila. Aparece una fila en <code>GET
+    /v1/api/aspects/entities</code> cuando se registra la primera nota sobre ella, con
+    <code>ready_aspects</code> junto a <code>enabled_aspects</code>, por ejemplo 2 de 4.
+  </p>
+  <p>
+    Un almacén que no implementa los temas responde 501 en todas las rutas, con
+    <code>theme_analysis</code> en el cuerpo. <code>GET /v1/api/capabilities</code>
+    publica la misma palabra, así que léelo una vez al conectarte.
+  </p>
+
+  <h2>Instantáneas</h2>
+  <p>
+    Una instantánea es el resultado de una pasada de agrupación sobre una entidad, para
+    una ventana de notas. Cada tema pertenece a una instantánea, y las consultas de temas
+    nombran una.
+  </p>
+  <p>
+    Lleva la ventana que leyó (<code>window_from</code> y <code>window_to</code>), el
+    momento en que pasó a ser el estado actual (<code>cutoff_at</code>), su lugar en la
+    serie de la entidad (<code>ordinal</code>), cuántas notas leyó y de cuántas trazas
+    trataban, y <code>capped</code>.
+  </p>
+  <p>
+    No sumes los recuentos de dos instantáneas. Sus ventanas se solapan, así que una traza
+    cuya nota está en tres ventanas se cuenta una vez en cada una.
+  </p>
+  <p>
+    Las lecturas devuelven lo que escribió la última pasada, así que recargar una página
+    muestra los mismos números hasta la siguiente.
+  </p>
+
+  <h2>Los temas a lo largo del tiempo</h2>
+  <p>
+    <code>GET /v1/api/themes/snapshots</code> devuelve las pasadas de una entidad, de la
+    más antigua a la más reciente. <code>inventory</code> devuelve instantáneas
+    consecutivas, para recorrer toda la serie. <code>landmarks</code> devuelve una
+    selección limitada, siempre con la más antigua y la más reciente, y el resto
+    muestreado en el tiempo. Cada fila dice por qué se eligió: el inicio del rango, su
+    final o una muestra de tiempo. <code>total</code> dice de cuántas instantáneas salió
+    la selección.
+  </p>
+  <p>
+    <code>{'GET /v1/api/themes/{theme_id}/history'}</code> devuelve la serie de un tema.
+    Un tema conserva su id mientras se mantiene su redacción, y el historial registra qué
+    ocurrió entre cada par de instantáneas: <code>birth</code>, <code>continue</code>,
+    <code>split</code>, <code>merge</code>, <code>resurrection</code> y
+    <code>death</code>.
+  </p>
+  <p>
+    La retención limita la serie. El punto más antiguo es la instantánea más antigua que
+    sigue guardada, así que el tema puede ser anterior.
+  </p>
+
+  <h2>Los temas entre aspectos</h2>
+  <p>
+    <code>GET /v1/api/themes/flow</code> lee una instantánea en dos a cuatro aspectos a la
+    vez, con una etapa por aspecto y enlaces entre etapas vecinas. El número de un enlace
+    es el de las trazas asignadas a sus dos extremos.
+  </p>
+  <p>
+    Un enlace entre un tema de goal y uno de outcome significa que los dos se escribieron
+    sobre las mismas ejecuciones. No significa que uno causara el otro.
+  </p>
+  <p>
+    Los enlaces solo unen etapas vecinas, así que importa el orden de los aspectos en tu
+    petición. Una petición con menos de dos aspectos se rechaza.
+  </p>
+  <p>
+    Cada etapa contiene sus temas y como máximo otros dos nodos, y entre todos dan cuenta
+    de todas las trazas de la etapa.
+  </p>
+  <ul>
+    <li>
+      El ruido son las notas que no se unieron a ningún tema: peticiones raras,
+      redacciones que no coincidieron con nada y patrones que aún no se han repetido. Una
+      proporción grande de ruido indica tráfico variado o muy pocas notas. Lee sus frases
+      en la ruta de ejemplos con <code>noise</code> como id de tema.
+    </li>
+    <li>
+      El desbordamiento es todo lo que pasa de <code>theme_limit_per_stage</code>, reunido
+      en un solo nodo. No tiene id de tema y no se puede abrir.
+    </li>
+  </ul>
+  <p>
+    <code>{'GET /v1/api/themes/{theme_id}/examples'}</code> devuelve las notas de un tema,
+    las más parecidas primero, cada una con la ejecución sobre la que se escribió.
+  </p>
+
+  <h2>Réplicas y almacenes</h2>
+  <p>
+    Dos daemons delante de una misma base de datos escriben los mismos temas, porque la
+    comparación usa solo números enteros y cada empate se resuelve con una regla fija.
+  </p>
+  <p>
+    La agrupación corre en el daemon y no en SQL, así que SQLite, Postgres y ClickHouse
+    dan los mismos temas.
+  </p>
+
+  <h2>Activarlo</h2>
+  <p>
+    Define <code>aspects.enabled</code> en el archivo de configuración. Sin él no corre
+    ninguna pasada ni se escribe ninguna nota outcome. Las notas que envía tu proceso se
+    guardan igualmente y se pueden leer.
+  </p>
+  <p>
+    El análisis no necesita más configuración. El propio daemon escribe las notas
+    <code>outcome</code>, así que ese aspecto se llena con las ejecuciones que ya tienes.
+  </p>
+
+  <h2>En la interfaz</h2>
+  <p>
+    La pantalla <strong>Themes</strong> de <code>/app</code> lee estas rutas para una
+    entidad cada vez. Lista las entidades con notas, el estado de preparación de cada
+    aspecto y cuántas notas le faltan, y los temas de la instantánea más reciente con su
+    proporción y cómo cambió esa proporción en las anteriores. Debajo está el flujo entre
+    aspectos, con las etapas en el orden que elijas. Un tema abre un panel lateral con su
+    historial y las notas que lo forman, y cada nota abre la ejecución sobre la que se
+    escribió. El panel de una ejecución lista las notas escritas sobre ella. <code>mcpd
+    demo</code> crea notas y cuatro instantáneas, así que la pantalla tiene algo que
+    mostrar en el primer arranque.
+  </p>
+
+  <h2>Siguiente</h2>
+  <ul>
+    <li>
+      Escribir las notas: <a href={href('/docs/aspects')} class="link">Notas de
+      aspecto</a>.
+    </li>
+    <li>
+      Cuánto tiempo se conservan las notas: <a href={href('/docs/privacy')}
+      class="link">Ocultación y retención</a>.
+    </li>
+    <li>
+      Todos los parámetros de las rutas de temas: <a href="/docs/reference/api"
+      class="link">API HTTP</a>.
+    </li>
+  </ul>
+</Doc>

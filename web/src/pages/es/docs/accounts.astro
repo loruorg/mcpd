@@ -1,0 +1,220 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
+---
+
+<Doc
+  title="Cuentas y organizaciones"
+  description="Cuentas, organizaciones, roles, inicio de sesión único con cualquier proveedor OpenID Connect, SCIM, inicio de sesión en dos pasos y cuotas por organización, en el mcpd alojado y en tu clúster."
+  lede="Da a cada persona su propio inicio de sesión, ponlas en organizaciones y define a qué llega cada rol."
+  og="docs"
+>
+  <h2>Activar las cuentas</h2>
+  <p>
+    <code>--signup</code> permite que cualquiera cree una cuenta, como en el mcpd alojado
+    en mcpd.sh. <code>--accounts</code> activa las mismas cuentas, organizaciones, roles,
+    inicio de sesión único y SCIM sin registro público, así que las personas entran por
+    invitación, inicio de sesión único o SCIM. En los dos casos las claves configuradas
+    siguen funcionando, y una petición sin credencial se rechaza.
+  </p>
+
+  <p>
+    Todo esto es gratis cuando alojas mcpd tú mismo. En el mcpd alojado, los roles por
+    proyecto vienen con el plan Pro, y el inicio de sesión único, SCIM y el registro de
+    auditoría, con el plan Scale. Consulta <a href="/pricing" class="link">Precios</a>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="tu propio clúster, con inicio de sesión único desde el archivo de configuración"
+    command={`mcpd serve --accounts --config-file mcpd.json \\
+  --public-url https://mcpd.example.com \\
+  --smtp-host smtp.example.com --smtp-from no-reply@example.com`}
+  />
+
+  <h2>Organizaciones y roles</h2>
+  <p>
+    Cada proyecto de una cuenta pertenece a una organización. Una cuenta creada por
+    registro recibe su propia organización con un proyecto. Una organización puede tener
+    hasta 100 proyectos, y los miembros se unen por invitación. Cada miembro tiene un rol,
+    y el rol se traduce a los seis ámbitos de clave en cada proyecto de la organización:
+  </p>
+  <table>
+    <thead>
+      <tr><th>Rol</th><th>Ámbitos</th><th>Gestiona la organización</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>viewer</code></td><td><code>read</code></td><td>no</td></tr>
+      <tr><td><code>member</code></td><td><code>ingest</code>, <code>read</code>, <code>write</code>, <code>execute</code>, <code>worker</code></td><td>
+        no
+      </td></tr>
+      <tr><td><code>admin</code></td><td>los seis</td><td>
+        los miembros por debajo de owner, los proyectos, las claves, el inicio de sesión
+        único y SCIM
+      </td></tr>
+      <tr><td><code>owner</code></td><td>los seis</td><td>
+        todo, incluidos los owners, las cuotas y borrarla
+      </td></tr>
+    </tbody>
+  </table>
+  <p>
+    Un rol de proyecto sustituye el rol de un viewer o un member en un proyecto:
+    <code>none</code>, <code>viewer</code>, <code>member</code> o <code>admin</code>. Los
+    admins y los owners conservan su alcance en todos los proyectos.
+  </p>
+  <p>
+    Una sesión lleva los ámbitos que el rol de la cuenta permite en cada proyecto de sus
+    organizaciones. Una clave de API lleva un ámbito en un proyecto, y funciona solo
+    mientras el rol de la cuenta que la creó siga permitiendo ese ámbito, así que bajar de
+    rol o quitar a un miembro desactiva sus claves al instante. Nada de lo que tiene una
+    cuenta llega a un proyecto de una organización a la que no pertenece. El id de una
+    organización que no es tuya responde 404, así que la respuesta no dice qué
+    organizaciones existen.
+  </p>
+
+  <TerminalCast
+    class="not-prose my-8"
+    title="invitar a un viewer"
+    lines={[
+      { cmd: 'curl -s -X POST $MCPD/v1/api/orgs/org_7c1e08b53a9f/invites -H "Authorization: Bearer $SESSION" -d \'{"email":"kim@example.com","role":"viewer"}\'' },
+      { out: '{"id":"inv_3f9c2e1b","email":"kim@example.com","role":"viewer",...}', tone: 'ok' },
+      { cmd: 'curl -s -X POST $MCPD/v1/api/account/keys -H "Authorization: Bearer $KIM" -d \'{"scope":"ingest","project":"prj_a3f9c2e1b7d4"}\'' },
+      { out: '{"error":"forbidden","message":"your role on the project \\"prj_a3f9c2e1b7d4\\" does not allow the ingest scope"}', tone: 'warn' },
+    ]}
+  />
+
+  <h2>Registro, inicio de sesión y correo</h2>
+  <p>
+    El registro responde lo mismo esté o no en uso la dirección, y envía un enlace por
+    correo: para una cuenta nueva confirma la dirección e inicia sesión; para una
+    dirección en uso lo dice y ofrece un restablecimiento. El restablecimiento de
+    contraseña funciona igual. Una dirección se confirma antes de que la cuenta pueda
+    iniciar sesión. Una cuenta puede cambiar su contraseña, lo que cierra sus otras
+    sesiones, y su dirección, que cambia al abrir un enlace enviado a la nueva. Puede
+    listar sus sesiones y cerrar cualquiera, y borrarse a sí misma: cada organización de
+    la que es el único miembro se va con ella, y se borran las señales y ejecuciones
+    guardadas de los proyectos de esas organizaciones.
+  </p>
+  <p>
+    El inicio de sesión en dos pasos usa una aplicación de autenticación. Configurarlo
+    devuelve un secreto y un código QR, confirmar un código lo activa y devuelve diez
+    códigos de recuperación de un solo uso, y desde entonces el inicio de sesión, el
+    restablecimiento de contraseña y el borrado de la cuenta piden un código. Un código ya
+    usado se rechaza si se envía otra vez.
+  </p>
+  <p>
+    El correo pasa por el servidor SMTP de <code>--smtp-host</code>. Si no hay ninguno,
+    los enlaces se escriben en los logs del daemon en nivel info, que es lo que necesita
+    un portátil o un clúster cerrado. Con <code>--signup</code> en una dirección pública y
+    sin servidor SMTP, las entradas que necesitan correo responden 503 y el daemon avisa
+    al arrancar, porque el operador podría usar un enlace que está en los logs.
+  </p>
+  <p>
+    Donde los puertos SMTP están cerrados, envía el correo por HTTPS:
+    <code>--mail-http-url</code> indica un endpoint y <code>--mail-http-token</code> su
+    token bearer. Cada correo es un <code>POST</code> JSON con <code>to</code>,
+    <code>subject</code> y <code>text</code>, y el endpoint elige el remitente. Un Email
+    Worker de Cloudflare son unas pocas líneas:
+  </p>
+  <pre><code>{`export default {
+  async fetch(request, env) {
+    if (request.headers.get('authorization') !== \`Bearer \${env.MAIL_TOKEN}\`)
+      return new Response('unauthorized', { status: 401 })
+    const { to, subject, text } = await request.json()
+    await env.EMAIL.send({ from: 'no-reply@example.com', to, subject, text })
+    return Response.json({ sent: true })
+  },
+}`}</code></pre>
+
+  <h2>Inicio de sesión único</h2>
+  <p>
+    Una organización puede autenticar a sus miembros con cualquier proveedor OpenID
+    Connect: Google, Microsoft Entra ID, Okta, Auth0 o el tuyo. GitHub funciona con una
+    aplicación OAuth. Un admin define el emisor, el id de cliente y el secreto de cliente
+    en los ajustes de SSO de la organización, y registra en el proveedor la URL de
+    redirección que se muestra ahí. En tu propio clúster los mismos ajustes van en el
+    archivo de configuración, y el secreto se lee de una variable de entorno.
+  </p>
+  <p>
+    El flujo es el de código de autorización con PKCE, un <code>state</code> de un solo
+    uso y un <code>nonce</code>, y un secreto que guarda el navegador que lo inicia, así
+    que un enlace de inicio de sesión no se puede pasar a otra persona. La firma del token
+    de identidad se comprueba con las claves publicadas del proveedor, junto con su
+    emisor, su audiencia, su caducidad y su nonce.
+  </p>
+  <p>
+    Una organización reclama dominios de correo. «Log in with SSO» encuentra la
+    organización por el dominio de la dirección, y solo se crea una cuenta nueva para una
+    dirección de un dominio reclamado. A una persona se la encuentra por su identidad en
+    el proveedor, y nunca se toma el control de una cuenta existente: una cuenta que no es
+    miembro tiene que recibir una invitación y aceptarla antes. Una sesión de inicio de
+    sesión único solo llega a los proyectos de esa organización y dura 24 horas. Cuando es
+    obligatorio, los miembros con una dirección en un dominio reclamado no pueden entrar
+    con contraseña, y activarlo cierra sus sesiones con contraseña.
+  </p>
+  <p>
+    En el mcpd alojado, un admin puede reclamar el dominio de su propia dirección
+    confirmada. Un dominio pertenece a una sola organización.
+  </p>
+
+  <h2>Grupos y SCIM</h2>
+  <p>
+    Los roles de grupo asignan roles a los grupos del proveedor de identidad. Con un claim
+    de grupos definido, el inicio de sesión único da a un miembro el rol más alto entre
+    los de sus grupos, o el rol por defecto cuando ninguno tiene asignación. Un grupo
+    nunca concede <code>owner</code>, y un owner conserva su rol.
+  </p>
+  <p>
+    SCIM 2.0 permite que tu proveedor de identidad cree, cambie y quite usuarios y grupos.
+    Crea un token SCIM en los ajustes de SSO de la organización y da a tu proveedor la URL
+    base que se muestra con él. El servicio responde en <code>/scim/v2/Users</code>,
+    <code>/scim/v2/Groups</code>, <code>/scim/v2/ServiceProviderConfig</code>,
+    <code>/scim/v2/Schemas</code> y <code>/scim/v2/ResourceTypes</code>, con filtros por
+    <code>userName</code>, <code>externalId</code>, <code>emails.value</code> y
+    <code>displayName</code>, y PATCH.
+  </p>
+  <ul>
+    <li>
+      Un usuario de un dominio reclamado sin cuenta recibe una, que gestiona la
+      organización.
+    </li>
+    <li>
+      Un usuario cuya dirección ya tiene cuenta recibe una invitación, y pasa a ser
+      miembro cuando la cuenta la acepta.
+    </li>
+    <li>
+      <code>active: false</code> termina la membresía, las claves de la cuenta en los
+      proyectos de la organización y sus sesiones. Una cuenta que gestiona la organización
+      se desactiva.
+    </li>
+    <li>
+      Borrar un usuario lo desaprovisiona igual, y borra una cuenta que gestiona la
+      organización.
+    </li>
+  </ul>
+
+  <h2>Cuotas y uso</h2>
+  <p>
+    Los proyectos de una organización comparten un solo límite de señales por minuto, así
+    que un tenant no puede dejar sin recursos a los demás y añadir proyectos no añade
+    cuota. <code>--org-quota-per-minute</code> fija el límite que recibe una organización
+    y lo máximo que puede poner; con <code>--signup</code> es 60000.
+    <code>--org-retention-days</code> fija cuánto conservan los datos sus proyectos, y un
+    owner puede elegir un plazo más corto. El panel de uso muestra el límite, lo guardado
+    en el minuto actual, y lo guardado y rechazado desde que arrancó el daemon.
+  </p>
+
+  <h2>El registro de auditoría</h2>
+  <p>
+    Cada cambio en miembros, roles, proyectos, claves, inicio de sesión único y SCIM queda
+    en el registro de auditoría con el id de la organización y el correo de la cuenta que
+    actúa, tanto si se permitió como si se rechazó. Los admins y owners lo leen en la
+    interfaz o con <code>{'GET /v1/api/orgs/{org_id}/audit'}</code>. Todas las acciones
+    están en <a href={href('/docs/security')} class="link">Seguridad</a>.
+  </p>
+</Doc>
