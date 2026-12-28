@@ -4,39 +4,31 @@ import Command from '@/components/Command.astro'
 import SamplingGate from '@/components/SamplingGate.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Muestreo"
-  description="Las cinco estrategias de muestreo de mcpd, por qué la decisión se toma una vez en la raíz, por qué el hash determinista pone de acuerdo a una flota y cómo difieren cabecera y cola."
-  lede="Conservar una fracción de las trazas, sin conservar una fracción de cada una."
+  description="Conserva una fracción de las trazas en mcpd: las estrategias de muestreo, cómo fijar una tasa, cómo coinciden varias instancias y en qué difieren la decisión inicial y la final."
+  lede="Conserva una fracción de tus trazas, cada una entera."
   og="docs"
 >
-  <h2>La decisión se toma una vez, en la raíz</h2>
+  <h2>Qué conserva una traza muestreada</h2>
   <p>
-    Una traza se conserva o se descarta entera. La decisión se toma cuando
-    arranca el span raíz y la heredan todos sus hijos, así que una ejecución
-    nunca queda registrada a medias.
-  </p>
-  <p>
-    Esta es la regla de la que sale todo lo demás. Una traza a la que le falta
-    un 30% de sus spans al azar no se lee como una traza muestreada. Se lee como
-    un error del sistema que estás observando: una llamada a herramienta que al
-    parecer nunca ocurrió, una llamada al modelo sin padre, un hueco donde
-    debería estar la recuperación. Vas a perder una tarde en ello antes de
-    averiguar que el hueco es tu herramienta de observabilidad y no tu agente.
+    Una traza se conserva o se descarta entera. La decisión se toma cuando empieza el span
+    raíz y todos los hijos la heredan, así que una ejecución nunca queda registrada a
+    medias.
   </p>
 
-  <h2>El valor por defecto lo conserva todo</h2>
+  <h2>Por defecto</h2>
   <p>
-    Sin muestreo configurado la política es <code>always</code>, y ese es el
-    valor por defecto correcto hasta que el volumen diga otra cosa. Muestrear
-    es renunciar a la ejecución que vas a querer leer. Paga eso solo cuando te
-    obliguen el almacenamiento o el ancho de banda.
+    mcpd lo conserva todo si no configuras el muestreo. Déjalo así hasta que el
+    almacenamiento o el ancho de banda sean un problema, porque una ejecución descartada
+    ya no se puede leer.
   </p>
 
-  <h2>Las cinco estrategias</h2>
+  <h2>Estrategias</h2>
   <table>
     <thead>
       <tr><th>Estrategia</th><th>Comportamiento</th></tr>
@@ -44,7 +36,7 @@ const locale = localeOf(Astro.url.pathname)
     <tbody>
       <tr>
         <td><code>always</code></td>
-        <td>Conservarlo todo. Es lo que hay por defecto.</td>
+        <td>Conservar todo. Es el valor por defecto.</td>
       </tr>
       <tr>
         <td><code>never</code></td>
@@ -52,111 +44,90 @@ const locale = localeOf(Astro.url.pathname)
       </tr>
       <tr>
         <td><code>ratio</code></td>
-        <td>Conservar una fracción fija, sorteada al azar una vez por traza en la raíz.</td>
+        <td>Conservar una fracción fija, al azar, decidida una vez por traza en la raíz.</td>
       </tr>
       <tr>
         <td><code>deterministic</code></td>
-        <td>Conservar una fracción fija, decidida aplicando un hash al id de la traza. Cada colector llega a la misma respuesta sin hablar con ningún otro.</td>
+        <td>
+          Conservar una fracción fija, decidida con un hash del id de traza. Todos los
+          colectores llegan a la misma respuesta sin hablar entre sí.
+        </td>
       </tr>
       <tr>
         <td><code>tail</code></td>
-        <td>Aplazar la decisión hasta que la traza termina, y entonces conservar todos los errores y todas las ejecuciones lentas, diga lo que diga la tasa.</td>
+        <td>
+          Aplazar la decisión hasta que termine la traza y conservar todos los errores y
+          todas las ejecuciones lentas, diga lo que diga la tasa.
+        </td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Definir una tasa</h2>
+  <h2>Fijar una tasa</h2>
   <p>
-    <code>--sample</code>, o <code>MCPD_SAMPLE</code>, toma una fracción de 0.0
-    a 1.0 y configura la estrategia determinista. Un valor fuera de ese rango
-    detiene el daemon al arrancar con un mensaje que nombra lo que pasaste. No
-    lo recorta al rango, porque una tasa mal tecleada que se convierte en
-    silencio en 1.0 se descubre un mes después por la factura del
-    almacenamiento.
+    <code>--sample</code>, o <code>MCPD_SAMPLE</code>, recibe una fracción de 0.0 a 1.0 y
+    configura la estrategia determinista. Un valor fuera de ese rango detiene el daemon al
+    arrancar, con un mensaje que cita lo que pasaste.
   </p>
 
   <Command
     class="not-prose my-6"
-    label="conserva una traza de cada diez"
+    label="conservar una traza de cada diez"
     command="mcpd --sample 0.1"
     primaryLabel="Como opción"
     secondary={[
-      { label: 'como entorno', command: 'MCPD_SAMPLE=0.1 mcpd' },
-      { label: 'confirma qué leyó', command: 'mcpd config' },
+      { label: 'por variables de entorno', command: 'MCPD_SAMPLE=0.1 mcpd' },
+      { label: 'comprobar qué leyó', command: 'mcpd config' },
     ]}
   />
 
   <p>
-    Todos los SDK leen la misma fracción, como <code>sample</code> en la
-    configuración del cliente o <code>MCPD_SAMPLE</code> en el entorno.
-    Muestrear en el cliente sale más barato: un span que no se muestreó no se
-    encola nunca y no se exporta nunca, así que no cuesta nada de ancho de
-    banda. Muestrear en el daemon te cuesta el viaje de ida y vuelta, pero
-    mantiene la tasa en un solo sitio, que es lo que quieres cuando una docena
-    de servicios reportan a una misma instancia.
+    Todos los SDK leen la misma fracción, como <code>sample</code> en la configuración del
+    cliente o <code>MCPD_SAMPLE</code> en el entorno. Muestrear en el cliente es más
+    barato: un span que no entró en la muestra nunca se encola ni se exporta, así que no
+    gasta ancho de banda. Muestrear en el daemon mantiene la tasa en un solo lugar, lo que
+    ayuda cuando una docena de servicios envía a una misma instancia.
   </p>
   <p>
-    El daemon muestrea con <code>always</code> o
-    <code>deterministic</code>: <code>--sample</code> y el <code>sample</code>
-    de un proyecto en el archivo de configuración fijan ambos la estrategia
-    determinista.
+    El daemon muestrea con <code>always</code> o <code>deterministic</code>: tanto
+    <code>--sample</code> como el <code>sample</code> de un proyecto en el archivo de
+    configuración fijan la estrategia determinista.
   </p>
 
-  <h2>Por qué el hash deja que una flota coincida</h2>
+  <h2>Cómo coinciden varias instancias</h2>
   <p>
-    Ejecuta varias instancias de mcpd detrás de un balanceador de carga y los
-    spans de una misma traza no llegan todos a la misma. Un muestreador que
-    lanza una moneda por instancia, o por span, conservaría parte de una traza y
-    descartaría el resto, que es justo el fallo que la primera regla existe para
-    evitar.
+    Cuando varias instancias de mcpd se ejecutan detrás de un balanceador de carga, los
+    spans de una traza no llegan todos a la misma. La estrategia determinista proyecta el
+    id de traza sobre el rango completo de 64 bits y conserva la traza cuando ese valor
+    está por debajo del umbral de la tasa. Cada instancia calcula el mismo número a partir
+    del mismo id, así que coinciden sin estado compartido, y un lote reenviado recibe la
+    misma respuesta.
   </p>
   <p>
-    La estrategia determinista proyecta el id de la traza sobre el rango
-    completo de 64 bits y conserva la traza cuando ese valor cae por debajo del
-    umbral que implica la tasa. Cada instancia calcula el mismo número a partir
-    del mismo id, así que todas coinciden, sin estado compartido, sin protocolo
-    de coordinación y sin nada que se pueda desincronizar. El mismo id da además
-    la misma respuesta en un reintento, así que un lote reenviado no puede
-    llegar a medias.
-  </p>
-  <p>
-    Dos detalles mantienen exacta esa proyección. Lee los dieciséis caracteres
-    hexadecimales <em>finales</em> del id: OpenTelemetry exige que los ids de
-    traza sean aleatorios, pero algunos productores derivan los bytes iniciales
-    de una marca de tiempo, y un muestreador que leyera esos bytes se
-    correlacionaría con la hora del día en lugar de muestrear. Cuando el id no
-    es hexadecimal en absoluto, recurre a un hash de verdad con una mezcla final
-    en lugar de degenerar en conservarlo todo, así que la tasa real se mantiene
-    cerca de la tasa que pediste.
+    El hash lee los <em>últimos</em> dieciséis caracteres hexadecimales del id, porque
+    algunos productores derivan los primeros bytes de una marca de tiempo. A un id que no
+    es hexadecimal se le aplica antes un hash, así que la tasa real queda cerca de la que
+    pediste.
   </p>
 
-  <h2>En los SDKs, una decisión aguas arriba gana</h2>
+  <h2>Decisiones que llegan con la traza</h2>
   <p>
-    Cuando un SDK continúa una traza a partir de un <code>traceparent</code> de
-    W3C entrante, toma el flag de muestreo junto con los ids y no aplica su
-    propia tasa. Esto vale en los dos sentidos: el flag puesto conserva la traza
-    sea cual sea la tasa local, y el flag quitado la descarta sea cual sea la
-    tasa local.
+    Cuando un SDK continúa una traza a partir de un <code>traceparent</code> W3C entrante,
+    toma el indicador de muestreo junto con los ids e ignora su propia tasa. Con el
+    indicador activado la traza se conserva y sin él se descarta, así que los servicios
+    que comparten una traza no guardan cada uno una parte distinta.
   </p>
   <p>
-    El daemon aplica su propia tasa. Cuando un span llega por OTLP, el daemon
-    guarda su byte de trace-flags en el atributo <code>mcpd.otlp.flags</code>,
-    y un daemon con una tasa aplica esa tasa a todas las trazas, diga lo que
-    diga el flag.
-  </p>
-  <p>
-    La alternativa es peor de lo que suena. Si cada servicio aplicara su propia
-    tasa, una traza que cruzara cuatro de ellos la conservarían dos y la
-    descartarían dos, y lo que tendrías al final no es una traza distribuida. Es
-    un conjunto de huecos con la forma de una.
+    El daemon aplica su propia tasa. Su entrada OTLP guarda el byte trace-flags de cada
+    span en el atributo <code>mcpd.otlp.flags</code>, y un daemon con una tasa la aplica a
+    todas las trazas, diga lo que diga el indicador.
   </p>
 
-  <h2>Decisiones en cabecera y en cola</h2>
+  <h2>Decisiones al inicio y al final</h2>
   <p>
-    Un muestreador de cabecera decide cuando empieza la traza, solo a partir
-    del id de la traza. Sale barato y no retiene nada en memoria, y la tasa se
-    aplica por igual: a una décima parte, conserva también una décima parte de
-    los fallos.
+    Un muestreador inicial (head) decide cuando empieza la traza, solo con su id. No
+    guarda nada en memoria, y la tasa se aplica a todo por igual: con un décimo, también
+    conserva solo un décimo de los fallos.
   </p>
 
   {/* The pen stands 200 units in rather than at the component's default. An
@@ -167,23 +138,18 @@ const locale = localeOf(Astro.url.pathname)
   <SamplingGate class="not-prose my-8" />
 
   <p>
-    Así se ve un registro de latencia: una línea base plana y un puñado de
-    picos. En la línea base está el volumen y en los picos están las respuestas.
-    Una decisión de cola espera hasta que la traza termina, y entonces la
-    conserva si algo dentro dio error o si tardó más que un umbral, y en
-    cualquier otro caso aplica el mismo hash determinista.
+    Una decisión final (tail) espera a que termine la traza. La conserva si algo en ella
+    falló o si duró más que un umbral, y aplica el mismo hash determinista al resto.
   </p>
   <p>
-    La ruta de ingesta del daemon toma la decisión de cabecera, así que no
-    retiene ninguna traza. El muestreo de cola se ejecuta después de guardar la
-    ejecución: cuando una ejecución lleva terminada
-    <code>decide_after_seconds</code>, una pasada en segundo plano la conserva
-    si un paso falló, si fue lenta, si costó demasiado, si un evaluador la
-    puntuó bajo o si una persona dio feedback sobre ella, conserva el resto a
-    <code>rate</code> mediante un hash del id de la traza, y borra lo que
-    descarta. Nada espera en memoria, todas las réplicas toman la misma
-    decisión, una sola réplica a la vez ejecuta la pasada, y las métricas derivadas en la ingesta siguen contando cada
-    ejecución. Actívalo por proyecto en el archivo de configuración:
+    El daemon toma la decisión inicial en la ingesta. El muestreo final corre después de
+    guardar la ejecución: cuando esta lleva terminada <code>decide_after_seconds</code>,
+    una pasada en segundo plano la conserva si falló un paso, fue lenta, costó demasiado,
+    un evaluador le dio una puntuación baja o una persona dejó feedback sobre ella.
+    Conserva el resto según <code>rate</code>, con un hash del id de traza, y borra lo que
+    descarta. Solo una réplica a la vez hace la pasada, y las métricas calculadas en la
+    ingesta siguen contando todas las ejecuciones. Actívalo por proyecto en el archivo de
+    configuración:
   </p>
 
   <pre class="not-prose my-6"><code>{`projects:
@@ -195,33 +161,26 @@ const locale = localeOf(Astro.url.pathname)
       keep_score_below: 0.5
       decide_after_seconds: 300`}</code></pre>
 
+  <h2>Contar las trazas descartadas</h2>
   <p>
-    Cada ejecución descartada se cuenta en <code>mcpd_traces_sampled_out_total</code>.
+    Cada traza descartada se cuenta en <code>mcpd_traces_sampled_out_total</code>, que se
+    exporta en <code>/metrics</code> en el formato de texto de Prometheus. Anota la tasa
+    donde tu equipo pueda leerla, para que una traza que falta no parezca un error.
   </p>
 
-  <h2>Saber qué se descartó</h2>
-  <p>
-    Cada span que el muestreador descarta incrementa
-    <code>mcpd_traces_sampled_out_total</code>, exportado en
-    <code>/metrics</code> en formato de texto de Prometheus. Anota la tasa en
-    algún sitio que tu equipo lea. Una traza que falta con una tasa de muestreo
-    documentada es una explicación; una traza que falta sin explicación es un
-    ticket de soporte, y quien lo abre sueles ser tú.
-  </p>
-
-  <h2>A continuación</h2>
+  <h2>Siguiente</h2>
   <ul>
     <li>
-      La otra forma de almacenar menos:
-      <a href={urlFor('/docs/privacy', locale)} class="link">Ocultación y retención</a>.
+      La otra forma de guardar menos: <a href={href('/docs/privacy')}
+      class="link">Ocultación y retención</a>.
     </li>
     <li>
-      Cada opción y variable de entorno:
-      <a href={urlFor('/docs/configuration', locale)} class="link">Configuración</a>.
+      Todas las opciones y variables de entorno: <a href={href('/docs/configuration')}
+      class="link">Configuración</a>.
     </li>
     <li>
-      Leer <code>/metrics</code> y el resto de las señales del propio daemon:
-      <a href={urlFor('/docs/operations', locale)} class="link">Operación</a>.
+      Leer <code>/metrics</code> y las demás señales del propio daemon: <a
+      href={href('/docs/operations')} class="link">Operación</a>.
     </li>
   </ul>
 </Doc>

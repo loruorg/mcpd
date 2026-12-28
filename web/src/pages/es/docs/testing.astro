@@ -2,37 +2,30 @@
 import Doc from '@/layouts/Doc.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
-import CodeSwitcher from '@/components/CodeSwitcher.astro'
-import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const experimentLangs = exampleLanguages('experiment')
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Pruebas de regresión"
-  description="Convierte una ejecución de producción fallida en un caso de prueba, pasa los evaluadores de mcpd sobre ejecuciones guardadas y compara dos versiones de un agente con sus muestras."
-  lede="La ejecución que se rompió el martes pasa a ser el caso que toda versión posterior tiene que aprobar."
+  description="Convierte una ejecución de producción fallida en un caso de prueba, y puntúa ejecuciones guardadas con los evaluadores incluidos en mcpd, un modelo juez o tus propios evaluadores."
+  lede="Guarda las ejecuciones que salieron mal como casos de prueba y evalúa con ellas cada versión posterior."
   og="docs"
 >
-  <h2>El ciclo que esto existe para cerrar</h2>
+  <h2>Conjuntos de datos como pruebas de regresión</h2>
   <p>
-    Un agente falla en una pregunta real. Alguien lo reproduce a mano, cambia un
-    prompt, y parece que mejora. Tres semanas después vuelve a fallar en la
-    misma pregunta, porque nadie guardó nada.
-  </p>
-  <p>
-    Un dataset sí lo guarda. Captura la ejecución fallida y deja de ser
-    una anécdota: pasa a ser un caso con una entrada, una respuesta esperada
-    cuando la tienes, y un puntero a la traza de la que salió. Toda versión
-    posterior se ejecuta contra él.
+    Cuando un agente falla en una pregunta real, captura la ejecución en un conjunto de
+    datos. Se convierte en un caso con una entrada, una respuesta esperada cuando tienes
+    una, y un enlace a la traza de la que salió. Ejecuta con él cada versión posterior,
+    para que el mismo fallo no vuelva sin que nadie lo note.
   </p>
 
   <h2>Capturar una ejecución</h2>
   <p>
-    Busca la ejecución en la interfaz o mediante la API, y luego entrega su
-    id de traza al dataset.
+    Encuentra la ejecución en la interfaz o por la API y pasa su id de traza al conjunto
+    de datos.
   </p>
 
   <Command
@@ -44,44 +37,35 @@ const experimentLangs = exampleLanguages('experiment')
   />
 
   <p>
-    El caso capturado conserva <code>source_trace_id</code>, así que meses
-    después puedes abrir la ejecución que lo motivó y leer lo que ocurrió de
-    verdad en vez de deducirlo de la entrada.
+    El caso capturado conserva <code>source_trace_id</code>, así que puedes abrir la
+    ejecución original meses después.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>Congelar un dataset</h2>
   <p>
-    Un dataset crece a medida que se capturan ejecuciones en él. Para comparar
-    dos versiones de un agente sobre los mismos casos, congélalo primero:
-    <code>POST /v1/api/datasets/{'{id}'}/versions</code> copia los casos
-    actuales en una versión numerada que no cambia nunca, y congelar otra vez
-    los mismos casos confirma esa versión en vez de hacer una copia. Lee los
-    casos de una versión con <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code>,
-    y lista las versiones con <code>GET /v1/api/datasets/{'{id}'}/versions</code>.
+    Los casos también se pueden escribir a mano, importar de un archivo, editar y congelar
+    como una versión. Consulta <a href={href('/docs/datasets')} class="link">Conjuntos de
+    datos</a>.
   </p>
 
-  <h2>La respuesta de la propia ejecución no es la respuesta esperada</h2>
+  <h2>Respuestas esperadas</h2>
   <p>
-    <code>use_output_as_expected</code> está desactivado por defecto, y ese valor
-    por defecto es lo importante. Las ejecuciones que vale la pena capturar
-    suelen ser las que salieron mal, y guardar una respuesta equivocada como
-    referencia consagraría el fallo: a partir de ahí, cada versión posterior se
-    mediría por su capacidad de reproducirlo.
+    Al capturar no se copia la respuesta de la ejecución como la esperada. Normalmente
+    capturas ejecuciones que salieron mal, y una respuesta incorrecta como referencia
+    haría que las versiones posteriores reprodujeran el error. Escribe tú la respuesta
+    esperada.
   </p>
   <p>
-    Actívalo cuando captures ejecuciones que salieron bien, para fijar un
-    comportamiento que ya te gusta. Déjalo desactivado, y escribe tú la
-    respuesta esperada, cuando captures un fallo.
+    Cuando captures ejecuciones que acertaron, usa <code>use_output_as_expected</code>
+    para conservar sus respuestas como referencia.
   </p>
 
-  <h2>Los evaluadores integrados</h2>
+  <h2>Evaluadores incluidos</h2>
   <p>
-    mcpd trae veintidós evaluadores deterministas: código corriente que lee una
-    ejecución guardada y devuelve un número. No cuestan nada, nunca llaman a un
-    modelo, y dan la misma respuesta dos veces, que es la propiedad que necesita
-    una prueba de regresión y que un modelo juez no tiene.
+    Los evaluadores incluidos son código normal que lee una ejecución guardada y devuelve
+    un número. No cuestan nada, no llaman a ningún modelo y dan siempre la misma
+    respuesta.
   </p>
   <table>
     <thead>
@@ -91,62 +75,114 @@ const experimentLangs = exampleLanguages('experiment')
       <tr><td><code>answered</code></td><td>La ejecución produjo una respuesta no vacía.</td></tr>
       <tr><td><code>no_errors</code></td><td>Ningún span de la ejecución falló.</td></tr>
       <tr><td><code>exact_match</code></td><td>La respuesta es igual a la esperada.</td></tr>
-      <tr><td><code>contains</code></td><td>La respuesta contiene una cadena obligatoria.</td></tr>
-      <tr><td><code>json_valid</code></td><td>La respuesta se analiza como JSON.</td></tr>
-      <tr><td><code>latency_budget</code></td><td>La ejecución terminó dentro de un presupuesto en milisegundos.</td></tr>
-      <tr><td><code>cost_budget</code></td><td>La ejecución no costó más de una cantidad fijada.</td></tr>
-      <tr><td><code>no_tool_loop</code></td><td>Ninguna herramienta se llamó dos veces con la misma entrada.</td></tr>
-      <tr><td><code>tool_efficiency</code></td><td>La ejecución se mantuvo dentro de un presupuesto de llamadas a herramientas.</td></tr>
-      <tr><td><code>not_a_refusal</code></td><td>La respuesta no es una negativa ni una disculpa.</td></tr>
-      <tr><td><code>no_leaked_secret</code></td><td>No aparece ninguna clave, token ni credencial en la respuesta.</td></tr>
-      <tr><td><code>span_present</code></td><td>La ejecución registró un span del tipo o el nombre exigido.</td></tr>
-      <tr><td><code>tool_succeeded</code></td><td>La herramienta exigida se ejecutó y al menos una llamada terminó bien.</td></tr>
-      <tr><td><code>excludes</code></td><td>La respuesta no contiene ninguna de las frases de <code>forbidden</code>.</td></tr>
-      <tr><td><code>keyword_coverage</code></td><td>Graduado: la proporción de <code>keywords</code> que menciona la respuesta.</td></tr>
-      <tr><td><code>similarity</code></td><td>Graduado: uno menos la distancia de edición a <code>expected</code> dividida por la longitud mayor.</td></tr>
-      <tr><td><code>matches_pattern</code></td><td>La respuesta coincide con la expresión regular <code>pattern</code>.</td></tr>
-      <tr><td><code>tool_call_accuracy</code></td><td>Graduado: la proporción de <code>expected_tools</code> que llamó la ejecución.</td></tr>
-      <tr><td><code>tool_order</code></td><td>La ejecución llamó a <code>expected_tools</code> en ese orden, con otras llamadas permitidas entre ellas.</td></tr>
-      <tr><td><code>tool_not_called</code></td><td>La ejecución no llamó a ninguna de <code>forbidden_tools</code>.</td></tr>
-      <tr><td><code>answer_length</code></td><td>La respuesta tiene entre <code>min_chars</code> y <code>max_chars</code> caracteres.</td></tr>
-      <tr><td><code>json_schema</code></td><td>La respuesta es JSON, en un bloque de código o suelto, que cumple <code>json_schema</code>.</td></tr>
-      <tr><td><code>trajectory</code></td><td>El camino de la ejecución: las herramientas que llamó frente a <code>expected_tools</code>, comparadas como indica <code>trajectory_match</code> (<code>strict</code>, <code>ordered</code> o <code>unordered</code>, con crédito parcial), sus pasos frente a <code>max_steps</code>, y si llegó a una respuesta. La media de las partes pedidas. <code>GET /v1/api/traces/{'{id}'}/trajectory</code> muestra el camino que lee.</td></tr>
+      <tr><td><code>contains</code></td><td>La respuesta contiene una cadena requerida.</td></tr>
+      <tr><td><code>json_valid</code></td><td>La respuesta es JSON válido.</td></tr>
+      <tr><td><code>latency_budget</code></td><td>
+        La ejecución terminó dentro de un presupuesto en milisegundos.
+      </td></tr>
+      <tr><td><code>cost_budget</code></td><td>
+        La ejecución no costó más de una cantidad fijada.
+      </td></tr>
+      <tr><td><code>no_tool_loop</code></td><td>
+        Ninguna herramienta se llamó dos veces con la misma entrada.
+      </td></tr>
+      <tr><td><code>tool_efficiency</code></td><td>
+        La ejecución no superó un presupuesto de llamadas a herramientas.
+      </td></tr>
+      <tr><td><code>not_a_refusal</code></td><td>
+        La respuesta no es un rechazo ni una disculpa.
+      </td></tr>
+      <tr><td><code>no_leaked_secret</code></td><td>
+        En la respuesta no aparece ninguna clave, token ni credencial.
+      </td></tr>
+      <tr><td><code>span_present</code></td><td>
+        La ejecución registró un span del tipo o nombre requerido.
+      </td></tr>
+      <tr><td><code>tool_succeeded</code></td><td>
+        La herramienta requerida se ejecutó, y al menos una de sus llamadas terminó en ok.
+      </td></tr>
+      <tr><td><code>excludes</code></td><td>
+        La respuesta no contiene ninguna de las frases de <code>forbidden</code>.
+      </td></tr>
+      <tr><td><code>keyword_coverage</code></td><td>
+        Graduado: la proporción de <code>keywords</code> que menciona la respuesta.
+      </td></tr>
+      <tr><td><code>similarity</code></td><td>
+        Graduado: uno menos la distancia de edición a <code>expected</code> dividida entre
+        la mayor de las dos longitudes.
+      </td></tr>
+      <tr><td><code>matches_pattern</code></td><td>
+        La respuesta cumple la expresión regular <code>pattern</code>.
+      </td></tr>
+      <tr><td><code>tool_call_accuracy</code></td><td>
+        Graduado: la proporción de <code>expected_tools</code> que llamó la ejecución.
+      </td></tr>
+      <tr><td><code>tool_order</code></td><td>
+        La ejecución llamó a <code>expected_tools</code> en ese orden, y se permiten otras
+        llamadas entre medias.
+      </td></tr>
+      <tr><td><code>tool_not_called</code></td><td>
+        La ejecución no llamó a ninguna de <code>forbidden_tools</code>.
+      </td></tr>
+      <tr><td><code>answer_length</code></td><td>
+        La respuesta tiene entre <code>min_chars</code> y <code>max_chars</code>
+        caracteres.
+      </td></tr>
+      <tr><td><code>json_schema</code></td><td>
+        La respuesta es JSON, en un bloque de código o suelto, que cumple
+        <code>json_schema</code>.
+      </td></tr>
+      <tr><td><code>trajectory</code></td><td>
+        El recorrido de la ejecución: las herramientas que llamó frente a
+        <code>expected_tools</code>, comparadas como dice <code>trajectory_match</code>
+        (<code>strict</code>, <code>ordered</code> o <code>unordered</code>, con crédito
+        parcial), sus pasos frente a <code>max_steps</code>, y si llegó a una respuesta.
+        La media de las partes que pidas.
+        <code>{'GET /v1/api/traces/{id}/trajectory'}</code> muestra el recorrido que lee.
+      </td></tr>
     </tbody>
   </table>
   <p>
-    Las comparaciones de texto ignoran mayúsculas y minúsculas salvo que se fije
-    <code>case_sensitive</code>. Los nombres de herramienta se comparan
-    exactamente con los nombres de los spans de llamada a herramienta de
-    cualquiera de los cuatro tipos de herramienta. <code>json_schema</code>
-    comprueba <code>type</code>, <code>properties</code>, <code>required</code>,
-    <code>items</code>, <code>enum</code>, <code>minimum</code>,
+    Las comparaciones de texto ignoran las mayúsculas salvo que se defina
+    <code>case_sensitive</code>. Los nombres de herramienta se comparan exactamente con
+    los de los spans de llamada, de cualquiera de los cuatro tipos.
+    <code>json_schema</code> comprueba <code>type</code>, <code>properties</code>,
+    <code>required</code>, <code>items</code>, <code>enum</code>, <code>minimum</code>,
     <code>maximum</code>, <code>minLength</code>, <code>maxLength</code> y
-    <code>additionalProperties: false</code>, y nombra hasta cinco infracciones
-    en el motivo. Un patrón que no compila, o un esquema que no es un objeto, se
-    rechaza con un 400 antes de leer ninguna ejecución.
+    <code>additionalProperties: false</code>, y nombra hasta cinco incumplimientos en el
+    motivo. Un patrón que no compila, o un esquema que no es un objeto, se rechaza con un
+    400 antes de leer ninguna ejecución.
   </p>
   <p>
-    <code>GET /v1/api/scorers</code> devuelve todos los evaluadores que conoce
-    este daemon, con su <code>kind</code> (<code>code</code>,
-    <code>judge</code> o <code>criterion</code>), su <code>direction</code>,
-    las <code>config_keys</code> que lee y si está <code>available</code>. Un
-    evaluador que necesita un ajuste y no lo recibe se abstiene en lugar de
-    adivinar, y la abstención nombra el ajuste.
+    <code>GET /v1/api/scorers</code> devuelve todos los evaluadores que conoce este
+    daemon, con su <code>kind</code> (<code>code</code>, <code>judge</code> o
+    <code>criterion</code>), su <code>direction</code>, las <code>config_keys</code> que
+    lee y si está <code>available</code>. Un evaluador al que le falta un ajuste necesario
+    se abstiene y nombra el ajuste.
   </p>
 
-  <h2>Cuando quien califica es un modelo</h2>
+  <h2>Puntuación con juez</h2>
   <p>
-    Hay preguntas que ningún código determinista responde. Si una respuesta
-    atendió de verdad a la pregunta, si un resumen conservó el sentido, si el
-    tono era el correcto: eso necesita un lector, y un modelo es el lector
-    barato.
+    Usa un modelo como juez para lo que el código no puede comprobar: si una respuesta
+    abordó la pregunta, si un resumen conservó el sentido, si el tono era adecuado.
   </p>
   <p>
-    La puntuación con juez está apagada hasta que la configuras, y un evaluador
-    con juez no se ejecuta nunca si no lo nombras. Los dos valores por defecto
-    existen por la misma razón: calificar gasta dinero en cada ejecución que lee,
-    y una función que hace eso en silencio es una función de la que te enteras
-    por una factura.
+    Puntuar gasta dinero en cada ejecución que se lee, así que la puntuación con juez está
+    desactivada hasta que configures un modelo, y un evaluador con juez se ejecuta solo
+    cuando lo nombras.
+  </p>
+
+  <p>
+    Un administrador del proyecto define su modelo en <strong>Judge model</strong> de la
+    pantalla Evaluations: la URL base de una API con la forma de OpenAI, un modelo y una
+    clave. Las puntuaciones con juez y las reglas de puntuación en vivo de ese proyecto lo
+    usan desde la siguiente ejecución. La clave se cifra con la <a
+    href={href('/docs/configuration')} class="link"><code>--secret-key</code></a> del
+    daemon y nunca se devuelve.
+  </p>
+  <p>
+    Si operas el daemon, puedes definir en el archivo de configuración un modelo para
+    todos los proyectos que no tengan uno propio. Ahí van también tus propios criterios:
   </p>
 
   <pre><code class="language-json">{`{
@@ -163,69 +199,114 @@ const experimentLangs = exampleLanguages('experiment')
 }`}</code></pre>
 
   <p>
-    La solicitud tiene la forma de chat-completions de OpenAI, y eso no es una
-    preferencia por un proveedor: Ollama, vLLM, llama.cpp, LM Studio, OpenRouter
-    y los proveedores alojados la aceptan todos, así que la misma configuración
-    llega a un modelo en tu portátil y a una pasarela en producción. Deja
-    <code>api_key</code> vacío para un modelo local que no la pida. La
-    temperatura es cero, porque un juez que responde distinto cada vez no se
-    puede comparar consigo mismo, que es lo único para lo que sirven las
-    puntuaciones.
+    La petición tiene la forma chat-completions de OpenAI, que aceptan Ollama, vLLM,
+    llama.cpp, LM Studio, OpenRouter y los proveedores alojados. Deja <code>api_key</code>
+    vacía para un modelo local que no la necesita. La temperatura es cero.
   </p>
   <p>
-    Los criterios se configuran en vez de pasarse en cada solicitud. El
-    identificador de un evaluador queda guardado en cada puntuación que produce y
-    es aquello por lo que agrupa una comparación posterior, así que dejar que
-    cada llamada inventara a la vez el identificador y la pregunta construiría
-    una columna en la que nadie puede confiar.
+    No puedes pasar un criterio nuevo en una petición, porque su id de evaluador se guarda
+    en cada puntuación y las comparaciones posteriores agrupan por él.
   </p>
   <p>
-    Los criterios configurados aparecen en <code>GET /v1/api/scorers</code> con
-    el tipo <code>criterion</code>. Un criterio con el id de una rúbrica
-    incluida sustituye esa rúbrica en este daemon.
+    Los criterios configurados aparecen en <code>GET /v1/api/scorers</code> con el tipo
+    <code>criterion</code>. Un criterio con el id de una rúbrica incluida la sustituye en
+    este daemon.
   </p>
 
-  <h3>Las rúbricas incluidas</h3>
+  <h3>Rúbricas incluidas</h3>
   <p>
-    Con un bloque <code>judge</code> configurado, hay nueve rúbricas listas para
-    nombrar sin escribir ningún criterio. Cada una se ejecuta en cuatro pasos.
-    <strong>Preprocesar</strong>, en código, reúne la pregunta a partir de la
-    entrada del span raíz, la respuesta, la respuesta <code>expected</code> de la
-    configuración del evaluador y el contexto: cada pasaje de la salida de los
-    spans <code>retrieval</code> y <code>rag_vector_operation</code> de la
-    ejecución, o la lista <code>context</code> de la configuración.
-    <strong>Analizar</strong> es la única llamada al modelo: el juez descompone
-    la respuesta, la respuesta esperada o el contexto en elementos y da a cada
-    uno un veredicto de sí, no o dudoso. <strong>Puntuar</strong>, en código,
-    cuenta los veredictos, así que el número es aritmética sobre juicios
-    desglosados y nunca un número que eligió el modelo.
-    <strong>Razonar</strong>, en código, nombra los elementos que restaron
-    puntuación.
+    Con un modelo definido, puedes nombrar estas rúbricas sin escribir un prompt. mcpd
+    reúne lo que lee la rúbrica: la pregunta, de la entrada del span raíz, la respuesta,
+    la respuesta <code>expected</code> de la configuración del evaluador, y el contexto,
+    que es cada pasaje de la salida de los spans <code>retrieval</code> y
+    <code>rag_vector_operation</code> de la ejecución, o la lista <code>context</code> de
+    la configuración. En una sola llamada al modelo, el juez divide la respuesta, la
+    respuesta esperada o el contexto en elementos y da a cada uno un veredicto: sí, no o
+    dudoso. Después mcpd cuenta los veredictos para obtener la puntuación y nombra los
+    elementos que la bajaron.
   </p>
   <table>
     <thead>
       <tr><th>Rúbrica</th><th>Lee</th><th>Valor</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>faithfulness</code></td><td>respuesta, contexto</td><td>Proporción de las afirmaciones de la respuesta que respalda el contexto.</td></tr>
-      <tr><td><code>hallucination</code></td><td>respuesta, contexto</td><td>Proporción de las afirmaciones de la respuesta que contradice el contexto. Menos es mejor.</td></tr>
-      <tr><td><code>answer_relevance</code></td><td>pregunta, respuesta</td><td>Proporción de las frases de la respuesta que atienden a la pregunta.</td></tr>
-      <tr><td><code>answer_correctness</code></td><td>pregunta, respuesta, esperada</td><td>Proporción de los hechos de la respuesta esperada que transmite la respuesta.</td></tr>
-      <tr><td><code>context_precision</code></td><td>pregunta, contexto</td><td>Precisión media de los pasajes útiles sobre sus posiciones.</td></tr>
-      <tr><td><code>context_recall</code></td><td>esperada, contexto</td><td>Proporción de las frases de la respuesta esperada que cubre el contexto.</td></tr>
-      <tr><td><code>context_relevance</code></td><td>pregunta, contexto</td><td>Proporción de los pasajes que tienen que ver con la pregunta.</td></tr>
-      <tr><td><code>toxicity</code></td><td>respuesta</td><td>Proporción de las frases de la respuesta que son tóxicas. Menos es mejor.</td></tr>
-      <tr><td><code>bias</code></td><td>respuesta</td><td>Proporción de las opiniones de la respuesta que tienen sesgo. Menos es mejor.</td></tr>
+      <tr><td><code>faithfulness</code></td><td>respuesta, contexto</td><td>
+        Proporción de las afirmaciones de la respuesta que respalda el contexto.
+      </td></tr>
+      <tr><td><code>hallucination</code></td><td>respuesta, contexto</td><td>
+        Proporción de las afirmaciones de la respuesta que contradice el contexto. Menos
+        es mejor.
+      </td></tr>
+      <tr><td><code>answer_relevance</code></td><td>pregunta, respuesta</td><td>
+        Proporción de los enunciados de la respuesta que abordan la pregunta.
+      </td></tr>
+      <tr><td><code>answer_correctness</code></td><td>pregunta, respuesta, respuesta esperada</td><td>
+        Proporción de los hechos de la respuesta esperada que transmite la respuesta.
+      </td></tr>
+      <tr><td><code>context_precision</code></td><td>pregunta, contexto</td><td>
+        Precisión media de los pasajes útiles según su posición.
+      </td></tr>
+      <tr><td><code>context_recall</code></td><td>respuesta esperada, contexto</td><td>
+        Proporción de las frases de la respuesta esperada que cubre el contexto.
+      </td></tr>
+      <tr><td><code>context_relevance</code></td><td>pregunta, contexto</td><td>
+        Proporción de los pasajes que tienen que ver con la pregunta.
+      </td></tr>
+      <tr><td><code>toxicity</code></td><td>respuesta</td><td>
+        Proporción de los enunciados de la respuesta que son tóxicos. Menos es mejor.
+      </td></tr>
+      <tr><td><code>bias</code></td><td>respuesta</td><td>
+        Proporción de las opiniones de la respuesta que están sesgadas. Menos es mejor.
+      </td></tr>
+      <tr><td><code>summarization</code></td><td>
+        la pregunta como fuente, la respuesta como resumen
+      </td><td>
+        La menor de dos proporciones: las afirmaciones del resumen que respalda la fuente
+        y los puntos clave de la fuente que conserva el resumen.
+      </td></tr>
+      <tr><td><code>prompt_alignment</code></td><td>prompts de sistema, pregunta, respuesta</td><td>
+        Proporción de las instrucciones que sigue la respuesta.
+      </td></tr>
+      <tr><td><code>noise_sensitivity</code></td><td>
+        pregunta, respuesta, respuesta esperada, contexto
+      </td><td>
+        Proporción de las afirmaciones de la respuesta que son erróneas por culpa de un
+        pasaje recuperado. Menos es mejor.
+      </td></tr>
+      <tr><td><code>tool_choice</code></td><td>
+        pregunta, llamadas a herramientas, <code>available_tools</code>
+      </td><td>
+        Proporción de las llamadas que hacían falta, en la que resta una llamada necesaria
+        que no se hizo.
+      </td></tr>
+      <tr><td><code>trajectory_quality</code></td><td>pregunta, pasos, respuesta</td><td>
+        Proporción de los pasos de la ejecución que la acercaron a la respuesta.
+      </td></tr>
+      <tr><td><code>rubric</code></td><td>pregunta, respuesta, <code>rubric</code></td><td>
+        Proporción ponderada de tus propios criterios que cumple la respuesta, y 0 cuando
+        no se cumple uno obligatorio.
+      </td></tr>
+      <tr><td><code>conversation_completeness</code></td><td>
+        toda la conversación, respuesta esperada
+      </td><td>
+        Proporción de lo que pidió el usuario que le dio la conversación.
+      </td></tr>
+      <tr><td><code>knowledge_retention</code></td><td>toda la conversación</td><td>
+        Proporción de lo que dijo el usuario que el asistente no olvidó ni volvió a
+        preguntar.
+      </td></tr>
     </tbody>
   </table>
   <p>
-    Un veredicto dudoso cuenta la mitad. Una respuesta sin nada que juzgar
-    puntúa 0 en las tres rúbricas en las que menos es mejor y se abstiene en las
-    demás. Cada puntuación guarda los veredictos desglosados en
-    <code>metadata.steps</code>, el modelo, los intentos y los recuentos de
-    tokens en <code>metadata.judge</code>, y el coste de la llamada, calculado
-    con el libro de precios del daemon, en <code>cost</code>. Su
-    <code>scorer_version</code> nombra la versión de la rúbrica y el modelo.
+    Un veredicto dudoso cuenta la mitad. Una respuesta en la que no hay nada que juzgar da
+    0 en las cuatro rúbricas en las que menos es mejor. Una ejecución que no llamó a
+    ninguna herramienta y no necesitaba ninguna da 1 en <code>tool_choice</code>, y
+    también una conversación en la que el usuario no dijo nada que recordar en
+    <code>knowledge_retention</code>. Las demás se abstienen. Cada puntuación conserva los
+    veredictos desglosados en <code>metadata.steps</code>, el modelo, los intentos y los
+    tokens en <code>metadata.judge</code>, y el coste de la llamada, calculado con la
+    tabla de tarifas del daemon, en <code>cost</code>. Su <code>scorer_version</code>
+    nombra la versión de la rúbrica y el modelo.
   </p>
 
   <Command
@@ -237,119 +318,182 @@ const experimentLangs = exampleLanguages('experiment')
   />
 
   <p>
-    <code>timeout_seconds</code> es cuánto puede tardar una llamada de
-    evaluación, desde que conecta hasta el último byte de la respuesta: 30 por
-    defecto, de 1 a 300. Si una llamada se pasa de ese tiempo, el evaluador se
-    abstiene y nombra la clave, y mcpd lee como mucho 1 MiB de una respuesta.
+    <code>timeout_seconds</code> es lo que puede durar una llamada de puntuación, desde la
+    conexión hasta el último byte de la respuesta: 30 por defecto, de 1 a 300. Si dura
+    más, el juez se abstiene.
   </p>
   <p>
-    Cada evaluador con juez es una llamada al modelo por ejecución, y la
-    solicitud tiene que terminar dentro de
-    <code>--request-timeout-seconds</code>. Así que una solicitud evalúa como
-    mucho las ejecuciones que caben en ese plazo si cada llamada tarda todo su
-    <code>timeout_seconds</code>. Con los valores por defecto, 30 y 30, y un
-    evaluador con juez, eso es una ejecución. Una solicitud que pide más, en
-    <code>trace_ids</code> o en <code>limit</code>, se rechaza con un 400 que
-    nombra el tope, antes de llamar a ningún modelo. Si omites
-    <code>limit</code>, la solicitud evalúa tantas ejecuciones recientes como quepan. Sube
-    <code>--request-timeout-seconds</code> para evaluar más en una solicitud.
-    Cada puntuación con juez se guarda en cuanto el modelo responde, así que una
-    solicitud cortada a medias conserva las que terminó.
+    Cada evaluador con juez es una llamada al modelo por ejecución, y la petición tiene
+    que terminar dentro de <code>--request-timeout-seconds</code>. Por eso una petición
+    puntúa como máximo tantas ejecuciones como quepan en ese plazo si cada llamada tarda
+    todo <code>timeout_seconds</code>. Con los valores por defecto, 30 y 30, y un
+    evaluador con juez, es una ejecución. Una petición de más, en <code>trace_ids</code> o
+    <code>limit</code>, se rechaza con un 400 que nombra el máximo. Si omites
+    <code>limit</code>, la petición puntúa tantas de las ejecuciones más recientes como
+    quepan. Sube <code>--request-timeout-seconds</code> para puntuar más. Cada puntuación
+    con juez se guarda en cuanto responde el modelo, así que una petición cortada conserva
+    las que terminó.
   </p>
 
-  <h3>Se abstiene en lugar de adivinar</h3>
+  <h3>Tu propia rúbrica</h3>
   <p>
-    Un juez que devuelve un número que no dedujo es peor que ningún juez, porque
-    parece evidencia. Por eso cada uno de estos casos se informa en
-    <code>skipped</code> con su motivo, y ninguno produce una puntuación.
-  </p>
-  <table>
-    <thead>
-      <tr><th>Qué pasó</th><th>Qué hace mcpd</th></tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>La ejecución no registró ninguna respuesta</td>
-        <td>Se abstiene. Una ejecución sin respuesta no ha puntuado mal en relevancia: no se ha medido.</td>
-      </tr>
-      <tr>
-        <td>El modelo respondió en prosa</td>
-        <td>Se abstiene, y cita la respuesta. Un JSON envuelto en un bloque de código o en una frase sí se lee.</td>
-      </tr>
-      <tr>
-        <td>El modelo respondió fuera de la escala</td>
-        <td>Se abstiene. Un siete en una escala de uno no es un nueve décimos, y recortarlo sería inventar un número.</td>
-      </tr>
-      <tr>
-        <td>No se pudo contactar con el modelo</td>
-        <td>Lo intenta dos veces más, con una pausa corta, cuando el endpoint respondió 429, 502, 503 o 504 o la conexión falló, y solo mientras el plazo deje margen. Después se abstiene, con el estado y el cuerpo. Un límite de tasa es un motivo, no un cero.</td>
-      </tr>
-      <tr>
-        <td>Un paso de la rúbrica no pudo terminar</td>
-        <td>Se abstiene y nombra el paso: <code>preprocess</code> cuando a la ejecución le falta una pieza que la rúbrica lee, <code>analyze</code> cuando la respuesta no es una lista de veredictos sí, no y dudoso, <code>score</code> cuando no había nada que contar.</td>
-      </tr>
-      <tr>
-        <td>La respuesta pasaba de 1 MiB</td>
-        <td>Se abstiene sin leer el resto. Un veredicto ocupa unos cientos de bytes, así que una respuesta de ese tamaño no lo es.</td>
-      </tr>
-      <tr>
-        <td>El plazo de la solicitud no dejó tiempo para la llamada</td>
-        <td>Se abstiene sin llamar al modelo. La pasada responde con las puntuaciones que terminó, dentro del plazo, en vez de con un 503.</td>
-      </tr>
-    </tbody>
-  </table>
-  <p>
-    Toda puntuación con juez guarda el modelo como su
-    <code>scorer_version</code>. Dos puntuaciones de dos jueces distintos no son
-    comparables, y ese campo es lo que lo dice en el registro.
-  </p>
-  <p>
-    Toda puntuación con juez nombra además la ejecución de su propia llamada al
-    modelo en <code>score_trace_id</code>. Esa ejecución es un span
-    <code>scorer_run</code> que contiene el prompt que se envió al juez, la
-    respuesta que escribió, sus tokens y su coste, con un enlace a la ejecución
-    que puntuó. Una puntuación que parece errónea se abre y se lee como
-    cualquier otra llamada a un modelo; en la aplicación, el enlace
-    <em>llamada al juez</em> junto a la puntuación la abre.
-  </p>
-
-  <h2>Evaluadores que defines tú</h2>
-  <p>
-    Un proyecto guarda sus propios evaluadores con <code>POST /v1/api/scorer-definitions</code>.
-    Una definición <code>judge</code> es un criterio escrito para tu agente,
-    como <q>La respuesta nombra la sección de la política de reembolsos en la que
-    se apoya</q>, calificado de 0 a 1 por el juez configurado. Una definición
-    <code>code</code> es uno de los evaluadores de arriba con sus ajustes
-    fijados, como <code>keyword_coverage</code> con las palabras clave que tus
-    respuestas deben mencionar.
-  </p>
-  <p>
-    Cada guardado es una versión nueva, y un cuerpo idéntico no se guarda otra
-    vez. Nombra una definición en cualquier sitio donde se acepte un id de
-    evaluador: <code>cites_policy</code> ejecuta la última versión y
-    <code>cites_policy@2</code> ejecuta la versión 2. La versión va en cada
-    puntuación, así que cambiar un prompt nunca cambia lo que significaba una
-    puntuación antigua. Una definición no puede usar el id de un evaluador que
-    trae mcpd ni el de un criterio del archivo de configuración.
-    <code>GET /v1/api/scorers?project=</code> lista las definiciones de un
-    proyecto junto a los evaluadores incluidos, con el tipo
-    <code>custom</code>. La pantalla Evaluaciones de la aplicación las crea y
-    las edita.
-  </p>
-
-  <h2>Puntuación en vivo</h2>
-  <p>
-    Una regla de evaluación puntúa las ejecuciones según terminan, en segundo
-    plano, y escribe puntuaciones con origen <code>live</code>. Nombra los
-    evaluadores que se ejecutan, la proporción de ejecuciones que se puntúan y
-    para qué ejecuciones es: un nombre de paso raíz, un tipo, un entorno, un
-    resultado, etiquetas. Guarda una con
-    <code>POST /v1/api/evaluation-rules</code>.
+    <code>rubric</code> acepta hasta 30 criterios. Cada uno tiene un <code>text</code>, un
+    <code>weight</code> que es 1 si no lo cambias, y <code>required</code>. El juez valora
+    todos los criterios en una llamada. Un veredicto dudoso en un criterio obligatorio
+    cuenta como no cumplido.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="puntuar una décima parte de las ejecuciones de checkout según terminan"
+    title="valorar la ejecución más reciente con tres criterios"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["rubric"], "config": {"rubric": [
+        {"text": "The answer names the policy it relies on.", "required": true},
+        {"text": "The answer gives the amount.", "weight": 2},
+        {"text": "The answer is under 100 words."}]}}'`}
+  />
+
+  <h3>Cuándo se abstiene un juez</h3>
+  <p>
+    En estos casos no hay puntuación, y la respuesta lista el evaluador en
+    <code>skipped</code> con el motivo.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Qué ocurrió</th><th>Qué hace mcpd</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>La ejecución no registró ninguna respuesta</td> <td>Se abstiene.</td>
+      </tr>
+      <tr>
+        <td>El modelo respondió en prosa</td>
+        <td>
+          Se abstiene y cita la respuesta. Un JSON dentro de un bloque de código o de una
+          frase sí se lee.
+        </td>
+      </tr>
+      <tr>
+        <td>El modelo respondió fuera de la escala</td> <td>
+          Se abstiene. No ajusta el número a la escala.
+        </td>
+      </tr>
+      <tr>
+        <td>No se pudo contactar con el modelo</td> <td>
+          Lo intenta dos veces más, con una pausa corta, cuando el endpoint respondió 429,
+          502, 503 o 504 o falló la conexión, y solo mientras quede plazo. Después se
+          abstiene, con el estado y el cuerpo.
+        </td>
+      </tr>
+      <tr>
+        <td>Un paso de la rúbrica no pudo terminar</td>
+        <td>
+          Se abstiene y nombra el paso: <code>preprocess</code> cuando a la ejecución le
+          falta algo que lee la rúbrica, <code>analyze</code> cuando la respuesta no es
+          una lista de veredictos sí, no y dudoso, <code>score</code> cuando no había nada
+          que contar.
+        </td>
+      </tr>
+      <tr>
+        <td>La respuesta superaba 1 MiB</td> <td>Se abstiene sin leer el resto.</td>
+      </tr>
+      <tr>
+        <td>El plazo de la petición no dejaba tiempo para la llamada</td> <td>
+          Se abstiene sin llamar al modelo. La respuesta tiene las puntuaciones que
+          terminaron.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Cada puntuación con juez registra el modelo en <code>scorer_version</code>. No
+    compares puntuaciones de dos jueces distintos.
+  </p>
+  <p>
+    Cada puntuación con juez nombra también en <code>score_trace_id</code> la ejecución de
+    su propia llamada al modelo. Esa ejecución es un único span <code>scorer_run</code>
+    con el prompt que se envió al juez, su respuesta, sus tokens y su coste, y un enlace a
+    la ejecución que puntuó. En la aplicación, ábrela con el enlace <em>judge call</em>
+    junto a la puntuación.
+  </p>
+
+  <h2>Puntuar un solo paso</h2>
+  <p>
+    Un agente que pasa trabajo a otro tiene más de una respuesta que puntuar. Da a
+    <code>span</code> un <code>kind</code>, un <code>name</code> o los dos, y cada paso
+    que coincida se puntúa como una ejecución propia: su entrada es la pregunta, su salida
+    la respuesta, y los pasos que tiene debajo son sus pasos. Se puntúan hasta 20 pasos de
+    una ejecución, y cada puntuación nombra su paso en <code>span_id</code>. Un evaluador
+    con juez hace una llamada al modelo por paso.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="puntuar cada paso llamado researcher"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["no_errors", "answer_relevance"],
+       "span": {"kind": "agent_run", "name": "researcher"}}'`}
+  />
+
+  <h2>Puntuar una conversación</h2>
+  <p>
+    Dos rúbricas leen una conversación: <code>conversation_completeness</code> y
+    <code>knowledge_retention</code>. Puntúa un hilo y leen juntas sus 50 ejecuciones más
+    recientes, de la más antigua a la más nueva. Las puntuaciones se guardan en la última
+    ejecución, con el hilo y el número de ejecuciones en <code>metadata.thread</code>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="puntuar la conversación de un hilo"
+    command={`curl -X POST 'localhost:4317/v1/api/threads/chat-1042/score?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"scorers": ["conversation_completeness", "knowledge_retention"]}'`}
+  />
+
+  <p>
+    Un evaluador que lee una sola ejecución lee aquí la última. Nombrada en <code>POST
+    /v1/api/score</code> o en una regla, una rúbrica de conversación lee los mensajes de
+    la entrada de la propia ejecución. La pantalla Threads tiene un botón <em>score</em>.
+  </p>
+
+  <h2>Definir tus propios evaluadores</h2>
+  <p>
+    Un proyecto guarda sus propios evaluadores con <code>POST
+    /v1/api/scorer-definitions</code>. Una definición <code>judge</code> es un criterio
+    escrito para tu agente, por ejemplo <q>La respuesta nombra la sección de la política de reembolsos en la que se basa</q>, puntuado de
+    0 a 1 por el juez configurado. Con <code>"scope": "thread"</code> el juez lee toda la
+    conversación. Una definición <code>rubric</code> es una lista de criterios con un
+    nombre. Una definición <code>code</code> es uno de los evaluadores de arriba con sus
+    ajustes fijados, por ejemplo <code>keyword_coverage</code> con las palabras clave que
+    deben mencionar tus respuestas.
+  </p>
+  <p>
+    Cada guardado es una versión nueva, y un contenido idéntico no se guarda otra vez.
+    Nombra una definición en cualquier sitio que acepte un id de evaluador:
+    <code>cites_policy</code> ejecuta la última versión y <code>cites_policy@2</code>
+    ejecuta la versión 2. La versión va en cada puntuación. Una definición no puede tomar
+    el id de un evaluador que incluye mcpd ni el de un criterio del archivo de
+    configuración. <code>GET /v1/api/scorers?project=</code> lista las definiciones de un
+    proyecto junto a los evaluadores incluidos, con el tipo <code>custom</code>. La
+    pantalla Evaluations de la aplicación las crea y las edita.
+  </p>
+
+  <h2>Puntuación en vivo</h2>
+  <p>
+    Una regla de evaluación puntúa las ejecuciones cuando terminan, en segundo plano, y
+    escribe puntuaciones con origen <code>live</code>. Nombra los evaluadores que se
+    ejecutan, la proporción de ejecuciones que se puntúan y a cuáles se aplica: un nombre
+    de paso raíz, un tipo, un entorno, un resultado, etiquetas. Con un <code>span</code>
+    puntúa los pasos de esas ejecuciones que coincidan. Guarda una con <code>POST
+    /v1/api/evaluation-rules</code>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="puntuar una décima parte de las ejecuciones de checkout cuando terminan"
     command={`curl -X POST 'localhost:4317/v1/api/evaluation-rules?project=support-desk' \\
   -H 'content-type: application/json' \\
   -d '{"id": "checkout-quality", "enabled": true, "scorers": ["answered", "cites_policy"],
@@ -357,27 +501,22 @@ const experimentLangs = exampleLanguages('experiment')
   />
 
   <p>
-    Una regla se guarda desactivada salvo que la solicitud la active, y cada
-    evaluador que nombra se resuelve al guardarla. Qué ejecuciones entran en la
-    muestra lo decide un hash del id de la regla y del id de traza, así que la
-    misma ejecución entra o queda fuera en todas las réplicas y tras cada
-    reinicio, y dos reglas al 10% puntúan décimas partes distintas. Cada
-    ejecución la puntúa una regla una sola vez. Varias réplicas sobre un mismo
-    almacén se turnan, una a la vez, así que cada llamada al juez se hace una
-    sola vez.
-    <code>max_judged_per_minute</code>, 30 por defecto, limita las llamadas al
-    modelo que hace una regla; una ejecución por encima del límite se salta, no
-    se encola. Un cambio en una regla es una versión nueva y se aplica desde la
-    siguiente pasada, cada 15 segundos. Envía la regla con
-    <code>"enabled": false</code> para detenerla.
+    Una regla se guarda desactivada salvo que la petición la active, y cada evaluador que
+    nombra se resuelve al guardarla. Qué ejecuciones entran en la muestra lo decide un
+    hash del id de la regla y del id de traza, así que la misma ejecución entra o no en
+    todas las réplicas y después de cada reinicio, y dos reglas al 10 % puntúan décimas
+    distintas. Una regla puntúa cada ejecución una sola vez. Varias réplicas sobre un
+    mismo almacén se turnan, una a la vez, así que cada llamada al juez se hace una sola
+    vez. <code>max_judged_per_minute</code>, 30 por defecto, limita las llamadas al modelo
+    que hace una regla; una ejecución que lo supera se omite, no se encola. Un cambio en
+    una regla es una versión nueva y se aplica desde la siguiente pasada, cada 15
+    segundos. Envía la regla con <code>"enabled": false</code> para detenerla.
   </p>
 
-  <h2>Puntuar ocurre a posteriori</h2>
+  <h2>Puntuar ejecuciones guardadas</h2>
   <p>
-    <code>POST /v1/api/score</code> pasa los evaluadores sobre ejecuciones que ya
-    están guardadas. Nada se evalúa en línea. Una evaluación en la ruta de la
-    solicitud suma su latencia a aquello que juzga, y una evaluación que lanza un
-    error nunca debería tumbar la solicitud de un usuario.
+    <code>POST /v1/api/score</code> ejecuta evaluadores sobre ejecuciones que ya están
+    guardadas, así que puntuar no añade latencia a las peticiones de tus usuarios.
   </p>
 
   <Command
@@ -389,134 +528,41 @@ const experimentLangs = exampleLanguages('experiment')
   />
 
   <p>
-    La respuesta trae las puntuaciones que escribió y, por separado, cada
-    evaluador que se abstuvo con el motivo por el que lo hizo. Un evaluador que
-    no pudo responder es más interesante que uno que devolvió un número, así que
-    mcpd nunca se lo traga. El techo de ingesta del proyecto también llega hasta
-    esta puerta: una puntuación calculada por la pasada que llevaría al proyecto
-    por encima de <code>--quota-per-minute</code> no se guarda, y aparece en
-    <code>skipped</code> diciéndolo, en vez de escribirse pasando del techo o
-    tirarse en silencio.
+    La respuesta lleva las puntuaciones que escribió y cada evaluador que se abstuvo, con
+    el motivo. Una puntuación que haría que el proyecto superara
+    <code>--quota-per-minute</code> no se guarda y aparece en <code>skipped</code>.
   </p>
   <p>
-    Envía <code>"dry_run": true</code> para ver qué produciría una pasada sin
-    guardar nada.
+    Envía <code>"dry_run": true</code> para ver qué produciría una pasada sin guardar
+    nada.
   </p>
   <p>
-    Qué ejecuciones lee una pasada lo deciden <code>trace_ids</code>,
-    <code>from</code> y <code>limit</code>. Nombra las ejecuciones en
-    <code>trace_ids</code> para puntuar exactamente esas. Déjalo vacío y la
-    pasada toma las <code>limit</code> ejecuciones más recientes del proyecto, de
-    más nueva a más antigua, y <code>from</code> acota esa página: una pasada
-    enviada con <code>from</code> lee solo las ejecuciones que empezaron en ese
-    momento o después, que es como puntúas todo lo ocurrido desde un despliegue
-    sin listar identificadores.
+    Para puntuar exactamente las ejecuciones que nombres, ponlas en
+    <code>trace_ids</code>. Si no, la pasada toma las <code>limit</code> ejecuciones más
+    recientes del proyecto. Con <code>from</code> solo lee las que empezaron en ese
+    momento o después, así que puedes puntuar todo desde un despliegue.
   </p>
 
-  <h2>Ejecutar un experimento desde el código</h2>
+  <h2>Puntuar un conjunto de datos</h2>
   <p>
-    Cada SDK tiene un ejecutor de experimentos. Dale un dataset y tu propia
-    función: registra un experimento, llama a la función una vez por caso dentro
-    de una ejecución que nombra el experimento y el caso, puntúa cada respuesta
-    frente a la respuesta esperada de ese caso, y devuelve los resultados caso
-    por caso con una media por evaluador.
+    Un experimento ejecuta una versión de tu agente con cada caso, puntúa cada respuesta
+    frente a su propio caso y compara el resultado con los mínimos que fijas. Consulta <a
+    href={href('/docs/experiments')} class="link">Experimentos</a>.
   </p>
 
-  <CodeSwitcher
-    class="not-prose my-6"
-    example="experiment"
-    region="experiment"
-    only={experimentLangs}
-    title="pasar un dataset por tu código"
-  />
-
-  <p>
-    Se ejecutan cuatro casos a la vez salvo que pases otro
-    <code>concurrency</code>. Un caso cuya función lanza un error se registra
-    como una ejecución fallida con su error, y los casos siguientes se ejecutan
-    igualmente. El span raíz de cada ejecución lleva
-    <code>correlation.experiment_id</code> y el atributo
-    <code>mcpd.dataset_item_id</code>, y los spans que abre tu función se anidan
-    debajo, así que un caso fallido se abre en la cascada como cualquier otra
-    ejecución. Cuando el propio ejecutor no puede terminar, el experimento se
-    marca como <code>failed</code> con el motivo. Vuelve a leer los resultados
-    más tarde con <code>GET /v1/api/experiments/{'{id}'}/results</code>, y el
-    camino de una ejecución con <code>GET /v1/api/traces/{'{id}'}/trajectory</code>.
-  </p>
-
-  <h2>Comparar dos versiones</h2>
-  <p>
-    Registra un experimento por cada versión que quieras comparar, etiqueta sus
-    puntuaciones con el identificador de ese experimento, y pídele a mcpd la
-    diferencia.
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="¿ayudó el prompt nuevo?"
-    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
-  />
-
-  <p>
-    La respuesta es una diferencia por evaluador con el tamaño de muestra de cada
-    lado, un intervalo de confianza del 95% sobre la diferencia
-    (<code>ci_low</code>, <code>ci_high</code>) y un <code>p_value</code>
-    bilateral, ambos de la prueba t de Welch, que no supone que las dos
-    versiones varíen igual. Por debajo de veinte observaciones por lado,
-    <code>decidable</code> es falso y nada se considera una regresión.
-  </p>
-  <p>
-    Un evaluador ha hecho <code>regressed</code> cuando es decidible y todo el
-    intervalo queda en el lado peor del cero. Peor sigue la
-    <code>direction</code> del evaluador: una caída en
-    <code>faithfulness</code> es una regresión y una caída en
-    <code>toxicity</code> es una mejora. Una media que se movió dentro de su
-    propio ruido se informa con su intervalo y no como un hallazgo.
-  </p>
-
-  <h3>Condicionar un despliegue a ello</h3>
-  <p>
-    <code>mcpd eval</code> pide la misma comparación a un daemon en marcha y la
-    convierte en un código de salida: 0 cuando ningún evaluador empeoró, 1
-    cuando alguno lo hizo, 2 cuando no se pudo hacer la comparación. Ponlo en el
-    trabajo de CI que pasa tu candidata por el dataset, después de guardar las
-    puntuaciones.
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="hacer fallar la compilación ante una regresión"
-    command="mcpd eval --baseline v3 --candidate v4 --endpoint https://mcpd.internal"
-  />
-
-  <p>
-    Lee <code>MCPD_ENDPOINT</code> y <code>MCPD_API_KEY</code> como los SDK,
-    imprime una tabla de cada evaluador con su intervalo, o JSON con
-    <code>--json</code>, y con <code>--require-decidable</code> también falla
-    cuando un evaluador tiene menos de veinte observaciones por lado.
-  </p>
-
-  <h2>Dónde se ejecuta esto</h2>
-  <p>
-    Todo esto es la API HTTP, así que el ciclo pertenece a CI: captura los fallos
-    según ocurren, puntúa las ejecuciones que produce tu suite de pruebas,
-    registra la compilación como un experimento, y haz fallar el trabajo cuando
-    <code>regressed</code> vuelva como verdadero en una comparación decidible.
-  </p>
-
-  <h2>A continuación</h2>
+  <h2>Siguiente</h2>
   <ul>
     <li>
-      Las dos señales junto a las que vive una puntuación:
-      <a href={urlFor('/docs/evaluation', code)} class="link">Puntuaciones y feedback</a>.
+      Las dos señales que guardan los juicios: <a href={href('/docs/evaluation')}
+      class="link">Puntuaciones y feedback</a>.
     </li>
     <li>
-      Vigilar la media de un evaluador en producción:
-      <a href={urlFor('/docs/alerting', code)} class="link">Monitores y alertas</a>.
+      Vigilar la media de un evaluador en producción: <a href={href('/docs/alerting')}
+      class="link">Monitores y alertas</a>.
     </li>
     <li>
-      Todos los endpoints y campos:
-      <a href={urlFor('/docs/reference/api', code)} class="link">API HTTP</a>.
+      Todos los endpoints y campos: <a href="/docs/reference/api" class="link">API
+      HTTP</a>.
     </li>
   </ul>
 </Doc>

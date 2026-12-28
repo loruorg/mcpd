@@ -4,7 +4,8 @@ import Command from '@/components/Command.astro'
 import PipelineDiagram from '@/components/PipelineDiagram.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 
 const destinations = `{
   "forward": [
@@ -36,33 +37,31 @@ const destinations = `{
 
 <Doc
   title="Reenvío"
-  description="Copia lo que mcpd almacena a Langfuse, Datadog, Honeycomb y quince destinos más a la vez, cada uno con su filtro, su redacción y su spool duradero."
-  lede="mcpd habla OTLP en los dos sentidos. Nada de lo que llega se queda atascado aquí."
+  description="Copia lo que almacena mcpd a Langfuse, Datadog, Honeycomb y quince destinos más a la vez, cada uno con su filtro, su ocultación y su spool duradero."
+  lede="Envía una copia de lo que almacena mcpd a otras herramientas, con un filtro, ocultación y reintentos para cada destino."
   og="docs"
 >
-  <h2>Un almacén, tantas copias como necesites</h2>
+  <h2>Cómo funciona el reenvío</h2>
   <p>
-    mcpd recibe OTLP y emite OTLP. Un destino es una entrada del archivo de
-    configuración: un nombre de proveedor, una credencial y, si quieres, un
-    filtro, una regla de ocultación y las señales que recibe. mcpd conoce el
-    endpoint, la cabecera de autenticación y los nombres de atributo que lee
-    cada proveedor, así que tú escribes la clave y no la integración.
+    mcpd recibe OTLP y envía OTLP. Un destino es una entrada del archivo de configuración:
+    un nombre de proveedor, una credencial y, si quieres, un filtro, una regla de
+    ocultación y las señales que recibe. mcpd conoce el endpoint, la cabecera de
+    autenticación y los nombres de atributos de cada proveedor.
   </p>
   <p>
-    También significa que adoptar mcpd es reversible. Apúntalo a lo que estabas
-    usando antes, ejecuta los dos durante quince días y decide con los datos
-    delante en lugar de con una migración que no puedes deshacer.
+    Puedes usarlo para probar mcpd junto a la herramienta que ya tienes y comparar las dos
+    con los mismos datos.
   </p>
 
-  <h2>Cómo activarlo</h2>
+  <h2>Un destino</h2>
   <p>
-    Para un solo receptor OTLP bastan los flags. Da la URL base y no
-    <code>/v1/traces</code>: se añade la ruta de cada señal.
+    Para un solo receptor OTLP, usa las opciones. Da la URL base sin
+    <code>/v1/traces</code>: mcpd añade la ruta de cada señal.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="almacena en local y copia hacia adelante"
+    title="guardar en local y copiar a otro sitio"
     command="mcpd serve --forward-endpoint https://otlp.example.com"
     primaryLabel="OTLP"
     secondary={[
@@ -82,33 +81,28 @@ const destinations = `{
   />
 
   <p>
-    <code>--forward-vendor</code> elige el endpoint y las convenciones de un
-    proveedor; la credencial va en <code>--forward-header</code>. Con un
-    proveedor que tiene endpoint por defecto, se puede omitir
-    <code>--forward-endpoint</code>. <code>--forward-protocol</code> acepta
-    <code>json</code>, <code>protobuf</code> o <code>grpc</code>. Un destino
-    dado por flags sustituye al bloque <code>forward</code> del archivo, así que
-    se puede apuntar una instancia a otro sitio sin editar un ConfigMap
-    compartido.
+    <code>--forward-vendor</code> elige el endpoint y las convenciones de un proveedor; la
+    credencial va en <code>--forward-header</code>. Con un proveedor que tiene un endpoint
+    por defecto, <code>--forward-endpoint</code> se puede omitir.
+    <code>--forward-protocol</code> acepta <code>json</code>, <code>protobuf</code> o
+    <code>grpc</code>. Un destino dado con opciones sustituye el bloque
+    <code>forward</code> del archivo, así que una instancia puede apuntar a otro sitio sin
+    editar un ConfigMap compartido.
   </p>
 
   <h2>Varios destinos</h2>
   <p>
-    El bloque <code>forward</code> del archivo de configuración acepta un
-    destino como objeto, la forma que leían las versiones anteriores y que
-    sigue funcionando, o una lista de ellos. Cada destino recibe su propia
-    copia, su propio spool y sus propios reintentos, así que un proveedor lento
-    nunca frena a uno rápido.
+    El bloque <code>forward</code> del archivo de configuración acepta un destino como
+    objeto, o un array de ellos. Cada destino recibe su propia copia y tiene su propio
+    spool y sus propios reintentos, así que un proveedor lento no frena a uno rápido.
   </p>
 
   <pre><code class="language-json">{destinations}</code></pre>
 
   <p>
-    Cualquier cadena se puede escribir como <code>$&#123;ENV_NAME&#125;</code>.
-    Se lee del entorno una vez, al arrancar. Una variable sin definir impide el
-    arranque y se nombra en el error, así que una credencial que falta en un
-    secreto es un error que ves al desplegar y no un 401 que descubres una
-    semana después.
+    Cualquier cadena se puede escribir <code>{'${ENV_NAME}'}</code>. Se lee del entorno
+    una vez, al arrancar. Si la variable no está definida, mcpd se niega a arrancar y la
+    nombra.
   </p>
 
   <div class="scroll-x">
@@ -119,63 +113,92 @@ const destinations = `{
       <tbody>
         <tr>
           <td><code>name</code></td>
-          <td>El nombre del destino, que se usa como etiqueta <code>destination</code> en sus métricas y como su directorio de spool. Letras, dígitos, <code>-</code>, <code>_</code> y <code>.</code>. Por defecto, el nombre del proveedor</td>
+          <td>
+            El nombre del destino, usado como etiqueta <code>destination</code> en sus
+            métricas y como su directorio de spool. Letras, dígitos, <code>-</code>,
+            <code>_</code> y <code>.</code>. Por defecto, el nombre del proveedor
+          </td>
         </tr>
         <tr>
           <td><code>vendor</code></td>
-          <td>Uno de los ajustes predefinidos de abajo. Por defecto, <code>otlp</code></td>
+          <td>Uno de los preajustes de abajo. Por defecto, <code>otlp</code></td>
         </tr>
         <tr>
           <td><code>endpoint</code></td>
-          <td>La URL base, sin <code>/v1/traces</code>. Obligatorio para <code>otlp</code>, <code>otlp_grpc</code>, <code>elastic</code> y <code>dynatrace</code>; en un proveedor con valor por defecto, sustituye a ese valor</td>
+          <td>
+            La URL base, sin <code>/v1/traces</code>. Obligatoria para <code>otlp</code>,
+            <code>otlp_grpc</code>, <code>elastic</code> y <code>dynatrace</code>; en un
+            proveedor con valor por defecto, lo sustituye
+          </td>
         </tr>
         <tr>
           <td><code>protocol</code></td>
-          <td><code>json</code>, <code>protobuf</code> o <code>grpc</code>. <code>otlp</code> usa JSON por defecto, <code>otlp_grpc</code> usa gRPC y el resto de proveedores, protobuf. Dynatrace rechaza JSON</td>
+          <td>
+            <code>json</code>, <code>protobuf</code> o <code>grpc</code>. Por defecto
+            <code>otlp</code> usa JSON, <code>otlp_grpc</code> usa gRPC y todos los demás
+            proveedores usan protobuf. Dynatrace rechaza JSON
+          </td>
         </tr>
         <tr>
           <td><code>headers</code></td>
-          <td>Una lista de pares <code>[name, value]</code> o un objeto. Una cabecera con el mismo nombre que una que fija el ajuste predefinido la sustituye</td>
+          <td>
+            Una lista de pares <code>[name, value]</code> o un objeto. Una cabecera con el
+            mismo nombre que una del preajuste la sustituye
+          </td>
         </tr>
         <tr>
           <td><code>enabled</code></td>
-          <td><code>false</code> mantiene la entrada en el archivo y no envía nada</td>
+          <td><code>false</code> deja la entrada en el archivo y no envía nada</td>
         </tr>
         <tr>
           <td><code>batch_size</code></td>
-          <td>Spans por solicitud. Por defecto, 256</td>
+          <td>Spans por petición. Por defecto, 256</td>
         </tr>
         <tr>
           <td><code>conventions</code></td>
-          <td>Los nombres de atributo en los que se escribe la copia: <code>gen_ai</code>, <code>gen_ai_messages</code>, <code>openinference</code>, <code>langfuse</code>, <code>langsmith</code>, <code>braintrust</code> o <code>laminar</code>. Por defecto, los del propio proveedor</td>
+          <td>
+            Los nombres de atributos con que se escribe la copia: <code>gen_ai</code>,
+            <code>gen_ai_messages</code>, <code>openinference</code>,
+            <code>langfuse</code>, <code>langsmith</code>, <code>braintrust</code> o
+            <code>laminar</code>. Por defecto, los del proveedor
+          </td>
         </tr>
         <tr>
           <td><code>region</code></td>
-          <td>Elige el endpoint regional del proveedor, según la tabla de abajo</td>
+          <td>Elige el endpoint regional del proveedor, indicado en la tabla de abajo</td>
         </tr>
         <tr>
           <td><code>api_key</code>, <code>token</code>, <code>public_key</code>, <code>secret_key</code>, <code>instance_id</code>, <code>space_id</code></td>
-          <td>Credenciales. Cada proveedor lee las que indica la tabla y las convierte en su propia cabecera</td>
+          <td>
+            Credenciales. Cada proveedor lee las que nombra la tabla y las convierte en su
+            propia cabecera
+          </td>
         </tr>
         <tr>
           <td><code>project</code>, <code>workspace</code>, <code>dataset</code>, <code>dsn</code></td>
-          <td>Dónde cae la copia dentro del proveedor</td>
+          <td>En qué parte del proveedor se deja la copia</td>
         </tr>
         <tr>
           <td><code>filter</code></td>
-          <td>Qué datos recibe este destino. Consulta más abajo</td>
+          <td>Qué datos recibe este destino. Más abajo se explica</td>
         </tr>
         <tr>
           <td><code>redact</code></td>
-          <td>Qué deja fuera la copia de este destino. Consulta más abajo</td>
+          <td>Qué deja fuera la copia de este destino. Más abajo se explica</td>
         </tr>
         <tr>
           <td><code>signals</code></td>
-          <td><code>traces</code>, <code>logs</code> y <code>metrics</code>, cada una true o false. Por defecto, todas las señales que acepta el proveedor</td>
+          <td>
+            <code>traces</code>, <code>logs</code> y <code>metrics</code>, cada uno
+            verdadero o falso. Por defecto, todas las señales que acepta el proveedor
+          </td>
         </tr>
         <tr>
           <td><code>spool_max_bytes</code></td>
-          <td>Lo máximo que puede guardar el spool de este destino. Por defecto, <code>--spool-max-bytes</code></td>
+          <td>
+            Lo máximo que puede ocupar el spool de este destino. Por defecto,
+            <code>--spool-max-bytes</code>
+          </td>
         </tr>
       </tbody>
     </table>
@@ -183,9 +206,9 @@ const destinations = `{
 
   <h2>Proveedores</h2>
   <p>
-    Cada ajuste predefinido fija el endpoint, la autenticación y las
-    convenciones. La columna de señales indica lo que acepta el proveedor, y por
-    tanto lo que envía un destino salvo que <code>signals</code> diga otra cosa.
+    Cada preajuste fija el endpoint, la autenticación y las convenciones. La columna de
+    señales es lo que acepta el proveedor, y por tanto lo que envía un destino salvo que
+    <code>signals</code> diga otra cosa.
   </p>
 
   <div class="scroll-x">
@@ -197,79 +220,153 @@ const destinations = `{
         <tr>
           <td><code>otlp</code></td>
           <td><code>endpoint</code>, obligatorio</td>
-          <td><code>headers</code>. Cualquier receptor OTLP/HTTP, en JSON salvo que <code>protocol</code> sea <code>protobuf</code></td>
+          <td>
+            <code>headers</code>. Cualquier receptor OTLP/HTTP, en JSON salvo que
+            <code>protocol</code> sea <code>protobuf</code>
+          </td>
           <td>trazas, logs, métricas</td>
         </tr>
         <tr>
           <td><code>otlp_grpc</code></td>
           <td><code>endpoint</code>, obligatorio</td>
-          <td><code>headers</code>. Cualquier receptor OTLP/gRPC, en <code>/opentelemetry.proto.collector.&lt;signal&gt;.v1.&lt;Service&gt;/Export</code></td>
+          <td>
+            <code>headers</code>. Cualquier receptor OTLP/gRPC, en
+            <code>/opentelemetry.proto.collector.&lt;signal&gt;.v1.&lt;Service&gt;/Export</code>
+          </td>
           <td>trazas, logs, métricas</td>
         </tr>
         <tr>
           <td><code>langfuse</code></td>
-          <td>Con <code>region</code> <code>eu</code> (por defecto) es <code>https://cloud.langfuse.com/api/public/otel</code>, con <code>us</code> es <code>us.cloud.langfuse.com</code> y con <code>hipaa</code> es <code>hipaa.cloud.langfuse.com</code>. A un <code>endpoint</code> autoalojado se le añade <code>/api/public/otel</code></td>
-          <td>Autenticación básica con <code>public_key</code> y <code>secret_key</code>. Atributos <code>langfuse.*</code>: tipo de observación, entrada, salida, modelo, detalles de uso y coste, nivel, sesión, usuario, entorno, versión, nombre de la traza y etiquetas</td>
+          <td>
+            <code>region</code> <code>eu</code> (por defecto) es
+            <code>https://cloud.langfuse.com/api/public/otel</code>, <code>us</code> es
+            <code>us.cloud.langfuse.com</code>, <code>hipaa</code> es
+            <code>hipaa.cloud.langfuse.com</code>. A un <code>endpoint</code> propio se le
+            añade <code>/api/public/otel</code>
+          </td>
+          <td>
+            Autenticación Basic con <code>public_key</code> y <code>secret_key</code>.
+            Atributos <code>langfuse.*</code>: tipo de observación, entrada, salida,
+            modelo, detalle de uso y de coste, nivel, sesión, usuario, entorno, versión,
+            nombre de la traza y etiquetas
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
           <td><code>langsmith</code></td>
-          <td><code>https://api.smith.langchain.com/otel</code>; con <code>region</code> <code>eu</code> es <code>eu.api.smith.langchain.com/otel</code></td>
-          <td><code>api_key</code> como <code>x-api-key</code>; <code>project</code> como la cabecera <code>Langsmith-Project</code>. <code>langsmith.span.kind</code>, <code>gen_ai.prompt</code> y <code>gen_ai.completion</code></td>
+          <td>
+            <code>https://api.smith.langchain.com/otel</code>; <code>region</code>
+            <code>eu</code> es <code>eu.api.smith.langchain.com/otel</code>
+          </td>
+          <td>
+            <code>api_key</code> como <code>x-api-key</code>; <code>project</code> como la
+            cabecera <code>Langsmith-Project</code>. <code>langsmith.span.kind</code>,
+            <code>gen_ai.prompt</code> y <code>gen_ai.completion</code>
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
           <td><code>braintrust</code></td>
           <td><code>https://api.braintrust.dev/otel</code></td>
-          <td><code>api_key</code> como token Bearer; <code>project</code>, obligatorio, como <code>x-bt-parent: project_name:&lt;project&gt;</code>. Atributos <code>braintrust.*</code></td>
+          <td>
+            <code>api_key</code> como token Bearer; <code>project</code>, obligatorio,
+            como <code>x-bt-parent: project_name:&lt;project&gt;</code>. Atributos
+            <code>braintrust.*</code>
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
           <td><code>arize</code></td>
-          <td><code>https://otlp.arize.com</code>; con <code>region</code> <code>eu</code> es <code>https://otlp.eu-west-1a.arize.com</code></td>
-          <td>Cabeceras <code>space_id</code> y <code>api_key</code>; <code>project</code>, obligatorio, como <code>openinference.project.name</code> y <code>model_id</code> del recurso. OpenInference</td>
+          <td>
+            <code>https://otlp.arize.com</code>; <code>region</code> <code>eu</code> es
+            <code>https://otlp.eu-west-1a.arize.com</code>
+          </td>
+          <td>
+            Cabeceras <code>space_id</code> y <code>api_key</code>; <code>project</code>,
+            obligatorio, como <code>openinference.project.name</code> y
+            <code>model_id</code> del recurso. OpenInference
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
           <td><code>phoenix</code></td>
-          <td><code>http://localhost:6006</code> salvo que se fije <code>endpoint</code></td>
-          <td><code>api_key</code> opcional como token Bearer; <code>project</code> como <code>openinference.project.name</code>. OpenInference</td>
+          <td><code>http://localhost:6006</code> salvo que se defina <code>endpoint</code></td>
+          <td>
+            <code>api_key</code> opcional como token Bearer; <code>project</code> como
+            <code>openinference.project.name</code>. OpenInference
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
           <td><code>datadog</code></td>
-          <td><code>https://otlp.&lt;site&gt;</code>, donde <code>region</code> es el sitio: <code>datadoghq.com</code> (por defecto), <code>us3</code>, <code>us5</code>, <code>eu</code> o <code>datadoghq.eu</code>, <code>ap1</code>, <code>ap2</code>, <code>gov</code></td>
-          <td><code>api_key</code> como <code>dd-api-key</code>, con <code>dd-otlp-source: llmobs</code> para LLM Observability. <code>gen_ai.input.messages</code> y <code>gen_ai.output.messages</code></td>
+          <td>
+            <code>https://otlp.&lt;site&gt;</code>, donde <code>region</code> es el sitio:
+            <code>datadoghq.com</code> (por defecto), <code>us3</code>, <code>us5</code>,
+            <code>eu</code> o <code>datadoghq.eu</code>, <code>ap1</code>,
+            <code>ap2</code>, <code>gov</code>
+          </td>
+          <td>
+            <code>api_key</code> como <code>dd-api-key</code>, con <code>dd-otlp-source:
+            llmobs</code> para LLM Observability. <code>gen_ai.input.messages</code> y
+            <code>gen_ai.output.messages</code>
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
           <td><code>honeycomb</code></td>
-          <td><code>https://api.honeycomb.io</code>; con <code>region</code> <code>eu</code> es <code>api.eu1.honeycomb.io</code></td>
-          <td><code>api_key</code> como <code>x-honeycomb-team</code>; <code>dataset</code> como <code>x-honeycomb-dataset</code></td>
+          <td>
+            <code>https://api.honeycomb.io</code>; <code>region</code> <code>eu</code> es
+            <code>api.eu1.honeycomb.io</code>
+          </td>
+          <td>
+            <code>api_key</code> como <code>x-honeycomb-team</code>; <code>dataset</code>
+            como <code>x-honeycomb-dataset</code>
+          </td>
           <td>trazas, logs, métricas</td>
         </tr>
         <tr>
           <td><code>newrelic</code></td>
-          <td><code>https://otlp.nr-data.net</code>; con <code>region</code> <code>eu</code> es <code>otlp.eu01.nr-data.net</code> y con <code>fedramp</code> es <code>gov-otlp.nr-data.net</code></td>
-          <td><code>api_key</code> como <code>api-key</code>. Un valor de texto se corta en 4095 bytes, con una marca que lo indica</td>
+          <td>
+            <code>https://otlp.nr-data.net</code>; <code>region</code> <code>eu</code> es
+            <code>otlp.eu01.nr-data.net</code>, <code>fedramp</code> es
+            <code>gov-otlp.nr-data.net</code>
+          </td>
+          <td>
+            <code>api_key</code> como <code>api-key</code>. Un valor de texto se corta a
+            4095 bytes, con una marca que lo dice
+          </td>
           <td>trazas, logs, métricas</td>
         </tr>
         <tr>
           <td><code>grafana</code></td>
-          <td>La URL del gateway OTLP como <code>endpoint</code>, o <code>region</code> con la zona para <code>https://otlp-gateway-&lt;zone&gt;.grafana.net/otlp</code></td>
-          <td>Autenticación básica con <code>instance_id</code> y <code>api_key</code> (o <code>token</code>)</td>
+          <td>
+            La URL de la pasarela OTLP como <code>endpoint</code>, o <code>region</code>
+            con la zona para
+            <code>https://otlp-gateway-&lt;zone&gt;.grafana.net/otlp</code>
+          </td>
+          <td>
+            Autenticación Basic con <code>instance_id</code> y <code>api_key</code> (o
+            <code>token</code>)
+          </td>
           <td>trazas, logs, métricas</td>
         </tr>
         <tr>
           <td><code>sentry</code></td>
-          <td>A partir de <code>dsn</code>: <code>https://&lt;host&gt;/api/&lt;project&gt;/integration/otlp</code></td>
+          <td>
+            De <code>dsn</code>:
+            <code>https://&lt;host&gt;/api/&lt;project&gt;/integration/otlp</code>
+          </td>
           <td>La clave del DSN como <code>x-sentry-auth: sentry sentry_key=&lt;key&gt;</code></td>
           <td>trazas, logs</td>
         </tr>
         <tr>
           <td><code>weave</code></td>
           <td><code>https://trace.wandb.ai/otel</code></td>
-          <td>Autenticación básica <code>api:&lt;api_key&gt;</code>; <code>project</code> (<code>entity/project</code>) como la cabecera <code>project_id</code>. OpenInference</td>
+          <td>
+            Autenticación Basic <code>api:&lt;api_key&gt;</code>; <code>project</code>
+            (<code>entity/project</code>) como la cabecera <code>project_id</code>.
+            OpenInference
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
@@ -280,106 +377,113 @@ const destinations = `{
         </tr>
         <tr>
           <td><code>helicone</code></td>
-          <td><code>https://api.worker.helicone.ai/custom/v1/log</code>, su API de registro</td>
-          <td><code>api_key</code> como token Bearer. Una solicitud por llamada al modelo: se envían los spans de modelo, y el resto de spans se cuentan como filtrados</td>
+          <td><code>https://api.worker.helicone.ai/custom/v1/log</code>, su API de logs</td>
+          <td>
+            <code>api_key</code> como token Bearer. Una petición por llamada al modelo: se
+            envían los spans de modelo, y los demás se cuentan como filtrados
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
           <td><code>opik</code></td>
-          <td><code>https://www.comet.com/opik/api/v1/private/otel</code>; un Opik autoalojado fija <code>endpoint</code></td>
-          <td><code>api_key</code> como <code>Authorization</code>, <code>workspace</code> como <code>Comet-Workspace</code>, <code>project</code> como <code>projectName</code>. OpenInference</td>
+          <td>
+            <code>https://www.comet.com/opik/api/v1/private/otel</code>; un Opik propio
+            define <code>endpoint</code>
+          </td>
+          <td>
+            <code>api_key</code> como <code>Authorization</code>, <code>workspace</code>
+            como <code>Comet-Workspace</code>, <code>project</code> como
+            <code>projectName</code>. OpenInference
+          </td>
           <td>trazas</td>
         </tr>
         <tr>
           <td><code>elastic</code></td>
           <td><code>endpoint</code>, obligatorio</td>
-          <td><code>Authorization: ApiKey &lt;api_key&gt;</code>, o <code>Bearer &lt;token&gt;</code></td>
+          <td>
+            <code>Authorization: ApiKey &lt;api_key&gt;</code>, o <code>Bearer
+            &lt;token&gt;</code>
+          </td>
           <td>trazas, logs, métricas</td>
         </tr>
         <tr>
           <td><code>dynatrace</code></td>
-          <td>La URL del entorno como <code>endpoint</code>; se le añade <code>/api/v2/otlp</code></td>
-          <td><code>Authorization: Api-Token &lt;token&gt;</code>. Solo protobuf</td>
+          <td>
+            La URL del entorno como <code>endpoint</code>; se le añade
+            <code>/api/v2/otlp</code>
+          </td>
+          <td><code>Authorization: Api-Token &lt;token&gt;</code>. Solo Protobuf</td>
           <td>trazas, logs, métricas</td>
         </tr>
       </tbody>
     </table>
   </div>
 
-  <h2>Qué lleva cada copia</h2>
+  <h2>Qué contiene cada copia</h2>
   <p>
-    Use las convenciones que use un destino, la copia lleva también los
-    atributos <code>gen_ai.*</code>: el nombre de la operación, el modelo
-    solicitado, el nombre del sistema y del proveedor, los tokens de entrada y
-    de salida, el id de la conversación, los nombres del agente y de la
-    herramienta, y los valores temperature, top_p y max_tokens de la solicitud.
-    Lleva <code>session.id</code> y <code>user.id</code>, que ya es el hash
-    cuando mcpd lo hashea. Y lleva los atributos <code>mcpd.*</code>, el tipo de
-    span, el nombre de la entidad, el coste y las etiquetas, con
-    <code>mcpd.project</code> en el recurso. Por eso una copia enviada a otro
-    mcpd llega sin cambios, al mismo proyecto.
+    Use las convenciones que use el destino, la copia lleva también los atributos
+    <code>gen_ai.*</code>: el nombre de la operación, el modelo pedido, el sistema y el
+    nombre del proveedor, los tokens de entrada y salida, el id de conversación, los
+    nombres del agente y de la herramienta, y la temperature, el top_p y el max_tokens de
+    la petición. Lleva <code>session.id</code> y <code>user.id</code>, que ya es el hash
+    cuando mcpd lo aplica. También lleva los atributos <code>mcpd.*</code> (el tipo del
+    span, el nombre de la entidad, el coste y las etiquetas), con
+    <code>mcpd.project</code> en el recurso, así que una copia enviada a otro mcpd llega
+    sin cambios al mismo proyecto.
   </p>
   <p>
-    Los spans conservan sus enlaces, con el tipo de enlace como
-    <code>mcpd.link.kind</code>, y sus eventos: un span de evento vuelve a su
-    span portador como evento de span OTLP cuando el portador está en el mismo
-    lote. Los logs se envían con el logger como ámbito de instrumentación. Se
-    reenvían los puntos de métrica que mandó el emisor: los contadores como
-    sumas delta monótonas, los gauges y los histogramas. Los puntos que mcpd
-    deriva de los spans no se envían: repiten lo que ya dicen los spans, y el
-    destino los contaría dos veces.
+    Los spans conservan sus enlaces, con el tipo de enlace en <code>mcpd.link.kind</code>,
+    y sus eventos: un span de evento vuelve a su portador como evento de span OTLP cuando
+    el portador está en el mismo lote. Los logs se envían con el logger como ámbito de
+    instrumentación. Los puntos de métricas que mandó el emisor se reenvían: los
+    contadores como sumas monótonas delta, los gauges y los histogramas. Los puntos que
+    calcula mcpd a partir de los spans no se envían, porque el destino los contaría dos
+    veces.
   </p>
   <p>
-    Los spans se agrupan por servicio dentro de <code>resourceSpans</code>, que
-    es la forma que espera un receptor. Las puntuaciones, el feedback y las
-    notas de aspecto se quedan en mcpd.
+    Los spans se agrupan por servicio en <code>resourceSpans</code>. Las puntuaciones, el
+    feedback y las notas de aspecto se quedan en mcpd.
   </p>
 
   <h2>Filtros</h2>
   <p>
-    <code>filter</code> acota lo que recibe un destino. Todas las listas son
-    opcionales, y una vacía lo deja pasar todo.
+    <code>filter</code> reduce lo que recibe un destino. Cada lista es opcional, y una
+    vacía lo deja pasar todo.
   </p>
   <ul>
     <li><code>projects</code>: solo estos proyectos.</li>
     <li><code>environments</code>: solo estos entornos.</li>
     <li><code>kinds</code>: solo estos tipos de span.</li>
     <li>
-      <code>sample</code>: una fracción entre 0 y 1. Se decide a partir del id
-      de la traza, así que una traza va entera o no va, y los logs de una traza
-      siguen a la traza.
+      <code>sample</code>: una fracción de 0 a 1. Se decide a partir del id de traza, así
+      que una traza va entera o no va, y los logs de una traza la siguen.
     </li>
   </ul>
-  <p>
-    Lo que un filtro retiene se cuenta en
-    <code>mcpd_forward_filtered_total</code>, así que un destino que recibe
-    menos de lo que esperas muestra por qué.
-  </p>
+  <p>Lo que retiene un filtro se cuenta en <code>mcpd_forward_filtered_total</code>.</p>
 
   <h2>Ocultación</h2>
   <p>
-    El reenvío ocurre después del pipeline de entrada, que oculta en el sitio
-    antes de escribir nada. Lo que se le dijo a mcpd que escondiera tampoco
-    llega a ningún destino.
+    mcpd reenvía los datos después de su propia ocultación, así que lo que se le indicó
+    ocultar tampoco llega a un destino.
   </p>
   <p>
-    <code>redact</code> va más allá para un destino concreto. Cambia solo la
-    copia de ese destino, nunca lo que almacena mcpd.
+    <code>redact</code> va más allá para un destino. Solo cambia la copia de ese destino y
+    deja como está lo que almacena mcpd.
   </p>
   <ul>
     <li>
-      <code>drop_payloads: true</code> no envía la entrada ni la salida de los
-      spans ni los campos de los logs. El destino sigue recibiendo tiempos,
-      modelo, uso, coste y errores.
+      <code>drop_payloads: true</code> no envía la entrada ni la salida de los spans ni
+      los campos de los logs. El destino sigue recibiendo tiempos, modelo, uso, coste y
+      errores.
     </li>
     <li>
-      <code>key_contains</code> es una lista de subcadenas. Una clave que
-      contiene alguna ve su valor sustituido por <code>[redacted]</code>.
+      <code>key_contains</code> es una lista de subcadenas. El valor de una clave que
+      contiene una se sustituye por <code>[redacted]</code>.
     </li>
   </ul>
   <p>
-    Así puedes guardar los payloads completos en tu propio almacén y enviar a un
-    proveedor la forma de cada ejecución sin su contenido.
+    Así puedes guardar el contenido completo en tu propio almacén y enviar a un proveedor
+    solo la forma de cada ejecución.
   </p>
 
   {/* The diagram belongs here, not at the top. It draws the intake ending at
@@ -388,63 +492,56 @@ const destinations = `{
       begins. */}
   <PipelineDiagram class="not-prose my-8" />
 
-  <h2>El almacenamiento local va primero</h2>
+  <h2>Entrega</h2>
   <p>
-    Un lote se escribe en el almacén propio de mcpd antes de reenviar nada. La
-    copia se toma después de la escritura local y pasa al spool de cada
-    destino. Un destino lento nunca suma su latencia a la solicitud que produjo
-    el span, y un destino caído nunca se convierte en una ingesta rechazada.
+    Un lote se escribe primero en el almacén de mcpd, y después una copia va al spool de
+    cada destino. Por eso un destino lento no añade latencia a la ingesta, y uno caído no
+    provoca el rechazo de una ingesta.
   </p>
 
   <h3>El spool</h3>
   <p>
     Cada destino tiene un directorio de spool,
-    <code>&lt;spool-dir&gt;/forward-&lt;name&gt;/</code>. Una copia se escribe
-    en un archivo temporal, se sincroniza y se renombra en su sitio, con modo
-    0600, así que una caída deja una entrada completa o ninguna. El directorio
-    de spool es por defecto un directorio <code>.spool</code> junto a
-    <code>--data</code>, por ejemplo <code>/data/mcpd.spool</code>, y se guarda
-    en memoria cuando <code>--data</code> es <code>:memory:</code>.
-    <code>--spool-dir memory</code> lo mantiene en memoria a propósito.
+    <code>&lt;spool-dir&gt;/forward-&lt;name&gt;/</code>. Una copia se escribe en un
+    archivo temporal, se sincroniza y se renombra a su sitio, con modo 0600, así que una
+    caída deja una entrada entera o ninguna. Por defecto es un directorio
+    <code>.spool</code> junto a <code>--data</code>, como <code>/data/mcpd.spool</code>, y
+    está en memoria cuando <code>--data</code> es <code>:memory:</code>. <code>--spool-dir
+    memory</code> lo mantiene siempre en memoria.
   </p>
   <p>
-    Un spool está limitado por <code>spool_max_bytes</code>, 256 MiB por
-    destino salvo que lo cambies. Cuando está lleno, la copia nueva se descarta
-    y se cuenta en <code>mcpd_forward_spool_full_total</code>; la escritura local
-    no se ve afectada. Lo pendiente en disco sobrevive a un reinicio y se envía
-    al arrancar. Al detenerse, un spool en memoria tiene un último intento.
+    Un spool está limitado por <code>spool_max_bytes</code>, 256 MiB por destino si no lo
+    cambias. Cuando está lleno, la copia nueva se descarta y se cuenta en
+    <code>mcpd_forward_spool_full_total</code>; la escritura local no se ve afectada. Lo
+    pendiente en disco sobrevive a un reinicio y se envía al arrancar. Al detenerse, un
+    spool en memoria tiene un último intento.
   </p>
 
   <h3>Reintentos</h3>
   <p>
-    Dos workers por destino envían lo que hay en el spool. Un envío fallido se
-    reintenta con espera exponencial y jitter: la espera empieza en 0,5
-    segundos y se duplica hasta 60, y cada espera se elige al azar en la mitad
-    superior de ese rango. Se respeta un <code>Retry-After</code> en segundos o
-    como fecha HTTP, hasta 300 segundos.
+    Dos workers por destino envían lo que hay en el spool. Un envío fallido se reintenta
+    con backoff exponencial y jitter: la espera empieza en 0.5 segundos y se duplica hasta
+    60, y cada espera se elige al azar en la mitad superior de ese rango. Se respeta un
+    <code>Retry-After</code> en segundos o como fecha HTTP, hasta 300 segundos.
   </p>
   <p>
-    Se reintentan: 401, 403, 404, 408, 409, 425, 429, todos los 5xx, los
-    errores de transporte y los códigos gRPC <code>CANCELLED</code>,
-    <code>DEADLINE_EXCEEDED</code>, <code>PERMISSION_DENIED</code>,
-    <code>RESOURCE_EXHAUSTED</code>, <code>ABORTED</code>,
-    <code>OUT_OF_RANGE</code>, <code>UNAVAILABLE</code>, <code>DATA_LOSS</code>
-    y <code>UNAUTHENTICATED</code>. Por eso una clave caducada o un destino que
-    aún se está creando esperan en lugar de perder datos.
+    Se reintentan: 401, 403, 404, 408, 409, 425, 429, todos los 5xx, los errores de
+    transporte y los códigos gRPC <code>CANCELLED</code>, <code>DEADLINE_EXCEEDED</code>,
+    <code>PERMISSION_DENIED</code>, <code>RESOURCE_EXHAUSTED</code>, <code>ABORTED</code>,
+    <code>OUT_OF_RANGE</code>, <code>UNAVAILABLE</code>, <code>DATA_LOSS</code> y
+    <code>UNAUTHENTICATED</code>. Así, con una clave caducada, o un destino que aún se
+    está creando, los datos esperan.
   </p>
   <p>
-    Cualquier otro 4xx es definitivo, porque el lote seguirá siendo inválido
-    para ese destino. La entrada se mueve a <code>dead/</code> dentro del
-    directorio de spool, se conservan las 100 más recientes y se cuenta. Una
-    entrada que sigue sin entregarse tras un día también se mueve a
-    <code>dead/</code>. Los cuerpos de más de 1 KiB se comprimen con gzip en
-    OTLP/HTTP.
+    Cualquier otro 4xx es definitivo. La entrada se mueve a <code>dead/</code> en el
+    directorio de spool, donde se conservan las 100 más recientes, y se cuenta. Una
+    entrada sin entregar después de un día también se mueve a <code>dead/</code>. Los
+    cuerpos de más de 1 KiB se comprimen con gzip para OTLP/HTTP.
   </p>
 
-  <h2>Cómo vigilarlo</h2>
+  <h2>Vigilar el reenvío</h2>
   <p>
-    Todas las métricas llevan las etiquetas <code>destination</code> y
-    <code>vendor</code>.
+    Cada métrica lleva las etiquetas <code>destination</code> y <code>vendor</code>.
   </p>
   <div class="scroll-x">
     <table>
@@ -452,59 +549,77 @@ const destinations = `{
         <tr><th>Métrica</th><th>Tipo</th><th>Significado</th></tr>
       </thead>
       <tbody>
-        <tr><td><code>mcpd_forward_sent_total</code></td><td>counter</td><td>Elementos que aceptó el destino</td></tr>
-        <tr><td><code>mcpd_forward_failed_attempts_total</code></td><td>counter</td><td>Intentos que fallaron y se reintentarán</td></tr>
-        <tr><td><code>mcpd_forward_dead_letter_total</code></td><td>counter</td><td>Elementos rechazados de forma definitiva o con más de un día, movidos a <code>dead/</code></td></tr>
-        <tr><td><code>mcpd_forward_spool_full_total</code></td><td>counter</td><td>Elementos descartados porque el spool estaba lleno</td></tr>
-        <tr><td><code>mcpd_forward_filtered_total</code></td><td>counter</td><td>Elementos que el filtro apartó del destino</td></tr>
-        <tr><td><code>mcpd_forward_spool_entries</code></td><td>gauge</td><td>Solicitudes que esperan en el spool</td></tr>
-        <tr><td><code>mcpd_forward_spool_bytes</code></td><td>gauge</td><td>Bytes que guarda el spool</td></tr>
-        <tr><td><code>mcpd_forward_up</code></td><td>gauge</td><td>1 cuando el último intento tuvo éxito o aún no ha habido ninguno, 0 cuando falló</td></tr>
-        <tr><td><code>mcpd_forward_last_success_timestamp_seconds</code></td><td>gauge</td><td>Cuándo aceptó el destino una solicitud por última vez, en segundos desde la época Unix, o 0</td></tr>
-        <tr><td><code>mcpd_forward_dropped_spans_total</code></td><td>counter</td><td>Spans movidos a <code>dead/</code>, descartados con el spool lleno o descartados al superar las 64 copias en curso</td></tr>
+        <tr><td><code>mcpd_forward_sent_total</code></td><td>contador</td><td>
+          Elementos que aceptó el destino
+        </td></tr>
+        <tr><td><code>mcpd_forward_failed_attempts_total</code></td><td>contador</td><td>
+          Intentos que fallaron y se repetirán
+        </td></tr>
+        <tr><td><code>mcpd_forward_dead_letter_total</code></td><td>contador</td><td>
+          Elementos rechazados definitivamente o de más de un día, movidos a
+          <code>dead/</code>
+        </td></tr>
+        <tr><td><code>mcpd_forward_spool_full_total</code></td><td>contador</td><td>
+          Elementos descartados porque el spool estaba lleno
+        </td></tr>
+        <tr><td><code>mcpd_forward_filtered_total</code></td><td>contador</td><td>
+          Elementos que el filtro no dejó llegar al destino
+        </td></tr>
+        <tr><td><code>mcpd_forward_spool_entries</code></td><td>gauge</td><td>
+          Peticiones en espera en el spool
+        </td></tr>
+        <tr><td><code>mcpd_forward_spool_bytes</code></td><td>gauge</td><td>
+          Bytes que ocupa el spool
+        </td></tr>
+        <tr><td><code>mcpd_forward_up</code></td><td>gauge</td><td>
+          1 cuando el último intento tuvo éxito o aún no hubo ninguno, 0 cuando falló
+        </td></tr>
+        <tr><td><code>mcpd_forward_last_success_timestamp_seconds</code></td><td>gauge</td><td>
+          Cuándo aceptó el destino una petición por última vez, en segundos desde la
+          época, o 0
+        </td></tr>
+        <tr><td><code>mcpd_forward_dropped_spans_total</code></td><td>contador</td><td>
+          Spans que acabaron como entradas muertas, descartados con el spool lleno o
+          descartados al pasar de las 64 copias en curso
+        </td></tr>
       </tbody>
     </table>
   </div>
   <p>
-    Pon una alerta sobre un <code>mcpd_forward_spool_bytes</code> que crece y un
-    <code>mcpd_forward_last_success_timestamp_seconds</code> que se queda
-    atrás: juntos indican que un destino ha dejado de aceptar datos mientras
-    mcpd los guarda por ti.
+    Crea una alerta para un <code>mcpd_forward_spool_bytes</code> que crece y un
+    <code>mcpd_forward_last_success_timestamp_seconds</code> que no avanza. Juntos dicen
+    que un destino ha dejado de recibir datos y que mcpd los está guardando.
   </p>
   <p>
-    <code>mcpd doctor</code> da un resultado por destino. Envía una exportación
-    vacía, en el protocolo propio del destino, de modo que el endpoint y la
-    credencial quedan comprobados sin escribir datos. Helicone se omite.
-    También lee el directorio de spool e informa de sus entradas, sus bytes, la
-    antigüedad de la entrada más vieja y el número de entradas en
-    <code>dead/</code>, y avisa cuando hay entradas en <code>dead/</code> o
-    cuando la más vieja tiene más de una hora.
+    <code>mcpd doctor</code> da un resultado por destino. Envía una exportación vacía en
+    el protocolo del destino, que prueba el endpoint y la credencial sin escribir datos.
+    Helicone se omite. También lee el directorio de spool e informa de sus entradas, sus
+    bytes, la antigüedad de la más vieja y el número de entradas muertas, y avisa cuando
+    hay entradas muertas o la más vieja tiene más de una hora.
   </p>
 
-  <h2>mcpd reenviando a mcpd</h2>
+  <h2>Reenviar de un mcpd a otro</h2>
   <p>
-    Como los dos extremos hablan el mismo protocolo, un mcpd local puede
-    reenviar a uno compartido. Cada persona mantiene un almacén rápido en su
-    propia máquina con los payloads completos, y la instancia del equipo recibe
-    las mismas ejecuciones con su propia retención y sus propias reglas de
-    ocultación aplicadas al llegar. Para poner un colector delante de un daemon
-    sin que el colector almacene nada, usa
-    <a href={urlFor('/docs/relay', locale)} class="link">el relé</a>.
+    Un mcpd local puede reenviar a uno compartido. Los desarrolladores conservan el
+    contenido completo en un almacén en su máquina, y la instancia del equipo recibe las
+    mismas ejecuciones con sus propias reglas de retención y ocultación aplicadas al
+    llegar. Para poner delante de un daemon un colector que no almacena nada, usa <a
+    href={href('/docs/relay')} class="link">el relé</a>.
   </p>
 
-  <h2>A continuación</h2>
+  <h2>Siguiente</h2>
   <ul>
     <li>
-      Un colector en el borde y varias regiones:
-      <a href={urlFor('/docs/relay', locale)} class="link">Relé y regiones</a>.
+      Un colector de borde y varias regiones: <a href={href('/docs/relay')}
+      class="link">Relé y regiones</a>.
     </li>
     <li>
-      Qué se quita antes de almacenar o enviar un span:
-      <a href={urlFor('/docs/privacy', locale)} class="link">Ocultación y retención</a>.
+      Qué se elimina antes de guardar o enviar un span: <a href={href('/docs/privacy')}
+      class="link">Ocultación y retención</a>.
     </li>
     <li>
-      Cada opción y ajuste de archivo:
-      <a href={urlFor('/docs/configuration', locale)} class="link">Configuración</a>.
+      Todas las opciones y ajustes del archivo: <a href={href('/docs/configuration')}
+      class="link">Configuración</a>.
     </li>
   </ul>
 </Doc>

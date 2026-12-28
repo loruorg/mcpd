@@ -7,27 +7,23 @@ import SignalFlow from '@/components/SignalFlow.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Integración"
-  description="Tres formas de usar un mcpd en marcha: la API HTTP a secas, uno de los seis SDK, o un servidor MCP al que un agente puede llamar. Qué cuesta cada una y qué devuelve."
-  lede="Hay un daemon en ejecución en alguna parte. Estas son las tres formas de llegar hasta él desde fuera, y cómo elegir entre ellas."
+  description="Conecta tu código o un agente a un mcpd en marcha: la API HTTP por sí sola, uno de los seis SDK o el servidor MCP."
+  lede="Envía datos a un mcpd en marcha y vuelve a leerlos por la API HTTP, con un SDK o desde un agente de IA por MCP."
   og="docs"
 >
   <p>
-    mcpd tiene una sola puerta y tres formas de cruzarla. Todo lo que sigue
-    habla con la misma superficie HTTP: los SDK son una comodidad encima de
-    ella, y el servidor MCP es un cliente suyo.
+    Los SDK y el servidor MCP usan la API HTTP, así que por todas las vías se llega a los
+    mismos datos.
   </p>
 
-  <h2>Un puerto, cuatro superficies</h2>
-  <p>
-    Un único proceso sirve todo eso en un solo puerto, el 4317 por defecto. No
-    hay sidecar, ni colector que ejecutar al lado, ni servidor de archivos
-    estáticos para la interfaz.
-  </p>
+  <h2>Rutas y claves</h2>
+  <p>Un solo proceso sirve todo esto en un solo puerto, 4317 por defecto.</p>
   <table>
     <thead>
       <tr><th>Ruta</th><th>Qué es</th><th>Clave</th></tr>
@@ -35,35 +31,47 @@ const locale = localeOf(Astro.url.pathname)
     <tbody>
       <tr>
         <td><code>/v1/traces</code>, <code>/v1/logs</code>, <code>/v1/metrics</code></td>
-        <td>Ingesta de OpenTelemetry. Cualquier SDK de OTel, sin código específico de mcpd en tu aplicación.</td>
-        <td>De ingesta</td>
+        <td>
+          Ingesta de OpenTelemetry. Cualquier SDK de OTel, sin código específico de mcpd
+          en tu aplicación.
+        </td>
+        <td>Ingesta</td>
       </tr>
       <tr>
         <td><code>/v1/ingest</code></td>
-        <td>Ingesta nativa. Un lote lleva cualquier mezcla de las seis señales y todo el modelo de datos, y una solicitud lleva un flujo de lotes.</td>
-        <td>De ingesta</td>
+        <td>
+          Ingesta nativa. Un lote lleva cualquier mezcla de las seis señales y todo el
+          modelo de datos, y una petición lleva un flujo de lotes.
+        </td>
+        <td>Ingesta</td>
       </tr>
       <tr>
-        <td><code>/v1/api/…</code></td>
-        <td>La API de consulta. La interfaz y los SDK leen por aquí y por ningún otro sitio.</td>
-        <td>De lectura, escritura, administración, execute o worker, declarada endpoint por endpoint</td>
+        <td><code>/v1/api/…</code></td> <td>
+          La API de consulta, con la que leen la interfaz y los SDK.
+        </td> <td>
+          Read, write, admin, execute o worker, según el endpoint
+        </td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>El servidor MCP: herramientas con las que un agente lee sus propias ejecuciones.</td>
+        <td>Lectura</td>
       </tr>
       <tr>
         <td><code>/</code></td>
-        <td>La interfaz del operador, compilada dentro del binario.</td>
+        <td>La interfaz de operación, compilada dentro del binario.</td>
         <td>Ninguna para el marcado; sus datos pasan por la API de consulta</td>
       </tr>
     </tbody>
   </table>
   <p>
-    Otras dos rutas, <code>/healthz</code> y <code>/readyz</code>, no piden
-    autenticación para que una sonda pueda alcanzarlas. Empieza por ahí cuando
-    estés averiguando si un endpoint responde siquiera:
+    <code>/healthz</code> y <code>/readyz</code> no necesitan clave. Úsalos para comprobar
+    si un endpoint es accesible:
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="¿está ahí?"
+    title="está ahí"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
       { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",…}', tone: 'ok' },
@@ -76,27 +84,19 @@ const locale = localeOf(Astro.url.pathname)
 
   <h2>La API HTTP, sin SDK</h2>
   <p>
-    Si tu lenguaje tiene un cliente HTTP, puede hablar con mcpd. No hay nada
-    que registrar, ningún proyecto que crear de antemano y ningún saludo
-    inicial. Cada SDK es una comodidad sobre las solicitudes de abajo, y elegir
-    esta vía te cuesta la agrupación en lotes, los reintentos y la generación
-    de ids, que pasas a hacer tú.
+    Cualquier lenguaje con un cliente HTTP puede hablar con mcpd. No tienes que crear
+    antes un proyecto. Sin un SDK, tú te encargas de los lotes, los reintentos y la
+    generación de ids.
   </p>
 
   <h3>Escribir una ejecución</h3>
   <p>
-    <code>POST /v1/ingest</code> acepta un lote. Un lote puede llevar spans,
-    logs, métricas, puntuaciones, feedback y notas de aspecto a la vez, y esa es
-    la razón de que la puerta nativa exista junto a la de OTLP: las seis señales
-    comparten los ids de traza y de span, así que enviarlas en una sola
-    solicitud las mantiene correlacionadas sin una segunda búsqueda.
+    <code>POST /v1/ingest</code> recibe un lote. Un lote puede llevar juntos spans, logs,
+    métricas, puntuaciones, feedback y notas de aspecto. Comparten los ids de traza y de
+    span, así que siguen correlacionados.
   </p>
 
-  <p>
-    A ese endpoint llegan tres formas, y el tipo de contenido dice cuál es.
-    Nada se deduce de los bytes, así que añadir un salto de línea dentro de una
-    cadena no puede cambiar nunca lo que significa un cuerpo.
-  </p>
+  <p>El endpoint acepta tres formas de cuerpo, y el tipo de contenido dice cuál.</p>
   <div class="scroll-x">
     <table>
       <thead>
@@ -105,182 +105,185 @@ const locale = localeOf(Astro.url.pathname)
       <tbody>
         <tr>
           <td><code>application/json</code></td>
-          <td>Un objeto de lote, que es lo que envía cada SDK</td>
+          <td>Un objeto de lote, que es lo que envían todos los SDK</td>
         </tr>
         <tr>
           <td><code>application/json</code></td>
-          <td>Un array de objetos de lote, para un emisor que tiene varios a mano</td>
+          <td>Un array de lotes, para un emisor que tiene varios a mano</td>
         </tr>
         <tr>
           <td><code>application/x-ndjson</code></td>
-          <td>Un lote por línea, leído según llega el cuerpo en vez de retenerlo entero. <code>application/jsonl</code> significa lo mismo</td>
+          <td>
+            Un lote por línea, que se lee a medida que llega el cuerpo en lugar de tenerlo
+            entero en memoria. <code>application/jsonl</code> significa lo mismo
+          </td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    Cada elemento es el lote que es: se almacena en su propia transacción
-    cuando lleva un <code>ingest_key</code>, de modo que un flujo reenviado se
-    reconoce línea a línea y no como un bloque, y los elementos sin clave se
-    almacenan juntos. Se rechaza la solicitud entera, sin almacenar nada, si
-    alguna línea no se puede leer o si la solicitud en conjunto supera
-    cualquiera de los dos límites. La respuesta es un solo
-    <code>IngestResult</code> que cubre todo.
+    Cada elemento que lleva una <code>ingest_key</code> se guarda en su propia
+    transacción, así que un flujo reenviado se reconoce línea a línea. Los elementos sin
+    clave se guardan juntos. Si alguna línea no se puede leer, o la petición supera alguno
+    de los límites, se rechaza la petición entera y no se guarda nada. La respuesta es un
+    solo <code>IngestResult</code> para todo.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="trace" title="un lote" />
 
-  <p>Cuatro cosas que la solicitud tiene que acertar:</p>
+  <p>Reglas de una petición:</p>
   <ul>
     <li>
-      <strong>Los ids tienen la forma de OpenTelemetry.</strong> 32 caracteres
-      hexadecimales en minúscula para una traza, 16 para un span, nunca todo
-      ceros. Cualquier otra cosa rompe la correlación con las demás
-      herramientas que ejecutas.
+      Usa ids de OpenTelemetry: 32 caracteres hexadecimales en minúscula para una traza,
+      16 para un span, nunca todos cero.
     </li>
     <li>
-      <strong><code>ingest_key</code> hace seguro un reintento.</strong> Es una
-      clave de idempotencia estable para un lote, así que un reenvío se
-      reconoce y se cuenta como duplicado en vez de escribirse dos veces.
+      Pon en <code>ingest_key</code> una clave de idempotencia que no cambie para el lote.
+      Así un reenvío se cuenta como duplicado y no se escribe dos veces.
     </li>
     <li>
-      <strong>La clave va en una cabecera.</strong>
-      <code>Authorization: Bearer …</code>, o <code>X-Mcpd-Key</code>. La
-      ingesta necesita una clave de ingesta, y solo cuando el daemon tiene
-      alguna configurada.
+      Envía tu clave de ingesta como <code>Authorization: Bearer …</code> o
+      <code>X-Mcpd-Key</code>. Solo hace falta cuando el daemon tiene claves configuradas.
     </li>
     <li>
-      <strong>Los lotes tienen límites.</strong> 32 MiB de cuerpo y 10,000
-      señales por defecto, ambos ajustables con <code>--max-body-bytes</code> y
-      <code>--max-batch-signals</code>. El límite de señales cuenta la solicitud
-      entera, así que repartir las mismas señales en varias líneas no lo
-      esquiva. Envía <code>content-encoding: gzip</code> para cualquier cosa
-      grande.
+      Mantén la petición dentro de 32 MiB de cuerpo y 10 000 señales, los valores por
+      defecto de <code>--max-body-bytes</code> y <code>--max-batch-signals</code>. El
+      límite de señales cuenta la petición entera, en todas sus líneas. Envía
+      <code>content-encoding: gzip</code> para cualquier cosa grande.
     </li>
   </ul>
   <p>
-    La respuesta informa de lo que pasó con cada señal:
+    La respuesta cuenta qué pasó con las señales:
     <code>{'{"accepted":2,"rejected":0,"duplicate":0}'}</code>, con un array
-    <code>errors</code> que nombra el índice y el motivo de todo lo rechazado.
-    Los endpoints de OTLP responden en la forma propia de OTLP, con un objeto
-    <code>partialSuccess</code> que lleva el número de rechazos, porque es lo
-    que lee un emisor de OpenTelemetry.
+    <code>errors</code> que da el índice y el motivo de todo lo rechazado. Los endpoints
+    OTLP responden con el objeto <code>partialSuccess</code> del propio OTLP, que lleva el
+    número de rechazos.
   </p>
 
-  <h3>Volver a leerlo</h3>
+  <h3>Volver a leerla</h3>
   <CodeSwitcher class="not-prose my-6" only={['curl']} region="query" title="leer" />
 
   <p>
-    Los filtros se combinan, la paginación es por cursor, y
-    <code>project</code> toma el proyecto por defecto del daemon cuando lo
-    omites. La búsqueda de texto completo sobre los payloads almacenados es el
-    parámetro <code>q</code>, y es lo que convierte «encontrar la ejecución
-    donde el modelo dijo esto» en una consulta y no en un grep.
+    Los filtros se combinan, la paginación es por cursor y <code>project</code> es por
+    defecto el proyecto por defecto del daemon. El parámetro <code>q</code> busca en el
+    texto del contenido guardado.
   </p>
   <p>
-    Un fallo que levanta el propio mcpd vuelve como JSON con un código
-    <code>error</code> estable y legible por una máquina, un
-    <code>message</code> escrito para quien tenga que arreglarlo, y un
-    <code>field</code> cuando la culpa es de un parámetro concreto. Ramifica
-    por el código, muestra el mensaje.
+    Un error de mcpd es JSON con un código <code>error</code> estable, un
+    <code>message</code> para quien tenga que arreglarlo y un <code>field</code> cuando la
+    culpa es de un parámetro. Decide según el código y muestra el mensaje.
   </p>
   <p>
-    Hay una clase de fallo que no tiene esa forma, y un cliente que dé por
-    hecho que sí no conseguirá interpretar la respuesta. Un cuerpo de solicitud
-    que no se puede decodificar al tipo que el endpoint espera lo rechaza el
-    framework web antes de que se ejecute ningún código de mcpd, así que
-    responde <code>422</code> con <code>content-type: text/plain</code> y un
-    mensaje como <code>missing field `scorer_id`</code>. Una sintaxis de cuerpo
-    que ni siquiera es JSON responde <code>400</code>, también como texto. En
-    ninguno de los dos casos hay un código <code>error</code> por el que
-    ramificar. Esto vale para todos los endpoints que reciben un cuerpo
-    tipado:
+    Algunos errores son texto plano. Cuando un endpoint con un cuerpo tipado no puede
+    decodificarlo, la respuesta es <code>422</code> con <code>content-type:
+    text/plain</code> y un mensaje como <code>missing field &#96;scorer_id&#96;</code>. Un
+    cuerpo que no es JSON da <code>400</code>, también como texto. Esto afecta a
     <code>POST /v1/api/scores</code>, <code>/v1/api/feedback</code>,
     <code>/v1/api/score</code>, <code>/v1/api/datasets</code>, sus rutas
-    <code>items</code> y <code>capture</code>, y
-    <code>/v1/api/experiments</code>. Las puertas de ingesta leen el cuerpo
-    ellas mismas, así que <code>/v1/ingest</code> y las rutas de OTLP sí
-    devuelven la forma JSON. Trata un cuerpo que no es JSON en un 4xx como una
-    solicitud mal formada de tu propio código, y léelo como texto.
+    <code>items</code> y <code>capture</code>, y <code>/v1/api/experiments</code>.
+    <code>/v1/ingest</code> y las rutas OTLP devuelven siempre JSON. Trata un 4xx sin JSON
+    como una petición mal formada de tu propio código.
+  </p>
+
+  <h3 id="the-api-from-a-shell">La API desde un shell</h3>
+  <p>
+    <code>mcpd api</code> llama a cualquier endpoint por su id. Los argumentos son un
+    objeto JSON, y cada uno va a la ruta, a la consulta o al cuerpo, donde lo reciba el
+    endpoint. El daemon y la clave vienen de <code>MCPD_ENDPOINT</code> y
+    <code>MCPD_API_KEY</code>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="las ejecuciones fallidas de la última hora"
+    command={`mcpd api list_traces '{"status": "error", "from": "-1h", "limit": 5}'`}
+    primaryLabel="Llamar a uno"
+    secondary={[
+      { label: 'Listarlos', command: 'mcpd api --list' },
+      { label: 'Describir uno', command: 'mcpd api --list list_traces' },
+      { label: 'Desde un archivo', command: 'mcpd api create_prompt - < prompt.json' },
+    ]}
+  />
+
+  <p>
+    La respuesta se imprime como JSON. Un rechazo se imprime con el motivo del daemon y el
+    comando termina con 1, así que un script se detiene ahí.
   </p>
 
   <h2>Los SDK</h2>
   <p>
-    Seis lenguajes: <a href={urlFor('/docs/sdks/typescript', locale)} class="link">TypeScript</a>,
-    <a href={urlFor('/docs/sdks/python', locale)} class="link">Python</a>,
-    <a href={urlFor('/docs/sdks/rust', locale)} class="link">Rust</a>,
-    <a href={urlFor('/docs/sdks/go', locale)} class="link">Go</a>,
-    <a href={urlFor('/docs/sdks/kotlin', locale)} class="link">Kotlin</a> y
-    <a href={urlFor('/docs/sdks/elixir', locale)} class="link">Elixir</a>. Cada
-    uno es idiomático donde puede serlo e idéntico donde importa. Quien haya
-    leído el inicio rápido de TypeScript puede predecir el de Kotlin.
+    Hay seis: <a href={href('/docs/sdks/typescript')} class="link">TypeScript</a>, <a
+    href={href('/docs/sdks/python')} class="link">Python</a>, <a
+    href={href('/docs/sdks/rust')} class="link">Rust</a>, <a href={href('/docs/sdks/go')}
+    class="link">Go</a>, <a href={href('/docs/sdks/kotlin')} class="link">Kotlin</a> y <a
+    href={href('/docs/sdks/elixir')} class="link">Elixir</a>. Cada uno sigue las
+    convenciones de su lenguaje, y los seis se comportan igual.
   </p>
-  <p>Lo que ganas frente al HTTP a secas:</p>
+  <p>Un SDK añade:</p>
   <ul>
-    <li>Agrupación en lotes y un worker en segundo plano, así que registrar un span añade a una cola y vuelve.</li>
-    <li>Reintentos con backoff ante un 429 y ante los códigos 5xx que merecen reintento, y nunca ante un 4xx que seguirá mal formado.</li>
-    <li>Generación de ids, propagación del contexto, y el <code>traceparent</code> de W3C analizado a la entrada y emitido a la salida, para que una traza sobreviva al límite entre dos servicios.</li>
-    <li>Tipos generados a partir de la misma especificación que los del daemon, para que un campo no pueda significar una cosa en el SDK y otra en el almacén.</li>
+    <li>
+      Envío por lotes desde un worker en segundo plano, así que registrar un span lo añade
+      a una cola y vuelve.
+    </li>
+    <li>
+      Reintentos con backoff ante un 429 y los códigos 5xx que lo merecen, y nunca ante un
+      4xx que seguirá mal formado.
+    </li>
+    <li>
+      Generación de ids, propagación de contexto y el <code>traceparent</code> de W3C
+      leído al entrar y emitido al salir, para que una traza sobreviva al paso de un
+      servicio a otro.
+    </li>
+    <li>Tipos generados a partir de la misma especificación que los del daemon.</li>
   </ul>
   <p>
-    Tres promesas se cumplen en todos los lenguajes, y son la razón de que un
-    SDK se pueda poner en una ruta crítica. La instrumentación nunca lanza una
-    excepción: un daemon inalcanzable se anota como mucho una vez por intervalo
-    y el error se traga ahí. Nunca bloquea: el trabajo de red ocurre en el
-    worker, así que la latencia de tu agente no depende de que mcpd esté
-    levantado. Y su cola tiene un tope: cuando se llena, se descartan los spans
-    más antiguos y sube un contador, porque un búfer sin límite convierte un
-    corte de red en una muerte por falta de memoria.
+    La instrumentación nunca lanza excepciones: un daemon inaccesible se anota en los logs
+    como mucho una vez por intervalo. Nunca bloquea, porque el worker hace el trabajo de
+    red. Su cola es limitada: cuando se llena, se descartan los spans más antiguos y sube
+    un contador.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="conectar" />
 
   <p>
-    Un cliente construido sin argumentos funciona contra un daemon local. Todo
-    se puede fijar en el código o por variable de entorno, y gana el código, y
-    los nombres de las variables son los mismos en todos los lenguajes, así que
-    un valor copiado entre dos servicios sigue funcionando cuando están
-    escritos en lenguajes distintos:
-    <code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code>,
-    <code>MCPD_PROJECT</code>, <code>MCPD_ENVIRONMENT</code>,
+    Un cliente creado sin argumentos habla con un daemon local. Puedes definirlo todo en
+    el código o con variables de entorno, y el código tiene prioridad. Los nombres de las
+    variables son los mismos en todos los lenguajes: <code>MCPD_ENDPOINT</code>,
+    <code>MCPD_API_KEY</code>, <code>MCPD_PROJECT</code>, <code>MCPD_ENVIRONMENT</code>,
     <code>MCPD_SERVICE_NAME</code>, <code>MCPD_SERVICE_VERSION</code>,
-    <code>MCPD_SAMPLE</code> y <code>MCPD_ENABLED</code>. Poner
-    <code>MCPD_ENABLED=false</code> convierte cada llamada en una operación
-    vacía que aun así devuelve objetos válidos, así que una suite de pruebas
-    puede apagar mcpd sin tocar código.
+    <code>MCPD_SAMPLE</code> y <code>MCPD_ENABLED</code>. Con
+    <code>MCPD_ENABLED=false</code> cada llamada no hace nada y aun así devuelve objetos
+    válidos, así que una suite de pruebas puede apagar mcpd sin cambiar el código.
   </p>
 
   <h3>Registrar una llamada al modelo</h3>
   <p>
-    Pasa al span la respuesta de un proveedor y el SDK lee el resto:
-    <code>recordResponse</code> en TypeScript y Kotlin,
-    <code>record_response</code> en Python y Rust,
-    <code>RecordResponse</code> en Go y <code>Mcpd.ModelCall.options/2</code>
-    en Elixir. Acepta una respuesta de chat completions o de la API de
-    responses de OpenAI, o una respuesta de messages de Anthropic, y registra
-    el modelo, el proveedor, el consumo de tokens con sus contadores de caché y
-    de razonamiento, y el id de la respuesta, los motivos de finalización y el
-    nivel de servicio. Nunca registra el texto, que sigue siendo tuyo para
-    guardarlo o no. <code>usage_from_openai</code> y
-    <code>usage_from_anthropic</code> hacen solo la correspondencia de tokens.
+    Pasa la respuesta del proveedor al span y el SDK lee el resto:
+    <code>recordResponse</code> en TypeScript y Kotlin, <code>record_response</code> en
+    Python y Rust, <code>RecordResponse</code> en Go y
+    <code>Mcpd.ModelCall.options/2</code> en Elixir. Acepta una respuesta de OpenAI, de
+    chat-completions o de la API responses, o una respuesta messages de Anthropic, y
+    registra el modelo, el proveedor, el uso de tokens con sus contadores de caché y
+    razonamiento, y el id de la respuesta, los motivos de fin y el nivel de servicio.
+    Nunca registra el texto. <code>usage_from_openai</code> y
+    <code>usage_from_anthropic</code> hacen solo la conversión de tokens.
   </p>
   <p>
-    <code>mark_first_token</code> registra el tiempo hasta el primer token del
-    stream como <code>mcpd.time_to_first_token_ms</code>, una sola vez, así que
-    puede ir dentro de un bucle de streaming. <code>set_guardrail</code>
-    registra si saltó un guardrail, y por qué.
+    <code>mark_first_token</code> registra el tiempo hasta el primer token en streaming
+    como <code>mcpd.time_to_first_token_ms</code>, una sola vez, así que puede estar
+    dentro de un bucle de streaming. <code>set_guardrail</code> registra si saltó un
+    guardrail, y por qué.
   </p>
   <p>
-    Una llamada en streaming es un solo envoltorio: <code>recordStream</code>
-    en TypeScript y Kotlin, <code>record_stream</code> en Python y Rust,
-    <code>RecordStream</code> en Go y
-    <code>Mcpd.ModelCall.record_stream</code> en Elixir. Lees el envoltorio en
-    lugar del stream del proveedor, y cada fragmento pasa sin cambios. Cuando
-    el stream termina, falla o se abandona antes, el span recibe lo que
-    <code>record_response</code> habría registrado para la misma llamada sin
-    streaming, el tiempo hasta el primer token y el texto como su salida.
+    Para registrar una llamada en streaming, envuelve el flujo del proveedor:
+    <code>recordStream</code> en TypeScript y Kotlin, <code>record_stream</code> en Python
+    y Rust, <code>RecordStream</code> en Go y <code>Mcpd.ModelCall.record_stream</code> en
+    Elixir. Lee el envoltorio en lugar del flujo, y cada fragmento llega sin cambios.
+    Cuando el flujo termina, falla o se abandona antes, el span recibe lo que habría
+    registrado <code>record_response</code>, el tiempo hasta el primer token y el texto
+    como su salida.
   </p>
 
   <CodeSwitcher
@@ -292,13 +295,11 @@ const locale = localeOf(Astro.url.pathname)
 
   <h3>Probar tu instrumentación</h3>
   <p>
-    Cada SDK trae un cliente de pruebas: <code>TestClient</code> en
-    TypeScript, Python, Kotlin y Rust, <code>mcpdtest</code> en Go y
-    <code>Mcpd.Testing</code> en Elixir. Es un cliente real que registra en
-    memoria, así que los spans, logs, puntuaciones y feedback que produce tu
-    código pasan por el muestreo, la captura de payloads y la ocultación igual
-    que de camino a un daemon. Tu prueba unitaria los vuelve a leer por nombre
-    o por tipo, o como el árbol de cada ejecución, sin daemon y sin puerto.
+    Cada SDK incluye un cliente de prueba: <code>TestClient</code> en TypeScript, Python,
+    Kotlin y Rust, <code>mcpdtest</code> en Go y <code>Mcpd.Testing</code> en Elixir. Es
+    un cliente real que registra en memoria, con el mismo muestreo, la misma captura de
+    contenido y la misma ocultación. Tu prueba unitaria lee los spans, logs, puntuaciones
+    y feedback por nombre o tipo, o como el árbol de cada ejecución, sin daemon ni puerto.
   </p>
 
   <CodeSwitcher
@@ -308,56 +309,39 @@ const locale = localeOf(Astro.url.pathname)
     title="una prueba unitaria"
   />
   <p>
-    La opción de cliente <code>redact</code> es una función que se aplica a la
-    entrada, la salida, los atributos y los metadatos de cada span, y a los
-    campos de cada línea de log, antes de encolar nada, así que un valor que
-    enmascaras nunca sale del proceso. Un ocultador que lanza una excepción
-    descarta el campo en vez de enviar el original, y las estadísticas del
-    cliente lo cuentan.
+    La opción de cliente <code>redact</code> es una función que se aplica a la entrada, la
+    salida, los atributos y los metadatos de cada span, y a los campos de cada línea de
+    log, antes de encolar nada, así que un valor que ocultes nunca sale del proceso. Si la
+    función lanza una excepción, el campo se descarta en lugar de enviar el original, y
+    las estadísticas del cliente lo cuentan.
   </p>
 
-  <h3>Son intercambiables, y eso está probado</h3>
+  <h3>Conformidad entre SDK</h3>
   <p>
-    Las pruebas unitarias demuestran que cada SDK hace lo que quisieron sus
-    autores. No demuestran nada sobre si los seis coinciden. Por eso la suite
-    de conformidad escribe una misma ejecución canónica desde cada lenguaje
-    contra un daemon vivo, más un séptimo canal que envía esa misma ejecución
-    solo con <code>curl</code>, y comprueba que lo que vuelve es
-    estructuralmente idéntico:
+    Una suite de conformidad escribe la misma ejecución con cada lenguaje, y una vez más
+    solo con <code>curl</code>, contra un daemon real. Comprueba que lo que vuelve tiene
+    una estructura idéntica, así que un servicio nuevo en otro lenguaje te da las mismas
+    trazas:
   </p>
 
   <Conformance class="not-prose my-8" />
 
+  <h3>Otros lenguajes</h3>
   <p>
-    Si estás eligiendo lenguaje para un servicio nuevo, esta es la respuesta a
-    «¿las trazas se verán igual que las que ya tenemos?».
+    Apunta un SDK de OpenTelemetry a <code>/v1/traces</code>. mcpd lee la convención
+    <code>gen_ai.*</code> de OpenTelemetry y la <code>llm.*</code> de OpenInference, así
+    que la instrumentación que ya tienes no necesita cambios. Consulta <a
+    href={href('/docs/opentelemetry')} class="link">OpenTelemetry</a>.
   </p>
 
-  <h3>Si tu lenguaje no es uno de los seis</h3>
+  <h2>El servidor MCP</h2>
   <p>
-    Apunta un SDK de OpenTelemetry a <code>/v1/traces</code> y no hace falta
-    código nuevo. mcpd es un receptor OTLP, y mapea tanto el convenio
-    <code>gen_ai.*</code> de OpenTelemetry como el <code>llm.*</code> de
-    OpenInference, así que la instrumentación que ya tienes aterriza donde
-    debe. Consulta <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a>.
+    Con el Model Context Protocol, un agente de programación o de soporte puede leer
+    trazas y responder a una pregunta sobre ellas, como «Por qué falló la última
+    ejecución» o «cuánto costó esta sesión».
   </p>
 
-  <h2>Desde un agente de IA, por MCP</h2>
-  <p>
-    La tercera vía es para un agente y no para un servicio: en lugar de que tu
-    código lea las trazas, un agente de programación o de soporte las lee por
-    ti y responde a una pregunta sobre ellas. «Por qué falló la última
-    ejecución», «enséñame las ejecuciones que un evaluador puntuó bajo esta
-    semana», «cuánto costó esta sesión». mcpd expone eso a través del Model
-    Context Protocol.
-  </p>
-
-  <h3>Las tres herramientas</h3>
-  <p>
-    Tres, no treinta. Son los tres movimientos de una misma investigación: qué
-    ejecución, qué pasó dentro de ella, y si es una ejecución o son todas.
-  </p>
-
+  <h3>Herramientas</h3>
   <table>
     <thead>
       <tr><th>Herramienta</th><th>Qué responde</th></tr>
@@ -366,96 +350,133 @@ const locale = localeOf(Astro.url.pathname)
       <tr>
         <td><code>find_runs</code></td>
         <td>
-          Qué ejecución. Una línea por cada una: id, antigüedad, estado,
-          duración, costo, pasos. Filtra por estado, modelo, usuario, sesión o
-          texto libre; ordena por duración para sacar las más lentas. Por
-          defecto, las últimas 24 horas.
+          Qué ejecución. Una línea por cada una: id, antigüedad, estado, duración, coste,
+          pasos. Filtra por estado, modelo, usuario, sesión o texto libre. Por defecto,
+          las últimas 24 horas.
         </td>
       </tr>
       <tr>
         <td><code>get_run</code></td>
         <td>
-          Qué pasó. La cascada, el paso que falló y por qué, los prompts y las
-          completions, los logs, las puntuaciones. Los payloads
-          tienen un tope para que una sola ejecución no llene una ventana de
-          contexto.
+          Qué ocurrió en ella: la cascada, el paso que falló y por qué, los prompts y las
+          respuestas, los logs, las puntuaciones. El contenido está limitado, para que una
+          ejecución no llene una ventana de contexto.
         </td>
       </tr>
       <tr>
         <td><code>run_stats</code></td>
         <td>
-          Una ejecución o todas. Costo, tasa de fallos, latencia y tokens en
-          una ventana, agrupados por modelo, nombre, estado, entorno o usuario.
-          Una tasa de fallos del 40% significa que la ejecución que estás
-          leyendo no es el problema.
+          Si es una ejecución o son todas: coste, tasa de fallo, latencia y tokens en una
+          ventana, agrupados por modelo, nombre, estado o usuario.
+        </td>
+      </tr>
+      <tr>
+        <td><code>find_spans</code></td>
+        <td>
+          Pasos sueltos en todas las ejecuciones, por ejemplo cada llamada fallida de una
+          herramienta.
+        </td>
+      </tr>
+      <tr>
+        <td><code>find_scores</code></td>
+        <td>
+          Puntuaciones de evaluación, con el motivo del juez y la ejecución que puntuó
+          cada una.
+        </td>
+      </tr>
+      <tr>
+        <td><code>experiments</code></td>
+        <td>Los experimentos, los resultados de uno o dos comparados.</td>
+      </tr>
+      <tr>
+        <td><code>workflow_runs</code></td>
+        <td>Las ejecuciones durables de workflows, y cada intento de paso de una.</td>
+      </tr>
+      <tr>
+        <td><code>step_cause</code></td>
+        <td>Qué paso anterior dio a un paso de un workflow la entrada con la que falló.</td>
+      </tr>
+      <tr>
+        <td><code>prompts</code></td>
+        <td>Los prompts guardados, sus etiquetas y el texto de una versión.</td>
+      </tr>
+      <tr>
+        <td><code>search_docs</code></td>
+        <td>
+          Esta documentación, en la versión del daemon que responde. No necesita acceso a
+          internet.
         </td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    Los resultados vuelven como texto y no como JSON, una decisión deliberada
-    sobre el contexto de quién se gasta aquí. Cuarenta objetos de span son
-    sobre todo signos de puntuación; la misma ejecución dibujada como cascada
-    son unos cientos de tokens y el agente ve su forma.
+    Todas las herramientas solo leen. Los resultados son texto, que gasta muchos menos
+    tokens que la misma ejecución en JSON.
+  </p>
+  <p>
+    Una herramienta lee por la API HTTP con la clave que diste al cliente, así que llega a
+    los proyectos a los que llega esa clave, y el registro de auditoría guarda lo que
+    leyó.
   </p>
 
-  <h3>Cómo está montado</h3>
+  <h3>Conexión por HTTP</h3>
   <p>
-    El servidor MCP es un subcomando del mismo binario, no un segundo servicio.
-    Se ejecuta como <code>mcpd mcp</code>, habla JSON-RPC por la entrada y la
-    salida estándar, y no guarda datos propios. No hay puerto que abrir, ni
-    proceso que mantener vivo, ni nada que desplegar: el anfitrión del agente
-    lo arranca como proceso hijo cuando una conversación lo necesita y lo para
-    después.
-  </p>
-  <p>
-    Lo que sí mantiene es una conexión con un daemon. Cada llamada a una
-    herramienta se convierte en una solicitud a la misma API de consulta
-    descrita arriba, con la misma clave de lectura y el mismo ámbito de
-    proyecto, así que un agente no puede llegar a un proyecto al que no llegue
-    la clave que le diste. El radio de impacto de dar a un agente este servidor
-    es exactamente el de darle esa clave, y esa es la propiedad que hay que
-    comprobar antes de configurar uno.
-  </p>
-  <p>
-    El conjunto de herramientas es pequeño a propósito. Una superficie grande
-    hace que un modelo elija mal, y casi todas las preguntas sobre el
-    comportamiento de un agente se reducen a listar ejecuciones, abrir una y
-    hacer una pregunta numérica sobre una ventana. Un cliente descubre el
-    conjunto actual con la llamada <code>tools/list</code> del propio
-    protocolo, y no con una lista escrita aquí que podría quedarse atrás.
+    El daemon sirve las herramientas en <code>POST /mcp</code>, con el transporte HTTP
+    streamable. Da a tu cliente la URL y una clave de lectura como token bearer. No hay
+    nada que instalar.
   </p>
 
-  <h3>Configurar un cliente</h3>
+  <Command
+    class="not-prose my-6"
+    label="Claude Code"
+    command={'claude mcp add --transport http mcpd https://mcpd.internal/mcp --header "Authorization: Bearer $READ"'}
+  />
+
   <p>
-    Un anfitrión MCP lanza un servidor a partir de un comando, unos argumentos
-    y un entorno. El archivo exacto y la clave exacta son del anfitrión y no de
-    mcpd, así que consulta su documentación; los tres valores que necesita de
-    ti son los mismos en todas partes.
+    Un cliente que lee un archivo JSON recibe los mismos dos valores:
   </p>
+
+  <pre is:raw><code>{
+  "mcpServers": {
+    "mcpd": {
+      "type": "http",
+      "url": "https://mcpd.internal/mcp",
+      "headers": { "Authorization": "Bearer YOUR_READ_KEY" }
+    }
+  }
+}</code></pre>
+
+  <h3>Conexión por stdio</h3>
+  <p>
+    Para un cliente que arranca un programa, <code>mcpd mcp</code> sirve las mismas
+    herramientas por la entrada y la salida estándar. No guarda datos: pregunta al daemon
+    que le indiques.
+  </p>
+
   <table>
     <thead>
-      <tr><th>Qué necesita el anfitrión</th><th>Valor</th></tr>
+      <tr><th>Qué necesita el host</th><th>Valor</th></tr>
     </thead>
     <tbody>
-      <tr><td>Comando</td><td>El binario <code>mcpd</code>, en una ruta que el anfitrión pueda ejecutar.</td></tr>
+      <tr><td>Comando</td><td>
+        El binario <code>mcpd</code>, en una ruta que el host pueda ejecutar.
+      </td></tr>
       <tr>
         <td>Argumentos</td>
         <td>
-          El subcomando <code>mcp</code>. Acepta <code>--endpoint</code>, el
-          daemon a consultar, y <code>--api-key</code>, una clave de lectura
-          para él, pensados para un anfitrión que pasa argumentos con más
-          facilidad que un entorno.
+          El subcomando <code>mcp</code>. Acepta <code>--endpoint</code>, el daemon al que
+          preguntar, y <code>--api-key</code>, una clave de lectura para él, para un host
+          al que le resulta más fácil pasar argumentos que variables de entorno.
         </td>
       </tr>
       <tr>
         <td>Entorno</td>
         <td>
-          Los mismos dos valores, como <code>MCPD_ENDPOINT</code> y
-          <code>MCPD_API_KEY</code>. El endpoint por defecto es
-          <code>http://127.0.0.1:4317</code>, y la clave se puede omitir cuando
-          el daemon no tiene claves configuradas.
+          Los mismos dos valores como <code>MCPD_ENDPOINT</code> y
+          <code>MCPD_API_KEY</code>. El endpoint es por defecto
+          <code>http://127.0.0.1:4317</code>, y la clave se puede omitir cuando el daemon
+          no tiene ninguna.
         </td>
       </tr>
     </tbody>
@@ -463,38 +484,123 @@ const locale = localeOf(Astro.url.pathname)
 
   <Command
     class="not-prose my-6"
-    label="lo que ejecuta el anfitrión"
+    label="lo que ejecuta el host"
     command="MCPD_ENDPOINT=https://mcpd.internal MCPD_API_KEY=$READ mcpd mcp"
-    primaryLabel="Como entorno"
+    primaryLabel="Por variables de entorno"
     secondary={[
-      { label: 'Como flags', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
+      { label: 'Como opciones', command: 'mcpd mcp --endpoint https://mcpd.internal --api-key $READ' },
       { label: 'Desde Docker', command: 'docker run -i --rm -e MCPD_ENDPOINT -e MCPD_API_KEY ghcr.io/loruorg/mcpd mcp' },
     ]}
   />
 
-  <p>Tres cosas que tener presentes cuando emitas esa clave.</p>
+  <p>Cuando crees esa clave:</p>
   <ul>
+    <li>Da al agente una clave <code>read</code>, no una clave <code>ingest</code>.</li>
     <li>
-      Dale al agente una clave <code>read</code>, no una clave
-      <code>ingest</code>. Los ámbitos existen para que una credencial que
-      escribe spans no sea además una credencial para todos los prompts
-      almacenados.
+      Limítala a un proyecto. Una clave configurada en el nivel superior llega a todos los
+      proyectos del daemon.
     </li>
     <li>
-      Limítala a un proyecto. Una clave configurada en el nivel superior llega
-      a todos los proyectos del daemon.
-    </li>
-    <li>
-      Ten en cuenta que una clave de lectura también borra trazas hasta que
-      configures una lista <code>admin</code>, porque el ámbito de
-      administración recurre a la lista de lectura cuando no está definido. Un
-      agente con una clave de lectura, en un daemon al que nunca se le dio una
-      lista de administración, puede borrar una ejecución.
+      Configura una lista <code>admin</code> en el daemon. Sin ella, el ámbito admin usa
+      la lista de lectura, y un agente con una clave de lectura puede borrar trazas.
     </li>
   </ul>
-  <p>Las tres están en <a href={urlFor('/docs/security', locale)} class="link">Seguridad</a>.</p>
+  <p><a href={href('/docs/security')} class="link">Seguridad</a> explica los ámbitos.</p>
 
-  <h2>Cuál usar</h2>
+  <h2 id="bringing-the-history-you-have">Importar desde Langfuse o LangSmith</h2>
+  <p>
+    <code>mcpd import</code> copia en un daemon en marcha las trazas, puntuaciones y
+    feedback que tienes en Langfuse o LangSmith. Lee su API pública y escribe por
+    <code>/v1/ingest</code>, así que una ejecución importada se oculta, se muestrea y se
+    cuenta como cualquier otra. Empieza con <code>--dry-run</code>, que lo lee todo y no
+    guarda nada.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="los últimos 30 días de un proyecto de Langfuse"
+    command="mcpd import langfuse --since 30d --dry-run"
+    primaryLabel="Probar"
+    secondary={[
+      { label: 'Importar', command: 'mcpd import langfuse --since 30d' },
+      { label: 'Continuar tras una parada', command: 'mcpd import langfuse --resume' },
+      { label: 'Desde LangSmith', command: 'mcpd import langsmith --tracing-project support --since 30d' },
+    ]}
+  />
+
+  <p>Da las claves en el entorno, para que no queden en el historial de tu shell:</p>
+  <div class="scroll-x">
+    <table>
+      <thead>
+        <tr>
+          <th>Variable</th>
+          <th>Qué es</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>LANGFUSE_PUBLIC_KEY</code>, <code>LANGFUSE_SECRET_KEY</code></td>
+          <td>Las claves del proyecto de Langfuse que se lee</td>
+        </tr>
+        <tr>
+          <td><code>LANGFUSE_BASE_URL</code></td>
+          <td>Tu despliegue de Langfuse, cuando no es <code>https://cloud.langfuse.com</code></td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_API_KEY</code></td>
+          <td>Una clave de LangSmith que pueda leer el espacio de trabajo</td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_ENDPOINT</code></td>
+          <td>
+            Tu despliegue de LangSmith, cuando no es
+            <code>https://api.smith.langchain.com</code>
+          </td>
+        </tr>
+        <tr>
+          <td><code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code>, <code>MCPD_PROJECT</code></td>
+          <td>
+            El daemon, una clave para él con el ámbito <code>ingest</code> y el proyecto
+            en el que importar
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    La retención cuenta desde que empezó una ejecución. Una ejecución más antigua de lo
+    que conserva el proyecto se borra en la hora siguiente a la importación, así que
+    amplía antes el plazo, o importa solo ese periodo con <code>--since</code>. Los planes
+    alojados conservan 30, 90 o 365 días.
+  </p>
+  <p>
+    La importación espera cuando hay un límite de peticiones en cualquiera de los dos
+    lados. Después de cada página anota por dónde va en
+    <code>mcpd-import-langfuse.json</code>, o en el archivo que nombre
+    <code>--state</code>, y <code>--resume</code> sigue desde ahí. El archivo no contiene
+    ninguna clave y se elimina al final. También puedes ejecutar otra vez toda la
+    importación: los ids de los spans, puntuaciones y feedback vienen del origen, así que
+    la segunda copia sustituye a la primera.
+  </p>
+  <p>
+    Una traza conserva su id cuando es un UUID o 32 caracteres hexadecimales, así que
+    puedes buscarla en los dos sitios. Los ids originales, y los campos para los que mcpd
+    no tiene columna, están en los metadatos del span, en <code>imported_from</code>. Un
+    precio que registró el origen se conserva, y una llamada sin precio se calcula con la
+    tabla de mcpd. Un veredicto en palabras, como una categoría, se convierte en feedback,
+    porque una puntuación es un número.
+  </p>
+  <p>
+    Los registros importados cuentan en tu plan como cualquier otro. La <a
+    href={href('/docs/privacy')} class="link">retención</a> usa las fechas originales, así
+    que una pasada elimina todo lo que supere tu plazo. Los prompts, los conjuntos de
+    datos y las puntuaciones de experimentos no se importan. Importa un origen en un solo
+    proyecto de un daemon: un id de span pertenece a un proyecto, así que una segunda
+    importación en otro proyecto se lleva allí los spans.
+  </p>
+
+  <h2>Elegir una vía</h2>
   <table>
     <thead>
       <tr><th>Vía</th><th>Úsala cuando</th></tr>
@@ -502,33 +608,52 @@ const locale = localeOf(Astro.url.pathname)
     <tbody>
       <tr>
         <td>HTTP</td>
-        <td>Tu lenguaje no tiene SDK, envías desde una shell o desde un trabajo programado, o no quieres ninguna dependencia.</td>
+        <td>
+          Tu lenguaje no tiene SDK, envías desde un shell o una tarea, o no quieres
+          ninguna dependencia.
+        </td>
       </tr>
       <tr>
-        <td>Un SDK</td>
-        <td>Estás instrumentando una aplicación, y ahí los lotes, los reintentos y no lanzar nunca una excepción valen más que la dependencia.</td>
+        <td>Un SDK</td> <td>
+          Instrumentas una aplicación y quieres lotes, reintentos y llamadas que nunca
+          lanzan excepciones.
+        </td>
       </tr>
       <tr>
-        <td>OpenTelemetry</td>
-        <td>Ya emites OTel y prefieres cambiar una URL antes que añadir una biblioteca.</td>
+        <td>OpenTelemetry</td> <td>
+          Ya emites OTel y prefieres cambiar una URL a añadir una biblioteca.
+        </td>
       </tr>
       <tr>
-        <td>MCP</td>
-        <td>Una persona hace preguntas a un agente sobre ejecuciones almacenadas, en vez de que sea código quien las lee de forma programada.</td>
+        <td>MCP</td> <td>
+          Una persona hace preguntas a un agente sobre las ejecuciones guardadas.
+        </td>
       </tr>
     </tbody>
   </table>
   <p>
-    Se mezclan. Una flota que emite por el SDK de TypeScript, un trabajo
-    nocturno que publica puntuaciones con <code>curl</code> y un agente que lo
-    lee todo por MCP son un despliegue, no tres.
+    Puedes combinarlas en un mismo despliegue: una flota que usa el SDK de TypeScript, una
+    tarea nocturna que envía puntuaciones con <code>curl</code> y un agente que lee por
+    MCP.
   </p>
 
-  <h2>A continuación</h2>
+  <h2>Siguiente</h2>
   <ul>
-    <li>Qué se almacena y quién puede leerlo: <a href={urlFor('/docs/security', locale)} class="link">Seguridad</a>.</li>
-    <li>Apuntar a mcpd una instalación de OTel que ya existe: <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a>.</li>
-    <li>Todos los endpoints, generados a partir de la especificación: <a href={urlFor('/docs/reference/api', locale)} class="link">API HTTP</a>.</li>
-    <li>Las consultas que conviene conocer: <a href={urlFor('/docs/searching', locale)} class="link">Encontrar una ejecución</a>.</li>
+    <li>
+      Qué se guarda y quién puede leerlo: <a href={href('/docs/security')}
+      class="link">Seguridad</a>.
+    </li>
+    <li>
+      Apuntar a mcpd una instalación de OTel que ya existe: <a
+      href={href('/docs/opentelemetry')} class="link">OpenTelemetry</a>.
+    </li>
+    <li>
+      Todos los endpoints, generados a partir de la especificación: <a
+      href="/docs/reference/api" class="link">API HTTP</a>.
+    </li>
+    <li>
+      Las consultas que conviene conocer: <a href={href('/docs/searching')}
+      class="link">Encontrar una ejecución</a>.
+    </li>
   </ul>
 </Doc>

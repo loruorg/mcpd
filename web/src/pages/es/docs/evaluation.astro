@@ -1,47 +1,42 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Puntuaciones y feedback"
-  description="Cómo mcpd registra la evaluación automática y el juicio humano, por qué se guardan por separado, y la consulta que encuentra las ejecuciones que un evaluador puntuó por debajo."
-  lede="Una puntuación es lo que pensó una máquina. El feedback es lo que pensó una persona. mcpd las guarda como dos señales distintas y nunca promedia una con la otra."
+  description="Registra puntuaciones de máquina y feedback humano sobre las ejecuciones en mcpd, revísalas en equipo y encuentra las que un evaluador puntuó mal."
+  lede="Una puntuación es el juicio de una máquina sobre una ejecución. El feedback es el de una persona. mcpd los guarda por separado y nunca los promedia juntos."
   og="docs"
 >
-  <h2>Dos señales, no un número</h2>
+  <h2>Puntuaciones y feedback</h2>
   <p>
-    Una <strong>puntuación</strong> es una evaluación automática: un modelo
-    juez, una expresión regular, una prueba unitaria, cualquier cosa capaz de
-    producir un número sobre una ejecución. Un registro de
-    <strong>feedback</strong> es el juicio de una persona: un pulgar abajo en tu
-    producto, la valoración de un revisor, una respuesta corregida.
+    Una <strong>puntuación</strong> es una evaluación hecha por una máquina: un modelo
+    juez, una expresión regular, una prueba unitaria, cualquier cosa que pueda dar un
+    número sobre una ejecución. Un registro de <strong>feedback</strong> es el juicio de
+    una persona: un pulgar hacia abajo en tu producto, la valoración de un revisor, una
+    respuesta corregida.
   </p>
   <p>
-    Ambos se enganchan a un <code>trace_id</code> o a un <code>span_id</code>,
-    ambos llegan como señales por derecho propio y cada uno se guarda en su
-    propia tabla. Nunca se combinan. Un juez que puntúa 0.9 en relevancia y un
-    cliente que pulsa el pulgar abajo son dos afirmaciones ciertas, y el
-    desacuerdo entre ellas es lo más útil que hay en esa ejecución. Un promedio
-    borraría justo eso y te dejaría con un número sobre el que nadie puede
-    actuar.
+    Los dos se adjuntan a un <code>trace_id</code> o a un <code>span_id</code> y se
+    guardan en sus propias tablas. Cuando un juez da 0.9 en relevancia y el cliente pulsa
+    el pulgar hacia abajo, ves ambas cosas.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>Una puntuación declara su escala</h2>
+  <h2>Campos de una puntuación</h2>
   <p>
-    <code>min</code> y <code>max</code> forman parte de la puntuación. Sin
-    ellos el valor no se puede interpretar: 0.86 puede ser un buen resultado en
-    una escala de 0 a 1, uno malo en una escala de 0 a 5, o una distancia donde
-    menos es mejor. Seis meses después, con dos evaluadores en el mismo
-    proyecto, nadie sabe cuál era. La especificación les da 0 y 1 por defecto, y
-    todos los SDK los exigen en el punto de llamada para que ese valor por
-    defecto nunca se acepte por descuido.
+    Envía <code>min</code> y <code>max</code> con cada puntuación. Sin la escala, nadie
+    puede saber si 0.86 es bueno: puede estar en una escala de 0 a 1, de 0 a 5, o ser una
+    distancia en la que menos es mejor. La especificación los pone por defecto en 0 y 1, y
+    todos los SDK los exigen en la llamada.
   </p>
 
   <table>
@@ -54,8 +49,10 @@ const code = localeOf(Astro.url.pathname)
         <td>Qué evaluador la produjo, por ejemplo <code>answer_relevance</code>. Obligatorio.</td>
       </tr>
       <tr>
-        <td><code>scorer_version</code></td>
-        <td>Una puntuación solo se compara con otra de la misma versión. Si cambias el prompt de un juez tienes un evaluador nuevo, no la continuación del anterior.</td>
+        <td><code>scorer_version</code></td> <td>
+          Las puntuaciones solo se comparan dentro de una misma versión. Cuando cambies el
+          prompt de un juez, cambia la versión.
+        </td>
       </tr>
       <tr>
         <td><code>value</code></td>
@@ -63,54 +60,52 @@ const code = localeOf(Astro.url.pathname)
       </tr>
       <tr>
         <td><code>min</code>, <code>max</code></td>
-        <td>La escala declarada sobre la que se sitúa el número.</td>
+        <td>La escala declarada en la que está el número.</td>
       </tr>
       <tr>
         <td><code>label</code></td>
-        <td>Un resultado categórico, cuando el evaluador produce uno junto al número.</td>
+        <td>Un resultado categórico, cuando el evaluador da uno junto con el número.</td>
       </tr>
       <tr>
-        <td><code>reason</code></td>
-        <td>El porqué. En un modelo juez es su explicación, y es lo que convierte una puntuación en algo discutible en lugar de en magia.</td>
+        <td><code>reason</code></td> <td>Por qué. En un modelo juez, su explicación.</td>
       </tr>
       <tr>
         <td><code>source</code></td>
-        <td>En vivo, fuera de línea, de experimento o manual.</td>
+        <td>Live, offline, experiment o manual.</td>
       </tr>
       <tr>
-        <td><code>score_trace_id</code></td>
-        <td>La traza de la propia ejecución de puntuación, para poder abrir y leer una puntuación sospechosa como cualquier otra ejecución.</td>
+        <td><code>score_trace_id</code></td> <td>
+          La traza de la propia evaluación, para que puedas abrir una puntuación
+          sospechosa y leer cómo se hizo.
+        </td>
       </tr>
       <tr>
         <td><code>cost</code></td>
-        <td>Lo que costó producir la puntuación.</td>
+        <td>Cuánto costó producir la puntuación.</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Cómo registrar una</h2>
+  <h2>Registrar una puntuación</h2>
   <p>
-    El ayudante del SDK encola una puntuación igual que encola un span, así que
-    la llamada no bloquea y no puede lanzar una excepción. Si no le pasas
-    <code>traceId</code>, se engancha a la traza del span activo.
+    La función del SDK encola una puntuación igual que un span, así que la llamada no
+    bloquea y no puede lanzar una excepción. Si no se indica <code>traceId</code>, se
+    adjunta a la traza del span activo.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="score" title="puntuación y feedback" />
 
   <p>
-    Por HTTP eso es <code>POST /v1/api/scores</code>, con un <code>Score</code>
-    como cuerpo. Una puntuación tiene que nombrar el <code>trace_id</code> o el
-    <code>span_id</code> del que habla; una puntuación enganchada a nada se
-    rechaza con un 400 en vez de guardarse donde nunca se podrá encontrar. Envía
-    <code>score_id</code> como cadena vacía y el servidor genera uno.
+    Por HTTP, envía un <code>Score</code> a <code>POST /v1/api/scores</code>. Debe nombrar
+    el <code>trace_id</code> o el <code>span_id</code> del que trata, o se rechaza con un
+    400. Envía <code>score_id</code> como cadena vacía y el servidor genera uno.
   </p>
 
-  <h2>De dónde viene una puntuación</h2>
+  <h2>Orígenes de las puntuaciones</h2>
   <p>
-    <code>source</code> es distinto de <code>scorer_id</code> porque el mismo
-    evaluador se ejecuta en más de un contexto, y los contextos no son
-    comparables. Volver a puntuar el tráfico de la semana pasada con el juez de
-    hoy no es prueba de que la calidad haya mejorado.
+    <code>source</code> dice en qué contexto se ejecutó el evaluador. Compara puntuaciones
+    solo dentro de un mismo origen: volver a puntuar el tráfico de la semana pasada con el
+    juez de hoy no demuestra que la calidad haya mejorado.
   </p>
 
   <table>
@@ -118,75 +113,116 @@ const code = localeOf(Astro.url.pathname)
       <tr><th>Origen</th><th>Significado</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>live</code></td><td>Producida en línea, mientras ocurría la ejecución trazada.</td></tr>
-      <tr><td><code>offline</code></td><td>Producida después, puntuando trazas ya guardadas.</td></tr>
-      <tr><td><code>experiment</code></td><td>Producida por un experimento ejecutado contra un dataset.</td></tr>
-      <tr><td><code>manual</code></td><td>Introducida por una persona, mediante la API o la interfaz.</td></tr>
+      <tr><td><code>live</code></td><td>
+        Producida en línea, mientras ocurría la ejecución trazada.
+      </td></tr>
+      <tr><td><code>offline</code></td><td>Producida después, al puntuar trazas guardadas.</td></tr>
+      <tr><td><code>experiment</code></td><td>
+        Producida por un experimento sobre un conjunto de datos.
+      </td></tr>
+      <tr><td><code>manual</code></td><td>
+        Introducida por una persona, por la API o la interfaz.
+      </td></tr>
     </tbody>
   </table>
 
   <p>
-    Una puntuación escrita a través de un SDK toma <code>live</code> por
-    defecto. Para los otros tres valores, ponlo tú.
+    Una puntuación escrita con un SDK es <code>live</code> por defecto. Defínelo tú para
+    los otros tres.
   </p>
 
-  <h2>Puntuar cuesta dinero, así que queda registrado</h2>
+  <h2>El coste de puntuar</h2>
   <p>
-    Una evaluación con juez suele ser otra llamada a un modelo. Puntuar cada
-    ejecución de producción con un juez grande puede costar más de lo que costó
-    servir el tráfico, y esa es una factura que la gente descubre tarde. Por eso
-    un <code>Score</code> lleva un <code>cost</code> con la misma forma que el de
-    un span: una moneda, el reparto entre entrada y salida, y el libro de
-    precios que produjo la cifra. Ponlo cuando escribas la puntuación por la API
-    HTTP o en un lote de ingesta nativo.
+    Una puntuación de un juez suele ser otra llamada al modelo, y juzgar cada ejecución de
+    producción con un modelo grande puede costar más que atender el tráfico. Por eso un
+    <code>Score</code> lleva un <code>cost</code> con la misma forma que el de un span,
+    con una moneda, un reparto entre entrada y salida, y la tabla de tarifas que dio la
+    cifra. Defínelo cuando escribas la puntuación por la API HTTP o en un lote de ingesta
+    nativo.
   </p>
   <p>
-    <code>score_trace_id</code> es la otra mitad de la misma idea. Traza la
-    propia ejecución de puntuación y su identificador queda en la puntuación,
-    así que un juez que empezó a bajarlo todo se puede abrir, leer y demostrar
-    que está roto. El juez del propio daemon lo hace en cada puntuación que
-    produce.
+    Si trazas la evaluación, pon su id en <code>score_trace_id</code>. Cuando un juez
+    empieza a bajar todas las notas, puedes abrir sus ejecuciones y ver por qué. El juez
+    del propio daemon lo hace en cada puntuación que produce.
   </p>
 
   <h2>La cola de revisión</h2>
   <p>
-    Las ejecuciones que una persona debe mirar van a la cola de revisión:
-    <code>POST /v1/api/review-queue</code> con el id de traza y, si quieres, el
-    paso, el feedback que lo motivó, una persona asignada y una nota. Un
-    elemento empieza en <code>pending</code>;
-    <code>PATCH /v1/api/review-queue/{'{id}'}</code> lo asigna, o lo marca como
-    <code>reviewed</code> o <code>dismissed</code> con lo que encontró quien
-    revisó. Cada cambio es una versión nueva del elemento, así que queda
-    guardado quién decidió qué, y cuándo. <code>GET /v1/api/review-queue</code>
-    filtra por estado y por persona asignada y cuenta lo que sigue pendiente. La
-    pantalla Revisión de la aplicación trabaja sobre ella, y una ejecución se
-    puede encolar desde el panel de la ejecución.
+    Las ejecuciones que debe mirar una persona van a la cola de revisión: <code>POST
+    /v1/api/review-queue</code> con el id de la traza y, si quieres, el paso, el feedback
+    que lo motivó, una persona asignada y una nota. Un elemento empieza en
+    <code>pending</code>; <code>{'PATCH /v1/api/review-queue/{id}'}</code> lo asigna, o lo
+    marca como <code>reviewed</code> o <code>dismissed</code> con lo que encontró el
+    revisor. Cada cambio es una versión nueva del elemento, así que queda guardado quién
+    decidió qué y cuándo. <code>GET /v1/api/review-queue</code> filtra por estado y
+    persona asignada y cuenta lo que sigue pendiente. La pantalla Review de la aplicación
+    la recorre, y una ejecución se puede poner en la cola desde su panel.
+  </p>
+
+  <h3>Campos de anotación</h3>
+  <p>
+    Un proyecto define las preguntas que responden sus revisores, en la pantalla Review o
+    con <code>PUT /v1/api/annotation-fields</code>. Un campo es <code>text</code>, un
+    <code>number</code> con <code>min</code> y <code>max</code> opcionales, un
+    <code>boolean</code> o un <code>choice</code> entre <code>options</code>. Un proyecto
+    tiene hasta 50.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="pedir a los revisores un tono y una nota"
+    command={`curl -X PUT 'localhost:4317/v1/api/annotation-fields?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"fields": [
+        {"name": "tone", "kind": "choice", "options": ["warm", "curt"], "required": true},
+        {"name": "quality", "kind": "number", "min": 1, "max": 5}]}'`}
+  />
+
+  <p>
+    Envía las respuestas en <code>annotations</code> en el elemento de revisión, por
+    ejemplo <code>{'{"tone": "curt", "quality": 2}'}</code>. Una respuesta que no encaja
+    en su campo se rechaza con un 400 que dice qué acepta el campo, y una revisión no se
+    puede marcar como <code>reviewed</code> mientras un campo <code>required</code> esté
+    vacío. Las respuestas de una revisión terminada se guardan en la ejecución como
+    feedback de tipo <code>annotation</code>. Cambia una respuesta y cambia su feedback.
+    Reabre o descarta la revisión y su feedback se borra.
+  </p>
+  <p>
+    La petición sustituye la lista entera. Envía la <code>version</code> que leíste para
+    que el cambio se rechace con un 409 si alguien cambió los campos antes. Un campo que
+    quitas conserva las respuestas que ya tiene.
   </p>
 
   <h2>Feedback humano</h2>
   <p>
-    El feedback se escribe desde tu propio producto. Llámalo desde el control que
-    la persona pulsó de verdad y el juicio aterriza en la traza exacta que
-    produjo la respuesta a la que estaba reaccionando. <code>kind</code> decide
-    la forma de <code>value</code>.
+    Envía el feedback desde el control que la persona pulsó en tu producto, con el id de
+    traza de la respuesta a la que reaccionaba. <code>kind</code> decide la forma de
+    <code>value</code>.
   </p>
 
   <table>
     <thead>
-      <tr><th>Tipo</th><th><code>value</code></th></tr>
+      <tr><th>Kind</th><th><code>value</code></th></tr>
     </thead>
     <tbody>
       <tr><td><code>thumbs</code></td><td><code>up</code> o <code>down</code>.</td></tr>
-      <tr><td><code>rating</code></td><td>Un número, en una escala que declara quien lo produce.</td></tr>
+      <tr><td><code>rating</code></td><td>
+        Un número, en una escala que declara quien lo envía.
+      </td></tr>
       <tr><td><code>correction</code></td><td>La respuesta correcta, como texto.</td></tr>
       <tr><td><code>tag</code></td><td>Una etiqueta elegida de un conjunto.</td></tr>
-      <tr><td><code>comment</code></td><td>Texto libre, sin puntuación asociada.</td></tr>
+      <tr><td><code>comment</code></td><td>Texto libre, sin puntuación.</td></tr>
+      <tr><td><code>annotation</code></td><td>
+        Una respuesta a uno de los campos de anotación del proyecto:
+        <code>{'{"field": "tone", "value": "curt"}'}</code>. Se rechaza cuando no encaja
+        en el campo.
+      </td></tr>
     </tbody>
   </table>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="un pulgar abajo desde tu producto"
+    title="un pulgar hacia abajo desde tu producto"
     samples={[
       {
         lang: 'typescript',
@@ -221,51 +257,47 @@ mcpd.feedback({
   />
 
   <p>
-    La ocultación actúa sobre los nombres de las claves, y se aplica a los
-    <code>metadata</code> que adjuntas a un juicio. <code>author_id</code> se
-    guarda tal como lo envías, así que envía un identificador seudónimo en lugar
-    de una dirección de correo. Consulta
-    <a href={urlFor('/docs/privacy', code)} class="link">Ocultación y retención</a>.
+    La ocultación compara nombres de clave, y se aplica a los <code>metadata</code> que
+    adjuntas a un juicio. <code>author_id</code> se guarda como lo envías, así que envía
+    un id seudónimo y no una dirección de correo. Consulta <a href={href('/docs/privacy')}
+    class="link">Ocultación y retención</a>.
   </p>
 
-  <h2>Puntuar lo que hizo la ejecución, no lo que dijo</h2>
+  <h2>Comprobar qué hizo la ejecución</h2>
   <p>
-    La mayoría de los evaluadores leen la respuesta de una ejecución. Un agente
-    que termina con <em>He ejecutado todas las pruebas y no hay regresiones</em>
-    los satisface a todos, y satisface también a un modelo juez, porque la frase
-    está bien formada y dice lo correcto. La frase es el relato que el agente
-    hace de su propio trabajo, y un relato no es una prueba. Si el comando de
-    pruebas no llegó a ejecutarse, ningún evaluador que lea la respuesta te lo
-    puede decir.
+    La mayoría de los evaluadores leen la respuesta de una ejecución. Un agente que
+    termina con <em>I ran all the tests and there were no regressions</em> los supera, y
+    supera también a un modelo juez, aunque el comando de pruebas nunca se haya ejecutado.
   </p>
-  <p>
-    Dos evaluadores integrados leen la traza en su lugar. Ignoran por completo
-    la respuesta y preguntan qué registró la ejecución.
-  </p>
+  <p>Dos evaluadores incluidos ignoran la respuesta y leen lo que registró la traza.</p>
 
   <table>
     <thead>
-      <tr><th>Evaluador</th><th>Puntúa 1 cuando</th><th>Se configura con</th></tr>
+      <tr><th>Evaluador</th><th>Da 1 cuando</th><th>Se configura con</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>span_present</code></td>
-        <td>La ejecución registró al menos un span del tipo o el nombre exigido.</td>
-        <td><code>span_kind</code>, <code>span_name</code>, o los dos juntos. Si fijas los dos, se tienen que cumplir los dos.</td>
+        <td>La ejecución registró al menos un span del tipo o nombre requerido.</td>
+        <td>
+          <code>span_kind</code>, <code>span_name</code> o los dos. Si defines los dos, se
+          deben cumplir ambos.
+        </td>
       </tr>
       <tr>
         <td><code>tool_succeeded</code></td>
-        <td>Se ejecutó un span de herramienta con ese nombre, y al menos una llamada terminó en <code>ok</code>.</td>
+        <td>
+          Se ejecutó un span de herramienta con ese nombre, y al menos una de sus llamadas
+          terminó en <code>ok</code>.
+        </td>
         <td><code>tool_name</code>.</td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    Los dos necesitan configuración, así que ninguno se ejecuta en el conjunto
-    por defecto. Un evaluador que aprobara porque nadie le dijo qué buscar
-    informaría de que cada ejecución hizo un trabajo que nadie comprobó, que es
-    justo el fallo que existe para detectar. Nómbralos y dales sus ajustes:
+    Los dos necesitan configuración, así que ninguno se ejecuta en el conjunto por
+    defecto. Nómbralos y dales sus ajustes:
   </p>
 
   <pre><code class="language-json">{`{
@@ -280,29 +312,22 @@ mcpd.feedback({
 
   <p>
     <code>span_name</code> y <code>tool_name</code> se comparan exactamente, y
-    <code>case_sensitive</code> no los relaja. Un nombre de span es un
-    identificador que eligió tu código, no prosa, y una comparación laxa dejaría
-    que <code>run_tests_dry</code> satisficiera una afirmación sobre
-    <code>run_tests</code>, justo en la ejecución para la que se escribió la
-    comprobación. <code>tool_succeeded</code> acepta cualquiera de los cuatro
-    tipos de span de herramienta, <code>tool_call</code>,
+    <code>case_sensitive</code> no los relaja, así que <code>run_tests_dry</code> no
+    cumple una comprobación de <code>run_tests</code>. <code>tool_succeeded</code> acepta
+    cualquiera de los cuatro tipos de span de herramienta: <code>tool_call</code>,
     <code>client_tool_call</code>, <code>provider_tool_call</code> y
-    <code>mcp_tool_call</code>, porque cuál registra una ejecución dice dónde
-    vive la herramienta, no si se ejecutó.
+    <code>mcp_tool_call</code>.
   </p>
 
-  <h3>Dos maneras de puntuar cero, y son fallos distintos</h3>
+  <h3>Leer una puntuación de cero</h3>
   <p>
-    Una herramienta que nunca se ejecutó y una que se ejecutó y falló son las dos
-    un cero, y arreglarlas son trabajos opuestos: una es un paso que el agente
-    se saltó, la otra un paso que se rompió. El <code>reason</code> las separa,
-    y lleva el error registrado para que la puntuación sirva sin abrir la
-    ejecución.
+    Una herramienta que nunca se ejecutó y una que se ejecutó y falló dan cero. La
+    <code>reason</code> dice cuál de las dos, y lleva el error registrado.
   </p>
 
   <table>
     <thead>
-      <tr><th>Qué pasó</th><th><code>reason</code></th></tr>
+      <tr><th>Qué ocurrió</th><th><code>reason</code></th></tr>
     </thead>
     <tbody>
       <tr>
@@ -321,116 +346,121 @@ mcpd.feedback({
   </table>
 
   <p>
-    <code>span_present</code> hace lo mismo con su propio cero: nombra lo que
-    buscó y después lo que la ejecución contiene de verdad, porque un nombre
-    equivocado y una instrumentación ausente no se distinguen con un simple
-    <em>no encontrado</em> y no tienen nada en común como arreglos.
+    <code>span_present</code> nombra lo que buscaba y lo que tiene la ejecución, así que
+    distingues un nombre incorrecto de una instrumentación que falta.
   </p>
 
-  <h3>Qué demuestran estos evaluadores, y qué no</h3>
+  <h3>Límites de estos evaluadores</h3>
   <p>
-    Demuestran que una acción quedó <strong>registrada</strong>. No demuestran
-    que fuera correcta. Un span <code>run_tests</code> que terminó en
-    <code>ok</code> dice que la herramienta volvió sin lanzar un error, no que
-    ejecutara la suite correcta, ni que ejecutara la suite entera, ni que algo
-    leyera el resultado. Tomar un <code>tool_succeeded</code> en verde como
-    prueba de que el código funciona es el mismo error que fiarse de la frase,
-    un paso más allá.
+    Muestran que se registró una acción. Un span <code>run_tests</code> que terminó en
+    <code>ok</code> dice que la herramienta volvió sin error. No dice que ejecutara la
+    suite correcta ni que algo leyera el resultado.
   </p>
   <p>
-    También miden la traza y no el mundo. Un span existe porque tu proceso
-    registró uno. El trabajo que ocurrió dentro de un paso que nunca
-    instrumentaste es invisible aquí, y se lee exactamente igual que un trabajo
-    que nunca ocurrió, que es la única forma en que estos evaluadores informan
-    de un fallo que no lo es. Cuando uno de ellos puntúe cero, revisa la
-    instrumentación antes de concluir que el agente mintió.
+    El trabajo dentro de un paso que no instrumentaste parece trabajo que nunca ocurrió.
+    Cuando uno de estos dé cero, revisa primero la instrumentación.
   </p>
   <p>
-    Los dos funcionan aunque la captura de contenido esté desactivada. Ninguno
-    lee una entrada, una salida ni una respuesta del modelo: leen el tipo, el
-    nombre y el estado del span, que el daemon conserva sean cuales sean tus
-    ajustes de captura.
+    Los dos funcionan con la captura de contenido desactivada, porque solo leen el tipo,
+    el nombre y el estado de los spans.
   </p>
 
-  <h2>La consulta que encuentra respuestas malas</h2>
+  <h2>Encontrar ejecuciones con puntuación baja</h2>
   <p>
-    Para esto sirven las puntuaciones. <code>has_score</code> nombra un evaluador
-    y <code>score_below</code> pone el listón, y la lista de trazas devuelve las
-    ejecuciones que ese evaluador dejó por debajo. La comparación es estricta,
-    así que <code>score_below=0.5</code> excluye una ejecución que puntuó
-    exactamente 0.5.
+    <code>has_score</code> nombra un evaluador y <code>score_below</code> fija el límite,
+    y la lista de trazas devuelve las ejecuciones por debajo. La comparación es estricta,
+    así que <code>score_below=0.5</code> excluye una ejecución con exactamente 0.5.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" region="query" title="encuentra las ejecuciones con mala puntuación" />
+  <CodeSwitcher class="not-prose my-6" region="query" title="encontrar las ejecuciones mal puntuadas" />
 
   <p>
-    <code>score_below</code> solo significa algo con <code>has_score</code> al
-    lado: un listón sin evaluador nombrado es un listón sobre nada. Los dos son
-    parámetros de <code>GET /v1/api/traces</code>, así que se combinan con
-    cualquier otro filtro de ahí. Las respuestas malas de un modelo, en
-    producción, en el último día, son una sola solicitud.
+    Usa <code>score_below</code> junto con <code>has_score</code>. Los dos son parámetros
+    de <code>GET /v1/api/traces</code>, así que se combinan con todos los demás filtros:
+    las malas respuestas de un modelo, en producción, en el último día, son una sola
+    petición.
   </p>
 
-  <h2>Cómo volver a leerlas</h2>
+  <h2>Listar puntuaciones y feedback</h2>
   <p>
-    <code>GET /v1/api/scores</code> lista las evaluaciones automáticas,
-    filtradas por <code>scorer_id</code>, <code>source</code>,
-    <code>trace_id</code>, <code>experiment_id</code>, <code>min_value</code>,
-    <code>max_value</code> y una ventana de tiempo, con paginación por cursor.
-    <code>source</code> acepta <code>live</code>, <code>offline</code>,
-    <code>experiment</code> o <code>manual</code>, que es como lees las
-    puntuaciones del propio juez sin las que escribió una persona.
-    <code>GET /v1/api/feedback</code> toma un <code>trace_id</code> y devuelve
-    los juicios sobre esa ejecución. Nombra siempre la ejecución: sin
-    <code>trace_id</code> el endpoint rechaza con un 400 que nombra el
-    parámetro, en vez de una lista vacía que se leería como si nadie hubiera
-    juzgado nada.
+    <code>GET /v1/api/scores</code> lista puntuaciones, filtradas por
+    <code>scorer_id</code>, <code>source</code>, <code>trace_id</code>,
+    <code>experiment_id</code>, <code>min_value</code>, <code>max_value</code> y una
+    ventana de tiempo, con paginación por cursor. <code>GET /v1/api/feedback</code> lista
+    igual el feedback de un proyecto, filtrado por <code>trace_id</code>,
+    <code>span_id</code>, <code>kind</code>, <code>author_kind</code> y una ventana de
+    tiempo.
   </p>
   <p>
-    La lista de puntuaciones no acepta <code>order</code>: va de más reciente a
-    más antigua, y su cursor solo compara en un sentido. Las listas de
-    ejecuciones y de spans sí lo aceptan, así que aquí se rechaza por su nombre
-    en vez de aceptarse y descartarse. Lo mismo vale para los filtros
-    <code>kind</code>, <code>from</code>, <code>to</code> y <code>cursor</code>
-    que varios clientes de SDK te dejan poner en una consulta de feedback:
-    los cuatro se rechazan por su nombre.
+    Las dos listas van de lo más reciente a lo más antiguo y rechazan un parámetro
+    <code>order</code>.
   </p>
   <p>
-    Para leer de una vez una ejecución y todo lo que cuelga de ella, pide los
-    extras por su nombre:
-    <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>, o
-    <code>include=all</code> para incluir también los logs.
+    Para leer una ejecución con todo lo que lleva asociado, pide los extras por su nombre:
+    <code>{'GET /v1/api/traces/{trace_id}?include=scores,feedback'}</code>, o
+    <code>include=all</code> para tener también los logs.
   </p>
 
-  <h2>Qué lleva la lista de trazas</h2>
+  <h2>Borrar una puntuación o un feedback</h2>
   <p>
-    Cada traza guardada conserva dos agregados para que la lista no necesite
-    ningún join. Uno es el valor medio <em>por evaluador</em>: una media dentro
-    de <code>answer_relevance</code>, y otra media aparte dentro de
-    <code>groundedness</code>. El otro es un recuento de feedback <em>por
-    tipo</em>: tres pulgares, una corrección. Recuentos, no una media, porque la
-    media de un pulgar arriba y una corrección no es ninguna cantidad.
-  </p>
-  <p>
-    mcpd mantiene cada puntuación por separado, por diseño. Una sola cifra que
-    combinara un modelo juez, una expresión regular y el pulgar abajo de un
-    cliente sería un número sin unidad y sin manera de rebatirlo. mcpd te enseña
-    las piezas y te deja decidir a ti.
+    <code>{'DELETE /v1/api/scores/{score_id}'}</code> y
+    <code>{'DELETE /v1/api/feedback/{feedback_id}'}</code> borran un registro y dejan la
+    ejecución. Las medias y los recuentos de la ejecución se calculan de nuevo sin él. Los
+    dos piden el ámbito <code>write</code> y quedan en el registro de auditoría como
+    <code>delete_score</code> y <code>delete_feedback</code>. El panel de una ejecución
+    tiene un enlace para borrar junto a cada puntuación y cada feedback.
   </p>
 
-  <h2>A continuación</h2>
+  <h2>Tendencias y desgloses</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> hace cálculos sobre todas las puntuaciones o
+    todo el feedback de una ventana. Esta consulta pide cómo cambió cada evaluador en la
+    última semana, un punto cada pocas horas, frente a la semana anterior:
+  </p>
+  <pre><code class="language-json">{`{
+  "source": "scores",
+  "from": "-7d",
+  "measures": [{ "agg": "mean", "field": "value" }, { "agg": "count" }],
+  "group_by": ["scorer_id"],
+  "bucket": "auto",
+  "compare_previous": true
+}`}</code></pre>
+  <p>
+    Pon <code>feedback</code> en <code>source</code> para trabajar con lo que dijo la
+    gente. <code>rating</code> es el valor cuando es un número, así que
+    <code>{'{"agg": "mean", "field": "rating"}'}</code> promedia las valoraciones y pasa
+    por alto los pulgares.
+    <code>{'{"agg": "count_distinct", "field": "author_id"}'}</code> cuenta las personas.
+    Agrupar por <code>kind</code> y <code>value</code> cuenta cuántas dieron cada
+    respuesta.
+  </p>
+  <p>
+    La pantalla Evaluations los dibuja para la ventana que elijas: un gráfico por
+    evaluador, qué dio la gente y con qué frecuencia, y el feedback más reciente con la
+    ejecución de la que trata.
+  </p>
+
+  <h2>Las puntuaciones en la lista de trazas</h2>
+  <p>
+    Cada traza guardada conserva el valor medio <em>por evaluador</em> y un recuento de
+    feedback <em>por tipo</em>: una media en <code>answer_relevance</code>, otra distinta
+    en <code>groundedness</code> y, por ejemplo, tres pulgares y una corrección. mcpd
+    nunca combina evaluadores en una sola cifra.
+  </p>
+
+  <h2>Siguiente</h2>
   <ul>
     <li>
-      Todo lo demás por lo que puedes filtrar:
-      <a href={urlFor('/docs/searching', code)} class="link">Encontrar una ejecución</a>.
+      Todo lo demás por lo que puedes filtrar: <a href={href('/docs/searching')}
+      class="link">Encontrar una ejecución</a>.
     </li>
     <li>
-      De qué está hecha una cifra de costo:
-      <a href={urlFor('/docs/cost', code)} class="link">Contabilidad de costos</a>.
+      De qué se compone una cifra de coste: <a href={href('/docs/cost')}
+      class="link">Contabilidad de costes</a>.
     </li>
     <li>
-      Qué le pasa al identificador de un autor antes de guardarse:
-      <a href={urlFor('/docs/privacy', code)} class="link">Ocultación y retención</a>.
+      Qué pasa con el id de un autor antes de guardarlo: <a href={href('/docs/privacy')}
+      class="link">Ocultación y retención</a>.
     </li>
   </ul>
 </Doc>

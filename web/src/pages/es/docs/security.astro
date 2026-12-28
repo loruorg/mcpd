@@ -5,31 +5,25 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Seguridad"
-  description="Qué almacena un mcpd desplegado, qué sale de la máquina y con qué ajuste, cómo funcionan claves, ámbitos y tenencia por proyecto, qué cubre la ocultación y los controles que poner alrededor de mcpd."
-  lede="Una página para responder a una revisión. Qué se guarda, qué se envía a otro sitio, quién puede leerlo y los controles que poner alrededor de mcpd."
+  description="Qué almacena mcpd, qué sale de la máquina y con qué ajuste, cómo funcionan las claves, los ámbitos y los proyectos, qué cubre la ocultación y qué configurar alrededor de mcpd."
+  lede="Qué almacena mcpd, qué envía a otros sitios, quién puede leerlo y qué tienes que proteger tú."
   og="docs"
 >
-  <p>
-    Todo lo que sigue está tomado del propio código del daemon y de
-    <code>spec/mcpd.spec.json</code>, que es a partir de lo que se genera la
-    API.
-  </p>
 
   <h2>Qué almacena mcpd</h2>
   <p>
-    mcpd almacena el texto de las conversaciones de tu agente. Ese es su
-    propósito, y una revisión debería partir de ahí. Un span de tipo
-    <code>model_generation</code> lleva <code>input</code> y
-    <code>output</code>: el prompt exacto que se envió al modelo y el texto
-    exacto que volvió. Para la mayoría de los usuarios, ese es el dato más
-    sensible que tienen.
+    mcpd almacena el texto de las conversaciones de tu agente. Un span de tipo
+    <code>model_generation</code> lleva <code>input</code> y <code>output</code>: el
+    prompt exacto que se envió al modelo y el texto exacto que volvió. Para la mayoría de
+    los usuarios, son los datos más sensibles que tienen.
   </p>
-  <p>En las seis señales, los campos de texto libre que se almacenan son:</p>
+  <p>En las seis señales, los campos de formato libre que se guardan son:</p>
   <table>
     <thead>
       <tr><th>Señal</th><th>Contenido que guarda</th></tr>
@@ -37,291 +31,286 @@ const locale = localeOf(Astro.url.pathname)
     <tbody>
       <tr>
         <td>Spans</td>
-        <td><code>input</code>, <code>output</code>, <code>attributes</code>, <code>metadata</code> y el mensaje de error</td>
+        <td>
+          <code>input</code>, <code>output</code>, <code>attributes</code>,
+          <code>metadata</code> y el mensaje de error
+        </td>
       </tr>
       <tr><td>Logs</td><td>el mensaje y los <code>fields</code> estructurados</td></tr>
       <tr><td>Métricas</td><td><code>labels</code></td></tr>
       <tr><td>Puntuaciones</td><td><code>reason</code> y <code>metadata</code></td></tr>
-      <tr><td>Feedback</td><td>el <code>comment</code> de texto libre y <code>metadata</code></td></tr>
-      <tr><td>Notas de aspecto</td><td>la frase, en <code>text</code></td></tr>
+      <tr><td>Feedback</td><td>el texto libre <code>comment</code>, y <code>metadata</code></td></tr>
+      <tr><td>Notas de aspecto</td><td>la frase en <code>text</code></td></tr>
     </tbody>
   </table>
   <p>
-    Junto al payload, cada señal lleva campos de correlación que atan una
-    ejecución al resto de tu sistema: proyecto, entorno, nombre y versión del
-    servicio, sesión, hilo, usuario, recurso, ejecución, solicitud, experimento
-    y entrega. A <code>user_id</code> se le aplica un hash al entrar, salvo que
-    desactives la ocultación. Los demás se almacenan tal como llegan, así que
-    trata cualquiera de ellos como un campo por el que se puede identificar a
-    una persona si pones una identidad dentro.
+    Cada señal lleva también campos de correlación: proyecto, entorno, nombre y versión
+    del servicio, sesión, hilo, usuario, recurso, ejecución, petición, experimento y
+    versión publicada. A <code>user_id</code> se le aplica un hash al entrar, salvo que
+    desactives la ocultación. Los demás se guardan tal como se envían, así que no pongas
+    una identidad en ellos.
   </p>
-  <p>
-    Los recuentos de tokens y una cifra de costo se calculan en la ingesta y se
-    almacenan con la ejecución. Nada sobre la llamada al modelo se consulta a un
-    proveedor.
-  </p>
+  <p>El número de tokens y el coste se calculan en la ingesta y se guardan con la ejecución.</p>
 
-  <h3>Dónde se escribe</h3>
+  <h3>Dónde se guardan los datos</h3>
   <p>
-    Un solo backend, elegido al arrancar. El que viene por defecto es un
-    archivo SQLite embebido en <code>./mcpd.db</code>, indicado con
-    <code>--data</code>. El índice de texto completo vive en el mismo archivo,
-    así que el almacén es un archivo que respaldar y un archivo que proteger.
-    Con <code>--postgres-url</code> o <code>--clickhouse-url</code> los datos
-    van a una base de datos que operas tú.
+    El almacén por defecto es un archivo SQLite embebido en <code>./mcpd.db</code>, que se
+    cambia con <code>--data</code>. El índice de texto completo está en el mismo archivo.
+    <code>--postgres-url</code> o <code>--clickhouse-url</code> ponen los datos en una
+    base de datos que operas tú.
   </p>
   <p>
-    Las ejecuciones duraderas, cuando están activadas, viven en un segundo archivo
-    SQLite junto al primero, o en Postgres con <code>--runs-data</code>. Ese almacén
+    Las ejecuciones durables, cuando están activas, viven en un segundo archivo SQLite
+    junto al primero, o en Postgres si defines <code>--runs-data</code>. Ese almacén
     guarda la entrada, el estado, la salida y la correlación de cada ejecución, y la
-    entrada, la salida y el error de cada paso, exactamente como se enviaron. No se
-    oculta nada y <code>user_id</code> no se convierte en hash, porque un paso posterior
-    vuelve a leer esos valores. Los spans que una ejecución escribe en el almacén de
-    trazas se ocultan como los demás. Protege este almacén al menos tanto como el de
-    trazas. La retención y el borrado de una persona llegan a él, para las ejecuciones
-    terminadas; consulta <a href={`${urlFor('/docs/runs', locale)}#storage`}
-    class="link">Ejecuciones</a>.
+    entrada, la salida y el error de cada paso, exactamente como se enviaron. No pasa por
+    la ocultación y a <code>user_id</code> no se le aplica un hash, porque un paso
+    posterior vuelve a leer esos valores. Los spans que una ejecución escribe en el
+    almacén de trazas sí se ocultan, como los demás. Protege el almacén de ejecuciones al
+    menos tan bien como el de trazas. La retención y el borrado por persona llegan a él,
+    para las ejecuciones que han terminado; consulta <a
+    href={`${href('/docs/runs')}#storage`} class="link">Ejecuciones</a>.
   </p>
   <p>
-    El cifrado en reposo es tarea del volumen en el almacén embebido y de la base de datos en los otros dos.
+    mcpd no cifra los datos en reposo. Cifra el volumen para el almacén embebido y usa el
+    cifrado de tu base de datos para los otros dos.
   </p>
   <p>
-    El reenvío guarda las copias aún no entregadas de cada destino en un
-    directorio de spool, por defecto junto al archivo de datos, como archivos
-    con modo 0600. El spool de un relé guarda las solicitudes que todavía no ha
-    entregado, con la clave del emisor cuando no se fija
-    <code>--upstream-key</code>, y solo el usuario del relé puede leerlas.
-    Protege el directorio de spool como proteges el almacén.
+    El reenvío guarda las copias no entregadas de cada destino en un directorio de spool,
+    por defecto junto al archivo de datos, como archivos con modo 0600. El spool de un
+    relé contiene las peticiones que aún no ha entregado, con la clave del emisor cuando
+    no se define <code>--upstream-key</code>, y solo puede leerlas el usuario del relé.
+    Protege el directorio de spool igual que el almacén.
   </p>
 
   <h2>Qué sale de la máquina</h2>
   <p>
-    Con la configuración por defecto, nada. El daemon hace solicitudes
-    salientes en exactamente cuatro sitios, y todas están apagadas hasta que las
-    configures. No hay comprobación de actualizaciones, ni informes de uso, ni
-    telemetría de ningún tipo.
+    Con la configuración por defecto, nada. No hay comprobación de actualizaciones, ni
+    informes de uso, ni telemetría de ningún tipo. El daemon hace estas peticiones
+    salientes, cada una solo cuando la configuras:
   </p>
 
   <table>
     <thead>
-      <tr><th>Destino</th><th>Qué se envía</th><th>Apagado salvo que</th></tr>
+      <tr><th>Destino</th><th>Qué se envía</th><th>Desactivado salvo que</th></tr>
     </thead>
     <tbody>
       <tr>
         <td>Backend de almacenamiento</td>
-        <td>Todo lo que mcpd almacena, por tu propia conexión.</td>
-        <td>Configures <code>--postgres-url</code> o <code>--clickhouse-url</code>. El almacén por defecto es un archivo local y no necesita red en absoluto.</td>
+        <td>Todo lo que almacena mcpd, por tu propia conexión.</td>
+        <td>
+          Defines <code>--postgres-url</code> o <code>--clickhouse-url</code>. El almacén
+          por defecto es un archivo local y no necesita red.
+        </td>
       </tr>
       <tr>
-        <td>Reenvío</td>
-        <td>
-          Lo que mcpd almacena, a cada destino que configures: spans, logs y
-          los puntos de métrica que mandaron los emisores, como OTLP, o por la
-          API de registro de Helicone en un destino Helicone. Esto incluye el
-          payload: <code>input</code> y <code>output</code> salen como
-          atributos en las convenciones del destino, cada uno limitado a 32 KiB
-          (4095 bytes en New Relic). Los valores ya ocultados siguen ocultados,
-          y un <code>user_id</code> con hash se reenvía como el hash. El bloque
-          <code>redact</code> de un destino puede retener los payloads o
-          enmascarar claves solo para ese destino.
+        <td>Reenvío</td> <td>
+          Lo que almacena mcpd, a cada destino que configures: spans, logs y los puntos de
+          métricas que mandaron los emisores, como OTLP, o por la API de logs de Helicone
+          si el destino es Helicone. Incluye <code>input</code> y <code>output</code>,
+          cada uno limitado a 32 KiB (4095 bytes para New Relic). Los valores ya ocultados
+          siguen ocultos, y un <code>user_id</code> con hash se reenvía como ese hash. El
+          bloque <code>redact</code> de un destino puede retener el contenido o enmascarar
+          claves solo para ese destino.
+        </td> <td>
+          Defines <code>--forward-endpoint</code> o <code>--forward-vendor</code>, o un
+          bloque <code>forward</code> en el archivo de configuración.
         </td>
-        <td>Configures <code>--forward-endpoint</code> o <code>--forward-vendor</code>, o un bloque <code>forward</code> en el archivo de configuración.</td>
       </tr>
       <tr>
-        <td>Webhooks de monitores y objetivos</td>
-        <td>
-          Un cuerpo JSON fijo: el id y el nombre del monitor o del objetivo, el
-          proyecto, la condición, qué vigila, el umbral, la lectura, el número
-          de muestras, un detalle de una línea y una marca de tiempo. No lleva
-          ningún texto de prompt ni de respuesta.
+        <td>Alertas</td> <td>
+          El id y el nombre del monitor u objetivo, el proyecto, la condición, lo que
+          vigila, el umbral, la lectura, el número de muestras, un detalle de una línea y
+          una marca de tiempo, a un webhook, Slack, PagerDuty o tu servidor de correo. No
+          incluye texto de prompts ni de respuestas.
+        </td> <td>
+          Un monitor u objetivo nombra un <code>webhook</code> o un destino.
         </td>
-        <td>Un monitor o un objetivo del archivo de configuración nombra un <code>webhook</code>.</td>
       </tr>
       <tr>
-        <td>Modelo juez</td>
-        <td>
-          El criterio, más la pregunta de la ejecución y su respuesta, cada una
-          truncada a 4,000 caracteres, enviadas por POST a
-          <code>&#123;endpoint&#125;/chat/completions</code>. Es la única ruta
-          que envía texto de prompt y de respuesta almacenado a un proveedor de
-          modelos.
+        <td>Modelo juez</td> <td>
+          El criterio, más la pregunta y la respuesta de la ejecución, cada una truncada a
+          4 000 caracteres, por POST a <code>{'{endpoint}/chat/completions'}</code>. Esto
+          envía texto guardado de prompts y respuestas a un proveedor de modelos.
+        </td> <td>
+          Configuras un modelo juez, y quien llama o una regla en vivo nombra un evaluador
+          con juez.
         </td>
-        <td>Un bloque <code>judge</code> en el archivo de configuración nombra un endpoint, un modelo y al menos un criterio, y quien llama pide ese evaluador por su nombre.</td>
       </tr>
+
+      <tr><td>Cuentas</td> <td>
+        El correo de las cuentas a tu servidor de correo, y los inicios de sesión al
+        proveedor de identidad de una organización.
+      </td> <td>
+        Defines <code>--signup</code> o <code>--accounts</code>.
+      </td></tr>
     </tbody>
   </table>
 
   <p>
-    <code>mcpd relay</code> es un modo aparte. Envía cada solicitud de ingesta
-    que acepta, con el cuerpo sin cambios, a los daemons que nombra
-    <code>--upstream</code>, con <code>--upstream-key</code> como clave, o con
-    la clave propia del emisor cuando no está fijada. Consulta
-    <a href={urlFor('/docs/relay', locale)} class="link">Relé y regiones</a>.
+    <code>mcpd relay</code> es un modo aparte. Envía cada petición de ingesta que acepta,
+    con el cuerpo sin cambios, a los daemons que nombra <code>--upstream</code>, con
+    <code>--upstream-key</code> como clave, o con la propia clave del emisor si esa opción
+    no está definida. Consulta <a href={href('/docs/relay')} class="link">Relé y
+    regiones</a>.
   </p>
 
   <p>
-    La interfaz que el binario sirve en <code>/</code> está compilada dentro de
-    él. Sus fuentes, estilos y scripts vienen del mismo origen, y no hace
-    ninguna solicitud a terceros.
+    La interfaz que el binario sirve en <code>/</code> está compilada dentro de él. Sus
+    fuentes, estilos y scripts vienen del mismo origen, y no hace peticiones a terceros.
   </p>
 
   <h2>Claves y ámbitos</h2>
   <p>
-    La autenticación son claves de API. Por defecto no hay cuenta, ni sesión,
-    ni inicio de sesión; <code>--signup</code> y <code>--accounts</code> los
-    añaden, como se describe más abajo. Una clave se presenta como <code>Authorization: Bearer …</code> o en
-    la cabecera <code>X-Mcpd-Key</code>, y ambos lados se pasan por SHA-256
-    antes de compararse, de modo que ni la longitud de la clave configurada ni
-    la posición del primer carácter equivocado se deducen del tiempo de
-    respuesta.
+    Quien llama se autentica con claves de API. No hay cuentas por defecto;
+    <code>--signup</code> y <code>--accounts</code> las añaden, como se describe más
+    abajo. Envía una clave como <code>Authorization: Bearer …</code> o en la cabecera
+    <code>X-Mcpd-Key</code>. A los dos lados se les aplica un hash SHA-256 antes de
+    compararlos, así que el tiempo de respuesta no revela ni la longitud de la clave ni la
+    posición del primer carácter incorrecto.
   </p>
-  <p>Hay seis ámbitos, en orden del alcance que conceden:</p>
+  <p>Hay seis ámbitos:</p>
   <table>
     <thead>
-      <tr><th>Ámbito</th><th>Qué permite</th><th>Por qué es un ámbito aparte</th></tr>
+      <tr><th>Ámbito</th><th>Qué permite</th><th>Por qué está separado</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><code>ingest</code></td>
-        <td>Escribir señales. No leer nada.</td>
-        <td>Esta clave vive en cada contenedor que emite un span, incluidos los que ejecutan código de terceros. No debe abrir además todos los prompts almacenados.</td>
+        <td><code>ingest</code></td> <td>Escribir señales. No leer nada.</td> <td>
+          Esta clave está en cada contenedor que emite un span, incluidos los que ejecutan
+          código de terceros.
+        </td>
       </tr>
       <tr>
-        <td><code>read</code></td>
-        <td>Leer las señales almacenadas.</td>
-        <td>Leer es donde están los prompts.</td>
+        <td><code>read</code></td> <td>Leer las señales guardadas.</td> <td>
+          Las señales guardadas contienen los prompts.
+        </td>
       </tr>
       <tr>
-        <td><code>write</code></td>
-        <td>Cambiar datos almacenados: puntuaciones, feedback, datasets, experimentos y acuses de recibo.</td>
-        <td>Varios de esos manejadores leen un payload de paso. Capturar una ejecución de producción en un dataset lee el input y el output de esa ejecución, que es más que emitir un span.</td>
+        <td><code>write</code></td> <td>
+          Cambiar datos guardados: puntuaciones, feedback, conjuntos de datos,
+          experimentos y confirmaciones.
+        </td> <td>
+          Algunas de estas peticiones leen contenido. Capturar una ejecución de producción
+          en un conjunto de datos lee su entrada y su salida.
+        </td>
       </tr>
       <tr>
-        <td><code>execute</code></td>
-        <td>Arrancar, cancelar y señalizar ejecuciones, y publicarles eventos.</td>
-        <td>Arrancar una ejecución gasta dinero y llega a tus sistemas. Una clave que puede registrar una puntuación no debe poder además lanzar trabajo.</td>
+        <td><code>execute</code></td> <td>
+          Iniciar y cancelar ejecuciones, enviarles señales y publicarles eventos.
+        </td> <td>
+          Iniciar una ejecución gasta dinero y actúa sobre tus sistemas.
+        </td>
       </tr>
       <tr>
-        <td><code>worker</code></td>
-        <td>Reclamar pasos e informar de lo que les pasó.</td>
-        <td>Es la clave que vive en el proceso que ejecuta los cuerpos de los pasos. Una reclamación devuelve el input del paso y el output de cada paso anterior, así que lee payloads, y no debe poder además arrancar ejecuciones ni cambiar datos almacenados.</td>
+        <td><code>worker</code></td> <td>Reclamar pasos e informar de qué ocurrió con ellos.</td> <td>
+          Esta clave está en el proceso que ejecuta los cuerpos de los pasos. Una
+          reclamación devuelve la entrada del paso y la salida de todos los pasos
+          anteriores, así que lee contenido.
+        </td>
       </tr>
       <tr>
-        <td><code>admin</code></td>
-        <td>Destruir datos y leer el registro de auditoría.</td>
-        <td>Borrar no es leer.</td>
+        <td><code>admin</code></td> <td>Destruir datos y leer el registro de auditoría.</td> <td>
+          Pocas personas deberían poder borrar.
+        </td>
       </tr>
     </tbody>
   </table>
   <p>
-    Qué ámbito toma cada endpoint se declara endpoint por endpoint en la
-    especificación y se publica en la referencia generada de la
-    <a href={urlFor('/docs/reference/api', locale)} class="link">API HTTP</a>,
-    así que hay una sola respuesta a «qué necesita este endpoint» en lugar de
-    una por documento.
+    La referencia de la <a href="/docs/reference/api" class="link">API HTTP</a> indica el
+    ámbito que pide cada endpoint.
   </p>
 
   <h3>Cuentas, con --signup o --accounts</h3>
   <p>
-    Con <code>--signup</code>, cualquiera puede crear una cuenta con un correo
-    y una contraseña; con <code>--accounts</code>, las personas llegan por
-    invitación, inicio de sesión único o SCIM. Cada proyecto de cuenta
-    pertenece a una organización, y el rol de un miembro en ella (owner, admin,
-    member o viewer, que se puede sustituir en un proyecto concreto) se traduce
-    a los seis ámbitos. Una sesión lleva los ámbitos que el rol permite en cada
-    proyecto de las organizaciones de la cuenta; una clave lleva un ámbito en
-    un proyecto, y solo mientras el rol de quien la creó lo siga permitiendo.
-    Nada llega a un proyecto de una organización a la que la cuenta no
-    pertenece. Una señal que envía una clave de cuenta se almacena en el
-    proyecto de la clave, sea cual sea el proyecto que nombre, y una clave de
-    idempotencia se guarda por proyecto, así que una cuenta no puede hacer que
-    el lote de otra parezca un reenvío. Solo una sesión puede listar, crear o
-    revocar claves, así que una clave filtrada no puede crear más.
+    Con <code>--signup</code>, cualquiera puede crear una cuenta con un correo y una
+    contraseña; con <code>--accounts</code>, las personas llegan por invitación, inicio de
+    sesión único o SCIM. Cada proyecto de una cuenta pertenece a una organización, y el
+    rol que un miembro tiene en ella (owner, admin, member o viewer, reemplazable en un
+    proyecto) se traduce a los seis ámbitos. Una sesión lleva los ámbitos que el rol
+    permite en cada proyecto de las organizaciones de la cuenta; una clave lleva un ámbito
+    en un proyecto, y solo mientras el rol de quien la creó lo siga permitiendo. Nada
+    llega a un proyecto de una organización a la que la cuenta no pertenece. Una señal que
+    envía una clave de cuenta se guarda en el proyecto de la clave, sea cual sea el
+    proyecto que nombre, y una clave de idempotencia se guarda por proyecto, así que una
+    cuenta no puede hacer que el lote de otra parezca un reenvío. Solo una sesión puede
+    listar, crear o revocar claves, así que una clave filtrada no puede crear más.
   </p>
   <p>
-    Las contraseñas se pasan por argon2id. Los tokens, las claves, los enlaces
-    enviados por correo, los tokens de invitación, los códigos de recuperación
-    y los tokens SCIM son valores aleatorios, se muestran una sola vez y solo
-    se guardan como resúmenes SHA-256. El registro, el inicio de sesión y el
-    restablecimiento de contraseña dan la misma respuesta tenga o no cuenta una
-    dirección, y dicen el resto en un correo a esa dirección. Una dirección se
-    confirma con un enlace antes de que la cuenta pueda iniciar sesión. El
-    inicio de sesión en dos pasos usa códigos basados en el tiempo, rechaza un
-    código ya usado y da diez códigos de recuperación de un solo uso. Cada
-    puerta de credenciales está limitada por dirección de cliente, y los
-    inicios de sesión fallidos por correo. Las sesiones con contraseña duran 30
-    días y las de inicio de sesión único 24 horas; una cuenta puede listar y
-    cerrar sus sesiones, y cambiar o restablecer la contraseña cierra las
-    demás.
+    Las contraseñas se guardan con un hash argon2id. Los tokens, las claves, los enlaces
+    enviados por correo, los tokens de invitación, los códigos de recuperación y los
+    tokens SCIM son valores aleatorios, se muestran una vez y solo se guardan como
+    resúmenes SHA-256. El registro, el inicio de sesión y el restablecimiento de
+    contraseña dan la misma respuesta tenga o no cuenta una dirección, y dicen el resto en
+    un correo a esa dirección. Una dirección se confirma con un enlace antes de que la
+    cuenta pueda iniciar sesión. El inicio de sesión en dos pasos usa códigos basados en
+    el tiempo, rechaza un código ya usado y da diez códigos de recuperación de un solo
+    uso. Cada entrada de credenciales está limitada por dirección de cliente, y los
+    inicios de sesión fallidos, por correo. Las sesiones con contraseña duran 30 días y
+    las de inicio de sesión único, 24 horas; una cuenta puede listar y cerrar sus
+    sesiones, y cambiar o restablecer la contraseña cierra las demás.
   </p>
   <p>
-    El inicio de sesión único es OpenID Connect con PKCE, un estado de un solo
-    uso y un nonce, más un secreto que guarda el navegador que empezó el inicio
-    de sesión, así que un enlace de inicio de sesión no se puede pasar a otra
-    persona. Se comprueban la firma, el emisor, la audiencia, la caducidad y el
-    nonce del ID token, y se rechazan los algoritmos simétricos. A una persona
-    se la encuentra por su identidad en el proveedor; solo se crea una cuenta
-    nueva para una dirección de un dominio que la organización reclama, nunca
-    se toma una cuenta existente, y la sesión llega solo a los proyectos de esa
-    organización. SCIM aprovisiona los usuarios y grupos de una organización
-    con un token que no llega a nada más; desaprovisionar cierra la
-    membresía, sus claves y sus sesiones. Consulta
-    <a href="/docs/accounts" class="link">cuentas y organizaciones</a>.
+    El inicio de sesión único es OpenID Connect con PKCE, un state de un solo uso y un
+    nonce, más un secreto que guarda el navegador que inició la sesión, así que un enlace
+    de inicio de sesión no se puede pasar a otra persona. Se comprueban la firma, el
+    emisor, la audiencia, la caducidad y el nonce del token de identidad, y se rechazan
+    los algoritmos simétricos. A una persona se la encuentra por su identidad en el
+    proveedor; solo se crea una cuenta nueva para una dirección de un dominio que la
+    organización reclama, nunca se toma el control de una cuenta existente, y la sesión
+    solo llega a los proyectos de esa organización. SCIM aprovisiona los usuarios y grupos
+    de una organización con un token que no llega a nada más; el desaprovisionamiento
+    termina la membresía, sus claves y sus sesiones. Consulta <a
+    href={href('/docs/accounts')} class="link">Cuentas y organizaciones</a>.
   </p>
   <p>
-    El modo también desactiva la regla de que un ámbito sin claves está
-    abierto: una solicitud sin credencial se rechaza en todas partes salvo en
-    las sondas, el registro y el inicio de sesión. Las claves configuradas se
-    prueban primero y conservan el alcance que tienen. Consulta
-    <a href={`${urlFor('/docs/configuration', locale)}#signup`} class="link">Registro abierto</a>
-    para las opciones.
+    Este modo también desactiva la regla de que un ámbito sin claves está abierto: una
+    petición sin credencial se rechaza en todas partes salvo en las sondas, el registro y
+    el inicio de sesión. Las claves configuradas se prueban primero y conservan su
+    alcance. Consulta las opciones en <a href={`${href('/docs/configuration')}#signup`}
+    class="link">Registro abierto</a>.
   </p>
 
-  <h3>La lista de reserva, y qué significa para una clave que ya tienes</h3>
+  <h3>Herencia entre ámbitos</h3>
   <p>
-    Una lista <code>write</code> sin definir recae en la lista
-    <code>ingest</code>, y una lista <code>admin</code> sin definir recae en la
-    lista <code>read</code>. Las listas <code>execute</code> y
-    <code>worker</code> sin definir recaen en la lista <code>write</code>, y
-    por tanto en la lista <code>ingest</code> cuando esa tampoco está definida.
-    Eso es lo que impide que una actualización revoque el acceso en todos los
-    despliegues configurados antes de que existieran los ámbitos más
-    estrechos. Una clave de administración vale además para
-    <code>execute</code> y <code>worker</code>, para que un operador pueda
-    conducir una ejecución a mano. Juntas, estas reglas significan que, en un
-    daemon que solo tiene una clave de ingesta y una clave de lectura:
+    Una lista <code>write</code> sin definir usa la lista <code>ingest</code>, y una lista
+    <code>admin</code> sin definir, la lista <code>read</code>. Las listas
+    <code>execute</code> y <code>worker</code> sin definir usan la lista
+    <code>write</code>, y por tanto la lista <code>ingest</code> cuando esa tampoco está
+    definida. Una clave de administración también se acepta para <code>execute</code> y
+    <code>worker</code>. Así, en un daemon que solo tiene una clave de ingesta y una de
+    lectura:
   </p>
   <ul>
-    <li>la clave de ingesta también adjunta puntuaciones y feedback, arranca ejecuciones y reclama pasos, y</li>
-    <li>la clave de lectura también borra trazas y, a través de la reserva de administración, arranca ejecuciones y reclama pasos.</li>
+    <li>
+      la clave de ingesta también adjunta puntuaciones y feedback, inicia ejecuciones y
+      reclama pasos, y
+    </li>
+    <li>
+      la clave de lectura también borra trazas y, por la herencia de administración,
+      inicia ejecuciones y reclama pasos.
+    </li>
   </ul>
   <p>
-    Así que una clave de lectura es una clave de borrado hasta que definas
-    <code>--admin-key</code>, y las dos claves llegan a la superficie de
-    ejecuciones hasta que definas <code>--execute-key</code>,
-    <code>--worker-key</code> y <code>--admin-key</code>. Reparte las claves
-    sabiéndolo. Nada se estrecha solo. Cada ámbito tiene su opción,
-    <code>--ingest-key</code>, <code>--read-key</code>,
-    <code>--write-key</code>, <code>--admin-key</code>,
-    <code>--execute-key</code> y <code>--worker-key</code>, y cada una toma una
-    lista; todas se definen además por proyecto en el archivo de configuración.
+    Una clave de lectura puede, por tanto, borrar hasta que definas
+    <code>--admin-key</code>, y las dos claves alcanzan la superficie de ejecución hasta
+    que definas <code>--execute-key</code>, <code>--worker-key</code> y
+    <code>--admin-key</code>. Cada ámbito tiene una opción: <code>--ingest-key</code>,
+    <code>--read-key</code>, <code>--write-key</code>, <code>--admin-key</code>,
+    <code>--execute-key</code> y <code>--worker-key</code>. Cada una recibe una lista y
+    también se puede definir por proyecto en el archivo de configuración.
   </p>
 
-  <h3>Sin claves, todos los ámbitos están abiertos</h3>
+  <h3>Funcionar sin claves</h3>
   <p>
-    Ese valor por defecto es deliberado: una primera ejecución en un portátil
-    no debe necesitar una credencial. Es también lo más peligroso de una
-    instancia expuesta, así que, cuando el daemon se enlaza a una dirección que
-    no es de loopback, registra al arrancar un aviso por cada superficie
-    abierta a quien no debería alcanzarla. Cada aviso nombra la superficie y
-    las opciones que la cierran. Ejecuta <code>mcpd config</code> antes de
-    exponer un puerto: imprime la configuración a la que se resuelve una
-    invocación y termina. Lleva una línea por ámbito, y nombra la lista en la
-    que ha recaído un ámbito, de modo que
-    <code>admin auth      key required (read keys)</code> te dice que las claves
-    de lectura todavía pueden borrar.
-    <a href={urlFor('/deploy', locale)} class="link">Docker y Kubernetes</a>
-    muestra la salida.
+    Sin claves, todos los ámbitos están abiertos. Eso sirve para un portátil y es
+    peligroso en cualquier otro sitio, así que cuando el daemon escucha en una dirección
+    que no es loopback, registra al arrancar un aviso por cada superficie abierta, con las
+    opciones que la cierran. Ejecuta <code>mcpd config</code> antes de exponer un puerto.
+    Imprime una línea por ámbito y nombra la lista que un ámbito ha heredado: <code>admin
+    auth key required (read keys)</code> significa que las claves de lectura todavía
+    pueden borrar. <a href={href('/deploy')} class="link">Docker y Kubernetes</a> muestra
+    la salida.
   </p>
 
   <Command
@@ -331,61 +320,43 @@ const locale = localeOf(Astro.url.pathname)
     primaryLabel="Opciones"
     secondary={[
       { label: 'Los seis ámbitos', command: 'mcpd --ingest-key "$I" --read-key "$R" --write-key "$W" --execute-key "$E" --worker-key "$K" --admin-key "$A"' },
-      { label: 'Como entorno', command: 'MCPD_INGEST_KEYS=… MCPD_READ_KEYS=… mcpd' },
-      { label: 'Comprueba primero', command: 'mcpd config' },
+      { label: 'Por variables de entorno', command: 'MCPD_INGEST_KEYS=… MCPD_READ_KEYS=… mcpd' },
+      { label: 'Comprobar primero', command: 'mcpd config' },
     ]}
   />
 
-  <h3>Un proyecto es una frontera de tenencia</h3>
+  <h3>El proyecto como frontera</h3>
   <p>
-    Una clave configurada en el nivel superior concede todos los proyectos. Una
-    clave listada en cambio bajo un proyecto con nombre en el bloque
-    <code>projects</code> del archivo de configuración concede ese proyecto y
-    ningún otro, y cada proyecto tiene su propia lista por ámbito. Una misma
-    clave puede aparecer en varios proyectos, que es como un equipo de
-    plataforma tiene una clave que abarca lo que opera sin tener el servidor
-    entero.
+    Una clave configurada en el nivel superior llega a todos los proyectos. Una clave
+    listada dentro de un proyecto en el bloque <code>projects</code> del archivo de
+    configuración solo llega a ese proyecto, y cada proyecto tiene su propia lista por
+    ámbito. Una misma clave puede aparecer en varios proyectos.
   </p>
-  <p>En la ruta de escritura la comprobación es por señal, no por solicitud:</p>
   <ul>
-    <li>
-      Un lote puede nombrar varios proyectos. Las señales que nombran un
-      proyecto al que la clave no llega se descartan y se informan en la
-      respuesta como rechazadas, con el motivo, así que una flota apuntando al
-      proyecto equivocado se descubre desde la respuesta que ya lee. El resto
-      del lote se almacena.
-    </li>
+    <p>
+    En la escritura, mcpd comprueba cada señal. Un lote puede nombrar varios proyectos:
+    las señales de un proyecto al que la clave no llega se rechazan, con el motivo en la
+    respuesta, y el resto del lote se guarda.
+  </p>
   </ul>
   <p>
-    En la ruta de lectura, cada endpoint que nombra un proyecto lo comprueba
-    contra los permisos de la clave: trazas, spans, logs, métricas,
-    puntuaciones, feedback, analíticas, datasets, experimentos y el registro de
-    auditoría. Los elementos de un dataset se direccionan por el id del dataset,
-    y el daemon busca qué proyecto es dueño de ese dataset y comprueba la clave
-    contra él, de modo que una clave que no puede abrir el proyecto no puede
-    leer los casos capturados de él. Un id que no existe se rechaza igual que
-    uno al que la clave no llega, así que el endpoint no sirve para averiguar
-    qué ids existen. Tres endpoints no toman proyecto y son accesibles para cualquier clave
-    que tenga el ámbito de lectura, sean cuales sean los proyectos a los que
-    está limitada: la lista de proyectos, el catálogo de evaluadores y el
-    conjunto de capacidades del almacenamiento
-    (<code>GET /v1/api/capabilities</code>). La lista de proyectos se filtra
-    por los permisos de la clave, así que una clave limitada a un proyecto solo
-    ve los proyectos a los que llega. En una instancia compartida, los nombres
-    de proyecto suelen ser nombres de equipos o de clientes. El estado de los
-    monitores y el estado de los objetivos estuvieron en esa lista hasta que se
-    filtraron por el alcance de proyecto de la clave, que es lo que siempre
-    debieron hacer: un monitor nombra el proyecto que vigila y lleva el webhook
-    al que envía.
-    La API solo nombra el host de ese webhook, porque la URL de un webhook suele ser su propia credencial.
+    En la lectura, cada endpoint que nombra un proyecto lo comprueba con los permisos de
+    la clave: trazas, spans, logs, métricas, puntuaciones, feedback, analítica, conjuntos
+    de datos, experimentos y el registro de auditoría. Para los elementos de un conjunto
+    de datos, el daemon busca el proyecto dueño del conjunto y lo comprueba con la clave.
+    Un id que no existe se rechaza igual que uno al que la clave no puede llegar. La lista
+    de proyectos, el catálogo de evaluadores y las capacidades del almacenamiento
+    (<code>GET /v1/api/capabilities</code>) no reciben proyecto, así que cualquier clave
+    de lectura llega a ellos, y la lista de proyectos solo muestra los que la clave
+    alcanza. Los estados de monitores y objetivos se filtran igual, y de un webhook solo
+    muestran el host, porque la URL de un webhook suele ser ya una credencial.
   </p>
 
-  <h3>Un rechazo dice cuál de los dos problemas es</h3>
+  <h3>Peticiones rechazadas</h3>
   <p>
-    Una clave ausente o no reconocida es un 401, y una clave reconocida que este
-    endpoint o este proyecto no admite es un 403. La división es operativa: un
-    401 te manda a buscar una errata en una credencial, un 403 te dice que la
-    credencial es correcta y los permisos no.
+    Una clave ausente o no reconocida recibe un 401. Una clave reconocida que este
+    endpoint o este proyecto no admite recibe un 403, así que ante un 403 la credencial es
+    correcta y lo que falla es el permiso.
   </p>
 
   <TerminalCast
@@ -404,292 +375,288 @@ const locale = localeOf(Astro.url.pathname)
   />
 
   <p>
-    Ese último mensaje es el mismo exista el proyecto o no. Confirmar qué
-    nombres de proyecto son reales es una fuga pequeña, y en un daemon
-    compartido esos nombres son los nombres de tus clientes.
+    El último mensaje es el mismo exista o no el proyecto, porque los nombres de los
+    proyectos suelen ser los nombres de tus clientes.
   </p>
 
-  <h3>El registro de auditoría</h3>
+  <h3>Registro de auditoría</h3>
   <p>
-    Devolver un payload almacenado fuera de mcpd queda anotado, y también cada
-    borrado, así que la pregunta «quién leyó esta ejecución» tiene respuesta.
-    Una fila lleva cuándo, qué clave, qué acción, qué proyecto, qué traza o
-    dataset nombró y si la solicitud se sirvió o se rechazó.
-    <code>GET /v1/api/audit</code> lo lee de vuelta, lo más reciente primero, y
-    toma el ámbito <code>admin</code>.
+    mcpd registra cada lectura de contenido guardado y cada borrado. Una fila dice cuándo,
+    qué clave, qué acción, qué proyecto, qué traza o conjunto de datos, y si la petición
+    se atendió o se rechazó. <code>GET /v1/api/audit</code> devuelve las filas, la más
+    reciente primero, y pide el ámbito <code>admin</code>.
   </p>
   <p>
-    Se anotan cuarenta y cuatro acciones. Veinte son lecturas y borrados de
-    datos: <code>get_trace</code>, <code>get_trajectory</code>,
-    <code>list_traces</code> cuando se le piden vistas previas, <code>list_spans</code>,
-    <code>list_logs</code>, <code>list_feedback</code>,
-    <code>list_dataset_items</code>, <code>capture_into_dataset</code>,
-    <code>read_trace_aspect_notes</code>, <code>get_theme</code>, <code>get_theme_flow</code>, <code>list_theme_history</code>, <code>list_theme_examples</code>,
-    <code>delete_trace</code>, <code>erase_subject</code>, y cinco sobre
-    ejecuciones duraderas: <code>list_runs</code>, <code>get_run</code>,
-    <code>list_run_events</code>, <code>get_step_cause</code> y
-    <code>cancel_run</code>. La frontera es el payload, no la solicitud. Listar
-    trazas devuelve una proyección de nombres, tiempos, recuentos de tokens y
-    costo sin ningún prompt ni respuesta dentro, así que no queda anotado;
-    abrir una de esas trazas sí, porque ahí está el texto. Una lista a la que
-    se le piden vistas previas de entrada y salida también queda anotada, por
-    la misma razón. Listar ejecuciones
-    duraderas sí queda anotado, porque cada ejecución de la lista lleva su
-    entrada, su salida y su estado tal como se enviaron. Una lectura rechazada
-    de una ejecución se anota bajo el proyecto dueño de la ejecución.
+    Se registran estas lecturas y borrados de datos: <code>get_trace</code>,
+    <code>get_trajectory</code>, <code>list_traces</code> y <code>list_threads</code>
+    cuando se les piden vistas previas, <code>list_spans</code>, <code>list_logs</code>,
+    <code>list_feedback</code>, <code>query_analytics</code> cuando agrupa por metadatos,
+    atributos o lo que la gente dio como feedback, <code>list_dataset_items</code>,
+    <code>list_dataset_item_changes</code>, <code>diff_dataset_versions</code>,
+    <code>capture_into_dataset</code>, <code>delete_dataset_item</code>,
+    <code>delete_dataset</code>, <code>get_experiment_results</code>,
+    <code>delete_experiment</code>, <code>read_trace_aspect_notes</code>,
+    <code>get_theme</code>, <code>get_theme_flow</code>, <code>list_theme_history</code>,
+    <code>list_theme_examples</code>, <code>delete_score</code>,
+    <code>delete_feedback</code>, <code>delete_trace</code>, <code>erase_subject</code>, y
+    estas sobre ejecuciones durables: <code>start_run</code> cuando nombra a quién avisar
+    al final, <code>list_runs</code>, <code>get_run</code>, <code>list_run_events</code>,
+    <code>get_step_cause</code>, <code>cancel_run</code>, <code>rerun_run</code>,
+    <code>signal_run</code> y <code>list_waits</code>. También cada llamada sobre
+    programaciones: <code>put_schedule</code>, <code>list_schedules</code>,
+    <code>get_schedule</code>, <code>delete_schedule</code>, <code>pause_schedule</code>,
+    <code>resume_schedule</code>, <code>run_schedule</code> y
+    <code>list_schedule_fires</code>. Listar trazas sin vistas previas no se registra,
+    porque devuelve nombres, tiempos, recuentos de tokens y costes, y ningún texto. Listar
+    ejecuciones durables sí se registra, porque cada ejecución de la lista lleva su
+    entrada, su salida y su estado. Una lectura rechazada de una ejecución se registra en
+    el proyecto dueño de la ejecución.
   </p>
   <p>
-    Las otras veinticuatro son cambios en quién puede llegar a qué, en un
-    daemon con cuentas. Se escriben contra el id de la organización en lugar de
-    un proyecto, llevan como subject el correo de la cuenta que actúa, y las lee
-    un admin o un owner con <code>GET /v1/api/orgs/{'{org_id}'}/audit</code>:
-    <code>org_create</code>, <code>org_update</code>, <code>org_delete</code>,
-    <code>member_invite</code>, <code>invite_revoke</code>,
-    <code>invite_accept</code>, <code>member_role</code>,
+    Se registran los cambios en adónde se envían los datos de un proyecto, y las llamadas
+    que envían alguno: <code>create_destination</code>, <code>update_destination</code>,
+    <code>delete_destination</code>, <code>test_destination</code>,
+    <code>put_model_settings</code>, <code>delete_model_settings</code>,
+    <code>test_model_settings</code> y <code>run_prompt</code>. Todas menos la última
+    piden el ámbito <code>admin</code>.
+  </p>
+  <p>
+    En un daemon con cuentas, también se registran los cambios de quién puede acceder a
+    qué. Se escriben con el id de la organización, llevan como sujeto el correo de la
+    cuenta que actúa y los lee un admin u owner con
+    <code>{'GET /v1/api/orgs/{org_id}/audit'}</code>: <code>org_create</code>,
+    <code>org_update</code>, <code>org_delete</code>, <code>member_invite</code>,
+    <code>invite_revoke</code>, <code>invite_accept</code>, <code>member_role</code>,
     <code>member_project_role</code>, <code>member_remove</code>,
-    <code>project_create</code>, <code>project_delete</code>,
-    <code>org_key_revoke</code>, <code>group_roles_update</code>,
-    <code>sso_update</code>, <code>sso_delete</code>, <code>sso_login</code>,
-    <code>scim_token_rotate</code>, <code>scim_token_revoke</code>,
-    <code>scim_user_create</code>, <code>scim_user_update</code>,
-    <code>scim_user_delete</code>, <code>scim_group_create</code>,
-    <code>scim_group_update</code> y <code>scim_group_delete</code>. Un cambio
-    por SCIM lleva <code>scim</code> como subject y el resumen del token SCIM
-    como principal.
+    <code>project_create</code>, <code>project_delete</code>, <code>org_key_revoke</code>,
+    <code>group_roles_update</code>, <code>sso_update</code>, <code>sso_delete</code>,
+    <code>sso_login</code>, <code>scim_token_rotate</code>,
+    <code>scim_token_revoke</code>, <code>scim_user_create</code>,
+    <code>scim_user_update</code>, <code>scim_user_delete</code>,
+    <code>scim_group_create</code>, <code>scim_group_update</code> y
+    <code>scim_group_delete</code>. Un cambio de SCIM lleva <code>scim</code> como sujeto
+    y el resumen del token SCIM como principal.
   </p>
   <p>
-    Las llamadas de worker no se anotan: reclamar un paso, declarar que ha
-    empezado, el heartbeat, complete y fail. Un lease sí lleva la entrada del
-    paso y las salidas de los pasos anteriores, pero el bucle del worker
-    reclama muchas veces por minuto, y una fila por reclamación enterraría las
-    lecturas que hizo una persona. Trata la clave <code>worker</code> como una
-    clave que lee todos los payloads de las ejecuciones que sirve. Arrancar una
-    ejecución tampoco se anota; volver a enviar una clave de idempotencia ya
-    en uso responde con la ejecución que esa clave arrancó, así que trata la
-    clave <code>execute</code> como una clave que puede leer las ejecuciones
-    que arranca.
+    En un daemon arrancado con <code>--operator-account</code> y
+    <code>--operator-token-sha256</code>, también se registra cada llamada al servidor MCP
+    de administración en <code>/mcp/admin</code>, y la recogida del secreto de una clave
+    creada. Se escriben en la organización de la cuenta de operador, con su correo como
+    sujeto y los argumentos de la llamada como recurso: <code>operator_overview</code>,
+    <code>operator_list_orgs</code>, <code>operator_list_projects</code>,
+    <code>operator_get_project</code>, <code>operator_create_project</code>,
+    <code>operator_update_project</code>, <code>operator_delete_project</code>,
+    <code>operator_create_project_key</code>, <code>operator_rotate_project_key</code>,
+    <code>operator_revoke_project_key</code>, <code>operator_list_audit</code> y
+    <code>operator_key_secret</code>. Una llamada que falló se registra como rechazada.
   </p>
-  <p>Cinco propiedades que un revisor debería conocer:</p>
+  <p>
+    Las llamadas de los workers no se registran: reclamar un paso, declararlo iniciado, el
+    heartbeat, complete y fail. Un worker reclama muchas veces por minuto, y un lease
+    lleva la entrada del paso y las salidas anteriores, así que trata la clave
+    <code>worker</code> como una que lee todo el contenido de las ejecuciones que atiende.
+    Iniciar una ejecución tampoco se registra. Una clave de idempotencia repetida responde
+    con la ejecución que inició esa clave, así que trata la clave <code>execute</code>
+    como una que puede leer las ejecuciones que inicia.
+  </p>
+  <p>Para una revisión:</p>
   <ul>
     <li>
-      <strong>La clave nunca se escribe.</strong> El principal es un hash
-      SHA-256 truncado de la clave, que distingue una clave de otra sin guardar
-      un verificador para ella. Una solicitud sin clave en un daemon abierto se
-      anota como <code>anonymous</code>.
+      La clave nunca se escribe. El principal es un resumen SHA-256 truncado de ella. Una
+      petición sin clave en un daemon abierto se registra como <code>anonymous</code>.
     </li>
     <li>
-      <strong>La persona viene de una sesión o de tu ingress.</strong> Una
-      fila de un cambio de organización lleva el correo de la cuenta que actúa.
-      Para una clave, una fila atribuye una acción a la clave y no a una
-      persona. El campo <code>subject</code> lleva
-      una identidad cuando <code>--trusted-identity-header</code> y
-      <code>--trusted-proxy-cidr</code> están ambos definidos, y está vacío en
-      caso contrario, que es lo que hay por defecto. mcpd nunca establece esa
-      identidad por sí mismo; anota lo que afirmó una dirección que tú
-      nombraste.
+      Una fila de un cambio en la organización lleva el correo de la cuenta que actúa.
+      Para una clave, el campo <code>subject</code> está vacío salvo que definas tanto
+      <code>--trusted-identity-header</code> como <code>--trusted-proxy-cidr</code>, por
+      ejemplo <code>x-forwarded-user</code> y <code>10.42.0.0/16</code>. Entonces mcpd
+      registra la identidad que envía tu ingress, y solo lee la cabecera desde las
+      direcciones que indicaste.
     </li>
     <li>
-      <strong>Un rechazo también queda anotado.</strong> La fila se escribe
-      antes de devolver el 403, porque un intento rechazado sobre el proyecto de
-      otro equipo es exactamente la fila para la que existe un registro de
-      auditoría. Leer el registro no queda anotado: crecería sin que jamás se
-      leyera un payload, y la fila no diría nada que quien tiene la clave de
-      administración no sepa ya.
+      Un rechazo se registra antes de devolver el 403. Leer el registro de auditoría no se
+      registra.
     </li>
     <li>
-      <strong>Anota qué clave y, opcionalmente, quién.</strong> La clave se
-      guarda como un hash truncado, nunca la clave en sí, así que el registro no
-      es un sitio donde se acumulen credenciales. Eso responde a «una clave de
-      administración borró esto». Una sesión además nombra a la persona en los
-      cambios de organización. Para las claves, dale la cabecera que tu
-      ingress ya envía y las direcciones
-      autorizadas a enviarla:
-      <code>--trusted-identity-header x-forwarded-user</code> con
-      <code>--trusted-proxy-cidr 10.42.0.0/16</code>. Hacen falta las dos
-      mitades. Una cabecera es una cadena que puede enviar cualquiera que
-      alcance el puerto, así que mcpd la lee solo desde una dirección que tú
-      nombraste; una solicitud desde cualquier otro sitio se sirve con
-      normalidad y su fila no lleva subject en lugar de uno supuesto. Sin ninguna de las dos opciones definida, nunca
-      se anota un subject, y eso es lo que hay por defecto.
+      La retención no recorta el registro de auditoría, así que sigue diciendo quién leyó
+      datos que ya se borraron.
     </li>
     <li>
-      <strong>La retención no lo recorta.</strong> La pasada de retención
-      elimina spans, logs, métricas, trazas, puntuaciones, feedback, notas de
-      aspecto y ejecuciones duraderas terminadas. Deja el registro de
-      auditoría, porque un registro que caducara junto con los datos que
-      describe no podría decir quién leyó los datos borrados.
-    </li>
-    <li>
-      <strong>Nunca hace fallar la solicitud que describe.</strong> Una fila que
-      no se puede escribir se reporta en los logs y se cuenta como
-      <code>mcpd_audit_write_failures_total</code> en <code>/metrics</code>, y
-      la lectura devuelve igual. Un registro de auditoría capaz de tumbar la
-      ruta de lectura es un riesgo peor que el que evita, así que vigila ese
-      contador en lugar de confiar en que las solicitudes fallen.
+      Una fila que no se puede escribir no hace fallar la petición. Se anota en los logs y
+      se cuenta en <code>mcpd_audit_write_failures_total</code> en <code>/metrics</code>,
+      así que crea una alerta sobre ese contador.
     </li>
   </ul>
 
-  <h3>Qué no cubre ninguna clave</h3>
+  <h3>Qué no cubren las claves</h3>
   <ul>
     <li>
-      <strong>La interfaz.</strong> El marcado en <code>/</code> se sirve a
-      cualquiera que alcance el puerto. Los datos que hay detrás no: cada
-      solicitud que hace pasa por la API de consulta y se topa con las mismas
-      claves. No hay pantalla de inicio de sesión en el daemon salvo que
-      <code>--signup</code> o <code>--accounts</code> estén activados.
+      El marcado de la interfaz en <code>/</code> se sirve a cualquiera que llegue al
+      puerto. Todas sus peticiones de datos pasan por la API de consulta y necesitan una
+      clave. No hay pantalla de inicio de sesión salvo que <code>--signup</code> o
+      <code>--accounts</code> esté activado.
     </li>
     <li>
-      <strong>Las sondas y <code>/metrics</code>.</strong> Sin autenticar a
-      propósito, porque un kubelet y un recolector de métricas no pueden llevar
-      una clave. Informan del estado, la versión, el tiempo en marcha, el nombre
-      del backend de almacenamiento y sus contadores, nunca payloads.
+      Las sondas y <code>/metrics</code> no necesitan clave, porque un kubelet y un
+      scraper no pueden llevarla. Informan del estado, la versión, el tiempo en marcha, el
+      nombre del backend de almacenamiento y contadores, nunca de contenido.
     </li>
     <li>
-      Las sondas responden a una página de navegador de cualquier origen. La API de
-      consulta solo responde a otro origen si lo nombras con <code>--cors-origin</code>.
-      mcpd no usa cookies, así que esa página sigue necesitando una clave.
+      Las sondas responden a una página del navegador de cualquier origen. La API de
+      consulta solo responde a otro origen cuando lo indicas con
+      <code>--cors-origin</code>. mcpd no usa cookies, así que esa página sigue
+      necesitando una clave.
     </li>
   </ul>
 
-  <h2>Qué hace la ocultación</h2>
+  <h2>Ocultación</h2>
   <p>
-    La ocultación está activada por defecto y corre antes de la escritura, como etapa tres
-    del pipeline de entrada. Un valor que una regla capta nunca llega a la base
-    de datos, que es una garantía distinta de la de un valor borrado después, y
-    la diferencia es la que pregunta un auditor. Para mantener además los bytes
-    fuera de la red, los SDK llevan <code>MCPD_CAPTURE_PAYLOADS=false</code>, que descarta
-    <code>input</code> y <code>output</code> antes de encolar un span y deja
-    todo lo demás.
+    La ocultación está activada por defecto y corre antes de la escritura, así que un
+    valor que coincide con una regla nunca llega a la base de datos. Para que los prompts
+    y las respuestas tampoco pasen por la red, define
+    <code>MCPD_CAPTURE_PAYLOADS=false</code> en el SDK, que quita <code>input</code> y
+    <code>output</code> antes de encolar un span.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
   <p>
-    Una regla es un conjunto de subcadenas en minúscula y un modo. Una clave
-    coincide cuando su nombre, en minúscula, contiene una de ellas. Los valores
-    coincidentes se enmascaran, se enmascaran en parte, se pasan por un hash con
-    clave o se descartan. Cuando una clave coincidente contiene un objeto, todo
-    lo que hay bajo ella se oculta también, se llamen como se llamen las claves
-    hijas, y un secreto enviado como número JSON se trata igual que uno enviado
-    como cadena. La tabla completa de reglas está en
-    <a href={urlFor('/docs/privacy', locale)} class="link">Ocultación y retención</a>.
+    Una regla es un conjunto de subcadenas en minúscula y un modo. Una clave coincide
+    cuando su nombre, en minúsculas, contiene una de ellas. Los valores encontrados se
+    enmascaran, se enmascaran en parte, se sustituyen por un hash con clave o se eliminan.
+    Cuando una clave que coincide contiene un objeto, también se oculta todo lo que hay
+    debajo.
   </p>
   <p>
-    Las reglas coinciden con nombres de campo. Una credencial pegada en medio
-    de una frase llega en un campo llamado <code>content</code> o
-    <code>question</code>, así que en cada valor de cadena se buscan además las
-    formas que toman las credenciales: bloques de clave privada, JSON Web
-    Tokens, ids de clave de acceso de AWS, claves de proveedor que empiezan por
-    <code>sk-</code>, tokens de GitHub, Slack y Google, tokens bearer y
-    contraseñas en URL. Cada coincidencia se sustituye en su sitio y el resto
-    de la frase se conserva. La tabla está en
-    <a href={urlFor('/docs/privacy', locale)} class="link">Ocultación y retención</a>.
+    En cada valor de texto también se buscan las formas que tienen las credenciales:
+    bloques de clave privada, JSON Web Tokens, ids de clave de acceso de AWS, claves de
+    proveedor que empiezan por <code>sk-</code>, tokens de GitHub, Slack y Google, tokens
+    bearer y contraseñas en URL. Cada coincidencia se sustituye en su sitio. <a
+    href={href('/docs/privacy')} class="link">Ocultación y retención</a> tiene las dos
+    tablas.
   </p>
-  <p>Qué cubre la ocultación:</p>
+  <p>La ocultación no detecta:</p>
   <ul>
-    <li>Enmascara las credenciales y los identificadores que llegan en un campo que se llama como lo que son, y las credenciales con las formas de arriba dondequiera que aparezcan en una cadena.</li>
-    <li>Un secreto sin prefijo fijo, como una contraseña escrita en una frase, se enmascara por el campo en el que llega.</li>
-    <li>No toca el nombre de un span ni el mensaje de un registro de log. Esos son identificadores que sirven para agrupar y no payloads, y reescribirlos rompería la agrupación. No construyas el nombre de un span con el correo de un cliente.</li>
-    <li>No toca el almacén de ejecuciones. Los payloads de una ejecución duradera son su estado de trabajo y se guardan tal como se enviaron; solo se ocultan los spans que una ejecución escribe en el almacén de trazas.</li>
+    <li>
+      Un secreto sin prefijo fijo, como una contraseña escrita en una frase, salvo que el
+      campo en que llega tenga un nombre que coincida.
+    </li>
+    <li>
+      El nombre de un span o el mensaje de un log. No pongas la dirección de correo de un
+      cliente en el nombre de un span.
+    </li>
+    <li>
+      El almacén de ejecuciones. El contenido de una ejecución durable se guarda tal como
+      se envió, y solo se ocultan los spans que la ejecución escribe en el almacén de
+      trazas.
+    </li>
   </ul>
   <p>
-    El evaluador integrado <code>no_leaked_secret</code> añade detección a
-    posteriori: baja la nota de una ejecución cuya <em>respuesta</em> lleva un
-    token con aspecto de credencial, por prefijo conocido o por una tirada
-    larga alfanumérica con mayúsculas y minúsculas. Puntúa una ejecución que ya
-    está almacenada y solo corre cuando lo pides.
+    El evaluador incluido <code>no_leaked_secret</code> baja la puntuación de una
+    ejecución guardada cuya <em>respuesta</em> lleva un token que parece una credencial,
+    por un prefijo conocido o por una secuencia alfanumérica larga con mayúsculas y
+    minúsculas. Solo se ejecuta cuando lo pides.
   </p>
   <p>
-    Dos límites se aplican haya coincidido una regla o no. Toda cadena de más de
-    128 KiB se trunca en una frontera de carácter con una marca, y el recorrido
-    se detiene a una profundidad de 32. Ambos existen para que un documento
-    desbocado no pueda decidir el tamaño de tu base de datos ni clavar una CPU.
+    Una cadena de más de 128 KiB se trunca en un límite de carácter con una marca, y todo
+    lo que esté anidado a más de 32 niveles se sustituye.
   </p>
   <p>
-    <code>--no-redact</code> apaga el pipeline entero, lo que solo tiene sentido
-    cuando algo aguas arriba ya oculta. Donde la ocultación aplica un hash a un
-    identificador, define <code>--redact-key</code>: la clave integrada es una
-    constante en código publicado, y los identificadores vienen de espacios
-    pequeños, así que un hash sin clave se recupera probando candidatos.
+    <code>--no-redact</code> desactiva todo esto. Úsalo solo cuando algo anterior ya
+    oculta los datos. Define <code>--redact-key</code> en cualquier despliegue que aplique
+    un hash a identificadores: la clave incluida está en código fuente público, así que un
+    resumen hecho con ella se puede recuperar probando valores.
   </p>
 
-  <h2>Retención y supresión</h2>
+  <h2>Retención y borrado</h2>
   <p>
-    <code>--retention-days</code> borra las señales más viejas que ese número
-    de días. Omítela y no se borra nunca nada, que es el valor por defecto
-    correcto: una herramienta que descartara en silencio las trazas del mes
-    pasado se descubriría en el peor momento.
+    <code>--retention-days</code> borra las señales con más días que ese número. Sin él,
+    no se borra nada.
   </p>
   <p>
-    La pasada corre en un temporizador horario dentro del daemon, nunca dentro
-    de la solicitud de un usuario. Cubre cada proyecto nombrado en el bloque
-    <code>projects</code>, cada uno con su propio <code>retention_days</code>
-    donde lo define y con la cifra global donde no, más el proyecto por
-    defecto. Un proyecto sin ventana en ningún sitio no se recorta en
-    absoluto.
+    La pasada corre cada hora dentro del daemon. Cubre el proyecto por defecto y cada
+    proyecto nombrado en el bloque <code>projects</code>, con su propio
+    <code>retention_days</code> si lo define. Un proyecto sin plazo en ninguna parte no se
+    recorta.
   </p>
   <p>
     Para una solicitud sobre una persona,
-    <code>DELETE /v1/api/subjects/{'{user_id}'}?project=…</code> elimina todas
-    las ejecuciones anotadas contra esa persona en el proyecto, con los spans,
-    logs, métricas, puntuaciones y feedback adjuntos, y responde con un recuento
-    por señal. Al identificador se le aplica un hash con la misma clave antes de
-    compararlo, así que la solicitud funciona contra identificadores con hash
-    sin que tú tengas que aplicar ninguno, y la respuesta dice cuántos
-    identificadores almacenados estaban en una forma que la solicitud no pudo
-    comparar. Para eliminar una ejecución en lugar de una persona,
-    <code>DELETE /v1/api/traces/{'{trace_id}'}</code> la elimina junto con todo
-    lo adjunto en una sola transacción. Ambas toman el ámbito
-    <code>admin</code> y ambas quedan en el registro de auditoría.
-    <a href={urlFor('/docs/privacy', locale)} class="link">Ocultación y retención</a>
-    recorre la solicitud de supresión y lo que te dice su respuesta.
+    <code>{'DELETE /v1/api/subjects/{user_id}?project=…'}</code> elimina todas las
+    ejecuciones registradas de esa persona en el proyecto, con los spans, logs, métricas,
+    puntuaciones y feedback que llevan, y responde con un recuento por señal. mcpd aplica
+    el hash al identificador por ti y dice cuántos identificadores guardados tenían una
+    forma que la petición no podía comparar. Para eliminar una sola ejecución, usa
+    <code>{'DELETE /v1/api/traces/{trace_id}'}</code>. Los dos piden el ámbito
+    <code>admin</code> y los dos quedan en el registro de auditoría. Consulta <a
+    href={href('/docs/privacy')} class="link">Ocultación y retención</a>.
   </p>
 
-  <h2>Controles que poner alrededor de mcpd</h2>
-  <p>
-    Estos controles pertenecen a la capa que rodea al daemon. Cada fila indica
-    dónde definirlo.
-  </p>
+  <h2>Qué proteger alrededor de mcpd</h2>
   <table>
     <thead>
-      <tr><th>Control</th><th>Dónde definirlo</th></tr>
+      <tr><th>Control</th><th>Dónde se configura</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><strong>TLS.</strong> mcpd sirve HTTP en claro, y los prompts y las completions viajan enteros por ese enlace.</td>
-        <td>Termina TLS en tu ingress o en tu malla de servicios, y mantén el puerto del daemon fuera de cualquier red no confiable.</td>
+        <td>
+          TLS. mcpd sirve HTTP sin cifrar, y los prompts y las respuestas viajan completos
+          por ese enlace.
+        </td> <td>
+          Termina TLS en tu ingress o en tu mesh, y mantén el puerto del daemon fuera de
+          cualquier red que no sea de confianza.
+        </td>
       </tr>
       <tr>
-        <td><strong>Quién es una persona, para las claves.</strong> Las sesiones nombran la cuenta. Para una clave, el registro de auditoría anota el subject que afirmó tu ingress, desde una dirección que tú nombraste.</td>
-        <td>Define <code>--trusted-identity-header</code> y <code>--trusted-proxy-cidr</code> para que la cabecera que tu proxy ya envía llegue a la fila de auditoría. Sin ellas una fila atribuye una acción a una clave, y emitir una clave por equipo estrecha el hash.</td>
+        <td>
+          Quién usó una clave. Una fila del registro de auditoría nombra la clave, no a la
+          persona.
+        </td> <td>
+          Define <code>--trusted-identity-header</code> y
+          <code>--trusted-proxy-cidr</code>, o da una clave por equipo.
+        </td>
       </tr>
       <tr>
-        <td><strong>Ciclo de vida de las claves.</strong> Las claves son listas leídas al arrancar. El techo es por proyecto: <code>--quota-per-minute</code> limita cuántas señales puede almacenar un proyecto en un minuto, sea cual sea la clave que las envió.</td>
-        <td>Configura varias claves, una por equipo o por flota, para que revocar una sea una edición y un reinicio en lugar de un redespliegue de todo lo que emite un span. Haz que una flota sea su propio proyecto si necesita su propio techo.</td>
+        <td>Ciclo de vida de las claves. Las claves son listas que se leen al arrancar.</td> <td>
+          Configura una clave por equipo o por flota, para poder revocar una con una
+          edición y un reinicio. <code>--quota-per-minute</code> limita cuántas señales
+          puede guardar un proyecto en un minuto, así que dale a una flota su propio
+          proyecto si necesita su propio límite.
+        </td>
       </tr>
       <tr>
-        <td><strong>Cifrado en reposo.</strong> mcpd escribe archivos en claro o filas en claro.</td>
-        <td>Cifra el volumen, o usa una base de datos que lo haga.</td>
+        <td>Cifrado en reposo. mcpd escribe archivos o filas sin cifrar.</td> <td>
+          Cifra el volumen o usa una base de datos que lo haga.
+        </td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Informar de algo</h2>
+  <h2>Informar de una vulnerabilidad</h2>
   <p>
-    Las vulnerabilidades sospechadas van a <strong>hi@mcpd.sh</strong> con
-    "Security" en el asunto, no a una incidencia pública. El
-    <code>SECURITY.md</code> del repositorio indica el alcance y qué contiene un
-    buen informe. Una instancia sin autenticar que alguien decidió exponer es
-    un valor por defecto documentado, no un hallazgo. Cualquier cosa que pase
-    una clave que <em>sí</em> estaba configurada, que pase una regla de
-    ocultación configurada, o que cruce una frontera de proyecto, sí lo es.
+    Escribe a hi@mcpd.sh con «Security» en el asunto, y no abras un issue público. El
+    <code>SECURITY.md</code> del repositorio indica el alcance y qué contiene un buen
+    informe. Una instancia abierta sin claves es un comportamiento por defecto
+    documentado. Todo lo que se salte una clave configurada, se salte una regla de
+    ocultación o cruce la frontera de un proyecto es una vulnerabilidad.
   </p>
 
-  <h2>A continuación</h2>
+  <h2>Siguiente</h2>
   <ul>
-    <li>La tabla de reglas, los cuatro modos y el hash con clave: <a href={urlFor('/docs/privacy', locale)} class="link">Ocultación y retención</a>.</li>
-    <li>Qué definir antes de que un puerto sea accesible: <a href={urlFor('/deploy', locale)} class="link">Docker y Kubernetes</a>.</li>
-    <li>Cada opción y variable de entorno: <a href={urlFor('/docs/configuration', locale)} class="link">Configuración</a>.</li>
-    <li>Alcanzar una instancia desplegada desde código o desde un agente: <a href={urlFor('/docs/integrating', locale)} class="link">Integración</a>.</li>
+    <li>
+      La tabla de reglas, los cuatro modos y el hash con clave: <a
+      href={href('/docs/privacy')} class="link">Ocultación y retención</a>.
+    </li>
+    <li>
+      Qué definir antes de que un puerto sea accesible: <a href={href('/deploy')}
+      class="link">Docker y Kubernetes</a>.
+    </li>
+    <li>
+      Todas las opciones y variables de entorno: <a href={href('/docs/configuration')}
+      class="link">Configuración</a>.
+    </li>
+    <li>
+      Acceder a una instancia desplegada desde código o desde un agente: <a
+      href={href('/docs/integrating')} class="link">Integración</a>.
+    </li>
   </ul>
 </Doc>

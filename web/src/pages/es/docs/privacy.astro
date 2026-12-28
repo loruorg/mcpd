@@ -5,57 +5,42 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
+const href = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="Ocultación y retención"
-  description="Las reglas de ocultación que mcpd aplica antes de escribir nada, los cuatro modos, por qué el hash lleva clave y cómo los datos almacenados caducan o se suprimen a petición."
-  lede="Lo que nunca se almacena, y lo que deja de almacenarse. La ocultación corre antes de la escritura, porque un secreto borrado después ya se había escrito."
+  description="Las reglas de ocultación que mcpd aplica antes de escribir nada, los cuatro modos, por qué el hash lleva clave y cómo los datos guardados caducan o se borran a petición."
+  lede="mcpd oculta secretos y datos personales antes de guardar nada, borra los datos antiguos de forma periódica y puede borrar a una persona a petición."
   og="docs"
 >
-  <h2>La ocultación corre antes del almacenamiento</h2>
+  <h2>Cuándo se aplica la ocultación</h2>
   <p>
-    Los prompts y las completions son lo más valioso que guarda mcpd y
-    lo más peligroso. La ocultación es la etapa tres del pipeline de ingesta,
-    por delante de la escritura, de modo que un valor que una regla capta nunca
-    llega a la base de datos.
+    La ocultación corre en el pipeline de ingesta antes de la escritura, así que un valor
+    que coincide con una regla nunca llega a la base de datos, al write-ahead log ni a una
+    copia de seguridad.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
-
   <p>
-    El orden es todo el asunto. Un valor limpiado a posteriori ha estado igual
-    en disco, en el write-ahead log y muy posiblemente en la copia de seguridad
-    de anoche. No haberlo escrito nunca es una garantía distinta de haberlo
-    borrado después, y es la única que le puedes exponer con claridad a alguien
-    que pregunte.
+    Está activada por defecto. Desactívala con <code>--no-redact</code>, o
+    <code>MCPD_NO_REDACT</code>, solo cuando algo anterior ya oculta los datos.
   </p>
   <p>
-    La ocultación está activada por defecto. Una herramienta que solo te protege una vez la
-    has configurado no protege a nadie. <code>--no-redact</code>, o
-    <code>MCPD_NO_REDACT</code>, la apaga, lo que solo tiene sentido cuando algo
-    aguas arriba ya oculta.
-  </p>
-  <p>
-    La ocultación es el extremo del cable que sostiene el daemon. Los SDK
-    sostienen el otro: <code>MCPD_CAPTURE_PAYLOADS=false</code>, o
-    <code>capture_payloads</code> en código, mantiene los prompts y las
-    completions dentro del proceso. Un span sigue llegando con sus tiempos, su
-    estado, su uso, su modelo, su correlación y sus errores, e
-    <code>input</code> y <code>output</code> se descartan antes de encolarlo,
-    así que nunca cruzan la red. Un equipo que no puede enviar esos bytes define
-    eso, y un span que no lleva nada sensible puede volver a activarlo por su
-    cuenta.
+    Para que los prompts y las respuestas no pasen nunca por la red, define
+    <code>MCPD_CAPTURE_PAYLOADS=false</code>, o <code>capture_payloads</code> en el
+    código, en el SDK. El span sigue llegando con sus tiempos, estado, uso, modelo,
+    correlación y errores, sin <code>input</code> ni <code>output</code>. Un span que no
+    contiene nada sensible puede volver a activar la captura para sí mismo.
   </p>
 
-  <h2>Las reglas por defecto</h2>
+  <h2>Reglas por defecto</h2>
   <p>
-    Una regla es un conjunto de subcadenas en minúscula y un modo. Una clave
-    coincide cuando su nombre, en minúscula, contiene alguna de ellas. Comparar
-    por subcadena es la razón de que <code>X-API-Key</code>,
-    <code>authorization</code> y <code>customer_email</code> queden captados sin
-    tener que enumerar todas las mayúsculas y todos los prefijos.
+    Una regla es un conjunto de subcadenas en minúscula y un modo. Una clave coincide
+    cuando su nombre, en minúsculas, contiene alguna de ellas, así que
+    <code>X-API-Key</code>, <code>authorization</code> y <code>customer_email</code>
+    quedan incluidos.
   </p>
 
   <table>
@@ -91,17 +76,16 @@ const locale = localeOf(Astro.url.pathname)
   </table>
 
   <p>
-    Cuando una clave coincidente contiene un objeto o un array, todo lo que
-    hay debajo se oculta también.
-    <code>{'{"credential": {"value": "hunter2", "note": "prod"}}'}</code>
-    pierde los dos campos, no solo aquel cuyo nombre parecía peligroso.
+    Cuando una clave que coincide contiene un objeto o un array, también se oculta todo lo
+    que hay debajo. <code>{'{"credential": {"value": "hunter2", "note": "prod"}}'}</code>
+    pierde los dos campos.
   </p>
-  <h3>Credenciales reconocidas por su forma</h3>
+  <h3>Credenciales detectadas por su forma</h3>
   <p>
-    Las reglas comparan nombres de clave. Un token pegado en medio de un prompt
-    queda bajo una clave llamada <code>content</code>, así que en cada valor de
-    cadena se buscan además las formas que toman las credenciales, y cada
-    coincidencia se sustituye en su sitio, dejando el resto de la frase:
+    Las reglas comparan nombres de clave. Un token pegado en medio de un prompt está bajo
+    una clave llamada <code>content</code>, así que en cada valor de texto también se
+    buscan las formas que tienen las credenciales, y cada coincidencia se sustituye en su
+    sitio, sin tocar el resto de la frase:
   </p>
   <table>
     <thead>
@@ -109,69 +93,74 @@ const locale = localeOf(Astro.url.pathname)
     </thead>
     <tbody>
       <tr><td>Un bloque de clave privada PEM</td><td><code>[redacted private key]</code></td></tr>
-      <tr><td>Un JSON Web Token, tres partes base64url separadas por puntos que empiezan por <code>eyJ</code></td><td><code>[redacted jwt]</code></td></tr>
-      <tr><td>Un id de clave de acceso de AWS, <code>AKIA</code> o <code>ASIA</code> y dieciséis caracteres</td><td><code>[redacted aws key]</code></td></tr>
-      <tr><td>Una clave de proveedor que empieza por <code>sk-</code>, <code>sk-ant-</code> o <code>sk-proj-</code></td><td><code>[redacted api key]</code></td></tr>
+      <tr><td>
+        Un JSON Web Token, tres partes base64url separadas por puntos que empiezan por
+        <code>eyJ</code>
+      </td><td><code>[redacted jwt]</code></td></tr>
+      <tr><td>
+        Un id de clave de acceso de AWS, <code>AKIA</code> o <code>ASIA</code> y dieciséis
+        caracteres
+      </td><td><code>[redacted aws key]</code></td></tr>
+      <tr><td>
+        Una clave de proveedor que empieza por <code>sk-</code>, <code>sk-ant-</code> o
+        <code>sk-proj-</code>
+      </td><td><code>[redacted api key]</code></td></tr>
       <tr><td>Un token de GitHub, <code>ghp_</code> y sus variantes</td><td><code>[redacted github token]</code></td></tr>
       <tr><td>Un token de Slack, <code>xoxb-</code> y sus variantes</td><td><code>[redacted slack token]</code></td></tr>
       <tr><td>Una clave de API de Google, <code>AIza</code> y treinta y cinco caracteres</td><td><code>[redacted google key]</code></td></tr>
       <tr><td><code>Bearer</code> seguido de un token</td><td><code>[redacted bearer token]</code></td></tr>
-      <tr><td>Un usuario y una contraseña en una URL</td><td>la URL con <code>[redacted]@</code> en su lugar</td></tr>
+      <tr><td>Un usuario y una contraseña en una URL</td><td>
+        la URL con <code>[redacted]@</code> en su lugar
+      </td></tr>
     </tbody>
   </table>
   <p>
-    Cada forma necesita un prefijo fijo y una tirada larga de caracteres de
-    clave, así que la prosa corriente no coincide. Las direcciones de correo no
-    están en la lista: un prompt sobre el correo de un cliente es el caso
-    habitual, y un correo almacenado bajo una clave <code>email</code> queda
-    enmascarado en parte por la regla de arriba. La búsqueda corre con las
-    reglas por defecto y se detiene con <code>--no-redact</code>.
+    Cada forma necesita un prefijo fijo y una secuencia larga de caracteres de clave, así
+    que un texto corriente no coincide. Las direcciones de correo dentro de un texto no se
+    sustituyen; un correo guardado bajo una clave <code>email</code> queda enmascarado en
+    parte por la regla de arriba. La búsqueda corre con las reglas por defecto y se
+    detiene con <code>--no-redact</code>.
   </p>
 
-  <h2>Los cuatro modos</h2>
+  <h2>Modos de ocultación</h2>
   <table>
     <thead>
-      <tr><th>Modo</th><th>Qué le pasa al valor</th></tr>
+      <tr><th>Modo</th><th>Qué ocurre con el valor</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><code>drop</code></td>
-        <td>La clave se quita entera, como si nunca se hubiera enviado.</td>
+        <td><code>drop</code></td> <td>La clave se elimina.</td>
       </tr>
       <tr>
         <td><code>mask</code></td>
-        <td>El valor se reemplaza por <code>[redacted]</code>.</td>
+        <td>El valor se sustituye por <code>[redacted]</code>.</td>
       </tr>
       <tr>
-        <td><code>partial</code></td>
-        <td>
-          Sobreviven los dos primeros y los dos últimos caracteres, unidos por
-          puntos suspensivos: <code>alice@example.com</code> pasa a ser
-          <code>al…om</code>. Suficiente para reconocer un valor que ya conoces,
-          no para usarlo. Un valor de seis caracteres o menos se enmascara
-          entero, porque conservar cuatro de cinco caracteres revela casi todo.
+        <td><code>partial</code></td> <td>
+          Quedan los dos primeros y los dos últimos caracteres, unidos por puntos
+          suspensivos: <code>alice@example.com</code> pasa a ser <code>al…om</code>, así
+          que puedes reconocer un valor que ya conoces. Un valor de seis caracteres o
+          menos se enmascara entero.
         </td>
       </tr>
       <tr>
         <td><code>hash</code></td>
         <td>
-          El valor se reemplaza por <code>sha256:</code> y los primeros doce
-          bytes de un hash SHA-256 con clave, en veinticuatro caracteres
-          hexadecimales.
+          El valor se sustituye por <code>sha256:</code> y los doce primeros bytes de un
+          resumen SHA-256 con clave, en veinticuatro caracteres hexadecimales.
         </td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    Las reglas integradas usan tres de los cuatro. Nada se descarta por
-    defecto: <code>drop</code> está ahí para una regla que añadas tú, donde
-    incluso la presencia de un campo es más de lo que quieres conservar.
+    Las reglas incluidas nunca usan <code>drop</code>. Úsalo en una regla que añadas,
+    cuando hasta la presencia de un campo es más de lo que quieres guardar.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="lo que volvió a salir"
+    title="lo que se lee después"
     lines={[
       { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE" | jq .spans[0].input' },
       { out: '{' },
@@ -183,205 +172,167 @@ const locale = localeOf(Astro.url.pathname)
     ]}
   />
 
-  <h2>Por qué el hash lleva clave</h2>
+  <h2>La clave del hash</h2>
   <p>
-    Aplicar un hash mantiene el campo útil. Entradas iguales dan hashes iguales
-    bajo una misma clave, así que todavía puedes agrupar por un id de usuario
-    ocultado, contar cuántas personas distintas se toparon con un fallo y seguir
-    a una de ellas a lo largo de una sesión, sin tener quiénes son.
+    Con la misma clave, entradas iguales dan resúmenes iguales, así que todavía puedes
+    agrupar por un id de usuario oculto, contar cuántas personas sufrieron un fallo y
+    seguir a una de ellas a lo largo de una sesión.
   </p>
   <p>
-    Sin clave, esa propiedad es un agujero. Los identificadores vienen de
-    espacios pequeños y adivinables, y cualquiera que tenga el hash y este
-    código puede probar candidatos hasta que uno coincida. La clave es lo que
-    hace el hash irrecuperable en lugar de meramente incómodo.
-  </p>
-  <p>
-    La clave integrada es una constante del código, así que es pública. Define
-    la tuya en cualquier despliegue que aplique un hash a algo.
+    La clave incluida es una constante del código fuente, así que es pública, y cualquiera
+    que la tenga puede aplicar el hash a valores posibles hasta que uno coincida. Define
+    la tuya en cualquier despliegue que aplique un hash a identificadores.
   </p>
 
   <Command
     class="not-prose my-6"
-    label="un despliegue que aplica hash y caduca datos"
+    label="un despliegue con hash y caducidad"
     command={'mcpd --redact-key "$MCPD_REDACT_KEY" --retention-days 30'}
     secondary={[
-      { label: 'como entorno', command: 'MCPD_REDACT_KEY=… MCPD_RETENTION_DAYS=30 mcpd' },
-      { label: 'ocultación apagada', command: 'mcpd --no-redact' },
+      { label: 'por variables de entorno', command: 'MCPD_REDACT_KEY=… MCPD_RETENTION_DAYS=30 mcpd' },
+      { label: 'sin ocultación', command: 'mcpd --no-redact' },
     ]}
   />
 
   <p>
-    Rotar la clave rompe el vínculo a propósito. Todos los hashes cambian, así
-    que las filas escritas antes de la rotación ya no se pueden unir con las
-    escritas después. Para eso sirve una rotación, y eso es también lo que
-    cuesta. Rota cuando quieras el vínculo cortado, no por calendario y por
-    costumbre.
+    Cuando rotas la clave, todos los resúmenes cambian, y las filas escritas antes de la
+    rotación ya no se pueden relacionar con las escritas después. Rótala solo cuando
+    quieras eso.
   </p>
   <p>
-    Lee la segunda mitad de ese costo antes de rotar. La supresión por sujeto
-    compara el hash almacenado, así que una solicitud de borrado encuentra las
-    filas escritas bajo la clave en vigor. Conserva la clave vieja si puedes
-    necesitar suprimir filas escritas bajo ella. La respuesta de la supresión
-    señala un cero que una rotación podría explicar, como muestra la sección de
-    más abajo sobre el cero.
+    El borrado por persona también compara el resumen guardado, así que una solicitud solo
+    llega a las filas escritas con la clave actual. Conserva la clave antigua si puede que
+    tengas que borrar filas escritas con ella.
   </p>
 
-  <h2>Todas las señales, no solo los spans</h2>
-  <p>
-    Un secreto se escapa igual de fácil por una línea de log que por un prompt,
-    así que el mismo ocultador corre sobre las seis señales a la entrada:
-  </p>
+  <h2>Qué campos se ocultan</h2>
+  <p>La misma ocultación se aplica a las seis señales al entrar:</p>
   <ul>
-    <li>Spans: <code>input</code>, <code>output</code>, <code>attributes</code> y <code>metadata</code>.</li>
+    <li>
+      Spans: <code>input</code>, <code>output</code>, <code>attributes</code> y
+      <code>metadata</code>.
+    </li>
     <li>Logs: los <code>fields</code> estructurados.</li>
-    <li>Métricas: los <code>labels</code>.</li>
-    <li>Puntuaciones: el <code>metadata</code>.</li>
-    <li>Feedback: el <code>metadata</code> y el <code>comment</code> de texto libre.</li>
-    <li>Notas de aspecto: la frase, en <code>text</code>.</li>
+    <li>Métricas: las <code>labels</code>.</li>
+    <li>Puntuaciones: <code>metadata</code>.</li>
+    <li>Feedback: <code>metadata</code>, y el texto libre <code>comment</code>.</li>
+    <li>Notas de aspecto: la frase en <code>text</code>.</li>
   </ul>
   <p>
-    El nombre de un span y el mensaje de un registro de log no pasan por el
-    ocultador. Son identificadores, no payloads, y reescribirlos rompería la
-    agrupación. No construyas el nombre de un span con el correo de un cliente.
+    El nombre de un span y el mensaje de un log no se ocultan, porque la agrupación
+    depende de ellos. No pongas la dirección de correo de un cliente en el nombre de un
+    span.
   </p>
 
-  <h3>El almacén de ejecuciones no se oculta</h3>
+  <h3>Las ejecuciones de workflows no se ocultan</h3>
   <p>
-    Las ejecuciones duraderas son la excepción, y es deliberado. El almacén de
-    ejecuciones guarda la entrada, el estado, la salida y la correlación de una
-    ejecución, y la entrada, la salida y el error de cada paso, exactamente
-    como se enviaron, con <code>user_id</code> sin hash. Son el estado de
-    trabajo del workflow: un paso posterior los vuelve a leer, y un valor que
-    el ocultador hubiera reescrito cambiaría lo que hace la ejecución. Los
-    spans que una ejecución escribe en el almacén de trazas siguen la ruta de
-    ingesta normal, así que el almacén de trazas los guarda ocultados y con
-    hash como cualquier otro span. La retención y la supresión llegan las dos
-    al almacén de ejecuciones, como dicen las secciones de abajo, y cada
-    lectura de una ejecución por la API queda anotada en el registro de
-    auditoría.
+    El almacén de ejecuciones guarda la entrada, el estado, la salida y la correlación de
+    una ejecución, y la entrada, la salida y el error de cada paso, exactamente como se
+    enviaron, con <code>user_id</code> sin hash. Un paso posterior los vuelve a leer, así
+    que un valor reescrito cambiaría lo que hace la ejecución. A los spans que una
+    ejecución escribe en el almacén de trazas se les aplican la ocultación y el hash como
+    a cualquier otro span. La retención y el borrado llegan al almacén de ejecuciones, y
+    cada lectura de una ejecución por la API queda en el registro de auditoría.
   </p>
 
-  <h2>Cadenas largas y documentos profundos</h2>
+  <h2>Límites de tamaño y profundidad</h2>
+  <p>Dos límites se aplican a cada valor, coincida o no una regla.</p>
   <p>
-    Dos límites se aplican a todo, haya coincidido una regla o no.
+    Una cadena de más de 128 KiB se trunca en un límite de carácter, con <code>… [N bytes
+    truncated]</code> al final.
   </p>
   <p>
-    Toda cadena de más de 128 KiB se trunca, con
-    <code>… [N bytes truncated]</code> al final para que quien lo lea sepa que
-    el valor está incompleto en lugar de ser corto. El corte cae en una frontera
-    de carácter, nunca dentro de un punto de código de varios bytes. Un prompt
-    desbocado no debería decidir el tamaño de tu base de datos.
-  </p>
-  <p>
-    El recorrido se detiene a una profundidad de 32, y todo lo que hay por
-    debajo se reemplaza por <code>[too deeply nested]</code>. Un documento
-    patológico o autorreferente que llegue a un puerto de ingesta abierto no
-    puede clavar una CPU.
+    Todo lo que esté anidado a más de 32 niveles se sustituye por <code>[too deeply
+    nested]</code>, para que un documento que se referencia a sí mismo no consuma toda una
+    CPU.
   </p>
 
   <h2>Retención</h2>
   <p>
-    <code>--retention-days</code>, o <code>MCPD_RETENTION_DAYS</code>, borra las
-    señales más viejas que ese número de días. Omítela y no se borra nunca nada.
-    Conservar los datos por defecto es el sentido correcto: una
-    herramienta que descartara en silencio las trazas del mes pasado se
-    descubriría en el peor momento.
+    <code>--retention-days</code>, o <code>MCPD_RETENTION_DAYS</code>, borra las señales
+    con más días que ese número. Sin él, no se borra nada.
   </p>
   <p>
-    La pasada se ejecuta cada hora dentro del daemon. Una ejecución y sus pasos se
-    borran según su hora de inicio, y todo lo demás según su propia marca de tiempo,
-    junto con sus entradas del índice. Un historial importado conserva sus fechas
-    originales, así que se borra la parte que queda fuera de la ventana.
+    La pasada corre cada hora dentro del daemon. Una ejecución y sus pasos se borran según
+    cuándo empezaron, y todo lo demás según su propia marca de tiempo, junto con sus
+    entradas del índice de texto completo. El historial importado conserva sus fechas
+    originales, así que una pasada elimina la parte que supera el plazo.
   </p>
   <p>
-    La misma pasada, con la misma ventana, recorta el almacén de ejecuciones.
-    Borra toda ejecución duradera cuya raíz terminó antes del corte, con sus
-    ejecuciones hijas y todo lo guardado para ellas, por lotes para no retener
-    a los workers mientras trabaja. Una ejecución que no ha terminado no se
-    borra nunca, lleve el tiempo que lleve esperando. Las definiciones no se
-    recortan.
+    Para conservar una señal más tiempo que otra, por ejemplo los logs una semana y las
+    puntuaciones un año, usa el bloque <code>retention</code> del <a
+    href={`${href('/docs/configuration')}#retention-for-each-signal`} class="link">archivo
+    de configuración</a>. Da a <code>traces</code>, <code>logs</code>,
+    <code>metrics</code>, <code>scores</code> y <code>feedback</code> un plazo a cada uno,
+    para todo el daemon o para un proyecto.
   </p>
   <p>
-    La pasada cubre el proyecto que nombra <code>--project</code> y todos los
-    proyectos del bloque <code>projects</code> del archivo de configuración,
-    no solo el que viene por defecto. Un proyecto que define ahí su propio
-    <code>retention_days</code> se barre con esa cifra, y el resto se barren
-    con la del daemon. Un proyecto que no está en ninguno de los dos sitios,
-    uno que un emisor nombró por su cuenta, no tiene ventana y no se recorta
-    nunca. Eso importa cuando un daemon sirve a varios equipos: un equipo que
-    aceptó guardar treinta días no los guarda en silencio porque el ajuste de
-    otro equipo fuera el único que leyó el barrido, y un equipo que nadie
-    anotó lo
-    guarda todo.
+    La misma pasada recorta el almacén de ejecuciones, con el plazo de las ejecuciones.
+    Borra cada ejecución durable cuya raíz terminó antes del límite, con sus ejecuciones
+    hijas y todo lo guardado para ellas. Una ejecución que no ha terminado nunca se borra.
+    Las definiciones se conservan.
+  </p>
+  <p>
+    La pasada cubre el proyecto de <code>--project</code> y cada proyecto del bloque
+    <code>projects</code> del archivo de configuración. Un proyecto que define ahí su
+    propio <code>retention_days</code> o <code>retention</code> se recorta con ese plazo,
+    y el resto con el del daemon. Un proyecto que no está en ninguno de los dos sitios,
+    uno que un emisor nombró por su cuenta, nunca se recorta.
   </p>
 
-  <h2>Una solicitud de supresión sobre una persona</h2>
+  <h2>Borrar a una persona</h2>
   <p>
-    <code>DELETE /v1/api/subjects/{'{user_id}'}</code> responde a una solicitud
-    sobre una persona en una sola llamada. Envía el identificador tal como lo
-    definió tu instrumentación. El daemon aplica el mismo hash que aplicó en la
-    ingesta, así que un despliegue que aplica hash a <code>user_id</code> no te
-    obliga a aplicarlo tú antes.
+    <code>{'DELETE /v1/api/subjects/{user_id}'}</code> borra a una persona en una llamada.
+    Envía el identificador tal como lo puso tu instrumentación. El daemon aplica el mismo
+    hash que aplicó en la ingesta, así que no lo apliques tú antes.
   </p>
   <p>
-    La unidad de supresión es la ejecución, no la fila. Normalmente solo un span
-    raíz lleva un <code>user_id</code>, y los spans hijos son los que tienen el
-    prompt y la respuesta, así que borrar las filas que nombran al sujeto
-    dejaría el payload en pie. Una ejecución entra en el alcance cuando la
-    proyección de su traza nombra al sujeto o cuando lo nombra alguno de sus
-    spans, y entonces se va la ejecución entera:
+    mcpd borra ejecuciones enteras. Normalmente solo el span raíz lleva un
+    <code>user_id</code>, mientras que sus hijos tienen el prompt y la respuesta. Cuando
+    la proyección de la traza de una ejecución o cualquiera de sus spans nombra a la
+    persona, desaparece todo esto:
   </p>
   <ul>
-    <li>Todos los spans de esa ejecución, con los inputs y outputs que llevaban.</li>
-    <li>Los logs, métricas, puntuaciones, feedback y notas de aspecto colgados de ella.</li>
+    <li>Cada span de esa ejecución, con las entradas y salidas que llevaba.</li>
+    <li>Los logs, métricas, puntuaciones, feedback y notas de aspecto de la ejecución.</li>
     <li>
-      Las señales que nombran un <code>span_id</code> y ningún
-      <code>trace_id</code>. Una puntuación o una línea de log clavada a un paso
-      de la ejecución del sujeto se alcanza a través de los ids de span de las
-      ejecuciones en el alcance, no solo a través de sus ids de traza.
+      Las señales que nombran un <code>span_id</code> de la ejecución y ningún
+      <code>trace_id</code>.
     </li>
     <li>
-      Las líneas de log anotadas contra la persona sin ninguna ejecución de la
-      que colgar, comparadas por su propio <code>user_id</code>.
+      Las líneas de log sobre la persona que no pertenecen a ninguna ejecución,
+      encontradas por su propio <code>user_id</code>.
     </li>
     <li>
-      El feedback que escribió la persona, comparado por <code>author_id</code>,
-      cuelgue de donde cuelgue. Esa fila lleva su propia prosa, y puede colgar
-      de la ejecución de otra persona, que es donde antes sobrevivía.
+      El feedback que escribió la persona, encontrado por <code>author_id</code>, en
+      cualquier ejecución.
     </li>
     <li>
-      Los casos de dataset capturados de una ejecución en el alcance. Esos se
-      vacían en lugar de borrarse. La sección de después de la siguiente dice
-      por qué.
+      Los casos de conjuntos de datos capturados de una ejecución afectada. Se vacían y no
+      se borran, como se describe más abajo.
     </li>
     <li>
-      En un daemon que sirve ejecuciones duraderas, toda ejecución terminada
-      cuya correlación lleve el <code>user_id</code>, comparado tal como lo
-      pasaste al arrancar la ejecución porque el almacén de ejecuciones lo
-      guarda sin hash, con todo su árbol de ejecuciones hijas y todo lo que el
-      almacén de ejecuciones guarda para ellas. Una ejecución de esa persona
-      que no ha terminado no se toca: borrarla corrompería el workflow del que
-      forma parte. Se cuenta en <code>runs_in_flight</code> y se nombra en
-      <code>note</code>, para que puedas cancelarla, o dejar que termine, y
-      enviar la solicitud otra vez.
+      En un daemon que sirve ejecuciones durables, cada ejecución terminada cuya
+      correlación lleva el <code>user_id</code>, con todo su árbol de ejecuciones hijas y
+      todo lo que el almacén de ejecuciones guarda de ellas. Una ejecución que no ha
+      terminado no se toca, se cuenta en <code>runs_in_flight</code> y se nombra en
+      <code>note</code>. Cancélala, o deja que termine, y envía la solicitud otra vez.
+    </li>
+    <li>
+      Cada programación cuya correlación lleva el <code>user_id</code>, con su historial,
+      porque iniciaría más ejecuciones para esa persona.
     </li>
   </ul>
   <p>
-    El almacén de ejecuciones se suprime primero. Los spans de una ejecución
-    esperan en su outbox hasta que se escriben en el almacén de trazas, así que
-    suprimir primero las ejecuciones borra cualquier span que todavía espere, y
-    la supresión del almacén de trazas quita después los que ya se escribieron.
+    El almacén de ejecuciones se borra primero, para que ningún span que aún espera en él
+    se escriba después en el almacén de trazas.
   </p>
 
-  <h3>Qué lleva la respuesta</h3>
+  <h3>La respuesta</h3>
   <p>
-    Un recuento por señal, dos recuentos para el almacén de ejecuciones, y seis
-    campos al lado que llevan lo que un recuento no puede: qué se dejó atrás a
-    propósito, y si un número pequeño se puede leer como «aquí no hay nada
-    almacenado sobre esta persona». <code>deleted</code> es el total de los
-    seis recuentos por señal; los recuentos de ejecuciones y
-    <code>aspect_notes_erased</code> se informan a su lado, no se suman en él.
+    La respuesta tiene un recuento por señal y los campos de abajo. <code>deleted</code>
+    es el total de los recuentos de las seis señales. Los recuentos de ejecuciones y
+    <code>aspect_notes_erased</code> no se suman en él.
   </p>
 
   <TerminalCast
@@ -400,6 +351,7 @@ const locale = localeOf(Astro.url.pathname)
       { out: '  "deleted": 6,' },
       { out: '  "runs_erased": 1,', tone: 'note' },
       { out: '  "runs_in_flight": 0,' },
+      { out: '  "schedules_erased": 0,' },
       { out: '  "dataset_items_erased": 1,', tone: 'warn' },
       { out: '  "aspect_notes_erased": 0,' },
       { out: '  "datasets": [' },
@@ -424,146 +376,133 @@ const locale = localeOf(Astro.url.pathname)
         <tr>
           <td><code>runs_erased</code></td>
           <td>
-            Ejecuciones duraderas borradas del almacén de ejecuciones, incluidas
-            las ejecuciones hijas. No se cuentan en <code>deleted</code>.
-            Ausente cuando el daemon no sirve ejecuciones
+            Ejecuciones durables borradas del almacén de ejecuciones, incluidas las hijas.
+            No se cuentan en <code>deleted</code>. Ausente cuando el daemon no sirve
+            ejecuciones
           </td>
         </tr>
         <tr>
           <td><code>runs_in_flight</code></td>
           <td>
-            Las ejecuciones duraderas de la persona que se dejaron enteras
-            porque no han terminado. <code>note</code> nombra las ejecuciones
-            que hay que cancelar. Ausente cuando el daemon no sirve ejecuciones
+            Las ejecuciones durables de la persona que se dejaron enteras porque no han
+            terminado. <code>note</code> nombra las que hay que cancelar. Ausente cuando
+            el daemon no sirve ejecuciones
+          </td>
+        </tr>
+        <tr>
+          <td><code>schedules_erased</code></td>
+          <td>
+            Programaciones borradas porque inician ejecuciones para la persona. No se
+            cuentan en <code>deleted</code>. Ausente cuando el daemon no sirve ejecuciones
           </td>
         </tr>
         <tr>
           <td><code>dataset_items_erased</code></td>
           <td>
-            Casos capturados vaciados en su sitio. No se cuentan en
+            Casos capturados que se vaciaron sin borrarse. No se cuentan en
             <code>deleted</code>, porque las filas siguen ahí
           </td>
         </tr>
         <tr>
           <td><code>aspect_notes_erased</code></td>
           <td>
-            Notas de aspecto borradas. No se cuentan en <code>deleted</code>,
-            que suma los seis recuentos por señal impresos encima
+            Notas de aspecto borradas. No se cuentan en <code>deleted</code>, que suma los
+            recuentos de las seis señales que aparecen encima
           </td>
         </tr>
         <tr>
           <td><code>datasets</code></td>
-          <td>En qué datasets están esos casos, para que puedas ir a mirarlos</td>
+          <td>En qué conjuntos de datos están esos casos, para que puedas ir a verlos</td>
         </tr>
         <tr>
           <td><code>deletes_pending</code></td>
           <td>
-            Verdadero cuando el backend aplica los borrados después de
-            responderte, de modo que los recuentos dicen qué coincidió y no qué
-            ha salido ya del disco
+            Verdadero cuando el backend aplica los borrados después de responder, así que
+            los recuentos dicen qué coincidió y no qué ha salido ya del disco
           </td>
         </tr>
         <tr>
           <td><code>unmatchable_identifiers</code></td>
           <td>
-            Identificadores almacenados en este proyecto que están en una forma
-            que esta solicitud no podía comparar
+            Identificadores guardados en este proyecto con una forma que esta solicitud no
+            podía comparar
           </td>
         </tr>
         <tr>
           <td><code>note</code></td>
           <td>
-            Por qué los números de arriba pueden no ser la respuesta entera.
-            Ausente cuando sí lo son
+            Por qué los números de arriba quizá no sean toda la respuesta. Ausente cuando
+            lo son
           </td>
         </tr>
       </tbody>
     </table>
   </div>
 
-  <h3>Los casos capturados se vacían, no se borran</h3>
+  <h3>Casos de conjuntos de datos</h3>
   <p>
-    Un caso de dataset capturado de producción lleva una copia literal del
-    input, así que suprimir la ejecución y dejar la copia dejaría las palabras
-    de la persona dentro del dataset. Borrar el caso sin más es un daño de otro
-    tipo: alguien capturó esa ejecución para impedir que un error volviera, y
-    destruir su prueba de regresión sin decir nada no es una decisión que mcpd
-    deba tomar por su cuenta.
+    Un caso capturado en producción contiene una copia literal de la entrada. mcpd
+    sobrescribe el contenido y conserva la fila, para que nadie pierda una prueba de
+    regresión sin saberlo.
   </p>
   <p>
-    Así que el payload se sobrescribe y la fila sobrevive. El caso pasa a leer
-    <code>{'{"erased": true}'}</code> donde estaban su input y su metadata, su
-    enlace de vuelta a la ejecución de origen queda limpio, y la respuesta
-    nombra cuántos casos y qué datasets. El caso está vacío a la vista, que es
-    algo sobre lo que un operador puede actuar.
+    El caso muestra <code>{'{"erased": true}'}</code> donde estaban su entrada y sus
+    metadatos, se borra su enlace a la ejecución de origen, y la respuesta dice cuántos
+    casos y qué conjuntos de datos. Las copias del caso en su historial y en las versiones
+    congeladas del conjunto de datos se sobrescriben igual.
   </p>
   <p>
-    La tenencia fija la frontera. Un caso capturado en un dataset que pertenece
-    a <em>otro</em> proyecto se deja como está y no se cuenta. La llamada está autorizada para un proyecto y toca un
-    proyecto, y una supresión que cruzara esa frontera sería una forma de
-    averiguar qué hay en un dataset que no puedes leer. Suprime a la persona
-    también de ese proyecto, con una clave que llegue a él.
+    Un caso capturado en un conjunto de datos de <em>otro</em> proyecto se deja como está
+    y no se cuenta. Borra también a la persona de ese proyecto, con una clave que llegue a
+    él.
   </p>
 
-  <h3>Un proyecto por solicitud</h3>
+  <h3>Varios proyectos</h3>
   <p>
-    Toca un solo proyecto. <code>?project=</code> lo nombra y se usa el
-    proyecto por defecto del daemon cuando lo omites. Una clave que no llega a
-    ese proyecto se rechaza con un 403 y no se borra nada. Las filas de la
-    misma persona en un proyecto que la clave no puede abrir no se tocan ni se
-    cuentan, así que un recuento nunca puede revelar que el sujeto existe en
-    otro sitio. Suprimir a una persona de varios proyectos es una llamada por
-    proyecto, con una clave que llegue a cada uno.
+    Una solicitud afecta a un solo proyecto: el de <code>?project=</code> o el proyecto
+    por defecto del daemon. Una clave que no llega a ese proyecto se rechaza con un 403 y
+    no se borra nada. Para borrar a una persona de varios proyectos, envía una solicitud
+    por proyecto, con una clave que llegue a cada uno.
   </p>
   <p>
-    Un sujeto sin nada almacenado es un 200 con ceros, no un 404. El estado que
-    pediste se cumple, y un 404 respondería una pregunta que nadie tiene derecho
-    a hacer: si esa persona existe en algún sitio que esta clave alcance. Es
-    también la razón de que repetir tras un tiempo de espera agotado sea seguro.
-    La segunda llamada informa de los recuentos menores de una segunda pasada en
-    lugar de un error.
+    Una persona de la que no hay nada guardado da un 200 con ceros, no un 404, así que la
+    respuesta no revela si se la conoce en otro sitio. Puedes repetir una solicitud sin
+    riesgo después de un timeout.
   </p>
   <p>
-    mcpd borra lo que mcpd almacenó. Suprime a la persona también de tus
-    propios sistemas, y de cualquier endpoint OTLP al que hayas reenviado.
+    Borra también a la persona de tus propios sistemas y de cualquier endpoint OTLP al que
+    hayas reenviado datos.
   </p>
 
-  <h3>Las claves y el registro de todo esto</h3>
+  <h3>Claves y auditoría</h3>
   <p>
-    La supresión necesita una clave de administración cuando hay claves
-    configuradas, y recae en las claves de lectura cuando no hay clave de
-    administración definida, de modo que un despliegue existente conserva el
-    alcance que tenía. Queda escrita en el registro de auditoría con la acción,
-    el proyecto y un hash de la clave que la pidió, y un intento rechazado se
-    anota igual. Donde <code>user_id</code> lleva hash, el hash es lo que nombra
-    la fila: el registro de auditoría sobrevive a los datos que describe, así
-    que escribir ahí el identificador en claro dejaría el nombre que la persona
-    te pidió quitar en una tabla que la retención no barre.
+    El borrado necesita una clave de administración cuando hay claves configuradas, y
+    acepta las de lectura cuando no hay ninguna de administración. El registro de
+    auditoría guarda la acción, el proyecto y un resumen de la clave que lo pidió, también
+    en un intento rechazado. Donde <code>user_id</code> lleva hash, la fila nombra el
+    resumen y no el identificador, porque la retención no recorta el registro de
+    auditoría.
   </p>
   <p>
-    Una ejecución a la vez sigue estando disponible.
-    <code>DELETE /v1/api/traces/{'{trace_id}'}</code> elimina una sola ejecución
-    y todo lo adjunto a ella, en una transacción, y devuelve el número de filas
-    borradas.
+    Para eliminar una sola ejecución y todo lo que lleva asociado, usa
+    <code>{'DELETE /v1/api/traces/{trace_id}'}</code>. Corre en una sola transacción y
+    devuelve el número de filas borradas.
   </p>
 
-  <h2>Cómo informa una supresión de un cero</h2>
+  <h2>Cuando un borrado devuelve cero</h2>
   <p>
-    Un cero es lo que un operador le repite a una persona como «no tenemos nada
-    tuyo», así que mcpd nunca devuelve un cero pelado. A los identificadores
-    almacenados se les aplica un hash con la clave de ocultación, así que un
-    cero también puede significar que la clave cambió después de escribir esas
-    filas. Cada cero llega con una nota que dice qué lecturas caben.
+    Cero puede significar que no hay nada guardado, o que la clave de ocultación cambió
+    después de escribir las filas. Lee la nota que acompaña a cada cero antes de decirle a
+    una persona que no tienes nada sobre ella.
   </p>
   <p>
-    Aquí está el mismo sujeto, suprimido bajo una clave de ocultación que se ha
-    rotado desde que se registró la ejecución. Los recuentos son todos cero y la
-    fila sigue ahí:
+    Este es un borrado hecho después de rotar la clave de ocultación. Los recuentos son
+    cero y la fila sigue ahí:
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="tras una rotación, la misma solicitud no encuentra nada"
+    title="después de una rotación, la misma solicitud no encuentra nada"
     lines={[
       { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
       { out: '{' },
@@ -580,48 +519,28 @@ const locale = localeOf(Astro.url.pathname)
   />
 
   <p>
-    Lo que la nota puede demostrar depende del proyecto. Cuando nada en él está
-    atribuido a nadie, no hay ninguna fila que un cambio de clave pudiera estar
-    tapando, y la nota dice exactamente eso en su lugar. En otro caso el cero
-    está sin demostrar: restaura la clave de ocultación bajo la que se
-    escribieron esas filas y repite la solicitud.
-  </p>
-  <p>
-    Informa en lugar de negarse, y es un canje deliberado. Negarse rompería una
-    repetición tras un tiempo de espera agotado, haría que la respuesta a
-    «nunca visto» se diferenciara de la respuesta a «suprimido hace una hora» y
-    convertiría el endpoint en una forma de preguntar si un proyecto conoce a
-    una persona, y bloquearía todas las supresiones en un despliegue cuyo ajuste
-    de ocultación haya cambiado alguna vez, incluidas las que correctamente no
-    encontraron nada.
+    Cuando nada en el proyecto está atribuido a nadie, la nota lo dice y el cero es
+    completo. Si no, restaura la clave de ocultación con la que se escribieron esas filas
+    y repite la solicitud.
   </p>
 
-  <h3>Identificadores que esta solicitud no podía comparar</h3>
+  <h3>Identificadores en la otra forma</h3>
   <p>
-    Una rotación es invisible. Un cambio en <em>si</em> los identificadores
-    llevan hash o no, no lo es, y <code>unmatchable_identifiers</code> es lo que
-    mcpd sí puede ver. Un identificador con hash se reconoce por su prefijo
-    <code>sha256:</code>, así que el almacén cuenta cuántos de los
-    identificadores que tiene están en la forma contraria a la que llevaba esta
-    solicitud: filas en claro contra una solicitud con hash, o al revés. Esas
-    filas se escribieron bajo un ajuste de ocultación distinto y pueden
-    pertenecer al sujeto. Restaura ese ajuste y repite la solicitud para
-    llegar a ellas.
+    <code>unmatchable_identifiers</code> cuenta los identificadores guardados en la forma
+    opuesta a la que llevaba esta solicitud: filas en texto plano frente a una solicitud
+    con hash, o al revés. Se escribieron con otro ajuste de ocultación y pueden ser de la
+    persona. Restaura ese ajuste y repite la solicitud para llegar a ellas.
   </p>
 
   <p>
-    El recuento corre en cada supresión, no solo cuando sale cero, y la
-    respuesta de abajo explica por qué. A este proyecto se le escribió con la
-    ocultación activada, y luego se le volvió a escribir con ella apagada. La
-    solicitud encontró las filas nuevas y las borró, y los dos identificadores
-    más viejos llevan hash, así que esta solicitud nunca podría haberlos
-    alcanzado. Un recuento que se hubiera quedado en <code>deleted</code> se
-    habría leído como una respuesta completa:
+    Este recuento se hace en cada borrado. En este ejemplo se escribió en el proyecto con
+    la ocultación activada y después sin ella. La solicitud borró las filas nuevas y no
+    pudo comparar las dos antiguas, que llevan hash:
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="una supresión parcial, que es el caso que conviene detectar"
+    title="un borrado parcial, el caso que conviene detectar"
     lines={[
       { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
       { out: '{' },
@@ -638,59 +557,47 @@ const locale = localeOf(Astro.url.pathname)
   />
 
   <p>
-    El recuento es sobre todos los identificadores que tiene el proyecto, no
-    sobre las filas propias del sujeto, así que esos dos pueden pertenecer a
-    otra persona por completo. El recuento garantiza que una supresión de
-    aspecto correcto nunca se lea como una supresión completa.
+    El recuento cubre todos los identificadores del proyecto, así que esos dos pueden ser
+    de otra persona.
   </p>
 
-  <h2>Cuándo se borra en cada backend</h2>
+  <h2>El borrado en cada almacén</h2>
   <p>
-    SQLite y Postgres borran dentro de la transacción que te respondió. Cuando
-    llega la respuesta las filas ya no están, y <code>deletes_pending</code> es
-    <code>false</code>.
+    SQLite y Postgres borran dentro de la transacción que te responde. Cuando llega la
+    respuesta las filas ya no están, y <code>deletes_pending</code> es <code>false</code>.
   </p>
   <p>
-    En ClickHouse, el borrado es una mutación asíncrona: el servidor acepta la
-    sentencia y la aplica en segundo plano, así que la respuesta dice qué
-    coincidió y no qué ha salido ya del disco. Esas supresiones vuelven con
-    <code>deletes_pending</code> puesto a <code>true</code>, que te dice que el
-    borrado todavía se está aplicando.
-    Los casos de dataset son la excepción en ese backend. Se reescriben bajo su
-    propia clave en lugar de mutarse, así que el caso vaciado es lo que devuelve
-    cualquier lectura desde el momento en que se envía la respuesta. Una
-    mutación habría dejado el texto viejo legible hasta terminar.
+    ClickHouse aplica el borrado en segundo plano, así que la respuesta cuenta lo que
+    coincidió y lleva <code>deletes_pending</code> en <code>true</code>. Los casos de
+    conjuntos de datos se reescriben con su propia clave, así que se leen vacíos en cuanto
+    se envía la respuesta.
   </p>
   <p>
-    Si tienes que certificarle a alguien que los datos ya no están a partir de
-    un momento dado, esa es la diferencia que hay que anotar. En ClickHouse,
-    confirma en el servidor que la mutación terminó antes de responder.
+    Si tienes que certificar que los datos ya no estaban en un momento dado, confirma en
+    el servidor de ClickHouse que la mutación terminó.
   </p>
 
-  <h2>Antes de que el puerto sea accesible</h2>
+  <h2>Definir claves</h2>
   <p>
-    La ocultación protege los valores dentro de una traza. Las claves controlan
-    quién puede leer la traza. mcpd avisa al arrancar cuando se enlaza a una
-    dirección que no es de loopback con la ingesta abierta o la API de lectura
-    abierta, porque los prompts y las completions almacenados quedan entonces
-    legibles para cualquiera que alcance el puerto. Define
-    <code>--ingest-key</code> y <code>--read-key</code> primero, y lee
-    <a href={urlFor('/deploy', locale)} class="link">Docker y Kubernetes</a>.
+    Cualquiera que llegue al puerto puede leer los prompts y las respuestas guardados
+    hasta que definas <code>--read-key</code>. Define primero esa clave y
+    <code>--ingest-key</code>, como muestra <a href={href('/deploy')} class="link">Docker
+    y Kubernetes</a>.
   </p>
 
-  <h2>A continuación</h2>
+  <h2>Siguiente</h2>
   <ul>
     <li>
-      Guardar menos desde el principio:
-      <a href={urlFor('/docs/sampling', locale)} class="link">Muestreo</a>.
+      Guardar menos desde el principio: <a href={href('/docs/sampling')}
+      class="link">Muestreo</a>.
     </li>
     <li>
-      Cada opción y variable de entorno:
-      <a href={urlFor('/docs/configuration', locale)} class="link">Configuración</a>.
+      Todas las opciones y variables de entorno: <a href={href('/docs/configuration')}
+      class="link">Configuración</a>.
     </li>
     <li>
-      Sondas, copias de seguridad y actualizaciones:
-      <a href={urlFor('/docs/operations', locale)} class="link">Operación</a>.
+      Sondas, copias de seguridad y actualizaciones: <a href={href('/docs/operations')}
+      class="link">Operación</a>.
     </li>
   </ul>
 </Doc>
