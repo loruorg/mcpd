@@ -19,8 +19,13 @@ use tower::ServiceExt;
 const ADMIN: &str = "admin-shop-0123456789";
 const WRITE: &str = "write-shop-0123456789";
 const READ: &str = "read-shop-0123456789";
-const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
 const KEY: &str = "sk-the-projects-own-key";
+/// The one stored run of a project.
+fn trace_of(project: &str) -> String {
+    let n = if project == "shop" { 1 } else { 2 };
+    format!("{n:032x}")
+}
+
 const PATH: &str = "/v1/api/model-settings";
 
 type Asked = Arc<Mutex<Vec<(String, Value)>>>;
@@ -87,7 +92,7 @@ async fn daemon(
     let at = "2026-12-01T00:00:00Z";
     for project in ["shop", "bank"] {
         let span = json!({
-            "trace_id": TRACE, "span_id": "b7ad6b7169203331", "name": "a", "kind": "agent_run",
+            "trace_id": trace_of(project), "span_id": &trace_of(project)[16..], "name": "a", "kind": "agent_run",
             "status": "ok", "start_time": at, "end_time": at, "is_root": true, "is_event": false,
             "received_at": at, "input": "What is due?", "output": "Nothing.",
             "correlation": { "project": project },
@@ -123,9 +128,17 @@ fn settings(url: &str) -> Value {
     json!({ "base_url": url, "model": "their-model", "api_key": KEY })
 }
 
+/// Grade the project's run with a judge prompt of its own.
 async fn score(app: &Router, project: &str) -> (StatusCode, Value) {
-    let body = json!({ "project": project, "trace_ids": [TRACE], "scorers": ["answer_relevancy"] });
-    call(app, "POST", "/v1/api/score", &WRITE.replace("shop", project), Some(body)).await
+    let key = WRITE.replace("shop", project);
+    let definition = json!({
+        "id": "is_right", "kind": "judge", "description": "It is right", "prompt": "Is it right?",
+    });
+    let (status, r) = call(app, "POST", "/v1/api/scorer-definitions", &key, Some(definition)).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    let body =
+        json!({ "project": project, "trace_ids": [trace_of(project)], "scorers": ["is_right"] });
+    call(app, "POST", "/v1/api/score", &key, Some(body)).await
 }
 
 #[tokio::test]
@@ -151,8 +164,9 @@ async fn a_project_grades_with_its_own_model_and_the_others_with_the_daemons() {
     let version = r["scores"][0]["scorer_version"].as_str().unwrap_or_default();
     assert!(version.ends_with(":their-model"), "the score names its judge: {r}");
 
-    score(&app, "bank").await;
-    assert_eq!(daemon_asked.lock().unwrap().len(), 1, "the other project keeps the daemon's");
+    let (_, r) = score(&app, "bank").await;
+    let kept = daemon_asked.lock().unwrap().len();
+    assert_eq!(kept, 1, "the other project keeps the daemon's: {r}");
     assert_eq!(asked.lock().unwrap().len(), 1);
 }
 
@@ -312,7 +326,10 @@ async fn a_case_of_a_dataset_gives_the_variables_and_only_in_its_own_project() {
         let (status, r) = call(&app, "POST", &items, &key, Some(item)).await;
         assert_eq!(status, StatusCode::OK, "{r}");
     }
-    let on = |dataset: &str| json!({ "dataset_id": dataset, "item_id": "one", "variables": { "tone": "warm" } });
+    let on = |project: &str| {
+        json!({ "dataset_id": format!("d-{project}"), "item_id": format!("one-{project}"),
+                "variables": { "tone": "warm" } })
+    };
     let (status, r) = call(&app, "POST", RUN, WRITE, Some(on("shop"))).await;
     assert_eq!(status, StatusCode::OK, "{r}");
     assert_eq!(r["messages"][0]["content"], "secret of shop (warm)", "a typed value wins");

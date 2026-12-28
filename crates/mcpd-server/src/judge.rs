@@ -104,6 +104,11 @@ impl Graded {
             usage: self.call.usage.clone(),
             cost: self.score.cost.clone(),
             model_parameters: None,
+            time_to_first_token_ms: None,
+            finish_reason: None,
+            outcome: None,
+            tool_version: None,
+            mcp_server: None,
             error: None,
             links: self.score.trace_id.clone().map(|t| {
                 vec![SpanLink {
