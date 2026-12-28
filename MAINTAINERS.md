@@ -87,7 +87,8 @@ thread, or email hi@mcpd.sh, which is also the escalation contact.
 npm, PyPI, crates.io and Hex trust the workflow by its OIDC identity. Maven
 Central uses secrets of the `release` environment, which only a `v*` tag can
 reach. A job skips a version that its registry already has, so re-running failed
-jobs is safe.
+jobs is safe. GitHub cancels a macOS build when it has no machine free for 15
+minutes: re-run it the same way.
 
 ## Becoming a maintainer
 
