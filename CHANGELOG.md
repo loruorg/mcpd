@@ -103,21 +103,6 @@ rather than every commit.
   guardrails. Spans already stored are read again on the first start.
   Wire-contract change: the `SpanOutcome` enum, five `Span` fields, two `Trace`
   fields and two query parameters.
-- **Prompts made of parts.** Write `{{> tone@production}}` in a prompt and a
-  reader gets the text of the prompt `tone` in its place, so moving one label
-  releases a shared rule to every prompt that names it. The daemon puts parts in
-  when a prompt is read, so no SDK changes. A part that is missing, or that
-  names itself through others, is refused when the prompt is stored. Wire
-  contract: `Prompt.parts` and the `resolve` query parameter added.
-- **`mcpd api <endpoint_id> '{json}'`** calls any endpoint of a running daemon,
-  and puts each argument in the path, the query or the body. `mcpd api --list`
-  shows every endpoint, and `mcpd api --list get_trace` the arguments of one.
-- **An MCP server for each project, at `POST /mcp`.** Point a client at the
-  daemon's URL with a read key; nothing to install. The tools grew from three to
-  ten, and `mcpd mcp` serves the same ones over stdio: steps, scores,
-  experiments, durable workflow runs, the cause of a failed step, prompts, and a
-  search over this documentation that works with no internet access. Wire
-  contract: one endpoint added.
 - **Start and answer runs from the interface.** The Workflows screen starts a
   run with a form made from the definition's `input_schema`, and answers an
   open wait with Approve and Reject buttons or a form. A new Waiting view lists
