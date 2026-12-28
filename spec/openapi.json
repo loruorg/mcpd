@@ -508,9 +508,9 @@
           "sleep": "A relative delay, in milliseconds. No process is alive during it.",
           "sleep_until": "An absolute delay, to an RFC 3339 instant rendered from a template.",
           "wait_event": "A suspension addressed by an event name and a key rendered per run.",
-          "parallel": "A fixed fan-out over named branches, each branch one claimable step. Done when every branch has ended.",
-          "foreach": "A fan-out over the items of an array, each item one claimable step, with at most `concurrency` of them offerable at once.",
-          "loop": "A bounded loop whose body is one claimable step per iteration, ended by `until` or by `max_iterations`.",
+          "parallel": "A fixed fan-out over named branches, each branch one step, a child run or a wait. Done when every branch has ended.",
+          "foreach": "A fan-out over the items of an array, each item one step or one child run, with at most `concurrency` of them offerable or going at once.",
+          "loop": "A bounded loop whose body is one step or one child run per iteration, ended by `until` or by `max_iterations`.",
           "subworkflow": "A child run of another definition. Its output becomes this step's output, and a cancel walks down into it.",
           "end": "The end of the graph. Never declared in a definition: the cursor reaches it when the last step has ended."
         }

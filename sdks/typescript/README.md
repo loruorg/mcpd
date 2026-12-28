@@ -391,7 +391,7 @@ What the pieces do:
 
 - **`workflow()`** builds the definition. `step` and `agent` are claimable and
   carry a body; `sleep`, `sleepUntil` and `waitFor` are held by the daemon with
-  no process alive; `parallel`, `foreach` and `loop` fan out one claimable step
+  no process alive; `parallel`, `foreach` and `loop` fan out one step or child run
   per branch, item or iteration; `subworkflow` starts a child run. `input`
   templates and `when` guards read `input`, `steps.<id>` and `run` with
   `${path}` references the daemon renders per attempt.

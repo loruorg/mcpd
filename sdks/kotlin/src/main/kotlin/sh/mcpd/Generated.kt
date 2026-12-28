@@ -758,18 +758,18 @@ enum class ConstructKind(val wire: String) {
     /** A suspension addressed by an event name and a key rendered per run. */
     @SerialName("wait_event") WAIT_EVENT("wait_event"),
     /**
-     * A fixed fan-out over named branches, each branch one claimable step. Done when
-     * every branch has ended.
+     * A fixed fan-out over named branches, each branch one step, a child run or a
+     * wait. Done when every branch has ended.
      */
     @SerialName("parallel") PARALLEL("parallel"),
     /**
-     * A fan-out over the items of an array, each item one claimable step, with at most
-     * `concurrency` of them offerable at once.
+     * A fan-out over the items of an array, each item one step or one child run, with
+     * at most `concurrency` of them offerable or going at once.
      */
     @SerialName("foreach") FOREACH("foreach"),
     /**
-     * A bounded loop whose body is one claimable step per iteration, ended by `until`
-     * or by `max_iterations`.
+     * A bounded loop whose body is one step or one child run per iteration, ended by
+     * `until` or by `max_iterations`.
      */
     @SerialName("loop") LOOP("loop"),
     /**

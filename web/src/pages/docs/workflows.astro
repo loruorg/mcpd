@@ -92,17 +92,17 @@ const langs = exampleLanguages('workflow')
       <tr>
         <td><code>parallel</code></td>
         <td>Both</td>
-        <td>Named branches, each one claimable step, all on disk before any is offered. The run moves on when the last branch ends.</td>
+        <td>Named branches, all on disk before any is offered: steps, child runs, or a <code>wait_event</code> that waits beside them. The run moves on when the last branch ends.</td>
       </tr>
       <tr>
         <td><code>foreach</code></td>
         <td>Both</td>
-        <td>One claimable step per element of the array at a path, bounded by <code>max_items</code> and, if you say so, by how many run at once. The outputs come back as an array in item order.</td>
+        <td>One step or one child run per element of the array at a path, bounded by <code>max_items</code> and, if you say so, by how many run at once. The outputs come back as an array in item order.</td>
       </tr>
       <tr>
         <td><code>loop</code></td>
         <td>Both</td>
-        <td>A bounded loop over one claimable step. <code>until</code> is evaluated after each iteration and may end it early.</td>
+        <td>A bounded loop over one step or one child run. <code>until</code> is evaluated after each iteration and may end it early.</td>
       </tr>
       <tr>
         <td><code>subworkflow</code></td>
@@ -112,9 +112,11 @@ const langs = exampleLanguages('workflow')
     </tbody>
   </table>
   <p>
-    A branch, a foreach body and a loop body are one claimable step each. A
-    body that needs several steps is a subworkflow, which keeps every journal
-    flat: a run is a list, never a tree of lists.
+    A branch, a foreach body and a loop body are one step each. A body that needs
+    several steps is a <code>subworkflow</code>, which keeps every journal flat:
+    a run is a list, never a tree of lists. In a <code>foreach</code> over child
+    runs, <code>concurrency</code> says how many are going at once, and the next
+    one starts when one ends.
   </p>
 
   <h2>Templates and guards</h2>
@@ -184,6 +186,29 @@ const langs = exampleLanguages('workflow')
     because there is no schema to check it against yet. The run that reaches
     the wait takes the oldest parked event its schema accepts and leaves the
     others.
+  </p>
+
+  <h2 id="suspend">Asking from inside a step</h2>
+  <p>
+    Often only the body knows that somebody has to decide: the amount turned
+    out large, or a tool wants permission. A body can suspend itself. The
+    attempt ends as <code>suspended</code>, no worker is held, and the question
+    is an open wait like any other, in the same Waiting view.
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="suspend" only={langs} title="a refund a person may have to approve" />
+  <p>
+    The answer runs the body again from its first line, on any worker, with the
+    answer in <code>resume</code>. So read <code>resume</code> before you do
+    anything you would not want done twice, and use <code>keep</code> for what
+    the first attempt found out. A suspension spends none of the step's retries.
+    When nobody answers in time the step fails and its <code>on_error</code>
+    applies, or, with <code>on_timeout</code> set to <code>continue</code>, the
+    body runs again and finds <code>timed_out</code> set.
+  </p>
+  <p>
+    A body can also end the run. The run succeeds at once, the step's output
+    becomes the run's output, and whatever else was still going is ended. In a
+    child run this ends the child, and the parent goes on.
   </p>
 
   <h2>Retries, effects and failure</h2>

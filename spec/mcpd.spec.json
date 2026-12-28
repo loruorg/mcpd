@@ -734,15 +734,15 @@
         },
         {
           "name": "parallel",
-          "doc": "A fixed fan-out over named branches, each branch one claimable step. Done when every branch has ended."
+          "doc": "A fixed fan-out over named branches, each branch one step, a child run or a wait. Done when every branch has ended."
         },
         {
           "name": "foreach",
-          "doc": "A fan-out over the items of an array, each item one claimable step, with at most `concurrency` of them offerable at once."
+          "doc": "A fan-out over the items of an array, each item one step or one child run, with at most `concurrency` of them offerable or going at once."
         },
         {
           "name": "loop",
-          "doc": "A bounded loop whose body is one claimable step per iteration, ended by `until` or by `max_iterations`."
+          "doc": "A bounded loop whose body is one step or one child run per iteration, ended by `until` or by `max_iterations`."
         },
         {
           "name": "subworkflow",

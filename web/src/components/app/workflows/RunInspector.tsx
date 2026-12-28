@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Definition, Run, RunDetail, RunEvent, StepAttempt } from '@/generated/types'
 import { ago, money } from '@/lib/api'
-import { boxOf, statesOf, stepsOf } from '@/lib/workflow-graph'
+import { boxOf, insideOf, statesOf, stepsOf } from '@/lib/workflow-graph'
 import { message, when } from '../screen-kit'
 import { clock } from '../shell'
 import { Answer } from './Answer'
 import { definitionsApi, runsApi } from './calls'
 import { Graph } from './Graph'
-import { LinkedRuns } from './LinkedRuns'
+import { LinkedRuns, useLinkedRuns } from './LinkedRuns'
 import { ATTEMPT_TONE, Fact, Payload, Problem, STATUS_TONE, words } from './parts'
 import { RunAgain } from './RunAgain'
 
@@ -39,7 +39,20 @@ export function RunInspector({
   const [step, setStep] = useState<string | undefined>()
   const definition = useDefinitionOf(detail?.run, endpoint)
   const steps = useMemo(() => stepsOf(definition?.body), [definition])
-  const states = useMemo(() => (detail ? statesOf(steps, detail) : undefined), [steps, detail])
+  const id = detail?.run.run_id
+  const going = detail?.run.status === 'running'
+  const hasChildren = steps.some((s) => [s, ...insideOf(s)].some((n) => n.kind === 'subworkflow'))
+  const children = useLinkedRuns(
+    detail?.run.project,
+    hasChildren && id ? { parent_run_id: id } : undefined,
+    endpoint,
+    going,
+  )
+  const reruns = useLinkedRuns(detail?.run.project, !going && id ? { rerun_of: id } : undefined, endpoint, false)
+  const states = useMemo(
+    () => (detail ? statesOf(steps, detail, children) : undefined),
+    [steps, detail, children],
+  )
   if (!detail) return error ? <Problem>{error}</Problem> : <p className="text-[0.875rem] text-ink-3">Reading the run.</p>
 
   const { run } = detail
@@ -167,32 +180,23 @@ export function RunInspector({
       <Payload label="Output" value={run.output} />
       <Payload label="State" value={isEmpty(run.state) ? undefined : run.state} />
 
-      {steps.some((s) => s.kind === 'subworkflow') && (
-        <LinkedRuns
-          label="Child runs"
-          project={run.project}
-          where={{ parent_run_id: run.run_id }}
-          revision={run.cursor.index}
-          note={(r) => `${r.definition_id} at ${r.parent_step_key}`}
-          endpoint={endpoint}
-          onOpenRun={onOpenRun}
-        />
-      )}
-      {!running && (
-        <LinkedRuns
-          label="Run again"
-          project={run.project}
-          where={{ rerun_of: run.run_id }}
-          note={(r) => (r.rerun_from ? `from ${r.rerun_from}` : 'from the first step')}
-          endpoint={endpoint}
-          onOpenRun={onOpenRun}
-        />
-      )}
+      <LinkedRuns
+        label="Child runs"
+        runs={children}
+        note={(r) => `${r.definition_id} at ${r.parent_step_key}`}
+        onOpenRun={onOpenRun}
+      />
+      <LinkedRuns
+        label="Run again"
+        runs={reruns}
+        note={(r) => (r.rerun_from ? `from ${r.rerun_from}` : 'from the first step')}
+        onOpenRun={onOpenRun}
+      />
 
       {detail.attempts.length > 0 && (
         <section className="mt-5">
           <p className="legend text-ink-3">{step ? `Attempts at ${step}` : 'Attempts'}</p>
-          {attempts.length === 0 && <p className="mt-2 text-[0.8125rem] text-ink-2">None. This step keeps no attempt.</p>}
+          {attempts.length === 0 && <p className="mt-2 text-[0.8125rem] text-ink-2">None. A child run, a sleep or a wait keeps no attempt here.</p>}
           <ol className="mt-2 divide-y divide-scribe-2">
             {attempts.map((a) => (
               <Attempt key={`${a.step_key}/${a.attempt}`} attempt={a} />
@@ -291,7 +295,8 @@ function Attempt({ attempt: a }: { attempt: StepAttempt }) {
             </p>
           )}
           <Payload label="Input" value={a.input} />
-          <Payload label="Output" value={a.output} />
+          <Payload label="Answer" value={a.resume?.timed_out ? 'none before the deadline' : a.resume?.payload} />
+          <Payload label={a.status === 'suspended' ? 'Kept' : 'Output'} value={a.output} />
           <Payload label="State" value={a.state} />
         </div>
       )}
@@ -306,7 +311,7 @@ function payloadLine(payload: unknown): string {
   if (!payload || typeof payload !== 'object') return ''
   const p = payload as Record<string, unknown>
   const parts: string[] = typeof p.step_key === 'string' ? [p.step_key] : []
-  for (const key of ['rerun_of', 'from_step', 'attempt', 'worker_id', 'class', 'message', 'status', 'event', 'construct', 'index']) {
+  for (const key of ['rerun_of', 'from_step', 'ended_by', 'attempt', 'worker_id', 'class', 'message', 'status', 'event', 'construct', 'index']) {
     if (p[key] !== undefined && p[key] !== null) parts.push(`${words(key)} ${String(p[key])}`)
   }
   return parts.join(' · ')

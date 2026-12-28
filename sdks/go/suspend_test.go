@@ -2,6 +2,7 @@ package mcpd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
@@ -70,7 +71,11 @@ func TestChildRunsAndWaitsAreBranchesAndBodies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	equalJSON(t, decode(t, doc.Body), map[string]any{"steps": []any{
+	var body any
+	if err := json.Unmarshal(doc.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	equalJSON(t, body, map[string]any{"steps": []any{
 		map[string]any{"kind": "parallel", "id": "all", "branches": []any{
 			map[string]any{"kind": "subworkflow", "id": "legal", "definition": "review", "input": "${input}"},
 			map[string]any{"kind": "wait_event", "id": "sign", "event": "signed", "key": "k", "timeout_ms": 5},

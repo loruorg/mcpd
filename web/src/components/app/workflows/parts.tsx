@@ -20,6 +20,7 @@ export const ATTEMPT_TONE: Record<string, string> = {
   failed: 'text-oxide',
   timed_out: 'text-oxide',
   skipped: 'text-ink-3',
+  suspended: 'text-amber',
 }
 
 /** A wire value as words. */

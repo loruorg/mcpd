@@ -52,10 +52,40 @@ support =
   |> Workflow.output(%{"sent" => "${steps.send.output.sent}"})
 # #endregion workflow
 
+# #region suspend
+# A body that finds out only while it runs that a person has to decide. The
+# answer runs it again from the first line, so it reads the answer first.
+approval = %{
+  "type" => "object",
+  "properties" => %{"approved" => %{"type" => "boolean"}},
+  "required" => ["approved"]
+}
+
+refunds =
+  Workflow.new("refund")
+  |> Workflow.step("refund", fn ctx, input, _prior ->
+    if input["amount"] <= 100 do
+      %{"refunded" => true}
+    else
+      answer =
+        StepContext.resume(ctx) ||
+          StepContext.suspend(ctx,
+            message: "Refund #{input["amount"]} for #{input["order"]}?",
+            timeout_ms: 24 * 3_600_000,
+            payload_schema: approval
+          )
+
+      # The run ends here, succeeded, with this output.
+      unless answer.payload["approved"], do: StepContext.end_run(ctx)
+      %{"refunded" => answer.payload["approved"]}
+    end
+  end)
+# #endregion suspend
+
 # #region worker
 # Serve step bodies for as long as this node lives: register, long-poll for
 # leases, heartbeat while a body runs, answer every 409 by its reason.
-{:ok, worker} = StepWorker.start_link(mcpd, workflows: [support], concurrency: 8)
+{:ok, worker} = StepWorker.start_link(mcpd, workflows: [support, refunds], concurrency: 8)
 :ok = StepWorker.serve(worker)
 # #endregion worker
 

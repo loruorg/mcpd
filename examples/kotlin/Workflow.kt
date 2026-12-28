@@ -11,6 +11,7 @@ import sh.mcpd.RetryableException
 import sh.mcpd.ScheduleTiming
 import sh.mcpd.SpanKind
 import sh.mcpd.StepOptions
+import sh.mcpd.Suspension
 import sh.mcpd.Worker
 import sh.mcpd.Workflow
 import sh.mcpd.getRun
@@ -22,6 +23,9 @@ import sh.mcpd.watchRun
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
@@ -72,10 +76,32 @@ fun main() = runBlocking {
         .output(mapOf("sent" to "\${steps.send.output.sent}"))
     // #endregion workflow
 
+    // #region suspend
+    // A body that finds out only while it runs that a person has to decide. The
+    // answer runs it again from the first line, so it reads the answer first.
+    val approval = mapOf(
+        "type" to "object",
+        "properties" to mapOf("approved" to mapOf("type" to "boolean")),
+        "required" to listOf("approved"),
+    )
+    val refunds = Workflow("refund")
+        .step("refund") { ctx ->
+            val input = ctx.input<JsonObject>()
+            val amount = input["amount"]!!.jsonPrimitive.double
+            if (amount <= 100) return@step mapOf("refunded" to true)
+            val answer = ctx.resume ?: ctx.suspendStep(
+                Suspension(1.days, message = "Refund $amount for ${input["order"]}?", payloadSchema = approval),
+            )
+            val approved = answer.payload!!.jsonObject["approved"]!!.jsonPrimitive.boolean
+            if (!approved) ctx.endRun() // the run ends here, succeeded, with this output
+            mapOf("refunded" to approved)
+        }
+    // #endregion suspend
+
     // #region worker
     // Serve step bodies for as long as this process lives: register, long-poll
     // for leases, heartbeat while a body runs, answer every 409 by its reason.
-    val worker = Worker(mcpd, concurrency = 8).register(support)
+    val worker = Worker(mcpd, concurrency = 8).register(support, refunds)
     launch { worker.serve() }
     // #endregion worker
 

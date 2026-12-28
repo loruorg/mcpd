@@ -66,6 +66,16 @@ Each GitHub release also lists the merged pull requests.
   returned. Wire contract: four `/v1/api/model-settings` endpoints.
 - **`score_mean` counts scores.** A monitor's `min_samples` is the number of
   scores in the window for this watch, not the number of runs.
+- **Ask from inside a step.** A step body can suspend itself with a question, a
+  form for the answer and a deadline. No worker is held while it waits, the
+  question is in the Waiting view, and the answer runs the body again with
+  `resume` set. A body can also end the whole run with its own output. In all six
+  SDKs. Wire contract: `StepResult.wait`, `StepResult.end_run`,
+  `StepLease.resume`, `StepAttempt.resume` and the attempt status `suspended`
+  added.
+- **Child runs and waits inside a fan-out.** A branch, an item of a `foreach` and
+  an iteration of a `loop` can be a `subworkflow`, and a branch can be a
+  `wait_event`. A `foreach` keeps to its `concurrency` over child runs too.
 - **Be told when a run ends.** A start can name a saved destination, or a URL and
   a secret that signs what is posted to it. The notice says which run ended and
   how, holds no payload, and goes through the notification outbox, so it is

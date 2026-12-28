@@ -51,10 +51,29 @@ def send(ctx, input, prior):
 support.output({"sent": "${steps.send.output.sent}"})
 # #endregion workflow
 
+# #region suspend
+# A body that finds out only while it runs that a person has to decide. The
+# answer runs it again from the first line, so it reads the answer first.
+refunds = workflow("refund")
+
+
+@refunds.step("refund")
+def refund(ctx, input, prior):
+    if input["amount"] > 100:
+        if ctx.resume is None:
+            ctx.suspend(message=f"Refund {input['amount']} for {input['order']}?", timeout_ms=24 * 3_600_000,
+                        payload_schema={"type": "object", "properties": {"approved": {"type": "boolean"}},
+                                        "required": ["approved"]})
+        if not ctx.resume.payload["approved"]:
+            ctx.end_run()  # the run ends here, succeeded, with this output
+            return {"refunded": False}
+    return {"refunded": True}
+# #endregion suspend
+
 # #region worker
 # Serve step bodies for as long as this process lives. serve() blocks, so it
 # runs on a thread of its own when the process does other work too.
-worker = Worker(mcpd, concurrency=8).register(support)
+worker = Worker(mcpd, concurrency=8).register(support, refunds)
 threading.Thread(target=worker.serve, daemon=True).start()
 # #endregion worker
 
