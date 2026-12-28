@@ -1675,6 +1675,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/sso.rs',
     'crates/mcpd-server/src/scim.rs',
     'crates/mcpd-server/src/prompts.rs',
+    'crates/mcpd-server/src/prompts/playground.rs',
     'crates/mcpd-server/src/definitions.rs',
     'crates/mcpd-server/src/experiments/mod.rs',
     'crates/mcpd-server/src/experiments/results.rs',
@@ -1682,8 +1683,15 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/experiments/workflow.rs',
     'crates/mcpd-server/src/datasets/mod.rs',
     'crates/mcpd-server/src/curation.rs',
+    'crates/mcpd-server/src/analytics.rs',
+    'crates/mcpd-server/src/search.rs',
+    'crates/mcpd-server/src/threads.rs',
+    'crates/mcpd-server/src/conversations.rs',
     'crates/mcpd-server/src/operator.rs',
     'crates/mcpd-server/src/mcp/http.rs',
+    'crates/mcpd-server/src/model/api.rs',
+    'crates/mcpd-server/src/monitor/api.rs',
+    'crates/mcpd-server/src/outbound/api.rs',
   ]
   if (!exists(router)) {
     fail(router, 'is missing; the scope check cannot run without the route table')
@@ -1978,21 +1986,47 @@ function checkSidebarStrings() {
 /* ------------------- 8h. every published watch is one the daemon implements */
 
 /**
- * Compare the `MonitorWatch` values the spec publishes against the `Watch`
- * variants the daemon actually reads, and against the table the alerting page
- * shows an operator.
+ * The scorers the testing page lists are the scorers the daemon has.
  *
- * This exists because the three drifted and nothing noticed. `run_repetition`
- * was added to `spec/mcpd.spec.json`, generated into the Rust model, all six
- * SDK types, the OpenAPI document and the published reference, and the daemon
- * had no variant for it. An operator who configured the documented value got a
- * daemon that refused to read its configuration at all, which is the worst
- * shape a documentation defect can take: the reference was right, the product
- * was wrong, and the only symptom was a process that would not start.
+ * The page also says how many there are, in words, and so do two others. Each
+ * count here was wrong at least once after a scorer was added.
+ */
+function checkScorers() {
+  const page = 'web/src/pages/docs/testing.astro'
+  const libraries = [
+    ['crates/mcpd-core/src/scoring.rs', 'Builtin', 'deterministic scorers', [page, 'web/src/pages/docs/from-mastra.astro']],
+    ['crates/mcpd-core/src/judged/mod.rs', 'Judged', 'rubrics', [page]],
+    ['crates/mcpd-core/src/judged/mod.rs', 'Judged', 'model-graded rubrics', ['web/src/pages/docs/from-mastra.astro']],
+  ]
+  const words = [
+    ...'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '),
+    ...'twenty thirty forty fifty'.split(' ').flatMap((ten) => [ten, ...'one two three four five six seven eight nine'.split(' ').map((n) => `${ten}-${n}`)]),
+  ]
+  const shown = read(page)
+  const counts = []
+  for (const [source, name, noun, pages] of libraries) {
+    const body = read(source).match(/pub const fn id\(&self\) -> &'static str \{([\s\S]*?)\n {4}\}/)
+    const ids = [...(body?.[1] ?? '').matchAll(/Self::\w+ => "([a-z_]+)"/g)].map((m) => m[1])
+    if (!ids.length) return fail(source, `has no ids to read for ${name}; did the module change shape?`)
+    const missing = ids.filter((id) => !shown.includes(`<tr><td><code>${id}</code></td>`))
+    if (missing.length) fail(page, `its tables never list ${missing.join(', ')}`)
+    for (const p of pages) {
+      const said = read(p).match(new RegExp(`([A-Za-z-]+)\\s+${noun}`, 'g')) ?? []
+      const right = `${words[ids.length]} ${noun}`
+      if (!said.some((s) => s.toLowerCase().replace(/\s+/g, ' ') === right)) fail(p, `does not say "${right}"`)
+    }
+    if (!counts.includes(`${ids.length} ${name}`)) counts.push(`${ids.length} ${name}`)
+  }
+  notes.push(`scorers: ${counts.join(', ')}, each in the testing page's tables`)
+}
+
+/**
+ * The watches the spec publishes, against the ones the daemon reads and the
+ * ones the alerting page explains.
  *
- * Read from source rather than from a build, so it works in a clean checkout.
- * The daemon's enum carries `#[serde(rename_all = "snake_case")]`, so the wire
- * spelling is the variant name in snake case and the comparison is exact.
+ * They were three hand-kept lists once, and `run_repetition` was missing from
+ * the daemon's: an operator who configured the documented value got a daemon
+ * that refused to read its configuration at all.
  */
 function checkMonitorWatches() {
   const impl = 'crates/mcpd-server/src/monitor.rs'
@@ -2001,21 +2035,12 @@ function checkMonitorWatches() {
   const published = spec.enums?.MonitorWatch?.values?.map((v) => v.name)
   if (!published?.length) return fail('spec/mcpd.spec.json', 'has no MonitorWatch enum to check watches against')
 
+  // The daemon reads the generated enum, so it cannot lack a variant. What is
+  // left to check is that it still does.
   if (!exists(impl)) return fail(impl, 'is absent, so the published watches were compared against nothing')
-  const body = read(impl).match(/pub enum Watch \{([\s\S]*?)^\}/m)
-  if (!body) return fail(impl, 'has no `pub enum Watch` block; did the monitor module change shape?')
-  const snake = (v) => v.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
-  const implemented = new Set(
-    [...body[1].matchAll(/^\s{4}([A-Z][A-Za-z0-9]*),$/gm)].map((m) => snake(m[1])),
-  )
-
-  const missing = published.filter((w) => !implemented.has(w))
-  const extra = [...implemented].filter((w) => !published.includes(w))
-  if (missing.length) {
-    fail(impl, `the spec publishes ${missing.join(', ')} and this enum has no variant for it, so a monitor written from the reference will not parse`)
-  }
-  if (extra.length) {
-    fail(impl, `reads watches the spec never published: ${extra.join(', ')}`)
+  const generated = /MonitorWatch as Watch/.test(read(impl))
+  if (!generated) {
+    fail(impl, 'no longer takes its watches from the generated MonitorWatch, so the two can drift')
   }
 
   // And the table an operator actually reads. AGENTS.md: a table that is
@@ -2029,7 +2054,7 @@ function checkMonitorWatches() {
     notices.push(`${page} is absent, so the watch table was not checked`)
   }
 
-  if (!missing.length && !extra.length && !undocumented.length) {
+  if (generated && !undocumented.length) {
     notes.push(`monitors: ${published.length} watches, published and implemented and documented alike`)
   }
 }
@@ -2278,6 +2303,7 @@ checkSdkEnvNames()
 checkGeneratedBanners()
 checkEndpointScopes()
 checkConstructKinds()
+checkScorers()
 checkMonitorWatches()
 checkLicensing()
 checkSidebarStrings()

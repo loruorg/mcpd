@@ -275,6 +275,293 @@ impl std::fmt::Display for SpanStatus {
     }
 }
 
+/// How a step or a run ended, as one word to filter and count by. mcpd derives it from
+/// the status, the error, the end time and a guardrail's verdict, so a producer never
+/// sends it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpanOutcome {
+    /// Not finished yet.
+    Running,
+    /// Finished, and nothing said it failed.
+    Succeeded,
+    /// The status is `error`, or the step carries an `error`. For a run, at least one step
+    /// failed.
+    Failed,
+    /// Abandoned deliberately, by a caller or a timeout.
+    Cancelled,
+    /// A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped`
+    /// attribute is true. For a run, a guardrail in it tripped and no step failed.
+    Blocked,
+}
+
+impl SpanOutcome {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Blocked => "blocked",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] =
+        &[Self::Running, Self::Succeeded, Self::Failed, Self::Cancelled, Self::Blocked];
+}
+
+impl std::str::FromStr for SpanOutcome {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "running" => Ok(Self::Running),
+            "succeeded" => Ok(Self::Succeeded),
+            "failed" => Ok(Self::Failed),
+            "cancelled" => Ok(Self::Cancelled),
+            "blocked" => Ok(Self::Blocked),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for SpanOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Which stored signal a query reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuerySource {
+    /// Whole runs, one row each.
+    Traces,
+    /// Steps.
+    Spans,
+    /// Machine evaluations.
+    Scores,
+    /// Human judgements.
+    Feedback,
+    /// Metric points, as they were recorded.
+    Metrics,
+}
+
+impl QuerySource {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Traces => "traces",
+            Self::Spans => "spans",
+            Self::Scores => "scores",
+            Self::Feedback => "feedback",
+            Self::Metrics => "metrics",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] =
+        &[Self::Traces, Self::Spans, Self::Scores, Self::Feedback, Self::Metrics];
+}
+
+impl std::str::FromStr for QuerySource {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "traces" => Ok(Self::Traces),
+            "spans" => Ok(Self::Spans),
+            "scores" => Ok(Self::Scores),
+            "feedback" => Ok(Self::Feedback),
+            "metrics" => Ok(Self::Metrics),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for QuerySource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a filter condition asks of its field. A condition on a field with no value is
+/// false, so `ne` and `not_in`, which are its opposites, match a row that has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterOp {
+    /// Equal. On a tag, the run carries it. On `text`, every word is found.
+    Eq,
+    /// Not equal, or no value.
+    Ne,
+    /// One of a list, up to 100 values.
+    In,
+    /// None of a list, or no value.
+    NotIn,
+    /// Greater than, on a number or later on a time.
+    Gt,
+    /// At least.
+    Gte,
+    /// Less than, or earlier on a time.
+    Lt,
+    /// At most.
+    Lte,
+    /// The text holds the value anywhere, case included.
+    Contains,
+    /// The text starts with the value, case included.
+    StartsWith,
+    /// There is a value. With `false`, there is none.
+    Exists,
+}
+
+impl FilterOp {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Eq => "eq",
+            Self::Ne => "ne",
+            Self::In => "in",
+            Self::NotIn => "not_in",
+            Self::Gt => "gt",
+            Self::Gte => "gte",
+            Self::Lt => "lt",
+            Self::Lte => "lte",
+            Self::Contains => "contains",
+            Self::StartsWith => "starts_with",
+            Self::Exists => "exists",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[
+        Self::Eq,
+        Self::Ne,
+        Self::In,
+        Self::NotIn,
+        Self::Gt,
+        Self::Gte,
+        Self::Lt,
+        Self::Lte,
+        Self::Contains,
+        Self::StartsWith,
+        Self::Exists,
+    ];
+}
+
+impl std::str::FromStr for FilterOp {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "eq" => Ok(Self::Eq),
+            "ne" => Ok(Self::Ne),
+            "in" => Ok(Self::In),
+            "not_in" => Ok(Self::NotIn),
+            "gt" => Ok(Self::Gt),
+            "gte" => Ok(Self::Gte),
+            "lt" => Ok(Self::Lt),
+            "lte" => Ok(Self::Lte),
+            "contains" => Ok(Self::Contains),
+            "starts_with" => Ok(Self::StartsWith),
+            "exists" => Ok(Self::Exists),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for FilterOp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// How a measure turns the rows of a group into one number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AggregateFn {
+    /// How many rows. Takes no field.
+    Count,
+    /// How many different values the field takes, such as `user_id` for how many users.
+    CountDistinct,
+    /// The field added up. Nothing adds up to zero.
+    Sum,
+    /// Arithmetic mean.
+    Mean,
+    /// Smallest.
+    Min,
+    /// Largest.
+    Max,
+    /// Median, interpolated between the two values either side.
+    P50,
+    /// Ninetieth percentile.
+    P90,
+    /// Ninety-fifth percentile.
+    P95,
+    /// Ninety-ninth percentile.
+    P99,
+    /// What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field.
+    Share,
+}
+
+impl AggregateFn {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Count => "count",
+            Self::CountDistinct => "count_distinct",
+            Self::Sum => "sum",
+            Self::Mean => "mean",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::P50 => "p50",
+            Self::P90 => "p90",
+            Self::P95 => "p95",
+            Self::P99 => "p99",
+            Self::Share => "share",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[
+        Self::Count,
+        Self::CountDistinct,
+        Self::Sum,
+        Self::Mean,
+        Self::Min,
+        Self::Max,
+        Self::P50,
+        Self::P90,
+        Self::P95,
+        Self::P99,
+        Self::Share,
+    ];
+}
+
+impl std::str::FromStr for AggregateFn {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "count" => Ok(Self::Count),
+            "count_distinct" => Ok(Self::CountDistinct),
+            "sum" => Ok(Self::Sum),
+            "mean" => Ok(Self::Mean),
+            "min" => Ok(Self::Min),
+            "max" => Ok(Self::Max),
+            "p50" => Ok(Self::P50),
+            "p90" => Ok(Self::P90),
+            "p95" => Ok(Self::P95),
+            "p99" => Ok(Self::P99),
+            "share" => Ok(Self::Share),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for AggregateFn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The six signals mcpd stores. Every one of them is correlated by trace id, most of
 /// them by span id as well, and every one of them passes through the same redaction
 /// pipeline.
@@ -2025,6 +2312,10 @@ pub enum MonitorWatch {
     /// node ran twice. A loop that re-enters the same node, and a retry storm, both raise
     /// this before either reaches `error_rate`.
     RunRepetition,
+    /// One stored metric, named by `metric` and reduced over the window by `aggregation`.
+    /// This is how a monitor watches anything the others do not, such as
+    /// `mcpd.model.time_to_first_token` at its 95th percentile.
+    Metric,
 }
 
 impl MonitorWatch {
@@ -2038,6 +2329,7 @@ impl MonitorWatch {
             Self::ScoreMean => "score_mean",
             Self::StepCountDivergence => "step_count_divergence",
             Self::RunRepetition => "run_repetition",
+            Self::Metric => "metric",
         }
     }
 
@@ -2050,6 +2342,7 @@ impl MonitorWatch {
         Self::ScoreMean,
         Self::StepCountDivergence,
         Self::RunRepetition,
+        Self::Metric,
     ];
 }
 
@@ -2064,6 +2357,7 @@ impl std::str::FromStr for MonitorWatch {
             "score_mean" => Ok(Self::ScoreMean),
             "step_count_divergence" => Ok(Self::StepCountDivergence),
             "run_repetition" => Ok(Self::RunRepetition),
+            "metric" => Ok(Self::Metric),
             _ => Err(()),
         }
     }
@@ -2163,6 +2457,185 @@ impl std::str::FromStr for MonitorCondition {
 }
 
 impl std::fmt::Display for MonitorCondition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a grouped monitor splits on. Each value is judged by itself and has its own
+/// alert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MonitorGroupBy {
+    /// The agent a step belongs to.
+    Agent,
+    /// The tool a step called.
+    Tool,
+    /// The model a step called.
+    Model,
+}
+
+impl MonitorGroupBy {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Agent => "agent",
+            Self::Tool => "tool",
+            Self::Model => "model",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Agent, Self::Tool, Self::Model];
+}
+
+impl std::str::FromStr for MonitorGroupBy {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "agent" => Ok(Self::Agent),
+            "tool" => Ok(Self::Tool),
+            "model" => Ok(Self::Model),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for MonitorGroupBy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Where a monitor or an objective is defined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertSource {
+    /// The daemon's configuration file. Read only here.
+    Config,
+    /// The product: created, changed and deleted through the API or the interface.
+    Stored,
+}
+
+impl AlertSource {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Config => "config",
+            Self::Stored => "stored",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Config, Self::Stored];
+}
+
+impl std::str::FromStr for AlertSource {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "config" => Ok(Self::Config),
+            "stored" => Ok(Self::Stored),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for AlertSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// How a destination is reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DestinationChannel {
+    /// A JSON POST to a URL, signed when a secret is set.
+    Webhook,
+    /// A Slack incoming webhook.
+    Slack,
+    /// PagerDuty, through the Events API v2. A recovery resolves the incident the alert
+    /// opened.
+    Pagerduty,
+    /// Mail, through the daemon's own mail server.
+    Email,
+}
+
+impl DestinationChannel {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Webhook => "webhook",
+            Self::Slack => "slack",
+            Self::Pagerduty => "pagerduty",
+            Self::Email => "email",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Webhook, Self::Slack, Self::Pagerduty, Self::Email];
+}
+
+impl std::str::FromStr for DestinationChannel {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "webhook" => Ok(Self::Webhook),
+            "slack" => Ok(Self::Slack),
+            "pagerduty" => Ok(Self::Pagerduty),
+            "email" => Ok(Self::Email),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for DestinationChannel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Where a notification stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryState {
+    /// Waiting for its next attempt.
+    Pending,
+    /// The receiver took it.
+    Delivered,
+    /// Every attempt failed, or the receiver refused it for good. It can be sent again by
+    /// hand.
+    Dead,
+}
+
+impl DeliveryState {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Delivered => "delivered",
+            Self::Dead => "dead",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Pending, Self::Delivered, Self::Dead];
+}
+
+impl std::str::FromStr for DeliveryState {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "pending" => Ok(Self::Pending),
+            "delivered" => Ok(Self::Delivered),
+            "dead" => Ok(Self::Dead),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for DeliveryState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
@@ -2865,6 +3338,9 @@ pub enum ScorerDefinitionKind {
     /// One of the daemon's code scorers, named in `builtin`, with the settings in `config`
     /// fixed. Free, and gives the same answer twice.
     Code,
+    /// The configured judge model marks the answer against each criterion in `rubric`. The
+    /// score is the weighted share that is met, and 0 when a required one is not.
+    Rubric,
 }
 
 impl ScorerDefinitionKind {
@@ -2873,11 +3349,12 @@ impl ScorerDefinitionKind {
         match self {
             Self::Judge => "judge",
             Self::Code => "code",
+            Self::Rubric => "rubric",
         }
     }
 
     /// Every variant, in declaration order.
-    pub const ALL: &'static [Self] = &[Self::Judge, Self::Code];
+    pub const ALL: &'static [Self] = &[Self::Judge, Self::Code, Self::Rubric];
 }
 
 impl std::str::FromStr for ScorerDefinitionKind {
@@ -2886,6 +3363,7 @@ impl std::str::FromStr for ScorerDefinitionKind {
         match s {
             "judge" => Ok(Self::Judge),
             "code" => Ok(Self::Code),
+            "rubric" => Ok(Self::Rubric),
             _ => Err(()),
         }
     }
@@ -3155,6 +3633,91 @@ impl std::str::FromStr for PassMarkKind {
 }
 
 impl std::fmt::Display for PassMarkKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a scorer reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScorerScope {
+    /// One run.
+    Run,
+    /// A whole conversation: the runs of one thread, oldest first. A run scored alone is
+    /// read as a conversation of one turn.
+    Thread,
+}
+
+impl ScorerScope {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Thread => "thread",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Run, Self::Thread];
+}
+
+impl std::str::FromStr for ScorerScope {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "run" => Ok(Self::Run),
+            "thread" => Ok(Self::Thread),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ScorerScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Where the model a project uses comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelSettingsSource {
+    /// The project's own settings.
+    Project,
+    /// The `judge` block of the daemon's configuration.
+    Daemon,
+    /// Nowhere: judged scorers and the playground cannot run.
+    None,
+}
+
+impl ModelSettingsSource {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::Daemon => "daemon",
+            Self::None => "none",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Project, Self::Daemon, Self::None];
+}
+
+impl std::str::FromStr for ModelSettingsSource {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "project" => Ok(Self::Project),
+            "daemon" => Ok(Self::Daemon),
+            "none" => Ok(Self::None),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ModelSettingsSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
@@ -3547,6 +4110,170 @@ pub struct TraceListResponse {
     pub page: Page,
 }
 
+/// A list of runs, by a filter that combines conditions freely.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TraceSearch {
+    /// Which project to read. The key's own project, or the daemon's default, when left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
+    /// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+    /// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+    /// `{"some_span": {...}}` asks that one step of the run matches the filter in it, which
+    /// is over the fields of a span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+    /// as `-7d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Only what started before this, in the same forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Fill each run's input and output previews. Recorded in the audit log.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<bool>,
+    /// `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or
+    /// `score`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+    /// `desc`, which is the default, or `asc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// Page size, 1 to 500. 50 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// The `next_cursor` of the page before. Send the same filter and sort with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+}
+
+impl Default for TraceSearch {
+    fn default() -> Self {
+        Self {
+            project: None,
+            filter: None,
+            from: None,
+            to: None,
+            preview: None,
+            sort: None,
+            order: None,
+            limit: None,
+            cursor: None,
+        }
+    }
+}
+
+/// A list of steps, by a filter that combines conditions freely.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpanSearch {
+    /// Which project to read. The key's own project, or the daemon's default, when left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
+    /// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+    /// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+    /// `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in
+    /// it, which is over the fields of a trace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+    /// as `-7d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Only what started before this, in the same forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+    /// `desc`, which is the default, or `asc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// Page size, 1 to 500. 50 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// The `next_cursor` of the page before. Send the same filter and sort with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+}
+
+impl Default for SpanSearch {
+    fn default() -> Self {
+        Self {
+            project: None,
+            filter: None,
+            from: None,
+            to: None,
+            sort: None,
+            order: None,
+            limit: None,
+            cursor: None,
+        }
+    }
+}
+
+/// One conversation thread: the runs that carry its `thread_id`, added up. Totals are
+/// of the runs the request asked about.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThreadSummary {
+    /// The project the runs are in.
+    pub project: String,
+    /// The thread.
+    pub thread_id: String,
+    /// How many runs.
+    pub run_count: u32,
+    /// How many of them failed.
+    pub error_count: u32,
+    /// How many guardrails tripped in them.
+    pub blocked_count: u32,
+    /// When the first run started.
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: time::OffsetDateTime,
+    /// When the last one ended, or started if it is still going.
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_active_at: time::OffsetDateTime,
+    /// Input tokens across the runs.
+    pub input_tokens: u64,
+    /// Output tokens across them.
+    pub output_tokens: u64,
+    /// What they cost together, when any was priced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_cost: Option<f64>,
+    /// How many different users.
+    pub user_count: u32,
+    /// The user of the newest run, hashed as it is stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    /// The resource of the newest run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_id: Option<String>,
+    /// The newest run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_trace_id: Option<String>,
+    /// Its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
+    /// How it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_outcome: Option<SpanOutcome>,
+    /// The start of its input as plain text. Filled when `preview` is asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_input_preview: Option<String>,
+}
+
+/// A page of threads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThreadListResponse {
+    /// The threads on this page.
+    #[serde(default)]
+    pub threads: Vec<ThreadSummary>,
+    /// Where the next page is.
+    pub page: Page,
+}
+
 /// One trace and everything attached to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TraceDetail {
@@ -3870,6 +4597,115 @@ fn cost_breakdown_default_currency() -> String {
     "USD".to_string()
 }
 
+/// One number to report for each group and each bucket.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Measure {
+    /// How the rows become a number.
+    pub agg: AggregateFn,
+    /// The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for
+    /// `count_distinct`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// What the answer calls this number. Left out, it is the function and the field:
+    /// `p95_duration_ms`, `count`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Count only the rows this matches, leaving the group and the window as they are. A
+    /// condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a
+    /// `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`,
+    /// `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one
+    /// step matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+}
+
+/// A question about a window of one signal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalyticsQuery {
+    /// Which project to read. The key's own project, or the daemon's default, when left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Which signal to read.
+    pub source: QuerySource,
+    /// Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+    /// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+    /// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+    /// runs, `{"some_span": {...}}` asks that one step matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A
+    /// day before `to` when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// End of the window, in the same forms. Now when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// What to report, 1 to 10 of them. The first one ranks the groups.
+    #[serde(default)]
+    pub measures: Vec<Measure>,
+    /// Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+    /// run with two tags counts in both groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<Vec<String>>,
+    /// Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for
+    /// about sixty points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<String>,
+    /// Also report the same numbers for the window of the same length just before this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare_previous: Option<bool>,
+    /// `desc` for the largest groups first, which is the default, or `asc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// How many groups to return, 1 to 200. 20 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// The numbers of one group, or of one group in one bucket.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalyticsRow {
+    /// When the bucket starts. On a point of a series only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub timestamp: Option<time::OffsetDateTime>,
+    /// The group, as an object from each `group_by` field to its value as text, or to null
+    /// for the rows that have none. Absent when nothing is grouped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<serde_json::Value>,
+    /// An object from each measure's label to its number, or to null when there was nothing
+    /// to measure.
+    pub values: serde_json::Value,
+    /// The same object for the window before, when it was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<serde_json::Value>,
+}
+
+/// The answer to an `AnalyticsQuery`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalyticsResult {
+    /// Start of the window that was read.
+    #[serde(with = "time::serde::rfc3339")]
+    pub from: time::OffsetDateTime,
+    /// End of it.
+    #[serde(with = "time::serde::rfc3339")]
+    pub to: time::OffsetDateTime,
+    /// How wide each bucket of the series is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_seconds: Option<u32>,
+    /// One row per group, ranked by the first measure. One row in all when nothing is
+    /// grouped.
+    #[serde(default)]
+    pub groups: Vec<AnalyticsRow>,
+    /// Those groups over time, oldest first, when a bucket was asked for. A bucket that
+    /// holds nothing is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<Vec<AnalyticsRow>>,
+    /// Whether there were more groups than `limit`.
+    pub truncated: bool,
+}
+
 /// What a deletion removed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DeleteResult {
@@ -3925,6 +4761,8 @@ pub struct ScorerInfo {
     pub kind: ScorerKind,
     /// Which way its value is better.
     pub direction: ScoreDirection,
+    /// Whether it reads one run or a whole conversation.
+    pub scope: ScorerScope,
     /// The `ScorerConfig` settings it reads. Empty when it needs none.
     #[serde(default)]
     pub config_keys: Vec<String>,
@@ -4013,6 +4851,13 @@ pub struct ScorerConfig {
     /// are used.
     #[serde(default)]
     pub context: Vec<String>,
+    /// What the answer is held to, for `rubric`.
+    #[serde(default)]
+    pub rubric: Vec<RubricCriterion>,
+    /// The tools the agent could have called, for `tool_choice`. When empty, the judge sees
+    /// only the tools the run called.
+    #[serde(default)]
+    pub available_tools: Vec<String>,
     /// Case sensitivity for text comparisons.
     #[serde(default = "scorer_config_default_case_sensitive")]
     pub case_sensitive: bool,
@@ -4045,6 +4890,8 @@ impl Default for ScorerConfig {
             max_chars: None,
             json_schema: None,
             context: Vec::new(),
+            rubric: Vec::new(),
+            available_tools: Vec::new(),
             case_sensitive: scorer_config_default_case_sensitive(),
         }
     }
@@ -4077,6 +4924,11 @@ pub struct ScoreRunRequest {
     /// Settings for the scorers that need them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<ScorerConfig>,
+    /// Score each step this matches, up to 20 a run, instead of the run. A step is read as
+    /// a run of its own: its input is the question, its output the answer, and the steps
+    /// under it are its steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<StepFilter>,
     /// What to record as the origin of these scores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ScoreSource>,
@@ -4099,6 +4951,7 @@ impl Default for ScoreRunRequest {
             limit: None,
             scorers: Vec::new(),
             config: None,
+            span: None,
             source: None,
             dry_run: score_run_request_default_dry_run(),
         }
@@ -5075,10 +5928,16 @@ pub struct WorkerRegistered {
     pub heartbeat_ms: u64,
 }
 
-/// A saved condition the daemon evaluates on a schedule. Monitors are configured in the
-/// daemon's configuration file, not through the API.
+/// A saved condition the daemon evaluates on a schedule, and tells its destinations
+/// about when it trips and when it recovers. Create one through the API or the
+/// interface, or define it in the daemon's configuration file, where it is read only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Monitor {
+    /// Where it is defined.
+    pub source: AlertSource,
+    /// Its version, which a change names. Absent for one in the configuration file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
     /// Stable identifier.
     pub id: String,
     /// What a person should read when it trips.
@@ -5090,10 +5949,22 @@ pub struct Monitor {
     /// Which scorer, when `watch` is `score_mean`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scorer_id: Option<String>,
+    /// Which metric, when `watch` is `metric`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric: Option<String>,
+    /// How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
+    /// `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregation: Option<String>,
     /// Which direction trips it.
     pub compare: MonitorCompare,
     /// The threshold.
     pub threshold: f64,
+    /// Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value
+    /// that hovers around the threshold does not trip and recover again and again. Defaults
+    /// to `threshold`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_threshold: Option<f64>,
     /// How far back each evaluation looks.
     #[serde(default = "monitor_default_window_seconds")]
     pub window_seconds: u32,
@@ -5102,8 +5973,26 @@ pub struct Monitor {
     /// does with an alert that cries wolf is mute it.
     #[serde(default = "monitor_default_min_samples")]
     pub min_samples: u64,
-    /// Where to POST when it trips or clears. Set as a full URL in the config file; the API
-    /// returns only its host, because a webhook URL is often its own credential.
+    /// How far one run may stray from the usual step count of its definition before it
+    /// counts as divergent, as a modified z-score. Read only by `step_count_divergence`.
+    /// The threshold then says how many such runs a window may hold.
+    #[serde(default = "monitor_default_z_bound")]
+    pub z_bound: f64,
+    /// Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+    /// `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+    /// `not`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Judge each value by itself, with an alert for each. The 50 values with the most data
+    /// in the window are judged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<MonitorGroupBy>,
+    /// The ids of the destinations it notifies.
+    #[serde(default)]
+    pub destinations: Vec<String>,
+    /// The host of the webhook set in the configuration file, never the whole URL, because
+    /// a webhook URL is often its own credential. A monitor made in the product uses
+    /// `destinations` instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webhook: Option<String>,
     /// Whether it is evaluated at all.
@@ -5119,6 +6008,11 @@ fn monitor_default_window_seconds() -> u32 {
 /// Spec-declared default for [`Monitor::min_samples`].
 fn monitor_default_min_samples() -> u64 {
     20
+}
+
+/// Spec-declared default for [`Monitor::z_bound`].
+fn monitor_default_z_bound() -> f64 {
+    3.5
 }
 
 /// Spec-declared default for [`Monitor::enabled`].
@@ -5150,9 +6044,30 @@ pub struct MonitorReading {
 pub struct MonitorState {
     /// The monitor.
     pub monitor: Monitor,
+    /// Its current condition. For a grouped monitor, the worst among its groups.
+    pub condition: MonitorCondition,
+    /// The most recent reading. Absent before the first evaluation. For a grouped monitor,
+    /// the reading of its worst group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<MonitorReading>,
+    /// When it first tripped, while it stays tripped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub tripped_at: Option<time::OffsetDateTime>,
+    /// Each value of `group_by` and the condition it is latched in, the worst first. Empty
+    /// when the monitor is not grouped.
+    #[serde(default)]
+    pub groups: Vec<MonitorGroup>,
+}
+
+/// One value of a grouped monitor, judged by itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MonitorGroup {
+    /// The value, such as a model id.
+    pub key: String,
     /// Its current condition.
     pub condition: MonitorCondition,
-    /// The most recent reading. Absent before the first evaluation.
+    /// The most recent reading.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<MonitorReading>,
     /// When it first tripped, while it stays tripped.
@@ -5161,14 +6076,125 @@ pub struct MonitorState {
     pub tripped_at: Option<time::OffsetDateTime>,
 }
 
+/// A monitor to create, or the whole of one that replaces what is stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PutMonitorRequest {
+    /// What a person should read when it trips.
+    pub name: String,
+    /// What it measures.
+    pub watch: MonitorWatch,
+    /// Which scorer, when `watch` is `score_mean`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scorer_id: Option<String>,
+    /// Which metric, when `watch` is `metric`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric: Option<String>,
+    /// How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
+    /// `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aggregation: Option<String>,
+    /// Which direction trips it.
+    pub compare: MonitorCompare,
+    /// The threshold.
+    pub threshold: f64,
+    /// Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value
+    /// that hovers around the threshold does not trip and recover again and again. Defaults
+    /// to `threshold`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_threshold: Option<f64>,
+    /// How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_seconds: Option<u32>,
+    /// The fewest runs, or points for a metric, the window must contain before it will
+    /// trip. Defaults to 20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_samples: Option<u64>,
+    /// The modified z-score past which a run is divergent. Defaults to 3.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z_bound: Option<f64>,
+    /// Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+    /// `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+    /// `not`. Not taken by `score_mean` or by the two watches that read durable runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Judge each value by itself, with an alert for each. Taken by `error_rate`,
+    /// `latency_p95`, `cost`, `trace_count` and `metric`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<MonitorGroupBy>,
+    /// The ids of the destinations to notify. None means the alert is only shown and
+    /// logged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destinations: Option<Vec<String>>,
+    /// Whether it is evaluated. Defaults to `true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// When changing one, the version it replaces. Refused with 409 when somebody changed
+    /// it since. Leave it out to create.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+/// A monitor to try on stored data. Nothing is saved and nothing is sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BacktestRequest {
+    /// The monitor.
+    pub monitor: PutMonitorRequest,
+    /// Where to start. Defaults to 24 hours before `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub from: Option<time::OffsetDateTime>,
+    /// Where to stop. Defaults to now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub to: Option<time::OffsetDateTime>,
+}
+
+/// What one value of a backtested monitor would have done.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BacktestSeries {
+    /// The value of `group_by`. Absent when the monitor is not grouped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// How many times it would have tripped.
+    pub alerts: u32,
+    /// Each evaluation, oldest first, with the condition it would have been latched in.
+    #[serde(default)]
+    pub readings: Vec<MonitorReading>,
+}
+
+/// What a monitor would have done over stored data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Backtest {
+    /// The first evaluation.
+    #[serde(with = "time::serde::rfc3339")]
+    pub from: time::OffsetDateTime,
+    /// The last one.
+    #[serde(with = "time::serde::rfc3339")]
+    pub to: time::OffsetDateTime,
+    /// The time between two evaluations. Wider than the daemon's own interval on a long
+    /// range, so a breach shorter than this and than the monitor's window can be missed.
+    pub step_seconds: u32,
+    /// How many alerts it would have sent, recoveries not counted.
+    pub alerts: u32,
+    /// One for each value of `group_by`, the one with the most alerts first, or one for a
+    /// monitor that is not grouped.
+    #[serde(default)]
+    pub series: Vec<BacktestSeries>,
+}
+
 /// A service level objective: the fraction of runs that must succeed over a window. A
 /// monitor asks whether a number is over a line right now. An objective asks whether
 /// the promise is going to be missed and how fast the error budget is burning, over two
 /// windows at once, so a two minute blip and a slow leak get the different answers they
-/// need. Objectives are configured in the daemon's configuration file, not through the
-/// API.
+/// need. Create one through the API or the interface, or define it in the daemon's
+/// configuration file, where it is read only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Slo {
+    /// Where it is defined.
+    pub source: AlertSource,
+    /// Its version, which a change names. Absent for one in the configuration file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
     /// Stable identifier.
     pub id: String,
     /// What a person should read.
@@ -5184,8 +6210,12 @@ pub struct Slo {
     /// The fewest runs a burn window must hold before it may trip.
     #[serde(default = "slo_default_min_samples")]
     pub min_samples: u64,
-    /// Where to POST on a transition. Set as a full URL in the config file; the API returns
-    /// only its host, because a webhook URL is often its own credential.
+    /// The ids of the destinations it notifies.
+    #[serde(default)]
+    pub destinations: Vec<String>,
+    /// The host of the webhook set in the configuration file, never the whole URL, because
+    /// a webhook URL is often its own credential. An objective made in the product uses
+    /// `destinations` instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webhook: Option<String>,
     /// Whether it is evaluated at all.
@@ -5254,6 +6284,127 @@ pub struct SloState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(with = "time::serde::rfc3339::option")]
     pub tripped_at: Option<time::OffsetDateTime>,
+}
+
+/// An objective to create, or the whole of one that replaces what is stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PutSloRequest {
+    /// What a person should read.
+    pub name: String,
+    /// The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995.
+    pub objective: f64,
+    /// How long the promise is measured over, from 1 to 365. Defaults to 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_days: Option<u32>,
+    /// The fewest runs a burn window must hold before it may trip. Defaults to 20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_samples: Option<u64>,
+    /// The ids of the destinations to notify.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destinations: Option<Vec<String>>,
+    /// Whether it is evaluated. Defaults to `true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// When changing one, the version it replaces. Refused with 409 when somebody changed
+    /// it since. Leave it out to create.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+/// Somewhere a project sends alerts. The parts that let their holder post are written
+/// and never returned.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Destination {
+    /// Its id.
+    pub id: String,
+    /// Which project it belongs to.
+    pub project: String,
+    /// What a person calls it.
+    pub name: String,
+    /// How it is reached.
+    pub channel: DestinationChannel,
+    /// The host a webhook posts to. The rest of the URL is not returned, because it is
+    /// often a credential.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// Whether a webhook is signed.
+    pub signed: bool,
+    /// The recipients of an email destination.
+    #[serde(default)]
+    pub to: Vec<String>,
+    /// Its version, which a change names.
+    pub version: u32,
+    /// When it was created.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    /// When it was last changed.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: time::OffsetDateTime,
+}
+
+/// A destination to create, or a change to one. A secret left out of a change keeps the
+/// stored one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PutDestinationRequest {
+    /// What a person calls it.
+    pub name: String,
+    /// How it is reached. A change cannot alter it.
+    pub channel: DestinationChannel,
+    /// The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be
+    /// https and on the public internet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of
+    /// `<t>.<body>` with it and compares the result with `v1` in the header
+    /// `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
+    /// The routing key of a `pagerduty` integration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_key: Option<String>,
+    /// The recipients of an `email` destination, up to 20. On a daemon with accounts each
+    /// must be a member who can read the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Vec<String>>,
+    /// When changing one, the version it replaces. Refused with 409 when somebody changed
+    /// it since. Leave it out to create.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+/// One notification to one receiver, and what became of it. Kept for 14 days after it
+/// ended.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Delivery {
+    /// Its id.
+    pub id: String,
+    /// Which project it belongs to.
+    pub project: String,
+    /// The destination it goes to. Absent for a webhook from the configuration file or a
+    /// run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination_id: Option<String>,
+    /// What happened, such as `monitor.tripped`.
+    pub event: String,
+    /// The line a person reads.
+    pub summary: String,
+    /// Where it stands.
+    pub state: DeliveryState,
+    /// How many attempts have been made.
+    pub attempts: u32,
+    /// When the next attempt is due, while it is pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub next_attempt_at: Option<time::OffsetDateTime>,
+    /// Why the last attempt failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    /// When it was written.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
+    /// When it last changed.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: time::OffsetDateTime,
 }
 
 /// What the storage backend behind this daemon can and cannot do. Three backends
@@ -6456,6 +7607,85 @@ pub struct PromptVersionsResponse {
     pub versions: Vec<Prompt>,
 }
 
+/// Which version of a prompt to try, and on what.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunPromptRequest {
+    /// Try the version this label points at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Try this version. Not with `label`. The newest when neither is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    /// An object with a value for each variable the prompt names. A value that is not text
+    /// is written as JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variables: Option<serde_json::Value>,
+    /// Take the variables from a case of this dataset: each field of its input, or the
+    /// whole input as `input` when it is not an object. A value in `variables` replaces the
+    /// case's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_id: Option<String>,
+    /// Which case. Given with `dataset_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+    /// Model settings for this call, over the ones stored with the prompt: an object such
+    /// as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's
+    /// model at the same endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<serde_json::Value>,
+}
+
+impl Default for RunPromptRequest {
+    fn default() -> Self {
+        Self {
+            label: None,
+            version: None,
+            variables: None,
+            dataset_id: None,
+            item_id: None,
+            config: None,
+        }
+    }
+}
+
+/// One call of the playground: what was sent, what came back and what it cost.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptRun {
+    /// The prompt.
+    pub name: String,
+    /// The version that ran.
+    pub version: u32,
+    /// The model that was asked.
+    pub model: String,
+    /// What was sent, with every variable and part in place.
+    pub messages: serde_json::Value,
+    /// The text of the answer. Absent when the call failed or the model answered with tool
+    /// calls only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// The whole answer, tool calls included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<serde_json::Value>,
+    /// Why the model stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    /// The tokens it used, when the endpoint said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TokenUsage>,
+    /// What it cost, when the price book knows the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Cost>,
+    /// How long the answer took.
+    pub latency_ms: u64,
+    /// Why there was no answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The run it was recorded as. Absent when the project's sampling or its limit kept it
+    /// from being stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+}
+
 /// A new version of a scorer definition. A body identical to the latest version is not
 /// stored again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -6472,6 +7702,13 @@ pub struct CreateScorerDefinitionRequest {
     /// For `judge`: the criterion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// For `rubric`: what the answer is held to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubric: Option<Vec<RubricCriterion>>,
+    /// For `judge`: whether the prompt is about one run or a whole conversation. Defaults
+    /// to `run`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ScorerScope>,
     /// For `code`: the code scorer to run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
@@ -6527,6 +7764,9 @@ pub struct CreateEvaluationRuleRequest {
     /// Settings for the code scorers that need them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<ScorerConfig>,
+    /// Score each step this matches instead of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<StepFilter>,
     /// The most judged scores per minute. Defaults to 30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_judged_per_minute: Option<u32>,
@@ -6637,6 +7877,12 @@ pub struct ExperimentItemResult {
     /// The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_id: Option<String>,
+    /// Which turn of the case the run answered, from 1, for a case with turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u32>,
+    /// The conversation the run is part of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
     /// How the run ended.
     pub status: SpanStatus,
     /// How long the run took.
@@ -7296,6 +8542,134 @@ pub struct RunExperimentRequest {
     pub metadata: Option<serde_json::Value>,
 }
 
+/// One thing a rubric asks of an answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RubricCriterion {
+    /// What has to be true, such as `The answer names the refund policy it relies on.`
+    pub text: String,
+    /// Whether the whole rubric scores 0 when this one is not met.
+    #[serde(default = "rubric_criterion_default_required")]
+    pub required: bool,
+    /// How much it counts next to the others.
+    #[serde(default = "rubric_criterion_default_weight")]
+    pub weight: f64,
+}
+
+/// Spec-declared default for [`RubricCriterion::required`].
+fn rubric_criterion_default_required() -> bool {
+    false
+}
+
+/// Spec-declared default for [`RubricCriterion::weight`].
+fn rubric_criterion_default_weight() -> f64 {
+    1.0
+}
+
+/// Which steps of a run to score, instead of the run as a whole. Name a kind, a name or
+/// both.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepFilter {
+    /// Only steps of this kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<SpanKind>,
+    /// Only steps with exactly this name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl Default for StepFilter {
+    fn default() -> Self {
+        Self { kind: None, name: None }
+    }
+}
+
+/// Which scorers to run over a conversation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThreadScoreRequest {
+    /// The scorers. Those that read a conversation get every run of the thread. Any other
+    /// reads the last run.
+    #[serde(default)]
+    pub scorers: Vec<String>,
+    /// Settings for them. `expected` is what the conversation should have ended with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ScorerConfig>,
+    /// Store nothing; report what would be stored.
+    #[serde(default = "thread_score_request_default_dry_run")]
+    pub dry_run: bool,
+}
+
+/// Spec-declared default for [`ThreadScoreRequest::dry_run`].
+fn thread_score_request_default_dry_run() -> bool {
+    false
+}
+
+impl Default for ThreadScoreRequest {
+    fn default() -> Self {
+        Self { scorers: Vec::new(), config: None, dry_run: thread_score_request_default_dry_run() }
+    }
+}
+
+/// The model a project's judged scorers and playground call. The API key is written and
+/// never returned.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelSettings {
+    /// Whose settings these are.
+    pub source: ModelSettingsSource,
+    /// The base URL of an OpenAI-shaped API. For the daemon's own model, its host only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// The model's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Whether a key is stored.
+    pub has_api_key: bool,
+    /// The longest one call may take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_seconds: Option<u32>,
+    /// The version of the project's settings, which a change names. Absent when the project
+    /// has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    /// When the project's settings were last changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub updated_at: Option<time::OffsetDateTime>,
+}
+
+/// The project's model settings, whole. They replace the daemon's for this project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PutModelSettingsRequest {
+    /// The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`.
+    /// `/chat/completions` is added to it. On a daemon with accounts it must be https and
+    /// on the public internet.
+    pub base_url: String,
+    /// The model to call. Scores name it, because scores from two models do not compare.
+    pub model: String,
+    /// Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is
+    /// stored. Leave it out to keep the stored one, which is refused when `base_url` names
+    /// another host. An empty string removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    /// The longest one call may take, from 1 to 300. Defaults to 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_seconds: Option<u32>,
+    /// When changing the settings, the version they replace. Refused with 409 when somebody
+    /// changed them since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+/// What one short call to the model answered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelTest {
+    /// Whether the model answered.
+    pub ok: bool,
+    /// The start of its answer, or why there was none.
+    pub detail: String,
+    /// How long it took.
+    pub latency_ms: u64,
+}
+
 /// One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
 /// all hang off a span or a trace.
 /// Stored in the `spans` table.
@@ -7368,6 +8742,27 @@ pub struct Span {
     /// that made no model call, and on one whose producer did not record them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_parameters: Option<ModelParameters>,
+    /// Milliseconds from the start of a streamed model call to its first token. Read at
+    /// ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from
+    /// OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_to_first_token_ms: Option<f64>,
+    /// Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from
+    /// `gen_ai.response.finish_reasons`; with several choices, the first one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    /// How the step ended. Derived by the daemon at ingest, and overwritten if a producer
+    /// sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<SpanOutcome>,
+    /// The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or
+    /// `gen_ai.tool.version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_version: Option<String>,
+    /// The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or
+    /// `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_server: Option<String>,
     /// Failure detail, when `status` is `error`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<SpanError>,
@@ -7435,6 +8830,14 @@ pub struct Trace {
     pub span_count: u32,
     /// How many of them failed.
     pub error_count: u32,
+    /// How many guardrails tripped in the run.
+    #[serde(default = "trace_default_blocked_count")]
+    pub blocked_count: u32,
+    /// How the run ended: `failed` when any step failed, else `cancelled` when the root
+    /// was, else `blocked` when a guardrail tripped, else `running` until the run is
+    /// complete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<SpanOutcome>,
     /// Token usage summed across every model span in the trace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TokenUsage>,
@@ -7471,6 +8874,11 @@ pub struct Trace {
     /// When the first span of this trace arrived.
     #[serde(with = "time::serde::rfc3339")]
     pub received_at: time::OffsetDateTime,
+}
+
+/// Spec-declared default for [`Trace::blocked_count`].
+fn trace_default_blocked_count() -> u32 {
+    0
 }
 
 impl Trace {
@@ -8442,6 +9850,11 @@ pub struct ScorerDefinition {
     /// and output and asks for a value from 0 to 1 with a one-sentence reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// For a `rubric` definition: what the answer is held to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubric: Option<Vec<RubricCriterion>>,
+    /// Whether it reads one run or a whole conversation.
+    pub scope: ScorerScope,
     /// For a `code` definition: the code scorer it runs, such as `keyword_coverage`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
@@ -8506,6 +9919,9 @@ pub struct EvaluationRule {
     /// Settings for the code scorers that need them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<ScorerConfig>,
+    /// Score each step this matches instead of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<StepFilter>,
     /// The most judged scores the rule may produce in one minute, across the daemon. Each
     /// one is a model call, so this caps what the rule can spend. Runs over it are skipped,
     /// not queued.

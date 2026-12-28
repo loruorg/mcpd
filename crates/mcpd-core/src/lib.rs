@@ -11,6 +11,8 @@
 #![warn(missing_docs)]
 
 pub mod cost;
+pub mod facts;
+pub mod filter;
 pub mod generated;
 pub mod histogram;
 pub mod ids;
@@ -21,6 +23,7 @@ pub mod metrics;
 pub mod otlp;
 pub mod preview;
 pub mod price_catalogue;
+pub mod prompt;
 pub mod redact;
 pub mod sampling;
 pub mod scoring;
@@ -96,10 +99,11 @@ impl Span {
         self.duration_ns.map(|ns| ns as f64 / 1_000_000.0)
     }
 
-    /// Recompute `duration_ns` and `is_root` from the other fields.
+    /// Recompute the derived fields from the others: `duration_ns`, `is_root`
+    /// and what [`facts`] reads out of the attributes.
     ///
-    /// Called on every span at ingest so that these two columns are always
-    /// consistent with the timestamps and parentage, whatever a client sent.
+    /// Called on every span at ingest, after redaction, so that these columns
+    /// are always consistent with the rest of the span, whatever a client sent.
     pub fn normalise(&mut self) {
         self.is_root = self.parent_span_id.is_none();
         self.duration_ns = match (self.end_time, self.start_time) {
@@ -116,6 +120,7 @@ impl Span {
             self.end_time = None;
             self.duration_ns = None;
         }
+        facts::fill(self);
     }
 
     /// Total tokens across input and output, when any were reported.
@@ -219,6 +224,11 @@ mod tests {
             usage: None,
             cost: None,
             model_parameters: None,
+            time_to_first_token_ms: None,
+            finish_reason: None,
+            outcome: None,
+            tool_version: None,
+            mcp_server: None,
             error: None,
             links: None,
             tags: None,

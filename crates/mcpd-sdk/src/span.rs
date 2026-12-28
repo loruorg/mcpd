@@ -146,6 +146,11 @@ impl Span {
             // The SDK sets these from `record_model_parameters`, which the
             // model-parameter track adds. A started span has none yet.
             model_parameters: None,
+            time_to_first_token_ms: None,
+            finish_reason: None,
+            outcome: None,
+            tool_version: None,
+            mcp_server: None,
             error: None,
             links: None,
             tags: None,

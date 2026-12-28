@@ -16,9 +16,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, duration, money, tokens } from '@/lib/api'
 import type { AnalyticsSummary, CostBucket, GroupedStat } from '@/generated/types'
+import { ValueField } from './list-ui'
 import { Disconnected } from './Explorer'
 import {
   COST_GROUPS,
+  groupDimension,
+  METADATA_GROUP,
   COST_WINDOWS,
   DaemonTile,
   nowIso,
@@ -67,7 +70,7 @@ export default function Cost({
   const [range, setRange] = useState<{ from: string; to: string } | null>(null)
 
   const win = COST_WINDOWS.find((w) => w.id === windowId) ?? COST_WINDOWS[1]
-  const dim = COST_GROUPS.find((g) => g.id === groupId) ?? COST_GROUPS[0]
+  const dim = groupDimension(groupId)
 
   useEffect(() => {
     if (conn.state !== 'connected') return
@@ -137,11 +140,9 @@ export default function Cost({
             ))}
           </select>
 
-          {/* Every option here is a dimension the daemon groups by. It names
-              the nine in the error it returns for anything else, and a tenth
-              added here would be a 400 rather than a new breakdown. */}
+          {/* Every option here is a dimension the daemon groups by. */}
           <select
-            value={groupId}
+            value={groupId.startsWith(METADATA_GROUP) ? METADATA_GROUP : groupId}
             onChange={(e) => setGroupId(e.target.value)}
             aria-label="Break down by"
             className="field"
@@ -151,7 +152,17 @@ export default function Cost({
                 by {g.label}
               </option>
             ))}
+            <option value={METADATA_GROUP}>by metadata key</option>
           </select>
+          {groupId.startsWith(METADATA_GROUP) && (
+            <ValueField
+              value={groupId.slice(METADATA_GROUP.length)}
+              onCommit={(v) => setGroupId(METADATA_GROUP + v.trim())}
+              label="Metadata key"
+              placeholder="tier"
+              autoFocus
+            />
+          )}
 
           <button
             type="button"

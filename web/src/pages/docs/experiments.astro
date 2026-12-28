@@ -91,6 +91,13 @@ const langs = exampleLanguages('experiment')
     answered are in <code>current_case</code>. A turn that fails ends the
     conversation.
   </p>
+  <p>
+    Each turn is scored on its own answer. A scorer that reads a conversation,
+    such as <code>conversation_completeness</code>, runs once, over all the
+    turns and the case&rsquo;s own <code>expected</code>, and its score is on
+    the last turn. See
+    <a href="/docs/testing" class="link">Regression testing</a> for the list.
+  </p>
 
   <Command
     class="not-prose my-6"

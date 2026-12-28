@@ -12,12 +12,13 @@ use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
+use mcpd_core::filter::{Filter, FilterError};
 use mcpd_core::{
     AnalyticsSummary, AuditEvent, AuditResult, CostBreakdown, DeleteResult, DeltaResponse,
     DeltaSignal, DiscoveredValue, DiscoveryResponse, EntityKind, ErasureResult, Facet, Feedback,
-    FeedbackListResponse, HealthStatus, LogLevel, LogListResponse, MetricSeriesResponse, Page,
-    Partitioning, Score, ScoreListResponse, ScoreSource, SpanKind, SpanListResponse, SpanStatus,
-    StoreCapabilities, TextSearch, TraceDetail, TraceListResponse,
+    FeedbackListResponse, FilterOp, HealthStatus, LogLevel, LogListResponse, MetricSeriesResponse,
+    Page, Partitioning, QuerySource, Score, ScoreListResponse, ScoreSource, SpanKind,
+    SpanListResponse, SpanStatus, StoreCapabilities, TextSearch, TraceDetail, TraceListResponse,
 };
 use mcpd_store::{
     Aggregation, AuditQuery, Batch, ErasureOutcome, Include, LogQuery, MetricQuery, Order, Paged,
@@ -29,19 +30,31 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 
 /// Raw query string, parsed leniently so one bad parameter names itself.
-type Params = HashMap<String, String>;
+pub(crate) type Params = HashMap<String, String>;
 
-fn get<'a>(p: &'a Params, key: &str) -> Option<&'a str> {
+pub(crate) fn get<'a>(p: &'a Params, key: &str) -> Option<&'a str> {
     p.get(key).map(String::as_str).filter(|s| !s.is_empty())
 }
 
-fn parse<T: std::str::FromStr>(p: &Params, key: &str) -> ApiResult<Option<T>> {
+pub(crate) fn parse<T: std::str::FromStr>(p: &Params, key: &str) -> ApiResult<Option<T>> {
     match get(p, key) {
         None => Ok(None),
         Some(raw) => raw.parse::<T>().map(Some).map_err(|_| ApiError::BadParam {
             field: key.to_owned(),
             message: format!("{key}={raw:?} could not be read as a {}", std::any::type_name::<T>()),
         }),
+    }
+}
+
+/// [`parse`] for a decimal, refusing the words `NaN` and `inf`: Rust reads them
+/// as numbers, and no row compares as wanted against either.
+fn number(p: &Params, key: &str) -> ApiResult<Option<f64>> {
+    match parse::<f64>(p, key)? {
+        Some(v) if !v.is_finite() => Err(ApiError::BadParam {
+            field: key.to_owned(),
+            message: format!("{key} must be a finite number"),
+        }),
+        v => Ok(v),
     }
 }
 
@@ -53,7 +66,7 @@ const RELATIVE_DAYS_MAX: i64 = 36_500;
 ///
 /// The shorthand exists because typing an ISO timestamp by hand to look at the
 /// last hour is friction nobody should pay.
-fn parse_time(p: &Params, key: &str) -> ApiResult<Option<OffsetDateTime>> {
+pub(crate) fn parse_time(p: &Params, key: &str) -> ApiResult<Option<OffsetDateTime>> {
     let Some(raw) = get(p, key) else { return Ok(None) };
     if let Some(rest) = raw.strip_prefix('-') {
         // Split on the last CHARACTER, not the last byte. `str::split_at` asserts a
@@ -122,7 +135,7 @@ fn parse_enum<T: std::str::FromStr>(p: &Params, key: &str, allowed: &str) -> Api
 /// The project a read means: the one named, else an account's own project,
 /// else the daemon's default. An account reaches one project, so a read that
 /// names none means that one; the grant is still checked afterwards.
-fn project(p: &Params, state: &AppState, headers: &HeaderMap) -> String {
+pub(crate) fn project(p: &Params, state: &AppState, headers: &HeaderMap) -> String {
     match get(p, "project") {
         Some(named) => named.to_owned(),
         None => crate::auth::pinned_project(state, headers)
@@ -130,14 +143,51 @@ fn project(p: &Params, state: &AppState, headers: &HeaderMap) -> String {
     }
 }
 
-fn order(p: &Params) -> Order {
+pub(crate) fn order(p: &Params) -> Order {
     match get(p, "order") {
         Some("asc") => Order::Asc,
         _ => Order::Desc,
     }
 }
 
-fn page_of<T>(paged: &Paged<T>) -> Page {
+/// The refusal for a sort key a list does not have.
+pub(crate) fn unsortable<T>(asked: &str, keys: &str) -> ApiResult<T> {
+    Err(ApiError::BadParam {
+        field: "sort".to_owned(),
+        message: format!("{asked:?} is not sortable; use {keys}"),
+    })
+}
+
+pub(crate) fn trace_sort(raw: Option<&str>) -> ApiResult<TraceSort> {
+    Ok(match raw {
+        Some("start_time") | None => TraceSort::StartTime,
+        Some("duration") => TraceSort::Duration,
+        Some("cost") => TraceSort::Cost,
+        Some("tokens") => TraceSort::Tokens,
+        Some("span_count") => TraceSort::SpanCount,
+        // The lowest score the run was given. A run nothing has scored yet
+        // ranks as a zero, so `order=asc` is "worst first" with the unscored
+        // runs at the front of it.
+        Some("score") => TraceSort::Score,
+        Some(other) => {
+            return unsortable(other, "start_time, duration, cost, span_count, tokens or score")
+        }
+    })
+}
+
+pub(crate) fn span_sort(raw: Option<&str>) -> ApiResult<SpanSort> {
+    Ok(match raw {
+        Some("start_time") | None => SpanSort::StartTime,
+        Some("duration") => SpanSort::Duration,
+        Some("cost") => SpanSort::Cost,
+        Some("time_to_first_token") => SpanSort::TimeToFirstToken,
+        Some(other) => {
+            return unsortable(other, "start_time, duration, cost or time_to_first_token")
+        }
+    })
+}
+
+pub(crate) fn page_of<T>(paged: &Paged<T>) -> Page {
     Page {
         next_cursor: paged.next_cursor.clone(),
         has_more: paged.next_cursor.is_some(),
@@ -156,12 +206,21 @@ pub const TRACE_PARAMS: &[&str] = &[
     "project",
     "q",
     "status",
+    "outcome",
+    "finish_reason",
     "kind",
     "name",
     "tags",
     "session_id",
     "thread_id",
     "user_id",
+    "resource_id",
+    "run_id",
+    "request_id",
+    "service_name",
+    "service_version",
+    "release",
+    "metadata",
     "environment",
     "experiment_id",
     "model",
@@ -189,14 +248,36 @@ pub const SPAN_PARAMS: &[&str] = &[
     "q",
     "kind",
     "status",
+    "outcome",
+    "finish_reason",
     "name",
     "model",
+    "provider",
+    "entity_name",
+    "tool_version",
+    "mcp_server",
+    "tags",
     "trace_id",
+    "environment",
+    "service_name",
+    "service_version",
+    "session_id",
+    "thread_id",
+    "user_id",
+    "resource_id",
+    "run_id",
+    "request_id",
+    "experiment_id",
+    "release",
+    "metadata",
     "prompt",
     "prompt_version",
     "from",
     "to",
     "min_duration_ms",
+    "max_duration_ms",
+    "min_time_to_first_token_ms",
+    "max_time_to_first_token_ms",
     "sort",
     "order",
     "limit",
@@ -257,26 +338,78 @@ pub const METRIC_POINT_PARAMS: &[&str] =
 pub const FEEDBACK_PARAMS: &[&str] =
     &["project", "trace_id", "limit", "span_id", "kind", "author_kind", "from", "to", "cursor"];
 
-/// Values mcpd records on every trace and cannot yet filter a list by.
-///
-/// Kept apart from an unknown parameter because the answer a caller needs is a
-/// different one. `service_name=api` is not a typo: the value is on the row,
-/// `GET /v1/api/discovery` offers it as a filter dimension, and there is every
-/// reason to expect the filter to apply. Answering "unknown parameter" would
-/// send somebody hunting a spelling mistake that is not there.
-///
-/// Each entry is a correlation field carried on the stored trace projection.
-/// The gap is the query, not the data, which is why the message says where the
-/// value can still be seen.
-const TRACE_RECORDED_NOT_FILTERED: &[&str] = &[
+/// The trace parameters that are one equality on the field of the same name.
+const TRACE_EQUALS: &[&str] = &[
+    "outcome",
+    "resource_id",
+    "run_id",
+    "request_id",
     "service_name",
     "service_version",
+    "release",
+];
+
+/// The span parameters that are one equality on the field of the same name.
+const SPAN_EQUALS: &[&str] = &[
+    "outcome",
+    "finish_reason",
+    "provider",
+    "entity_name",
+    "tool_version",
+    "mcp_server",
+    "environment",
+    "service_name",
+    "service_version",
+    "session_id",
+    "thread_id",
+    "user_id",
     "resource_id",
     "run_id",
     "request_id",
     "experiment_id",
     "release",
 ];
+
+/// The filter the query string of a list spells out: one equality for each
+/// name in `equals` that is set, and one for each `metadata.<key>`.
+///
+/// Person identifiers are hashed here, as every filter's are before it reaches
+/// a store.
+pub(crate) fn simple_filter(
+    p: &Params,
+    state: &AppState,
+    source: QuerySource,
+    equals: &[&str],
+) -> ApiResult<Filter> {
+    let now = OffsetDateTime::now_utc();
+    // Sorted, so a request with two mistakes names the same one every time.
+    let mut wanted: Vec<(&str, &str)> = p
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .filter(|(k, v)| !v.is_empty() && (equals.contains(k) || is_metadata(k)))
+        .collect();
+    wanted.sort_unstable();
+    let mut filter = Filter::new(source);
+    for (field, value) in wanted {
+        filter = filter
+            .and(field, FilterOp::Eq, &value.into(), now)
+            .map_err(|e| ApiError::BadParam { field: field.to_owned(), message: e.message })?;
+    }
+    hash_people(&mut filter, state);
+    Ok(filter)
+}
+
+/// Hash the person identifiers in a filter the way the stored ones were.
+pub(crate) fn hash_people(filter: &mut Filter, state: &AppState) {
+    filter.hash_identifiers(&|v| {
+        state.redactor.hash_identifier(Some(v)).unwrap_or_else(|| v.to_owned())
+    });
+}
+
+/// `metadata.<key>`, or `metadata` alone, which is refused with what to write.
+fn is_metadata(key: &str) -> bool {
+    key == "metadata" || key.starts_with("metadata.")
+}
 
 /// Refuse a parameter this endpoint does not apply, by name.
 ///
@@ -290,14 +423,11 @@ const TRACE_RECORDED_NOT_FILTERED: &[&str] = &[
 /// Offenders are sorted before one is reported. A map has no order, so without
 /// that a request with two unknown parameters names a different one on each
 /// call and the same mistake produces two different error messages.
-fn only(
-    p: &Params,
-    endpoint: &str,
-    accepted: &[&str],
-    recorded_not_filtered: &[&str],
-) -> ApiResult<()> {
-    let mut unknown: Vec<&str> =
-        p.keys().map(String::as_str).filter(|k| !accepted.contains(k)).collect();
+pub(crate) fn only(p: &Params, endpoint: &str, accepted: &[&str]) -> ApiResult<()> {
+    let known = |k: &str| {
+        accepted.contains(&k) || (k.starts_with("metadata.") && accepted.contains(&"metadata"))
+    };
+    let mut unknown: Vec<&str> = p.keys().map(String::as_str).filter(|k| !known(k)).collect();
     if unknown.is_empty() {
         return Ok(());
     }
@@ -311,21 +441,12 @@ fn only(
     } else {
         String::new()
     };
-    let message = if recorded_not_filtered.contains(&field) {
-        format!(
-            "{endpoint} does not filter on {field:?}. mcpd records it on every trace, and \
-             GET /v1/api/discovery lists the values it takes where that dimension is one it \
-             offers, but no filter is applied to it here. Accepting it and ignoring it would \
-             answer a different question from the one asked.{also}"
-        )
-    } else {
-        format!(
-            "{field:?} is not a parameter of {endpoint}. It takes: {}. A parameter that was \
-             accepted and then ignored would answer a different question from the one asked, \
-             so it is refused instead.{also}",
-            accepted.join(", ")
-        )
-    };
+    let message = format!(
+        "{field:?} is not a parameter of {endpoint}. It takes: {}. A parameter that was accepted \
+         and then ignored would answer a different question from the one asked, so it is refused \
+         instead.{also}",
+        accepted.join(", ")
+    );
     Err(ApiError::BadParam { field: field.to_owned(), message })
 }
 
@@ -507,8 +628,13 @@ pub(crate) async fn audited_valid<T>(
 /// of [`audited_valid`] instead, like every other parameter. The test is the
 /// stores' own, and so is the refusal, word for word, so a caller sees the
 /// same `invalid_query` the searching page documents.
-fn page_cursor(p: &Params, decimal: bool) -> ApiResult<Option<String>> {
-    let Some(raw) = get(p, "cursor") else { return Ok(None) };
+pub(crate) fn page_cursor(p: &Params, decimal: bool) -> ApiResult<Option<String>> {
+    usable_cursor(get(p, "cursor"), decimal)
+}
+
+/// The same test, for a cursor that came in a request body.
+pub(crate) fn usable_cursor(raw: Option<&str>, decimal: bool) -> ApiResult<Option<String>> {
+    let Some(raw) = raw.filter(|c| !c.is_empty()) else { return Ok(None) };
     let text = hex::decode(raw).ok().and_then(|b| String::from_utf8(b).ok());
     let usable = text.as_deref().and_then(|t| t.split_once('|')).is_some_and(|(value, _)| {
         if decimal {
@@ -576,11 +702,24 @@ pub async fn list_traces(
     // Before anything is read, and after the key is checked. A refusal that
     // named the vocabulary before authorising would tell an anonymous caller
     // what this daemon serves.
-    only(&p, "GET /v1/api/traces", TRACE_PARAMS, TRACE_RECORDED_NOT_FILTERED)?;
+    only(&p, "GET /v1/api/traces", TRACE_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
 
+    let mut filter = simple_filter(&p, &state, QuerySource::Traces, TRACE_EQUALS)?;
+    if let Some(reason) = get(&p, "finish_reason") {
+        // A run has no finish reason of its own: a model call in it does.
+        let now = OffsetDateTime::now_utc();
+        filter = Filter::new(QuerySource::Spans)
+            .and("finish_reason", FilterOp::Eq, &reason.into(), now)
+            .and_then(|spans| filter.and_some_span(spans))
+            .map_err(|e| ApiError::BadParam {
+                field: "finish_reason".to_owned(),
+                message: e.message,
+            })?;
+    }
     let q = TraceQuery {
         project: project.clone(),
+        filter: (!filter.is_empty()).then_some(filter),
         q: get(&p, "q").map(str::to_owned),
         status: parse_enum::<SpanStatus>(&p, "status", "unset, ok, error, cancelled")?,
         kind: parse_enum::<SpanKind>(&p, "kind", &kind_names())?,
@@ -610,26 +749,7 @@ pub async fn list_traces(
         score_above: parse(&p, "score_above")?,
         has_feedback: parse(&p, "has_feedback")?,
         previews,
-        sort: match get(&p, "sort") {
-            Some("duration") => TraceSort::Duration,
-            Some("cost") => TraceSort::Cost,
-            Some("tokens") => TraceSort::Tokens,
-            Some("span_count") => TraceSort::SpanCount,
-            // The lowest score the run was given. A run nothing has scored yet
-            // ranks as a zero, so `order=asc` is "worst first" with the
-            // unscored runs at the front of it.
-            Some("score") => TraceSort::Score,
-            Some("start_time") | None => TraceSort::StartTime,
-            Some(other) => {
-                return Err(ApiError::BadParam {
-                    field: "sort".to_owned(),
-                    message: format!(
-                        "{other:?} is not sortable; use start_time, duration, cost, \
-                         span_count, tokens or score"
-                    ),
-                })
-            }
-        },
+        sort: trace_sort(get(&p, "sort"))?,
         order: order(&p),
         limit: parse::<u32>(&p, "limit")?.unwrap_or(50).clamp(1, 500),
         cursor: get(&p, "cursor").map(str::to_owned),
@@ -739,22 +859,29 @@ pub async fn list_spans(
             // belong to the run. The reference has always said so, and the
             // door silently accepted and dropped all three, so a search
             // narrowed by session returned every span in the project.
-            only(&p, "GET /v1/api/spans", SPAN_PARAMS, TRACE_RECORDED_NOT_FILTERED)?;
-            let sort = match get(&p, "sort") {
-                Some("duration") => SpanSort::Duration,
-                Some("cost") => SpanSort::Cost,
-                Some("start_time") | None => SpanSort::StartTime,
-                Some(other) => {
-                    return Err(ApiError::BadParam {
-                        field: "sort".to_owned(),
-                        message: format!(
-                            "{other:?} is not sortable; use start_time, duration or cost"
-                        ),
-                    })
-                }
+            only(&p, "GET /v1/api/spans", SPAN_PARAMS)?;
+            let sort = span_sort(get(&p, "sort"))?;
+            let mut filter = simple_filter(&p, &state, QuerySource::Spans, SPAN_EQUALS)?;
+            let now = OffsetDateTime::now_utc();
+            let named = |field: &str, e: FilterError| ApiError::BadParam {
+                field: field.to_owned(),
+                message: e.message,
             };
+            for tag in get(&p, "tags").into_iter().flat_map(|s| s.split(',')) {
+                if !tag.trim().is_empty() {
+                    filter = filter
+                        .and("tag", FilterOp::Eq, &tag.trim().into(), now)
+                        .map_err(|e| named("tags", e))?;
+                }
+            }
+            if let Some(ms) = parse::<u64>(&p, "max_duration_ms")? {
+                filter = filter
+                    .and("duration_ms", FilterOp::Lte, &ms.into(), now)
+                    .map_err(|e| named("max_duration_ms", e))?;
+            }
             Ok(SpanQuery {
                 project: project.clone(),
+                filter: (!filter.is_empty()).then_some(filter),
                 q: get(&p, "q").map(str::to_owned),
                 kind: parse_enum::<SpanKind>(&p, "kind", &kind_names())?,
                 status: parse_enum::<SpanStatus>(&p, "status", "unset, ok, error, cancelled")?,
@@ -764,12 +891,14 @@ pub async fn list_spans(
                 from: parse_time(&p, "from")?,
                 to: parse_time(&p, "to")?,
                 min_duration_ms: parse(&p, "min_duration_ms")?,
+                min_time_to_first_token_ms: number(&p, "min_time_to_first_token_ms")?,
+                max_time_to_first_token_ms: number(&p, "max_time_to_first_token_ms")?,
                 prompt: get(&p, "prompt").map(str::to_owned),
                 prompt_version: parse(&p, "prompt_version")?,
                 sort,
                 order: order(&p),
                 limit: parse::<u32>(&p, "limit")?.unwrap_or(50).clamp(1, 500),
-                cursor: page_cursor(&p, sort == SpanSort::Cost)?,
+                cursor: page_cursor(&p, sort.is_decimal())?,
             })
         },
         "list_spans",
@@ -798,7 +927,7 @@ pub async fn list_logs(
         peer.0,
         authorize_project(&state, &headers, Scope::Read, &project),
         || {
-            only(&p, "GET /v1/api/logs", LOG_PARAMS, &[])?;
+            only(&p, "GET /v1/api/logs", LOG_PARAMS)?;
             Ok(LogQuery {
                 project: project.clone(),
                 q: get(&p, "q").map(str::to_owned),
@@ -848,7 +977,7 @@ pub async fn query_metrics(
 ) -> ApiResult<Json<MetricSeriesResponse>> {
     let project = project(&p, &state, &headers);
     authorize_project(&state, &headers, Scope::Read, &project)?;
-    only(&p, "GET /v1/api/metrics", METRIC_PARAMS, &[])?;
+    only(&p, "GET /v1/api/metrics", METRIC_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
 
     let name = get(&p, "name").ok_or_else(|| ApiError::BadParam {
@@ -934,7 +1063,7 @@ pub async fn metric_histogram(
 ) -> ApiResult<Json<mcpd_core::MetricHistogram>> {
     let project = project(&p, &state, &headers);
     authorize_project(&state, &headers, Scope::Read, &project)?;
-    only(&p, "GET /v1/api/metrics/histogram", HISTOGRAM_PARAMS, &[])?;
+    only(&p, "GET /v1/api/metrics/histogram", HISTOGRAM_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let name = get(&p, "name").ok_or_else(|| ApiError::BadParam {
         field: "name".to_owned(),
@@ -1013,7 +1142,7 @@ pub async fn list_metric_points(
 ) -> ApiResult<Json<mcpd_core::MetricPointListResponse>> {
     let project = project(&p, &state, &headers);
     authorize_project(&state, &headers, Scope::Read, &project)?;
-    only(&p, "GET /v1/api/metrics/points", METRIC_POINT_PARAMS, &[])?;
+    only(&p, "GET /v1/api/metrics/points", METRIC_POINT_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let q = mcpd_store::MetricPointQuery {
         project,
@@ -1031,7 +1160,7 @@ pub async fn list_metric_points(
 }
 
 /// Parse `30s`, `5m`, `1h`, `1d` into seconds.
-fn parse_duration_seconds(raw: &str) -> ApiResult<u32> {
+pub(crate) fn parse_duration_seconds(raw: &str) -> ApiResult<u32> {
     // The last character, not the last byte: `?bucket=1é` panicked here.
     let unit_ch = raw.chars().next_back();
     let (num, unit) = raw.split_at(raw.len() - unit_ch.map_or(0, char::len_utf8));
@@ -1069,7 +1198,7 @@ pub async fn list_scores(
 ) -> ApiResult<Json<ScoreListResponse>> {
     let project = project(&p, &state, &headers);
     authorize_project(&state, &headers, Scope::Read, &project)?;
-    only(&p, "GET /v1/api/scores", SCORE_PARAMS, &[])?;
+    only(&p, "GET /v1/api/scores", SCORE_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
     let q = ScoreQuery {
         project: project.clone(),
@@ -1230,7 +1359,7 @@ pub async fn list_feedback(
         peer.0,
         authorize_project(&state, &headers, Scope::Read, &project),
         || {
-            only(&p, "GET /v1/api/feedback", FEEDBACK_PARAMS, &[])?;
+            only(&p, "GET /v1/api/feedback", FEEDBACK_PARAMS)?;
             let kind = parse_enum::<mcpd_core::FeedbackKind>(
                 &p,
                 "kind",
@@ -1396,24 +1525,32 @@ pub async fn list_scorers(
     headers: HeaderMap,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<Vec<crate::eval::ScorerInfo>>> {
-    only(&p, "GET /v1/api/scorers", &["project"], &[])?;
-    let defined = match get(&p, "project") {
+    only(&p, "GET /v1/api/scorers", &["project"])?;
+    // Without a project there is only the daemon's own judge to speak of.
+    let daemon_judge = || {
+        state.config.judge.as_ref().map(|j| crate::judge::Judge {
+            model: crate::model::Model::from(j),
+            criteria: j.criteria.clone(),
+        })
+    };
+    let (judge, defined) = match get(&p, "project") {
         Some(project) => {
             authorize_project(&state, &headers, Scope::Read, project)?;
-            state
+            let defined = state
                 .store
                 .list_documents(project, mcpd_store::DocKind::Scorer, None)
                 .await?
                 .iter()
                 .map(crate::definitions::to_definition)
-                .collect()
+                .collect();
+            (crate::judge::Judge::of(&state, project).await?, defined)
         }
         None => {
             authorize(&state, &headers, Scope::Read)?;
-            Vec::new()
+            (daemon_judge(), Vec::new())
         }
     };
-    Ok(Json(crate::eval::catalogue(state.config.judge.as_ref(), &defined)))
+    Ok(Json(crate::eval::catalogue(judge.as_ref(), &defined)))
 }
 
 /// `POST /v1/api/score` — run scorers over stored runs.
@@ -1441,19 +1578,6 @@ pub async fn score_runs(
     Ok(Json(crate::eval::run_scorers(&state, req).await?))
 }
 
-/// The subset of a configured list a grant reaches, in configuration order.
-///
-/// A function of its own so the rule can be tested without standing up a store.
-/// The defect it replaces was a bare `states.clone()` in two list handlers:
-/// both checked the scope and neither checked the project, so a read key
-/// scoped to one project received every project's monitors, and a monitor
-/// carries the webhook it posts to. A list handler is exactly the shape where
-/// a missing second layer is invisible in review, because the code that is
-/// wrong is the code that is not there.
-fn reachable<T: Clone>(states: &[T], grant: &Grant, project_of: impl Fn(&T) -> &str) -> Vec<T> {
-    states.iter().filter(|s| grant.covers(project_of(s))).cloned().collect()
-}
-
 // ------------------------------------------------------------- monitors ---
 
 /// The host a webhook posts to, and nothing else of its URL.
@@ -1466,106 +1590,6 @@ fn reachable<T: Clone>(states: &[T], grant: &Grant, project_of: impl Fn(&T) -> &
 /// out rather than echoed, because it cannot be shortened safely.
 pub(crate) fn webhook_host(url: Option<&str>) -> Option<String> {
     url.and_then(|u| reqwest::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_owned))
-}
-
-/// A monitor as the API returns it: its webhook cut down to the host.
-fn shown_monitor(mut s: crate::monitor::MonitorState) -> crate::monitor::MonitorState {
-    s.monitor.webhook = webhook_host(s.monitor.webhook.as_deref());
-    s
-}
-
-/// An objective as the API returns it: its webhook cut down to the host.
-fn shown_slo(mut s: crate::monitor::SloState) -> crate::monitor::SloState {
-    s.slo.webhook = webhook_host(s.slo.webhook.as_deref());
-    s
-}
-
-/// `GET /v1/api/monitors`
-pub async fn list_monitors(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> ApiResult<Json<Vec<crate::monitor::MonitorState>>> {
-    let grant = authorize(&state, &headers, Scope::Read)?;
-    let states = state
-        .monitors
-        .read()
-        .map_err(|_| ApiError::Internal("the monitor state is poisoned".to_owned()))?;
-    // Filtered by the grant, not returned whole. A monitor carries the webhook
-    // it posts to, so an unfiltered list handed every project's alerting
-    // destinations to any read key, including one scoped to a single project.
-    // And the webhook is cut to its host, because the rest of it can be the
-    // credential that posts to the channel.
-    Ok(Json(
-        reachable(&states, &grant, |s| &s.monitor.project).into_iter().map(shown_monitor).collect(),
-    ))
-}
-
-/// `POST /v1/api/monitors/{id}/ack`
-///
-/// Acknowledging silences the transition without pretending the condition
-/// cleared: the monitor stays acknowledged while it still breaches, and returns
-/// to nominal on its own when the underlying number recovers.
-pub async fn ack_monitor(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> ApiResult<Json<crate::monitor::MonitorState>> {
-    let grant = authorize(&state, &headers, Scope::Write)?;
-    let mut states = state
-        .monitors
-        .write()
-        .map_err(|_| ApiError::Internal("the monitor state is poisoned".to_owned()))?;
-    let slot = states
-        .iter_mut()
-        .find(|s| s.monitor.id == id)
-        .ok_or_else(|| ApiError::NotFound(format!("no monitor with id {id}")))?;
-    // The id is global but the monitor belongs to a project, so the grant is
-    // checked after the lookup and before the write. The refusal names the
-    // monitor the caller already named, never the project that owns it.
-    if !grant.covers(&slot.monitor.project) {
-        return Err(ApiError::Forbidden(format!(
-            "that key does not reach the project that owns monitor {id}"
-        )));
-    }
-    slot.acknowledge();
-    Ok(Json(shown_monitor(slot.clone())))
-}
-
-/// `GET /v1/api/slos`
-pub async fn list_slos(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> ApiResult<Json<Vec<crate::monitor::SloState>>> {
-    let grant = authorize(&state, &headers, Scope::Read)?;
-    let states = state
-        .slos
-        .read()
-        .map_err(|_| ApiError::Internal("the objective state is poisoned".to_owned()))?;
-    Ok(Json(reachable(&states, &grant, |s| &s.slo.project).into_iter().map(shown_slo).collect()))
-}
-
-/// `POST /v1/api/slos/{id}/ack`
-pub async fn ack_slo(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> ApiResult<Json<crate::monitor::SloState>> {
-    let grant = authorize(&state, &headers, Scope::Write)?;
-    let mut states = state
-        .slos
-        .write()
-        .map_err(|_| ApiError::Internal("the objective state is poisoned".to_owned()))?;
-    let slot = states
-        .iter_mut()
-        .find(|s| s.slo.id == id)
-        .ok_or_else(|| ApiError::NotFound(format!("no objective with id {id}")))?;
-    if !grant.covers(&slot.slo.project) {
-        return Err(ApiError::Forbidden(format!(
-            "that key does not reach the project that owns objective {id}"
-        )));
-    }
-    slot.acknowledge();
-    Ok(Json(shown_slo(slot.clone())))
 }
 
 /// Why an erasure's numbers may not be the whole answer, and whether anybody
@@ -2038,7 +2062,7 @@ pub async fn discover(
         "it keeps no distinct-value list, so there is nothing to read a filter box from without \
          scanning every signal in the retention window",
     )?;
-    only(&p, "GET /v1/api/discovery", DISCOVERY_PARAMS, &[])?;
+    only(&p, "GET /v1/api/discovery", DISCOVERY_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
 
     let facet: Facet =
@@ -2102,7 +2126,7 @@ pub async fn poll_deltas(
         state.store.capabilities().delta_polling,
         "it has no arrival-ordered read, so a list refreshes by running its query again",
     )?;
-    only(&p, "GET /v1/api/deltas", DELTA_PARAMS, &[])?;
+    only(&p, "GET /v1/api/deltas", DELTA_PARAMS)?;
     state.metrics.query_requests.fetch_add(1, AtomicOrdering::Relaxed);
 
     let signal: DeltaSignal =
@@ -2589,7 +2613,7 @@ pub async fn list_trace_aspect_notes(
     Path(trace_id): Path<String>,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<mcpd_core::TraceAspectNotes>> {
-    only(&p, "GET /v1/api/traces/{trace_id}/aspects", &["project"], &[])?;
+    only(&p, "GET /v1/api/traces/{trace_id}/aspects", &["project"])?;
     let named = get(&p, "project").map(str::to_owned);
     let decision = match &named {
         Some(project) => authorize_project(&state, &headers, Scope::Read, project),
@@ -3790,24 +3814,5 @@ mod tests {
         let p = params(&[("q", ""), ("model", "")]);
         assert!(get(&p, "q").is_none());
         assert!(get(&p, "model").is_none());
-    }
-
-    #[test]
-    fn a_list_handler_answers_only_the_projects_the_grant_reaches() {
-        #[derive(Clone, Debug, PartialEq)]
-        struct Row(&'static str);
-        let rows = [Row("acme"), Row("beta"), Row("acme")];
-
-        let only_acme = Grant::Only(["acme".to_owned()].into_iter().collect());
-        assert_eq!(
-            reachable(&rows, &only_acme, |r| r.0),
-            vec![Row("acme"), Row("acme")],
-            "a scoped key must not see another project's rows"
-        );
-
-        assert_eq!(reachable(&rows, &Grant::All, |r| r.0).len(), 3, "an unscoped key sees all");
-
-        let nothing = Grant::Only(std::collections::BTreeSet::new());
-        assert!(reachable(&rows, &nothing, |r| r.0).is_empty(), "an empty grant reaches nothing");
     }
 }

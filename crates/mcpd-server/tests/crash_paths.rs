@@ -214,34 +214,6 @@ async fn a_loop_whose_pass_panics_logs_it_and_runs_the_next_pass() {
     assert_eq!(state.drain(std::time::Duration::from_secs(5)).await, 0);
 }
 
-/// A panic while the monitor state was held poisoned its lock, and every tick
-/// after that returned at the lock without folding a reading in. The loop
-/// kept running and the monitors never moved again.
-#[tokio::test]
-async fn a_monitor_tick_takes_back_a_state_lock_a_panic_poisoned() {
-    let monitor: mcpd_server::monitor::Monitor = serde_json::from_value(json!({
-        "id": "errors", "name": "errors", "project": "default",
-        "watch": "error_rate", "compare": "above", "threshold": 0.5, "min_samples": 1
-    }))
-    .expect("a monitor from its config shape");
-    let config = ServerConfig { monitors: vec![monitor], ..ServerConfig::default() };
-    let (_app, state) = app_and_state(config).await;
-
-    let holder = Arc::clone(&state);
-    let poisoned = std::thread::spawn(move || {
-        let _guard = holder.monitors.write().expect("the lock is clean before the panic");
-        panic!("a holder of the monitor state panicked on purpose");
-    })
-    .join();
-    assert!(poisoned.is_err(), "the holder did not panic");
-    assert!(state.monitors.is_poisoned(), "the lock should be poisoned before the tick");
-
-    mcpd_server::monitor::tick(&state, time::OffsetDateTime::now_utc()).await;
-    assert!(!state.monitors.is_poisoned(), "the tick left the monitor state poisoned");
-    let states = state.monitors.read().expect("readable after the tick");
-    assert!(states[0].last.is_some(), "the tick folded no reading into the monitor");
-}
-
 #[tokio::test]
 async fn a_pass_that_panics_reports_that_it_did_not_finish() {
     assert!(mcpd_server::run_tick("test", async {}).await);

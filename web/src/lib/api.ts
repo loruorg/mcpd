@@ -21,14 +21,19 @@ import type {
   DeltaSignal,
   DiscoveryResponse,
   Facet,
+  FeedbackListResponse,
   HealthStatus,
   LogListResponse,
   Span,
+  SpanListResponse,
+  SpanSearch,
   StoreCapabilities,
+  ThreadListResponse,
   TokenUsage,
   Trace,
   TraceDetail,
   TraceListResponse,
+  TraceSearch,
 } from '@/generated/types'
 
 /**
@@ -292,6 +297,16 @@ export interface TraceQuery {
   score_below?: number
   score_above?: number
   has_feedback?: string
+  /** `metadata.<key>`, one parameter per key. */
+  [metadata: `metadata.${string}`]: string | undefined
+  outcome?: string
+  finish_reason?: string
+  resource_id?: string
+  run_id?: string
+  request_id?: string
+  service_name?: string
+  service_version?: string
+  release?: string
   /** `true` to fill each run's input and output previews. Recorded in the audit log. */
   preview?: string
   sort?: string
@@ -307,6 +322,26 @@ export const api = {
 
   traces: (params: TraceQuery, o?: ClientOptions) =>
     request<TraceListResponse>(`/v1/api/traces${qs(params)}`, o),
+
+  /** The run list with a filter that combines conditions freely. */
+  searchTraces: (body: TraceSearch, o?: ClientOptions) =>
+    request<TraceListResponse>('/v1/api/traces/query', o, body),
+
+  /** The same over steps. */
+  searchSpans: (body: SpanSearch, o?: ClientOptions) => request<SpanListResponse>('/v1/api/spans/query', o, body),
+
+  threads: (
+    params: { project: string; from?: string; sort?: string; preview?: boolean; limit?: number; cursor?: string } & Record<
+      string,
+      string | number | boolean | undefined
+    >,
+    o?: ClientOptions,
+  ) => request<ThreadListResponse>(`/v1/api/threads${qs(params)}`, o),
+
+  feedback: (
+    params: { project: string; kind?: string; trace_id?: string; from?: string; limit?: number; cursor?: string },
+    o?: ClientOptions,
+  ) => request<FeedbackListResponse>(`/v1/api/feedback${qs(params)}`, o),
 
   trace: (id: string, params: { project: string; include?: string }, o?: ClientOptions) =>
     request<TraceDetail>(`/v1/api/traces/${id}${qs(params)}`, o),

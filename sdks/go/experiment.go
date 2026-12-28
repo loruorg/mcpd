@@ -185,10 +185,13 @@ func wireScorerConfig(config *ScorerConfig) *ScorerConfig {
 		return nil
 	}
 	out := *config
-	for _, list := range []*[]string{&out.Forbidden, &out.Keywords, &out.ExpectedTools, &out.ForbiddenTools, &out.Context} {
+	for _, list := range []*[]string{&out.Forbidden, &out.Keywords, &out.ExpectedTools, &out.ForbiddenTools, &out.Context, &out.AvailableTools} {
 		if *list == nil {
 			*list = []string{}
 		}
+	}
+	if out.Rubric == nil {
+		out.Rubric = []RubricCriterion{}
 	}
 	return &out
 }

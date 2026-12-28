@@ -7,4 +7,5 @@
 mod datasets;
 mod experiments;
 mod harness;
+mod judges;
 mod workflow;

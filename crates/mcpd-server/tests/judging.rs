@@ -343,15 +343,21 @@ async fn a_call_with_no_time_left_is_declined_without_being_made() {
         .get_trace("default", &ids[0], &mcpd_store::Include::default())
         .await
         .expect("the stored run");
-    let target = mcpd_core::scoring::Target { spans: &detail.spans };
-    let declined = mcpd_server::judge::grade(
+    let subject = mcpd_server::judge::Subject {
+        target: &mcpd_core::scoring::Target::of(&detail.spans),
+        trace_id: &ids[0],
+        span_id: None,
+        correlation: &detail.trace.correlation,
+        now: time::OffsetDateTime::now_utc(),
+        latest: Instant::now(),
+    };
+    let declined = mcpd_server::judge::grade_criterion(
         &state,
         "relevance",
-        &target,
-        &ids[0],
-        detail.trace.correlation.clone(),
-        time::OffsetDateTime::now_utc(),
-        Instant::now(),
+        "is it relevant",
+        "a-judge",
+        mcpd_core::ScorerScope::Run,
+        &subject,
     )
     .await
     .expect_err("there was no time left to grade");
@@ -606,6 +612,51 @@ async fn a_code_definition_runs_with_its_own_settings() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "a shipped id cannot be taken");
+}
+
+/// A judge's call is recorded as a run. A rule for every run does not score it,
+/// which would be one more call to score, and neither does a pass over the
+/// newest runs.
+#[tokio::test]
+async fn a_judge_call_is_never_scored() {
+    let (url, _judge) = judge(&[]).await;
+    let (app, state, _) = daemon(judge_config(&url, 5), 30, 0).await;
+    let now = time::OffsetDateTime::now_utc();
+    let at = |ago: i64| {
+        (now - time::Duration::seconds(ago))
+            .format(&time::format_description::well_known::Rfc3339)
+            .expect("a timestamp")
+    };
+    let span = json!({
+        "trace_id": format!("{:032x}", 1), "span_id": format!("{:016x}", 1),
+        "name": "checkout", "kind": "agent_run", "status": "ok",
+        "start_time": at(60), "end_time": at(30), "received_at": at(30),
+        "is_root": true, "is_event": false,
+        "input": "where is my order?", "output": "it ships tomorrow",
+        "correlation": { "project": "default" }
+    });
+    let (status, body) = send(&app, "/v1/ingest", &json!({ "spans": [span] })).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rule = json!({ "id": "all", "scorers": ["answered", "relevance"], "enabled": true });
+    let (status, body) = send(&app, "/v1/api/evaluation-rules", &rule).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut calls = rule;
+    calls["kind"] = json!("scorer_run");
+    let (status, _) = send(&app, "/v1/api/evaluation-rules", &calls).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a rule that could never match is refused");
+
+    let memory = mcpd_server::live::memory();
+    let epoch = time::OffsetDateTime::UNIX_EPOCH;
+    let n = mcpd_server::live::pass(&state, &memory, epoch, now).await.expect("a pass");
+    assert_eq!(n, 2);
+    let later = now + time::Duration::seconds(120);
+    let n = mcpd_server::live::pass(&state, &memory, epoch, later).await.expect("a pass");
+    assert_eq!(n, 0, "the judge's call was scored");
+
+    let newest = json!({ "scorers": ["answered"], "limit": 1 });
+    let (status, body) = send(&app, "/v1/api/score", &newest).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["scores"][0]["trace_id"], format!("{:032x}", 1), "{body}");
 }
 
 /// Live scoring scores the finished runs an enabled rule matches, once each.

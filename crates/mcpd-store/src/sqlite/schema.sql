@@ -109,8 +109,10 @@ CREATE INDEX IF NOT EXISTS spans_release     ON spans (project, release, start_t
 -- Keyed by project and trace id together. A trace id crosses service
 -- boundaries by design, so two projects that call each other hold spans of the
 -- same trace, and each gets its own row built from its own spans. Before
--- schema version 5 the key was the trace id alone; `migrate` rebuilds a table
--- of that shape, which it can do because every column here is derived.
+-- schema version 5 the key was the trace id alone, and before version 12 the
+-- columns from `service_version` to `outcome` below did not exist. `migrate`
+-- drops and rebuilds an older table, which it can do because every column here
+-- is derived.
 CREATE TABLE IF NOT EXISTS traces (
     trace_id        TEXT    NOT NULL,
     root_span_id    TEXT,
@@ -137,6 +139,13 @@ CREATE TABLE IF NOT EXISTS traces (
     user_id         TEXT,
     experiment_id   TEXT,
     release         TEXT,
+    service_version TEXT,
+    resource_id     TEXT,
+    run_id          TEXT,
+    request_id      TEXT,
+    metadata        TEXT,
+    blocked_count   INTEGER NOT NULL DEFAULT 0,
+    outcome         TEXT    NOT NULL DEFAULT 'running',
     score_summary   TEXT,
     feedback_summary TEXT,
     min_score       REAL,
@@ -162,6 +171,14 @@ CREATE INDEX IF NOT EXISTS traces_experiment     ON traces (project, experiment_
     WHERE experiment_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS traces_release        ON traces (project, release, start_time DESC)
     WHERE release IS NOT NULL;
+CREATE INDEX IF NOT EXISTS traces_resource       ON traces (project, resource_id, start_time DESC)
+    WHERE resource_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS traces_run            ON traces (project, run_id, start_time DESC)
+    WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS traces_request        ON traces (project, request_id, start_time DESC)
+    WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS traces_blocked        ON traces (project, start_time DESC)
+    WHERE blocked_count > 0;
 
 CREATE TABLE IF NOT EXISTS logs (
     log_id      TEXT    PRIMARY KEY,

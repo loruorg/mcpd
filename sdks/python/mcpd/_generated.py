@@ -107,6 +107,86 @@ class SpanStatus(str, Enum):
     CANCELLED = "cancelled"
     """Abandoned deliberately, by a caller or a timeout."""
 
+class SpanOutcome(str, Enum):
+    """How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it."""
+
+    RUNNING = "running"
+    """Not finished yet."""
+    SUCCEEDED = "succeeded"
+    """Finished, and nothing said it failed."""
+    FAILED = "failed"
+    """The status is `error`, or the step carries an `error`. For a run, at least one step failed."""
+    CANCELLED = "cancelled"
+    """Abandoned deliberately, by a caller or a timeout."""
+    BLOCKED = "blocked"
+    """A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."""
+
+class QuerySource(str, Enum):
+    """Which stored signal a query reads."""
+
+    TRACES = "traces"
+    """Whole runs, one row each."""
+    SPANS = "spans"
+    """Steps."""
+    SCORES = "scores"
+    """Machine evaluations."""
+    FEEDBACK = "feedback"
+    """Human judgements."""
+    METRICS = "metrics"
+    """Metric points, as they were recorded."""
+
+class FilterOp(str, Enum):
+    """What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none."""
+
+    EQ = "eq"
+    """Equal. On a tag, the run carries it. On `text`, every word is found."""
+    NE = "ne"
+    """Not equal, or no value."""
+    IN = "in"
+    """One of a list, up to 100 values."""
+    NOT_IN = "not_in"
+    """None of a list, or no value."""
+    GT = "gt"
+    """Greater than, on a number or later on a time."""
+    GTE = "gte"
+    """At least."""
+    LT = "lt"
+    """Less than, or earlier on a time."""
+    LTE = "lte"
+    """At most."""
+    CONTAINS = "contains"
+    """The text holds the value anywhere, case included."""
+    STARTS_WITH = "starts_with"
+    """The text starts with the value, case included."""
+    EXISTS = "exists"
+    """There is a value. With `false`, there is none."""
+
+class AggregateFn(str, Enum):
+    """How a measure turns the rows of a group into one number."""
+
+    COUNT = "count"
+    """How many rows. Takes no field."""
+    COUNT_DISTINCT = "count_distinct"
+    """How many different values the field takes, such as `user_id` for how many users."""
+    SUM = "sum"
+    """The field added up. Nothing adds up to zero."""
+    MEAN = "mean"
+    """Arithmetic mean."""
+    MIN = "min"
+    """Smallest."""
+    MAX = "max"
+    """Largest."""
+    P50 = "p50"
+    """Median, interpolated between the two values either side."""
+    P90 = "p90"
+    """Ninetieth percentile."""
+    P95 = "p95"
+    """Ninety-fifth percentile."""
+    P99 = "p99"
+    """Ninety-ninth percentile."""
+    SHARE = "share"
+    """What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."""
+
 class SignalType(str, Enum):
     """The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline."""
 
@@ -535,6 +615,8 @@ class MonitorWatch(str, Enum):
     """How far a run strays from the usual shape of its own definition. This watch sets no threshold in steps, because a step count is never high in absolute terms, only high for that definition. It reads the recent completed runs of one definition version, takes the median step count as the usual shape, and reports a run whose modified z-score against the median absolute deviation exceeds the monitor's bound, 3.5 by default. The median absolute deviation is used rather than a mean and a standard deviation because it tolerates up to half its sample being outliers, which is the case here: a runaway cohort must not be allowed to redefine normal. Fewer than twelve completed runs and the watch says nothing rather than guessing. A run that takes several times its usual number of steps trips this long before it reaches `max_steps`, and while its error rate is still zero."""
     RUN_REPETITION = "run_repetition"
     """How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`."""
+    METRIC = "metric"
+    """One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."""
 
 class MonitorCompare(str, Enum):
     """Which way a monitor's threshold is breached."""
@@ -555,6 +637,46 @@ class MonitorCondition(str, Enum):
     """Tripped, acknowledged, and still breaching. Returns to `nominal` on its own when the number recovers."""
     INSUFFICIENT = "insufficient"
     """Not enough data in the window to judge. Also the state before the first evaluation."""
+
+class MonitorGroupBy(str, Enum):
+    """What a grouped monitor splits on. Each value is judged by itself and has its own alert."""
+
+    AGENT = "agent"
+    """The agent a step belongs to."""
+    TOOL = "tool"
+    """The tool a step called."""
+    MODEL = "model"
+    """The model a step called."""
+
+class AlertSource(str, Enum):
+    """Where a monitor or an objective is defined."""
+
+    CONFIG = "config"
+    """The daemon's configuration file. Read only here."""
+    STORED = "stored"
+    """The product: created, changed and deleted through the API or the interface."""
+
+class DestinationChannel(str, Enum):
+    """How a destination is reached."""
+
+    WEBHOOK = "webhook"
+    """A JSON POST to a URL, signed when a secret is set."""
+    SLACK = "slack"
+    """A Slack incoming webhook."""
+    PAGERDUTY = "pagerduty"
+    """PagerDuty, through the Events API v2. A recovery resolves the incident the alert opened."""
+    EMAIL = "email"
+    """Mail, through the daemon's own mail server."""
+
+class DeliveryState(str, Enum):
+    """Where a notification stands."""
+
+    PENDING = "pending"
+    """Waiting for its next attempt."""
+    DELIVERED = "delivered"
+    """The receiver took it."""
+    DEAD = "dead"
+    """Every attempt failed, or the receiver refused it for good. It can be sent again by hand."""
 
 class TextSearch(str, Enum):
     """What the `q` parameter matches on this deployment's storage backend. Reported by `GET /v1/api/capabilities` so a search box can say what it searches instead of leaving a reader to infer it from a result set."""
@@ -715,6 +837,8 @@ class ScorerDefinitionKind(str, Enum):
     """The configured judge model grades the run against the definition's `prompt`, in one call."""
     CODE = "code"
     """One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice."""
+    RUBRIC = "rubric"
+    """The configured judge model marks the answer against each criterion in `rubric`. The score is the weighted share that is met, and 0 when a required one is not."""
 
 class ReviewStatus(str, Enum):
     """Where an item in the review queue has got to."""
@@ -773,6 +897,24 @@ class PassMarkKind(str, Enum):
     """Every score must be perfect."""
     THRESHOLD = "threshold"
     """The mean must be inside the limits."""
+
+class ScorerScope(str, Enum):
+    """What a scorer reads."""
+
+    RUN = "run"
+    """One run."""
+    THREAD = "thread"
+    """A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."""
+
+class ModelSettingsSource(str, Enum):
+    """Where the model a project uses comes from."""
+
+    PROJECT = "project"
+    """The project's own settings."""
+    DAEMON = "daemon"
+    """The `judge` block of the daemon's configuration."""
+    NONE = "none"
+    """Nowhere: judged scorers and the playground cannot run."""
 
 @dataclass(**_SLOTS)
 class InputTokenDetails:
@@ -991,6 +1133,102 @@ class TraceListResponse:
     """Cursor and totals."""
     traces: list[Trace] = field(default_factory=list)
     """The matching traces, in the requested order."""
+
+@dataclass(**_SLOTS)
+class TraceSearch:
+    """A list of runs, by a filter that combines conditions freely.
+    """
+
+    project: str | None = None
+    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    filter: Any | None = None
+    """Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."""
+    from_: str | None = None
+    """Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."""
+    to: str | None = None
+    """Only what started before this, in the same forms."""
+    preview: bool | None = None
+    """Fill each run's input and output previews. Recorded in the audit log."""
+    sort: str | None = None
+    """`start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`."""
+    order: str | None = None
+    """`desc`, which is the default, or `asc`."""
+    limit: int | None = None
+    """Page size, 1 to 500. 50 when left out."""
+    cursor: str | None = None
+    """The `next_cursor` of the page before. Send the same filter and sort with it."""
+
+@dataclass(**_SLOTS)
+class SpanSearch:
+    """A list of steps, by a filter that combines conditions freely.
+    """
+
+    project: str | None = None
+    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    filter: Any | None = None
+    """Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."""
+    from_: str | None = None
+    """Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."""
+    to: str | None = None
+    """Only what started before this, in the same forms."""
+    sort: str | None = None
+    """`start_time`, which is the default, `duration`, `cost` or `time_to_first_token`."""
+    order: str | None = None
+    """`desc`, which is the default, or `asc`."""
+    limit: int | None = None
+    """Page size, 1 to 500. 50 when left out."""
+    cursor: str | None = None
+    """The `next_cursor` of the page before. Send the same filter and sort with it."""
+
+@dataclass(**_SLOTS)
+class ThreadSummary:
+    """One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.
+    """
+
+    project: str
+    """The project the runs are in."""
+    thread_id: str
+    """The thread."""
+    run_count: int
+    """How many runs."""
+    error_count: int
+    """How many of them failed."""
+    blocked_count: int
+    """How many guardrails tripped in them."""
+    started_at: datetime
+    """When the first run started."""
+    last_active_at: datetime
+    """When the last one ended, or started if it is still going."""
+    input_tokens: int
+    """Input tokens across the runs."""
+    output_tokens: int
+    """Output tokens across them."""
+    user_count: int
+    """How many different users."""
+    total_cost: float | None = None
+    """What they cost together, when any was priced."""
+    user_id: str | None = None
+    """The user of the newest run, hashed as it is stored."""
+    resource_id: str | None = None
+    """The resource of the newest run."""
+    last_trace_id: str | None = None
+    """The newest run."""
+    last_name: str | None = None
+    """Its name."""
+    last_outcome: SpanOutcome | None = None
+    """How it ended."""
+    last_input_preview: str | None = None
+    """The start of its input as plain text. Filled when `preview` is asked for."""
+
+@dataclass(**_SLOTS)
+class ThreadListResponse:
+    """A page of threads.
+    """
+
+    page: Page
+    """Where the next page is."""
+    threads: list[ThreadSummary] = field(default_factory=list)
+    """The threads on this page."""
 
 @dataclass(**_SLOTS)
 class TraceDetail:
@@ -1249,6 +1487,80 @@ class CostBreakdown:
     """A time series, when `bucket` was supplied."""
 
 @dataclass(**_SLOTS)
+class Measure:
+    """One number to report for each group and each bucket.
+    """
+
+    agg: AggregateFn
+    """How the rows become a number."""
+    field: str | None = None
+    """The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`."""
+    label: str | None = None
+    """What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`."""
+    filter: Any | None = None
+    """Count only the rows this matches, leaving the group and the window as they are. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches."""
+
+@dataclass(**_SLOTS)
+class AnalyticsQuery:
+    """A question about a window of one signal.
+    """
+
+    source: QuerySource
+    """Which signal to read."""
+    measures: list[Measure] = field(default_factory=list)
+    """What to report, 1 to 10 of them. The first one ranks the groups."""
+    project: str | None = None
+    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    filter: Any | None = None
+    """Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches."""
+    from_: str | None = None
+    """Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out."""
+    to: str | None = None
+    """End of the window, in the same forms. Now when left out."""
+    group_by: list[str] | None = None
+    """Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."""
+    bucket: str | None = None
+    """Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points."""
+    compare_previous: bool | None = None
+    """Also report the same numbers for the window of the same length just before this one."""
+    order: str | None = None
+    """`desc` for the largest groups first, which is the default, or `asc`."""
+    limit: int | None = None
+    """How many groups to return, 1 to 200. 20 when left out."""
+
+@dataclass(**_SLOTS)
+class AnalyticsRow:
+    """The numbers of one group, or of one group in one bucket.
+    """
+
+    values: Any
+    """An object from each measure's label to its number, or to null when there was nothing to measure."""
+    timestamp: datetime | None = None
+    """When the bucket starts. On a point of a series only."""
+    group: Any | None = None
+    """The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped."""
+    previous: Any | None = None
+    """The same object for the window before, when it was asked for."""
+
+@dataclass(**_SLOTS)
+class AnalyticsResult:
+    """The answer to an `AnalyticsQuery`.
+    """
+
+    from_: datetime
+    """Start of the window that was read."""
+    to: datetime
+    """End of it."""
+    truncated: bool
+    """Whether there were more groups than `limit`."""
+    groups: list[AnalyticsRow] = field(default_factory=list)
+    """One row per group, ranked by the first measure. One row in all when nothing is grouped."""
+    bucket_seconds: int | None = None
+    """How wide each bucket of the series is."""
+    series: list[AnalyticsRow] | None = None
+    """Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out."""
+
+@dataclass(**_SLOTS)
 class DeleteResult:
     """What a deletion removed.
     """
@@ -1295,6 +1607,8 @@ class ScorerInfo:
     """How the scorer reaches its answer."""
     direction: ScoreDirection
     """Which way its value is better."""
+    scope: ScorerScope
+    """Whether it reads one run or a whole conversation."""
     config_keys: list[str] = field(default_factory=list)
     """The `ScorerConfig` settings it reads. Empty when it needs none."""
     available: bool = True
@@ -1315,6 +1629,10 @@ class ScorerConfig:
     """Tools the run must not call, for `tool_not_called`."""
     context: list[str] = field(default_factory=list)
     """The passages the answer should rest on, for the judged scorers that read context. When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans are used."""
+    rubric: list[RubricCriterion] = field(default_factory=list)
+    """What the answer is held to, for `rubric`."""
+    available_tools: list[str] = field(default_factory=list)
+    """The tools the agent could have called, for `tool_choice`. When empty, the judge sees only the tools the run called."""
     case_sensitive: bool = False
     """Case sensitivity for text comparisons."""
     needle: str | None = None
@@ -1367,6 +1685,8 @@ Scoring reads stored runs rather than running inline, so an evaluation can never
     """Most runs to score in one request, newest first, when `trace_ids` is empty. Unset, it is 100 for deterministic scorers, and for a pass with a judged scorer it is as many runs as fit in the request deadline. A judged pass that names more runs than fit, through `limit` or `trace_ids`, is refused with the cap."""
     config: ScorerConfig | None = None
     """Settings for the scorers that need them."""
+    span: StepFilter | None = None
+    """Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."""
     source: ScoreSource | None = None
     """What to record as the origin of these scores."""
 
@@ -2072,9 +2392,11 @@ class WorkerRegistered:
 
 @dataclass(**_SLOTS)
 class Monitor:
-    """A saved condition the daemon evaluates on a schedule. Monitors are configured in the daemon's configuration file, not through the API.
+    """A saved condition the daemon evaluates on a schedule, and tells its destinations about when it trips and when it recovers. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
     """
 
+    source: AlertSource
+    """Where it is defined."""
     id: str
     """Stable identifier."""
     name: str
@@ -2087,16 +2409,32 @@ class Monitor:
     """Which direction trips it."""
     threshold: float
     """The threshold."""
+    destinations: list[str] = field(default_factory=list)
+    """The ids of the destinations it notifies."""
     window_seconds: int = 300
     """How far back each evaluation looks."""
     min_samples: int = 20
     """The fewest runs the window must contain before the monitor will trip. Without it a single failed run in a quiet hour is a 100% error rate, and the first thing anyone does with an alert that cries wolf is mute it."""
+    z_bound: float = 3.5
+    """How far one run may stray from the usual step count of its definition before it counts as divergent, as a modified z-score. Read only by `step_count_divergence`. The threshold then says how many such runs a window may hold."""
     enabled: bool = True
     """Whether it is evaluated at all."""
+    version: int | None = None
+    """Its version, which a change names. Absent for one in the configuration file."""
     scorer_id: str | None = None
     """Which scorer, when `watch` is `score_mean`."""
+    metric: str | None = None
+    """Which metric, when `watch` is `metric`."""
+    aggregation: str | None = None
+    """How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."""
+    recovery_threshold: float | None = None
+    """Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."""
+    filter: Any | None = None
+    """Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`."""
+    group_by: MonitorGroupBy | None = None
+    """Judge each value by itself, with an alert for each. The 50 values with the most data in the window are judged."""
     webhook: str | None = None
-    """Where to POST when it trips or clears. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."""
+    """The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. A monitor made in the product uses `destinations` instead."""
 
 @dataclass(**_SLOTS)
 class MonitorReading:
@@ -2124,17 +2462,113 @@ class MonitorState:
     monitor: Monitor
     """The monitor."""
     condition: MonitorCondition
-    """Its current condition."""
+    """Its current condition. For a grouped monitor, the worst among its groups."""
+    groups: list[MonitorGroup] = field(default_factory=list)
+    """Each value of `group_by` and the condition it is latched in, the worst first. Empty when the monitor is not grouped."""
     last: MonitorReading | None = None
-    """The most recent reading. Absent before the first evaluation."""
+    """The most recent reading. Absent before the first evaluation. For a grouped monitor, the reading of its worst group."""
     tripped_at: datetime | None = None
     """When it first tripped, while it stays tripped."""
 
 @dataclass(**_SLOTS)
-class Slo:
-    """A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Objectives are configured in the daemon's configuration file, not through the API.
+class MonitorGroup:
+    """One value of a grouped monitor, judged by itself.
     """
 
+    key: str
+    """The value, such as a model id."""
+    condition: MonitorCondition
+    """Its current condition."""
+    last: MonitorReading | None = None
+    """The most recent reading."""
+    tripped_at: datetime | None = None
+    """When it first tripped, while it stays tripped."""
+
+@dataclass(**_SLOTS)
+class PutMonitorRequest:
+    """A monitor to create, or the whole of one that replaces what is stored.
+    """
+
+    name: str
+    """What a person should read when it trips."""
+    watch: MonitorWatch
+    """What it measures."""
+    compare: MonitorCompare
+    """Which direction trips it."""
+    threshold: float
+    """The threshold."""
+    scorer_id: str | None = None
+    """Which scorer, when `watch` is `score_mean`."""
+    metric: str | None = None
+    """Which metric, when `watch` is `metric`."""
+    aggregation: str | None = None
+    """How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."""
+    recovery_threshold: float | None = None
+    """Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."""
+    window_seconds: int | None = None
+    """How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300."""
+    min_samples: int | None = None
+    """The fewest runs, or points for a metric, the window must contain before it will trip. Defaults to 20."""
+    z_bound: float | None = None
+    """The modified z-score past which a run is divergent. Defaults to 3.5."""
+    filter: Any | None = None
+    """Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs."""
+    group_by: MonitorGroupBy | None = None
+    """Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."""
+    destinations: list[str] | None = None
+    """The ids of the destinations to notify. None means the alert is only shown and logged."""
+    enabled: bool | None = None
+    """Whether it is evaluated. Defaults to `true`."""
+    version: int | None = None
+    """When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."""
+
+@dataclass(**_SLOTS)
+class BacktestRequest:
+    """A monitor to try on stored data. Nothing is saved and nothing is sent.
+    """
+
+    monitor: PutMonitorRequest
+    """The monitor."""
+    from_: datetime | None = None
+    """Where to start. Defaults to 24 hours before `to`."""
+    to: datetime | None = None
+    """Where to stop. Defaults to now."""
+
+@dataclass(**_SLOTS)
+class BacktestSeries:
+    """What one value of a backtested monitor would have done.
+    """
+
+    alerts: int
+    """How many times it would have tripped."""
+    readings: list[MonitorReading] = field(default_factory=list)
+    """Each evaluation, oldest first, with the condition it would have been latched in."""
+    key: str | None = None
+    """The value of `group_by`. Absent when the monitor is not grouped."""
+
+@dataclass(**_SLOTS)
+class Backtest:
+    """What a monitor would have done over stored data.
+    """
+
+    from_: datetime
+    """The first evaluation."""
+    to: datetime
+    """The last one."""
+    step_seconds: int
+    """The time between two evaluations. Wider than the daemon's own interval on a long range, so a breach shorter than this and than the monitor's window can be missed."""
+    alerts: int
+    """How many alerts it would have sent, recoveries not counted."""
+    series: list[BacktestSeries] = field(default_factory=list)
+    """One for each value of `group_by`, the one with the most alerts first, or one for a monitor that is not grouped."""
+
+@dataclass(**_SLOTS)
+class Slo:
+    """A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
+    """
+
+    source: AlertSource
+    """Where it is defined."""
     id: str
     """Stable identifier."""
     name: str
@@ -2143,14 +2577,18 @@ class Slo:
     """Which project it covers."""
     objective: float
     """The fraction of runs that must succeed, between 0 and 1. `0.995` is ninety-nine and a half percent of runs."""
+    destinations: list[str] = field(default_factory=list)
+    """The ids of the destinations it notifies."""
     window_days: int = 30
     """How long the promise is measured over."""
     min_samples: int = 20
     """The fewest runs a burn window must hold before it may trip."""
     enabled: bool = True
     """Whether it is evaluated at all."""
+    version: int | None = None
+    """Its version, which a change names. Absent for one in the configuration file."""
     webhook: str | None = None
-    """Where to POST on a transition. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."""
+    """The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. An objective made in the product uses `destinations` instead."""
 
 @dataclass(**_SLOTS)
 class SloReading:
@@ -2189,6 +2627,100 @@ class SloState:
     """The most recent reading. Absent before the first evaluation."""
     tripped_at: datetime | None = None
     """When it first tripped, while it stays tripped."""
+
+@dataclass(**_SLOTS)
+class PutSloRequest:
+    """An objective to create, or the whole of one that replaces what is stored.
+    """
+
+    name: str
+    """What a person should read."""
+    objective: float
+    """The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995."""
+    window_days: int | None = None
+    """How long the promise is measured over, from 1 to 365. Defaults to 30."""
+    min_samples: int | None = None
+    """The fewest runs a burn window must hold before it may trip. Defaults to 20."""
+    destinations: list[str] | None = None
+    """The ids of the destinations to notify."""
+    enabled: bool | None = None
+    """Whether it is evaluated. Defaults to `true`."""
+    version: int | None = None
+    """When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."""
+
+@dataclass(**_SLOTS)
+class Destination:
+    """Somewhere a project sends alerts. The parts that let their holder post are written and never returned.
+    """
+
+    id: str
+    """Its id."""
+    project: str
+    """Which project it belongs to."""
+    name: str
+    """What a person calls it."""
+    channel: DestinationChannel
+    """How it is reached."""
+    signed: bool
+    """Whether a webhook is signed."""
+    version: int
+    """Its version, which a change names."""
+    created_at: datetime
+    """When it was created."""
+    updated_at: datetime
+    """When it was last changed."""
+    to: list[str] = field(default_factory=list)
+    """The recipients of an email destination."""
+    host: str | None = None
+    """The host a webhook posts to. The rest of the URL is not returned, because it is often a credential."""
+
+@dataclass(**_SLOTS)
+class PutDestinationRequest:
+    """A destination to create, or a change to one. A secret left out of a change keeps the stored one.
+    """
+
+    name: str
+    """What a person calls it."""
+    channel: DestinationChannel
+    """How it is reached. A change cannot alter it."""
+    url: str | None = None
+    """The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be https and on the public internet."""
+    secret: str | None = None
+    """What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of `<t>.<body>` with it and compares the result with `v1` in the header `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it."""
+    routing_key: str | None = None
+    """The routing key of a `pagerduty` integration."""
+    to: list[str] | None = None
+    """The recipients of an `email` destination, up to 20. On a daemon with accounts each must be a member who can read the project."""
+    version: int | None = None
+    """When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."""
+
+@dataclass(**_SLOTS)
+class Delivery:
+    """One notification to one receiver, and what became of it. Kept for 14 days after it ended.
+    """
+
+    id: str
+    """Its id."""
+    project: str
+    """Which project it belongs to."""
+    event: str
+    """What happened, such as `monitor.tripped`."""
+    summary: str
+    """The line a person reads."""
+    state: DeliveryState
+    """Where it stands."""
+    attempts: int
+    """How many attempts have been made."""
+    created_at: datetime
+    """When it was written."""
+    updated_at: datetime
+    """When it last changed."""
+    destination_id: str | None = None
+    """The destination it goes to. Absent for a webhook from the configuration file or a run."""
+    next_attempt_at: datetime | None = None
+    """When the next attempt is due, while it is pending."""
+    last_error: str | None = None
+    """Why the last attempt failed."""
 
 @dataclass(**_SLOTS)
 class StoreCapabilities:
@@ -3151,6 +3683,54 @@ class PromptVersionsResponse:
     """Its versions, newest first, each with the labels that point at it."""
 
 @dataclass(**_SLOTS)
+class RunPromptRequest:
+    """Which version of a prompt to try, and on what.
+    """
+
+    label: str | None = None
+    """Try the version this label points at."""
+    version: int | None = None
+    """Try this version. Not with `label`. The newest when neither is given."""
+    variables: Any | None = None
+    """An object with a value for each variable the prompt names. A value that is not text is written as JSON."""
+    dataset_id: str | None = None
+    """Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's."""
+    item_id: str | None = None
+    """Which case. Given with `dataset_id`."""
+    config: Any | None = None
+    """Model settings for this call, over the ones stored with the prompt: an object such as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint."""
+
+@dataclass(**_SLOTS)
+class PromptRun:
+    """One call of the playground: what was sent, what came back and what it cost.
+    """
+
+    name: str
+    """The prompt."""
+    version: int
+    """The version that ran."""
+    model: str
+    """The model that was asked."""
+    messages: Any
+    """What was sent, with every variable and part in place."""
+    latency_ms: int
+    """How long the answer took."""
+    output: str | None = None
+    """The text of the answer. Absent when the call failed or the model answered with tool calls only."""
+    message: Any | None = None
+    """The whole answer, tool calls included."""
+    finish_reason: str | None = None
+    """Why the model stopped."""
+    usage: TokenUsage | None = None
+    """The tokens it used, when the endpoint said."""
+    cost: Cost | None = None
+    """What it cost, when the price book knows the model."""
+    error: str | None = None
+    """Why there was no answer."""
+    trace_id: str | None = None
+    """The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored."""
+
+@dataclass(**_SLOTS)
 class CreateScorerDefinitionRequest:
     """A new version of a scorer definition. A body identical to the latest version is not stored again.
     """
@@ -3165,6 +3745,10 @@ class CreateScorerDefinitionRequest:
     """Which way is better. Defaults to `higher_is_better`."""
     prompt: str | None = None
     """For `judge`: the criterion."""
+    rubric: list[RubricCriterion] | None = None
+    """For `rubric`: what the answer is held to."""
+    scope: ScorerScope | None = None
+    """For `judge`: whether the prompt is about one run or a whole conversation. Defaults to `run`."""
     builtin: str | None = None
     """For `code`: the code scorer to run."""
     config: ScorerConfig | None = None
@@ -3207,6 +3791,8 @@ class CreateEvaluationRuleRequest:
     """Only runs with this outcome."""
     config: ScorerConfig | None = None
     """Settings for the code scorers that need them."""
+    span: StepFilter | None = None
+    """Score each step this matches instead of the run."""
     max_judged_per_minute: int | None = None
     """The most judged scores per minute. Defaults to 30."""
     note: str | None = None
@@ -3289,6 +3875,10 @@ class ExperimentItemResult:
     """The mean value per scorer for this run, keyed by scorer id."""
     item_id: str | None = None
     """The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute."""
+    turn: int | None = None
+    """Which turn of the case the run answered, from 1, for a case with turns."""
+    thread_id: str | None = None
+    """The conversation the run is part of."""
     duration_ns: int | None = None
     """How long the run took."""
     cost: float | None = None
@@ -3787,6 +4377,88 @@ class RunExperimentRequest:
     """Anything to keep with it, such as a git revision."""
 
 @dataclass(**_SLOTS)
+class RubricCriterion:
+    """One thing a rubric asks of an answer.
+    """
+
+    text: str
+    """What has to be true, such as `The answer names the refund policy it relies on.`"""
+    required: bool = False
+    """Whether the whole rubric scores 0 when this one is not met."""
+    weight: float = 1
+    """How much it counts next to the others."""
+
+@dataclass(**_SLOTS)
+class StepFilter:
+    """Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.
+    """
+
+    kind: SpanKind | None = None
+    """Only steps of this kind."""
+    name: str | None = None
+    """Only steps with exactly this name."""
+
+@dataclass(**_SLOTS)
+class ThreadScoreRequest:
+    """Which scorers to run over a conversation.
+    """
+
+    scorers: list[str] = field(default_factory=list)
+    """The scorers. Those that read a conversation get every run of the thread. Any other reads the last run."""
+    dry_run: bool = False
+    """Store nothing; report what would be stored."""
+    config: ScorerConfig | None = None
+    """Settings for them. `expected` is what the conversation should have ended with."""
+
+@dataclass(**_SLOTS)
+class ModelSettings:
+    """The model a project's judged scorers and playground call. The API key is written and never returned.
+    """
+
+    source: ModelSettingsSource
+    """Whose settings these are."""
+    has_api_key: bool
+    """Whether a key is stored."""
+    base_url: str | None = None
+    """The base URL of an OpenAI-shaped API. For the daemon's own model, its host only."""
+    model: str | None = None
+    """The model's name."""
+    timeout_seconds: int | None = None
+    """The longest one call may take."""
+    version: int | None = None
+    """The version of the project's settings, which a change names. Absent when the project has none."""
+    updated_at: datetime | None = None
+    """When the project's settings were last changed."""
+
+@dataclass(**_SLOTS)
+class PutModelSettingsRequest:
+    """The project's model settings, whole. They replace the daemon's for this project.
+    """
+
+    base_url: str
+    """The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet."""
+    model: str
+    """The model to call. Scores name it, because scores from two models do not compare."""
+    api_key: str | None = None
+    """Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it."""
+    timeout_seconds: int | None = None
+    """The longest one call may take, from 1 to 300. Defaults to 30."""
+    version: int | None = None
+    """When changing the settings, the version they replace. Refused with 409 when somebody changed them since."""
+
+@dataclass(**_SLOTS)
+class ModelTest:
+    """What one short call to the model answered.
+    """
+
+    ok: bool
+    """Whether the model answered."""
+    detail: str
+    """The start of its answer, or why there was none."""
+    latency_ms: int
+    """How long it took."""
+
+@dataclass(**_SLOTS)
 class Span:
     """One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.
 
@@ -3841,6 +4513,16 @@ class Span:
     """Computed cost, on spans that consumed tokens."""
     model_parameters: ModelParameters | None = None
     """How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them."""
+    time_to_first_token_ms: float | None = None
+    """Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds."""
+    finish_reason: str | None = None
+    """Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one."""
+    outcome: SpanOutcome | None = None
+    """How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it."""
+    tool_version: str | None = None
+    """The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`."""
+    mcp_server: str | None = None
+    """The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`."""
     error: SpanError | None = None
     """Failure detail, when `status` is `error`."""
     links: list[SpanLink] | None = None
@@ -3887,12 +4569,16 @@ class Trace:
     """True once the root span has ended and no span is still open."""
     received_at: datetime
     """When the first span of this trace arrived."""
+    blocked_count: int = 0
+    """How many guardrails tripped in the run."""
     root_span_id: str | None = None
     """The root span, when one has arrived."""
     end_time: datetime | None = None
     """Latest end across the trace. Absent while anything is still running."""
     duration_ns: int | None = None
     """Wall-clock span of the whole trace."""
+    outcome: SpanOutcome | None = None
+    """How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete."""
     usage: TokenUsage | None = None
     """Token usage summed across every model span in the trace."""
     cost: Cost | None = None
@@ -4545,10 +5231,14 @@ class ScorerDefinition:
     """What it measures, in a sentence. Shown in the scorer catalogue."""
     direction: ScoreDirection
     """Which way is better. Comparisons and live alerts read it."""
+    scope: ScorerScope
+    """Whether it reads one run or a whole conversation."""
     created_at: datetime
     """When this version was stored."""
     prompt: str | None = None
     """For a `judge` definition: the criterion the model grades against, such as `The answer cites the refund policy by section number.` The daemon adds the run's input and output and asks for a value from 0 to 1 with a one-sentence reason."""
+    rubric: list[RubricCriterion] | None = None
+    """For a `rubric` definition: what the answer is held to."""
     builtin: str | None = None
     """For a `code` definition: the code scorer it runs, such as `keyword_coverage`."""
     config: ScorerConfig | None = None
@@ -4595,6 +5285,8 @@ class EvaluationRule:
     """Only runs with this outcome."""
     config: ScorerConfig | None = None
     """Settings for the code scorers that need them."""
+    span: StepFilter | None = None
+    """Score each step this matches instead of the run."""
     note: str | None = None
     """What changed in this version."""
     created_by: str | None = None

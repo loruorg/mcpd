@@ -1196,15 +1196,6 @@ pub struct AppState {
     pub metrics: SelfMetrics,
     /// When the process started.
     pub started_at: OffsetDateTime,
-    /// The latched condition of every configured objective. Derived state, held
-    /// here for the same reason the monitors' is.
-    pub slos: std::sync::RwLock<Vec<crate::monitor::SloState>>,
-    /// The latched condition of every configured monitor.
-    ///
-    /// Held here rather than in the store because it is derived state: it is
-    /// rebuilt from readings on every start, and persisting it would mean a
-    /// restart could resurrect an alert that has already recovered.
-    pub monitors: std::sync::RwLock<Vec<crate::monitor::MonitorState>>,
     /// The client used for forwarding. One client, so connections are pooled.
     pub outbound: reqwest::Client,
     /// The sender of alerts and other notifications: its client, its keys.
@@ -1329,8 +1320,6 @@ impl AppState {
         config.drop_blank_keys();
         let project_policies = config.project_policies();
         let quotas = config.project_quotas();
-        let config_monitors = config.monitors.clone();
-        let config_slos = config.slos.clone();
         let notifications = crate::outbound::Outbound::new(&config);
         let account_runtime = crate::accounts::AccountRuntime::new(&config.account_settings);
         let exporters = Arc::new(crate::forward::Exporters::open(&config.forward));
@@ -1341,12 +1330,6 @@ impl AppState {
             price_book: mcpd_core::cost::builtin_book(),
             metrics: SelfMetrics::default(),
             started_at: OffsetDateTime::now_utc(),
-            monitors: std::sync::RwLock::new(
-                config_monitors.into_iter().map(crate::monitor::MonitorState::new).collect(),
-            ),
-            slos: std::sync::RwLock::new(
-                config_slos.into_iter().map(crate::monitor::SloState::new).collect(),
-            ),
             notifications,
             project_policies,
             quotas,

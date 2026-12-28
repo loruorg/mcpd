@@ -727,6 +727,11 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
         // The `gen_ai.request.*` attributes carry these, and reading them is
         // the model-parameter track's work, not the OTLP decoder's default.
         model_parameters: None,
+        time_to_first_token_ms: None,
+        finish_reason: None,
+        outcome: None,
+        tool_version: None,
+        mcp_server: None,
         error,
         links: (!o.links.is_empty()).then(|| o.links.iter().map(to_link).collect()),
         tags: attr(o, &["mcpd.tags"]).and_then(|v| {

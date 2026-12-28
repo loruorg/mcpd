@@ -116,6 +116,40 @@ Every version of one prompt, newest first, with the labels that point at each.
 
 ---
 
+## Try a prompt version
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/prompts/{name}/run</code></div>
+
+Renders a stored version with the variables you give, or with a case of a dataset, sends it to the project's model and returns the answer, its tokens, its cost and how long it took. The call is recorded as a run tagged `playground`, with the prompt and its version on it. The project needs a model in its model settings; on a daemon without accounts, the `judge` model in the configuration file also serves. A model that fails to answer is a 200 with `error` set, because the call was made and recorded.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | The prompt's name. |
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Request body:** `RunPromptRequest`
+
+**Response:** `PromptRun`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `400` | · | The prompt names a variable that was given no value, and `message` lists every one. |
+| `404` | · | No such prompt, version, label, dataset or case in the project. |
+| `409` | · | The project has no model, or a part of the prompt cannot be put in. |
+
+**Authentication:** an API key with `write` scope.
+
+---
+
 ## Point a label at a version
 
 <div class="endpoint"><span class="method method--put">PUT</span><code>/v1/api/prompts/{name}/labels/{label}</code></div>

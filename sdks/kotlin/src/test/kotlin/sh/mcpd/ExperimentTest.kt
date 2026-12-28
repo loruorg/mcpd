@@ -240,11 +240,6 @@ class ExperimentTest {
     }
 
     private fun scorerConfig(jsonSchema: JsonElement): ScorerConfig = ScorerConfig(
-        forbidden = emptyList(),
-        keywords = emptyList(),
-        expectedTools = emptyList(),
-        forbiddenTools = emptyList(),
-        context = emptyList(),
         jsonSchema = jsonSchema,
     )
 

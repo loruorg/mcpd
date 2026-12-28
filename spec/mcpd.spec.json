@@ -167,6 +167,154 @@
         }
       ]
     },
+    "SpanOutcome": {
+      "doc": "How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.",
+      "values": [
+        {
+          "name": "running",
+          "doc": "Not finished yet."
+        },
+        {
+          "name": "succeeded",
+          "doc": "Finished, and nothing said it failed."
+        },
+        {
+          "name": "failed",
+          "doc": "The status is `error`, or the step carries an `error`. For a run, at least one step failed."
+        },
+        {
+          "name": "cancelled",
+          "doc": "Abandoned deliberately, by a caller or a timeout."
+        },
+        {
+          "name": "blocked",
+          "doc": "A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."
+        }
+      ]
+    },
+    "QuerySource": {
+      "doc": "Which stored signal a query reads.",
+      "values": [
+        {
+          "name": "traces",
+          "doc": "Whole runs, one row each."
+        },
+        {
+          "name": "spans",
+          "doc": "Steps."
+        },
+        {
+          "name": "scores",
+          "doc": "Machine evaluations."
+        },
+        {
+          "name": "feedback",
+          "doc": "Human judgements."
+        },
+        {
+          "name": "metrics",
+          "doc": "Metric points, as they were recorded."
+        }
+      ]
+    },
+    "FilterOp": {
+      "doc": "What a filter condition asks of its field. A condition on a field with no value is false, so `ne` and `not_in`, which are its opposites, match a row that has none.",
+      "values": [
+        {
+          "name": "eq",
+          "doc": "Equal. On a tag, the run carries it. On `text`, every word is found."
+        },
+        {
+          "name": "ne",
+          "doc": "Not equal, or no value."
+        },
+        {
+          "name": "in",
+          "doc": "One of a list, up to 100 values."
+        },
+        {
+          "name": "not_in",
+          "doc": "None of a list, or no value."
+        },
+        {
+          "name": "gt",
+          "doc": "Greater than, on a number or later on a time."
+        },
+        {
+          "name": "gte",
+          "doc": "At least."
+        },
+        {
+          "name": "lt",
+          "doc": "Less than, or earlier on a time."
+        },
+        {
+          "name": "lte",
+          "doc": "At most."
+        },
+        {
+          "name": "contains",
+          "doc": "The text holds the value anywhere, case included."
+        },
+        {
+          "name": "starts_with",
+          "doc": "The text starts with the value, case included."
+        },
+        {
+          "name": "exists",
+          "doc": "There is a value. With `false`, there is none."
+        }
+      ]
+    },
+    "AggregateFn": {
+      "doc": "How a measure turns the rows of a group into one number.",
+      "values": [
+        {
+          "name": "count",
+          "doc": "How many rows. Takes no field."
+        },
+        {
+          "name": "count_distinct",
+          "doc": "How many different values the field takes, such as `user_id` for how many users."
+        },
+        {
+          "name": "sum",
+          "doc": "The field added up. Nothing adds up to zero."
+        },
+        {
+          "name": "mean",
+          "doc": "Arithmetic mean."
+        },
+        {
+          "name": "min",
+          "doc": "Smallest."
+        },
+        {
+          "name": "max",
+          "doc": "Largest."
+        },
+        {
+          "name": "p50",
+          "doc": "Median, interpolated between the two values either side."
+        },
+        {
+          "name": "p90",
+          "doc": "Ninetieth percentile."
+        },
+        {
+          "name": "p95",
+          "doc": "Ninety-fifth percentile."
+        },
+        {
+          "name": "p99",
+          "doc": "Ninety-ninth percentile."
+        },
+        {
+          "name": "share",
+          "doc": "What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."
+        }
+      ]
+    },
     "SignalType": {
       "doc": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
       "values": [
@@ -919,6 +1067,10 @@
         {
           "name": "run_repetition",
           "doc": "How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`."
+        },
+        {
+          "name": "metric",
+          "doc": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."
         }
       ]
     },
@@ -953,6 +1105,74 @@
         {
           "name": "insufficient",
           "doc": "Not enough data in the window to judge. Also the state before the first evaluation."
+        }
+      ]
+    },
+    "MonitorGroupBy": {
+      "doc": "What a grouped monitor splits on. Each value is judged by itself and has its own alert.",
+      "values": [
+        {
+          "name": "agent",
+          "doc": "The agent a step belongs to."
+        },
+        {
+          "name": "tool",
+          "doc": "The tool a step called."
+        },
+        {
+          "name": "model",
+          "doc": "The model a step called."
+        }
+      ]
+    },
+    "AlertSource": {
+      "doc": "Where a monitor or an objective is defined.",
+      "values": [
+        {
+          "name": "config",
+          "doc": "The daemon's configuration file. Read only here."
+        },
+        {
+          "name": "stored",
+          "doc": "The product: created, changed and deleted through the API or the interface."
+        }
+      ]
+    },
+    "DestinationChannel": {
+      "doc": "How a destination is reached.",
+      "values": [
+        {
+          "name": "webhook",
+          "doc": "A JSON POST to a URL, signed when a secret is set."
+        },
+        {
+          "name": "slack",
+          "doc": "A Slack incoming webhook."
+        },
+        {
+          "name": "pagerduty",
+          "doc": "PagerDuty, through the Events API v2. A recovery resolves the incident the alert opened."
+        },
+        {
+          "name": "email",
+          "doc": "Mail, through the daemon's own mail server."
+        }
+      ]
+    },
+    "DeliveryState": {
+      "doc": "Where a notification stands.",
+      "values": [
+        {
+          "name": "pending",
+          "doc": "Waiting for its next attempt."
+        },
+        {
+          "name": "delivered",
+          "doc": "The receiver took it."
+        },
+        {
+          "name": "dead",
+          "doc": "Every attempt failed, or the receiver refused it for good. It can be sent again by hand."
         }
       ]
     },
@@ -1231,6 +1451,10 @@
         {
           "name": "code",
           "doc": "One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice."
+        },
+        {
+          "name": "rubric",
+          "doc": "The configured judge model marks the answer against each criterion in `rubric`. The score is the weighted share that is met, and 0 when a required one is not."
         }
       ]
     },
@@ -1329,6 +1553,36 @@
         {
           "name": "threshold",
           "doc": "The mean must be inside the limits."
+        }
+      ]
+    },
+    "ScorerScope": {
+      "doc": "What a scorer reads.",
+      "values": [
+        {
+          "name": "run",
+          "doc": "One run."
+        },
+        {
+          "name": "thread",
+          "doc": "A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."
+        }
+      ]
+    },
+    "ModelSettingsSource": {
+      "doc": "Where the model a project uses comes from.",
+      "values": [
+        {
+          "name": "project",
+          "doc": "The project's own settings."
+        },
+        {
+          "name": "daemon",
+          "doc": "The `judge` block of the daemon's configuration."
+        },
+        {
+          "name": "none",
+          "doc": "Nowhere: judged scorers and the playground cannot run."
         }
       ]
     }
@@ -1749,6 +2003,206 @@
           "name": "page",
           "type": "Page",
           "doc": "Cursor and totals."
+        }
+      ]
+    },
+    "TraceSearch": {
+      "doc": "A list of runs, by a filter that combines conditions freely.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only the runs this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"some_span\": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."
+        },
+        {
+          "name": "from",
+          "type": "string?",
+          "doc": "Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."
+        },
+        {
+          "name": "to",
+          "type": "string?",
+          "doc": "Only what started before this, in the same forms."
+        },
+        {
+          "name": "preview",
+          "type": "bool?",
+          "doc": "Fill each run's input and output previews. Recorded in the audit log."
+        },
+        {
+          "name": "sort",
+          "type": "string?",
+          "doc": "`start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`."
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`desc`, which is the default, or `asc`."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 500. 50 when left out."
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "The `next_cursor` of the page before. Send the same filter and sort with it."
+        }
+      ]
+    },
+    "SpanSearch": {
+      "doc": "A list of steps, by a filter that combines conditions freely.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only the steps this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"in_trace\": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."
+        },
+        {
+          "name": "from",
+          "type": "string?",
+          "doc": "Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."
+        },
+        {
+          "name": "to",
+          "type": "string?",
+          "doc": "Only what started before this, in the same forms."
+        },
+        {
+          "name": "sort",
+          "type": "string?",
+          "doc": "`start_time`, which is the default, `duration`, `cost` or `time_to_first_token`."
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`desc`, which is the default, or `asc`."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 500. 50 when left out."
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "The `next_cursor` of the page before. Send the same filter and sort with it."
+        }
+      ]
+    },
+    "ThreadSummary": {
+      "doc": "One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "The project the runs are in."
+        },
+        {
+          "name": "thread_id",
+          "type": "string",
+          "doc": "The thread."
+        },
+        {
+          "name": "run_count",
+          "type": "u32",
+          "doc": "How many runs."
+        },
+        {
+          "name": "error_count",
+          "type": "u32",
+          "doc": "How many of them failed."
+        },
+        {
+          "name": "blocked_count",
+          "type": "u32",
+          "doc": "How many guardrails tripped in them."
+        },
+        {
+          "name": "started_at",
+          "type": "timestamp",
+          "doc": "When the first run started."
+        },
+        {
+          "name": "last_active_at",
+          "type": "timestamp",
+          "doc": "When the last one ended, or started if it is still going."
+        },
+        {
+          "name": "input_tokens",
+          "type": "u64",
+          "doc": "Input tokens across the runs."
+        },
+        {
+          "name": "output_tokens",
+          "type": "u64",
+          "doc": "Output tokens across them."
+        },
+        {
+          "name": "total_cost",
+          "type": "f64?",
+          "doc": "What they cost together, when any was priced."
+        },
+        {
+          "name": "user_count",
+          "type": "u32",
+          "doc": "How many different users."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "The user of the newest run, hashed as it is stored."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "The resource of the newest run."
+        },
+        {
+          "name": "last_trace_id",
+          "type": "string?",
+          "doc": "The newest run."
+        },
+        {
+          "name": "last_name",
+          "type": "string?",
+          "doc": "Its name."
+        },
+        {
+          "name": "last_outcome",
+          "type": "SpanOutcome?",
+          "doc": "How it ended."
+        },
+        {
+          "name": "last_input_preview",
+          "type": "string?",
+          "doc": "The start of its input as plain text. Filled when `preview` is asked for."
+        }
+      ]
+    },
+    "ThreadListResponse": {
+      "doc": "A page of threads.",
+      "fields": [
+        {
+          "name": "threads",
+          "type": "ThreadSummary[]",
+          "doc": "The threads on this page."
+        },
+        {
+          "name": "page",
+          "type": "Page",
+          "doc": "Where the next page is."
         }
       ]
     },
@@ -2229,6 +2683,151 @@
         }
       ]
     },
+    "Measure": {
+      "doc": "One number to report for each group and each bucket.",
+      "fields": [
+        {
+          "name": "agg",
+          "type": "AggregateFn",
+          "doc": "How the rows become a number."
+        },
+        {
+          "name": "field",
+          "type": "string?",
+          "doc": "The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`."
+        },
+        {
+          "name": "label",
+          "type": "string?",
+          "doc": "What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Count only the rows this matches, leaving the group and the window as they are. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+        }
+      ]
+    },
+    "AnalyticsQuery": {
+      "doc": "A question about a window of one signal.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+        },
+        {
+          "name": "source",
+          "type": "QuerySource",
+          "doc": "Which signal to read."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only the rows this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+        },
+        {
+          "name": "from",
+          "type": "string?",
+          "doc": "Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out."
+        },
+        {
+          "name": "to",
+          "type": "string?",
+          "doc": "End of the window, in the same forms. Now when left out."
+        },
+        {
+          "name": "measures",
+          "type": "Measure[]",
+          "doc": "What to report, 1 to 10 of them. The first one ranks the groups."
+        },
+        {
+          "name": "group_by",
+          "type": "string[]?",
+          "doc": "Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."
+        },
+        {
+          "name": "bucket",
+          "type": "string?",
+          "doc": "Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points."
+        },
+        {
+          "name": "compare_previous",
+          "type": "bool?",
+          "doc": "Also report the same numbers for the window of the same length just before this one."
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`desc` for the largest groups first, which is the default, or `asc`."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "How many groups to return, 1 to 200. 20 when left out."
+        }
+      ]
+    },
+    "AnalyticsRow": {
+      "doc": "The numbers of one group, or of one group in one bucket.",
+      "fields": [
+        {
+          "name": "timestamp",
+          "type": "timestamp?",
+          "doc": "When the bucket starts. On a point of a series only."
+        },
+        {
+          "name": "group",
+          "type": "json?",
+          "doc": "The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped."
+        },
+        {
+          "name": "values",
+          "type": "json",
+          "doc": "An object from each measure's label to its number, or to null when there was nothing to measure."
+        },
+        {
+          "name": "previous",
+          "type": "json?",
+          "doc": "The same object for the window before, when it was asked for."
+        }
+      ]
+    },
+    "AnalyticsResult": {
+      "doc": "The answer to an `AnalyticsQuery`.",
+      "fields": [
+        {
+          "name": "from",
+          "type": "timestamp",
+          "doc": "Start of the window that was read."
+        },
+        {
+          "name": "to",
+          "type": "timestamp",
+          "doc": "End of it."
+        },
+        {
+          "name": "bucket_seconds",
+          "type": "u32?",
+          "doc": "How wide each bucket of the series is."
+        },
+        {
+          "name": "groups",
+          "type": "AnalyticsRow[]",
+          "doc": "One row per group, ranked by the first measure. One row in all when nothing is grouped."
+        },
+        {
+          "name": "series",
+          "type": "AnalyticsRow[]?",
+          "doc": "Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out."
+        },
+        {
+          "name": "truncated",
+          "type": "bool",
+          "doc": "Whether there were more groups than `limit`."
+        }
+      ]
+    },
     "DeleteResult": {
       "doc": "What a deletion removed.",
       "fields": [
@@ -2316,6 +2915,11 @@
           "name": "direction",
           "type": "ScoreDirection",
           "doc": "Which way its value is better."
+        },
+        {
+          "name": "scope",
+          "type": "ScorerScope",
+          "doc": "Whether it reads one run or a whole conversation."
         },
         {
           "name": "config_keys",
@@ -2429,6 +3033,16 @@
           "doc": "The passages the answer should rest on, for the judged scorers that read context. When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans are used."
         },
         {
+          "name": "rubric",
+          "type": "RubricCriterion[]",
+          "doc": "What the answer is held to, for `rubric`."
+        },
+        {
+          "name": "available_tools",
+          "type": "string[]",
+          "doc": "The tools the agent could have called, for `tool_choice`. When empty, the judge sees only the tools the run called."
+        },
+        {
           "name": "case_sensitive",
           "type": "bool",
           "doc": "Case sensitivity for text comparisons.",
@@ -2468,6 +3082,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."
         },
         {
           "name": "source",
@@ -3800,8 +4419,18 @@
       ]
     },
     "Monitor": {
-      "doc": "A saved condition the daemon evaluates on a schedule. Monitors are configured in the daemon's configuration file, not through the API.",
+      "doc": "A saved condition the daemon evaluates on a schedule, and tells its destinations about when it trips and when it recovers. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.",
       "fields": [
+        {
+          "name": "source",
+          "type": "AlertSource",
+          "doc": "Where it is defined."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Its version, which a change names. Absent for one in the configuration file."
+        },
         {
           "name": "id",
           "type": "string",
@@ -3828,6 +4457,16 @@
           "doc": "Which scorer, when `watch` is `score_mean`."
         },
         {
+          "name": "metric",
+          "type": "string?",
+          "doc": "Which metric, when `watch` is `metric`."
+        },
+        {
+          "name": "aggregation",
+          "type": "string?",
+          "doc": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
+        },
+        {
           "name": "compare",
           "type": "MonitorCompare",
           "doc": "Which direction trips it."
@@ -3836,6 +4475,11 @@
           "name": "threshold",
           "type": "f64",
           "doc": "The threshold."
+        },
+        {
+          "name": "recovery_threshold",
+          "type": "f64?",
+          "doc": "Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."
         },
         {
           "name": "window_seconds",
@@ -3850,9 +4494,30 @@
           "default": 20
         },
         {
+          "name": "z_bound",
+          "type": "f64",
+          "doc": "How far one run may stray from the usual step count of its definition before it counts as divergent, as a modified z-score. Read only by `step_count_divergence`. The threshold then says how many such runs a window may hold.",
+          "default": 3.5
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{\"field\": \"environment\", \"value\": \"production\"}`, joined with `and`, `or` and `not`."
+        },
+        {
+          "name": "group_by",
+          "type": "MonitorGroupBy?",
+          "doc": "Judge each value by itself, with an alert for each. The 50 values with the most data in the window are judged."
+        },
+        {
+          "name": "destinations",
+          "type": "string[]",
+          "doc": "The ids of the destinations it notifies."
+        },
+        {
           "name": "webhook",
           "type": "string?",
-          "doc": "Where to POST when it trips or clears. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."
+          "doc": "The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. A monitor made in the product uses `destinations` instead."
         },
         {
           "name": "enabled",
@@ -3908,12 +4573,42 @@
         {
           "name": "condition",
           "type": "MonitorCondition",
+          "doc": "Its current condition. For a grouped monitor, the worst among its groups."
+        },
+        {
+          "name": "last",
+          "type": "MonitorReading?",
+          "doc": "The most recent reading. Absent before the first evaluation. For a grouped monitor, the reading of its worst group."
+        },
+        {
+          "name": "tripped_at",
+          "type": "timestamp?",
+          "doc": "When it first tripped, while it stays tripped."
+        },
+        {
+          "name": "groups",
+          "type": "MonitorGroup[]",
+          "doc": "Each value of `group_by` and the condition it is latched in, the worst first. Empty when the monitor is not grouped."
+        }
+      ]
+    },
+    "MonitorGroup": {
+      "doc": "One value of a grouped monitor, judged by itself.",
+      "fields": [
+        {
+          "name": "key",
+          "type": "string",
+          "doc": "The value, such as a model id."
+        },
+        {
+          "name": "condition",
+          "type": "MonitorCondition",
           "doc": "Its current condition."
         },
         {
           "name": "last",
           "type": "MonitorReading?",
-          "doc": "The most recent reading. Absent before the first evaluation."
+          "doc": "The most recent reading."
         },
         {
           "name": "tripped_at",
@@ -3922,9 +4617,174 @@
         }
       ]
     },
-    "Slo": {
-      "doc": "A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Objectives are configured in the daemon's configuration file, not through the API.",
+    "PutMonitorRequest": {
+      "doc": "A monitor to create, or the whole of one that replaces what is stored.",
       "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What a person should read when it trips."
+        },
+        {
+          "name": "watch",
+          "type": "MonitorWatch",
+          "doc": "What it measures."
+        },
+        {
+          "name": "scorer_id",
+          "type": "string?",
+          "doc": "Which scorer, when `watch` is `score_mean`."
+        },
+        {
+          "name": "metric",
+          "type": "string?",
+          "doc": "Which metric, when `watch` is `metric`."
+        },
+        {
+          "name": "aggregation",
+          "type": "string?",
+          "doc": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
+        },
+        {
+          "name": "compare",
+          "type": "MonitorCompare",
+          "doc": "Which direction trips it."
+        },
+        {
+          "name": "threshold",
+          "type": "f64",
+          "doc": "The threshold."
+        },
+        {
+          "name": "recovery_threshold",
+          "type": "f64?",
+          "doc": "Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."
+        },
+        {
+          "name": "window_seconds",
+          "type": "u32?",
+          "doc": "How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300."
+        },
+        {
+          "name": "min_samples",
+          "type": "u64?",
+          "doc": "The fewest runs, or points for a metric, the window must contain before it will trip. Defaults to 20."
+        },
+        {
+          "name": "z_bound",
+          "type": "f64?",
+          "doc": "The modified z-score past which a run is divergent. Defaults to 3.5."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{\"field\": \"environment\", \"value\": \"production\"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs."
+        },
+        {
+          "name": "group_by",
+          "type": "MonitorGroupBy?",
+          "doc": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."
+        },
+        {
+          "name": "destinations",
+          "type": "string[]?",
+          "doc": "The ids of the destinations to notify. None means the alert is only shown and logged."
+        },
+        {
+          "name": "enabled",
+          "type": "bool?",
+          "doc": "Whether it is evaluated. Defaults to `true`."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+        }
+      ]
+    },
+    "BacktestRequest": {
+      "doc": "A monitor to try on stored data. Nothing is saved and nothing is sent.",
+      "fields": [
+        {
+          "name": "monitor",
+          "type": "PutMonitorRequest",
+          "doc": "The monitor."
+        },
+        {
+          "name": "from",
+          "type": "timestamp?",
+          "doc": "Where to start. Defaults to 24 hours before `to`."
+        },
+        {
+          "name": "to",
+          "type": "timestamp?",
+          "doc": "Where to stop. Defaults to now."
+        }
+      ]
+    },
+    "BacktestSeries": {
+      "doc": "What one value of a backtested monitor would have done.",
+      "fields": [
+        {
+          "name": "key",
+          "type": "string?",
+          "doc": "The value of `group_by`. Absent when the monitor is not grouped."
+        },
+        {
+          "name": "alerts",
+          "type": "u32",
+          "doc": "How many times it would have tripped."
+        },
+        {
+          "name": "readings",
+          "type": "MonitorReading[]",
+          "doc": "Each evaluation, oldest first, with the condition it would have been latched in."
+        }
+      ]
+    },
+    "Backtest": {
+      "doc": "What a monitor would have done over stored data.",
+      "fields": [
+        {
+          "name": "from",
+          "type": "timestamp",
+          "doc": "The first evaluation."
+        },
+        {
+          "name": "to",
+          "type": "timestamp",
+          "doc": "The last one."
+        },
+        {
+          "name": "step_seconds",
+          "type": "u32",
+          "doc": "The time between two evaluations. Wider than the daemon's own interval on a long range, so a breach shorter than this and than the monitor's window can be missed."
+        },
+        {
+          "name": "alerts",
+          "type": "u32",
+          "doc": "How many alerts it would have sent, recoveries not counted."
+        },
+        {
+          "name": "series",
+          "type": "BacktestSeries[]",
+          "doc": "One for each value of `group_by`, the one with the most alerts first, or one for a monitor that is not grouped."
+        }
+      ]
+    },
+    "Slo": {
+      "doc": "A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.",
+      "fields": [
+        {
+          "name": "source",
+          "type": "AlertSource",
+          "doc": "Where it is defined."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Its version, which a change names. Absent for one in the configuration file."
+        },
         {
           "name": "id",
           "type": "string",
@@ -3958,9 +4818,14 @@
           "default": 20
         },
         {
+          "name": "destinations",
+          "type": "string[]",
+          "doc": "The ids of the destinations it notifies."
+        },
+        {
           "name": "webhook",
           "type": "string?",
-          "doc": "Where to POST on a transition. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."
+          "doc": "The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. An objective made in the product uses `destinations` instead."
         },
         {
           "name": "enabled",
@@ -4042,6 +4907,201 @@
           "name": "tripped_at",
           "type": "timestamp?",
           "doc": "When it first tripped, while it stays tripped."
+        }
+      ]
+    },
+    "PutSloRequest": {
+      "doc": "An objective to create, or the whole of one that replaces what is stored.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What a person should read."
+        },
+        {
+          "name": "objective",
+          "type": "f64",
+          "doc": "The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995."
+        },
+        {
+          "name": "window_days",
+          "type": "u32?",
+          "doc": "How long the promise is measured over, from 1 to 365. Defaults to 30."
+        },
+        {
+          "name": "min_samples",
+          "type": "u64?",
+          "doc": "The fewest runs a burn window must hold before it may trip. Defaults to 20."
+        },
+        {
+          "name": "destinations",
+          "type": "string[]?",
+          "doc": "The ids of the destinations to notify."
+        },
+        {
+          "name": "enabled",
+          "type": "bool?",
+          "doc": "Whether it is evaluated. Defaults to `true`."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+        }
+      ]
+    },
+    "Destination": {
+      "doc": "Somewhere a project sends alerts. The parts that let their holder post are written and never returned.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Its id."
+        },
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "Which project it belongs to."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What a person calls it."
+        },
+        {
+          "name": "channel",
+          "type": "DestinationChannel",
+          "doc": "How it is reached."
+        },
+        {
+          "name": "host",
+          "type": "string?",
+          "doc": "The host a webhook posts to. The rest of the URL is not returned, because it is often a credential."
+        },
+        {
+          "name": "signed",
+          "type": "bool",
+          "doc": "Whether a webhook is signed."
+        },
+        {
+          "name": "to",
+          "type": "string[]",
+          "doc": "The recipients of an email destination."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "Its version, which a change names."
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp",
+          "doc": "When it was created."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp",
+          "doc": "When it was last changed."
+        }
+      ]
+    },
+    "PutDestinationRequest": {
+      "doc": "A destination to create, or a change to one. A secret left out of a change keeps the stored one.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "What a person calls it."
+        },
+        {
+          "name": "channel",
+          "type": "DestinationChannel",
+          "doc": "How it is reached. A change cannot alter it."
+        },
+        {
+          "name": "url",
+          "type": "string?",
+          "doc": "The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be https and on the public internet."
+        },
+        {
+          "name": "secret",
+          "type": "string?",
+          "doc": "What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of `<t>.<body>` with it and compares the result with `v1` in the header `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it."
+        },
+        {
+          "name": "routing_key",
+          "type": "string?",
+          "doc": "The routing key of a `pagerduty` integration."
+        },
+        {
+          "name": "to",
+          "type": "string[]?",
+          "doc": "The recipients of an `email` destination, up to 20. On a daemon with accounts each must be a member who can read the project."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."
+        }
+      ]
+    },
+    "Delivery": {
+      "doc": "One notification to one receiver, and what became of it. Kept for 14 days after it ended.",
+      "fields": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "Its id."
+        },
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "Which project it belongs to."
+        },
+        {
+          "name": "destination_id",
+          "type": "string?",
+          "doc": "The destination it goes to. Absent for a webhook from the configuration file or a run."
+        },
+        {
+          "name": "event",
+          "type": "string",
+          "doc": "What happened, such as `monitor.tripped`."
+        },
+        {
+          "name": "summary",
+          "type": "string",
+          "doc": "The line a person reads."
+        },
+        {
+          "name": "state",
+          "type": "DeliveryState",
+          "doc": "Where it stands."
+        },
+        {
+          "name": "attempts",
+          "type": "u32",
+          "doc": "How many attempts have been made."
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "timestamp?",
+          "doc": "When the next attempt is due, while it is pending."
+        },
+        {
+          "name": "last_error",
+          "type": "string?",
+          "doc": "Why the last attempt failed."
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp",
+          "doc": "When it was written."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp",
+          "doc": "When it last changed."
         }
       ]
     },
@@ -5755,6 +6815,106 @@
         }
       ]
     },
+    "RunPromptRequest": {
+      "doc": "Which version of a prompt to try, and on what.",
+      "fields": [
+        {
+          "name": "label",
+          "type": "string?",
+          "doc": "Try the version this label points at."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Try this version. Not with `label`. The newest when neither is given."
+        },
+        {
+          "name": "variables",
+          "type": "json?",
+          "doc": "An object with a value for each variable the prompt names. A value that is not text is written as JSON."
+        },
+        {
+          "name": "dataset_id",
+          "type": "string?",
+          "doc": "Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's."
+        },
+        {
+          "name": "item_id",
+          "type": "string?",
+          "doc": "Which case. Given with `dataset_id`."
+        },
+        {
+          "name": "config",
+          "type": "json?",
+          "doc": "Model settings for this call, over the ones stored with the prompt: an object such as `{\"temperature\": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint."
+        }
+      ]
+    },
+    "PromptRun": {
+      "doc": "One call of the playground: what was sent, what came back and what it cost.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The prompt."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "The version that ran."
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "doc": "The model that was asked."
+        },
+        {
+          "name": "messages",
+          "type": "json",
+          "doc": "What was sent, with every variable and part in place."
+        },
+        {
+          "name": "output",
+          "type": "string?",
+          "doc": "The text of the answer. Absent when the call failed or the model answered with tool calls only."
+        },
+        {
+          "name": "message",
+          "type": "json?",
+          "doc": "The whole answer, tool calls included."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Why the model stopped."
+        },
+        {
+          "name": "usage",
+          "type": "TokenUsage?",
+          "doc": "The tokens it used, when the endpoint said."
+        },
+        {
+          "name": "cost",
+          "type": "Cost?",
+          "doc": "What it cost, when the price book knows the model."
+        },
+        {
+          "name": "latency_ms",
+          "type": "u64",
+          "doc": "How long the answer took."
+        },
+        {
+          "name": "error",
+          "type": "string?",
+          "doc": "Why there was no answer."
+        },
+        {
+          "name": "trace_id",
+          "type": "string?",
+          "doc": "The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored."
+        }
+      ]
+    },
     "CreateScorerDefinitionRequest": {
       "doc": "A new version of a scorer definition. A body identical to the latest version is not stored again.",
       "fields": [
@@ -5782,6 +6942,16 @@
           "name": "prompt",
           "type": "string?",
           "doc": "For `judge`: the criterion."
+        },
+        {
+          "name": "rubric",
+          "type": "RubricCriterion[]?",
+          "doc": "For `rubric`: what the answer is held to."
+        },
+        {
+          "name": "scope",
+          "type": "ScorerScope?",
+          "doc": "For `judge`: whether the prompt is about one run or a whole conversation. Defaults to `run`."
         },
         {
           "name": "builtin",
@@ -5867,6 +7037,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the code scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches instead of the run."
         },
         {
           "name": "max_judged_per_minute",
@@ -6023,6 +7198,16 @@
           "name": "item_id",
           "type": "string?",
           "doc": "The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute."
+        },
+        {
+          "name": "turn",
+          "type": "u32?",
+          "doc": "Which turn of the case the run answered, from 1, for a case with turns."
+        },
+        {
+          "name": "thread_id",
+          "type": "string?",
+          "doc": "The conversation the run is part of."
         },
         {
           "name": "status",
@@ -6967,6 +8152,154 @@
           "doc": "Anything to keep with it, such as a git revision."
         }
       ]
+    },
+    "RubricCriterion": {
+      "doc": "One thing a rubric asks of an answer.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "What has to be true, such as `The answer names the refund policy it relies on.`"
+        },
+        {
+          "name": "required",
+          "type": "bool",
+          "doc": "Whether the whole rubric scores 0 when this one is not met.",
+          "default": false
+        },
+        {
+          "name": "weight",
+          "type": "f64",
+          "doc": "How much it counts next to the others.",
+          "default": 1
+        }
+      ]
+    },
+    "StepFilter": {
+      "doc": "Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "SpanKind?",
+          "doc": "Only steps of this kind."
+        },
+        {
+          "name": "name",
+          "type": "string?",
+          "doc": "Only steps with exactly this name."
+        }
+      ]
+    },
+    "ThreadScoreRequest": {
+      "doc": "Which scorers to run over a conversation.",
+      "fields": [
+        {
+          "name": "scorers",
+          "type": "string[]",
+          "doc": "The scorers. Those that read a conversation get every run of the thread. Any other reads the last run."
+        },
+        {
+          "name": "config",
+          "type": "ScorerConfig?",
+          "doc": "Settings for them. `expected` is what the conversation should have ended with."
+        },
+        {
+          "name": "dry_run",
+          "type": "bool",
+          "doc": "Store nothing; report what would be stored.",
+          "default": false
+        }
+      ]
+    },
+    "ModelSettings": {
+      "doc": "The model a project's judged scorers and playground call. The API key is written and never returned.",
+      "fields": [
+        {
+          "name": "source",
+          "type": "ModelSettingsSource",
+          "doc": "Whose settings these are."
+        },
+        {
+          "name": "base_url",
+          "type": "string?",
+          "doc": "The base URL of an OpenAI-shaped API. For the daemon's own model, its host only."
+        },
+        {
+          "name": "model",
+          "type": "string?",
+          "doc": "The model's name."
+        },
+        {
+          "name": "has_api_key",
+          "type": "bool",
+          "doc": "Whether a key is stored."
+        },
+        {
+          "name": "timeout_seconds",
+          "type": "u32?",
+          "doc": "The longest one call may take."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "The version of the project's settings, which a change names. Absent when the project has none."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp?",
+          "doc": "When the project's settings were last changed."
+        }
+      ]
+    },
+    "PutModelSettingsRequest": {
+      "doc": "The project's model settings, whole. They replace the daemon's for this project.",
+      "fields": [
+        {
+          "name": "base_url",
+          "type": "string",
+          "doc": "The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet."
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "doc": "The model to call. Scores name it, because scores from two models do not compare."
+        },
+        {
+          "name": "api_key",
+          "type": "string?",
+          "doc": "Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it."
+        },
+        {
+          "name": "timeout_seconds",
+          "type": "u32?",
+          "doc": "The longest one call may take, from 1 to 300. Defaults to 30."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing the settings, the version they replace. Refused with 409 when somebody changed them since."
+        }
+      ]
+    },
+    "ModelTest": {
+      "doc": "What one short call to the model answered.",
+      "fields": [
+        {
+          "name": "ok",
+          "type": "bool",
+          "doc": "Whether the model answered."
+        },
+        {
+          "name": "detail",
+          "type": "string",
+          "doc": "The start of its answer, or why there was none."
+        },
+        {
+          "name": "latency_ms",
+          "type": "u64",
+          "doc": "How long it took."
+        }
+      ]
     }
   },
   "entities": {
@@ -7085,6 +8418,31 @@
           "name": "model_parameters",
           "type": "ModelParameters?",
           "doc": "How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them."
+        },
+        {
+          "name": "time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one."
+        },
+        {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it."
+        },
+        {
+          "name": "tool_version",
+          "type": "string?",
+          "doc": "The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`."
+        },
+        {
+          "name": "mcp_server",
+          "type": "string?",
+          "doc": "The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`."
         },
         {
           "name": "error",
@@ -7222,6 +8580,17 @@
           "name": "error_count",
           "type": "u32",
           "doc": "How many of them failed."
+        },
+        {
+          "name": "blocked_count",
+          "type": "u32",
+          "default": 0,
+          "doc": "How many guardrails tripped in the run."
+        },
+        {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete."
         },
         {
           "name": "usage",
@@ -8730,6 +10099,16 @@
           "doc": "For a `judge` definition: the criterion the model grades against, such as `The answer cites the refund policy by section number.` The daemon adds the run's input and output and asks for a value from 0 to 1 with a one-sentence reason."
         },
         {
+          "name": "rubric",
+          "type": "RubricCriterion[]?",
+          "doc": "For a `rubric` definition: what the answer is held to."
+        },
+        {
+          "name": "scope",
+          "type": "ScorerScope",
+          "doc": "Whether it reads one run or a whole conversation."
+        },
+        {
           "name": "builtin",
           "type": "string?",
           "doc": "For a `code` definition: the code scorer it runs, such as `keyword_coverage`."
@@ -8824,6 +10203,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the code scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches instead of the run."
         },
         {
           "name": "max_judged_per_minute",
@@ -9101,6 +10485,16 @@
           "doc": "Only traces with this outcome."
         },
         {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "Only runs that ended this way. `blocked` finds the runs a guardrail stopped."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Only runs in which a model call stopped for this reason, such as `length`."
+        },
+        {
           "name": "kind",
           "type": "SpanKind?",
           "doc": "Only traces whose root is this kind."
@@ -9129,6 +10523,41 @@
           "name": "user_id",
           "type": "string?",
           "doc": "Every trace for one end user. Stored ids are hashed, and this value is hashed the same way before matching, so pass the plain id you sent."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Only runs for this resource, the owner a memory thread belongs to."
+        },
+        {
+          "name": "run_id",
+          "type": "string?",
+          "doc": "Only runs recorded under this workflow run."
+        },
+        {
+          "name": "request_id",
+          "type": "string?",
+          "doc": "Only runs for this request."
+        },
+        {
+          "name": "service_name",
+          "type": "string?",
+          "doc": "Only runs from this service."
+        },
+        {
+          "name": "service_version",
+          "type": "string?",
+          "doc": "Only runs from this version of a service."
+        },
+        {
+          "name": "release",
+          "type": "string?",
+          "doc": "Only runs from this release."
+        },
+        {
+          "name": "metadata",
+          "type": "string?",
+          "doc": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the root step's metadata, as text, so `3` matches the number 3."
         },
         {
           "name": "environment",
@@ -9231,6 +10660,144 @@
       ],
       "response": {
         "type": "TraceListResponse"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "query_traces",
+      "tag": "Traces",
+      "method": "POST",
+      "path": "/v1/api/traces/query",
+      "summary": "Search runs with a combined filter",
+      "doc": "The run list, with and, or and not over every field of a run, over any metadata key, and over the steps in it. Sort and page it as the plain list. A filter has a cost limit, and one that is too much is refused with its cost.",
+      "request": {
+        "type": "TraceSearch"
+      },
+      "response": {
+        "type": "TraceListResponse"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "list_threads",
+      "tag": "Traces",
+      "method": "GET",
+      "path": "/v1/api/threads",
+      "summary": "List conversation threads",
+      "doc": "Every thread with its totals: runs, failures, tokens, cost, users and when it was last active. The filters choose which runs count, and a thread is listed when it has at least one.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read."
+        },
+        {
+          "name": "q",
+          "type": "string?",
+          "doc": "Only runs whose names, inputs or outputs hold every one of these words."
+        },
+        {
+          "name": "thread_id",
+          "type": "string?",
+          "doc": "Only this thread."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Only runs for this resource."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "Only runs for this end user, by the id you sent."
+        },
+        {
+          "name": "session_id",
+          "type": "string?",
+          "doc": "Only runs in this session."
+        },
+        {
+          "name": "name",
+          "type": "string?",
+          "doc": "Only runs with this name."
+        },
+        {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "Only runs that ended this way."
+        },
+        {
+          "name": "tags",
+          "type": "string?",
+          "doc": "Only runs carrying all of these tags, comma separated."
+        },
+        {
+          "name": "environment",
+          "type": "string?",
+          "doc": "Only runs in this environment."
+        },
+        {
+          "name": "service_name",
+          "type": "string?",
+          "doc": "Only runs from this service."
+        },
+        {
+          "name": "release",
+          "type": "string?",
+          "doc": "Only runs from this release."
+        },
+        {
+          "name": "metadata",
+          "type": "string?",
+          "doc": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the run's metadata."
+        },
+        {
+          "name": "from",
+          "type": "timestamp?",
+          "doc": "Only runs that started at or after this."
+        },
+        {
+          "name": "to",
+          "type": "timestamp?",
+          "doc": "Only runs that started before this."
+        },
+        {
+          "name": "min_runs",
+          "type": "u32?",
+          "doc": "Only threads with at least this many runs."
+        },
+        {
+          "name": "preview",
+          "type": "bool?",
+          "doc": "Fill the start of each thread's newest input. Recorded in the audit log.",
+          "default": false
+        },
+        {
+          "name": "sort",
+          "type": "string?",
+          "doc": "`last_active`, `started`, `runs`, `errors`, `cost` or `tokens`.",
+          "default": "last_active"
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`asc` or `desc`.",
+          "default": "desc"
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "Page size, 1 to 200.",
+          "default": 50
+        },
+        {
+          "name": "cursor",
+          "type": "string?",
+          "doc": "Opaque cursor."
+        }
+      ],
+      "response": {
+        "type": "ThreadListResponse"
       },
       "auth": "read"
     },
@@ -9442,6 +11009,16 @@
           "doc": "Only this outcome."
         },
         {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "Only steps that ended this way. `blocked` finds the guardrails that tripped."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Only model calls that stopped for this reason, such as `length`."
+        },
+        {
           "name": "name",
           "type": "string?",
           "doc": "Exact span name."
@@ -9452,9 +11029,94 @@
           "doc": "Only spans against this model."
         },
         {
+          "name": "provider",
+          "type": "string?",
+          "doc": "Only spans against this provider."
+        },
+        {
+          "name": "entity_name",
+          "type": "string?",
+          "doc": "Only steps of this agent, tool or workflow."
+        },
+        {
+          "name": "tool_version",
+          "type": "string?",
+          "doc": "Only calls to this version of a tool."
+        },
+        {
+          "name": "mcp_server",
+          "type": "string?",
+          "doc": "Only calls to this MCP server."
+        },
+        {
+          "name": "tags",
+          "type": "string?",
+          "doc": "Only spans carrying all of these tags, comma separated. Tags are usually set on the root."
+        },
+        {
           "name": "trace_id",
           "type": "string?",
           "doc": "Restrict to one trace."
+        },
+        {
+          "name": "environment",
+          "type": "string?",
+          "doc": "Restrict to one environment."
+        },
+        {
+          "name": "service_name",
+          "type": "string?",
+          "doc": "Only spans from this service."
+        },
+        {
+          "name": "service_version",
+          "type": "string?",
+          "doc": "Only spans from this version of a service."
+        },
+        {
+          "name": "session_id",
+          "type": "string?",
+          "doc": "Restrict to one conversation."
+        },
+        {
+          "name": "thread_id",
+          "type": "string?",
+          "doc": "Restrict to one thread."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "Restrict to one end user."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Restrict to one resource."
+        },
+        {
+          "name": "run_id",
+          "type": "string?",
+          "doc": "Restrict to one workflow run."
+        },
+        {
+          "name": "request_id",
+          "type": "string?",
+          "doc": "Restrict to one request."
+        },
+        {
+          "name": "experiment_id",
+          "type": "string?",
+          "doc": "Restrict to one experiment."
+        },
+        {
+          "name": "release",
+          "type": "string?",
+          "doc": "Restrict to one release."
+        },
+        {
+          "name": "metadata",
+          "type": "string?",
+          "doc": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the step's metadata, as text, so `3` matches the number 3."
         },
         {
           "name": "prompt",
@@ -9482,9 +11144,24 @@
           "doc": "Only spans at least this slow."
         },
         {
+          "name": "max_duration_ms",
+          "type": "u64?",
+          "doc": "Only spans at most this slow."
+        },
+        {
+          "name": "min_time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Only model calls whose first token took at least this long. A call that recorded no first token does not match."
+        },
+        {
+          "name": "max_time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Only model calls whose first token took at most this long. A call that recorded no first token does not match."
+        },
+        {
           "name": "sort",
           "type": "string?",
-          "doc": "`start_time`, `duration` or `cost`.",
+          "doc": "`start_time`, `duration`, `cost` or `time_to_first_token`.",
           "default": "start_time"
         },
         {
@@ -9505,6 +11182,21 @@
           "doc": "Opaque cursor."
         }
       ],
+      "response": {
+        "type": "SpanListResponse"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "query_spans",
+      "tag": "Spans",
+      "method": "POST",
+      "path": "/v1/api/spans/query",
+      "summary": "Search steps with a combined filter",
+      "doc": "The step list, with and, or and not over every field of a step, over any metadata or attribute key, and over the run it belongs to. Recorded in the audit log as `list_spans`, because a step carries its input and output.",
+      "request": {
+        "type": "SpanSearch"
+      },
       "response": {
         "type": "SpanListResponse"
       },
@@ -10068,7 +11760,7 @@
         {
           "name": "group_by",
           "type": "string?",
-          "doc": "Split by `model`, `entity_name`, `environment`, `status` or `session_id`."
+          "doc": "Split by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups."
         }
       ],
       "response": {
@@ -10102,7 +11794,7 @@
         {
           "name": "group_by",
           "type": "string?",
-          "doc": "`model`, `provider`, `entity_name`, `environment`, `status`, `session_id`, `user_id`, `service_name` or `name`.",
+          "doc": "Split the cost by `model`, `provider`, `entity_name`, `tool_version`, `mcp_server` or `finish_reason`, counted in steps, or `name`, `status`, `outcome`, `tag`, `environment`, `service_name`, `service_version`, `release`, `session_id`, `thread_id`, `user_id`, `resource_id`, `run_id`, `experiment_id` or `metadata.<key>`, counted in runs. A run with two tags is in both groups.",
           "default": "model"
         },
         {
@@ -10113,6 +11805,21 @@
       ],
       "response": {
         "type": "CostBreakdown"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "query_analytics",
+      "tag": "Analytics",
+      "method": "POST",
+      "path": "/v1/api/analytics/query",
+      "summary": "Aggregate any signal",
+      "doc": "Totals, breakdowns and series over runs, steps, scores, feedback or metric points, from one query: how a scorer trends, how many users a release reached, which tool version fails most. Groups can be compared with the window before. A query that would run for more than 20 seconds is stopped and answered with a 400. A query that groups by metadata, attributes or what people wrote as feedback returns recorded content, so it is written to the audit log.",
+      "request": {
+        "type": "AnalyticsQuery"
+      },
+      "response": {
+        "type": "AnalyticsResult"
       },
       "auth": "read"
     },
@@ -10257,6 +11964,95 @@
         }
       },
       "auth": "read"
+    },
+    {
+      "id": "get_model_settings",
+      "tag": "Evaluation",
+      "method": "GET",
+      "path": "/v1/api/model-settings",
+      "summary": "Get the project's model",
+      "doc": "The model that judged scorers and the playground use for this project: its own, or the daemon's.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "ModelSettings"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "put_model_settings",
+      "tag": "Evaluation",
+      "method": "PUT",
+      "path": "/v1/api/model-settings",
+      "summary": "Set the project's model",
+      "doc": "Stores the model this project grades with. Judged scoring and live scoring rules use it from the next run. Takes an admin key, because what the project records is sent there to be graded.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutModelSettingsRequest"
+      },
+      "response": {
+        "type": "ModelSettings"
+      },
+      "responses": {
+        "409": {
+          "doc": "The settings changed since the version in the request, or the daemon has no `--secret-key` to encrypt the key with."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "delete_model_settings",
+      "tag": "Evaluation",
+      "method": "DELETE",
+      "path": "/v1/api/model-settings",
+      "summary": "Remove the project's model",
+      "doc": "Deletes the project's settings and its key. The project then uses the daemon's model, if it has one.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "test_model_settings",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/model-settings/test",
+      "summary": "Test the project's model",
+      "doc": "Sends one short message to the model the project uses, and returns its answer or the reason there was none. The body is empty.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "ModelTest"
+      },
+      "responses": {
+        "409": {
+          "doc": "Neither the project nor the daemon has a model."
+        }
+      },
+      "auth": "admin"
     },
     {
       "id": "list_evaluation_rules",
@@ -10871,6 +12667,40 @@
       "auth": "write"
     },
     {
+      "id": "score_thread",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/threads/{thread_id}/score",
+      "summary": "Score a conversation",
+      "doc": "Runs scorers over the runs of one thread, read together as a transcript: what the user said and what was answered, turn by turn, oldest first. The newest 50 runs are read. Each score is stored on the last run, with the thread id and how many runs were read in its metadata.",
+      "params": [
+        {
+          "name": "thread_id",
+          "type": "string",
+          "doc": "Which conversation."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project it is in. Required only when the key reaches several."
+        }
+      ],
+      "request": {
+        "type": "ThreadScoreRequest"
+      },
+      "response": {
+        "type": "ScoreRunResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No run on that thread."
+        }
+      },
+      "auth": "write"
+    },
+    {
       "id": "get_experiment_results",
       "tag": "Datasets",
       "method": "GET",
@@ -11060,6 +12890,46 @@
         }
       },
       "auth": "read"
+    },
+    {
+      "id": "run_prompt",
+      "tag": "Prompts",
+      "method": "POST",
+      "path": "/v1/api/prompts/{name}/run",
+      "summary": "Try a prompt version",
+      "doc": "Renders a stored version with the variables you give, or with a case of a dataset, sends it to the project's model and returns the answer, its tokens, its cost and how long it took. The call is recorded as a run tagged `playground`, with the prompt and its version on it. The project needs a model in its model settings; on a daemon without accounts, the `judge` model in the configuration file also serves. A model that fails to answer is a 200 with `error` set, because the call was made and recorded.",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The prompt's name."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "RunPromptRequest"
+      },
+      "response": {
+        "type": "PromptRun"
+      },
+      "responses": {
+        "400": {
+          "doc": "The prompt names a variable that was given no value, and `message` lists every one."
+        },
+        "404": {
+          "doc": "No such prompt, version, label, dataset or case in the project."
+        },
+        "409": {
+          "doc": "The project has no model, or a part of the prompt cannot be put in."
+        }
+      },
+      "auth": "write"
     },
     {
       "id": "set_prompt_label",
@@ -12068,11 +13938,18 @@
       "method": "GET",
       "path": "/v1/api/monitors",
       "summary": "List monitors",
-      "doc": "Every configured monitor the key reaches, with the condition it is latched in and its most recent reading. A monitor names the project it watches and carries the webhook it posts to, so the list is filtered by the key's project grant rather than returned whole. Monitors are configured in the daemon's configuration file, so there is nothing to create here.",
+      "doc": "Every monitor the key reaches, from the product and from the daemon's configuration file, with the condition it is latched in and its most recent reading. The list is filtered by the key's project grant.",
       "response": {
         "type": "MonitorState[]"
       },
-      "auth": "read"
+      "auth": "read",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Only the monitors of this project."
+        }
+      ]
     },
     {
       "id": "ack_monitor",
@@ -12096,7 +13973,134 @@
           "doc": "No monitor with that id."
         }
       },
+      "auth": "write",
+      "query": [
+        {
+          "name": "group",
+          "type": "string?",
+          "doc": "For a grouped monitor, the value to acknowledge. Every tripped value when left out."
+        },
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "The project the monitor watches. Needed only when the key reaches two projects that both have a monitor with this id."
+        }
+      ]
+    },
+    {
+      "id": "create_monitor",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/monitors",
+      "summary": "Create a monitor",
+      "doc": "Stores a monitor. The daemon evaluates it from its next pass, within a minute by default. A project may have 100.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutMonitorRequest"
+      },
+      "response": {
+        "type": "MonitorState"
+      },
       "auth": "write"
+    },
+    {
+      "id": "update_monitor",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/monitors/{id}",
+      "summary": "Change a monitor",
+      "doc": "Replaces a stored monitor. A change to what it measures starts it again from no reading, so an alert latched under the old condition is dropped. Refused for one defined in the configuration file.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The monitor's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutMonitorRequest"
+      },
+      "response": {
+        "type": "MonitorState"
+      },
+      "responses": {
+        "404": {
+          "doc": "No monitor with that id in the project."
+        },
+        "409": {
+          "doc": "The monitor was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "delete_monitor",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/monitors/{id}",
+      "summary": "Delete a monitor",
+      "doc": "Deletes a stored monitor and the condition it was latched in. Refused for one defined in the configuration file.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The monitor's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No monitor with that id in the project."
+        },
+        "409": {
+          "doc": "The monitor was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "backtest_monitor",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/monitors/backtest",
+      "summary": "Try a monitor on stored data",
+      "doc": "Evaluates a monitor at up to 288 moments of the range, with the same code the daemon runs, and says when it would have alerted. Nothing is saved and nothing is sent.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "BacktestRequest"
+      },
+      "response": {
+        "type": "Backtest"
+      },
+      "auth": "read"
     },
     {
       "id": "list_slos",
@@ -12108,7 +14112,14 @@
       "response": {
         "type": "SloState[]"
       },
-      "auth": "read"
+      "auth": "read",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Only the objectives of this project."
+        }
+      ]
     },
     {
       "id": "ack_slo",
@@ -12130,6 +14141,318 @@
       "responses": {
         "404": {
           "doc": "No objective with that id."
+        }
+      },
+      "auth": "write",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "The project the objective covers. Needed only when the key reaches two projects that both have an objective with this id."
+        }
+      ]
+    },
+    {
+      "id": "create_slo",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/slos",
+      "summary": "Create an objective",
+      "doc": "Stores an objective. The daemon evaluates it from its next pass. A project may have 50.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutSloRequest"
+      },
+      "response": {
+        "type": "SloState"
+      },
+      "auth": "write"
+    },
+    {
+      "id": "update_slo",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/slos/{id}",
+      "summary": "Change an objective",
+      "doc": "Replaces a stored objective. Refused for one defined in the configuration file.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The objective's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutSloRequest"
+      },
+      "response": {
+        "type": "SloState"
+      },
+      "responses": {
+        "404": {
+          "doc": "No objective with that id in the project."
+        },
+        "409": {
+          "doc": "The objective was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "delete_slo",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/slos/{id}",
+      "summary": "Delete an objective",
+      "doc": "Deletes a stored objective and the condition it was latched in. Refused for one defined in the configuration file.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The objective's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No objective with that id in the project."
+        },
+        "409": {
+          "doc": "The objective was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "list_destinations",
+      "tag": "Monitors",
+      "method": "GET",
+      "path": "/v1/api/destinations",
+      "summary": "List destinations",
+      "doc": "Where the project sends alerts. No secret is returned: a webhook shows its host, and whether it is signed.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Destination[]"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "create_destination",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/destinations",
+      "summary": "Create a destination",
+      "doc": "Stores a destination. Its secrets are encrypted with the daemon's `--secret-key`, and a daemon without one refuses them. Takes an admin key, because alerts leave the daemon for it. A project may have 50.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutDestinationRequest"
+      },
+      "response": {
+        "type": "Destination"
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "update_destination",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/destinations/{id}",
+      "summary": "Change a destination",
+      "doc": "Changes a destination. A secret left out keeps the stored one.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The destination's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutDestinationRequest"
+      },
+      "response": {
+        "type": "Destination"
+      },
+      "responses": {
+        "404": {
+          "doc": "No destination with that id in the project."
+        },
+        "409": {
+          "doc": "The destination was changed since the version in the request, or is defined in the configuration file."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "delete_destination",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/destinations/{id}",
+      "summary": "Delete a destination",
+      "doc": "Deletes a destination. What is still waiting to be sent to it is given up. Refused with 409 while a monitor or an objective names it.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The destination's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No destination with that id in the project."
+        },
+        "409": {
+          "doc": "A monitor or an objective still names it."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "test_destination",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/destinations/{id}/test",
+      "summary": "Send a test",
+      "doc": "Sends a test notification now and returns what the receiver answered. An email destination has one delivery for each recipient. The body is empty.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The destination's identifier."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Delivery[]"
+      },
+      "responses": {
+        "404": {
+          "doc": "No destination with that id in the project."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "list_deliveries",
+      "tag": "Monitors",
+      "method": "GET",
+      "path": "/v1/api/deliveries",
+      "summary": "List notifications",
+      "doc": "What the project sent, newest first: alerts, tests and run events, with the state of each and the reason the last attempt failed. A failed attempt is made again over about 21 hours before the notification is given up.",
+      "query": [
+        {
+          "name": "state",
+          "type": "DeliveryState?",
+          "doc": "Only the ones in this state."
+        },
+        {
+          "name": "destination_id",
+          "type": "string?",
+          "doc": "Only the ones to this destination."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "How many, 1 to 500.",
+          "default": 100
+        },
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Delivery[]"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "retry_delivery",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/deliveries/{id}/retry",
+      "summary": "Send a notification again",
+      "doc": "Puts a notification that was given up back in the queue, with all its attempts. The body is empty.",
+      "params": [
+        {
+          "name": "id",
+          "type": "string",
+          "doc": "The notification's id."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "Delivery"
+      },
+      "responses": {
+        "404": {
+          "doc": "No notification with that id in the project."
+        },
+        "409": {
+          "doc": "It is not dead: it was delivered, or it is still pending."
         }
       },
       "auth": "write"

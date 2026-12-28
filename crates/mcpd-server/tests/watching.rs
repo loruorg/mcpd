@@ -15,7 +15,7 @@
 use mcpd_core::{Correlation, Cost, Score, ScoreSource, Span, SpanKind, SpanStatus};
 use mcpd_runs::RunStore;
 use mcpd_server::monitor::{
-    evaluate, evaluate_slo, tick, Compare, Condition, Monitor, MonitorState, Slo, Watch,
+    evaluate, evaluate_slo, tick, Compare, Condition, Latch, Monitor, Moved, Slo, Watch,
 };
 use mcpd_server::{AppState, ServerConfig};
 use mcpd_store::{sqlite::SqliteStore, Batch, Store};
@@ -77,6 +77,12 @@ fn watch(what: Watch, compare: Compare, threshold: f64) -> Monitor {
         window_seconds: 300,
         min_samples: 20,
         z_bound: 3.5,
+        metric: None,
+        aggregation: None,
+        recovery_threshold: None,
+        filter: None,
+        group_by: None,
+        destinations: Vec::new(),
         webhook: None,
         enabled: true,
     }
@@ -143,6 +149,11 @@ impl Runs {
                         is_estimated: false,
                     }),
                     model_parameters: None,
+                    time_to_first_token_ms: None,
+                    finish_reason: None,
+                    outcome: None,
+                    tool_version: None,
+                    mcp_server: None,
                     error: None,
                     links: None,
                     tags: None,
@@ -285,7 +296,9 @@ async fn one_slow_run_in_twenty_does_not_reach_the_ninety_fifth_percentile() {
     let r = evaluate(&state, &watch(Watch::LatencyP95, Compare::Above, 1000.0), now())
         .await
         .expect("evaluate");
-    close(r.value, 100.0);
+    // Between the nineteenth run and the twentieth, a twentieth of the way:
+    // 100 + 0.05 * 4900. Far below the outlier's 5000.
+    close(r.value, 345.0);
     assert_eq!(r.condition, Condition::Nominal);
 }
 
@@ -403,6 +416,7 @@ fn objective() -> Slo {
         objective: 0.995,
         window_days: 30,
         min_samples: 20,
+        destinations: Vec::new(),
         webhook: None,
         enabled: true,
     }
@@ -489,11 +503,11 @@ async fn a_quiet_window_does_not_clear_a_standing_alert() {
 
     let m = watch(Watch::ErrorRate, Compare::Above, 0.05);
     let state = watching(&store, Vec::new());
-    let mut standing = MonitorState::new(m.clone());
+    let mut standing = Latch::default();
 
     let first = evaluate(&state, &m, t0).await.expect("evaluate");
     assert_eq!(first.condition, Condition::Tripped);
-    assert!(standing.apply(first), "the first trip notifies");
+    assert_eq!(standing.apply(first), Some(Moved::Tripped), "the first trip notifies");
     assert_eq!(standing.condition, Condition::Tripped);
     assert_eq!(standing.tripped_at, Some(t0));
 
@@ -501,14 +515,14 @@ async fn a_quiet_window_does_not_clear_a_standing_alert() {
     let quiet = evaluate(&state, &m, t0 + Duration::hours(1)).await.expect("evaluate");
     assert_eq!(quiet.condition, Condition::Insufficient);
     assert_eq!(quiet.samples, 0);
-    assert!(!standing.apply(quiet), "a quiet window is not a transition");
+    assert_eq!(standing.apply(quiet), None, "a quiet window is not a transition");
     assert_eq!(standing.condition, Condition::Tripped, "silence must not clear the alert");
     assert_eq!(standing.tripped_at, Some(t0), "and must not restart the clock");
 
     // Traffic returns, and it is clean. That is a real recovery.
     let recovered = evaluate(&state, &m, t0 + Duration::hours(2)).await.expect("evaluate");
     assert_eq!(recovered.condition, Condition::Nominal);
-    assert!(standing.apply(recovered), "recovery notifies once");
+    assert_eq!(standing.apply(recovered), Some(Moved::Recovered), "recovery notifies once");
     assert_eq!(standing.condition, Condition::Nominal);
     assert!(standing.tripped_at.is_none());
 }
@@ -525,13 +539,14 @@ async fn a_tick_folds_the_reading_into_the_shared_state_and_reports_it_once() {
 
     let changed = tick(&state, now()).await;
     assert_eq!(changed.len(), 1, "the trip is a change worth reporting");
-    assert_eq!(changed[0].condition, Condition::Tripped);
-    close(changed[0].last.as_ref().and_then(|r| r.value), 0.25);
+    assert_eq!(changed[0].latch.condition, Condition::Tripped);
+    close(changed[0].latch.last.as_ref().and_then(|r| r.value), 0.25);
 
     let again = tick(&state, now()).await;
     assert!(again.is_empty(), "a standing alert is not reported again");
-    let held = state.monitors.read().expect("the monitor states");
-    assert_eq!(held[0].condition, Condition::Tripped, "and it stays latched");
+    // Another process over the same store: a daemon that restarted.
+    let restarted = watching(&store, vec![watch(Watch::ErrorRate, Compare::Above, 0.05)]);
+    assert!(tick(&restarted, now()).await.is_empty(), "nor by a daemon that restarted");
 }
 
 // -------------------------------------------- structural divergence ---
@@ -690,6 +705,12 @@ fn divergence_watch() -> Monitor {
         window_seconds: 900,
         min_samples: 20,
         z_bound: 3.5,
+        metric: None,
+        aggregation: None,
+        recovery_threshold: None,
+        filter: None,
+        group_by: None,
+        destinations: Vec::new(),
         webhook: None,
         enabled: true,
     }
@@ -882,6 +903,12 @@ fn repetition_watch() -> Monitor {
         window_seconds: 900,
         min_samples: 20,
         z_bound: 3.5,
+        metric: None,
+        aggregation: None,
+        recovery_threshold: None,
+        filter: None,
+        group_by: None,
+        destinations: Vec::new(),
         webhook: None,
         enabled: true,
     }
