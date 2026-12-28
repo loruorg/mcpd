@@ -7512,11 +7512,6 @@ data class Run(
     /** What the run's steps have cost so far, priced from the usage workers reported. */
     @SerialName("cost_usd") val costUsd: Double,
     /**
-     * Which runs are offered to workers first: the higher. From the start request, or
-     * the definition.
-     */
-    @SerialName("priority") val priority: Long,
-    /**
      * The root of the run tree, which ceilings are enforced against. Equal to `run_id`
      * on a root.
      */
@@ -7573,6 +7568,11 @@ data class Run(
      * before that step was copied from `rerun_of`.
      */
     @SerialName("rerun_from") val rerunFrom: String? = null,
+    /**
+     * Which runs are offered to workers first: the higher. From the start request, or
+     * the definition.
+     */
+    @SerialName("priority") val priority: Long? = null,
     /**
      * What the definition's `concurrency.key` rendered to, when it declares
      * `concurrency`. Runs of the definition with the same key share the limit. Empty

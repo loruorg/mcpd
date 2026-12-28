@@ -91,8 +91,8 @@ suspend fun Mcpd.startRun(
     version: Int? = null,
     correlation: Correlation? = null,
     idempotencyKey: String? = null,
-    priority: Long? = null,
     project: String = config.project,
+    priority: Long? = null,
 ): Run {
     val body = StartRunRequest(
         definitionId = definition,
@@ -118,6 +118,9 @@ suspend fun Mcpd.getRun(runId: String): RunDetail =
 suspend fun Mcpd.listRuns(
     status: RunStatus? = null,
     definitionId: String? = null,
+    limit: Int? = null,
+    cursor: String? = null,
+    project: String = config.project,
     userId: String? = null,
     sessionId: String? = null,
     resourceId: String? = null,
@@ -126,9 +129,6 @@ suspend fun Mcpd.listRuns(
     parentRunId: String? = null,
     scheduleId: String? = null,
     rerunOf: String? = null,
-    limit: Int? = null,
-    cursor: String? = null,
-    project: String = config.project,
 ): RunListResponse = transport.getJson(
     "/v1/api/runs",
     listOf(
@@ -249,8 +249,9 @@ suspend fun Mcpd.startRunAndWait(
     project: String = config.project,
     timeout: Duration? = null,
     poll: Duration = 500.milliseconds,
+    priority: Long? = null,
 ): RunResult {
-    val run = startRun(definition, input, version, correlation, idempotencyKey, project)
+    val run = startRun(definition, input, version, correlation, idempotencyKey, project, priority)
     return waitRun(run.runId, timeout = timeout, poll = poll)
 }
 

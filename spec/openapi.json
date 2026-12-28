@@ -10075,7 +10075,6 @@
           "trace_id",
           "steps_used",
           "cost_usd",
-          "priority",
           "root_run_id",
           "depth",
           "created_at",

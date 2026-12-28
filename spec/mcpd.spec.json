@@ -9610,7 +9610,7 @@
         },
         {
           "name": "priority",
-          "type": "i64",
+          "type": "i64?",
           "doc": "Which runs are offered to workers first: the higher. From the start request, or the definition."
         },
         {

@@ -9538,7 +9538,8 @@ pub struct Run {
     pub rerun_from: Option<String>,
     /// Which runs are offered to workers first: the higher. From the start request, or the
     /// definition.
-    pub priority: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
     /// What the definition's `concurrency.key` rendered to, when it declares `concurrency`.
     /// Runs of the definition with the same key share the limit. Empty when the rule has no
     /// key.

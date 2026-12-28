@@ -207,7 +207,9 @@ class Workflow(
     private val inputSchema: Any? = null,
     /** The ceilings. */
     private val limits: Limits? = null,
+    /** How many runs, or how many of their steps, may be under way at once. */
     private val concurrency: Concurrency? = null,
+    /** Which runs are offered to workers first: the higher, from -100 to 100. */
     private val priority: Int? = null,
 ) {
     private val nodes = mutableListOf<JsonObject>()

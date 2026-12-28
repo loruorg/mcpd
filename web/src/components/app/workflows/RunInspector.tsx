@@ -87,7 +87,7 @@ export function RunInspector({
           value={run.cost_usd > 0 ? money(run.cost_usd) : 'nothing priced'}
           muted={run.cost_usd === 0}
         />
-        {run.priority !== 0 && <Fact label="Priority" value={String(run.priority)} />}
+        {!!run.priority && <Fact label="Priority" value={String(run.priority)} />}
         {run.concurrency_key !== undefined && (
           <Fact
             label="Concurrency"

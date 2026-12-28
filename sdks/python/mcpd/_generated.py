@@ -5001,8 +5001,6 @@ class Run:
     """How many steps this run has completed. Counted against `max_steps` on the root of the run tree."""
     cost_usd: float
     """What the run's steps have cost so far, priced from the usage workers reported."""
-    priority: int
-    """Which runs are offered to workers first: the higher. From the start request, or the definition."""
     root_run_id: str
     """The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root."""
     depth: int
@@ -5033,6 +5031,8 @@ class Run:
     """The ended run this one was started again from, when it was."""
     rerun_from: str | None = None
     """The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`."""
+    priority: int | None = None
+    """Which runs are offered to workers first: the higher. From the start request, or the definition."""
     concurrency_key: str | None = None
     """What the definition's `concurrency.key` rendered to, when it declares `concurrency`. Runs of the definition with the same key share the limit. Empty when the rule has no key."""
     slot_at: datetime | None = None

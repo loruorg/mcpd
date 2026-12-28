@@ -8886,7 +8886,7 @@ export interface Run {
    * Which runs are offered to workers first: the higher. From the start request, or the
    * definition.
    */
-  priority: number
+  priority?: number
   /**
    * What the definition's `concurrency.key` rendered to, when it declares `concurrency`.
    * Runs of the definition with the same key share the limit. Empty when the rule has no

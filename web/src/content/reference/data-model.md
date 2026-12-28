@@ -3840,7 +3840,7 @@ Stored in the `runs` table.
 | `schedule_id` | `string` | The schedule that started it, when one did. |
 | `rerun_of` | `string` | The ended run this one was started again from, when it was. |
 | `rerun_from` | `string` | The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`. |
-| `priority` | `i64` <span class="req">required</span> | Which runs are offered to workers first: the higher. From the start request, or the definition. |
+| `priority` | `i64` | Which runs are offered to workers first: the higher. From the start request, or the definition. |
 | `concurrency_key` | `string` | What the definition's `concurrency.key` rendered to, when it declares `concurrency`. Runs of the definition with the same key share the limit. Empty when the rule has no key. |
 | `slot_at` | `timestamp` | When it took its slot, under a `concurrency` rule that counts runs. A running run with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts steps. |
 | `root_run_id` | `string` <span class="req">required</span> | The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root. |
