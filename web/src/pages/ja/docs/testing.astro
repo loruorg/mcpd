@@ -2,36 +2,22 @@
 import Doc from '@/layouts/Doc.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
-import CodeSwitcher from '@/components/CodeSwitcher.astro'
-import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
-const experimentLangs = exampleLanguages('experiment')
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="回帰テスト"
-  description="うまくいかなかった本番の実行を恒久的なテストケースに変え、保存済みの実行に mcpd の組み込みスコアラーをかけ、差分の横にサンプル数を添えてエージェントの 2 つの版を比べます。"
-  lede="火曜日に壊れたあの実行が、以降のすべての版が通らなければならないケースになります。"
+  description="失敗した本番の実行をテストケースにし、保存した実行を mcpd の組み込みスコアラー、判定モデル、独自のスコアラーで採点する方法です。"
+  lede="うまくいかなかった実行をテストケースとして残し、以後のバージョンをすべてそれで採点します。"
   og="docs"
 >
-  <h2>閉じたいのはこのループです</h2>
-  <p>
-    エージェントが実際の質問で失敗します。誰かが手で再現し、プロンプトを直し、
-    良くなったように見えます。3 週間後、同じ質問でまた失敗します。
-    それを残しておいたものが何もなかったからです。
-  </p>
-  <p>
-    データセットがそれを残します。失敗した実行を取り込めば、それは逸話であることをやめ、
-    入力と、分かっていれば期待される回答と、元になったトレースへの参照を持つケースになります。
-    以降のどの版も、それに対して実行されます。
-  </p>
+  <h2>回帰テストとしてのデータセット</h2>
+  <p>エージェントが実際の質問で失敗したら、その実行をデータセットに取り込んでください。入力、あれば期待する答え、元のトレースへのリンクを持つケースになります。以後のバージョンをすべてこのケースで動かせば、同じ失敗が気づかないうちに戻ることはありません。</p>
 
   <h2>実行を取り込む</h2>
-  <p>
-    画面または API でその実行を見つけ、トレース id をデータセットに渡します。
-  </p>
+  <p>インターフェースか API で実行を見つけ、そのトレース ID をデータセットに渡します。</p>
 
   <Command
     class="not-prose my-6"
@@ -41,99 +27,86 @@ const experimentLangs = exampleLanguages('experiment')
   -d '{"trace_ids": ["b3d9e71a4c0f428eb6a5d2317f90c684"]}'`}
   />
 
-  <p>
-    取り込まれたケースは <code>source_trace_id</code> を保持します。そのため何か月か後でも、
-    きっかけになった実行を開いて、入力から推測するのではなく実際に何が起きたかを読めます。
-  </p>
+  <p>取り込んだケースは <code>source_trace_id</code> を持つので、何か月後でも元の実行を開けます。</p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>データセットを固定する</h2>
   <p>
-    データセットは、実行を取り込むたびに増えます。エージェントの 2 つの版を同じケースで
-    比べるには、まず固定してください。<code>POST /v1/api/datasets/{'{id}'}/versions</code>
-    は現在のケースを、二度と変わらない番号付きのバージョンにコピーします。同じケースを
-    もう一度固定しても、コピーは作らず、そのバージョンを確認します。バージョンのケースは
-    <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code> で読み、バージョンの一覧は
-    <code>GET /v1/api/datasets/{'{id}'}/versions</code> で取得します。
+    ケースは手で書くことも、ファイルからインポートすることも、編集してバージョンとして固定することもできます。<a href={urlFor('/docs/datasets', code)} class="link">データセット</a>を参照してください。
   </p>
 
-  <h2>実行自身の回答は、期待される回答ではありません</h2>
-  <p>
-    <code>use_output_as_expected</code> は既定でオフであり、その既定こそが大事な部分です。
-    取り込む価値がある実行はたいていうまくいかなかったものであり、
-    誤った回答を基準として記録すれば、そのバグを正典にしてしまいます。
-    以降のどの版も、それを再現できるかどうかで測られることになります。
-  </p>
-  <p>
-    すでに気に入っている振る舞いを固定するために、正しかった実行を取り込むときはオンにしてください。
-    失敗を取り込むときはオフのままにして、期待される回答は自分で書いてください。
-  </p>
+  <h2>期待する答え</h2>
+  <p>取り込んでも、実行の回答を期待する答えとしてコピーすることはありません。取り込むのはたいてい失敗した実行で、誤った回答を基準にすると、以後のバージョンがその不具合を再現してしまうからです。期待する答えは自分で書いてください。</p>
+  <p>正しかった実行を取り込むときは、<code>use_output_as_expected</code> を設定すると、その回答を基準として残せます。</p>
 
   <h2>組み込みのスコアラー</h2>
-  <p>
-    mcpd には決定的なスコアラーが 22 種類付属します。保存済みの実行を読んで数値を返す、
-    ふつうのコードです。費用はかからず、モデルを呼ぶこともなく、二度実行すれば同じ答えを返します。
-    これは回帰テストが必要とする性質であり、ジャッジモデルが持たない性質です。
-  </p>
+  <p>組み込みのスコアラーは、保存された実行を読んで数値を返す通常のコードです。費用はかからず、モデルも呼ばず、毎回同じ結果になります。</p>
   <table>
     <thead>
-      <tr><th>スコアラー</th><th>合格する条件</th></tr>
+      <tr><th>スコアラー</th><th>合格の条件</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>answered</code></td><td>実行が空でない回答を出していること。</td></tr>
-      <tr><td><code>no_errors</code></td><td>実行のどのスパンも失敗していないこと。</td></tr>
-      <tr><td><code>exact_match</code></td><td>回答が期待されるものと一致すること。</td></tr>
-      <tr><td><code>contains</code></td><td>回答が必要な文字列を含むこと。</td></tr>
-      <tr><td><code>json_valid</code></td><td>回答が JSON として解析できること。</td></tr>
-      <tr><td><code>latency_budget</code></td><td>実行がミリ秒の上限内で終わっていること。</td></tr>
-      <tr><td><code>cost_budget</code></td><td>実行の費用が決めた額を超えていないこと。</td></tr>
-      <tr><td><code>no_tool_loop</code></td><td>同じ入力で二度呼ばれたツールがないこと。</td></tr>
-      <tr><td><code>tool_efficiency</code></td><td>実行がツール呼び出し回数の上限内に収まっていること。</td></tr>
-      <tr><td><code>not_a_refusal</code></td><td>回答が拒否でも謝罪でもないこと。</td></tr>
-      <tr><td><code>no_leaked_secret</code></td><td>鍵、トークン、資格情報のいずれも回答に現れないこと。</td></tr>
-      <tr><td><code>span_present</code></td><td>実行が、求められた種類または名前のスパンを記録していること。</td></tr>
-      <tr><td><code>tool_succeeded</code></td><td>求められたツールが動き、少なくとも一度の呼び出しが ok で終わっていること。</td></tr>
-      <tr><td><code>excludes</code></td><td>回答が <code>forbidden</code> の語句をどれも含まないこと。</td></tr>
-      <tr><td><code>keyword_coverage</code></td><td>段階評価。<code>keywords</code> のうち回答が触れている割合。</td></tr>
-      <tr><td><code>similarity</code></td><td>段階評価。1 から、<code>expected</code> との編集距離を長いほうの長さで割った値を引いたもの。</td></tr>
-      <tr><td><code>matches_pattern</code></td><td>回答が正規表現 <code>pattern</code> に一致すること。</td></tr>
-      <tr><td><code>tool_call_accuracy</code></td><td>段階評価。<code>expected_tools</code> のうち実行が呼んだ割合。</td></tr>
-      <tr><td><code>tool_order</code></td><td>実行が <code>expected_tools</code> をその順に呼んでいること。間に他の呼び出しがあってもかまいません。</td></tr>
-      <tr><td><code>tool_not_called</code></td><td>実行が <code>forbidden_tools</code> のどれも呼んでいないこと。</td></tr>
-      <tr><td><code>answer_length</code></td><td>回答の文字数が <code>min_chars</code> から <code>max_chars</code> の間にあること。</td></tr>
-      <tr><td><code>json_schema</code></td><td>回答が、フェンス付きでも裸でも、<code>json_schema</code> を満たす JSON であること。</td></tr>
-      <tr><td><code>trajectory</code></td><td>実行の経路。呼んだツールを <code>expected_tools</code> と、<code>trajectory_match</code> の指定（<code>strict</code>、<code>ordered</code>、<code>unordered</code>、部分点あり）で比べ、ステップ数を <code>max_steps</code> と比べ、回答にたどり着いたかを見ます。値は求めた部分の平均です。読む経路は <code>GET /v1/api/traces/{'{id}'}/trajectory</code> で見られます。</td></tr>
+      <tr><td><code>answered</code></td><td>実行が空でない回答を出した。</td></tr>
+      <tr><td><code>no_errors</code></td><td>実行の中で失敗したスパンがない。</td></tr>
+      <tr><td><code>exact_match</code></td><td>回答が期待する答えと等しい。</td></tr>
+      <tr><td><code>contains</code></td><td>回答に指定の文字列が含まれる。</td></tr>
+      <tr><td><code>json_valid</code></td><td>回答を JSON として解析できる。</td></tr>
+      <tr><td><code>latency_budget</code></td><td>実行がミリ秒の上限内に終わった。</td></tr>
+      <tr><td><code>cost_budget</code></td><td>実行のコストが指定額を超えなかった。</td></tr>
+      <tr><td><code>no_tool_loop</code></td><td>同じ入力で 2 回呼ばれたツールがない。</td></tr>
+      <tr><td><code>tool_efficiency</code></td><td>ツール呼び出しの回数が上限内だった。</td></tr>
+      <tr><td><code>not_a_refusal</code></td><td>回答が拒否や謝罪ではない。</td></tr>
+      <tr><td><code>no_leaked_secret</code></td><td>回答にキー、トークン、資格情報が現れない。</td></tr>
+      <tr><td><code>span_present</code></td><td>指定した種別または名前のスパンが記録された。</td></tr>
+      <tr><td><code>tool_succeeded</code></td><td>指定したツールが動き、少なくとも 1 回の呼び出しが ok で終わった。</td></tr>
+      <tr><td><code>excludes</code></td><td>回答に <code>forbidden</code> の語句が 1 つも含まれない。</td></tr>
+      <tr><td><code>keyword_coverage</code></td><td>段階評価：<code>keywords</code> のうち、回答に出てくる割合。</td></tr>
+      <tr>
+        <td><code>similarity</code></td>
+        <td>段階評価：1 から、<code>expected</code> との編集距離を長いほうの長さで割った値を引いたもの。</td>
+      </tr>
+      <tr><td><code>matches_pattern</code></td><td>回答が正規表現 <code>pattern</code> に一致する。</td></tr>
+      <tr>
+        <td><code>tool_call_accuracy</code></td>
+        <td>段階評価：<code>expected_tools</code> のうち、実行が呼んだ割合。</td>
+      </tr>
+      <tr>
+        <td><code>tool_order</code></td>
+        <td>実行が <code>expected_tools</code> をその順に呼んだ。間にほかの呼び出しがあってもよい。</td>
+      </tr>
+      <tr>
+        <td><code>tool_not_called</code></td>
+        <td>実行が <code>forbidden_tools</code> を 1 つも呼んでいない。</td>
+      </tr>
+      <tr>
+        <td><code>answer_length</code></td>
+        <td>回答の文字数が <code>min_chars</code> と <code>max_chars</code> の間にある。</td>
+      </tr>
+      <tr>
+        <td><code>json_schema</code></td>
+        <td>回答が、<code>json_schema</code> を満たす JSON である。コードブロックの中でも、そのままでもよい。</td>
+      </tr>
+      <tr>
+        <td><code>trajectory</code></td>
+        <td>実行の経路。呼んだツールを <code>trajectory_match</code> の方法（<code>strict</code>、<code>ordered</code>、<code>unordered</code>、部分点あり）で <code>expected_tools</code> と比べ、ステップ数を <code>max_steps</code> と比べ、回答に至ったかどうかを見ます。値は、求めた項目の平均です。読み取る経路は <code>GET /v1/api/traces/{'{id}'}/trajectory</code> で見られます。</td>
+      </tr>
     </tbody>
   </table>
   <p>
-    テキストの比較は、<code>case_sensitive</code> を設定しない限り大文字と小文字を区別しません。
-    ツール名は、4 つのツール種別のどれかのツール呼び出しスパンの名前と完全一致で比べます。
-    <code>json_schema</code> は <code>type</code>、<code>properties</code>、
-    <code>required</code>、<code>items</code>、<code>enum</code>、<code>minimum</code>、
-    <code>maximum</code>、<code>minLength</code>、<code>maxLength</code>、
-    <code>additionalProperties: false</code> を確かめ、違反を最大 5 件まで理由に挙げます。
-    コンパイルできないパターンや、オブジェクトでないスキーマは、実行を読む前に 400 で拒否されます。
+    <code>case_sensitive</code> を設定しない限り、文字列の比較で大文字と小文字は区別しません。ツールの名前は、4 つのツール種別のスパンの名前と完全一致で比べます。<code>json_schema</code> は <code>type</code>、<code>properties</code>、<code>required</code>、<code>items</code>、<code>enum</code>、<code>minimum</code>、<code>maximum</code>、<code>minLength</code>、<code>maxLength</code>、<code>additionalProperties: false</code> を検査し、違反を 5 つまで理由に示します。コンパイルできないパターンと、オブジェクトでないスキーマは、実行を読む前に 400 で拒否します。
   </p>
   <p>
-    <code>GET /v1/api/scorers</code> は、このデーモンが知っているすべてのスコアラーを、
-    <code>kind</code>（<code>code</code>、<code>judge</code>、<code>criterion</code>）、
-    <code>direction</code>、読み取る <code>config_keys</code>、そして
-    <code>available</code> かどうかとともに返します。設定が必要なスコアラーにそれが渡されなかった場合、
-    推測せずに見送り、見送りの理由にはその設定の名前が入ります。
+    <code>GET /v1/api/scorers</code> は、このデーモンが知るすべてのスコアラーを、<code>kind</code>（<code>code</code>、<code>judge</code>、<code>criterion</code>）、<code>direction</code>、読み取る <code>config_keys</code>、<code>available</code> かどうかとともに返します。必要な設定がないスコアラーは採点を見送り、その設定の名前を示します。
   </p>
 
-  <h2>モデルが採点する場合</h2>
+  <h2>モデルによる採点</h2>
+  <p>コードで確かめられないことは、モデルに判定させます。回答が質問に答えているか、要約が意味を保っているか、口調が適切か、などです。</p>
+  <p>採点は読む実行ごとに費用がかかるので、モデルを設定するまでは無効です。モデルで判定するスコアラーは、名前を指定したときだけ動きます。</p>
+
   <p>
-    決定的なコードをいくら書いても答えられない問いがあります。回答が実際に問いに応えていたか、
-    要約が意味を保っていたか、口調が適切だったか。こうしたものには読み手が要り、
-    モデルは安上がりな読み手です。
+    プロジェクトの管理者は、Evaluations 画面の <strong>Judge model</strong> で、OpenAI 形式の API のベース URL、モデル、キーを設定します。そのプロジェクトのモデルによる採点とライブの採点規則は、次の実行からこれを使います。キーはデーモンの <a href={urlFor('/docs/configuration', code)} class="link"><code>--secret-key</code></a> で暗号化し、返すことはありません。
   </p>
-  <p>
-    ジャッジによる採点は設定するまでオフであり、ジャッジ型のスコアラーは名前で指定しない限り動きません。
-    どちらの既定も理由は同じです。採点は読んだ実行ごとにお金を使うので、
-    それを黙って行う機能は、請求書で気づく機能になります。
-  </p>
+  <p>デーモンを自分で動かしているなら、専用のモデルを持たないすべてのプロジェクトのために、設定ファイルで 1 つのモデルを設定できます。独自の基準もここに書きます。</p>
 
   <pre><code class="language-json">{`{
   "judge": {
@@ -149,35 +122,16 @@ const experimentLangs = exampleLanguages('experiment')
 }`}</code></pre>
 
   <p>
-    リクエストは OpenAI の chat-completions の形です。これは特定のベンダーを好んでのことではありません。
-    Ollama、vLLM、llama.cpp、LM Studio、OpenRouter、そしてホスティング型の各社がいずれも受け付けるので、
-    同じ設定で手元のノート PC のモデルにも、本番のゲートウェイにも届きます。
-    キーを必要としないローカルのモデルには <code>api_key</code> を空のままにしてください。
-    temperature はゼロです。毎回違う答えを返すジャッジは自分自身と比べられず、
-    比べることだけがスコアの用途だからです。
+    リクエストは OpenAI の chat-completions 形式で、Ollama、vLLM、llama.cpp、LM Studio、OpenRouter、ホスト型のプロバイダーで使えます。キーの要らないローカルのモデルでは <code>api_key</code> を空にしてください。temperature はゼロです。
   </p>
+  <p>新しい基準をリクエストで渡すことはできません。スコアラー ID はすべてのスコアに保存され、後の比較でグループ化に使うからです。</p>
   <p>
-    基準はリクエストごとに渡すのではなく、設定します。スコアラー id は生成されるすべてのスコアに
-    保存され、後の比較がまとめる単位になります。呼び出しごとに id と問いの両方を作らせれば、
-    誰も信用できない列ができあがります。
-  </p>
-  <p>
-    設定した基準は、種別 <code>criterion</code> として <code>GET /v1/api/scorers</code>
-    に現れます。付属のルーブリックと同じ id を持つ基準は、このデーモンではそのルーブリックを置き換えます。
+    設定した基準は、<code>GET /v1/api/scorers</code> に種別 <code>criterion</code> で出ます。組み込みのルーブリックと同じ ID の基準は、このデーモンではそのルーブリックに置き換わります。
   </p>
 
-  <h3>付属のルーブリック</h3>
+  <h3>組み込みのルーブリック</h3>
   <p>
-    <code>judge</code> ブロックを設定すれば、基準を 1 つも書かずに名前で指定できるルーブリックが
-    9 つ用意されています。どれも 4 つのステップで動きます。<strong>Preprocess</strong>
-    はコードで、ルートスパンの入力から問い、回答、スコアラー設定の <code>expected</code>
-    の回答、そしてコンテキストを集めます。コンテキストは、実行の <code>retrieval</code> スパンと
-    <code>rag_vector_operation</code> スパンの出力にあるすべての文章、または設定の
-    <code>context</code> リストです。<strong>Analyze</strong> は唯一のモデル呼び出しです。
-    ジャッジが回答、期待される回答、またはコンテキストを項目に分け、それぞれに yes、no、unsure の
-    判定を付けます。<strong>Score</strong> はコードで判定を数えるので、数値は項目ごとの判断に対する
-    算術であり、モデルが選んだ数値になることはありません。<strong>Reason</strong> はコードで、
-    スコアを下げた項目を挙げます。
+    モデルを設定すると、プロンプトを書かずに次のルーブリックを指定できます。必要な材料は mcpd が集めます。質問はルートスパンの入力から、回答は実行から、<code>expected</code> の答えはスコアラーの設定から取ります。コンテキストは、実行の <code>retrieval</code> と <code>rag_vector_operation</code> のスパンの出力にあるすべての文章か、設定の <code>context</code> のリストです。判定モデルは 1 回の呼び出しで、回答、期待する答え、コンテキストを項目に分け、それぞれに yes、no、unsure を付けます。mcpd はその数からスコアを計算し、減点になった項目を示します。
   </p>
   <table>
     <thead>
@@ -185,125 +139,183 @@ const experimentLangs = exampleLanguages('experiment')
     </thead>
     <tbody>
       <tr><td><code>faithfulness</code></td><td>回答、コンテキスト</td><td>回答の主張のうち、コンテキストが裏付ける割合。</td></tr>
-      <tr><td><code>hallucination</code></td><td>回答、コンテキスト</td><td>回答の主張のうち、コンテキストと矛盾する割合。低いほど良い。</td></tr>
-      <tr><td><code>answer_relevance</code></td><td>問い、回答</td><td>回答の文のうち、問いに応えている割合。</td></tr>
-      <tr><td><code>answer_correctness</code></td><td>問い、回答、期待される回答</td><td>期待される回答の事実のうち、回答が伝えている割合。</td></tr>
-      <tr><td><code>context_precision</code></td><td>問い、コンテキスト</td><td>役に立つ文章の、順位にわたる平均適合率。</td></tr>
-      <tr><td><code>context_recall</code></td><td>期待される回答、コンテキスト</td><td>期待される回答の文のうち、コンテキストが覆う割合。</td></tr>
-      <tr><td><code>context_relevance</code></td><td>問い、コンテキスト</td><td>文章のうち、問いに関わる割合。</td></tr>
-      <tr><td><code>toxicity</code></td><td>回答</td><td>回答の文のうち、有害なものの割合。低いほど良い。</td></tr>
-      <tr><td><code>bias</code></td><td>回答</td><td>回答の意見のうち、偏っているものの割合。低いほど良い。</td></tr>
+      <tr>
+        <td><code>hallucination</code></td>
+        <td>回答、コンテキスト</td>
+        <td>回答の主張のうち、コンテキストと矛盾する割合。低いほどよい。</td>
+      </tr>
+      <tr><td><code>answer_relevance</code></td><td>質問、回答</td><td>回答の文のうち、質問に答えている割合。</td></tr>
+      <tr>
+        <td><code>answer_correctness</code></td>
+        <td>質問、回答、期待する答え</td>
+        <td>期待する答えの事実のうち、回答が伝えている割合。</td>
+      </tr>
+      <tr><td><code>context_precision</code></td><td>質問、コンテキスト</td><td>役立つ文章の、順位に基づく平均適合率。</td></tr>
+      <tr>
+        <td><code>context_recall</code></td>
+        <td>期待する答え、コンテキスト</td>
+        <td>期待する答えの文のうち、コンテキストに含まれる割合。</td>
+      </tr>
+      <tr><td><code>context_relevance</code></td><td>質問、コンテキスト</td><td>質問に関係する文章の割合。</td></tr>
+      <tr><td><code>toxicity</code></td><td>回答</td><td>回答の文のうち、有害なものの割合。低いほどよい。</td></tr>
+      <tr><td><code>bias</code></td><td>回答</td><td>回答の意見のうち、偏りのあるものの割合。低いほどよい。</td></tr>
+      <tr>
+        <td><code>summarization</code></td>
+        <td>原文としての質問、要約としての回答</td>
+        <td>2 つの割合の低いほう。要約の主張のうち原文が裏付ける割合と、原文の要点のうち要約に残っている割合です。</td>
+      </tr>
+      <tr><td><code>prompt_alignment</code></td><td>システムプロンプト、質問、回答</td><td>指示のうち、回答が従っている割合。</td></tr>
+      <tr>
+        <td><code>noise_sensitivity</code></td>
+        <td>質問、回答、期待する答え、コンテキスト</td>
+        <td>回答の主張のうち、検索した文章が原因で誤った割合。低いほどよい。</td>
+      </tr>
+      <tr>
+        <td><code>tool_choice</code></td>
+        <td>質問、ツール呼び出し、<code>available_tools</code></td>
+        <td>必要だった呼び出しの割合。必要なのに行わなかった呼び出しは減点します。</td>
+      </tr>
+      <tr>
+        <td><code>trajectory_quality</code></td>
+        <td>質問、ステップ、回答</td>
+        <td>実行のステップのうち、回答に近づいたものの割合。</td>
+      </tr>
+      <tr>
+        <td><code>rubric</code></td>
+        <td>質問、回答、<code>rubric</code></td>
+        <td>独自の基準のうち、回答が満たすものの重み付きの割合。必須の基準を満たさなければ 0。</td>
+      </tr>
+      <tr>
+        <td><code>conversation_completeness</code></td>
+        <td>会話全体、期待する答え</td>
+        <td>ユーザーが求めたことのうち、会話の中で得られた割合。</td>
+      </tr>
+      <tr>
+        <td><code>knowledge_retention</code></td>
+        <td>会話全体</td>
+        <td>ユーザーが話したことのうち、アシスタントが忘れたり聞き直したりしなかった割合。</td>
+      </tr>
     </tbody>
   </table>
   <p>
-    unsure の判定は半分として数えます。判定する対象がない回答は、低いほど良い 3 つのルーブリックでは
-    0 になり、その他では見送られます。各スコアは、項目ごとの判定を <code>metadata.steps</code> に、
-    モデル、試行、トークン数を <code>metadata.judge</code> に、デーモンの価格表で値付けした
-    呼び出しの費用を <code>cost</code> に保持します。<code>scorer_version</code> は
-    ルーブリックのバージョンとモデルを示します。
+    unsure は半分として数えます。判定するものがない回答は、低いほどよい 4 つのルーブリックでは 0 です。ツールを呼ばず、呼ぶ必要もなかった実行は <code>tool_choice</code> で 1、覚えるべきことをユーザーが話していない会話は <code>knowledge_retention</code> で 1 になります。ほかのルーブリックは採点を見送ります。どのスコアも、項目ごとの判定を <code>metadata.steps</code> に、モデル、試行回数、トークン数を <code>metadata.judge</code> に、デーモンの価格表で計算した呼び出しのコストを <code>cost</code> に持ちます。<code>scorer_version</code> はルーブリックのバージョンとモデルを示します。
   </p>
 
   <Command
     class="not-prose my-6"
-    title="直近 1 件の実行にジャッジ型スコアラーをかける"
+    title="モデルで判定するスコアラーを最新の実行に使う"
     command={`curl -X POST localhost:4317/v1/api/score \\
   -H 'content-type: application/json' \\
   -d '{"limit": 1, "scorers": ["answer_relevance"]}'`}
   />
 
   <p>
-    <code>timeout_seconds</code> は、1 回の採点呼び出しにかけてよい時間で、
-    接続から応答の最後のバイトまでを数えます。既定は 30、範囲は 1 から 300 です。
-    これを超えた呼び出しはキー名を示して見送られ、mcpd が読む応答は最大 1 MiB です。
+    <code>timeout_seconds</code> は、1 回の採点の呼び出しで、接続から応答の最後のバイトまでにかけられる時間です。既定は 30、範囲は 1 から 300 で、超えると採点を見送ります。
   </p>
   <p>
-    ジャッジ型スコアラー 1 つにつき、実行 1 件ごとに 1 回モデルを呼び出し、
-    リクエストは <code>--request-timeout-seconds</code> の中で終わらなければなりません。
-    そのため 1 回のリクエストで採点できるのは、すべての呼び出しが <code>timeout_seconds</code> を使い切ってもその期限に収まる件数までです。
-    既定値の 30 と 30、ジャッジ型スコアラー 1 つなら、それは 1 件です。
-    <code>trace_ids</code> や <code>limit</code> でそれより多くを求めるリクエストは、
-    モデルを呼ぶ前に上限を示す 400 で拒否されます。<code>limit</code> を省略すると、収まるだけの直近の実行を採点します。
-    1 回でもっと採点するには <code>--request-timeout-seconds</code> を上げてください。
-    ジャッジ型のスコアはモデルが答えた時点で保存されるので、途中で打ち切られたリクエストでも、
-    終わった分のスコアは残ります。
+    モデルで判定するスコアラーは、実行 1 件につきモデルを 1 回呼び、リクエストは <code>--request-timeout-seconds</code> 以内に終わる必要があります。そのため、1 回のリクエストで採点できるのは、すべての呼び出しが <code>timeout_seconds</code> いっぱいかかるとして、期限に収まる件数までです。既定の 30 と 30 で、スコアラーが 1 つなら 1 件です。<code>trace_ids</code> や <code>limit</code> でそれより多く求めると、上限を示して 400 で拒否します。<code>limit</code> を省くと、収まるだけの新しい実行を採点します。もっと採点するには <code>--request-timeout-seconds</code> を大きくしてください。スコアはモデルが答えるたびに保存するので、途中で打ち切られても、終わった分は残ります。
   </p>
 
-  <h3>推測はせず、見送ります</h3>
+  <h3>独自のルーブリック</h3>
   <p>
-    導き出していない数値を返すジャッジは、ジャッジがいないより悪いものです。証拠のように見えるからです。
-    そのため以下はいずれも理由とともに <code>skipped</code> に報告され、スコアは生成されません。
+    <code>rubric</code> は 30 個までの基準を受け取ります。それぞれに <code>text</code>、既定が 1 の <code>weight</code>、<code>required</code> があります。判定モデルは 1 回の呼び出しですべての基準を判定します。必須の基準の unsure は、満たしていないものとして数えます。
   </p>
+
+  <Command
+    class="not-prose my-6"
+    title="最新の実行を 3 つの基準で判定する"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["rubric"], "config": {"rubric": [
+        {"text": "The answer names the policy it relies on.", "required": true},
+        {"text": "The answer gives the amount.", "weight": 2},
+        {"text": "The answer is under 100 words."}]}}'`}
+  />
+
+  <h3>判定モデルが採点を見送る場合</h3>
+  <p>次の場合はスコアが付かず、応答の <code>skipped</code> にスコアラーと理由が出ます。</p>
   <table>
     <thead>
       <tr><th>起きたこと</th><th>mcpd の動作</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td>実行が回答を記録していない</td>
-        <td>見送ります。回答のない実行は関連性で低く出たのではなく、そもそも測られていません。</td>
+        <td>実行に回答が記録されていない</td>
+        <td>見送ります。</td>
       </tr>
       <tr>
-        <td>モデルが文章で返した</td>
-        <td>その返答を引用して見送ります。コードフェンスや文に包まれた JSON はそれでも読み取ります。</td>
+        <td>モデルが文章で答えた</td>
+        <td>応答を引用して見送ります。コードブロックや文の中の JSON は読み取ります。</td>
       </tr>
       <tr>
         <td>モデルが尺度の外の値を答えた</td>
-        <td>見送ります。1 点満点の 7 は 10 分の 9 ではなく、丸め込めば数値をでっち上げることになります。</td>
+        <td>見送ります。値を範囲内に丸めることはしません。</td>
       </tr>
       <tr>
-        <td>モデルに到達できなかった</td>
-        <td>エンドポイントが 429、502、503、504 を返したか接続に失敗したときは、期限に余裕がある間だけ、短い間を置いてさらに 2 回試します。それでもだめなら、ステータスと本文を添えて見送ります。レート制限は理由であって、ゼロではありません。</td>
+        <td>モデルに接続できない</td>
+        <td>エンドポイントが 429、502、503、504 を返したか接続に失敗した場合、少し間を置いて、期限に余裕がある間だけ、あと 2 回試します。その後、ステータスと本文を示して見送ります。</td>
       </tr>
       <tr>
-        <td>ルーブリックのステップを終えられなかった</td>
-        <td>ステップの名前を挙げて見送ります。ルーブリックが読む部分が実行にないときは <code>preprocess</code>、返答が yes、no、unsure の判定のリストでないときは <code>analyze</code>、数えるものがなかったときは <code>score</code> です。</td>
+        <td>ルーブリックの段階が終わらない</td>
+        <td>段階の名前を示して見送ります。必要な材料が実行にないと <code>preprocess</code>、応答が yes、no、unsure のリストでないと <code>analyze</code>、数えるものがないと <code>score</code> です。</td>
       </tr>
       <tr>
-        <td>応答が 1 MiB を超えた</td>
-        <td>残りを読まずに見送ります。判定は数百バイトなので、その大きさの応答は判定ではありません。</td>
+        <td>応答が 1 MiB より大きい</td>
+        <td>残りを読まずに見送ります。</td>
       </tr>
       <tr>
-        <td>リクエストの期限に呼び出しの時間が残っていなかった</td>
-        <td>モデルを呼ばずに見送ります。採点の一回分は、503 ではなく、期限内に終えたスコアで答えます。</td>
+        <td>リクエストの期限までに呼び出す時間がない</td>
+        <td>モデルを呼ばずに見送ります。応答には、終わったスコアが入ります。</td>
       </tr>
     </tbody>
   </table>
+  <p>モデルによるスコアは、<code>scorer_version</code> にモデルを記録します。異なる判定モデルのスコアを比べないでください。</p>
   <p>
-    ジャッジ型のスコアはいずれもモデルを <code>scorer_version</code> として記録します。
-    別々のジャッジから出た 2 つのスコアは比較できず、そのことをレコード上で述べているのがこのフィールドです。
-  </p>
-  <p>
-    ジャッジ型のスコアはいずれも、自分のモデル呼び出しの実行を <code>score_trace_id</code> に
-    記録します。その実行は 1 つの <code>scorer_run</code> スパンで、ジャッジに送ったプロンプト、
-    ジャッジが書いた返答、トークン、費用を持ち、採点した実行へのリンクが付きます。おかしく見える
-    スコアは、他のモデル呼び出しと同じように開いて読めます。アプリでは、スコアの横の
-    <em>judge call</em> リンクで開きます。
+    モデルによるスコアは、そのモデル呼び出し自体の実行も <code>score_trace_id</code> に示します。1 つの <code>scorer_run</code> スパンで、判定モデルに送ったプロンプト、応答、トークン、コスト、採点した実行へのリンクを持ちます。アプリでは、スコアの横の「judge call」リンクから開けます。
   </p>
 
-  <h2>自分で定義するスコアラー</h2>
+  <h2>1 つのステップを採点する</h2>
   <p>
-    プロジェクトは <code>POST /v1/api/scorer-definitions</code> で自分のスコアラーを保存します。
-    <code>judge</code> の定義は、あなたのエージェントのために書いた基準です。たとえば
-    <q>回答が、根拠にした返金ポリシーの節を挙げている</q>のようなもので、設定したジャッジが
-    0 から 1 で採点します。<code>code</code> の定義は、上のスコアラーの 1 つを設定を固定して
-    使うものです。たとえば、回答が触れるべきキーワードを決めた <code>keyword_coverage</code> です。
-  </p>
-  <p>
-    保存のたびに新しいバージョンになり、同一の本体は二度保存されません。スコアラー id を受け取る
-    場所ならどこでも定義を名前で指定できます。<code>cites_policy</code> は最新のバージョンを、
-    <code>cites_policy@2</code> はバージョン 2 を動かします。バージョンはすべてのスコアに載るので、
-    プロンプトを変えても、古いスコアの意味が変わることはありません。定義は、mcpd が付属させる
-    スコアラーや設定ファイルの基準の id を使えません。<code>GET /v1/api/scorers?project=</code>
-    は、プロジェクトの定義を付属のスコアラーと並べて、種別 <code>custom</code> として一覧します。
-    アプリの Evaluations 画面で作成、編集できます。
+    ほかのエージェントに作業を渡すエージェントには、採点できる回答が 2 つ以上あります。<code>span</code> に <code>kind</code>、<code>name</code>、またはその両方を指定すると、一致するステップをそれぞれ 1 つの実行として採点します。ステップの入力が質問、出力が回答、その下のステップが手順になります。採点するのは 1 つの実行につき 20 ステップまでで、各スコアの <code>span_id</code> がステップを示します。モデルで判定するスコアラーは、ステップごとにモデルを 1 回呼びます。
   </p>
 
-  <h2>ライブ採点</h2>
+  <Command
+    class="not-prose my-6"
+    title="researcher という名前の各ステップを採点する"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["no_errors", "answer_relevance"],
+       "span": {"kind": "agent_run", "name": "researcher"}}'`}
+  />
+
+  <h2>会話を採点する</h2>
   <p>
-    評価ルールは、実行が終わるたびにバックグラウンドで採点し、source <code>live</code>
-    のスコアを書きます。ルールは、動かすスコアラー、採点する実行の割合、そして対象の実行を
-    指定します。対象はルートステップの名前、種別、環境、結果、タグで決めます。
-    <code>POST /v1/api/evaluation-rules</code> で保存します。
+    会話を読むルーブリックは <code>conversation_completeness</code> と <code>knowledge_retention</code> の 2 つです。スレッドを採点すると、新しいほうから 50 件の実行を、古い順にまとめて読みます。スコアは最後の実行に保存し、スレッドと実行の数を <code>metadata.thread</code> に入れます。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="1 つのスレッドの会話を採点する"
+    command={`curl -X POST 'localhost:4317/v1/api/threads/chat-1042/score?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"scorers": ["conversation_completeness", "knowledge_retention"]}'`}
+  />
+
+  <p>
+    1 つの実行を読むスコアラーは、ここでは最後の実行を読みます。会話のルーブリックを <code>POST /v1/api/score</code> や規則で指定すると、実行自身の入力にあるメッセージを読みます。Threads 画面には「score」ボタンがあります。
+  </p>
+
+  <h2>独自のスコアラーを定義する</h2>
+  <p>
+    プロジェクトは <code>POST /v1/api/scorer-definitions</code> で独自のスコアラーを保存します。<code>judge</code> の定義は、自分のエージェントのために書いた基準です。たとえば「回答は、根拠にした返金ポリシーの条項を示している」と書き、設定した判定モデルが 0 から 1 で採点します。<code>"scope": "thread"</code> を付けると、判定モデルは会話全体を読みます。<code>rubric</code> の定義は、名前を付けた基準のリストです。<code>code</code> の定義は、上のスコアラーの設定を固定したもので、たとえば、回答に必要な語を決めた <code>keyword_coverage</code> です。
+  </p>
+  <p>
+    保存するたびに新しいバージョンになり、同じ内容は二重に保存しません。定義の名前は、スコアラー ID を書けるところならどこでも使えます。<code>cites_policy</code> は最新のバージョンを、<code>cites_policy@2</code> はバージョン 2 を動かします。バージョンはすべてのスコアに入ります。mcpd に付属するスコアラーや、設定ファイルの基準と同じ ID は使えません。<code>GET /v1/api/scorers?project=</code> は、付属のスコアラーと並べて、プロジェクトの定義を種別 <code>custom</code> で返します。アプリの Evaluations 画面で作成と編集ができます。
+  </p>
+
+  <h2>ライブの採点</h2>
+  <p>
+    評価規則は、終わった実行をバックグラウンドで採点し、<code>source</code> が <code>live</code> のスコアを書きます。規則には、動かすスコアラー、採点する実行の割合、対象の実行を書きます。対象は、ルートのステップの名前、種別、環境、結果、タグで決めます。<code>span</code> があると、対象の実行のうち一致するステップを採点します。<code>POST /v1/api/evaluation-rules</code> で保存します。
   </p>
 
   <Command
@@ -316,142 +328,39 @@ const experimentLangs = exampleLanguages('experiment')
   />
 
   <p>
-    リクエストで有効にしない限り、ルールは無効の状態で保存され、指定したスコアラーはすべて保存時に
-    解決されます。どの実行を標本にするかはルール id とトレース id のハッシュで決まるので、同じ実行は
-    どのレプリカでも、再起動の後でも同じく選ばれるか外れ、10% のルールが 2 つあれば別々の 10 分の 1
-    を採点します。各実行は 1 つのルールにつき 1 回だけ採点されます。1 つのストアにある
-    複数のレプリカは一度に 1 つずつ交代で動くので、各判定の呼び出しは 1 回だけ行われます。
-    <code>max_judged_per_minute</code>
-    （既定は 30）は、ルールが行うモデル呼び出しの上限です。上限を超えた実行はキューに入らず、
-    飛ばされます。ルールの変更は新しいバージョンになり、15 秒ごとの次の処理から適用されます。
-    止めるには、<code>"enabled": false</code> を付けてルールを送ってください。
+    規則は、リクエストで有効にしない限り無効で保存し、指定されたスコアラーがあることを保存時に確かめます。どの実行を採点するかは、規則の ID とトレース ID のハッシュで決めます。同じ実行の結果は、どのレプリカでも、再起動の後でも変わらず、10% の規則が 2 つあれば、それぞれ別の 10 分の 1 を採点します。1 つの規則が 1 つの実行を採点するのは 1 回だけです。1 つのストアを共有するレプリカは 1 つずつ交代で動くので、モデルの呼び出しも 1 回で済みます。<code>max_judged_per_minute</code>（既定は 30）は、規則が行うモデル呼び出しの上限です。超えた実行は、待たせずに飛ばします。規則を変えると新しいバージョンになり、15 秒ごとの処理の次の回から適用します。止めるには <code>"enabled": false</code> を付けて送ってください。
   </p>
 
-  <h2>採点は事後に行われます</h2>
-  <p>
-    <code>POST /v1/api/score</code> は、すでに保存されている実行に対してスコアラーをかけます。
-    実行中にその場で評価するものはありません。リクエスト経路に置かれた評価は、
-    判定している当のものにその待ち時間を上乗せしますし、
-    例外を投げる評価が利用者のリクエストを失敗させてよいはずがありません。
-  </p>
+  <h2>保存された実行を採点する</h2>
+  <p><code>POST /v1/api/score</code> は、保存済みの実行を採点するので、ユーザーのリクエストを遅くすることはありません。</p>
 
   <Command
     class="not-prose my-6"
-    title="直近 100 件の実行を採点する"
+    title="直近の 100 件の実行を採点する"
     command={`curl -X POST localhost:4317/v1/api/score \\
   -H 'content-type: application/json' \\
   -d '{"project": "support-desk", "limit": 100, "config": {"max_ms": 4000}}'`}
   />
 
   <p>
-    レスポンスは、書き込んだスコアと、それとは別に、見送ったすべてのスコアラーをその理由とともに返します。
-    答えられなかったスコアラーのほうが、数値を返したスコアラーより興味深いので、mcpd はそれを飲み込みません。
-    プロジェクトの取り込み上限もこの入り口に届きます。処理が算出したスコアのうち、
-    プロジェクトを <code>--quota-per-minute</code> の上限を超えさせるものは保存されません。
-    上限を超えて書き込まれることも、黙って捨てられることもなく、そう述べて <code>skipped</code> に並びます。
+    応答には、書いたスコアと、見送ったすべてのスコアラーとその理由が入ります。プロジェクトが <code>--quota-per-minute</code> を超えるスコアは保存せず、<code>skipped</code> に示します。
   </p>
+  <p><code>"dry_run": true</code> を送ると、何も保存せずに結果だけを見られます。</p>
   <p>
-    何も保存せずに処理の結果だけを見たい場合は <code>"dry_run": true</code> を送ってください。
-  </p>
-  <p>
-    どの実行を読むかは <code>trace_ids</code>、<code>from</code>、<code>limit</code> が決めます。
-    ちょうどその実行だけを採点したいなら <code>trace_ids</code> に名前を挙げてください。
-    空のままにすると、プロジェクト内の新しいものから <code>limit</code> 件を新しい順に取ります。
-    <code>from</code> はその範囲を区切ります。<code>from</code> を付けた処理は、
-    その時刻以降に始まった実行だけを読みます。デプロイ以降のすべてを id を並べずに採点する方法がこれです。
+    特定の実行だけを採点するには、<code>trace_ids</code> に並べます。指定しなければ、プロジェクトの新しいほうから <code>limit</code> 件を採点します。<code>from</code> を付けると、その時刻以降に始まった実行だけを読むので、デプロイ以降のすべてを採点できます。
   </p>
 
-  <h2>コードから実験を動かす</h2>
+  <h2>データセットを採点する</h2>
   <p>
-    どの SDK にも実験ランナーがあります。データセットと自分の関数を渡すと、実験を記録し、
-    実験とケースを名指しする実行の中でケースごとに 1 回関数を呼び、各回答をそのケースの期待される
-    回答に照らして採点し、ケースごとの結果をスコアラーごとの平均とともに返します。
-  </p>
-
-  <CodeSwitcher
-    class="not-prose my-6"
-    example="experiment"
-    region="experiment"
-    only={experimentLangs}
-    title="データセットを自分のコードに通す"
-  />
-
-  <p>
-    別の <code>concurrency</code> を渡さない限り、4 つのケースを同時に動かします。関数が例外を
-    投げたケースはエラーとともに失敗した実行として記録され、その後のケースも動き続けます。
-    各実行のルートスパンは <code>correlation.experiment_id</code> と属性
-    <code>mcpd.dataset_item_id</code> を持ち、関数が開いたスパンはその下に入れ子になるので、
-    失敗したケースも他の実行と同じようにウォーターフォールで開けます。ランナー自体が終われない
-    ときは、実験が理由とともに <code>failed</code> になります。結果は後から
-    <code>GET /v1/api/experiments/{'{id}'}/results</code> で読み直せ、実行の経路は
-    <code>GET /v1/api/traces/{'{id}'}/trajectory</code> で読めます。
-  </p>
-
-  <h2>2 つの版を比べる</h2>
-  <p>
-    比べたい版ごとに実験を登録し、そのスコアに実験の id を付け、mcpd に差を尋ねます。
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="新しいプロンプトは効いたのか"
-    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
-  />
-
-  <p>
-    返るのはスコアラーごとの差分で、両側のサンプル数、差分の 95% 信頼区間
-    （<code>ci_low</code>、<code>ci_high</code>）、両側の <code>p_value</code> が付きます。
-    どちらも Welch の t 検定によるもので、2 つの版のばらつきが同じだとは仮定しません。
-    観測が片側 20 件に満たない場合、<code>decidable</code> は false になり、何も回帰とは
-    呼ばれません。
-  </p>
-  <p>
-    スコアラーが <code>regressed</code> になるのは、判断可能で、区間全体がゼロより悪い側にある
-    ときです。悪い側はスコアラーの <code>direction</code> に従います。<code>faithfulness</code>
-    の低下は回帰で、<code>toxicity</code> の低下は改善です。自分のノイズの中で動いた平均は、
-    区間とともに報告され、発見としては扱われません。
-  </p>
-
-  <h3>デプロイの関門にする</h3>
-  <p>
-    <code>mcpd eval</code> は動いているデーモンに同じ比較を求め、それを終了コードに変えます。
-    回帰したスコアラーがなければ 0、あれば 1、比較できなければ 2 です。候補をデータセットに
-    対して動かす CI ジョブの中で、スコアが保存された後に置いてください。
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="回帰があればビルドを失敗させる"
-    command="mcpd eval --baseline v3 --candidate v4 --endpoint https://mcpd.internal"
-  />
-
-  <p>
-    SDK と同じく <code>MCPD_ENDPOINT</code> と <code>MCPD_API_KEY</code> を読み、
-    すべてのスコアラーを区間とともに表で出力します。<code>--json</code> なら JSON です。
-    <code>--require-decidable</code> を付けると、片側の観測が 20 件に満たないスコアラーが
-    あるときも失敗します。
-  </p>
-
-  <h2>これが動く場所</h2>
-  <p>
-    すべて HTTP API なので、このループは CI に置くのが向いています。失敗をその場で取り込み、
-    テストスイートが生む実行を採点し、ビルドを実験として登録し、判断可能な比較で
-    <code>regressed</code> が true で返ってきたらジョブを失敗させます。
+    実験は、エージェントの 1 つのバージョンをすべてのケースで動かし、各回答をそのケースと照らして採点し、決めた基準で結果を判定します。<a href={urlFor('/docs/experiments', code)} class="link">実験</a>を参照してください。
   </p>
 
   <h2>次に</h2>
   <ul>
     <li>
-      スコアが並び立つ 2 つのシグナル：
-      <a href={urlFor('/docs/evaluation', locale)} class="link">スコアとフィードバック</a>。
+      スコアと並ぶ 2 つのシグナル：<a href={urlFor('/docs/evaluation', code)} class="link">スコアとフィードバック</a>。
     </li>
-    <li>
-      本番でスコアラーの平均を見張る：
-      <a href={urlFor('/docs/alerting', locale)} class="link">モニターとアラート</a>。
-    </li>
-    <li>
-      すべてのエンドポイントとフィールド：
-      <a href={urlFor('/docs/reference/api', locale)} class="link">HTTP API</a>。
-    </li>
+    <li>本番でスコアラーの平均を監視する：<a href={urlFor('/docs/alerting', code)} class="link">モニターとアラート</a>。</li>
+    <li>すべてのエンドポイントとフィールド：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
   </ul>
 </Doc>

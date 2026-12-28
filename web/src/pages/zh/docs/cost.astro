@@ -7,16 +7,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
-/* 内置价目表，在构建时从守护进程内嵌的那个文件里读取，所以下面的数量和日期
-   不会和二进制定价时用的东西对不上。 */
+/* The built-in book, read at build time from the file the daemon embeds, so
+   the counts and dates below cannot drift from what the binary prices with. */
 const book = JSON.parse(
   fs.readFileSync(path.resolve(process.cwd(), '..', 'crates/mcpd-core/prices/builtin.json'), 'utf8'),
 )
 const bookTables = [
-  { name: 'models', note: '第一方标价，在没有适用的供应商表时使用', count: Object.keys(book.models).length },
+  { name: 'models', note: '第一方标价，在没有适用的提供商表时使用', count: Object.keys(book.models).length },
   ...Object.entries(book.providers as Record<string, Record<string, unknown>>)
     .map(([name, t]) => ({ name: `providers.${name}`, note: '', count: Object.keys(t).length }))
     .sort((a, b) => b.count - a.count),
@@ -25,19 +22,19 @@ const tiered = Object.values(book.models as Record<string, { tiers?: unknown[] }
 const multipliers = Object.entries(book.service_tier_multipliers as Record<string, Record<string, number>>)
   .flatMap(([p, t]) => Object.entries(t).map(([tier, m]) => ({ provider: p, tier, m })))
 
-/* 写在这里，而不是从示例程序里读：这些是读者对着自己的守护进程运行的查询，
-   不是 CI 能执行的代码。 */
+/* Written here rather than read from an example program: these are queries a
+   reader runs against their own daemon, not code CI can execute. */
 const breakdown = [
   {
     lang: 'curl' as const,
     label: 'cURL',
     shiki: 'bash',
-    code: `# 上一周的钱花在哪了，按模型分。
+    code: `# Where the money went last week, by model.
 curl -s --get http://localhost:4317/v1/api/analytics/cost \\
   --data-urlencode 'from=-7d' \\
   --data-urlencode 'group_by=model'
 
-# 同一周，做成按天的序列，好看出是哪一天变的。
+# The same week as a daily series, so you can see the day it changed.
 curl -s --get http://localhost:4317/v1/api/analytics/cost \\
   --data-urlencode 'from=-7d' \\
   --data-urlencode 'group_by=model' \\
@@ -113,98 +110,71 @@ const response = [
 }`,
   },
 ]
+
+const locale = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="成本核算"
-  description="mcpd 怎样把 token 计数变成一个成本数字：在摄取时定价，历史因此改写不了；缓存 token 单独计价；未知模型留作未定价，而不是记成免费。"
-  lede="一个成本数字，只有在你说得出它是从哪来的时候才值得拥有。这一页讲的是从一个 token 计数到屏幕上一个数字之间的每一步。"
+  description="mcpd 如何给模型调用定价：摄取时应用费率，缓存 token 单独计费，未知模型不定价，以及如何加载你自己的价目表。"
+  lede="mcpd 根据 token 数和价目表算出每次模型调用的成本，并把结果存储在 span 上。"
   og="docs"
 >
-  <h2>只在摄取时定一次价</h2>
+  <h2>何时计算成本</h2>
+  <p>带有模型 id 和 token 数的 span 到达时，mcpd 会在价目表中查找该模型，计算调用的成本，并把结果和价目表的 id 一起存储在 span 上。读取时不会重新计算，所以之后的价格变动不会改变过去运行的成本。</p>
   <p>
-    当一个 span 带着模型 id 和 token 计数到达时，mcpd 会在一份价目表里查这个模型，
-    算出这次调用花了多少钱，并把结果存在这个 span 上。读取时不会重算任何东西。
-  </p>
-  <p>
-    这是这一页上那个要紧的决定。价格是会变的。如果成本是在查询时、用那天恰好加载
-    着的那份价目表推出来的，那么下个月的一次降价就会悄悄改写上个月的花费，而你
-    报给某个人的那个数字，等他去核对时就不在那里了。在摄取时定价，把这个数字冻结
-    在这次调用发生时真实生效的费率上。每一份存下的成本还记录了产出它的那份价目表
-    的 id，所以一个数字可以回溯到它背后的费率。
-  </p>
-  <p>
-    一个本身已经带着成本的 span，会照它到达的样子原封不动地留下。如果你的供应商
-    给了你一个真实的数字，而你把它记了下来，mcpd 会保留你的，不会覆盖着定价。
-    <code>is_estimated</code> 标志把两者分开：凡是 mcpd 从价目表推出来的都标记为
-    估算，因为它确实是。
+    已经带有成本的 span 会保留原值。如果提供商给出了实际金额，请记录它，mcpd 不会再覆盖。<code>is_estimated</code> 表示这个数字是 mcpd 根据价目表算出的。
   </p>
 
   <h2>费率按每百万 token 计</h2>
   <p>
-    价目表里的每一个费率都是每百万 token 多少个货币单位，各家供应商也都是这样
-    公布的。一个从定价页上抄下来的费率，可以原样写进价目表，没有一个凌晨三点会
-    除错的除法。一个计费项的算法是
-    <code>tokens × rate ÷ 1,000,000</code>。
+    费率以每百万 token 的货币单位表示，与提供商公布的方式相同，所以可以原样照抄定价页上的费率。一个计费项的成本为 <code>tokens × rate ÷ 1,000,000</code>。
   </p>
 
-  <h2>成本记在步骤上，不记在运行上</h2>
-  <p>
-    每一次模型调用带着自己的数字。一次运行的合计是它那些 span 的和，而每当其中
-    一个 span 到达时，mcpd 都从这些 span 重新算一遍这个和，而不是给一个计数器加
-    数。span 会乱序到达、会被重试、会被就地更新，而一个累加的合计在这三种情况下
-    都会漂移。一个和它下面那些行对不上的头条数字，会毁掉这一页上其他每一个数字的
-    可信度。
-  </p>
+  <h2>步骤与运行的成本</h2>
+  <p>每次模型调用都有自己的成本，运行的总成本是其 span 的总和。每当有 span 到达，mcpd 都会根据 span 重新求和，所以迟到、重试和更新过的 span 不会让总数产生偏差。</p>
 
   <Waterfall class="not-prose my-8" />
 
-  <p>
-    上面那三次模型调用的定价是 $0.00015、$0.00018 和 $0.00021。表头里那次运行的
-    合计就是它们的和，别的什么也没有：那些工具调用、那次记忆查找和那道护栏没有
-    消耗 token，所以它们不带成本，也不贡献成本。
-  </p>
+  <p>上面三次模型调用的价格分别是 $0.00015、$0.00018 和 $0.00021，顶部的总数是它们的和。工具调用、记忆查询和护栏没有使用 token，所以没有成本。</p>
 
-  <h2>计费项</h2>
-  <p>
-    一次模型调用不是一个 token 数字。供应商会按不同的费率计好几个计费项，而一份
-    价目表为其中每一个都给出一个费率。
-  </p>
+  <h2>Token 计费项</h2>
+  <p>提供商对几种 token 按不同费率收费，价目表为每种给出一个费率。</p>
 
   <table>
     <thead>
-      <tr><th>费率</th><th>适用于</th><th>价目表里没有它时</th></tr>
+      <tr><th>费率</th><th>适用于</th><th>价目表未给出时</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>input</code></td>
-        <td>普通的输入 token。</td>
+        <td>普通输入 token。</td>
         <td>必填。</td>
       </tr>
       <tr>
         <td><code>output</code></td>
-        <td>普通的补全 token。</td>
+        <td>普通输出 token。</td>
         <td>必填。</td>
       </tr>
       <tr>
         <td><code>cache_read</code></td>
-        <td>从提示词缓存里读出来的 token。</td>
+        <td>从提示词缓存读取的 token。</td>
         <td>按 <code>input</code> 计费。</td>
       </tr>
       <tr>
         <td><code>cache_write</code></td>
-        <td>写进提示词缓存的 token。</td>
+        <td>写入提示词缓存的 token。</td>
         <td>按 <code>input</code> 计费。</td>
       </tr>
       <tr>
         <td><code>cache_write_5m</code></td>
-        <td>写进五分钟缓存，用于供应商按 TTL 分别定价的场合。</td>
-        <td>退回到 <code>cache_write</code>，再退回到 <code>input</code>。</td>
+        <td>写入五分钟缓存，用于提供商按 TTL 分别定价的情况。</td>
+        <td>依次改用 <code>cache_write</code> 和 <code>input</code>。</td>
       </tr>
       <tr>
         <td><code>cache_write_1h</code></td>
-        <td>写进一小时缓存。</td>
-        <td>退回到 <code>cache_write</code>，再退回到 <code>input</code>。</td>
+        <td>写入一小时缓存。</td>
+        <td>依次改用 <code>cache_write</code> 和 <code>input</code>。</td>
       </tr>
       <tr>
         <td><code>audio_input</code></td>
@@ -218,146 +188,83 @@ const response = [
       </tr>
       <tr>
         <td><code>image_input</code>、<code>image_output</code></td>
-        <td>图像 token，用于供应商把它们和文本分开定价的场合。</td>
+        <td>图像 token，用于提供商与文本分开定价的情况。</td>
         <td>按 <code>input</code> 或 <code>output</code> 计费。</td>
       </tr>
       <tr>
         <td><code>reasoning</code></td>
-        <td>隐藏的推理 token，用于供应商分开计费的场合。</td>
-        <td>
-          没有退路。它们作为输出合计的一部分按 <code>output</code> 计费，几家主要
-          供应商就是这么计的，除非供应商同时上报了一个单独的 <code>text</code>
-          计数。见下文。
-        </td>
+        <td>隐藏的推理 token，用于提供商单独计费的情况。</td>
+        <td>没有替代费率。它们作为输出总数的一部分按 <code>output</code> 计费，这也是主要提供商的计费方式，除非提供商还单独报告了 <code>text</code> 数。见下文。</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>长提示词与服务层级</h2>
+  <h2>长提示词与服务等级</h2>
   <p>
-    有几家供应商对长提示词的每一个 token 都收更高的价。一个模型条目可以带着
-    <code>tiers</code>，每一档有一个 <code>above_input_tokens</code> 阈值和自己的
-    费率。提示词连同它的缓存 token 一起计量，一旦越过某个阈值，整次调用都按那一档
-    定价：一个发给 <code>gemini-2.5-pro</code> 的 300,000 token 提示词，全部
-    300,000 个都按长上下文费率付费。这一档没有写出的计费项保持基础费率。
+    有几家提供商对长提示词的每个 token 收取更高的费用。模型条目可以带有 <code>tiers</code>，每个都有 <code>above_input_tokens</code> 阈值和自己的费率。提示词的长度包括缓存的 token；超过阈值时，整个调用都按该档定价：发给 <code>gemini-2.5-pro</code> 的 300,000 token 提示词，全部 300,000 个都按长上下文费率计费。该档没有给出的计费项沿用基础费率。
   </p>
   <p>
-    一次走更便宜服务层级的调用，比如一个批处理请求，按供应商的折扣定价。mcpd 依次
-    从 <code>gen_ai.response.service_tier</code>、
-    <code>gen_ai.openai.response.service_tier</code>、
-    <code>mcpd.service_tier</code>、<code>llm.service_tier</code> 以及对应的请求
-    属性读取层级。<code>default</code>、<code>standard</code> 和
-    <code>auto</code> 都读作标准层级。一个模型可以在 <code>service_tiers</code>
-    下带着自己某个层级的费率；否则就套用价目表里这个供应商的
-    <code>service_tier_multipliers</code>。数字会记下层级，所以一次批处理调用存下的
-    价目表是 <code>builtin+batch</code>，它读作半价是有原因的。
+    使用较便宜服务等级的调用（例如批处理请求）按提供商的折扣定价。mcpd 依次从 <code>gen_ai.response.service_tier</code>、<code>gen_ai.openai.response.service_tier</code>、<code>mcpd.service_tier</code>、<code>llm.service_tier</code> 以及对应的请求属性读取等级。<code>default</code>、<code>standard</code> 和 <code>auto</code> 视为标准等级。模型可以在 <code>service_tiers</code> 下为某个等级给出自己的费率；否则使用价目表中该提供商的 <code>service_tier_multipliers</code>。结果会记录等级：批处理调用的价目表存为 <code>builtin+batch</code>。
   </p>
 
-  <h2>一个缓存 token 只计一次费</h2>
-  <p>
-    把账单算高的经典办法，是把一个缓存 token 计两次费：一次按缓存费率，另一次
-    作为它本来就在里面的那个上报输入合计的一部分。所以当供应商上报了一份明细时，
-    以那份明细为准。mcpd 按各自的费率给每个计费项定价，只把余下的部分按普通输入
-    费率计费。
-  </p>
-  <p>
-    一次 <code>claude-sonnet-4</code> 调用上报了一百万个输入 token，其中九十万个
-    是从缓存里读的，对着内置的价目表定价是这样：
-  </p>
+  <h2>缓存的 token</h2>
+  <p>提供商报告的输入总数已经包括缓存的 token。mcpd 对每个计费项按各自的费率定价，只有剩余部分按普通输入费率计费，所以缓存的 token 不会重复计费。</p>
+  <p>一次 <code>claude-sonnet-4</code> 调用报告了一百万个输入 token，其中九十万个从缓存读取。按内置价目表，它的价格是：</p>
   <ul>
-    <li>900,000 次缓存读取，每百万 $0.30，即 $0.27。</li>
-    <li>余下的 100,000 个输入 token，每百万 $3.00，即 $0.30。</li>
-    <li>
-      输入成本 $0.57，而不是单看上报合计会算出来的 $3.00。
-    </li>
+    <li>900,000 个缓存读取，每百万 $0.30，即 $0.27。</li>
+    <li>剩余 100,000 个输入 token，每百万 $3.00，即 $0.30。</li>
+    <li>输入成本为 $0.57，而只按报告的总数计算会得到 $3.00。</li>
   </ul>
+  <p>剩余部分在提供商给出 <code>text</code> 数时就用该数，否则为报告的总数减去所有单独计费的字段。</p>
   <p>
-    当供应商给出一个明确的 <code>text</code> 计数时，就直接把这个计数当作余下部分。
-    当它没有给时，余下部分是上报合计减去每一个计费项字段。
-  </p>
-  <p>
-    一个价目表没有费率的计费项，作为余下部分的一部分计费。当你的供应商把推理或
-    图像 token 分开计费，并且还上报了一个单独的 <code>text</code> 计数时，给它们
-    一个自己的费率。
+    价目表没有给出费率的计费项，会作为剩余部分的一部分计费。如果你的提供商单独计费推理或图像 token，并且还单独报告 <code>text</code> 数，请给它们设置自己的费率。
   </p>
 
-  <h2>一个未知模型是没有成本，不是成本为零</h2>
+  <h2>未知模型</h2>
+  <p>如果价目表中没有该模型的费率，mcpd 会存储没有成本的 span。如果一次运行的所有 span 都没有成本，运行也没有成本。所以成本列为空表示未定价，不表示免费。</p>
   <p>
-    如果价目表没有这个模型的费率，mcpd 存下这个 span 时根本不带成本字段。它不会
-    存一个零。
-  </p>
-  <p>
-    零是一项主张：这次调用是免费的。缺席是一种承认：我们不知道这次调用花了多少钱。
-    两者导向不同的决定，而一个把后者报成前者的工具，是在账单上撒谎。同一条规则
-    贯穿读取路径：一次运行的那些 span 合计不出任何东西时，返回的是不带成本数字，
-    而不是成本为零，所以一个空白的成本列意味着<em>未定价</em>，绝不意味着
-    <em>免费</em>。
-  </p>
-  <p>
-    实际后果值得记牢：一个不在价目表里的模型，也不在任何合计里。它的花费不会出现
-    在 <code>/v1/api/analytics/cost</code> 里，它的那些运行会被任何一个为正的
-    <code>min_cost</code> 过滤条件排除掉。一个看着太低的周合计，通常是某个模型 id
-    没能解析出来，而不是这一周清闲。
+    价目表中没有的模型，在所有总数中都不会出现。它的花费不会显示在 <code>/v1/api/analytics/cost</code> 中，任何大于零的 <code>min_cost</code> 过滤也会排除它的运行。如果每周总额看起来太低，请先检查是否有无法匹配的模型 id。
   </p>
 
-  <h2>解析一个模型 id</h2>
+  <h2>如何匹配模型 id</h2>
   <p>
-    span 上的那个 id 是你的客户端发来的样子，而客户端会给它加装饰。一个网关会加上
-    它的厂商前缀，一个云会加上它的区域前缀，一个供应商会钉上一个发布日期。当 span
-    写明了供应商时，先查价目表里这个供应商的表，再查第一方的 <code>models</code>
-    表。在每张表里，查找都按顺序试下面这几步，在第一个命中处停下。
+    客户端会给模型 id 加上修饰：网关加上供应商，云平台加上区域，提供商固定发布日期。span 指明提供商时，mcpd 先查找该提供商的表，再查找第一方的 <code>models</code> 表。在每张表中，它按顺序尝试以下步骤，在第一个匹配处停止。
   </p>
 
   <table>
     <thead>
-      <tr><th>步骤</th><th>例子</th></tr>
+      <tr><th>步骤</th><th>示例</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td>id 原样，做大小写折叠</td>
-        <td><code>GPT-4o</code> 找到 <code>gpt-4o</code></td>
+        <td>原样的 id，忽略大小写</td>
+        <td><code>GPT-4o</code> 匹配 <code>gpt-4o</code></td>
       </tr>
       <tr>
         <td>最后一个斜杠之后的部分</td>
-        <td><code>openai/gpt-4o</code> 找到 <code>gpt-4o</code></td>
+        <td><code>openai/gpt-4o</code> 匹配 <code>gpt-4o</code></td>
       </tr>
       <tr>
-        <td>一个云 id 里点号后面的尾部</td>
-        <td>
-          <code>us.anthropic.claude-sonnet-4</code> 找到
-          <code>claude-sonnet-4</code>
-        </td>
+        <td>云平台 id 中点号之后的末尾部分</td>
+        <td><code>us.anthropic.claude-sonnet-4</code> 匹配 <code>claude-sonnet-4</code></td>
       </tr>
       <tr>
-        <td>去掉尾部日期之后的 id，带前缀和不带前缀都试</td>
-        <td>
-          <code>openai/gpt-4o-2024-08-06</code> 找到 <code>gpt-4o</code>
-        </td>
+        <td>去掉末尾日期的 id，带或不带前缀</td>
+        <td><code>openai/gpt-4o-2024-08-06</code> 匹配 <code>gpt-4o</code></td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    <code>-YYYY-MM-DD</code> 和 <code>-YYYYMMDD</code> 两种后缀都认得。当这四步
-    都找不到模型时，会在去掉云版本标签的 id 上再跑一遍，于是 Vertex AI 上的
-    <code>claude-sonnet-4-5@20250929</code> 和 Bedrock 上的
-    <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> 都能解析；然后再把数字
-    之间的点号写成连字符跑一遍，于是 <code>claude-sonnet-4.5</code> 找到
-    <code>claude-sonnet-4-5</code>。完全没有匹配就意味着没有成本，如上所述。
+    <code>-YYYY-MM-DD</code> 和 <code>-YYYYMMDD</code> 两种后缀都能识别。如果四步都找不到模型，会去掉 id 中的云平台版本标记再试一遍，所以 Vertex AI 上的 <code>claude-sonnet-4-5@20250929</code> 和 Bedrock 上的 <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> 都能匹配；然后再把数字之间的点写成连字符试一遍，所以 <code>claude-sonnet-4.5</code> 能匹配 <code>claude-sonnet-4-5</code>。
   </p>
   <p>
-    供应商也以同样宽容的方式匹配：名字原样、价目表列出的别名（<code>azure</code>
-    对应 <code>az.ai.openai</code>），以及去掉开头一段厂商前缀后的名字，于是
-    <code>aws.bedrock</code> 找到 <code>bedrock</code> 那张表。
+    提供商按给出的名称匹配，或按价目表列出的别名匹配（<code>azure</code> 对应 <code>az.ai.openai</code>），或在去掉开头的一个供应商段后匹配，所以 <code>aws.bedrock</code> 能找到 <code>bedrock</code> 表。
   </p>
 
-  <h2>随附的那份价目表</h2>
+  <h2>内置价目表</h2>
   <p>
-    mcpd 带着一份内置价目表，好让 <code>docker run</code> 在完全没有配置的情况下
-    也产出真实的数字。它叫 <code>builtin</code>，以 USD 计价，它产出的每一份成本都
-    记下这个名字。它收录了每一家主要模型厂商的标价，以及转售它们模型的各家云和
-    网关的标价，截至 {book.as_of}。它的第一方模型中有 {tiered} 个带着长上下文
-    分档。
+    内置价目表名为 <code>builtin</code>，以美元计价。它包含主要模型供应商，以及转售其模型的云平台和网关的标价，截至 {book.as_of}。其中 {tiered} 个第一方模型带有长上下文分档。
   </p>
 
   <table>
@@ -366,14 +273,14 @@ const response = [
     </thead>
     <tbody>
       {bookTables.map((t) => (
-        <tr><td><code>{t.name}</code>{t.note && <>：{t.note}</>}</td><td>{t.count}</td></tr>
+        <tr><td><code>{t.name}</code>{t.note && <>: {t.note}</>}</td><td>{t.count}</td></tr>
       ))}
     </tbody>
   </table>
 
   <table>
     <thead>
-      <tr><th>供应商</th><th>服务层级</th><th>倍数</th></tr>
+      <tr><th>提供商</th><th>服务等级</th><th>倍率</th></tr>
     </thead>
     <tbody>
       {multipliers.map((m) => (
@@ -382,21 +289,13 @@ const response = [
     </tbody>
   </table>
 
-  <p>
-    这些是公布的标价。要看任何一个模型的定价，问二进制本身，它用的是和摄取相同的
-    查找：
-  </p>
+  <p>要查看某个模型的价格，可以询问二进制文件，它使用与摄取相同的查找方式：</p>
 
   <Command class="not-prose my-6" command="mcpd prices show claude-sonnet-4-5 --provider aws.bedrock" />
 
-  <h2>你自己的价目表</h2>
+  <h2>使用你自己的价格</h2>
   <p>
-    用 <code>--price-book</code>，或者配置文件里的 <code>price_book</code> 键，
-    加载一份你自己的价目表。价目表是 JSON：一个 <code>id</code>、一个 ISO 4217
-    <code>currency</code>，以及 <code>models</code> 和 <code>providers</code>
-    两张表，每张表把模型 id 映射到上面那些费率。带上
-    <code>"extends": "builtin"</code>，它就叠加在内置价目表之上，所以只需要写出你
-    付价不同的那些费率：
+    用 <code>--price-book</code> 或配置文件中的 <code>price_book</code> 键加载你自己的价目表。价目表是 JSON：一个 <code>id</code>、一个 ISO 4217 <code>currency</code>，以及 <code>models</code> 和 <code>providers</code> 表，各自把模型 id 对应到上述费率。使用 <code>"extends": "builtin"</code> 时，它叠加在内置价目表之上，所以只需写出你的价格不同的费率：
   </p>
 
   <pre><code>{`{
@@ -413,33 +312,19 @@ const response = [
   }
 }`}</code></pre>
 
-  <p>
-    mcpd 在启动时检查价目表，遇到负的费率、顺序错乱的分档，或者不是三个字母代码的
-    货币，就拒绝它，并点出是哪一条。来自你的价目表的数字记下它的 id，所以事后能把
-    它们和按标价算出的估算分辨开。一个项目的运行把各自的 span 按算术相加，所以请让
-    一份价目表里的每个费率都用同一种货币。
-  </p>
+  <p>mcpd 在启动时检查价目表。如果有负数费率、分档顺序错误，或货币不是三个字母的代码，就会拒绝，并指出有问题的条目。用你的价目表算出的数字会记录它的 id。一本价目表中的所有费率请使用同一种货币，因为运行的总成本是其 span 的直接求和。</p>
 
-  <h2>刷新费率</h2>
-  <p>
-    费率每隔几周就会变。<code>mcpd prices refresh</code> 从一份公开的模型目录写出
-    一份价目表，这样一次部署不用等新版本就能用上新费率：
-  </p>
+  <h2>更新价格</h2>
+  <p>费率每隔几周就会变动。<code>mcpd prices refresh</code> 根据公开的模型目录写出一本价目表，所以部署不用等新版本就能使用新费率：</p>
 
   <Command class="not-prose my-6" command="mcpd prices refresh --out /etc/mcpd/prices.json" />
 
   <p>
-    把 <code>--price-book</code> 指向这个文件，然后重启。<code>--out</code> 处的
-    价目表已经定过价、而目录里不再列出的模型会被保留，因为发往一个已下线模型的
-    流量还会继续到来；<code>--prune</code> 会把它去掉。<code>--source</code>
-    读取另一份同样形状的目录，可以是 URL 或文件。内置价目表也是用同一条命令写出来的。
+    让 <code>--price-book</code> 指向该文件并重启。<code>--out</code> 处的价目表已经定价、而目录中不再列出的模型会保留，因为已下线模型的流量还会继续到来；用 <code>--prune</code> 可以去掉它们。<code>--source</code> 读取另一个格式相同的目录，可以是 URL 或文件。内置价目表也由同一条命令写出。
   </p>
 
-  <h2>把钱读回来</h2>
-  <p>
-    <code>GET /v1/api/analytics/cost</code> 回答一个窗口内钱花到哪去了，不用把
-    任何东西导出到电子表格。
-  </p>
+  <h2>查询花费</h2>
+  <p><code>GET /v1/api/analytics/cost</code> 返回一个时间窗口内的花费。</p>
 
   <Command
     class="not-prose my-6"
@@ -453,61 +338,36 @@ const response = [
     <tbody>
       <tr>
         <td><code>from</code>、<code>to</code></td>
-        <td>
-          窗口。RFC 3339 格式，或者相对时间的简写。默认是到现在为止的最近七天。
-        </td>
+        <td>时间窗口。RFC 3339 格式或相对简写。默认为截至现在的最近七天。</td>
       </tr>
       <tr>
         <td><code>group_by</code></td>
-        <td>
-          默认是 <code>model</code>。还可以是 <code>provider</code>、
-          <code>entity_name</code>、<code>environment</code>、
-          <code>status</code>、<code>session_id</code>、<code>user_id</code>、
-          <code>service_name</code> 或 <code>name</code>。
-        </td>
+        <td>默认为 <code>model</code>。也可以是 <code>provider</code>、<code>entity_name</code>、<code>environment</code>、<code>status</code>、<code>session_id</code>、<code>user_id</code>、<code>service_name</code> 或 <code>name</code>。</td>
       </tr>
       <tr>
         <td><code>bucket</code></td>
-        <td>
-          <code>30s</code>、<code>5m</code>、<code>1h</code> 或 <code>1d</code>。
-          不写它就只要合计；写上它就在合计之外再得到一条时间序列。
-        </td>
+        <td><code>30s</code>、<code>5m</code>、<code>1h</code> 或 <code>1d</code>。省略则只返回总数，给出则同时返回时间序列。</td>
       </tr>
       <tr>
         <td><code>project</code></td>
-        <td>读哪个项目。默认是守护进程的默认项目。</td>
+        <td>要读取的项目。默认为守护进程的默认项目。</td>
       </tr>
     </tbody>
   </table>
 
-  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="钱花到哪去了" />
+  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="花费去向" />
 
-  <p>
-    分组按从大到小返回，最多一百行，而一条分桶的序列最多五千个点。
-  </p>
+  <p>各组按金额从大到小返回，最多一百行；带时间段的序列最多五千个点。</p>
 
   <CodeSwitcher class="not-prose my-6" samples={response} title="响应" />
 
   <p>
-    <code>count</code> 上有一处微妙的地方。按 <code>model</code>、
-    <code>provider</code> 或 <code>entity_name</code> 分组读的是那些 span，所以
-    <code>count</code> 是模型调用的次数。按其他任何东西分组读的是运行投影，所以
-    <code>count</code> 是运行的次数。两者都有用；它们不是同一个数字，而拿其中一个
-    去和另一个比，是这里最容易犯的错。
+    <code>count</code> 的含义取决于分组方式。按 <code>model</code>、<code>provider</code> 或 <code>entity_name</code> 分组时，它是模型调用的次数。按其他字段分组时，它是运行的次数。不要把两者互相比较。
   </p>
-  <p>
-    这份响应里按分组给出的延迟只带一个均值和一个最大值。分位数来自
-    <code>GET /v1/api/analytics/summary</code>，它在这个窗口上算出它们。
-  </p>
+  <p>此响应中每组的延迟只有平均值和最大值。百分位数来自 <code>GET /v1/api/analytics/summary</code>，由它对整个窗口计算。</p>
 
-  <h2>接下来去哪</h2>
+  <h2>下一步</h2>
   <p>
-    成本是运行列表里的一列，而运行列表正是一次排查真正开始的地方：
-    <a href={linkTo('/docs/searching')} class="link">查找一次运行</a>讲了
-    <code>min_cost</code> 和按花费排序。如果你的数字看着不对，是因为载荷在被定价
-    之前就被丢掉了，那就看
-    <a href={linkTo('/docs/sampling')} class="link">采样</a>，是它决定了什么会被
-    记录下来。这一页上写到的每一个字段，都列在
-    <a href={linkTo('/docs/reference/data-model')} class="link">数据模型</a>里。
+    <code>min_cost</code> 和按花费排序见<a href={urlFor('/docs/searching', locale)} class="link">查找运行</a>。如果数字看起来偏低，请查看<a href={urlFor('/docs/sampling', locale)} class="link">采样</a>，它决定哪些数据会被记录。所有字段见<a href="/docs/reference/data-model" class="link">数据模型</a>。
   </p>
 </Doc>

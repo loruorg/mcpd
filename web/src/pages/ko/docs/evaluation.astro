@@ -1,167 +1,144 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="점수와 피드백"
-  description="mcpd가 기계 평가와 사람의 판단을 어떻게 기록하는지, 왜 둘을 따로 저장하는지, 그리고 스코어러가 낮게 매긴 실행을 찾아내는 질의를 다룹니다."
-  lede="점수는 기계가 생각한 것입니다. 피드백은 사람이 생각한 것입니다. mcpd는 둘을 두 개의 시그널로 두고, 한쪽을 다른 쪽에 평균으로 녹여 넣지 않습니다."
+  description="mcpd에서 실행에 기계 점수와 사람의 피드백을 기록하고, 팀으로 실행을 검토하고, 스코어러가 낮게 평가한 실행을 찾습니다."
+  lede="점수는 실행에 대한 기계의 평가이고 피드백은 사람의 평가입니다. mcpd는 둘을 따로 저장하며 섞어서 평균 내지 않습니다."
   og="docs"
 >
-  <h2>숫자 하나가 아니라 시그널 둘</h2>
+  <h2>점수와 피드백</h2>
+  <p><strong>점수</strong>는 기계의 평가입니다. 평가 모델, 정규식, 단위 테스트 등 실행에 대해 숫자를 낼 수 있는 것이면 됩니다. <strong>피드백</strong>은 사람의 판단을 기록한 것입니다. 제품에서 누른 싫어요, 검토자의 평점, 고친 답변이 그 예입니다.</p>
   <p>
-    <strong>점수</strong>는 기계가 내린 평가입니다. 판정 모델, 정규 표현식, 단위
-    테스트 등 실행에 대해 숫자를 낼 수 있는 것이면 무엇이든 여기에 듭니다.
-    <strong>피드백</strong> 레코드는 사람이 내린 판단입니다. 제품에서
-    누른 부정 평가, 검토자가 매긴 평점, 사람이 고쳐 준 답입니다.
-  </p>
-  <p>
-    둘 다 <code>trace_id</code>나 <code>span_id</code>에 붙고, 둘 다 그 자체로
-    하나의 시그널로 들어오며, 둘 다 자기 테이블에 저장됩니다. 둘은 결코
-    합쳐지지 않습니다. 관련성에 0.9를 준 판정 모델과 부정 평가를 누른 고객은
-    둘 다 참인 진술이고, 그 둘이 어긋난다는 사실이야말로 그 실행에서 가장
-    쓸모 있는 정보입니다. 평균은 바로 그것을 지워 버리고, 아무도 손쓸 수 없는
-    숫자 하나만 남깁니다.
+    둘 다 <code>trace_id</code>나 <code>span_id</code>에 붙고 각자의 테이블에 저장됩니다. 평가 모델이 관련성에 0.9를 주고 고객이 싫어요를 눌렀다면 둘 다 보입니다.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>점수는 자기 척도를 함께 밝힙니다</h2>
+  <h2>점수 필드</h2>
   <p>
-    <code>min</code>과 <code>max</code>는 점수의 일부입니다. 이 둘이 없으면 값을
-    해석할 수 없습니다. 0.86은 0에서 1까지의 척도에서는 좋은 결과이고, 0에서
-    5까지의 척도에서는 나쁜 결과이며, 낮을수록 좋은 거리 값일 수도 있습니다.
-    여섯 달 뒤 같은 프로젝트에 스코어러가 둘이 되면 어느 쪽인지 아무도 알 수
-    없습니다. 명세는 기본값을 0과 1로 두지만, 모든 SDK는 호출 지점에서 이 둘을
-    요구합니다. 기본값이 실수로 받아들여지는 일이 없게 하기 위해서입니다.
+    모든 점수에 <code>min</code>과 <code>max</code>를 함께 보내십시오. 척도가 없으면 0.86이 좋은지 아무도 알 수 없습니다. 0에서 1일 수도, 0에서 5일 수도, 낮을수록 좋은 거리일 수도 있습니다. 명세의 기본값은 0과 1이지만, 모든 SDK는 호출할 때 지정하도록 요구합니다.
   </p>
 
   <table>
     <thead>
-      <tr><th>필드</th><th>무엇에 쓰는가</th></tr>
+      <tr><th>필드</th><th>용도</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>scorer_id</code></td>
-        <td>이 점수를 낸 스코어러입니다. 예를 들면 <code>answer_relevance</code>입니다. 필수입니다.</td>
+        <td>점수를 낸 스코어러. 예: <code>answer_relevance</code>. 필수입니다.</td>
       </tr>
       <tr>
         <td><code>scorer_version</code></td>
-        <td>점수는 같은 버전에서 나온 점수하고만 비교됩니다. 판정 모델의 프롬프트를 바꿨다면 그것은 예전 스코어러의 연장이 아니라 새 스코어러입니다.</td>
+        <td>점수는 같은 버전 안에서만 비교할 수 있습니다. 평가 모델의 프롬프트를 바꾸면 버전도 바꾸십시오.</td>
       </tr>
       <tr>
         <td><code>value</code></td>
-        <td>숫자입니다.</td>
+        <td>숫자.</td>
       </tr>
       <tr>
         <td><code>min</code>, <code>max</code></td>
-        <td>그 숫자가 놓인, 밝혀 둔 척도입니다.</td>
+        <td>숫자가 놓인 척도.</td>
       </tr>
       <tr>
         <td><code>label</code></td>
-        <td>스코어러가 숫자와 함께 범주형 결과를 낼 때, 그 결과입니다.</td>
+        <td>스코어러가 숫자와 함께 분류도 낼 때의 분류 결과.</td>
       </tr>
       <tr>
         <td><code>reason</code></td>
-        <td>이유입니다. 판정 모델이라면 그 모델이 내놓은 설명이며, 점수를 마법이 아니라 따져 볼 수 있는 것으로 만들어 주는 부분입니다.</td>
+        <td>이유. 평가 모델이라면 그 설명입니다.</td>
       </tr>
       <tr>
         <td><code>source</code></td>
-        <td>live, offline, experiment 또는 manual입니다.</td>
+        <td>live, offline, experiment, manual 중 하나.</td>
       </tr>
       <tr>
         <td><code>score_trace_id</code></td>
-        <td>채점 실행 자체의 트레이스입니다. 수상한 점수는 다른 실행과 똑같이 열어서 읽어 볼 수 있습니다.</td>
+        <td>채점 실행 자체의 트레이스. 의심스러운 점수를 열어 어떻게 매겨졌는지 읽을 수 있습니다.</td>
       </tr>
       <tr>
         <td><code>cost</code></td>
-        <td>그 점수를 내는 데 든 비용입니다.</td>
+        <td>점수를 내는 데 든 비용.</td>
       </tr>
     </tbody>
   </table>
 
   <h2>점수 기록하기</h2>
   <p>
-    SDK 헬퍼는 스팬을 큐에 넣는 것과 같은 방식으로 점수를 큐에 넣습니다. 그래서
-    호출은 블로킹하지 않고 예외를 던질 수도 없습니다. <code>traceId</code>를 주지
-    않으면 활성 스팬의 트레이스에 붙습니다.
+    SDK 도우미는 스팬과 똑같이 점수를 큐에 넣으므로 호출이 막히지 않고 예외도 내지 않습니다. <code>traceId</code>를 주지 않으면 활성 스팬의 트레이스에 붙습니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="score" title="점수와 피드백" />
 
   <p>
-    HTTP로는 <code>POST /v1/api/scores</code>이고, 본문으로 <code>Score</code>를
-    받습니다. 점수는 자기가 무엇에 대한 것인지 <code>trace_id</code>나
-    <code>span_id</code>로 밝혀야 합니다. 아무것에도 붙지 않은 점수는 영영 찾을
-    수 없는 자리에 저장되는 대신 400으로 거절됩니다. <code>score_id</code>를 빈
-    문자열로 보내면 서버가 하나 만들어 줍니다.
+    HTTP로는 <code>POST /v1/api/scores</code>에 <code>Score</code>를 보내십시오. 대상인 <code>trace_id</code>나 <code>span_id</code>가 있어야 하며, 없으면 400으로 거부됩니다. <code>score_id</code>를 빈 문자열로 보내면 서버가 만들어 줍니다.
   </p>
 
-  <h2>점수가 어디에서 왔는가</h2>
+  <h2>점수의 출처</h2>
   <p>
-    <code>source</code>가 <code>scorer_id</code>와 별개인 것은, 같은 스코어러가
-    한 맥락에서만 돌지 않고 그 맥락들이 서로 비교 가능하지 않기 때문입니다.
-    지난주의 트래픽을 오늘의 판정 모델로 다시 채점한 것은 품질이 좋아졌다는
-    증거가 아닙니다.
+    <code>source</code>는 스코어러가 어떤 상황에서 실행되었는지 나타냅니다. 같은 출처의 점수끼리만 비교하십시오. 지난주 트래픽을 오늘의 평가 모델로 다시 채점한다고 품질이 좋아졌다는 뜻은 아닙니다.
   </p>
 
   <table>
     <thead>
-      <tr><th>출처</th><th>뜻</th></tr>
+      <tr><th>출처</th><th>의미</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>live</code></td><td>트레이스가 남은 실행이 일어나는 동안 온라인으로 만들어졌습니다.</td></tr>
-      <tr><td><code>offline</code></td><td>저장된 트레이스를 채점해 나중에 만들어졌습니다.</td></tr>
-      <tr><td><code>experiment</code></td><td>데이터셋을 상대로 돌린 실험에서 만들어졌습니다.</td></tr>
-      <tr><td><code>manual</code></td><td>API나 인터페이스를 통해 사람이 입력했습니다.</td></tr>
+      <tr><td><code>live</code></td><td>실행이 일어날 때 온라인으로 매긴 점수.</td></tr>
+      <tr><td><code>offline</code></td><td>저장된 트레이스를 나중에 채점한 점수.</td></tr>
+      <tr><td><code>experiment</code></td><td>데이터셋에 대한 실험이 매긴 점수.</td></tr>
+      <tr><td><code>manual</code></td><td>사람이 API나 인터페이스로 입력한 점수.</td></tr>
     </tbody>
   </table>
 
+  <p>SDK로 쓴 점수의 기본값은 <code>live</code>입니다. 나머지 셋은 직접 지정하십시오.</p>
+
+  <h2>채점 비용</h2>
   <p>
-    SDK를 통해 쓴 점수는 기본값이 <code>live</code>입니다. 나머지 셋은 직접
-    지정하십시오.
+    평가 모델의 점수는 대개 모델 호출이 한 번 더 든다는 뜻이고, 프로덕션의 모든 실행을 큰 모델로 평가하면 트래픽을 처리하는 비용보다 더 들 수 있습니다. 그래서 <code>Score</code>에는 스팬과 같은 형태의 <code>cost</code>가 있습니다. 통화, 입력과 출력의 내역, 금액을 계산한 가격표가 담깁니다. HTTP API나 네이티브 수집 배치로 점수를 쓸 때 설정하십시오.
+  </p>
+  <p>
+    채점 실행을 트레이스로 남긴다면 그 ID를 <code>score_trace_id</code>에 넣으십시오. 평가 모델이 모든 것에 낮은 점수를 주기 시작하면 그 실행을 열어 이유를 볼 수 있습니다. 데몬에 딸린 평가 모델은 모든 점수에 이렇게 합니다.
   </p>
 
-  <h2>채점에는 돈이 들고, 그래서 기록합니다</h2>
+  <h2>검토 큐</h2>
   <p>
-    판정 기반 평가는 대개 또 한 번의 모델 호출입니다. 프로덕션의 모든 실행을 큰
-    판정 모델로 채점하면 트래픽을 처리하는 것보다 더 많은 비용이 들 수 있고,
-    그런 청구서는 사람들이 뒤늦게 발견합니다. 그래서 <code>Score</code>는 스팬과
-    같은 모양의 <code>cost</code>를 싣습니다. 통화, 입력과 출력의 구분, 그리고 그
-    수치를 만들어 낸 가격표까지 함께입니다. HTTP API나 네이티브 수집 배치로
-    점수를 쓸 때 값을 채우십시오.
-  </p>
-  <p>
-    <code>score_trace_id</code>는 같은 생각의 나머지 절반입니다. 채점 실행 자체에
-    트레이스를 남기면 그 id가 점수에 붙습니다. 그래서 모든 것을 낮게 매기기
-    시작한 판정 모델은 열어서 읽고, 고장 났음을 보여 줄 수 있습니다. 데몬의
-    자체 판정 모델은 자기가 내는 모든 점수에 이렇게 합니다.
+    사람이 봐야 할 실행은 검토 큐에 넣으십시오. <code>POST /v1/api/review-queue</code>에 트레이스 ID를 보내고, 필요하면 단계, 계기가 된 피드백, 담당자, 메모를 덧붙입니다. 항목은 <code>pending</code>으로 시작합니다. <code>PATCH /v1/api/review-queue/{'{id}'}</code>로 담당자를 정하거나, 검토자가 알아낸 내용과 함께 <code>reviewed</code> 또는 <code>dismissed</code>로 표시합니다. 변경할 때마다 항목의 새 버전이 생기므로 누가 언제 무엇을 결정했는지 남습니다. <code>GET /v1/api/review-queue</code>는 상태와 담당자로 필터링하고, 아직 <code>pending</code>인 항목 수를 알려 줍니다. 앱의 Review 화면에서 차례로 처리할 수 있고, 실행 패널에서 실행을 큐에 넣을 수도 있습니다.
   </p>
 
-  <h2>검토 대기열</h2>
+  <h3>주석 필드</h3>
   <p>
-    사람이 봐야 할 실행은 검토 대기열에 넣습니다.
-    <code>POST /v1/api/review-queue</code>에 트레이스 id를 보내고, 원하면 단계,
-    계기가 된 피드백, 담당자, 메모를 함께 보냅니다. 항목은
-    <code>pending</code>으로 시작합니다.
-    <code>PATCH /v1/api/review-queue/{'{id}'}</code>는 항목을 배정하거나, 검토자가
-    찾은 내용과 함께 <code>reviewed</code>나 <code>dismissed</code>로 표시합니다.
-    바뀔 때마다 항목의 새 버전이 생기므로, 누가 언제 무엇을 정했는지 남습니다.
-    <code>GET /v1/api/review-queue</code>는 상태와 담당자로 거르고, 아직
-    대기 중인 항목을 셉니다. 앱의 검토 화면이 이 대기열을 처리하며,
-    실행 패널에서 실행을 대기열에 넣을 수 있습니다.
+    검토자가 답할 질문은 Review 화면이나 <code>PUT /v1/api/annotation-fields</code>로 프로젝트마다 정합니다. 필드는 <code>text</code>, <code>min</code>과 <code>max</code>를 선택적으로 두는 <code>number</code>, <code>boolean</code>, <code>options</code> 중에서 고르는 <code>choice</code>입니다. 프로젝트마다 최대 50개까지 둘 수 있습니다.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="검토자에게 말투와 점수 묻기"
+    command={`curl -X PUT 'localhost:4317/v1/api/annotation-fields?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"fields": [
+        {"name": "tone", "kind": "choice", "options": ["warm", "curt"], "required": true},
+        {"name": "quality", "kind": "number", "min": 1, "max": 5}]}'`}
+  />
+
+  <p>
+    답은 검토 항목의 <code>annotations</code>에 <code>{'{"tone": "curt", "quality": 2}'}</code>처럼 보내십시오. 필드에 맞지 않는 답은 400으로 거부되며 무엇을 받는지 알려 줍니다. <code>required</code> 필드에 답이 없으면 검토를 <code>reviewed</code>로 표시할 수 없습니다. 끝난 검토의 답은 <code>annotation</code> 종류의 피드백으로 실행에 저장됩니다. 답을 바꾸면 피드백도 바뀌고, 검토를 다시 열거나 기각하면 그 피드백은 삭제됩니다.
+  </p>
+  <p>
+    이 요청은 목록 전체를 바꿉니다. 읽었던 <code>version</code>을 보내면 그사이 다른 사람이 필드를 바꾼 경우 409로 거부됩니다. 필드를 제거해도 이미 있는 답은 남습니다.
   </p>
 
   <h2>사람의 피드백</h2>
   <p>
-    피드백은 제품 쪽에서 씁니다. 사람이 실제로 누른 컨트롤에서 호출하면, 그
-    판단은 그 사람이 반응한 답을 만들어 낸 바로 그 트레이스에 내려앉습니다.
-    <code>kind</code>가 <code>value</code>의 모양을 정합니다.
+    제품에서 사용자가 누른 버튼에서, 사용자가 반응한 답변의 트레이스 ID와 함께 피드백을 보내십시오. <code>value</code>의 형태는 <code>kind</code>가 정합니다.
   </p>
 
   <table>
@@ -169,17 +146,21 @@ const locale = localeOf(Astro.url.pathname)
       <tr><th>종류</th><th><code>value</code></th></tr>
     </thead>
     <tbody>
-      <tr><td><code>thumbs</code></td><td><code>up</code> 또는 <code>down</code>입니다.</td></tr>
-      <tr><td><code>rating</code></td><td>숫자입니다. 척도는 그것을 만든 쪽이 밝힙니다.</td></tr>
-      <tr><td><code>correction</code></td><td>올바른 답을 텍스트로 담습니다.</td></tr>
-      <tr><td><code>tag</code></td><td>정해진 집합에서 고른 레이블입니다.</td></tr>
-      <tr><td><code>comment</code></td><td>점수가 붙지 않은 자유로운 글입니다.</td></tr>
+      <tr><td><code>thumbs</code></td><td><code>up</code> 또는 <code>down</code>.</td></tr>
+      <tr><td><code>rating</code></td><td>숫자. 척도는 보내는 쪽이 밝힙니다.</td></tr>
+      <tr><td><code>correction</code></td><td>올바른 답의 텍스트.</td></tr>
+      <tr><td><code>tag</code></td><td>정해진 목록에서 고른 레이블.</td></tr>
+      <tr><td><code>comment</code></td><td>자유로운 글. 점수는 없습니다.</td></tr>
+      <tr>
+        <td><code>annotation</code></td>
+        <td>프로젝트의 주석 필드에 대한 답. <code>{'{"field": "tone", "value": "curt"}'}</code> 형태입니다. 필드에 맞지 않으면 거부됩니다.</td>
+      </tr>
     </tbody>
   </table>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="제품에서 올라온 부정 평가"
+    title="제품에서 온 싫어요"
     samples={[
       {
         lang: 'typescript',
@@ -214,51 +195,32 @@ mcpd.feedback({
   />
 
   <p>
-    마스킹은 키 이름으로 맞춰 보며, 판단에 붙인 <code>metadata</code>에도
-    적용됩니다. <code>author_id</code>는 보낸 그대로 저장되므로, 이메일 주소 대신
-    가명 id를 보내십시오.
-    <a href={urlFor('/docs/privacy', locale)} class="link">마스킹과 보존 기간</a>을
-    보십시오.
+    마스킹은 키 이름으로 찾으며, 점수나 피드백에 붙인 <code>metadata</code>에도 적용됩니다. <code>author_id</code>는 보낸 그대로 저장되므로 이메일 주소가 아니라 가명 ID를 보내십시오. <a href={urlFor('/docs/privacy', code)} class="link">마스킹과 보존</a>을 참고하십시오.
   </p>
 
-  <h2>실행이 말한 것이 아니라 한 일을 채점하기</h2>
-  <p>
-    대부분의 스코어러는 실행의 답을 읽습니다. <em>모든 테스트를 돌렸고 회귀는
-    없었습니다</em>로 끝나는 에이전트는 그 스코어러를 모두 통과하고, 판정 모델도
-    통과합니다. 문장이 잘 짜여 있고 맞는 말을 하기 때문입니다. 그 문장은
-    에이전트가 자기 일에 대해 하는 설명이고, 설명은 증거가 아닙니다. 테스트
-    명령이 한 번도 돌지 않았다면, 답을 읽는 스코어러는 그 사실을 알려 줄 수
-    없습니다.
-  </p>
-  <p>
-    내장 스코어러 둘은 대신 트레이스를 읽습니다. 답은 아예 보지 않고, 실행이
-    무엇을 기록했는지 묻습니다.
-  </p>
+  <h2>실행이 실제로 한 일 확인하기</h2>
+  <p>대부분의 스코어러는 실행의 답변을 읽습니다. "모든 테스트를 실행했고 회귀는 없었습니다"라고 끝맺는 에이전트는 테스트 명령을 한 번도 실행하지 않았어도 이런 스코어러를 통과하고 평가 모델도 통과합니다.</p>
+  <p>기본 제공 스코어러 두 개는 답변을 보지 않고 트레이스에 기록된 내용을 읽습니다.</p>
 
   <table>
     <thead>
-      <tr><th>스코어러</th><th>1점을 주는 경우</th><th>설정</th></tr>
+      <tr><th>스코어러</th><th>1점이 되는 조건</th><th>설정</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>span_present</code></td>
-        <td>실행이 요구한 종류나 이름의 스팬을 하나 이상 기록했습니다.</td>
-        <td><code>span_kind</code>, <code>span_name</code>, 또는 둘 다입니다. 둘 다 정하면 둘 다 맞아야 합니다.</td>
+        <td>지정한 종류나 이름의 스팬이 하나 이상 기록되었습니다.</td>
+        <td><code>span_kind</code>, <code>span_name</code> 또는 둘 다. 둘 다 설정하면 둘 다 만족해야 합니다.</td>
       </tr>
       <tr>
         <td><code>tool_succeeded</code></td>
-        <td>그 이름의 도구 스팬이 돌았고, 그 호출 중 하나 이상이 <code>ok</code>로 끝났습니다.</td>
-        <td><code>tool_name</code>입니다.</td>
+        <td>그 이름의 도구 스팬이 실행되었고, 적어도 한 번의 호출이 <code>ok</code>로 끝났습니다.</td>
+        <td><code>tool_name</code>.</td>
       </tr>
     </tbody>
   </table>
 
-  <p>
-    둘 다 설정이 필요하므로 어느 것도 기본 묶음에서 돌지 않습니다. 무엇을 볼지
-    아무도 알려 주지 않아서 통과한 스코어러는, 아무도 확인하지 않은 일을 모든
-    실행이 했다고 보고하게 됩니다. 그것이 바로 이 스코어러가 잡으려는 실패입니다.
-    이름을 지목하고 설정을 주십시오.
-  </p>
+  <p>둘 다 설정이 필요하므로 기본 묶음에서는 실행되지 않습니다. 이름과 설정을 지정하십시오.</p>
 
   <pre><code class="language-json">{`{
   "trace_ids": ["4bf92f3577b34da6a3ce929d0e0e4736"],
@@ -271,25 +233,11 @@ mcpd.feedback({
 }`}</code></pre>
 
   <p>
-    <code>span_name</code>과 <code>tool_name</code>은 정확히 비교하며,
-    <code>case_sensitive</code>도 이 비교를 느슨하게 하지 않습니다. 스팬 이름은
-    글이 아니라 코드가 정한 식별자입니다. 느슨하게 비교하면
-    <code>run_tests_dry</code>가 <code>run_tests</code>에 대한 확인을 통과하게
-    되고, 그것도 바로 그 확인이 겨냥한 실행에서 그렇게 됩니다.
-    <code>tool_succeeded</code>는 도구 스팬 종류 넷,
-    <code>tool_call</code>, <code>client_tool_call</code>,
-    <code>provider_tool_call</code>, <code>mcp_tool_call</code>을 모두 받습니다.
-    실행이 그중 무엇을 기록하는지는 도구가 어디에 있는지를 말할 뿐, 도구가
-    돌았는지를 말하지 않기 때문입니다.
+    <code>span_name</code>과 <code>tool_name</code>은 정확히 일치하는지 비교하며 <code>case_sensitive</code>로도 느슨해지지 않습니다. 그래서 <code>run_tests_dry</code>는 <code>run_tests</code> 검사를 만족하지 않습니다. <code>tool_succeeded</code>는 도구 스팬 종류 네 가지 <code>tool_call</code>, <code>client_tool_call</code>, <code>provider_tool_call</code>, <code>mcp_tool_call</code>을 모두 받습니다.
   </p>
 
-  <h3>0점이 되는 두 가지 길은 서로 다른 버그입니다</h3>
-  <p>
-    돌지 않은 도구와 돌았지만 실패한 도구는 둘 다 0점이지만, 고치는 일은
-    정반대입니다. 하나는 에이전트가 건너뛴 단계이고, 다른 하나는 깨진
-    단계입니다. <code>reason</code>이 둘을 가르고, 기록된 오류를 함께 실어서
-    실행을 열지 않아도 점수만으로 손을 쓸 수 있게 합니다.
-  </p>
+  <h3>점수가 0일 때</h3>
+  <p>실행되지 않은 도구도, 실행되고 실패한 도구도 0점입니다. 어느 쪽인지는 <code>reason</code>에 기록된 오류와 함께 나옵니다.</p>
 
   <table>
     <thead>
@@ -297,124 +245,84 @@ mcpd.feedback({
     </thead>
     <tbody>
       <tr>
-        <td>도구가 한 번도 돌지 않았습니다.</td>
+        <td>도구가 실행되지 않았습니다.</td>
         <td><code>"run_tests" never ran; the run records 2 tool call(s), named: lookup_order, send_email</code></td>
       </tr>
       <tr>
-        <td>돌았고 실패했습니다.</td>
+        <td>실행되었지만 실패했습니다.</td>
         <td><code>"run_tests" ran 1 time(s) and none ended ok; the last ended error: pytest exited 1: 3 failed</code></td>
       </tr>
       <tr>
-        <td>실패했고, 재시도했고, 성공했습니다.</td>
+        <td>실패했다가 재시도해 성공했습니다.</td>
         <td><code>"run_tests" ran 2 time(s), 1 ended ok and 1 did not</code></td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    <code>span_present</code>도 자기 0점에 같은 일을 합니다. 무엇을 찾았는지,
-    그리고 실행이 실제로 무엇을 담고 있는지를 밝힙니다. 잘못된 이름과 빠진 계측은
-    맨 <em>찾지 못함</em>만으로는 구별되지 않지만, 고치는 방법에는 공통점이
-    없기 때문입니다.
+    <code>span_present</code>는 무엇을 찾았는지와 실행에 무엇이 있는지를 밝히므로, 이름이 틀린 것인지 계측이 빠진 것인지 구별할 수 있습니다.
   </p>
 
-  <h3>이 스코어러가 증명하는 것과 증명하지 않는 것</h3>
+  <h3>이 스코어러들의 한계</h3>
   <p>
-    이 스코어러는 동작이 <strong>기록되었다</strong>는 것을 증명합니다. 그 동작이
-    옳았다는 것은 증명하지 않습니다. <code>ok</code>로 끝난
-    <code>run_tests</code> 스팬은 도구가 예외 없이 돌아왔다는 뜻입니다. 맞는
-    테스트 묶음을 돌렸다는 뜻도, 묶음 전체를 돌렸다는 뜻도, 누가 그 결과를
-    읽었다는 뜻도 아닙니다. 초록색 <code>tool_succeeded</code>를 코드가 동작한다는
-    증거로 여기는 것은 문장을 믿는 것과 같은 실수를 한 걸음 더 나아가 하는
-    것입니다.
+    이 스코어러들은 동작이 기록되었다는 사실만 보여 줍니다. <code>ok</code>로 끝난 <code>run_tests</code> 스팬은 도구가 오류 없이 돌아왔다는 뜻입니다. 올바른 테스트를 실행했다거나 누군가 결과를 읽었다는 뜻은 아닙니다.
   </p>
+  <p>계측하지 않은 단계 안의 작업은 일어나지 않은 작업과 똑같아 보입니다. 이 점수가 0이면 먼저 계측을 확인하십시오.</p>
+  <p>둘 다 스팬의 종류, 이름, 상태만 읽으므로 페이로드 수집을 꺼도 동작합니다.</p>
+
+  <h2>점수가 낮은 실행 찾기</h2>
   <p>
-    이 스코어러는 세상이 아니라 트레이스를 잽니다. 스팬은 프로세스가 기록했기
-    때문에 있습니다. 계측하지 않은 단계 안에서 일어난 일은 여기서 보이지 않고,
-    일어나지 않은 일과 똑같이 읽힙니다. 이 스코어러가 실패가 아닌 것을 실패로
-    보고하는 길은 이것 하나입니다. 0점이 나오면 에이전트가 거짓말을 했다고
-    결론 내리기 전에 계측부터 확인하십시오.
-  </p>
-  <p>
-    둘 다 페이로드 수집이 꺼져 있어도 동작합니다. 어느 쪽도 입력, 출력, 완성을
-    읽지 않습니다. 스팬 종류, 스팬 이름, 스팬 상태를 읽으며, 데몬은 수집 설정이
-    무엇이든 이 값을 가지고 있습니다.
+    <code>has_score</code>로 스코어러를, <code>score_below</code>로 한계를 지정하면 트레이스 목록이 그보다 낮은 실행을 돌려줍니다. 비교는 "미만"이므로 <code>score_below=0.5</code>에는 정확히 0.5인 실행이 들어가지 않습니다.
   </p>
 
-  <h2>나쁜 답을 찾아내는 질의</h2>
-  <p>
-    점수는 바로 이것을 위해 있습니다. <code>has_score</code>가 스코어러를
-    지목하고 <code>score_below</code>가 기준선을 세우면, 트레이스 목록은 그
-    스코어러가 그 아래에 둔 실행을 돌려줍니다. 비교는 엄격하므로
-    <code>score_below=0.5</code>는 정확히 0.5를 받은 실행을 빼놓습니다.
-  </p>
-
-  <CodeSwitcher class="not-prose my-6" region="query" title="낮은 점수를 받은 실행 찾기" />
+  <CodeSwitcher class="not-prose my-6" region="query" title="점수가 낮은 실행 찾기" />
 
   <p>
-    <code>score_below</code>는 옆에 <code>has_score</code>가 있어야만 뜻이
-    생깁니다. 스코어러를 지목하지 않은 기준선은 아무것도 아닌 것에 대한
-    기준선입니다. 둘 다 <code>GET /v1/api/traces</code>의 파라미터이므로 거기
-    있는 다른 모든 필터와 함께 쓸 수 있습니다. 한 모델에서 나온, 프로덕션의,
-    지난 하루 동안의 나쁜 답은 요청 하나입니다.
+    <code>score_below</code>는 <code>has_score</code>와 함께 쓰십시오. 둘 다 <code>GET /v1/api/traces</code>의 매개변수이므로 다른 필터와 조합할 수 있습니다. 한 모델이 지난 하루 동안 프로덕션에서 낸 나쁜 답변도 요청 하나로 찾습니다.
   </p>
 
-  <h2>다시 읽기</h2>
+  <h2>점수와 피드백 나열하기</h2>
   <p>
-    <code>GET /v1/api/scores</code>는 기계 평가를 나열하며,
-    <code>scorer_id</code>, <code>source</code>, <code>trace_id</code>,
-    <code>experiment_id</code>, <code>min_value</code>, <code>max_value</code>와
-    시간 구간으로 거를 수 있고 커서로 페이지를 넘깁니다. <code>source</code>는
-    <code>live</code>, <code>offline</code>, <code>experiment</code>,
-    <code>manual</code>을 받습니다. 사람이 입력한 것을 빼고 판정 모델이 낸 점수만
-    다시 읽는 방법이 이것입니다.
-    <code>GET /v1/api/feedback</code>은 <code>trace_id</code>를 받아 그 실행에
-    달린 판단을 돌려줍니다. 언제나 실행을 지목하십시오.
-    <code>trace_id</code>가 없으면 엔드포인트는 그 파라미터를 이름으로 짚어
-    400으로 거절합니다. 빈 목록은 아무도 아무것도 판단하지 않은 것처럼 읽히기
-    때문입니다.
+    <code>GET /v1/api/scores</code>는 점수를 나열하며 <code>scorer_id</code>, <code>source</code>, <code>trace_id</code>, <code>experiment_id</code>, <code>min_value</code>, <code>max_value</code>, 기간으로 필터링하고 커서로 페이지를 넘깁니다. <code>GET /v1/api/feedback</code>도 같은 방식으로 프로젝트의 피드백을 나열하며 <code>trace_id</code>, <code>span_id</code>, <code>kind</code>, <code>author_kind</code>, 기간으로 필터링합니다.
   </p>
+  <p>두 목록 모두 최신순이며 <code>order</code> 매개변수는 받지 않습니다.</p>
   <p>
-    점수 목록은 <code>order</code>를 받지 않습니다. 최신순이며, 그 커서는 한
-    방향으로만 비교합니다. 실행 목록과 스팬 목록은 받으므로, 여기서는 받아들이고
-    버리는 대신 이름을 짚어 거절합니다. 여러 SDK 클라이언트가 피드백 질의에
-    설정하게 해 주는 <code>kind</code>, <code>from</code>, <code>to</code>,
-    <code>cursor</code> 필터도 마찬가지입니다. 넷 다 이름을 짚어 거절됩니다.
-  </p>
-  <p>
-    실행과 거기 붙은 모든 것을 한 번에 읽으려면 부가 항목을 이름으로
-    요청하십시오. <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>이고,
-    로그까지 받으려면 <code>include=all</code>입니다.
+    실행과 거기에 붙은 모든 것을 읽으려면 추가할 내용을 이름으로 요청하십시오. <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>이나, 로그까지 포함하려면 <code>include=all</code>입니다.
   </p>
 
-  <h2>트레이스 목록이 싣는 것</h2>
+  <h2>점수나 피드백 삭제하기</h2>
   <p>
-    저장된 트레이스는 저마다 집계 두 개를 들고 있어서 목록에 조인이 필요
-    없습니다. 하나는 <em>스코어러별</em> 평균값입니다.
-    <code>answer_relevance</code> 안에서의 평균과 <code>groundedness</code>
-    안에서의 평균은 따로입니다. 다른 하나는 <em>종류별</em> 피드백 개수입니다.
-    thumbs 세 개, correction 하나 하는 식입니다. 평균이 아니라 개수인 것은, 긍정 평가
-    하나와 수정 하나의 평균은 양이 아니기 때문입니다.
+    <code>DELETE /v1/api/scores/{'{score_id}'}</code>와 <code>DELETE /v1/api/feedback/{'{feedback_id}'}</code>는 기록 하나를 삭제하고 실행은 남깁니다. 실행의 평균과 개수는 그 기록을 빼고 다시 계산합니다. 둘 다 <code>write</code> 스코프가 필요하며 감사 로그에 <code>delete_score</code>와 <code>delete_feedback</code>으로 남습니다. 실행 패널에는 점수와 피드백마다 삭제 링크가 있습니다.
   </p>
+
+  <h2>추이와 분석</h2>
   <p>
-    mcpd는 설계상 점수를 하나하나 따로 둡니다. 판정 모델과 정규
-    표현식과 고객의 부정 평가를 하나로 합친 수치는 단위도 없고 따져 볼 방법도
-    없는 숫자가 됩니다. mcpd는 부분들을 보여 주고, 판단은 사람 몫으로 남깁니다.
+    <code>POST /v1/api/analytics/query</code>는 기간 안의 모든 점수나 피드백을 계산합니다. 다음은 각 스코어러가 지난 일주일 동안 어떻게 움직였는지를 몇 시간마다 한 점씩, 그 전주와 비교해 묻는 예입니다.
+  </p>
+  <pre><code class="language-json">{`{
+  "source": "scores",
+  "from": "-7d",
+  "measures": [{ "agg": "mean", "field": "value" }, { "agg": "count" }],
+  "group_by": ["scorer_id"],
+  "bucket": "auto",
+  "compare_previous": true
+}`}</code></pre>
+  <p>
+    <code>source</code>를 <code>feedback</code>으로 바꾸면 사람들의 의견을 다룹니다. <code>rating</code>은 값이 숫자일 때의 값이므로 <code>{'{'}"agg": "mean", "field": "rating"{'}'}</code>는 평점을 평균 내고 좋아요와 싫어요는 건너뜁니다. <code>{'{'}"agg": "count_distinct", "field": "author_id"{'}'}</code>는 사람 수를 셉니다. <code>kind</code>와 <code>value</code>로 묶으면 각 답이 몇 번 나왔는지 셉니다.
+  </p>
+  <p>Evaluations 화면은 고른 기간에 대해 이것들을 그립니다. 스코어러마다 차트 하나, 사람들이 준 피드백과 횟수, 최신 피드백과 그 대상 실행입니다.</p>
+
+  <h2>트레이스 목록의 점수</h2>
+  <p>
+    저장된 트레이스마다 스코어러별 평균값과 종류별 피드백 개수가 있습니다. <code>answer_relevance</code>의 평균과 <code>groundedness</code>의 평균이 따로 있고, 예를 들어 thumbs 세 개와 correction 하나로 집계됩니다. mcpd는 여러 스코어러를 숫자 하나로 합치지 않습니다.
   </p>
 
   <h2>다음</h2>
   <ul>
+    <li>필터링할 수 있는 다른 모든 것: <a href={urlFor('/docs/searching', code)} class="link">실행 찾기</a>.</li>
+    <li>비용 수치의 구성: <a href={urlFor('/docs/cost', code)} class="link">비용 집계</a>.</li>
     <li>
-      그 밖에 거를 수 있는 모든 것:
-      <a href={urlFor('/docs/searching', locale)} class="link">실행 찾기</a>.
-    </li>
-    <li>
-      비용 수치가 무엇으로 이루어지는가:
-      <a href={urlFor('/docs/cost', locale)} class="link">비용 산정</a>.
-    </li>
-    <li>
-      작성자 id가 저장되기 전에 무슨 일을 겪는가:
-      <a href={urlFor('/docs/privacy', locale)} class="link">마스킹과 보존 기간</a>.
+      작성자 ID가 저장되기 전에 어떻게 처리되는지: <a href={urlFor('/docs/privacy', code)} class="link">마스킹과 보존</a>.
     </li>
   </ul>
 </Doc>

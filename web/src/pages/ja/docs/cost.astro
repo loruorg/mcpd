@@ -3,12 +3,9 @@ import Doc from '@/layouts/Doc.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import Command from '@/components/Command.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
 import fs from 'node:fs'
 import path from 'node:path'
-
-const locale = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, locale)
+import { localeOf, urlFor } from '@/lib/i18n'
 
 /* The built-in book, read at build time from the file the daemon embeds, so
    the counts and dates below cannot drift from what the binary prices with. */
@@ -16,7 +13,7 @@ const book = JSON.parse(
   fs.readFileSync(path.resolve(process.cwd(), '..', 'crates/mcpd-core/prices/builtin.json'), 'utf8'),
 )
 const bookTables = [
-  { name: 'models', note: 'ファーストパーティの定価。当てはまるプロバイダーの表がないときに使います', count: Object.keys(book.models).length },
+  { name: 'models', note: '提供元の定価。該当するプロバイダーの表がないときに使用', count: Object.keys(book.models).length },
   ...Object.entries(book.providers as Record<string, Record<string, unknown>>)
     .map(([name, t]) => ({ name: `providers.${name}`, note: '', count: Object.keys(t).length }))
     .sort((a, b) => b.count - a.count),
@@ -32,12 +29,12 @@ const breakdown = [
     lang: 'curl' as const,
     label: 'cURL',
     shiki: 'bash',
-    code: `# 先週の支出を、モデル別に。
+    code: `# Where the money went last week, by model.
 curl -s --get http://localhost:4317/v1/api/analytics/cost \\
   --data-urlencode 'from=-7d' \\
   --data-urlencode 'group_by=model'
 
-# 同じ週を日ごとの時系列で。変わった日が見えます。
+# The same week as a daily series, so you can see the day it changed.
 curl -s --get http://localhost:4317/v1/api/analytics/cost \\
   --data-urlencode 'from=-7d' \\
   --data-urlencode 'group_by=model' \\
@@ -113,73 +110,40 @@ const response = [
 }`,
   },
 ]
+
+const locale = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="コスト集計"
-  description="mcpd がトークン数をコストの値に変える手順。履歴が書き換わらないよう取り込み時に値付けし、キャッシュ分は別に課金し、未知のモデルは無料ではなく未値付けのままにします。"
-  lede="コストの値は、どこから来たかを言えて初めて意味があります。ここにあるのは、トークン数から画面上の数字までの、すべての段です。"
+  description="mcpd がモデル呼び出しに値を付ける方法。取り込み時の単価の適用、キャッシュされたトークンの別計算、未知のモデルの扱い、独自の価格表の読み込みを説明します。"
+  lede="mcpd は、トークン数と価格表から各モデル呼び出しのコストを計算し、スパンに保存します。"
   og="docs"
 >
-  <h2>値付けは取り込み時に一度だけ</h2>
+  <h2>コストを計算する時点</h2>
+  <p>モデル ID とトークン数を持つスパンが届くと、mcpd は価格表でモデルを探し、呼び出しのコストを計算し、価格表の ID とともにスパンに保存します。読み取り時に計算し直すことはないので、後で価格が変わっても、過去の実行のコストは変わりません。</p>
   <p>
-    モデル id とトークン数を持つスパンが届くと、mcpd はそのモデルを価格表で
-    引き、その呼び出しの費用を計算して、結果をスパンに保存します。読み出しの
-    ときに計算し直すものは、何もありません。
-  </p>
-  <p>
-    これが、このページで重要な決定です。価格は変わります。もしコストを、
-    クエリの時点で、その日たまたま読み込まれていた価格表から導いていたら、
-    来月の値下げが先月のコストを黙って書き換え、あなたが誰かに報告した数字は、
-    その人が確かめに行ったときにはもう無い、ということになります。取り込み時に
-    値付けすることで、その値は、呼び出しの時点で正しかった単価に対して固定
-    されます。保存されたコストは、それを生んだ価格表の id も記録するので、値
-    からその裏にある単価までたどれます。
-  </p>
-  <p>
-    すでにコストを持って届いたスパンは、届いたそのままにされます。プロバイダー
-    が実際の金額を返し、それをあなたが記録したなら、mcpd はあなたの値を残し、
-    その上から値付けし直すことはしません。<code>is_estimated</code> フラグが、
-    この 2 つを分けます。mcpd が価格表から導いたものは推定として印が付きます。
-    実際に推定だからです。
+    すでにコストを持つスパンは、その値を保ちます。プロバイダーから実際の金額が得られるなら記録してください。mcpd が上書きすることはありません。<code>is_estimated</code> は、mcpd が価格表から計算した値であることを示します。
   </p>
 
   <h2>単価は 100 万トークンあたり</h2>
   <p>
-    価格表の単価はどれも、100 万トークンあたりの通貨単位です。どのプロバイダーも
-    その形で公表しています。価格ページから写した単価は、そのまま価格表に入り
-    ます。午前 3 時に割り算を間違える余地はありません。1 つの計測項目の計算は
-    <code>tokens × rate ÷ 1,000,000</code> です。
+    単価は、プロバイダーの公表と同じく、100 万トークンあたりの通貨単位です。料金ページの単価をそのまま写せます。1 つの課金項目のコストは <code>tokens × rate ÷ 1,000,000</code> です。
   </p>
 
-  <h2>コストは実行ではなく、ステップに載ります</h2>
-  <p>
-    モデル呼び出しは、それぞれ自分の値を持ちます。実行の合計はスパンの和で
-    あり、mcpd はカウンターを足していくのではなく、スパンが 1 つ届くたびに、
-    スパンから合計を計算し直します。スパンは順序が入れ替わって届き、リトライされ、
-    その場で更新されます。足していく合計は、この 3 つのどれでもずれます。下に
-    並ぶ行と一致しない見出しの数字は、そのページの他のすべての数字への信頼を
-    壊します。
-  </p>
+  <h2>ステップと実行のコスト</h2>
+  <p>各モデル呼び出しは自分のコストを持ち、実行の合計はスパンの和です。スパンが届くたびに mcpd がスパンから合計を計算し直すので、遅れて届いたスパン、再送されたスパン、更新されたスパンで合計がずれることはありません。</p>
 
   <Waterfall class="not-prose my-8" />
 
-  <p>
-    上の 3 つのモデル呼び出しは、$0.00015、$0.00018、$0.00021 と値付けされて
-    います。ヘッダーにある実行の合計は、それらの和であって、それ以外は含み
-    ません。ツール呼び出し、メモリーの参照、ガードレールはトークンを消費して
-    いないので、コストを持たず、合計にも寄与しません。
-  </p>
+  <p>上の 3 回のモデル呼び出しは $0.00015、$0.00018、$0.00021 で、ヘッダーの合計はその和です。ツール呼び出し、メモリの検索、ガードレールはトークンを使っていないので、コストはありません。</p>
 
-  <h2>計測項目</h2>
-  <p>
-    モデル呼び出しは、1 つのトークン数ではありません。プロバイダーは複数の
-    計測項目をそれぞれ違う単価で課金し、価格表は、その 1 つずつに単価を与えます。
-  </p>
+  <h2>トークンの課金項目</h2>
+  <p>プロバイダーは何種類かのトークンに異なる単価で課金し、価格表はそれぞれの単価を持ちます。</p>
 
   <table>
     <thead>
-      <tr><th>単価</th><th>対象</th><th>価格表にない場合</th></tr>
+      <tr><th>単価</th><th>対象</th><th>価格表にないとき</th></tr>
     </thead>
     <tbody>
       <tr>
@@ -189,211 +153,129 @@ const response = [
       </tr>
       <tr>
         <td><code>output</code></td>
-        <td>通常の生成トークン。</td>
+        <td>通常の出力トークン。</td>
         <td>必須です。</td>
       </tr>
       <tr>
         <td><code>cache_read</code></td>
-        <td>プロンプトキャッシュから返されたトークン。</td>
-        <td><code>input</code> で課金します。</td>
+        <td>プロンプトキャッシュから読んだトークン。</td>
+        <td><code>input</code> で計算します。</td>
       </tr>
       <tr>
         <td><code>cache_write</code></td>
-        <td>プロンプトキャッシュに書き込まれたトークン。</td>
-        <td><code>input</code> で課金します。</td>
+        <td>プロンプトキャッシュに書いたトークン。</td>
+        <td><code>input</code> で計算します。</td>
       </tr>
       <tr>
         <td><code>cache_write_5m</code></td>
-        <td>5 分キャッシュへの書き込み。プロバイダーが TTL ごとに値付けする場合です。</td>
-        <td><code>cache_write</code>、次いで <code>input</code> にフォールバックします。</td>
+        <td>5 分間のキャッシュへの書き込み。プロバイダーが TTL ごとに単価を分けている場合。</td>
+        <td><code>cache_write</code>、次に <code>input</code> を使います。</td>
       </tr>
       <tr>
         <td><code>cache_write_1h</code></td>
-        <td>1 時間キャッシュへの書き込み。</td>
-        <td><code>cache_write</code>、次いで <code>input</code> にフォールバックします。</td>
+        <td>1 時間のキャッシュへの書き込み。</td>
+        <td><code>cache_write</code>、次に <code>input</code> を使います。</td>
       </tr>
       <tr>
         <td><code>audio_input</code></td>
         <td>音声の入力トークン。</td>
-        <td><code>input</code> で課金します。</td>
+        <td><code>input</code> で計算します。</td>
       </tr>
       <tr>
         <td><code>audio_output</code></td>
         <td>音声の出力トークン。</td>
-        <td><code>output</code> で課金します。</td>
+        <td><code>output</code> で計算します。</td>
       </tr>
       <tr>
         <td><code>image_input</code>、<code>image_output</code></td>
-        <td>画像のトークン。プロバイダーがテキストと別に値付けする場合です。</td>
-        <td><code>input</code> または <code>output</code> で課金します。</td>
+        <td>画像のトークン。プロバイダーがテキストと単価を分けている場合。</td>
+        <td><code>input</code> か <code>output</code> で計算します。</td>
       </tr>
       <tr>
         <td><code>reasoning</code></td>
-        <td>隠れた推論トークン。プロバイダーがこれを別に課金する場合です。</td>
-        <td>
-          フォールバックはありません。プロバイダーが別に <code>text</code> の
-          数も報告していないかぎり、出力の合計の一部として
-          <code>output</code> で課金されます。主要なプロバイダーの課金の仕方が
-          それです。下を見てください。
-        </td>
+        <td>非公開の推論トークン。プロバイダーが別に課金する場合。</td>
+        <td>代わりの単価はありません。主要なプロバイダーの課金と同じく、出力の合計の一部として <code>output</code> で計算します。ただし、プロバイダーが <code>text</code> の数を別に報告した場合を除きます。後述します。</td>
       </tr>
     </tbody>
   </table>
 
   <h2>長いプロンプトとサービスティア</h2>
   <p>
-    いくつかのプロバイダーは、長いプロンプトではすべてのトークンを高く課金
-    します。モデルの項目は <code>tiers</code> を持てます。それぞれが
-    <code>above_input_tokens</code> のしきい値と自分の単価を持ちます。
-    プロンプトはキャッシュされたトークンも含めて測り、しきい値を超えると、
-    呼び出し全体がそのティアで値付けされます。<code>gemini-2.5-pro</code>
-    への 300,000 トークンのプロンプトは、300,000 すべてに長いコンテキストの
-    単価を払います。ティアが省いた計測項目は、基本の単価のままです。
+    長いプロンプトのすべてのトークンに高い単価を適用するプロバイダーがあります。モデルの項目には <code>tiers</code> を付けられ、それぞれに <code>above_input_tokens</code> のしきい値と単価があります。プロンプトの長さはキャッシュされたトークンも含めて数え、しきい値を超えると、呼び出し全体をその段階の単価で計算します。<code>gemini-2.5-pro</code> への 300,000 トークンのプロンプトは、300,000 すべてに長いコンテキストの単価が適用されます。その段階にない課金項目には基本の単価を使います。
   </p>
   <p>
-    バッチリクエストのような安いサービスティアでの呼び出しは、プロバイダーの
-    割引で値付けされます。mcpd はティアを
-    <code>gen_ai.response.service_tier</code>、次いで
-    <code>gen_ai.openai.response.service_tier</code>、
-    <code>mcpd.service_tier</code>、<code>llm.service_tier</code>、そして
-    対応するリクエストの属性から読みます。<code>default</code>、
-    <code>standard</code>、<code>auto</code> は標準のティアとして読みます。
-    モデルは <code>service_tiers</code> の下に、ティアごとの自分の単価を
-    持てます。持たないときは、価格表のそのプロバイダーの
-    <code>service_tier_multipliers</code> が適用されます。値はティアを記録
-    するので、バッチの呼び出しは価格表として <code>builtin+batch</code> を
-    保存し、半額である理由が読み取れます。
+    バッチリクエストのような安いサービスティアの呼び出しには、プロバイダーの割引を適用します。mcpd はティアを <code>gen_ai.response.service_tier</code>、<code>gen_ai.openai.response.service_tier</code>、<code>mcpd.service_tier</code>、<code>llm.service_tier</code>、対応するリクエスト属性の順に読みます。<code>default</code>、<code>standard</code>、<code>auto</code> は標準のティアとして扱います。モデルは <code>service_tiers</code> にティア専用の単価を持てます。なければ、価格表にあるそのプロバイダーの <code>service_tier_multipliers</code> を使います。結果にはティアも記録し、バッチの呼び出しなら価格表は <code>builtin+batch</code> になります。
   </p>
 
-  <h2>キャッシュされたトークンは、一度だけ課金されます</h2>
+  <h2>キャッシュされたトークン</h2>
+  <p>プロバイダーが報告する入力の合計には、キャッシュされたトークンがすでに含まれています。mcpd は課金項目ごとの単価で計算し、残りだけに通常の入力の単価を適用するので、キャッシュされたトークンが二重に課金されることはありません。</p>
   <p>
-    請求額を多く見せる古典的なやり方は、キャッシュされたトークンを二度課金する
-    ことです。一度はキャッシュの単価で、もう一度は、それをすでに含んでいる報告
-    済みの入力合計の一部として数えるのです。そのため、プロバイダーが内訳を報告
-    している場合は、その内訳が優先されます。mcpd は各計測項目をそれぞれの単価
-    で値付けし、残りだけを通常の入力の単価で課金します。
-  </p>
-  <p>
-    入力トークン 100 万、うち 90 万がキャッシュから読まれたと報告する
-    <code>claude-sonnet-4</code> の呼び出しは、同梱の価格表に対して次のように
-    値付けされます。
+    入力が 100 万トークンで、そのうち 90 万をキャッシュから読んだ <code>claude-sonnet-4</code> の呼び出しは、組み込みの価格表では次のようになります。
   </p>
   <ul>
-    <li>キャッシュ読み取り 900,000 を 100 万あたり $0.30 で、$0.27。</li>
-    <li>残りの入力トークン 100,000 を 100 万あたり $3.00 で、$0.30。</li>
-    <li>
-      入力のコストは $0.57。報告された合計だけから出したなら $3.00 に
-      なっていたところです。
-    </li>
+    <li>キャッシュの読み取り 900,000 トークン。100 万あたり $0.30 で、$0.27。</li>
+    <li>残りの入力 100,000 トークン。100 万あたり $3.00 で、$0.30。</li>
+    <li>入力のコストは $0.57。報告された合計だけで計算すると $3.00 になります。</li>
   </ul>
+  <p>残りの数は、プロバイダーが <code>text</code> の数を返せばその値、返さなければ、報告された合計から個別の項目をすべて引いた値です。</p>
   <p>
-    プロバイダーが明示的な <code>text</code> の数を返す場合、その数がそのまま
-    残りとして使われます。返さない場合、残りは、報告された合計から計測項目の
-    フィールドをすべて引いたものです。
-  </p>
-  <p>
-    価格表が単価を持たない計測項目は、残りの一部として課金されます。
-    プロバイダーが推論トークンや画像トークンを別に課金し、別の
-    <code>text</code> の数も報告する場合は、それらに自分の単価を与えて
-    ください。
+    価格表に単価のない課金項目は、残りの一部として計算します。プロバイダーが推論や画像のトークンに別の単価で課金し、<code>text</code> の数も別に報告するなら、専用の単価を設定してください。
   </p>
 
-  <h2>未知のモデルにはコストがありません。コストがゼロなのではありません</h2>
+  <h2>未知のモデル</h2>
+  <p>価格表にモデルの単価がなければ、mcpd はコストなしでスパンを保存します。どのスパンにもコストがない実行には、実行のコストもありません。コストの列が空なら、無料ではなく、値付けされていないという意味です。</p>
   <p>
-    価格表にそのモデルの単価が無ければ、mcpd はコストのフィールドをまったく
-    付けずにスパンを保存します。ゼロを保存することはしません。
-  </p>
-  <p>
-    ゼロは主張です。この呼び出しは無料だった、という主張です。無いことは、
-    価格表がこの呼び出しの価格を持っていないことを示します。この 2 つは違う判断に
-    つながり、後者を前者として報告する道具は、請求について嘘をついています。
-    同じ規則は読み出し経路にも通っています。スパンの合計が何も出ない実行は、
-    コストがゼロではなく、コストの値を持たないまま返されます。だからコストの
-    列が空欄なら、それは<em>値付けされていない</em>という意味であり、
-    <em>無料</em>という意味には決してなりません。
-  </p>
-  <p>
-    実務上の帰結は、身につけておく価値があります。価格表に無いモデルは、どの
-    合計からも抜けます。その支出は <code>/v1/api/analytics/cost</code> に現れ
-    ず、その実行は、正の <code>min_cost</code> フィルターから除外されます。週の
-    合計が低すぎるように見えるときは、たいてい暇な週だったのではなく、解決でき
-    ていないモデル id があります。
+    価格表にないモデルは、どの合計にも入りません。その支出は <code>/v1/api/analytics/cost</code> に現れず、正の値の <code>min_cost</code> で絞り込むと実行も除かれます。週の合計が低すぎると思ったら、まず、見つからないモデル ID がないかを確認してください。
   </p>
 
-  <h2>モデル id の解決</h2>
+  <h2>モデル ID の照合</h2>
   <p>
-    スパンに載る id は、あなたのクライアントが送ったそのままであり、
-    クライアントはそこに飾りを付けます。ゲートウェイはベンダー名を前に付け、
-    クラウドはリージョンを前に付け、プロバイダーはリリース日を後ろに留めます。
-    スパンがプロバイダーを名指ししていれば、価格表のそのプロバイダーの表を先に
-    探し、ファーストパーティの <code>models</code> の表をその後に探します。
-    それぞれの表で、検索は次の段階を順に試し、最初に当たったところで止まります。
+    クライアントはモデル ID に飾りを付けます。ゲートウェイはベンダー名を、クラウドはリージョンを、プロバイダーはリリース日を付けます。スパンがプロバイダーを示していれば、mcpd はまずそのプロバイダーの表を、次に提供元の <code>models</code> 表を探します。それぞれの表で次の手順を順に試し、最初に一致したところで止まります。
   </p>
 
   <table>
     <thead>
-      <tr><th>段階</th><th>例</th></tr>
+      <tr><th>手順</th><th>例</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td>与えられたままの id、大文字小文字をそろえたもの</td>
-        <td><code>GPT-4o</code> は <code>gpt-4o</code> に当たります</td>
+        <td>ID をそのまま、大文字と小文字を区別せずに</td>
+        <td><code>GPT-4o</code> は <code>gpt-4o</code> に一致</td>
       </tr>
       <tr>
-        <td>最後のスラッシュより後の部分</td>
-        <td><code>openai/gpt-4o</code> は <code>gpt-4o</code> に当たります</td>
+        <td>最後のスラッシュより後</td>
+        <td><code>openai/gpt-4o</code> は <code>gpt-4o</code> に一致</td>
       </tr>
       <tr>
-        <td>クラウドの id の、ドットで区切られた末尾</td>
-        <td>
-          <code>us.anthropic.claude-sonnet-4</code> は
-          <code>claude-sonnet-4</code> に当たります
-        </td>
+        <td>クラウドの ID の、ドットより後の末尾</td>
+        <td><code>us.anthropic.claude-sonnet-4</code> は <code>claude-sonnet-4</code> に一致</td>
       </tr>
       <tr>
-        <td>末尾の日付を取り除いた id。接頭辞は、有っても無くてもかまいません</td>
-        <td>
-          <code>openai/gpt-4o-2024-08-06</code> は <code>gpt-4o</code> に当たります
-        </td>
+        <td>末尾の日付を除いた ID。接頭辞はあってもなくてもよい</td>
+        <td><code>openai/gpt-4o-2024-08-06</code> は <code>gpt-4o</code> に一致</td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    <code>-YYYY-MM-DD</code> と <code>-YYYYMMDD</code> のどちらの接尾辞も認識
-    します。4 つのどれでもモデルが見つからないときは、クラウドのバージョン
-    タグを取り除いた id でもう一度試します。だから Vertex AI の
-    <code>claude-sonnet-4-5@20250929</code> も、Bedrock の
-    <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> も解決します。
-    さらに、数字の間のドットをダッシュに書き換えて試すので、
-    <code>claude-sonnet-4.5</code> は <code>claude-sonnet-4-5</code> に当たります。
-    どれにも当たらなければ、上に書いたとおりコストはありません。
+    <code>-YYYY-MM-DD</code> と <code>-YYYYMMDD</code> のどちらの接尾辞も認識します。4 つの手順で見つからなければ、クラウドのバージョンタグを除いた ID でもう一度試すので、Vertex AI の <code>claude-sonnet-4-5@20250929</code> も Bedrock の <code>anthropic.claude-sonnet-4-5-20250929-v1:0</code> も見つかります。それでもなければ、数字の間のドットをハイフンに変えて試すので、<code>claude-sonnet-4.5</code> は <code>claude-sonnet-4-5</code> に一致します。
   </p>
   <p>
-    プロバイダーも同じく寛容に照合します。与えられたままの名前、価格表が挙げる
-    別名（<code>az.ai.openai</code> に対する <code>azure</code>）、そして先頭の
-    ベンダーの区切りを 1 つ取り除いた名前です。だから
-    <code>aws.bedrock</code> は <code>bedrock</code> の表に当たります。
+    プロバイダーは、そのままの名前、価格表にある別名（<code>azure</code> は <code>az.ai.openai</code> に対応）、先頭のベンダー名を 1 つ除いた名前のどれかで照合します。そのため <code>aws.bedrock</code> は <code>bedrock</code> の表に一致します。
   </p>
 
-  <h2>同梱の価格表</h2>
+  <h2>組み込みの価格表</h2>
   <p>
-    mcpd は組み込みの価格表を持っています。設定を 1 つもしなくても
-    <code>docker run</code> が実際の値を出すためです。名前は
-    <code>builtin</code>、通貨は USD で、そこから出たコストはすべて、その名前を
-    記録します。主要なモデルベンダーすべてと、そのモデルを再販するクラウドや
-    ゲートウェイの定価を、{book.as_of} 時点の状態で持っています。
-    ファーストパーティのモデルのうち {tiered} 個が長いコンテキストのティアを
-    持っています。
+    組み込みの価格表は <code>builtin</code> という名前で、通貨は米ドルです。主要なモデルベンダーと、そのモデルを再販するクラウドやゲートウェイの、{book.as_of} 時点の定価を収めています。提供元のモデルのうち {tiered} 個には、長いコンテキスト用の段階があります。
   </p>
 
   <table>
     <thead>
-      <tr><th>表</th><th>モデル</th></tr>
+      <tr><th>表</th><th>モデル数</th></tr>
     </thead>
     <tbody>
       {bookTables.map((t) => (
-        <tr><td><code>{t.name}</code>{t.note && <>：{t.note}</>}</td><td>{t.count}</td></tr>
+        <tr><td><code>{t.name}</code>{t.note && <>: {t.note}</>}</td><td>{t.count}</td></tr>
       ))}
     </tbody>
   </table>
@@ -409,22 +291,13 @@ const response = [
     </tbody>
   </table>
 
-  <p>
-    これらは公開された定価です。どのモデルがいくらで値付けされるかは、
-    バイナリに尋ねてください。取り込みと同じ検索を使います。
-  </p>
+  <p>モデルの価格を知るには、バイナリに尋ねます。取り込みと同じ方法で探します。</p>
 
   <Command class="not-prose my-6" command="mcpd prices show claude-sonnet-4-5 --provider aws.bedrock" />
 
-  <h2>自分の価格表</h2>
+  <h2>独自の価格を使う</h2>
   <p>
-    自分の価格表は <code>--price-book</code>、または設定ファイルの
-    <code>price_book</code> キーで読み込みます。価格表は JSON で、
-    <code>id</code>、ISO 4217 の <code>currency</code>、そして
-    <code>models</code> と <code>providers</code> の表を持ち、それぞれが
-    モデル id を上の単価に対応させます。<code>"extends": "builtin"</code>
-    を付けると組み込みの価格表の上に重なるので、払う単価が違うものだけを
-    書けば足ります。
+    独自の価格表は、<code>--price-book</code> か設定ファイルの <code>price_book</code> キーで読み込みます。価格表は JSON で、<code>id</code>、ISO 4217 の <code>currency</code>、<code>models</code> と <code>providers</code> の表を持ち、それぞれがモデル ID を上の単価に対応付けます。<code>"extends": "builtin"</code> とすると組み込みの価格表に重ねるので、異なる単価だけを書けば足ります。
   </p>
 
   <pre><code>{`{
@@ -441,37 +314,21 @@ const response = [
   }
 }`}</code></pre>
 
-  <p>
-    mcpd は起動時に価格表を確かめ、負の単価、順序の乱れたティア、3 文字の
-    コードでない通貨を持つものは、その項目を挙げて拒否します。自分の価格表から
-    出た値にはその id が記録されるので、後から定価による推定と見分けられます。
-    プロジェクトの実行はスパンを算術的に足し合わせるので、1 つの価格表の
-    単価はすべて 1 つの通貨にそろえてください。
-  </p>
+  <p>mcpd は起動時に価格表を検査します。負の単価、順序の誤った段階、3 文字のコードでない通貨があれば、その項目を示して拒否します。独自の価格表で計算した値には、その ID を記録します。実行の合計はスパンの単純な和なので、1 つの価格表の単価はすべて同じ通貨にしてください。</p>
 
-  <h2>単価を更新する</h2>
+  <h2>価格を更新する</h2>
   <p>
-    単価は数週間ごとに動きます。<code>mcpd prices refresh</code> は公開の
-    モデルカタログから価格表を書き出すので、デプロイは新しいリリースなしに
-    新しい単価を取り込めます。
+    単価は数週間ごとに変わります。<code>mcpd prices refresh</code> は公開のモデルカタログから価格表を書き出すので、新しいリリースを待たずに新しい単価を使えます。
   </p>
 
   <Command class="not-prose my-6" command="mcpd prices refresh --out /etc/mcpd/prices.json" />
 
   <p>
-    <code>--price-book</code> をそのファイルに向けて再起動してください。
-    <code>--out</code> の価格表がすでに値付けしていて、カタログにもう載って
-    いないモデルは残します。引退したモデルへのトラフィックも届き続けるから
-    です。<code>--prune</code> はそれを落とします。<code>--source</code> は、
-    同じ形の別のカタログを URL かファイルから読みます。組み込みの価格表も、
-    同じコマンドで書き出しています。
+    <code>--price-book</code> にそのファイルを指定し、再起動してください。<code>--out</code> の価格表にすでにあり、カタログから消えたモデルは残します。提供が終わったモデルへのトラフィックも届き続けるからです。<code>--prune</code> を付けると削除します。<code>--source</code> は、同じ形式の別のカタログを URL かファイルから読みます。組み込みの価格表も同じコマンドで作っています。
   </p>
 
-  <h2>使った金額を読み出す</h2>
-  <p>
-    <code>GET /v1/api/analytics/cost</code> は、ある期間で金額がどこに使われた
-    かに答えます。表計算ソフトへ何かを書き出す必要はありません。
-  </p>
+  <h2>支出を調べる</h2>
+  <p><code>GET /v1/api/analytics/cost</code> は、期間内の支出を返します。</p>
 
   <Command
     class="not-prose my-6"
@@ -485,68 +342,38 @@ const response = [
     <tbody>
       <tr>
         <td><code>from</code>、<code>to</code></td>
-        <td>
-          期間。RFC 3339、または相対表記の短縮形です。既定は、今を終端とする
-          直近 7 日間です。
-        </td>
+        <td>期間。RFC 3339 か相対の短縮形。既定は、今までの 7 日間です。</td>
       </tr>
       <tr>
         <td><code>group_by</code></td>
-        <td>
-          既定は <code>model</code>。ほかに <code>provider</code>、
-          <code>entity_name</code>、<code>environment</code>、
-          <code>status</code>、<code>session_id</code>、<code>user_id</code>、
-          <code>service_name</code>、<code>name</code> が使えます。
-        </td>
+        <td>既定は <code>model</code>。ほかに <code>provider</code>、<code>entity_name</code>、<code>environment</code>、<code>status</code>、<code>session_id</code>、<code>user_id</code>、<code>service_name</code>、<code>name</code> を使えます。</td>
       </tr>
       <tr>
         <td><code>bucket</code></td>
-        <td>
-          <code>30s</code>、<code>5m</code>、<code>1h</code>、<code>1d</code> の
-          いずれか。省略すると合計だけになり、指定すると合計に加えて時系列も
-          返ります。
-        </td>
+        <td><code>30s</code>、<code>5m</code>、<code>1h</code>、<code>1d</code>。省くと合計だけを、指定すると時系列も返します。</td>
       </tr>
       <tr>
         <td><code>project</code></td>
-        <td>どのプロジェクトを読むか。既定は、デーモンの既定のプロジェクトです。</td>
+        <td>読むプロジェクト。既定はデーモンの既定のプロジェクトです。</td>
       </tr>
     </tbody>
   </table>
 
-  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="どこに使われたか" />
+  <CodeSwitcher class="not-prose my-6" samples={breakdown} title="支出の内訳" />
+
+  <p>グループは金額の大きい順に最大 100 行、時系列は最大 5,000 点を返します。</p>
+
+  <CodeSwitcher class="not-prose my-6" samples={response} title="応答" />
 
   <p>
-    グループは大きい順に返り、上限は 100 行です。バケットに分けた時系列の上限は
-    5,000 点です。
-  </p>
-
-  <CodeSwitcher class="not-prose my-6" samples={response} title="レスポンス" />
-
-  <p>
-    <code>count</code> に、細かい点が 1 つあります。<code>model</code>、
-    <code>provider</code>、<code>entity_name</code> でまとめる場合はスパンを
-    読むので、<code>count</code> はモデル呼び出しの数です。それ以外でまとめる
-    場合は実行の射影を読むので、<code>count</code> は実行の数です。どちらも役に
-    立ちますが、同じ数ではありません。片方をもう片方と比べることが、ここで
-    いちばんしやすい間違いです。
+    <code>count</code> の意味はグループ化のしかたで変わります。<code>model</code>、<code>provider</code>、<code>entity_name</code> ならモデル呼び出しの数、それ以外なら実行の数です。両者を比べないでください。
   </p>
   <p>
-    このレスポンスの、グループごとのレイテンシは、平均と最大だけを持ちます。
-    パーセンタイルは <code>GET /v1/api/analytics/summary</code> から得られます。
-    こちらが、期間全体で計算します。
+    この応答のグループごとのレイテンシーは、平均と最大だけです。パーセンタイルは <code>GET /v1/api/analytics/summary</code> が期間全体について計算します。
   </p>
 
-  <h2>次に読むもの</h2>
+  <h2>次に</h2>
   <p>
-    コストは実行の一覧の 1 列であり、調査が実際に始まるのは、その一覧です。
-    <a href={linkTo('/docs/searching')} class="link">実行を探す</a> が
-    <code>min_cost</code> と、支出による並べ替えを扱っています。値付けの前に
-    ペイロードが捨てられているせいで数字がおかしく見える場合は、
-    <a href={linkTo('/docs/sampling')} class="link">サンプリング</a> を見て
-    ください。そもそも何が記録されるかを決めているのは、こちらです。この
-    ページに出てくるフィールドはすべて、
-    <a href={linkTo('/docs/reference/data-model')} class="link">データモデル</a>
-    に載っています。
+    <code>min_cost</code> と、支出での並べ替えは<a href={urlFor('/docs/searching', locale)} class="link">実行を探す</a>で説明しています。数値が低く見えるときは、何を記録するかを決める<a href={urlFor('/docs/sampling', locale)} class="link">サンプリング</a>を確認してください。すべてのフィールドは<a href="/docs/reference/data-model" class="link">データモデル</a>にあります。
   </p>
 </Doc>

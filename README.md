@@ -71,7 +71,7 @@ There are six SDKs. Each one records traces and serves workflow steps:
 | Rust | `cargo add mcpd-sdk` |
 | Go | `go get github.com/loruorg/mcpd/sdks/go` |
 | Kotlin | `implementation("sh.mcpd:mcpd-kotlin:0.2.0")` |
-| Elixir | `{:mcpd, "~> 0.1"}` |
+| Elixir | `{:mcpd, "~> 0.2"}` |
 
 Recording a span never blocks, never throws and never grows without bound. One
 conformance suite runs all six against a live daemon and compares what each of
