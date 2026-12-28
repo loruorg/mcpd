@@ -151,9 +151,12 @@ keys:
   # Salt for the hashes redaction leaves behind. Optional, but set it anywhere
   # that hashes: without it, digests of short identifiers can be guessed.
   redact: ""
+  # Encrypts the secrets projects save, such as Slack URLs and model API keys.
+  # 32 characters or more. Unset means the daemon refuses to save one.
+  secret: ""
   # Use a Secret you already manage instead of the values above. It must carry
   # ingest-keys and read-keys, and optionally write-keys, admin-keys,
-  # execute-keys, worker-keys and redact-key.
+  # execute-keys, worker-keys, redact-key and secret-key.
   existingSecret: ""
 
 # The two bounds on one request. Empty means the built-in defaults, 33554432

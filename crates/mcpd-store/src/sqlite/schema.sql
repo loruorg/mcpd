@@ -351,6 +351,43 @@ CREATE TABLE IF NOT EXISTS document_labels (
     PRIMARY KEY (project, kind, id, label)
 ) WITHOUT ROWID;
 
+-- What a project saved and edits in place: monitors, dashboards, settings.
+-- `version` counts the writes, and a write names the one it replaces.
+CREATE TABLE IF NOT EXISTS project_documents (
+    project    TEXT    NOT NULL,
+    kind       TEXT    NOT NULL,
+    id         TEXT    NOT NULL,
+    version    INTEGER NOT NULL,
+    body       TEXT    NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    updated_by TEXT,
+    PRIMARY KEY (project, kind, id)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS project_documents_kind ON project_documents (kind, project, id);
+
+-- Notifications on their way out, and what became of them. The due index is
+-- partial, so a pass that finds nothing to send reads nothing.
+CREATE TABLE IF NOT EXISTS deliveries (
+    project         TEXT    NOT NULL,
+    id              TEXT    NOT NULL,
+    destination_id  TEXT,
+    address         TEXT    NOT NULL,
+    event           TEXT    NOT NULL,
+    state           TEXT    NOT NULL,
+    attempts        INTEGER NOT NULL,
+    next_attempt_at INTEGER NOT NULL,
+    last_error      TEXT,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    PRIMARY KEY (project, id)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries (next_attempt_at, id)
+    WHERE state = 'pending';
+CREATE INDEX IF NOT EXISTS deliveries_listed ON deliveries (project, created_at DESC, id DESC);
+
 -- What a filter box can offer, kept as data arrives.
 --
 -- The alternative is `SELECT DISTINCT environment FROM spans`, which reads

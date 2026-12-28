@@ -115,8 +115,8 @@ pub fn sync_quotas(state: &AppState) {
     }
 }
 
-/// Erase a project's stored signals and runs, through the same paths retention
-/// uses. A run still going is cancelled first, because retention leaves
+/// Erase a project's stored signals, runs and saved documents, through the
+/// same paths retention uses. A run still going is cancelled first, because retention leaves
 /// unfinished runs alone and a deleted project must not keep any.
 pub async fn erase_project(state: &AppState, project: &str) {
     let far = OffsetDateTime::now_utc() + time::Duration::days(1);
@@ -148,6 +148,10 @@ pub async fn erase_project(state: &AppState, project: &str) {
     match state.store.enforce_retention(project, far).await {
         Ok(n) => tracing::info!(project, "erased {n} rows of a deleted project"),
         Err(e) => tracing::error!(project, "erasing the project's signals failed: {e}"),
+    }
+    match state.store.erase_saved_documents(project).await {
+        Ok(n) => tracing::info!(project, "erased {n} saved documents of a deleted project"),
+        Err(e) => tracing::error!(project, "erasing the project's saved documents failed: {e}"),
     }
 }
 

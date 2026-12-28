@@ -607,6 +607,26 @@ fn documented_answers() -> Answers {
     e.insert("a removed label is gone", "true,false,".into());
     e.insert("spans filter on the prompt they used, and its version", "3,2,0".into());
 
+    // Project documents: written in place, one version ahead of what was read.
+    e.insert("a project document is created once and counts its writes", "1,conflict,2".into());
+    e.insert("a write that names an old version is refused", "conflict,conflict".into());
+    e.insert("a refused write changes nothing", "2:{\"n\":2}".into());
+    e.insert("a project document keeps when it was created and who wrote it", "true:bo".into());
+    e.insert("project documents list by id, in one project and kind", "Z,a,b".into());
+    e.insert("a scan reads every project", "true".into());
+    e.insert("a deleted project document is gone", "true,false,none".into());
+    e.insert("a deleted id can be used again", "1".into());
+    e.insert("many edits keep the newest", "41:40".into());
+    e.insert("erasing a project keeps the others' documents", "0,0,1".into());
+
+    // The outbox: written once, sent when due, listed after it ended.
+    e.insert("a delivery is queued once", "true,false".into());
+    e.insert("only a pending delivery that is due is read", "first".into());
+    e.insert("a delivery reads back whole", "true".into());
+    e.insert("deliveries list newest first and filter", "later,first;later;first;first".into());
+    e.insert("a project counts its own waiting deliveries", "1".into());
+    e.insert("pruning takes only what ended before the cut", "later;true".into());
+
     // A project's feedback, newest first, filtered and keyset paged.
     e.insert("feedback lists newest first", "f3,f2".into());
     e.insert("feedback pages on", "f1".into());
@@ -2234,6 +2254,185 @@ async fn observe_log_correlation(store: &dyn Store, project: String) -> Answers 
     a
 }
 
+async fn observe_deliveries(store: &dyn Store, project: String) -> Answers {
+    use mcpd_store::{Delivery, DeliveryQuery, DeliveryState};
+    let mut a = Answers::new();
+    // Long ago, so nothing another test queues sorts before these two and the
+    // cut below reaches nothing of theirs.
+    let start = OffsetDateTime::UNIX_EPOCH + Duration::days(400);
+    let new = |id: &str, after: i64, destination: Option<&str>| Delivery {
+        project: project.clone(),
+        id: id.to_owned(),
+        destination_id: destination.map(str::to_owned),
+        address: json!({ "kind": "destination" }),
+        event: json!({ "id": id, "text": "it's \\ \"quoted\"" }),
+        state: DeliveryState::Pending,
+        attempts: 0,
+        next_attempt_at: start + Duration::minutes(after),
+        last_error: None,
+        created_at: start + Duration::minutes(after),
+        updated_at: start + Duration::minutes(after),
+    };
+    let mut first = new("first", 0, Some("ops"));
+    let twice = [
+        store.enqueue_delivery(&first).await.expect("queue"),
+        store.enqueue_delivery(&new("first", 5, None)).await.expect("queue again"),
+    ];
+    a.insert("a delivery is queued once", twice.map(|b| b.to_string()).join(","));
+    store.enqueue_delivery(&new("later", 10, None)).await.expect("queue");
+
+    let mine = |found: Vec<Delivery>| {
+        let ids = found.into_iter().filter(|d| d.project == project).map(|d| d.id);
+        ids.collect::<Vec<_>>().join(",")
+    };
+    let due = store.due_deliveries(start + Duration::minutes(1), 50).await.expect("due");
+    a.insert("only a pending delivery that is due is read", mine(due));
+
+    first.state = DeliveryState::Dead;
+    first.attempts = 3;
+    first.last_error = Some("answered 500".into());
+    first.updated_at = start + Duration::minutes(2);
+    store.update_delivery(&first).await.expect("update");
+    let read = store.get_delivery(&project, "first").await.expect("read");
+    a.insert("a delivery reads back whole", (read.as_ref() == Some(&first)).to_string());
+
+    let mut lists = Vec::new();
+    for (state, destination) in [
+        (None, None),
+        (Some(DeliveryState::Pending), None),
+        (Some(DeliveryState::Dead), None),
+        (None, Some("ops".to_owned())),
+    ] {
+        let q = DeliveryQuery {
+            project: project.clone(),
+            state,
+            destination_id: destination,
+            limit: 10,
+        };
+        lists.push(mine(store.list_deliveries(&q).await.expect("list")));
+    }
+    a.insert("deliveries list newest first and filter", lists.join(";"));
+    let waiting = store.pending_deliveries(&project).await.expect("count");
+    a.insert("a project counts its own waiting deliveries", waiting.to_string());
+
+    store.prune_deliveries(start + Duration::hours(1)).await.expect("prune");
+    let q = DeliveryQuery { project: project.clone(), limit: 10, ..Default::default() };
+    let left = mine(store.list_deliveries(&q).await.expect("list"));
+    let due = store.due_deliveries(start + Duration::hours(1), 50).await.expect("due");
+    let waits = due.iter().any(|d| d.project == project && d.id == "later");
+    a.insert("pruning takes only what ended before the cut", format!("{left};{waits}"));
+    a
+}
+
+async fn observe_project_documents(store: &dyn Store, project: String, other: String) -> Answers {
+    use mcpd_store::{
+        DocKind, Expected, NewDocument, ProjectDocumentKind as Kind, ProjectDocumentWrite,
+    };
+    let mut a = Answers::new();
+    let start = OffsetDateTime::now_utc();
+    let write = |project: &str, id: &str, n: i64, expected, by: &str| ProjectDocumentWrite {
+        project: project.to_owned(),
+        kind: Kind::Dashboard,
+        id: id.to_owned(),
+        body: json!({ "n": n }),
+        expected,
+        at: start + Duration::seconds(n),
+        by: Some(by.to_owned()),
+    };
+    let put = |w: ProjectDocumentWrite| async move {
+        match store.put_project_document(&w).await {
+            Ok(d) => d.version.to_string(),
+            Err(mcpd_store::Error::Conflict(_)) => "conflict".to_owned(),
+            Err(e) => panic!("put a project document: {e}"),
+        }
+    };
+    let writes = [
+        put(write(&project, "a", 1, Expected::Absent, "al")).await,
+        put(write(&project, "a", 9, Expected::Absent, "al")).await,
+        put(write(&project, "a", 2, Expected::Version(1), "bo")).await,
+    ];
+    a.insert("a project document is created once and counts its writes", writes.join(","));
+    let stale = [
+        put(write(&project, "a", 9, Expected::Version(1), "al")).await,
+        put(write(&project, "missing", 9, Expected::Version(1), "al")).await,
+    ];
+    a.insert("a write that names an old version is refused", stale.join(","));
+    let read = store
+        .get_project_document(&project, Kind::Dashboard, "a")
+        .await
+        .expect("read a project document")
+        .expect("the document is stored");
+    a.insert("a refused write changes nothing", format!("{}:{}", read.version, read.body));
+    let kept = read.updated_at - read.created_at == Duration::seconds(1);
+    a.insert(
+        "a project document keeps when it was created and who wrote it",
+        format!("{kept}:{}", read.updated_by.unwrap_or_default()),
+    );
+
+    // An upper-case id sorts first by byte and last by most locales.
+    put(write(&project, "b", 1, Expected::Absent, "al")).await;
+    put(write(&project, "Z", 1, Expected::Absent, "al")).await;
+    put(write(&other, "a", 1, Expected::Absent, "al")).await;
+    let monitor = ProjectDocumentWrite {
+        kind: Kind::Monitor,
+        ..write(&project, "c", 1, Expected::Absent, "")
+    };
+    put(monitor).await;
+    let ids = |docs: Vec<mcpd_store::ProjectDocument>| {
+        docs.into_iter().map(|d| d.id).collect::<Vec<_>>().join(",")
+    };
+    let listed = store.list_project_documents(&project, Kind::Dashboard).await.expect("list");
+    a.insert("project documents list by id, in one project and kind", ids(listed));
+    let all = store.scan_project_documents(Kind::Dashboard).await.expect("scan");
+    let both = [&project, &other].iter().all(|p| all.iter().any(|d| &d.project == *p));
+    a.insert("a scan reads every project", both.to_string());
+
+    let mut gone = Vec::new();
+    for _ in 0..2 {
+        let deleted = store.delete_project_document(&project, Kind::Dashboard, "b").await;
+        gone.push(deleted.expect("delete").to_string());
+    }
+    let after = store.get_project_document(&project, Kind::Dashboard, "b").await.expect("read");
+    gone.push(after.map_or("none".to_owned(), |d| d.id));
+    a.insert("a deleted project document is gone", gone.join(","));
+    let again = put(write(&project, "b", 1, Expected::Absent, "al")).await;
+    a.insert("a deleted id can be used again", again);
+
+    // Far enough to pass the clean-up of replaced versions on ClickHouse.
+    put(write(&project, "busy", 0, Expected::Absent, "al")).await;
+    for n in 1..=40u32 {
+        put(write(&project, "busy", i64::from(n), Expected::Version(n), "al")).await;
+    }
+    let busy = store
+        .get_project_document(&project, Kind::Dashboard, "busy")
+        .await
+        .expect("read")
+        .expect("the document is stored");
+    a.insert("many edits keep the newest", format!("{}:{}", busy.version, busy.body["n"]));
+
+    let prompt = NewDocument {
+        project: project.clone(),
+        kind: DocKind::Prompt,
+        id: "greet".into(),
+        body: json!({}),
+        note: None,
+        created_by: None,
+        created_at: start,
+    };
+    store.put_document(&prompt).await.expect("put a prompt");
+    store.erase_saved_documents(&project).await.expect("erase");
+    let left = [
+        store.list_project_documents(&project, Kind::Dashboard).await.expect("list").len(),
+        store.list_documents(&project, DocKind::Prompt, None).await.expect("list").len(),
+        store.list_project_documents(&other, Kind::Dashboard).await.expect("list").len(),
+    ];
+    a.insert(
+        "erasing a project keeps the others' documents",
+        left.map(|n| n.to_string()).join(","),
+    );
+    a
+}
+
 async fn observe_documents(store: &dyn Store, project: String) -> Answers {
     use mcpd_store::{DocKind, NewDocument, SpanQuery};
     let mut a = Answers::new();
@@ -3071,6 +3270,15 @@ async fn every_backend_gives_the_documented_answer_to_the_same_question() {
         answers.extend(observe_metric_points(store.as_ref(), unique(&format!("mp-{name}"))).await);
         answers.extend(observe_feedback_list(store.as_ref(), unique(&format!("fb-{name}"))).await);
         answers.extend(observe_token_sort(store.as_ref(), unique(&format!("tok-{name}"))).await);
+        answers.extend(observe_deliveries(store.as_ref(), unique(&format!("dl-{name}"))).await);
+        answers.extend(
+            observe_project_documents(
+                store.as_ref(),
+                unique(&format!("pd-a-{name}")),
+                unique(&format!("pd-b-{name}")),
+            )
+            .await,
+        );
         answers.extend(observe_documents(store.as_ref(), unique(&format!("doc-{name}"))).await);
         answers.extend(observe_trace_filters(store.as_ref(), unique(&format!("tf-{name}"))).await);
         answers

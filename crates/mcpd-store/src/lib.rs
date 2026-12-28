@@ -45,6 +45,19 @@ pub use postgres::{connect_pool as connect_postgres_pool, PostgresConfig, Postgr
 #[cfg(feature = "sqlite")]
 pub use sqlite::SqliteStore;
 
+mod deliveries;
+pub mod project_documents;
+pub use deliveries::{Deliveries, Delivery, DeliveryQuery, DeliveryState};
+pub use project_documents::{
+    DocumentBody, Expected, ProjectDocument, ProjectDocumentKind, ProjectDocumentWrite,
+    ProjectDocuments, Saved,
+};
+
+/// Every table that holds what a project saved rather than what it sent, by
+/// the name all three backends give it. Deleting a project empties each.
+const SAVED_DOCUMENT_TABLES: [&str; 4] =
+    ["documents", "document_labels", "project_documents", "deliveries"];
+
 /// Anything that can go wrong talking to storage.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -1819,7 +1832,7 @@ pub fn lease_winner(claims: &[Lease], now: OffsetDateTime) -> Option<&Lease> {
 
 /// What every storage backend must do.
 #[async_trait::async_trait]
-pub trait Store: Send + Sync + 'static {
+pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
     /// A short name for this backend, reported on `/healthz`.
     fn name(&self) -> &'static str;
 

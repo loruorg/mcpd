@@ -34,8 +34,10 @@ use time::OffsetDateTime;
 
 mod aspects;
 mod convert;
+mod deliveries;
 mod documents;
 mod leases;
+mod project_documents;
 mod queries;
 use aspects::*;
 use convert::*;
@@ -78,7 +80,9 @@ use queries::*;
 /// the sense of 2 to 4.
 ///
 /// 8 adds `leases`, one new table and additive in the same sense.
-const SCHEMA_VERSION: u32 = 8;
+///
+/// 9 adds `project_documents`, one new table and additive in the same sense.
+const SCHEMA_VERSION: u32 = 9;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.

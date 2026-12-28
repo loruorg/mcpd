@@ -1316,6 +1316,43 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
     assert_eq!(again.trace.span_count, 1);
 }
 
+/// A database written by version 8, the schema 0.1.0 shipped with nothing
+/// saved in place, keeps its prompts and gains the table for monitors and
+/// settings.
+#[tokio::test]
+async fn a_version_8_database_gains_project_documents() {
+    use mcpd_store::{
+        DocKind, Expected, ProjectDocumentKind, ProjectDocumentWrite, ProjectDocuments,
+    };
+    let dir = std::env::temp_dir().join(format!("mcpd-test-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!("{}.db", uniq()));
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("fixtures/sqlite-schema-v8.sql")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO schema_version (version, applied_at) VALUES (8, 0);
+             INSERT INTO documents (project, kind, id, version, body, created_at)
+             VALUES ('default', 'prompt', 'greet', 1, '{}', 0);",
+        )
+        .unwrap();
+    }
+    let s = SqliteStore::open(&path, 1).expect("open");
+    s.migrate().await.expect("migrate from version 8");
+    let prompts = s.list_documents("default", DocKind::Prompt, None).await.unwrap();
+    assert_eq!(prompts.len(), 1, "the prompt stored by version 8 must still be there");
+    let write = ProjectDocumentWrite {
+        project: "default".into(),
+        kind: ProjectDocumentKind::Monitor,
+        id: "m".into(),
+        body: serde_json::json!({}),
+        expected: Expected::Absent,
+        at: OffsetDateTime::now_utc(),
+        by: None,
+    };
+    assert_eq!(s.put_project_document(&write).await.expect("the new table is there").version, 1);
+}
+
 /// Every shape a projection row can take, written through the ordinary ingest
 /// path: two projects under one trace id, a run whose root has not arrived, a
 /// run still open, a run of nothing but an event, a caught error under a root

@@ -43,6 +43,9 @@ use tokio_postgres::config::SslMode;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{NoTls, Row};
 
+mod deliveries;
+mod project_documents;
+
 /// How to reach the server.
 #[derive(Debug, Clone)]
 pub struct PostgresConfig {
@@ -225,7 +228,9 @@ const MIGRATION_LOCK: i64 = 0x6d63_7064_0001;
 /// 7 adds `documents` and `document_labels`, two new tables.
 ///
 /// 8 adds `leases`, one new table.
-const SCHEMA_VERSION: i32 = 8;
+///
+/// 9 adds `project_documents`, one new table.
+const SCHEMA_VERSION: i32 = 9;
 
 /// The first version whose `traces` table is keyed by project as well.
 const TRACES_BY_PROJECT: i32 = 5;

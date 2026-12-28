@@ -504,6 +504,7 @@ const CONFIG_LINE_OF = {
   '--redact-key-contains': 'redaction',
   '--redact-max-string': 'redaction',
   '--redact-key': 'redact key',
+  '--secret-key': 'saved secrets',
   '--cors-origin': 'cors',
   '--request-timeout-seconds': 'timeout',
   '--max-body-bytes': 'limits',

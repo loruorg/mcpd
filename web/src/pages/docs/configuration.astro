@@ -230,6 +230,11 @@ volumes:
           <td>a built-in key, which is public</td>
         </tr>
         <tr>
+          <td><code>--secret-key</code></td>
+          <td><code>MCPD_SECRET_KEY</code></td>
+          <td>none: projects cannot save secrets</td>
+        </tr>
+        <tr>
           <td><code>--redact-key-contains</code></td>
           <td><code>MCPD_REDACT_KEY_CONTAINS</code></td>
           <td>none: the built-in rules only</td>
@@ -594,6 +599,24 @@ volumes:
     decisions.
   </p>
 
+  <h3>--secret-key</h3>
+
+  <p>
+    Encrypts the secrets a project saves in the daemon: the URL of a Slack
+    webhook, a PagerDuty routing key, the secret that signs a webhook, a model
+    API key. They are stored with AES-256-GCM, so a copy of the database holds
+    nothing that can be used, and the API never returns one. Use 32 characters
+    or more, such as the output of <code>openssl rand -hex 32</code>. Without
+    the key the daemon runs as usual and refuses to save a secret.
+  </p>
+
+  <p>
+    To replace the key, give both: <code>--secret-key new,old</code>. New
+    secrets are encrypted with the first, and both are tried when one is read.
+    Remove the old key when every secret has been saved again. A secret saved
+    under a key the daemon no longer has cannot be recovered.
+  </p>
+
   <h3>--no-redact, --redact-key, --redact-key-contains and --redact-max-string</h3>
   <p>
     Redaction is on by default and runs before anything is written, so a value
@@ -918,6 +941,7 @@ volumes:
       { out: 'quota           unlimited' },
       { out: 'redaction       on', tone: 'ok' },
       { out: 'redact key      built in, which is public; set --redact-key', tone: 'warn' },
+      { out: 'saved secrets   refused: no --secret-key', tone: 'warn' },
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },

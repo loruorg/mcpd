@@ -129,6 +129,21 @@ struct Cli {
     #[arg(long, env = "MCPD_REDACT_KEY", global = true)]
     redact_key: Option<String>,
 
+    /// The key that encrypts the secrets projects save: a destination's Slack
+    /// URL, a webhook's signing secret, a model API key. At least 32
+    /// characters, such as the output of `openssl rand -hex 32`. Without it
+    /// the daemon refuses to save one. To replace it, give the new key first
+    /// and the old one after a comma until each secret has been saved again.
+    /// Prefer the environment variable, so it is not in the process list.
+    #[arg(
+        long,
+        env = "MCPD_SECRET_KEY",
+        global = true,
+        value_delimiter = ',',
+        hide_env_values = true
+    )]
+    secret_key: Vec<String>,
+
     /// Also mask any value whose key contains this, on top of the built-in
     /// rules. Matched on lowercase substrings of the key, so `ticket` covers
     /// `ticket_id` and `supportTicket`. Repeat for several.
@@ -983,6 +998,7 @@ async fn main() -> Result<()> {
         );
     }
 
+    mcpd_server::sealed::Sealer::new(&cli.secret_key).map_err(anyhow::Error::msg)?;
     // The two redaction additions contradict `--no-redact`, which turns the
     // whole pipeline off. Applying them to a disabled redactor would store
     // everything and print a configuration that says it does not.
@@ -1043,6 +1059,7 @@ async fn main() -> Result<()> {
         aspects: file.aspects.clone().unwrap_or_default(),
         forward,
         retention_days: cli.retention_days,
+        secret_keys: cli.secret_key.clone(),
         ingest_keys: cli.ingest_keys.clone(),
         read_keys: cli.read_keys.clone(),
         write_keys: cli.write_keys.clone(),
@@ -1247,6 +1264,14 @@ async fn main() -> Result<()> {
                 .to_owned(),
         );
     }
+    if cli.secret_key.iter().any(|k| doctor::is_placeholder(k)) {
+        refusals.push(
+            "  keys: --secret-key is the placeholder from an example file, not a key, so every \
+             secret it encrypts can be read by anyone who read that file. Generate one with \
+             `openssl rand -hex 32` and set that in its place."
+                .to_owned(),
+        );
+    }
     if !refusals.is_empty() {
         anyhow::bail!(
             "the configuration cannot do what it says, so mcpd will not start:\n{}\nFix the \
@@ -1293,6 +1318,9 @@ async fn main() -> Result<()> {
     // Monitors run in the background for the life of the process. `spawn` is a
     // no-op when none are configured, so this costs nothing by default.
     mcpd_server::monitor::spawn(Arc::clone(&state));
+    // The sender of alerts and run events. Always on: what it sends is written
+    // through the API, and a pass with nothing due is one indexed read.
+    mcpd_server::outbound::spawn(Arc::clone(&state));
     // Live scoring. Its rules are data written through the API, so it always
     // runs, and a pass with no enabled rule reads one list per project.
     mcpd_server::live::spawn(Arc::clone(&state));
@@ -1871,6 +1899,14 @@ fn config_lines(
             (_, true) => "not used: redaction is off".to_owned(),
             (Some(_), false) => "set".to_owned(),
             (None, false) => "built in, which is public; set --redact-key".to_owned(),
+        },
+    );
+    row(
+        "saved secrets",
+        if config.secret_keys.iter().any(|k| !k.trim().is_empty()) {
+            "encrypted with --secret-key".to_owned()
+        } else {
+            "refused: no --secret-key".to_owned()
         },
     );
     // Both halves of the origin policy on one line: "same-origin only" is the

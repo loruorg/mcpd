@@ -57,7 +57,8 @@ fn config_file(name: &str, json: &str) -> String {
 }
 
 /// Every secret the invocations below carry. None may appear in the output.
-const SECRETS: [&str; 9] = [
+const SECRETS: [&str; 10] = [
+    "secret-key-value-0123456789abcdef",
     "pg-password-one",
     "pg-password-two",
     "ch-url-password",

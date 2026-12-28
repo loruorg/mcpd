@@ -136,6 +136,9 @@ pub struct ServerConfig {
     /// allowed in, a request with no credential is refused everywhere except
     /// the health probes, sign-up and log-in.
     pub signup: bool,
+    /// The keys that seal the secrets projects save: `--secret-key`. The first
+    /// seals and every one opens. Empty stores no secrets.
+    pub secret_keys: Vec<String>,
 
     /// Accounts without open sign-up, and what every account door reads: where
     /// mail goes, the public address links point at, and the defaults an
@@ -860,6 +863,7 @@ impl Default for ServerConfig {
             projects: std::collections::BTreeMap::new(),
             trusted_identity: crate::identity::TrustedIdentity::default(),
             signup: false,
+            secret_keys: Vec::new(),
             account_settings: crate::accounts::AccountSettings::default(),
             client_ip: crate::identity::ClientIp::default(),
             cors_origins: Vec::new(),
@@ -942,6 +946,10 @@ pub struct SelfMetrics {
     /// released for another pass. Non-zero and rising means the signal store is
     /// refusing the daemon's own spans.
     pub run_spans_deferred: AtomicU64,
+    /// Notifications a receiver took.
+    pub deliveries_sent: AtomicU64,
+    /// Notifications given up on, after every attempt or a refusal.
+    pub deliveries_dead: AtomicU64,
     /// Audit rows that could not be written.
     ///
     /// An audit write never fails the read it describes, so a broken audit log
@@ -1111,6 +1119,19 @@ impl SelfMetrics {
             g(&self.run_spans_deferred),
         );
         metric(
+            "mcpd_deliveries_sent_total",
+            "Alerts and other notifications a receiver took.",
+            "counter",
+            g(&self.deliveries_sent),
+        );
+        metric(
+            "mcpd_deliveries_dead_total",
+            "Alerts and other notifications given up on. Each is listed by GET /v1/api/deliveries \
+             with the reason.",
+            "counter",
+            g(&self.deliveries_dead),
+        );
+        metric(
             "mcpd_audit_write_failures_total",
             "Audit rows that could not be written. The request they describe still succeeded.",
             "counter",
@@ -1181,6 +1202,8 @@ pub struct AppState {
     pub monitors: std::sync::RwLock<Vec<crate::monitor::MonitorState>>,
     /// The client used for forwarding. One client, so connections are pooled.
     pub outbound: reqwest::Client,
+    /// The sender of alerts and other notifications: its client, its keys.
+    pub notifications: crate::outbound::Outbound,
     /// Per-project sampling, resolved once at construction.
     pub project_policies: std::collections::BTreeMap<String, Policy>,
     /// Per-project ingest ceilings and their counters, resolved once at
@@ -1297,6 +1320,7 @@ impl AppState {
         let quotas = config.project_quotas();
         let config_monitors = config.monitors.clone();
         let config_slos = config.slos.clone();
+        let notifications = crate::outbound::Outbound::new(&config);
         let account_runtime = crate::accounts::AccountRuntime::new(&config.account_settings);
         let exporters = Arc::new(crate::forward::Exporters::open(&config.forward));
         Self {
@@ -1312,6 +1336,7 @@ impl AppState {
             slos: std::sync::RwLock::new(
                 config_slos.into_iter().map(crate::monitor::SloState::new).collect(),
             ),
+            notifications,
             project_policies,
             quotas,
             outbound: reqwest::Client::builder()

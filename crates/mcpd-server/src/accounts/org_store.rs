@@ -445,6 +445,24 @@ impl AccountStore {
         Ok(self.list_members(org_id)?.into_iter().find(|m| m.account_id == account_id))
     }
 
+    /// Whether the account with this email may read `project`.
+    ///
+    /// # Errors
+    /// Returns an [`AccountError`] when the file cannot be read.
+    pub fn reads_project(&self, email: &str, project: &str) -> Result<bool, AccountError> {
+        let conn = self.conn()?;
+        let id: Option<String> = conn
+            .query_row(
+                "SELECT id FROM accounts WHERE email = ?1 COLLATE NOCASE",
+                [email.trim()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(id) = id else { return Ok(false) };
+        let access = super::access::load(&conn, &id)?.unwrap_or_default();
+        Ok(access.reach(crate::auth::Scope::Read, None).contains(project))
+    }
+
     /// How many owners an organisation has.
     ///
     /// # Errors
