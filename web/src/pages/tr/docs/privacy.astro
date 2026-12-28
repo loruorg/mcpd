@@ -281,14 +281,10 @@ const code = localeOf(Astro.url.pathname)
     trace'lerini sessizce atan bir aracı en kötü anda fark edersiniz.
   </p>
   <p>
-    Tarama, sorgu anında değil, daemon içinde saatlik bir zamanlayıcıyla çalışır.
-    Bir saklama taraması çok sayıda satır silebilir ve bu iş asla birinin
-    isteğinin içine düşmemelidir. Her tarama tek bir işlemde,
-    <code>received_at</code> değeri kesim noktasından eski olan span'leri,
-    logları, metrikleri ve trace satırlarını, kendi zaman damgası eski olan
-    puanları, geri bildirimleri ve yön notlarını kaldırır, sonra kaç satırın
-    gittiğini loglar. Tam metin dizini girdileri, onları adlandıran satırlar hâlâ
-    dururken önce temizlenir, böylece hiçbir şey öksüz kalmaz.
+    Bu geçiş daemon içinde her saat çalışır. Bir çalıştırma ve adımları başlangıç
+    zamanına göre, geri kalan her şey kendi zaman damgasına göre, tam metin dizinindeki
+    kayıtlarıyla birlikte silinir. İçe aktarılan geçmiş özgün tarihlerini korur; bu
+    yüzden sürenin dışında kalan bölümü silinir.
   </p>
   <p>
     Aynı tarama, aynı pencereyle, çalıştırma deposunu da budar. Kökü kesim

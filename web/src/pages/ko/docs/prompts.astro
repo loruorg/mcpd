@@ -1,0 +1,117 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import PromptLabels from '@/components/PromptLabels.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="프롬프트"
+  description="production, staging 같은 레이블이 붙은 버전 관리 프롬프트입니다. SDK가 가져와 변수를 채우고, 프로세스 안에 캐시하고, 사용한 단계에 연결합니다."
+  lede="프롬프트를 mcpd에 저장하고, 배포 없이 새 버전을 내보내고, 어느 버전이 각 답변을 썼는지 확인하십시오."
+  og="docs"
+>
+  <h2>버전과 레이블</h2>
+  <p>
+    프롬프트는 이름 하나와 버전 목록입니다. 버전은 텍스트 템플릿이나 채팅 메시지 목록이며, <code>{'{{variable}}'}</code> 변수와
+    함께 저장할 모델 설정을 담습니다. 저장된 버전은 바뀌지 않습니다. 새 내용은 새 버전이 되고 데몬이 번호를 매깁니다. 최신 버전과 같은 내용을 보내면
+    아무것도 저장하지 않으므로, 배포할 때 시작마다 프롬프트를 보내도 됩니다.
+  </p>
+  <p>
+    레이블은 버전 하나를 가리킵니다. 코드는 레이블로, 보통 <code>production</code>으로 가져옵니다. 프롬프트를 내보내려면 레이블을 새
+    버전으로 옮기고, 되돌리려면 이전 버전으로 옮기십시오. <code>latest</code>는 예약되어 있으며 항상 최신 버전을 뜻합니다.
+  </p>
+
+  <PromptLabels class="not-prose my-8" />
+
+  <Command
+    class="not-prose my-6"
+    title="버전을 저장하고 내보내기"
+    command={`curl -X POST localhost:4317/v1/api/prompts \\
+  -H 'content-type: application/json' \\
+  -d '{"name": "support/reply", "messages": [{"role": "system", "content": "Answer {{customer}} briefly."}]}'
+curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
+  -H 'content-type: application/json' -d '{"version": 1}'`}
+  />
+
+  <h2>프롬프트끼리 텍스트 공유하기</h2>
+  <p>
+    텍스트 프롬프트는 다른 프롬프트의 일부가 될 수 있습니다. 템플릿이나 메시지에서 넣을 자리에
+    <code>{'{{> tone@production}}'}</code>을 쓰십시오. 프롬프트를 읽을 때 데몬이 레이블이 가리키는
+    <code>tone</code>의 텍스트를 넣습니다. 레이블이 없으면 최신 버전입니다.
+  </p>
+  <p>
+    <code>tone</code>의 <code>production</code>을 옮기면 이를 쓰는 모든 프롬프트가 새 버전 없이 바뀝니다. 응답의
+    <code>parts</code>에 사용한 버전이 나오므로 트레이스에서 정확한 텍스트까지 찾아갈 수 있습니다.
+  </p>
+  <p>
+    부분은 다른 부분을 다섯 단계까지 포함할 수 있습니다. 없는 부분, 채팅 프롬프트, 또는 다른 것을 거쳐 자기 자신을 포함하는 프롬프트는 저장할 때
+    거부됩니다. 레이블이 제거되는 등으로 나중에 부분이 깨지면 프롬프트 읽기는 이유와 함께 409로 답하고, 전에 가져온 SDK는 가지고 있는 사본을 계속
+    씁니다.
+  </p>
+
+  <h2>가져오기와 채우기</h2>
+  <p>
+    각 SDK는 이름과 레이블로 프롬프트를 가져와 프로세스 안에서 변수를 채웁니다. 데몬은 채우지 않습니다. 레이블도 버전도 없으면 SDK는
+    <code>production</code>을 요청하고, 그 레이블이 붙은 버전이 없으면 최신 버전을 씁니다. 프롬프트에 있는데 넘기지 않은 변수는 그
+    이름을 밝힌 오류가 됩니다.
+  </p>
+  <p>
+    가져온 프롬프트는 기본으로 60초 동안 캐시됩니다. 그 뒤에는 다시 가져오고, 데몬이 답하지 않으면 가지고 있는 사본을 계속 씁니다. 아직 아무것도
+    가져오지 못한 첫 시작에 대비해 대체 템플릿을 넘기십시오.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
+    region="prompt"
+    title="가져오기, 채우기, 연결하기"
+  />
+
+  <h2>버전 시험하기</h2>
+  <p>
+    Prompts 화면에서 프롬프트를 열고, 직접 입력한 값이나 데이터셋의 처음 몇 개 사례로 버전을 실행하십시오. 두 번째 버전을 고르면 두 답변을
+    토큰, 비용, 시간과 함께 나란히 볼 수 있습니다. 워커도 코드도 필요 없습니다.
+  </p>
+  <p>
+    호출은 관리자가 Evaluations 화면의 <strong>Judge model</strong>에서 프로젝트에 설정한 모델로 갑니다. 프롬프트 설정의
+    <code>model</code>도 같은 주소로 요청합니다. 계정 없이 데몬을 운영한다면 설정 파일의 <code>judge</code> 모델도 쓸 수
+    있습니다.
+  </p>
+  <p>
+    호출마다 <code>playground</code> 태그가 붙고 버전에 연결된 실행으로 기록되므로, 에이전트만 보여야 하는 차트에서는 이 태그를
+    빼십시오. 엔드포인트는 <code>POST /v1/api/prompts/{'{name}'}/run</code>입니다.
+  </p>
+
+  <h2>단계를 프롬프트에 연결하기</h2>
+  <p>
+    모델 스팬을 사용한 프롬프트에 연결하면 스팬에 <code>mcpd.prompt.name</code>과
+    <code>mcpd.prompt.version</code>이 붙습니다. <code>GET
+    /v1/api/spans?prompt=support/reply&amp;prompt_version=2</code>는 버전 2를 쓴 모든 단계를
+    나열하므로, 품질 저하를 원인이 된 프롬프트 변경까지 추적할 수 있습니다.
+  </p>
+
+  <h2>앱에서</h2>
+  <p>
+    Prompts 화면은 모든 프롬프트를 최신 버전으로 나열합니다. 하나를 열면 각 버전, 이전 버전과 달라진 점, 붙은 레이블, 사용한 단계를 읽을 수
+    있고, 레이블을 옮기거나 새 버전을 저장할 수 있습니다.
+  </p>
+
+  <h2>엔드포인트</h2>
+  <ul>
+    <li><code>GET /v1/api/prompts</code>: 모든 프롬프트의 최신 버전.</li>
+    <li><code>POST /v1/api/prompts</code>: 버전 저장.</li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}</code>: <code>label</code>이나
+      <code>version</code>으로 고른 버전 하나.
+    </li>
+    <li><code>GET /v1/api/prompts/{'{name}'}/versions</code>: 모든 버전, 최신순.</li>
+    <li>
+      <code>PUT</code>과 <code>DELETE
+      /v1/api/prompts/{'{name}'}/labels/{'{label}'}</code>: 레이블 옮기기와 제거.
+    </li>
+  </ul>
+</Doc>

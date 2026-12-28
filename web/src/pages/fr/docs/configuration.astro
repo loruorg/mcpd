@@ -1706,16 +1706,9 @@ volumes:
     quand un délai fixe est écoulé.
   </p>
   <p>
-    Une porte d’écriture n’est pas facturée dessus :
-    <code>POST /v1/api/score</code>, qui fait tourner des scorers sur des
-    exécutions stockées. Elle remet directement au stockage les scores qu’elle a
-    produits : une passe atterrit donc sur le disque pour un projet dont le
-    plafond est déjà dépensé, et ces lignes ne sont comptées ni par
-    <code>mcpd_signals_over_quota_total</code> ni par
-    <code>mcpd_signals_unbounded_total</code>. C’est une porte que vous ouvrez
-    vous-même plutôt qu’une porte vers laquelle une flotte pointe : traitez donc
-    le plafond comme une borne sur ce que les émetteurs peuvent pousser, pas sur
-    tout ce qui peut atteindre le disque.
+    <code>POST /v1/api/score</code>, qui exécute des scorers sur les exécutions
+    stockées, est aussi décompté. Un score qui dépasserait le plafond n’est pas stocké
+    et figure dans <code>skipped</code>.
   </p>
   <p>
     Un plafond inférieur à <code>--max-batch-signals</code>, soit 10 000 par

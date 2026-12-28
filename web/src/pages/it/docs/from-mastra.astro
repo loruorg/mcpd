@@ -15,32 +15,28 @@ const url = (route: string) =>
 <Doc
   title="Passare da Mastra"
   description="Passa dall’osservabilità e dai workflow di Mastra a mcpd: che cosa diventa ogni concetto, come inviare le tracce via OpenTelemetry e come far girare i due in parallelo durante il passaggio."
-  lede="Tracce, workflow e valutazioni passano a un solo daemon, che osserva qualunque agente in qualunque linguaggio. Questa pagina fa corrispondere ogni concetto di Mastra al suo equivalente in mcpd e descrive il passaggio passo per passo."
+  lede="Che cosa diventa ogni concetto di Mastra in mcpd, e come spostare tracce, workflow e valutazioni."
   og="docs"
 >
   <h2>Che cosa cambia quando passi</h2>
   <p>
-    In Mastra l’osservabilità vive dentro il framework: l’applicazione esporta
-    le proprie tracce, in TypeScript, dall’interno del processo Mastra. In mcpd
-    l’osservabilità è un daemon accanto al tuo codice. Il tuo agente emette
-    OpenTelemetry, e mcpd lo riceve, lo archivia e te lo mostra.
+    In Mastra l’osservabilità fa parte del framework: l’applicazione esporta le proprie
+    tracce, in TypeScript, dall’interno del processo Mastra. mcpd è un daemon accanto al
+    tuo codice. Il tuo agente emette OpenTelemetry, e mcpd lo riceve, lo archivia e te
+    lo mostra.
   </p>
   <p>
-    Questo solo cambiamento apre tutto il resto. mcpd registra qualunque agente,
-    in qualunque framework, in qualunque linguaggio, con qualunque fornitore di
-    modelli. Registra i servizi intorno al tuo agente come l’agente stesso,
-    senza codice mcpd nella tua applicazione. Emette anche OTLP, quindi entra in
-    una pipeline che fai già girare. Vedi
-    <a href={url('/docs/forwarding')} class="link">Inoltro</a>.
+    mcpd registra un agente in qualsiasi framework e linguaggio, con qualsiasi fornitore
+    di modelli, e anche i servizi che ha intorno. Emette inoltre OTLP, quindi può
+    passare i dati a una pipeline che hai già. Vedi <a href={url('/docs/forwarding')}
+    class="link">Inoltro</a>.
   </p>
   <p>
-    I workflow durevoli passano allo stesso modo. Il daemon tiene la
-    definizione, il cursore, il journal, il budget dei tentativi, i timer e ogni
-    attesa. Il tuo processo tiene i corpi dei passi e li serve attraverso un
-    protocollo HTTP parlato da sei SDK: TypeScript, Python, Rust, Go, Kotlin ed
-    Elixir. Il daemon non vede mai un modello, un prompt o una credenziale, e
-    un’esecuzione sopravvive al processo che l’ha avviata. Vedi
-    <a href={url('/docs/workflows')} class="link">Workflow</a>.
+    Per i workflow durevoli, il daemon tiene la definizione, il cursore, il journal, il
+    budget dei tentativi, i timer e ogni attesa. Il tuo processo tiene i corpi dei passi
+    e li serve con un protocollo HTTP parlato da sei SDK: TypeScript, Python, Rust, Go,
+    Kotlin ed Elixir. Un’esecuzione sopravvive al processo che l’ha avviata. Vedi <a
+    href={url('/docs/workflows')} class="link">Workflow</a>.
   </p>
   <p>
     Puoi far girare mcpd da te, come un solo binario, oppure usare la versione
@@ -48,7 +44,7 @@ const url = (route: string) =>
     fino a 100.000 eventi al mese.
   </p>
 
-  <h2>Concetto per concetto</h2>
+  <h2>I concetti di Mastra in mcpd</h2>
   <table>
     <thead>
       <tr><th>In Mastra</th><th>In mcpd</th></tr>
@@ -91,12 +87,10 @@ const url = (route: string) =>
         <td>Campionamento deterministico per id di traccia, così ogni istanza tiene le stesse tracce.</td>
       </tr>
       <tr>
-        <td>Scorer ed eval</td>
-        <td>Tredici scorer deterministici, valutazione affidata a un modello su qualunque endpoint in formato OpenAI, dataset catturati da esecuzioni in produzione ed esperimenti che confrontano due versioni.</td>
+        <td>Scorer ed eval</td> <td>Scorer deterministici, rubriche valutate da un modello per una risposta, un passo o una conversazione, e criteri tuoi con qualsiasi endpoint in formato OpenAI. Dataset catturati dalle esecuzioni di produzione, ed esperimenti che confrontano due versioni con intervalli di confidenza.</td>
       </tr>
       <tr>
-        <td>Archiviazione</td>
-        <td>SQLite per un portatile, Postgres o ClickHouse per una squadra. Tutti e tre testati contro un server reale in CI.</td>
+        <td>Archiviazione</td> <td>SQLite per un portatile, Postgres o ClickHouse per una squadra.</td>
       </tr>
       <tr>
         <td>Ricerca</td>
@@ -111,70 +105,45 @@ const url = (route: string) =>
         <td>Calcolato all’ingestione e archiviato. I token in cache pagati alla loro tariffa. Un modello sconosciuto resta senza prezzo invece di risultare gratuito.</td>
       </tr>
       <tr>
-        <td>SDK</td>
-        <td>TypeScript, Python, Rust, Go, Kotlin ed Elixir, generati da una sola specifica, così non possono divergere. Ognuno ha un builder di workflow e un worker.</td>
+        <td>SDK</td> <td>TypeScript, Python, Rust, Go, Kotlin ed Elixir. Ognuno ha un builder di workflow e un worker.</td>
       </tr>
       <tr>
-        <td>Workflow</td>
-        <td>Nove costrutti, tenuti dal daemon: passi, turni dell’agente, attese a tempo, attese di eventi, rami paralleli, foreach, cicli limitati ed esecuzioni figlie. Tentativi, effetti e limiti sono per passo. Una suite di conformità serve la stessa esecuzione da tutti e sei i linguaggi.</td>
-      </tr>
-      <tr>
-        <td>Valutazione</td>
-        <td>Ventidue scorer deterministici, nove rubriche valutate da un modello che danno un punteggio a verdetti punto per punto, e criteri tuoi su qualunque endpoint in formato OpenAI. Dataset catturati da esecuzioni in produzione, e confronto tra esperimenti con intervalli di confidenza.</td>
-      </tr>
-      <tr>
-        <td>Licenza</td>
-        <td>Apache-2.0. Self-hosted senza account, o ospitato gratis su mcpd.sh.</td>
+        <td>Licenza</td> <td>Apache-2.0. Ospitato da te senza account, oppure ospitato su mcpd.sh.</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>L’oscuramento copre tutti e sei i segnali</h3>
+  <h3>Oscuramento</h3>
   <p>
-    mcpd oscura span, log, etichette delle metriche, punteggi, feedback e note
-    di aspetto, prima che qualunque cosa venga scritta e prima che qualunque
-    cosa venga inoltrata. Una chiave passata a un log strutturato, o un segreto
-    citato nella motivazione di un punteggio, viene tolto con le stesse regole
-    di un attributo di span.
+    mcpd oscura span, log, etichette delle metriche, punteggi, feedback e note di
+    aspetto prima di archiviarli o inoltrarli. Le stesse regole valgono per una chiave
+    passata a un log strutturato e per un segreto citato nella motivazione di un
+    punteggio.
   </p>
   <p>
-    Il confronto delle chiavi avviene per sottostringa, quindi
-    <code>awsSecretAccessKey</code> e <code>X-API-Key</code> vengono presi dalle
-    regole per <code>secret</code> e <code>x-api-key</code>. Lo scorer
-    integrato <code>no_leaked_secret</code> aggiunge un secondo livello: legge
-    la risposta di un’esecuzione, riconosce la forma di una credenziale e
-    segnala ogni chiave finita in una completion. Vedi
-    <a href={url('/docs/privacy')} class="link">Oscuramento e conservazione</a>.
+    I nomi delle chiavi si confrontano per sottostringa, quindi le regole
+    <code>secret</code> e <code>x-api-key</code> trovano <code>awsSecretAccessKey</code>
+    e <code>X-API-Key</code>. Lo scorer integrato <code>no_leaked_secret</code> legge la
+    risposta di un’esecuzione e segnala tutto ciò che ha la forma di una credenziale.
+    Vedi <a href={url('/docs/privacy')} class="link">Oscuramento e conservazione</a>.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
-  <h3>Il campionamento concorda su tutte le istanze</h3>
+  <h3>Campionamento</h3>
   <p>
-    mcpd calcola un hash dell’id di traccia per decidere che cosa tenere. Ogni
-    replica dietro un bilanciatore di carico arriva alla stessa risposta senza
-    coordinarsi, così un’esecuzione che attraversa due servizi viene tenuta
-    intera o per niente. Vedi
-    <a href={url('/docs/sampling')} class="link">Campionamento</a>.
-  </p>
-
-  <h3>Un solo binario per tutto il resto</h3>
-  <p>
-    L’archivio e l’interfaccia sono compilati in un solo binario statico. Hai
-    anche la ricerca full-text su ogni prompt e ogni completion archiviati,
-    metriche aggregate all’ingestione con quantili esatti ed exemplar che
-    riportano a un’esecuzione, e un costo calcolato all’ingestione, con i token
-    in cache addebitati alla loro tariffa. mcpd ha licenza Apache-2.0.
+    mcpd calcola un hash dell’id di traccia per decidere che cosa tenere. Ogni replica
+    dietro un bilanciatore arriva alla stessa risposta, quindi un’esecuzione che
+    attraversa due servizi viene tenuta intera o per niente. Vedi <a
+    href={url('/docs/sampling')} class="link">Campionamento</a>.
   </p>
 
   <h2>Come passare</h2>
 
   <h3>Invia le tue tracce a mcpd</h3>
   <p>
-    Se il tuo agente emette già OpenTelemetry, sono due variabili d’ambiente.
-    mcpd parla OTLP su HTTP, sugli endpoint che ogni SDK OpenTelemetry conosce
-    già. Le tracce possono essere in JSON o in protobuf; log e metriche sono in
-    JSON.
+    Se il tuo agente emette già OpenTelemetry, imposta due variabili d’ambiente. mcpd
+    accetta tracce, log e metriche in OTLP, come JSON o protobuf, su HTTP o gRPC.
   </p>
 
   <Command
@@ -185,17 +154,16 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
   />
 
   <p>
-    Imposta la riga del protocollo oltre all’endpoint. mcpd parla HTTP sulla
-    porta 4317, e <code>http/json</code> dice all’SDK di fare lo stesso.
-    <a href={url('/docs/opentelemetry')} class="link">OpenTelemetry</a> passa in
-    rassegna questo e il resto delle impostazioni.
+    HTTP e gRPC condividono la porta 4317, quindi indica il protocollo che il tuo SDK
+    usa già. <a href={url('/docs/opentelemetry')} class="link">OpenTelemetry</a> spiega
+    le altre impostazioni.
   </p>
 
   <h3>Falli girare in parallelo</h3>
   <p>
-    mcpd inoltra gli span che archivia alla destinazione che usi già, così puoi
-    confrontare i due sulle stesse tracce prima di passare. Log, metriche,
-    punteggi, feedback e note di aspetto restano in mcpd.
+    mcpd inoltra le tracce, i log e le metriche che archivia alla destinazione che usi
+    già, così puoi confrontare le due sugli stessi dati prima di passare. Punteggi,
+    feedback e note di aspetto restano in mcpd.
   </p>
 
   <Command

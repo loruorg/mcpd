@@ -598,20 +598,10 @@ while True:
     错，一次检索要花多久。
   </p>
   <p>
-    它接受 <code>q</code>、<code>kind</code>、<code>status</code>、
-    <code>name</code>、<code>model</code>、<code>trace_id</code>、
-    <code>prompt</code>、<code>prompt_version</code>、
-    <code>from</code>、<code>to</code>、<code>min_duration_ms</code>、
-    <code>sort</code>、<code>order</code>、<code>limit</code> 和
-    <code>cursor</code>，含义和默认值都一样。这里没有 <code>tags</code>、
-    <code>session_id</code> 或 <code>user_id</code> 过滤条件，因为那些属于运行；
-    这三个都会被具名拒绝，而不是接受了再丢掉。
+    步骤列表也接受 <code>tags</code>、<code>session_id</code>、<code>user_id</code> 和其他关联 id，以及 <code>outcome</code>、<code>provider</code>、<code>prompt</code>、<code>prompt_version</code> 和时长范围。未知参数会被拒绝，返回的 400 会指明参数名。
   </p>
   <p>
-    <code>sort</code> 在这里能取的值比在运行列表上少：<code>start_time</code>、
-    <code>duration</code> 或 <code>cost</code>，此外没有别的。一个 span 不带
-    span 数，也不带评分汇总，所以 <code>span_count</code> 和 <code>score</code>
-    没有东西可排，会被具名拒绝，而不是被忽略。
+    对步骤，<code>sort</code> 可取 <code>start_time</code>、<code>duration</code>、<code>cost</code> 和 <code>time_to_first_token</code>。
   </p>
   <p>
     在一次运行上，<code>model</code> 问的是有没有任何一个 span 用过它。在一个

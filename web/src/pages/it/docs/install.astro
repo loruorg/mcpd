@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { Code } from 'astro:components'
@@ -41,16 +41,11 @@ const url = (route: string) =>
 
 <Doc
   title="Installazione"
-  description="Tutti i modi di installare mcpd: l’immagine Docker, un file compose, il chart Helm, un binario di release e una compilazione dai sorgenti. Poi la verifica su /healthz."
-  lede="mcpd è un solo binario con lo storage compilato dentro, quindi installarlo vuol dire mettere quel binario da qualche parte e avviarlo. Scegli qui sotto la strada più vicina al modo in cui fai già girare le cose."
+  description="Installa mcpd con Docker, Compose, il chart Helm, lo script di installazione, un binario rilasciato o una build dai sorgenti, poi controlla che risponda."
+  lede="mcpd è un solo binario con l’archiviazione incorporata. Installalo con Docker, il chart Helm, lo script di installazione o dai sorgenti."
   og="docs"
 >
   <h2>Docker</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>
-    L’immagine pubblicata è la strada più corta per entrare, ed è quella che il
-    resto della documentazione dà per scontata.
-  </p>
 
   <Command
     class="not-prose my-6"
@@ -58,24 +53,18 @@ const url = (route: string) =>
   />
 
   <p>
-    Il volume conta. mcpd scrive un database SQLite nel percorso che
-    <code>MCPD_DATA</code> indica, e un container senza volume si porta via le
-    tue tracce quando si ferma. Indicare il percorso in modo esplicito costa
-    un’opzione e toglie di mezzo la domanda su dove sia finito il file.
+    mcpd scrive un database SQLite nel percorso indicato da <code>MCPD_DATA</code>.
+    Tienilo su un volume, altrimenti le tracce vengono eliminate insieme al container.
   </p>
   <p>
-    Ogni opzione ha una variabile d’ambiente, quindi tutto quello che puoi
-    passare da riga di comando lo puoi anche impostare con <code>-e</code>.
-    Fissa un tag invece di seguire <code>latest</code> in qualunque cosa a cui
-    tieni. L’immagine è costruita per <code>linux/amd64</code> e
-    <code>linux/arm64</code>, e Docker scarica quella adatta alla tua macchina.
+    Ogni opzione ha una variabile d’ambiente, quindi tutto quello che passi da riga di
+    comando si può impostare anche con <code>-e</code>. In produzione fissa un tag
+    invece di <code>latest</code>. L’immagine è costruita per <code>linux/amd64</code> e
+    <code>linux/arm64</code>.
   </p>
 
   <h2>Docker Compose</h2>
-  <p>
-    Lo stesso container, messo per iscritto. È la forma da usare quando mcpd
-    sta accanto alla tua applicazione su un solo host.
-  </p>
+  <p>Usalo quando mcpd gira accanto alla tua applicazione su un solo host.</p>
 
   <div class="not-prose panel-raised mcpd-yaml my-6 overflow-hidden">
     <div class="border-b border-scribe-2 bg-panel-1 px-3.5 py-2.5">
@@ -87,20 +76,16 @@ const url = (route: string) =>
   </div>
 
   <p>
-    Le tre chiavi commentate sono quelle da riempire prima che tutto questo
-    arrivi su una rete dove c’è anche qualcun altro. Senza nessuna chiave
-    impostata, l’ingest e le letture sono entrambi aperti: giusto sul tuo
-    portatile e sbagliato in ogni altro posto.
-    <a href={url('/deploy')} class="link">Deploy</a> spiega che cosa impostare e
-    perché.
+    Compila le tre chiavi commentate prima che altri possano raggiungere la porta. Senza
+    chiavi, ingest e letture sono aperti. <a href={url('/deploy')} class="link">Docker e
+    Kubernetes</a> spiega che cosa impostare.
   </p>
 
   <h2>Kubernetes</h2>
   <p>
-    Ogni release carica il chart nello stesso registry dell’immagine, come
-    artefatto OCI, quindi non c’è nessun repository da aggiungere prima. Il
-    chart rifiuta l’installazione senza una chiave di ingest e una chiave di
-    lettura, quindi genera prima tutte e due.
+    Il chart è nello stesso registry dell’immagine, quindi non c’è nessun repository da
+    aggiungere. Non si installa senza una chiave di ingest e una di lettura, quindi
+    generale prima.
   </p>
 
   <Command
@@ -112,41 +97,30 @@ const url = (route: string) =>
   />
 
   <p>
-    mcpd gestisce <code>SIGTERM</code> e si spegne in modo ordinato, ed è quello
-    che manda Kubernetes. Espone <code>/healthz</code> per la liveness e
-    <code>/readyz</code> per la readiness, e i due sono diversi apposta: la
-    liveness non tocca mai lo storage, così un database lento non può far
-    ripartire il pod dentro un ciclo. I values, le sonde e la forma del
-    Deployment stanno su
-    <a href={url('/deploy')} class="link">Docker e Kubernetes</a>.
+    <a href={url('/deploy')} class="link">Docker e Kubernetes</a> descrive i valori del
+    chart, le sonde e i manifest semplici.
   </p>
 
-  <h2>Un binario di release</h2>
+  <h2>Script di installazione e binari</h2>
+  <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
+
   <p>
-    Ogni release allega un archivio per Linux su x86_64 e arm64, statico e
-    compilato con musl, così non c’è nessuna libc da far combaciare, e uno per
-    macOS su Apple silicon e su Intel. Insieme arrivano un file
-    <code>SHA256SUMS</code> e un’attestazione di provenienza della build.
-    Estrai l’archivio della tua macchina e lancia <code>./mcpd</code>: senza
-    argomenti avvia il daemon.
+    Lo script installa il binario rilasciato su Linux e macOS, per x86_64 e arm64. Puoi
+    anche scaricare l’archivio per la tua macchina dalla <a
+    href="https://github.com/loruorg/mcpd/releases" class="link">pagina delle
+    release</a>, verificarlo con <code>SHA256SUMS</code> o con la sua attestazione di
+    provenienza, estrarlo ed eseguire <code>./mcpd</code>. Senza argomenti avvia il
+    daemon.
   </p>
   <p>
-    Non esiste <code>cargo install mcpd</code>. Su crates.io non è pubblicato
-    niente, e un crate compilato dal registry non potrebbe portarsi dietro
-    l’interfaccia, che si costruisce con npm e viene compilata dentro il
-    binario. Se hai una toolchain Rust, compila dai sorgenti.
+    Non esiste <code>cargo install mcpd</code>, perché l’interfaccia viene costruita con
+    npm e compilata nel binario.
   </p>
 
   <h2>Dai sorgenti</h2>
   <p>
-    Clona il repository e lancia la build di distribuzione. Quella build usa
-    l’ottimizzazione link-time completa e una sola unità di codegen: è più lenta
-    da compilare e produce il binario più piccolo e più veloce. Passa da
-    <code>make</code> invece che direttamente da <code>cargo</code>:
-    l’interfaccia è compilata dentro il binario, e <code>make dist</code> la
-    costruisce prima, che è il passaggio che un semplice
-    <code>cargo build</code> su un clone appena fatto non ha modo di fare. Quel
-    passaggio richiede Node e npm sulla macchina, oltre alla toolchain Rust.
+    Servono la toolchain Rust, Node e npm. Usa <code>make</code> invece di <code>cargo
+    build</code>: costruisce prima l’interfaccia e la compila nel binario.
   </p>
 
   <Command
@@ -158,23 +132,34 @@ const url = (route: string) =>
 
   <p>
     Il binario viene scritto in <code>target/dist/mcpd</code>, oppure in
-    <code>target/release/mcpd</code> se hai preso la strada più veloce. Usa
-    <code>make build</code> mentre lavori su mcpd stesso e
-    <code>make dist</code> per qualsiasi cosa che intendi mandare in esecuzione.
+    <code>target/release/mcpd</code> con <code>make build</code>, che compila più in
+    fretta e dà un binario più grande e più lento.
   </p>
+
+  <h2>SDK</h2>
+
+  <p>Il daemon registra qualsiasi agente che emette OpenTelemetry. Per registrare dal tuo codice, aggiungi un SDK:</p>
+  <table>
+    <thead><tr><th>Linguaggio</th><th>Pacchetto</th></tr></thead>
+    <tbody>
+      <tr><td><a href={url('/docs/sdks/typescript')} class="link">TypeScript</a></td><td><code>npm install mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/python')} class="link">Python</a></td><td><code>pip install mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/rust')} class="link">Rust</a></td><td><code>cargo add mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/go')} class="link">Go</a></td><td><code>go get github.com/loruorg/mcpd/sdks/go</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/kotlin')} class="link">Kotlin</a></td><td><code>sh.mcpd:mcpd-kotlin</code>, su Maven Central</td></tr>
+      <tr><td><a href={url('/docs/sdks/elixir')} class="link">Elixir</a></td><td><code>mcpd</code>, su Hex</td></tr>
+    </tbody>
+  </table>
 
   <h2>Dove finiscono i dati</h2>
   <p>
-    <code>--data</code> è il percorso del file SQLite, e per impostazione
-    predefinita vale <code>./mcpd.db</code> nella directory di lavoro. Le
-    directory padre vengono create per te.
+    <code>--data</code> è il percorso del file SQLite. Il valore predefinito è
+    <code>./mcpd.db</code> nella directory di lavoro, e mcpd crea le directory
+    superiori.
   </p>
   <p>
-    Passare <code>:memory:</code> tiene tutto in memoria e non scrive niente su
-    disco. È la scelta giusta per una suite di test, per una demo sulla macchina
-    di qualcun altro e per qualsiasi esecuzione i cui prompt preferiresti non
-    lasciare in giro. Lo storage sparisce insieme al processo, ed è proprio
-    questo il punto.
+    Con <code>:memory:</code> mcpd tiene tutto in memoria e non scrive nulla su disco.
+    Usalo per una suite di test o per una demo di cui non vuoi conservare i prompt.
   </p>
 
   <Command
@@ -189,17 +174,14 @@ const url = (route: string) =>
   />
 
   <p>
-    <code>mcpd demo</code> riempie lo storage con un’esecuzione fallita
-    realistica e poi si mette a servire, così l’interfaccia ha già qualcosa
-    dentro la prima volta che la apri.
+    <code>mcpd demo</code> riempie l’archivio con un’esecuzione di esempio fallita e poi
+    si mette in ascolto.
   </p>
 
-  <h2>Controlla che cosa farà prima di avviarlo</h2>
+  <h2>Controllare la configurazione</h2>
   <p>
-    <code>mcpd config</code> stampa la configurazione a cui si risolve questa
-    invocazione, poi esce. Opzioni, variabili d’ambiente e valori predefiniti
-    finiscono tutti in un solo elenco, così vedi quale ha vinto senza avviare
-    niente.
+    <code>mcpd config</code> stampa la configurazione che risulta da opzioni, variabili
+    d’ambiente e valori predefiniti, poi termina.
   </p>
 
   {/* Every line the binary prints, with nothing set. `make check` compares the
@@ -248,11 +230,11 @@ const url = (route: string) =>
     ]}
   />
 
-  <h2>Verifica l’installazione</h2>
+  <h2>Verificare l’installazione</h2>
   <p>
-    <code>/healthz</code> è la risposta a «sta davvero girando?». Non legge mai
-    dallo storage, quindi resta veloce e riferisce sul processo invece che
-    sul disco.
+    <code>/healthz</code> dice se il processo è attivo e non legge mai l’archivio.
+    <code>/readyz</code> interroga l’archivio e risponde <code>503</code> quando non è
+    raggiungibile. Usa il primo per la liveness e il secondo per la readiness.
   </p>
 
   <TerminalCast
@@ -270,22 +252,12 @@ const url = (route: string) =>
   />
 
   <p>
-    <code>spec_version</code> è la versione del modello dei dati che questa
-    build implementa. Un client può leggerla e rifiutarsi di parlare con un
-    server che non capisce, il che è meglio che spedire un batch che verrà
-    rifiutato campo per campo.
+    <code>spec_version</code> è la versione del modello dei dati di questa build. Un
+    client può leggerla e rifiutare un server che non capisce.
   </p>
   <p>
-    <code>/readyz</code> è l’altra metà. Interroga lo storage e risponde
-    <code>503</code> quando non lo raggiunge, così un load
-    balancer smette di mandare letture a un’istanza che non può servirle. Usa
-    <code>/healthz</code> per la liveness e <code>/readyz</code> per la
-    readiness, mai lo stesso per tutte e due.
-  </p>
-  <p>
-    Poi apri <a href="http://localhost:4317" class="link" rel="noopener">
-      localhost:4317</a
-    > e hai davanti l’interfaccia.
+    Poi apri <a href="http://localhost:4317" class="link"
+    rel="noopener">localhost:4317</a> per vedere l’interfaccia.
   </p>
 
   <h2>Da leggere dopo</h2>

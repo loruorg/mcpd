@@ -1,0 +1,137 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import PromptLabels from '@/components/PromptLabels.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="Prompts"
+  description="Prompts versionados com rótulos como production e staging, buscados e preenchidos pelos SDKs, mantidos em cache no processo e ligados às etapas que os usaram."
+  lede="Guarde seus prompts no mcpd, publique uma nova versão sem um deploy e veja qual versão escreveu cada resposta."
+  og="docs"
+>
+  <h2>Versões e rótulos</h2>
+  <p>
+    Um prompt é um nome e uma lista de versões. Uma versão é um modelo de texto ou uma
+    lista de mensagens de chat, com variáveis <code>{'{{variable}}'}</code> e as
+    configurações do modelo que você quer guardar junto. Uma versão armazenada nunca
+    muda; um conteúdo novo é uma nova versão, numerada pelo daemon. Enviar um conteúdo
+    idêntico ao da última versão não armazena nada, então um deploy pode enviar seus
+    prompts a cada inicialização.
+  </p>
+  <p>
+    Um rótulo aponta para uma versão. O seu código busca pelo rótulo, em geral
+    <code>production</code>. Para publicar um prompt, mova o rótulo para a nova versão.
+    Para voltar atrás, mova-o para a antiga. <code>latest</code> é reservado e sempre
+    indica a versão mais recente.
+  </p>
+
+  <PromptLabels class="not-prose my-8" />
+
+  <Command
+    class="not-prose my-6"
+    title="armazenar uma versão e publicá-la"
+    command={`curl -X POST localhost:4317/v1/api/prompts \\
+  -H 'content-type: application/json' \\
+  -d '{"name": "support/reply", "messages": [{"role": "system", "content": "Answer {{customer}} briefly."}]}'
+curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
+  -H 'content-type: application/json' -d '{"version": 1}'`}
+  />
+
+  <h2>Compartilhar texto entre prompts</h2>
+  <p>
+    Um prompt de texto pode fazer parte de outros. Escreva
+    <code>{'{{> tone@production}}'}</code> onde o texto dele deve entrar, em um modelo
+    ou em uma mensagem. Quando alguém lê o prompt, o daemon insere o texto de
+    <code>tone</code> para o qual o rótulo aponta. Sem rótulo, é a versão mais recente.
+  </p>
+  <p>
+    Mova <code>production</code> em <code>tone</code> e todo prompt que o cita muda, sem
+    uma nova versão de nenhum deles. A resposta lista em <code>parts</code> as versões
+    usadas, então você chega de um trace ao texto exato.
+  </p>
+  <p>
+    Uma parte pode citar outras partes, até cinco níveis. Um prompt que cita uma parte
+    inexistente, um prompt de chat ou a si mesmo por meio de outros é recusado ao ser
+    armazenado. Se uma parte quebrar depois, por exemplo porque o rótulo dela foi
+    removido, a leitura do prompt responde 409 com o motivo, e um SDK que já o tinha
+    buscado continua com a cópia que tem.
+  </p>
+
+  <h2>Buscar e preencher</h2>
+  <p>
+    Cada SDK busca um prompt por nome e rótulo e o preenche com as suas variáveis dentro
+    do processo; o daemon nunca faz isso. Sem rótulo e sem versão, o SDK pede
+    <code>production</code>, e usa a última versão quando nenhuma tem esse rótulo. Uma
+    variável que o prompt cita e você não passou é um erro que diz o nome dela.
+  </p>
+  <p>
+    Os prompts buscados ficam em cache por 60 segundos, por padrão. Depois disso o SDK
+    busca de novo e, se o daemon não responder, continua usando a cópia que tem. Passe
+    um modelo reserva para a primeira inicialização, antes de qualquer busca.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
+    region="prompt"
+    title="buscar, preencher, ligar"
+  />
+
+  <h2>Testar uma versão</h2>
+  <p>
+    Abra um prompt na tela Prompts e rode uma versão dele, com valores que você digita
+    ou com os primeiros casos de um conjunto de dados. Escolha uma segunda versão para
+    ver as duas respostas lado a lado, com os tokens, o custo e o tempo de cada uma. Não
+    é preciso worker nem código.
+  </p>
+  <p>
+    As chamadas vão para o modelo que um administrador definiu para o projeto, em
+    <strong>Judge model</strong> na tela Evaluations. Um <code>model</code> nas
+    configurações do prompt é pedido ao mesmo endereço. Se você roda o daemon sem
+    contas, o modelo <code>judge</code> do arquivo de configuração também serve.
+  </p>
+  <p>
+    Cada chamada é registrada como uma execução com a tag <code>playground</code> e
+    ligada à versão, então filtre essa tag em um gráfico que deva mostrar só os seus
+    agentes. O endpoint é <code>POST /v1/api/prompts/{'{name}'}/run</code>.
+  </p>
+
+  <h2>Ligar uma etapa ao seu prompt</h2>
+  <p>
+    Ligue o span do modelo ao prompt que ele usou, e o span passa a levar
+    <code>mcpd.prompt.name</code> e <code>mcpd.prompt.version</code>. <code>GET
+    /v1/api/spans?prompt=support/reply&amp;prompt_version=2</code> lista cada etapa que
+    usou a versão 2, então você pode relacionar uma regressão à mudança de prompt que a
+    causou.
+  </p>
+
+  <h2>No aplicativo</h2>
+  <p>
+    A tela Prompts lista cada prompt na última versão. Abra um para ler cada versão, o
+    que mudou em relação à anterior, os rótulos e as etapas que a usaram, para mover um
+    rótulo e para armazenar uma nova versão.
+  </p>
+
+  <h2>Endpoints</h2>
+  <ul>
+    <li><code>GET /v1/api/prompts</code>: cada prompt na última versão.</li>
+    <li><code>POST /v1/api/prompts</code>: armazena uma versão.</li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}</code>: uma versão, por <code>label</code> ou
+      <code>version</code>.
+    </li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}/versions</code>: todas as versões, da mais
+      recente para a mais antiga.
+    </li>
+    <li>
+      <code>PUT</code> e <code>DELETE
+      /v1/api/prompts/{'{name}'}/labels/{'{label}'}</code>: move ou remove um rótulo.
+    </li>
+  </ul>
+</Doc>

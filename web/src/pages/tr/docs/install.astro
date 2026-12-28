@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { Code } from 'astro:components'
@@ -41,16 +41,11 @@ volumes:
 
 <Doc
   title="Kurulum"
-  description="mcpd'yi kurmanın bütün yolları: Docker imajı, bir compose dosyası, Helm chart'ı, bir sürüm ikili dosyası ve kaynaktan derleme. Sonra /healthz üzerinden yanıt verdiğini doğrulayın."
-  lede="mcpd, depolaması içine derlenmiş tek bir ikili dosyadır; kurmak, o dosyayı bir yere koyup başlatmak demektir. Aşağıdaki yollardan, işleri zaten nasıl çalıştırdığınıza uyanı seçin."
+  description="mcpd'yi Docker, Compose, Helm chart'ı, kurulum betiği, yayımlanan ikili dosya ya da kaynaktan derleme ile kurun, sonra yanıt verdiğini doğrulayın."
+  lede="mcpd, depolaması içinde gelen tek bir ikili dosyadır. Docker, Helm chart'ı, kurulum betiği ya da kaynak kod ile kurun."
   og="docs"
 >
   <h2>Docker</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>
-    Yayımlanan imaj en kısa yoldur ve belgelerin geri kalanının varsaydığı
-    yoldur.
-  </p>
 
   <Command
     class="not-prose my-6"
@@ -58,24 +53,18 @@ volumes:
   />
 
   <p>
-    Volume önemlidir. mcpd, <code>MCPD_DATA</code> ile belirtilen yola bir SQLite
-    veritabanı yazar; volume'suz bir konteyner durduğunda trace'lerinizi de
-    götürür. Yolu açıkça yazmak bir seçeneğe mal olur ve dosyanın nereye gittiği
-    sorusunu ortadan kaldırır.
+    mcpd, <code>MCPD_DATA</code> ile verilen yola bir SQLite veritabanı yazar. Onu bir
+    birimde tutun; yoksa trace'ler konteynerle birlikte silinir.
   </p>
   <p>
-    Her seçeneğin bir ortam değişkeni vardır; komut satırında geçebildiğiniz her
-    şeyi <code>-e</code> ile de verebilirsiniz. Önemli bir kurulumda
-    <code>latest</code> etiketini izlemeyin, bir sürüm etiketi sabitleyin. İmaj
-    <code>linux/amd64</code> ve <code>linux/arm64</code> için derlenir; Docker
-    makinenize uyanı çeker.
+    Her seçeneğin bir ortam değişkeni vardır; komut satırında verebildiğiniz her şeyi
+    <code>-e</code> ile de ayarlayabilirsiniz. Üretimde <code>latest</code> yerine bir
+    etiket sabitleyin. İmaj <code>linux/amd64</code> ve <code>linux/arm64</code> için
+    derlenir.
   </p>
 
   <h2>Docker Compose</h2>
-  <p>
-    Aynı konteyner, yazıya dökülmüş hâli. mcpd uygulamanızın yanında tek bir
-    sunucuda duracaksa kullanılacak biçim budur.
-  </p>
+  <p>mcpd tek bir makinede uygulamanızın yanında çalışacaksa bunu kullanın.</p>
 
   <div class="not-prose panel-raised mcpd-yaml my-6 overflow-hidden">
     <div class="border-b border-scribe-2 bg-panel-1 px-3.5 py-2.5">
@@ -87,18 +76,15 @@ volumes:
   </div>
 
   <p>
-    Yoruma alınmış üç anahtar, bu kurulum başkalarının da bulunduğu bir ağa
-    çıkmadan önce doldurulacak olanlardır. Hiçbir anahtar ayarlanmamışken alım
-    da okuma da açıktır; bu, dizüstünüzde doğru, başka her yerde yanlıştır.
-    Neyin neden ayarlanacağını
-    <a href={url('/deploy')} class="link">Dağıtım</a> anlatır.
+    Başkaları porta erişebilir hâle gelmeden önce yorum satırındaki üç anahtarı
+    doldurun. Anahtar yokken alım ve okuma açıktır. Neleri ayarlayacağınızı <a
+    href={url('/deploy')} class="link">Docker ve Kubernetes</a> anlatır.
   </p>
 
   <h2>Kubernetes</h2>
   <p>
-    Her sürüm chart'ı imajla aynı kayıt defterine bir OCI artefaktı olarak iter,
-    bu yüzden önce eklenecek bir depo yoktur. Chart, bir alım anahtarı ve bir
-    okuma anahtarı olmadan kurulmayı reddeder; ikisini önce üretin.
+    Chart, imajla aynı kayıt defterindedir; eklenecek bir depo yoktur. Alım anahtarı ve
+    okuma anahtarı olmadan kurulmaz, bu yüzden önce ikisini üretin.
   </p>
 
   <Command
@@ -110,40 +96,29 @@ volumes:
   />
 
   <p>
-    mcpd, Kubernetes'in gönderdiği <code>SIGTERM</code> sinyalini karşılar ve
-    düzgünce kapanır. Canlılık için <code>/healthz</code>, hazırlık için
-    <code>/readyz</code> sunar ve ikisi bilerek farklıdır: canlılık depolamaya
-    hiç dokunmaz, böylece yavaş bir veritabanı pod'u bir döngüye sokup yeniden
-    başlatamaz. Değerler, yoklamalar ve Deployment'ın biçimi
-    <a href={url('/deploy')} class="link">Docker ve Kubernetes</a> sayfasında.
+    Chart'ın değerlerini, yoklamaları ve düz manifestleri <a href={url('/deploy')}
+    class="link">Docker ve Kubernetes</a> anlatır.
   </p>
 
-  <h2>Bir sürüm ikili dosyası</h2>
+  <h2>Kurulum betiği ve ikili dosyalar</h2>
+  <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
+
   <p>
-    Her sürüme x86_64 ve arm64 Linux için birer arşiv ile Apple silicon ve Intel
-    macOS için birer arşiv eklenir. Linux arşivleri musl ile derlenmiş statik
-    dosyalardır, bu yüzden eşleştirilecek bir libc yoktur. Yanlarında bir
-    <code>SHA256SUMS</code> dosyası ve bir derleme kaynağı tasdiki (build
-    provenance attestation) gelir. Makinenize uyan arşivi açın ve
-    <code>./mcpd</code> komutunu çalıştırın; argümansız çalıştırmak daemon'u
-    başlatır.
+    Betik, yayımlanan ikili dosyayı Linux ve macOS'a, x86_64 ve arm64 için kurar.
+    Makinenize uygun arşivi <a href="https://github.com/loruorg/mcpd/releases"
+    class="link">sürümler sayfasından</a> indirip <code>SHA256SUMS</code> ya da derleme
+    kaynağı kanıtıyla doğrulayabilir, açıp <code>./mcpd</code> komutunu
+    çalıştırabilirsiniz. Argüman verilmezse daemon başlar.
   </p>
   <p>
-    <code>cargo install mcpd</code> yoktur. crates.io'da yayımlanmış bir şey
-    yoktur ve kayıt defterinden derlenen bir crate arayüzü taşıyamaz: arayüz npm
-    ile oluşturulur ve ikili dosyanın içine derlenir. Bir Rust araç zinciriniz varsa
-    bunun yerine kaynaktan derleyin.
+    <code>cargo install mcpd</code> yoktur, çünkü arayüz npm ile derlenip ikili dosyanın
+    içine konur.
   </p>
 
   <h2>Kaynaktan</h2>
   <p>
-    Depoyu klonlayın ve dağıtım derlemesini çalıştırın. Tam bağlama zamanı
-    optimizasyonu ve tek bir kod üretim birimi kullanır; derlemesi daha yavaştır
-    ama daha küçük ve daha hızlı ikili dosyayı verir. Doğrudan <code>cargo</code>
-    yerine <code>make</code> üzerinden gidin: arayüz ikili dosyanın içine
-    derlenir ve <code>make dist</code> önce onu derler; taze bir klon üzerinde
-    düz bir <code>cargo build</code> bu adımı yapamaz. Bu adım için makinede Rust
-    araç zincirinin yanı sıra Node ve npm de gerekir.
+    Rust araç zinciri, Node ve npm gerekir. <code>cargo build</code> yerine
+    <code>make</code> kullanın: önce arayüzü derler, sonra ikili dosyanın içine koyar.
   </p>
 
   <Command
@@ -154,23 +129,34 @@ volumes:
   />
 
   <p>
-    İkili dosya <code>target/dist/mcpd</code> yoluna yazılır; hızlı yolu
-    seçtiyseniz <code>target/release/mcpd</code> yoluna. mcpd'nin kendi üzerinde
-    çalışırken <code>make build</code>, çalıştırmayı düşündüğünüz her şey için
-    <code>make dist</code> kullanın.
+    İkili dosya <code>target/dist/mcpd</code> yoluna yazılır. <code>make build</code>
+    ile <code>target/release/mcpd</code> yoluna yazılır; bu daha hızlı derlenir ama daha
+    büyük ve daha yavaş bir dosya verir.
   </p>
 
-  <h2>Veri nereye gider</h2>
+  <h2>SDK'lar</h2>
+
+  <p>Daemon, OpenTelemetry üreten her ajanı kaydeder. Kendi kodunuzdan kayıt yapmak için bir SDK ekleyin:</p>
+  <table>
+    <thead><tr><th>Dil</th><th>Paket</th></tr></thead>
+    <tbody>
+      <tr><td><a href={url('/docs/sdks/typescript')} class="link">TypeScript</a></td><td><code>npm install mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/python')} class="link">Python</a></td><td><code>pip install mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/rust')} class="link">Rust</a></td><td><code>cargo add mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/go')} class="link">Go</a></td><td><code>go get github.com/loruorg/mcpd/sdks/go</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/kotlin')} class="link">Kotlin</a></td><td><code>sh.mcpd:mcpd-kotlin</code>, Maven Central'da</td></tr>
+      <tr><td><a href={url('/docs/sdks/elixir')} class="link">Elixir</a></td><td><code>mcpd</code>, Hex'te</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Veriler nereye yazılır</h2>
   <p>
-    <code>--data</code>, SQLite dosyasının yoludur; varsayılan değeri çalışma
-    dizinindeki <code>./mcpd.db</code> dosyasıdır. Üst dizinler sizin için
-    oluşturulur.
+    <code>--data</code>, SQLite dosyasının yoludur. Varsayılanı çalışma dizinindeki
+    <code>./mcpd.db</code> dosyasıdır; üst dizinleri mcpd oluşturur.
   </p>
   <p>
-    <code>:memory:</code> vermek her şeyi bellekte tutar ve diske hiçbir şey
-    yazmaz. Bu; bir test takımı için, başkasının makinesindeki bir gösterim için
-    ve prompt'larını geride bırakmak istemediğiniz her çalıştırma için doğru
-    seçimdir. Depo süreçle birlikte kaybolur, amaç da budur.
+    <code>:memory:</code> ile mcpd her şeyi bellekte tutar ve diske hiçbir şey yazmaz.
+    Bunu testlerde ya da istemlerini saklamak istemediğiniz bir demoda kullanın.
   </p>
 
   <Command
@@ -185,16 +171,14 @@ volumes:
   />
 
   <p>
-    <code>mcpd demo</code>, depoyu gerçekçi ve başarısız bir çalıştırmayla
-    doldurur ve sonra sunmaya başlar; böylece arayüzü ilk açtığınızda içinde bir
-    şey olur.
+    <code>mcpd demo</code>, depoya başarısız olmuş örnek bir çalıştırma koyar ve sonra
+    hizmet vermeye başlar.
   </p>
 
-  <h2>Başlatmadan önce ne yapacağına bakın</h2>
+  <h2>Yapılandırmayı denetleme</h2>
   <p>
-    <code>mcpd config</code>, bu çağrının çözümlendiği yapılandırmayı yazdırır ve
-    çıkar. Seçenekler, ortam değişkenleri ve varsayılan değerler tek bir listede
-    toplanır; böylece hiçbir şey başlatmadan hangisinin kazandığını görürsünüz.
+    <code>mcpd config</code>; seçeneklerden, ortam değişkenlerinden ve varsayılanlardan
+    çıkan yapılandırmayı yazdırır ve kapanır.
   </p>
 
   {/* Every line the binary prints, with nothing set. `make check` compares the
@@ -243,11 +227,11 @@ volumes:
     ]}
   />
 
-  <h2>Kurulumu doğrulayın</h2>
+  <h2>Kurulumu doğrulama</h2>
   <p>
-    <code>/healthz</code>, “gerçekten çalışıyor mu” sorusunun yanıtıdır.
-    Depolamadan hiç okumaz; bu yüzden hızlı kalır ve diske değil sürece dair
-    bilgi verir.
+    <code>/healthz</code> sürecin çalışıp çalışmadığını söyler ve depolamayı hiç okumaz.
+    <code>/readyz</code> depolamayı yoklar ve erişilemiyorsa <code>503</code> döner.
+    İlkini liveness, ikincisini readiness için kullanın.
   </p>
 
   <TerminalCast
@@ -265,21 +249,12 @@ volumes:
   />
 
   <p>
-    <code>spec_version</code>, bu derlemenin uyguladığı veri modeli sürümüdür.
-    Bir istemci bunu okuyup anlamadığı bir sunucuyla konuşmayı reddedebilir; bu,
-    alan alan reddedilecek bir yığın göndermekten iyidir.
+    <code>spec_version</code>, bu derlemenin uyguladığı veri modelinin sürümüdür. Bir
+    istemci bunu okuyup anlamadığı bir sunucuyu reddedebilir.
   </p>
   <p>
-    <code>/readyz</code> öteki yarıdır. Depolamayı yoklar ve depoya
-    erişilemediğinde <code>503</code> yanıtı verir; böylece bir yük dengeleyici,
-    okuma isteklerini karşılayamayan bir kopyaya göndermeyi bırakır. Canlılık
-    için <code>/healthz</code>, hazırlık için <code>/readyz</code> kullanın;
-    ikisi için asla aynısını kullanmayın.
-  </p>
-  <p>
-    Sonra <a href="http://localhost:4317" class="link" rel="noopener">
-      localhost:4317</a
-    > adresini açın; karşınızda arayüz olacak.
+    Ardından arayüzü görmek için <a href="http://localhost:4317" class="link"
+    rel="noopener">localhost:4317</a> adresini açın.
   </p>
 
   <h2>Sırada</h2>

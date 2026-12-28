@@ -15,7 +15,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM is handled, so give in-flight ingest time to finish.
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -320,12 +320,11 @@ const scrape = `scrape_configs:
 
   <h2>Copias de seguridad</h2>
   <p>
-    Todo el almacén es un archivo SQLite en <code>--data</code>. Funciona en
-    modo WAL, así que en disco encontrarás <code>mcpd.db</code> junto a
-    <code>mcpd.db-wal</code> y <code>mcpd.db-shm</code>. Copiar el
-    <code>.db</code> por su cuenta mientras el proceso está en marcha te da un
-    archivo al que le falta todo lo que sigue en el registro de escritura
-    anticipada.
+    Las señales están en un archivo SQLite en <code>--data</code>, y las ejecuciones
+    duraderas en un segundo archivo al lado, como <code>mcpd.runs.db</code>. Haz copia
+    de los dos. Funcionan en modo WAL, así que también verás archivos <code>-wal</code>
+    y <code>-shm</code>. No copies solo un <code>.db</code> mientras el proceso está en
+    marcha, porque a la copia le faltará lo que aún está en el registro.
   </p>
   <p>
     Haz la copia a través de SQLite, que lee una instantánea coherente mientras
@@ -390,11 +389,10 @@ const scrape = `scrape_configs:
 
   <h2>Actualizaciones</h2>
   <p>
-    Sustituye el binario o la etiqueta de la imagen y vuelve a arrancarlo. El
-    esquema se aplica en el arranque, todas las veces, y está escrito de forma
-    que ejecutarlo contra un archivo ya al día no cambia nada. La versión
-    aplicada se anota en una tabla <code>schema_version</code> dentro del mismo
-    archivo, y esta compilación está en la versión 2.
+    Haz una copia de seguridad, reemplaza el binario o la etiqueta de la imagen y vuelve
+    a arrancar. El esquema se aplica al arrancar y no cambia nada en un archivo ya
+    actualizado. La versión aplicada queda en una tabla <code>schema_version</code> del
+    mismo archivo.
   </p>
   <p>
     Dos cosas que tener presentes. Avanza, no retrocedas: a un binario más

@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
@@ -46,21 +46,18 @@ const chartValues = [
 
 <Doc
   title="Docker and Kubernetes"
-  description="Run mcpd as a container or on Kubernetes: a compose file, manifests with real probes, a Helm chart, and the two keys to set before the port is reachable by anything else."
-  lede="One process, one volume, one file to back up. The longest section on this page is the one about what to set before anyone but you can reach it."
+  description="Run mcpd as a container or on Kubernetes: a compose file, manifests with probes, a Helm chart, and the keys to set before anything else can reach the port."
+  lede="Run mcpd with Docker, Compose, the Kubernetes manifests or the Helm chart, and set the keys before the port is reachable."
   og="docs"
 >
-  <h2>One container</h2>
-  <SourceBuild class="not-prose my-6" />
+  <h2>Docker</h2>
   <p>
-    The fastest start is the hosted version at
-    <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a>, free up
-    to 100,000 events a month. This page is for running mcpd yourself.
+    This page is about running mcpd yourself. It is free, with every feature. The hosted
+    version is at <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a>.
   </p>
   <p>
-    mcpd is a single process with its storage compiled in. There is no database
-    to run beside it, no sidecar, and no static-file server: ingest, the query
-    API and the interface are all served from one port.
+    mcpd is one process with its storage compiled in. Ingest, the query API and the
+    interface share one port.
   </p>
 
   <Command
@@ -72,25 +69,20 @@ const chartValues = [
   />
 
   <p>
-    The volume is the part worth reading twice. Without it the SQLite file lives
-    in the container's writable layer, and the traces go when the container
-    does. <code>MCPD_DATA</code> is set explicitly for the same reason: if the
-    path the daemon writes and the path you mounted ever drift apart, mcpd keeps
-    working and the volume stays empty, which is the kind of mistake you find
-    out about on the day you need the data.
+    Keep the volume. Without it the SQLite file lives in the container's writable layer
+    and is deleted with the container. Set <code>MCPD_DATA</code> to a path inside the
+    mount: if the two differ, mcpd runs normally and the volume stays empty.
   </p>
   <p>
-    Pin the tag. <code>latest</code> makes a restart into an upgrade, at a time
-    nobody chose. Each tag is built for <code>linux/amd64</code> and
-    <code>linux/arm64</code>, and runs as uid 10001, which owns
-    <code>/data</code> in the image.
+    Pin the tag. With <code>latest</code>, any restart can be an upgrade. Each tag is
+    built for <code>linux/amd64</code> and <code>linux/arm64</code>, and runs as uid
+    10001, which owns <code>/data</code> in the image.
   </p>
 
-  <h2>The port, and what answers on it</h2>
+  <h2>Paths on port 4317</h2>
   <p>
-    Everything is on 4317. That is what makes the deployment one container, and
-    it is also what you need to know when you write an ingress rule or a network
-    policy, because the paths do not all carry the same risk.
+    The paths do not all need a key. Use this table when you write an ingress rule or a
+    network policy.
   </p>
 
   <div class="scroll-x">
@@ -133,23 +125,19 @@ const chartValues = [
   </div>
 
   <p>
-    An ingest request is capped at 32 MiB. Prompts are large, so that limit is
-    generous on purpose, but a proxy in front of mcpd usually has a smaller one:
-    a reverse proxy that refuses a 3 MiB batch is the most common reason a trace
-    never arrives.
+    An ingest request is capped at 32 MiB. A proxy in front of mcpd usually has a
+    smaller limit, and a proxy that refuses a 3 MiB batch is the most common reason a
+    trace never arrives. Raise the proxy's limit to match.
   </p>
 
   <h2>Compose</h2>
   <p>
-    Two decisions in this file are worth explaining, because both look like
-    omissions. The port is published on <code>127.0.0.1</code>, so nothing
-    outside the host can reach it while you are still setting keys. And the file
-    has no healthcheck because the image has one: <code>mcpd healthcheck</code>
-    asks <code>/healthz</code> every 30 seconds on the port in
-    <code>MCPD_LISTEN</code>, and
-    <code>docker compose ps</code> shows the result. Docker does not restart a
-    container for being unhealthy; the restart policy acts when the process
-    exits.
+    The port is published on <code>127.0.0.1</code>, so nothing outside the host can
+    reach it while you set keys. The image has its own healthcheck: <code>mcpd
+    healthcheck</code> asks <code>/healthz</code> every 30 seconds on the port in
+    <code>MCPD_LISTEN</code>, and <code>docker compose ps</code> shows the result.
+    Docker does not restart an unhealthy container; the restart policy acts when the
+    process exits.
   </p>
 
   <CodeSwitcher class="not-prose my-6" samples={docker} title="deploy/docker" />
@@ -163,32 +151,26 @@ const chartValues = [
   />
 
   <p>
-    The <code>:?</code> in each key line is not decoration. Compose refuses to
-    start the service when the variable is unset, which turns a forgotten key
-    from a silent open port into an error message. The two run keys have no
-    value at all in the file, so Compose passes them only when
-    <code>.env</code> sets them: an empty value would reach the daemon as one
-    empty key rather than none.
+    Because of the <code>:?</code> in each key line, Compose refuses to start the
+    service when that variable is unset. The two run keys have no value in the file, so
+    Compose passes them only when <code>.env</code> sets them. An empty value would
+    reach the daemon as one empty key.
   </p>
 
   <h2>Kubernetes</h2>
   <p>
-    Four objects: a Deployment, a Service, a PersistentVolumeClaim, and a Secret
-    you create yourself. The Deployment runs one replica with the
-    <code>Recreate</code> strategy, and that is the one line in these manifests
-    you should not change. mcpd stores everything in a single SQLite file, one
-    process writes it, and a rolling update would start a second pod on the same
-    volume while the first still holds it. That is not a scaling story, it is a
-    corruption story.
+    There are four objects: a Deployment, a Service, a PersistentVolumeClaim, and a
+    Secret you create yourself. Do not change the Deployment's single replica or its
+    <code>Recreate</code> strategy. One process writes the SQLite file, and a rolling
+    update would start a second pod on the same volume while the first still holds it,
+    which can corrupt the database.
   </p>
   <p>
-    The Secret is not one of the files <code>kubectl apply</code> reads.
-    <code>secret.yaml.example</code> shows its shape, and the extension keeps it
-    out of the apply, because a Secret applied as written would make its
-    placeholder strings your keys. Create it from the command line instead,
-    with keys generated on the spot. The pod runs as uid 10001 with a read-only
-    root filesystem, no capabilities and the runtime's default seccomp profile,
-    which is what the Pod Security <code>restricted</code> level asks for.
+    Create the Secret from the command line, with generated keys.
+    <code>secret.yaml.example</code> shows its shape; its extension keeps <code>kubectl
+    apply</code> from using the placeholder strings as your keys. The pod runs as uid
+    10001 with a read-only root filesystem, no capabilities and the runtime's default
+    seccomp profile, which meets the Pod Security <code>restricted</code> level.
   </p>
 
   <CodeSwitcher class="not-prose my-6" samples={kubernetes} title="deploy/k8s" />
@@ -203,11 +185,11 @@ kubectl -n mcpd create secret generic mcpd-keys \\
 kubectl -n mcpd apply -f deploy/k8s/`}</code></pre>
 
   <p>
-    Keep the three keys where your team keeps secrets: the ingest key goes to
-    every agent, the read key to whoever reads the interface, and the admin key
-    to whoever may delete data. Add <code>execute-keys</code> and
-    <code>worker-keys</code> the same way once a worker runs outside the
-    cluster; until then the ingest keys are accepted for both.
+    Store the three keys with your team's other secrets. The ingest key goes to every
+    agent, the read key to whoever reads the interface, and the admin key to whoever may
+    delete data. Add <code>execute-keys</code> and <code>worker-keys</code> the same way
+    once a worker runs outside the cluster. Until then the ingest keys are accepted for
+    both.
   </p>
 
   <pre class="my-6"><code>{`export EXECUTE_KEY=$(openssl rand -hex 32) WORKER_KEY=$(openssl rand -hex 32)
@@ -228,36 +210,30 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
 
   <Command command="MCPD_ENDPOINT=http://mcpd.mcpd.svc:4317 MCPD_API_KEY=$INGEST_KEY" />
 
-  <h3>The probes</h3>
+  <h3>Probes</h3>
   <p>
-    The two endpoints do deliberately different things, and swapping them causes
-    a specific, ugly failure.
+    Use <code>/healthz</code> for liveness and <code>/readyz</code> for readiness, as
+    the manifests do.
   </p>
   <ul>
     <li>
-      <code>/healthz</code> never touches storage. It answers from process state
-      alone. A liveness probe that queried the database would restart a healthy
-      daemon every time a large query made it slow, and restarting is exactly
-      what you do not want while a write-ahead log is being flushed.
+      <code>/healthz</code> answers from process state and never touches storage. A
+      liveness probe that queried the database would restart a healthy daemon whenever a
+      large query made it slow.
     </li>
     <li>
-      <code>/readyz</code> pings the store and returns 503 with
-      <code>"status": "degraded"</code> and a line saying what is wrong when it
-      cannot. That keeps traffic away from an instance that cannot serve it,
-      without killing it.
+      <code>/readyz</code> pings the store. When the store does not answer, it returns
+      503 with <code>"status": "degraded"</code> and a line saying what is wrong, so
+      traffic stops going to that instance and the process keeps running.
     </li>
   </ul>
   <p>
-    The startup probe is there because migrations run at start. They are
-    idempotent and usually instant, but on a large database they can take longer
-    than the liveness probe would tolerate, and a pod that gets killed
-    mid-migration on every attempt never starts at all.
+    The startup probe covers migrations, which run at start. They are idempotent and
+    usually instant, but on a large database they can outlast the liveness probe, and a
+    pod killed in the middle of a migration on every attempt never starts.
   </p>
 
-  <h3>What to give it</h3>
-  <p>
-    Each value follows from what the process does.
-  </p>
+  <h3>Resources</h3>
 
   <table>
     <thead>
@@ -269,14 +245,10 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
     </thead>
     <tbody>
       <tr>
-        <td>CPU request</td>
-        <td><code>100m</code></td>
-        <td>Idle costs close to nothing. The request exists so the scheduler does not stack it under something noisy.</td>
+        <td>CPU request</td> <td><code>100m</code></td> <td>Idle use is close to nothing. The request keeps the scheduler from placing the pod under a noisy one.</td>
       </tr>
       <tr>
-        <td>CPU limit</td>
-        <td>none</td>
-        <td>Ingest arrives in bursts. Throttling the writer during a burst is how a client queue fills and spans get dropped.</td>
+        <td>CPU limit</td> <td>none</td> <td>Ingest arrives in bursts. A throttled writer fills the clients' queues, and they drop spans.</td>
       </tr>
       <tr>
         <td>Memory request</td>
@@ -284,33 +256,26 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
         <td>A static binary, five SQLite connections and their page caches.</td>
       </tr>
       <tr>
-        <td>Memory limit</td>
-        <td><code>512Mi</code></td>
-        <td>Headroom for concurrent ingest. One request can hold 32 MiB of prompt text, so memory tracks how many large batches arrive at once.</td>
+        <td>Memory limit</td> <td><code>512Mi</code></td> <td>One request can hold 32 MiB of prompt text, so memory follows the number of large batches that arrive at once.</td>
       </tr>
       <tr>
-        <td>Volume</td>
-        <td><code>20Gi</code>, ReadWriteOnce</td>
-        <td>Sized from your own payloads. Text dominates, and the search index is not an external-content one, so indexed prompts and completions are stored a second time.</td>
+        <td>Volume</td> <td><code>20Gi</code>, ReadWriteOnce</td> <td>Size it from your own payloads. The search index stores prompts and completions a second time.</td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    Keep the volume on a local block device. SQLite's locking is only correct
-    there: on NFS or another shared filesystem the locks are advisory at best,
-    and the failure does not show up as an error, it shows up as a corrupt
-    database weeks later.
+    Keep the volume on a local block device. SQLite's locking is not reliable on NFS or
+    another shared filesystem, and the result is a corrupt database that you notice
+    weeks later.
   </p>
 
-  <h2>The Helm chart</h2>
+  <h2>Helm chart</h2>
   <p>
-    The chart renders the same four objects with values in front of them, plus
-    six that are off until a value turns them on: an Ingress, a NetworkPolicy,
-    a PodDisruptionBudget, a ServiceAccount, a ServiceMonitor, and a ConfigMap
-    or Secret for the config file. Each release pushes it to the same registry
-    as the image. Generate the keys first and keep them where your team keeps
-    secrets, because the install will not print them back to you:
+    The chart renders the same four objects, plus six that stay off until a value turns
+    them on: an Ingress, a NetworkPolicy, a PodDisruptionBudget, a ServiceAccount, a
+    ServiceMonitor, and a ConfigMap or Secret for the config file. Generate the keys
+    first and store them, because the install does not print them:
   </p>
 
   <Command
@@ -324,44 +289,38 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
   />
 
   <p>
-    The install fails when <code>keys.ingest</code> or <code>keys.read</code> is
-    unset, and says why. A chart that let you discover an open ingest endpoint
-    later would not be doing its job. If you manage the Secret yourself, set
-    <code>keys.existingSecret</code> instead and the chart creates none.
+    The install fails when <code>keys.ingest</code> or <code>keys.read</code> is unset.
+    To manage the Secret yourself, set <code>keys.existingSecret</code> and the chart
+    creates none.
   </p>
   <p>
-    The pod template carries a checksum of the Secret, so rotating a key and
-    running <code>helm upgrade</code> restarts the pod. Without that, the new
-    key sits in the cluster and the daemon keeps enforcing the old one.
+    The pod template carries a checksum of the Secret, so rotating a key and running
+    <code>helm upgrade</code> restarts the pod with the new key.
   </p>
   <p>
-    Monitors, SLOs, the judge, per-project keys and the run store's timings are
-    read from the daemon's config file, not from flags. Write that JSON object
-    under <code>configFile.content</code> and the chart mounts it read-only and
-    points <code>MCPD_CONFIG_FILE</code> at it. Per-project keys, the judge's
-    <code>api_key</code> and forward headers are credentials, so the chart
-    refuses to put content carrying any of them in a ConfigMap: set
-    <code>configFile.kind</code> to <code>Secret</code>, or keep the file in a
-    Secret you manage and name it in <code>configFile.existingSecret</code>.
-    <code>extraEnv</code>, <code>extraVolumes</code> and
-    <code>extraVolumeMounts</code> cover anything else, such as a private CA
-    bundle.
+    Monitors, SLOs, the judge, per-project keys and the run store's timings are read
+    from the daemon's config file. Write that JSON object under
+    <code>configFile.content</code>: the chart mounts it read-only and points
+    <code>MCPD_CONFIG_FILE</code> at it. Per-project keys, the judge's
+    <code>api_key</code> and forward headers are credentials, so the chart refuses to
+    put content with any of them in a ConfigMap. Set <code>configFile.kind</code> to
+    <code>Secret</code>, or keep the file in a Secret you manage and name it in
+    <code>configFile.existingSecret</code>. <code>extraEnv</code>,
+    <code>extraVolumes</code> and <code>extraVolumeMounts</code> cover anything else,
+    such as a private CA bundle.
   </p>
   <p>
-    Every combination the chart cannot serve is refused at install time with a
-    message that names the value to change, never left to crash-loop after it.
-    The chart's README lists each refusal.
+    When the chart cannot serve a combination of values, the install fails with a
+    message that names the value to change. The chart's README lists each one.
   </p>
 
   <CodeSwitcher class="not-prose my-6" samples={chartValues} title="deploy/helm/mcpd" />
 
-  <h2>Before anything else can reach it</h2>
+  <h2>Securing the port</h2>
   <p>
-    Ingest is open by default. That is a deliberate choice for the first five
-    minutes on a laptop, where a credential before the first trace would be
-    friction with no benefit. Set keys the moment the port is reachable by
-    anything else. So the daemon says so, every time it starts on a
-    non-loopback address without keys:
+    With no keys set, ingest and reads are open. Set keys before the port is reachable
+    by anything else. The daemon warns each time it starts on a non-loopback address
+    without them:
   </p>
 
   <TerminalCast
@@ -379,108 +338,80 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
     ]}
   />
 
+  <h3>API keys and scopes</h3>
+  <table>
+    <thead><tr><th>Flag</th><th>Environment variable</th><th>What the key permits</th></tr></thead>
+    <tbody>
+      <tr><td><code>--ingest-key</code></td><td><code>MCPD_INGEST_KEYS</code></td><td>Writing signals.</td></tr>
+      <tr><td><code>--read-key</code></td><td><code>MCPD_READ_KEYS</code></td><td>Reading them.</td></tr>
+      <tr><td><code>--write-key</code></td><td><code>MCPD_WRITE_KEYS</code></td><td>Changing stored data: scores, feedback, datasets, experiments and acknowledgements. Capturing a run into a dataset needs it too.</td></tr>
+      <tr><td><code>--execute-key</code></td><td><code>MCPD_EXECUTE_KEYS</code></td><td>Starting, cancelling and signalling runs.</td></tr>
+      <tr><td><code>--worker-key</code></td><td><code>MCPD_WORKER_KEYS</code></td><td>Claiming steps and reporting their results. It lives in the process that runs your step bodies.</td></tr>
+      <tr><td><code>--admin-key</code></td><td><code>MCPD_ADMIN_KEYS</code></td><td>Deleting a trace and reading the audit log.</td></tr>
+    </tbody>
+  </table>
+
   <p>
-    mcpd warns rather than refusing to start, because refusing would break the
-    path that makes it worth running at all. The warning is the contract: if you
-    see it in a deployment log, that deployment is open.
+    An unset list accepts a wider one in its place: write accepts the ingest keys, admin
+    accepts the read keys, and execute and worker accept the write keys. So until you
+    set <code>--admin-key</code>, a read key can also delete, and the daemon says so at
+    startup.
+  </p>
+  <p>
+    Give your agents an ingest key that cannot read. Every agent process needs the
+    ingest key, and a key that also reads would put access to every stored prompt into
+    each of those containers.
+  </p>
+  <p>
+    Each flag takes a comma-separated list. With a key per team or per fleet, you revoke
+    a leaked key by removing it from the list, without redeploying every agent. Send a
+    key as <code>Authorization: Bearer …</code> or in the <code>X-Mcpd-Key</code>
+    header. Keys are compared in constant time.
   </p>
 
-  <h3>Six keys, six scopes</h3>
+  <h3>Audit log</h3>
   <p>
-    <code>--ingest-key</code> permits writing signals. <code>--read-key</code>
-    permits reading them. <code>--write-key</code> permits changing stored data:
-    scores, feedback, datasets, experiments and acknowledgements.
-    <code>--execute-key</code> permits starting, cancelling and signalling runs.
-    <code>--worker-key</code> permits claiming steps and reporting what happened
-    to them, and is the key that lives in the process running your step bodies.
-    <code>--admin-key</code> permits deleting a trace and reading the audit log.
-    An unset list accepts a wider one in its place: write accepts the ingest
-    keys, admin accepts the read keys, and execute and worker accept the write
-    keys. A deployment configured before a scope existed keeps working.
-  </p>
-  <p>
-    The first split is the one that decides your blast radius, because the
-    populations are different sizes: every agent process in your fleet needs the
-    ingest key, and a much smaller number of people need any of the others.
-    Handing your fleet one key that also reads would put a credential for every
-    stored prompt into every container that emits a span, including the ones
-    running third-party code.
-  </p>
-  <p>
-    That is also why capturing a run into a dataset moved to the write scope. It
-    reads the run's input and output on the way through, so authorising it with
-    the key your fleet carries handed every one of those containers a way to copy
-    any stored prompt out.
-  </p>
-  <p>
-    Each flag takes a comma-separated list and each has an environment variable:
-    <code>MCPD_INGEST_KEYS</code>, <code>MCPD_READ_KEYS</code>,
-    <code>MCPD_WRITE_KEYS</code> and <code>MCPD_ADMIN_KEYS</code>. Use more than
-    one: a key per team or per fleet means a leaked key is revoked by removing it
-    from the list, not by re-deploying everything that emits a span. A key is
-    presented as <code>Authorization: Bearer …</code> or in the
-    <code>X-Mcpd-Key</code> header, and is compared in constant time.
-  </p>
-  <p>
-    The asymmetry to know about is what happens when you leave the two newer
-    flags unset. An unset write list accepts the ingest keys and an unset admin
-    list accepts the read keys, so an upgrade never revokes a key that was
-    working. Until you set <code>--admin-key</code>, a read key is a key to read
-    and to delete, not a strictly read-only one, and the daemon says so at
-    startup. Give it out accordingly, or set the flag.
-  </p>
-
-  <h3>Who read what</h3>
-  <p>
-    The handlers that hand payloads back record the access: the trace detail, the
-    span and log searches, feedback, dataset items, capture, and delete. A row
-    carries the time, a short digest of the key that acted, the action, the
-    project, the resource and whether authorisation allowed it. The key itself is
-    never written down, so the log is not a second place your credentials live.
+    mcpd records each access to stored payloads: the trace detail, the span and log
+    searches, feedback, dataset items, capture, and delete. A row holds the time, a
+    short digest of the key, the action, the project, the resource and whether it was
+    allowed. The key itself is never written.
   </p>
   <p>
     Read it with <code>GET /v1/api/audit</code>, which takes the admin scope.
-    Two properties are worth knowing before you rely on it. It is not trimmed by
-    <code>--retention-days</code>, because a log that deleted itself on the same
-    schedule as the data it describes could not say who read the data that has
-    since gone. And writing a row never fails the read it describes: a row that
-    cannot be written is counted as
-    <code>mcpd_audit_write_failures_total</code> on <code>/metrics</code>, which
-    is the counter to alert on.
+    <code>--retention-days</code> does not trim it, so it still says who read data that
+    has since been deleted. A row that cannot be written does not fail the read it
+    describes; alert on <code>mcpd_audit_write_failures_total</code> on
+    <code>/metrics</code>.
   </p>
 
-  <h3>What sits outside the keys</h3>
+  <h3>What the keys do not cover</h3>
   <ul>
     <li>
-      <strong>The interface.</strong> The markup at <code>/</code> is served to
-      anyone who can reach the port. The data behind it is not: every request it
-      makes goes through the query API, which enforces the read key. For people
-      rather than services, put it behind the identity proxy you already run.
+      The interface's markup at <code>/</code> is served to anyone who can reach the
+      port. Its data comes from the query API, which enforces the read key. To give
+      people their own log-in, put it behind the identity proxy you already run.
     </li>
     <li>
-      <strong>The probes and <code>/metrics</code>.</strong> Unauthenticated, on
-      purpose, because a kubelet and a Prometheus scraper cannot carry a key.
-      They expose counters and uptime, never payloads.
+      The probes and <code>/metrics</code> need no key, because a kubelet and a
+      Prometheus scraper cannot carry one. They expose counters and uptime, never
+      payloads.
     </li>
     <li>
-      <strong>Transport.</strong> mcpd speaks plain HTTP and leaves TLS to your
-      ingress or your mesh. Terminate it there, because prompts and completions
-      cross that link in full.
+      mcpd speaks plain HTTP. Terminate TLS at your ingress or your mesh, because
+      prompts and completions cross that link in full.
     </li>
     <li>
-      <strong>Hashes in redacted payloads.</strong> Redaction is on unless you
-      pass <code>--no-redact</code>, and where it hashes an identifier the digest
-      is only as private as its salt. Set <code>--redact-key</code>, or short
-      identifiers can be recovered by guessing. See
-      <a href="/docs/privacy" class="link">Redaction and retention</a>.
+      Redaction is on unless you pass <code>--no-redact</code>. Set
+      <code>--redact-key</code> too: it salts the hashes that replace identifiers, and
+      without a private salt a short identifier can be recovered by guessing. See <a
+      href="/docs/privacy" class="link">Redaction and retention</a>.
     </li>
   </ul>
 
-  <h3>Check before you expose it</h3>
+  <h3>Checking the configuration</h3>
   <p>
-    <code>mcpd config</code> prints the configuration an invocation would use
-    and exits. It is the cheapest way to find out that the environment variable
-    you set in the wrong place did nothing:
+    <code>mcpd config</code> prints the configuration an invocation would use and exits,
+    so you can see whether each environment variable was read:
   </p>
 
   <TerminalCast
@@ -527,28 +458,25 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
   />
 
   <p>
-    Six lines matter here. If any auth line reads <code>open</code>, that scope
-    is open to whoever can reach the port. A line in brackets names the wider
-    list that scope is inheriting from: the invocation above sets no
-    <code>--admin-key</code>, so its read keys delete as well as read. It sets no
-    <code>--execute-key</code> or <code>--worker-key</code> either, so its ingest
-    keys also start runs and claim steps, and mcpd warns about that when it
-    starts. Every flag
-    this prints is documented on
-    <a href="/docs/configuration" class="link">Configuration</a>.
+    Read the six auth lines first. A line that says <code>open</code> means that scope
+    is open to whoever can reach the port. A name in brackets is the wider list that
+    scope inherits from: the invocation above sets no <code>--admin-key</code>, so its
+    read keys also delete, and no <code>--execute-key</code> or
+    <code>--worker-key</code>, so its ingest keys also start runs and claim steps. <a
+    href="/docs/configuration" class="link">Configuration</a> documents every flag.
   </p>
 
   <h2>Backups</h2>
   <p>
-    The backup is one file. Everything mcpd stores, including the search index,
-    is in the file at <code>MCPD_DATA</code>.
+    Everything mcpd stores, including the search index, is in the file at
+    <code>MCPD_DATA</code>. Runs are in a second file beside it, named
+    <code>mcpd.runs.db</code> for <code>mcpd.db</code>. Back up both.
   </p>
   <p>
-    Copying that file while the daemon runs is the one thing not to do. mcpd
-    runs SQLite in WAL mode, so recent writes live in a <code>-wal</code> file
-    beside it, and a copy of the database alone is a copy that is missing them.
-    Take a consistent copy instead, from any image that has the
-    <code>sqlite3</code> tool and mounts the same volume:
+    Do not copy a file while the daemon runs. SQLite is in WAL mode, so recent writes
+    are in a <code>-wal</code> file and a plain copy of the database misses them. Take a
+    consistent copy from any image that has the <code>sqlite3</code> tool and mounts the
+    same volume:
   </p>
 
   <Command
@@ -560,97 +488,74 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
   />
 
   <p>
-    Both read a consistent snapshot while writes continue. A volume snapshot
-    taken by your CSI driver works too, if the driver's snapshot is atomic; a
-    <code>tar</code> of a live directory is not. Restoring is stopping the
-    daemon, putting the file back at <code>MCPD_DATA</code>, deleting the
-    <code>-wal</code> and <code>-shm</code> files beside it, and starting the
-    daemon again; <a href="/docs/operations" class="link">Running it</a> walks
-    through it.
+    Both commands read a consistent snapshot while writes continue. An atomic volume
+    snapshot from your CSI driver works too; a <code>tar</code> of a live directory does
+    not. To restore, stop the daemon, put the file back at <code>MCPD_DATA</code>,
+    delete the <code>-wal</code> and <code>-shm</code> files beside it, and start the
+    daemon. <a href="/docs/operations" class="link">Running it</a> walks through it.
   </p>
   <p>
-    Deleted rows free pages inside the file, they do not shrink it, so a
-    database that has aged out a lot of data stays the size it was. Run
-    <code>VACUUM</code> when you want the disk back.
+    Deleted rows free pages inside the file and do not shrink it. Run
+    <code>VACUUM</code> when you want the disk space back.
   </p>
 
   <h2>Upgrades</h2>
   <p>
-    Change the tag and restart. Migrations run at start and are safe to run on
-    every start, so no step happens outside the process. Take the backup first
-    anyway: a migration is the one moment a schema changes under your data.
+    Take a backup, change the tag and restart. Migrations run at start and are safe to
+    repeat.
   </p>
   <p>
-    The restart is a short outage, not a rolling one, for the same reason there
-    is one replica. Agents survive it: the SDKs queue in memory and retry, and
-    the queue is bounded, so a restart that takes seconds costs nothing and one
-    that takes an hour drops the oldest spans and says so in the client's log.
+    Expect a short outage, because there is one replica. The SDKs queue in memory and
+    retry while the daemon is away. The queue is bounded: a restart of a few seconds
+    loses nothing, and one that takes an hour drops the oldest spans and says so in the
+    client's log.
   </p>
   <p>
-    mcpd handles SIGTERM and shuts down gracefully, which is what Kubernetes
-    sends. <code>terminationGracePeriodSeconds</code> has to outlast the longest
-    request, or the kubelet kills the process mid-write. A request may run for
-    the 30-second request timeout, so the manifests and the chart give the pod
-    45 seconds, and the compose file gives the container the same. Raise both
-    together.
+    mcpd shuts down gracefully on SIGTERM. <code>terminationGracePeriodSeconds</code>
+    must outlast the longest request, or the kubelet kills the process in the middle of
+    a write. A request may run for the 30-second request timeout, so the manifests, the
+    chart and the compose file allow 45 seconds. Raise both together.
   </p>
 
-  <h2>Growing past one SQLite file</h2>
-  <p>
-    The embedded file is the right default. Two properties of SQLite decide how
-    it grows.
-  </p>
+  <h2>Scaling</h2>
+  <p>An embedded SQLite file has two limits:</p>
   <ul>
     <li>
-      <strong>One writer.</strong> Reads run on their own connections and never
-      block the writer, which is what WAL mode is for, but one process owns the
-      file. You scale that instance up, not out.
+      One process owns the file. Reads have their own connections and never block the
+      writer, but you scale that instance up, not out.
     </li>
     <li>
-      <strong>One volume, one availability zone.</strong> A ReadWriteOnce claim
-      pins the pod to the node that holds the data. Postgres, below, gives you
-      failover across nodes.
+      A ReadWriteOnce claim pins the pod to the node that holds the data, so it does not
+      survive the loss of that node's zone. Postgres gives you failover.
     </li>
   </ul>
   <p>
-    Two settings usually buy back more than a new backend would.
-    <a href="/docs/sampling" class="link">Sampling</a> keeps a fraction of
-    traces and keeps each kept trace whole, deciding by hashing the trace id so
-    every instance in a fleet agrees. Retention caps how far back the file goes.
-    Running one instance per team, each with its own volume, also works and
-    keeps a noisy team from filling everyone's disk.
+    To store less, use <a href="/docs/sampling" class="link">sampling</a>, which keeps a
+    fraction of traces and keeps each kept trace whole, or shorten retention. You can
+    also run one instance per team, each with its own volume.
   </p>
   <p>
-    For more, point mcpd at a database. Set
-    <code>externalStore.type</code> to <code>postgres</code> or
-    <code>clickhouse</code> in the chart, with the connection string in
-    <code>externalStore.postgresUrl</code> or
-    <code>externalStore.clickhouseUrl</code>. The string is held in the chart's
-    Secret, not in the pod spec. To keep it out of your values altogether, put
-    it in a Secret you manage under <code>postgres-url</code> or
-    <code>clickhouse-url</code>, name that Secret in
-    <code>keys.existingSecret</code>, and set the type all the same: the type,
-    not the URL, selects the backend.
+    To scale further, point mcpd at a database. In the chart, set
+    <code>externalStore.type</code> to <code>postgres</code> or <code>clickhouse</code>,
+    with the connection string in <code>externalStore.postgresUrl</code> or
+    <code>externalStore.clickhouseUrl</code>. The chart holds the string in its Secret.
+    To keep it out of your values, put it in a Secret you manage under
+    <code>postgres-url</code> or <code>clickhouse-url</code>, name that Secret in
+    <code>keys.existingSecret</code>, and still set the type, which selects the backend.
   </p>
   <p>
-    That moves the signals and leaves one file on disk: the run store, which is
-    embedded SQLite by default. With <code>runs.enabled</code> true, the
-    default, the chart keeps it on the volume and runs one replica. To run
-    several pods, move the runs to Postgres as well: set
-    <code>runs.store</code> to <code>postgres</code> and the connection string in
-    <code>runs.postgresUrl</code>, which can name the same database. The chart
-    then runs <code>replicaCount</code> pods, switches from
-    <code>Recreate</code> to a rolling update, and drops the
-    PersistentVolumeClaim, because nothing local is left to fight over. Every
-    pod serves runs from the one store. Outside the chart the same setting is
-    <code>--runs-data postgres://...</code>.
+    That moves the signals. The run store stays on the volume as SQLite, so while
+    <code>runs.enabled</code> is true, the default, the chart runs one replica. To run
+    several pods, move the runs to Postgres as well: set <code>runs.store</code> to
+    <code>postgres</code> and the connection string in <code>runs.postgresUrl</code>,
+    which can name the same database. The chart then runs <code>replicaCount</code> pods
+    with a rolling update and drops the PersistentVolumeClaim. Outside the chart, the
+    setting is <code>--runs-data postgres://...</code>.
   </p>
   <p>
-    Turning the run surface off with <code>runs.enabled=false</code> scales out
-    the same way, and the daemon answers the run endpoints with a 503 that says
-    so. The chart refuses a <code>replicaCount</code> above 1 while runs are on
-    an embedded file, rather than starting pods that each hold a run store of
-    their own.
+    With <code>runs.enabled=false</code> the chart also scales out, and the daemon
+    answers the run endpoints with a 503 that says so. The chart refuses a
+    <code>replicaCount</code> above 1 while runs are on an embedded file.
   </p>
 
   <pre><code class="language-bash">{`helm install mcpd ./deploy/helm/mcpd \\
@@ -663,21 +568,18 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
   --set replicaCount=3`}</code></pre>
 
   <p>
-    Reach for Postgres first: it removes both constraints, on a database most teams
-    already run, back up and monitor. Migration takes an advisory lock and is
-    skipped when the schema is current, so several replicas starting together is
-    safe. Reach for ClickHouse when retention is measured in billions of spans.
-    A URL for a backend the type does not name is refused rather than ignored.
+    Choose Postgres first: most teams already run it, back it up and monitor it.
+    Migration takes an advisory lock and is skipped when the schema is current, so
+    several replicas can start together. Choose ClickHouse when you retain billions of
+    spans. A URL for a backend the type does not name is refused.
   </p>
   <p>
-    One thing does not change with the backend.
-    <strong>Retention covers the projects you wrote down.</strong> The hourly
-    pass deletes signals older than <code>--retention-days</code> in the project
-    named by <code>--project</code> and in every project in the
-    <code>projects</code> block, each on its own <code>retention_days</code>
-    where it sets one. Traces sent under a project name that appears in neither
-    place have no window and are never trimmed, so watch the volume if your
-    agents set their own.
+    On every backend, retention covers only the projects you name. The hourly pass
+    deletes signals older than <code>--retention-days</code> in the project named by
+    <code>--project</code> and in every project in the <code>projects</code> block, each
+    on its own <code>retention_days</code> where it sets one. Traces sent under any
+    other project name are never trimmed, so watch the volume if your agents set their
+    own.
   </p>
 
   <h2>Next</h2>

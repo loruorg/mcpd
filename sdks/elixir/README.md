@@ -252,6 +252,21 @@ Also `list_spans`, `list_logs`, `list_scores`, `list_feedback`, `query_metrics`,
 `analytics_cost`, `get_trajectory`, `list_dataset_items`, `experiment_results`
 and `health`.
 
+`query_traces` and `query_spans` take a filter with `and`, `or`, `not` and conditions on
+the steps of a run. `query_analytics` counts and averages what a filter matches,
+and `list_threads` lists conversations with their totals. The functions that
+build a filter are in `Mcpd.Search`.
+
+```elixir
+import Mcpd.Search, only: [all_of: 1, some_span: 1, where: 3]
+
+failed = all_of([where("metadata.tier", :eq, "gold"), some_span(where("outcome", :eq, "failed"))])
+{:ok, runs} = Mcpd.query_traces(mcpd, failed, from: "-7d")
+```
+
+See
+[Queries and dashboards](https://mcpd.sh/docs/queries).
+
 ## Experiments
 
 `run_experiment` calls your function with each case of a dataset, each in a

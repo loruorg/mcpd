@@ -289,15 +289,10 @@ const locale = localeOf(Astro.url.pathname)
     descubriría en el peor momento.
   </p>
   <p>
-    La pasada corre en un temporizador horario dentro del daemon, no en el
-    momento de la consulta. Un barrido de retención puede borrar muchísimas
-    filas, y ese trabajo nunca debe caer dentro de la solicitud de alguien. Cada
-    pasada elimina, en una sola transacción, los spans, logs, métricas y filas
-    de traza cuyo <code>received_at</code> es anterior al corte, y las
-    puntuaciones, el feedback y las notas de aspecto cuya propia marca de tiempo
-    lo es, y luego registra cuántas filas se fueron. Las entradas del índice de
-    texto completo se limpian primero, mientras las filas que las nombran todavía existen, así
-    que nada queda huérfano.
+    La pasada se ejecuta cada hora dentro del daemon. Una ejecución y sus pasos se
+    borran según su hora de inicio, y todo lo demás según su propia marca de tiempo,
+    junto con sus entradas del índice. Un historial importado conserva sus fechas
+    originales, así que se borra la parte que queda fuera de la ventana.
   </p>
   <p>
     La misma pasada, con la misma ventana, recorta el almacén de ejecuciones.

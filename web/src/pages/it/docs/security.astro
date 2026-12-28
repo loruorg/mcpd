@@ -75,18 +75,15 @@ const url = (route: string) =>
     tu.
   </p>
   <p>
-    Le esecuzioni durevoli, quando sono accese, vivono in un secondo file
-    SQLite accanto al primo, qualunque sia lo storage delle tracce. Tiene
-    l’input, lo stato, l’output e la correlazione di ogni esecuzione, e
-    l’input, l’output e l’errore di ogni passo, esattamente come sono stati
-    mandati: senza oscuramento, con <code>user_id</code> senza hash, perché un
-    passo successivo li rilegge e un valore riscritto cambierebbe quello che
-    fa l’esecuzione. Gli span che un’esecuzione scrive nello storage delle
-    tracce sono oscurati come tutti gli altri. Proteggi il file delle
-    esecuzioni come proteggi lo storage delle tracce, o di più. La
-    conservazione e la cancellazione per soggetto lo raggiungono entrambe, per
-    le esecuzioni finite; vedi
-    <a href={`${url('/docs/runs')}#storage`} class="link">Esecuzioni</a>.
+    Le esecuzioni durevoli, quando sono attive, stanno in un secondo file SQLite accanto
+    al primo, oppure in Postgres con <code>--runs-data</code>. Quell’archivio tiene
+    input, stato, output e correlazione di ogni esecuzione, e input, output ed errore di
+    ogni passo, esattamente come sono stati inviati. Niente viene oscurato e
+    <code>user_id</code> non diventa un hash, perché un passo successivo rilegge quei
+    valori. Gli span che un’esecuzione scrive nell’archivio delle tracce sono oscurati
+    come gli altri. Proteggilo almeno quanto l’archivio delle tracce. La conservazione e
+    la cancellazione di una persona lo raggiungono, per le esecuzioni concluse; vedi <a
+    href={`${url('/docs/runs')}#storage`} class="link">Esecuzioni</a>.
   </p>
   <p>
     La cifratura a riposo è compito del volume
@@ -555,11 +552,9 @@ const url = (route: string) =>
       contatori, mai payload.
     </li>
     <li>
-      <strong>L’origine.</strong> L’API di query e le sonde rispondono con
-      <code>Access-Control-Allow-Origin: *</code>, quindi una pagina nel browser
-      su qualunque origine le può chiamare. mcpd non usa cookie e non usa
-      credenziali implicite, quindi una pagina così deve comunque tenere una
-      chiave: una politica di origine permissiva non gliene dà una.
+      Le sonde rispondono a una pagina del browser di qualsiasi origine. L’API di query
+      risponde a un’altra origine solo se la indichi con <code>--cors-origin</code>.
+      mcpd non usa cookie, quindi a una pagina così serve comunque una chiave.
     </li>
   </ul>
 

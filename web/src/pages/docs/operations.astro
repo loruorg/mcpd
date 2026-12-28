@@ -12,7 +12,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM is handled, so give in-flight ingest time to finish.
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -22,30 +22,26 @@ const scrape = `scrape_configs:
 
 <Doc
   title="Running it"
-  description="Operating mcpd in production: liveness and readiness probes, the Prometheus metrics it exports, graceful shutdown, backing up the SQLite file, upgrades, and where a single instance stops."
-  lede="mcpd is one process holding one file. That makes most of operating it short, and it makes the few things that matter worth knowing exactly."
+  description="Operate mcpd in production: probes, Prometheus metrics, shutdown, backups and restores, upgrades, sizing, Postgres and ClickHouse, and the doctor command."
+  lede="Probes, metrics, backups, upgrades and sizing for a daemon you run yourself."
   og="docs"
 >
-  <h2>What is on the port</h2>
+  <h2>Paths on the port</h2>
   <p>
-    One address serves everything: OTLP ingest at <code>/v1/traces</code>,
-    <code>/v1/logs</code> and <code>/v1/metrics</code>, native ingest at
-    <code>/v1/ingest</code>, the query API under <code>/v1/api</code>, the
-    operator interface at <code>/</code>, and the three operational endpoints
-    below. There is no sidecar and no reverse proxy to configure, which is most
-    of why the deployment fits on one line.
+    One address serves OTLP ingest at <code>/v1/traces</code>, <code>/v1/logs</code> and
+    <code>/v1/metrics</code>, native ingest at <code>/v1/ingest</code>, the query API
+    under <code>/v1/api</code>, the operator interface at <code>/</code>, and the three
+    operational endpoints below.
   </p>
   <p>
-    The interface is compiled into the binary, so there is no static file server
-    and no second volume mount. Ingest carries the large body limit and no CORS.
-    The query API carries CORS, so an interface served from another origin can
-    read it.
+    Ingest carries the large body limit. To let an interface on another origin read the
+    query API, name that origin with <code>--cors-origin</code>.
   </p>
 
-  <h2>/healthz and /readyz are not the same question</h2>
+  <h2>Health probes</h2>
   <p>
-    They are separate because they answer to different consequences, and wiring
-    both to the same handler is a common way to build a restart loop.
+    Use <code>/healthz</code> for liveness and <code>/readyz</code> for readiness. A
+    liveness probe that depends on storage can restart the process in a loop.
   </p>
   <div class="scroll-x">
     <table>
@@ -71,26 +67,20 @@ const scrape = `scrape_configs:
     </table>
   </div>
   <p>
-    <code>/healthz</code> is liveness. It deliberately never touches storage: a
-    slow or locked database must not get the process killed and restarted,
-    because restarting it does not fix a disk and the restart loop costs you the
-    in-flight batches as well.
+    <code>/healthz</code> never touches storage, so a slow or locked database does not
+    get the process killed along with the batches in flight.
   </p>
   <p>
-    <code>/readyz</code> is readiness. It runs one trivial query against a
-    reader connection, so an instance that cannot serve stops being sent
-    traffic. When storage is unreachable it answers <code>503</code> with a
-    <code>status</code> of <code>degraded</code> and a <code>detail</code>
-    naming the failure, rather than a bare status code you then have to
-    investigate blind.
+    <code>/readyz</code> runs one trivial query, so an instance that cannot serve stops
+    being sent traffic. When storage is unreachable it answers <code>503</code> with a
+    <code>status</code> of <code>degraded</code> and a <code>detail</code> naming the
+    failure.
   </p>
   <p>
-    Both bodies carry the same fields: <code>status</code>,
-    <code>version</code>, <code>spec_version</code>,
-    <code>uptime_seconds</code>, <code>storage</code>, and
-    <code>detail</code> when something is wrong. <code>spec_version</code> is
-    the data-model version this build implements, which is how a client can
-    refuse to talk to a server it does not understand.
+    Both bodies carry the same fields: <code>status</code>, <code>version</code>,
+    <code>spec_version</code>, <code>uptime_seconds</code>, <code>storage</code>, and
+    <code>detail</code> when something is wrong. <code>spec_version</code> is the
+    data-model version this build implements.
   </p>
 
   <TerminalCast
@@ -111,8 +101,8 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Neither probe requires a key, and neither does <code>/metrics</code>. If
-    that is not acceptable in your network, restrict them at your ingress.
+    Neither probe requires a key, and neither does <code>/metrics</code>. To restrict
+    them, do it at your ingress.
   </p>
 
   <CodeSwitcher
@@ -123,9 +113,8 @@ const scrape = `scrape_configs:
 
   <h2>Metrics</h2>
   <p>
-    mcpd exports its own counters at <code>/metrics</code> in Prometheus text
-    exposition format. They are not behind a feature flag: an observability tool
-    that cannot be observed is a liability.
+    mcpd exports its own counters at <code>/metrics</code> in Prometheus text exposition
+    format.
   </p>
   <p>
     Forwarding adds its own metrics, one series per destination, listed on
@@ -222,52 +211,37 @@ const scrape = `scrape_configs:
     </table>
   </div>
   <p>
-    Every counter is process-lifetime and resets to zero on restart, so alert on
-    a rate rather than a level. The two worth watching are
-    <code>mcpd_signals_rejected_total</code>, which means senders are being told
-    no and probably are not reading the reply, and
-    <code>mcpd_request_errors_total</code>, which is mcpd's own fault by
-    definition: a 4xx is the caller's and is never counted there.
+    Every counter resets to zero on restart, so alert on a rate. Watch
+    <code>mcpd_signals_rejected_total</code>, which means mcpd is refusing data from
+    senders, and <code>mcpd_request_errors_total</code>, which counts mcpd's own faults
+    and never a 4xx.
   </p>
   <p>
-    A rising <code>mcpd_traces_sampled_out_total</code> is not a fault. It is
-    the number that explains a gap in the interface when somebody asks why their
-    run is missing.
+    A rising <code>mcpd_traces_sampled_out_total</code> is not a fault. It explains why
+    a run is missing from the interface.
   </p>
   <p>
-    <code>mcpd_signals_over_quota_total</code> is the same shape of number for
-    the other reason a signal does not land: a project hit its per-minute
-    ceiling. Those refusals are also counted in
-    <code>mcpd_signals_rejected_total</code>, so watch this one to tell a fleet
-    that is being limited apart from a fleet that is sending malformed data. See
-    <a href="/docs/configuration" class="link">Configuration</a> for what the
-    ceiling covers.
+    <code>mcpd_signals_over_quota_total</code> counts signals refused because a project
+    hit its per-minute ceiling. They are also counted in
+    <code>mcpd_signals_rejected_total</code>, so use this one to tell a limited fleet
+    from one that sends malformed data. See <a href="/docs/configuration"
+    class="link">Configuration</a> for what the ceiling covers.
   </p>
   <p>
-    <code>mcpd_signals_unbounded_total</code> is the opposite number: signals
-    that were kept because no ceiling covered the project they named. Ceilings
-    written only under <code>projects</code> bound the projects they name, so a
-    sender that names anything else walks past them. Those signals are counted
-    rather than refused, because refusing a project nobody wrote down would drop
-    the data of a deployment that upgraded without changing its configuration.
-    Non-zero means set a top-level <code>--quota-per-minute</code> beside the
-    per-project ones.
+    <code>mcpd_signals_unbounded_total</code> counts signals that were kept because no
+    ceiling covered the project they named. Ceilings under <code>projects</code> apply
+    only to those projects. If this is not zero, set a top-level
+    <code>--quota-per-minute</code> as well.
   </p>
   <p>
-    The ceiling covers every door a row can come in through: the four ingest
-    endpoints, the single-record score and feedback endpoints, and
-    <code>POST /v1/api/score</code>, whose scores are computed and then charged
-    against the same counter before they are stored. What does not fit under
-    the ceiling there is reported per score in the response's
-    <code>skipped</code> list rather than written past it.
+    The ceiling covers the four ingest endpoints, the single-record score and feedback
+    endpoints, and <code>POST /v1/api/score</code>, which reports each score that does
+    not fit in the response's <code>skipped</code> list.
   </p>
   <p>
-    <code>mcpd_audit_write_failures_total</code> counts audit rows that could
-    not be written. The request each row described still succeeded and still
-    returned its data, which is the point: an audit write never fails the read
-    it describes. Non-zero therefore means reads of stored payloads happened
-    that the audit log cannot account for, so treat it as an integrity signal
-    rather than an availability one.
+    <code>mcpd_audit_write_failures_total</code> counts audit rows that could not be
+    written. The requests they describe still returned their data, so if it is not zero,
+    someone read stored payloads that the audit log does not show.
   </p>
 
   <CodeSwitcher
@@ -278,16 +252,13 @@ const scrape = `scrape_configs:
 
   <h2>Shutdown</h2>
   <p>
-    mcpd handles <code>SIGTERM</code> and <code>SIGINT</code>. On either, it
-    stops accepting new connections and lets in-flight requests finish before
-    the process exits.
+    On <code>SIGTERM</code> or <code>SIGINT</code>, mcpd stops accepting new connections
+    and lets in-flight requests finish before the process exits.
   </p>
   <p>
-    Handling <code>SIGTERM</code> specifically is what makes this work under an
-    orchestrator. Kubernetes sends <code>SIGTERM</code> and waits out the grace
-    period before <code>SIGKILL</code>; a container that only listens for
-    <code>SIGINT</code> is killed rather than stopped, and whatever batch was
-    mid-transaction is lost.
+    Kubernetes sends <code>SIGTERM</code> and waits out the grace period before
+    <code>SIGKILL</code>. Make the grace period longer than the request timeout, which
+    is 30 seconds by default.
   </p>
 
   <TerminalCast
@@ -303,20 +274,18 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Spans still in a sender's queue are the sender's to flush. The SDKs hold
-    spans in memory and export them on a worker, so call
-    <code>shutdown()</code> before the process exits, or it loses whatever had
-    not gone yet. That is the agent's shutdown to get right, not the
-    daemon's.
+    The SDKs hold spans in memory and export them on a worker. Call
+    <code>shutdown()</code> before your agent's process exits, or it loses the spans it
+    has not sent.
   </p>
 
   <h2>Backups</h2>
   <p>
-    The whole store is one SQLite file at <code>--data</code>. It runs in WAL
-    mode, so on disk you will find <code>mcpd.db</code> alongside
-    <code>mcpd.db-wal</code> and <code>mcpd.db-shm</code>. Copying the
-    <code>.db</code> on its own while the process is running gives you a file
-    that is missing everything still in the write-ahead log.
+    The signals are in one SQLite file at <code>--data</code>, and durable runs are in a
+    second file beside it, such as <code>mcpd.runs.db</code>. Back up both. They run in
+    WAL mode, so you will also find <code>-wal</code> and <code>-shm</code> files. Do
+    not copy a <code>.db</code> on its own while the process runs, because the copy
+    misses what is still in the write-ahead log.
   </p>
   <p>
     Take the backup through SQLite, which reads a consistent snapshot while
@@ -330,32 +299,23 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Stopping the process first and copying all three files is equally valid and
-    needs no <code>sqlite3</code> binary in the image. Schedule backups with
-    your snapshot tooling, which keeps them out of the daemon's critical path.
+    You can also stop the process and copy all the files, which needs no
+    <code>sqlite3</code> binary.
   </p>
   <p>
-    Retention deletes rows but does not shrink the file. SQLite keeps the freed
-    pages and reuses them, so disk usage plateaus rather than falling after a
-    large delete. Run <code>VACUUM</code> against a stopped instance if you
-    actually need the space back.
+    Retention deletes rows but does not shrink the file. SQLite keeps the freed pages
+    and reuses them. To get the space back, run <code>VACUUM</code> against a stopped
+    instance.
   </p>
 
   <h3>Restore</h3>
-  <p>
-    Putting a backup back is four steps, and the order matters because of the
-    write-ahead log.
-  </p>
+  <p>Do these steps in order, for each file you restore:</p>
   <ol>
-    <li>
-      Stop the daemon. A restore under a running process is a second writer on
-      the same file.
-    </li>
+    <li>Stop the daemon.</li>
     <li>Copy the backup over the file at <code>--data</code>.</li>
     <li>
-      Delete the <code>-wal</code> and <code>-shm</code> files beside it. They
-      belong to the database you replaced, and left in place they would be
-      replayed into the one you restored.
+      Delete the <code>-wal</code> and <code>-shm</code> files beside it. They belong to
+      the database you replaced, and SQLite would replay them into the one you restored.
     </li>
     <li>
       Start the daemon, and confirm it is reading the restored file:
@@ -380,63 +340,40 @@ const scrape = `scrape_configs:
 
   <h2>Upgrades</h2>
   <p>
-    Replace the binary or the image tag and start it again. The schema is
-    applied at startup, every time, and is written so that running it against an
-    up-to-date file changes nothing. The applied version is recorded in a
-    <code>schema_version</code> table inside the same file, and this build is at
-    version 2.
+    Take a backup, then replace the binary or the image tag and start it again. The
+    schema is applied at startup and changes nothing on an up-to-date file. The applied
+    version is recorded in a <code>schema_version</code> table inside the same file.
   </p>
   <p>
-    Two things to keep in mind. Roll forward, not back: an older binary is not
-    promised to read a newer file, so take the backup first. And check
-    <code>spec_version</code> from <code>/healthz</code> after the upgrade if
-    you pin SDK versions, because that is the number a client compares against.
+    An older binary is not promised to read a newer file, so do not roll back without
+    the backup. If you pin SDK versions, check <code>spec_version</code> from
+    <code>/healthz</code> after the upgrade.
   </p>
 
-  <h2>Sizing one instance</h2>
-  <p>
-    Size an instance with your own payloads. These are the facts to plan with.
-  </p>
+  <h2>Sizing</h2>
   <ul>
     <li>
-      <strong>One writer.</strong> The SQLite store keeps a single write
-      connection behind a mutex and four read connections. WAL mode means a
-      dashboard query never blocks ingest, which is the failure that would
-      matter, but all writes are serialised through that one connection.
+      The SQLite store has one write connection and four read connections. A dashboard
+      query never blocks ingest, but all writes go through that one connection.
+    </li>
+    <li>Run one mcpd process per file, as a single replica with a volume.</li>
+    <li>
+      Prompts and completions are kilobytes each, so storage grows with text volume much
+      faster than with span count. Measure with your own payloads.
     </li>
     <li>
-      <strong>One instance per file.</strong> Point one mcpd process at each
-      file. Run it as a single replica with a volume, not as a horizontally
-      scaled service.
-    </li>
-    <li>
-      <strong>Both limits above are the embedded store's.</strong> They stop
-      applying on ClickHouse, which is compiled in and covered below.
-    </li>
-    <li>
-      <strong>Payloads are large.</strong> Prompts and completions are
-      kilobytes, not bytes, and they are what makes mcpd worth running. Storage
-      grows with text volume far faster than with span count, so measure with
-      your own payloads rather than with a span-per-second figure.
-    </li>
-    <li>
-      <strong>Retention covers the projects you wrote down.</strong> The hourly
-      pass deletes from every project in the <code>projects</code> block, each
-      on its own <code>retention_days</code> where it sets one and on the global
-      figure where it does not, plus the project named by
-      <code>--project</code>. A project a sender invented that appears in
-      neither place has no window and is never trimmed, which is worth knowing
-      before you rely on retention as a privacy control.
+      Retention covers only the projects you name: every project in the
+      <code>projects</code> block, each on its own <code>retention_days</code> where it
+      sets one, plus the project named by <code>--project</code>. A project that a
+      sender names on its own is never trimmed.
     </li>
   </ul>
   <p>
-    When volume outgrows the instance, the levers in order of how much they cost
-    you are: <code>--retention-days</code>, which bounds the file;
-    <code>--sample</code>, which bounds the inflow and is deterministic so a
-    kept trace is kept whole; and moving to ClickHouse, which removes the single
-    writer and the single replica together. See
-    <a href="/docs/sampling" class="link">Sampling</a> and
-    <a href="/docs/privacy" class="link">Redaction and retention</a>.
+    When the data outgrows the instance, shorten <code>--retention-days</code> to bound
+    the file, lower <code>--sample</code> to bound the inflow, or move to Postgres or
+    ClickHouse, which removes the single writer and the single replica. See <a
+    href="/docs/sampling" class="link">Sampling</a> and <a href="/docs/privacy"
+    class="link">Redaction and retention</a>.
   </p>
   <p>
     On Postgres or ClickHouse, several replicas can share one store, in one
@@ -445,7 +382,7 @@ const scrape = `scrape_configs:
     topology and the settings that change with it.
   </p>
 
-  <h2>Postgres, when you already run one</h2>
+  <h2>Postgres</h2>
   <p>
     Point mcpd at a Postgres connection string and it stores there instead of
     the embedded file. The schema is created on start.
@@ -458,33 +395,25 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    This removes the same two limits ClickHouse does. Writes no longer pass
-    through a single connection, so mcpd runs as several replicas behind one
-    service, and it does so on a database most teams already operate, back up
-    and monitor.
+    Writes no longer pass through a single connection, so mcpd can run as several
+    replicas behind one service.
   </p>
   <p>
-    Migration takes a Postgres advisory lock and is skipped entirely when the
-    schema is already current. Several replicas starting at once is therefore
-    safe, and a rolling deploy does not take an exclusive lock on tables that
-    other replicas are writing to.
+    Migration takes a Postgres advisory lock and is skipped when the schema is current,
+    so several replicas can start at once, and a rolling deploy does not lock tables
+    that other replicas are writing to.
   </p>
   <p>
-    Full-text search uses a generated <code>tsvector</code> column with a GIN
-    index, in the <code>simple</code> configuration: it lower-cases and splits
-    on word boundaries but does not stem, so searching a prompt for the literal
-    token you typed does what you expect.
+    Full-text search uses a generated <code>tsvector</code> column with a GIN index, in
+    the <code>simple</code> configuration: it lower-cases and splits on word boundaries
+    but does not stem, so a search finds the literal token you typed.
   </p>
-  <p>
-    Choose ClickHouse over Postgres when retention is measured in billions of
-    spans. Below that, the database you already run is the better answer.
-  </p>
+  <p>Choose ClickHouse over Postgres when you retain billions of spans.</p>
 
-  <h2>ClickHouse, when the file is no longer the right shape</h2>
+  <h2>ClickHouse</h2>
   <p>
-    Point mcpd at a ClickHouse HTTP endpoint and it stores there instead of the
-    embedded file. The schema is created on start, so there is nothing to apply
-    by hand.
+    Point mcpd at a ClickHouse HTTP endpoint and it stores there instead of the embedded
+    file. The schema is created on start.
   </p>
 
   <Command
@@ -497,38 +426,30 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Both constraints above lift at once. Writes no longer pass through a single
-    connection, so mcpd runs as several replicas behind one service, and spans
-    land in a <code>MergeTree</code> built for the shape this data actually has:
-    far more writing than reading, and queries that scan a time range.
+    mcpd can run as several replicas behind one service, and spans go to a
+    <code>MergeTree</code>, which suits far more writing than reading and queries that
+    scan a time range.
   </p>
   <p>
-    Choose it when retention is measured in months of production traffic rather
-    than in a laptop's disk. On anything smaller the embedded file is faster to
-    run, faster to back up, and one fewer thing to operate. Keep the file until
-    it hurts.
+    Choose it when you keep months of production traffic. For anything smaller, the
+    embedded file is faster to run and to back up.
   </p>
   <p>
-    Traces are a <code>ReplacingMergeTree</code>, because a trace projection is
-    recomputed as its spans arrive and the last write is the correct one. Spans
-    arriving out of order, retried, or updated in place therefore converge on
-    the right answer rather than accumulating duplicates.
+    Traces are a <code>ReplacingMergeTree</code>. A trace projection is recomputed as
+    its spans arrive and the last write is the correct one, so late, retried or updated
+    spans do not leave duplicates.
   </p>
   <p>
-    One guarantee is weaker here than on the other two backends, and it is the
-    one you may have to certify. Deletion on ClickHouse is an asynchronous
-    mutation, so an erasure request is accepted and applied afterwards. SQLite
-    and Postgres delete inside the transaction that answered. The reply says
-    which of the two happened, in <code>deletes_pending</code>. See
-    <a href="/docs/privacy" class="link">Redaction and retention</a>.
+    Deletion on ClickHouse is asynchronous: an erasure request is accepted and applied
+    afterwards. SQLite and Postgres delete before they answer. The reply says which
+    happened, in <code>deletes_pending</code>. See <a href="/docs/privacy"
+    class="link">Redaction and retention</a>.
   </p>
 
   <h2>Checking a deployment</h2>
   <p>
-    <code>mcpd doctor</code> reads the configuration and the store and reports
-    what is wrong, naming the flag that fixes each thing. It exists because the
-    failures that actually bite are quiet ones: nothing crashes, and you find
-    out weeks later.
+    <code>mcpd doctor</code> reads the configuration and the store and reports what is
+    wrong, naming the flag that fixes each thing.
   </p>
 
   <Command
@@ -543,19 +464,14 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Three flags are the command's own. <code>--offline</code> contacts nothing
-    but the store, so each forward destination is reported as skipped rather
-    than contacted, with its spool still read. <code>--read-only</code> writes nothing, so the storage check
-    proves the store can be read and not that it can be written, and says so.
-    <code>--window-days</code> is how many days of history the activity, clock
-    and price-book checks read, seven unless you say otherwise, between 1 and
-    36525. Everything else it takes is the daemon's own configuration, so it
-    grades the invocation you would start.
+    <code>--offline</code> contacts nothing but the store, so each forward destination
+    is skipped, with its spool still read. <code>--read-only</code> writes nothing, so
+    the storage check covers reading only. <code>--window-days</code> is how many days
+    of history the activity, clock and price-book checks read: seven by default, between
+    1 and 36525. The command also takes the daemon's own flags, so it checks the
+    invocation you would start.
   </p>
-  <p>
-    Twelve groups are graded, in this order, and the report ends with a count of
-    each level:
-  </p>
+  <p>It checks these groups in order, and ends with a count of each level:</p>
 
   <div class="scroll-x">
     <table>
@@ -572,16 +488,14 @@ const scrape = `scrape_configs:
           <td>The run store answers, how many definition versions and running runs it holds, and whether the run surface needs a key on an address other people can reach. Read only: the doctor never claims a step or fires a deadline</td>
         </tr>
         <tr>
-          <td><code>keys</code></td>
-          <td>Every scope, with its inheritance made explicit, so the case where no admin key is set and every read key therefore also deletes is on the page rather than in the documentation</td>
+          <td><code>keys</code></td> <td>Every scope and the list it inherits from, for example when no admin key is set and every read key can therefore delete</td>
         </tr>
         <tr>
           <td><code>identity</code></td>
           <td>The audit subject header, and whether the range permitted to set it is narrow enough to believe</td>
         </tr>
         <tr>
-          <td><code>projects</code></td>
-          <td>Configured projects against projects that hold runs. One that has never received a span is almost always a typo in a name</td>
+          <td><code>projects</code></td> <td>Configured projects against projects that hold runs. One that has never received a span usually has a typo in its name</td>
         </tr>
         <tr>
           <td><code>retention</code></td>
@@ -604,8 +518,7 @@ const scrape = `scrape_configs:
           <td>Monitors and objectives, and the signals they read</td>
         </tr>
         <tr>
-          <td><code>clock</code></td>
-          <td>Runs from both ends of each project's history against this machine's clock, because a sender whose clock runs behind sorts underneath every correctly timed run and would never appear on a page of the newest ones</td>
+          <td><code>clock</code></td> <td>Runs from both ends of each project's history against this machine's clock. Runs from a sender whose clock is behind do not appear among the newest ones</td>
         </tr>
         <tr>
           <td><code>pricing</code></td>
@@ -616,25 +529,17 @@ const scrape = `scrape_configs:
   </div>
 
   <p>
-    <code>identity</code> and <code>limits</code> are the two most recently
-    added, and both were ungraded for the same reason: nothing about them
-    crashes. An audit log with no subject records what was done and never who
-    did it. A sampling fraction outside 0.0 to 1.0 is refused for
-    <code>--sample</code> and was never checked in a project block, so a project
-    could carry one and the daemon would run it. A ceiling set per project with
-    no top-level ceiling beside it leaves every project nobody wrote down with
-    no ceiling at all, and the sender chooses the project name.
+    <code>identity</code> warns when an audit log has no subject and so never says who
+    did something. <code>limits</code> reports a project <code>sample</code> outside 0.0
+    to 1.0, and a ceiling set per project with no top-level ceiling, which leaves every
+    other project unlimited.
   </p>
 
-  <h3>Skipped is not ok</h3>
+  <h3>Skipped checks</h3>
   <p>
-    A check that was not run says <strong>skipped</strong>, never ok. That
-    distinction is the point of the command: a subsystem missing from the
-    configuration you pointed it at is not a subsystem in good health, and
-    reporting the two the same way would make doctor most confident exactly when
-    it had been handed the wrong file. The summary line counts the skipped
-    checks separately and says so in words, so a run that verified two of its
-    fourteen findings cannot read as a clean bill of health.
+    A check that did not run says <strong>skipped</strong>, never ok, and the summary
+    line counts these separately. If many checks are skipped, make sure that you gave
+    the command the right configuration file.
   </p>
 
   <TerminalCast
@@ -649,69 +554,46 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <h3>A busy store is not a broken one</h3>
+  <h3>Contention on the store</h3>
   <p>
-    The storage probe is the only check that needs the write lock. Everything
-    below it reads, and readers do not queue behind a writer. A probe write that
-    loses the race for that lock is reported as <strong>skipped</strong>: it is
-    attempted three times, and if all three wait for the lock and give up, the
-    report says the write was not checked and why.
+    The storage probe is the only check that needs the write lock. It tries three times.
+    If ingest holds the lock each time, the report says <strong>skipped</strong> and
+    why.
   </p>
   <p>
-    This matters because the embedded store takes one writer, and a deployment
-    under real ingest holds that lock almost continuously. Reporting contention
-    as a fault made the command fail a deploy precisely when the deployment was
-    healthy and busy. The failures the probe exists to catch each name
-    themselves and none of them says "locked": a read-only mount, a full disk
-    and a role without <code>INSERT</code> are still faults, and so is a corrupt
-    lock, which says "locking protocol" and is real damage.
+    A read-only mount, a full disk, a role without <code>INSERT</code> and a corrupt
+    lock are still reported as faults.
   </p>
 
-  <h3>The exit code</h3>
+  <h3>Exit code</h3>
   <p>
-    It exits non-zero on a fault, so it can gate a deploy. A warning is not a
-    fault: it exits zero and expects a person to read it. One configuration is a
-    fault rather than a warning, and it is worth knowing before you wire this
-    into a pipeline: an open read scope on a non-loopback address, which hands
-    every stored prompt to anyone who can reach the port. An open ingest scope
-    on the same address stays a warning, because junk rows are what retention
-    removes and disclosure cannot be taken back. A trusted identity range that
-    contains the whole internet is graded the same way, for the same reason: any
-    address could then set the header and be recorded as whoever it names.
+    The command exits non-zero on a fault, so you can use it to stop a deploy. A warning
+    exits zero. An open read scope on a non-loopback address is a fault, because it
+    gives every stored prompt to anyone who can reach the port, and so is a trusted
+    identity range that contains the whole internet. An open ingest scope on the same
+    address is a warning.
   </p>
 
-  <h3>What runs without the command</h3>
+  <h3>Checks at startup</h3>
   <p>
-    You have to know <code>mcpd doctor</code> exists to run it, and none of the
-    mistakes it finds announces itself, so the deployment carrying one is
-    usually the deployment nobody pointed it at. The groups that read only the
-    configuration therefore run on every start: <code>keys</code>,
-    <code>identity</code>, <code>limits</code> and <code>judge</code>. They need
-    no store round trip and no network, so a start pays microseconds for them.
-    The other eight stay in the command, because each reads the store or
-    contacts the forward destinations, and a start must wait on neither.
+    <code>keys</code>, <code>identity</code>, <code>limits</code> and <code>judge</code>
+    read only the configuration, so they also run on every start. The others need the
+    store or the network and run only in the command.
   </p>
   <p>
-    A fault found at startup stops the daemon; a warning is logged and it
-    carries on. What separates them is whether the configuration asks for
-    something that cannot work: a key entry that is empty or has whitespace at
-    an end, a trusted range holding the whole internet, a project
-    <code>sample</code> outside 0.0 to 1.0, or a judge that can never answer.
-    Each of those is a feature you turned on that silently does nothing, which
-    is worse than one that fails, because nobody goes looking for it. A short
-    key, a key two projects share, a ceiling smaller than one batch: those work,
-    and may be what you meant, so they are logged and never fatal.
+    A fault found at startup stops the daemon. These are settings that cannot work: a
+    key entry that is empty or has whitespace at an end, a trusted range holding the
+    whole internet, a project <code>sample</code> outside 0.0 to 1.0, or a judge that
+    can never answer. A short key, a key two projects share, or a ceiling smaller than
+    one batch is logged as a warning.
   </p>
   <p>
-    The openness mcpd ships with is the exception. An open ingest or read scope
-    on a non-loopback address is a fault to <code>mcpd doctor</code>, which
-    gates a deploy, and a warning at startup, which does not. Refusing there
-    would mean a first run that never starts.
+    An open ingest or read scope on a non-loopback address is only a warning at startup,
+    so a first run without keys still starts.
   </p>
   <p>
-    <code>mcpd config</code> and <code>mcpd doctor</code> themselves run against
-    a configuration a start would refuse. They are the two commands that exist
-    to explain a bad one, so neither can be the command that will not run.
+    <code>mcpd config</code> and <code>mcpd doctor</code> run even with a configuration
+    that a start would refuse, so you can use them to find the problem.
   </p>
 
   <TerminalCast
@@ -728,14 +610,11 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <h2>The settings to check before it is reachable</h2>
+  <h2>Setting keys</h2>
   <p>
-    When it binds a non-loopback address, mcpd logs a warning at startup for
-    each surface open to a caller that should not reach it, and each warning
-    names the flags to set. It warns rather than refusing to start, because
-    refusing would break the path from nothing to a first trace. It is still a
-    warning about a real hole: an open read API hands every stored prompt to
-    anyone who can reach the port.
+    An open read API gives every stored prompt to anyone who can reach the port. When it
+    binds a non-loopback address, mcpd logs a warning at startup for each open surface,
+    with the flags to set. Start with all of them:
   </p>
 
   <Command
@@ -744,9 +623,8 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Without the last three keys, the ingest key and the read key also reach the
-    run surface, and the read key also deletes. Full detail on every key, and on
-    everything else you can set, is in
-    <a href="/docs/configuration" class="link">Configuration</a>.
+    Without the last three keys, the ingest key and the read key also reach the run
+    surface, and the read key also deletes. See <a href="/docs/configuration"
+    class="link">Configuration</a>.
   </p>
 </Doc>

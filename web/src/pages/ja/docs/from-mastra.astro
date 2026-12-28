@@ -10,16 +10,22 @@ const locale = localeOf(Astro.url.pathname)
 <Doc
   title="Mastra からの移行"
   description="Mastra の可観測性とワークフローから mcpd へ移ります。各概念が何になるか、OpenTelemetry でトレースを送る方法、移行中に両方を並べて動かす方法を説明します。"
-  lede="トレースもワークフローも評価も、どの言語のどのエージェントでも観測できる 1 つのデーモンに移ります。このページでは、Mastra の各概念を mcpd の対応するものに結び付け、移行の手順を順に説明します。"
+  lede="Mastra の各概念が mcpd の何に当たるか、そしてトレース、ワークフロー、評価をどう移すか。"
   og="docs"
 >
   <h2>移行すると何が変わるか</h2>
-  <p>Mastra では、可観測性はフレームワークの内側にあります。アプリケーションが Mastra のプロセスの中から、TypeScript で自分のトレースを送り出します。mcpd では、可観測性はあなたのコードの隣に立つデーモンです。エージェントが OpenTelemetry を出し、mcpd がそれを受け取り、保存し、あなたに見せます。</p>
-  <p>この 1 つの変化が、残りすべてを開きます。mcpd は、どのフレームワーク、どの言語、どのモデルプロバイダーのエージェントでも記録します。エージェントの周りにあるサービスも、エージェントと同じように記録します。アプリケーションに mcpd のコードは要りません。OTLP を出すこともできるので、すでに動かしているパイプラインに組み込めます。<a href={urlFor('/docs/forwarding', locale)} class="link">転送</a>を参照してください。</p>
-  <p>永続ワークフローも同じように移ります。デーモンは定義、カーソル、ジャーナル、リトライの予算、タイマー、そしてすべての待ち受けを保持します。あなたのプロセスはステップの本体を保持し、HTTP のプロトコルを通じてそれを提供します。このプロトコルは TypeScript、Python、Rust、Go、Kotlin、Elixir の 6 つの SDK が話します。デーモンはモデルもプロンプトも資格情報も見ることがなく、実行はそれを始めたプロセスよりも長く生き残ります。<a href={urlFor('/docs/workflows', locale)} class="link">ワークフロー</a>を参照してください。</p>
+  <p>
+    Mastra では、可観測性はフレームワークの一部です。アプリケーションが Mastra のプロセスの中から、TypeScript で自分のトレースを送り出します。mcpd はコードの隣で動くデーモンです。エージェントが OpenTelemetry を出力し、mcpd がそれを受け取り、保存し、表示します。
+  </p>
+  <p>
+    mcpd は、どのフレームワーク、言語、モデルプロバイダーのエージェントも、その周りのサービスも記録します。OTLP の出力もできるので、すでにあるパイプラインにデータを渡せます。<a href={urlFor('/docs/forwarding', locale)} class="link">転送</a>を参照してください。
+  </p>
+  <p>
+    永続ワークフローでは、デーモンが定義、カーソル、ジャーナル、リトライの予算、タイマー、すべての待ち受けを持ちます。あなたのプロセスはステップの本体を持ち、TypeScript、Python、Rust、Go、Kotlin、Elixir の 6 つの SDK が話す HTTP のプロトコルで提供します。始めたプロセスが終わっても、実行は続きます。<a href={urlFor('/docs/workflows', locale)} class="link">ワークフロー</a>を参照してください。
+  </p>
   <p>mcpd は 1 つのバイナリとして自分で動かすことも、<a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a> のホスト版を使うこともできます。ホスト版は月 100,000 イベントまで無料です。</p>
 
-  <h2>概念ごとの対応</h2>
+  <h2>Mastra の概念と mcpd の対応</h2>
   <table>
     <thead>
       <tr><th>Mastra では</th><th>mcpd では</th></tr>
@@ -62,12 +68,10 @@ const locale = localeOf(Astro.url.pathname)
         <td>トレース id による決定的なサンプリングです。どのインスタンスも同じトレースを残します。</td>
       </tr>
       <tr>
-        <td>スコアラーと評価</td>
-        <td>13 の決定的なスコアラー、OpenAI 形式の任意のエンドポイントを使うモデルによる採点、本番の実行から取り込んだデータセット、2 つのバージョンを比べる実験です。</td>
+        <td>スコアラーと評価</td> <td>決定的なスコアラー、回答、ステップ、会話をモデルが採点するルーブリック、OpenAI 形式のエンドポイントで使う独自の基準。本番の実行から集めるデータセットと、2 つのバージョンを信頼区間つきで比べる実験。</td>
       </tr>
       <tr>
-        <td>ストレージ</td>
-        <td>ノート PC には SQLite、チームには Postgres か ClickHouse。3 つとも CI で実サーバーに対して試験されます。</td>
+        <td>ストレージ</td> <td>ノート PC には SQLite、チームには Postgres か ClickHouse。</td>
       </tr>
       <tr>
         <td>検索</td>
@@ -82,40 +86,35 @@ const locale = localeOf(Astro.url.pathname)
         <td>取り込み時に値付けされ、保存されます。キャッシュされたトークンは、それ自身の単価で計算されます。未知のモデルは、無料として報告されるのではなく、値付けされないまま残ります。</td>
       </tr>
       <tr>
-        <td>SDK</td>
-        <td>TypeScript、Python、Rust、Go、Kotlin、Elixir。1 つの仕様から生成されるので、ずれることがありません。どれもワークフローのビルダーとワーカーを備えています。</td>
+        <td>SDK</td> <td>TypeScript、Python、Rust、Go、Kotlin、Elixir。それぞれにワークフローのビルダーとワーカーがあります。</td>
       </tr>
       <tr>
-        <td>ワークフロー</td>
-        <td>デーモンが保持する 9 つの構成要素です。ステップ、エージェントのターン、スリープ、イベントの待機、並列の分岐、foreach、上限のあるループ、子の実行です。リトライ、副作用、上限はステップごとです。適合スイートが、6 つの言語すべてから同じ実行を処理します。</td>
-      </tr>
-      <tr>
-        <td>評価</td>
-        <td>22 の決定的なスコアラー、項目ごとの判定を採点する 9 つのモデル採点ルーブリック、OpenAI 形式の任意のエンドポイントに対する独自の基準です。本番の実行から取り込んだデータセットと、信頼区間付きの実験比較もあります。</td>
-      </tr>
-      <tr>
-        <td>ライセンス</td>
-        <td>Apache-2.0。アカウントなしでセルフホストするか、mcpd.sh の無料ホスティングを使えます。</td>
+        <td>ライセンス</td> <td>Apache-2.0。アカウントなしで自分でホストするか、mcpd.sh のホスト版を使います。</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>秘匿化は 6 つのシグナルすべてに及びます</h3>
-  <p>mcpd はスパン、ログ、メトリクスのラベル、スコア、フィードバック、観点ノートを、何かが書き込まれる前、そして何かが転送される前に秘匿化します。構造化ログに渡された鍵や、スコアの理由に引用された秘密も、スパンの属性と同じ規則で取り除かれます。</p>
-  <p>キーの照合は部分一致です。そのため <code>awsSecretAccessKey</code> と <code>X-API-Key</code> は、<code>secret</code> と <code>x-api-key</code> の規則で捕まります。組み込みのスコアラー <code>no_leaked_secret</code> は、もう 1 つの層を加えます。実行の回答を読み、資格情報の形に照合し、補完に入り込んだ鍵があれば報告します。<a href={urlFor('/docs/privacy', locale)} class="link">マスキングと保持</a>を参照してください。</p>
+  <h3>マスキング</h3>
+  <p>
+    mcpd は、スパン、ログ、メトリクスのラベル、スコア、フィードバック、観点ノートを、保存や転送の前にマスキングします。構造化ログに渡したキーや、スコアの理由に引用された秘密にも同じ規則を適用します。
+  </p>
+  <p>
+    キー名は部分文字列で照合するので、<code>secret</code> と <code>x-api-key</code> の規則は <code>awsSecretAccessKey</code> と <code>X-API-Key</code> にも当たります。組み込みスコアラーの <code>no_leaked_secret</code> は実行の回答を読み、資格情報の形をしたものを報告します。<a href={urlFor('/docs/privacy', locale)} class="link">マスキングと保持</a>を参照してください。
+  </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
-  <h3>サンプリングはすべてのインスタンスで一致します</h3>
-  <p>mcpd はトレース id をハッシュして、何を残すかを決めます。ロードバランサーの後ろにあるどのレプリカも調整なしに同じ答えに到達するので、2 つのサービスにまたがる実行は、丸ごと残るか、まったく残らないかのどちらかです。<a href={urlFor('/docs/sampling', locale)} class="link">サンプリング</a>を参照してください。</p>
-
-  <h3>それ以外は 1 つのバイナリで</h3>
-  <p>ストアと画面は、静的にリンクされた 1 つのバイナリに組み込まれています。保存されたすべてのプロンプトと補完に対する全文検索、取り込み時に集計され、正確な分位数と実行へ戻る exemplar を持つメトリクス、取り込み時に計算されるコストも使えます。キャッシュされたトークンは、それ自身の単価で計算されます。mcpd のライセンスは Apache-2.0 です。</p>
+  <h3>サンプリング</h3>
+  <p>
+    mcpd はトレース ID のハッシュで、残すものを決めます。ロードバランサーの後ろのどのレプリカも同じ答えを出すので、2 つのサービスにまたがる実行は、丸ごと残るか、まったく残らないかのどちらかです。<a href={urlFor('/docs/sampling', locale)} class="link">サンプリング</a>を参照してください。
+  </p>
 
   <h2>移行の手順</h2>
 
   <h3>トレースを mcpd に送る</h3>
-  <p>エージェントがすでに OpenTelemetry を出しているなら、環境変数 2 つで済みます。mcpd は HTTP で OTLP を話し、どの OpenTelemetry SDK もすでに知っているエンドポイントを使います。トレースは JSON でも protobuf でもかまいません。ログとメトリクスは JSON です。</p>
+  <p>
+    エージェントがすでに OpenTelemetry を出力しているなら、環境変数を 2 つ設定します。mcpd はトレース、ログ、メトリクスを OTLP で受け取ります。形式は JSON か protobuf、通信は HTTP か gRPC です。
+  </p>
 
   <Command
     class="not-prose my-6"
@@ -124,10 +123,14 @@ const locale = localeOf(Astro.url.pathname)
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
   />
 
-  <p>エンドポイントに加えて、プロトコルの行も設定してください。mcpd はポート 4317 で HTTP を話し、<code>http/json</code> は SDK にも同じようにするよう伝えます。この点と残りの設定は <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a> で説明しています。</p>
+  <p>
+    HTTP と gRPC は同じポート 4317 を使うので、SDK が今使っているプロトコルを指定します。ほかの設定は <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a> にあります。
+  </p>
 
   <h3>両方を並べて動かす</h3>
-  <p>mcpd は保存したスパンを、今使っている送り先に転送します。そのため、切り替える前に同じトレースで 2 つを比べられます。ログ、メトリクス、スコア、フィードバック、観点ノートは mcpd に残ります。</p>
+  <p>
+    mcpd は保存したトレース、ログ、メトリクスを、今使っている送り先へ転送します。切り替える前に、同じデータで両方を比べられます。スコア、フィードバック、観点ノートは mcpd に残ります。
+  </p>
 
   <Command
     class="not-prose my-6"

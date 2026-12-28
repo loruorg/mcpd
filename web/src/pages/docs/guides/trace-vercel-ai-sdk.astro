@@ -60,23 +60,19 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
 
 <Guide
   slug="trace-vercel-ai-sdk"
-  lede="The AI SDK records its calls as OpenTelemetry spans. Register its telemetry, add the OpenInference span processor, and export to mcpd: every generateText call arrives as a run with its prompt, tool calls, tokens and cost."
+  lede="Register the AI SDK's telemetry, add the OpenInference span processor, and export to mcpd. Every generateText call arrives as a run with its prompt, tool calls, tokens and cost."
   related={['log-openai-api-calls', 'trace-chat-conversations', 'llm-cost-per-user']}
 >
   <p>
-    When you finish, each <code>generateText</code> call is one trace in mcpd:
-    the call, every model step with its input, output, tokens and cost, and every
-    tool call with its arguments and result. You need Node.js 22 or later, AI SDK
-    7, and a running mcpd daemon on port 4317 (see the
-    <a href="/docs/quickstart" class="link">Quickstart</a>).
+    You need Node.js 22 or later, AI SDK 7, and a running mcpd daemon on port 4317 (see
+    the <a href="/docs/quickstart" class="link">Quickstart</a>).
   </p>
 
   <h2>Install the packages</h2>
   <p>
-    <code>@ai-sdk/otel</code> holds the AI SDK's OpenTelemetry integration.
-    <code>@arizeai/openinference-vercel</code> rewrites its spans in the
-    OpenInference conventions, which is where mcpd finds each step's input and
-    output.
+    <code>@ai-sdk/otel</code> is the AI SDK's OpenTelemetry integration.
+    <code>@arizeai/openinference-vercel</code> rewrites its spans in the OpenInference
+    conventions, where mcpd finds each step's input and output.
   </p>
   <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
 

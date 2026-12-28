@@ -1,0 +1,197 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import PipelineDiagram from '@/components/PipelineDiagram.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+/*
+ * The session is written from the shapes the specification publishes and from
+ * nothing else: the catalogue's own field names, the `aspect_notes` array on an
+ * ingest batch, the counts `IngestResult` returns, and the note fields
+ * `GET /v1/api/traces/{trace_id}/aspects` hands back. A transcript that invents
+ * a field teaches a reader to look for one that is not there, which is the
+ * failure mode a documented example has that a code sample does not.
+ */
+const session = [
+  { cmd: 'curl -s "$MCPD/v1/api/aspects?project=support"' },
+  { out: '"aspects": [' },
+  { out: '  { "name": "goal",      "derived": false, "enabled": true  },' },
+  { out: '  { "name": "sentiment", "derived": false, "enabled": false },' },
+  { out: '  { "name": "behaviour", "derived": false, "enabled": true  },' },
+  { out: '  { "name": "outcome",   "derived": true,  "enabled": true  }],' },
+  { out: '"limits": { "min_notes_to_cluster": 50, "max_notes_per_pass": 20000 }' },
+  { cmd: '# tu worker lee la instrucción, llama a tu modelo y envía la frase' },
+  { cmd: 'curl -s "$MCPD/v1/ingest" -H "Authorization: Bearer $INGEST_KEY" -d @batch.json' },
+  { out: '{ "accepted": 1, "rejected": 0, "duplicate": 0 }', tone: 'ok' },
+  { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE/aspects"' },
+  { out: '"notes": [ { "aspect": "goal", "definition_version": 3,' },
+  { out: '             "model": "gpt-4o-mini",' },
+  { out: '             "text": "The customer wanted a refund on a late order." } ]' },
+]
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="Notas de aspecto"
+  description="Notas de aspecto en mcpd: una frase sobre una ejecución terminada, escrita por tu propio modelo con tu clave, los cuatro aspectos incluidos y el aspecto outcome que escribe el propio daemon."
+  lede="Una nota de aspecto es una frase sobre una ejecución terminada, como qué quería el usuario o cómo acabó. Tu proceso escribe la mayoría de las notas con tu modelo y tu clave, y el daemon escribe las notas outcome."
+  og="docs"
+>
+  <h2>Aspectos y notas</h2>
+  <p>
+    Un <strong>aspecto</strong> es algo por lo que se puede describir una ejecución: qué
+    quería el usuario o cómo terminó la interacción. Una <strong>nota de
+    aspecto</strong> es una frase sobre una traza, para un aspecto.
+  </p>
+  <p>
+    Un aspecto tiene un nombre, una etiqueta visible, una línea de descripción y, cuando
+    la frase la escribe un modelo, la instrucción para ese modelo. Una nota tiene la
+    frase, la traza de la que trata, la versión de la definición con la que se escribió
+    y el modelo que la escribió.
+  </p>
+  <p>
+    Si quieres un número para graficar y vigilar, registra una puntuación: consulta <a
+    href={urlFor('/docs/evaluation', code)} class="link">Puntuaciones y feedback</a>.
+  </p>
+
+  <h2>Escribir notas</h2>
+  <p>
+    mcpd guarda la instrucción de un aspecto y la devuelve cuando se la piden. Tu propio
+    proceso obtiene la instrucción, llama a tu modelo cuando la ejecución ha terminado y
+    envía la frase. mcpd no llama a ningún modelo para esto y se queda fuera del camino
+    de las peticiones de tu agente.
+  </p>
+  <p>
+    Envía una nota en el array <code>aspect_notes</code> de un lote a
+    <code>/v1/ingest</code>, con una clave de ingesta. Puede ir con los spans, logs,
+    métricas, puntuaciones y feedback de la misma traza, con la misma clave de
+    idempotencia. Un lote repetido tras un tiempo de espera agotado no cambia nada y
+    sigue devolviendo 200, así que un worker puede enviarlo otra vez.
+  </p>
+
+  <PipelineDiagram class="not-prose my-8" />
+
+  <p>
+    Un modelo que escribe sobre una ejecución puede repetir una dirección o un número de
+    tarjeta que leyó. Las notas pasan por la misma ocultación que las demás señales
+    antes de guardarse.
+  </p>
+
+  <TerminalCast class="not-prose my-8" title="registrar una nota" lines={session} />
+
+  <h2>Aspectos incluidos</h2>
+  <p>
+    El daemon incluye cuatro aspectos. <code>GET /v1/api/aspects</code> los lista, con
+    los límites de una pasada de agrupación.
+  </p>
+
+  <table>
+    <thead>
+      <tr><th>Aspecto</th><th>Qué describe</th><th>Quién escribe la frase</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>goal</code></td> <td>Qué quería el usuario.</td> <td>Tu proceso, con tu modelo.</td>
+      </tr>
+      <tr>
+        <td><code>sentiment</code></td> <td>El tono que expresó.</td> <td>Tu proceso, con tu modelo.</td>
+      </tr>
+      <tr>
+        <td><code>behaviour</code></td> <td>Qué hizo el agente.</td> <td>Tu proceso, con tu modelo.</td>
+      </tr>
+      <tr>
+        <td><code>outcome</code></td> <td>Cómo terminó la interacción.</td> <td>El daemon, sin modelo.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    La lista es la misma para todos los proyectos. La ruta también publica
+    <code>max_aspects</code>, el máximo de aspectos que puede tener un proyecto, fijado
+    en 32.
+  </p>
+
+  <h2>Notas outcome</h2>
+  <p>
+    El daemon escribe las notas <code>outcome</code> a partir del estado de la
+    ejecución, la clase de error del paso que falló, el indicador
+    <code>silent_producer</code> del informe de causa y la vigilancia de divergencias.
+    No necesita modelo, endpoint ni clave. Las escribe durante la pasada de análisis,
+    así que solo si <code>aspects.enabled</code> está activado en el archivo de
+    configuración.
+  </p>
+  <p>
+    Con solo ese ajuste, un aspecto se llena con las ejecuciones que ya tienes, así que
+    puedes probar la función antes de conectar un modelo.
+  </p>
+  <p>
+    En el catálogo, <code>outcome</code> tiene <code>derived</code> activado y ninguna
+    <code>instruction</code>, y sus notas no tienen <code>model</code>.
+  </p>
+
+  <h2>Desactivar un aspecto</h2>
+  <p>
+    Añade el nombre del aspecto a <code>disabled</code> en el bloque
+    <code>aspects</code> del archivo de configuración. Queda desactivado en todos los
+    proyectos. Cada fila del catálogo lleva el indicador <code>enabled</code>
+    resultante, y ningún endpoint lo cambia.
+  </p>
+  <p>
+    Un aspecto desactivado no se agrupa ni cuenta para la preparación, y en el caso de
+    <code>outcome</code> el daemon deja de escribir notas. Las notas guardadas se pueden
+    seguir leyendo y el aspecto permanece en el catálogo. No se puede borrar, porque hay
+    notas guardadas que lo nombran.
+  </p>
+
+  <h2>Versiones de la definición</h2>
+  <p>
+    Cada nota registra la <code>definition_version</code> con la que se escribió, y el
+    catálogo indica la <code>version</code> de cada aspecto. Los aspectos incluidos
+    están en la versión 1. Una nota que envía tu proceso lleva la versión que él
+    indique.
+  </p>
+  <p>
+    Si dos notas de un aspecto parecen responder a preguntas distintas, compara primero
+    sus versiones.
+  </p>
+
+  <h2>Leer las notas de una ejecución</h2>
+  <p>
+    <code>GET /v1/api/traces/{'{trace_id}'}/aspects</code> devuelve cada nota sobre una
+    traza, en el orden del catálogo, como máximo una por aspecto.
+  </p>
+  <p>
+    Las notas se escriben después de la ingesta, a veces mucho después, así que una
+    lista vacía es normal en una traza reciente.
+  </p>
+
+  <h2>Ocultación, retención y acceso</h2>
+  <p>
+    Una nota puede repetir cualquier cosa que el modelo leyó, así que mcpd la trata como
+    un prompt o una respuesta. Se oculta al entrar, caduca con su traza, y borrar a una
+    persona la borra.
+  </p>
+  <p>
+    Leer notas requiere una clave de lectura, y cada lectura queda en el registro de
+    auditoría. Consulta <a href={urlFor('/docs/privacy', code)} class="link">Ocultación
+    y retención</a> y <a href={urlFor('/docs/security', code)}
+    class="link">Seguridad</a>.
+  </p>
+
+  <h2>Siguiente</h2>
+  <ul>
+    <li>
+      Notas agrupadas por su redacción: <a href="/docs/themes" class="link">Temas e
+      instantáneas</a>.
+    </li>
+    <li>
+      Números en lugar de frases: <a href={urlFor('/docs/evaluation', code)}
+      class="link">Puntuaciones y feedback</a>.
+    </li>
+    <li>
+      Todos los campos de un aspecto, una nota y un tema: <a
+      href="/docs/reference/data-model" class="link">Modelo de datos</a>.
+    </li>
+  </ul>
+</Doc>

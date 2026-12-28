@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { Code } from 'astro:components'
@@ -38,24 +38,24 @@ volumes:
 
 <Doc
   title="安装"
-  description="安装 mcpd 的每一种方式：Docker 镜像、compose 文件、Helm chart、发布版二进制文件，以及从源码构建。然后验证它在 /healthz 上有应答。"
-  lede="mcpd 是一个把存储编译进去的二进制文件，所以安装它就是把这个文件放到某处，然后启动它。下面哪条路子和你现在的运行方式相符，就选哪条。"
+  description="用 Docker、Compose、Helm chart、安装脚本、发布的二进制文件或源码构建来安装 mcpd，然后检查它是否响应。"
+  lede="mcpd 是一个内置存储的二进制文件。可以用 Docker、Helm chart、安装脚本或源码来安装。"
   og="docs"
 >
   <h2>Docker</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>发布出来的镜像是进来最短的一条路，文档其余部分也默认你走这条。</p>
 
   <Command
     class="not-prose my-6"
     command="docker run -p 4317:4317 -v mcpd-data:/data -e MCPD_DATA=/data/mcpd.db ghcr.io/loruorg/mcpd"
   />
 
-  <p>数据卷很重要。mcpd 会在 <code>MCPD_DATA</code> 指定的路径上写一个 SQLite 数据库，而没有数据卷的容器停止时会把你的 trace 一起带走。显式写明这个路径只多一个参数，却省掉了文件到底去了哪里这个问题。</p>
-  <p>每个参数都有对应的环境变量，所以命令行上能传的东西，用 <code>-e</code> 同样能设置。在任何你在意的地方，请固定一个标签，而不是跟着 <code>latest</code> 走。镜像为 <code>linux/amd64</code> 和 <code>linux/arm64</code> 两种平台构建，Docker 会拉取与你的机器相符的那一个。</p>
+  <p>mcpd 会在 <code>MCPD_DATA</code> 指定的路径写入一个 SQLite 数据库。请把它放在卷上，否则追踪会随容器一起被删除。</p>
+  <p>
+    每个参数都有对应的环境变量，所以命令行上能传的都可以用 <code>-e</code> 设置。在生产环境中，请固定一个标签，不要使用 <code>latest</code>。镜像为 <code>linux/amd64</code> 和 <code>linux/arm64</code> 构建。
+  </p>
 
   <h2>Docker Compose</h2>
-  <p>同一个容器，写成文件。当 mcpd 和你的应用同处一台主机时，用这种形式。</p>
+  <p>当 mcpd 与你的应用在同一台主机上运行时使用。</p>
 
   <div class="not-prose panel-raised mcpd-yaml my-6 overflow-hidden">
     <div class="border-b border-scribe-2 bg-panel-1 px-3.5 py-2.5">
@@ -66,10 +66,12 @@ volumes:
     </div>
   </div>
 
-  <p>注释掉的那三个键，要在这套东西接上别人也在的网络之前填好。一个密钥都不设置时，摄取和读取都是开放的，这在你自己的机器上是对的，在其他任何地方都是错的。<a href={to('/deploy')} class="link">部署</a>讲了要设置什么，以及为什么。</p>
+  <p>
+    在其他人能访问这个端口之前，请填好那三个被注释掉的密钥。没有密钥时，摄取和读取都是开放的。要设置什么，见 <a href={to('/deploy')} class="link">Docker 与 Kubernetes</a>。
+  </p>
 
   <h2>Kubernetes</h2>
-  <p>每次发布都会把 chart 以 OCI 制品的形式推送到与镜像相同的镜像仓库，所以不用先添加仓库。没有摄取密钥和读取密钥时，chart 会拒绝安装，所以请先生成这两个密钥。</p>
+  <p>chart 与镜像在同一个镜像仓库中，所以不用添加仓库。没有摄取密钥和读取密钥时它会拒绝安装，请先生成这两个密钥。</p>
 
   <Command
     class="not-prose my-6"
@@ -79,14 +81,20 @@ volumes:
     ]}
   />
 
-  <p>mcpd 会处理 <code>SIGTERM</code> 并优雅退出，而这正是 Kubernetes 发出的信号。它用 <code>/healthz</code> 做存活探针，用 <code>/readyz</code> 做就绪探针，两者的区别是有意的：存活探针从不接触存储，所以一个慢的数据库不会把 Pod 送进重启循环。取值、探针和 Deployment 的形态在 <a href={to('/deploy')} class="link">Docker 与 Kubernetes</a> 一页。</p>
+  <p>chart 的配置值、探针和普通清单见 <a href={to('/deploy')} class="link">Docker 与 Kubernetes</a>。</p>
 
-  <h2>发布版二进制文件</h2>
-  <p>每次发布都会附上 x86_64 和 arm64 Linux 的归档，以及 Apple 芯片和 Intel macOS 的归档。Linux 版是基于 musl 构建的静态二进制文件，所以不需要匹配 libc。随附一个 <code>SHA256SUMS</code> 文件和一份构建来源证明。解压与你的机器对应的归档，运行 <code>./mcpd</code>；不带参数时，它会启动守护进程。</p>
-  <p>没有 <code>cargo install mcpd</code>。crates.io 上没有发布任何东西，而从注册表构建的 crate 也带不上界面，因为界面是用 npm 构建、再编译进二进制文件的。如果你有 Rust 工具链，请改为从源码构建。</p>
+  <h2>安装脚本与二进制文件</h2>
+  <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
+
+  <p>
+    这个脚本在 Linux 和 macOS 上安装发布的二进制文件，支持 x86_64 和 arm64。你也可以从<a href="https://github.com/loruorg/mcpd/releases" class="link">发布页面</a>下载适合你机器的压缩包，用 <code>SHA256SUMS</code> 或构建来源证明核对，解压后运行 <code>./mcpd</code>。不带参数时，它会启动守护进程。
+  </p>
+  <p>没有 <code>cargo install mcpd</code>，因为界面要用 npm 构建，再编译进二进制文件。</p>
 
   <h2>从源码构建</h2>
-  <p>克隆仓库，运行发行版构建。它使用完整的链接时优化和单个代码生成单元，编译更慢，但产出的二进制文件更小也更快。请走 <code>make</code>，不要直接用 <code>cargo</code>：界面是编译进二进制文件里的，<code>make dist</code> 会先把界面构建出来，而在一份全新克隆上直接 <code>cargo build</code> 没有办法做这一步。这一步除了 Rust 工具链，还需要机器上有 Node 和 npm。</p>
+  <p>
+    你需要 Rust 工具链、Node 和 npm。请用 <code>make</code>，不要直接用 <code>cargo build</code>：它会先构建界面，再把界面编译进二进制文件。
+  </p>
 
   <Command
     class="not-prose my-6"
@@ -95,11 +103,28 @@ volumes:
     secondary={[{ label: '更快的构建', command: 'make build' }]}
   />
 
-  <p>二进制文件写在 <code>target/dist/mcpd</code>，走更快那条路的话则是 <code>target/release/mcpd</code>。开发 mcpd 本身时用 <code>make build</code>，要拿去运行的东西用 <code>make dist</code>。</p>
+  <p>
+    二进制文件写入 <code>target/dist/mcpd</code>；使用 <code>make build</code> 时写入 <code>target/release/mcpd</code>，这样编译更快，但得到的文件更大，运行也更慢。
+  </p>
 
-  <h2>数据放在哪里</h2>
-  <p><code>--data</code> 是 SQLite 文件的路径，默认是工作目录下的 <code>./mcpd.db</code>。上级目录会自动为你创建。</p>
-  <p>传入 <code>:memory:</code> 会把一切留在内存里，不往磁盘写任何东西。测试套件、在别人机器上的演示，以及任何你不愿留下提示词的运行，都该选它。存储随进程一起消失，这正是它的用意。</p>
+  <h2>SDK</h2>
+
+  <p>守护进程会记录任何输出 OpenTelemetry 的智能体。要从你自己的代码中记录，请添加一个 SDK：</p>
+  <table>
+    <thead><tr><th>语言</th><th>包</th></tr></thead>
+    <tbody>
+      <tr><td><a href={to('/docs/sdks/typescript')} class="link">TypeScript</a></td><td><code>npm install mcpd-sdk</code></td></tr>
+      <tr><td><a href={to('/docs/sdks/python')} class="link">Python</a></td><td><code>pip install mcpd-sdk</code></td></tr>
+      <tr><td><a href={to('/docs/sdks/rust')} class="link">Rust</a></td><td><code>cargo add mcpd-sdk</code></td></tr>
+      <tr><td><a href={to('/docs/sdks/go')} class="link">Go</a></td><td><code>go get github.com/loruorg/mcpd/sdks/go</code></td></tr>
+      <tr><td><a href={to('/docs/sdks/kotlin')} class="link">Kotlin</a></td><td><code>sh.mcpd:mcpd-kotlin</code>，在 Maven Central 上</td></tr>
+      <tr><td><a href={to('/docs/sdks/elixir')} class="link">Elixir</a></td><td><code>mcpd</code>，在 Hex 上</td></tr>
+    </tbody>
+  </table>
+
+  <h2>数据存放在哪里</h2>
+  <p><code>--data</code> 是 SQLite 文件的路径，默认为工作目录下的 <code>./mcpd.db</code>。mcpd 会创建上级目录。</p>
+  <p>使用 <code>:memory:</code> 时，mcpd 把所有内容放在内存中，不写磁盘。适合测试套件，或者不想保留提示词的演示。</p>
 
   <Command
     class="not-prose my-6"
@@ -112,10 +137,10 @@ volumes:
     ]}
   />
 
-  <p><code>mcpd demo</code> 会往存储里填入一次逼真的失败运行，然后开始服务，这样你第一次打开界面时里面就有东西可看。</p>
+  <p><code>mcpd demo</code> 会先写入一次失败的示例运行，然后开始提供服务。</p>
 
-  <h2>启动之前先看它会做什么</h2>
-  <p><code>mcpd config</code> 会打印这次调用最终解析出的配置，然后退出。参数、环境变量和默认值都落在同一份清单里，你不用启动任何东西就能看出是哪一个生效了。</p>
+  <h2>检查配置</h2>
+  <p><code>mcpd config</code> 会打印由参数、环境变量和默认值得出的最终配置，然后退出。</p>
 
   {/* Every line the binary prints, with nothing set. `make check` compares the
       labels with the binary's own output, because this cast once stopped at
@@ -164,7 +189,9 @@ volumes:
   />
 
   <h2>验证安装</h2>
-  <p><code>/healthz</code> 回答的是它到底跑起来了没有。它从不读存储，所以既快，报告的也是进程本身，而不是磁盘。</p>
+  <p>
+    <code>/healthz</code> 说明进程是否在运行，从不读取存储。<code>/readyz</code> 会探测存储，存储不可用时返回 <code>503</code>。前者用于存活探针，后者用于就绪探针。
+  </p>
 
   <TerminalCast
     class="not-prose my-8"
@@ -180,9 +207,10 @@ volumes:
     ]}
   />
 
-  <p><code>spec_version</code> 是这个构建实现的数据模型版本。客户端可以读它，然后拒绝与自己不理解的服务器通信，这好过发出一个会被逐个字段拒绝的批次。</p>
-  <p><code>/readyz</code> 是另一半。它会探一下存储，存储不可达时回答 <code>503</code>，这样负载均衡器就不再把读请求发给一个服务不了它们的实例。存活探针用 <code>/healthz</code>，就绪探针用 <code>/readyz</code>，绝不要两处用同一个。</p>
-  <p>然后打开 <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>，你看到的就是界面。</p>
+  <p><code>spec_version</code> 是这个版本实现的数据模型版本。客户端可以读取它，并拒绝自己不理解的服务器。</p>
+  <p>
+    然后打开 <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a> 查看界面。
+  </p>
 
   <h2>接下来</h2>
   <ul>

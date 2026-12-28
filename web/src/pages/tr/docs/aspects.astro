@@ -1,0 +1,192 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import PipelineDiagram from '@/components/PipelineDiagram.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+/*
+ * The session is written from the shapes the specification publishes and from
+ * nothing else: the catalogue's own field names, the `aspect_notes` array on an
+ * ingest batch, the counts `IngestResult` returns, and the note fields
+ * `GET /v1/api/traces/{trace_id}/aspects` hands back. A transcript that invents
+ * a field teaches a reader to look for one that is not there, which is the
+ * failure mode a documented example has that a code sample does not.
+ */
+const session = [
+  { cmd: 'curl -s "$MCPD/v1/api/aspects?project=support"' },
+  { out: '"aspects": [' },
+  { out: '  { "name": "goal",      "derived": false, "enabled": true  },' },
+  { out: '  { "name": "sentiment", "derived": false, "enabled": false },' },
+  { out: '  { "name": "behaviour", "derived": false, "enabled": true  },' },
+  { out: '  { "name": "outcome",   "derived": true,  "enabled": true  }],' },
+  { out: '"limits": { "min_notes_to_cluster": 50, "max_notes_per_pass": 20000 }' },
+  { cmd: '# worker talimatı okur, modelinizi çağırır, cümleyi gönderir' },
+  { cmd: 'curl -s "$MCPD/v1/ingest" -H "Authorization: Bearer $INGEST_KEY" -d @batch.json' },
+  { out: '{ "accepted": 1, "rejected": 0, "duplicate": 0 }', tone: 'ok' },
+  { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE/aspects"' },
+  { out: '"notes": [ { "aspect": "goal", "definition_version": 3,' },
+  { out: '             "model": "gpt-4o-mini",' },
+  { out: '             "text": "The customer wanted a refund on a late order." } ]' },
+]
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="Yön notları"
+  description="mcpd'de yön notları: bitmiş bir çalıştırma hakkında kendi modeliniz ve anahtarınızla yazılan tek cümle, hazır gelen dört yön ve daemon'ın kendi yazdığı outcome yönü."
+  lede="Yön notu, bitmiş bir çalıştırma hakkında tek bir cümledir; örneğin kullanıcının ne istediği ya da işin nasıl bittiği. Notların çoğunu süreciniz kendi modeliniz ve anahtarınızla yazar, outcome notlarını ise daemon yazar."
+  og="docs"
+>
+  <h2>Yönler ve notlar</h2>
+  <p>
+    <strong>Yön</strong>, bir çalıştırmayı tanımlamanın bir yoludur: kullanıcının ne
+    istediği ya da etkileşimin nasıl bittiği. <strong>Yön notu</strong>, tek bir trace
+    hakkında, tek bir yön için yazılmış bir cümledir.
+  </p>
+  <p>
+    Bir yönün adı, görünen etiketi, tek satırlık açıklaması ve cümleyi bir model
+    yazıyorsa o modele verilecek talimatı vardır. Bir notta cümle, hangi trace hakkında
+    olduğu, yazılırken kullanılan tanım sürümü ve onu yazan model bulunur.
+  </p>
+  <p>
+    Grafiğe dökeceğiniz ve uyarı kuracağınız bir sayı istiyorsanız bunun yerine puan
+    kaydedin: bkz. <a href={urlFor('/docs/evaluation', code)} class="link">Puanlar ve
+    geri bildirim</a>.
+  </p>
+
+  <h2>Not yazma</h2>
+  <p>
+    mcpd bir yönün talimatını saklar ve istendiğinde verir. Kendi süreciniz talimatı
+    alır, çalıştırma bittikten sonra onunla modelinizi çağırır ve çıkan cümleyi
+    gönderir. mcpd bunun için model çağırmaz ve ajanınızın istek yolunun dışında kalır.
+  </p>
+  <p>
+    Notu bir alım anahtarıyla, <code>/v1/ingest</code> adresine giden bir toplu isteğin
+    <code>aspect_notes</code> dizisinde gönderin. Aynı trace'in span'leri, logları,
+    metrikleri, puanları ve geri bildirimleriyle birlikte, aynı idempotency anahtarı
+    altında gidebilir. Zaman aşımından sonra yinelenen bir istek hiçbir şeyi değiştirmez
+    ve yine 200 döner; worker onu yeniden gönderebilir.
+  </p>
+
+  <PipelineDiagram class="not-prose my-8" />
+
+  <p>
+    Bir çalıştırma hakkında yazan model, okuduğu bir adresi ya da kart numarasını
+    yineleyebilir. Notlar saklanmadan önce diğer bütün sinyallerle aynı maskelemeden
+    geçer.
+  </p>
+
+  <TerminalCast class="not-prose my-8" title="bir not kaydetme" lines={session} />
+
+  <h2>Hazır gelen yönler</h2>
+  <p>
+    Daemon dört yönle gelir. <code>GET /v1/api/aspects</code> bunları, bir kümeleme
+    geçişinin sınırlarıyla birlikte listeler.
+  </p>
+
+  <table>
+    <thead>
+      <tr><th>Yön</th><th>Neyi anlatır</th><th>Cümleyi kim yazar</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>goal</code></td> <td>Kullanıcının ne istediğini.</td> <td>Süreciniz, sizin modelinizle.</td>
+      </tr>
+      <tr>
+        <td><code>sentiment</code></td> <td>Kullanıcının tonunu.</td> <td>Süreciniz, sizin modelinizle.</td>
+      </tr>
+      <tr>
+        <td><code>behaviour</code></td> <td>Ajanın ne yaptığını.</td> <td>Süreciniz, sizin modelinizle.</td>
+      </tr>
+      <tr>
+        <td><code>outcome</code></td> <td>Etkileşimin nasıl bittiğini.</td> <td>Daemon, model olmadan.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>
+    Liste her proje için aynıdır. Bu uç nokta, bir projenin en çok kaç yönü
+    olabileceğini söyleyen <code>max_aspects</code> değerini de verir; bu değer 32'dir
+    ve değişmez.
+  </p>
+
+  <h2>outcome notları</h2>
+  <p>
+    Daemon <code>outcome</code> notlarını kendisi yazar: çalıştırmanın durumundan,
+    başarısız olan adımın hata sınıfından, neden raporundaki
+    <code>silent_producer</code> bayrağından ve sapma izlemesinden. Model, uç nokta ya
+    da anahtar gerekmez. Bunları çözümleme geçişi sırasında yazar; yani yalnızca
+    yapılandırma dosyasında <code>aspects.enabled</code> açıksa.
+  </p>
+  <p>
+    Yalnızca bu ayarla bir yön, elinizdeki çalıştırmalardan dolar; böylece bir model
+    bağlamadan önce özelliği deneyebilirsiniz.
+  </p>
+  <p>
+    Katalogda <code>outcome</code> için <code>derived</code> açıktır ve
+    <code>instruction</code> yoktur; notlarında da <code>model</code> bulunmaz.
+  </p>
+
+  <h2>Bir yönü kapatma</h2>
+  <p>
+    Yapılandırma dosyasındaki <code>aspects</code> bloğunda yönün adını
+    <code>disabled</code> listesine ekleyin. Yön her projede kapanır. Katalogdaki her
+    satır sonuçtaki <code>enabled</code> bayrağını taşır ve hiçbir uç nokta onu
+    değiştirmez.
+  </p>
+  <p>
+    Kapalı bir yön kümelenmez ve hazır olma durumuna sayılmaz; <code>outcome</code> için
+    daemon not yazmayı bırakır. Saklanan notlar okunabilir kalır ve yön katalogda durur.
+    Saklanan notlar adını taşıdığı için silinemez.
+  </p>
+
+  <h2>Tanım sürümleri</h2>
+  <p>
+    Her not, yazılırken kullanılan <code>definition_version</code> değerini kaydeder;
+    katalog da her yönün <code>version</code> değerini bildirir. Hazır gelen yönler 1.
+    sürümdedir. Sürecinizin gönderdiği not, onun belirttiği sürümü taşır.
+  </p>
+  <p>
+    Aynı yönün iki notu farklı soruları yanıtlıyor gibi görünüyorsa önce sürümlerini
+    karşılaştırın.
+  </p>
+
+  <h2>Bir çalıştırmanın notlarını okuma</h2>
+  <p>
+    <code>GET /v1/api/traces/{'{trace_id}'}/aspects</code>, bir trace hakkındaki her
+    notu katalog sırasıyla, yön başına en çok bir tane olacak şekilde döner.
+  </p>
+  <p>
+    Notlar alımdan sonra, bazen çok daha geç yazılır; bu yüzden yeni bir trace için boş
+    liste normaldir.
+  </p>
+
+  <h2>Maskeleme, saklama ve erişim</h2>
+  <p>
+    Bir not, modelin okuduğu her şeyi yineleyebilir; bu yüzden mcpd ona bir istem ya da
+    yanıt gibi davranır. Girişte maskelenir, trace'iyle birlikte süresi dolar ve bir
+    kişiyi silmek onu da siler.
+  </p>
+  <p>
+    Notları okumak için okuma anahtarı gerekir ve her okuma denetim günlüğüne yazılır.
+    Bkz. <a href={urlFor('/docs/privacy', code)} class="link">Maskeleme ve saklama</a>
+    ve <a href={urlFor('/docs/security', code)} class="link">Güvenlik</a>.
+  </p>
+
+  <h2>Sonraki adımlar</h2>
+  <ul>
+    <li>
+      Sözcüklerine göre gruplanan notlar: <a href="/docs/themes" class="link">Temalar ve
+      anlık görüntüler</a>.
+    </li>
+    <li>
+      Cümle yerine sayı: <a href={urlFor('/docs/evaluation', code)} class="link">Puanlar
+      ve geri bildirim</a>.
+    </li>
+    <li>
+      Bir yönün, notun ve temanın bütün alanları: <a href="/docs/reference/data-model"
+      class="link">Veri modeli</a>.
+    </li>
+  </ul>
+</Doc>

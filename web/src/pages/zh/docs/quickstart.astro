@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
@@ -15,23 +15,24 @@ const to = (route: string) => urlFor(route, code)
 
 <Doc
   title="快速开始"
-  description="大约五分钟跑起 mcpd，并看到你自己智能体产生的一条 trace。一个容器，不用数据库，不用账号。"
-  lede="守护进程跑起来，智能体接入好，trace 出现在屏幕上。不用注册，旁边也不用再装别的东西。"
+  description="大约五分钟内运行 mcpd，并看到来自你自己智能体的追踪。可以使用托管版，也可以运行一个容器。"
+  lede="启动 mcpd，从你的智能体发送一条追踪，然后查看这次运行。"
   og="quickstart"
 >
-  <h2>运行守护进程</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>mcpd 是一个进程，存储已经编译在里面。没有数据库要搭，也没有配置文件要写。</p>
+  <h2>启动 mcpd</h2>
+  <p>
+    使用 <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a> 上的托管版，每月 100,000 个事件以内免费；或者运行你自己的守护进程。它只是一个容器，不需要账户，也不需要数据库：
+  </p>
 
   <Command command="docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd" />
 
-  <p>数据卷可选，但值得加上：没有它，容器停掉时 trace 也一起没了。更想用二进制文件？<a href={to('/docs/install')} class="link">直接安装它</a>。</p>
+  <p>有了卷，更换容器后追踪仍会保留。不用 Docker 运行 mcpd 的方法见<a href={to('/docs/install')} class="link">安装</a>。</p>
 
   <TerminalCast
     class="not-prose my-8"
     title="你应该看到的输出"
     lines={[
-      { cmd: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd' },
+      { cmd: 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd' },
       { out: 'WARN listening on 0.0.0.0:4317 with open ingest. Anyone who can reach this port can write to it. Set --ingest-key (or MCPD_INGEST_KEYS) before exposing it.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open read API. Stored prompts and completions are readable by anyone who can reach this port. Set --read-key to require a key.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open run surface. Anyone who can reach this port can start runs and claim steps. Set --execute-key and --worker-key before exposing it.', tone: 'warn' },
@@ -44,34 +45,43 @@ const to = (route: string) => urlFor(route, code)
     ]}
   />
 
-  <p>警告排在最前面，这是有意的。在你自己的机器上它们无关紧要。在这个端口能被别的东西访问到之前，先读<a href={to('/deploy')} class="link">部署</a>。</p>
+  <p>
+    在你的笔记本上可以不管这些警告。在其他人能访问这个端口之前，请先阅读 <a href={to('/deploy')} class="link">Docker 与 Kubernetes</a>。
+  </p>
 
-  <h2>给它发点东西</h2>
-  <p>有两条路进来，而且你不必选我们这条。如果你的智能体已经在输出 OpenTelemetry，把它指向 mcpd，一行新代码都不用写：</p>
+  <h2>连接你的智能体</h2>
+  <p>如果你的智能体已经输出 OpenTelemetry，把它指向 mcpd 即可，不用写新代码：</p>
 
   <Command command="export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317" />
 
-  <p>否则就装上你所用语言的 SDK。它没有必需的依赖，记录一个 span 不会阻塞，也不会抛异常。</p>
+  <p>
+    使用托管版时，端点是 <code>https://api.mcpd.sh</code>，并发送在应用中创建的摄取密钥，做法见 <a href={to('/docs/opentelemetry')} class="link">OpenTelemetry</a>。
+  </p>
+
+  <p>
+    否则，请安装你所用语言的 SDK。记录 span 不会阻塞，也不会抛出异常。
+  </p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="连接" />
 
-  <h2>接入一次运行</h2>
-  <p>把智能体做的工作包起来。一个 span 会记录进去了什么、出来了什么、花了多久、花了多少钱；子 span 会自动嵌套进去，所以在这段代码里发出的工具调用，不用告诉它归属，就会落在树里正确的位置。</p>
+  <h2>记录一次运行</h2>
+  <p>用 span 包住智能体要做的工作。span 会记录输入、输出、耗时和成本。在代码块内发起的工具调用会自动成为它的子 span。</p>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="记录一次运行" />
 
-  <h2>读它</h2>
-  <p>打开 <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>。你这次运行就在列表里。点开它就能看到整棵树：每次模型调用连同它的提示词和补全，每次工具调用连同它的参数和结果，还有耗时、token 和成本。</p>
+  <h2>查看运行</h2>
+  <p>
+    打开 <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>，从列表中选择你的运行。你会看到每次模型调用的提示词和回答、每次工具调用的参数和结果，以及耗时、token 和成本。
+  </p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>找到值得看的那一次</h2>
-  <p>你的时间不会花在列表上，而会花在搜索上。mcpd 会为每一条提示词和补全建索引，所以你可以直接找到模型说出那句被客户投诉的话的那次运行：</p>
+  <h2>搜索</h2>
+  <p>mcpd 会索引每条提示词和回答，所以你可以按模型说过的话找到一次运行：</p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="搜索与分析" />
 
-  <h2>接下来读什么</h2>
-  <p>整个闭环你已经走过一遍了。接下来值得读哪几页，取决于你在做什么：</p>
+  <h2>下一步</h2>
   <ul>
     <li>要把它跑给别人用：<a href={to('/deploy')} class="link">Docker 与 Kubernetes</a>，然后是<a href={to('/docs/privacy')} class="link">脱敏与保留期</a>。</li>
     <li>要盯住账单：<a href={to('/docs/cost')} class="link">成本核算</a>。</li>

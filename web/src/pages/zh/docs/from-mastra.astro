@@ -11,28 +11,18 @@ const linkTo = (route: string) => urlFor(route, code)
 <Doc
   title="从 Mastra 过来"
   description="从 Mastra 的可观测性和工作流迁到 mcpd：每个 Mastra 概念对应什么，怎样用 OpenTelemetry 发送追踪，以及迁移期间怎样让两者并行运行。"
-  lede="你的追踪、工作流和评估都迁到一个守护进程里，它能观察任何语言写的任何智能体。这一页把每个 Mastra 概念对应到 mcpd 里的等价物，并一步步讲清迁移过程。"
+  lede="Mastra 的每个概念在 mcpd 中对应什么，以及如何迁移追踪、工作流和评估。"
   og="docs"
 >
   <h2>迁移时会有什么变化</h2>
   <p>
-    在 Mastra 里，可观测性住在框架内部：应用在 Mastra 进程里，用 TypeScript
-    导出自己的追踪。在 mcpd 里，可观测性是待在你代码旁边的一个守护进程。你的
-    智能体发出 OpenTelemetry，mcpd 接收、存储，并展示给你看。
+    在 Mastra 中，可观测性是框架的一部分：应用在 Mastra 进程内用 TypeScript 导出自己的追踪。mcpd 是你代码旁边的守护进程。你的智能体输出 OpenTelemetry，mcpd 接收、存储并展示它。
   </p>
   <p>
-    这一个变化打开了其余的一切。mcpd 能记录任何智能体，不论用什么框架、什么
-    语言、哪家模型提供商。它记录智能体周围的服务，和记录智能体本身一样顺手，
-    你的应用里不需要任何 mcpd 代码。它也能发出 OTLP，所以能放进你已经在跑的
-    管道里。见
-    <a href={linkTo('/docs/forwarding')} class="link">转发</a>。
+    mcpd 可以记录任何框架、任何语言、使用任何模型提供商的智能体，也能记录它周围的服务。它还会输出 OTLP，所以能把数据传给你已有的管道。见<a href={linkTo('/docs/forwarding')} class="link">转发</a>。
   </p>
   <p>
-    持久化工作流也以同样的方式迁移。守护进程保管定义、游标、日志、重试预算、
-    定时器和每一个等待。你的进程保管步骤主体，并通过一个 HTTP 协议提供它们，
-    六个 SDK 都说这个协议：TypeScript、Python、Rust、Go、Kotlin 和 Elixir。
-    守护进程从不接触模型、提示词或凭据，一次运行能比启动它的进程活得更久。见
-    <a href={linkTo('/docs/workflows')} class="link">工作流</a>。
+    对于持久化工作流，守护进程保存定义、游标、日志、重试预算、定时器和每一个等待。你的进程保存步骤主体，并通过六个 SDK 都支持的 HTTP 协议提供它们：TypeScript、Python、Rust、Go、Kotlin 和 Elixir。启动运行的进程结束后，运行仍会继续。见<a href={linkTo('/docs/workflows')} class="link">工作流</a>。
   </p>
   <p>
     你可以自己运行 mcpd，只需一个二进制文件；也可以使用
@@ -40,7 +30,7 @@ const linkTo = (route: string) => urlFor(route, code)
     上的托管版本，每月 100,000 个事件以内免费。
   </p>
 
-  <h2>逐个概念对照</h2>
+  <h2>Mastra 的概念在 mcpd 中的对应</h2>
   <table>
     <thead>
       <tr><th>在 Mastra 里</th><th>在 mcpd 里</th></tr>
@@ -83,12 +73,10 @@ const linkTo = (route: string) => urlFor(route, code)
         <td>按追踪 id 的确定性采样，每个实例保留的都是同一批追踪。</td>
       </tr>
       <tr>
-        <td>评分器和评估</td>
-        <td>十三个确定性评分器，对接任何 OpenAI 形式端点的模型评分，从生产运行中捕获的数据集，以及比较两个版本的实验。</td>
+        <td>评分器与评估</td> <td>确定性评分器，由模型按评分标准评判回答、步骤或对话，以及用任何 OpenAI 格式端点运行你自己的标准。从生产运行中捕获数据集，并用带置信区间的实验比较两个版本。</td>
       </tr>
       <tr>
-        <td>存储</td>
-        <td>笔记本上用 SQLite，团队用 Postgres 或 ClickHouse。三者都在 CI 里对着真实服务器测试。</td>
+        <td>存储</td> <td>笔记本上用 SQLite，团队用 Postgres 或 ClickHouse。</td>
       </tr>
       <tr>
         <td>搜索</td>
@@ -103,62 +91,32 @@ const linkTo = (route: string) => urlFor(route, code)
         <td>在摄取时定价并存下。缓存的 token 按它们自己的价格计费。未知的模型不定价，而不是报成免费。</td>
       </tr>
       <tr>
-        <td>SDK</td>
-        <td>TypeScript、Python、Rust、Go、Kotlin 和 Elixir，从同一份规范生成，所以不会各自走样。每一个都带工作流构建器和 worker。</td>
+        <td>SDK</td> <td>TypeScript、Python、Rust、Go、Kotlin 和 Elixir。每个都有工作流构建器和 worker。</td>
       </tr>
       <tr>
-        <td>工作流</td>
-        <td>九种构造，由守护进程保管：步骤、智能体回合、休眠、等待事件、并行分支、foreach、有界循环和子运行。重试、副作用和限制按步骤设置。一致性套件用全部六种语言服务同一次运行。</td>
-      </tr>
-      <tr>
-        <td>评估</td>
-        <td>二十二个确定性评分器，九个对逐条判定打分的模型评分细则，以及对接任何 OpenAI 形式端点的自定义标准。从生产运行中捕获的数据集，以及带置信区间的实验比较。</td>
-      </tr>
-      <tr>
-        <td>许可证</td>
-        <td>Apache-2.0。无需账号即可自托管，也可以免费使用 mcpd.sh 上的托管服务。</td>
+        <td>许可证</td> <td>Apache-2.0。可以自己托管，不需要账户，也可以使用 mcpd.sh 上的托管版。</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>脱敏覆盖全部六种信号</h3>
+  <h3>脱敏</h3>
+  <p>mcpd 在存储或转发之前，对 span、日志、指标标签、评分、反馈和方面注释脱敏。传给结构化日志的密钥和评分理由中引用的秘密也适用同样的规则。</p>
   <p>
-    mcpd 对 span、日志、指标标签、评分、反馈和方面注释脱敏，在写入任何内容
-    之前、转发任何内容之前进行。传给结构化日志的密钥，或者引用在评分理由里的
-    秘密，会按照和 span 属性相同的规则被去掉。
-  </p>
-  <p>
-    键名匹配按子串进行，所以 <code>awsSecretAccessKey</code> 和
-    <code>X-API-Key</code> 会被 <code>secret</code> 和 <code>x-api-key</code>
-    的规则抓住。内置的 <code>no_leaked_secret</code> 评分器再加一层：它读取
-    一次运行的回答，按凭据的形状匹配，并报告任何进入了模型输出的密钥。见
-    <a href={linkTo('/docs/privacy')} class="link">脱敏与保留期</a>。
+    键名按子串匹配，所以 <code>secret</code> 和 <code>x-api-key</code> 的规则能捕获 <code>awsSecretAccessKey</code> 和 <code>X-API-Key</code>。内置评分器 <code>no_leaked_secret</code> 会读取一次运行的回答，报告任何形似凭据的内容。见<a href={linkTo('/docs/privacy')} class="link">脱敏与保留期</a>。
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
-  <h3>采样在所有实例之间保持一致</h3>
+  <h3>采样</h3>
   <p>
-    mcpd 对追踪 id 做哈希来决定保留什么。负载均衡器后面的每个副本无需协调就
-    得出同样的答案，所以一次横跨两个服务的运行要么完整保留，要么完全不留。见
-    <a href={linkTo('/docs/sampling')} class="link">采样</a>。
-  </p>
-
-  <h3>其余一切，一个二进制文件搞定</h3>
-  <p>
-    存储和界面都编译进一个静态二进制文件。你还会得到：对每一条存下的提示词和
-    模型输出的全文搜索；在摄入时聚合的指标，带精确分位数和指回某次运行的
-    exemplar；在摄入时计算的成本，缓存的 token 按它自己的价格计费。mcpd 采用
-    Apache-2.0 许可。
+    mcpd 对追踪 id 做哈希来决定保留什么。负载均衡器后面的每个副本都会得出同样的结果，所以跨越两个服务的运行要么完整保留，要么完全不保留。见<a href={linkTo('/docs/sampling')} class="link">采样</a>。
   </p>
 
   <h2>怎样迁移</h2>
 
   <h3>把追踪发给 mcpd</h3>
   <p>
-    如果你的智能体已经在发 OpenTelemetry，这就是两个环境变量的事。mcpd 通过
-    HTTP 说 OTLP，用的是每个 OpenTelemetry SDK 都已经认识的端点。追踪可以是
-    JSON 或 protobuf；日志和指标使用 JSON。
+    如果你的智能体已经输出 OpenTelemetry，设置两个环境变量即可。mcpd 通过 OTLP 接收追踪、日志和指标，支持 JSON 或 protobuf，支持 HTTP 或 gRPC。
   </p>
 
   <Command
@@ -169,17 +127,11 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
   />
 
   <p>
-    除了端点，也要设置协议这一行。mcpd 在 4317 端口上说 HTTP，而
-    <code>http/json</code> 告诉 SDK 也这样做。
-    <a href={linkTo('/docs/opentelemetry')} class="link">OpenTelemetry</a>
-    讲解了这一点和其余的设置。
+    HTTP 和 gRPC 共用 4317 端口，所以填写你的 SDK 已在使用的协议。其余设置见 <a href={linkTo('/docs/opentelemetry')} class="link">OpenTelemetry</a>。
   </p>
 
   <h3>让两者并行运行</h3>
-  <p>
-    mcpd 把它存下的 span 转发到你已经在用的目的地，所以你可以在切换之前用同一批
-    追踪比较两者。日志、指标、评分、反馈和方面注释留在 mcpd 里。
-  </p>
+  <p>mcpd 会把它存储的追踪、日志和指标转发到你正在使用的目的地，这样你可以在切换之前用相同的数据比较两者。评分、反馈和方面注释留在 mcpd 中。</p>
 
   <Command
     class="not-prose my-6"

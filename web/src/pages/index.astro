@@ -11,72 +11,72 @@ const copy: HomeCopy = {
   h1: 'The unopinionated agent observatory.',
   lede:
     'See every run of every agent you ship: each model call, tool call and retrieval, ' +
-    'with its prompt, its answer and its cost. Any framework, any language, any model ' +
-    'provider. Nothing to adopt.',
+    'with its prompt, its answer and its cost. It works with any framework, language and ' +
+    'model provider.',
   startFree: 'Start free',
   selfHost: 'Self-host',
   heroNote: 'Hosted, free up to 100,000 events a month, or one open-source binary on your own machine.',
 
-  worksTitle: 'Works with what you already run.',
+  worksTitle: 'Works with your stack',
   worksBody:
     'mcpd receives OpenTelemetry and reads both the OpenTelemetry and the OpenInference ' +
-    'conventions for model calls, so the instrumentation that already exists for your ' +
-    'stack works as it is. Your agent keeps its framework, and you keep your code.',
+    'conventions for model calls. If your agent already has instrumentation, change its ' +
+    'endpoint and keep the rest.',
   otelLabel: 'Point any OpenTelemetry exporter at mcpd',
   sdkLead: 'Or add an SDK:',
   frameworksLegend: 'Agent frameworks',
   providersLegend: 'Model providers',
   ownLoop: 'Your own loop',
 
-  seeTitle: 'Every step, with the evidence.',
+  seeTitle: 'Read every step of a run',
   seeBody:
     'A run is a tree of model calls, tool calls and retrievals. Open any step to read the ' +
     'exact prompt and answer, the tokens it used and what it cost. Search finds a run by ' +
-    'what the model said, and every log line links back to the step that wrote it.',
+    'what the model said.',
   seeFacts: [
-    'A waterfall of every run, on one clock',
+    'A waterfall of every run',
     'The full conversation, tool calls included',
     'Cost per run, per model and per project',
     'Logs, metrics and traces joined by trace id',
   ],
   openInterface: 'Open the interface',
 
-  flowTitle: 'Workflows that survive a crash.',
+  flowTitle: 'Durable workflows',
   flowBody:
     'Write the steps in your own code, in any of six languages. mcpd holds the run between ' +
-    'them: retries, timers, and waits for an event that may take a week. If a worker dies ' +
-    'mid-step, another one picks the step up.',
+    'them, with its retries, timers and waits. If a worker dies in the middle of a step, ' +
+    'another one takes the step over.',
   flowNotes: [
-    ['Your code runs every step', 'The daemon never sees a model, a prompt or a credential. Workers claim one step at a time.'],
-    ['Waits hold no process', 'A sleep or a wait for approval holds the run with no process alive, through a deploy or a week.'],
-    ['Every run is a trace', 'Each step is a span with its input, output and cost, so search and scoring work on runs too.'],
+    ['Your code runs every step', 'Workers claim steps from mcpd and run them. Your credentials stay in your process.'],
+    ['Waits hold no process', 'A run can wait a week for an approval, through your deploys, with no process alive.'],
+    ['Every run is a trace', 'Each step is a span with its input, output and cost, so you can search and score runs too.'],
   ],
   flowLink: 'Read about workflows',
 
-  evalTitle: 'Know when quality slips.',
+  evalTitle: 'Evaluation and alerts',
   evalBody:
-    'Score every run with thirteen built-in scorers or with a model as the judge. Turn ' +
-    'production runs into datasets and compare experiments. Monitors watch error rate, ' +
-    'latency, cost and scores, and call your webhook when one of them moves.',
+    'Score every run with built-in scorers or with a model as the judge. Turn production ' +
+    'runs into datasets and compare experiments. Monitors watch error rate, latency, cost ' +
+    'and scores, and tell Slack, PagerDuty, email or a webhook when one of them moves.',
   evalLink: 'Evaluation',
   alertLink: 'Monitors and alerts',
 
-  deployTitle: 'Run it anywhere.',
+  deployTitle: 'Host it yourself',
   deployBody:
-    'One binary with the storage and the interface built in. SQLite on a laptop, Postgres ' +
-    'or ClickHouse for a team, Docker or Kubernetes in production. No telemetry and no ' +
-    'licence server.',
+    'mcpd is one open-source binary with the storage and the interface built in. Use SQLite ' +
+    'on a laptop, and Postgres or ClickHouse for a team. Every feature is free, and it sends ' +
+    'no telemetry.',
   deployLink: 'Deployment guide',
   targets: [
-    ['Hosted', 'At mcpd.sh, free up to 100,000 events a month. Sign up and send your first trace.'],
-    ['Your laptop', 'One process and one SQLite file. Nothing else to install.'],
+    ['Hosted', 'At mcpd.sh, free up to 100,000 events a month.'],
+    ['Your laptop', 'One process, with its data in SQLite files.'],
     ['Docker', 'One container, one volume, one port.'],
-    ['Kubernetes', 'A Helm chart, with Postgres or ClickHouse behind it and keys per project.'],
+    ['Kubernetes', 'A Helm chart, on SQLite, Postgres or ClickHouse.'],
   ],
   ownLabel: 'Run your own',
 
-  closeTitle: 'Your first trace in five minutes.',
-  closeBody: 'Sign up free, or run it on your own machine. The same product either way.',
+  closeTitle: 'Send your first trace',
+  closeBody: 'Sign up free, or run it on your own machine with every feature included.',
 }
 ---
 

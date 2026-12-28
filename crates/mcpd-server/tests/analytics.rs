@@ -54,9 +54,9 @@ async fn one_query_answers_with_totals_a_breakdown_and_a_series() {
         r["groups"],
         json!([
             { "group": { "metadata.tier": "free" },
-              "values": { "count": 2.0, "users": 2.0, "p50_duration_ms": 2500.0, "failed": 0.5 } },
+              "values": { "count": 2, "users": 2, "p50_duration_ms": 2500.0, "failed": 0.5 } },
             { "group": { "metadata.tier": "gold" },
-              "values": { "count": 1.0, "users": 1.0, "p50_duration_ms": 1000.0, "failed": 0.0 } }
+              "values": { "count": 1, "users": 1, "p50_duration_ms": 1000.0, "failed": 0.0 } }
         ])
     );
     let at: Vec<&str> = r["series"]
@@ -88,7 +88,7 @@ async fn a_window_is_compared_with_the_one_before_it() {
         }),
     )
     .await;
-    assert_eq!(r["groups"], json!([{ "values": { "count": 1.0 }, "previous": { "count": 1.0 } }]));
+    assert_eq!(r["groups"], json!([{ "values": { "count": 1 }, "previous": { "count": 1 } }]));
     assert!(r.get("series").is_none(), "no bucket was asked for: {r}");
 }
 
@@ -102,7 +102,7 @@ async fn a_person_is_matched_by_the_id_you_sent() {
         json!({ "filter": { "field": "user_id", "value": "ann" }, "group_by": ["user_id"] }),
     )
     .await;
-    assert_eq!(r["groups"][0]["values"]["count"], 2.0);
+    assert_eq!(r["groups"][0]["values"]["count"], 2);
     let shown = r["groups"][0]["group"]["user_id"].as_str().expect("a value");
     assert!(shown.starts_with("sha256:"), "{shown}");
 }
@@ -118,7 +118,7 @@ async fn a_key_reads_its_own_project_and_no_other() {
     let (status, _) = post(&app, PATH, "one-ingest", &ask(json!({}))).await;
     assert_ne!(status, StatusCode::OK);
     let (status, r) = post(&app, PATH, "two-read", &ask(json!({ "project": "two" }))).await;
-    assert_eq!((status, &r["groups"][0]["values"]["count"]), (StatusCode::OK, &json!(5.0)));
+    assert_eq!((status, &r["groups"][0]["values"]["count"]), (StatusCode::OK, &json!(5)));
 }
 
 #[tokio::test]

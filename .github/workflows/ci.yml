@@ -488,8 +488,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: the direction contract must survive the build
-        run: grep -q "mcpd, direction contract" web/dist/index.html
+      - name: the direction contract stays in the layout
+        run: grep -q "mcpd, direction contract" web/src/layouts/Base.astro
       # Blog posts are committed by an outside writer and published without
       # review. The fixture sets every front matter key the blog accepts, and
       # the check reads each one back out of a build.

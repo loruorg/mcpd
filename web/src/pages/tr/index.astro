@@ -15,75 +15,62 @@ const description =
 const copy: HomeCopy = {
   h1: 'Kalıp dayatmayan ajan gözlemevi.',
   lede:
-    'Yayına aldığınız her ajanın her çalıştırmasını görün: her model çağrısı, araç ' +
-    "çağrısı ve getirme; prompt'u, yanıtı ve maliyetiyle. Her framework, her dil, " +
-    'her model sağlayıcı. Benimsemeniz gereken hiçbir şey yok.',
+    'Yayımladığınız her ajanın her çalıştırmasını görün: her model çağrısını, araç çağrısını ve getirmeyi, istemi, yanıtı ve maliyetiyle birlikte. Her framework, dil ve model sağlayıcısıyla çalışır.',
   startFree: 'Ücretsiz başlayın',
   selfHost: 'Kendiniz barındırın',
   heroNote: 'Barındırılan sürüm ayda 100.000 olaya kadar ücretsizdir; dilerseniz kendi makinenizde tek bir açık kaynaklı ikili dosya çalıştırın.',
 
-  worksTitle: 'Zaten kullandıklarınızla çalışır.',
+  worksTitle: 'Kullandığınız araçlarla çalışır',
   worksBody:
-    'mcpd OpenTelemetry verisi alır ve model çağrıları için hem OpenTelemetry hem ' +
-    'OpenInference kurallarını okur; yığınınız için var olan ölçümleme olduğu gibi ' +
-    "çalışır. Ajanınız framework'ünü, siz de kodunuzu korursunuz.",
+    'mcpd OpenTelemetry alır ve model çağrıları için hem OpenTelemetry hem OpenInference kurallarını okur. Ajanınızda ölçümleme zaten varsa uç noktasını değiştirin, gerisi aynı kalsın.',
   otelLabel: "Herhangi bir OpenTelemetry dışa aktarıcısını mcpd'ye yöneltin",
   sdkLead: 'Ya da bir SDK ekleyin:',
   frameworksLegend: "Ajan framework'leri",
   providersLegend: 'Model sağlayıcılar',
   ownLoop: 'Kendi döngünüz',
 
-  seeTitle: 'Her adım, kanıtıyla.',
+  seeTitle: 'Bir çalıştırmanın her adımını okuyun',
   seeBody:
-    'Bir çalıştırma, model çağrıları, araç çağrıları ve getirmelerden oluşan bir ağaçtır. ' +
-    "Herhangi bir adımı açıp tam prompt'u ve yanıtı, kullandığı token'ları ve maliyetini " +
-    'okuyun. Arama, bir çalıştırmayı modelin söylediklerinden bulur; her log satırı da ' +
-    'onu yazan adıma bağlanır.',
+    "Bir çalıştırma; model çağrılarından, araç çağrılarından ve getirmelerden oluşan bir ağaçtır. Bir adımı açıp istemi ve yanıtı olduğu gibi, kullandığı token'ları ve maliyetini okuyun. Arama, bir çalıştırmayı modelin söylediklerinden bulur.",
   seeFacts: [
-    'Her çalıştırmanın şelale görünümü, tek bir saatte',
+    'Her çalıştırmanın şelalesi',
     'Araç çağrıları dahil tüm konuşma',
     'Çalıştırma, model ve proje başına maliyet',
     "Trace id ile birleşen loglar, metrikler ve trace'ler",
   ],
   openInterface: 'Arayüzü açın',
 
-  flowTitle: 'Çökmeye dayanan iş akışları.',
+  flowTitle: 'Kalıcı iş akışları',
   flowBody:
-    'Adımları kendi kodunuzla, altı dilden birinde yazın. Adımlar arasında çalıştırmayı ' +
-    'mcpd tutar: yeniden denemeler, zamanlayıcılar ve bir hafta sürebilecek olay ' +
-    'beklemeleri. Bir worker adımın ortasında ölürse adımı bir başkası devralır.',
+    'Adımları altı dilden birinde, kendi kodunuzla yazın. mcpd çalıştırmayı adımlar arasında yeniden denemeleri, zamanlayıcıları ve beklemeleriyle tutar. Bir worker adımın ortasında ölürse başka biri devralır.',
   flowNotes: [
-    ['Her adımı kodunuz çalıştırır', "Daemon hiçbir modeli, prompt'u veya kimlik bilgisini görmez. Worker'lar adımları tek tek üstlenir."],
-    ['Beklemeler süreç tutmaz', 'Bir uyku ya da onay beklemesi, hiçbir süreç ayakta olmadan çalıştırmayı tutar; bir dağıtım boyunca da, bir hafta boyunca da.'],
-    ["Her çalıştırma bir trace'tir", "Her adım girdisi, çıktısı ve maliyetiyle bir span'dir; böylece arama ve puanlama çalıştırmalarda da çalışır."],
+    ['Her adımı kodunuz çalıştırır', "Worker'lar adımları mcpd'den alıp çalıştırır. Kimlik bilgileriniz kendi sürecinizde kalır."],
+    ['Beklemeler süreç tutmaz', 'Bir çalıştırma, siz dağıtım yaparken bile bir onayı bir hafta bekleyebilir; bunun için açık duran bir süreç gerekmez.'],
+    ["Her çalıştırma bir trace'tir", "Her adım girdisi, çıktısı ve maliyeti olan bir span'dir; bu yüzden çalıştırmaları da arayabilir ve puanlayabilirsiniz."],
   ],
   flowLink: 'İş akışlarını okuyun',
 
-  evalTitle: 'Kalite düşünce haberiniz olsun.',
+  evalTitle: 'Değerlendirme ve uyarılar',
   evalBody:
-    'Her çalıştırmayı on üç yerleşik puanlayıcıyla ya da yargıç olarak bir modelle ' +
-    'puanlayın. Üretimdeki çalıştırmalardan veri kümeleri oluşturun ve deneyleri ' +
-    'karşılaştırın. İzleyiciler hata oranını, gecikmeyi, maliyeti ve puanları izler; ' +
-    "biri değişince webhook'unuzu çağırır.",
+    'Her çalıştırmayı yerleşik puanlayıcılarla ya da yargıç olarak bir modelle puanlayın. Üretim çalıştırmalarını veri kümelerine dönüştürün ve deneyleri karşılaştırın. İzleyiciler hata oranını, gecikmeyi, maliyeti ve puanları izler; biri değişince Slack, PagerDuty, e-posta ya da webhook ile haber verir.',
   evalLink: 'Değerlendirme',
   alertLink: 'İzleyiciler ve uyarılar',
 
-  deployTitle: 'Her yerde çalıştırın.',
+  deployTitle: 'Kendiniz barındırın',
   deployBody:
-    'Depolaması ve arayüzü yerleşik tek bir ikili dosya. Dizüstünde SQLite, ekip için ' +
-    'Postgres ya da ClickHouse, üretimde Docker ya da Kubernetes. Telemetri yok, ' +
-    'lisans sunucusu yok.',
+    'mcpd, depolaması ve arayüzü içinde olan tek bir açık kaynaklı ikili dosyadır. Dizüstünde SQLite, ekip için Postgres ya da ClickHouse kullanın. Bütün özellikler ücretsizdir ve telemetri göndermez.',
   deployLink: 'Dağıtım kılavuzu',
   targets: [
-    ['Barındırılan', 'mcpd.sh üzerinde ayda 100.000 olaya kadar ücretsiz. Kaydolun ve ilk trace\'inizi gönderin.'],
-    ['Dizüstünüz', 'Tek süreç, tek SQLite dosyası. Kurulacak başka bir şey yok.'],
+    ['Barındırılan', 'mcpd.sh üzerinde, ayda 100.000 olaya kadar ücretsiz.'],
+    ['Dizüstünüz', 'Tek süreç; verileri SQLite dosyalarında.'],
     ['Docker', 'Tek konteyner, tek birim, tek port.'],
-    ['Kubernetes', 'Arkasında Postgres ya da ClickHouse olan, proje başına anahtarlı bir Helm chart.'],
+    ['Kubernetes', "SQLite, Postgres ya da ClickHouse üzerinde bir Helm chart'ı."],
   ],
   ownLabel: 'Kendiniz çalıştırın',
 
-  closeTitle: "Beş dakikada ilk trace'iniz.",
-  closeBody: 'Ücretsiz kaydolun ya da kendi makinenizde çalıştırın. İki yolda da aynı ürün.',
+  closeTitle: "İlk trace'inizi gönderin",
+  closeBody:
+    'Ücretsiz kaydolun ya da bütün özellikleriyle kendi makinenizde çalıştırın.',
 }
 ---
 

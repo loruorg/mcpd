@@ -657,22 +657,14 @@ while True:
     erro, quanto tempo leva uma recuperação.
   </p>
   <p>
-    Ele aceita <code>q</code>, <code>kind</code>, <code>status</code>,
-    <code>name</code>, <code>model</code>, <code>trace_id</code>,
-    <code>prompt</code>, <code>prompt_version</code>,
-    <code>from</code>, <code>to</code>, <code>min_duration_ms</code>,
-    <code>sort</code>, <code>order</code>, <code>limit</code> e
-    <code>cursor</code>, com os mesmos sentidos e os mesmos padrões. Aqui não
-    há filtro <code>tags</code>, <code>session_id</code> nem
-    <code>user_id</code>, porque esses pertencem à execução, e os três são
-    recusados pelo nome em vez de aceitos e descartados.
+    As etapas também aceitam <code>tags</code>, <code>session_id</code>,
+    <code>user_id</code> e os demais ids de correlação, <code>outcome</code>,
+    <code>provider</code>, <code>prompt</code>, <code>prompt_version</code> e os limites
+    de duração. Um parâmetro desconhecido é recusado com um 400 que diz o nome dele.
   </p>
   <p>
-    <code>sort</code> aceita menos valores aqui do que na lista de execuções:
-    <code>start_time</code>, <code>duration</code> ou <code>cost</code>, e mais
-    nada. Um span não carrega contagem de spans nem consolidação de notas,
-    então <code>span_count</code> e <code>score</code> não têm por onde ordenar
-    e são recusados pelo nome em vez de ignorados.
+    Nas etapas, <code>sort</code> aceita <code>start_time</code>, <code>duration</code>,
+    <code>cost</code> e <code>time_to_first_token</code>.
   </p>
   <p>
     Em uma execução, <code>model</code> pergunta se algum span usou aquele

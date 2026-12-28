@@ -71,18 +71,16 @@ const locale = localeOf(Astro.url.pathname)
     van a una base de datos que operas tú.
   </p>
   <p>
-    Las ejecuciones duraderas, cuando están activadas, viven en un segundo
-    archivo SQLite al lado del primero, sea cual sea el almacén de trazas.
-    Guarda la entrada, el estado, la salida y la correlación de cada
-    ejecución, y la entrada, la salida y el error de cada paso, exactamente
-    como se enviaron: sin ocultar, con <code>user_id</code> sin hash, porque un
-    paso posterior los vuelve a leer y un valor reescrito cambiaría lo que hace
-    la ejecución. Los spans que una ejecución escribe en el almacén de trazas
-    se ocultan como cualquier otro. Protege el archivo de ejecuciones como
-    proteges el almacén de trazas, o más. La retención y la supresión por
-    sujeto llegan las dos a él, para las ejecuciones que han terminado;
-    consulta
-    <a href={`${urlFor('/docs/runs', locale)}#storage`} class="link">Ejecuciones</a>.
+    Las ejecuciones duraderas, cuando están activadas, viven en un segundo archivo
+    SQLite junto al primero, o en Postgres con <code>--runs-data</code>. Ese almacén
+    guarda la entrada, el estado, la salida y la correlación de cada ejecución, y la
+    entrada, la salida y el error de cada paso, exactamente como se enviaron. No se
+    oculta nada y <code>user_id</code> no se convierte en hash, porque un paso posterior
+    vuelve a leer esos valores. Los spans que una ejecución escribe en el almacén de
+    trazas se ocultan como los demás. Protege este almacén al menos tanto como el de
+    trazas. La retención y el borrado de una persona llegan a él, para las ejecuciones
+    terminadas; consulta <a href={`${urlFor('/docs/runs', locale)}#storage`}
+    class="link">Ejecuciones</a>.
   </p>
   <p>
     El cifrado en reposo es tarea del volumen en el almacén embebido y de la base de datos en los otros dos.
@@ -547,11 +545,9 @@ const locale = localeOf(Astro.url.pathname)
       del backend de almacenamiento y sus contadores, nunca payloads.
     </li>
     <li>
-      <strong>El origen.</strong> La API de consulta y las sondas responden con
-      <code>Access-Control-Allow-Origin: *</code>, así que una página de
-      navegador en cualquier origen puede llamarlas. mcpd no usa cookies ni
-      credenciales ambientales, así que esa página todavía tiene que tener una
-      clave: una política de origen permisiva no se la entrega.
+      Las sondas responden a una página de navegador de cualquier origen. La API de
+      consulta solo responde a otro origen si lo nombras con <code>--cors-origin</code>.
+      mcpd no usa cookies, así que esa página sigue necesitando una clave.
     </li>
   </ul>
 

@@ -10,33 +10,28 @@ const locale = localeOf(Astro.url.pathname)
 <Doc
   title="Migrer depuis Mastra"
   description="Passer de l’observabilité et des workflows de Mastra à mcpd : ce que devient chaque concept, comment envoyer vos traces en OpenTelemetry, et comment faire tourner les deux en parallèle."
-  lede="Vos traces, vos workflows et vos évaluations passent dans un seul daemon, qui observe n’importe quel agent, dans n’importe quel langage. Cette page fait correspondre chaque concept de Mastra à son équivalent dans mcpd et décrit la migration."
+  lede="Ce que devient chaque concept de Mastra dans mcpd, et comment migrer vos traces, vos workflows et vos évaluations."
   og="docs"
 >
   <h2>Ce qui change quand vous migrez</h2>
   <p>
-    Dans Mastra, l’observabilité vit dans le framework : l’application exporte
-    ses propres traces, en TypeScript, depuis le processus Mastra. Dans mcpd,
-    l’observabilité est un daemon à côté de votre code. Votre agent émet de
-    l’OpenTelemetry, et mcpd le reçoit, le stocke et vous le montre.
+    Dans Mastra, l’observabilité fait partie du framework : l’application exporte ses
+    propres traces, en TypeScript, depuis le processus Mastra. mcpd est un daemon à côté
+    de votre code. Votre agent émet de l’OpenTelemetry, et mcpd le reçoit, le stocke et
+    vous le montre.
   </p>
   <p>
-    Ce seul changement ouvre tout le reste. mcpd enregistre n’importe quel
-    agent, dans n’importe quel framework, dans n’importe quel langage, avec
-    n’importe quel fournisseur de modèles. Il enregistre les services autour de
-    votre agent aussi bien que l’agent, sans une ligne de code mcpd dans votre
-    application. Il émet aussi de l’OTLP, et s’insère donc dans un pipeline que
-    vous faites déjà tourner. Voir
-    <a href={urlFor('/docs/forwarding', locale)} class="link">Transfert</a>.
+    mcpd enregistre un agent dans n’importe quel framework et langage, avec n’importe
+    quel fournisseur de modèles, ainsi que les services autour. Il émet aussi de l’OTLP
+    et peut donc alimenter un pipeline que vous avez déjà. Voir <a
+    href={urlFor('/docs/forwarding', locale)} class="link">Transfert</a>.
   </p>
   <p>
-    Les workflows durables migrent de la même façon. Le daemon tient la
-    définition, le curseur, le journal, le budget de tentatives, les minuteries
-    et chaque attente. Votre processus tient le corps des étapes et les sert par
-    un protocole HTTP que parlent six SDK : TypeScript, Python, Rust, Go, Kotlin
-    et Elixir. Le daemon ne voit jamais un modèle, un prompt ni un identifiant,
-    et une exécution survit au processus qui l’a lancée. Voir
-    <a href={urlFor('/docs/workflows', locale)} class="link">Workflows</a>.
+    Pour les workflows durables, le daemon garde la définition, le curseur, le journal,
+    le budget de tentatives, les timers et chaque attente. Votre processus garde le
+    corps des étapes et le sert par un protocole HTTP que parlent six SDK : TypeScript,
+    Python, Rust, Go, Kotlin et Elixir. Une exécution survit au processus qui l’a
+    lancée. Voir <a href={urlFor('/docs/workflows', locale)} class="link">Workflows</a>.
   </p>
   <p>
     Vous pouvez faire tourner mcpd vous-même, en un seul binaire, ou utiliser la
@@ -44,7 +39,7 @@ const locale = localeOf(Astro.url.pathname)
     gratuite jusqu’à 100 000 événements par mois.
   </p>
 
-  <h2>Concept par concept</h2>
+  <h2>Les concepts de Mastra dans mcpd</h2>
   <table>
     <thead>
       <tr><th>Dans Mastra</th><th>Dans mcpd</th></tr>
@@ -87,12 +82,10 @@ const locale = localeOf(Astro.url.pathname)
         <td>Un échantillonnage déterministe par identifiant de trace, si bien que chaque instance garde les mêmes traces.</td>
       </tr>
       <tr>
-        <td>Scorers et évaluations</td>
-        <td>Treize scorers déterministes, une notation par modèle sur n’importe quel endpoint au format OpenAI, des jeux de données capturés depuis la production, et des expériences qui comparent deux versions.</td>
+        <td>Scorers et evals</td> <td>Des scorers déterministes, des grilles notées par un modèle pour une réponse, une étape ou une conversation, et vos propres critères avec tout endpoint au format OpenAI. Des jeux de données capturés en production, et des expériences qui comparent deux versions avec des intervalles de confiance.</td>
       </tr>
       <tr>
-        <td>Stockage</td>
-        <td>SQLite pour un portable, Postgres ou ClickHouse pour une équipe. Les trois sont testés sur un vrai serveur en CI.</td>
+        <td>Stockage</td> <td>SQLite pour un portable, Postgres ou ClickHouse pour une équipe.</td>
       </tr>
       <tr>
         <td>Recherche</td>
@@ -107,69 +100,47 @@ const locale = localeOf(Astro.url.pathname)
         <td>Calculé à l’ingestion et stocké. Les tokens en cache sont facturés à leur propre tarif. Un modèle inconnu reste sans prix au lieu d’être présenté comme gratuit.</td>
       </tr>
       <tr>
-        <td>SDK</td>
-        <td>TypeScript, Python, Rust, Go, Kotlin et Elixir, générés depuis une seule spécification pour qu’ils ne puissent pas diverger. Chacun fournit un builder de workflows et un worker.</td>
+        <td>SDK</td> <td>TypeScript, Python, Rust, Go, Kotlin et Elixir. Chacun a un constructeur de workflows et un worker.</td>
       </tr>
       <tr>
-        <td>Workflows</td>
-        <td>Neuf constructions, tenues par le daemon : étapes, tours d’agent, pauses, attentes d’événements, branches parallèles, foreach, boucles bornées et exécutions enfants. Les tentatives, les effets et les limites se règlent par étape. Une suite de conformité sert la même exécution depuis les six langages.</td>
-      </tr>
-      <tr>
-        <td>Évaluation</td>
-        <td>Vingt-deux scorers déterministes, neuf grilles notées par un modèle qui notent des verdicts détaillés point par point, et vos propres critères sur n’importe quel endpoint au format OpenAI. Des jeux de données capturés depuis la production, et la comparaison d’expériences avec des intervalles de confiance.</td>
-      </tr>
-      <tr>
-        <td>Licence</td>
-        <td>Apache-2.0. Auto-hébergé sans compte, ou hébergé gratuitement sur mcpd.sh.</td>
+        <td>Licence</td> <td>Apache-2.0. Auto-hébergé sans compte, ou hébergé sur mcpd.sh.</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>Le masquage couvre les six signaux</h3>
+  <h3>Masquage</h3>
   <p>
-    mcpd masque les spans, les logs, les labels de métriques, les scores, les
-    retours et les notes d’aspect, avant toute écriture et avant tout transfert.
-    Une clé passée à un log structuré, ou un secret cité dans la raison d’un
-    score, est retiré avec les mêmes règles qu’un attribut de span.
+    mcpd masque les spans, les logs, les étiquettes de métriques, les scores, les
+    retours et les notes d’aspect avant de les stocker ou de les transférer. Les mêmes
+    règles valent pour une clé passée à un log structuré et pour un secret cité dans la
+    raison d’un score.
   </p>
   <p>
-    La correspondance des clés se fait par sous-chaîne : <code>awsSecretAccessKey</code>
-    et <code>X-API-Key</code> sont attrapés par les règles <code>secret</code>
-    et <code>x-api-key</code>. Le scorer intégré <code>no_leaked_secret</code>
-    ajoute une seconde couche : il lit la réponse d’une exécution, reconnaît la
-    forme d’un identifiant, et signale toute clé arrivée dans une complétion.
-    Voir <a href={urlFor('/docs/privacy', locale)} class="link">Masquage et conservation</a>.
+    Les noms de clés sont comparés par sous-chaîne : les règles <code>secret</code> et
+    <code>x-api-key</code> attrapent <code>awsSecretAccessKey</code> et
+    <code>X-API-Key</code>. Le scorer intégré <code>no_leaked_secret</code> lit la
+    réponse d’une exécution et signale tout ce qui a la forme d’un identifiant secret.
+    Voir <a href={urlFor('/docs/privacy', locale)} class="link">Masquage et
+    rétention</a>.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
-  <h3>L’échantillonnage s’accorde entre toutes les instances</h3>
+  <h3>Échantillonnage</h3>
   <p>
-    mcpd hache l’identifiant de trace pour décider de ce qu’il garde. Chaque
-    réplique derrière un répartiteur de charge arrive à la même réponse sans
-    coordination, si bien qu’une exécution qui traverse deux services est
-    gardée entière ou pas du tout. Voir
-    <a href={urlFor('/docs/sampling', locale)} class="link">Échantillonnage</a>.
-  </p>
-
-  <h3>Un seul binaire pour tout le reste</h3>
-  <p>
-    Le stockage et l’interface sont compilés dans un seul binaire statique.
-    Vous avez aussi la recherche plein texte sur chaque prompt et chaque
-    complétion stockés, des métriques agrégées à l’ingestion avec des quantiles
-    exacts et des exemplaires qui renvoient à une exécution, et un coût calculé
-    à l’ingestion, avec les tokens en cache facturés à leur propre tarif. mcpd
-    est sous licence Apache-2.0.
+    mcpd hache l’identifiant de trace pour décider quoi garder. Chaque réplique derrière
+    un répartiteur de charge arrive à la même réponse : une exécution qui traverse deux
+    services est gardée entière ou pas du tout. Voir <a href={urlFor('/docs/sampling',
+    locale)} class="link">Échantillonnage</a>.
   </p>
 
   <h2>Comment migrer</h2>
 
   <h3>Envoyez vos traces à mcpd</h3>
   <p>
-    Si votre agent émet déjà de l’OpenTelemetry, ce sont deux variables
-    d’environnement. mcpd parle OTLP sur HTTP, sur les endpoints que tout SDK
-    OpenTelemetry connaît déjà. Les traces peuvent être en JSON ou en
-    protobuf ; les logs et les métriques sont en JSON.
+    Si votre agent émet déjà de l’OpenTelemetry, définissez deux variables
+    d’environnement. mcpd accepte les traces, les logs et les métriques en OTLP, en JSON
+    ou en protobuf, par HTTP ou gRPC.
   </p>
 
   <Command
@@ -180,18 +151,16 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
   />
 
   <p>
-    Réglez la ligne du protocole en plus de l’endpoint. mcpd parle HTTP sur le
-    port 4317, et <code>http/json</code> dit au SDK d’en faire autant.
-    <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a>
-    détaille ce point et le reste des réglages.
+    HTTP et gRPC partagent le port 4317 : indiquez le protocole que votre SDK utilise
+    déjà. <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a>
+    décrit les autres réglages.
   </p>
 
   <h3>Faites tourner les deux en parallèle</h3>
   <p>
-    mcpd transfère les spans qu’il stocke vers la destination que vous utilisez
-    déjà, pour que vous compariez les deux sur les mêmes traces avant de
-    basculer. Les logs, les métriques, les scores, les retours et les notes
-    d’aspect restent dans mcpd.
+    mcpd transfère les traces, les logs et les métriques qu’il stocke vers la
+    destination que vous utilisez déjà : vous comparez les deux sur les mêmes données
+    avant de basculer. Les scores, les retours et les notes d’aspect restent dans mcpd.
   </p>
 
   <Command

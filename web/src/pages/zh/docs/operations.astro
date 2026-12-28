@@ -17,7 +17,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM is handled, so give in-flight ingest time to finish.
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -294,10 +294,7 @@ const scrape = `scrape_configs:
 
   <h2>备份</h2>
   <p>
-    整个存储就是 <code>--data</code> 处的一个 SQLite 文件。它以 WAL 模式运行，
-    所以磁盘上你会看到 <code>mcpd.db</code> 旁边还有 <code>mcpd.db-wal</code>
-    和 <code>mcpd.db-shm</code>。在进程运行期间只复制 <code>.db</code>，得到的
-    文件会缺掉所有还在预写日志里的东西。
+    信号保存在 <code>--data</code> 指定的一个 SQLite 文件里，持久化运行保存在旁边的第二个文件里，例如 <code>mcpd.runs.db</code>。两个都要备份。它们使用 WAL 模式，所以你还会看到 <code>-wal</code> 和 <code>-shm</code> 文件。进程运行时不要只复制 <code>.db</code> 文件，否则副本会缺少仍在预写日志中的内容。
   </p>
   <p>
     通过 SQLite 来备份，它会在 mcpd 继续写入的同时读出一份一致的快照：
@@ -356,9 +353,7 @@ const scrape = `scrape_configs:
 
   <h2>升级</h2>
   <p>
-    换掉二进制文件或者镜像标签，然后重新启动它。表结构在每一次启动时都会被应用，
-    而且它写成了对一个已经是最新的文件执行也不改变任何东西的样子。已应用的版本
-    记录在同一个文件里的 <code>schema_version</code> 表中，这个构建处在版本 2。
+    先备份，再替换二进制文件或镜像标签，然后重新启动。启动时会应用数据库结构，对已是最新的文件不做任何更改。已应用的版本记录在同一文件的 <code>schema_version</code> 表中。
   </p>
   <p>
     有两件事要记住。往前滚，不要往回滚：旧的二进制文件并不保证读得懂新的文件，

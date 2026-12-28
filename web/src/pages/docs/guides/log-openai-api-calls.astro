@@ -139,13 +139,10 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE?project=support" \\
   related={['trace-chat-conversations', 'llm-cost-per-user', 'collect-user-feedback']}
 >
   <p>
-    When you finish, every OpenAI call your code makes is stored inside the run
-    that made it, with its input messages, its answer, the tokens it used and
-    what it cost. You need a running mcpd daemon (the
-    <a href="/docs/quickstart" class="link">Quickstart</a> starts one on port
-    4317), the official <code>openai</code> package, and the mcpd SDK for
-    <a href="/docs/sdks/typescript" class="link">TypeScript</a> or
-    <a href="/docs/sdks/python" class="link">Python</a>.
+    You need a running mcpd daemon (the <a href="/docs/quickstart"
+    class="link">Quickstart</a> starts one on port 4317), the official
+    <code>openai</code> package, and the mcpd SDK for <a href="/docs/sdks/typescript"
+    class="link">TypeScript</a> or <a href="/docs/sdks/python" class="link">Python</a>.
   </p>
 
   <h2>Create the clients</h2>
@@ -162,7 +159,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE?project=support" \\
       { lang: 'python', label: 'Python', shiki: 'python', code: pyConnect },
     ]}
   />
-  <p>Each option can also come from the environment, so the same code runs everywhere:</p>
+  <p>You can also set each option from the environment:</p>
   <table>
     <thead>
       <tr><th>Variable</th><th>Default</th><th>What it sets</th></tr>

@@ -7,30 +7,28 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
 <Doc
   title="Coming from Mastra"
   description="Move from Mastra's observability and workflows to mcpd: what each Mastra concept becomes, how to send your traces over OpenTelemetry, and how to run both side by side while you move."
-  lede="Your traces, workflows and evaluations move to one daemon that watches any agent, in any language. This page maps each Mastra concept to its mcpd equivalent and walks through the move."
+  lede="What each Mastra concept becomes in mcpd, and how to move your traces, workflows and evaluations."
   og="docs"
 >
   <h2>What changes when you move</h2>
   <p>
-    In Mastra, observability lives inside the framework: the application
-    exports its own traces, in TypeScript, from inside the Mastra process. In
-    mcpd, observability is a daemon beside your code. Your agent emits
-    OpenTelemetry, and mcpd receives it, stores it and shows it to you.
+    In Mastra, observability is part of the framework: the application exports its own
+    traces, in TypeScript, from inside the Mastra process. mcpd is a daemon beside your
+    code. Your agent emits OpenTelemetry, and mcpd receives it, stores it and shows it
+    to you.
   </p>
   <p>
-    That one change opens the rest. mcpd records any agent, in any framework,
-    in any language, against any model provider. It records the services around
-    your agent as readily as the agent, with no mcpd code in your application.
-    It also emits OTLP, so it fits into a pipeline you already run. See
-    <a href="/docs/forwarding" class="link">Forwarding</a>.
+    mcpd records an agent in any framework and any language, against any model provider,
+    and the services around it too. It also emits OTLP, so it can pass data on to a
+    pipeline you already run. See <a href="/docs/forwarding"
+    class="link">Forwarding</a>.
   </p>
   <p>
-    Durable workflows move the same way. The daemon holds the definition, the
-    cursor, the journal, the retry budget, the timers and every wait. Your
-    process holds the step bodies and serves them through an HTTP protocol that
-    six SDKs speak: TypeScript, Python, Rust, Go, Kotlin and Elixir. The daemon
-    never sees a model, a prompt or a credential, and a run outlives the process
-    that started it. See <a href="/docs/workflows" class="link">Workflows</a>.
+    For durable workflows, the daemon holds the definition, the cursor, the journal, the
+    retry budget, the timers and every wait. Your process holds the step bodies and
+    serves them through an HTTP protocol that six SDKs speak: TypeScript, Python, Rust,
+    Go, Kotlin and Elixir. A run outlives the process that started it. See <a
+    href="/docs/workflows" class="link">Workflows</a>.
   </p>
   <p>
     You can run mcpd yourself as one binary, or use the hosted version at
@@ -38,7 +36,7 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
     100,000 events a month.
   </p>
 
-  <h2>Concept by concept</h2>
+  <h2>Mastra concepts in mcpd</h2>
   <table>
     <thead>
       <tr><th>In Mastra</th><th>In mcpd</th></tr>
@@ -81,12 +79,10 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
         <td>Deterministic sampling by trace id, so every instance keeps the same traces.</td>
       </tr>
       <tr>
-        <td>Scorers and evals</td>
-        <td>Twenty-three deterministic scorers, model-graded scoring against any OpenAI-shaped endpoint, datasets captured from production runs, and experiments that compare two versions.</td>
+        <td>Scorers and evals</td> <td>Deterministic scorers, model-graded rubrics for an answer, a step or a conversation, and your own criteria against any OpenAI-shaped endpoint. Datasets captured from production runs, and experiments that compare two versions with confidence intervals.</td>
       </tr>
       <tr>
-        <td>Storage</td>
-        <td>SQLite for a laptop, Postgres or ClickHouse for a team. All three tested against a real server in CI.</td>
+        <td>Storage</td> <td>SQLite for a laptop, Postgres or ClickHouse for a team.</td>
       </tr>
       <tr>
         <td>Search</td>
@@ -101,66 +97,43 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
         <td>Priced at ingest and stored. Cached tokens charged at their own rate. An unknown model is left unpriced rather than reported as free.</td>
       </tr>
       <tr>
-        <td>SDKs</td>
-        <td>TypeScript, Python, Rust, Go, Kotlin and Elixir, generated from one specification so they cannot drift. Each carries a workflow builder and a worker.</td>
+        <td>SDKs</td> <td>TypeScript, Python, Rust, Go, Kotlin and Elixir. Each has a workflow builder and a worker.</td>
       </tr>
       <tr>
-        <td>Workflows</td>
-        <td>Nine constructs, held by the daemon: steps, agent turns, sleeps, waits on events, parallel branches, foreach, bounded loops and child runs. Retries, effects and limits are per step. A conformance suite serves the same run from all six languages.</td>
-      </tr>
-      <tr>
-        <td>Evaluation</td>
-        <td>Twenty-three deterministic scorers, seventeen model-graded rubrics that score itemised verdicts, for an answer, a step or a conversation, and criteria of your own against any OpenAI-shaped endpoint. Datasets captured from production runs, and experiment comparison with confidence intervals.</td>
-      </tr>
-      <tr>
-        <td>Licence</td>
-        <td>Apache-2.0. Self-hosted with no account, or free hosted at mcpd.sh.</td>
+        <td>Licence</td> <td>Apache-2.0. Self-hosted with no account, or hosted at mcpd.sh.</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>Redaction covers all six signals</h3>
+  <h3>Redaction</h3>
   <p>
-    mcpd redacts spans, logs, metric labels, scores, feedback and aspect notes,
-    before anything is written and before anything is forwarded. A key passed
-    to a structured log, or a secret quoted in a score's reason, is removed with
-    the same rules as a span attribute.
+    mcpd redacts spans, logs, metric labels, scores, feedback and aspect notes before it
+    stores or forwards them. The same rules apply to a key passed to a structured log
+    and to a secret quoted in a score's reason.
   </p>
   <p>
-    Key matching is a substring, so <code>awsSecretAccessKey</code> and
-    <code>X-API-Key</code> are caught by the rules for <code>secret</code> and
-    <code>x-api-key</code>. The built-in <code>no_leaked_secret</code> scorer
-    adds a second layer: it reads a run's answer, matches on the shape of a
-    credential, and reports any key that reached a completion. See
-    <a href="/docs/privacy" class="link">Redaction and retention</a>.
+    Key names match on a substring, so the rules for <code>secret</code> and
+    <code>x-api-key</code> catch <code>awsSecretAccessKey</code> and
+    <code>X-API-Key</code>. The built-in <code>no_leaked_secret</code> scorer reads a
+    run's answer and reports anything with the shape of a credential. See <a
+    href="/docs/privacy" class="link">Redaction and retention</a>.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
-  <h3>Sampling agrees across every instance</h3>
+  <h3>Sampling</h3>
   <p>
-    mcpd hashes the trace id to decide what to keep. Every replica behind a
-    load balancer reaches the same answer with no coordination, so a run that
-    crosses two services is kept whole or not at all. See
-    <a href="/docs/sampling" class="link">Sampling</a>.
-  </p>
-
-  <h3>One binary for everything else</h3>
-  <p>
-    The store and the interface are compiled into one static binary. You also
-    get full-text search over every stored prompt and completion, metrics
-    aggregated at ingest with exact quantiles and exemplars back to a run, and
-    cost priced at ingest, with cached tokens charged at their own rate. mcpd is
-    Apache-2.0.
+    mcpd hashes the trace id to decide what to keep. Every replica behind a load
+    balancer reaches the same answer, so a run that crosses two services is kept whole
+    or not at all. See <a href="/docs/sampling" class="link">Sampling</a>.
   </p>
 
   <h2>How to move</h2>
 
   <h3>Send your traces to mcpd</h3>
   <p>
-    If your agent already emits OpenTelemetry, this is two environment
-    variables. mcpd takes traces, logs and metrics over OTLP, as JSON or
-    protobuf, over HTTP or gRPC.
+    If your agent already emits OpenTelemetry, set two environment variables. mcpd takes
+    traces, logs and metrics over OTLP, as JSON or protobuf, over HTTP or gRPC.
   </p>
 
   <Command
@@ -171,17 +144,16 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
   />
 
   <p>
-    HTTP and gRPC share port 4317, so the protocol line can name whichever one
-    your SDK already uses.
-    <a href="/docs/opentelemetry" class="link">OpenTelemetry</a> covers this and
-    the rest of the settings.
+    HTTP and gRPC share port 4317, so set the protocol your SDK already uses. <a
+    href="/docs/opentelemetry" class="link">OpenTelemetry</a> covers the rest of the
+    settings.
   </p>
 
   <h3>Run both side by side</h3>
   <p>
-    mcpd forwards the traces, logs and metrics it stores to the destination you
-    already use, so you can compare the two on the same data before you switch.
-    Scores, feedback and aspect notes stay in mcpd.
+    mcpd forwards the traces, logs and metrics it stores to the destination you already
+    use, so you can compare the two on the same data before you switch. Scores, feedback
+    and aspect notes stay in mcpd.
   </p>
 
   <Command

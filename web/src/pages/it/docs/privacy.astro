@@ -299,15 +299,10 @@ const url = (route: string) =>
     tracce del mese scorso lo scopriresti nel momento peggiore.
   </p>
   <p>
-    La passata gira su un timer ogni ora dentro il daemon, non al momento della
-    query. Una passata di conservazione può cancellare moltissime righe, e quel
-    lavoro non deve mai finire dentro la richiesta di qualcuno. Ogni passata
-    toglie, in una transazione sola, gli span, i log, le metriche e le righe di
-    traccia il cui <code>received_at</code> è più vecchio del taglio, e i
-    punteggi, i feedback e le note di aspetto il cui timestamp proprio lo è, poi
-    scrive nei log quante righe se ne sono andate. Le voci dell’indice full-text vengono
-    ripulite per prime, mentre le righe che le nominano esistono ancora, così
-    non resta niente orfano.
+    Il passaggio avviene ogni ora dentro il daemon. Un’esecuzione e i suoi passi vengono
+    eliminati in base alla data di inizio, tutto il resto in base al proprio timestamp,
+    insieme alle voci dell’indice. Uno storico importato mantiene le date originali,
+    quindi la parte fuori dalla finestra viene eliminata.
   </p>
   <p>
     La stessa passata, sulla stessa finestra, sfoltisce lo storage delle

@@ -25,7 +25,7 @@ export interface Guide {
 export const GUIDES_PATH = '/docs/guides'
 
 /** The day the guides' content last changed, shown on each page and in its JSON-LD. */
-export const GUIDES_UPDATED = '2026-10-30'
+export const GUIDES_UPDATED = '2026-12-28'
 
 /** In reading order: instrument first, then read, then act on what you read. */
 export const GUIDES: Guide[] = [
@@ -41,14 +41,14 @@ export const GUIDES: Guide[] = [
     title: 'How to trace LangChain and LangGraph agents',
     description:
       'Send LangChain and LangGraph agent traces to mcpd with the OpenInference instrumentor and an OTLP exporter: model calls, tools, tokens and cost.',
-    blurb: 'OpenInference and one OTLP exporter: every chain, model call and tool in the waterfall.',
+    blurb: 'Every chain, model call and tool in the waterfall, with OpenInference and an OTLP exporter.',
   },
   {
     slug: 'trace-vercel-ai-sdk',
     title: 'How to trace the Vercel AI SDK',
     description:
       'Trace generateText and streamText from the Vercel AI SDK into mcpd over OpenTelemetry, with prompts, tool calls, tokens and correct cost totals.',
-    blurb: 'AI SDK telemetry over OTLP, with prompts, tool calls and cost totals that add up.',
+    blurb: 'AI SDK telemetry over OTLP, with prompts, tool calls and correct cost totals.',
   },
   {
     slug: 'trace-pydantic-ai',
@@ -77,14 +77,14 @@ export const GUIDES: Guide[] = [
     short: 'How to collect user feedback on LLM answers',
     description:
       'Add thumbs up and down buttons to an LLM feature, store each vote on the trace that produced the answer, and list the runs people disliked.',
-    blurb: 'A vote from your product lands on the exact run that produced the answer.',
+    blurb: 'Store each vote from your product on the run that produced the answer.',
   },
   {
     slug: 'slack-alerts',
     title: 'How to send LLM alerts to Slack',
     description:
-      'Watch error rate, latency or spend with an mcpd monitor and post each alert to a Slack channel through a small webhook relay.',
-    blurb: 'A monitor on error rate or spend, and a 30-line relay that posts it to a channel.',
+      'Watch error rate, latency or spend with an mcpd monitor and post each alert, and each recovery, to a Slack channel.',
+    blurb: 'A monitor on error rate or spend that posts to a channel.',
   },
   {
     slug: 'llm-regression-tests-github-actions',
@@ -98,14 +98,14 @@ export const GUIDES: Guide[] = [
     title: 'How to add a human approval step to an AI agent',
     description:
       'Pause an agent before it acts, wait days for a person to approve or reject, and resume where it stopped, with no process kept alive while it waits.',
-    blurb: 'A durable wait that holds the run until a person says yes or no.',
+    blurb: 'Hold a run until a person approves or rejects the next step.',
   },
   {
     slug: 'read-traces-in-claude-code',
     title: 'How to read agent traces in Claude Code and Cursor',
     description:
       'Connect Claude Code or Cursor to mcpd over MCP so your coding agent can find a failed run, read its steps and prompts, and suggest the fix.',
-    blurb: 'Give a coding agent a read key and three tools: find a run, open it, compare it.',
+    blurb: 'Let a coding agent find a run, open it and compare it with others.',
   },
 ]
 

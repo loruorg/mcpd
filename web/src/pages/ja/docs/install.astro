@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { Code } from 'astro:components'
@@ -46,24 +46,24 @@ volumes:
 
 <Doc
   title="インストール"
-  description="mcpd をインストールする方法をすべて挙げます。Docker イメージ、compose ファイル、Helm チャート、リリースのバイナリ、ソースからのビルド。最後に /healthz で応答を確認します。"
-  lede="mcpd はストレージを組み込んだ 1 つのバイナリなので、インストールとは、そのバイナリをどこかに置いて起動することです。以下から、いま運用しているやり方に合う道を選んでください。"
+  description="Docker、Compose、Helm チャート、インストールスクリプト、配布バイナリ、ソースからのビルドで mcpd をインストールし、応答を確認します。"
+  lede="mcpd はストレージを内蔵した 1 つのバイナリです。Docker、Helm チャート、インストールスクリプト、ソースのいずれかでインストールします。"
   og="docs"
 >
   <h2>Docker</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>公開されたイメージがいちばん短い入口で、以降のドキュメントもこれを前提にしています。</p>
 
   <Command
     class="not-prose my-6"
     command="docker run -p 4317:4317 -v mcpd-data:/data -e MCPD_DATA=/data/mcpd.db ghcr.io/loruorg/mcpd"
   />
 
-  <p>ボリュームは重要です。mcpd は <code>MCPD_DATA</code> が指すパスに SQLite のデータベースを書きます。ボリュームのないコンテナは、停止するときにトレースも一緒に持っていきます。パスを明示するのはフラグ 1 つ分の手間で、ファイルがどこへ行ったのかという疑問がなくなります。</p>
-  <p>どのフラグにも環境変数があるので、コマンドラインで渡せるものは <code>-e</code> でも設定できます。大事なものでは <code>latest</code> を追いかけず、タグを固定してください。イメージは <code>linux/amd64</code> と <code>linux/arm64</code> 向けにビルドしてあり、Docker は手元のマシンに合うほうを取得します。</p>
+  <p>mcpd は <code>MCPD_DATA</code> が示すパスに SQLite データベースを書き込みます。ボリュームに置かないと、コンテナと一緒にトレースも消えます。</p>
+  <p>
+    どのフラグにも環境変数があるので、コマンドラインで渡せるものは <code>-e</code> でも設定できます。本番では <code>latest</code> ではなくタグを固定してください。イメージは <code>linux/amd64</code> と <code>linux/arm64</code> 向けにビルドしています。
+  </p>
 
   <h2>Docker Compose</h2>
-  <p>同じコンテナを書き下したものです。mcpd を 1 台のホストでアプリケーションの隣に置くときは、この形を使います。</p>
+  <p>1 台のホストで、アプリケーションの隣に mcpd を動かすときに使います。</p>
 
   <div class="not-prose panel-raised mcpd-yaml my-6 overflow-hidden">
     <div class="border-b border-scribe-2 bg-panel-1 px-3.5 py-2.5">
@@ -74,10 +74,12 @@ volumes:
     </div>
   </div>
 
-  <p>コメントにしてある 3 つのキーは、自分以外の人がいるネットワークに出す前に埋めるものです。キーを何も設定しなければ、取り込みも読み取りも開いたままです。手元のノート PC では正しく、それ以外の場所では誤りです。何を設定し、なぜそうするのかは<a href={url('/deploy')} class="link">デプロイ</a>で扱います。</p>
+  <p>
+    ほかの人がポートに届くようになる前に、コメントになっている 3 つのキーを設定してください。キーがなければ、取り込みも読み取りも開いたままです。設定する内容は <a href={url('/deploy')} class="link">Docker と Kubernetes</a> にあります。
+  </p>
 
   <h2>Kubernetes</h2>
-  <p>リリースのたびに、チャートはイメージと同じレジストリへ OCI アーティファクトとして push されます。先に追加するリポジトリはありません。チャートは取り込みキーと読み取りキーがないとインストールを拒否するので、先に両方を生成してください。</p>
+  <p>チャートはイメージと同じレジストリにあるので、リポジトリの追加は要りません。取り込みキーと読み取りキーがないとインストールを拒否するため、先に両方を生成してください。</p>
 
   <Command
     class="not-prose my-6"
@@ -87,14 +89,22 @@ volumes:
     ]}
   />
 
-  <p>mcpd は <code>SIGTERM</code> を処理して正常に終了します。Kubernetes が送るのはこのシグナルです。liveness には <code>/healthz</code>、readiness には <code>/readyz</code> を公開しており、この 2 つは意図して別物です。liveness はストレージに一切触らないので、データベースが遅くても Pod が再起動を繰り返すことはありません。values、プローブ、Deployment の形は <a href={url('/deploy')} class="link">Docker と Kubernetes</a> にあります。</p>
+  <p>
+    チャートの値、プローブ、素のマニフェストは <a href={url('/deploy')} class="link">Docker と Kubernetes</a> で説明しています。
+  </p>
 
-  <h2>リリースのバイナリ</h2>
-  <p>リリースのたびに、x86_64 と arm64 の Linux 向けのアーカイブと、Apple シリコンと Intel の macOS 向けのアーカイブを添付します。Linux 向けは musl に対してビルドした静的バイナリなので、合わせる libc はありません。<code>SHA256SUMS</code> ファイルとビルドの来歴証明も一緒に付きます。自分のマシン向けのアーカイブを展開して <code>./mcpd</code> を実行してください。引数なしで実行するとデーモンが起動します。</p>
-  <p><code>cargo install mcpd</code> はありません。crates.io には何も公開しておらず、レジストリからビルドしたクレートにはインターフェースを含められません。インターフェースは npm でビルドし、バイナリに組み込むものだからです。Rust のツールチェーンがあるなら、代わりにソースからビルドしてください。</p>
+  <h2>インストールスクリプトとバイナリ</h2>
+  <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
+
+  <p>
+    スクリプトは配布バイナリを Linux と macOS（x86_64 と arm64）にインストールします。<a href="https://github.com/loruorg/mcpd/releases" class="link">リリースページ</a>から自分のマシン用のアーカイブをダウンロードし、<code>SHA256SUMS</code> かビルド来歴の証明で確かめ、展開して <code>./mcpd</code> を実行することもできます。引数なしで実行するとデーモンが起動します。
+  </p>
+  <p><code>cargo install mcpd</code> はありません。インターフェースを npm でビルドし、バイナリに組み込むためです。</p>
 
   <h2>ソースから</h2>
-  <p>リポジトリをクローンして配布用ビルドを実行します。リンク時最適化を全面的に使い、コード生成ユニットを 1 つにするので、コンパイルは遅くなりますが、小さくて速いバイナリができます。<code>cargo</code> を直接ではなく <code>make</code> を通してください。インターフェースはバイナリに組み込まれており、<code>make dist</code> は先にそれをビルドします。クローンしたばかりの状態で <code>cargo build</code> だけを実行しても、この手順は行えません。この手順には、Rust のツールチェーンに加えて Node と npm が必要です。</p>
+  <p>
+    Rust のツールチェーン、Node、npm が必要です。<code>cargo build</code> ではなく <code>make</code> を使ってください。先にインターフェースをビルドし、バイナリに組み込みます。
+  </p>
 
   <Command
     class="not-prose my-6"
@@ -103,11 +113,30 @@ volumes:
     secondary={[{ label: '速いビルド', command: 'make build' }]}
   />
 
-  <p>バイナリは <code>target/dist/mcpd</code> に、速いほうを選んだ場合は <code>target/release/mcpd</code> に書かれます。mcpd 自体に手を入れている間は <code>make build</code> を、実際に動かすものには <code>make dist</code> を使ってください。</p>
+  <p>
+    バイナリは <code>target/dist/mcpd</code> にできます。<code>make build</code> なら <code>target/release/mcpd</code> で、コンパイルは速くなりますが、バイナリは大きく遅くなります。
+  </p>
 
-  <h2>データの置き場所</h2>
-  <p><code>--data</code> は SQLite ファイルのパスで、既定は作業ディレクトリの <code>./mcpd.db</code> です。親ディレクトリは自動で作られます。</p>
-  <p><code>:memory:</code> を渡すと、すべてがメモリ上に置かれ、ディスクには何も書きません。テストスイート、他人のマシンでのデモ、そしてプロンプトを残したくない実行には、これが正しい選択です。ストアはプロセスと一緒に消えます。それが狙いです。</p>
+  <h2>SDK</h2>
+
+  <p>デーモンは、OpenTelemetry を出力するエージェントなら何でも記録します。自分のコードから記録するには SDK を追加します。</p>
+  <table>
+    <thead><tr><th>言語</th><th>パッケージ</th></tr></thead>
+    <tbody>
+      <tr><td><a href={url('/docs/sdks/typescript')} class="link">TypeScript</a></td><td><code>npm install mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/python')} class="link">Python</a></td><td><code>pip install mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/rust')} class="link">Rust</a></td><td><code>cargo add mcpd-sdk</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/go')} class="link">Go</a></td><td><code>go get github.com/loruorg/mcpd/sdks/go</code></td></tr>
+      <tr><td><a href={url('/docs/sdks/kotlin')} class="link">Kotlin</a></td><td><code>sh.mcpd:mcpd-kotlin</code>（Maven Central）</td></tr>
+      <tr><td><a href={url('/docs/sdks/elixir')} class="link">Elixir</a></td><td><code>mcpd</code>（Hex）</td></tr>
+    </tbody>
+  </table>
+
+  <h2>データの保存先</h2>
+  <p>
+    <code>--data</code> は SQLite ファイルのパスです。既定は作業ディレクトリの <code>./mcpd.db</code> で、親ディレクトリは mcpd が作ります。
+  </p>
+  <p><code>:memory:</code> を渡すと、すべてをメモリに置き、ディスクには何も書きません。テストスイートや、プロンプトを残したくないデモに使います。</p>
 
   <Command
     class="not-prose my-6"
@@ -120,10 +149,10 @@ volumes:
     ]}
   />
 
-  <p><code>mcpd demo</code> は、実際にありそうな失敗した実行をストアに入れてから待ち受けます。最初にインターフェースを開いたときに、中身があるようにするためです。</p>
+  <p><code>mcpd demo</code> は、失敗したサンプルの実行をストアに入れてから起動します。</p>
 
-  <h2>起動する前に、何をするか確かめる</h2>
-  <p><code>mcpd config</code> は、その呼び出しで解決される設定を表示して終了します。フラグ、環境変数、既定値がひとつの一覧にまとまるので、何も起動せずに、どれが勝ったのかを確認できます。</p>
+  <h2>設定を確認する</h2>
+  <p><code>mcpd config</code> は、フラグ、環境変数、既定値から決まった設定を表示して終了します。</p>
 
   {/* Every line the binary prints, with nothing set. `make check` compares the
       labels with the binary's own output, because this cast once stopped at
@@ -172,7 +201,9 @@ volumes:
   />
 
   <h2>インストールを確認する</h2>
-  <p><code>/healthz</code> は「本当に動いているのか」への答えです。ストレージを読まないので、速いままで、ディスクではなくプロセスの状態を報告します。</p>
+  <p>
+    <code>/healthz</code> はプロセスが動いているかを答え、ストレージは読みません。<code>/readyz</code> はストレージに問い合わせ、届かなければ <code>503</code> を返します。前者を liveness、後者を readiness に使います。
+  </p>
 
   <TerminalCast
     class="not-prose my-8"
@@ -188,9 +219,10 @@ volumes:
     ]}
   />
 
-  <p><code>spec_version</code> は、このビルドが実装しているデータモデルのバージョンです。クライアントはこれを読んで、理解できないサーバーとの通信を断れます。フィールドごとに拒否されるバッチを送るよりも、そのほうが良い結果になります。</p>
-  <p><code>/readyz</code> はもう半分です。ストレージに疎通確認を行い、ストアに届かないときは <code>503</code> を返すので、読み取りに応えられないインスタンスへロードバランサーが読み取りを送らなくなります。liveness には <code>/healthz</code>、readiness には <code>/readyz</code> を使い、両方に同じものを使わないでください。</p>
-  <p>あとは <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a> を開けば、そこがインターフェースです。</p>
+  <p><code>spec_version</code> は、このビルドが実装するデータモデルのバージョンです。クライアントはこれを読み、理解できないサーバーを拒否できます。</p>
+  <p>
+    続いて <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a> を開くと、インターフェースが表示されます。
+  </p>
 
   <h2>次に</h2>
   <ul>

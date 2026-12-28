@@ -6,21 +6,16 @@ import Waterfall from '@/components/Waterfall.astro'
 
 <Doc
   title="Regression testing"
-  description="Turn a production run that went wrong into a permanent test case, and mark stored runs with mcpd's built-in scorers, a judge model, or scorers of your own."
-  lede="The run that broke on Tuesday becomes the case every later version has to pass."
+  description="Turn a failed production run into a test case, and score stored runs with mcpd's built-in scorers, a judge model, or scorers of your own."
+  lede="Save the runs that went wrong as test cases, and score every later version against them."
   og="docs"
 >
-  <h2>The loop this exists to close</h2>
+  <h2>Datasets as regression tests</h2>
   <p>
-    An agent fails on a real question. Somebody reproduces it by hand, changes a
-    prompt, and it looks better. Three weeks later it fails on the same question
-    again, because nothing kept it.
-  </p>
-  <p>
-    A dataset keeps it. Capture the failing run, and it stops being an anecdote
-    and becomes a case with an input, an expected answer when you have one, and
-    a pointer back to the trace it came from. Every later version runs against
-    it.
+    When an agent fails on a real question, capture the run into a dataset. It becomes a
+    case with an input, an expected answer when you have one, and a link to the trace it
+    came from. Run every later version against it, so the same failure does not come
+    back unnoticed.
   </p>
 
   <h2>Capturing a run</h2>
@@ -38,9 +33,8 @@ import Waterfall from '@/components/Waterfall.astro'
   />
 
   <p>
-    The captured case keeps <code>source_trace_id</code>, so months later you can
-    open the run that motivated it and read what actually happened rather than
-    guessing from the input.
+    The captured case keeps <code>source_trace_id</code>, so you can open the original
+    run months later.
   </p>
 
   <Waterfall class="not-prose my-8" />
@@ -50,25 +44,21 @@ import Waterfall from '@/components/Waterfall.astro'
     frozen as a version. See <a href="/docs/datasets" class="link">Datasets</a>.
   </p>
 
-  <h2>The run's own answer is not the expected answer</h2>
+  <h2>Expected answers</h2>
   <p>
-    <code>use_output_as_expected</code> is off by default, and that default is
-    the important part. The runs worth capturing are usually the ones that went
-    wrong, and recording a wrong answer as the reference would enshrine the bug:
-    every later version would then be measured on its ability to reproduce it.
+    Capturing does not copy the run's own answer as the expected one. You usually
+    capture runs that went wrong, and a wrong answer as the reference would make later
+    versions reproduce the bug. Write the expected answer yourself.
   </p>
   <p>
-    Turn it on when you are capturing runs that were right, to hold a behaviour
-    you already like in place. Leave it off, and write the expected answer
-    yourself, when you are capturing a failure.
+    When you capture runs that were right, set <code>use_output_as_expected</code> to
+    keep their answers as the reference.
   </p>
 
-  <h2>The built-in scorers</h2>
+  <h2>Built-in scorers</h2>
   <p>
-    mcpd ships twenty-three deterministic scorers: ordinary code that reads a stored
-    run and returns a number. They cost nothing, they never call a model, and
-    they give the same answer twice, which is the property a regression test
-    needs and a judge model does not have.
+    The built-in scorers are ordinary code that reads a stored run and returns a number.
+    They cost nothing, call no model, and give the same answer every time.
   </p>
   <table>
     <thead>
@@ -112,25 +102,21 @@ import Waterfall from '@/components/Waterfall.astro'
     object, is refused with a 400 before any run is read.
   </p>
   <p>
-    <code>GET /v1/api/scorers</code> returns every scorer this daemon knows,
-    with its <code>kind</code> (<code>code</code>, <code>judge</code> or
-    <code>criterion</code>), its <code>direction</code>, the
-    <code>config_keys</code> it reads, and whether it is
-    <code>available</code>. A scorer that needs a setting and is not given one
-    declines rather than guessing, and the decline names the setting.
+    <code>GET /v1/api/scorers</code> returns every scorer this daemon knows, with its
+    <code>kind</code> (<code>code</code>, <code>judge</code> or <code>criterion</code>),
+    its <code>direction</code>, the <code>config_keys</code> it reads, and whether it is
+    <code>available</code>. A scorer without a setting it needs declines, and names the
+    setting.
   </p>
 
-  <h2>When a model does the grading</h2>
+  <h2>Judged scoring</h2>
   <p>
-    Some questions no amount of deterministic code answers. Whether an answer
-    actually addressed the question, whether a summary kept the meaning, whether
-    a tone was right: those need a reader, and a model is the cheap reader.
+    Use a model as the judge for what code cannot check: whether an answer addressed the
+    question, whether a summary kept the meaning, whether a tone was right.
   </p>
   <p>
-    Judged scoring is off until you configure it, and a judged scorer never runs
-    unless you name it. Both defaults exist for the same reason: grading spends
-    money on every run it reads, and a feature that quietly does that is a
-    feature you find out about on an invoice.
+    Grading spends money on every run it reads, so judged scoring is off until you
+    configure a model, and a judged scorer runs only when you name it.
   </p>
 
   <p>
@@ -161,19 +147,13 @@ import Waterfall from '@/components/Waterfall.astro'
 }`}</code></pre>
 
   <p>
-    The request is the OpenAI chat-completions shape, which is not a preference
-    for a vendor: Ollama, vLLM, llama.cpp, LM Studio, OpenRouter and the hosted
-    providers all accept it, so the same configuration reaches a model on your
-    laptop and a gateway in production. Leave <code>api_key</code> empty for a
-    local model that wants none. The temperature is zero, because a judge that
-    answers differently each time cannot be compared with itself, which is the
-    only thing scores are for.
+    The request is the OpenAI chat-completions shape, which Ollama, vLLM, llama.cpp, LM
+    Studio, OpenRouter and the hosted providers all accept. Leave <code>api_key</code>
+    empty for a local model that needs none. The temperature is zero.
   </p>
   <p>
-    Criteria are configured rather than passed on each request. A scorer id is
-    stored on every score it produces and is what a later comparison groups by,
-    so letting each call invent both the id and the question would build a
-    column nobody can trust.
+    You cannot pass a new criterion on a request, because its scorer id is stored on
+    every score and later comparisons group by it.
   </p>
   <p>
     Configured criteria appear in <code>GET /v1/api/scorers</code> with the
@@ -181,21 +161,16 @@ import Waterfall from '@/components/Waterfall.astro'
     replaces that rubric on this daemon.
   </p>
 
-  <h3>The shipped rubrics</h3>
+  <h3>Built-in rubrics</h3>
   <p>
-    With a model set, seventeen rubrics are ready to
-    name with no prompt written. Each runs in four steps. <strong>Preprocess</strong>,
-    in code, gathers the question from the root span's input, the answer, the
-    <code>expected</code> answer from the scorer configuration, and the context:
-    every passage in the output of the run's <code>retrieval</code> and
-    <code>rag_vector_operation</code> spans, or the <code>context</code> list in
-    the configuration. Some rubrics also read the system prompts, the steps or
-    the conversation. <strong>Analyze</strong> is the one model call: the judge
-    breaks the answer, the expected answer or the context into items and gives
-    each a verdict of yes, no or unsure. <strong>Score</strong>, in code, counts
-    the verdicts, so the number is arithmetic over itemised judgements and never
-    a number the model chose. <strong>Reason</strong>, in code, names the items
-    that cost the score.
+    With a model set, you can name these rubrics without writing a prompt. mcpd gathers
+    what the rubric reads: the question from the root span's input, the answer, the
+    <code>expected</code> answer from the scorer configuration, and the context, which
+    is every passage in the output of the run's <code>retrieval</code> and
+    <code>rag_vector_operation</code> spans, or the <code>context</code> list in the
+    configuration. In one model call, the judge breaks the answer, the expected answer
+    or the context into items and gives each a verdict of yes, no or unsure. mcpd then
+    counts the verdicts to get the score, and names the items that cost it.
   </p>
   <table>
     <thead>
@@ -243,25 +218,24 @@ import Waterfall from '@/components/Waterfall.astro'
   />
 
   <p>
-    <code>timeout_seconds</code> is how long one grading call may take, from
-    connecting to the last byte of the reply: 30 by default, from 1 to 300. A
-    call that runs past it is declined with the key named, and mcpd reads at
-    most 1 MiB of a reply.
+    <code>timeout_seconds</code> is how long one grading call may take, from connecting
+    to the last byte of the reply: 30 by default, from 1 to 300. A longer call is
+    declined.
   </p>
   <p>
-    Each judged scorer is one model call per run, and the request has to finish
-    inside <code>--request-timeout-seconds</code>. So one request grades at most
-    as many runs as fit in that deadline if every call takes the whole of
-    <code>timeout_seconds</code>. With the defaults, 30 and 30, and one judged
-    scorer, that is one run. A request for more, in <code>trace_ids</code> or
-    <code>limit</code>, is refused with a 400 that names the cap, before any
-    model is called. Leave <code>limit</code> out and the request grades as many of
-    the newest runs as fit. Raise <code>--request-timeout-seconds</code> to grade more in one
-    request. Each judged score is stored as soon as the model answers, so a
-    request cut short keeps the scores it finished.
+    Each judged scorer is one model call per run, and the request has to finish inside
+    <code>--request-timeout-seconds</code>. One request therefore grades at most as many
+    runs as fit in that deadline if every call takes the whole of
+    <code>timeout_seconds</code>. With the defaults, 30 and 30, and one judged scorer,
+    that is one run. A request for more, in <code>trace_ids</code> or
+    <code>limit</code>, is refused with a 400 that names the cap. Leave
+    <code>limit</code> out and the request grades as many of the newest runs as fit.
+    Raise <code>--request-timeout-seconds</code> to grade more. Each judged score is
+    stored as soon as the model answers, so a request cut short keeps the scores it
+    finished.
   </p>
 
-  <h3>A rubric of your own</h3>
+  <h3>Your own rubric</h3>
   <p>
     <code>rubric</code> takes up to 30 criteria. Each has a <code>text</code>, a
     <code>weight</code> that is 1 unless you set it, and <code>required</code>.
@@ -280,11 +254,10 @@ import Waterfall from '@/components/Waterfall.astro'
         {"text": "The answer is under 100 words."}]}}'`}
   />
 
-  <h3>It declines rather than guesses</h3>
+  <h3>When a judge declines</h3>
   <p>
-    A judge that returns a number it did not derive is worse than no judge,
-    because it looks like evidence. So every one of these is reported in
-    <code>skipped</code> with its reason, and none of them produces a score.
+    In these cases there is no score, and the response lists the scorer in
+    <code>skipped</code> with the reason.
   </p>
   <table>
     <thead>
@@ -292,57 +265,49 @@ import Waterfall from '@/components/Waterfall.astro'
     </thead>
     <tbody>
       <tr>
-        <td>The run recorded no answer</td>
-        <td>Declines. A run with no answer has not scored badly on relevance, it has not been measured.</td>
+        <td>The run recorded no answer</td> <td>Declines.</td>
       </tr>
       <tr>
         <td>The model replied in prose</td>
         <td>Declines, quoting the reply. JSON wrapped in a fenced block or a sentence is still read.</td>
       </tr>
       <tr>
-        <td>The model answered outside the scale</td>
-        <td>Declines. A seven on a scale of one is not a nine tenths, and clamping it would invent a number.</td>
+        <td>The model answered outside the scale</td> <td>Declines. It does not clamp the number.</td>
       </tr>
       <tr>
-        <td>The model could not be reached</td>
-        <td>Tries twice more, with a short pause, when the endpoint answered 429, 502, 503 or 504 or the connection failed, and only while the deadline leaves room. Then declines, with the status and the body. A rate limit is a reason, not a zero.</td>
+        <td>The model could not be reached</td> <td>Tries twice more, with a short pause, when the endpoint answered 429, 502, 503 or 504 or the connection failed, and only while the deadline leaves room. Then declines, with the status and the body.</td>
       </tr>
       <tr>
         <td>A rubric step could not finish</td>
         <td>Declines, naming the step: <code>preprocess</code> when the run lacks a piece the rubric reads, <code>analyze</code> when the reply is not a list of yes, no and unsure verdicts, <code>score</code> when there was nothing to count.</td>
       </tr>
       <tr>
-        <td>The reply was larger than 1 MiB</td>
-        <td>Declines without reading the rest. A verdict is a few hundred bytes, so a reply that size is not one.</td>
+        <td>The reply was larger than 1 MiB</td> <td>Declines without reading the rest.</td>
       </tr>
       <tr>
-        <td>The request deadline left no time for the call</td>
-        <td>Declines without calling the model. The pass answers with the scores it finished, inside the deadline, rather than a 503.</td>
+        <td>The request deadline left no time for the call</td> <td>Declines without calling the model. The response has the scores that were finished.</td>
       </tr>
     </tbody>
   </table>
   <p>
-    Every judged score records the model as its <code>scorer_version</code>.
-    Two scores from two different judges are not comparable, and that field is
-    what says so on the record.
+    Every judged score records the model as its <code>scorer_version</code>. Do not
+    compare scores from two different judges.
   </p>
   <p>
     Every judged score also names the run of its own model call in
-    <code>score_trace_id</code>. That run is one <code>scorer_run</code> span
-    holding the prompt the judge was sent, the reply it wrote, its tokens and
-    its cost, with a link to the run it scored. A score that looks wrong is
-    opened and read like any other model call; in the app, the
-    <em>judge call</em> link beside the score opens it.
+    <code>score_trace_id</code>. That run is one <code>scorer_run</code> span with the
+    prompt the judge was sent, its reply, its tokens and its cost, and a link to the run
+    it scored. In the app, open it from the <em>judge call</em> link beside the score.
   </p>
 
-  <h2>One step of a run</h2>
+  <h2>Scoring one step</h2>
   <p>
-    An agent that hands work to another has more than one answer worth
-    marking. Give <code>span</code> a <code>kind</code>, a <code>name</code> or
-    both, and each step that matches is scored as a run of its own: its input
-    is the question, its output the answer, and the steps under it are its
-    steps. Up to 20 steps of a run are scored, and each score names its step in
-    <code>span_id</code>. A judged scorer makes one model call per step.
+    An agent that hands work to another has more than one answer to score. Give
+    <code>span</code> a <code>kind</code>, a <code>name</code> or both, and each step
+    that matches is scored as a run of its own: its input is the question, its output
+    the answer, and the steps under it are its steps. Up to 20 steps of a run are
+    scored, and each score names its step in <code>span_id</code>. A judged scorer makes
+    one model call per step.
   </p>
 
   <Command
@@ -354,7 +319,7 @@ import Waterfall from '@/components/Waterfall.astro'
        "span": {"kind": "agent_run", "name": "researcher"}}'`}
   />
 
-  <h2>A whole conversation</h2>
+  <h2>Scoring a conversation</h2>
   <p>
     Two rubrics read a conversation: <code>conversation_completeness</code> and
     <code>knowledge_retention</code>. Score a thread, and they read its newest
@@ -377,7 +342,7 @@ import Waterfall from '@/components/Waterfall.astro'
     <em>score</em> button.
   </p>
 
-  <h2>Scorers you define</h2>
+  <h2>Defining your own scorers</h2>
   <p>
     A project stores its own scorers with <code>POST /v1/api/scorer-definitions</code>.
     A <code>judge</code> definition is a criterion written for your agent, such
@@ -389,15 +354,13 @@ import Waterfall from '@/components/Waterfall.astro'
     <code>keyword_coverage</code> with the keywords your answers must mention.
   </p>
   <p>
-    Each save is a new version, and an identical body is not stored again. Name
-    a definition wherever a scorer id is taken: <code>cites_policy</code> runs
-    the latest version and <code>cites_policy@2</code> runs version 2. The
-    version goes on every score, so changing a prompt never changes what an old
-    score meant. A definition cannot take the id of a scorer mcpd ships or of a
-    criterion in the config file. <code>GET /v1/api/scorers?project=</code>
-    lists a project&rsquo;s definitions beside the shipped scorers, with kind
-    <code>custom</code>. The Evaluations screen in the app creates and edits
-    them.
+    Each save is a new version, and an identical body is not stored again. Name a
+    definition wherever a scorer id is taken: <code>cites_policy</code> runs the latest
+    version and <code>cites_policy@2</code> runs version 2. The version goes on every
+    score. A definition cannot take the id of a scorer mcpd ships or of a criterion in
+    the config file. <code>GET /v1/api/scorers?project=</code> lists a project&rsquo;s
+    definitions beside the shipped scorers, with kind <code>custom</code>. The
+    Evaluations screen in the app creates and edits them.
   </p>
 
   <h2>Live scoring</h2>
@@ -433,12 +396,10 @@ import Waterfall from '@/components/Waterfall.astro'
     <code>"enabled": false</code> to stop it.
   </p>
 
-  <h2>Scoring happens after the fact</h2>
+  <h2>Scoring stored runs</h2>
   <p>
-    <code>POST /v1/api/score</code> runs scorers over runs that are already
-    stored. Nothing evaluates inline. An evaluation in the request path adds its
-    latency to the thing it is judging, and an evaluation that throws should
-    never fail a user's request.
+    <code>POST /v1/api/score</code> runs scorers over runs that are already stored, so
+    scoring adds no latency to your users' requests.
   </p>
 
   <Command
@@ -450,29 +411,22 @@ import Waterfall from '@/components/Waterfall.astro'
   />
 
   <p>
-    The response carries the scores it wrote and, separately, every scorer that
-    declined with the reason it declined. A scorer that could not answer is more
-    interesting than one that returned a number, so mcpd never swallows it. The
-    project's ingest ceiling reaches this door too: a score the pass computed
-    that would take the project over <code>--quota-per-minute</code> is not
-    stored, and it is listed in <code>skipped</code> saying so, rather than
-    written past the ceiling or thrown away in silence.
+    The response carries the scores it wrote and every scorer that declined, with the
+    reason. A score that would take the project over <code>--quota-per-minute</code> is
+    not stored, and is listed in <code>skipped</code>.
   </p>
   <p>
     Send <code>"dry_run": true</code> to see what a pass would produce without
     storing anything.
   </p>
   <p>
-    Which runs a pass reads is decided by <code>trace_ids</code>,
-    <code>from</code> and <code>limit</code>. Name the runs in
-    <code>trace_ids</code> to score exactly those. Leave it empty and the pass
-    takes the newest <code>limit</code> runs in the project, newest first, and
-    <code>from</code> bounds that page: a pass sent <code>from</code> reads only
-    runs that started at or after it, which is how you score everything since a
-    deploy without listing ids.
+    To score exactly the runs you name, list them in <code>trace_ids</code>. Otherwise
+    the pass takes the newest <code>limit</code> runs in the project. With
+    <code>from</code> it reads only runs that started at or after that time, so you can
+    score everything since a deploy.
   </p>
 
-  <h2>Running a whole dataset</h2>
+  <h2>Scoring a dataset</h2>
   <p>
     An experiment runs one version of your agent over every case, scores each
     answer against its own case, and holds the result to marks you set. See

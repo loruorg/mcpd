@@ -639,22 +639,10 @@ while True:
     といった問いに使ってください。
   </p>
   <p>
-    受け取るのは <code>q</code>、<code>kind</code>、<code>status</code>、
-    <code>name</code>、<code>model</code>、<code>trace_id</code>、
-    <code>prompt</code>、<code>prompt_version</code>、
-    <code>from</code>、<code>to</code>、<code>min_duration_ms</code>、
-    <code>sort</code>、<code>order</code>、<code>limit</code>、
-    <code>cursor</code> で、意味も既定値も同じです。ここには <code>tags</code>、
-    <code>session_id</code>、<code>user_id</code> のフィルターはありません。それらは
-    実行に属するものだからで、3 つとも受け付けて捨てられるのではなく名指しで拒否
-    されます。
+    ステップの一覧は、<code>tags</code>、<code>session_id</code>、<code>user_id</code> などの相関 ID、<code>outcome</code>、<code>provider</code>、<code>prompt</code>、<code>prompt_version</code>、所要時間の範囲も受け付けます。知らないパラメーターは、その名前を示す 400 で拒否します。
   </p>
   <p>
-    <code>sort</code> が取る値は、実行の一覧より少なくなります。
-    <code>start_time</code>、<code>duration</code>、<code>cost</code> だけで、ほかは
-    ありません。スパンはスパン数もスコアの集計も持たないので、
-    <code>span_count</code> と <code>score</code> には並べる対象がなく、無視される
-    のではなく名指しで拒否されます。
+    ステップの <code>sort</code> には <code>start_time</code>、<code>duration</code>、<code>cost</code>、<code>time_to_first_token</code> を指定できます。
   </p>
   <p>
     実行に対する <code>model</code> は、いずれかのスパンがそれを使ったかを尋ねます。

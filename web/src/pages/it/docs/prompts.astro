@@ -1,0 +1,142 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import PromptLabels from '@/components/PromptLabels.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="Prompt"
+  description="Prompt versionati con etichette come production e staging, presi e compilati dagli SDK, tenuti in cache nel processo e collegati ai passi che li hanno usati."
+  lede="Conserva i tuoi prompt in mcpd, pubblica una nuova versione senza un deploy e guarda quale versione ha scritto ogni risposta."
+  og="docs"
+>
+  <h2>Versioni ed etichette</h2>
+  <p>
+    Un prompt è un nome e un elenco di versioni. Una versione è un modello di testo o un
+    elenco di messaggi di chat, con segnaposto <code>{'{{variable}}'}</code> e le
+    impostazioni del modello che vuoi conservare insieme. Una versione archiviata non
+    cambia mai; un nuovo contenuto è una nuova versione, numerata dal daemon. Inviare un
+    contenuto identico all’ultima versione non archivia nulla, quindi un deploy può
+    inviare i suoi prompt a ogni avvio.
+  </p>
+  <p>
+    Un’etichetta indica una versione. Il tuo codice prende il prompt per etichetta, di
+    solito <code>production</code>. Per pubblicare un prompt, sposta l’etichetta sulla
+    nuova versione. Per tornare indietro, rimettila su quella vecchia.
+    <code>latest</code> è riservata e indica sempre la versione più recente.
+  </p>
+
+  <PromptLabels class="not-prose my-8" />
+
+  <Command
+    class="not-prose my-6"
+    title="archiviare una versione e pubblicarla"
+    command={`curl -X POST localhost:4317/v1/api/prompts \\
+  -H 'content-type: application/json' \\
+  -d '{"name": "support/reply", "messages": [{"role": "system", "content": "Answer {{customer}} briefly."}]}'
+curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
+  -H 'content-type: application/json' -d '{"version": 1}'`}
+  />
+
+  <h2>Condividere testo tra prompt</h2>
+  <p>
+    Un prompt di testo può far parte di altri. Scrivi
+    <code>{'{{> tone@production}}'}</code> dove va il suo testo, in un modello o in un
+    messaggio. Quando qualcuno legge il prompt, il daemon inserisce il testo di
+    <code>tone</code> indicato dall’etichetta. Senza etichetta è la versione più
+    recente.
+  </p>
+  <p>
+    Sposta <code>production</code> su <code>tone</code> e cambia ogni prompt che lo
+    nomina, senza una nuova versione di nessuno. La risposta elenca in
+    <code>parts</code> le versioni usate, quindi da una traccia puoi risalire al testo
+    esatto.
+  </p>
+  <p>
+    Una parte può nominare altre parti, fino a cinque livelli. Un prompt che nomina una
+    parte inesistente, un prompt di chat o sé stesso attraverso altri viene rifiutato
+    quando lo archivi. Se una parte si rompe più tardi, per esempio perché la sua
+    etichetta è stata tolta, la lettura del prompt risponde 409 con il motivo, e un SDK
+    che lo aveva già preso continua con la sua copia.
+  </p>
+
+  <h2>Prendere e compilare</h2>
+  <p>
+    Ogni SDK prende un prompt per nome ed etichetta e lo compila con le tue variabili
+    dentro il processo; il daemon non lo fa mai. Senza etichetta e senza versione l’SDK
+    chiede <code>production</code>, e ripiega sull’ultima versione quando nessuna porta
+    quell’etichetta. Una variabile nominata dal prompt che non hai passato è un errore
+    che la nomina.
+  </p>
+  <p>
+    I prompt presi restano in cache per 60 secondi, se non imposti altro. Poi l’SDK li
+    richiede, e se il daemon non risponde continua a usare la copia che ha. Passa un
+    modello di riserva per il primo avvio, prima che sia stato preso qualcosa.
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
+    region="prompt"
+    title="prendere, compilare, collegare"
+  />
+
+  <h2>Provare una versione</h2>
+  <p>
+    Apri un prompt nella schermata Prompts ed eseguine una versione, su valori che
+    scrivi tu o sui primi casi di un dataset. Scegli una seconda versione per vedere le
+    due risposte affiancate, con token, costo e tempo di ciascuna. Non servono né worker
+    né codice.
+  </p>
+  <p>
+    Le chiamate vanno al modello che un amministratore ha impostato per il progetto,
+    sotto <strong>Judge model</strong> nella schermata Evaluations. Un
+    <code>model</code> nelle impostazioni del prompt viene chiesto allo stesso
+    indirizzo. Se esegui il daemon senza account, va bene anche il modello
+    <code>judge</code> del suo file di configurazione.
+  </p>
+  <p>
+    Ogni chiamata è registrata come un’esecuzione con il tag <code>playground</code> e
+    collegata alla versione, quindi escludi quel tag da un grafico che deve mostrare
+    solo i tuoi agenti. L’endpoint è <code>POST /v1/api/prompts/{'{name}'}/run</code>.
+  </p>
+
+  <h2>Collegare un passo al suo prompt</h2>
+  <p>
+    Collega lo span del modello al prompt che ha usato, e lo span porta
+    <code>mcpd.prompt.name</code> e <code>mcpd.prompt.version</code>. <code>GET
+    /v1/api/spans?prompt=support/reply&amp;prompt_version=2</code> elenca ogni passo che
+    ha usato la versione 2, quindi puoi ricondurre una regressione alla modifica del
+    prompt che l’ha causata.
+  </p>
+
+  <h2>Nell’applicazione</h2>
+  <p>
+    La schermata Prompts elenca ogni prompt nella sua ultima versione. Aprine uno per
+    leggere ogni versione, che cosa è cambiato rispetto alla precedente, le sue
+    etichette e i passi che l’hanno usata, per spostare un’etichetta e per archiviare
+    una nuova versione.
+  </p>
+
+  <h2>Endpoint</h2>
+  <ul>
+    <li><code>GET /v1/api/prompts</code>: ogni prompt nella sua ultima versione.</li>
+    <li><code>POST /v1/api/prompts</code>: archivia una versione.</li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}</code>: una versione, per <code>label</code>
+      o <code>version</code>.
+    </li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}/versions</code>: ogni versione, dalla più
+      recente.
+    </li>
+    <li>
+      <code>PUT</code> e <code>DELETE
+      /v1/api/prompts/{'{name}'}/labels/{'{label}'}</code>: sposta o togli un’etichetta.
+    </li>
+  </ul>
+</Doc>

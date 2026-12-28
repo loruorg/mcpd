@@ -64,14 +64,7 @@ const linkTo = (route: string) => urlFor(route, code)
     <code>--clickhouse-url</code> 会改成把数据放进一个由你自己运行的数据库。
   </p>
   <p>
-    持久化运行开启时，存放在第一个文件旁边的第二个 SQLite 文件里，无论 trace
-    存储是哪一种。它把每一次运行的输入、状态、输出和关联信息，以及每个步骤的
-    输入、输出和错误，按发来时的原样保存：不经脱敏，<code>user_id</code> 也不做
-    哈希，因为后面的步骤会把它们读回去，而一个被改写过的值会改变这次运行的行为。
-    一次运行写进 trace 存储的 span，和其他任何 span 一样会被脱敏。请像保护 trace
-    存储那样保护这个运行文件，或者保护得更严。保留期和按主体擦除都作用于它，
-    针对的是已经结束的运行；见
-    <a href={linkTo('/docs/runs#storage')} class="link">运行</a>。
+    启用持久化运行后，它们保存在第一个文件旁边的第二个 SQLite 文件里；设置 <code>--runs-data</code> 时也可以保存在 Postgres 中。这个存储按发送时的原样保留每次运行的输入、状态、输出和关联信息，以及每一步的输入、输出和错误。它不脱敏，<code>user_id</code> 也不做哈希，因为后面的步骤会再读取这些值。运行写入追踪存储的 span 会像其他 span 一样脱敏。请至少像保护追踪存储那样保护它。保留期和按人删除对已结束的运行都有效，见<a href={`${linkTo('/docs/runs')}#storage`} class="link">运行</a>。
   </p>
   <p>
     静态加密在内嵌存储上是卷的职责，在另外两种上是
@@ -457,10 +450,7 @@ const linkTo = (route: string) => urlFor(route, code)
       名字和各项计数，从不上报载荷。
     </li>
     <li>
-      <strong>来源。</strong>查询 API 和探针的响应带着
-      <code>Access-Control-Allow-Origin: *</code>，所以任何来源的浏览器页面都
-      可以调用它们。mcpd 不用 cookie，也不用任何环境凭据，所以这样一个页面照样
-      得持有一把密钥：一条宽松的来源策略不会替它拿到密钥。
+      探针会响应来自任何来源的浏览器页面。查询 API 只响应你用 <code>--cors-origin</code> 指定的其他来源。mcpd 不使用 cookie，所以这样的页面仍然需要密钥。
     </li>
   </ul>
 

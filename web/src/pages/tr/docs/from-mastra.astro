@@ -10,32 +10,28 @@ const locale = localeOf(Astro.url.pathname)
 <Doc
   title="Mastra'dan geçiş"
   description="Mastra'nın gözlemlenebilirliğinden ve iş akışlarından mcpd'ye geçin: her kavramın karşılığı, izleri OpenTelemetry ile göndermek ve geçiş sırasında ikisini yan yana çalıştırmak."
-  lede="İzleriniz, iş akışlarınız ve değerlendirmeleriniz, hangi dilde yazılmış olursa olsun her ajanı gözlemleyen tek bir daemon'a taşınır. Bu sayfa her Mastra kavramını mcpd'deki karşılığıyla eşleştirir ve geçişi adım adım anlatır."
+  lede="Mastra'nın her kavramının mcpd'deki karşılığı ve trace'lerinizi, iş akışlarınızı ve değerlendirmelerinizi nasıl taşıyacağınız."
   og="docs"
 >
   <h2>Geçtiğinizde ne değişir</h2>
   <p>
-    Mastra'da gözlemlenebilirlik framework'ün içinde yaşar: uygulama kendi
-    izlerini, TypeScript ile, Mastra sürecinin içinden dışa aktarır. mcpd'de
-    gözlemlenebilirlik, kodunuzun yanındaki bir daemon'dur. Ajanınız
-    OpenTelemetry yayar; mcpd onu alır, saklar ve size gösterir.
+    Mastra'da gözlemlenebilirlik framework'ün parçasıdır: uygulama kendi trace'lerini
+    TypeScript ile, Mastra sürecinin içinden dışa aktarır. mcpd ise kodunuzun yanında
+    duran bir daemon'dır. Ajanınız OpenTelemetry üretir; mcpd onu alır, saklar ve size
+    gösterir.
   </p>
   <p>
-    Bu tek değişiklik geri kalan her şeyin yolunu açar. mcpd her ajanı, hangi
-    framework'te, hangi dilde ve hangi model sağlayıcısıyla çalışırsa çalışsın
-    kaydeder. Ajanınızın çevresindeki servisleri de ajanın kendisi kadar rahat
-    kaydeder ve uygulamanızda hiçbir mcpd kodu gerekmez. OTLP de yayar, yani
-    zaten çalıştırdığınız bir pipeline'a yerleşir. Bakınız
-    <a href={urlFor('/docs/forwarding', locale)} class="link">İletme</a>.
+    mcpd, hangi framework, dil ve model sağlayıcısıyla olursa olsun bir ajanı ve
+    çevresindeki servisleri kaydeder. OTLP de ürettiği için verileri zaten kullandığınız
+    bir hatta aktarabilir. Bkz. <a href={urlFor('/docs/forwarding', locale)}
+    class="link">İletme</a>.
   </p>
   <p>
-    Kalıcı iş akışları da aynı şekilde taşınır. Daemon tanımı, imleci, günlüğü,
-    yeniden deneme bütçesini, zamanlayıcıları ve her beklemeyi tutar. Sizin
-    süreciniz adım gövdelerini tutar ve onları altı SDK'nın konuştuğu bir HTTP
-    protokolü üzerinden sunar: TypeScript, Python, Rust, Go, Kotlin ve Elixir.
-    Daemon hiçbir zaman bir model, bir prompt ya da bir kimlik bilgisi görmez ve
-    bir çalıştırma onu başlatan süreçten uzun yaşar. Bakınız
-    <a href={urlFor('/docs/workflows', locale)} class="link">İş akışları</a>.
+    Kalıcı iş akışlarında tanımı, imleci, günlüğü, yeniden deneme bütçesini,
+    zamanlayıcıları ve her beklemeyi daemon tutar. Süreciniz adım gövdelerini tutar ve
+    onları altı SDK'nın konuştuğu bir HTTP protokolüyle sunar: TypeScript, Python, Rust,
+    Go, Kotlin ve Elixir. Bir çalıştırma, onu başlatan süreç bittikten sonra da sürer.
+    Bkz. <a href={urlFor('/docs/workflows', locale)} class="link">İş akışları</a>.
   </p>
   <p>
     mcpd'yi tek bir ikili dosya olarak kendiniz çalıştırabilir ya da
@@ -44,7 +40,7 @@ const locale = localeOf(Astro.url.pathname)
     kadar ücretsizdir.
   </p>
 
-  <h2>Kavram kavram</h2>
+  <h2>Mastra kavramlarının mcpd'deki karşılıkları</h2>
   <table>
     <thead>
       <tr><th>Mastra'da</th><th>mcpd'de</th></tr>
@@ -87,12 +83,10 @@ const locale = localeOf(Astro.url.pathname)
         <td>İz kimliğine göre deterministik örnekleme; her kopya aynı izleri tutar.</td>
       </tr>
       <tr>
-        <td>Scorer'lar ve eval'ler</td>
-        <td>On üç deterministik scorer, OpenAI biçimli herhangi bir uç noktaya karşı model ile puanlama, üretimdeki çalıştırmalardan yakalanan veri kümeleri ve iki sürümü karşılaştıran deneyler.</td>
+        <td>Puanlayıcılar ve değerlendirmeler</td> <td>Belirlenimci puanlayıcılar; bir yanıtı, adımı ya da konuşmayı modelin notladığı ölçütler; OpenAI biçimindeki herhangi bir uç noktayla kendi ölçütleriniz. Üretim çalıştırmalarından alınan veri kümeleri ve iki sürümü güven aralıklarıyla karşılaştıran deneyler.</td>
       </tr>
       <tr>
-        <td>Depolama</td>
-        <td>Dizüstü için SQLite, ekip için Postgres ya da ClickHouse. Üçü de CI'da gerçek bir sunucuya karşı test edilir.</td>
+        <td>Depolama</td> <td>Dizüstü için SQLite, ekip için Postgres ya da ClickHouse.</td>
       </tr>
       <tr>
         <td>Arama</td>
@@ -107,70 +101,47 @@ const locale = localeOf(Astro.url.pathname)
         <td>Alımda fiyatlanır ve saklanır. Önbelleğe alınmış token'lar kendi tarifesiyle ücretlendirilir. Bilinmeyen bir model ücretsiz gösterilmez, fiyatsız bırakılır.</td>
       </tr>
       <tr>
-        <td>SDK'lar</td>
-        <td>TypeScript, Python, Rust, Go, Kotlin ve Elixir; tek bir belirtimden üretilir, bu yüzden birbirinden sapamaz. Her birinde bir iş akışı oluşturucu ve bir worker vardır.</td>
+        <td>SDK'lar</td> <td>TypeScript, Python, Rust, Go, Kotlin ve Elixir. Her birinde bir iş akışı kurucusu ve bir worker vardır.</td>
       </tr>
       <tr>
-        <td>İş akışları</td>
-        <td>Daemon'un tuttuğu dokuz yapı: adımlar, ajan turları, uykular, olay beklemeleri, paralel dallar, foreach, sınırlı döngüler ve alt çalıştırmalar. Yeniden denemeler, etkiler ve sınırlar adım başınadır. Bir uyumluluk test takımı aynı çalıştırmayı altı dilin hepsinden sunar.</td>
-      </tr>
-      <tr>
-        <td>Değerlendirme</td>
-        <td>Yirmi iki deterministik scorer, madde madde kararları puanlayan dokuz model puanlamalı rubrik ve OpenAI biçimli herhangi bir uç noktaya karşı kendi ölçütleriniz. Üretimdeki çalıştırmalardan yakalanan veri kümeleri ve güven aralıklarıyla deney karşılaştırması.</td>
-      </tr>
-      <tr>
-        <td>Lisans</td>
-        <td>Apache-2.0. Hesap olmadan kendi sunucunuzda ya da mcpd.sh'de ücretsiz barındırılır.</td>
+        <td>Lisans</td> <td>Apache-2.0. Hesap açmadan kendiniz barındırın ya da mcpd.sh üzerindeki barındırılan sürümü kullanın.</td>
       </tr>
     </tbody>
   </table>
 
-  <h3>Maskeleme altı sinyalin hepsini kapsar</h3>
+  <h3>Maskeleme</h3>
   <p>
-    mcpd span'leri, logları, metrik etiketlerini, puanları, geri bildirimleri ve
-    yön notlarını, hiçbir şey yazılmadan ve hiçbir şey iletilmeden önce
-    maskeler. Yapılı bir loga geçirilen bir anahtar ya da bir puanın
-    gerekçesinde alıntılanan bir sır, bir span özniteliğiyle aynı kurallarla
-    kaldırılır.
+    mcpd; span'leri, logları, metrik etiketlerini, puanları, geri bildirimleri ve yön
+    notlarını saklamadan ya da iletmeden önce maskeler. Yapılı bir loga geçirilen bir
+    anahtar ve bir puanın gerekçesinde alıntılanan bir sır için de aynı kurallar
+    geçerlidir.
   </p>
   <p>
-    Anahtar eşleştirme alt dize ile yapılır; bu yüzden
-    <code>awsSecretAccessKey</code> ve <code>X-API-Key</code>,
-    <code>secret</code> ve <code>x-api-key</code> kurallarına takılır. Yerleşik
-    <code>no_leaked_secret</code> scorer'ı ikinci bir katman ekler: bir
-    çalıştırmanın cevabını okur, bir kimlik bilgisinin biçimiyle eşleştirir ve
-    bir tamamlamaya ulaşmış her anahtarı bildirir. Bakınız
-    <a href={urlFor('/docs/privacy', locale)} class="link">Maskeleme ve saklama</a>.
+    Anahtar adları alt dize olarak karşılaştırılır; <code>secret</code> ve
+    <code>x-api-key</code> kuralları <code>awsSecretAccessKey</code> ve
+    <code>X-API-Key</code> adlarını da yakalar. Yerleşik <code>no_leaked_secret</code>
+    puanlayıcısı bir çalıştırmanın yanıtını okur ve kimlik bilgisine benzeyen her şeyi
+    bildirir. Bkz. <a href={urlFor('/docs/privacy', locale)} class="link">Maskeleme ve
+    saklama</a>.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
-  <h3>Örnekleme bütün kopyalarda aynı kararı verir</h3>
+  <h3>Örnekleme</h3>
   <p>
-    mcpd neyi tutacağına karar vermek için iz kimliğini hash'ler. Bir yük
-    dengeleyicinin arkasındaki her kopya, koordinasyon olmadan aynı cevaba
-    varır; böylece iki servisi geçen bir çalıştırma ya bütünüyle tutulur ya da
-    hiç tutulmaz. Bakınız
-    <a href={urlFor('/docs/sampling', locale)} class="link">Örnekleme</a>.
-  </p>
-
-  <h3>Geri kalan her şey için tek bir ikili dosya</h3>
-  <p>
-    Depo ve arayüz, tek bir statik ikili dosyanın içine derlenmiştir. Ayrıca
-    saklanan her prompt ve tamamlama üzerinde tam metin arama, alım sırasında
-    toplanan, kesin yüzdelikleri ve bir çalıştırmaya geri götüren exemplar'ları
-    olan metrikler ve alım sırasında hesaplanan maliyet elde edersiniz; önbellekteki
-    token'lar kendi fiyatlarından hesaplanır. mcpd Apache-2.0 lisanslıdır.
+    mcpd neyi tutacağına trace kimliğinin karmasıyla karar verir. Yük dengeleyicinin
+    arkasındaki her kopya aynı yanıta ulaşır; iki servisten geçen bir çalıştırma ya
+    bütün olarak tutulur ya da hiç tutulmaz. Bkz. <a href={urlFor('/docs/sampling',
+    locale)} class="link">Örnekleme</a>.
   </p>
 
   <h2>Nasıl geçilir</h2>
 
   <h3>İzlerinizi mcpd'ye gönderin</h3>
   <p>
-    Ajanınız zaten OpenTelemetry yayıyorsa, bu iki ortam değişkeninden ibarettir.
-    mcpd, HTTP üzerinden OTLP konuşur ve her OpenTelemetry SDK'sının zaten
-    tanıdığı uç noktaları kullanır. İzler JSON ya da protobuf olabilir; loglar ve
-    metrikler JSON'dur.
+    Ajanınız zaten OpenTelemetry üretiyorsa iki ortam değişkeni ayarlayın. mcpd;
+    trace'leri, logları ve metrikleri OTLP ile, JSON ya da protobuf olarak, HTTP ya da
+    gRPC üzerinden alır.
   </p>
 
   <Command
@@ -181,17 +152,16 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
   />
 
   <p>
-    Uç noktanın yanında protokol satırını da ayarlayın. mcpd 4317 portunda HTTP
-    konuşur ve <code>http/json</code> SDK'ya da aynısını yapmasını söyler.
-    <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a>
-    bunu ve diğer ayarları anlatır.
+    HTTP ve gRPC aynı 4317 portunu kullanır; SDK'nızın zaten kullandığı protokolü yazın.
+    Diğer ayarları <a href={urlFor('/docs/opentelemetry', locale)}
+    class="link">OpenTelemetry</a> anlatır.
   </p>
 
   <h3>İkisini yan yana çalıştırın</h3>
   <p>
-    mcpd sakladığı span'leri zaten kullandığınız hedefe iletir; böylece geçiş
-    yapmadan önce ikisini aynı izler üzerinde karşılaştırabilirsiniz. Loglar,
-    metrikler, puanlar, geri bildirimler ve yön notları mcpd'de kalır.
+    mcpd sakladığı trace'leri, logları ve metrikleri zaten kullandığınız hedefe iletir;
+    böylece geçmeden önce ikisini aynı verilerle karşılaştırabilirsiniz. Puanlar, geri
+    bildirim ve yön notları mcpd'de kalır.
   </p>
 
   <Command

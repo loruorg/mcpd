@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
@@ -17,23 +17,26 @@ const url = (route: string) =>
 
 <Doc
   title="クイックスタート"
-  description="mcpd を動かし、自分のエージェントが出したトレースを 5 分ほどで確認します。コンテナ 1 つ、データベースもアカウントも不要です。"
-  lede="デーモンが動き、エージェントを計装し、トレースが画面に出るまで。登録するものも、横に並べてインストールするものもありません。"
+  description="5 分ほどで mcpd を動かし、自分のエージェントのトレースを表示します。ホスト版を使うか、コンテナを 1 つ動かします。"
+  lede="mcpd を起動し、エージェントからトレースを送り、その実行を読みます。"
   og="quickstart"
 >
-  <h2>デーモンを起動する</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>mcpd はストレージを組み込んだ 1 つのプロセスです。立ち上げるデータベースも、書く設定ファイルもありません。</p>
+  <h2>mcpd を起動する</h2>
+  <p>
+    <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a> のホスト版（月 100,000 イベントまで無料）を使うか、自分のデーモンを動かします。コンテナ 1 つで、アカウントもデータベースも要りません。
+  </p>
 
   <Command command="docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd" />
 
-  <p>ボリュームは任意ですが、付ける価値があります。付けないと、コンテナが消えるときにトレースも一緒に消えます。バイナリのほうがよいですか。<a href={url('/docs/install')} class="link">直接インストールする</a>。</p>
+  <p>
+    ボリュームがあれば、コンテナを入れ替えてもトレースは残ります。Docker を使わない場合は<a href={url('/docs/install')} class="link">インストール</a>を参照してください。
+  </p>
 
   <TerminalCast
     class="not-prose my-8"
     title="表示されるはずの出力"
     lines={[
-      { cmd: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd' },
+      { cmd: 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd' },
       { out: 'WARN listening on 0.0.0.0:4317 with open ingest. Anyone who can reach this port can write to it. Set --ingest-key (or MCPD_INGEST_KEYS) before exposing it.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open read API. Stored prompts and completions are readable by anyone who can reach this port. Set --read-key to require a key.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open run surface. Anyone who can reach this port can start runs and claim steps. Set --execute-key and --worker-key before exposing it.', tone: 'warn' },
@@ -46,34 +49,43 @@ const url = (route: string) =>
     ]}
   />
 
-  <p>先に出る警告は意図したものです。手元のノート PC では問題になりません。このポートに他から届くようになる前に、<a href={url('/deploy')} class="link">デプロイ</a>を読んでください。</p>
+  <p>
+    ノート PC では、この警告は気にしなくてかまいません。ほかの人がこのポートに届くようになる前に、<a href={url('/deploy')} class="link">Docker と Kubernetes</a> を読んでください。
+  </p>
 
-  <h2>何か送ってみる</h2>
-  <p>入口は 2 つあり、私たちのものを選ぶ必要はありません。エージェントがすでに OpenTelemetry を出しているなら、その向き先を mcpd にするだけで、新しいコードは 1 行も書きません。</p>
+  <h2>エージェントをつなぐ</h2>
+  <p>エージェントがすでに OpenTelemetry を出力しているなら、送り先を mcpd に変えるだけで、新しいコードは要りません。</p>
 
   <Command command="export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317" />
 
-  <p>そうでなければ、使っている言語の SDK をインストールします。必須の依存はなく、スパンの記録がブロックすることも、例外を投げることもありません。</p>
+  <p>
+    ホスト版では <code>https://api.mcpd.sh</code> を使い、アプリで作った取り込みキーを送ります。方法は <a href={url('/docs/opentelemetry')} class="link">OpenTelemetry</a> にあります。
+  </p>
+
+  <p>
+    そうでなければ、使っている言語の SDK をインストールします。スパンの記録が処理を止めたり、例外を投げたりすることはありません。
+  </p>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="接続する" />
 
-  <h2>実行を計装する</h2>
-  <p>エージェントがする仕事を包みます。スパンは、何が入り、何が出て、どれだけ時間がかかり、いくらかかったかを記録します。子は自動で内側に入れ子になるので、そのブロックの中で行われたツール呼び出しは、どこに属するかを教えなくてもツリーの正しい位置に収まります。</p>
+  <h2>実行を記録する</h2>
+  <p>エージェントの処理をスパンで囲みます。スパンは入力、出力、所要時間、コストを記録します。ブロックの中で行ったツール呼び出しは、自動的にその子になります。</p>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="実行を記録する" />
 
-  <h2>読む</h2>
-  <p><a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a> を開きます。あなたの実行が一覧にあります。開けばツリー全体が見えます。モデル呼び出しにはプロンプトと補完、ツール呼び出しには引数と結果、そして所要時間、トークン数、コストが付きます。</p>
+  <h2>実行を読む</h2>
+  <p>
+    <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a> を開き、一覧から実行を選びます。モデル呼び出しごとのプロンプトと回答、ツール呼び出しごとの引数と結果、所要時間、トークン、コストが表示されます。
+  </p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>気になる 1 件を見つける</h2>
-  <p>時間を使う場所は一覧ではなく、検索です。mcpd はすべてのプロンプトと補完をインデックスするので、顧客が苦情を寄せたその発言をモデルがした実行に、そのままたどり着けます。</p>
+  <h2>検索する</h2>
+  <p>mcpd はすべてのプロンプトと回答を索引に入れるので、モデルの発言から実行を探せます。</p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="検索して分析する" />
 
   <h2>次に読むもの</h2>
-  <p>これで一通りの流れがそろいました。次に読む価値のあるページは、あなたが何をしているかで変わります。</p>
   <ul>
     <li>他の人のために動かす場合：<a href={url('/deploy')} class="link">Docker と Kubernetes</a>、そのあとに<a href={url('/docs/privacy')} class="link">マスキングと保持</a>。</li>
     <li>請求額を見張る場合：<a href={url('/docs/cost')} class="link">コスト集計</a>。</li>

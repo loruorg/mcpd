@@ -1490,12 +1490,7 @@ volumes:
     在一个固定的延时之后。
   </p>
   <p>
-    有一个写入入口不计入它：<code>POST /v1/api/score</code>，它对已存的运行跑
-    评分器。它把产出的评分直接交给存储，所以一次评分会落到磁盘上，哪怕那个项目
-    的上限已经花光；而这些行既不被 <code>mcpd_signals_over_quota_total</code>
-    统计，也不被 <code>mcpd_signals_unbounded_total</code> 统计。它是你自己打开
-    的一道门，而不是一个集群会指过来的那种，所以请把这道上限当作对发送方能推进
-    多少的约束，而不是对一切能碰到磁盘的东西的约束。
+    <code>POST /v1/api/score</code> 对已存储的运行执行评分器，也计入上限。会超出上限的评分不会存储，并列在 <code>skipped</code> 中。
   </p>
   <p>
     上限低于 <code>--max-batch-signals</code>（默认 10,000）时，意味着一个合法的

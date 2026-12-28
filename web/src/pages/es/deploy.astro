@@ -555,8 +555,9 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
 
   <h2>Copias de seguridad</h2>
   <p>
-    La copia es un archivo. Todo lo que mcpd almacena, incluido el índice de
-    búsqueda, está en el archivo que hay en <code>MCPD_DATA</code>.
+    Todo lo que guarda mcpd, incluido el índice de búsqueda, está en el archivo que
+    indica <code>MCPD_DATA</code>. Las ejecuciones duraderas están en un segundo archivo
+    al lado, <code>mcpd.runs.db</code> para <code>mcpd.db</code>. Haz copia de los dos.
   </p>
   <p>
     Copiar ese archivo mientras el daemon está en marcha es lo único que no hay

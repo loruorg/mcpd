@@ -7,22 +7,17 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
 <Doc
   title="Security"
-  description="What a deployed mcpd stores, what leaves the machine and under which setting, how keys, scopes and project tenancy work, what redaction covers, and the controls to put around mcpd."
-  lede="One page to answer a review. What is kept, what is sent anywhere else, who can read it, and the controls to put around mcpd."
+  description="What mcpd stores, what leaves the machine and under which setting, how keys, scopes and projects work, what redaction covers, and what to configure around mcpd."
+  lede="What mcpd stores, what it sends elsewhere, who can read it, and what you have to secure yourself."
   og="docs"
 >
-  <p>
-    Everything below is drawn from the daemon's own source and from
-    <code>spec/mcpd.spec.json</code>, which is what the API is generated from.
-  </p>
 
   <h2>What mcpd stores</h2>
   <p>
-    mcpd stores the text of your agent's conversations. That is the point of it,
-    and a review should start from it. A span of kind
-    <code>model_generation</code> carries <code>input</code> and
-    <code>output</code>: the exact prompt sent to the model and the exact text
-    that came back. For most users that is the most sensitive data they hold.
+    mcpd stores the text of your agent's conversations. A span of kind
+    <code>model_generation</code> carries <code>input</code> and <code>output</code>:
+    the exact prompt sent to the model and the exact text that came back. For most users
+    that is the most sensitive data they hold.
   </p>
   <p>Across the six signals, the stored free-form fields are:</p>
   <table>
@@ -42,40 +37,33 @@ import TerminalCast from '@/components/TerminalCast.astro'
     </tbody>
   </table>
   <p>
-    Alongside the payload, every signal carries correlation fields that tie a run
-    to the rest of your system: project, environment, service name and version,
-    session, thread, user, resource, run, request, experiment and release.
-    <code>user_id</code> is hashed on the way in unless you turn redaction off.
-    The others are stored as sent, so treat any of them as a field a person
-    could be identified by if you put an identity in one.
+    Every signal also carries correlation fields: project, environment, service name and
+    version, session, thread, user, resource, run, request, experiment and release.
+    <code>user_id</code> is hashed on the way in unless you turn redaction off. The
+    others are stored as sent, so do not put an identity in one.
   </p>
-  <p>
-    Token counts and a cost figure are computed at ingest and stored with the
-    run. Nothing about the model call is fetched from a provider.
-  </p>
+  <p>Token counts and a cost figure are computed at ingest and stored with the run.</p>
 
-  <h3>Where it is written</h3>
+  <h3>Storage locations</h3>
   <p>
-    One backend, chosen at start-up. The default is an embedded SQLite file at
-    <code>./mcpd.db</code>, set with <code>--data</code>. The full-text index
-    lives in the same file, so the store is one file to back up and one file to
-    protect. <code>--postgres-url</code> or <code>--clickhouse-url</code> puts
-    the data in a database you run instead.
+    The default store is an embedded SQLite file at <code>./mcpd.db</code>, set with
+    <code>--data</code>. The full-text index is in the same file.
+    <code>--postgres-url</code> or <code>--clickhouse-url</code> puts the data in a
+    database you run instead.
   </p>
   <p>
-    Durable runs, when they are on, live in a second SQLite file beside the
-    first, whatever the trace store is. It keeps every run's input, state,
-    output and correlation, and every step's input, output and error, exactly
-    as they were sent: not redacted, with <code>user_id</code> unhashed,
-    because a later step reads them back and a rewritten value would change
-    what the run does. The spans a run writes into the trace store are
-    redacted like any other. Protect the run file as you protect the trace
-    store, or more so. Retention and erasure by subject both reach it, for
-    runs that have ended; see <a href="/docs/runs#storage" class="link">Runs</a>.
+    Durable runs, when they are on, live in a second SQLite file beside the first, or in
+    Postgres when you set <code>--runs-data</code>. The run store keeps every run's
+    input, state, output and correlation, and every step's input, output and error,
+    exactly as they were sent. It is not redacted and <code>user_id</code> is not
+    hashed, because a later step reads these values back. The spans a run writes into
+    the trace store are redacted like any other. Protect the run store at least as well
+    as the trace store. Retention and erasure by subject both reach it, for runs that
+    have ended; see <a href="/docs/runs#storage" class="link">Runs</a>.
   </p>
   <p>
-    Encryption at rest is the volume's job
-    on the embedded store and the database's job on the other two.
+    mcpd does not encrypt at rest. Encrypt the volume for the embedded store, and use
+    your database's encryption for the other two.
   </p>
   <p>
     Forwarding keeps each destination's undelivered copies in a spool
@@ -87,9 +75,9 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
   <h2>What leaves the machine</h2>
   <p>
-    With a default configuration, nothing. The daemon makes outbound requests in
-    exactly four places, and every one of them is off until you configure it.
-    There is no update check, no usage reporting and no telemetry of any kind.
+    With a default configuration, nothing. There is no update check, no usage reporting
+    and no telemetry of any kind. The daemon makes these outbound requests, each only
+    when you configure it:
   </p>
 
   <table>
@@ -103,40 +91,16 @@ import TerminalCast from '@/components/TerminalCast.astro'
         <td>You set <code>--postgres-url</code> or <code>--clickhouse-url</code>. The default store is a local file and needs no network at all.</td>
       </tr>
       <tr>
-        <td>Forwarding</td>
-        <td>
-          What mcpd stores, to each destination you configure: spans, logs and
-          the metric points senders sent, as OTLP, or through Helicone's
-          logging API for a Helicone destination. This includes the payload:
-          <code>input</code> and <code>output</code> go out as attributes in
-          the destination's conventions, each capped at 32 KiB (4095 bytes for
-          New Relic). Values already redacted stay redacted, and a hashed
-          <code>user_id</code> is forwarded as the hash. A destination's
-          <code>redact</code> block can hold back payloads or mask keys for
-          that destination only.
-        </td>
-        <td>You set <code>--forward-endpoint</code> or <code>--forward-vendor</code>, or a <code>forward</code> block in the config file.</td>
+        <td>Forwarding</td> <td>What mcpd stores, to each destination you configure: spans, logs and the metric points senders sent, as OTLP, or through Helicone's logging API for a Helicone destination. This includes <code>input</code> and <code>output</code>, each capped at 32 KiB (4095 bytes for New Relic). Values already redacted stay redacted, and a hashed <code>user_id</code> is forwarded as the hash. A destination's <code>redact</code> block can hold back payloads or mask keys for that destination only.</td> <td>You set <code>--forward-endpoint</code> or <code>--forward-vendor</code>, or a <code>forward</code> block in the config file.</td>
       </tr>
       <tr>
-        <td>Monitor and objective webhooks</td>
-        <td>
-          A fixed JSON body: the monitor or objective id and name, the project,
-          the condition, what it watches, the threshold, the reading, the sample
-          count, a one-line detail and a timestamp. No prompt or completion text
-          is in it.
-        </td>
-        <td>A monitor or objective in the config file names a <code>webhook</code>.</td>
+        <td>Alerts</td> <td>The monitor or objective id and name, the project, the condition, what it watches, the threshold, the reading, the sample count, a one-line detail and a timestamp, to a webhook, Slack, PagerDuty or your mail server. No prompt or completion text is in it.</td> <td>A monitor or objective names a <code>webhook</code> or a destination.</td>
       </tr>
       <tr>
-        <td>Judge model</td>
-        <td>
-          The criterion, plus the run's question and its answer, each truncated
-          at 4,000 characters, POSTed to
-          <code>&#123;endpoint&#125;/chat/completions</code>. This is the one path
-          that sends stored prompt and completion text to a model provider.
-        </td>
-        <td>A <code>judge</code> block in the config file names an endpoint, a model and at least one criterion, and a caller asks for that scorer by name.</td>
+        <td>Judge model</td> <td>The criterion, plus the run's question and its answer, each truncated at 4,000 characters, POSTed to <code>&#123;endpoint&#125;/chat/completions</code>. This sends stored prompt and completion text to a model provider.</td> <td>You configure a judge model, and a caller or a live rule names a judged scorer.</td>
       </tr>
+
+      <tr><td>Accounts</td> <td>Account mail to your mail server, and log-ins to an organisation's identity provider.</td> <td>You set <code>--signup</code> or <code>--accounts</code>.</td></tr>
     </tbody>
   </table>
 
@@ -155,57 +119,41 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
   <h2>Keys and scopes</h2>
   <p>
-    Authentication is API keys. By default there is no account, no session and
-    no login; <code>--signup</code> and <code>--accounts</code> add them, as
-    described below. A
-    key is presented as <code>Authorization: Bearer …</code> or in the
-    <code>X-Mcpd-Key</code> header, and both sides are hashed with SHA-256
-    before they are compared, so neither the length of the configured key nor
-    the position of the first wrong character is observable from timing.
+    Callers authenticate with API keys. There are no accounts by default;
+    <code>--signup</code> and <code>--accounts</code> add them, as described below. Send
+    a key as <code>Authorization: Bearer …</code> or in the <code>X-Mcpd-Key</code>
+    header. Both sides are hashed with SHA-256 before they are compared, so timing
+    reveals neither the length of the key nor the position of the first wrong character.
   </p>
-  <p>There are six scopes, in order of the reach they grant:</p>
+  <p>There are six scopes:</p>
   <table>
     <thead>
-      <tr><th>Scope</th><th>What it permits</th><th>Why it is its own scope</th></tr>
+      <tr><th>Scope</th><th>What it permits</th><th>Why it is separate</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><code>ingest</code></td>
-        <td>Write signals. Read nothing.</td>
-        <td>This key lives in every container that emits a span, including the ones running third-party code. It must not also open every stored prompt.</td>
+        <td><code>ingest</code></td> <td>Write signals. Read nothing.</td> <td>This key is in every container that emits a span, including the ones running third-party code.</td>
       </tr>
       <tr>
-        <td><code>read</code></td>
-        <td>Read stored signals.</td>
-        <td>Reading is where the prompts are.</td>
+        <td><code>read</code></td> <td>Read stored signals.</td> <td>Stored signals hold the prompts.</td>
       </tr>
       <tr>
-        <td><code>write</code></td>
-        <td>Change stored data: scores, feedback, datasets, experiments and acknowledgements.</td>
-        <td>Several of those handlers read a payload on the way through. Capturing a production run into a dataset reads that run's input and output, which is more than emitting a span.</td>
+        <td><code>write</code></td> <td>Change stored data: scores, feedback, datasets, experiments and acknowledgements.</td> <td>Some of these requests read a payload. Capturing a production run into a dataset reads that run's input and output.</td>
       </tr>
       <tr>
-        <td><code>execute</code></td>
-        <td>Start, cancel and signal runs, and publish events to them.</td>
-        <td>Starting a run spends money and reaches into your systems. A key that may record a score should not also be able to launch work.</td>
+        <td><code>execute</code></td> <td>Start, cancel and signal runs, and publish events to them.</td> <td>Starting a run spends money and reaches into your systems.</td>
       </tr>
       <tr>
-        <td><code>worker</code></td>
-        <td>Claim steps and report what happened to them.</td>
-        <td>This is the key inside the process that runs step bodies. A claim hands back the step's input and every earlier step's output, so it reads payloads, and it should not also be able to start runs or change stored data.</td>
+        <td><code>worker</code></td> <td>Claim steps and report what happened to them.</td> <td>This key is in the process that runs step bodies. A claim returns the step's input and every earlier step's output, so it reads payloads.</td>
       </tr>
       <tr>
-        <td><code>admin</code></td>
-        <td>Destroy data, and read the audit log.</td>
-        <td>Deleting is not reading.</td>
+        <td><code>admin</code></td> <td>Destroy data, and read the audit log.</td> <td>Few people should be able to delete.</td>
       </tr>
     </tbody>
   </table>
   <p>
-    Which scope an endpoint takes is declared per endpoint in the specification
-    and published in the generated
-    <a href="/docs/reference/api" class="link">HTTP API</a> reference, so there
-    is one answer to "what does this endpoint need" rather than one per document.
+    The <a href="/docs/reference/api" class="link">HTTP API</a> reference names the
+    scope each endpoint takes.
   </p>
 
   <h3>Accounts, with --signup or --accounts</h3>
@@ -257,46 +205,37 @@ import TerminalCast from '@/components/TerminalCast.astro'
     for the flags.
   </p>
 
-  <h3>The fallback, and what it means for a key you already have</h3>
+  <h3>Fallback between scopes</h3>
   <p>
-    An unset <code>write</code> list falls back to the <code>ingest</code> list,
-    and an unset <code>admin</code> list falls back to the <code>read</code>
-    list. Unset <code>execute</code> and <code>worker</code> lists fall back to
-    the <code>write</code> list, and so to the <code>ingest</code> list when
-    that is unset too. That is what stops an upgrade from revoking access on
-    every deployment configured before the narrower scopes existed. An admin key
-    is also accepted for <code>execute</code> and <code>worker</code>, so an
-    operator can drive a run by hand. Together, these mean that on a daemon
-    holding only an ingest key and a read key:
+    An unset <code>write</code> list falls back to the <code>ingest</code> list, and an
+    unset <code>admin</code> list to the <code>read</code> list. Unset
+    <code>execute</code> and <code>worker</code> lists fall back to the
+    <code>write</code> list, and so to the <code>ingest</code> list when that is unset
+    too. An admin key is also accepted for <code>execute</code> and <code>worker</code>.
+    So on a daemon with only an ingest key and a read key:
   </p>
   <ul>
     <li>the ingest key also attaches scores and feedback, starts runs and claims steps, and</li>
     <li>the read key also deletes traces and, through the admin fallback, starts runs and claims steps.</li>
   </ul>
   <p>
-    So a read key is a delete key until you set <code>--admin-key</code>, and
-    both keys reach the run surface until you set <code>--execute-key</code>,
-    <code>--worker-key</code> and <code>--admin-key</code>. Hand keys out on
-    that basis. Nothing narrows on its own. Each scope has a flag,
-    <code>--ingest-key</code>, <code>--read-key</code>,
-    <code>--write-key</code>, <code>--admin-key</code>,
-    <code>--execute-key</code> and <code>--worker-key</code>, and each takes a
-    list; every one of them can also be set per project in the config file.
+    A read key can therefore delete until you set <code>--admin-key</code>, and both
+    keys reach the run surface until you set <code>--execute-key</code>,
+    <code>--worker-key</code> and <code>--admin-key</code>. Each scope has a flag,
+    <code>--ingest-key</code>, <code>--read-key</code>, <code>--write-key</code>,
+    <code>--admin-key</code>, <code>--execute-key</code> and <code>--worker-key</code>.
+    Each takes a list, and each can also be set per project in the config file.
   </p>
 
-  <h3>With no keys, every scope is open</h3>
+  <h3>Running without keys</h3>
   <p>
-    That default is deliberate: a first run on a laptop must not need a
-    credential. It is also the single most dangerous thing about an exposed
-    instance, so when the daemon binds a non-loopback address, it logs a
-    warning at start-up for each surface open to a caller that should not reach
-    it. Each warning names the surface and the flags that close it. Run
-    <code>mcpd config</code> before you expose a port: it prints the
-    configuration an invocation resolves to, then exits. It carries a line per
-    scope, and it names the list a scope has fallen back to, so
-    <code>admin auth      key required (read keys)</code> tells you the read
-    keys can still delete.
-    <a href="/deploy" class="link">Docker and Kubernetes</a> shows the output.
+    With no keys, every scope is open. That suits a laptop and is dangerous anywhere
+    else, so when the daemon binds a non-loopback address it logs a warning at start-up
+    for each open surface, with the flags that close it. Run <code>mcpd config</code>
+    before you expose a port. It prints a line per scope and names the list a scope has
+    fallen back to: <code>admin auth key required (read keys)</code> means the read keys
+    can still delete. <a href="/deploy" class="link">Docker and Kubernetes</a> shows the
+    output.
   </p>
 
   <Command
@@ -311,49 +250,38 @@ import TerminalCast from '@/components/TerminalCast.astro'
     ]}
   />
 
-  <h3>A project is a tenancy boundary</h3>
+  <h3>Projects as a boundary</h3>
   <p>
-    A key configured at the top level grants every project. A key listed instead
-    under a named project in the <code>projects</code> block of the config file
-    grants that project and no other, and each project holds its own list per
-    scope. One key may appear under several projects, which is how a platform
-    team holds a key spanning what it operates without holding the whole server.
+    A key configured at the top level reaches every project. A key listed under a
+    project in the <code>projects</code> block of the config file reaches only that
+    project, and each project has its own list per scope. One key may appear under
+    several projects.
   </p>
-  <p>On the write path the check is per signal, not per request:</p>
   <ul>
-    <li>
-      A batch may name several projects. Signals naming a project the key does
-      not reach are dropped and reported in the response as rejected, with the
-      reason, so a fleet pointed at the wrong project is discoverable from the
-      response it already reads. The rest of the batch is stored.
-    </li>
+    <p>
+    On the write path, mcpd checks each signal. A batch may name several projects: signals for
+    a project the key does not reach are rejected, with the reason in the response, and the rest
+    of the batch is stored.
+  </p>
   </ul>
   <p>
-    On the read path, every endpoint that names a project checks it against the
-    key's grant: traces, spans, logs, metrics, scores, feedback, analytics,
-    datasets, experiments and the audit log. The items inside a dataset are
-    addressed by the dataset's id, and the daemon looks up which project owns
-    that dataset and checks the key against it, so a key that cannot open the
-    project cannot read the cases captured from it. An id that does not exist
-    is refused the same way as one the key may not reach, so the endpoint
-    cannot be used to test which ids exist. Three endpoints take no project and are reachable by any key holding the
-    read scope, whatever projects it is scoped to: the project list, the scorer
-    catalogue and the storage capability set
-    (<code>GET /v1/api/capabilities</code>). The project list is filtered by
-    the key's grant, so a project-scoped key sees only the projects it reaches.
-    On a shared instance, project names are often team or customer names. The
-    monitor state and the objective state were on that list until they were
-    filtered by the key's project grant, which they should always have been: a
-    monitor names the project it watches and carries the webhook it posts to.
-    The API names only the host of that webhook, because a webhook URL is often its own credential.
+    On the read path, every endpoint that names a project checks it against the key's
+    grant: traces, spans, logs, metrics, scores, feedback, analytics, datasets,
+    experiments and the audit log. For the items inside a dataset, the daemon looks up
+    the project that owns the dataset and checks the key against it. An id that does not
+    exist is refused the same way as one the key may not reach. The project list, the
+    scorer catalogue and the storage capabilities (<code>GET
+    /v1/api/capabilities</code>) take no project, so any read key reaches them, and the
+    project list shows only the projects the key reaches. The monitor and objective
+    states are filtered the same way, and show only the host of a webhook, because a
+    webhook URL is often its own credential.
   </p>
 
-  <h3>A refusal says which of the two problems it is</h3>
+  <h3>Refused requests</h3>
   <p>
-    A missing or unrecognised key is 401, and a recognised key that this
-    endpoint or this project does not admit is 403. The split is operational: a
-    401 sends you to look for a typo in a credential, a 403 tells you the
-    credential is right and the grant is wrong.
+    A missing or unrecognised key gets a 401. A recognised key that this endpoint or
+    this project does not admit gets a 403, so on a 403 the credential is right and the
+    grant is wrong.
   </p>
 
   <TerminalCast
@@ -372,21 +300,19 @@ import TerminalCast from '@/components/TerminalCast.astro'
   />
 
   <p>
-    That last message is the same whether the project exists or not. Confirming
-    which project names are real is a small leak, and on a shared daemon those
-    names are the names of your customers.
+    The last message is the same whether the project exists or not, because project
+    names are often the names of your customers.
   </p>
 
-  <h3>The audit log</h3>
+  <h3>Audit log</h3>
   <p>
-    Handing a stored payload back out of mcpd is recorded, and so is every
-    deletion, so the question "who read this run" has an answer. A row carries
-    when, which key, what action, which project, which trace or dataset it
-    named, and whether the request was served or refused.
-    <code>GET /v1/api/audit</code> reads it back, newest first, and takes the
-    <code>admin</code> scope.
+    mcpd records every read of a stored payload and every deletion. A row says when,
+    which key, what action, which project, which trace or dataset, and whether the
+    request was served or refused. <code>GET /v1/api/audit</code> reads the rows back,
+    newest first, and takes the <code>admin</code> scope.
   </p>
   <p>
+<<<<<<< HEAD
     These reads and deletions of data are recorded:
     <code>get_trace</code>, <code>get_trajectory</code>,
     <code>list_traces</code> and <code>list_threads</code> when they are asked
@@ -410,275 +336,232 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>cancel_run</code>, <code>rerun_run</code>,
     <code>signal_run</code> and
     <code>list_waits</code>. So is each schedule call: <code>put_schedule</code>, <code>list_schedules</code>,
+=======
+    These reads and deletions of data are recorded: <code>get_trace</code>,
+    <code>get_trajectory</code>, <code>list_traces</code> and <code>list_threads</code>
+    when they are asked for previews, <code>list_spans</code>, <code>list_logs</code>,
+    <code>list_feedback</code>, <code>query_analytics</code> when it groups by metadata,
+    attributes or what people gave as feedback, <code>list_dataset_items</code>,
+    <code>list_dataset_item_changes</code>, <code>diff_dataset_versions</code>,
+    <code>capture_into_dataset</code>, <code>delete_dataset_item</code>,
+    <code>delete_dataset</code>, <code>get_experiment_results</code>,
+    <code>delete_experiment</code>, <code>read_trace_aspect_notes</code>,
+    <code>get_theme</code>, <code>get_theme_flow</code>,
+    <code>list_theme_history</code>, <code>list_theme_examples</code>,
+    <code>delete_score</code>, <code>delete_feedback</code>, <code>delete_trace</code>,
+    <code>erase_subject</code>, and these on durable runs: <code>start_run</code> when
+    it names whom to tell at the end, <code>list_runs</code>, <code>get_run</code>,
+    <code>list_run_events</code>, <code>get_step_cause</code>, <code>cancel_run</code>,
+    <code>rerun_run</code>, <code>signal_run</code> and <code>list_waits</code>. So is
+    each schedule call: <code>put_schedule</code>, <code>list_schedules</code>,
+>>>>>>> origin/next
     <code>get_schedule</code>, <code>delete_schedule</code>,
-    <code>pause_schedule</code>, <code>resume_schedule</code>,
-    <code>run_schedule</code> and <code>list_schedule_fires</code>. The boundary is the payload, not the request.
-    Listing traces returns a projection of names, timings, token counts and
-    cost with no prompt or completion in it, so it is not recorded; opening one
-    of those traces is, because that is where the text is. A list asked for
-    input and output previews is recorded too, for the same reason. Listing durable runs
-    is recorded, because every run in the list carries its input, output and
-    state as they were sent. A refused read of a run is recorded under the
-    project that owns the run.
+    <code>pause_schedule</code>, <code>resume_schedule</code>, <code>run_schedule</code>
+    and <code>list_schedule_fires</code>. Listing traces without previews is not
+    recorded, because it returns names, timings, token counts and cost and no text.
+    Listing durable runs is recorded, because every run in the list carries its input,
+    output and state. A refused read of a run is recorded under the project that owns
+    the run.
   </p>
   <p>
-    Eight are changes to where a project's data is sent, and calls that send
-    some: <code>create_destination</code>, <code>update_destination</code>,
+    Changes to where a project's data is sent are recorded, and calls that send some:
+    <code>create_destination</code>, <code>update_destination</code>,
     <code>delete_destination</code>, <code>test_destination</code>,
     <code>put_model_settings</code>, <code>delete_model_settings</code>,
-    <code>test_model_settings</code> and <code>run_prompt</code>. All but the last
-    take the <code>admin</code> scope.
+    <code>test_model_settings</code> and <code>run_prompt</code>. All but the last take
+    the <code>admin</code> scope.
   </p>
   <p>
-    Another twenty-four are changes to who can reach what, on a daemon with
-    accounts. They are written against the organisation's id rather than a
-    project, carry the acting account's email as the subject, and are read
-    with <code>GET /v1/api/orgs/{'{org_id}'}/audit</code> by an admin or owner:
+    On a daemon with accounts, so are changes to who can reach what. They are written
+    against the organisation's id, carry the acting account's email as the subject, and
+    are read with <code>GET /v1/api/orgs/{'{org_id}'}/audit</code> by an admin or owner:
     <code>org_create</code>, <code>org_update</code>, <code>org_delete</code>,
-    <code>member_invite</code>, <code>invite_revoke</code>,
-    <code>invite_accept</code>, <code>member_role</code>,
-    <code>member_project_role</code>, <code>member_remove</code>,
-    <code>project_create</code>, <code>project_delete</code>,
-    <code>org_key_revoke</code>, <code>group_roles_update</code>,
-    <code>sso_update</code>, <code>sso_delete</code>, <code>sso_login</code>,
-    <code>scim_token_rotate</code>, <code>scim_token_revoke</code>,
-    <code>scim_user_create</code>, <code>scim_user_update</code>,
-    <code>scim_user_delete</code>, <code>scim_group_create</code>,
-    <code>scim_group_update</code> and <code>scim_group_delete</code>. A SCIM
-    change carries <code>scim</code> as its subject and the digest of the SCIM
-    token as its principal.
+    <code>member_invite</code>, <code>invite_revoke</code>, <code>invite_accept</code>,
+    <code>member_role</code>, <code>member_project_role</code>,
+    <code>member_remove</code>, <code>project_create</code>,
+    <code>project_delete</code>, <code>org_key_revoke</code>,
+    <code>group_roles_update</code>, <code>sso_update</code>, <code>sso_delete</code>,
+    <code>sso_login</code>, <code>scim_token_rotate</code>,
+    <code>scim_token_revoke</code>, <code>scim_user_create</code>,
+    <code>scim_user_update</code>, <code>scim_user_delete</code>,
+    <code>scim_group_create</code>, <code>scim_group_update</code> and
+    <code>scim_group_delete</code>. A SCIM change carries <code>scim</code> as its
+    subject and the digest of the SCIM token as its principal.
   </p>
   <p>
-    The last twelve are the operator token's, on a daemon started with
-    <code>--operator-account</code> and <code>--operator-token-sha256</code>: one
-    per tool of the admin MCP server at <code>/mcp/admin</code>, and the pickup
-    of a minted key's secret. They are written against the operator account's
-    organisation, carry its email as the subject and the call's arguments as
-    the resource: <code>operator_overview</code>, <code>operator_list_orgs</code>,
-    <code>operator_list_projects</code>, <code>operator_get_project</code>,
-    <code>operator_create_project</code>, <code>operator_update_project</code>,
-    <code>operator_delete_project</code>, <code>operator_create_project_key</code>,
-    <code>operator_rotate_project_key</code>, <code>operator_revoke_project_key</code>,
-    <code>operator_list_audit</code> and <code>operator_key_secret</code>. A
-    call that failed is recorded as refused.
+    On a daemon started with <code>--operator-account</code> and
+    <code>--operator-token-sha256</code>, so is each call to the admin MCP server at
+    <code>/mcp/admin</code>, and the pickup of a minted key's secret. These are written
+    against the operator account's organisation, with its email as the subject and the
+    call's arguments as the resource: <code>operator_overview</code>,
+    <code>operator_list_orgs</code>, <code>operator_list_projects</code>,
+    <code>operator_get_project</code>, <code>operator_create_project</code>,
+    <code>operator_update_project</code>, <code>operator_delete_project</code>,
+    <code>operator_create_project_key</code>, <code>operator_rotate_project_key</code>,
+    <code>operator_revoke_project_key</code>, <code>operator_list_audit</code> and
+    <code>operator_key_secret</code>. A call that failed is recorded as refused.
   </p>
   <p>
-    The worker calls are not recorded: claiming a step, declaring it started,
-    the heartbeat, complete and fail. A lease does carry the step's input and
-    the outputs of the steps before it, but the worker loop claims many times a
-    minute, and a row per claim would bury the reads a person made. Treat the
-    <code>worker</code> key as one that reads every payload of the runs it
-    serves. Starting a run is not recorded either; a repost of a held
-    idempotency key answers with the run that key started, so treat the
-    <code>execute</code> key as one that can read the runs it starts.
+    The worker calls are not recorded: claiming a step, declaring it started, the
+    heartbeat, complete and fail. A worker claims many times a minute, and a lease
+    carries the step's input and earlier outputs, so treat the <code>worker</code> key
+    as one that reads every payload of the runs it serves. Starting a run is not
+    recorded either. A repeated idempotency key answers with the run that key started,
+    so treat the <code>execute</code> key as one that can read the runs it starts.
   </p>
-  <p>Five properties a reviewer should know:</p>
+  <p>For a review:</p>
   <ul>
     <li>
-      <strong>The key is never written down.</strong> The principal is a
-      truncated SHA-256 digest of the key, which distinguishes one key from
-      another without storing a verifier for it. A request with no key on an
-      open daemon is recorded as <code>anonymous</code>.
+      The key is never written down. The principal is a truncated SHA-256 digest of it.
+      A request with no key on an open daemon is recorded as <code>anonymous</code>.
     </li>
     <li>
-      <strong>The person comes from a session or your ingress.</strong> A row
-      for an organisation change carries the acting account's email. For a key,
-      a row attributes an action to the key and not to a human. The <code>subject</code> field carries an identity
-      when <code>--trusted-identity-header</code> and
-      <code>--trusted-proxy-cidr</code> are both set, and is empty otherwise,
-      which is the default. mcpd never establishes that identity itself; it
-      records what an address you named asserted.
+      A row for an organisation change carries the acting account's email. For a key,
+      the <code>subject</code> field is empty unless you set both
+      <code>--trusted-identity-header</code> and <code>--trusted-proxy-cidr</code>, for
+      example <code>x-forwarded-user</code> and <code>10.42.0.0/16</code>. mcpd then
+      records the identity your ingress sends, and reads the header only from the
+      addresses you named.
     </li>
     <li>
-      <strong>A refusal is recorded too.</strong> The row goes down before the
-      403 is returned, because a refused attempt on another team's project is
-      exactly the row an audit log exists for. Reading the log is not itself
-      recorded: it would grow without a payload ever being read, and the row
-      would say nothing the holder of the admin key does not already know.
+      A refusal is recorded before the 403 is returned. Reading the audit log is not
+      recorded.
     </li>
     <li>
-      <strong>It records which key, and optionally who.</strong> The key is
-      stored as a truncated digest, never the key itself, so the log is not a
-      place credentials accumulate. That answers "an admin key deleted this".
-      A session also names the person for organisation changes. For keys, give it the header
-      your ingress already sets and the addresses allowed to set it:
-      <code>--trusted-identity-header x-forwarded-user</code> with
-      <code>--trusted-proxy-cidr 10.42.0.0/16</code>. Both halves are required.
-      A header is a string anyone who can reach the port may send, so mcpd
-      reads it only from an address you named; a request from anywhere else is
-      served normally and its row carries no subject rather than a
-      guessed one. With neither flag set, no subject is ever
-      recorded, and that is the default.
+      Retention does not trim the audit log, so it still says who read data that has
+      since been deleted.
     </li>
     <li>
-      <strong>Retention does not trim it.</strong> The retention pass removes
-      spans, logs, metrics, traces, scores, feedback, aspect notes and ended
-      durable runs. It leaves
-      the audit log, because a log that expired alongside the data it describes
-      could not say who read the deleted data.
-    </li>
-    <li>
-      <strong>It never fails the request it describes.</strong> A row that
-      cannot be written is logged and counted as
-      <code>mcpd_audit_write_failures_total</code> on <code>/metrics</code>, and
-      the read still returns. An audit log that can take down the read path is a
-      worse liability than the one it prevents, so watch that counter rather
-      than relying on requests failing.
+      A row that cannot be written does not fail the request. It is logged and counted
+      as <code>mcpd_audit_write_failures_total</code> on <code>/metrics</code>, so alert
+      on that counter.
     </li>
   </ul>
 
-  <h3>What no key covers</h3>
+  <h3>What the keys do not cover</h3>
   <ul>
     <li>
-      <strong>The interface.</strong> The markup at <code>/</code> is served to
-      anyone who can reach the port. The data behind it is not: every request it
-      makes goes through the query API and meets the same keys. There is no
-      login screen in the daemon unless <code>--signup</code> or
-      <code>--accounts</code> is on.
+      The interface's markup at <code>/</code> is served to anyone who can reach the
+      port. Every request it makes for data goes through the query API and needs a key.
+      There is no login screen unless <code>--signup</code> or <code>--accounts</code>
+      is on.
     </li>
     <li>
-      <strong>The probes and <code>/metrics</code>.</strong> Unauthenticated on
-      purpose, because a kubelet and a scraper cannot carry a key. They report
-      status, version, uptime, the storage backend's name and counters, never
-      payloads.
+      The probes and <code>/metrics</code> need no key, because a kubelet and a scraper
+      cannot carry one. They report status, version, uptime, the storage backend's name
+      and counters, never payloads.
     </li>
     <li>
-      <strong>Origin.</strong> The query API and the probes answer with
-      <code>Access-Control-Allow-Origin: *</code>, so a browser page on any
-      origin may call them. mcpd uses no cookies and no ambient credentials, so
-      such a page still has to hold a key: a permissive origin policy does not
-      hand it one.
+      The probes answer a browser page on any origin. The query API answers another
+      origin only when you name it with <code>--cors-origin</code>. mcpd uses no
+      cookies, so such a page still needs a key.
     </li>
   </ul>
 
-  <h2>What redaction does</h2>
+  <h2>Redaction</h2>
   <p>
-    Redaction is on by default and runs before the write, as stage three of the
-    intake pipeline. A value a rule matches never reaches the database, which is
-    a different guarantee from a value deleted afterwards, and the difference is
-    the one an auditor asks about. To keep the bytes off the network as well,
-    the SDKs carry <code>MCPD_CAPTURE_PAYLOADS=false</code>, which drops
-    <code>input</code> and <code>output</code> before a span is queued and
-    leaves everything else on it.
+    Redaction is on by default and runs before the write, so a value a rule matches
+    never reaches the database. To keep prompts and completions off the network as well,
+    set <code>MCPD_CAPTURE_PAYLOADS=false</code> in the SDK, which drops
+    <code>input</code> and <code>output</code> before a span is queued.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
 
   <p>
-    A rule is a set of lowercase substrings and a mode. A key matches when its
-    name, lowercased, contains one of them. Matched values are masked, partially
-    masked, hashed with a keyed digest, or dropped. When a matched key holds an
-    object, everything under it is redacted too, whatever the child keys are
-    called, and a secret sent as a JSON number is treated the same as one sent
-    as a string. The full rule table is on
-    <a href="/docs/privacy" class="link">Redaction and retention</a>.
+    A rule is a set of lowercase substrings and a mode. A key matches when its name,
+    lowercased, contains one of them. Matched values are masked, partially masked,
+    hashed with a keyed digest, or dropped. When a matched key holds an object,
+    everything under it is redacted too.
   </p>
   <p>
-    Rules match field names. A credential pasted into the middle of a sentence
-    arrives under a field called <code>content</code> or <code>question</code>,
-    so every string value is also searched for the shapes credentials take:
-    private key blocks, JSON Web Tokens, AWS access key ids, provider keys
-    starting <code>sk-</code>, GitHub, Slack and Google tokens, bearer tokens
-    and passwords in URLs. Each match is replaced in place and the rest of the
-    sentence is kept. The table is on
-    <a href="/docs/privacy" class="link">Redaction and retention</a>.
+    Every string value is also searched for the shapes credentials take: private key
+    blocks, JSON Web Tokens, AWS access key ids, provider keys starting
+    <code>sk-</code>, GitHub, Slack and Google tokens, bearer tokens and passwords in
+    URLs. Each match is replaced in place. <a href="/docs/privacy"
+    class="link">Redaction and retention</a> has both tables.
   </p>
-  <p>What redaction covers:</p>
+  <p>Redaction does not catch these:</p>
   <ul>
-    <li>It masks credentials and identifiers that arrive in a field named after what they are, and credentials of the shapes above wherever they appear in a string.</li>
-    <li>A secret with no fixed prefix, such as a password typed into a sentence, is masked by the field it arrives in.</li>
-    <li>It does not touch a span's name or a log record's message. Those are identifiers used for grouping rather than payloads, and rewriting them would break the grouping. Do not build a span name out of a customer's email address.</li>
-    <li>It does not touch the run store. A durable run's payloads are its working state and are kept as sent; only the spans a run writes into the trace store are redacted.</li>
+    <li>
+      A secret with no fixed prefix, such as a password typed into a sentence, unless
+      the field it arrives in has a matching name.
+    </li>
+    <li>
+      A span's name or a log record's message. Do not put a customer's email address in
+      a span name.
+    </li>
+    <li>
+      The run store. A durable run's payloads are kept as sent, and only the spans a run
+      writes into the trace store are redacted.
+    </li>
   </ul>
   <p>
-    The built-in <code>no_leaked_secret</code> scorer adds detection after the
-    fact: it marks down a run whose <em>answer</em> carries a token that looks
-    like a credential, by known prefix or by a long mixed-case alphanumeric
-    run. It scores a run that is already stored and runs only when you ask for
-    it.
+    The built-in <code>no_leaked_secret</code> scorer marks down a stored run whose
+    <em>answer</em> carries a token that looks like a credential, by known prefix or by
+    a long mixed-case alphanumeric run. It runs only when you ask for it.
   </p>
   <p>
-    Two bounds apply whether or not a rule matched. Any single string longer
-    than 128 KiB is truncated on a character boundary with a marker, and walking
-    stops at a depth of 32. Both exist so one runaway document cannot decide the
-    size of your database or pin a CPU.
+    A string longer than 128 KiB is truncated on a character boundary with a marker, and
+    anything nested deeper than 32 levels is replaced.
   </p>
   <p>
-    <code>--no-redact</code> turns the whole pipeline off, which is sensible
-    only when something upstream already redacts. Where redaction hashes an
-    identifier, set <code>--redact-key</code>: the built-in key is a constant in
-    published source, and identifiers come from small spaces, so an unkeyed
-    digest can be recovered by guessing candidates.
+    <code>--no-redact</code> turns all of this off. Use it only when something upstream
+    already redacts. Set <code>--redact-key</code> in any deployment that hashes
+    identifiers: the built-in key is in published source, so a digest made with it can
+    be recovered by guessing.
   </p>
 
   <h2>Retention and erasure</h2>
   <p>
-    <code>--retention-days</code> deletes signals older than that many days.
-    Omit it and nothing is ever deleted, which is the right default: a tool that
-    quietly discarded last month's traces would be discovered at the worst
-    moment.
+    <code>--retention-days</code> deletes signals older than that many days. Without it,
+    nothing is deleted.
   </p>
   <p>
-    The pass runs on an hourly timer inside the daemon, never inside a user's
-    request. It covers every project named in the <code>projects</code> block,
-    each with its own <code>retention_days</code> where it sets one and the
-    global figure where it does not, plus the default project. A project with no
-    window anywhere is not trimmed at all.
+    The pass runs every hour inside the daemon. It covers the default project and every
+    project named in the <code>projects</code> block, each with its own
+    <code>retention_days</code> where it sets one. A project with no window anywhere is
+    not trimmed.
   </p>
   <p>
-    For a request about one person,
-    <code>DELETE /v1/api/subjects/{'{user_id}'}?project=…</code> removes every
-    run recorded against that person in the project, with the spans, logs,
-    metrics, scores and feedback attached to them, and answers with a count per
-    signal. The identifier is hashed with the same key before it is matched, so
-    the request works against hashed identifiers without you hashing anything
-    yourself, and the response says how many stored identifiers were in a form
-    the request could not match. To remove one run rather than one person,
-    <code>DELETE /v1/api/traces/{'{trace_id}'}</code> removes it and everything
-    attached to it in one transaction. Both take the <code>admin</code> scope
-    and both are recorded in the audit log.
-    <a href="/docs/privacy" class="link">Redaction and retention</a> walks
-    through the erasure request and what its reply tells you.
+    For a request about one person, <code>DELETE
+    /v1/api/subjects/{'{user_id}'}?project=…</code> removes every run recorded against
+    that person in the project, with the spans, logs, metrics, scores and feedback
+    attached to them, and answers with a count per signal. mcpd hashes the identifier
+    for you, and says how many stored identifiers were in a form the request could not
+    match. To remove one run, use <code>DELETE /v1/api/traces/{'{trace_id}'}</code>.
+    Both take the <code>admin</code> scope and both are recorded in the audit log. See
+    <a href="/docs/privacy" class="link">Redaction and retention</a>.
   </p>
 
-  <h2>Controls to put around mcpd</h2>
-  <p>
-    These controls belong to the layer around the daemon. Each row names where
-    to set it.
-  </p>
+  <h2>What to secure around mcpd</h2>
   <table>
     <thead>
       <tr><th>Control</th><th>Where to set it</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><strong>TLS.</strong> mcpd serves plain HTTP, and prompts and completions travel over that link in full.</td>
-        <td>Terminate TLS at your ingress or in your mesh, and keep the daemon's port off any untrusted network.</td>
+        <td>TLS. mcpd serves plain HTTP, and prompts and completions travel over that link in full.</td> <td>Terminate TLS at your ingress or in your mesh, and keep the daemon's port off any untrusted network.</td>
       </tr>
       <tr>
-        <td><strong>Who a person is, for keys.</strong> Sessions name the account. For a key, the audit log records the subject your ingress asserted, from an address you named.</td>
-        <td>Set <code>--trusted-identity-header</code> and <code>--trusted-proxy-cidr</code> so the header your proxy already sets reaches the audit row. Without them a row attributes an action to a key, and issuing one key per team narrows the digest.</td>
+        <td>Who used a key. A row in the audit log names the key, not the person.</td> <td>Set <code>--trusted-identity-header</code> and <code>--trusted-proxy-cidr</code>, or issue one key per team.</td>
       </tr>
       <tr>
-        <td><strong>Key lifecycle.</strong> Keys are lists read at start-up. The ceiling is per project: <code>--quota-per-minute</code> bounds how many signals a project may store in a minute, whichever key sent them.</td>
-        <td>Configure several keys, one per team or fleet, so revoking one is an edit and a restart rather than a redeployment of everything that emits a span. Make a fleet its own project if it needs its own ceiling.</td>
+        <td>Key lifecycle. Keys are lists read at start-up.</td> <td>Configure one key per team or fleet, so that you revoke one with an edit and a restart. <code>--quota-per-minute</code> limits how many signals a project may store in a minute, so make a fleet its own project if it needs its own ceiling.</td>
       </tr>
       <tr>
-        <td><strong>Encryption at rest.</strong> mcpd writes plain files or plain rows.</td>
-        <td>Encrypt the volume, or use a database that does it.</td>
+        <td>Encryption at rest. mcpd writes plain files or plain rows.</td> <td>Encrypt the volume, or use a database that does it.</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>Reporting something</h2>
+  <h2>Reporting a vulnerability</h2>
   <p>
-    Suspected vulnerabilities go to <strong>hi@mcpd.sh</strong> with "Security"
-    in the subject, not to a public issue. The repository's
-    <code>SECURITY.md</code> states the scope and what a good report contains.
-    An unauthenticated instance that somebody chose to expose is a documented
-    default rather than a finding. Anything that gets past a key that
-    <em>was</em> configured, past a configured redaction rule, or across a
-    project boundary is one.
+    Send it to hi@mcpd.sh with "Security" in the subject, and do not open a public
+    issue. The repository's <code>SECURITY.md</code> states the scope and what a good
+    report contains. An instance left open without keys is a documented default.
+    Anything that gets past a configured key, past a redaction rule, or across a project
+    boundary is a vulnerability.
   </p>
 
   <h2>Next</h2>

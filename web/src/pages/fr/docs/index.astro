@@ -14,20 +14,17 @@ const url = (route: string) =>
 
 <Doc
   title="Vue d’ensemble"
-  description="Un daemon libre et open source pour agents IA : des exécutions durables entre les étapes, et l’observabilité de chacune. Un processus, stockage intégré, OpenTelemetry en entrée, sans framework."
-  lede="Un processus que vous lancez à côté de votre agent, pas une bibliothèque autour de laquelle votre agent est bâti. Il conserve l’exécution entre les étapes et enregistre chacune d’elles. Cette page donne la forme de l’ensemble en une lecture."
+  description="mcpd est un daemon gratuit et open source qui enregistre ce que font les agents IA et exécute des workflows durables. Un processus, stockage compris, sans framework à adopter."
+  lede="mcpd est un processus que vous lancez à côté de votre agent. Il enregistre chaque étape de l’agent et conserve les exécutions durables entre leurs étapes."
   og="docs"
 >
-  <h2>Un seul processus</h2>
+  <h2>Ce que fait mcpd</h2>
   <p>
-    mcpd fait deux choses avec un seul processus. Il conserve une exécution
-    durable entre ses étapes : le curseur, les nouvelles tentatives, les
-    timers et les attentes, pendant que votre code, dans n’importe quel
-    langage, fait le travail à l’intérieur de chaque étape. Et il reçoit ce que
-    votre agent a fait, le stocke, et vous le rend sous forme d’exécutions que
-    vous pouvez lire. C’est un seul binaire, avec SQLite lié dedans. Il n’y a
-    pas de base de données à monter, pas de collecteur à faire tourner à côté,
-    et pas de compte nulle part.
+    mcpd reçoit ce que votre agent a fait, le stocke et vous le rend sous forme
+    d’exécutions lisibles. Il conserve aussi les exécutions durables : le daemon garde
+    le curseur, les nouvelles tentatives, les timers et les attentes, et votre propre
+    code, dans n’importe quel langage, fait le travail de chaque étape. C’est un seul
+    binaire, SQLite compris.
   </p>
   <p>
     Le daemon écoute sur le port <code>4317</code> et sert cinq choses depuis ce
@@ -45,9 +42,8 @@ const url = (route: string) =>
       feedback humain.
     </li>
     <li>
-      L’API de lecture sous <code>/v1/api</code>, dont se servent aussi bien
-      l’interface que les SDK. Il n’y a pas d’API privée derrière celle que
-      vous obtenez.
+      L’API de lecture sous <code>/v1/api</code>, que l’interface et les SDK utilisent
+      tous les deux.
     </li>
     <li>
       La surface d’exécution sous <code>/v1/api/runs</code>,
@@ -58,124 +54,85 @@ const url = (route: string) =>
     </li>
     <li>L’interface d’exploitation sur <code>/</code>, embarquée dans le binaire.</li>
   </ul>
-  <p>
-    Un seul port est une décision de déploiement, pas un raccourci. Un
-    collecteur, une base de données et une interface font trois choses à faire
-    tourner, trois choses à mettre à jour, et trois endroits entre lesquels une
-    trace peut se perdre.
-  </p>
 
   <SourceBuild class="not-prose my-8" />
 
-  <h2>Conçu pour ne pas vous gêner</h2>
-  <p>
-    Chaque choix ci-dessous fait que vous n’avez jamais à changer votre agent
-    pour l’observer.
-  </p>
+  <h2>Sa place à côté de votre agent</h2>
   <ul>
     <li>
-      <strong>Votre code appelle le modèle.</strong> mcpd conserve une exécution
-      entre les étapes et laisse chaque étape à votre code. Votre code appelle un
-      modèle de la même façon avant et après avoir adopté mcpd. Les appels de
-      modèle du daemon lui-même, comme un scorer par juge, sont facultatifs. Ils
-      tournent hors ligne sur les traces stockées, sont à activer, inactifs par
-      défaut, et demandent un endpoint, un modèle et une clé que vous lui
-      fournissez. Voir
-      <a href={url('/docs/testing')} class="link">Tests de régression</a>.
+      Votre code appelle le modèle de la même façon avant et après l’adoption de mcpd.
+      Le daemon n’appelle un modèle que pour des fonctions facultatives, comme un scorer
+      à juge. Elles sont désactivées par défaut, portent sur les traces stockées et
+      utilisent un endpoint, un modèle et une clé que vous fournissez. Voir <a
+      href={url('/docs/testing')} class="link">Tests de régression</a>.
     </li>
     <li>
-      <strong>Hors du chemin de la requête.</strong> Rien de ce que voient vos
-      utilisateurs ne passe par mcpd.
+      mcpd est en dehors du chemin des requêtes : rien de ce que voient vos utilisateurs
+      ne passe par lui. Si vous le retirez, seul l’enregistrement s’arrête.
     </li>
     <li>
-      <strong>Discret par défaut.</strong> Il n’y a pas de télémétrie, pas de
-      contrôle de licence et pas d’endpoint d’éditeur. Le seul trafic sortant est
-      celui que vous configurez : un <code>--forward-endpoint</code>, le webhook
-      d’un moniteur, ou un modèle juge.
-    </li>
-    <li>
-      <strong>Retirable à tout moment.</strong> Retirez mcpd et seul
-      l’enregistrement s’arrête.
+      Il n’envoie aucune télémétrie et ne vérifie aucune licence. Le seul trafic sortant
+      est celui que vous configurez : un <code>--forward-endpoint</code>, le webhook
+      d’un moniteur ou un modèle juge.
     </li>
   </ul>
 
   <h2>Les six signaux</h2>
   <p>
-    mcpd stocke six sortes de choses, et les stocke ensemble. Les spans sont ce
-    qui s’est exécuté. Les logs sont les lignes qu’une exécution a émises. Les
-    métriques sont des nombres dans le temps. Les scores sont le jugement d’une
-    machine sur une exécution. Le feedback est celui d’une personne. Une note
-    d’aspect est une phrase qu’un modèle a écrite sur une exécution terminée.
+    mcpd stocke six sortes de signaux. Les spans sont ce qui s’est exécuté. Les logs
+    sont les lignes émises par une exécution. Les métriques sont des nombres dans le
+    temps. Les scores sont le jugement d’une machine sur une exécution, et les retours
+    celui d’une personne. Une note d’aspect est une phrase écrite par un modèle sur une
+    exécution terminée.
   </p>
   <p>
-    Les garder dans un seul stockage est tout l’intérêt. Chaque signal porte
-    l’identifiant de trace et l’identifiant de span auxquels il appartient : la
-    question de savoir ce que le modèle a vraiment dit dans l’exécution dont ce
-    client s’est plaint, et ce que cela a coûté, tient en une requête plutôt
-    qu’en quatre outils et un horodatage à apparier à l’œil.
+    Chaque signal porte l’identifiant de trace et de span auquel il appartient. Une
+    seule requête dit donc ce que le modèle a répondu dans l’exécution dont un client
+    s’est plaint, et ce qu’elle a coûté.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <p>
-    Les scores et le feedback sont tenus à part exprès. Le 0.8 d’un scorer et le
-    pouce baissé d’une personne mesurent des choses différentes, et en faire la
-    moyenne produit un nombre qui ne veut rien dire.
+    Les scores et les retours restent séparés, car le 0.8 d’un scorer et le pouce vers
+    le bas d’une personne ne mesurent pas la même chose.
   </p>
 
-  <h2>Pourquoi un daemon et pas un framework</h2>
+  <h2>Un daemon à la place d’un framework</h2>
   <p>
-    L’observabilité d’un framework est bonne, et elle arrive attachée à ce
-    framework. Pour être vu, un agent est censé avoir été bâti avec lui, en
-    général dans un seul langage. C’est un marché honnête pour un projet neuf et
-    un marché impossible pour un agent qui existe déjà et fonctionne déjà. Les
-    workflows d’un framework sont le même marché : durables, tant que chaque
-    étape est écrite dans le langage du framework et tourne dans son processus.
+    Dans un workflow, le daemon garde le graphe sous forme de données et votre processus
+    garde le corps des étapes. Votre processus réclame les étapes par un protocole HTTP
+    que tout langage sait parler, et le daemon ne voit jamais ni modèle, ni prompt, ni
+    identifiant. Voir <a href={url('/docs/workflows')} class="link">Workflows</a> et <a
+    href={url('/docs/workers')} class="link">Workers</a>.
   </p>
   <p>
-    Un daemon renverse les deux. Le graphe d’un workflow est une donnée que le
-    daemon détient ; les corps de ses étapes sont du code que votre processus
-    détient, réclamés un bail à la fois par un protocole HTTP que n’importe quel
-    langage sait parler. Le daemon ne voit jamais de modèle, de prompt ni de
-    secret. Voir <a href={url('/docs/workflows')} class="link">Workflows</a> et
-    <a href={url('/docs/workers')} class="link">Workers</a>.
+    mcpd parle OTLP : il enregistre un agent écrit dans n’importe quel langage et avec
+    n’importe quel framework, même s’il existe déjà. Si votre agent exporte de
+    l’OpenTelemetry, il suffit de pointer <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> vers
+    mcpd.
   </p>
   <p>
-    Un daemon renverse le marché. mcpd parle OTLP, qui est un protocole et non
-    une dépendance : il enregistre donc des agents écrits dans n’importe quel
-    langage, avec n’importe quel framework, y compris ceux écrits avant que mcpd
-    existe. Si votre agent exporte déjà de l’OpenTelemetry, pointer
-    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> vers mcpd est toute l’intégration.
-  </p>
-  <p>
-    Les SDK existent parce qu’OTLP n’a pas de vocabulaire pour un prompt, une
-    complétion, un nombre de tokens ou un score, et ce sont précisément les
-    champs pour lesquels vous êtes venu. En prendre un est un choix, pas une
-    condition. Tous les six se comportent à l’identique : enregistrer un span
-    ajoute à une file bornée et rend la main, le travail réseau se fait sur un
-    worker d’arrière-plan, et rien sur le chemin d’instrumentation ne lève
-    jamais d’exception. Une observabilité qui peut faire tomber le système
-    qu’elle observe est pire que pas d’observabilité du tout.
+    Les six SDK sont facultatifs. Ils transportent ce qu’OTLP ne prévoit pas, comme les
+    scores et les retours, et se comportent tous de la même façon : enregistrer un span
+    l’ajoute à une file bornée et rend la main, un worker en arrière-plan s’occupe du
+    réseau, et rien dans l’instrumentation ne lève d’exception.
   </p>
 
-  <h2>Un seul binaire, deux déploiements</h2>
+  <h2>Du portable au cluster</h2>
   <p>
-    Le conteneur que vous lancez sur un portable est le conteneur qui tourne
-    comme Deployment sur le cluster de quelqu’un. La conservation, le masquage,
-    l’échantillonnage et les clés d’API sont des indicateurs de ce même binaire,
-    pas une autre compilation et pas un palier de licence. Aucune fonction n’existe
-    seulement dans une version que vous ne pouvez pas avoir.
+    Le conteneur que vous lancez sur un portable est celui qui tourne en Deployment sur
+    un cluster. La rétention, le masquage, l’échantillonnage et les clés d’API sont des
+    options de ce même binaire, et toutes les fonctions sont gratuites quand vous
+    l’hébergez vous-même.
   </p>
   <p>
-    Les valeurs par défaut sont réglées pour le portable, ce qui veut dire que
-    l’ingestion et les lectures sont ouvertes tant qu’aucune clé n’est
-    configurée. mcpd avertit haut et fort au démarrage quand il écoute dans cet
-    état sur une adresse autre que la boucle locale. Il démarre quand même,
-    parce que refuser casserait le chemin de cinq minutes pour la personne à qui
-    il s’adresse, mais le silence serait irresponsable.
+    Sans clé configurée, l’ingestion et la lecture sont ouvertes, ce qui convient à un
+    portable. mcpd avertit au démarrage quand il écoute dans cet état sur une adresse
+    autre que loopback. Définissez des clés avant que d’autres puissent le joindre.
   </p>
 
-  <h2>Où aller ensuite</h2>
+  <h2>Suite</h2>
   <ul>
     <li>
       Le faire tourner tout de suite :
@@ -206,8 +163,5 @@ const url = (route: string) =>
       <a href={url('/docs/privacy')} class="link">Masquage et conservation</a>.
     </li>
   </ul>
-  <p>
-    mcpd est sous licence Apache-2.0. Le protocole d’entrée, le format de sortie
-    et la licence autour sont tous ouverts : partir coûte aussi peu qu’arriver.
-  </p>
+  <p>mcpd est sous licence Apache-2.0.</p>
 </Doc>

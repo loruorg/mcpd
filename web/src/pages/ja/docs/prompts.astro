@@ -1,0 +1,96 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import Command from '@/components/Command.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import PromptLabels from '@/components/PromptLabels.astro'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="プロンプト"
+  description="production や staging などのラベルを付けたバージョン管理のプロンプト。SDK が取得して変数を埋め、プロセス内にキャッシュし、使ったステップに結び付けます。"
+  lede="プロンプトを mcpd に保存し、デプロイせずに新しいバージョンを公開し、どのバージョンが各回答を書いたかを確認できます。"
+  og="docs"
+>
+  <h2>バージョンとラベル</h2>
+  <p>
+    プロンプトは、名前とバージョンの一覧です。バージョンはテキストのテンプレートかチャットメッセージの一覧で、<code>{'{{variable}}'}</code> の変数と、一緒に保存したいモデルの設定を含みます。保存したバージョンは変わりません。新しい本文は新しいバージョンになり、デーモンが番号を付けます。最新と同じ本文を送っても何も保存しないので、起動のたびにプロンプトを送ってもかまいません。
+  </p>
+  <p>
+    ラベルは 1 つのバージョンを指します。コードはラベル、ふつうは <code>production</code> で取得します。公開するにはラベルを新しいバージョンへ、戻すには古いバージョンへ移します。<code>latest</code> は予約済みで、常に最新のバージョンを指します。
+  </p>
+
+  <PromptLabels class="not-prose my-8" />
+
+  <Command
+    class="not-prose my-6"
+    title="バージョンを保存して公開する"
+    command={`curl -X POST localhost:4317/v1/api/prompts \\
+  -H 'content-type: application/json' \\
+  -d '{"name": "support/reply", "messages": [{"role": "system", "content": "Answer {{customer}} briefly."}]}'
+curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
+  -H 'content-type: application/json' -d '{"version": 1}'`}
+  />
+
+  <h2>プロンプトの間で文章を共有する</h2>
+  <p>
+    テキストのプロンプトは、ほかのプロンプトの一部にできます。テンプレートやメッセージの入れたい場所に <code>{'{{> tone@production}}'}</code> と書きます。プロンプトを読むとき、デーモンはラベルが指す <code>tone</code> の文章を入れます。ラベルがなければ最新のバージョンです。
+  </p>
+  <p>
+    <code>tone</code> の <code>production</code> を移すと、それを使うプロンプトは、新しいバージョンを作らなくてもすべて変わります。応答の <code>parts</code> に使ったバージョンが並ぶので、トレースから実際の文章までたどれます。
+  </p>
+  <p>
+    部品はほかの部品を 5 段まで含められます。存在しない部品、チャットのプロンプト、ほかを経由した自分自身を含むプロンプトは、保存時に拒否します。ラベルが外されるなどして部品が後から壊れると、プロンプトの読み取りは理由とともに 409 を返し、以前に取得した SDK は手元のコピーを使い続けます。
+  </p>
+
+  <h2>取得と展開</h2>
+  <p>
+    各 SDK は、名前とラベルでプロンプトを取得し、プロセスの中で変数を埋めます。デーモンが埋めることはありません。ラベルもバージョンも指定しなければ <code>production</code> を求め、そのラベルを持つバージョンがなければ最新を使います。プロンプトにある変数を渡していなければ、その名前を示すエラーになります。
+  </p>
+  <p>
+    取得したプロンプトは、既定で 60 秒キャッシュします。その後は取得し直し、デーモンが応答しなければ手元のコピーを使い続けます。まだ何も取得していない最初の起動に備えて、代わりのテンプレートを渡してください。
+  </p>
+
+  <CodeSwitcher
+    class="not-prose my-6"
+    only={['typescript', 'python', 'rust', 'go', 'kotlin', 'elixir']}
+    region="prompt"
+    title="取得、展開、リンク"
+  />
+
+  <h2>バージョンを試す</h2>
+  <p>
+    Prompts 画面でプロンプトを開き、入力した値か、データセットの最初の数件でバージョンを動かします。2 つ目のバージョンを選ぶと、両方の回答を、トークン、コスト、時間とともに並べて見られます。ワーカーもコードも要りません。
+  </p>
+  <p>
+    呼び出しは、管理者が Evaluations 画面の <strong>Judge model</strong> でプロジェクトに設定したモデルへ送られます。プロンプトの設定にある <code>model</code> も同じアドレスに求めます。アカウントなしでデーモンを動かしているなら、設定ファイルの <code>judge</code> のモデルも使えます。
+  </p>
+  <p>
+    呼び出しは、<code>playground</code> タグが付き、バージョンに結び付いた実行として記録されます。エージェントだけを見せたいグラフでは、このタグを除いてください。エンドポイントは <code>POST /v1/api/prompts/{'{name}'}/run</code> です。
+  </p>
+
+  <h2>ステップをプロンプトに結び付ける</h2>
+  <p>
+    モデルのスパンを使ったプロンプトに結び付けると、スパンは <code>mcpd.prompt.name</code> と <code>mcpd.prompt.version</code> を持ちます。<code>GET /v1/api/spans?prompt=support/reply&amp;prompt_version=2</code> はバージョン 2 を使ったステップをすべて返すので、品質の低下を、原因になったプロンプトの変更までたどれます。
+  </p>
+
+  <h2>アプリでの操作</h2>
+  <p>
+    Prompts 画面には、各プロンプトの最新バージョンが並びます。開くと、各バージョン、前のバージョンとの違い、付いているラベル、使ったステップを読めます。ラベルの移動と、新しいバージョンの保存もできます。
+  </p>
+
+  <h2>エンドポイント</h2>
+  <ul>
+    <li><code>GET /v1/api/prompts</code>：各プロンプトの最新バージョン。</li>
+    <li><code>POST /v1/api/prompts</code>：バージョンを保存します。</li>
+    <li>
+      <code>GET /v1/api/prompts/{'{name}'}</code>：<code>label</code> か <code>version</code> で 1 つのバージョン。
+    </li>
+    <li><code>GET /v1/api/prompts/{'{name}'}/versions</code>：すべてのバージョンを新しい順に。</li>
+    <li>
+      <code>PUT</code> と <code>DELETE /v1/api/prompts/{'{name}'}/labels/{'{label}'}</code>：ラベルを移す、外す。
+    </li>
+  </ul>
+</Doc>

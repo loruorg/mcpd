@@ -20,7 +20,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM viene gestito: dai il tempo di finire alle richieste in volo.
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -326,11 +326,11 @@ const scrape = `scrape_configs:
 
   <h2>Backup</h2>
   <p>
-    Tutto lo storage è un solo file SQLite in <code>--data</code>. Gira in
-    modalità WAL, quindi su disco trovi <code>mcpd.db</code> accanto a
-    <code>mcpd.db-wal</code> e <code>mcpd.db-shm</code>. Copiare il
-    <code>.db</code> da solo mentre il processo è in esecuzione ti dà un file a
-    cui manca tutto quello che sta ancora nel write-ahead log.
+    I segnali sono in un file SQLite in <code>--data</code>, e le esecuzioni durevoli in
+    un secondo file accanto, per esempio <code>mcpd.runs.db</code>. Fai il backup di
+    tutti e due. Funzionano in modalità WAL, quindi troverai anche file
+    <code>-wal</code> e <code>-shm</code>. Non copiare solo un <code>.db</code> mentre
+    il processo è attivo, perché alla copia mancherebbe quello che è ancora nel log.
   </p>
   <p>
     Prendi il backup attraverso SQLite, che legge un’istantanea coerente mentre
@@ -396,11 +396,10 @@ const scrape = `scrape_configs:
 
   <h2>Aggiornamenti</h2>
   <p>
-    Sostituisci il binario o il tag dell’immagine e riavvialo. Lo schema viene
-    applicato all’avvio, tutte le volte, ed è scritto in modo che eseguirlo su un
-    file già aggiornato non cambi niente. La versione applicata è registrata in
-    una tabella <code>schema_version</code> dentro lo stesso file, e questa build
-    è alla versione 2.
+    Fai un backup, poi sostituisci il binario o il tag dell’immagine e riavvia. Lo
+    schema viene applicato all’avvio e non cambia nulla in un file già aggiornato. La
+    versione applicata è registrata in una tabella <code>schema_version</code> dello
+    stesso file.
   </p>
   <p>
     Due cose da tenere a mente. Vai avanti, non indietro: un binario più vecchio

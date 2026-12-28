@@ -343,6 +343,22 @@ Also `listSpans`, `listLogs`, `queryMetrics`, `listScores`, `listFeedback`,
 and `health`. These and the experiment methods below are the only methods
 that throw, and they throw `McpdException`.
 
+`queryTraces` and `querySpans` take a filter with `and`, `or`, `not` and conditions on
+the steps of a run. `queryAnalytics` counts and averages what a filter matches,
+and `listThreads` lists conversations with their totals. The functions that
+build a filter are in `sh.mcpd.search`.
+
+```kotlin
+val failed = allOf(
+    where("metadata.tier", FilterOp.EQ, "gold"),
+    someSpan(where("outcome", FilterOp.EQ, "failed")),
+)
+val runs = mcpd.queryTraces(TraceSearch(filter = failed, from = "-7d"))
+```
+
+See
+[Queries and dashboards](https://mcpd.sh/docs/queries).
+
 ## Experiments
 
 `runExperiment` calls your own suspend function once per case of a dataset,

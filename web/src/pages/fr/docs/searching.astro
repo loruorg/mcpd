@@ -669,22 +669,15 @@ while True:
     appels à un modèle ont échoué, combien de temps prend une récupération.
   </p>
   <p>
-    Il accepte <code>q</code>, <code>kind</code>, <code>status</code>,
-    <code>name</code>, <code>model</code>, <code>trace_id</code>,
-    <code>prompt</code>, <code>prompt_version</code>,
-    <code>from</code>, <code>to</code>, <code>min_duration_ms</code>,
-    <code>sort</code>, <code>order</code>, <code>limit</code> et
-    <code>cursor</code>, avec les mêmes sens et les mêmes valeurs par défaut. Il
-    n’y a ici aucun filtre <code>tags</code>, <code>session_id</code> ou
-    <code>user_id</code>, parce que ceux-là appartiennent à l’exécution, et tous
-    les trois sont refusés nommément plutôt qu’acceptés puis abandonnés.
+    Les étapes acceptent aussi <code>tags</code>, <code>session_id</code>,
+    <code>user_id</code> et les autres identifiants de corrélation,
+    <code>outcome</code>, <code>provider</code>, <code>prompt</code>,
+    <code>prompt_version</code> et les bornes de durée. Un paramètre inconnu est refusé
+    par une erreur 400 qui le nomme.
   </p>
   <p>
-    <code>sort</code> prend ici moins de valeurs que sur la liste d’exécutions :
-    <code>start_time</code>, <code>duration</code> ou <code>cost</code>, et rien
-    d’autre. Un span ne porte ni nombre de spans ni cumul de scores, donc
-    <code>span_count</code> et <code>score</code> n’ont rien sur quoi trier et
-    sont refusés nommément plutôt qu’ignorés.
+    Pour les étapes, <code>sort</code> accepte <code>start_time</code>,
+    <code>duration</code>, <code>cost</code> et <code>time_to_first_token</code>.
   </p>
   <p>
     Sur une exécution, <code>model</code> demande si un span quelconque l’a

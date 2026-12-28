@@ -17,7 +17,7 @@ readinessProbe:
   periodSeconds: 5
 
 # SIGTERM は処理されるので、処理中の取り込みが終わるまでの時間を与えます。
-terminationGracePeriodSeconds: 30`
+terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
   - job_name: mcpd
@@ -318,11 +318,7 @@ const scrape = `scrape_configs:
 
   <h2>バックアップ</h2>
   <p>
-    ストアの全体は <code>--data</code> にある 1 つの SQLite ファイルです。
-    WAL モードで動くので、ディスク上には <code>mcpd.db</code> と並んで
-    <code>mcpd.db-wal</code> と <code>mcpd.db-shm</code> があります。
-    プロセスが動いている間に <code>.db</code> だけをコピーすると、
-    先行書き込みログに残っているものがすべて欠けたファイルになります。
+    シグナルは <code>--data</code> の SQLite ファイルに、永続的な実行は隣の 2 つ目のファイル（<code>mcpd.runs.db</code> など）にあります。両方をバックアップしてください。WAL モードで動くので、<code>-wal</code> と <code>-shm</code> のファイルもあります。プロセスの動作中に <code>.db</code> だけをコピーしないでください。先行書き込みログに残っている分が欠けます。
   </p>
   <p>
     バックアップは SQLite 経由で取ってください。mcpd が書き続けている間も、
@@ -387,11 +383,7 @@ const scrape = `scrape_configs:
 
   <h2>アップグレード</h2>
   <p>
-    バイナリかイメージのタグを差し替えて、また起動するだけです。スキーマは
-    毎回起動時に適用され、最新のファイルに対して実行しても何も変わらない
-    ように書かれています。適用されたバージョンは同じファイルの中の
-    <code>schema_version</code> テーブルに記録され、このビルドはバージョン
-    2 です。
+    バックアップを取り、バイナリかイメージのタグを入れ替えて、もう一度起動します。スキーマは起動時に適用され、最新のファイルには何も変更を加えません。適用したバージョンは、同じファイルの <code>schema_version</code> テーブルに記録されます。
   </p>
   <p>
     覚えておくことが 2 つあります。前へ進めるだけで、戻さないこと。古い

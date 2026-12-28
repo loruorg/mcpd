@@ -2,8 +2,7 @@
  * The documentation map.
  *
  * One list, used for the sidebar, the previous/next links, the search index and
- * the sitemap. Adding a page here and forgetting to create it fails the build,
- * which is the point: a navigation entry that 404s is worse than a missing page.
+ * the sitemap. A page listed here and not created fails the build.
  */
 
 export interface DocEntry {
@@ -22,71 +21,71 @@ export const DOCS: DocSection[] = [
   {
     legend: 'Start',
     entries: [
-      { href: '/docs', title: 'Overview', blurb: 'The daemon between your agent\'s steps, and the record of each one.' },
-      { href: '/docs/quickstart', title: 'Quickstart', blurb: 'Daemon running and a trace on screen, in five minutes.' },
-      { href: '/docs/install', title: 'Install', blurb: 'Docker, Compose, the Helm chart, Cargo, or built from source.' },
-      { href: '/docs/concepts', title: 'Concepts', blurb: 'Traces, spans, the six signals, and the words mcpd uses for them.' },
-      { href: '/docs/from-mastra', title: 'Coming from Mastra', blurb: 'How each concept maps to mcpd, and how to move.' },
+      { href: '/docs', title: 'Overview', blurb: 'What mcpd does and how it fits beside your agent.' },
+      { href: '/docs/quickstart', title: 'Quickstart', blurb: 'Start mcpd and see a trace from your own agent.' },
+      { href: '/docs/install', title: 'Install', blurb: 'Docker, Compose, the Helm chart, the install script or from source.' },
+      { href: '/docs/concepts', title: 'Concepts', blurb: 'Traces, spans, the six signals and correlation.' },
+      { href: '/docs/from-mastra', title: 'Coming from Mastra', blurb: 'What each Mastra concept becomes, and how to move.' },
       { href: '/docs/guides', title: 'Guides', blurb: 'One job per page: trace a framework, cost per user, alerts, CI and approvals.' },
     ],
   },
   {
     legend: 'Run',
     entries: [
-      { href: '/docs/workflows', title: 'Workflows', blurb: 'The definition the daemon walks: nine constructs, templates, guards, retries and effects.' },
-      { href: '/docs/workers', title: 'Workers', blurb: 'Your process serving the steps: leases, heartbeats, the four refusals, scaling out.' },
-      { href: '/docs/runs', title: 'Runs', blurb: 'Starting, following, answering, cancelling, and where a run appears in its trace.' },
-      { href: '/docs/schedules', title: 'Schedules', blurb: 'Runs on a cron expression or once, with clock changes, overlap and missed fires.' },
+      { href: '/docs/workflows', title: 'Workflows', blurb: 'Write a definition: constructs, templates, guards, retries and effects.' },
+      { href: '/docs/workers', title: 'Workers', blurb: 'Serve the steps from your own process: leases, heartbeats, refusals, scaling out.' },
+      { href: '/docs/runs', title: 'Runs', blurb: 'Start, follow, answer, cancel and rerun a run.' },
+      { href: '/docs/schedules', title: 'Schedules', blurb: 'Start runs on a cron expression or once.' },
     ],
   },
   {
     legend: 'Instrument',
     entries: [
-      { href: '/docs/integrating', title: 'Integrating', blurb: 'The HTTP API on its own, the six SDKs, or mcpd as an MCP server.' },
-      { href: '/docs/opentelemetry', title: 'OpenTelemetry', blurb: 'Point an existing OTel setup at mcpd and send no new code.' },
-      { href: '/docs/sdks/typescript', title: 'TypeScript', blurb: 'Node, Deno, Bun and the edge.' },
+      { href: '/docs/integrating', title: 'Integrating', blurb: 'The HTTP API, the six SDKs, the MCP server, and imports.' },
+      { href: '/docs/opentelemetry', title: 'OpenTelemetry', blurb: 'Point an existing OpenTelemetry setup at mcpd.' },
+      { href: '/docs/sdks/typescript', title: 'TypeScript', blurb: 'Node, Deno, Bun, browsers and edge runtimes.' },
       { href: '/docs/sdks/python', title: 'Python', blurb: 'Sync and async, no required dependencies.' },
-      { href: '/docs/sdks/rust', title: 'Rust', blurb: 'An RAII span guard and a task-local context.' },
+      { href: '/docs/sdks/rust', title: 'Rust', blurb: 'Span guards that end on drop, and a task-local context.' },
       { href: '/docs/sdks/go', title: 'Go', blurb: 'context.Context throughout, standard library only.' },
       { href: '/docs/sdks/kotlin', title: 'Kotlin', blurb: 'Coroutine context and structured concurrency.' },
-      { href: '/docs/sdks/elixir', title: 'Elixir', blurb: 'A GenServer worker, the process for context, and no dependencies.' },
+      { href: '/docs/sdks/elixir', title: 'Elixir', blurb: 'A GenServer worker and no dependencies.' },
     ],
   },
   {
     legend: 'Operate',
     entries: [
-      { href: '/docs/searching', title: 'Finding a run', blurb: 'Full-text search, filters, and the query that finds bad answers.' },
-      { href: '/docs/queries', title: 'Queries and dashboards', blurb: 'One filter over runs and steps, counts and percentiles by any field, and pages of them.' },
-      { href: '/docs/cost', title: 'Cost accounting', blurb: 'How a figure is produced, and how to price your own rates.' },
-      { href: '/docs/evaluation', title: 'Scores and feedback', blurb: 'Machine evaluation and human judgement, kept apart on purpose.' },
-      { href: '/docs/aspects', title: 'Aspect notes', blurb: 'One sentence about a finished run, written by your model and not by mcpd.' },
-      { href: '/docs/themes', title: 'Themes and snapshots', blurb: 'Notes grouped by shared wording, with a floor before anything is reported.' },
+      { href: '/docs/searching', title: 'Finding a run', blurb: 'Full-text search over prompts and answers, and every filter.' },
+      { href: '/docs/queries', title: 'Queries and dashboards', blurb: 'Filter with and, or and not, count by any field, and keep the answers on a dashboard.' },
+      { href: '/docs/cost', title: 'Cost accounting', blurb: 'How a call is priced, and how to use your own rates.' },
+      { href: '/docs/evaluation', title: 'Scores and feedback', blurb: 'Machine scores, human feedback and the review queue.' },
+      { href: '/docs/aspects', title: 'Aspect notes', blurb: 'One sentence about each finished run, written by your model.' },
+      { href: '/docs/themes', title: 'Themes and snapshots', blurb: 'Aspect notes grouped by shared wording, over time.' },
       { href: '/docs/prompts', title: 'Prompts', blurb: 'Versioned prompts with labels, fetched by the SDKs and linked to the steps that ran them.' },
       { href: '/docs/datasets', title: 'Datasets', blurb: 'The cases an agent has to pass: capture, import, check, edit and freeze them.' },
-      { href: '/docs/testing', title: 'Regression testing', blurb: 'Capture a failed run as a case, and score runs with code, a judge or your own scorers.' },
-      { href: '/docs/experiments', title: 'Experiments', blurb: 'Run a dataset through your code or a workflow, and hold the result to pass marks.' },
-      { href: '/docs/alerting', title: 'Monitors and alerts', blurb: 'A condition watched on a timer, latched, and reported once.' },
-      { href: '/docs/privacy', title: 'Redaction and retention', blurb: 'What never gets stored, what stops being stored, and how to erase one person.' },
-      { href: '/docs/sampling', title: 'Sampling', blurb: 'Keeping a fraction of traces without keeping a fraction of each one.' },
+      { href: '/docs/testing', title: 'Regression testing', blurb: 'Capture failed runs as cases, and score runs with code, a judge or your own scorers.' },
+      { href: '/docs/experiments', title: 'Experiments', blurb: 'Run a dataset through your code or a workflow, and compare two versions.' },
+      { href: '/docs/alerting', title: 'Monitors and alerts', blurb: 'Watch a number, and tell Slack, PagerDuty, email or a webhook when it moves.' },
+      { href: '/docs/privacy', title: 'Redaction and retention', blurb: 'What is redacted before storage, how long data stays, and how to erase one person.' },
+      { href: '/docs/sampling', title: 'Sampling', blurb: 'Keep a fraction of traces, each one whole.' },
     ],
   },
   {
     legend: 'Deploy',
     entries: [
-      { href: '/deploy', title: 'Docker and Kubernetes', blurb: 'Compose file, manifests, Helm chart, and what to set before exposing it.' },
-      { href: '/docs/configuration', title: 'Configuration', blurb: 'Every flag and environment variable.' },
+      { href: '/deploy', title: 'Docker and Kubernetes', blurb: 'Docker, Compose, manifests, the Helm chart, and the keys to set.' },
+      { href: '/docs/configuration', title: 'Configuration', blurb: 'Every flag, environment variable and config file key.' },
       { href: '/docs/accounts', title: 'Accounts and organisations', blurb: 'Roles, single sign-on, SCIM, two-step log-in and quotas.' },
-      { href: '/docs/operations', title: 'Running it', blurb: 'Probes, metrics, backups, upgrades and scale.' },
-      { href: '/docs/forwarding', title: 'Forwarding', blurb: 'Copy what mcpd stores on to Langfuse, Datadog, any OTLP receiver, or several at once.' },
-      { href: '/docs/relay', title: 'Relay and regions', blurb: 'An edge collector that spools and fails over, and several regions on one store.' },
-      { href: '/docs/security', title: 'Security', blurb: 'What is stored, what leaves the machine, and what mcpd does not do.' },
+      { href: '/docs/operations', title: 'Running it', blurb: 'Probes, metrics, backups, upgrades and sizing.' },
+      { href: '/docs/forwarding', title: 'Forwarding', blurb: 'Copy what mcpd stores to Langfuse, Datadog or any OTLP receiver.' },
+      { href: '/docs/relay', title: 'Relay and regions', blurb: 'A collector in each region that spools and fails over.' },
+      { href: '/docs/security', title: 'Security', blurb: 'What is stored, what leaves the machine, and who can read it.' },
     ],
   },
   {
     legend: 'Reference',
     entries: [
-      { href: '/docs/reference/data-model', title: 'Data model', blurb: 'Every entity and field, generated from the specification.' },
-      { href: '/docs/reference/api', title: 'HTTP API', blurb: 'Every endpoint, generated from the specification.' },
+      { href: '/docs/reference/data-model', title: 'Data model', blurb: 'Every entity and field.' },
+      { href: '/docs/reference/api', title: 'HTTP API', blurb: 'Every endpoint.' },
     ],
   },
 ]

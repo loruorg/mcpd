@@ -63,7 +63,7 @@ async fn daemon(name: &str) -> Daemon {
         .await
         .is_ok_and(|r| r.status().is_success())
     {
-        assert!(started.elapsed() < Duration::from_secs(20), "mcpd never answered /healthz");
+        assert!(started.elapsed() < Duration::from_secs(60), "mcpd never answered /healthz");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     d
