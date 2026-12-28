@@ -60,7 +60,7 @@ func typedConflict(err error) error {
 		return &StepConflictError{Conflict: conflict, api: apiErr}
 	}
 	var repeat WouldRepeat
-	if json.Unmarshal(apiErr.Body, &repeat) == nil && len(repeat.Steps) > 0 {
+	if json.Unmarshal(apiErr.Body, &repeat) == nil && repeat.Error == "would_repeat" {
 		return &WouldRepeatError{Steps: repeat.Steps, message: repeat.Message, api: apiErr}
 	}
 	return err

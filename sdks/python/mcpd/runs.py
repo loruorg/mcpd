@@ -118,7 +118,7 @@ def _typed(call: Callable[[], T]) -> T:
                 raise exc
             if isinstance(parsed, dict) and "reason" in parsed:
                 raise StepConflictError(decode(StepConflict, parsed), exc) from exc
-            if isinstance(parsed, dict) and "steps" in parsed:
+            if isinstance(parsed, dict) and parsed.get("error") == "would_repeat":
                 raise WouldRepeatError(decode(WouldRepeat, parsed), exc) from exc
         raise
 

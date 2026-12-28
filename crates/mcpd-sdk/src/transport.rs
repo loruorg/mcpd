@@ -266,7 +266,11 @@ impl Transport {
                 if let Ok(conflict) = serde_json::from_str::<StepConflict>(body) {
                     return Err(Error::Conflict(Box::new(conflict)));
                 }
-                if let Ok(refusal) = serde_json::from_str::<WouldRepeat>(body) {
+                // `steps` reads as empty when it is absent, so the word decides.
+                if let Some(refusal) = serde_json::from_str::<WouldRepeat>(body)
+                    .ok()
+                    .filter(|refusal| refusal.error == "would_repeat")
+                {
                     return Err(Error::WouldRepeat(Box::new(refusal)));
                 }
             }

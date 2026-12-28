@@ -256,7 +256,7 @@ internal class Transport(
         val code = response.statusCode()
         if (code == 409) {
             decodeOrNull(StepConflict.serializer(), response.body())?.let { throw StepConflictException(it) }
-            decodeOrNull(WouldRepeat.serializer(), response.body())?.let { throw WouldRepeatException(it) }
+            decodeOrNull(WouldRepeat.serializer(), response.body())?.takeIf { it.error == "would_repeat" }?.let { throw WouldRepeatException(it) }
         }
         if (code !in 200..299) {
             throw McpdException("mcpd answered HTTP $code for $path: ${excerpt(response.body())}", status = code)

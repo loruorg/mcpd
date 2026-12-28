@@ -397,7 +397,7 @@ defmodule Mcpd.Runs do
   defp conflict(text, failure) do
     case :json.decode(text) do
       %{"reason" => _} = map -> {:error, {:conflict, Codec.decode(Mcpd.StepConflict, map)}}
-      %{"steps" => steps} -> {:error, {:would_repeat, steps}}
+      %{"error" => "would_repeat", "steps" => steps} -> {:error, {:would_repeat, steps}}
       _ -> failure
     end
   rescue

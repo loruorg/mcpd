@@ -69,7 +69,7 @@ function refusal(error: McpdError): McpdError {
   try {
     const body = fromWire<Partial<StepConflict & WouldRepeat> | null>(JSON.parse(error.body ?? ''))
     if (body?.reason) return new StepConflictError(body as StepConflict, error)
-    if (body?.steps) return new WouldRepeatError(body as WouldRepeat, error)
+    if (body?.error === 'would_repeat') return new WouldRepeatError(body as WouldRepeat, error)
   } catch {
     // A body that is not JSON came from something in front of the daemon.
   }
