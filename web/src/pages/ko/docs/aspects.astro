@@ -140,13 +140,13 @@ const code = localeOf(Astro.url.pathname)
   </p>
   <p>
     노트를 읽으려면 읽기 키가 필요하고, 읽을 때마다 감사 로그에 기록됩니다. <a href={urlFor('/docs/privacy', code)}
-    class="link">마스킹과 보존 기간</a>과 <a href={urlFor('/docs/security', code)}
+    class="link">마스킹과 보존</a>과 <a href={urlFor('/docs/security', code)}
     class="link">보안</a>을 참고하십시오.
   </p>
 
-  <h2>다음 단계</h2>
+  <h2>다음</h2>
   <ul>
-    <li>표현이 비슷한 노트 묶음: <a href="/docs/themes" class="link">테마와 스냅샷</a>.</li>
+    <li>표현이 비슷한 노트 묶음: <a href={urlFor('/docs/themes', code)} class="link">테마와 스냅샷</a>.</li>
     <li>문장 대신 숫자: <a href={urlFor('/docs/evaluation', code)} class="link">점수와 피드백</a>.</li>
     <li>관점, 노트, 테마의 모든 필드: <a href="/docs/reference/data-model" class="link">데이터 모델</a>.</li>
   </ul>

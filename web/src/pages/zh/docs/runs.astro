@@ -7,112 +7,83 @@ import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const langs = exampleLanguages('workflow')
+
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="运行"
-  description="mcpd 里的一次持久化运行：怎样幂等地启动它，事件流水，事件与等待，取消，定时器与上限，一个步骤为什么失败、是哪个绿色步骤导致的，以及运行在它的 trace 里的样子。"
-  lede="一次运行是一行记录、一个游标、一份尝试的流水、一组截止时间和一组挂起。这一页讲的是你能对它做什么，以及它回过头来告诉你什么。"
+  description="在 mcpd 中启动持久运行，跟踪它的日志，答复它的等待，取消它，从某个步骤重新运行，并找出造成失败的步骤。"
+  lede="启动运行，跟踪它，答复它的等待，取消它，或从任意步骤重新运行。"
   og="docs"
 >
-  <h2>启动一次运行</h2>
+  <h2>启动运行</h2>
+  <p>用定义 id 和输入启动运行。如果定义有 schema，守护进程会据此校验输入；然后固定已存储的最高版本，并返回已存储的运行及其追踪 id。之后它把步骤提供给你的 worker，并把发生的事情写入日志。</p>
   <p>
-    一次运行从一个定义 id 和一份输入开始。如果这个定义带 schema，守护进程会用它
-    校验输入，然后锁定已存的最高版本，生成这次运行和它的 trace，并把存下来的运行
-    返回给你。从这一刻起，这次运行就自己往前走：守护进程把它的步骤派给 worker，
-    走完它的睡眠和等待，并把发生的事写进事件流水。
+    <a href="/app?screen=workflows" class="link">Workflows 界面</a>可以手动启动运行。它根据定义的 <code>input_schema</code> 生成表单；定义没有 schema 时，以 JSON 形式接受输入。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="启动、答复、跟随" />
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="启动、答复、跟踪" />
 
   <p>
-    任何可能被重试的调用方，都应该带上一个 <code>idempotency_key</code>。在这次
-    运行还被保留着的期间，它在一个项目内是唯一的；同一个调用重试时，得到的是
-    同一次运行，而不是启动第二次。这样一来，触发了两次的 webhook，或者重启了的
-    任务执行器，都不会有任何代价。
+    任何可能重试的调用方（例如 webhook）都请发送 <code>idempotency_key</code>。在保留运行期间，它在项目内是唯一的；重复的调用会返回同一次运行，不会启动第二次。
   </p>
 
   <DurableRun class="not-prose my-8" />
 
-  <h2>事件流水</h2>
+  <h2>日志</h2>
+  <p>运行的每次变化都是一个带有序号的事件，从零开始，没有间断：运行开始，游标移动，步骤被领取、开始、完成或失败，运行等待和恢复，运行结束。每个事件都带有由其类型决定格式的载荷。界面就是根据日志绘制运行的。</p>
   <p>
-    对一次运行的每一次改变，都是一个带序号的事件，序号从零开始，中间不留空档：
-    运行启动了，游标移动了，某个步骤被租出、开始、完成或失败了，运行等待又恢复
-    了，运行结束了。每个事件都带一份由它的种类决定形状的载荷。事件流水就是这次
-    运行的历史，也是界面画出来的那个东西。
-  </p>
-  <p>
-    你可以用 <code>after</code> 一页一页地读它，也可以带上
-    <code>Accept: text/event-stream</code> 把事件端点一直开着，每个事件一提交
-    就收到。一个停下来又重新开始的客户端，把它见过的最后一个序号传上去，就一条
-    也不会漏。每个 SDK 的 <code>watch</code> 都替你做这件事，并在运行结束时
-    结束；<code>wait</code> 则一路跟着流水走到底，把输出交回来，或者在运行没有
-    成功时，交回一个带着这次运行的、有类型的失败。
+    可以从 <code>after</code> 开始分页读取，也可以用 <code>Accept: text/event-stream</code> 保持事件端点打开，在每个事件提交时收到它。中断后，传入你看到的最后一个序号，就不会漏掉任何内容。每个 SDK 的 <code>watch</code> 都会替你完成这些，并在运行结束时结束。<code>wait</code> 跟踪日志直到结束，并返回输出，或带有该运行的类型化失败。
   </p>
 
-  <h2>事件与等待</h2>
+  <h2 id="live-output">实时输出</h2>
+  <p>步骤的输出在主体返回时才到达。要在此之前显示主体的内容，例如模型调用的文本，请发出它：</p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="emit" only={langs} title="边生成边发送的回答" />
+  <p>文本会接在之前的文本后面，其他任何值以 JSON 发送。worker 在主体运行的同时发送它，每秒约十次；无法发送的内容绝不会使步骤失败。运行仍以主体返回的内容继续。重试会以自己的尝试编号重新开始输出。</p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="output" only={langs} title="到达时即打印" />
   <p>
-    一个 <code>wait_event</code> 步骤会把运行挂在那里，直到一个名字和渲染出来的
-    键都对得上的事件到来。事件只从一道门进来：
+    失去连接的读取方会从它看到的最后一个增量继续。通过 HTTP 时，<code>GET /v1/api/runs/{'{run}'}/deltas</code> 从 <code>after</code> 开始分页读取，并最多等待 <code>wait_ms</code> 以获取更多内容。用 <code>deltas_after=0</code> 请求时，事件流也会带上它：每一段是事件之间的一个 <code>step_delta</code> 帧。界面会在打开的运行中显示它。
   </p>
+  <p>守护进程把实时输出保留一小时，每次尝试最多 4 MB。与步骤的输出一样，它按主体发送的内容存储，不做脱敏。</p>
+
+  <h2>事件与等待</h2>
+  <p><code>wait_event</code> 步骤会让运行停住，直到带有其名称和渲染后的键的事件到达。发送事件：</p>
 
   <Command
     class="not-prose my-6"
-    label="答复一次等待"
+    label="答复等待"
     command={`curl -X POST http://localhost:4317/v1/api/events \\
   -H 'content-type: application/json' \\
   -d '{"project":"support","event":"approved","key":"Q-42","payload":{"by":"ops"},"event_id":"hook-1"}'`}
   />
 
   <p>
-    答复是三种结果之一。<code>delivered</code>：有一次运行正在等待，并在同一个
-    事务里收下了这个事件，所以等你读到回执时，运行已经往前走了。
-    <code>parked</code>：没有运行在等待，这个事件被留住，交给之后才打开、并且
-    声明接受留住事件的等待。<code>duplicate</code>：这个 <code>event_id</code>
-    之前见过，什么也没有写入。任何可能触发两次的东西，都请自己带上 id。
+    响应有三种结果。<code>delivered</code>：有运行正在等待，并已取走事件。<code>parked</code>：没有运行在等待，事件会保留，供之后打开并声明接受暂存事件的等待使用。<code>duplicate</code>：这个 <code>event_id</code> 之前已出现过，没有写入任何内容。任何可能触发两次的来源，都请发送你自己的 id。
   </p>
   <p>
-    一个到了截止时间的等待，按它的 <code>on_timeout</code> 说的做：失败，然后
-    由它的 <code>on_error</code> 来决定；或者不带输出地继续往下走。要直接发给
-    某一次运行，走它自己打开的那个等待，用
-    <code>POST /v1/api/runs/{'{run}'}/signal</code>；它接收同样的请求体，但不带
-    键，因为这次运行本身就是地址。
+    等待到达截止时间时，按它的 <code>on_timeout</code> 处理：失败，再由 <code>on_error</code> 决定；或不带输出继续。要按 id 向单次运行发送，请使用 <code>POST /v1/api/runs/{'{run}'}/signal</code>，请求体相同，不带键。如果该运行在同一事件上有多个等待，还要指定 <code>step_key</code>。每个信号都以 <code>signal_run</code> 记入审计日志。
+  </p>
+  <p>
+    <code>GET /v1/api/waits</code> 列出项目中正在进行的运行在等待什么，最先到期的在前，每个都带有消息和答复的 schema。两者的说明见<a href={`${urlFor('/docs/workflows', code)}#approvals`} class="link">询问一个人</a>。
   </p>
 
-  <h2>取消</h2>
+  <h2>取消运行</h2>
   <p>
-    <code>POST /v1/api/runs/{'{run}'}/cancel</code> 结束一次运行，以及它下面的
-    每一个子运行。正在执行中的步骤不会在网络层上被打断：worker 要到下一次心跳
-    才知道运行已经结束，它的上下文会通知步骤主体，而步骤主体之后再提交的任何东西，
-    都会以 <code>run_terminal</code> 被拒绝。取消一次已经结束的运行不改变任何
-    东西，只是把这次运行照原样返回。
+    <code>POST /v1/api/runs/{'{run}'}/cancel</code> 结束运行及其下的每个子运行。worker 在下一次心跳时得知运行已结束，它的上下文会通知主体停止。主体之后发送的任何内容都以 <code>run_terminal</code> 拒绝。取消已经结束的运行不会改变任何内容。
   </p>
 
-  <h2>定时器与上限</h2>
+  <h2>定时器与限制</h2>
   <p>
-    睡眠、等待的截止时间、重试的退避和租约到期，全都是守护进程持有的定时器。
-    它们按守护进程的时钟触发，一秒一次，所以一百毫秒的
-    <code>retry_after_ms</code> 会被当作至少这么久，而不是恰好这么久。守护进程
-    重启不会丢掉其中任何一个；它们都是数据行，运行从那一行继续。任何时长都不能
-    超过 3650 天；worker 送来的更长的 <code>retry_after_ms</code> 会以 400 被
-    拒绝。晚于 2262 年的 <code>sleep_until</code> 会被当作永远不会到期。
+    守护进程保管 sleep、等待的截止时间、重试退避和租约到期时间，每秒检查一次，所以一百毫秒的 <code>retry_after_ms</code> 实际可能更久。守护进程重启不会丢失其中任何一个。任何时长都不能超过 3650 天，worker 给出的更长的 <code>retry_after_ms</code> 会以 400 拒绝。超过 2262 年的 <code>sleep_until</code> 永远不会到期。
   </p>
   <p>
-    一个定义的 <code>max_steps</code>、<code>run_timeout_ms</code> 和
-    <code>max_cost_usd</code> 会在触到上限时结束这次运行，并把这个上限写成错误。
-    成本是各个步骤上报的用量所定出的价钱之和，用的是给 span 定价的同一套价目表，
-    所以一个上报了自己 token 数的智能体步骤，一完成就会记到这次运行的预算上。
+    定义的 <code>max_steps</code>、<code>run_timeout_ms</code> 和 <code>max_cost_usd</code> 会在达到上限时结束运行，并在错误中给出是哪个上限。成本是各步骤报告的用量定价后的总和，在步骤完成时计入。
   </p>
 
-  <h2>一个步骤为什么失败</h2>
+  <h2>找出步骤失败的原因</h2>
   <p>
-    定义里的模板就是声明出来的边。当一个步骤的输入读取
-    <code>{'${steps.classify.output.kind}'}</code> 时，它指名了另一个步骤的输出，
-    出自这次运行启动时锁定的那个文档版本；守护进程必须解析这个引用，才能渲染出
-    这份输入。所以对一次运行的某个步骤，守护进程能回答：这个步骤消费了哪些祖先
-    步骤的输出，包括直接消费的，和经由中间步骤消费的。
+    步骤失败时，可以查询是哪些更早的步骤给出了它的输入。守护进程沿着运行所固定版本的模板查找：读取 <code>{'${steps.classify.output.kind}'}</code> 的输入指向步骤 <code>classify</code>。
   </p>
 
   <Command
@@ -124,156 +95,84 @@ const linkTo = (route: string) => urlFor(route, code)
   />
 
   <p>
-    这个答复值得读，是因为它找到的东西。产出坏值的那个步骤通常是
-    <strong>成功</strong>的：一个分类器返回了一个空列表而不是错误，它后面的步骤
-    没有察觉，把空列表传了下去，再后面的步骤因为没有东西可处理而失败。这条路径上
-    除了最后一个，每个状态都是 <code>succeeded</code>，所以按状态搜索永远找不到
-    真正出问题的那个步骤。链条上的每一跳都带着值流经的模板路径，以及
-    <code>silent_producer</code>：当那个祖先以 <code>succeeded</code> 结束，并且
-    它和失败之间的每个步骤也都如此时，它为 true。这正是状态码给不了你的解读：
-    这个步骤是绿色的，而你的问题就出在它身上。
+    产生错误值的步骤往往<strong>成功</strong>了：分类器返回空列表，下一步把它传下去，再下一步才失败。按状态搜索找不到它。响应中的每一跳都带有值所经过的模板路径，以及 <code>silent_producer</code>；当该步骤和它到失败之间的每个步骤都以 <code>succeeded</code> 结束时，它为 true。
+  </p>
+  <p><code>value_kind</code> 和 <code>value_empty</code> 报告经过该路径的内容的形态，从不报告值本身。</p>
+  <p>
+    步骤键是查询参数，因为键中可能有斜杠：<code>refund/issue</code> 是 <code>parallel</code> 的一个分支，<code>classify[3]</code> 是 <code>foreach</code> 的一个条目，<code>poll[7]/classify</code> 是循环的一次迭代。<code>foreach</code> 的条目还会指明它的数组来自哪个步骤。<code>subworkflow</code> 算作一跳；请用子运行的 id 在子运行中查询原因。读取 <code>input</code> 的模板不指向任何更早的步骤，这时链条为空。
   </p>
   <p>
-    <code>value_kind</code> 和 <code>value_empty</code> 报告流经这条路径的值的
-    形状，从不报告值本身。一个以 <code>succeeded</code> 结束、交出一个空数组的
-    祖先，正是这个端点存在的理由；有形状就足以看出它，守护进程不需要持有任何
-    属于调用方的东西。
-  </p>
-  <p>
-    步骤键是一个查询参数而不是路径段，因为键里可能有斜杠：
-    <code>refund/issue</code> 是一个 <code>parallel</code> 的分支，而路径段里编码过的
-    斜杠会被足够多的代理改写或拒绝，不适合作为契约。带索引的键也一样：
-    <code>classify[3]</code> 是一个 <code>foreach</code> 条目，
-    <code>poll[7]/classify</code> 是一次循环迭代。嵌套的步骤还会带上它的容器读取
-    的内容，因为是容器决定了它：一个 <code>foreach</code> 条目会指名它展开所用的
-    数组来自哪个步骤，这正是这个条目存在的原因。一个 <code>subworkflow</code> 算
-    一跳，从子运行自己的那一行读出；子运行的某个步骤为什么失败，是子运行自己的
-    答复，用子运行的 id 去问。一个读取 <code>input</code> 的模板不指向任何祖先，
-    此时链条是空的，而不是编造出来的。
-  </p>
-  <p>
-    <code>max_depth</code> 限定回溯的深度，默认是 32，这也是它的上限。一次在还有
-    祖先没访问到时就停下的回溯会设置 <code>truncated</code>，所以短链条永远不会被
-    误当成完整的链条。这里不读取任何提示词、补全或模型：答复来自事件流水和定义，
-    所以关掉 span 载荷采集时，结果也一样。
+    <code>max_depth</code> 限制查找的深度，默认为 32，这也是它的上限。提前停止的查找会设置 <code>truncated</code>。答案来自日志和定义，所以关闭 span 载荷采集时也有效。
   </p>
 
-  <h2>一次原地打转的运行</h2>
+  <h2>重复失败的运行</h2>
+  <p>如果同一个步骤键在渲染后的输入完全相同时不断失败，守护进程会在失败 <code>max_step_repeats</code> 次时结束运行，并指出步骤和次数。</p>
   <p>
-    一次运行如果同一个步骤键一再失败，而且渲染出的输入完全相同，它就没有任何进展。
-    步骤键包含了分支、条目和迭代，所以相同的键就是图里相同的位置；在此之上输入也
-    相同，说明它渲染所依据的上下文也没有变化。守护进程会数这些失败，在次数达到
-    <code>max_step_repeats</code> 时结束这次运行，并写明是哪个步骤、失败了几次，
-    就像耗尽 <code>max_steps</code> 时结束运行那样。
+    <code>retry.max_attempts</code> 不涵盖这种情况，因为有两种重试不消耗预算：归类为 <code>unservable</code> 的失败，以及丢失后重新入队的租约。
   </p>
   <p>
-    <code>retry.max_attempts</code> 管不到这种情况，这就是这个上限存在的原因。有
-    两条路径会不断重试，却完全不消耗重试预算：被归为 <code>unservable</code> 的
-    失败，每过一个租约时长就会回来，永远如此，因为 worker 说的是这个步骤不归它
-    服务，而不是步骤失败了；被收回的租约会免费重新排队，因为是守护进程失去了联系，
-    把这笔账记到步骤头上，会让一次部署就结束所有运行。卡在其中任何一条上的运行，
-    会一直重试同样的工作，直到别的东西让它停下。
-  </p>
-  <p>
-    这个上限属于守护进程，而不属于某个定义：它和运行存储的其他时间设置一起，在
-    配置文件的 <code>runs</code> 块里设置，默认是 16。设为零就关掉它。它数的是
-    相同的输入，而不是失败次数，所以一个输入在两次尝试之间有变化的步骤（比如因为
-    它旁边的一个并行分支完成了）不会受影响。它只站在重试前面，别处都不管，所以一个
-    本来就要结束运行、或者要越过它继续的失败，保留它自己的错误。
+    请在配置文件的 <code>runs</code> 块中设置 <code>max_step_repeats</code>。默认为 16，零表示关闭。输入在各次尝试之间有变化的步骤不计入。
   </p>
 
-  <h2>运行在它的 trace 里</h2>
+  <h2 id="rerun">重新运行</h2>
   <p>
-    每一次运行同时也是一条 trace。守护进程为这次运行开一个根 span，为每一次
-    尝试再开一个 span，带上这个步骤的输入和输出；如果步骤主体通过步骤上下文记录了
-    自己的 span，那些 span 会挂在它下面。于是一个智能体步骤里的模型调用，就位于
-    那个步骤之下、那次运行之下；而适用于任何 trace 的搜索、成本核算和评分器，
-    原封不动地适用于一次运行的 trace。这些 span 走的是 SDK 的 span 所走的同一条
-    摄取路径，所以它们以同样的方式被采样、脱敏、定价和转发。token 记在花掉它们的
-    那些模型 span 上；
-    步骤 span 在自己的属性里带上定过价的总和，所以一条 trace 的合计对每个 token
-    只数一次。运行带着它的 <code>trace_id</code>，界面把两者链在一起。
+    <code>POST /v1/api/runs/{'{run}'}/rerun</code> 从一次已结束的运行启动新的运行。已结束的运行不会改变。新的运行有自己的追踪，各项上限从零开始计算，并在 <code>rerun_of</code> 中指明来源。空的请求体会再次启动同样的运行；发送 <code>input</code> 或 <code>version</code> 可以更改其中一项。在 SDK 中，对应的调用是 <code>runs.rerun</code> 或 <code>rerun_run</code>。在界面中，是运行上的“Run again”按钮。
   </p>
   <p>
-    守护进程按自己的时钟，通过一个 outbox 写出这些 span，时机在产生它们的那一行
-    提交之后。某个步骤刚完成的那一刻读到的 trace，可能还没有带上这个步骤的
-    span；而这次运行自己的详情永远有。
+    <code>from_step</code> 从后面的某个步骤开始。它之前的一切都会复制：各次尝试、它们的输出，以及它们建立的状态，所以你不用为已成功的工作付两次费用。请指定运行到达过的顶层步骤。分支、条目或迭代不能指定，因为包含它们的构造会整体重新运行。该步骤之前的子运行会作为一次尝试复制。
+  </p>
+  <p>
+    要在修复之后继续，请存储新版本，并把它的编号与 <code>from_step</code> 一起传入。它之前的步骤在两个版本中必须完全相同。有不同时，守护进程返回 400 并指出是哪一个。
+  </p>
+  <p>
+    声明为 <code>at_most_once</code> 且已经开始过的步骤受到保护。如果新的运行会到达它，调用会返回列出这些步骤的 409 <code>would_repeat</code>，不会启动任何内容。确实要再次运行它时，请发送 <code>repeat_at_most_once</code>。新的运行会给该步骤一个新的幂等键，所以支付提供商会看到第二个请求。
   </p>
 
-  <h2>把运行读回来</h2>
+  <h2 id="on-end">运行结束时的通知</h2>
   <p>
-    <code>GET /v1/api/runs</code> 列出一个项目的运行，最近更新的排在最前，可以
-    按状态或定义过滤。<code>GET /v1/api/runs/{'{run}'}</code>
-    是这次运行，以及关于它的一切持久内容：每一次尝试及其租约持有者、各个时间、
-    错误和用量；仍然待触发的定时器；仍然开着的等待。界面的
-    <a href={`${linkTo('/app')}?screen=workflows`} class="link">工作流屏</a>
-    就是把这个端点画出来，旁边配着实时的事件流水。
+    在启动请求中加上 <code>on_end</code>，守护进程会在运行结束时通知你。用 <code>destination_id</code> 指定已保存的<a href={urlFor('/docs/alerting', code)} class="link">目的地</a>，或提供你自己的 <code>url</code> 和用于对内容签名的 <code>secret</code>。加上 <code>statuses</code> 可以只接收部分结果的通知，例如 <code>["failed", "timed_out"]</code>。定时计划也接受 <code>on_end</code>，使用目的地。
   </p>
   <p>
-    这两个端点都会交回这次运行收到的东西，所以两者都会记进审计日志，分别记作
-    <code>list_runs</code> 和 <code>get_run</code>；事件流水
-    （<code>list_run_events</code>，每个请求记一次，流式请求也包括在内）、原因
-    回溯（<code>get_step_cause</code>）和取消（<code>cancel_run</code>）也一样。
-    一次被拒绝的读取，记在拥有这次运行的项目名下。worker 的调用不记录；见
-    <a href={linkTo('/docs/workers')} class="link">Worker</a>。
+    通知是 JSON：<code>run.succeeded</code> 之类的 <code>type</code>，运行的 id、定义、追踪 id 和幂等键，以及它的错误和成本。其中没有输入、输出或状态，请用运行 id 读取它们。通知与告警使用同样的发送机制，所以接收方不可用时会重试约 21 小时，Monitors 界面会列出结果。通知至少到达一次，每次的 <code>id</code> 都相同。如何检查签名，见<a href={urlFor('/docs/alerting', code)} class="link">监控与告警</a>。
+  </p>
+  <p>
+    URL 和密钥永远不会返回：运行只显示主机名，以及通知是否签名。在启用账户的守护进程上，URL 必须是 https，并指向公共地址。指定了通知对象的启动会以 <code>start_run</code> 记入审计日志。
+  </p>
+
+  <h2>作为追踪的运行</h2>
+  <p>
+    每次运行也是一条追踪，运行有一个根 span，每次尝试有一个 span，带有步骤的输入和输出。主体通过步骤上下文记录的 span 位于其下。所以搜索、成本核算和评分器对运行都有效，这些 span 也像其他 span 一样采样、脱敏、定价和转发。token 记在模型 span 上，步骤 span 在属性中带有定价后的总和，所以追踪总数中每个 token 只计一次。运行带有它的 <code>trace_id</code>，界面会把两者链接起来。
+  </p>
+  <p>守护进程在步骤完成后稍晚写入这些 span，所以追踪可能落后于运行自身的详情。</p>
+
+  <h2>列出和读取运行</h2>
+  <p>
+    <code>GET /v1/api/runs</code> 列出项目的运行，最近更新的在前。它可以按状态和定义过滤，按关联字段中的用户、会话和资源过滤，按运行开始的时间过滤，也可以按父运行、定时计划或它所重新运行的来源过滤。<code>GET /v1/api/runs/{'{run}'}</code> 返回运行及其每次尝试，包括租约持有者、时间、错误和用量、仍待触发的定时器和仍打开的等待。<a href="/app?screen=workflows" class="link">Workflows 界面</a>显示同样的内容。
+  </p>
+  <p>打开的运行会把它的定义显示为图，每个步骤一个方框，方框上标明该步骤的进度。选择方框即可只看它的各次尝试。Definitions 视图以同样方式绘制每个已存储的定义，并逐个步骤、逐个字段地列出两个版本之间的变化。</p>
+  <p>
+    对运行的读取以 <code>list_runs</code> 和 <code>get_run</code> 记入审计日志。读取日志（<code>list_run_events</code>，每个请求一次，包括流式请求）、实时输出（<code>list_run_deltas</code>）、原因查找（<code>get_step_cause</code>）、取消（<code>cancel_run</code>）、重新运行（<code>rerun_run</code>）、信号（<code>signal_run</code>）和打开的等待列表（<code>list_waits</code>）也会记录。被拒绝的读取记录在拥有该运行的项目下。worker 的调用不记录，见 <a href={urlFor('/docs/workers', code)} class="link">Worker</a>。
   </p>
 
   <h2 id="storage">存储</h2>
   <p>
-    运行存放在 trace 存储旁边、属于它们自己的 SQLite 文件里，路径是
-    <code>&lt;data&gt;.runs.&lt;ext&gt;</code>，除非 <code>--runs-data</code>
-    另有指定；而 <code>--runs-data off</code> 会把整个运行接口关掉，此时每一个
-    运行端点都返回 503。请把它和 trace 存储一起备份；<code>mcpd doctor</code>
-    会把它当作独立的一组来评分。
+    运行保存在追踪存储旁边自己的 SQLite 文件中，除非 <code>--runs-data</code> 另有指定，否则为 <code>&lt;data&gt;.runs.&lt;ext&gt;</code>。请与追踪存储一起备份。使用 <code>--runs-data off</code> 时，所有运行端点都返回 503。
   </p>
   <p>
-    <code>--runs-data postgres://...</code> 则把它们存在 Postgres 里，这样多个副本
-    就能从同一个存储提供运行。那里的每一个运行存储事务都是
-    <code>SERIALIZABLE</code>，所以两个副本认领同一个步骤，或者触发同一个截止时间，
-    结果和一个守护进程依次做这两件事一样。上面的规则在两种存储上都成立：同一套
-    一致性测试对两者都会运行。
+    <code>--runs-data postgres://...</code> 把它们保存在 Postgres 中，这样多个副本可以从一个存储提供运行。那里的每个事务都是 <code>SERIALIZABLE</code>，所以两个副本不会领取同一个步骤，也不会让同一个截止时间触发两次。
   </p>
   <p>
-    运行存储按载荷发来时的原样保存它们。一次运行的输入、状态、输出和关联信息，
-    每个步骤的输入、输出和错误，每个事件的载荷，以及还在等待写进 trace 存储的
-    那些 span 载荷，都不经脱敏地存下；一次运行的关联信息里的 <code>user_id</code>
-    也不做哈希。这是有意的：它们是工作流的工作状态，后面的步骤会把它们读回去，
-    而一个被脱敏器改写过的值会改变这次运行的行为。守护进程写进 trace 存储的
-    span，经过的脱敏和标识符哈希与 SDK 发来的 span 相同，所以 trace 存储里存的
-    是脱敏后的副本。请把运行文件当作持有你的步骤收到过的一切，并据此保护和备份它。
+    运行存储按发送的内容保存载荷。运行的输入、状态、输出和关联字段，每个步骤的输入、输出和错误，每个事件的载荷，以及仍在等待写入追踪存储的 span 载荷，都不做脱敏；运行关联字段中的 <code>user_id</code> 也不做哈希，因为后面的步骤要读回这些内容。守护进程写入追踪存储的 span 会像其他 span 一样脱敏和哈希。请据此保护和备份运行存储。
   </p>
+  <p>每小时的保留期清理也会按同样的项目期限，删除根运行在截止时间之前结束的每次运行，连同其子运行和为它们存储的一切：尝试、事件、截止时间、等待、排队的 span，以及这些运行取走的事件。尚未结束的运行绝不会删除。定义会保留。</p>
   <p>
-    保留期也作用于运行存储。修剪 trace 存储的那次每小时的清理，也会按同一个
-    按项目的窗口，删除根运行在截止点之前结束的每一次运行，连同它的子运行，以及
-    为它们存下的一切：尝试、事件、截止时间、等待、排队中的 span，以及这些运行
-    消费掉的事件。一次还没有结束的运行永远不会被删除，不管它有多旧。定义会被
-    保留。
-  </p>
-  <p>
-    擦除也作用于它。<code>DELETE /v1/api/subjects/{'{user_id}'}</code> 会删除
-    这个项目里每一次已经结束、并且关联信息带着那个 <code>user_id</code> 的运行，
-    按你启动这次运行时给的原样匹配，连同它整棵子运行树以及为它们存下的一切，并把
-    数量报告为 <code>runs_erased</code>。这个人的一次还没有结束的运行会被完整地
-    留下，计入 <code>runs_in_flight</code>，并在回复的 <code>note</code> 里写明：
-    取消它，或者等它结束，然后再发一次擦除请求。为一次还没走到它的等待的运行留住
-    的事件，是按它的关联键、而不是按某个人来索引的，所以擦除够不到它；它会在过期
-    时被删除，也就是 24 小时之后。回复的其余部分见
-    <a href={linkTo('/docs/privacy')} class="link">脱敏与保留期</a>。
+    <code>DELETE /v1/api/subjects/{'{user_id}'}</code> 删除项目中关联字段带有该 <code>user_id</code> 的每个已结束的运行，连同其整棵子运行树和为它们存储的一切，并在 <code>runs_erased</code> 中报告数量。此人尚未结束的运行会完整保留，计入 <code>runs_in_flight</code>，并在响应的 <code>note</code> 中列出：请取消它或等它结束，然后再次发送擦除请求。擦除不会涉及为尚未到达等待的运行而暂存的事件；该事件会在 24 小时后删除。响应的其余部分见<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>。
   </p>
 
-  <h2>接下来</h2>
+  <h2>下一步</h2>
   <ul>
-    <li>
-      一个定义能说些什么：
-      <a href={linkTo('/docs/workflows')} class="link">工作流</a>。
-    </li>
-    <li>
-      把步骤真正跑起来的那个进程：
-      <a href={linkTo('/docs/workers')} class="link">Worker</a>。
-    </li>
-    <li>
-      每一个运行端点，都由规范生成：
-      <a href={linkTo('/docs/reference/api#runs')} class="link">HTTP API，Runs</a>。
-    </li>
+    <li>定义中可以写什么：<a href={urlFor('/docs/workflows', code)} class="link">工作流</a>。</li>
+    <li>执行步骤的进程：<a href={urlFor('/docs/workers', code)} class="link">Worker</a>。</li>
+    <li>由规范生成的所有运行端点：<a href="/docs/reference/api#runs" class="link">HTTP API，Runs</a>。</li>
   </ul>
 </Doc>

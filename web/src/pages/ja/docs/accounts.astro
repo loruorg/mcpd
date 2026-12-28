@@ -113,6 +113,6 @@ const code = localeOf(Astro.url.pathname)
 
   <h2>監査ログ</h2>
   <p>
-    メンバー、ロール、プロジェクト、キー、シングルサインオン、SCIM への変更は、許可されたものも拒否されたものも、操作したアカウントのメールアドレスとともに、組織の ID で監査ログに記録します。admin と owner は、インターフェースか <code>GET /v1/api/orgs/{'{org_id}'}/audit</code> で読めます。すべての操作は<a href={urlFor('/docs/security', code)}>セキュリティ</a>にあります。
+    メンバー、ロール、プロジェクト、キー、シングルサインオン、SCIM への変更は、許可されたものも拒否されたものも、操作したアカウントのメールアドレスとともに、組織の ID で監査ログに記録します。admin と owner は、インターフェースか <code>GET /v1/api/orgs/{'{org_id}'}/audit</code> で読めます。すべての操作は<a href={urlFor('/docs/security', code)} class="link">セキュリティ</a>にあります。
   </p>
 </Doc>

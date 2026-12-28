@@ -112,12 +112,12 @@ const code = localeOf(Astro.url.pathname)
   <h2>脱敏、保留期与访问</h2>
   <p>注释可能重复模型读到的任何内容，所以 mcpd 像对待提示词或回答一样对待它。它在进入时脱敏，随追踪一起过期，按人删除时也会被删除。</p>
   <p>
-    读取注释需要读取密钥，每次读取都会记入审计日志。见<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留期</a>和<a href={urlFor('/docs/security', code)} class="link">安全</a>。
+    读取注释需要读取密钥，每次读取都会记入审计日志。见<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>和<a href={urlFor('/docs/security', code)} class="link">安全</a>。
   </p>
 
   <h2>下一步</h2>
   <ul>
-    <li>按措辞分组的注释：<a href="/docs/themes" class="link">主题与快照</a>。</li>
+    <li>按措辞分组的注释：<a href={urlFor('/docs/themes', code)} class="link">主题与快照</a>。</li>
     <li>用数字代替句子：<a href={urlFor('/docs/evaluation', code)} class="link">评分与反馈</a>。</li>
     <li>方面、注释和主题的所有字段：<a href="/docs/reference/data-model" class="link">数据模型</a>。</li>
   </ul>

@@ -22,7 +22,7 @@ const linkTo = (route: string) => urlFor(route, code)
     mcpd 可以记录任何框架、任何语言、使用任何模型提供商的智能体，也能记录它周围的服务。它还会输出 OTLP，所以能把数据传给你已有的管道。见<a href={linkTo('/docs/forwarding')} class="link">转发</a>。
   </p>
   <p>
-    对于持久化工作流，守护进程保存定义、游标、日志、重试预算、定时器和每一个等待。你的进程保存步骤主体，并通过六个 SDK 都支持的 HTTP 协议提供它们：TypeScript、Python、Rust、Go、Kotlin 和 Elixir。启动运行的进程结束后，运行仍会继续。见<a href={linkTo('/docs/workflows')} class="link">工作流</a>。
+    对于持久工作流，守护进程保存定义、游标、日志、重试预算、定时器和每一个等待。你的进程保存步骤主体，并通过六个 SDK 都支持的 HTTP 协议提供它们：TypeScript、Python、Rust、Go、Kotlin 和 Elixir。启动运行的进程结束后，运行仍会继续。见<a href={linkTo('/docs/workflows')} class="link">工作流</a>。
   </p>
   <p>
     你可以自己运行 mcpd，只需一个二进制文件；也可以使用
@@ -54,7 +54,7 @@ const linkTo = (route: string) => urlFor(route, code)
       </tr>
       <tr>
         <td>步骤里的一次智能体调用</td>
-        <td><code>agent</code> 步骤：你自己的循环，不管调用多少次模型，都作为一个持久化步骤，追踪里显示为一个智能体回合。</td>
+        <td><code>agent</code> 步骤：你自己的循环，不管调用多少次模型，都作为一个持久步骤，追踪里显示为一个智能体回合。</td>
       </tr>
       <tr>
         <td>AI tracing 的 span</td>
@@ -80,7 +80,7 @@ const linkTo = (route: string) => urlFor(route, code)
       </tr>
       <tr>
         <td>搜索</td>
-        <td>对每一条存下的提示词和补全做全文搜索。</td>
+        <td>对存储的所有提示词和回答做全文搜索。</td>
       </tr>
       <tr>
         <td>指标</td>
@@ -102,7 +102,7 @@ const linkTo = (route: string) => urlFor(route, code)
   <h3>脱敏</h3>
   <p>mcpd 在存储或转发之前，对 span、日志、指标标签、评分、反馈和方面注释脱敏。传给结构化日志的密钥和评分理由中引用的秘密也适用同样的规则。</p>
   <p>
-    键名按子串匹配，所以 <code>secret</code> 和 <code>x-api-key</code> 的规则能捕获 <code>awsSecretAccessKey</code> 和 <code>X-API-Key</code>。内置评分器 <code>no_leaked_secret</code> 会读取一次运行的回答，报告任何形似凭据的内容。见<a href={linkTo('/docs/privacy')} class="link">脱敏与保留期</a>。
+    键名按子串匹配，所以 <code>secret</code> 和 <code>x-api-key</code> 的规则能捕获 <code>awsSecretAccessKey</code> 和 <code>X-API-Key</code>。内置评分器 <code>no_leaked_secret</code> 会读取一次运行的回答，报告任何形似凭据的内容。见<a href={linkTo('/docs/privacy')} class="link">脱敏与保留</a>。
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
@@ -160,23 +160,19 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     侧边栏的“接入”下面挑你的语言。
   </p>
 
-  <h2>接下来</h2>
+  <h2>下一步</h2>
   <ul>
     <li>
-      把现有的 collector 指向 mcpd：
-      <a href={linkTo('/docs/opentelemetry')} class="link">OpenTelemetry</a>。
+      把现有的 collector 指向 mcpd：<a href={linkTo('/docs/opentelemetry')} class="link">OpenTelemetry</a>。
     </li>
     <li>
-      编写一条持久化工作流：
-      <a href={linkTo('/docs/workflows')} class="link">工作流</a>。
+      编写一条持久工作流：<a href={linkTo('/docs/workflows')} class="link">工作流</a>。
     </li>
     <li>
-      存储之前会去掉什么：
-      <a href={linkTo('/docs/privacy')} class="link">脱敏与保留期</a>。
+      存储之前会去掉什么：<a href={linkTo('/docs/privacy')} class="link">脱敏与保留</a>。
     </li>
     <li>
-      为团队运行它：
-      <a href={linkTo('/deploy')} class="link">Docker 与 Kubernetes</a>。
+      为团队运行它：<a href={linkTo('/deploy')} class="link">Docker 与 Kubernetes</a>。
     </li>
   </ul>
 </Doc>

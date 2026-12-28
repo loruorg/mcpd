@@ -111,6 +111,6 @@ const code = localeOf(Astro.url.pathname)
 
   <h2>审计日志</h2>
   <p>
-    对成员资格、角色、项目、密钥、单点登录和 SCIM 的每次更改，无论允许还是拒绝，都会按组织 id 写入审计日志，并记录操作账户的电子邮件。管理员和所有者可以在界面中查看，或使用 <code>GET /v1/api/orgs/{'{org_id}'}/audit</code>。所有操作见<a href={urlFor('/docs/security', code)}>安全</a>。
+    对成员资格、角色、项目、密钥、单点登录和 SCIM 的每次更改，无论允许还是拒绝，都会按组织 id 写入审计日志，并记录操作账户的电子邮件。管理员和所有者可以在界面中查看，或使用 <code>GET /v1/api/orgs/{'{org_id}'}/audit</code>。所有操作见<a href={urlFor('/docs/security', code)} class="link">安全</a>。
   </p>
 </Doc>

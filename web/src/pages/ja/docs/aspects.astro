@@ -125,9 +125,9 @@ const code = localeOf(Astro.url.pathname)
     ノートを読むには読み取りキーが必要で、読むたびに監査ログに記録されます。<a href={urlFor('/docs/privacy', code)} class="link">マスキングと保持</a>と<a href={urlFor('/docs/security', code)} class="link">セキュリティ</a>を参照してください。
   </p>
 
-  <h2>次に読むもの</h2>
+  <h2>次に</h2>
   <ul>
-    <li>言い回しでまとめたノート：<a href="/docs/themes" class="link">テーマとスナップショット</a>。</li>
+    <li>言い回しでまとめたノート：<a href={urlFor('/docs/themes', code)} class="link">テーマとスナップショット</a>。</li>
     <li>文ではなく数値：<a href={urlFor('/docs/evaluation', code)} class="link">スコアとフィードバック</a>。</li>
     <li>観点、ノート、テーマのすべての項目：<a href="/docs/reference/data-model" class="link">データモデル</a>。</li>
   </ul>
