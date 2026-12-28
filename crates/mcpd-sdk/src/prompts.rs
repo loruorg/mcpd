@@ -532,6 +532,7 @@ mod tests {
             config: None,
             variables: Vec::new(),
             labels: Vec::new(),
+            parts: None,
             note: None,
             created_by: None,
             created_at: OffsetDateTime::UNIX_EPOCH,
