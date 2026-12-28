@@ -20,6 +20,14 @@ rather than every commit.
 
 ### Added
 
+- **Trends for scores, feedback and everything else.**
+  `POST /v1/api/analytics/query` reports counts, distinct counts, sums, means,
+  percentiles and shares over a window of runs, steps, scores, feedback or
+  metric points, split by up to four fields, as totals and as a series, and
+  against the window before. Counting distinct users or threads is one measure.
+  The Evaluations screen shows a chart for each scorer, what people gave as
+  feedback and how that moved, and a feedback list. Wire-contract change: one
+  endpoint, four types and the `AggregateFn` enum.
 - **Filter runs and steps on what you recorded with them.**
   `GET /v1/api/traces` and `GET /v1/api/spans` take `metadata.<key>=<value>`,
   `resource_id`, `run_id`, `request_id`, `service_name`, `service_version`,

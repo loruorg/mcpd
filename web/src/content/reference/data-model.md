@@ -106,6 +106,24 @@ What a filter condition asks of its field. A condition on a field with no value 
 | `starts_with` | The text starts with the value, case included. |
 | `exists` | There is a value. With `false`, there is none. |
 
+### AggregateFn
+
+How a measure turns the rows of a group into one number.
+
+| Value | Meaning |
+| --- | --- |
+| `count` | How many rows. Takes no field. |
+| `count_distinct` | How many different values the field takes, such as `user_id` for how many users. |
+| `sum` | The field added up. Nothing adds up to zero. |
+| `mean` | Arithmetic mean. |
+| `min` | Smallest. |
+| `max` | Largest. |
+| `p50` | Median, interpolated between the two values either side. |
+| `p90` | Ninetieth percentile. |
+| `p95` | Ninety-fifth percentile. |
+| `p99` | Ninety-ninth percentile. |
+| `share` | What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field. |
+
 ### SignalType
 
 The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -968,6 +986,59 @@ Where the money went.
 | `total_cost` | `f64` <span class="req">required</span> | Total spend across the window. |
 | `groups` | [`GroupedStat`](#groupedstat)[] <span class="req">required</span> | Totals per group, largest first. |
 | `series` | [`CostBucket`](#costbucket)[] | A time series, when `bucket` was supplied. |
+
+### Measure
+
+One number to report for each group and each bucket.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `agg` | [`AggregateFn`](#aggregatefn) <span class="req">required</span> | How the rows become a number. |
+| `field` | `string` | The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`. |
+| `label` | `string` | What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`. |
+| `filter` | `json` | Count only the rows this matches, leaving the group and the window as they are. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches. |
+
+### AnalyticsQuery
+
+A question about a window of one signal.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `source` | [`QuerySource`](#querysource) <span class="req">required</span> | Which signal to read. |
+| `filter` | `json` | Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches. |
+| `from` | `string` | Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out. |
+| `to` | `string` | End of the window, in the same forms. Now when left out. |
+| `measures` | [`Measure`](#measure)[] <span class="req">required</span> | What to report, 1 to 10 of them. The first one ranks the groups. |
+| `group_by` | `string`[] | Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups. |
+| `bucket` | `string` | Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points. |
+| `compare_previous` | `bool` | Also report the same numbers for the window of the same length just before this one. |
+| `order` | `string` | `desc` for the largest groups first, which is the default, or `asc`. |
+| `limit` | `u32` | How many groups to return, 1 to 200. 20 when left out. |
+
+### AnalyticsRow
+
+The numbers of one group, or of one group in one bucket.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `timestamp` | `timestamp` | When the bucket starts. On a point of a series only. |
+| `group` | `json` | The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped. |
+| `values` | `json` <span class="req">required</span> | An object from each measure's label to its number, or to null when there was nothing to measure. |
+| `previous` | `json` | The same object for the window before, when it was asked for. |
+
+### AnalyticsResult
+
+The answer to an `AnalyticsQuery`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `from` | `timestamp` <span class="req">required</span> | Start of the window that was read. |
+| `to` | `timestamp` <span class="req">required</span> | End of it. |
+| `bucket_seconds` | `u32` | How wide each bucket of the series is. |
+| `groups` | [`AnalyticsRow`](#analyticsrow)[] <span class="req">required</span> | One row per group, ranked by the first measure. One row in all when nothing is grouped. |
+| `series` | [`AnalyticsRow`](#analyticsrow)[] | Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out. |
+| `truncated` | `bool` <span class="req">required</span> | Whether there were more groups than `limit`. |
 
 ### DeleteResult
 

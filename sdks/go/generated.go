@@ -264,6 +264,50 @@ func (v FilterOp) Valid() bool {
 	return false
 }
 
+// How a measure turns the rows of a group into one number.
+type AggregateFn string
+
+const (
+	// How many rows. Takes no field.
+	AggregateFnCount AggregateFn = "count"
+	// How many different values the field takes, such as `user_id` for how many users.
+	AggregateFnCountDistinct AggregateFn = "count_distinct"
+	// The field added up. Nothing adds up to zero.
+	AggregateFnSum AggregateFn = "sum"
+	// Arithmetic mean.
+	AggregateFnMean AggregateFn = "mean"
+	// Smallest.
+	AggregateFnMin AggregateFn = "min"
+	// Largest.
+	AggregateFnMax AggregateFn = "max"
+	// Median, interpolated between the two values either side.
+	AggregateFnP50 AggregateFn = "p50"
+	// Ninetieth percentile.
+	AggregateFnP90 AggregateFn = "p90"
+	// Ninety-fifth percentile.
+	AggregateFnP95 AggregateFn = "p95"
+	// Ninety-ninth percentile.
+	AggregateFnP99 AggregateFn = "p99"
+	// What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field.
+	AggregateFnShare AggregateFn = "share"
+)
+
+// AllAggregateFns lists every AggregateFn value, in declaration order.
+var AllAggregateFns = []AggregateFn{AggregateFnCount, AggregateFnCountDistinct, AggregateFnSum, AggregateFnMean, AggregateFnMin, AggregateFnMax, AggregateFnP50, AggregateFnP90, AggregateFnP95, AggregateFnP99, AggregateFnShare}
+
+// String returns the wire representation.
+func (v AggregateFn) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v AggregateFn) Valid() bool {
+	for _, c := range AllAggregateFns {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // The six signals mcpd stores. Every one of them is correlated by trace id, most of
 // them by span id as well, and every one of them passes through the same redaction
 // pipeline.
@@ -2288,6 +2332,89 @@ func NewCostBreakdown() CostBreakdown {
 	return CostBreakdown{
 		Currency: "USD",
 	}
+}
+
+// One number to report for each group and each bucket.
+type Measure struct {
+	// How the rows become a number.
+	Agg AggregateFn `json:"agg"`
+	// The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for
+	// `count_distinct`.
+	Field *string `json:"field,omitempty"`
+	// What the answer calls this number. Left out, it is the function and the field:
+	// `p95_duration_ms`, `count`.
+	Label *string `json:"label,omitempty"`
+	// Count only the rows this matches, leaving the group and the window as they are. A
+	// condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a
+	// `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`,
+	// `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one
+	// step matches.
+	Filter json.RawMessage `json:"filter,omitempty"`
+}
+
+// A question about a window of one signal.
+type AnalyticsQuery struct {
+	// Which project to read. The key's own project, or the daemon's default, when left
+	// out.
+	Project *string `json:"project,omitempty"`
+	// Which signal to read.
+	Source QuerySource `json:"source"`
+	// Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+	// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+	// runs, `{"some_span": {...}}` asks that one step matches.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A
+	// day before `to` when left out.
+	From *string `json:"from,omitempty"`
+	// End of the window, in the same forms. Now when left out.
+	To *string `json:"to,omitempty"`
+	// What to report, 1 to 10 of them. The first one ranks the groups.
+	Measures []Measure `json:"measures"`
+	// Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+	// run with two tags counts in both groups.
+	GroupBy []string `json:"group_by,omitempty"`
+	// Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for
+	// about sixty points.
+	Bucket *string `json:"bucket,omitempty"`
+	// Also report the same numbers for the window of the same length just before this one.
+	ComparePrevious *bool `json:"compare_previous,omitempty"`
+	// `desc` for the largest groups first, which is the default, or `asc`.
+	Order *string `json:"order,omitempty"`
+	// How many groups to return, 1 to 200. 20 when left out.
+	Limit *uint32 `json:"limit,omitempty"`
+}
+
+// The numbers of one group, or of one group in one bucket.
+type AnalyticsRow struct {
+	// When the bucket starts. On a point of a series only.
+	Timestamp *time.Time `json:"timestamp,omitempty"`
+	// The group, as an object from each `group_by` field to its value as text, or to null
+	// for the rows that have none. Absent when nothing is grouped.
+	Group json.RawMessage `json:"group,omitempty"`
+	// An object from each measure's label to its number, or to null when there was nothing
+	// to measure.
+	Values json.RawMessage `json:"values"`
+	// The same object for the window before, when it was asked for.
+	Previous json.RawMessage `json:"previous,omitempty"`
+}
+
+// The answer to an `AnalyticsQuery`.
+type AnalyticsResult struct {
+	// Start of the window that was read.
+	From time.Time `json:"from"`
+	// End of it.
+	To time.Time `json:"to"`
+	// How wide each bucket of the series is.
+	BucketSeconds *uint32 `json:"bucket_seconds,omitempty"`
+	// One row per group, ranked by the first measure. One row in all when nothing is
+	// grouped.
+	Groups []AnalyticsRow `json:"groups"`
+	// Those groups over time, oldest first, when a bucket was asked for. A bucket that
+	// holds nothing is left out.
+	Series []AnalyticsRow `json:"series,omitempty"`
+	// Whether there were more groups than `limit`.
+	Truncated bool `json:"truncated"`
 }
 
 // What a deletion removed.

@@ -215,3 +215,13 @@ pub(crate) fn fts_query(raw: &str) -> Option<String> {
         .collect();
     (!terms.is_empty()).then(|| terms.join(" AND "))
 }
+
+/// A JSON text column on Postgres, as a document whose keys can be read.
+///
+/// Model output holds an escaped NUL now and then, and Postgres refuses to read
+/// any key out of a document with one in it, so a single row failed every query
+/// that looked at the column. The escape is read as the replacement character
+/// instead. The stored text is untouched.
+pub(crate) fn pg_json(column: &str) -> String {
+    format!(r"replace({column}, '\u0000', '\ufffd')::json")
+}

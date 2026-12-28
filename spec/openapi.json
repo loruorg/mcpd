@@ -175,6 +175,36 @@
           "exists": "There is a value. With `false`, there is none."
         }
       },
+      "AggregateFn": {
+        "type": "string",
+        "description": "How a measure turns the rows of a group into one number.",
+        "enum": [
+          "count",
+          "count_distinct",
+          "sum",
+          "mean",
+          "min",
+          "max",
+          "p50",
+          "p90",
+          "p95",
+          "p99",
+          "share"
+        ],
+        "x-enumDescriptions": {
+          "count": "How many rows. Takes no field.",
+          "count_distinct": "How many different values the field takes, such as `user_id` for how many users.",
+          "sum": "The field added up. Nothing adds up to zero.",
+          "mean": "Arithmetic mean.",
+          "min": "Smallest.",
+          "max": "Largest.",
+          "p50": "Median, interpolated between the two values either side.",
+          "p90": "Ninetieth percentile.",
+          "p95": "Ninety-fifth percentile.",
+          "p99": "Ninety-ninth percentile.",
+          "share": "What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."
+        }
+      },
       "SignalType": {
         "type": "string",
         "description": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
@@ -1984,6 +2014,160 @@
           "currency",
           "total_cost",
           "groups"
+        ]
+      },
+      "Measure": {
+        "type": "object",
+        "description": "One number to report for each group and each bucket.",
+        "properties": {
+          "agg": {
+            "$ref": "#/components/schemas/AggregateFn",
+            "description": "How the rows become a number."
+          },
+          "field": {
+            "type": "string",
+            "description": "The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`."
+          },
+          "label": {
+            "type": "string",
+            "description": "What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`."
+          },
+          "filter": {
+            "description": "Count only the rows this matches, leaving the group and the window as they are. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+          }
+        },
+        "required": [
+          "agg"
+        ]
+      },
+      "AnalyticsQuery": {
+        "type": "object",
+        "description": "A question about a window of one signal.",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+          },
+          "source": {
+            "$ref": "#/components/schemas/QuerySource",
+            "description": "Which signal to read."
+          },
+          "filter": {
+            "description": "Only the rows this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+          },
+          "from": {
+            "type": "string",
+            "description": "Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out."
+          },
+          "to": {
+            "type": "string",
+            "description": "End of the window, in the same forms. Now when left out."
+          },
+          "measures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Measure"
+            },
+            "description": "What to report, 1 to 10 of them. The first one ranks the groups."
+          },
+          "group_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."
+          },
+          "bucket": {
+            "type": "string",
+            "description": "Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points."
+          },
+          "compare_previous": {
+            "type": "boolean",
+            "description": "Also report the same numbers for the window of the same length just before this one."
+          },
+          "order": {
+            "type": "string",
+            "description": "`desc` for the largest groups first, which is the default, or `asc`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many groups to return, 1 to 200. 20 when left out."
+          }
+        },
+        "required": [
+          "source",
+          "measures"
+        ]
+      },
+      "AnalyticsRow": {
+        "type": "object",
+        "description": "The numbers of one group, or of one group in one bucket.",
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the bucket starts. On a point of a series only."
+          },
+          "group": {
+            "description": "The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped."
+          },
+          "values": {
+            "description": "An object from each measure's label to its number, or to null when there was nothing to measure."
+          },
+          "previous": {
+            "description": "The same object for the window before, when it was asked for."
+          }
+        },
+        "required": [
+          "values"
+        ]
+      },
+      "AnalyticsResult": {
+        "type": "object",
+        "description": "The answer to an `AnalyticsQuery`.",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of the window that was read."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "End of it."
+          },
+          "bucket_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How wide each bucket of the series is."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsRow"
+            },
+            "description": "One row per group, ranked by the first measure. One row in all when nothing is grouped."
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsRow"
+            },
+            "description": "Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether there were more groups than `limit`."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "groups",
+          "truncated"
         ]
       },
       "DeleteResult": {
@@ -10843,6 +11027,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CostBreakdown"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/analytics/query": {
+      "post": {
+        "operationId": "query_analytics",
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "Aggregate any signal",
+        "description": "Totals, breakdowns and series over runs, steps, scores, feedback or metric points, from one query: how a scorer trends, how many users a release reached, which tool version fails most. Groups can be compared with the window before. A query that would run for more than 20 seconds is stopped and answered with a 400. A query that groups by metadata, attributes or what people wrote as feedback returns recorded content, so it is written to the audit log.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyticsQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsResult"
                 }
               }
             }

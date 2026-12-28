@@ -19,6 +19,7 @@
 #![warn(missing_docs)]
 
 pub mod accounts;
+pub mod analytics;
 pub mod aspects;
 pub mod auth;
 pub mod curation;
@@ -178,6 +179,7 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/feedback", post(query::create_feedback))
         .route("/v1/api/analytics/summary", get(query::analytics_summary))
         .route("/v1/api/analytics/cost", get(query::analytics_cost))
+        .route("/v1/api/analytics/query", post(analytics::query_analytics))
         .route("/v1/api/projects", get(query::list_projects))
         // What this deployment's storage backend can do. Under the query API
         // rather than beside /healthz because it takes the read scope: it says

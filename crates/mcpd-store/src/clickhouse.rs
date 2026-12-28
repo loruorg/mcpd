@@ -2146,7 +2146,12 @@ impl Store for ClickHouseStore {
         } else {
             q.group_by
                 .iter()
-                .map(|k| format!("coalesce(JSONExtractString(labels, {}), '(none)')", quote(k)))
+                .map(|k| {
+                    format!(
+                        "coalesce(nullIf(JSONExtractString(labels, {}), ''), '(none)')",
+                        quote(k)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(" || char(31) || ")
         };

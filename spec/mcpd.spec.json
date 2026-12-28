@@ -266,6 +266,55 @@
         }
       ]
     },
+    "AggregateFn": {
+      "doc": "How a measure turns the rows of a group into one number.",
+      "values": [
+        {
+          "name": "count",
+          "doc": "How many rows. Takes no field."
+        },
+        {
+          "name": "count_distinct",
+          "doc": "How many different values the field takes, such as `user_id` for how many users."
+        },
+        {
+          "name": "sum",
+          "doc": "The field added up. Nothing adds up to zero."
+        },
+        {
+          "name": "mean",
+          "doc": "Arithmetic mean."
+        },
+        {
+          "name": "min",
+          "doc": "Smallest."
+        },
+        {
+          "name": "max",
+          "doc": "Largest."
+        },
+        {
+          "name": "p50",
+          "doc": "Median, interpolated between the two values either side."
+        },
+        {
+          "name": "p90",
+          "doc": "Ninetieth percentile."
+        },
+        {
+          "name": "p95",
+          "doc": "Ninety-fifth percentile."
+        },
+        {
+          "name": "p99",
+          "doc": "Ninety-ninth percentile."
+        },
+        {
+          "name": "share",
+          "doc": "What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field."
+        }
+      ]
+    },
     "SignalType": {
       "doc": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
       "values": [
@@ -2159,6 +2208,151 @@
           "name": "series",
           "type": "CostBucket[]?",
           "doc": "A time series, when `bucket` was supplied."
+        }
+      ]
+    },
+    "Measure": {
+      "doc": "One number to report for each group and each bucket.",
+      "fields": [
+        {
+          "name": "agg",
+          "type": "AggregateFn",
+          "doc": "How the rows become a number."
+        },
+        {
+          "name": "field",
+          "type": "string?",
+          "doc": "The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for `count_distinct`."
+        },
+        {
+          "name": "label",
+          "type": "string?",
+          "doc": "What the answer calls this number. Left out, it is the function and the field: `p95_duration_ms`, `count`."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Count only the rows this matches, leaving the group and the window as they are. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+        }
+      ]
+    },
+    "AnalyticsQuery": {
+      "doc": "A question about a window of one signal.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+        },
+        {
+          "name": "source",
+          "type": "QuerySource",
+          "doc": "Which signal to read."
+        },
+        {
+          "name": "filter",
+          "type": "json?",
+          "doc": "Only the rows this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. On runs, `{\"some_span\": {...}}` asks that one step matches."
+        },
+        {
+          "name": "from",
+          "type": "string?",
+          "doc": "Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out."
+        },
+        {
+          "name": "to",
+          "type": "string?",
+          "doc": "End of the window, in the same forms. Now when left out."
+        },
+        {
+          "name": "measures",
+          "type": "Measure[]",
+          "doc": "What to report, 1 to 10 of them. The first one ranks the groups."
+        },
+        {
+          "name": "group_by",
+          "type": "string[]?",
+          "doc": "Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A run with two tags counts in both groups."
+        },
+        {
+          "name": "bucket",
+          "type": "string?",
+          "doc": "Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for about sixty points."
+        },
+        {
+          "name": "compare_previous",
+          "type": "bool?",
+          "doc": "Also report the same numbers for the window of the same length just before this one."
+        },
+        {
+          "name": "order",
+          "type": "string?",
+          "doc": "`desc` for the largest groups first, which is the default, or `asc`."
+        },
+        {
+          "name": "limit",
+          "type": "u32?",
+          "doc": "How many groups to return, 1 to 200. 20 when left out."
+        }
+      ]
+    },
+    "AnalyticsRow": {
+      "doc": "The numbers of one group, or of one group in one bucket.",
+      "fields": [
+        {
+          "name": "timestamp",
+          "type": "timestamp?",
+          "doc": "When the bucket starts. On a point of a series only."
+        },
+        {
+          "name": "group",
+          "type": "json?",
+          "doc": "The group, as an object from each `group_by` field to its value as text, or to null for the rows that have none. Absent when nothing is grouped."
+        },
+        {
+          "name": "values",
+          "type": "json",
+          "doc": "An object from each measure's label to its number, or to null when there was nothing to measure."
+        },
+        {
+          "name": "previous",
+          "type": "json?",
+          "doc": "The same object for the window before, when it was asked for."
+        }
+      ]
+    },
+    "AnalyticsResult": {
+      "doc": "The answer to an `AnalyticsQuery`.",
+      "fields": [
+        {
+          "name": "from",
+          "type": "timestamp",
+          "doc": "Start of the window that was read."
+        },
+        {
+          "name": "to",
+          "type": "timestamp",
+          "doc": "End of it."
+        },
+        {
+          "name": "bucket_seconds",
+          "type": "u32?",
+          "doc": "How wide each bucket of the series is."
+        },
+        {
+          "name": "groups",
+          "type": "AnalyticsRow[]",
+          "doc": "One row per group, ranked by the first measure. One row in all when nothing is grouped."
+        },
+        {
+          "name": "series",
+          "type": "AnalyticsRow[]?",
+          "doc": "Those groups over time, oldest first, when a bucket was asked for. A bucket that holds nothing is left out."
+        },
+        {
+          "name": "truncated",
+          "type": "bool",
+          "doc": "Whether there were more groups than `limit`."
         }
       ]
     },
@@ -9040,6 +9234,21 @@
       ],
       "response": {
         "type": "CostBreakdown"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "query_analytics",
+      "tag": "Analytics",
+      "method": "POST",
+      "path": "/v1/api/analytics/query",
+      "summary": "Aggregate any signal",
+      "doc": "Totals, breakdowns and series over runs, steps, scores, feedback or metric points, from one query: how a scorer trends, how many users a release reached, which tool version fails most. Groups can be compared with the window before. A query that would run for more than 20 seconds is stopped and answered with a 400. A query that groups by metadata, attributes or what people wrote as feedback returns recorded content, so it is written to the audit log.",
+      "request": {
+        "type": "AnalyticsQuery"
+      },
+      "response": {
+        "type": "AnalyticsResult"
       },
       "auth": "read"
     },

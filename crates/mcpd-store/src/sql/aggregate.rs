@@ -1,7 +1,7 @@
 //! Numbers over a window: totals, breakdowns and series, of any signal.
 
 use super::filter::table;
-use super::{Cell, Column, Flavour, Runner, Sql};
+use super::{pg_json, Cell, Column, Flavour, Runner, Sql};
 use crate::{Error, Order, Projects, Result};
 use mcpd_core::filter::{time_field, Field, FieldKind, Filter};
 use mcpd_core::QuerySource;
@@ -233,8 +233,8 @@ fn shape(
         from.push_str(&match sql.flavour {
             Flavour::Sqlite => format!(" LEFT JOIN json_each({ROW}.tags) AS {TAG}"),
             Flavour::Postgres => format!(
-                " LEFT JOIN LATERAL json_array_elements_text({ROW}.tags::json) AS {TAG}(value) \
-                 ON TRUE"
+                " LEFT JOIN LATERAL json_array_elements_text({}) AS {TAG}(value) ON TRUE",
+                pg_json(&format!("{ROW}.tags"))
             ),
             Flavour::ClickHouse(_) => format!(" LEFT ARRAY JOIN {ROW}.tags AS {TAG}"),
         });

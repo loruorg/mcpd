@@ -1130,6 +1130,12 @@ pub(super) fn list_feedback_sync(
     Ok(Paged { items: rows, next_cursor, total: None })
 }
 
+/// The JSON path of one label. Quoted, because a label key such as
+/// `gen_ai.model` holds a dot, and unquoted that names a key inside a key.
+fn label_path(key: &str) -> String {
+    format!("$.\"{}\"", key.replace('"', ""))
+}
+
 pub(super) fn list_metric_points_sync(
     conn: &Connection,
     q: &crate::MetricPointQuery,
@@ -1151,7 +1157,7 @@ pub(super) fn list_metric_points_sync(
     for (k, v) in &q.filter {
         // The label key is a bound JSON path, never interpolated.
         w.clauses.push("json_extract(labels, ?) = ?".to_owned());
-        w.binds.push(Box::new(format!("$.{k}")));
+        w.binds.push(Box::new(label_path(k)));
         w.binds.push(Box::new(v.clone()));
     }
     if let Some(c) = &q.cursor {
@@ -1479,14 +1485,14 @@ pub(super) fn query_metrics_sync(
 
     let mut binds: Vec<Box<dyn ToSql>> = Vec::new();
     for k in &q.group_by {
-        binds.push(Box::new(format!("$.{k}")));
+        binds.push(Box::new(label_path(k)));
     }
     binds.push(Box::new(q.project.clone()));
     binds.push(Box::new(q.name.clone()));
     binds.push(Box::new(f));
     binds.push(Box::new(t));
     for (k, v) in &q.filter {
-        binds.push(Box::new(format!("$.{k}")));
+        binds.push(Box::new(label_path(k)));
         binds.push(Box::new(v.clone()));
     }
 

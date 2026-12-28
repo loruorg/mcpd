@@ -384,6 +384,78 @@ defmodule Mcpd.FilterOp do
   def from_wire(_), do: :error
 end
 
+defmodule Mcpd.AggregateFn do
+  @moduledoc """
+  How a measure turns the rows of a group into one number.
+  """
+
+  @type t ::
+          :count |
+          :count_distinct |
+          :sum |
+          :mean |
+          :min |
+          :max |
+          :p50 |
+          :p90 |
+          :p95 |
+          :p99 |
+          :share
+
+  @values [
+    :count,
+    :count_distinct,
+    :sum,
+    :mean,
+    :min,
+    :max,
+    :p50,
+    :p90,
+    :p95,
+    :p99,
+    :share,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:count), do: "count"
+  def to_wire(:count_distinct), do: "count_distinct"
+  def to_wire(:sum), do: "sum"
+  def to_wire(:mean), do: "mean"
+  def to_wire(:min), do: "min"
+  def to_wire(:max), do: "max"
+  def to_wire(:p50), do: "p50"
+  def to_wire(:p90), do: "p90"
+  def to_wire(:p95), do: "p95"
+  def to_wire(:p99), do: "p99"
+  def to_wire(:share), do: "share"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("count"), do: {:ok, :count}
+  def from_wire("count_distinct"), do: {:ok, :count_distinct}
+  def from_wire("sum"), do: {:ok, :sum}
+  def from_wire("mean"), do: {:ok, :mean}
+  def from_wire("min"), do: {:ok, :min}
+  def from_wire("max"), do: {:ok, :max}
+  def from_wire("p50"), do: {:ok, :p50}
+  def from_wire("p90"), do: {:ok, :p90}
+  def from_wire("p95"), do: {:ok, :p95}
+  def from_wire("p99"), do: {:ok, :p99}
+  def from_wire("share"), do: {:ok, :share}
+  def from_wire(_), do: :error
+end
+
 defmodule Mcpd.SignalType do
   @moduledoc """
   The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -2945,6 +3017,108 @@ defmodule Mcpd.CostBreakdown do
     total_cost: nil,
     groups: [],
     currency: "USD",
+    series: [],
+  ]
+end
+
+defmodule Mcpd.Measure do
+  @moduledoc """
+  One number to report for each group and each bucket.
+  """
+
+  @type t :: %__MODULE__{
+          agg: Mcpd.AggregateFn.t(),
+          field: String.t() | nil,
+          label: String.t() | nil,
+          filter: term() | nil
+        }
+
+  @enforce_keys [:agg]
+  defstruct [
+    agg: nil,
+    field: nil,
+    label: nil,
+    filter: nil,
+  ]
+end
+
+defmodule Mcpd.AnalyticsQuery do
+  @moduledoc """
+  A question about a window of one signal.
+  """
+
+  @type t :: %__MODULE__{
+          source: Mcpd.QuerySource.t(),
+          measures: [Mcpd.Measure.t()],
+          project: String.t() | nil,
+          filter: term() | nil,
+          from: String.t() | nil,
+          to: String.t() | nil,
+          group_by: [String.t()] | nil,
+          bucket: String.t() | nil,
+          compare_previous: boolean() | nil,
+          order: String.t() | nil,
+          limit: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:source, :measures]
+  defstruct [
+    source: nil,
+    measures: [],
+    project: nil,
+    filter: nil,
+    from: nil,
+    to: nil,
+    group_by: [],
+    bucket: nil,
+    compare_previous: nil,
+    order: nil,
+    limit: nil,
+  ]
+end
+
+defmodule Mcpd.AnalyticsRow do
+  @moduledoc """
+  The numbers of one group, or of one group in one bucket.
+  """
+
+  @type t :: %__MODULE__{
+          values: term(),
+          timestamp: DateTime.t() | nil,
+          group: term() | nil,
+          previous: term() | nil
+        }
+
+  @enforce_keys [:values]
+  defstruct [
+    values: nil,
+    timestamp: nil,
+    group: nil,
+    previous: nil,
+  ]
+end
+
+defmodule Mcpd.AnalyticsResult do
+  @moduledoc """
+  The answer to an `AnalyticsQuery`.
+  """
+
+  @type t :: %__MODULE__{
+          from: DateTime.t(),
+          to: DateTime.t(),
+          groups: [Mcpd.AnalyticsRow.t()],
+          truncated: boolean(),
+          bucket_seconds: non_neg_integer() | nil,
+          series: [Mcpd.AnalyticsRow.t()] | nil
+        }
+
+  @enforce_keys [:from, :to, :groups, :truncated]
+  defstruct [
+    from: nil,
+    to: nil,
+    groups: [],
+    truncated: nil,
+    bucket_seconds: nil,
     series: [],
   ]
 end

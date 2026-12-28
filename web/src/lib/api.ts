@@ -22,6 +22,7 @@ import type {
   Definition,
   DiscoveryResponse,
   Facet,
+  FeedbackListResponse,
   HealthStatus,
   LogListResponse,
   Run,
@@ -310,6 +311,11 @@ export const api = {
 
   traces: (params: TraceQuery, o?: ClientOptions) =>
     request<TraceListResponse>(`/v1/api/traces${qs(params)}`, o),
+
+  feedback: (
+    params: { project: string; kind?: string; trace_id?: string; from?: string; limit?: number; cursor?: string },
+    o?: ClientOptions,
+  ) => request<FeedbackListResponse>(`/v1/api/feedback${qs(params)}`, o),
 
   trace: (id: string, params: { project: string; include?: string }, o?: ClientOptions) =>
     request<TraceDetail>(`/v1/api/traces/${id}${qs(params)}`, o),

@@ -636,6 +636,40 @@ async fn every_aggregate_has_the_same_answer_on_every_backend() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The metric endpoint splits and filters by a label whose name holds a dot, and
+/// says so when a point has no such label.
+#[tokio::test]
+async fn a_metric_label_with_a_dot_in_its_name_is_one_label() {
+    for Backend { store, .. } in reach("filters_labels").await {
+        let (p, _) = stored(store.as_ref()).await;
+        let ask = |by: &str, filter: Vec<(String, String)>| mcpd_store::MetricQuery {
+            project: p.clone(),
+            name: "queue.depth".into(),
+            from: hour(),
+            to: hour() + Duration::hours(1),
+            bucket_seconds: 3600,
+            agg: mcpd_store::Aggregation::Max,
+            group_by: vec![by.into()],
+            filter,
+        };
+        let shown = |r: mcpd_core::MetricSeriesResponse| {
+            let mut all: Vec<String> = r
+                .series
+                .iter()
+                .map(|s| format!("{} {}", s.labels.clone().unwrap_or_default(), s.points[0].value))
+                .collect();
+            all.sort();
+            all.join("; ")
+        };
+        let b = store.name();
+        let r = store.query_metrics(&ask("gen_ai.model", vec![])).await.expect("a series");
+        assert_eq!(shown(r), r#"{"gen_ai.model":"claude"} 5; {"gen_ai.model":"gpt"} 30"#, "{b}");
+        let only = vec![("gen_ai.model".to_owned(), "gpt".to_owned())];
+        let r = store.query_metrics(&ask("absent", only)).await.expect("a series");
+        assert_eq!(shown(r), r#"{"absent":"(none)"} 30"#, "{b}");
+    }
+}
+
 /// A read is scoped to the projects it names, in every shape a query takes.
 #[tokio::test]
 async fn no_shape_of_query_reads_another_project() {

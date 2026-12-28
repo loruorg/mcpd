@@ -50,3 +50,17 @@ Spend over a window, split by model, provider, entity, environment, status, sess
 **Authentication:** an API key with `read` scope.
 
 ---
+
+## Aggregate any signal
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/analytics/query</code></div>
+
+Totals, breakdowns and series over runs, steps, scores, feedback or metric points, from one query: how a scorer trends, how many users a release reached, which tool version fails most. Groups can be compared with the window before. A query that would run for more than 20 seconds is stopped and answered with a 400. A query that groups by metadata, attributes or what people wrote as feedback returns recorded content, so it is written to the audit log.
+
+**Request body:** `AnalyticsQuery`
+
+**Response:** `AnalyticsResult`
+
+**Authentication:** an API key with `read` scope.
+
+---

@@ -196,6 +196,38 @@ export type FilterOp = typeof FilterOp[keyof typeof FilterOp]
 export const ALL_FILTER_OP: readonly FilterOp[] = ['eq', 'ne', 'in', 'not_in', 'gt', 'gte', 'lt', 'lte', 'contains', 'starts_with', 'exists']
 
 /**
+  * How a measure turns the rows of a group into one number. */
+export const AggregateFn = {
+  // How many rows. Takes no field.
+  Count: 'count',
+  // How many different values the field takes, such as `user_id` for how many users.
+  CountDistinct: 'count_distinct',
+  // The field added up. Nothing adds up to zero.
+  Sum: 'sum',
+  // Arithmetic mean.
+  Mean: 'mean',
+  // Smallest.
+  Min: 'min',
+  // Largest.
+  Max: 'max',
+  // Median, interpolated between the two values either side.
+  P50: 'p50',
+  // Ninetieth percentile.
+  P90: 'p90',
+  // Ninety-fifth percentile.
+  P95: 'p95',
+  // Ninety-ninth percentile.
+  P99: 'p99',
+  // What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field.
+  Share: 'share',
+} as const
+
+export type AggregateFn = typeof AggregateFn[keyof typeof AggregateFn]
+
+/** Every `AggregateFn` value, in declaration order. */
+export const ALL_AGGREGATE_FN: readonly AggregateFn[] = ['count', 'count_distinct', 'sum', 'mean', 'min', 'max', 'p50', 'p90', 'p95', 'p99', 'share']
+
+/**
   * The six signals mcpd stores. Every one of them is correlated by trace id, most of
   * them by span id as well, and every one of them passes through the same redaction
   * pipeline. */
@@ -2009,6 +2041,147 @@ export interface CostBreakdown {
 export const costBreakdownDefaults = {
   currency: "USD",
 } satisfies Partial<CostBreakdown>
+
+/**
+ * One number to report for each group and each bucket.
+ */
+export interface Measure {
+  /**
+   * How the rows become a number.
+   */
+  agg: AggregateFn
+  /**
+   * The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for
+   * `count_distinct`.
+   */
+  field?: string
+  /**
+   * What the answer calls this number. Left out, it is the function and the field:
+   * `p95_duration_ms`, `count`.
+   */
+  label?: string
+  /**
+   * Count only the rows this matches, leaving the group and the window as they are. A
+   * condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a
+   * `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`,
+   * `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one
+   * step matches.
+   */
+  filter?: unknown
+}
+
+/**
+ * A question about a window of one signal.
+ */
+export interface AnalyticsQuery {
+  /**
+   * Which project to read. The key's own project, or the daemon's default, when left
+   * out.
+   */
+  project?: string
+  /**
+   * Which signal to read.
+   */
+  source: QuerySource
+  /**
+   * Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+   * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+   * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+   * runs, `{"some_span": {...}}` asks that one step matches.
+   */
+  filter?: unknown
+  /**
+   * Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A
+   * day before `to` when left out.
+   */
+  from?: string
+  /**
+   * End of the window, in the same forms. Now when left out.
+   */
+  to?: string
+  /**
+   * What to report, 1 to 10 of them. The first one ranks the groups.
+   */
+  measures: Measure[]
+  /**
+   * Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+   * run with two tags counts in both groups.
+   */
+  groupBy?: string[]
+  /**
+   * Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for
+   * about sixty points.
+   */
+  bucket?: string
+  /**
+   * Also report the same numbers for the window of the same length just before this one.
+   */
+  comparePrevious?: boolean
+  /**
+   * `desc` for the largest groups first, which is the default, or `asc`.
+   */
+  order?: string
+  /**
+   * How many groups to return, 1 to 200. 20 when left out.
+   */
+  limit?: number
+}
+
+/**
+ * The numbers of one group, or of one group in one bucket.
+ */
+export interface AnalyticsRow {
+  /**
+   * When the bucket starts. On a point of a series only.
+   */
+  timestamp?: string
+  /**
+   * The group, as an object from each `group_by` field to its value as text, or to null
+   * for the rows that have none. Absent when nothing is grouped.
+   */
+  group?: unknown
+  /**
+   * An object from each measure's label to its number, or to null when there was nothing
+   * to measure.
+   */
+  values: unknown
+  /**
+   * The same object for the window before, when it was asked for.
+   */
+  previous?: unknown
+}
+
+/**
+ * The answer to an `AnalyticsQuery`.
+ */
+export interface AnalyticsResult {
+  /**
+   * Start of the window that was read.
+   */
+  from: string
+  /**
+   * End of it.
+   */
+  to: string
+  /**
+   * How wide each bucket of the series is.
+   */
+  bucketSeconds?: number
+  /**
+   * One row per group, ranked by the first measure. One row in all when nothing is
+   * grouped.
+   */
+  groups: AnalyticsRow[]
+  /**
+   * Those groups over time, oldest first, when a bucket was asked for. A bucket that
+   * holds nothing is left out.
+   */
+  series?: AnalyticsRow[]
+  /**
+   * Whether there were more groups than `limit`.
+   */
+  truncated: boolean
+}
 
 /**
  * What a deletion removed.

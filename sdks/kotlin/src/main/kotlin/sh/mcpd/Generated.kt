@@ -238,6 +238,41 @@ enum class FilterOp(val wire: String) {
     }
 }
 
+/** How a measure turns the rows of a group into one number. */
+@Serializable
+enum class AggregateFn(val wire: String) {
+    /** How many rows. Takes no field. */
+    @SerialName("count") COUNT("count"),
+    /** How many different values the field takes, such as `user_id` for how many users. */
+    @SerialName("count_distinct") COUNT_DISTINCT("count_distinct"),
+    /** The field added up. Nothing adds up to zero. */
+    @SerialName("sum") SUM("sum"),
+    /** Arithmetic mean. */
+    @SerialName("mean") MEAN("mean"),
+    /** Smallest. */
+    @SerialName("min") MIN("min"),
+    /** Largest. */
+    @SerialName("max") MAX("max"),
+    /** Median, interpolated between the two values either side. */
+    @SerialName("p50") P50("p50"),
+    /** Ninetieth percentile. */
+    @SerialName("p90") P90("p90"),
+    /** Ninety-fifth percentile. */
+    @SerialName("p95") P95("p95"),
+    /** Ninety-ninth percentile. */
+    @SerialName("p99") P99("p99"),
+    /** What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field. */
+    @SerialName("share") SHARE("share"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): AggregateFn? = entries.firstOrNull { it.wire == s }
+    }
+}
+
 /**
  * The six signals mcpd stores. Every one of them is correlated by trace id, most
  * of them by span id as well, and every one of them passes through the same
@@ -2165,6 +2200,124 @@ data class CostBreakdown(
     @SerialName("currency") val currency: String = "USD",
     /** A time series, when `bucket` was supplied. */
     @SerialName("series") val series: List<CostBucket>? = null
+) {
+}
+
+/** One number to report for each group and each bucket. */
+@Serializable
+data class Measure(
+    /** How the rows become a number. */
+    @SerialName("agg") val agg: AggregateFn,
+    /**
+     * The field to read, such as `duration_ms`, `value` or `user_id`. A number, except
+     * for `count_distinct`.
+     */
+    @SerialName("field") val field: String? = null,
+    /**
+     * What the answer calls this number. Left out, it is the function and the field:
+     * `p95_duration_ms`, `count`.
+     */
+    @SerialName("label") val label: String? = null,
+    /**
+     * Count only the rows this matches, leaving the group and the window as they are.
+     * A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op`
+     * is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and":
+     * [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}`
+     * asks that one step matches.
+     */
+    @SerialName("filter") val filter: JsonElement? = null
+) {
+}
+
+/** A question about a window of one signal. */
+@Serializable
+data class AnalyticsQuery(
+    /** Which signal to read. */
+    @SerialName("source") val source: QuerySource,
+    /** What to report, 1 to 10 of them. The first one ranks the groups. */
+    @SerialName("measures") val measures: List<Measure>,
+    /**
+     * Which project to read. The key's own project, or the daemon's default, when left
+     * out.
+     */
+    @SerialName("project") val project: String? = null,
+    /**
+     * Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+     * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+     * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+     * runs, `{"some_span": {...}}` asks that one step matches.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`.
+     * A day before `to` when left out.
+     */
+    @SerialName("from") val from: String? = null,
+    /** End of the window, in the same forms. Now when left out. */
+    @SerialName("to") val to: String? = null,
+    /**
+     * Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`.
+     * A run with two tags counts in both groups.
+     */
+    @SerialName("group_by") val groupBy: List<String>? = null,
+    /**
+     * Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto`
+     * for about sixty points.
+     */
+    @SerialName("bucket") val bucket: String? = null,
+    /**
+     * Also report the same numbers for the window of the same length just before this
+     * one.
+     */
+    @SerialName("compare_previous") val comparePrevious: Boolean? = null,
+    /** `desc` for the largest groups first, which is the default, or `asc`. */
+    @SerialName("order") val order: String? = null,
+    /** How many groups to return, 1 to 200. 20 when left out. */
+    @SerialName("limit") val limit: Int? = null
+) {
+}
+
+/** The numbers of one group, or of one group in one bucket. */
+@Serializable
+data class AnalyticsRow(
+    /**
+     * An object from each measure's label to its number, or to null when there was
+     * nothing to measure.
+     */
+    @SerialName("values") val values: JsonElement,
+    /** When the bucket starts. On a point of a series only. */
+    @SerialName("timestamp") val timestamp: Instant? = null,
+    /**
+     * The group, as an object from each `group_by` field to its value as text, or to
+     * null for the rows that have none. Absent when nothing is grouped.
+     */
+    @SerialName("group") val group: JsonElement? = null,
+    /** The same object for the window before, when it was asked for. */
+    @SerialName("previous") val previous: JsonElement? = null
+) {
+}
+
+/** The answer to an `AnalyticsQuery`. */
+@Serializable
+data class AnalyticsResult(
+    /** Start of the window that was read. */
+    @SerialName("from") val from: Instant,
+    /** End of it. */
+    @SerialName("to") val to: Instant,
+    /**
+     * One row per group, ranked by the first measure. One row in all when nothing is
+     * grouped.
+     */
+    @SerialName("groups") val groups: List<AnalyticsRow>,
+    /** Whether there were more groups than `limit`. */
+    @SerialName("truncated") val truncated: Boolean,
+    /** How wide each bucket of the series is. */
+    @SerialName("bucket_seconds") val bucketSeconds: Int? = null,
+    /**
+     * Those groups over time, oldest first, when a bucket was asked for. A bucket that
+     * holds nothing is left out.
+     */
+    @SerialName("series") val series: List<AnalyticsRow>? = null
 ) {
 }
 

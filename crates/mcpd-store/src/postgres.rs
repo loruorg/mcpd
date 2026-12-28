@@ -18,7 +18,7 @@
 //! natively would silently round every span's start time and make two spans a
 //! few hundred nanoseconds apart sort arbitrarily.
 
-use crate::sql::{too_slow, Bind, Cell, Column, Flavour, Runner, Sql, DEADLINE};
+use crate::sql::{pg_json, too_slow, Bind, Cell, Column, Flavour, Runner, Sql, DEADLINE};
 use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
     unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
@@ -1947,7 +1947,10 @@ impl Store for PostgresStore {
             // Tags are a JSON array in a TEXT column, matching the embedded
             // store. `@>` on a jsonb cast is an exact containment test, so a tag
             // named `pay` cannot match a trace tagged `payment`.
-            w.push("t.tags::jsonb @> {}::jsonb", serde_json::json!([tag]).to_string());
+            w.push(
+                &format!("{}::jsonb @> {{}}::jsonb", pg_json("t.tags")),
+                serde_json::json!([tag]).to_string(),
+            );
         }
         if let Some(text) = q.q.as_deref().and_then(search_text) {
             w.push(
@@ -2502,13 +2505,18 @@ impl Store for PostgresStore {
         // as a string both match.
         if let Some(p) = &q.prompt {
             w.push(
-                &format!("(attributes::jsonb ->> '{}') = {{}}", crate::PROMPT_NAME_ATTRIBUTE),
+                &format!(
+                    "({} ->> '{}') = {{}}",
+                    pg_json("attributes"),
+                    crate::PROMPT_NAME_ATTRIBUTE
+                ),
                 p.clone(),
             );
             if let Some(v) = q.prompt_version {
                 w.push(
                     &format!(
-                        "(attributes::jsonb ->> '{}') = {{}}",
+                        "({} ->> '{}') = {{}}",
+                        pg_json("attributes"),
                         crate::PROMPT_VERSION_ATTRIBUTE
                     ),
                     v.to_string(),
@@ -2704,7 +2712,7 @@ impl Store for PostgresStore {
         }
         for (k, v) in &q.filter {
             let n = w.next();
-            w.push_raw(format!("labels::jsonb ->> ${n} = ${}", n + 1));
+            w.push_raw(format!("{} ->> ${n} = ${}", pg_json("labels"), n + 1));
             w.bind(k.clone());
             w.bind(v.clone());
         }
@@ -2767,7 +2775,7 @@ impl Store for PostgresStore {
             // parameter and compared at an exact JSON key. Interpolating it
             // would make a label name into SQL.
             let n = w.next();
-            w.push_raw(format!("labels::jsonb ->> ${n} = ${}", n + 1));
+            w.push_raw(format!("{} ->> ${n} = ${}", pg_json("labels"), n + 1));
             w.bind(k.clone());
             w.bind(v.clone());
         }
@@ -2780,7 +2788,7 @@ impl Store for PostgresStore {
             let mut parts = Vec::new();
             for k in &q.group_by {
                 let n = w.next();
-                parts.push(format!("COALESCE(labels::jsonb ->> ${n}, '(none)')"));
+                parts.push(format!("COALESCE({} ->> ${n}, '(none)')", pg_json("labels")));
                 w.bind(k.clone());
             }
             parts.join(" || chr(31) || ")

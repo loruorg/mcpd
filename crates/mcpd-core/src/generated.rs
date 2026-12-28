@@ -474,6 +474,94 @@ impl std::fmt::Display for FilterOp {
     }
 }
 
+/// How a measure turns the rows of a group into one number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AggregateFn {
+    /// How many rows. Takes no field.
+    Count,
+    /// How many different values the field takes, such as `user_id` for how many users.
+    CountDistinct,
+    /// The field added up. Nothing adds up to zero.
+    Sum,
+    /// Arithmetic mean.
+    Mean,
+    /// Smallest.
+    Min,
+    /// Largest.
+    Max,
+    /// Median, interpolated between the two values either side.
+    P50,
+    /// Ninetieth percentile.
+    P90,
+    /// Ninety-fifth percentile.
+    P95,
+    /// Ninety-ninth percentile.
+    P99,
+    /// What fraction of the rows match the measure's `filter`, 0 to 1. Takes no field.
+    Share,
+}
+
+impl AggregateFn {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Count => "count",
+            Self::CountDistinct => "count_distinct",
+            Self::Sum => "sum",
+            Self::Mean => "mean",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::P50 => "p50",
+            Self::P90 => "p90",
+            Self::P95 => "p95",
+            Self::P99 => "p99",
+            Self::Share => "share",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[
+        Self::Count,
+        Self::CountDistinct,
+        Self::Sum,
+        Self::Mean,
+        Self::Min,
+        Self::Max,
+        Self::P50,
+        Self::P90,
+        Self::P95,
+        Self::P99,
+        Self::Share,
+    ];
+}
+
+impl std::str::FromStr for AggregateFn {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "count" => Ok(Self::Count),
+            "count_distinct" => Ok(Self::CountDistinct),
+            "sum" => Ok(Self::Sum),
+            "mean" => Ok(Self::Mean),
+            "min" => Ok(Self::Min),
+            "max" => Ok(Self::Max),
+            "p50" => Ok(Self::P50),
+            "p90" => Ok(Self::P90),
+            "p95" => Ok(Self::P95),
+            "p99" => Ok(Self::P99),
+            "share" => Ok(Self::Share),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for AggregateFn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The six signals mcpd stores. Every one of them is correlated by trace id, most of
 /// them by span id as well, and every one of them passes through the same redaction
 /// pipeline.
@@ -3621,6 +3709,115 @@ pub struct CostBreakdown {
 /// Spec-declared default for [`CostBreakdown::currency`].
 fn cost_breakdown_default_currency() -> String {
     "USD".to_string()
+}
+
+/// One number to report for each group and each bucket.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Measure {
+    /// How the rows become a number.
+    pub agg: AggregateFn,
+    /// The field to read, such as `duration_ms`, `value` or `user_id`. A number, except for
+    /// `count_distinct`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// What the answer calls this number. Left out, it is the function and the field:
+    /// `p95_duration_ms`, `count`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Count only the rows this matches, leaving the group and the window as they are. A
+    /// condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a
+    /// `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`,
+    /// `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one
+    /// step matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+}
+
+/// A question about a window of one signal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalyticsQuery {
+    /// Which project to read. The key's own project, or the daemon's default, when left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Which signal to read.
+    pub source: QuerySource,
+    /// Only the rows this matches. A condition is `{"field": "outcome", "op": "eq",
+    /// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+    /// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On
+    /// runs, `{"some_span": {...}}` asks that one step matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A
+    /// day before `to` when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// End of the window, in the same forms. Now when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// What to report, 1 to 10 of them. The first one ranks the groups.
+    #[serde(default)]
+    pub measures: Vec<Measure>,
+    /// Split the numbers by up to 4 fields, such as `model`, `tag` or `metadata.tier`. A
+    /// run with two tags counts in both groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<Vec<String>>,
+    /// Also report a series, one point per this much time: `5m`, `1h`, `1d`, or `auto` for
+    /// about sixty points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket: Option<String>,
+    /// Also report the same numbers for the window of the same length just before this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare_previous: Option<bool>,
+    /// `desc` for the largest groups first, which is the default, or `asc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// How many groups to return, 1 to 200. 20 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// The numbers of one group, or of one group in one bucket.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalyticsRow {
+    /// When the bucket starts. On a point of a series only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub timestamp: Option<time::OffsetDateTime>,
+    /// The group, as an object from each `group_by` field to its value as text, or to null
+    /// for the rows that have none. Absent when nothing is grouped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<serde_json::Value>,
+    /// An object from each measure's label to its number, or to null when there was nothing
+    /// to measure.
+    pub values: serde_json::Value,
+    /// The same object for the window before, when it was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous: Option<serde_json::Value>,
+}
+
+/// The answer to an `AnalyticsQuery`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnalyticsResult {
+    /// Start of the window that was read.
+    #[serde(with = "time::serde::rfc3339")]
+    pub from: time::OffsetDateTime,
+    /// End of it.
+    #[serde(with = "time::serde::rfc3339")]
+    pub to: time::OffsetDateTime,
+    /// How wide each bucket of the series is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_seconds: Option<u32>,
+    /// One row per group, ranked by the first measure. One row in all when nothing is
+    /// grouped.
+    #[serde(default)]
+    pub groups: Vec<AnalyticsRow>,
+    /// Those groups over time, oldest first, when a bucket was asked for. A bucket that
+    /// holds nothing is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series: Option<Vec<AnalyticsRow>>,
+    /// Whether there were more groups than `limit`.
+    pub truncated: bool,
 }
 
 /// What a deletion removed.

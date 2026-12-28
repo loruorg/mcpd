@@ -1151,7 +1151,7 @@ pub async fn list_metric_points(
 }
 
 /// Parse `30s`, `5m`, `1h`, `1d` into seconds.
-fn parse_duration_seconds(raw: &str) -> ApiResult<u32> {
+pub(crate) fn parse_duration_seconds(raw: &str) -> ApiResult<u32> {
     // The last character, not the last byte: `?bucket=1é` panicked here.
     let unit_ch = raw.chars().next_back();
     let (num, unit) = raw.split_at(raw.len() - unit_ch.map_or(0, char::len_utf8));

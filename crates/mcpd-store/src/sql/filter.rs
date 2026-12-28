@@ -1,6 +1,6 @@
 //! A [`Filter`] as a `WHERE` clause.
 
-use super::{fts_query, Flavour, Sql};
+use super::{fts_query, pg_json, Flavour, Sql};
 use crate::Projects;
 use mcpd_core::filter::{Cmp, Condition, Field, FieldKind, Filter, Node, Test};
 use mcpd_core::QuerySource;
@@ -142,8 +142,9 @@ impl Sql {
                 Flavour::Postgres => {
                     let is = self.one_of("je.value", values);
                     format!(
-                        "EXISTS (SELECT 1 FROM json_array_elements_text({alias}.tags::json) \
-                         AS je(value) WHERE {is})"
+                        "EXISTS (SELECT 1 FROM json_array_elements_text({}) AS je(value) \
+                         WHERE {is})",
+                        pg_json(&format!("{alias}.tags"))
                     )
                 }
                 Flavour::ClickHouse(_) => {
@@ -256,7 +257,7 @@ impl Sql {
                         "CASE json_type({col}) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' \
                          ELSE CAST(json_extract({col}, '$') AS TEXT) END"
                     ),
-                    Flavour::Postgres => format!("({col}::json #>> '{{}}')"),
+                    Flavour::Postgres => format!("({} #>> '{{}}')", pg_json(&col)),
                     Flavour::ClickHouse(_) => {
                         format!("if(JSONType({col}) = 'String', JSONExtractString({col}), {col})")
                     }
@@ -289,8 +290,8 @@ impl Sql {
                          THEN json_extract({col}, '$') END"
                     ),
                     Flavour::Postgres => format!(
-                        "CASE WHEN json_typeof({col}::json) = 'number' \
-                         THEN ({col})::double precision END"
+                        "CASE WHEN json_typeof({}) = 'number' THEN ({col})::double precision END",
+                        pg_json(&col)
                     ),
                     Flavour::ClickHouse(_) => format!("toFloat64OrNull({col})"),
                 }
@@ -323,9 +324,7 @@ impl Sql {
         let (col, key) = (format!("{alias}.{}", column(field)), self.json_key(field));
         match self.flavour {
             Flavour::Sqlite => format!("json_type({col}, {key})"),
-            // `json`, never `jsonb`. The payload columns may hold an escaped
-            // NUL, which `jsonb` refuses for the whole document.
-            Flavour::Postgres => format!("json_typeof({col}::json -> {key})"),
+            Flavour::Postgres => format!("json_typeof({} -> {key})", pg_json(&col)),
             Flavour::ClickHouse(_) => format!("toString(JSONType({col}, {key}))"),
         }
     }
@@ -341,7 +340,7 @@ impl Sql {
                 "CASE json_type({col}, {key}) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' \
                  ELSE CAST(json_extract({col}, {key}) AS TEXT) END"
             ),
-            Flavour::Postgres => format!("({col}::json ->> {key})"),
+            Flavour::Postgres => format!("({} ->> {key})", pg_json(&col)),
             Flavour::ClickHouse(_) => format!(
                 "multiIf(JSONType({col}, {key}) = 'String', JSONExtractString({col}, {key}), \
                  JSONType({col}, {key}) = 'Null', '', JSONExtractRaw({col}, {key}))"
@@ -359,8 +358,9 @@ impl Sql {
                  THEN json_extract({col}, {key}) END"
             ),
             Flavour::Postgres => format!(
-                "CASE WHEN json_typeof({col}::json -> {key}) = 'number' \
-                 THEN ({col}::json ->> {key})::double precision END"
+                "CASE WHEN json_typeof({doc} -> {key}) = 'number' \
+                 THEN ({doc} ->> {key})::double precision END",
+                doc = pg_json(&col)
             ),
             Flavour::ClickHouse(_) => format!(
                 "if(JSONType({col}, {key}) IN ('Int64','UInt64','Double'), \
