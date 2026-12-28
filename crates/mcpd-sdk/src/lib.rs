@@ -51,6 +51,7 @@ pub mod context;
 pub mod experiment;
 pub mod logs;
 pub mod model_call;
+mod output;
 pub mod prompts;
 mod queue;
 pub mod runs;
@@ -79,6 +80,7 @@ pub use logs::{
 pub use model_call::{
     response_facts, response_shape, usage_from_anthropic, usage_from_openai, ResponseFacts,
 };
+pub use output::DeltaFilter;
 pub use prompts::{
     render_prompt, GetPrompt, PromptFallback, PromptRenderError, Rendered, DEFAULT_PROMPT_LABEL,
     DEFAULT_PROMPT_TTL,

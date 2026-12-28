@@ -36,6 +36,13 @@ Each GitHub release also lists the merged pull requests.
   Wire contract: `POST /v1/api/runs/{run_id}/rerun`, `Run.rerun_of`,
   `Run.rerun_from`, `StepAttempt.state`, `StepAttempt.copied_from`, the step
   kind `subworkflow` and the `rerun_of` filter of the run list added.
+- **Live step output.** A body says something while it runs with `emit`, and
+  whoever watches the run reads it as it is written: over the API, on the run's
+  event stream with `deltas_after`, in all six SDKs with `watch_output`, and on
+  the open run in the interface. A reader that drops goes on from the last piece
+  it saw. The daemon keeps live output for one hour and 4 MB an attempt. Wire
+  contract: `POST /v1/api/steps/{lease_id}/deltas` and
+  `GET /v1/api/runs/{run_id}/deltas` added.
 - **Bring the history you have.** `mcpd import langfuse --since 30d` and
   `mcpd import langsmith` copy traces, scores and feedback into a running
   daemon. `--dry-run` counts without storing, `--resume` goes on after a stop,

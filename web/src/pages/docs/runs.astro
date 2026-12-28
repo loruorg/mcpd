@@ -59,6 +59,33 @@ const langs = exampleLanguages('workflow')
     output, or a typed failure carrying the run when it did not succeed.
   </p>
 
+  <h2 id="live-output">Live output</h2>
+  <p>
+    A step's output arrives when its body returns. To show what a body has to
+    say before that, such as the text of a model call, emit it:
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="emit" only={langs} title="an answer sent as it is written" />
+  <p>
+    Text is joined to the text before it, and any other value is sent as JSON.
+    The worker sends it beside the body, about ten times a second, and what it
+    cannot send never fails the step. The run still goes on with what the body
+    returns. A retry starts its output over, under its own attempt number.
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="output" only={langs} title="print it as it arrives" />
+  <p>
+    A reader that loses its connection goes on from the last delta it saw.
+    Over HTTP, <code>GET /v1/api/runs/{'{run}'}/deltas</code> reads it as pages
+    from <code>after</code> and waits up to <code>wait_ms</code> for more. The
+    event stream carries it as well when you ask with
+    <code>deltas_after=0</code>: each piece is a <code>step_delta</code> frame
+    between the events. The interface shows it on the open run.
+  </p>
+  <p>
+    Live output is for watching, not for keeping. The daemon holds it for one
+    hour and at most 4 MB for each attempt, and then it is gone. Like a step's
+    output it is stored as the body sent it, without redaction.
+  </p>
+
   <h2>Events and waits</h2>
   <p>
     A <code>wait_event</code> step holds the run until an event with its name
@@ -324,7 +351,8 @@ const langs = exampleLanguages('workflow')
     Both hand back what the run was given, so both are recorded in the audit
     log, as <code>list_runs</code> and <code>get_run</code>, and so are the
     journal (<code>list_run_events</code>, once per request, a stream
-    included), the cause walk (<code>get_step_cause</code>), a cancel
+    included), the live output (<code>list_run_deltas</code>), the cause walk
+    (<code>get_step_cause</code>), a cancel
     (<code>cancel_run</code>), a rerun (<code>rerun_run</code>), a signal (<code>signal_run</code>) and the list
     of open waits (<code>list_waits</code>). A refused read is recorded against the project
     that owns the run. The worker calls are not recorded; see

@@ -389,6 +389,9 @@ console.log(detail.run.status, detail.run.output)
   conflicts the daemon can answer are handled by reason, so a call that landed
   twice is a success and a fenced lease is dropped. `worker.claim(max, runId)`
   serves one run from a script.
+- `ctx.emit` says something while a body runs, such as the text of a
+  model call as it is written, and `runs.watchOutput` reads it until the run ends.
+  The daemon keeps it for one hour. The run goes on with what the body returns.
 - `StepContext` carries the lease, `state`, `setState` to merge keys into the
   run's state, `withSpan` to nest spans under the step, `idempotencyKey` for a
   third party that accepts one, and `signal`, which aborts when the lease is

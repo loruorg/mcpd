@@ -15,6 +15,10 @@ def deliver(text: str, idempotency_key: str) -> bool:
     return bool(text) and bool(idempotency_key)
 
 
+def write(topic: str):
+    yield from ("A note ", "about ", topic)
+
+
 # #region workflow
 support = workflow("support_ticket")
 
@@ -74,10 +78,24 @@ def refund(ctx, input, prior):
     return {"refunded": True}
 # #endregion suspend
 
+# #region emit
+# Each piece of the answer goes to whoever is watching, as the model writes it.
+notes = workflow("note")
+
+
+@notes.step("write")
+def write_note(ctx, input, prior):
+    text = ""
+    for piece in write(input["topic"]):
+        ctx.emit(piece)
+        text += piece
+    return {"text": text}
+# #endregion emit
+
 # #region worker
 # Serve step bodies for as long as this process lives. serve() blocks, so it
 # runs on a thread of its own when the process does other work too.
-worker = Worker(mcpd, concurrency=8).register(support, refunds)
+worker = Worker(mcpd, concurrency=8).register(support, refunds, notes)
 threading.Thread(target=worker.serve, daemon=True).start()
 # #endregion worker
 
@@ -94,6 +112,13 @@ for event in mcpd.runs.watch(run.run_id):
 detail = mcpd.runs.get(run.run_id)
 print(detail.run.status, detail.run.output)
 # #endregion run
+
+# #region output
+# Print what the bodies of a run say, as they say it, until the run ends.
+note = mcpd.runs.start(notes, input={"topic": "refunds"})
+for delta in mcpd.runs.watch_output(note.run_id):
+    print(*delta.items, sep="", end="", flush=True)
+# #endregion output
 
 # #region schedule
 # Start a run every weekday at nine in Rome. Storing it again replaces it, so

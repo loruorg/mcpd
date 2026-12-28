@@ -327,6 +327,9 @@ print(detail.run.status, detail.run.output)
   by reason, so a call that landed twice is a success and a fenced lease is
   dropped. `worker.claim(n, run_id)` serves one
   run from a script.
+- `ctx.emit` says something while a body runs, such as the text of a
+  model call as it is written, and `runs.watch_output` reads it until the run ends.
+  The daemon keeps it for one hour. The run goes on with what the body returns.
 - `StepContext` carries the lease, `state`, `set_state` to merge keys into
   the run's state, `span` to nest spans under the step, `idempotency_key` for
   a third party that accepts one, and `cancelled`, an event set when the lease

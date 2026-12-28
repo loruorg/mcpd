@@ -129,6 +129,7 @@ class StepContext internal constructor(
     private val mcpd: Mcpd,
     /** The lease, in full. */
     val lease: StepLease,
+    internal val output: OutputSender,
 ) {
     /** Which run. */
     val runId: String get() = lease.runId
@@ -198,6 +199,13 @@ class StepContext internal constructor(
      * ```
      */
     fun suspendStep(on: Suspension): Nothing = throw StepSuspended(on)
+
+    /**
+     * Say something while the body runs, to whoever is watching the run: a
+     * string is text joined to the text before it, and anything else is sent as
+     * JSON. Returns at once. What the run goes on with is what the body returns.
+     */
+    fun emit(item: Any?) = output.push(toJsonElement(item))
 
     @Volatile
     internal var endsRun = false
@@ -523,7 +531,7 @@ class Worker(
         // refuses a complete without it.
         if (report(lease) { mcpd.stepStarted(lease.leaseId) } == Outcome.ABANDON) return
 
-        val ctx = StepContext(mcpd, lease)
+        val ctx = StepContext(mcpd, lease, OutputSender(scope) { mcpd.appendDeltas(lease.leaseId, it) })
         hook("onStepStart") { onStepStart?.invoke(ctx) }
         val beat = scope.launch {
             val every = heartbeatMs.get().milliseconds
@@ -587,6 +595,7 @@ class Worker(
                 deadline?.join()
                 return
             }
+            ctx.output.finish()
             val output = try {
                 body.await()
             } catch (e: CancellationException) {
@@ -619,6 +628,7 @@ class Worker(
             report(lease) { mcpd.completeStep(lease.leaseId, StepResult(output = encoded, state = state, usage = usage, endRun = true.takeIf { ctx.endsRun })) }
             ended(ctx, StepOutcome.Completed)
         } finally {
+            ctx.output.stop()
             beat.cancel()
             if (deadline != null && !ctx.isCancelled) deadline.cancel()
         }

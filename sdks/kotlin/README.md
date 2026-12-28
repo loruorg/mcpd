@@ -315,6 +315,9 @@ println("${detail.run.status} ${detail.run.output}")
   `startRunAndWait` follow a run to its end and hand back its output, or
   throw `RunFailedException` carrying the run. A 409 from a worker call is a
   `StepConflictException` with the daemon's reason.
+- `ctx.emit` says something while a body runs, such as the text of a
+  model call as it is written, and `watchOutput` reads it until the run ends.
+  The daemon keeps it for one hour. The run goes on with what the body returns.
 - A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` sees `cancelled` complete and the attempt fails
   `retryable`. A value `input`, `prior` or `state` cannot decode fails the

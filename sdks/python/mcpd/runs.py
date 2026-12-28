@@ -15,16 +15,19 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, TypeVar, Union
 
 from ._generated import (
+    AppendDeltas,
     ClaimRequest,
     ClaimResponse,
     Correlation,
     Definition,
     DefinitionDocument,
     DefinitionVersion,
+    DeltaAck,
     EventReceipt,
     LeaseState,
     PublishEventRequest,
     Run,
+    RunDeltaPage,
     RunDetail,
     RunEvent,
     RunEventPage,
@@ -35,6 +38,7 @@ from ._generated import (
     OnEnd,
     RerunRequest,
     StepConflict,
+    StepDelta,
     StepError,
     StepErrorClass,
     StepFailure as StepFailureBody,
@@ -158,6 +162,12 @@ class DefinitionsApi:
         return [decode(Definition, item) for item in (raw or [])]
 
 
+#: How long one read of a run's output waits for more, in seconds.
+_OUTPUT_WAIT = 20.0
+#: How many reads of a run's output in a row may fail before a watch gives up.
+_OUTPUT_RETRIES = 5
+
+
 class RunsApi:
     """Runs: start, read, watch, cancel, run again, signal."""
 
@@ -252,6 +262,40 @@ class RunsApi:
             if page.has_more:
                 continue
             time.sleep(poll)
+
+    def deltas(self, run_id: str, *, after: int = 0, step: Optional[str] = None, limit: Optional[int] = None,
+               wait: float = 0.0) -> RunDeltaPage:
+        """What the bodies of a run have said while they run, after the delta numbered `after`.
+
+        `wait` is how long the daemon may wait for output when there is none,
+        in seconds. What was said is kept for one hour.
+        """
+        return decode(RunDeltaPage, self._transport.get(
+            f"/v1/api/runs/{run_id}/deltas",
+            {"after": after, "step": step, "limit": limit, "wait_ms": int(wait * 1000)}, hold=wait))
+
+    def watch_output(self, run_id: str, *, after: int = 0, step: Optional[str] = None) -> Iterator[StepDelta]:
+        """What the bodies of a run say, as they say it, until the run ends.
+
+        A connection that is lost is made again and goes on where it was. Reads
+        that keep failing raise, and `after` with the `n` of the last delta goes
+        on from there.
+        """
+        failed = 0
+        while True:
+            try:
+                page = self.deltas(run_id, after=after, step=step, wait=_OUTPUT_WAIT)
+            except McpdError as exc:
+                failed += 1
+                if not getattr(exc, "retryable", False) or failed > _OUTPUT_RETRIES:
+                    raise
+                time.sleep(1.0)
+                continue
+            failed = 0
+            yield from page.deltas
+            after = page.next
+            if page.ended:
+                return
 
     def wait(self, run_id: str, *, after: int = -1, timeout: Optional[float] = None,
              poll: float = 0.5) -> RunResult:
@@ -363,6 +407,11 @@ class StepsApi:
     def heartbeat(self, lease_id: str) -> LeaseState:
         """Extend the lease. The only evidence the daemon has that a worker is alive."""
         return _typed(lambda: decode(LeaseState, self._transport.post(f"/v1/api/steps/{lease_id}/heartbeat", {})))
+
+    def append_deltas(self, lease_id: str, index: int, items: Sequence[Any]) -> DeltaAck:
+        """Send some of what the body says while it runs. A worker does this for `ctx.emit`."""
+        request = AppendDeltas(index=index, items=list(items))
+        return _typed(lambda: decode(DeltaAck, self._transport.post(f"/v1/api/steps/{lease_id}/deltas", request)))
 
     def complete(self, lease_id: str, *, output: Any = None, state: Any = None,
                  usage: Optional[StepUsage] = None, end_run: Optional[bool] = None,

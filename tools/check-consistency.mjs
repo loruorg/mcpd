@@ -1681,6 +1681,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/ingest.rs',
     'crates/mcpd-server/src/runs.rs',
     'crates/mcpd-server/src/waits.rs',
+    'crates/mcpd-server/src/run_stream.rs',
     'crates/mcpd-server/src/schedules.rs',
     'crates/mcpd-server/src/accounts.rs',
     'crates/mcpd-server/src/grpc.rs',

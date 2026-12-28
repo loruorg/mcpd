@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, NoReturn, Optional, Set, TypeVar, 
 from ._generated import SpanKind, StepErrorClass, StepLease, StepResume, StepUsage, StepWait, WaitTimeout
 from .client import Mcpd
 from .context import TraceContext
+from .output import OutputSender
 from .queue import Throttle
 from .runs import StepConflictError
 from .span import Span
@@ -131,6 +132,7 @@ class StepContext:
         self.cancel_reason: Optional[str] = None
         #: The step's span, which the daemon opened; record your own spans under it.
         self.parent = TraceContext(trace_id=lease.trace_id, span_id=lease.span_id, sampled=True)
+        self._output = OutputSender(lambda index, items: mcpd.steps.append_deltas(lease.lease_id, index, items))
         self._end_run = False
         self._state: Optional[Dict[str, Any]] = None
         self._usage: Optional[StepUsage] = None
@@ -190,6 +192,15 @@ class StepContext:
             timeout_ms=timeout_ms, message=message, payload_schema=payload_schema, event=event, key=key,
             accept_parked=accept_parked,
             on_timeout=WaitTimeout(on_timeout) if on_timeout is not None else None), keep)
+
+    def emit(self, item: Any) -> None:
+        """Say something while the body runs, to whoever is watching the run.
+
+        A string is text joined to the text before it, and anything else is sent
+        as JSON. Returns at once, and raises only when `item` cannot be written
+        as JSON. What the run goes on with is what the body returns.
+        """
+        self._output.push(item)
 
     def end_run(self) -> None:
         """End the run when this body returns, succeeded, with what it returns as the run's output."""
@@ -574,6 +585,9 @@ class Worker:
             settled.wait()
             if ctx.cancelled.is_set():
                 return
+            ctx._output.finish()
+            if ctx.cancelled.is_set():
+                return
             try:
                 if "error" in outcome:
                     raise outcome["error"]
@@ -608,6 +622,7 @@ class Worker:
             # completion path.
             self._hook("on_step_end", self._on_step_end, ctx, StepOutcome("completed"))
         finally:
+            ctx._output.stop()
             stop_beat.set()
             if deadline is not None:
                 deadline.cancel()

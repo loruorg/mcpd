@@ -227,6 +227,9 @@ IO.inspect({detail.run.status, detail.run.output})
   `{:ok, %Mcpd.RunResult{}}`, or `{:error, {:run_failed, run}}`. A 409 from a
   worker call answers `{:error, {:conflict, %Mcpd.StepConflict{}}}` with the
   daemon's reason.
+- `StepContext.emit/2` says something while a body runs, such as the text of a
+  model call as it is written, and `Mcpd.watch_output/3` (a stream) reads it until the run ends.
+  The daemon keeps it for one hour. The run goes on with what the body returns.
 - A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` sees `cancelled?/1` turn true and the attempt fails
   `:retryable`. `StepContext.input/2`, `prior/2` and `state_as/2` check a
