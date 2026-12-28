@@ -24,7 +24,7 @@ const locale = localeOf(Astro.url.pathname)
     class="link">전달</a>을 참고하십시오.
   </p>
   <p>
-    지속 워크플로에서는 데몬이 정의, 커서, 저널, 재시도 예산, 타이머, 모든 대기를 맡습니다. 여러분의 프로세스는 단계 본문을 가지고 있고,
+    내구성 워크플로에서는 데몬이 정의, 커서, 저널, 재시도 예산, 타이머, 모든 대기를 맡습니다. 여러분의 프로세스는 단계 본문을 가지고 있고,
     TypeScript, Python, Rust, Go, Kotlin, Elixir의 여섯 SDK가 쓰는 HTTP 프로토콜로 제공합니다. 실행을 시작한
     프로세스가 끝나도 실행은 이어집니다. <a href={urlFor('/docs/workflows', locale)}
     class="link">워크플로</a>를 참고하십시오.
@@ -71,7 +71,7 @@ const locale = localeOf(Astro.url.pathname)
       </tr>
       <tr>
         <td><code>SensitiveDataFilter</code></td>
-        <td>여섯 시그널 모두에 대한 마스킹입니다. 기본값이 켜짐이며, 무엇이든 저장하거나 전달하기 전에 돌립니다.</td>
+        <td>여섯 신호 모두에 대한 마스킹입니다. 기본값이 켜짐이며, 무엇이든 저장하거나 전달하기 전에 돌립니다.</td>
       </tr>
       <tr>
         <td>비율 샘플링</td>
@@ -85,7 +85,7 @@ const locale = localeOf(Astro.url.pathname)
       </tr>
       <tr>
         <td>검색</td>
-        <td>저장된 모든 프롬프트와 완성에 대한 전문 검색입니다.</td>
+        <td>저장된 모든 프롬프트와 답변에 대한 전문 검색입니다.</td>
       </tr>
       <tr>
         <td>지표</td>
@@ -113,7 +113,7 @@ const locale = localeOf(Astro.url.pathname)
     키 이름은 부분 문자열로 비교하므로 <code>secret</code>과 <code>x-api-key</code> 규칙이
     <code>awsSecretAccessKey</code>와 <code>X-API-Key</code>도 잡아냅니다. 내장 스코어러
     <code>no_leaked_secret</code>은 실행의 답변을 읽고 자격 증명처럼 생긴 것을 보고합니다. <a
-    href={urlFor('/docs/privacy', locale)} class="link">마스킹과 보존 기간</a>을 참고하십시오.
+    href={urlFor('/docs/privacy', locale)} class="link">마스킹과 보존</a>을 참고하십시오.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
@@ -188,12 +188,12 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
       <a href={urlFor('/docs/opentelemetry', locale)} class="link">OpenTelemetry</a>.
     </li>
     <li>
-      지속 워크플로 쓰기:
+      내구성 워크플로 작성하기:
       <a href={urlFor('/docs/workflows', locale)} class="link">워크플로</a>.
     </li>
     <li>
-      무엇이든 저장되기 전에 무엇이 지워지는가:
-      <a href={urlFor('/docs/privacy', locale)} class="link">마스킹과 보존 기간</a>.
+      저장하기 전에 제거하는 것:
+      <a href={urlFor('/docs/privacy', locale)} class="link">마스킹과 보존</a>.
     </li>
     <li>
       팀을 위해 운영하기:
