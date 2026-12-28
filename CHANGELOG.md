@@ -20,6 +20,17 @@ rather than every commit.
 
 ### Added
 
+- **A thread list, and what each thread looked up.** `GET /v1/api/threads` lists
+  every thread with its runs, failures, tokens, cost, users and last activity,
+  filtered, sorted and paged. The Threads screen reads it, so it shows every
+  thread a project holds, and each thread has a view of its memory and
+  retrieval steps with the passages they returned and their scores, for the
+  thread or for all threads of its resource. Wire-contract change: one endpoint
+  and two types.
+- **Search runs and steps with and, or and not.** `POST /v1/api/traces/query`
+  and `POST /v1/api/spans/query` take one filter over every field, any metadata
+  or attribute key, and, with `some_span` and `in_trace`, the steps of a run or
+  the run of a step. Wire-contract change: two endpoints and two types.
 - **Trends for scores, feedback and everything else.**
   `POST /v1/api/analytics/query` reports counts, distinct counts, sums, means,
   percentiles and shares over a window of runs, steps, scores, feedback or
@@ -304,6 +315,12 @@ rather than every commit.
 
 ### Fixed
 
+- **Metric charts work on ClickHouse.** Every `GET /v1/api/metrics` request
+  there failed with a 500.
+- **Metadata with an escaped NUL no longer breaks filters on Postgres.** One
+  such document made every prompt or label filter on the project fail.
+- **Metric labels with a dot in the name, such as `gen_ai.model`, can be
+  grouped and filtered on SQLite.** They matched nothing.
 - **Run and span lists page on ClickHouse.** They returned the first page, of
   at most 500 rows, and no cursor for the next.
 - **Scores show on runs stored in ClickHouse.** The run list carried no score

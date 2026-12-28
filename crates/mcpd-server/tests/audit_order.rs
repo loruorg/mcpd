@@ -168,7 +168,7 @@ async fn a_request_answered_with_400_leaves_no_row_saying_it_was_served() {
     let (app, store) = seeded().await;
     // `7c7c` is the hex of `||`: a cursor with the separator and no number.
     let cases: [(&str, &str, &str, Option<Value>); 13] = [
-        ("GET", "/v1/api/spans?session_id=s1", READ_KEY, None),
+        ("GET", "/v1/api/spans?has_score=tone", READ_KEY, None),
         ("GET", "/v1/api/spans?sort=nonsense", READ_KEY, None),
         ("GET", "/v1/api/spans?cursor=not-a-cursor", READ_KEY, None),
         ("GET", "/v1/api/spans?cursor=7c7c", READ_KEY, None),

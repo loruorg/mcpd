@@ -192,7 +192,7 @@ export default function Threads({
   }
 
   return (
-    <div className="grid min-h-[calc(100vh-8rem)] grid-rows-[auto_minmax(0,1fr)]">
+    <div className="grid min-h-[calc(100vh-8rem)] grid-rows-[auto_minmax(0,1fr)] lg:h-[calc(100vh-8rem)]">
       <div className="border-b border-scribe bg-panel-1">
         <div className="flex flex-wrap items-center gap-2.5 px-4 py-2.5">
           <DaemonTile health={conn.health} endpoint={endpoint} />
@@ -226,20 +226,28 @@ export default function Threads({
       </div>
 
       <div className="grid min-h-0 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-        <ThreadIndex endpoint={endpoint} project={project} selected={threadId} onSelect={chooseThread} />
+        {/* One pane at a time where there is no room for two. */}
+        <div className={`grid min-h-0 ${threadId ? 'max-lg:hidden' : ''}`}>
+          <ThreadIndex endpoint={endpoint} project={project} selected={threadId} onSelect={chooseThread} />
+        </div>
 
-        <section className="grid min-h-0 overflow-hidden">
+        <section className={`grid min-h-0 overflow-hidden ${threadId ? '' : 'max-lg:hidden'}`}>
           {!threadId ? (
             <div className="grid place-content-center p-10">
               <p className="max-w-[46ch] text-center text-[0.9375rem] leading-relaxed text-ink-2">
-                Choose a thread to read the runs in it. Each one opens here, beside the index,
-                with previous and next walking that thread in the order it happened.
+                Choose a thread to read its runs, and what the agent looked up in memory and in
+                documents along the way.
               </p>
             </div>
           ) : (
             <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden">
               <header className="flex flex-wrap items-baseline gap-x-4 gap-y-2 border-b border-scribe-2 px-5 py-3">
-                <h2 className="legend text-ink-3">Thread</h2>
+                <span className="lg:hidden">
+                  <Action onClick={() => setThreadId(null)} title="Back to every thread">
+                    threads
+                  </Action>
+                </span>
+                <h2 className="legend text-ink-3 max-lg:hidden">Thread</h2>
                 <CopyValue value={threadId} className="data text-[0.8125rem] text-ink">
                   <span>{threadId}</span>
                 </CopyValue>

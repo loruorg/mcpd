@@ -2151,7 +2151,7 @@ impl Store for ClickHouseStore {
 
         let unit: Vec<Value> = self
             .select(&format!(
-                "SELECT any(unit) AS unit FROM {} WHERE project = {} AND name = {} AND unit != ''",
+                "SELECT any(unit) AS u FROM {} WHERE project = {} AND name = {} AND unit != ''",
                 self.table("metrics"),
                 quote(&q.project),
                 quote(&q.name)
@@ -2190,7 +2190,7 @@ impl Store for ClickHouseStore {
             name: q.name.clone(),
             unit: unit
                 .first()
-                .and_then(|v| v["unit"].as_str())
+                .and_then(|v| v["u"].as_str())
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned),
             bucket: format!("{bucket}s"),
