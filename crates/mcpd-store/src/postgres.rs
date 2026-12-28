@@ -36,8 +36,8 @@ use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, Correlation, Cost, Dataset, DatasetItem,
     DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult,
     LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse,
-    Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme,
-    ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
+    ModelParameters, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome,
+    SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
 };
 use serde_json::Value;
 use std::str::FromStr;
@@ -244,7 +244,9 @@ const MIGRATION_LOCK: i64 = 0x6d63_7064_0001;
 /// of the attributes of every stored span, and rebuilds `traces`, which gains
 /// the rest of the correlation, the root's metadata, the outcome and the number
 /// of tripped guardrails.
-const SCHEMA_VERSION: i32 = 12;
+///
+/// 13 adds `parameters_json` to `spans`, the settings a model was called with.
+const SCHEMA_VERSION: i32 = 13;
 
 /// The version that last changed the `traces` table. An older one is dropped and
 /// built again from the spans.
@@ -578,7 +580,7 @@ const SPAN_COLUMNS: &str = "\
     input, output, attributes, metadata, usage_json, cost_json, error_json, links_json, tags, \
     project, environment, service_name, service_version, session_id, thread_id, user_id, \
     resource_id, run_id, request_id, experiment_id, release, model, provider, received_at, \
-    ttft_ms, finish_reason, outcome, tool_version, mcp_server";
+    ttft_ms, finish_reason, outcome, tool_version, mcp_server, parameters_json";
 
 fn row_to_span(r: &Row) -> Span {
     Span {
@@ -603,10 +605,7 @@ fn row_to_span(r: &Row) -> Span {
         metadata: json_in(r.get(18)),
         usage: dec::<TokenUsage>(r.get(19)),
         cost: dec::<Cost>(r.get(20)),
-        // No column holds these yet. The spec carries the shape; the storage
-        // column, the migration and the write path are the model-parameter
-        // track's work.
-        model_parameters: None,
+        model_parameters: dec::<ModelParameters>(r.get(44)),
         time_to_first_token_ms: r.get(39),
         finish_reason: r.get(40),
         outcome: outcome_of(r.get(41)),
@@ -1465,10 +1464,10 @@ impl Store for PostgresStore {
                     tags, project, environment, service_name, service_version, session_id,
                     thread_id, user_id, resource_id, run_id, request_id, experiment_id, release,
                     model, provider, received_at, ttft_ms, finish_reason, outcome,
-                    tool_version, mcp_server)
+                    tool_version, mcp_server, parameters_json)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
                          $20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,
-                         $37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47)
+                         $37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48)
                  ON CONFLICT (trace_id, span_id) DO UPDATE SET
                     parent_span_id = EXCLUDED.parent_span_id, name = EXCLUDED.name,
                     kind = EXCLUDED.kind, status = EXCLUDED.status,
@@ -1484,7 +1483,8 @@ impl Store for PostgresStore {
                     model = EXCLUDED.model, provider = EXCLUDED.provider,
                     received_at = EXCLUDED.received_at, ttft_ms = EXCLUDED.ttft_ms,
                     finish_reason = EXCLUDED.finish_reason, outcome = EXCLUDED.outcome,
-                    tool_version = EXCLUDED.tool_version, mcp_server = EXCLUDED.mcp_server
+                    tool_version = EXCLUDED.tool_version, mcp_server = EXCLUDED.mcp_server,
+                    parameters_json = EXCLUDED.parameters_json
                  WHERE spans.project = EXCLUDED.project",
                     &[
                         &s.trace_id,
@@ -1539,6 +1539,7 @@ impl Store for PostgresStore {
                         &s.outcome.map(|o| o.as_str()),
                         &s.tool_version,
                         &s.mcp_server,
+                        &enc(&s.model_parameters),
                     ],
                 )
                 .await

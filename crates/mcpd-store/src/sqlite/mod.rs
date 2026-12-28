@@ -24,9 +24,9 @@ use mcpd_core::filter::Filter;
 use mcpd_core::{
     AnalyticsSummary, AuditEvent, Correlation, Cost, Dataset, DatasetItem, DatasetItemChange,
     ErasureResult, Experiment, Feedback, FeedbackKind, IngestResult, LatencyStats, LogLevel,
-    LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span,
-    SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, ThemeSnapshot, TokenUsage, Trace,
-    TraceDetail,
+    LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse, ModelParameters, Score,
+    ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus, ThemeSnapshot,
+    TokenUsage, Trace, TraceDetail,
 };
 use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension, ToSql};
 use serde_json::Value;
@@ -100,7 +100,9 @@ use runner::{bound, within_deadline};
 /// TABLE`, and reads them out of the attributes of every stored span. It also
 /// rebuilds `traces`, which gains the rest of the correlation, the root's
 /// metadata, the outcome and the number of tripped guardrails.
-const SCHEMA_VERSION: u32 = 12;
+///
+/// 13 adds `parameters_json` to `spans`, the settings a model was called with.
+const SCHEMA_VERSION: u32 = 13;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.
@@ -968,6 +970,7 @@ impl Store for SqliteStore {
             for column in SPAN_FACT_COLUMNS {
                 add_column(conn, 12, "spans", column)?;
             }
+            add_column(conn, 13, "spans", "parameters_json TEXT")?;
             conn.execute_batch(
                 "CREATE INDEX IF NOT EXISTS logs_thread ON logs (project, thread_id, timestamp)
                      WHERE thread_id IS NOT NULL;

@@ -77,7 +77,7 @@ pub(super) const SPAN_COLUMNS: &str = "\
     input, output, attributes, metadata, usage_json, cost_json, error_json, links_json, tags, \
     project, environment, service_name, service_version, session_id, thread_id, user_id, \
     resource_id, run_id, request_id, experiment_id, release, model, provider, received_at, \
-    ttft_ms, finish_reason, outcome, tool_version, mcp_server";
+    ttft_ms, finish_reason, outcome, tool_version, mcp_server, parameters_json";
 
 pub(super) fn row_to_span(r: &rusqlite::Row<'_>) -> rusqlite::Result<Span> {
     Ok(Span {
@@ -102,10 +102,7 @@ pub(super) fn row_to_span(r: &rusqlite::Row<'_>) -> rusqlite::Result<Span> {
         metadata: json_in(r.get(18)?),
         usage: dec::<TokenUsage>(r.get(19)?),
         cost: dec::<Cost>(r.get(20)?),
-        // No column holds these yet. The spec carries the shape; the storage
-        // column, the migration and the write path are the model-parameter
-        // track's work.
-        model_parameters: None,
+        model_parameters: dec::<ModelParameters>(r.get(44)?),
         time_to_first_token_ms: r.get(39)?,
         finish_reason: r.get(40)?,
         outcome: outcome_of(r.get(41)?),

@@ -46,11 +46,12 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                     error_json, links_json, tags, project, environment, service_name,
                     service_version, session_id, thread_id, user_id, resource_id, run_id,
                     request_id, experiment_id, release, model, provider, received_at,
-                    ttft_ms, finish_reason, outcome, tool_version, mcp_server
+                    ttft_ms, finish_reason, outcome, tool_version, mcp_server,
+                    parameters_json
                  ) VALUES (
                     ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,
                     ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,
-                    ?39,?40,?41,?42,?43,?44,?45,?46,?47)",
+                    ?39,?40,?41,?42,?43,?44,?45,?46,?47,?48)",
             )
             .map_err(be)?;
         let mut del_fts = tx
@@ -134,6 +135,7 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                     span.outcome.map(|o| o.as_str()),
                     span.tool_version,
                     span.mcp_server,
+                    enc(&span.model_parameters),
                 ])
                 .map_err(be)?;
 
