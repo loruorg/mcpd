@@ -1,5 +1,4 @@
 # Claude Code session-recovery state
-HANDOFF.md
 .claude/quota-blocked.json
 .claude/stop-failure-events.jsonl
 .claude/rate-limit-state.json

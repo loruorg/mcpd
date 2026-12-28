@@ -8,7 +8,6 @@ crates/mcpd-server/ui/*
 .git/
 *.db
 *.db-*
-HANDOFF.md
 internal/
 # Credentials. The root .env holds a token, and `COPY deploy` would carry a
 # deploy/docker/.env with live keys into a build stage that CI exports to its
