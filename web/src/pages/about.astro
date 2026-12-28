@@ -1,0 +1,79 @@
+---
+/** What mcpd is and who makes it, in one place that other pages can point at. */
+import Base from '@/layouts/Base.astro'
+import { LANGUAGES, SITE } from '@/lib/site'
+import { dollars, number, PLANS } from '@/lib/plans'
+
+const [free, pro] = PLANS
+const sdks = LANGUAGES.filter((l) => l.id !== 'curl').map((l) => l.label)
+const definition =
+  'mcpd is an open-source daemon that records what AI agents do, evaluates it, and runs durable workflows, for teams that ship agents to production.'
+const facts: [string, string][] = [
+  ['Product', 'mcpd'],
+  ['Category', 'Observability, evaluation and durable workflows for AI agents'],
+  ['Made by', 'Internet Technology Services LLC'],
+  ['First release', '0.1.0, on 28 December 2026'],
+  ['Licence', `${SITE.licence}, for the daemon, the interface and the SDKs`],
+  ['Runs on', 'Linux and macOS, on x86-64 and arm64. Docker and Kubernetes'],
+  ['Stores in', 'SQLite, PostgreSQL or ClickHouse'],
+  ['Receives', 'OpenTelemetry (OTLP over HTTP and gRPC), Zipkin, Jaeger and its own API'],
+  ['SDKs', `${sdks.slice(0, -1).join(', ')} and ${sdks.at(-1)}`],
+  ['Hosted price', `Free up to ${number(free.events_included!)} events a month. ${pro.name} costs ${dollars(pro.monthly_cents!)} a month`],
+  ['Self-hosted price', 'Free, with every feature'],
+  ['Contact', 'hi@mcpd.sh'],
+]
+const faq = [
+  { q: 'Is mcpd a gateway?', a: 'No. Model calls never pass through it. Your agent sends it a copy of what happened, so an agent keeps working when mcpd is down.' },
+  { q: 'Is mcpd an agent framework?', a: 'No. It works with the framework you have, or with none. The SDKs record traces and run workflow steps.' },
+  { q: 'Is it the other mcpd?', a: 'There is an unrelated project of the same name that manages MCP servers. This one is at mcpd.sh and github.com/loruorg/mcpd.' },
+  { q: 'Does it send telemetry?', a: 'A daemon that you run sends nothing anywhere unless you configure it to.' },
+]
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    '@id': `${SITE.url}/#organization`,
+    name: SITE.name,
+    legalName: 'Internet Technology Services LLC',
+    url: SITE.url,
+    logo: `${SITE.url}/favicon.svg`,
+    description: definition,
+    email: 'hi@mcpd.sh',
+    sameAs: [SITE.repo, 'https://www.npmjs.com/package/mcpd-sdk', 'https://pypi.org/project/mcpd-sdk/', 'https://crates.io/crates/mcpd-sdk', 'https://hex.pm/packages/mcpd'],
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+  },
+].map((d) => JSON.stringify(d))
+---
+
+<Base title="About" description={definition} schema={schema}>
+  <div class="mx-auto max-w-[62rem] px-5 py-14 sm:px-8 lg:py-20">
+    <h1 class="display text-[clamp(2rem,4vw,3rem)]">About mcpd</h1>
+    <p class="mt-5 max-w-[62ch] text-[1.0625rem] leading-relaxed text-ink">{definition}</p>
+    <table class="mt-12 w-full text-left text-[0.9375rem]">
+      <caption class="sr-only">Key facts about mcpd</caption>
+      <tbody>
+        {facts.map(([k, v]) => (
+          <tr class="align-top odd:bg-panel-1">
+            <th scope="row" class="w-[11rem] py-3 pl-3 pr-6 font-normal text-ink-3">{k}</th>
+            <td class="py-3 pr-3 text-ink">{v}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <section class="mt-14 max-w-[62ch]">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Questions</h2>
+      <dl class="mt-5 space-y-6">
+        {faq.map((f) => (
+          <div>
+            <dt class="text-[0.9375rem] font-medium text-ink">{f.q}</dt>
+            <dd class="mt-1.5 text-[0.9375rem] leading-relaxed text-ink-2">{f.a}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  </div>
+</Base>

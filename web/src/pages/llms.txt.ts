@@ -6,6 +6,7 @@
  */
 import type { APIRoute } from 'astro'
 import { allPosts, absolute, postPath } from '@/lib/blog'
+import { CHECKED, OURS, RIVALS } from '@/lib/compare'
 import { DOCS } from '@/lib/docs'
 import { dollars, EVENT_RULE, number, PLANS } from '@/lib/plans'
 import { LANGUAGES, SITE } from '@/lib/site'
@@ -46,9 +47,15 @@ export const GET: APIRoute = async () => {
     link('Hosted', '/app', 'sign up and get a project key.'),
     link('Quickstart', '/docs/quickstart', 'a daemon running and a trace on screen in five minutes.'),
     link('Pricing', '/pricing', 'the plans, what counts as an event, and worked examples.'),
+    link('About', '/about', 'who makes mcpd, and its key facts.'),
     link('API reference', '/docs/reference/api', 'every HTTP endpoint.'),
     link('Data model', '/docs/reference/data-model', 'every field of every signal.'),
     ...DOCS.flatMap((s) => ['', `## ${s.legend}`, '', ...s.entries.map((e) => link(e.title, e.href, e.blurb))]),
+    '',
+    `## Compared with other tools, checked ${CHECKED}`,
+    '',
+    `- mcpd: ${OURS.paid}. A million spans in a month cost ${OURS.million}. Licence: ${OURS.licence}.`,
+    ...RIVALS.map((r) => link(`mcpd vs ${r.name}`, `/compare/${r.slug}`, r.answer)),
     '',
     '## Articles',
     '',

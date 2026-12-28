@@ -1,9 +1,8 @@
-# mcpd — https://mcpd.sh
+# https://mcpd.sh
+# Every crawler may read everything but the interface, which is an application
+# with nothing in it to index. That includes the crawlers of AI products.
 User-agent: *
 Allow: /
-
-# The operator interface is a live application, not a document. Indexing it
-# would put an empty dashboard in a search result.
 Disallow: /app
 
 Sitemap: https://mcpd.sh/sitemap-index.xml

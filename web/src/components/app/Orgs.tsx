@@ -17,6 +17,7 @@ import type {
   DeleteResult,
   GroupRole,
   Org,
+  OrgBilling,
   OrgInvite,
   OrgMember,
   OrgProject,
@@ -38,7 +39,7 @@ const ROLE_TEXT: Record<OrgRole, string> = {
   viewer: 'reads only',
 }
 
-function Section({ title, lede, children }: { title: string; lede?: string; children: ReactNode }) {
+function Section({ title, lede, children }: { title: string; lede?: string; children?: ReactNode }) {
   return (
     <section className="mt-9">
       <h3 className="legend text-ink-3">{title}</h3>
@@ -124,18 +125,27 @@ export function OrgsPanel({ endpoint }: { endpoint: string }) {
 function OrgView({ endpoint, org, onChanged }: { endpoint: string; org: Org; onChanged: () => void }) {
   const manages = org.role === 'owner' || org.role === 'admin'
   const base = `/v1/api/orgs/${seg(org.id)}`
+  // Null on a daemon that sells no plans, where everything is open.
+  const [billing, setBilling] = useState<OrgBilling | null>(null)
+  const plan = billing?.plan
   return (
     <div>
-      <Billing endpoint={endpoint} base={base} owner={org.role === 'owner'} onChanged={onChanged} />
+      <Billing endpoint={endpoint} base={base} owner={org.role === 'owner'} onChanged={onChanged} onRead={setBilling} />
       <Usage endpoint={endpoint} base={base} org={org} onChanged={onChanged} />
       <Projects endpoint={endpoint} base={base} manages={manages} />
       <Members endpoint={endpoint} base={base} org={org} manages={manages} />
       {manages && <Invites endpoint={endpoint} base={base} org={org} />}
       {manages && <OrgKeys endpoint={endpoint} base={base} />}
-      {manages && <Sso endpoint={endpoint} base={base} />}
-      {manages && <GroupRoles endpoint={endpoint} base={base} />}
-      {manages && <Scim endpoint={endpoint} base={base} />}
-      {manages && <Audit endpoint={endpoint} base={base} />}
+      {manages && (plan?.sso ?? true) && <Sso endpoint={endpoint} base={base} />}
+      {manages && (plan?.sso ?? true) && <GroupRoles endpoint={endpoint} base={base} />}
+      {manages && (plan?.scim ?? true) && <Scim endpoint={endpoint} base={base} />}
+      {manages && (plan?.audit_log ?? true) && <Audit endpoint={endpoint} base={base} />}
+      {manages && billing && !billing.plan.sso && (
+        <Section
+          title="Single sign-on, SCIM and the audit log"
+          lede={`These start with the ${billing.plans.find((p) => p.sso)?.name ?? 'Enterprise'} plan.`}
+        />
+      )}
     </div>
   )
 }

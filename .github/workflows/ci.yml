@@ -231,17 +231,16 @@ jobs:
           # endpoint variable stopped reaching the tests. Fail instead.
           MCPD_REQUIRE_LIVE: '1'
         run: mix test
-      # The Elixir examples are scripts, and compiling a script runs it, so
-      # this only parses them: a syntax error fails here. Running them against
-      # the daemon above is the stronger check, and it is not here yet because
-      # both currently fail at run time.
-      - name: elixir examples parse
+      # The Elixir examples are scripts, so running them is what compiles them.
+      # The experiment needs a dataset, so it is only parsed.
+      - name: elixir examples
         if: matrix.lang == 'elixir'
         working-directory: sdks/elixir
-        run: >-
-          mix run --no-start -e
-          'for f <- Path.wildcard("../../examples/elixir/*.exs"),
-          do: Code.string_to_quoted!(File.read!(f), file: f)'
+        run: |
+          set -euo pipefail
+          mix run ../../examples/elixir/quickstart.exs
+          mix run ../../examples/elixir/workflow.exs
+          mix run --no-start -e 'Code.string_to_quoted!(File.read!("../../examples/elixir/experiment.exs"))'
 
   # The examples are what the documentation shows. If they stop compiling, the
   # documentation is showing code that does not work.

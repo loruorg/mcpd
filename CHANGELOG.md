@@ -16,6 +16,11 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Changed
+
+- The account screen names the plan that opens single sign-on, SCIM and the audit
+  log, in place of forms that a smaller plan cannot save.
+
 ## [0.1.0] - 2026-12-28
 
 The first release. Before 1.0 a field of the wire contract can still be renamed

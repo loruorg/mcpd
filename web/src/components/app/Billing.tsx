@@ -19,11 +19,13 @@ function returning(): boolean {
   return new URLSearchParams(location.search).get('billing') === 'done'
 }
 
-export function Billing({ endpoint, base, owner, onChanged }: {
+export function Billing({ endpoint, base, owner, onChanged, onRead }: {
   endpoint: string
   base: string
   owner: boolean
   onChanged: () => void
+  /** Told what was read, so the rest of the page can show what the plan opens. */
+  onRead: (b: OrgBilling) => void
 }) {
   const [b, setB] = useState<OrgBilling | null>(null)
   const [sold, setSold] = useState(true)
@@ -36,13 +38,14 @@ export function Billing({ endpoint, base, owner, onChanged }: {
     try {
       const read = await accountCall<OrgBilling>('GET', `${base}/billing`, { endpoint })
       setB(read)
+      onRead(read)
       return read
     } catch (e) {
       if (e instanceof DaemonError && e.status === 404) setSold(false)
       else setError(failureText(e))
       return null
     }
-  }, [endpoint, base])
+  }, [endpoint, base, onRead])
 
   useEffect(() => {
     void load()
