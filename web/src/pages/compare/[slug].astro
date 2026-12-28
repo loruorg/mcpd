@@ -12,6 +12,10 @@ const month = new Date(`${CHECKED}T00:00:00Z`).toLocaleDateString('en-GB', { mon
 const title = `mcpd vs ${rival.name}`
 const description = `mcpd and ${rival.name} compared: price, what is counted, retention, licence, self-hosting and single sign-on, as of ${month}.`
 const url = `${SITE.url}/compare/${rival.slug}`
+// The texts mark code with backticks.
+const plain = (t: string) => t.replaceAll('`', '')
+const html = (t: string) =>
+  t.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replace(/`([^`]+)`/g, '<code class="data text-[0.9em]">$1</code>')
 const schema = [
   {
     '@context': 'https://schema.org',
@@ -33,7 +37,7 @@ const schema = [
   {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: rival.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+    mainEntity: rival.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: plain(f.a) } })),
   },
 ].map((d) => JSON.stringify(d))
 const others = RIVALS.filter((r) => r.slug !== rival.slug)
@@ -75,20 +79,20 @@ const others = RIVALS.filter((r) => r.slug !== rival.slug)
       <section>
         <h2 class="text-[1.25rem] font-semibold text-ink">Choose {rival.name} when</h2>
         <ul class="mt-4 list-disc space-y-3 pl-5 text-[0.9375rem] leading-relaxed text-ink-2">
-          {rival.theirs.map((t) => <li>{t}</li>)}
+          {rival.theirs.map((t) => <li set:html={html(t)} />)}
         </ul>
       </section>
       <section>
         <h2 class="text-[1.25rem] font-semibold text-ink">Choose mcpd when</h2>
         <ul class="mt-4 list-disc space-y-3 pl-5 text-[0.9375rem] leading-relaxed text-ink-2">
-          {rival.ours.map((t) => <li>{t}</li>)}
+          {rival.ours.map((t) => <li set:html={html(t)} />)}
         </ul>
       </section>
     </div>
 
     <section class="mt-14 max-w-[62ch]">
       <h2 class="text-[1.25rem] font-semibold text-ink">Moving to mcpd</h2>
-      <p class="mt-4 text-[0.9375rem] leading-relaxed text-ink-2">{rival.moving}</p>
+      <p class="mt-4 text-[0.9375rem] leading-relaxed text-ink-2" set:html={html(rival.moving)} />
       <div class="mt-6 flex flex-wrap gap-3">
         <a href="/app" class="btn btn-primary">Start free</a>
         <a href="/docs/opentelemetry" class="btn btn-secondary">OpenTelemetry setup</a>
@@ -101,7 +105,7 @@ const others = RIVALS.filter((r) => r.slug !== rival.slug)
         {rival.faq.map((f) => (
           <div>
             <dt class="text-[0.9375rem] font-medium text-ink">{f.q}</dt>
-            <dd class="mt-1.5 text-[0.9375rem] leading-relaxed text-ink-2">{f.a}</dd>
+            <dd class="mt-1.5 text-[0.9375rem] leading-relaxed text-ink-2" set:html={html(f.a)} />
           </div>
         ))}
       </dl>
