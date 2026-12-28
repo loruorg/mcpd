@@ -172,7 +172,7 @@ fn in_url(v: &Value) -> String {
     }
 }
 
-fn segment(raw: &str) -> String {
+pub(crate) fn segment(raw: &str) -> String {
     raw.bytes().fold(String::new(), |mut out, b| {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(char::from(b));

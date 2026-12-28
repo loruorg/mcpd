@@ -601,7 +601,11 @@ fn searchable_text(v: &Value) -> String {
 /// A run with no span left has no projection either: the row would point at
 /// nothing. That also covers a score or a piece of feedback that arrives before
 /// the first span of its run, which is an ordinary ordering in an async system.
-fn recompute_trace(tx: &rusqlite::Transaction<'_>, project: &str, trace_id: &str) -> Result<()> {
+pub(super) fn recompute_trace(
+    tx: &rusqlite::Transaction<'_>,
+    project: &str,
+    trace_id: &str,
+) -> Result<()> {
     let built = tx
         .prepare_cached(&projection_sql(true))
         .map_err(be)?

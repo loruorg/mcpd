@@ -400,12 +400,15 @@ export const FeedbackKind = {
   Tag: 'tag',
   // Free prose, with no score attached.
   Comment: 'comment',
+  // One of the project's own annotation fields. `value` is `{"field": name, "value":
+  // answer}`, checked against the field.
+  Annotation: 'annotation',
 } as const
 
 export type FeedbackKind = typeof FeedbackKind[keyof typeof FeedbackKind]
 
 /** Every `FeedbackKind` value, in declaration order. */
-export const ALL_FEEDBACK_KIND: readonly FeedbackKind[] = ['thumbs', 'rating', 'correction', 'tag', 'comment']
+export const ALL_FEEDBACK_KIND: readonly FeedbackKind[] = ['thumbs', 'rating', 'correction', 'tag', 'comment', 'annotation']
 
 /**
   * The named thing a span belongs to. Bounded and low-cardinality, so it is safe as a
@@ -1389,6 +1392,24 @@ export type ModelSettingsSource = typeof ModelSettingsSource[keyof typeof ModelS
 
 /** Every `ModelSettingsSource` value, in declaration order. */
 export const ALL_MODEL_SETTINGS_SOURCE: readonly ModelSettingsSource[] = ['project', 'daemon', 'none']
+
+/**
+  * What a reviewer fills an annotation field with. */
+export const AnnotationFieldKind = {
+  // Free text.
+  Text: 'text',
+  // A number, between `min` and `max` when they are set.
+  Number: 'number',
+  // Yes or no.
+  Boolean: 'boolean',
+  // One of the `options`.
+  Choice: 'choice',
+} as const
+
+export type AnnotationFieldKind = typeof AnnotationFieldKind[keyof typeof AnnotationFieldKind]
+
+/** Every `AnnotationFieldKind` value, in declaration order. */
+export const ALL_ANNOTATION_FIELD_KIND: readonly AnnotationFieldKind[] = ['text', 'number', 'boolean', 'choice']
 
 /**
  * Input tokens broken down by how the provider billed them. Every field is optional;
@@ -6645,6 +6666,11 @@ export interface UpdateReviewItemRequest {
    * What the reviewer found.
    */
   note?: string
+  /**
+   * Answers to the project's annotation fields, by field name. A field left out keeps
+   * its answer, and `null` clears one.
+   */
+  annotations?: unknown
 }
 
 /**
@@ -7495,6 +7521,87 @@ export interface ModelTest {
 }
 
 /**
+ * One question a project asks its reviewers.
+ */
+export interface AnnotationField {
+  /**
+   * Its name: lower-case letters, digits, `-` and `_`, up to 64.
+   */
+  name: string
+  /**
+   * What it is filled with.
+   */
+  kind: AnnotationFieldKind
+  /**
+   * What to look at when filling it in.
+   */
+  description?: string
+  /**
+   * For `choice`: the answers to choose from, up to 100.
+   */
+  options: string[]
+  /**
+   * For `number`: the lowest answer.
+   */
+  min?: number
+  /**
+   * For `number`: the highest answer.
+   */
+  max?: number
+  /**
+   * Whether a review cannot be finished without it.
+   */
+  required: boolean
+}
+
+/** Spec-declared defaults for `AnnotationField`. Spread these when constructing one. */
+export const annotationFieldDefaults = {
+  required: false,
+} satisfies Partial<AnnotationField>
+
+/**
+ * A project's annotation fields, in the order a reviewer sees them.
+ */
+export interface AnnotationFields {
+  /**
+   * Which project.
+   */
+  project: string
+  /**
+   * How many times they have been changed. 0 before the first change.
+   */
+  version: number
+  /**
+   * The fields.
+   */
+  fields: AnnotationField[]
+  /**
+   * Which key or account changed them last.
+   */
+  updatedBy?: string
+  /**
+   * When they were last changed.
+   */
+  updatedAt?: string
+}
+
+/**
+ * A project's annotation fields, whole. A field left out is removed, and the answers
+ * already given to it stay.
+ */
+export interface UpdateAnnotationFieldsRequest {
+  /**
+   * The fields, up to 50.
+   */
+  fields: AnnotationField[]
+  /**
+   * The version you read. The change is refused with 409 when somebody has changed them
+   * since. Absent, it replaces whatever is there.
+   */
+  version?: number
+}
+
+/**
  * One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
  * all hang off a span or a trace.
  * Stored in the `spans` table.
@@ -7981,7 +8088,7 @@ export interface Feedback {
    */
   spanId?: string
   /**
-   * Thumbs, rating, correction, tag or comment.
+   * Thumbs, rating, correction, tag, comment or annotation.
    */
   kind: FeedbackKind
   /**
@@ -9087,6 +9194,10 @@ export interface ReviewItem {
    * Why it is queued, or what the reviewer found.
    */
   note?: string
+  /**
+   * The answers to the project's annotation fields, by field name.
+   */
+  annotations?: unknown
   /**
    * Which key or account made the latest change.
    */

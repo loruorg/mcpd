@@ -132,6 +132,7 @@ async fn store_batch(
     // silently, because a fleet misconfigured to write into the wrong project
     // should be discoverable from the response it is already reading.
     let refused = retain_authorised(&mut batch, grant);
+    let misfits = crate::annotations::refuse_misfits(state, &mut batch).await?;
 
     let intake = Intake::new(&state.redactor, &state.price_book, &state.config.sampling)
         .with_projects(&state.project_policies);
@@ -158,7 +159,11 @@ async fn store_batch(
     // recorded against the remainder would answer that retry with "already
     // stored" for records that were never stored at all. So the key is dropped
     // rather than made to describe a subset of what it covers.
-    if refused > 0 || !over_plan.is_empty() || over_quota.cuts.iter().any(|c| c.rejected > 0) {
+    if refused > 0
+        || !misfits.is_empty()
+        || !over_plan.is_empty()
+        || over_quota.cuts.iter().any(|c| c.rejected > 0)
+    {
         batch.ingest_key = None;
     }
 
@@ -218,6 +223,10 @@ async fn store_batch(
                 "{refused} signal(s) named a project this key does not reach and were not stored"
             ),
         });
+    }
+    if !misfits.is_empty() {
+        result.rejected += u32::try_from(misfits.len()).unwrap_or(u32::MAX);
+        result.errors.get_or_insert_with(Vec::new).extend(misfits);
     }
     let mut over = 0u64;
     for cut in &over_quota.cuts {

@@ -732,10 +732,9 @@ const scrape = `scrape_configs:
       { cmd: 'mcpd --config-file /etc/mcpd/config.json' },
       { out: 'Error: the configuration cannot do what it says, so mcpd will', tone: 'warn' },
       { out: 'not start:', tone: 'warn' },
-      { out: '  judge: the judge at https://api.example.com/v1 has no criteria,', tone: 'warn' },
-      { out: '  so every judged scorer declines with `is not a configured', tone: 'warn' },
-      { out: '  criterion` and no judged score is ever produced. Add entries', tone: 'warn' },
-      { out: '  under `judge.criteria` in --config-file.', tone: 'warn' },
+      { out: '  judge: `judge.endpoint` is api.example.com/v1, which has no', tone: 'warn' },
+      { out: '  http:// or https:// scheme, so every request fails before it', tone: 'warn' },
+      { out: '  is sent.', tone: 'warn' },
       { out: 'Fix the lines above, or run `mcpd doctor` for the whole report.', tone: 'warn' },
     ]}
   />

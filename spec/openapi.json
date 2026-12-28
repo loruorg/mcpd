@@ -345,14 +345,16 @@
           "rating",
           "correction",
           "tag",
-          "comment"
+          "comment",
+          "annotation"
         ],
         "x-enumDescriptions": {
           "thumbs": "Binary. `value` is `up` or `down`.",
           "rating": "Ordinal. `value` is a number inside the scale the producer declares.",
           "correction": "The right answer. `value` is text.",
           "tag": "A label chosen from a set. `value` is the label.",
-          "comment": "Free prose, with no score attached."
+          "comment": "Free prose, with no score attached.",
+          "annotation": "One of the project's own annotation fields. `value` is `{\"field\": name, \"value\": answer}`, checked against the field."
         }
       },
       "EntityKind": {
@@ -1101,6 +1103,22 @@
           "project": "The project's own settings.",
           "daemon": "The `judge` block of the daemon's configuration.",
           "none": "Nowhere: judged scorers and the playground cannot run."
+        }
+      },
+      "AnnotationFieldKind": {
+        "type": "string",
+        "description": "What a reviewer fills an annotation field with.",
+        "enum": [
+          "text",
+          "number",
+          "boolean",
+          "choice"
+        ],
+        "x-enumDescriptions": {
+          "text": "Free text.",
+          "number": "A number, between `min` and `max` when they are set.",
+          "boolean": "Yes or no.",
+          "choice": "One of the `options`."
         }
       },
       "InputTokenDetails": {
@@ -7439,6 +7457,9 @@
           "note": {
             "type": "string",
             "description": "What the reviewer found."
+          },
+          "annotations": {
+            "description": "Answers to the project's annotation fields, by field name. A field left out keeps its answer, and `null` clears one."
           }
         }
       },
@@ -8510,6 +8531,111 @@
           "latency_ms"
         ]
       },
+      "AnnotationField": {
+        "type": "object",
+        "description": "One question a project asks its reviewers.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name: lower-case letters, digits, `-` and `_`, up to 64."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AnnotationFieldKind",
+            "description": "What it is filled with."
+          },
+          "description": {
+            "type": "string",
+            "description": "What to look at when filling it in."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For `choice`: the answers to choose from, up to 100."
+          },
+          "min": {
+            "type": "number",
+            "format": "double",
+            "description": "For `number`: the lowest answer."
+          },
+          "max": {
+            "type": "number",
+            "format": "double",
+            "description": "For `number`: the highest answer."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether a review cannot be finished without it.",
+            "default": false
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "options",
+          "required"
+        ]
+      },
+      "AnnotationFields": {
+        "type": "object",
+        "description": "A project's annotation fields, in the order a reviewer sees them.",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Which project."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many times they have been changed. 0 before the first change."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationField"
+            },
+            "description": "The fields."
+          },
+          "updated_by": {
+            "type": "string",
+            "description": "Which key or account changed them last."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When they were last changed."
+          }
+        },
+        "required": [
+          "project",
+          "version",
+          "fields"
+        ]
+      },
+      "UpdateAnnotationFieldsRequest": {
+        "type": "object",
+        "description": "A project's annotation fields, whole. A field left out is removed, and the answers already given to it stay.",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationField"
+            },
+            "description": "The fields, up to 50."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version you read. The change is refused with 409 when somebody has changed them since. Absent, it replaces whatever is there."
+          }
+        },
+        "required": [
+          "fields"
+        ]
+      },
       "Span": {
         "type": "object",
         "description": "One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.",
@@ -9035,7 +9161,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/FeedbackKind",
-            "description": "Thumbs, rating, correction, tag or comment."
+            "description": "Thumbs, rating, correction, tag, comment or annotation."
           },
           "value": {
             "description": "The judgement. Its shape follows `kind`."
@@ -10251,6 +10377,9 @@
           "note": {
             "type": "string",
             "description": "Why it is queued, or what the reviewer found."
+          },
+          "annotations": {
+            "description": "The answers to the project's annotation fields, by field name."
           },
           "updated_by": {
             "type": "string",
@@ -13057,6 +13186,65 @@
         ]
       }
     },
+    "/v1/api/scores/{score_id}": {
+      "delete": {
+        "operationId": "delete_score",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Delete one score",
+        "description": "Deletes the score. The run it was about and the judge's own call stay. Recorded in the audit log.",
+        "parameters": [
+          {
+            "name": "score_id",
+            "in": "path",
+            "required": true,
+            "description": "The score.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No score with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api/feedback": {
       "post": {
         "operationId": "create_feedback",
@@ -13225,6 +13413,65 @@
         ]
       }
     },
+    "/v1/api/feedback/{feedback_id}": {
+      "delete": {
+        "operationId": "delete_feedback",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Delete one piece of feedback",
+        "description": "Deletes one person's judgement. The run it was about stays. Recorded in the audit log.",
+        "parameters": [
+          {
+            "name": "feedback_id",
+            "in": "path",
+            "required": true,
+            "description": "The feedback.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No feedback with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api/review-queue": {
       "get": {
         "operationId": "list_review_items",
@@ -13367,7 +13614,7 @@
           "Evaluation"
         ],
         "summary": "Review, assign or dismiss an item",
-        "description": "Changes an item's status, assignee or note. Each change is a new version of the item, so its history is kept.",
+        "description": "Changes an item's status, assignee, note or annotations. Each change is a new version of the item, so its history is kept. While an item is `reviewed`, each of its annotations is also a feedback record of kind `annotation` on the run.",
         "parameters": [
           {
             "name": "review_id",
@@ -13410,13 +13657,118 @@
             }
           },
           "400": {
-            "description": "The request was malformed. The body names the field and the problem."
+            "description": "An annotation names no field of the project or does not fit it, or the review is finished without a required one."
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
           },
           "404": {
             "description": "No review item with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/annotation-fields": {
+      "get": {
+        "operationId": "get_annotation_fields",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Read a project's annotation fields",
+        "description": "The questions the project asks its reviewers. An empty list when it has set none.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationFields"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "update_annotation_fields",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Set a project's annotation fields",
+        "description": "Replaces the whole list. Answers already given are not checked again.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAnnotationFieldsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationFields"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is not valid. The message names it."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "409": {
+            "description": "Somebody changed the fields after the version you sent."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

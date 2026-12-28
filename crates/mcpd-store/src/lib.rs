@@ -1987,6 +1987,35 @@ pub fn lease_winner(claims: &[Lease], now: OffsetDateTime) -> Option<&Lease> {
         .min_by(|a, b| a.since.cmp(&b.since).then_with(|| a.holder.cmp(&b.holder)))
 }
 
+/// The two signals that say how a run went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Judgement {
+    /// A scorer's number.
+    Score,
+    /// A person's judgement.
+    Feedback,
+}
+
+impl Judgement {
+    /// The table it is stored in.
+    #[must_use]
+    pub const fn table(self) -> &'static str {
+        match self {
+            Self::Score => "scores",
+            Self::Feedback => "feedback",
+        }
+    }
+
+    /// The column that holds its id.
+    #[must_use]
+    pub const fn id_column(self) -> &'static str {
+        match self {
+            Self::Score => "score_id",
+            Self::Feedback => "feedback_id",
+        }
+    }
+}
+
 /// What every storage backend must do.
 #[async_trait::async_trait]
 pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
@@ -2026,6 +2055,10 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
 
     /// Delete a trace and every signal attached to it.
     async fn delete_trace(&self, project: &str, trace_id: &str) -> Result<u32>;
+
+    /// Delete one score or one piece of feedback, and refresh what the run it
+    /// was about says of them. `false` when the project holds none under `id`.
+    async fn delete_judgement(&self, project: &str, kind: Judgement, id: &str) -> Result<bool>;
 
     /// Erase everything recorded about one person, within one project.
     ///

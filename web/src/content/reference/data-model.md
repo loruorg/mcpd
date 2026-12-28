@@ -225,6 +225,7 @@ The shape of a human judgement.
 | `correction` | The right answer. `value` is text. |
 | `tag` | A label chosen from a set. `value` is the label. |
 | `comment` | Free prose, with no score attached. |
+| `annotation` | One of the project's own annotation fields. `value` is `{"field": name, "value": answer}`, checked against the field. |
 
 ### EntityKind
 
@@ -740,6 +741,17 @@ Where the model a project uses comes from.
 | `project` | The project's own settings. |
 | `daemon` | The `judge` block of the daemon's configuration. |
 | `none` | Nowhere: judged scorers and the playground cannot run. |
+
+### AnnotationFieldKind
+
+What a reviewer fills an annotation field with.
+
+| Value | Meaning |
+| --- | --- |
+| `text` | Free text. |
+| `number` | A number, between `min` and `max` when they are set. |
+| `boolean` | Yes or no. |
+| `choice` | One of the `options`. |
 
 ## Entities
 
@@ -2888,6 +2900,7 @@ A change to a review item. Absent fields keep their value.
 | `status` | [`ReviewStatus`](#reviewstatus) | The new status. |
 | `assignee` | `string` | The new assignee. An empty string unassigns it. |
 | `note` | `string` | What the reviewer found. |
+| `annotations` | `json` | Answers to the project's annotation fields, by field name. A field left out keeps its answer, and `null` clears one. |
 
 ### ReviewQueueResponse
 
@@ -3270,6 +3283,41 @@ What one short call to the model answered.
 | `detail` | `string` <span class="req">required</span> | The start of its answer, or why there was none. |
 | `latency_ms` | `u64` <span class="req">required</span> | How long it took. |
 
+### AnnotationField
+
+One question a project asks its reviewers.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | Its name: lower-case letters, digits, `-` and `_`, up to 64. |
+| `kind` | [`AnnotationFieldKind`](#annotationfieldkind) <span class="req">required</span> | What it is filled with. |
+| `description` | `string` | What to look at when filling it in. |
+| `options` | `string`[] <span class="req">required</span> | For `choice`: the answers to choose from, up to 100. |
+| `min` | `f64` | For `number`: the lowest answer. |
+| `max` | `f64` | For `number`: the highest answer. |
+| `required` | `bool` <span class="req">required</span> | Whether a review cannot be finished without it. |
+
+### AnnotationFields
+
+A project's annotation fields, in the order a reviewer sees them.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` <span class="req">required</span> | Which project. |
+| `version` | `u32` <span class="req">required</span> | How many times they have been changed. 0 before the first change. |
+| `fields` | [`AnnotationField`](#annotationfield)[] <span class="req">required</span> | The fields. |
+| `updated_by` | `string` | Which key or account changed them last. |
+| `updated_at` | `timestamp` | When they were last changed. |
+
+### UpdateAnnotationFieldsRequest
+
+A project's annotation fields, whole. A field left out is removed, and the answers already given to it stay.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `fields` | [`AnnotationField`](#annotationfield)[] <span class="req">required</span> | The fields, up to 50. |
+| `version` | `u32` | The version you read. The change is refused with 409 when somebody has changed them since. Absent, it replaces whatever is there. |
+
 ### Span
 
 One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.
@@ -3462,7 +3510,7 @@ Stored in the `feedback` table.
 | `feedback_id` | `string` <span class="req">required</span> | Unique id. |
 | `trace_id` | `string` | The trace being judged. |
 | `span_id` | `string` | The span being judged. |
-| `kind` | [`FeedbackKind`](#feedbackkind) <span class="req">required</span> | Thumbs, rating, correction, tag or comment. |
+| `kind` | [`FeedbackKind`](#feedbackkind) <span class="req">required</span> | Thumbs, rating, correction, tag, comment or annotation. |
 | `value` | `json` <span class="req">required</span> | The judgement. Its shape follows `kind`. |
 | `comment` | `string` | Free prose the person added. |
 | `author_id` | `string` | Who gave it. Hashed by default. |
@@ -3886,6 +3934,7 @@ Stored in the `documents` table.
 | `status` | [`ReviewStatus`](#reviewstatus) <span class="req">required</span> | Where it has got to. |
 | `assignee` | `string` | Who should review it. |
 | `note` | `string` | Why it is queued, or what the reviewer found. |
+| `annotations` | `json` | The answers to the project's annotation fields, by field name. |
 | `updated_by` | `string` | Which key or account made the latest change. |
 | `created_at` | `timestamp` <span class="req">required</span> | When it was queued. |
 | `updated_at` | `timestamp` <span class="req">required</span> | When it last changed. |
