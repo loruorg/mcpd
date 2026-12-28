@@ -847,7 +847,7 @@ enum Command {
     /// own traces from a running daemon.
     Mcp(mcp::Args),
     /// Call any endpoint of a running daemon by its id, with the arguments as
-    /// JSON. `mcpd api --list` shows every endpoint.
+    /// JSON, or list every endpoint.
     Api(api_cli::Args),
     /// Check this deployment and report what is misconfigured. Exits 2 on a
     /// fault, so it can gate a deploy.
