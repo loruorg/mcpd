@@ -64,6 +64,8 @@ jobs:
           # above cannot quietly turn three checks back into notes.
           MCPD_REQUIRE_BINARY: '1'
         run: node tools/check-consistency.mjs
+      - name: what the interface computes
+        run: node --test web/tests/*.test.*
       - name: THIRD_PARTY.md matches the lock files
         run: node tools/third-party.mjs --check
 
@@ -198,11 +200,11 @@ jobs:
         if: matrix.lang == 'kotlin'
         with: { distribution: temurin, java-version: '17' }
       # No Gradle wrapper is tracked in sdks/kotlin, so `./gradlew` does not
-      # exist there and the Gradle version is chosen here instead. 9.8.1 is the
-      # newest Gradle the Kotlin 2.5.0 plugin lists as fully supported.
+      # exist there and the Gradle version is chosen here instead. 9.7.0 is the
+      # newest Gradle the Kotlin 2.4.20 plugin lists as fully supported.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         if: matrix.lang == 'kotlin'
-        with: { gradle-version: '9.8.1' }
+        with: { gradle-version: '9.7.0' }
       - name: kotlin
         if: matrix.lang == 'kotlin'
         working-directory: sdks/kotlin
@@ -231,17 +233,16 @@ jobs:
           # endpoint variable stopped reaching the tests. Fail instead.
           MCPD_REQUIRE_LIVE: '1'
         run: mix test
-      # The Elixir examples are scripts, and compiling a script runs it, so
-      # this only parses them: a syntax error fails here. Running them against
-      # the daemon above is the stronger check, and it is not here yet because
-      # both currently fail at run time.
-      - name: elixir examples parse
+      # The Elixir examples are scripts, so running them is what compiles them.
+      # The experiment needs a dataset, so it is only parsed.
+      - name: elixir examples
         if: matrix.lang == 'elixir'
         working-directory: sdks/elixir
-        run: >-
-          mix run --no-start -e
-          'for f <- Path.wildcard("../../examples/elixir/*.exs"),
-          do: Code.string_to_quoted!(File.read!(f), file: f)'
+        run: |
+          set -euo pipefail
+          mix run ../../examples/elixir/quickstart.exs
+          mix run ../../examples/elixir/workflow.exs
+          mix run --no-start -e 'Code.string_to_quoted!(File.read!("../../examples/elixir/experiment.exs"))'
 
   # The examples are what the documentation shows. If they stop compiling, the
   # documentation is showing code that does not work.
@@ -527,9 +528,11 @@ jobs:
           done
           curl -sf http://127.0.0.1:4317/healthz
           curl -sf http://127.0.0.1:4317/readyz
-          test "$(docker exec mcpd-ci id -u)" = 10001
-          docker exec mcpd-ci test -s /data/mcpd.db
-          docker exec mcpd-ci test -s /data/mcpd.runs.db
+          # The image has no shell, so these look at it from outside.
+          test "$(docker top mcpd-ci -eo pid,uid | awk 'NR == 2 { print $2 }')" = 10001
+          docker cp -q mcpd-ci:/data/. "$RUNNER_TEMP/data"
+          test -s "$RUNNER_TEMP/data/mcpd.db"
+          test -s "$RUNNER_TEMP/data/mcpd.runs.db"
           docker rm -f mcpd-ci
 
   # Every combination of chart values that changes what renders, and every

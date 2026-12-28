@@ -3570,7 +3570,7 @@
         {
           "name": "body",
           "type": "json",
-          "doc": "The document itself: `input_schema`, `limits`, `steps` and `output`. The definition schema names every field."
+          "doc": "The document itself: `input_schema`, `limits`, `concurrency`, `priority`, `steps` and `output`. The definition schema names every field."
         }
       ]
     },
@@ -4116,6 +4116,11 @@
           "name": "correlation",
           "type": "Correlation?",
           "doc": "Context to store on the run and copy onto every span the daemon writes for it. `project` and `run_id` inside it are ignored: the run's own values win."
+        },
+        {
+          "name": "priority",
+          "type": "i64?",
+          "doc": "From -100 to 100. Steps of the higher priority are offered to workers first. Absent takes the definition's `priority`, which is 0 unless it says otherwise."
         },
         {
           "name": "idempotency_key",
@@ -9755,6 +9760,21 @@
           "doc": "The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`."
         },
         {
+          "name": "priority",
+          "type": "i64?",
+          "doc": "Which runs are offered to workers first: the higher. From the start request, or the definition."
+        },
+        {
+          "name": "concurrency_key",
+          "type": "string?",
+          "doc": "What the definition's `concurrency.key` rendered to, when it declares `concurrency`. Runs of the definition with the same key share the limit. Empty when the rule has no key."
+        },
+        {
+          "name": "slot_at",
+          "type": "timestamp?",
+          "doc": "When it took its slot, under a `concurrency` rule that counts runs. A running run with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts steps."
+        },
+        {
           "name": "root_run_id",
           "type": "string",
           "doc": "The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root."
@@ -12077,11 +12097,11 @@
         "type": "ReviewItem"
       },
       "responses": {
-        "404": {
-          "doc": "No review item with that id in the project."
-        },
         "400": {
           "doc": "An annotation names no field of the project or does not fit it, or the review is finished without a required one."
+        },
+        "404": {
+          "doc": "No review item with that id in the project."
         }
       },
       "auth": "write"
@@ -13764,7 +13784,7 @@
       "method": "GET",
       "path": "/v1/api/runs",
       "summary": "List runs",
-      "doc": "Runs in the project, newest first.",
+      "doc": "Runs in the project, the one that moved last first. Filters combine: a run is listed when every one of them holds.",
       "query": [
         {
           "name": "project",
@@ -13780,6 +13800,41 @@
           "name": "definition_id",
           "type": "string?",
           "doc": "Only runs of this definition."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "Only runs whose correlation names this end user. The run store keeps the id as it was sent, so pass the plain id."
+        },
+        {
+          "name": "session_id",
+          "type": "string?",
+          "doc": "Only runs whose correlation names this session."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Only runs whose correlation names this resource."
+        },
+        {
+          "name": "from",
+          "type": "timestamp?",
+          "doc": "Only runs that started at this instant or later."
+        },
+        {
+          "name": "to",
+          "type": "timestamp?",
+          "doc": "Only runs that started before this instant."
+        },
+        {
+          "name": "parent_run_id",
+          "type": "string?",
+          "doc": "Only the child runs of this run."
+        },
+        {
+          "name": "schedule_id",
+          "type": "string?",
+          "doc": "Only runs this schedule started."
         },
         {
           "name": "rerun_of",
@@ -14346,7 +14401,7 @@
       "method": "POST",
       "path": "/v1/api/steps/claim",
       "summary": "Claim runnable steps",
-      "doc": "Long-polls for runnable steps, up to `wait_ms`. A step is runnable when it has a `pending` attempt whose retry timer, if any, has fired, its run and its root are `running`, no other attempt of the same step is live or inside its reclaim window, and neither the run nor its root has spent `max_steps` or `max_cost_usd`. A run refused for a spent ceiling is ended `failed` with an error naming the ceiling.",
+      "doc": "Long-polls for runnable steps, up to `wait_ms`. A step is runnable when it has a `pending` attempt whose retry timer, if any, has fired, its run and its root are `running`, no other attempt of the same step is live or inside its reclaim window, the run has room under its definition's `concurrency`, and neither the run nor its root has spent `max_steps` or `max_cost_usd`. A run refused for a spent ceiling is ended `failed` with an error naming the ceiling. Steps of the higher `priority` come first, then those of the older run.",
       "request": {
         "type": "ClaimRequest"
       },

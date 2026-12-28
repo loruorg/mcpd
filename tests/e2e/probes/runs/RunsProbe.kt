@@ -10,6 +10,7 @@ import sh.mcpd.RunStatus
 import sh.mcpd.SpanKind
 import sh.mcpd.StepOptions
 import sh.mcpd.Worker
+import sh.mcpd.Concurrency
 import sh.mcpd.Workflow
 import sh.mcpd.getRun
 import sh.mcpd.publishEvent
@@ -29,7 +30,7 @@ fun main() = runBlocking {
     val definitionId = canonical["definition_id"]!!.jsonPrimitive.content
     val mcpd = Mcpd(McpdConfig(endpoint = System.getenv("MCPD_ENDPOINT"), project = System.getenv("MCPD_PROJECT")))
 
-    val wf = Workflow(definitionId)
+    val wf = Workflow(definitionId, concurrency = Concurrency(50, "\${input.ticket}"), priority = 5)
         .step("classify") { ctx ->
             val ticket = ctx.input<JsonObject>()["ticket"]!!.jsonPrimitive.content
             mapOf("kind" to if (ticket.startsWith("Q")) "question" else "bug")

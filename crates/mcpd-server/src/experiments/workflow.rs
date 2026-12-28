@@ -386,6 +386,7 @@ async fn start(
                     e.experiment_id, item.item_id
                 )),
                 schedule_id: None,
+                priority: None,
             },
             OffsetDateTime::now_utc(),
         )

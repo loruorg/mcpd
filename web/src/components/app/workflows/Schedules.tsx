@@ -27,10 +27,13 @@ export function Schedules({
   endpoint,
   project,
   onOpenRun,
+  onRuns,
 }: {
   endpoint: string
   project: string
   onOpenRun: (runId: string) => void
+  /** List the runs a schedule started. */
+  onRuns: (scheduleId: string) => void
 }) {
   const [list, setList] = useState<Schedule[] | null>(null)
   const [cursor, setCursor] = useState<string | undefined>()
@@ -166,6 +169,7 @@ export function Schedules({
             project={project}
             schedule={open}
             onOpenRun={onOpenRun}
+            onRuns={onRuns}
             onEdit={() => setPanel({ kind: 'edit', schedule: open })}
             onChanged={() => void load()}
             onDeleted={() => {
@@ -189,6 +193,7 @@ function ScheduleDetail({
   project,
   schedule: s,
   onOpenRun,
+  onRuns,
   onEdit,
   onChanged,
   onDeleted,
@@ -197,6 +202,8 @@ function ScheduleDetail({
   project: string
   schedule: Schedule
   onOpenRun: (runId: string) => void
+  /** List the runs a schedule started. */
+  onRuns: (scheduleId: string) => void
   onEdit: () => void
   onChanged: () => void
   onDeleted: () => void
@@ -271,6 +278,7 @@ function ScheduleDetail({
             </Action>
           )
         )}
+        <Action onClick={() => onRuns(s.schedule_id)}>Show its runs</Action>
         <Action disabled={busy} onClick={onEdit}>
           Change
         </Action>

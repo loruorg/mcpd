@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use mcpd_sdk::{
-    Config, Mcpd, PublishEvent, RetryPolicy, RunStatus, SpanKind, StartRun, StepContext,
+    Concurrency, Config, Mcpd, PublishEvent, RetryPolicy, RunStatus, SpanKind, StartRun, StepContext,
     StepFailure, StepOptions, Worker, Workflow,
 };
 use serde_json::{json, Value};
@@ -16,6 +16,8 @@ async fn main() {
     let mcpd = Mcpd::with_config(Config::from_env());
 
     let wf = Workflow::new(definition_id.as_str())
+        .with_concurrency(Concurrency::runs(50).by_key("${input.ticket}"))
+        .with_priority(5)
         .step(
             "classify",
             |ctx: StepContext| async move {

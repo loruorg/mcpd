@@ -11,6 +11,8 @@ describe('the definition document', () => {
       version: 2,
       inputSchema: { type: 'object', required: ['ticket'] },
       limits: { maxSteps: 50, runTimeoutMs: 60_000, maxCostUsd: 2 },
+      concurrency: { limit: 2, key: '${input.customer}', per: 'step' },
+      priority: 10,
     })
       .step('classify', body, {
         input: { ticket: '${input.ticket}' },
@@ -55,6 +57,8 @@ describe('the definition document', () => {
       body: {
         input_schema: { type: 'object', required: ['ticket'] },
         limits: { max_steps: 50, run_timeout_ms: 60_000, max_cost_usd: 2 },
+        concurrency: { limit: 2, key: '${input.customer}', per: 'step' },
+        priority: 10,
         output: { answer: '${steps.draft.output}' },
         steps: [
           {

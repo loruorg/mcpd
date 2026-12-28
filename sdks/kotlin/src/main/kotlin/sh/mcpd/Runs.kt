@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Instant
 
 /*
  * The run surface of the daemon, as a client: definitions, runs, events, and
@@ -81,7 +82,8 @@ suspend fun Mcpd.listDefinitions(id: String? = null, project: String = config.pr
  * Start a run. The response is the run as stored, with its trace id.
  *
  * [idempotencyKey] is unique per project while held: a retry of this call
- * returns the same run.
+ * returns the same run. [priority], from -100 to 100, says which runs are
+ * offered to workers first; null takes the definition's.
  */
 suspend fun Mcpd.startRun(
     definition: String,
@@ -90,6 +92,7 @@ suspend fun Mcpd.startRun(
     correlation: Correlation? = null,
     idempotencyKey: String? = null,
     project: String = config.project,
+    priority: Long? = null,
 ): Run {
     val body = StartRunRequest(
         definitionId = definition,
@@ -97,6 +100,7 @@ suspend fun Mcpd.startRun(
         version = version,
         input = input?.let { toJsonElement(it) },
         correlation = correlation?.let { if (it.project.isEmpty()) it.copy(project = project) else it },
+        priority = priority,
         idempotencyKey = idempotencyKey,
     )
     return transport.postJson("/v1/api/runs", emptyList(), json.encodeToString(StartRunRequest.serializer(), body), Run.serializer())
@@ -106,19 +110,33 @@ suspend fun Mcpd.startRun(
 suspend fun Mcpd.getRun(runId: String): RunDetail =
     transport.getJson("/v1/api/runs/$runId", emptyList(), RunDetail.serializer())
 
-/** Runs in the project, most recently updated first. */
+/**
+ * Runs in the project, most recently updated first. A run is listed when every
+ * filter holds. [userId], [sessionId] and [resourceId] are matched with the
+ * run's correlation; [from] and [to] bound when it started.
+ */
 suspend fun Mcpd.listRuns(
     status: RunStatus? = null,
     definitionId: String? = null,
-    rerunOf: String? = null,
     limit: Int? = null,
     cursor: String? = null,
     project: String = config.project,
+    userId: String? = null,
+    sessionId: String? = null,
+    resourceId: String? = null,
+    from: Instant? = null,
+    to: Instant? = null,
+    parentRunId: String? = null,
+    scheduleId: String? = null,
+    rerunOf: String? = null,
 ): RunListResponse = transport.getJson(
     "/v1/api/runs",
     listOf(
         "project" to project, "status" to status?.wire, "definition_id" to definitionId,
-        "rerun_of" to rerunOf, "limit" to limit?.toString(), "cursor" to cursor,
+        "user_id" to userId, "session_id" to sessionId, "resource_id" to resourceId,
+        "from" to from?.toString(), "to" to to?.toString(),
+        "parent_run_id" to parentRunId, "schedule_id" to scheduleId, "rerun_of" to rerunOf,
+        "limit" to limit?.toString(), "cursor" to cursor,
     ),
     RunListResponse.serializer(),
 )
@@ -231,8 +249,9 @@ suspend fun Mcpd.startRunAndWait(
     project: String = config.project,
     timeout: Duration? = null,
     poll: Duration = 500.milliseconds,
+    priority: Long? = null,
 ): RunResult {
-    val run = startRun(definition, input, version, correlation, idempotencyKey, project)
+    val run = startRun(definition, input, version, correlation, idempotencyKey, project, priority)
     return waitRun(run.runId, timeout = timeout, poll = poll)
 }
 

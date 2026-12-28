@@ -99,12 +99,16 @@ test-sdks: ## Every SDK's own tests, skipping toolchains that are absent
 # ------------------------------------------------------------------- check ---
 
 .PHONY: check
-check: gen-check third-party-check lint-rust test-rust consistency site ## Everything CI runs
+check: gen-check third-party-check lint-rust test-rust test-web consistency site ## Everything CI runs
 
 .PHONY: lint-rust
 lint-rust: ## Clippy with warnings denied, and a format check
 	$(CARGO) fmt --all -- --check
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
+
+.PHONY: test-web
+test-web: ## What the interface computes, without a browser
+	$(NODE) --test web/tests/*.test.*
 
 .PHONY: consistency
 consistency: ## Cross-cutting checks the compiler cannot make

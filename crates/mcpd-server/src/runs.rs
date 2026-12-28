@@ -19,7 +19,7 @@
 
 use crate::auth::{authorize, Grant, Scope};
 use crate::error::{ApiError, ApiResult};
-use crate::query::Peer;
+use crate::query::{get, parse, parse_time, Params, Peer};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap};
@@ -253,6 +253,9 @@ pub(crate) fn to_run(r: mcpd_runs::Run) -> ApiResult<wire::Run> {
         schedule_id: r.schedule_id,
         rerun_of: r.rerun_of,
         rerun_from: r.rerun_from,
+        priority: Some(r.priority),
+        concurrency_key: r.concurrency.map(|held| held.key),
+        slot_at: r.slot_at,
         root_run_id: r.root_run_id,
         parent_run_id: r.parent_run_id,
         parent_step_key: r.parent_step_key,
@@ -470,6 +473,7 @@ pub async fn start_run(
                 correlation: start_correlation(req.correlation),
                 idempotency_key: req.idempotency_key.filter(|k| !k.trim().is_empty()),
                 schedule_id: None,
+                priority: req.priority,
             },
             OffsetDateTime::now_utc(),
         )
@@ -479,21 +483,23 @@ pub async fn start_run(
     Ok(Json(to_run(run)?))
 }
 
-/// Query parameters for the run list.
-#[derive(Debug, Default, Deserialize)]
-pub struct RunListQuery {
-    /// Which project.
-    pub project: Option<String>,
-    /// Only runs in this status.
-    pub status: Option<String>,
-    /// Only runs of this definition.
-    pub definition_id: Option<String>,
-    /// Only runs started again from this run.
-    pub rerun_of: Option<String>,
-    /// Page size, 1 to 500.
-    pub limit: Option<u32>,
-    /// The cursor a previous page handed back.
-    pub cursor: Option<String>,
+/// What the run list is narrowed to. The project is filled in by the caller,
+/// once the key is known to reach it.
+fn run_filter(p: &Params) -> ApiResult<RunFilter> {
+    let text = |key| get(p, key).map(str::to_owned);
+    Ok(RunFilter {
+        project: String::new(),
+        status: run_status(get(p, "status"))?,
+        definition_id: text("definition_id"),
+        rerun_of: text("rerun_of"),
+        parent_run_id: text("parent_run_id"),
+        schedule_id: text("schedule_id"),
+        user_id: text("user_id"),
+        session_id: text("session_id"),
+        resource_id: text("resource_id"),
+        from: parse_time(p, "from")?,
+        to: parse_time(p, "to")?,
+    })
 }
 
 /// `GET /v1/api/runs`: runs in a project, most recently updated first.
@@ -501,34 +507,26 @@ pub async fn list_runs(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     peer: Peer,
-    Query(q): Query<RunListQuery>,
+    Query(p): Query<Params>,
 ) -> ApiResult<Json<wire::RunListResponse>> {
     // Audited, unlike the trace list: every row here carries the run's input,
     // output and state as they were sent.
-    let (project, (status, cursor)) = audited_project(
+    let (project, (filter, limit, cursor)) = audited_project(
         &state,
         &headers,
         peer.0,
         authorize(&state, &headers, Scope::Read),
-        q.project.as_deref(),
-        || Ok((run_status(q.status.as_deref())?, run_cursor(q.cursor.as_deref())?)),
+        get(&p, "project"),
+        || {
+            let limit = parse::<usize>(&p, "limit")?.unwrap_or(50).clamp(1, 500);
+            Ok((run_filter(&p)?, limit, run_cursor(get(&p, "cursor"))?))
+        },
         "list_runs",
-        q.definition_id.as_deref().filter(|d| !d.is_empty()),
+        get(&p, "definition_id"),
     )
     .await?;
-    let store = runs(&state)?;
-    let limit = usize::try_from(q.limit.unwrap_or(50).clamp(1, 500)).unwrap_or(50);
-    let page = store
-        .list_runs(
-            RunFilter {
-                project,
-                status,
-                definition_id: q.definition_id.filter(|d| !d.is_empty()),
-                rerun_of: q.rerun_of.filter(|r| !r.is_empty()),
-            },
-            limit,
-            cursor,
-        )
+    let page = runs(&state)?
+        .list_runs(RunFilter { project, ..filter }, limit, cursor)
         .await
         .map_err(map_err)?;
     Ok(Json(wire::RunListResponse {

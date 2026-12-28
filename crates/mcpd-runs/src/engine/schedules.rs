@@ -291,6 +291,7 @@ fn start_for(
         correlation: doc.correlation.clone(),
         idempotency_key,
         schedule_id: Some(doc.schedule_id.clone()),
+        priority: None,
     };
     start_in(tx, &req, cfg, now)
 }
@@ -394,7 +395,7 @@ fn delete_where(tx: &Connection, condition: &str, p: &[Arg<'_>]) -> Result<usize
 
 /// Delete the schedules whose runs are attributed to one person.
 pub(super) fn erase_subject(tx: &Connection, project: &str, user_id: &str) -> Result<usize> {
-    let user = correlation_user(tx.dialect()).replace("correlation", "s.correlation");
+    let user = correlation_field(tx.dialect(), "s.correlation", "user_id");
     delete_where(tx, &format!("s.project = ?1 AND {user} = ?2"), params![project, user_id])
 }
 

@@ -161,11 +161,12 @@ class RunsApi:
 
     def start(self, definition: Union[str, Workflow], *, version: Optional[int] = None, input: Any = None,
               correlation: Optional[Mapping[str, Any]] = None, idempotency_key: Optional[str] = None,
-              project: Optional[str] = None) -> Run:
+              priority: Optional[int] = None, project: Optional[str] = None) -> Run:
         """Start a run. The response is the run as stored, with its trace id.
 
         `idempotency_key` is unique per project while held: a retry of this
-        call returns the same run.
+        call returns the same run. `priority`, from -100 to 100, says which
+        runs are offered to workers first; None takes the definition's.
         """
         project = project or self._project
         request = StartRunRequest(
@@ -175,6 +176,7 @@ class RunsApi:
             input=input,
             correlation=Correlation(**{"project": project, **dict(correlation)}) if correlation is not None else None,
             idempotency_key=idempotency_key,
+            priority=priority,
         )
         return decode(Run, self._transport.post("/v1/api/runs", request))
 
@@ -183,12 +185,20 @@ class RunsApi:
         return decode(RunDetail, self._transport.get(f"/v1/api/runs/{run_id}"))
 
     def list(self, *, status: Optional[Union[RunStatus, str]] = None, definition_id: Optional[str] = None,
-             rerun_of: Optional[str] = None, limit: Optional[int] = None, cursor: Optional[str] = None,
+             user_id: Optional[str] = None, session_id: Optional[str] = None, resource_id: Optional[str] = None,
+             from_: Optional[Any] = None, to: Optional[Any] = None, parent_run_id: Optional[str] = None,
+             schedule_id: Optional[str] = None, rerun_of: Optional[str] = None,
+             limit: Optional[int] = None, cursor: Optional[str] = None,
              project: Optional[str] = None) -> RunListResponse:
-        """Runs in the project, most recently updated first."""
+        """Runs in the project, most recently updated first. A run is listed when every filter holds.
+
+        `user_id`, `session_id` and `resource_id` are matched with the run's
+        correlation. `from_` and `to` take a datetime and bound when it started.
+        """
         return decode(RunListResponse, self._transport.get("/v1/api/runs", {
             "project": project or self._project, "status": status, "definition_id": definition_id,
-            "rerun_of": rerun_of, "limit": limit, "cursor": cursor,
+            "user_id": user_id, "session_id": session_id, "resource_id": resource_id, "from_": from_, "to": to,
+            "parent_run_id": parent_run_id, "schedule_id": schedule_id, "rerun_of": rerun_of, "limit": limit, "cursor": cursor,
         }))
 
     def cancel(self, run_id: str) -> Run:

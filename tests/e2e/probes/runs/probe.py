@@ -9,7 +9,7 @@ with open(os.path.join(os.path.dirname(__file__), "canonical.json")) as f:
     canonical = json.load(f)
 
 mcpd = Mcpd(endpoint=os.environ["MCPD_ENDPOINT"], project=os.environ["MCPD_PROJECT"])
-wf = workflow(canonical["definition_id"])
+wf = workflow(canonical["definition_id"], concurrency={"limit": 50, "key": "${input.ticket}"}, priority=5)
 
 
 @wf.step("classify")

@@ -3451,7 +3451,7 @@
             "description": "The version to store the body under. Absent asks the daemon to choose: the version whose stored body is identical, or one past the highest stored. A named version that is free is taken; one held by an identical body is confirmed; one held by a different body is a 409, because a stored version never changes."
           },
           "body": {
-            "description": "The document itself: `input_schema`, `limits`, `steps` and `output`. The definition schema names every field."
+            "description": "The document itself: `input_schema`, `limits`, `concurrency`, `priority`, `steps` and `output`. The definition schema names every field."
           }
         },
         "required": [
@@ -4070,6 +4070,11 @@
           "correlation": {
             "$ref": "#/components/schemas/Correlation",
             "description": "Context to store on the run and copy onto every span the daemon writes for it. `project` and `run_id` inside it are ignored: the run's own values win."
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int64",
+            "description": "From -100 to 100. Steps of the higher priority are offered to workers first. Absent takes the definition's `priority`, which is 0 unless it says otherwise."
           },
           "idempotency_key": {
             "type": "string",
@@ -10175,6 +10180,20 @@
           "rerun_from": {
             "type": "string",
             "description": "The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`."
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Which runs are offered to workers first: the higher. From the start request, or the definition."
+          },
+          "concurrency_key": {
+            "type": "string",
+            "description": "What the definition's `concurrency.key` rendered to, when it declares `concurrency`. Runs of the definition with the same key share the limit. Empty when the rule has no key."
+          },
+          "slot_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it took its slot, under a `concurrency` rule that counts runs. A running run with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts steps."
           },
           "root_run_id": {
             "type": "string",
@@ -17919,7 +17938,7 @@
           "Runs"
         ],
         "summary": "List runs",
-        "description": "Runs in the project, newest first.",
+        "description": "Runs in the project, the one that moved last first. Filters combine: a run is listed when every one of them holds.",
         "parameters": [
           {
             "name": "project",
@@ -17944,6 +17963,71 @@
             "in": "query",
             "required": false,
             "description": "Only runs of this definition.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs whose correlation names this end user. The run store keeps the id as it was sent, so pass the plain id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs whose correlation names this session.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs whose correlation names this resource.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only runs that started at this instant or later.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only runs that started before this instant.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "parent_run_id",
+            "in": "query",
+            "required": false,
+            "description": "Only the child runs of this run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "schedule_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs this schedule started.",
             "schema": {
               "type": "string"
             }
@@ -19087,7 +19171,7 @@
           "Workers"
         ],
         "summary": "Claim runnable steps",
-        "description": "Long-polls for runnable steps, up to `wait_ms`. A step is runnable when it has a `pending` attempt whose retry timer, if any, has fired, its run and its root are `running`, no other attempt of the same step is live or inside its reclaim window, and neither the run nor its root has spent `max_steps` or `max_cost_usd`. A run refused for a spent ceiling is ended `failed` with an error naming the ceiling.",
+        "description": "Long-polls for runnable steps, up to `wait_ms`. A step is runnable when it has a `pending` attempt whose retry timer, if any, has fired, its run and its root are `running`, no other attempt of the same step is live or inside its reclaim window, the run has room under its definition's `concurrency`, and neither the run nor its root has spent `max_steps` or `max_cost_usd`. A run refused for a spent ceiling is ended `failed` with an error naming the ceiling. Steps of the higher `priority` come first, then those of the older run.",
         "requestBody": {
           "required": true,
           "content": {

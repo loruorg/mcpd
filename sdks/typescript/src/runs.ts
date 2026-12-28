@@ -33,7 +33,7 @@ import type {
   WouldRepeat,
 } from './generated.js'
 import type { QueryValue, Transport } from './transport.js'
-import { McpdError, fromWire } from './transport.js'
+import { McpdError, fromWire, iso } from './transport.js'
 
 /** A worker call the daemon refused with one of the four closed reasons. */
 export class StepConflictError extends McpdError {
@@ -135,8 +135,38 @@ export interface StartRunOptions extends Scoped {
   input?: unknown
   /** Session, user and the other correlation fields the run's spans carry. */
   correlation?: Partial<Correlation>
+  /** From -100 to 100. Higher runs are offered to workers first. Absent takes the definition's. */
+  priority?: number
   /** Unique per project while held: a retry of this call returns the same run. */
   idempotencyKey?: string
+}
+
+/** What `runs.list` takes. A run is listed when every filter holds. */
+export interface RunFilter extends Scoped {
+  /** Only runs in this status. */
+  status?: RunStatus
+  /** Only runs of this definition. */
+  definitionId?: string
+  /** Only runs whose correlation names this end user. */
+  userId?: string
+  /** Only runs whose correlation names this session. */
+  sessionId?: string
+  /** Only runs whose correlation names this resource. */
+  resourceId?: string
+  /** Only runs that started at this instant or later. */
+  from?: Date | string
+  /** Only runs that started before this instant. */
+  to?: Date | string
+  /** Only the child runs of this run. */
+  parentRunId?: string
+  /** Only runs this schedule started. */
+  scheduleId?: string
+  /** Only runs started again from this run. */
+  rerunOf?: string
+  /** Page size, 1 to 500. */
+  limit?: number
+  /** The cursor from the previous page. */
+  cursor?: string
 }
 
 /** What `runs.rerun` takes. Leave everything out to start the same run again. */
@@ -209,6 +239,7 @@ export class RunsApi {
     if (options.correlation !== undefined) {
       body['correlation'] = { project: options.project ?? this.#project, ...options.correlation }
     }
+    if (options.priority !== undefined) body['priority'] = options.priority
     if (options.idempotencyKey !== undefined) body['idempotencyKey'] = options.idempotencyKey
     return await this.#transport.post<Run>('/v1/api/runs', body)
   }
@@ -219,19 +250,18 @@ export class RunsApi {
   }
 
   /** Runs in the project, most recently updated first. */
-  async list(
-    options: {
-      status?: RunStatus
-      definitionId?: string
-      rerunOf?: string
-      limit?: number
-      cursor?: string
-    } & Scoped = {},
-  ): Promise<RunListResponse> {
+  async list(options: RunFilter = {}): Promise<RunListResponse> {
     return await this.#transport.get<RunListResponse>('/v1/api/runs', {
       project: options.project ?? this.#project,
       status: options.status,
       definitionId: options.definitionId,
+      userId: options.userId,
+      sessionId: options.sessionId,
+      resourceId: options.resourceId,
+      from: options.from && iso(options.from),
+      to: options.to && iso(options.to),
+      parentRunId: options.parentRunId,
+      scheduleId: options.scheduleId,
       rerunOf: options.rerunOf,
       limit: options.limit,
       cursor: options.cursor,

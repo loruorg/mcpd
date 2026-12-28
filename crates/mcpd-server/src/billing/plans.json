@@ -7,7 +7,7 @@
       "monthly_cents": 0,
       "events_included": 100000,
       "overage_cents_per_million": null,
-      "retention_days": 14,
+      "retention_days": 30,
       "seats": 3,
       "projects": 2,
       "project_roles": false,

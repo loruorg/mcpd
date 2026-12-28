@@ -8,7 +8,7 @@
 //! rest are here too so a document is judged the same way with or without the
 //! schema in front of it.
 
-use crate::graph::{Graph, Node};
+use crate::graph::{Graph, Node, PRIORITY};
 use crate::predicate::Predicate;
 use crate::template;
 use crate::{Error, Result, MAX_DURATION_MS};
@@ -133,6 +133,15 @@ pub(crate) fn schema_violation(
     let mut errors = validator.iter_errors(value);
     let first = errors.next()?;
     Some(format!("{name}{}: {first}", first.instance_path()))
+}
+
+/// Refuse a priority outside [`PRIORITY`].
+pub(crate) fn check_priority(priority: i64) -> Result<()> {
+    if PRIORITY.contains(&priority) {
+        return Ok(());
+    }
+    let (low, high) = (PRIORITY.start(), PRIORITY.end());
+    Err(invalid(format!("priority: {priority} is not between {low} and {high}")))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -353,6 +362,24 @@ pub fn validate(graph: &Graph, definition_id: &str, materialise_budget: usize) -
     if let Some(output) = &graph.output {
         check_template(output, "output", RootScope::Top)?;
     }
+    if let Some(rule) = &graph.concurrency {
+        if rule.limit == 0 {
+            return Err(invalid("concurrency.limit: must be at least 1".into()));
+        }
+        if let Some(key) = &rule.key {
+            let template = Value::String(key.clone());
+            check_template(&template, "concurrency.key", RootScope::Top)?;
+            // It is rendered at the start, when no step has ended.
+            if template::find_paths(&template).iter().any(|p| template::root(p) == Some("steps")) {
+                return Err(invalid(
+                    "concurrency.key: is rendered when the run starts, so it can read input and \
+                     run and not steps"
+                        .into(),
+                ));
+            }
+        }
+    }
+    check_priority(graph.priority)?;
 
     let mut ids = HashSet::new();
     let mut keys = HashSet::new();

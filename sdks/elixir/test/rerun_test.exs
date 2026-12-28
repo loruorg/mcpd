@@ -30,7 +30,7 @@ defmodule Mcpd.RerunTest do
       )
 
     {:ok, _} = Mcpd.rerun_run(client, "run-1")
-    {:ok, _} = Mcpd.list_runs(client, rerun_of: "run-1")
+    {:ok, _} = Mcpd.list_runs(client, user_id: "u-1", from: ~U[2027-01-01 00:00:00Z], rerun_of: "run-1")
     [first, second, third] = FakeDaemon.requests(daemon)
     assert FakeDaemon.request_line(first) =~ "POST /v1/api/runs/run-1/rerun"
 
@@ -43,7 +43,7 @@ defmodule Mcpd.RerunTest do
            }
 
     assert :json.decode(second.body) == %{}
-    assert FakeDaemon.request_line(third) =~ "rerun_of=run-1"
+    assert FakeDaemon.request_line(third) =~ "user_id=u-1&from=2027-01-01T00%3A00%3A00Z&rerun_of=run-1"
     assert {run.rerun_of, run.rerun_from} == {"run-1", "draft"}
   end
 

@@ -6,7 +6,7 @@ definition_id = canonical["definition_id"]
 {:ok, mcpd} = Mcpd.start_link(project: System.get_env("MCPD_PROJECT"))
 
 wf =
-  Workflow.new(definition_id)
+  Workflow.new(definition_id, concurrency: [limit: 50, key: "${input.ticket}"], priority: 5)
   |> Workflow.step("classify", fn _ctx, input, _prior ->
     %{"kind" => if(String.starts_with?(input["ticket"], "Q"), do: "question", else: "bug")}
   end)

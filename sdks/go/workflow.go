@@ -93,6 +93,31 @@ func (l Limits) wire() map[string]any {
 	return out
 }
 
+// ConcurrencyRule is how many runs of a workflow, or how many of their steps, may
+// be under way at once.
+type ConcurrencyRule struct {
+	// Limit is the most at once.
+	Limit int
+	// Key is a template rendered when the run starts, such as
+	// "${input.customer}". Runs that render the same text share the limit.
+	// Empty, every run does.
+	Key string
+	// PerStep counts the steps workers hold. Left false, runs are counted, from
+	// their first step to their end.
+	PerStep bool
+}
+
+func (c ConcurrencyRule) wire() map[string]any {
+	out := map[string]any{"limit": c.Limit}
+	if c.Key != "" {
+		out["key"] = c.Key
+	}
+	if c.PerStep {
+		out["per"] = "step"
+	}
+	return out
+}
+
 // StepHandler is a step body. It returns the step's output, which is sent as
 // JSON, or an error. An error that is a *Failure carries its own class;
 // any other error is fatal. ctx is cancelled when the lease is lost or the run
@@ -294,6 +319,8 @@ type Workflow struct {
 	version     *uint32
 	inputSchema any
 	limits      *Limits
+	concurrency *ConcurrencyRule
+	priority    *int
 	nodes       []node
 	handlers    map[string]StepHandler
 	bodyOf      map[string]string
@@ -314,6 +341,18 @@ func WithVersion(version uint32) WorkflowOption {
 // WithInputSchema is a JSON Schema the run's input must satisfy.
 func WithInputSchema(schema any) WorkflowOption {
 	return func(w *Workflow) { w.inputSchema = schema }
+}
+
+// WithConcurrency limits how many runs, or how many of their steps, may be
+// under way at once.
+func WithConcurrency(rule ConcurrencyRule) WorkflowOption {
+	return func(w *Workflow) { w.concurrency = &rule }
+}
+
+// WithPriority sets which runs are offered to workers first: the higher, from
+// -100 to 100. The daemon's default is 0.
+func WithPriority(priority int) WorkflowOption {
+	return func(w *Workflow) { w.priority = &priority }
 }
 
 // WithLimits sets the workflow's ceilings.
@@ -521,6 +560,12 @@ func (w *Workflow) Document() (DefinitionDocument, error) {
 	}
 	if w.limits != nil {
 		body["limits"] = w.limits.wire()
+	}
+	if w.concurrency != nil {
+		body["concurrency"] = w.concurrency.wire()
+	}
+	if w.priority != nil {
+		body["priority"] = *w.priority
 	}
 	if w.hasOutput {
 		body["output"] = w.output

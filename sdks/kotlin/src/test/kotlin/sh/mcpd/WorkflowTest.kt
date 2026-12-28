@@ -25,6 +25,8 @@ class WorkflowTest {
             version = 2,
             inputSchema = mapOf("type" to "object", "required" to listOf("ticket")),
             limits = Limits(maxSteps = 50, runTimeout = 60.seconds, maxCostUsd = 2.0),
+            concurrency = Concurrency(2, "\${input.customer}", perStep = true),
+            priority = 10,
         )
             .step(
                 "classify",
@@ -61,6 +63,7 @@ class WorkflowTest {
         val want = parse(
             """
             {"input_schema": {"type": "object", "required": ["ticket"]},
+             "concurrency": {"limit": 2, "key": "${'$'}{input.customer}", "per": "step"}, "priority": 10,
              "limits": {"max_steps": 50, "run_timeout_ms": 60000, "max_cost_usd": 2.0},
              "output": {"answer": "${'$'}{steps.draft.output}"},
              "steps": [

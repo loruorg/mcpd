@@ -278,12 +278,19 @@ const langs = exampleLanguages('workflow')
   <h2>Reading runs back</h2>
   <p>
     <code>GET /v1/api/runs</code> lists a project's runs, most recently updated
-    first, filtered by status, definition or the run they were started again
-    from. <code>GET /v1/api/runs/{'{run}'}</code>
+    first. It filters by status and definition, by the user, session and resource
+    in the correlation, by when a run started, and by the parent run, the
+    schedule or the run it was started again from. <code>GET /v1/api/runs/{'{run}'}</code>
     is the run and everything durable about it: every attempt with its lease
     owner, timings, error and usage; the timers still pending; the waits still
     open. The <a href="/app?screen=workflows" class="link">Workflows screen</a>
     of the interface is this endpoint drawn, with the journal live beside it.
+  </p>
+  <p>
+    An open run shows its definition as a graph, one box for each step, and each
+    box says how far that step has got. Choose a box to see only its attempts.
+    The Definitions view draws every stored definition the same way and lists
+    what changed between two versions, step by step and field by field.
   </p>
   <p>
     Both hand back what the run was given, so both are recorded in the audit

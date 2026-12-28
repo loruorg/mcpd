@@ -68,6 +68,7 @@ export type { ConsoleSinkOptions, Sink } from './sinks.js'
 // surface of the daemon as a client.
 export { Workflow, BranchBuilder, workflow, when, all, any, not } from './workflow.js'
 export type {
+  Concurrency,
   Limits,
   NodeOptions,
   Predicate,
@@ -82,7 +83,7 @@ export type {
 export { RetryableError, StepContext, StepFailure, Worker } from './worker.js'
 export type { StepOutcome, WorkerOptions, WorkerStats } from './worker.js'
 export { DefinitionsApi, EventsApi, RunsApi, StepConflictError, RunFailedError, StepsApi, WouldRepeatError } from './runs.js'
-export type { RerunOptions, Scoped, StartRunOptions, RunResult } from './runs.js'
+export type { RerunOptions, RunFilter, Scoped, StartRunOptions, RunResult } from './runs.js'
 export { SchedulesApi } from './schedules.js'
 export type { ScheduleOptions, ScheduleTiming } from './schedules.js'
 

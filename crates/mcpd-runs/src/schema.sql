@@ -1,4 +1,4 @@
--- The durable run core. Schema version 5.
+-- The durable run core. Schema version 6.
 --
 -- Every statement here is safe on a database that already has the table, so
 -- `migrate` runs the whole file on each start. A column added to a table that
@@ -75,8 +75,18 @@ CREATE TABLE IF NOT EXISTS runs (
     schedule_id        TEXT,
     -- The ended run it was started again from, and the step it started at.
     rerun_of           TEXT,
-    rerun_from         TEXT
+    rerun_from         TEXT,
+    -- Which runs are offered first: the higher. NULL reads as 0.
+    priority           INTEGER,
+    -- The rule it is held to: its rendered key, the limit, what is counted.
+    concurrency_key    TEXT,
+    concurrency_limit  INTEGER,
+    concurrency_per    TEXT,
+    -- When it took its slot, under a rule that counts runs.
+    slot_at            INTEGER
 );
+CREATE INDEX IF NOT EXISTS runs_concurrency ON runs (project, definition_id, concurrency_key)
+    WHERE concurrency_key IS NOT NULL AND status = 'running';
 CREATE INDEX IF NOT EXISTS runs_rerun ON runs (rerun_of) WHERE rerun_of IS NOT NULL;
 CREATE INDEX IF NOT EXISTS runs_open   ON runs (status, updated_at);
 CREATE INDEX IF NOT EXISTS runs_parent ON runs (parent_run_id);
@@ -92,6 +102,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_idempotency
 -- The runs a schedule started: its overlap rule asks which are still running.
 CREATE INDEX IF NOT EXISTS runs_schedule ON runs (project, schedule_id, status)
     WHERE schedule_id IS NOT NULL;
+
+-- What the run list filters by. The expression is the one the engine writes.
+CREATE INDEX IF NOT EXISTS runs_user ON runs (project,
+    CASE WHEN json_valid(correlation) THEN json_extract(correlation, '$.user_id') END,
+    updated_at, run_id);
+CREATE INDEX IF NOT EXISTS runs_session ON runs (project,
+    CASE WHEN json_valid(correlation) THEN json_extract(correlation, '$.session_id') END,
+    updated_at, run_id);
+CREATE INDEX IF NOT EXISTS runs_resource ON runs (project,
+    CASE WHEN json_valid(correlation) THEN json_extract(correlation, '$.resource_id') END,
+    updated_at, run_id);
 
 -- The journal, and the authority. One row per attempt, append only.
 --

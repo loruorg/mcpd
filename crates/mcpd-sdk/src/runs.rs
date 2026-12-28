@@ -16,9 +16,9 @@ use mcpd_core::{
     WorkerRegistration,
 };
 use serde_json::Value;
+use time::OffsetDateTime;
 
-use crate::client::Mcpd;
-use crate::client::NO_PARAMS;
+use crate::client::{rfc3339, Mcpd, NO_PARAMS};
 use crate::Error;
 
 /// What [`Mcpd::start_run`] takes.
@@ -34,6 +34,8 @@ pub struct StartRun {
     pub correlation: Option<Correlation>,
     /// Unique per project while held: a retry of this call returns the same run.
     pub idempotency_key: Option<String>,
+    /// From -100 to 100. `None` takes the definition's.
+    pub priority: Option<i64>,
     /// Which project. Needed only when the key reaches several.
     pub project: Option<String>,
 }
@@ -63,6 +65,13 @@ impl StartRun {
     #[must_use]
     pub fn idempotency_key(mut self, key: impl Into<String>) -> Self {
         self.idempotency_key = Some(key.into());
+        self
+    }
+
+    /// Which runs are offered to workers first: the higher, from -100 to 100.
+    #[must_use]
+    pub fn priority(mut self, priority: i64) -> Self {
+        self.priority = Some(priority);
         self
     }
 
@@ -100,7 +109,7 @@ impl Rerun {
     }
 }
 
-/// What [`Mcpd::list_runs`] takes.
+/// What [`Mcpd::list_runs`] takes. A run is listed when every filter holds.
 #[derive(Debug, Clone, Default)]
 pub struct RunFilter {
     /// Which project. `None` means the client's own.
@@ -109,6 +118,20 @@ pub struct RunFilter {
     pub status: Option<RunStatus>,
     /// Only runs of this definition.
     pub definition_id: Option<String>,
+    /// Only runs whose correlation names this end user.
+    pub user_id: Option<String>,
+    /// Only runs whose correlation names this session.
+    pub session_id: Option<String>,
+    /// Only runs whose correlation names this resource.
+    pub resource_id: Option<String>,
+    /// Only runs that started at this instant or later.
+    pub from: Option<OffsetDateTime>,
+    /// Only runs that started before this instant.
+    pub to: Option<OffsetDateTime>,
+    /// Only the child runs of this run.
+    pub parent_run_id: Option<String>,
+    /// Only runs this schedule started.
+    pub schedule_id: Option<String>,
     /// Only runs started again from this run.
     pub rerun_of: Option<String>,
     /// Page size.
@@ -330,6 +353,7 @@ impl Mcpd {
             version: req.version,
             input: req.input,
             correlation,
+            priority: req.priority,
             idempotency_key: req.idempotency_key,
         };
         self.post("/v1/api/runs", NO_PARAMS, &body).await
@@ -353,11 +377,23 @@ impl Mcpd {
         if let Some(s) = &filter.status {
             params.push(("status", serde_plain(s)));
         }
-        if let Some(d) = &filter.definition_id {
-            params.push(("definition_id", d.clone()));
+        for (name, value) in [
+            ("definition_id", &filter.definition_id),
+            ("user_id", &filter.user_id),
+            ("session_id", &filter.session_id),
+            ("resource_id", &filter.resource_id),
+            ("parent_run_id", &filter.parent_run_id),
+            ("schedule_id", &filter.schedule_id),
+            ("rerun_of", &filter.rerun_of),
+        ] {
+            if let Some(value) = value {
+                params.push((name, value.clone()));
+            }
         }
-        if let Some(r) = &filter.rerun_of {
-            params.push(("rerun_of", r.clone()));
+        for (name, at) in [("from", filter.from), ("to", filter.to)] {
+            if let Some(at) = at {
+                params.push((name, rfc3339(at)));
+            }
         }
         if let Some(l) = filter.limit {
             params.push(("limit", l.to_string()));

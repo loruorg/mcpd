@@ -5373,8 +5373,8 @@ pub struct DefinitionDocument {
     /// different body is a 409, because a stored version never changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<u32>,
-    /// The document itself: `input_schema`, `limits`, `steps` and `output`. The definition
-    /// schema names every field.
+    /// The document itself: `input_schema`, `limits`, `concurrency`, `priority`, `steps`
+    /// and `output`. The definition schema names every field.
     pub body: serde_json::Value,
 }
 
@@ -5755,6 +5755,10 @@ pub struct StartRunRequest {
     /// `project` and `run_id` inside it are ignored: the run's own values win.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correlation: Option<Correlation>,
+    /// From -100 to 100. Steps of the higher priority are offered to workers first. Absent
+    /// takes the definition's `priority`, which is 0 unless it says otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
     /// Makes the start idempotent per project for 24 hours: a repost returns the same run
     /// and starts nothing, and two simultaneous posts of one key produce one run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -9668,6 +9672,21 @@ pub struct Run {
     /// before that step was copied from `rerun_of`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rerun_from: Option<String>,
+    /// Which runs are offered to workers first: the higher. From the start request, or the
+    /// definition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
+    /// What the definition's `concurrency.key` rendered to, when it declares `concurrency`.
+    /// Runs of the definition with the same key share the limit. Empty when the rule has no
+    /// key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concurrency_key: Option<String>,
+    /// When it took its slot, under a `concurrency` rule that counts runs. A running run
+    /// with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts
+    /// steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub slot_at: Option<time::OffsetDateTime>,
     /// The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
     /// a root.
     pub root_run_id: String,

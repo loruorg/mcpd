@@ -5,7 +5,11 @@ import { Mcpd, RetryableError, Worker, workflow } from '../../../../sdks/typescr
 const canonical = JSON.parse(readFileSync(new URL('./canonical.json', import.meta.url), 'utf8'))
 const mcpd = new Mcpd({ endpoint: process.env.MCPD_ENDPOINT!, project: process.env.MCPD_PROJECT!, flushOnExit: false })
 
-const wf = workflow({ id: canonical.definition_id })
+const wf = workflow({
+  id: canonical.definition_id,
+  concurrency: { limit: 50, key: '${input.ticket}' },
+  priority: 5,
+})
   .step('classify', (_ctx, input: { ticket: string }) => ({
     kind: input.ticket.startsWith('Q') ? 'question' : 'bug',
   }))

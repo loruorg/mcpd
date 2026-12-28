@@ -134,6 +134,8 @@ type StartRun struct {
 	Input any
 	// Correlation carries session, user and the other fields the run's spans record.
 	Correlation *Correlation
+	// Priority says which runs are offered to workers first: the higher, from -100 to 100. Nil takes the definition's.
+	Priority *int64
 	// IdempotencyKey is unique per project while held: a retry of this call returns the same run.
 	IdempotencyKey string
 	// Project is which project. Needed only when the key reaches several.
@@ -150,6 +152,7 @@ func (c *Client) StartRun(ctx context.Context, req StartRun) (*Run, error) {
 		Project:      c.projectOrDefault(req.Project),
 		DefinitionID: req.Definition,
 		Input:        input,
+		Priority:     req.Priority,
 	}
 	if req.Version > 0 {
 		body.Version = &req.Version
@@ -181,11 +184,22 @@ func (c *Client) GetRun(ctx context.Context, runID string) (*RunDetail, error) {
 	return out, nil
 }
 
-// RunQuery is what ListRuns takes.
+// RunQuery is what ListRuns takes. A run is listed when every filter holds.
 type RunQuery struct {
 	Project      string
 	Status       RunStatus
 	DefinitionID string
+	// UserID, SessionID and ResourceID are matched with the run's correlation.
+	UserID     string
+	SessionID  string
+	ResourceID string
+	// From and To bound when the run started, From included and To not.
+	From time.Time
+	To   time.Time
+	// ParentRunID keeps the child runs of this run.
+	ParentRunID string
+	// ScheduleID keeps the runs this schedule started.
+	ScheduleID string
 	// RerunOf keeps the runs started again from this run.
 	RerunOf string
 	Limit   int
@@ -197,6 +211,13 @@ func (c *Client) ListRuns(ctx context.Context, query RunQuery) (*RunListResponse
 	values := c.projectValues(query.Project)
 	setString(values, "status", string(query.Status))
 	setString(values, "definition_id", query.DefinitionID)
+	setString(values, "user_id", query.UserID)
+	setString(values, "session_id", query.SessionID)
+	setString(values, "resource_id", query.ResourceID)
+	setTime(values, "from", query.From)
+	setTime(values, "to", query.To)
+	setString(values, "parent_run_id", query.ParentRunID)
+	setString(values, "schedule_id", query.ScheduleID)
 	setString(values, "rerun_of", query.RerunOf)
 	setInt(values, "limit", query.Limit)
 	setString(values, "cursor", query.Cursor)

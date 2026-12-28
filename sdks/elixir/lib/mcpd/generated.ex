@@ -4782,6 +4782,7 @@ defmodule Mcpd.StartRunRequest do
           version: non_neg_integer() | nil,
           input: term() | nil,
           correlation: Mcpd.Correlation.t() | nil,
+          priority: integer() | nil,
           idempotency_key: String.t() | nil
         }
 
@@ -4792,6 +4793,7 @@ defmodule Mcpd.StartRunRequest do
     version: nil,
     input: nil,
     correlation: nil,
+    priority: nil,
     idempotency_key: nil,
   ]
 end
@@ -8843,6 +8845,9 @@ defmodule Mcpd.Run do
           schedule_id: String.t() | nil,
           rerun_of: String.t() | nil,
           rerun_from: String.t() | nil,
+          priority: integer() | nil,
+          concurrency_key: String.t() | nil,
+          slot_at: DateTime.t() | nil,
           parent_run_id: String.t() | nil,
           parent_step_key: String.t() | nil,
           ended_at: DateTime.t() | nil
@@ -8875,6 +8880,9 @@ defmodule Mcpd.Run do
     schedule_id: nil,
     rerun_of: nil,
     rerun_from: nil,
+    priority: nil,
+    concurrency_key: nil,
+    slot_at: nil,
     parent_run_id: nil,
     parent_step_key: nil,
     ended_at: nil,

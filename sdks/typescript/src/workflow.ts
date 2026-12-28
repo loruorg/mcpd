@@ -189,6 +189,19 @@ export class BranchBuilder {
   }
 }
 
+/** How many runs of a workflow, or how many of their steps, may be under way at once. */
+export interface Concurrency {
+  /** The most at once. */
+  limit: number
+  /**
+   * A template rendered when the run starts, such as `${input.customer}`. Runs
+   * that render the same text share the limit. Absent, every run does.
+   */
+  key?: string
+  /** What is counted: runs, from their first step to their end, or steps workers hold. Default `run`. */
+  per?: 'run' | 'step'
+}
+
 /** The ceilings a workflow declares. */
 export interface Limits {
   maxSteps?: number
@@ -206,6 +219,10 @@ export interface WorkflowOptions {
   inputSchema?: unknown
   /** The ceilings. */
   limits?: Limits
+  /** How many runs, or how many of their steps, may be under way at once. */
+  concurrency?: Concurrency
+  /** From -100 to 100. Higher runs are offered to workers first. Default 0. */
+  priority?: number
 }
 
 /**
@@ -220,6 +237,8 @@ export class Workflow {
   readonly #bodyOf = new Map<string, string>()
   readonly #inputSchema: unknown
   readonly #limits: Limits | undefined
+  readonly #concurrency: Concurrency | undefined
+  readonly #priority: number | undefined
   #output: unknown
 
   constructor(options: WorkflowOptions) {
@@ -227,6 +246,8 @@ export class Workflow {
     this.version = options.version
     this.#inputSchema = options.inputSchema
     this.#limits = options.limits
+    this.#concurrency = options.concurrency
+    this.#priority = options.priority
   }
 
   /** A claimable step a worker serves. */
@@ -398,6 +419,8 @@ export class Workflow {
       if (this.#limits.maxCostUsd !== undefined) limits['max_cost_usd'] = this.#limits.maxCostUsd
       body['limits'] = limits
     }
+    if (this.#concurrency !== undefined) body['concurrency'] = this.#concurrency
+    if (this.#priority !== undefined) body['priority'] = this.#priority
     if (this.#output !== undefined) body['output'] = this.#output
     const doc: DefinitionDocument = { id: this.id, kind: 'workflow', body }
     if (this.version !== undefined) doc.version = this.version
