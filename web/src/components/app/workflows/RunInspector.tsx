@@ -1,14 +1,17 @@
 /** One run: where it is, what it waits for, its attempts and its journal. */
 
-import { useState } from 'react'
-import type { Run, RunDetail, RunEvent, StepAttempt } from '@/generated/types'
+import { useEffect, useMemo, useState } from 'react'
+import type { Definition, Run, RunDetail, RunEvent, StepAttempt } from '@/generated/types'
 import { ago, money } from '@/lib/api'
+import { boxOf, statesOf, stepsOf } from '@/lib/workflow-graph'
 import { message, when } from '../screen-kit'
 import { clock } from '../shell'
 import { Answer } from './Answer'
-import { runsApi } from './calls'
+import { definitionsApi, runsApi } from './calls'
+import { Graph } from './Graph'
+import { LinkedRuns } from './LinkedRuns'
 import { ATTEMPT_TONE, Fact, Payload, Problem, STATUS_TONE, words } from './parts'
-import { Reruns, RunAgain } from './RunAgain'
+import { RunAgain } from './RunAgain'
 
 export function RunInspector({
   endpoint,
@@ -33,10 +36,17 @@ export function RunInspector({
   const [cancelling, setCancelling] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const [again, setAgain] = useState(false)
+  const [step, setStep] = useState<string | undefined>()
+  const definition = useDefinitionOf(detail?.run, endpoint)
+  const steps = useMemo(() => stepsOf(definition?.body), [definition])
+  const states = useMemo(() => (detail ? statesOf(steps, detail) : undefined), [steps, detail])
   if (!detail) return error ? <Problem>{error}</Problem> : <p className="text-[0.875rem] text-ink-3">Reading the run.</p>
 
   const { run } = detail
   const running = run.status === 'running'
+  const attempts = detail.attempts
+    .filter((a) => !step || holds(step, boxOf(a.step_key, steps)))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
 
   const cancel = async () => {
     setCancelling(true)
@@ -134,21 +144,46 @@ export function RunInspector({
         </section>
       ))}
 
+      {definition && (
+        <section className="mt-5" aria-label="Graph">
+          <Graph body={definition.body} states={states} selected={step} onSelect={setStep} />
+        </section>
+      )}
+
       <Payload label="Input" value={run.input} />
       <Payload label="Output" value={run.output} />
       <Payload label="State" value={isEmpty(run.state) ? undefined : run.state} />
 
-      <Reruns run={run} endpoint={endpoint} onOpenRun={onOpenRun} />
+      {steps.some((s) => s.kind === 'subworkflow') && (
+        <LinkedRuns
+          label="Child runs"
+          project={run.project}
+          where={{ parent_run_id: run.run_id }}
+          revision={run.cursor.index}
+          note={(r) => `${r.definition_id} at ${r.parent_step_key}`}
+          endpoint={endpoint}
+          onOpenRun={onOpenRun}
+        />
+      )}
+      {!running && (
+        <LinkedRuns
+          label="Run again"
+          project={run.project}
+          where={{ rerun_of: run.run_id }}
+          note={(r) => (r.rerun_from ? `from ${r.rerun_from}` : 'from the first step')}
+          endpoint={endpoint}
+          onOpenRun={onOpenRun}
+        />
+      )}
 
       {detail.attempts.length > 0 && (
         <section className="mt-5">
-          <p className="legend text-ink-3">Attempts</p>
+          <p className="legend text-ink-3">{step ? `Attempts at ${step}` : 'Attempts'}</p>
+          {attempts.length === 0 && <p className="mt-2 text-[0.8125rem] text-ink-2">None. This step keeps no attempt.</p>}
           <ol className="mt-2 divide-y divide-scribe-2">
-            {[...detail.attempts]
-              .sort((a, b) => a.created_at.localeCompare(b.created_at))
-              .map((a) => (
-                <Attempt key={`${a.step_key}/${a.attempt}`} attempt={a} />
-              ))}
+            {attempts.map((a) => (
+              <Attempt key={`${a.step_key}/${a.attempt}`} attempt={a} />
+            ))}
           </ol>
         </section>
       )}
@@ -183,6 +218,26 @@ export function RunInspector({
       )}
     </>
   )
+}
+
+/** Whether a box is the chosen one, or inside it. */
+const holds = (chosen: string, box: string) => box === chosen || box.startsWith(`${chosen}/`)
+
+/** The version a run walks. A stored version never changes, so it is read once. */
+function useDefinitionOf(run: Run | undefined, endpoint: string): Definition | undefined {
+  const [held, setHeld] = useState<Definition | undefined>()
+  const { project, definition_id: id, definition_version: version } = run ?? {}
+  useEffect(() => {
+    if (!project || !id || !version) return
+    const ac = new AbortController()
+    definitionsApi
+      .get(project, id, version, { endpoint, signal: ac.signal })
+      .then(setHeld)
+      // Without it the run is still all there. Only the drawing is missing.
+      .catch(() => {})
+    return () => ac.abort()
+  }, [project, id, version, endpoint])
+  return held
 }
 
 function Attempt({ attempt: a }: { attempt: StepAttempt }) {

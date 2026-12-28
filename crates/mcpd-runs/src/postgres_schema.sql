@@ -184,25 +184,32 @@ CREATE TABLE IF NOT EXISTS span_outbox (
 );
 CREATE INDEX IF NOT EXISTS span_outbox_span ON span_outbox (run_id, span_id, seq);
 
--- The `user_id` a run's correlation carries, for erasure. NULL for a column
--- that does not parse, so a bad row reads as no subject rather than failing
--- the statement, because a statement that fails is an erasure that does not
--- happen. Only a string matches, as only a string can in SQLite when it is
+-- One text field of a run's correlation. NULL for a column that does not
+-- parse, so a bad row reads as absent rather than failing the statement,
+-- because a statement that fails is an erasure that does not happen. Only a string matches, as only a string can in SQLite when it is
 -- compared with the text the caller sent.
-CREATE OR REPLACE FUNCTION mcpd_runs_user_id(correlation TEXT) RETURNS TEXT
+CREATE OR REPLACE FUNCTION mcpd_runs_correlation(correlation TEXT, field TEXT) RETURNS TEXT
 LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
     doc JSONB;
 BEGIN
     doc := correlation::jsonb;
-    IF jsonb_typeof(doc) = 'object' AND jsonb_typeof(doc -> 'user_id') = 'string' THEN
-        RETURN doc ->> 'user_id';
+    IF jsonb_typeof(doc) = 'object' AND jsonb_typeof(doc -> field) = 'string' THEN
+        RETURN doc ->> field;
     END IF;
     RETURN NULL;
 EXCEPTION WHEN others THEN
     RETURN NULL;
 END
 $$;
+
+-- What the run list filters by. The expression is the one the engine writes.
+CREATE INDEX IF NOT EXISTS runs_user ON runs
+    (project, mcpd_runs_correlation(correlation, 'user_id'), updated_at, run_id);
+CREATE INDEX IF NOT EXISTS runs_session ON runs
+    (project, mcpd_runs_correlation(correlation, 'session_id'), updated_at, run_id);
+CREATE INDEX IF NOT EXISTS runs_resource ON runs
+    (project, mcpd_runs_correlation(correlation, 'resource_id'), updated_at, run_id);
 
 CREATE TABLE IF NOT EXISTS schedules (
     project            TEXT COLLATE "C" NOT NULL,

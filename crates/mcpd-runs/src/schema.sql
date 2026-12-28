@@ -93,6 +93,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS runs_idempotency
 CREATE INDEX IF NOT EXISTS runs_schedule ON runs (project, schedule_id, status)
     WHERE schedule_id IS NOT NULL;
 
+-- What the run list filters by. The expression is the one the engine writes.
+CREATE INDEX IF NOT EXISTS runs_user ON runs (project,
+    CASE WHEN json_valid(correlation) THEN json_extract(correlation, '$.user_id') END,
+    updated_at, run_id);
+CREATE INDEX IF NOT EXISTS runs_session ON runs (project,
+    CASE WHEN json_valid(correlation) THEN json_extract(correlation, '$.session_id') END,
+    updated_at, run_id);
+CREATE INDEX IF NOT EXISTS runs_resource ON runs (project,
+    CASE WHEN json_valid(correlation) THEN json_extract(correlation, '$.resource_id') END,
+    updated_at, run_id);
+
 -- The journal, and the authority. One row per attempt, append only.
 --
 -- `started_at` is the discriminator the reclaim branch reads: it is set by

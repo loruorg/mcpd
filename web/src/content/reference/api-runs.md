@@ -107,7 +107,7 @@ Starts a run and answers it as stored. The run row, its trace id, its first curs
 
 <div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/runs</code></div>
 
-Runs in the project, newest first.
+Runs in the project, the one that moved last first. Filters combine: a run is listed when every one of them holds.
 
 **Query parameters**
 
@@ -116,6 +116,13 @@ Runs in the project, newest first.
 | `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
 | `status` | `RunStatus` | · | Only runs in this status. |
 | `definition_id` | `string` | · | Only runs of this definition. |
+| `user_id` | `string` | · | Only runs whose correlation names this end user. The run store keeps the id as it was sent, so pass the plain id. |
+| `session_id` | `string` | · | Only runs whose correlation names this session. |
+| `resource_id` | `string` | · | Only runs whose correlation names this resource. |
+| `from` | `timestamp` | · | Only runs that started at this instant or later. |
+| `to` | `timestamp` | · | Only runs that started before this instant. |
+| `parent_run_id` | `string` | · | Only the child runs of this run. |
+| `schedule_id` | `string` | · | Only runs this schedule started. |
 | `rerun_of` | `string` | · | Only runs started again from this run. |
 | `limit` | `u32` | `50` | Page size, 1 to 500. |
 | `cursor` | `string` | · | Opaque cursor from a previous page. |

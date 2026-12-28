@@ -17,7 +17,7 @@ import type {
   ScheduleOverlap,
 } from './generated.js'
 import type { Scoped } from './runs.js'
-import { encodeQuery } from './transport.js'
+import { encodeQuery, iso } from './transport.js'
 import type { Transport } from './transport.js'
 
 /** When a schedule fires: a cron expression in a timezone, or one instant. */
@@ -55,7 +55,6 @@ export type ScheduleOptions = ScheduleTiming &
     missed?: ScheduleMissed
   }
 
-const iso = (at: Date | string): string => (typeof at === 'string' ? at : at.toISOString())
 
 export class SchedulesApi {
   readonly #transport: Transport

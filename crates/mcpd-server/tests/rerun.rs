@@ -96,3 +96,32 @@ async fn another_projects_key_and_a_read_key_start_nothing() {
     let (status, _) = post(&app, EXECUTE_KEY, "/v1/api/runs/run_none/rerun", json!({})).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn the_run_list_takes_a_filter_and_names_the_one_it_cannot_read() {
+    let (app, state) = app(keyed()).await;
+    let run_id = failed_run(&app).await;
+    let start = json!({ "definition_id": "order", "input": {}, "correlation": {
+        "project": "default", "user_id": "ann", "session_id": "s1"
+    } });
+    let (_, ann) = post(&app, EXECUTE_KEY, "/v1/api/runs", start).await;
+    let list = |query: &str| {
+        let (app, path) = (app.clone(), format!("/v1/api/runs?{query}"));
+        async move { call(&app, "GET", &path, Some(READ_KEY), None).await }
+    };
+    let (_, page) = list("user_id=ann&session_id=s1&from=-1h").await;
+    assert_eq!(page["runs"].as_array().map(Vec::len), Some(1), "{page}");
+    assert_eq!(page["runs"][0]["run_id"], ann["run_id"]);
+    let (_, page) = list("status=failed&to=2100-01-01T00:00:00Z").await;
+    assert_eq!(page["runs"][0]["run_id"], json!(run_id));
+    let (_, page) = list("from=2100-01-01T00:00:00Z").await;
+    assert_eq!(page["runs"], json!([]));
+
+    let served = audited(&state, "default", "list_runs", "allowed").await;
+    for (query, field) in [("from=soon", "from"), ("status=odd", "status"), ("limit=x", "limit")] {
+        let (status, body) = list(query).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["field"], json!(field));
+    }
+    assert_eq!(audited(&state, "default", "list_runs", "allowed").await, served);
+}

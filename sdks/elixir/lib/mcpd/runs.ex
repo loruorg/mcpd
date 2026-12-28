@@ -92,7 +92,13 @@ defmodule Mcpd.Runs do
   @spec get_run(client(), String.t()) :: result(Mcpd.RunDetail.t())
   def get_run(client, run_id), do: with_config(client, &get(&1, "/runs/#{run_id}", Mcpd.RunDetail))
 
-  @doc "Runs in the project, most recently updated first. Filters: `status`, `definition_id`, `rerun_of`, `limit`, `cursor`, `project`."
+  @doc """
+  Runs in the project, most recently updated first. A run is listed when every
+  filter holds: `status`, `definition_id`, `user_id`, `session_id`,
+  `resource_id`, `from` and `to` (a `DateTime`, bounding when it started),
+  `parent_run_id`, `schedule_id` and `rerun_of`. `limit` and `cursor` page, and
+  `project` names another project.
+  """
   @spec list_runs(client(), keyword()) :: result(Mcpd.RunListResponse.t())
   def list_runs(client, filters \\ []) do
     with_config(client, fn config ->
@@ -412,6 +418,7 @@ defmodule Mcpd.Runs do
     |> Enum.map_join("&", fn {k, v} -> URI.encode_www_form(to_string(k)) <> "=" <> URI.encode_www_form(plain_string(v)) end)
   end
 
+  defp plain_string(%DateTime{} = v), do: DateTime.to_iso8601(v)
   defp plain_string(v) when is_atom(v), do: Atom.to_string(v)
   defp plain_string(v), do: to_string(v)
 

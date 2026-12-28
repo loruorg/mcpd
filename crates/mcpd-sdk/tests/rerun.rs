@@ -29,7 +29,13 @@ async fn a_rerun_sends_what_it_was_given_and_nothing_else() {
     // The scripted run is not a whole one, and the call is what is tested.
     let _ = mcpd.rerun_run("run-1", req).await;
     let _ = mcpd.rerun_run("run-1", Rerun::default()).await;
-    let filter = RunFilter { rerun_of: Some("run-1".into()), ..Default::default() };
+    let filter = RunFilter {
+        user_id: Some("u-1".into()),
+        from: Some(time::macros::datetime!(2027-01-01 0:00 UTC)),
+        schedule_id: Some("nightly".into()),
+        rerun_of: Some("run-1".into()),
+        ..Default::default()
+    };
     mcpd.list_runs(&filter).await.expect("list");
 
     let requests = server.requests();
@@ -40,7 +46,10 @@ async fn a_rerun_sends_what_it_was_given_and_nothing_else() {
                 "repeat_at_most_once": true, "idempotency_key": "click-1" })
     );
     assert_eq!(requests[1].json(), json!({}));
-    assert_eq!(requests[2].query(), "project=test&rerun_of=run-1");
+    assert_eq!(
+        requests[2].query(),
+        "project=test&user_id=u-1&schedule_id=nightly&rerun_of=run-1&from=2027-01-01T00%3A00%3A00Z"
+    );
 }
 
 #[tokio::test]

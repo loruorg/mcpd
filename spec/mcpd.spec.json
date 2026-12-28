@@ -11926,11 +11926,11 @@
         "type": "ReviewItem"
       },
       "responses": {
-        "404": {
-          "doc": "No review item with that id in the project."
-        },
         "400": {
           "doc": "An annotation names no field of the project or does not fit it, or the review is finished without a required one."
+        },
+        "404": {
+          "doc": "No review item with that id in the project."
         }
       },
       "auth": "write"
@@ -13473,7 +13473,7 @@
       "method": "GET",
       "path": "/v1/api/runs",
       "summary": "List runs",
-      "doc": "Runs in the project, newest first.",
+      "doc": "Runs in the project, the one that moved last first. Filters combine: a run is listed when every one of them holds.",
       "query": [
         {
           "name": "project",
@@ -13489,6 +13489,41 @@
           "name": "definition_id",
           "type": "string?",
           "doc": "Only runs of this definition."
+        },
+        {
+          "name": "user_id",
+          "type": "string?",
+          "doc": "Only runs whose correlation names this end user. The run store keeps the id as it was sent, so pass the plain id."
+        },
+        {
+          "name": "session_id",
+          "type": "string?",
+          "doc": "Only runs whose correlation names this session."
+        },
+        {
+          "name": "resource_id",
+          "type": "string?",
+          "doc": "Only runs whose correlation names this resource."
+        },
+        {
+          "name": "from",
+          "type": "timestamp?",
+          "doc": "Only runs that started at this instant or later."
+        },
+        {
+          "name": "to",
+          "type": "timestamp?",
+          "doc": "Only runs that started before this instant."
+        },
+        {
+          "name": "parent_run_id",
+          "type": "string?",
+          "doc": "Only the child runs of this run."
+        },
+        {
+          "name": "schedule_id",
+          "type": "string?",
+          "doc": "Only runs this schedule started."
         },
         {
           "name": "rerun_of",

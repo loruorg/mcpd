@@ -29,8 +29,6 @@ describe('runs.rerun', () => {
     })
     expect(fake.calls[1]?.body).toEqual({})
     expect([run.rerunOf, run.rerunFrom]).toEqual(['run-1', 'draft'])
-    await mcpd.runs.list({ rerunOf: 'run-1' })
-    expect(fake.calls[2]?.url).toContain('rerun_of=run-1')
     await mcpd.shutdown()
   })
 

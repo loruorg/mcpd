@@ -1,7 +1,9 @@
-"""Running a run again, against a scripted sender (contract section 7.4)."""
+"""Running a run again and finding one, against a scripted sender (contract section 7.4)."""
 
 import json
 import unittest
+from datetime import datetime, timezone
+from urllib.parse import parse_qsl, urlsplit
 
 from mcpd import McpdError, WouldRepeatError
 from mcpd.transport import Response
@@ -32,6 +34,19 @@ class RerunTest(unittest.TestCase):
         with self.assertRaises(WouldRepeatError) as caught:
             h.mcpd.runs.rerun("run-1")
         self.assertEqual(caught.exception.steps, ["charge"])
+        h.close()
+
+    def test_the_run_list_takes_every_filter(self):
+        h = Harness([ok({"runs": [], "page": {"has_more": False}})])
+        h.mcpd.runs.list(status="failed", definition_id="order", user_id="u 1", session_id="s-1",
+                         resource_id="acme", from_=datetime(2027, 1, 1, tzinfo=timezone.utc),
+                         parent_run_id="run-0", schedule_id="nightly", rerun_of="run-1", limit=5)
+        query = dict(parse_qsl(urlsplit(h.sender.calls[0]["url"]).query))
+        self.assertTrue(query.pop("from").startswith("2027-01-01T00:00:00"))
+        self.assertEqual(query, {
+            "project": "test", "status": "failed", "definition_id": "order", "user_id": "u 1", "session_id": "s-1",
+            "resource_id": "acme", "parent_run_id": "run-0", "schedule_id": "nightly", "rerun_of": "run-1",
+            "limit": "5"})
         h.close()
 
 
