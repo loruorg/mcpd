@@ -13,8 +13,8 @@ contact_links:
   - name: How to ask a question
     url: https://github.com/loruorg/mcpd/blob/main/SUPPORT.md
     about: >-
-      There is no separate forum. Open an issue, say in the title that it is a
-      question, and the answer stays where the next person will find it.
+      There is no separate forum. Open an issue and say in the title that it is
+      a question.
 
   - name: Report a security vulnerability
     url: https://github.com/loruorg/mcpd/security/policy

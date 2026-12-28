@@ -10,13 +10,11 @@ project.
 Be decent to people. Assume the person you are replying to is trying to help,
 because they usually are.
 
-What that looks like in practice:
-
 - Review the change, not the person who wrote it. "This drops spans when the
   queue is full" is useful. "This is careless" is not.
 - Say what you would accept. A rejection with no route forward wastes the work
   that has already been done.
-- Take imperfect English in good faith. People contribute here from everywhere.
+- Take imperfect English in good faith.
 - Respect a boundary the first time it is set. "Please stop replying to me"
   ends the thread.
 - Accept a decision you disagree with once it has been made and explained. You
@@ -36,8 +34,7 @@ What that looks like in practice:
   people down, or filing issues in bad faith.
 - Encouraging or arranging any of the above.
 
-Whether you meant it that way does not settle it. The effect on the person on
-the other end is what matters.
+What counts is the effect on the other person, whatever you meant.
 
 ## Reporting
 
@@ -60,11 +57,11 @@ held against you, even if we conclude that no rule was broken.
 The maintainers decide the response, and it depends on what happened and on
 whether it has happened before. In rough order:
 
-1. **A private word.** An explanation of what was wrong and what to do instead.
-2. **A warning.** A record that a further breach will carry a longer
+1. A private word: an explanation of what was wrong and what to do instead.
+2. A warning: a record that a further breach will carry a longer
    consequence, sometimes with a period of no contact with the people involved.
-3. **A temporary ban.** No participation in the project for a stated period.
-4. **A permanent ban.** For sustained behaviour, for harassment, or for a single
+3. A temporary ban: no participation in the project for a stated period.
+4. A permanent ban, for sustained behaviour, harassment or a single
    act severe enough to warrant it.
 
 Comments, commits, issues and pull requests that breach this document may be

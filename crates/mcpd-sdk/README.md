@@ -1,7 +1,7 @@
 # mcpd-sdk
 
-The Rust SDK for [mcpd](https://mcpd.sh). Instrument an agent and ship its
-spans, logs, metrics, scores and feedback.
+The Rust SDK for [mcpd](https://mcpd.sh). It records an agent's spans, logs,
+metrics, scores and feedback, and serves durable workflows from your own process.
 
 ```rust
 use mcpd_sdk::{FeedbackKind, Mcpd, Scale, SpanKind, Target, TokenUsage};
@@ -37,7 +37,7 @@ async fn main() {
     let trace_id = run.trace_id().to_owned();
     run.end();
 
-    // A machine judgement, and a person's. The scale is not optional.
+    // A machine judgement, and a person's. The scale is required.
     mcpd.score(Target::trace(&trace_id), "answer_relevance", 0.9, Scale::UNIT, None);
     mcpd.feedback(Target::trace(&trace_id), FeedbackKind::Thumbs, "up", None);
 
@@ -68,17 +68,17 @@ trace, is in [`examples/rust/quickstart.rs`](../../examples/rust/quickstart.rs).
 
 ## What it guarantees
 
-- **It never fails your program.** No instrumentation call returns an error or
+- It never fails your program. No instrumentation call returns an error or
   panics. An unreachable mcpd, a serialisation failure, a full queue: all are
   logged at most once per flush interval and swallowed.
-- **It never blocks your program.** Recording appends to an in-memory queue and
+- It never blocks your program. Recording appends to an in-memory queue and
   returns. Export happens on a background tokio task.
-- **It never grows without bound.** The queue is capped at `max_queue`. When it
+- It never grows without bound. The queue is capped at `max_queue`. When it
   is full the oldest signals are discarded and `mcpd.stats().dropped` counts
   them.
-- **A trace is never half recorded.** The sampling decision is made once, at the
+- A trace is never half recorded. The sampling decision is made once, at the
   root, and inherited by every child and by every downstream service.
-- **An unfinished span is still sent.** Spans are exported when they start and
+- An unfinished span is still sent. Spans are exported when they start and
   updated when they end, so a run that crashes mid-flight is still readable.
 
 ## Configuration
@@ -123,9 +123,8 @@ well formed and `traceparent` still propagates.
 
 `capture_payloads = false` keeps prompts and completions where they are. Spans
 still carry their timing, status, usage, model, model parameters, correlation
-and errors; `input` and `output` are dropped before they reach the queue, so
-nothing sensitive is ever queued or flushed. A span can override the client for itself, in either
-direction.
+and errors; `input` and `output` are dropped before they reach the queue. A span
+can override the client for itself, in either direction.
 
 ```rust
 # use mcpd_sdk::{Config, Mcpd, SpanKind};
@@ -140,12 +139,10 @@ public.set_output("order 5512 shipped, and this leaves");
 
 ## Assert what you recorded
 
-The exporter hands every batch to the client's sink. The HTTP transport is
-the default; a `RecordingSink` keeps batches in memory, which is how a test
-checks what the instrumentation recorded without a server, and a
-`ConsoleSink` prints one JSON line per signal to standard error while you
-debug. A sink that fails is a failed export, reported once per interval and
-never raised.
+The exporter hands every batch to the client's sink. The HTTP transport is the
+default, a `RecordingSink` keeps batches in memory for a test to read, and a
+`ConsoleSink` prints one JSON line per signal to standard error. A sink that
+fails is a failed export, reported once per interval and never raised.
 
 ```rust
 # use std::sync::Arc;
@@ -183,8 +180,8 @@ assert_eq!(test.trees().await.len(), 1);
 `spans(name, kind)`, `logs()`, `metrics()`, `scores()`,
 `recorded_feedback()` and `reset()` read the rest.
 
-`mcpd.stats()` answers `queued`, `dropped`, `capacity`, `exported`, `failed`
-and `rejected`, the same six names as every other SDK.
+`mcpd.stats()` answers `queued`, `dropped`, `capacity`, `exported`, `failed`,
+`rejected` and `redaction_failures`.
 
 ## Record a finished span
 
@@ -226,7 +223,7 @@ run.end();
 
 `set_model_parameters` records the sampling settings a call was made with.
 They are settings, not payload, so they are kept even when `capture_payloads`
-is off, and they are what somebody reproducing the run has to match:
+is off:
 
 ```rust
 # use mcpd_sdk::{Mcpd, SpanKind};
@@ -245,8 +242,7 @@ call.end();
 ```
 
 `None` on a field is absent; `Some(0)` is a value, so a zero seed is a seed. A
-second call replaces the first, because one set of settings describes one model
-call.
+second call replaces the first.
 
 Recording a failure sets the status to `error`, and the message is required:
 
@@ -284,8 +280,8 @@ while let Some(Ok(chunk)) = stream.next().await {
 Five fields say who a run was for: session, thread, user, request and release.
 Set them on the run, once. Every step started afterwards inherits them, and so
 does every log, metric, score and piece of feedback recorded inside the run's
-scope. That is what makes a session filter return the whole run rather than its
-first span, and what makes erasure by subject reach every row the run wrote.
+scope. A session filter then returns the whole run, and erasure by subject
+reaches every row the run wrote.
 
 ```rust
 # use mcpd_sdk::{LogLevel, Mcpd, SpanKind};
@@ -346,11 +342,11 @@ run.end();
 
 ## Durable runs
 
-The same client drives the daemon's durable runs. A workflow is written once, in
-code: the graph goes to the daemon as a definition, and the step bodies stay in
-this process for a `Worker` to serve. The daemon holds the cursor, the retries,
-the timers and the waits, so a run survives a deploy, a crash and a week-long
-approval. No model, prompt or credential ever reaches the daemon.
+You write a workflow in code. The graph goes to the daemon as a definition, and
+the step bodies stay in this process for a `Worker` to serve. The daemon holds the
+cursor, the retries, the timers and the waits, so a run survives a deploy, a
+crash and a week-long approval. No model, prompt or credential ever reaches the
+daemon.
 
 ```rust,no_run
 use std::time::Duration;
@@ -434,9 +430,7 @@ async fn main() -> Result<(), mcpd_sdk::Error> {
 }
 ```
 
-What the pieces do:
-
-- **`Workflow::new`** builds the definition. `step` and `agent` are claimable
+- `Workflow::new` builds the definition. `step` and `agent` are claimable
   and carry a body; `sleep`, `sleep_until` and `wait_for` are held by the
   daemon with no process alive; `parallel`, `foreach` and `repeat` fan out one
   claimable step per branch, item or iteration; `subworkflow` starts a child
@@ -444,39 +438,39 @@ What the pieces do:
   effect, the timeout, the retry policy and the rest; `${path}` references
   read `input`, `steps.<id>` and `run` and are rendered per attempt. A
   mistake such as an id the daemon would refuse comes back from `document`.
-- **`Worker`** registers the definitions, long-polls for leases and serves
+- `Worker` registers the definitions, long-polls for leases and serves
   each one on a task: `started`, heartbeats while the body runs, then
   `complete` or `fail`. The four conflicts the daemon can answer are handled
   by reason, so a call that landed twice is a success and a fenced lease is
-  dropped, never reported as a failure. `claim(n, Some(run_id))` serves one
+  dropped. `claim(n, Some(run_id))` serves one
   run from a script.
-- **`StepContext`** carries the lease, `input`, `prior` and `state` decoders,
+- `StepContext` carries the lease, `input`, `prior` and `state` decoders,
   `set_state` to merge keys into the run's state, `span` to nest spans under
   the step, `idempotency_key` for a third party that accepts one, and
   `cancelled()`, a future that resolves when the lease is lost or the run
   ends.
-- **Usage** adds up on its own. Every span opened through the context, and
+- Usage adds up on its own. Every span opened through the context, and
   every span nested under one, adds its tokens to the step when it ends, and
   the last model and provider seen win, so the daemon prices what the trace
   shows. `set_usage` and `set_tokens` are the explicit override for a body
   that records no spans: the fields they set replace the sum.
-- **Hooks and stats** make a worker observable from inside: `on_lease`,
+- Hooks and stats make a worker observable from inside: `on_lease`,
   `on_step_start`, `on_step_end` and `on_conflict` sit beside `on_error` on
   the builder, each wrapped so a panic is reported and the loop goes on, and
   `worker.stats()` answers `claimed`, `inflight`, `completed`, `failed` by
   class, `conflicts` by reason and `unservable`.
-- **Returning** `StepFailure::retryable(..)` retries within the step's
+- Returning `StepFailure::retryable(..)` retries within the step's
   budget. Any `StepFailure` names its own class. A `String`, `&str`,
   `serde_json::Error` or `mcpd_sdk::Error` converts to a fatal failure with
   `?`, and the step's `on_error` decides whether the run fails or moves on.
-- **`start_run`**, **`get_run`**, **`list_runs`**, **`cancel_run`**,
-  **`run_events`**, **`watch_run`**, **`signal_run`**, **`publish_event`**,
-  **`put_definition`**, **`get_definition`**, **`list_definitions`** and the
+- `start_run`, `get_run`, `list_runs`, `cancel_run`,
+  `run_events`, `watch_run`, `signal_run`, `publish_event`,
+  `put_definition`, `get_definition`, `list_definitions` and the
   worker calls mirror the HTTP run surface one for one. `wait_run` and
   `start_run_and_wait` follow a run to its end and hand back its output, or
   `Error::RunFailed` carrying the run. A 409 from a worker call is
   `Error::Conflict` with the daemon's reason.
-- **A lease's deadline** is enforced by the worker itself: a body that runs
+- A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` sees `cancelled()` resolve and the attempt fails
   `retryable`. A value `input`, `prior` or `state` cannot decode fails the
   step `invalid_input`.
@@ -512,9 +506,8 @@ for trace in &failures.traces {
 # }
 ```
 
-`list_spans`, `list_logs`, `query_metrics`, `list_scores`, `list_feedback`,
-`analytics_summary`, `analytics_cost` and `health` are all there, with the same
-shape.
+Also `list_spans`, `list_logs`, `query_metrics`, `list_scores`, `list_feedback`,
+`analytics_summary`, `analytics_cost` and `health`.
 
 For experiments, `get_trajectory`, `list_dataset_items`, `create_experiment`,
 `score_experiment` and `experiment_results` mirror their endpoints, and
@@ -528,8 +521,7 @@ experiment does not reach its pass marks.
 
 `flush` sends what is queued. `shutdown` flushes, stops the worker and is safe to
 call twice. Both are awaitable, and both return the last export failure so you
-can log it; ignoring it is a reasonable default, because an observability
-failure is not an application failure.
+can log it or ignore it.
 
 Both return within `DEFAULT_DEADLINE`, 10 seconds, even when the daemon never
 answers; `flush_within` and `shutdown_within` take another limit. A flush that
@@ -560,6 +552,5 @@ MCPD_TEST_ENDPOINT=http://127.0.0.1:4317 cargo test -p mcpd-sdk --test live -- -
 
 ## Types
 
-Every model type comes from `spec/mcpd.spec.json` by way of `mcpd-core`, and is
-re-exported here as `mcpd_sdk::model`. None of it is hand-written, in this SDK
-or in any other.
+Every model type is generated from `spec/mcpd.spec.json` in `mcpd-core`, and
+re-exported here as `mcpd_sdk::model`.
