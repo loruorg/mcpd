@@ -1154,7 +1154,7 @@ class TraceSearch:
     """
 
     project: str | None = None
-    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    """Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."""
     filter: Any | None = None
     """Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."""
     from_: str | None = None
@@ -1178,7 +1178,7 @@ class SpanSearch:
     """
 
     project: str | None = None
-    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    """Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."""
     filter: Any | None = None
     """Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."""
     from_: str | None = None
@@ -1524,7 +1524,7 @@ class AnalyticsQuery:
     measures: list[Measure] = field(default_factory=list)
     """What to report, 1 to 10 of them. The first one ranks the groups."""
     project: str | None = None
-    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    """Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."""
     filter: Any | None = None
     """Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches."""
     from_: str | None = None

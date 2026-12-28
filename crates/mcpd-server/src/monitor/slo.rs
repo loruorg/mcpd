@@ -154,7 +154,7 @@ async fn error_rate_over(
     from: OffsetDateTime,
     to: OffsetDateTime,
 ) -> Result<(f64, u64), mcpd_store::Error> {
-    let s = state.store.analytics_summary(project, from, to, None).await?;
+    let s = state.store.analytics_summary(&project.into(), from, to, None).await?;
     Ok((s.error_rate, s.trace_count))
 }
 

@@ -374,7 +374,7 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
         let runs = agent_runs(
             state,
             TraceQuery {
-                project: project.clone(),
+                projects: project.clone().into(),
                 // `from` was accepted and dropped. The spec documents it as a
                 // window bound and all six SDK models publish it, so a caller
                 // asking to score everything since a deploy silently got the

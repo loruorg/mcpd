@@ -2037,7 +2037,7 @@
         {
           "name": "project",
           "type": "string?",
-          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
         },
         {
           "name": "filter",
@@ -2087,7 +2087,7 @@
         {
           "name": "project",
           "type": "string?",
-          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
         },
         {
           "name": "filter",
@@ -2739,7 +2739,7 @@
         {
           "name": "project",
           "type": "string?",
-          "doc": "Which project to read. The key's own project, or the daemon's default, when left out."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
         },
         {
           "name": "source",
@@ -10593,7 +10593,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "q",
@@ -10815,7 +10815,7 @@
         {
           "name": "project",
           "type": "string?",
-          "doc": "Which project to read."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100."
         },
         {
           "name": "q",
@@ -11122,7 +11122,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "q",
@@ -11349,7 +11349,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "q",
@@ -11625,7 +11625,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "scorer_id",
@@ -11756,7 +11756,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "trace_id",
@@ -11995,7 +11995,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "from",
@@ -12029,7 +12029,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
         },
         {
           "name": "from",

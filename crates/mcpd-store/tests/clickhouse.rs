@@ -159,7 +159,7 @@ async fn full_text_search_works_against_clickhouse() {
 
     let hit = s
         .list_traces(&TraceQuery {
-            project: "ch-test".into(),
+            projects: "ch-test".into(),
             q: Some("Leeds".into()),
             limit: 10,
             ..Default::default()
@@ -170,7 +170,7 @@ async fn full_text_search_works_against_clickhouse() {
 
     let miss = s
         .list_traces(&TraceQuery {
-            project: "ch-test".into(),
+            projects: "ch-test".into(),
             q: Some("refund".into()),
             limit: 10,
             ..Default::default()
@@ -187,7 +187,7 @@ async fn a_hostile_filter_value_cannot_break_out_of_its_quotes() {
     // that the quoting actually holds against the engine.
     let r = s
         .list_traces(&TraceQuery {
-            project: "ch-test".into(),
+            projects: "ch-test".into(),
             q: Some("'; DROP TABLE mcpd.spans; --".into()),
             name: Some("' OR 1=1 --".into()),
             limit: 5,
@@ -323,7 +323,7 @@ async fn migrate_moves_a_traces_table_from_the_old_sort_key_to_the_current_one()
 
     // And through the store, which is what the daemon reads.
     let listed = store
-        .list_traces(&TraceQuery { project: "p".into(), limit: 10, ..Default::default() })
+        .list_traces(&TraceQuery { projects: "p".into(), limit: 10, ..Default::default() })
         .await
         .expect("list the runs");
     assert_eq!(listed.items.len(), 1);

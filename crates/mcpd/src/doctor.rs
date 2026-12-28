@@ -1066,11 +1066,8 @@ async fn write_probe(
 /// budget is left for the next run, which is what "best effort" already meant.
 async fn clear_probes(store: &dyn Store, budget: std::time::Duration) {
     let started = std::time::Instant::now();
-    let q = TraceQuery {
-        project: PROBE_PROJECT.to_owned(),
-        limit: PROBE_SWEEP,
-        ..TraceQuery::default()
-    };
+    let q =
+        TraceQuery { projects: PROBE_PROJECT.into(), limit: PROBE_SWEEP, ..TraceQuery::default() };
     let Ok(page) = store.list_traces(&q).await else { return };
     for t in &page.items {
         if started.elapsed() >= budget {
@@ -2577,7 +2574,7 @@ async fn gather_activity(
         // in the store. Reading the oldest page as well is what catches them.
         for order in [Order::Desc, Order::Asc] {
             let q = TraceQuery {
-                project: project.clone(),
+                projects: project.clone().into(),
                 sort: TraceSort::StartTime,
                 order,
                 limit: CLOCK_SAMPLE,
@@ -2625,7 +2622,7 @@ async fn empty_scorers(store: &dyn Store, config: &ServerConfig) -> BTreeSet<Str
         }
         let Some(id) = m.scorer_id.as_deref().filter(|s| !s.is_empty()) else { continue };
         let q = ScoreQuery {
-            project: m.project.clone(),
+            projects: m.project.clone().into(),
             scorer_id: Some(id.to_owned()),
             limit: 1,
             ..ScoreQuery::default()
@@ -2658,7 +2655,7 @@ async fn unpriced_models(
     let mut unpriced: BTreeMap<String, u64> = BTreeMap::new();
     for project in projects {
         let q = SpanQuery {
-            project: project.clone(),
+            projects: project.clone().into(),
             from: Some(from),
             to: Some(to),
             order: Order::Desc,
@@ -4620,7 +4617,7 @@ mod tests {
 
         // The page the check used to read, and what it does not contain.
         let newest = TraceQuery {
-            project: "default".to_owned(),
+            projects: "default".into(),
             sort: TraceSort::StartTime,
             order: Order::Desc,
             limit: CLOCK_SAMPLE,

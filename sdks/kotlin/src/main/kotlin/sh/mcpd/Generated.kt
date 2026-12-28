@@ -2296,8 +2296,9 @@ data class TraceListResponse(
 @Serializable
 data class TraceSearch(
     /**
-     * Which project to read. The key's own project, or the daemon's default, when left
-     * out.
+     * Which project to read. Several with commas between them, or `*` for every
+     * project the key reaches, up to 100. The key's own project, or the daemon's
+     * default, when left out.
      */
     @SerialName("project") val project: String? = null,
     /**
@@ -2335,8 +2336,9 @@ data class TraceSearch(
 @Serializable
 data class SpanSearch(
     /**
-     * Which project to read. The key's own project, or the daemon's default, when left
-     * out.
+     * Which project to read. Several with commas between them, or `*` for every
+     * project the key reaches, up to 100. The key's own project, or the daemon's
+     * default, when left out.
      */
     @SerialName("project") val project: String? = null,
     /**
@@ -2737,8 +2739,9 @@ data class AnalyticsQuery(
     /** What to report, 1 to 10 of them. The first one ranks the groups. */
     @SerialName("measures") val measures: List<Measure> = emptyList(),
     /**
-     * Which project to read. The key's own project, or the daemon's default, when left
-     * out.
+     * Which project to read. Several with commas between them, or `*` for every
+     * project the key reaches, up to 100. The key's own project, or the daemon's
+     * default, when left out.
      */
     @SerialName("project") val project: String? = null,
     /**

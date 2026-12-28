@@ -4166,8 +4166,9 @@ pub struct TraceListResponse {
 /// A list of runs, by a filter that combines conditions freely.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TraceSearch {
-    /// Which project to read. The key's own project, or the daemon's default, when left
-    /// out.
+    /// Which project to read. Several with commas between them, or `*` for every project
+    /// the key reaches, up to 100. The key's own project, or the daemon's default, when
+    /// left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
     /// Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
@@ -4221,8 +4222,9 @@ impl Default for TraceSearch {
 /// A list of steps, by a filter that combines conditions freely.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpanSearch {
-    /// Which project to read. The key's own project, or the daemon's default, when left
-    /// out.
+    /// Which project to read. Several with commas between them, or `*` for every project
+    /// the key reaches, up to 100. The key's own project, or the daemon's default, when
+    /// left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
     /// Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
@@ -4675,8 +4677,9 @@ pub struct Measure {
 /// A question about a window of one signal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnalyticsQuery {
-    /// Which project to read. The key's own project, or the daemon's default, when left
-    /// out.
+    /// Which project to read. Several with commas between them, or `*` for every project
+    /// the key reaches, up to 100. The key's own project, or the daemon's default, when
+    /// left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
     /// Which signal to read.

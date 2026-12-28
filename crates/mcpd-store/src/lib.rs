@@ -128,9 +128,16 @@ pub enum Error {
 /// Convenience alias.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// The projects one read covers. Never empty, so a read is always scoped.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The projects one read covers, so a read is always scoped. The default names
+/// none, and reads nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Projects(Vec<String>);
+
+impl<T: Into<String>> From<T> for Projects {
+    fn from(name: T) -> Self {
+        Self::one(name)
+    }
+}
 
 impl Projects {
     /// One project.
@@ -150,6 +157,12 @@ impl Projects {
     #[must_use]
     pub fn names(&self) -> &[String] {
         &self.0
+    }
+
+    /// Whether a row of these projects can share its trace id with a row of
+    /// another of them, so the id alone does not order them.
+    pub(crate) fn several(&self) -> bool {
+        self.0.len() > 1
     }
 }
 
@@ -218,6 +231,28 @@ pub enum TraceSort {
     /// scored yet sorts as if it scored zero, because a keyset cursor carries
     /// one value per row and cannot hold "absent" as a separate rank.
     Score,
+}
+
+/// The column a page of runs is ordered by after its sort, and resumed from.
+///
+/// A trace id names one run within a project. A run whose services report to two
+/// projects is in both under one id, so over several projects the project is
+/// part of the key, and a walk neither skips nor repeats such a run.
+pub(crate) fn trace_key(projects: &Projects, alias: &str) -> String {
+    if projects.several() {
+        format!("({alias}trace_id || ' ' || {alias}project)")
+    } else {
+        format!("{alias}trace_id")
+    }
+}
+
+/// The value of [`trace_key`] for one run.
+pub(crate) fn trace_key_of(projects: &Projects, trace: &Trace) -> String {
+    if projects.several() {
+        format!("{} {}", trace.trace_id, trace.correlation.project)
+    } else {
+        trace.trace_id.clone()
+    }
 }
 
 impl TraceSort {
@@ -308,8 +343,8 @@ impl SpanSort {
 /// from `project`, means "everything in this project".
 #[derive(Debug, Clone, Default)]
 pub struct TraceQuery {
-    /// The project to read. The only required field.
-    pub project: String,
+    /// The projects to read.
+    pub projects: Projects,
     /// Full-text search across span names, prompts and completions.
     pub q: Option<String>,
     /// Only runs with this outcome.
@@ -372,8 +407,8 @@ pub struct TraceQuery {
 /// Filters for a span search.
 #[derive(Debug, Clone, Default)]
 pub struct SpanQuery {
-    /// The project to read.
-    pub project: String,
+    /// The projects to read.
+    pub projects: Projects,
     /// Full-text search across name, input and output.
     pub q: Option<String>,
     /// Only this kind of step.
@@ -589,10 +624,10 @@ pub fn latest_per_id(rows: Vec<StoredDocument>) -> Vec<StoredDocument> {
 }
 
 /// Filters for a log search.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct LogQuery {
-    /// The project to read.
-    pub project: String,
+    /// The projects to read.
+    pub projects: Projects,
     /// Full-text search across the message and structured fields.
     pub q: Option<String>,
     /// Minimum severity, inclusive.
@@ -655,10 +690,10 @@ pub struct MetricQuery {
 }
 
 /// Filters for listing a project's feedback.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct FeedbackQuery {
-    /// The project to read.
-    pub project: String,
+    /// The projects to read.
+    pub projects: Projects,
     /// Only feedback on this run.
     pub trace_id: Option<String>,
     /// Only feedback on this step.
@@ -726,10 +761,10 @@ pub enum Aggregation {
 }
 
 /// Filters for a score list.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct ScoreQuery {
-    /// The project to read.
-    pub project: String,
+    /// The projects to read.
+    pub projects: Projects,
     /// Only this scorer.
     pub scorer_id: Option<String>,
     /// Only scores produced this way: live, offline, experiment or manual. A
@@ -2117,14 +2152,16 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
     /// List scores.
     async fn list_scores(&self, q: &ScoreQuery) -> Result<Paged<Score>>;
 
-    /// Headline numbers for a window.
+    /// Headline numbers for a window, over [`aggregate`](Self::aggregate).
     async fn analytics_summary(
         &self,
-        project: &str,
+        projects: &Projects,
         from: OffsetDateTime,
         to: OffsetDateTime,
         group_by: Option<&str>,
-    ) -> Result<AnalyticsSummary>;
+    ) -> Result<AnalyticsSummary> {
+        breakdown::summary(self, projects, from, to, group_by).await
+    }
 
     /// Totals, breakdowns and series over a window of any signal.
     ///
@@ -2146,13 +2183,13 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
     /// series and the table beside them count the same rows on every backend.
     async fn analytics_cost(
         &self,
-        project: &str,
+        projects: &Projects,
         from: OffsetDateTime,
         to: OffsetDateTime,
         group_by: &str,
         bucket_seconds: Option<u32>,
     ) -> Result<CostBreakdown> {
-        breakdown::cost(self, project, from, to, group_by, bucket_seconds).await
+        breakdown::cost(self, projects, from, to, group_by, bucket_seconds).await
     }
 
     /// Delete signals older than the retention window. Returns how many rows

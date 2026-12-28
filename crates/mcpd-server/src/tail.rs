@@ -204,7 +204,7 @@ pub async fn pass(
     let page = state
         .store
         .list_traces(&TraceQuery {
-            project: project.to_owned(),
+            projects: project.into(),
             from: Some(now - delay - window - time::Duration::hours(1)),
             limit: PAGE,
             ..Default::default()

@@ -1664,7 +1664,7 @@
         "properties": {
           "project": {
             "type": "string",
-            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
           },
           "filter": {
             "description": "Only the runs this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"some_span\": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."
@@ -1707,7 +1707,7 @@
         "properties": {
           "project": {
             "type": "string",
-            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
           },
           "filter": {
             "description": "Only the steps this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"in_trace\": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."
@@ -2492,7 +2492,7 @@
         "properties": {
           "project": {
             "type": "string",
-            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out."
           },
           "source": {
             "$ref": "#/components/schemas/QuerySource",
@@ -11326,7 +11326,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -11774,7 +11774,7 @@
             "name": "project",
             "in": "query",
             "required": false,
-            "description": "Which project to read.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100.",
             "schema": {
               "type": "string"
             }
@@ -12399,7 +12399,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -12849,7 +12849,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -13415,7 +13415,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -13706,7 +13706,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -14198,7 +14198,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }
@@ -14274,7 +14274,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
             "schema": {
               "type": "string"
             }

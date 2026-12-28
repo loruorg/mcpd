@@ -1906,8 +1906,9 @@ export interface TraceListResponse {
  */
 export interface TraceSearch {
   /**
-   * Which project to read. The key's own project, or the daemon's default, when left
-   * out.
+   * Which project to read. Several with commas between them, or `*` for every project
+   * the key reaches, up to 100. The key's own project, or the daemon's default, when
+   * left out.
    */
   project?: string
   /**
@@ -1955,8 +1956,9 @@ export interface TraceSearch {
  */
 export interface SpanSearch {
   /**
-   * Which project to read. The key's own project, or the daemon's default, when left
-   * out.
+   * Which project to read. Several with commas between them, or `*` for every project
+   * the key reaches, up to 100. The key's own project, or the daemon's default, when
+   * left out.
    */
   project?: string
   /**
@@ -2551,8 +2553,9 @@ export interface Measure {
  */
 export interface AnalyticsQuery {
   /**
-   * Which project to read. The key's own project, or the daemon's default, when left
-   * out.
+   * Which project to read. Several with commas between them, or `*` for every project
+   * the key reaches, up to 100. The key's own project, or the daemon's default, when
+   * left out.
    */
   project?: string
   /**

@@ -5,9 +5,10 @@
 //! place in the request, before anything is read, and the query a store gets is
 //! one it can run.
 
-use crate::auth::{authorize_project, pinned_project, Scope};
+use crate::auth::pinned_project;
 use crate::error::{ApiError, ApiResult};
-use crate::query::{audited, hash_people, Peer};
+use crate::query::{audited_over, hash_people, Peer};
+use crate::reach::reach;
 use crate::state::AppState;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -41,11 +42,12 @@ pub async fn query_analytics(
     peer: Peer,
     Json(body): Json<AnalyticsQuery>,
 ) -> ApiResult<Json<AnalyticsResult>> {
-    let project = project_of(body.project.as_deref(), &state, &headers);
-    let grant = authorize_project(&state, &headers, Scope::Read, &project)?;
-    let q = read(&body, Projects::one(&project), &state, OffsetDateTime::now_utc())?;
+    let (grant, projects) = reach(&state, &headers, body.project.as_deref()).await;
+    let grant = grant?;
+    let q = read(&body, projects, &state, OffsetDateTime::now_utc())?;
     if q.group_by.iter().any(is_content) {
-        audited(&state, &headers, peer.0, Ok(grant), "query_analytics", &project, None).await?;
+        audited_over(&state, &headers, peer.0, Ok(grant), "query_analytics", &q.projects, None)
+            .await?;
     }
     state.metrics.query_requests.fetch_add(1, Ordering::Relaxed);
     let found = state.store.aggregate(&q).await?;

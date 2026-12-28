@@ -18,7 +18,7 @@ Log search, filtered by minimum severity, text, time window, trace and span. Bec
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required. |
 | `q` | `string` | · | Full-text search across the message and structured fields. |
 | `level` | `LogLevel` | · | Minimum severity, inclusive. |
 | `trace_id` | `string` | · | Only logs from this run. |

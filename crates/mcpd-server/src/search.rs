@@ -4,12 +4,11 @@
 //! The lists themselves are the ones behind the plain `GET`s, with the same
 //! sorts, pages and audit rows. What differs is where the filter comes from.
 
-use crate::analytics::project_of;
-use crate::auth::{authorize_project, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::query::{
-    audited, audited_valid, hash_people, page_of, span_sort, trace_sort, usable_cursor, Peer,
+    audited_over, audited_valid, hash_people, page_of, span_sort, trace_sort, usable_cursor, Peer,
 };
+use crate::reach::reach;
 use crate::state::AppState;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -29,12 +28,12 @@ pub async fn query_traces(
     peer: Peer,
     Json(body): Json<TraceSearch>,
 ) -> ApiResult<Json<TraceListResponse>> {
-    let project = project_of(body.project.as_deref(), &state, &headers);
-    let grant = authorize_project(&state, &headers, Scope::Read, &project)?;
+    let (grant, projects) = reach(&state, &headers, body.project.as_deref()).await;
+    let grant = grant?;
     let now = OffsetDateTime::now_utc();
     let sort = trace_sort(named(&body.sort))?;
     let q = TraceQuery {
-        project: project.clone(),
+        projects: projects.clone(),
         filter: filter(QuerySource::Traces, body.filter.as_ref(), &state, now)?,
         from: moment(&body.from, "from", now)?,
         to: moment(&body.to, "to", now)?,
@@ -51,7 +50,7 @@ pub async fn query_traces(
     if q.previews {
         // Audited under the list's own name: the row says what was read, and
         // the previews are the same text whichever door they left by.
-        audited(&state, &headers, peer.0, Ok(grant), "list_traces", &project, None).await?;
+        audited_over(&state, &headers, peer.0, Ok(grant), "list_traces", &projects, None).await?;
     }
     state.metrics.query_requests.fetch_add(1, Ordering::Relaxed);
     let paged = state.store.list_traces(&q).await?;
@@ -65,17 +64,17 @@ pub async fn query_spans(
     peer: Peer,
     Json(body): Json<SpanSearch>,
 ) -> ApiResult<Json<SpanListResponse>> {
-    let project = project_of(body.project.as_deref(), &state, &headers);
+    let (grant, projects) = reach(&state, &headers, body.project.as_deref()).await;
     let q = audited_valid(
         &state,
         &headers,
         peer.0,
-        authorize_project(&state, &headers, Scope::Read, &project),
+        grant,
         || {
             let now = OffsetDateTime::now_utc();
             let sort = span_sort(named(&body.sort))?;
             Ok(SpanQuery {
-                project: project.clone(),
+                projects: projects.clone(),
                 filter: filter(QuerySource::Spans, body.filter.as_ref(), &state, now)?,
                 from: moment(&body.from, "from", now)?,
                 to: moment(&body.to, "to", now)?,
@@ -87,7 +86,7 @@ pub async fn query_spans(
             })
         },
         "list_spans",
-        &project,
+        &projects,
         None,
     )
     .await?;

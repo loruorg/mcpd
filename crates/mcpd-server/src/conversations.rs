@@ -30,7 +30,7 @@ pub const MAX_TURNS: usize = 50;
 /// A storage failure.
 pub async fn runs_on(state: &AppState, project: &str, thread_id: &str) -> ApiResult<Vec<Trace>> {
     let query = TraceQuery {
-        project: project.to_owned(),
+        projects: project.into(),
         thread_id: Some(thread_id.to_owned()),
         order: Order::Desc,
         limit: 200,

@@ -707,7 +707,10 @@ async fn deleting_an_account_erases_what_it_alone_owned() {
     let left = d
         .state
         .store
-        .list_traces(&mcpd_store::TraceQuery { project: a.project.clone(), ..Default::default() })
+        .list_traces(&mcpd_store::TraceQuery {
+            projects: a.project.clone().into(),
+            ..Default::default()
+        })
         .await
         .unwrap();
     assert!(left.items.is_empty(), "the project's traces outlived the account");

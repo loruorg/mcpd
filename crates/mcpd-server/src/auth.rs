@@ -609,15 +609,6 @@ mod tests {
             ) -> mcpd_store::Result<mcpd_store::Paged<mcpd_core::Score>> {
                 unimplemented!()
             }
-            async fn analytics_summary(
-                &self,
-                _: &str,
-                _: time::OffsetDateTime,
-                _: time::OffsetDateTime,
-                _: Option<&str>,
-            ) -> mcpd_store::Result<mcpd_core::AnalyticsSummary> {
-                unimplemented!()
-            }
             async fn aggregate(
                 &self,
                 _: &mcpd_store::AggregateQuery,

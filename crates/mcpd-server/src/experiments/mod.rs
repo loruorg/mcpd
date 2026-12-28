@@ -54,7 +54,7 @@ async fn experiment(state: &AppState, project: &str, id: &str) -> ApiResult<Expe
 /// input and output.
 async fn runs_of(state: &AppState, project: &str, id: &str) -> ApiResult<Vec<Trace>> {
     let query = TraceQuery {
-        project: project.to_owned(),
+        projects: project.into(),
         experiment_id: Some(id.to_owned()),
         order: mcpd_store::Order::Asc,
         previews: true,
@@ -310,7 +310,7 @@ async fn scores_of(state: &AppState, project: &str, id: &str) -> ApiResult<Vec<S
         let page = state
             .store
             .list_scores(&ScoreQuery {
-                project: project.to_owned(),
+                projects: project.into(),
                 experiment_id: Some(id.to_owned()),
                 limit: 500,
                 cursor: cursor.clone(),

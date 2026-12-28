@@ -972,7 +972,7 @@ A list of runs, by a filter that combines conditions freely.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `project` | `string` | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out. |
 | `filter` | `json` | Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span. |
 | `from` | `string` | Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`. |
 | `to` | `string` | Only what started before this, in the same forms. |
@@ -988,7 +988,7 @@ A list of steps, by a filter that combines conditions freely.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `project` | `string` | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out. |
 | `filter` | `json` | Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace. |
 | `from` | `string` | Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`. |
 | `to` | `string` | Only what started before this, in the same forms. |
@@ -1240,7 +1240,7 @@ A question about a window of one signal.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `project` | `string` | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. The key's own project, or the daemon's default, when left out. |
 | `source` | [`QuerySource`](#querysource) <span class="req">required</span> | Which signal to read. |
 | `filter` | `json` | Only the rows this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. On runs, `{"some_span": {...}}` asks that one step matches. |
 | `from` | `string` | Start of the window, as an RFC 3339 timestamp or relative to now, such as `-7d`. A day before `to` when left out. |

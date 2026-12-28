@@ -1280,7 +1280,7 @@ async fn derive_outcomes(
     let traces = state
         .store
         .list_traces(&mcpd_store::TraceQuery {
-            project: project.to_owned(),
+            projects: project.into(),
             from: Some(from),
             to: Some(now),
             limit: PASS_PAGE,

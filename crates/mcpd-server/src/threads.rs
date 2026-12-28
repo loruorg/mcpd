@@ -1,18 +1,18 @@
 //! `GET /v1/api/threads`: the conversation threads of a project.
 
-use crate::auth::{authorize_project, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::query::{
-    audited, get, only, order, page_of, parse, parse_time, project, simple_filter, unsortable,
+    audited_over, get, only, order, page_of, parse, parse_time, simple_filter, unsortable,
     usable_cursor, Params, Peer,
 };
+use crate::reach::reach;
 use crate::state::AppState;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
 use mcpd_core::filter::Filter;
 use mcpd_core::{FilterOp, QuerySource, ThreadListResponse, ThreadSummary};
-use mcpd_store::{Projects, ThreadQuery, ThreadSort, TraceQuery};
+use mcpd_store::{ThreadQuery, ThreadSort, TraceQuery};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -65,8 +65,8 @@ pub async fn list_threads(
     peer: Peer,
     Query(p): Query<Params>,
 ) -> ApiResult<Json<ThreadListResponse>> {
-    let project = project(&p, &state, &headers);
-    let grant = authorize_project(&state, &headers, Scope::Read, &project)?;
+    let (grant, projects) = reach(&state, &headers, get(&p, "project")).await;
+    let grant = grant?;
     only(&p, "GET /v1/api/threads", THREAD_PARAMS)?;
 
     let mut filter = simple_filter(&p, &state, QuerySource::Traces, EQUALS)?;
@@ -92,7 +92,7 @@ pub async fn list_threads(
         }
     };
     let q = ThreadQuery {
-        projects: Projects::one(&project),
+        projects,
         filter,
         from: parse_time(&p, "from")?,
         to: parse_time(&p, "to")?,
@@ -104,7 +104,8 @@ pub async fn list_threads(
     };
     let previews = parse(&p, "preview")?.unwrap_or(false);
     if previews {
-        audited(&state, &headers, peer.0, Ok(grant), "list_threads", &project, None).await?;
+        audited_over(&state, &headers, peer.0, Ok(grant), "list_threads", &q.projects, None)
+            .await?;
     }
     state.metrics.query_requests.fetch_add(1, Ordering::Relaxed);
 
@@ -135,7 +136,7 @@ async fn fill_previews(state: &AppState, threads: &mut [ThreadSummary]) -> ApiRe
                 .and("trace_id", FilterOp::In, &json!(ids), now)
                 .map_err(ApiError::from)?;
             let q = TraceQuery {
-                project: project.to_owned(),
+                projects: project.into(),
                 filter: Some(filter),
                 previews: true,
                 limit: ids.len() as u32,

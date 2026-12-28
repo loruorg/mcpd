@@ -2585,8 +2585,9 @@ type TraceListResponse struct {
 
 // A list of runs, by a filter that combines conditions freely.
 type TraceSearch struct {
-	// Which project to read. The key's own project, or the daemon's default, when left
-	// out.
+	// Which project to read. Several with commas between them, or `*` for every project
+	// the key reaches, up to 100. The key's own project, or the daemon's default, when
+	// left out.
 	Project *string `json:"project,omitempty"`
 	// Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
 	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
@@ -2614,8 +2615,9 @@ type TraceSearch struct {
 
 // A list of steps, by a filter that combines conditions freely.
 type SpanSearch struct {
-	// Which project to read. The key's own project, or the daemon's default, when left
-	// out.
+	// Which project to read. Several with commas between them, or `*` for every project
+	// the key reaches, up to 100. The key's own project, or the daemon's default, when
+	// left out.
 	Project *string `json:"project,omitempty"`
 	// Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
 	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
@@ -2954,8 +2956,9 @@ type Measure struct {
 
 // A question about a window of one signal.
 type AnalyticsQuery struct {
-	// Which project to read. The key's own project, or the daemon's default, when left
-	// out.
+	// Which project to read. Several with commas between them, or `*` for every project
+	// the key reaches, up to 100. The key's own project, or the daemon's default, when
+	// left out.
 	Project *string `json:"project,omitempty"`
 	// Which signal to read.
 	Source QuerySource `json:"source"`

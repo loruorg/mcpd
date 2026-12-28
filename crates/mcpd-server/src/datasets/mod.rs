@@ -21,7 +21,7 @@ use mcpd_core::{
     DatasetItemDiff, DatasetVersion, DeleteResult, ImportDatasetRequest, ImportDatasetResult,
     ImportError, UpdateDatasetRequest,
 };
-use mcpd_store::{DocKind, Include, NewDocument, StoredDocument};
+use mcpd_store::{DocKind, Include, NewDocument, Projects, StoredDocument};
 use schema::Schemas;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -548,7 +548,7 @@ pub async fn capture_into_dataset(
             Ok(trace_ids)
         },
         "capture_into_dataset",
-        &project,
+        &Projects::from(&project),
         Some(&dataset_id),
     )
     .await?;

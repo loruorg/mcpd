@@ -596,7 +596,14 @@ pub(crate) async fn audited_project<T>(
             Err(e) => (Err(e), asked),
         };
     let valid = crate::query::audited_valid(
-        state, headers, peer, decision, validate, action, &project, resource,
+        state,
+        headers,
+        peer,
+        decision,
+        validate,
+        action,
+        &mcpd_store::Projects::from(&project),
+        resource,
     )
     .await?;
     Ok((project, valid))
@@ -666,7 +673,7 @@ pub(crate) async fn audited_run<T>(
         decision,
         validate,
         action,
-        &run.project,
+        &mcpd_store::Projects::from(&run.project),
         Some(run_id),
     )
     .await?;

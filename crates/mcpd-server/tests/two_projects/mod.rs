@@ -27,7 +27,7 @@ pub async fn app() -> (Router, Arc<SqliteStore>) {
     let store = Arc::new(SqliteStore::open(path, 2).expect("open the store"));
     store.migrate().await.expect("migrate the store");
     let project = |key: &str| ProjectConfig {
-        read_keys: vec![format!("{key}-read")],
+        read_keys: vec![format!("{key}-read"), "both-read".to_owned()],
         ingest_keys: vec![format!("{key}-ingest")],
         ..ProjectConfig::default()
     };

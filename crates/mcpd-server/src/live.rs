@@ -154,7 +154,7 @@ pub async fn pass_after(
         let page = state
             .store
             .list_traces(&TraceQuery {
-                project: project.clone(),
+                projects: project.clone().into(),
                 from: Some(started.max(now - LOOKBACK)),
                 limit: PAGE,
                 ..Default::default()
