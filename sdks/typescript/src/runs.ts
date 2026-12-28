@@ -24,6 +24,7 @@ import type {
   RunListResponse,
   RunStatus,
   StepAck,
+  OnEnd,
   StepConflict,
   StepFailure as StepFailureBody,
   StepResult,
@@ -139,6 +140,8 @@ export interface StartRunOptions extends Scoped {
   priority?: number
   /** Unique per project while held: a retry of this call returns the same run. */
   idempotencyKey?: string
+  /** Whom to tell when the run ends: a saved destination, or a URL and the secret that signs what it gets. */
+  onEnd?: OnEnd
 }
 
 /** What `runs.list` takes. A run is listed when every filter holds. */
@@ -240,6 +243,7 @@ export class RunsApi {
       body['correlation'] = { project: options.project ?? this.#project, ...options.correlation }
     }
     if (options.priority !== undefined) body['priority'] = options.priority
+    if (options.onEnd !== undefined) body['onEnd'] = options.onEnd
     if (options.idempotencyKey !== undefined) body['idempotencyKey'] = options.idempotencyKey
     return await this.#transport.post<Run>('/v1/api/runs', body)
   }

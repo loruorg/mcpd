@@ -19,7 +19,7 @@ defmodule Mcpd.Schedules do
   @type client :: pid()
   @type result(t) :: {:ok, t} | {:error, term()}
 
-  @fields [:version, :input, :cron, :timezone, :run_at, :end_at, :overlap, :missed]
+  @fields [:version, :input, :cron, :timezone, :run_at, :end_at, :overlap, :missed, :on_end]
 
   @doc """
   Create a schedule, or replace it. One that is paused stays paused.
@@ -30,7 +30,9 @@ defmodule Mcpd.Schedules do
   once. Options: `input` (a template that can read `${fire_time}` and
   `${schedule_id}`), `version` (absent, each fire runs the highest stored one),
   `correlation`, `end_at`, `overlap` (`:skip` default, `:cancel_previous`,
-  `:allow`), `missed` (`:run_once` default, `:skip`) and `project`.
+  `:allow`), `missed` (`:run_once` default, `:skip`), `on_end` (whom to tell
+  when a run it started ends, such as `%{destination_id: "dst_1"}`) and
+  `project`.
   """
   @spec put_schedule(client(), String.t(), String.t() | Workflow.t(), keyword()) :: result(Mcpd.Schedule.t())
   def put_schedule(client, id, definition, opts) do

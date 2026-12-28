@@ -34,6 +34,7 @@ fn hourly() -> ScheduleDocument {
         end_at: None,
         overlap: Overlap::Skip,
         missed: Missed::RunOnce,
+        on_end: Some(json!({ "destination_id": "ops" })),
     }
 }
 

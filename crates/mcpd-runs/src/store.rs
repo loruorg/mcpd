@@ -43,6 +43,8 @@ pub struct StartRun {
     pub schedule_id: Option<String>,
     /// Its priority, or none for the definition's.
     pub priority: Option<i64>,
+    /// Whom to tell when it ends. Kept as it is and handed back with the run.
+    pub on_end: Option<Value>,
 }
 
 /// Start again from an ended run. Section 5.3 of the contract.
@@ -587,6 +589,14 @@ pub trait RunStore: Send + Sync {
 
     /// Give rows back for the next drain pass.
     async fn release_outbox(&self, outbox_ids: &[String]) -> Result<()>;
+
+    /// The ended runs somebody is to be told about, the longest due first.
+    /// Reading them claims nothing: telling twice has to be harmless.
+    async fn runs_to_notify(&self, limit: usize, now: OffsetDateTime) -> Result<Vec<Run>>;
+
+    /// Record that a run's notice was handed over or dropped, or, with
+    /// `again`, that it is to be tried at that instant.
+    async fn settle_notice(&self, run_id: &str, again: Option<OffsetDateTime>) -> Result<()>;
 
     /// Delete every run in `project` whose correlation carries `user_id`,
     /// compared as the run was started with it, and everything that hangs off

@@ -31,7 +31,8 @@ private fun path(id: String, call: String = "") =
  * [input] is a template that can read `${fire_time}` and `${schedule_id}`.
  * [overlap] is what a fire does while a run is still running (default `skip`),
  * and [missed] what the fires that passed while no daemon ran come to (default
- * `run_once`). Without [version] each fire runs the highest stored one.
+ * `run_once`). Without [version] each fire runs the highest stored one. [onEnd]
+ * names the saved destination to tell when a run it started ends.
  */
 suspend fun Mcpd.putSchedule(
     id: String,
@@ -44,6 +45,7 @@ suspend fun Mcpd.putSchedule(
     overlap: ScheduleOverlap? = null,
     missed: ScheduleMissed? = null,
     project: String = config.project,
+    onEnd: OnEnd? = null,
 ): Schedule {
     val cron = timing as? ScheduleTiming.Cron
     val doc = ScheduleDocument(
@@ -57,6 +59,7 @@ suspend fun Mcpd.putSchedule(
         endAt = endAt,
         overlap = overlap,
         missed = missed,
+        onEnd = onEnd,
     )
     return transport.putJson(
         path(id), listOf("project" to project),

@@ -1138,6 +1138,9 @@ pub struct Run {
     pub concurrency: Option<HeldTo>,
     /// When it took its slot, under a rule that counts runs.
     pub slot_at: Option<OffsetDateTime>,
+    /// Whom to tell when it ends. The store keeps what the daemon wrote and
+    /// reads nothing in it.
+    pub on_end: Option<Value>,
     /// Every `subworkflow` step's pinned version, keyed by step id:
     /// `{ "<step id>": { "definition_id": ..., "version": n } }`.
     pub bindings: Value,

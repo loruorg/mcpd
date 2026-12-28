@@ -3445,6 +3445,10 @@ export interface ScheduleDocument {
    * What the fires that passed while no daemon was running come to. Default `run_once`.
    */
   missed?: ScheduleMissed
+  /**
+   * Whom to tell when a run it started ends: a saved destination.
+   */
+  on_end?: OnEnd
 }
 
 /**
@@ -3543,6 +3547,10 @@ export interface Schedule {
    * What an outage comes to.
    */
   missed: ScheduleMissed
+  /**
+   * Whom each run it starts tells when it ends.
+   */
+  on_end?: OnEndTarget
   /**
    * Where it is.
    */
@@ -3762,6 +3770,61 @@ export interface StartRunRequest {
    * and starts nothing, and two simultaneous posts of one key produce one run.
    */
   idempotency_key?: string
+  /**
+   * Whom to tell when the run ends. Sent from an outbox, so a daemon that restarts or a
+   * receiver that is down delays it and does not lose it.
+   */
+  on_end?: OnEnd
+}
+
+/**
+ * Whom to tell when a run ends. Exactly one of `destination_id` and `url` is given.
+ * What is sent says which run ended and how, and carries no input, output or state.
+ */
+export interface OnEnd {
+  /**
+   * A saved destination of the project: a webhook, Slack, PagerDuty or email.
+   */
+  destination_id?: string
+  /**
+   * A URL to POST JSON to. On a daemon with accounts it has to be https and public. A
+   * schedule cannot carry one: save a destination for it.
+   */
+  url?: string
+  /**
+   * Signs what is posted to `url`, 16 characters or more. The header is `mcpd-signature:
+   * t=<unix seconds>,v1=<hex>`, where the hex is the HMAC-SHA256 of `<unix
+   * seconds>.<body>`. Stored encrypted and never returned.
+   */
+  secret?: string
+  /**
+   * Only when the run ends as one of these. Absent means every ending.
+   */
+  statuses?: RunStatus[]
+}
+
+/**
+ * Whom a run tells when it ends, as it is shown. The parts that let their holder post
+ * are never returned.
+ */
+export interface OnEndTarget {
+  /**
+   * The saved destination, when it names one.
+   */
+  destination_id?: string
+  /**
+   * The host of the URL, when it has one. The rest of the URL is not returned, because
+   * it is often a credential.
+   */
+  host?: string
+  /**
+   * Whether what is posted to the URL is signed.
+   */
+  signed: boolean
+  /**
+   * The endings it is told about. Empty means every one.
+   */
+  statuses: RunStatus[]
 }
 
 /**
@@ -8899,6 +8962,10 @@ export interface Run {
    * steps.
    */
   slot_at?: string
+  /**
+   * Whom it tells when it ends, when a start named somebody.
+   */
+  on_end?: OnEndTarget
   /**
    * The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
    * a root.

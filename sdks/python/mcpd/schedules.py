@@ -13,6 +13,7 @@ from urllib.parse import quote
 
 from ._generated import (
     Correlation,
+    OnEnd,
     Run,
     RunScheduleRequest,
     Schedule,
@@ -22,7 +23,7 @@ from ._generated import (
     ScheduleMissed,
     ScheduleOverlap,
 )
-from .runs import _definition_id
+from .runs import _definition_id, _on_end
 from .transport import Transport, decode, encode_params
 from .workflow import Workflow
 
@@ -42,13 +43,15 @@ class SchedulesApi:
             timezone: Optional[str] = None, run_at: Optional[datetime] = None, end_at: Optional[datetime] = None,
             version: Optional[int] = None, input: Any = None, correlation: Optional[Mapping[str, Any]] = None,
             overlap: Optional[Union[ScheduleOverlap, str]] = None,
-            missed: Optional[Union[ScheduleMissed, str]] = None, project: Optional[str] = None) -> Schedule:
+            missed: Optional[Union[ScheduleMissed, str]] = None,
+            on_end: Optional[Union[OnEnd, Mapping[str, Any]]] = None, project: Optional[str] = None) -> Schedule:
         """Create a schedule, or replace it. One that is paused stays paused.
 
         Give `cron`, five fields such as `30 2 * * mon-fri`, with an IANA
         `timezone` (default `UTC`), or `run_at` to fire once. `input` is a
         template that can read `${fire_time}` and `${schedule_id}`. `overlap`
         is what a fire does while a run is still running (default `skip`), and
+        `on_end` names the saved destination to tell when a run it started ends.
         `missed` what the fires that passed while no daemon ran come to
         (default `run_once`).
         """
@@ -66,6 +69,7 @@ class SchedulesApi:
             end_at=end_at,
             overlap=ScheduleOverlap(overlap) if overlap is not None else None,
             missed=ScheduleMissed(missed) if missed is not None else None,
+            on_end=_on_end(on_end),
         )
         return decode(Schedule, self._transport.put(self._path(schedule_id, "", project), doc))
 

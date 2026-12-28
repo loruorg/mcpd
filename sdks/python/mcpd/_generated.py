@@ -1981,6 +1981,8 @@ class ScheduleDocument:
     """What a fire does while a run of this schedule is still running. Default `skip`."""
     missed: ScheduleMissed | None = None
     """What the fires that passed while no daemon was running come to. Default `run_once`."""
+    on_end: OnEnd | None = None
+    """Whom to tell when a run it started ends: a saved destination."""
 
 @dataclass(**_SLOTS)
 class ScheduleFire:
@@ -2043,6 +2045,8 @@ class Schedule:
     """The one instant, on a schedule that fires once."""
     end_at: datetime | None = None
     """The last instant it may fire at."""
+    on_end: OnEndTarget | None = None
+    """Whom each run it starts tells when it ends."""
     next_fire_at: datetime | None = None
     """When it fires next. Absent when it is paused or finished."""
     last_fire: ScheduleFire | None = None
@@ -2149,6 +2153,36 @@ class StartRunRequest:
     """From -100 to 100. Steps of the higher priority are offered to workers first. Absent takes the definition's `priority`, which is 0 unless it says otherwise."""
     idempotency_key: str | None = None
     """Makes the start idempotent per project for 24 hours: a repost returns the same run and starts nothing, and two simultaneous posts of one key produce one run."""
+    on_end: OnEnd | None = None
+    """Whom to tell when the run ends. Sent from an outbox, so a daemon that restarts or a receiver that is down delays it and does not lose it."""
+
+@dataclass(**_SLOTS)
+class OnEnd:
+    """Whom to tell when a run ends. Exactly one of `destination_id` and `url` is given. What is sent says which run ended and how, and carries no input, output or state.
+    """
+
+    destination_id: str | None = None
+    """A saved destination of the project: a webhook, Slack, PagerDuty or email."""
+    url: str | None = None
+    """A URL to POST JSON to. On a daemon with accounts it has to be https and public. A schedule cannot carry one: save a destination for it."""
+    secret: str | None = None
+    """Signs what is posted to `url`, 16 characters or more. The header is `mcpd-signature: t=<unix seconds>,v1=<hex>`, where the hex is the HMAC-SHA256 of `<unix seconds>.<body>`. Stored encrypted and never returned."""
+    statuses: list[RunStatus] | None = None
+    """Only when the run ends as one of these. Absent means every ending."""
+
+@dataclass(**_SLOTS)
+class OnEndTarget:
+    """Whom a run tells when it ends, as it is shown. The parts that let their holder post are never returned.
+    """
+
+    signed: bool
+    """Whether what is posted to the URL is signed."""
+    statuses: list[RunStatus] = field(default_factory=list)
+    """The endings it is told about. Empty means every one."""
+    destination_id: str | None = None
+    """The saved destination, when it names one."""
+    host: str | None = None
+    """The host of the URL, when it has one. The rest of the URL is not returned, because it is often a credential."""
 
 @dataclass(**_SLOTS)
 class RerunRequest:
@@ -5037,6 +5071,8 @@ class Run:
     """What the definition's `concurrency.key` rendered to, when it declares `concurrency`. Runs of the definition with the same key share the limit. Empty when the rule has no key."""
     slot_at: datetime | None = None
     """When it took its slot, under a `concurrency` rule that counts runs. A running run with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts steps."""
+    on_end: OnEndTarget | None = None
+    """Whom it tells when it ends, when a start named somebody."""
     parent_run_id: str | None = None
     """The run whose `subworkflow` step started this one."""
     parent_step_key: str | None = None

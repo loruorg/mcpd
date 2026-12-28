@@ -3420,7 +3420,9 @@ data class ScheduleDocument(
      * What the fires that passed while no daemon was running come to. Default
      * `run_once`.
      */
-    @SerialName("missed") val missed: ScheduleMissed? = null
+    @SerialName("missed") val missed: ScheduleMissed? = null,
+    /** Whom to tell when a run it started ends: a saved destination. */
+    @SerialName("on_end") val onEnd: OnEnd? = null
 ) {
 }
 
@@ -3489,6 +3491,8 @@ data class Schedule(
     @SerialName("run_at") val runAt: Instant? = null,
     /** The last instant it may fire at. */
     @SerialName("end_at") val endAt: Instant? = null,
+    /** Whom each run it starts tells when it ends. */
+    @SerialName("on_end") val onEnd: OnEndTarget? = null,
     /** When it fires next. Absent when it is paused or finished. */
     @SerialName("next_fire_at") val nextFireAt: Instant? = null,
     /** The latest row of its history. */
@@ -3668,7 +3672,57 @@ data class StartRunRequest(
      * Makes the start idempotent per project for 24 hours: a repost returns the same
      * run and starts nothing, and two simultaneous posts of one key produce one run.
      */
-    @SerialName("idempotency_key") val idempotencyKey: String? = null
+    @SerialName("idempotency_key") val idempotencyKey: String? = null,
+    /**
+     * Whom to tell when the run ends. Sent from an outbox, so a daemon that restarts
+     * or a receiver that is down delays it and does not lose it.
+     */
+    @SerialName("on_end") val onEnd: OnEnd? = null
+) {
+}
+
+/**
+ * Whom to tell when a run ends. Exactly one of `destination_id` and `url` is
+ * given. What is sent says which run ended and how, and carries no input, output
+ * or state.
+ */
+@Serializable
+data class OnEnd(
+    /** A saved destination of the project: a webhook, Slack, PagerDuty or email. */
+    @SerialName("destination_id") val destinationId: String? = null,
+    /**
+     * A URL to POST JSON to. On a daemon with accounts it has to be https and public.
+     * A schedule cannot carry one: save a destination for it.
+     */
+    @SerialName("url") val url: String? = null,
+    /**
+     * Signs what is posted to `url`, 16 characters or more. The header is
+     * `mcpd-signature: t=<unix seconds>,v1=<hex>`, where the hex is the HMAC-SHA256 of
+     * `<unix seconds>.<body>`. Stored encrypted and never returned.
+     */
+    @SerialName("secret") val secret: String? = null,
+    /** Only when the run ends as one of these. Absent means every ending. */
+    @SerialName("statuses") val statuses: List<RunStatus>? = null
+) {
+}
+
+/**
+ * Whom a run tells when it ends, as it is shown. The parts that let their holder
+ * post are never returned.
+ */
+@Serializable
+data class OnEndTarget(
+    /** Whether what is posted to the URL is signed. */
+    @SerialName("signed") val signed: Boolean,
+    /** The endings it is told about. Empty means every one. */
+    @SerialName("statuses") val statuses: List<RunStatus> = emptyList(),
+    /** The saved destination, when it names one. */
+    @SerialName("destination_id") val destinationId: String? = null,
+    /**
+     * The host of the URL, when it has one. The rest of the URL is not returned,
+     * because it is often a credential.
+     */
+    @SerialName("host") val host: String? = null
 ) {
 }
 
@@ -7585,6 +7639,8 @@ data class Run(
      * rule counts steps.
      */
     @SerialName("slot_at") val slotAt: Instant? = null,
+    /** Whom it tells when it ends, when a start named somebody. */
+    @SerialName("on_end") val onEnd: OnEndTarget? = null,
     /** The run whose `subworkflow` step started this one. */
     @SerialName("parent_run_id") val parentRunId: String? = null,
     /** The step in the parent that this run is the body of. */

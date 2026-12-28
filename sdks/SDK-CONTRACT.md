@@ -1004,7 +1004,9 @@ and the worker calls under `steps`, each mirroring its endpoint one for one.
 Run calls throw, like reads. A 409 from a worker call is thrown as a typed
 conflict carrying the daemon's reason.
 
-`start` takes a `priority`, and the workflow builder takes `priority` and
+`start` takes an `on_end` (`destination_id`, or `url` and `secret`, and
+`statuses`) and so does `schedules.put`, for a `destination_id`. `start` takes a
+`priority`, and the workflow builder takes `priority` and
 `concurrency` (`limit`, `key`, `per`) and writes them beside `limits`.
 
 `rerun` takes a run id and `from_step`, `input`, `version`,

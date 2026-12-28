@@ -1,4 +1,4 @@
--- The durable run core. Schema version 6.
+-- The durable run core. Schema version 7.
 --
 -- Every statement here is safe on a database that already has the table, so
 -- `migrate` runs the whole file on each start. A column added to a table that
@@ -83,8 +83,13 @@ CREATE TABLE IF NOT EXISTS runs (
     concurrency_limit  INTEGER,
     concurrency_per    TEXT,
     -- When it took its slot, under a rule that counts runs.
-    slot_at            INTEGER
+    slot_at            INTEGER,
+    -- Whom to tell when it ends, as the daemon wrote it, and since when that
+    -- is due. The end of the run sets the second and the pass that tells clears it.
+    on_end             TEXT,
+    notify_at          INTEGER
 );
+CREATE INDEX IF NOT EXISTS runs_notify ON runs (notify_at) WHERE notify_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS runs_concurrency ON runs (project, definition_id, concurrency_key)
     WHERE concurrency_key IS NOT NULL AND status = 'running';
 CREATE INDEX IF NOT EXISTS runs_rerun ON runs (rerun_of) WHERE rerun_of IS NOT NULL;
@@ -274,6 +279,8 @@ CREATE TABLE IF NOT EXISTS schedules (
     next_fire_at       INTEGER,
     created_at         INTEGER NOT NULL,
     updated_at         INTEGER NOT NULL,
+    -- Whom to tell when a run it started ends.
+    on_end             TEXT,
     PRIMARY KEY (project, schedule_id)
 );
 CREATE INDEX IF NOT EXISTS schedules_due ON schedules (next_fire_at)

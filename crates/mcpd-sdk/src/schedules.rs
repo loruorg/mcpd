@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 
 use crate::client::Mcpd;
 use crate::prompts::segment;
+use crate::runs::OnEnd;
 use crate::Error;
 
 /// What [`Mcpd::put_schedule`] stores: which definition, and when.
@@ -36,6 +37,7 @@ impl ScheduleSpec {
                 end_at: None,
                 overlap: None,
                 missed: None,
+                on_end: None,
             },
             project: None,
         }
@@ -99,6 +101,13 @@ impl ScheduleSpec {
     #[must_use]
     pub fn overlap(mut self, overlap: ScheduleOverlap) -> Self {
         self.document.overlap = Some(overlap);
+        self
+    }
+
+    /// Whom to tell when a run it started ends: an [`OnEnd::destination`].
+    #[must_use]
+    pub fn on_end(mut self, on_end: OnEnd) -> Self {
+        self.document.on_end = Some(on_end.0);
         self
     }
 

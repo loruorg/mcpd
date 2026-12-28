@@ -3497,6 +3497,8 @@ type ScheduleDocument struct {
 	Overlap *ScheduleOverlap `json:"overlap,omitempty"`
 	// What the fires that passed while no daemon was running come to. Default `run_once`.
 	Missed *ScheduleMissed `json:"missed,omitempty"`
+	// Whom to tell when a run it started ends: a saved destination.
+	OnEnd *OnEnd `json:"on_end,omitempty"`
 }
 
 // One row of a schedule's history. Kept for 90 days, or for the project's retention
@@ -3549,6 +3551,8 @@ type Schedule struct {
 	Overlap ScheduleOverlap `json:"overlap"`
 	// What an outage comes to.
 	Missed ScheduleMissed `json:"missed"`
+	// Whom each run it starts tells when it ends.
+	OnEnd *OnEndTarget `json:"on_end,omitempty"`
 	// Where it is.
 	State ScheduleState `json:"state"`
 	// When it fires next. Absent when it is paused or finished.
@@ -3682,6 +3686,39 @@ type StartRunRequest struct {
 	// Makes the start idempotent per project for 24 hours: a repost returns the same run
 	// and starts nothing, and two simultaneous posts of one key produce one run.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+	// Whom to tell when the run ends. Sent from an outbox, so a daemon that restarts or a
+	// receiver that is down delays it and does not lose it.
+	OnEnd *OnEnd `json:"on_end,omitempty"`
+}
+
+// Whom to tell when a run ends. Exactly one of `destination_id` and `url` is given.
+// What is sent says which run ended and how, and carries no input, output or state.
+type OnEnd struct {
+	// A saved destination of the project: a webhook, Slack, PagerDuty or email.
+	DestinationID *string `json:"destination_id,omitempty"`
+	// A URL to POST JSON to. On a daemon with accounts it has to be https and public. A
+	// schedule cannot carry one: save a destination for it.
+	URL *string `json:"url,omitempty"`
+	// Signs what is posted to `url`, 16 characters or more. The header is `mcpd-signature:
+	// t=<unix seconds>,v1=<hex>`, where the hex is the HMAC-SHA256 of `<unix
+	// seconds>.<body>`. Stored encrypted and never returned.
+	Secret *string `json:"secret,omitempty"`
+	// Only when the run ends as one of these. Absent means every ending.
+	Statuses []RunStatus `json:"statuses,omitempty"`
+}
+
+// Whom a run tells when it ends, as it is shown. The parts that let their holder post
+// are never returned.
+type OnEndTarget struct {
+	// The saved destination, when it names one.
+	DestinationID *string `json:"destination_id,omitempty"`
+	// The host of the URL, when it has one. The rest of the URL is not returned, because
+	// it is often a credential.
+	Host *string `json:"host,omitempty"`
+	// Whether what is posted to the URL is signed.
+	Signed bool `json:"signed"`
+	// The endings it is told about. Empty means every one.
+	Statuses []RunStatus `json:"statuses"`
 }
 
 // A request to start a new run from one that has ended. An empty body starts the same
@@ -6697,6 +6734,8 @@ type Run struct {
 	// with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts
 	// steps.
 	SlotAt *time.Time `json:"slot_at,omitempty"`
+	// Whom it tells when it ends, when a start named somebody.
+	OnEnd *OnEndTarget `json:"on_end,omitempty"`
 	// The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
 	// a root.
 	RootRunID string `json:"root_run_id"`

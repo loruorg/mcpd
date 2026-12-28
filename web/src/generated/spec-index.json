@@ -3,7 +3,7 @@
   "apiVersion": "v1",
   "counts": {
     "enums": 68,
-    "types": 218,
+    "types": 220,
     "entities": 23,
     "endpoints": 216,
     "spanKinds": 34

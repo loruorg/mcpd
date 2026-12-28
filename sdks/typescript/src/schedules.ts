@@ -8,6 +8,7 @@
 
 import type {
   Correlation,
+  RunStatus,
   Run,
   Schedule,
   ScheduleDocument,
@@ -53,6 +54,8 @@ export type ScheduleOptions = ScheduleTiming &
     overlap?: ScheduleOverlap
     /** What the fires that passed while no daemon ran come to. Default `run_once`. */
     missed?: ScheduleMissed
+    /** Tell a saved destination when a run it started ends. */
+    onEnd?: { destinationId: string; statuses?: RunStatus[] }
   }
 
 
@@ -84,6 +87,7 @@ export class SchedulesApi {
     if (options.endAt !== undefined) doc.endAt = iso(options.endAt)
     if (options.overlap !== undefined) doc.overlap = options.overlap
     if (options.missed !== undefined) doc.missed = options.missed
+    if (options.onEnd !== undefined) doc.onEnd = options.onEnd
     return await this.#transport.put<Schedule>(this.#path(scheduleId, '', options), doc)
   }
 

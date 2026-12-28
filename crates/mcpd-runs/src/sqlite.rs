@@ -23,7 +23,7 @@ use time::OffsetDateTime;
 const SCHEMA: &str = include_str!("schema.sql");
 
 /// The schema this build writes.
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 /// The durable run state, in SQLite.
 pub struct SqliteRunStore {

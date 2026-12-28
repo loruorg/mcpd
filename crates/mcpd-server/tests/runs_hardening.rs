@@ -206,6 +206,20 @@ impl RunStore for Counting {
     async fn events(&self, run_id: &str, after: i64, limit: usize) -> mcpd_runs::Result<EventPage> {
         self.inner.events(run_id, after, limit).await
     }
+    async fn runs_to_notify(
+        &self,
+        limit: usize,
+        now: OffsetDateTime,
+    ) -> mcpd_runs::Result<Vec<Run>> {
+        self.inner.runs_to_notify(limit, now).await
+    }
+    async fn settle_notice(
+        &self,
+        run_id: &str,
+        again: Option<OffsetDateTime>,
+    ) -> mcpd_runs::Result<()> {
+        self.inner.settle_notice(run_id, again).await
+    }
     async fn claim_outbox(
         &self,
         limit: usize,

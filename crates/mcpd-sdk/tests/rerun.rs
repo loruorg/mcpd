@@ -3,7 +3,7 @@
 mod common;
 
 use common::{FakeMcpd, Reply};
-use mcpd_sdk::{Config, Error, Mcpd, Rerun, RunFilter};
+use mcpd_sdk::{Config, Error, Mcpd, OnEnd, Rerun, RunFilter, RunStatus, ScheduleSpec, StartRun};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -62,4 +62,20 @@ async fn a_rerun_names_the_steps_that_would_run_twice() {
     let Error::WouldRepeat(refusal) = &err else { panic!("got {err:?}") };
     assert_eq!(refusal.steps, ["charge"]);
     assert_eq!(err.to_string(), "would repeat charge");
+}
+
+#[tokio::test]
+async fn a_start_and_a_schedule_say_whom_to_tell() {
+    let (server, mcpd) = client(vec![(200, json!({})), (200, json!({}))]).await;
+    let to = OnEnd::url("https://x.test/h").signed("sixteen characters").only([RunStatus::Failed]);
+    let _ = mcpd.start_run(StartRun::new("order").priority(3).on_end(to)).await;
+    let spec = ScheduleSpec::cron("order", "@daily").on_end(OnEnd::destination("dst_1"));
+    let _ = mcpd.put_schedule("nightly", spec).await;
+    let requests = server.requests();
+    assert_eq!(requests[0].json()["priority"], json!(3));
+    assert_eq!(
+        requests[0].json()["on_end"],
+        json!({ "url": "https://x.test/h", "secret": "sixteen characters", "statuses": ["failed"] })
+    );
+    assert_eq!(requests[1].json()["on_end"], json!({ "destination_id": "dst_1" }));
 }

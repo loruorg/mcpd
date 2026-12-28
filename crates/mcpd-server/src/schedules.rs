@@ -81,6 +81,7 @@ fn to_schedule(s: Schedule) -> ApiResult<wire::Schedule> {
         end_at: d.end_at,
         overlap: parse_wire(d.overlap.as_str())?,
         missed: parse_wire(d.missed.as_str())?,
+        on_end: crate::on_end::shown(d.on_end.as_ref()),
         state,
         next_fire_at: s.next_fire_at,
         upcoming,
@@ -163,6 +164,10 @@ pub async fn put_schedule(
     )
     .await?;
     let store = runs(&state)?;
+    let on_end = match doc.on_end {
+        Some(on_end) => Some(crate::on_end::read_for_schedule(&state, &project, on_end).await?),
+        None => None,
+    };
     let document = ScheduleDocument {
         project,
         schedule_id: id,
@@ -174,6 +179,7 @@ pub async fn put_schedule(
         end_at: doc.end_at,
         overlap: doc.overlap.and_then(|o| Overlap::parse(o.as_str())).unwrap_or(Overlap::Skip),
         missed: doc.missed.and_then(|m| Missed::parse(m.as_str())).unwrap_or(Missed::RunOnce),
+        on_end,
     };
     let stored = store.schedules().put(document, OffsetDateTime::now_utc()).await;
     to_schedule(stored.map_err(map_err)?).map(Json)

@@ -74,4 +74,7 @@ pub(crate) const ADDED: &[Added] = &[
     int("runs", "concurrency_limit"),
     text("runs", "concurrency_per"),
     int("runs", "slot_at"),
+    text("runs", "on_end"),
+    int("runs", "notify_at"),
+    text("schedules", "on_end"),
 ];

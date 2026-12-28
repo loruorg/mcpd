@@ -52,4 +52,28 @@ class RerunTest {
             assertEquals("would repeat charge", error.message)
         }
     }
+
+    @Test
+    fun `a start and a schedule say whom to tell`() {
+        against(200, "{}") { server, mcpd ->
+            val target = OnEnd(url = "https://x.test/h", secret = "sixteen characters", statuses = listOf(RunStatus.FAILED))
+            runCatching { mcpd.startRun("order", priority = 3, onEnd = target) }
+            runCatching {
+                mcpd.putSchedule("nightly", "order", ScheduleTiming.Cron("@daily"), onEnd = OnEnd(destinationId = "dst_1"))
+            }
+            assertEquals(
+                Json.parseToJsonElement(
+                    """{"project": "test", "definition_id": "order", "priority": 3, "on_end":
+                        {"url": "https://x.test/h", "secret": "sixteen characters", "statuses": ["failed"]}}""",
+                ),
+                Json.parseToJsonElement(server.requests[0].body),
+            )
+            assertEquals(
+                Json.parseToJsonElement(
+                    """{"definition_id": "order", "cron": "@daily", "on_end": {"destination_id": "dst_1"}}""",
+                ),
+                Json.parseToJsonElement(server.requests[1].body),
+            )
+        }
+    }
 }

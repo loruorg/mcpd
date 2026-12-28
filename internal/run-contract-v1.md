@@ -399,6 +399,35 @@ the workers busy.
 A claim looks past every step it cannot offer, so a limit that is reached, or a
 `foreach` at its `concurrency`, never hides another run's work.
 
+### 5.5 Telling somebody when a run ends
+
+A start request can carry `on_end`:
+`{ destination_id?, url?, secret?, statuses? }`, with exactly one of
+`destination_id`, a saved destination of the project, and `url`. `statuses`
+limits it to runs that end that way. `secret` signs what is posted to `url`. It
+is sealed before it is stored, and neither it nor the URL is ever answered: a run
+shows `destination_id` or the URL's host, and whether it is signed.
+
+- The transaction that ends the run marks its row as due. A pass on the daemon's
+  clock hands each due run to the notification outbox and then clears the mark,
+  so a crash between the two repeats the hand-over and not the notification: its
+  id is `run:<run_id>`, and the outbox takes an id once per receiver. Delivery,
+  retry, the refusal of private addresses and the list of deliveries are the
+  outbox's own rules.
+- What is sent says which run ended and how: `type` is `run.succeeded`,
+  `run.failed`, `run.timed_out` or `run.cancelled`, with `run_id`,
+  `definition_id`, `definition_version`, `trace_id`, `idempotency_key`,
+  `schedule_id`, `rerun_of`, `error`, `cost_usd`, `started_at` and `ended_at`.
+  It carries no input, output or state. The receiver reads those with the run id.
+- A child run tells nobody. A rerun keeps its source's `on_end`.
+- A schedule can carry `on_end` with a `destination_id`. It cannot carry a `url`,
+  because a stored secret nobody can read back is one the next edit loses.
+- A destination that was deleted, or a `url` this version cannot read, drops the
+  notification with a warning in the log.
+
+A start that carries `on_end` is audited as `start_run`, because it names where
+something is sent.
+
 ## 6. Events and waits
 
 `POST /v1/api/events` with `{ project?, event, key, payload?, event_id? }`.

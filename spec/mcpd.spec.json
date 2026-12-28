@@ -3645,6 +3645,11 @@
           "name": "missed",
           "type": "ScheduleMissed?",
           "doc": "What the fires that passed while no daemon was running come to. Default `run_once`."
+        },
+        {
+          "name": "on_end",
+          "type": "OnEnd?",
+          "doc": "Whom to tell when a run it started ends: a saved destination."
         }
       ]
     },
@@ -3760,6 +3765,11 @@
           "name": "missed",
           "type": "ScheduleMissed",
           "doc": "What an outage comes to."
+        },
+        {
+          "name": "on_end",
+          "type": "OnEndTarget?",
+          "doc": "Whom each run it starts tells when it ends."
         },
         {
           "name": "state",
@@ -3975,6 +3985,61 @@
           "name": "idempotency_key",
           "type": "string?",
           "doc": "Makes the start idempotent per project for 24 hours: a repost returns the same run and starts nothing, and two simultaneous posts of one key produce one run."
+        },
+        {
+          "name": "on_end",
+          "type": "OnEnd?",
+          "doc": "Whom to tell when the run ends. Sent from an outbox, so a daemon that restarts or a receiver that is down delays it and does not lose it."
+        }
+      ]
+    },
+    "OnEnd": {
+      "doc": "Whom to tell when a run ends. Exactly one of `destination_id` and `url` is given. What is sent says which run ended and how, and carries no input, output or state.",
+      "fields": [
+        {
+          "name": "destination_id",
+          "type": "string?",
+          "doc": "A saved destination of the project: a webhook, Slack, PagerDuty or email."
+        },
+        {
+          "name": "url",
+          "type": "string?",
+          "doc": "A URL to POST JSON to. On a daemon with accounts it has to be https and public. A schedule cannot carry one: save a destination for it."
+        },
+        {
+          "name": "secret",
+          "type": "string?",
+          "doc": "Signs what is posted to `url`, 16 characters or more. The header is `mcpd-signature: t=<unix seconds>,v1=<hex>`, where the hex is the HMAC-SHA256 of `<unix seconds>.<body>`. Stored encrypted and never returned."
+        },
+        {
+          "name": "statuses",
+          "type": "RunStatus[]?",
+          "doc": "Only when the run ends as one of these. Absent means every ending."
+        }
+      ]
+    },
+    "OnEndTarget": {
+      "doc": "Whom a run tells when it ends, as it is shown. The parts that let their holder post are never returned.",
+      "fields": [
+        {
+          "name": "destination_id",
+          "type": "string?",
+          "doc": "The saved destination, when it names one."
+        },
+        {
+          "name": "host",
+          "type": "string?",
+          "doc": "The host of the URL, when it has one. The rest of the URL is not returned, because it is often a credential."
+        },
+        {
+          "name": "signed",
+          "type": "bool",
+          "doc": "Whether what is posted to the URL is signed."
+        },
+        {
+          "name": "statuses",
+          "type": "RunStatus[]",
+          "doc": "The endings it is told about. Empty means every one."
         }
       ]
     },
@@ -9624,6 +9689,11 @@
           "doc": "When it took its slot, under a `concurrency` rule that counts runs. A running run with a `concurrency_key` and no `slot_at` is waiting for one, unless the rule counts steps."
         },
         {
+          "name": "on_end",
+          "type": "OnEndTarget?",
+          "doc": "Whom it tells when it ends, when a start named somebody."
+        },
+        {
           "name": "root_run_id",
           "type": "string",
           "doc": "The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root."
@@ -13473,7 +13543,7 @@
       "method": "POST",
       "path": "/v1/api/runs",
       "summary": "Start a run",
-      "doc": "Starts a run and answers it as stored. The run row, its trace id, its first cursor and everything that cursor requires commit in one transaction, so a 200 means the first step is already on disk for a worker to claim. With `idempotency_key`, a repost within 24 hours answers the same run and starts nothing.",
+      "doc": "Starts a run and answers it as stored. The run row, its trace id, its first cursor and everything that cursor requires commit in one transaction, so a 200 means the first step is already on disk for a worker to claim. With `idempotency_key`, a repost within 24 hours answers the same run and starts nothing. A start with `on_end` is recorded in the audit log, because it names where something is sent.",
       "request": {
         "type": "StartRunRequest"
       },

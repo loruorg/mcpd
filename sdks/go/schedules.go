@@ -39,6 +39,8 @@ type ScheduleSpec struct {
 	// Missed is what the fires that passed while no daemon ran come to.
 	// Default run_once.
 	Missed ScheduleMissed
+	// OnEnd is whom to tell when a run it started ends; see TellDestination.
+	OnEnd *OnEnd
 	// Project is which project. Needed only when the key reaches several.
 	Project string
 }
@@ -86,6 +88,7 @@ func (c *Client) PutSchedule(ctx context.Context, id string, spec ScheduleSpec) 
 	if spec.Missed != "" {
 		doc.Missed = &spec.Missed
 	}
+	doc.OnEnd = spec.OnEnd
 	out := &Schedule{}
 	if err := c.schedule(ctx, http.MethodPut, id, "", spec.Project, doc, out); err != nil {
 		return nil, err

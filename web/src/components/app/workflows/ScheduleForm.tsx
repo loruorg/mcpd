@@ -12,6 +12,7 @@ import { chosen, DefinitionPicker, inputSchemaOf, useDefinitions } from './Defin
 import type { Choice } from './DefinitionPicker'
 import { Action, Problem } from './parts'
 import { Labelled, SchemaForm, useJsonForm } from './SchemaForm'
+import { kept, TellOnEnd } from './TellOnEnd'
 
 const OVERLAPS: { value: ScheduleOverlap; label: string }[] = [
   { value: 'skip', label: 'skip this one' },
@@ -64,6 +65,7 @@ export function ScheduleForm({
   const [endAt, setEndAt] = useState(toLocal(schedule?.end_at))
   const [overlap, setOverlap] = useState<ScheduleOverlap>(schedule?.overlap ?? 'skip')
   const [missed, setMissed] = useState<ScheduleMissed>(schedule?.missed ?? 'run_once')
+  const [onEnd, setOnEnd] = useState(() => kept(schedule?.on_end))
   const [storing, setStoring] = useState(false)
 
   const store = async () => {
@@ -76,6 +78,7 @@ export function ScheduleForm({
       correlation: schedule?.correlation,
       overlap,
       missed,
+      on_end: onEnd,
       end_at: endAt ? fromLocal(endAt) : undefined,
       ...(repeats ? { cron, timezone } : { run_at: fromLocal(runAt) }),
     }
@@ -226,6 +229,7 @@ export function ScheduleForm({
               )}
             </Labelled>
           )}
+          <TellOnEnd endpoint={endpoint} project={project} value={onEnd} onChange={setOnEnd} />
           {definition && <SchemaForm form={form} label="Input" />}
           <p className="max-w-[60ch] text-[0.75rem] leading-relaxed text-ink-3">
             In the input, <span className="data text-ink-2">{'${fire_time}'}</span> is the time the run is for.

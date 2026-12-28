@@ -36,6 +36,17 @@ class RerunTest(unittest.TestCase):
         self.assertEqual(caught.exception.steps, ["charge"])
         h.close()
 
+    def test_a_start_and_a_schedule_say_whom_to_tell(self):
+        h = Harness([ok({"run_id": "run-1"}), ok({})])
+        target = {"url": "https://x.test/h", "secret": "sixteen characters", "statuses": ["failed"]}
+        with self.assertRaises(McpdError):
+            h.mcpd.runs.start("order", priority=3, on_end=target)
+        with self.assertRaises(McpdError):
+            h.mcpd.schedules.put("nightly", "order", cron="@daily", on_end={"destination_id": "dst_1"})
+        self.assertEqual((h.body(0)["priority"], h.body(0)["on_end"]), (3, target))
+        self.assertEqual(h.body(1)["on_end"], {"destination_id": "dst_1"})
+        h.close()
+
     def test_the_run_list_takes_every_filter(self):
         h = Harness([ok({"runs": [], "page": {"has_more": False}})])
         h.mcpd.runs.list(status="failed", definition_id="order", user_id="u 1", session_id="s-1",

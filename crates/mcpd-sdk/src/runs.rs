@@ -36,6 +36,8 @@ pub struct StartRun {
     pub idempotency_key: Option<String>,
     /// From -100 to 100. `None` takes the definition's.
     pub priority: Option<i64>,
+    /// Whom to tell when the run ends.
+    pub on_end: Option<OnEnd>,
     /// Which project. Needed only when the key reaches several.
     pub project: Option<String>,
 }
@@ -68,6 +70,13 @@ impl StartRun {
         self
     }
 
+    /// Whom to tell when the run ends.
+    #[must_use]
+    pub fn on_end(mut self, on_end: OnEnd) -> Self {
+        self.on_end = Some(on_end);
+        self
+    }
+
     /// Which runs are offered to workers first: the higher, from -100 to 100.
     #[must_use]
     pub fn priority(mut self, priority: i64) -> Self {
@@ -79,6 +88,41 @@ impl StartRun {
     #[must_use]
     pub fn correlation(mut self, correlation: Correlation) -> Self {
         self.correlation = Some(correlation);
+        self
+    }
+}
+
+/// Whom to tell when a run ends.
+#[derive(Debug, Clone)]
+pub struct OnEnd(pub(crate) mcpd_core::OnEnd);
+
+impl OnEnd {
+    /// Tell a saved destination of the project.
+    #[must_use]
+    pub fn destination(id: impl Into<String>) -> Self {
+        let destination_id = Some(id.into());
+        Self(mcpd_core::OnEnd { destination_id, url: None, secret: None, statuses: None })
+    }
+
+    /// POST to a URL. Sign what is posted with [`OnEnd::signed`]. A schedule
+    /// takes a destination only.
+    #[must_use]
+    pub fn url(url: impl Into<String>) -> Self {
+        let url = Some(url.into());
+        Self(mcpd_core::OnEnd { destination_id: None, url, secret: None, statuses: None })
+    }
+
+    /// Sign what is posted to the URL with this secret.
+    #[must_use]
+    pub fn signed(mut self, secret: impl Into<String>) -> Self {
+        self.0.secret = Some(secret.into());
+        self
+    }
+
+    /// Only when the run ends as one of these.
+    #[must_use]
+    pub fn only(mut self, statuses: impl IntoIterator<Item = RunStatus>) -> Self {
+        self.0.statuses = Some(statuses.into_iter().collect());
         self
     }
 }
@@ -354,6 +398,7 @@ impl Mcpd {
             input: req.input,
             correlation,
             priority: req.priority,
+            on_end: req.on_end.map(|to| to.0),
             idempotency_key: req.idempotency_key,
         };
         self.post("/v1/api/runs", NO_PARAMS, &body).await

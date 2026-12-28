@@ -87,7 +87,7 @@ One definition. Without `version`, the highest stored version, which is the one 
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/runs</code></div>
 
-Starts a run and answers it as stored. The run row, its trace id, its first cursor and everything that cursor requires commit in one transaction, so a 200 means the first step is already on disk for a worker to claim. With `idempotency_key`, a repost within 24 hours answers the same run and starts nothing.
+Starts a run and answers it as stored. The run row, its trace id, its first cursor and everything that cursor requires commit in one transaction, so a 200 means the first step is already on disk for a worker to claim. With `idempotency_key`, a repost within 24 hours answers the same run and starts nothing. A start with `on_end` is recorded in the audit log, because it names where something is sent.
 
 **Request body:** `StartRunRequest`
 
