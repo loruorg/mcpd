@@ -1,179 +1,160 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="评分与反馈"
-  description="mcpd 怎样记录机器给出的评估和人给出的判断，为什么把两者分开存放，以及找出被某个评分器打了低分的那些运行的查询。"
-  lede="一个评分是机器的看法。一条反馈是人的看法。mcpd 把它们当作两种信号保存，绝不把其中一个平均进另一个。"
+  description="在 mcpd 中为运行记录机器评分和人工反馈，由团队评审运行，并找出评分器打了低分的运行。"
+  lede="评分是机器对运行的判断，反馈是人的判断。mcpd 把它们分开存储，绝不会把两者合在一起取平均。"
   og="docs"
 >
-  <h2>是两种信号，不是一个数字</h2>
+  <h2>评分与反馈</h2>
+  <p><strong>评分</strong>是机器评估：评判模型、正则表达式、单元测试，任何能对运行给出数字的东西。<strong>反馈</strong>记录是人的判断：产品中的一次点踩、评审者的打分、更正后的答案。</p>
   <p>
-    一个<strong>评分</strong>是机器给出的评估：一个裁判模型、一个正则表达式、
-    一个单元测试，任何能对一次运行给出数字的东西。一条<strong>反馈</strong>
-    记录是人给出的判断：你的产品里的一次点踩、一位审核者的打分、一份改正过的
-    答案。
-  </p>
-  <p>
-    两者都挂在一个 <code>trace_id</code> 或一个 <code>span_id</code> 上，都作为
-    各自独立的信号到来，也都存在各自的表里。它们从不被合并。一个裁判模型在
-    相关性上打了 0.9，和一位客户按下点踩，是两句都为真的话，而它们之间的分歧
-    正是这次运行上最有用的东西。取平均恰好会把这一点抹掉，留给你一个谁也没法
-    据以行动的数字。
+    两者都附加到 <code>trace_id</code> 或 <code>span_id</code>，并存储在各自的表中。如果评判模型给相关性打了 0.9，而客户点了踩，你会同时看到两者。
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>一个评分要声明自己的量程</h2>
+  <h2>评分字段</h2>
   <p>
-    <code>min</code> 和 <code>max</code> 是评分的一部分。没有它们，一个值就无法
-    解释：0.86 可能是 0 到 1 这个量程上的好结果，是 0 到 5 上的差结果，也可能是
-    一个越小越好的距离。半年之后，同一个项目里有两个评分器，谁也说不清是哪一种。
-    规范把它们默认为 0 和 1，而每个 SDK 都要求在调用处写出它们，这样一个默认值
-    就不会被不小心接受下来。
+    每个评分都要发送 <code>min</code> 和 <code>max</code>。没有范围，就没有人知道 0.86 好不好：它可能在 0 到 1 上，也可能在 0 到 5 上，或者是越低越好的距离。规范中的默认值是 0 和 1，而每个 SDK 都要求在调用处提供它们。
   </p>
 
   <table>
     <thead>
-      <tr><th>字段</th><th>用来做什么</th></tr>
+      <tr><th>字段</th><th>用途</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>scorer_id</code></td>
-        <td>这是哪个评分器给出的，比如 <code>answer_relevance</code>。必填。</td>
+        <td>由哪个评分器给出，例如 <code>answer_relevance</code>。必填。</td>
       </tr>
       <tr>
         <td><code>scorer_version</code></td>
-        <td>一个评分只和同一版本的另一个评分比较。改了一个裁判模型的提示词，你得到的是一个新的评分器，而不是旧那个的延续。</td>
+        <td>只有同一版本的评分才能互相比较。更改评判模型的提示词时，请同时更改版本。</td>
       </tr>
       <tr>
         <td><code>value</code></td>
-        <td>那个数字。</td>
+        <td>分值。</td>
       </tr>
       <tr>
         <td><code>min</code>、<code>max</code></td>
-        <td>这个数字所在的、已经声明出来的量程。</td>
+        <td>声明的分值范围。</td>
       </tr>
       <tr>
         <td><code>label</code></td>
-        <td>一个分类结果，当评分器在数字之外还给出一个的时候。</td>
+        <td>分类结果，用于评分器除数字外还给出分类的情况。</td>
       </tr>
       <tr>
         <td><code>reason</code></td>
-        <td>为什么。对一个裁判模型来说这是它的解释，也正是这一项让评分可以被争论，而不是变成魔法。</td>
+        <td>原因。对评判模型来说，就是它的解释。</td>
       </tr>
       <tr>
         <td><code>source</code></td>
-        <td>线上、离线、实验或人工。</td>
+        <td>live、offline、experiment 或 manual。</td>
       </tr>
       <tr>
         <td><code>score_trace_id</code></td>
-        <td>打分这次运行本身的 trace，这样一个可疑的评分也能像别的运行一样被打开来读。</td>
+        <td>评分运行自身的追踪，所以你可以打开可疑的评分，查看它是如何得出的。</td>
       </tr>
       <tr>
         <td><code>cost</code></td>
-        <td>产生这个评分花了多少钱。</td>
+        <td>产生这个评分的成本。</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>写入一个评分</h2>
+  <h2>记录评分</h2>
   <p>
-    SDK 的辅助方法把一个评分排进队列，和它排一个 span 的方式一样，所以这次调用
-    不会阻塞，也不会抛异常。不给 <code>traceId</code> 时，它挂在当前活动 span
-    所在的 trace 上。
+    SDK 的辅助函数像对待 span 一样把评分放入队列，所以调用不会阻塞，也不会抛出错误。没有给出 <code>traceId</code> 时，它附加到当前 span 所在的追踪。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" region="score" title="写入评分与反馈" />
+  <CodeSwitcher class="not-prose my-6" region="score" title="评分与反馈" />
 
   <p>
-    走 HTTP 就是 <code>POST /v1/api/scores</code>，请求体是一个
-    <code>Score</code>。一个评分必须说出它讲的是哪个 <code>trace_id</code> 或
-    哪个 <code>span_id</code>；一个什么都没挂上的评分会被 400 拒掉，而不是存到
-    一个再也找不到它的地方。把 <code>score_id</code> 发成空字符串，服务端会替你
-    生成一个。
+    通过 HTTP 时，向 <code>POST /v1/api/scores</code> 发送一个 <code>Score</code>。它必须指明所针对的 <code>trace_id</code> 或 <code>span_id</code>，否则以 400 拒绝。把 <code>score_id</code> 设为空字符串，服务器会生成一个。
   </p>
 
-  <h2>一个评分是从哪里来的</h2>
-  <p>
-    <code>source</code> 和 <code>scorer_id</code> 是分开的，因为同一个评分器会在
-    不止一种场景下运行，而这些场景之间没有可比性。用今天的裁判模型重新给上周的
-    流量打一遍分，并不能证明质量变好了。
-  </p>
+  <h2>评分来源</h2>
+  <p><code>source</code> 说明评分器在什么情况下运行。只应比较同一来源的评分：用今天的评判模型给上周的流量重新评分，并不能说明质量提高了。</p>
 
   <table>
     <thead>
       <tr><th>来源</th><th>含义</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>live</code></td><td>在线产生，就在被记录的那次运行发生的时候。</td></tr>
-      <tr><td><code>offline</code></td><td>之后产生，对存下来的 trace 打分。</td></tr>
-      <tr><td><code>experiment</code></td><td>由一次针对数据集的实验运行产生。</td></tr>
-      <tr><td><code>manual</code></td><td>由人通过 API 或界面录入。</td></tr>
+      <tr><td><code>live</code></td><td>在运行发生时在线产生。</td></tr>
+      <tr><td><code>offline</code></td><td>之后对已存储的追踪评分产生。</td></tr>
+      <tr><td><code>experiment</code></td><td>由针对数据集的实验产生。</td></tr>
+      <tr><td><code>manual</code></td><td>由人通过 API 或界面输入。</td></tr>
     </tbody>
   </table>
 
+  <p>通过 SDK 写入的评分默认为 <code>live</code>。其他三种请自己设置。</p>
+
+  <h2>评分的成本</h2>
   <p>
-    通过 SDK 写入的评分默认是 <code>live</code>。另外三种要你自己设。
+    由模型给出的评分通常是又一次模型调用，用大模型评判每一次生产运行，成本可能超过处理流量本身。因此 <code>Score</code> 带有与 span 格式相同的 <code>cost</code>，包括货币、输入与输出的拆分，以及算出该数字的价目表。通过 HTTP API 或原生摄取批次写入评分时，请设置它。
+  </p>
+  <p>
+    如果你为评分运行记录追踪，请把它的 id 放在 <code>score_trace_id</code> 中。当评判模型开始给所有回答打低分时，你可以打开它的运行查看原因。守护进程自带的评判模型对每个评分都会这样做。
   </p>
 
-  <h2>打分要花钱，所以它被记下来</h2>
+  <h2>评审队列</h2>
   <p>
-    一次由裁判模型做的评估，通常又是一次模型调用。用一个大裁判模型给每一次生产
-    运行打分，花的钱可能比服务这些流量还多，而这是一笔人们很晚才发现的账。所以
-    一个 <code>Score</code> 带着一个 <code>cost</code>，形状和一个 span 上的
-    一样：一种货币、输入与输出的拆分，以及产生这个数字的那份价目表。当你通过
-    HTTP API 或一批原生接收数据写入评分时，把它设上。
-  </p>
-  <p>
-    <code>score_trace_id</code> 是同一个想法的另一半。把打分这次运行本身也记录
-    下来，它的 id 就写在评分上，于是一个开始把什么都往低了打的裁判模型，可以被
-    打开、被读，也可以被指出它坏了。守护进程自己的裁判模型对它产生的每一个评分
-    都这样做。
+    需要人查看的运行放入评审队列：向 <code>POST /v1/api/review-queue</code> 发送追踪 id，还可以附上步骤、引发评审的反馈、负责人和备注。条目开始时为 <code>pending</code>；<code>PATCH /v1/api/review-queue/{'{id}'}</code> 指派负责人，或把它标记为 <code>reviewed</code> 或 <code>dismissed</code>，并附上评审者的发现。每次更改都是条目的新版本，所以谁在何时做了什么决定都会保留。<code>GET /v1/api/review-queue</code> 按状态和负责人过滤，并统计仍为 pending 的条目。可以在应用的 Review 界面逐条处理，也可以从运行面板把运行加入队列。
   </p>
 
-  <h2>审阅队列</h2>
+  <h3>标注字段</h3>
   <p>
-    需要有人看一眼的运行，放进审阅队列：用 trace id 调用
-    <code>POST /v1/api/review-queue</code>，还可以附上那个步骤、促成这次审阅的
-    反馈、一位负责人和一条备注。一个条目以 <code>pending</code> 开始；
-    <code>PATCH /v1/api/review-queue/{'{id}'}</code> 把它分配给某人，或者把它标为
-    <code>reviewed</code> 或 <code>dismissed</code>，并写上审阅者的发现。每一次
-    改动都是这个条目的一个新版本，所以谁在什么时候做了什么决定都会保留下来。
-    <code>GET /v1/api/review-queue</code> 按状态和负责人过滤，并统计还有多少待处理。
-    应用里的审阅页面就是按这个队列来处理的，在运行面板里也可以把一次运行加入队列。
+    项目可以设置评审者要回答的问题，在 Review 界面或用 <code>PUT /v1/api/annotation-fields</code>。字段可以是 <code>text</code>、带有可选 <code>min</code> 和 <code>max</code> 的 <code>number</code>、<code>boolean</code>，或从 <code>options</code> 中选择的 <code>choice</code>。一个项目最多 50 个字段。
   </p>
 
-  <h2>人给出的反馈</h2>
+  <Command
+    class="not-prose my-6"
+    title="让评审者填写语气和分数"
+    command={`curl -X PUT 'localhost:4317/v1/api/annotation-fields?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"fields": [
+        {"name": "tone", "kind": "choice", "options": ["warm", "curt"], "required": true},
+        {"name": "quality", "kind": "number", "min": 1, "max": 5}]}'`}
+  />
+
   <p>
-    反馈是从你自己的产品里写入的。就在那个人真正按下的控件里调用它，这份判断
-    就落在产生了他所回应的那个答案的那条 trace 上。<code>kind</code> 决定
-    <code>value</code> 的形状。
+    在评审条目的 <code>annotations</code> 中发送答案，例如 <code>{'{"tone": "curt", "quality": 2}'}</code>。不符合字段的答案会以 400 拒绝，并说明该字段接受什么；<code>required</code> 字段没有答案时，评审不能标记为 <code>reviewed</code>。评审完成后，答案会作为 <code>annotation</code> 类型的反馈存储在运行上。更改答案，对应的反馈也会更改。重新打开或驳回评审，对应的反馈会被删除。
   </p>
+  <p>该请求会替换整个列表。发送你读取时的 <code>version</code>，如果有人先更改了字段，这次更改会以 409 拒绝。被移除的字段会保留已有的答案。</p>
+
+  <h2>人工反馈</h2>
+  <p>从用户在产品中按下的控件发送反馈，并带上他们所评价的回答的追踪 id。<code>kind</code> 决定 <code>value</code> 的格式。</p>
 
   <table>
     <thead>
-      <tr><th>种类</th><th><code>value</code></th></tr>
+      <tr><th>类型</th><th><code>value</code></th></tr>
     </thead>
     <tbody>
       <tr><td><code>thumbs</code></td><td><code>up</code> 或 <code>down</code>。</td></tr>
-      <tr><td><code>rating</code></td><td>一个数字，量程由写入它的一方声明。</td></tr>
-      <tr><td><code>correction</code></td><td>正确的答案，以文本形式给出。</td></tr>
-      <tr><td><code>tag</code></td><td>从一个集合里选出来的一个标签。</td></tr>
-      <tr><td><code>comment</code></td><td>自由的文字，不带任何评分。</td></tr>
+      <tr><td><code>rating</code></td><td>数字，范围由发送方声明。</td></tr>
+      <tr><td><code>correction</code></td><td>正确答案，文本形式。</td></tr>
+      <tr><td><code>tag</code></td><td>从一组标签中选出的一个。</td></tr>
+      <tr><td><code>comment</code></td><td>自由文本，不带分值。</td></tr>
+      <tr>
+        <td><code>annotation</code></td>
+        <td>对项目某个标注字段的回答：<code>{'{"field": "tone", "value": "curt"}'}</code>。不符合字段时会被拒绝。</td>
+      </tr>
     </tbody>
   </table>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="来自你自己产品的一次点踩"
+    title="来自你产品的一次点踩"
     samples={[
       {
         lang: 'typescript',
@@ -208,45 +189,32 @@ mcpd.feedback({
   />
 
   <p>
-    脱敏按键名匹配，它会跑过你挂在一份判断上的 <code>metadata</code>。
-    <code>author_id</code> 按你发来的样子存下，所以请发一个假名 id，不要发电子
-    邮件地址。参见<a href={linkTo('/docs/privacy')} class="link">脱敏与保留期</a>。
+    脱敏按键名匹配，也会处理你附加到评分或反馈上的 <code>metadata</code>。<code>author_id</code> 按你发送的内容存储，所以请发送假名化的 id，不要发送电子邮件地址。见<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>。
   </p>
 
-  <h2>给运行做了什么打分，而不是给它说了什么打分</h2>
-  <p>
-    大多数评分器读的是一次运行的答案。一个以<em>我跑了全部测试，没有任何回归</em>
-    收尾的智能体，能让每一个这样的评分器满意，也能让裁判模型满意，因为这句话
-    写得通顺，说的也是对的话。这句话是智能体对自己工作的陈述，而陈述不是证据。
-    如果测试命令从没跑过，任何读答案的评分器都没法告诉你。
-  </p>
-  <p>
-    有两个内置评分器改读 trace。它们完全不看答案，只问这次运行记录了什么。
-  </p>
+  <h2>检查运行实际做了什么</h2>
+  <p>大多数评分器读取运行的回答。如果智能体最后说“我运行了所有测试，没有发现退化”，即使测试命令从未运行，它也能通过这些评分器，也能通过评判模型。</p>
+  <p>有两个内置评分器不看回答，只读取追踪记录的内容。</p>
 
   <table>
     <thead>
-      <tr><th>评分器</th><th>打 1 分的条件</th><th>配置项</th></tr>
+      <tr><th>评分器</th><th>得 1 分的条件</th><th>配置项</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>span_present</code></td>
-        <td>这次运行至少记录了一个所要求种类或名字的 span。</td>
-        <td><code>span_kind</code>、<code>span_name</code>，或两者一起。两者都设时，必须同时满足。</td>
+        <td>运行至少记录了一个指定类型或名称的 span。</td>
+        <td><code>span_kind</code>、<code>span_name</code>，或两者。两者都设置时必须同时满足。</td>
       </tr>
       <tr>
         <td><code>tool_succeeded</code></td>
-        <td>一个叫这个名字的工具 span 跑过，并且至少有一次调用以 <code>ok</code> 结束。</td>
-        <td><code>tool_name</code>。</td>
+        <td>有该名称的工具 span 运行过，并且至少一次调用以 <code>ok</code> 结束。</td>
+        <td><code>tool_name</code>.</td>
       </tr>
     </tbody>
   </table>
 
-  <p>
-    两者都需要配置，所以都不在默认集合里运行。一个因为没人告诉它该找什么而通过
-    的评分器，会把每一次运行都报告成做了没人核查过的工作，而这正是它要抓的那种
-    失败。点名它们，并给出它们的设置：
-  </p>
+  <p>两者都需要配置，所以默认评分器组中不包含它们。请指定它们并给出设置：</p>
 
   <pre><code class="language-json">{`{
   "trace_ids": ["4bf92f3577b34da6a3ce929d0e0e4736"],
@@ -259,22 +227,11 @@ mcpd.feedback({
 }`}</code></pre>
 
   <p>
-    <code>span_name</code> 和 <code>tool_name</code> 按精确匹配比较，
-    <code>case_sensitive</code> 不会放宽它们。span 名字是你的代码选定的标识符，
-    不是文字，而宽松的比较会让 <code>run_tests_dry</code> 满足一条关于
-    <code>run_tests</code> 的断言，恰恰发生在这项检查要针对的那次运行上。
-    <code>tool_succeeded</code> 接受四种工具 span 中的任何一种：
-    <code>tool_call</code>、<code>client_tool_call</code>、
-    <code>provider_tool_call</code> 和 <code>mcp_tool_call</code>，因为一次运行
-    记录的是哪一种，说明的是工具在哪里，而不是它有没有跑。
+    <code>span_name</code> 和 <code>tool_name</code> 按完全一致比较，<code>case_sensitive</code> 也不会放宽，所以 <code>run_tests_dry</code> 不满足对 <code>run_tests</code> 的检查。<code>tool_succeeded</code> 接受四种工具 span 类型中的任何一种：<code>tool_call</code>、<code>client_tool_call</code>、<code>provider_tool_call</code> 和 <code>mcp_tool_call</code>。
   </p>
 
-  <h3>两种得零分的方式，是两种不同的缺陷</h3>
-  <p>
-    一个从没跑过的工具和一个跑了但失败的工具都是零分，而修它们是相反的两件事：
-    一个是智能体跳过的步骤，另一个是坏掉的步骤。<code>reason</code> 把它们区分
-    开，并带上记录下的错误，这样不用打开运行，这个评分就可以据以行动。
-  </p>
+  <h3>理解零分</h3>
+  <p>从未运行的工具和运行后失败的工具都得零分。<code>reason</code> 会说明是哪一种，并带有记录的错误。</p>
 
   <table>
     <thead>
@@ -282,115 +239,80 @@ mcpd.feedback({
     </thead>
     <tbody>
       <tr>
-        <td>工具从没跑过。</td>
+        <td>工具从未运行。</td>
         <td><code>"run_tests" never ran; the run records 2 tool call(s), named: lookup_order, send_email</code></td>
       </tr>
       <tr>
-        <td>它跑了，失败了。</td>
+        <td>运行了但失败。</td>
         <td><code>"run_tests" ran 1 time(s) and none ended ok; the last ended error: pytest exited 1: 3 failed</code></td>
       </tr>
       <tr>
-        <td>它失败了，被重试，然后成功了。</td>
+        <td>失败后重试并成功。</td>
         <td><code>"run_tests" ran 2 time(s), 1 ended ok and 1 did not</code></td>
       </tr>
     </tbody>
   </table>
 
+  <p><code>span_present</code> 会写明它在找什么，以及运行中有什么，所以你能分清是名称写错了，还是缺少埋点。</p>
+
+  <h3>这些评分器的局限</h3>
   <p>
-    <code>span_present</code> 对自己的零分也这样做：它点出它找的是什么，再点出
-    这次运行实际有什么，因为名字写错和缺少埋点，单看一句<em>没找到</em>是分不出来
-    的，而两者的修法毫无共同之处。
+    它们表明某个动作被记录了。以 <code>ok</code> 结束的 <code>run_tests</code> span 说明工具返回时没有错误，并不说明它运行了正确的测试套件，也不说明有任何东西读取了结果。
+  </p>
+  <p>在你没有埋点的步骤中完成的工作，看起来与从未发生的工作一样。如果其中一个评分器给出零分，请先检查埋点。</p>
+  <p>关闭载荷采集时两者仍然有效，因为它们只读取 span 的类型、名称和状态。</p>
+
+  <h2>查找低分的运行</h2>
+  <p>
+    <code>has_score</code> 指定评分器，<code>score_below</code> 设置界限，追踪列表会返回低于界限的运行。比较是严格的，所以 <code>score_below=0.5</code> 不包含正好得 0.5 的运行。
   </p>
 
-  <h3>这些评分器证明什么，不证明什么</h3>
-  <p>
-    它们证明一个动作被<strong>记录</strong>了。它们不证明这个动作是对的。一个以
-    <code>ok</code> 结束的 <code>run_tests</code> span，说的是这个工具返回时没有
-    抛错，不是说它跑了对的测试集，不是说它跑了整个测试集，也不是说有什么读了结果。
-    把一个绿色的 <code>tool_succeeded</code> 当作代码能用的证明，和相信那句话是
-    同一个错误，只是往前挪了一步。
-  </p>
-  <p>
-    它们衡量的也是 trace，而不是现实。一个 span 存在，是因为你的进程记录了它。
-    发生在一个你从没埋点的步骤里的工作，在这里是看不见的，读起来和从没发生过的
-    工作一模一样，这也是这些评分器报告一次并不存在的失败的唯一途径。当其中一个
-    打了零分时，先检查埋点，再断定智能体撒了谎。
-  </p>
-  <p>
-    即使关掉了载荷采集，两者也照样成立。它们都不读输入、输出或补全：它们读的是
-    span 种类、span 名字和 span 状态，无论你的采集设置是什么，守护进程都持有这些。
-  </p>
-
-  <h2>找出糟糕回答的那个查询</h2>
-  <p>
-    评分就是为这个而存在的。<code>has_score</code> 指定一个评分器，
-    <code>score_below</code> 划一条线，trace 列表就把那个评分器打到这条线以下的
-    运行返回给你。这个比较是严格的，所以 <code>score_below=0.5</code> 不包含
-    正好打了 0.5 的那次运行。
-  </p>
-
-  <CodeSwitcher class="not-prose my-6" region="query" title="找出打了低分的那些运行" />
+  <CodeSwitcher class="not-prose my-6" region="query" title="查找得分低的运行" />
 
   <p>
-    <code>score_below</code> 只有旁边有 <code>has_score</code> 时才有意义：
-    一条不挂在任何评分器上的线，是划在虚空里的线。两者都是
-    <code>GET /v1/api/traces</code> 的参数，所以它们能和那里的每一个别的过滤
-    条件组合起来。某一个模型在生产环境里、最近一天内给出的糟糕回答，是一次请求。
+    请把 <code>score_below</code> 与 <code>has_score</code> 一起使用。两者都是 <code>GET /v1/api/traces</code> 的参数，所以可以与那里的其他过滤条件组合：某个模型最近一天在生产环境中的糟糕回答，一个请求就能查到。
   </p>
 
-  <h2>把它们读回来</h2>
+  <h2>列出评分和反馈</h2>
   <p>
-    <code>GET /v1/api/scores</code> 列出机器给出的评估，可以按
-    <code>scorer_id</code>、<code>source</code>、<code>trace_id</code>、
-    <code>experiment_id</code>、<code>min_value</code>、<code>max_value</code>
-    和一个时间窗口过滤，并带游标分页。<code>source</code> 接受
-    <code>live</code>、<code>offline</code>、<code>experiment</code> 或
-    <code>manual</code>，你就是这样把裁判模型自己打的分读回来，而不带上人手
-    输入的那些。<code>GET /v1/api/feedback</code> 接受一个
-    <code>trace_id</code>，返回那次运行上的判断。始终要指定运行：不给
-    <code>trace_id</code> 时，端点用一个 400 拒掉，并点出这个参数的名字，而不是
-    答一份空列表，那样读起来像是谁也没有判断过任何东西。
+    <code>GET /v1/api/scores</code> 列出评分，可按 <code>scorer_id</code>、<code>source</code>、<code>trace_id</code>、<code>experiment_id</code>、<code>min_value</code>、<code>max_value</code> 和时间窗口过滤，用游标分页。<code>GET /v1/api/feedback</code> 以同样的方式列出项目的反馈，可按 <code>trace_id</code>、<code>span_id</code>、<code>kind</code>、<code>author_kind</code> 和时间窗口过滤。
   </p>
+  <p>两个列表都是最新的在前，并且不接受 <code>order</code> 参数。</p>
   <p>
-    评分列表不接受 <code>order</code>：它是最新的在前，而它的游标只朝一个方向
-    比较。运行列表和 span 列表接受，所以这里是点着名字拒掉，而不是收下再丢掉。
-    <code>kind</code>、<code>from</code>、<code>to</code> 和
-    <code>cursor</code> 这几个过滤条件也一样，有几个 SDK 客户端会让你在一次
-    反馈查询上设它们：四个都会被点着名字拒掉。
-  </p>
-  <p>
-    要一次读到一次运行和挂在它上面的所有东西，按名字把附加项要过来：
-    <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>，
-    或者用 <code>include=all</code> 把日志也带上。
+    要读取一次运行及其附加的全部内容，请按名称请求附加项：<code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>；用 <code>include=all</code> 则还包括日志。
   </p>
 
-  <h2>trace 列表带着什么</h2>
+  <h2>删除评分或反馈</h2>
   <p>
-    每一条存下来的 trace 都保留两个汇总值，这样列表不需要 join。一个是
-    <em>按评分器</em>算的均值：<code>answer_relevance</code> 内部的一个平均，
-    和 <code>groundedness</code> 内部另一个单独的平均。另一个是<em>按种类</em>
-    算的反馈条数：三条 thumbs，一条 correction。是计数，不是均值，因为一次点赞
-    和一次改正的平均不是一个量。
-  </p>
-  <p>
-    mcpd 有意让每个评分各自独立。把一个裁判模型、一个正则表达式和一位
-    客户的点踩合成一个数字，那会是一个没有单位、也没法跟它争论的数。mcpd 把
-    各个部分摆给你看，让你自己判断。
+    <code>DELETE /v1/api/scores/{'{score_id}'}</code> 和 <code>DELETE /v1/api/feedback/{'{feedback_id}'}</code> 删除一条记录，运行会保留。运行的平均值和计数会重新计算，不再包含它。两者都需要 <code>write</code> 作用域，并以 <code>delete_score</code> 和 <code>delete_feedback</code> 记入审计日志。运行面板中每个评分和每条反馈旁边都有删除链接。
   </p>
 
-  <h2>接下来</h2>
+  <h2>趋势与细分</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> 对窗口内的所有评分或反馈做计算。下面的查询显示每个评分器在上周的变化，每几小时一个点，并与再前一周比较：
+  </p>
+  <pre><code class="language-json">{`{
+  "source": "scores",
+  "from": "-7d",
+  "measures": [{ "agg": "mean", "field": "value" }, { "agg": "count" }],
+  "group_by": ["scorer_id"],
+  "bucket": "auto",
+  "compare_previous": true
+}`}</code></pre>
+  <p>
+    把 <code>source</code> 换成 <code>feedback</code>，就可以分析人们的反馈。<code>rating</code> 是数字形式的值，所以 <code>{'{'}"agg": "mean", "field": "rating"{'}'}</code> 会对打分取平均，并跳过点赞和点踩。<code>{'{'}"agg": "count_distinct", "field": "author_id"{'}'}</code> 统计人数。按 <code>kind</code> 和 <code>value</code> 分组，可以统计每种回答各有多少人给出。
+  </p>
+  <p>Evaluations 界面会为你选择的窗口绘制这些内容：每个评分器一张图，人们给了什么反馈、给了多少次，以及最新的反馈和它针对的运行。</p>
+
+  <h2>追踪列表中的评分</h2>
+  <p>
+    每条已存储的追踪都按评分器保存平均值，并按类型保存反馈的数量：<code>answer_relevance</code> 有自己的平均值，<code>groundedness</code> 另有一个，此外可能还有三次点赞或点踩和一次更正。mcpd 从不把不同的评分器合成一个数字。
+  </p>
+
+  <h2>下一步</h2>
   <ul>
-    <li>
-      你还能按别的什么来过滤：
-      <a href={linkTo('/docs/searching')} class="link">查找一次运行</a>。
-    </li>
-    <li>
-      一个成本数字是由什么构成的：
-      <a href={linkTo('/docs/cost')} class="link">成本核算</a>。
-    </li>
-    <li>
-      一个作者 id 在被存下来之前会经历什么：
-      <a href={linkTo('/docs/privacy')} class="link">脱敏与保留期</a>。
-    </li>
+    <li>其他可以过滤的内容：<a href={urlFor('/docs/searching', code)} class="link">查找运行</a>。</li>
+    <li>成本数字由什么构成：<a href={urlFor('/docs/cost', code)} class="link">成本核算</a>。</li>
+    <li>作者 id 在存储前会怎样处理：<a href={urlFor('/docs/privacy', code)} class="link">脱敏与保留</a>。</li>
   </ul>
 </Doc>

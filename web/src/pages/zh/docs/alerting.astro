@@ -4,172 +4,118 @@ import Command from '@/components/Command.astro'
 import MonitorChart from '@/components/MonitorChart.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-/* 英文路由，按这个语言重新生成。 */
 const code = localeOf(Astro.url.pathname)
-const to = (route: string) => urlFor(route, code)
 ---
 
 <Doc
-  title="监视与告警"
-  description="mcpd 怎样盯着错误率、延迟、成本、评分均值、结构偏离和运行重复，监视器为什么会锁存状态，一段安静的窗口为什么不会解除一条仍然成立的告警，以及它的 webhook。"
-  lede="一个值得盯着的条件，就该被盯着。mcpd 按定时器评估，把发现的结果锁存，然后只告诉你一次。"
+  title="监控与告警"
+  description="用 mcpd 的监控和 SLO 观察错误率、延迟、成本、评分和运行形态，并把告警发送到 Slack、PagerDuty、电子邮件或 webhook。"
+  lede="mcpd 定时检查一个条件，在它开始时通知你一次，在它结束时再通知你一次。"
   og="docs"
 >
-  <h2>监视器是什么</h2>
-  <p>
-    监视器是 mcpd 按定时器问自己的一个存下来的问题：这个项目最近五分钟的错误率
-    高于百分之五吗？这个评分器的均值低于我们约定的那个数字吗？它读的是界面读的
-    同一份存储，所以监视器能断言的，只有你本来自己也查得到的东西。
-  </p>
-  <p>
-    在你配置出一个之前，监视是关着的。mcpd 不会替你猜一个阈值，因为一个没人挑过
-    的阈值，是一个没人信的阈值。
-  </p>
+  <h2>监控</h2>
+  <p>监控定时检查一个数字：这个项目最近五分钟的错误率是否高于百分之五？这个评分器的平均值是否低于我们约定的数字？它读取的数据与界面相同，所以它报告的一切你都能查到。</p>
+  <p>在 Monitors 界面或通过 API 创建监控。默认没有任何监控。</p>
 
   <MonitorChart class="not-prose my-8" />
 
-  <h2>它会锁存</h2>
-  <p>
-    一个在条件持续期间每次评估都触发的监视器，不出一天就会被静音，而一个被静音
-    的监视器比没有监视器更糟，因为它看起来像是有覆盖。所以 mcpd 报告的是状态
-    变化，而不是状态本身：进入麻烦时一次，走出麻烦时一次，中间什么都没有。
-  </p>
+  <h2>何时发送告警</h2>
+  <p>mcpd 只报告状态的变化：条件开始时一次，结束时一次。中间不发送任何内容。</p>
 
-  <h2>安静不等于恢复</h2>
-  <p>
-    这条规则让人付出过故障的代价。当流量停下来时，窗口里的运行少到没法判断，
-    而显而易见的那种实现会报告“没有问题”，并解除告警。但一个已经不再服务请求的
-    智能体，本身就是故障，而不是从故障中恢复。
-  </p>
-  <p>
-    一个里面运行太少的窗口，会让一条仍然成立的告警原样留在那里。只有当一次背后
-    有足够样本的读数回到阈值以内时，监视器才回到正常。
-  </p>
-  <p>
-    同样的道理定下了 <code>min_samples</code>。安静的一小时里失败了一次运行，
-    就是百分之百的错误率，mcpd 不会把那叫作故障。默认值是二十。
-  </p>
+  <h2>数据太少的窗口</h2>
+  <p>流量停止后，窗口内的运行太少，无法判断。这时 mcpd 会让已有的告警保持原样，因为停止处理请求的智能体并没有恢复。只有样本足够的读数回到阈值以内，监控才会恢复正常。</p>
+  <p><code>min_samples</code> 设置多少次运行才算足够。默认为二十，所以安静的一小时里失败一次，不会被算成百分之百的错误率。</p>
 
-  <h2>可以盯什么</h2>
+  <h2>监控对象</h2>
   <table>
     <thead>
-      <tr><th>观察项</th><th>测的是什么</th></tr>
+      <tr><th>监控对象</th><th>测量内容</th></tr>
     </thead>
     <tbody>
       <tr>
         <td><code>error_rate</code></td>
-        <td>窗口里失败的运行数除以总运行数。</td>
+        <td>窗口内失败的运行占全部运行的比例。</td>
       </tr>
       <tr>
         <td><code>latency_p95</code></td>
-        <td>运行时长的第九十五百分位，单位是毫秒。</td>
+        <td>运行耗时的第 95 百分位数，单位为毫秒。</td>
       </tr>
       <tr>
         <td><code>cost</code></td>
-        <td>窗口里的总花费，用价目表的货币。</td>
+        <td>窗口内的总花费，以价目表的货币计。</td>
       </tr>
       <tr>
         <td><code>score_mean</code></td>
-        <td>
-          某一个评分器的均值，由 <code>scorer_id</code> 指名。这一项能抓住延迟
-          曲线看不见的质量退化。
-        </td>
+        <td>一个评分器的平均值，由 <code>scorer_id</code> 指定。用来发现质量下降。</td>
       </tr>
       <tr>
         <td><code>trace_count</code></td>
-        <td>窗口里的运行数。配上 <code>below</code> 来盯它，可以抓住一条突然安静下来的流水线。</td>
+        <td>窗口内的运行数。配合 <code>below</code> 使用，可以发现停止产生数据的管道。</td>
+      </tr>
+      <tr>
+        <td><code>metric</code></td>
+        <td>任何已存储的指标，由 <code>metric</code> 指定名称，并在窗口内按 <code>aggregation</code> 汇总：<code>sum</code>、<code>count</code>、<code>mean</code>、<code>min</code>、<code>max</code>，或从 <code>p50</code> 到 <code>p99</code> 的百分位数。可以是你自己的指标，也可以是 mcpd 派生的指标，例如 <code>mcpd.model.time_to_first_token</code>。</td>
+      </tr>
+      <tr>
+        <td><code>measure</code></td>
+        <td>查询 API 能回答的任何数字。<code>query_source</code> 说明读取什么：<code>traces</code>、<code>spans</code>、<code>scores</code>、<code>feedback</code> 或 <code>metrics</code>。<code>measure</code> 是要计算的数字，写法与查询相同：<code>{'{"agg": "p90", "field": "total_tokens"}'}</code>，或带有过滤器的占比：<code>{'{"agg": "share", "filter": {"field": "status", "value": "error"}}'}</code>。</td>
       </tr>
       <tr>
         <td><code>step_count_divergence</code></td>
-        <td>窗口里那些相对自己的定义走了异常步数的运行。它是这里唯一一个不在所测之物的单位上设阈值的监视器。它读的是持久化运行，不是 trace。</td>
+        <td>窗口内步骤数相对于自身定义不正常的运行数。它读取持久运行，不读取追踪。</td>
       </tr>
       <tr>
         <td><code>run_repetition</code></td>
-        <td>一次运行自我重复的程度：把窗口里每次运行在自己定义的某一个节点上做过的最多尝试次数取出来，再取平均。1 表示没有任何节点跑过两次。它读的是持久化运行，不是 trace。</td>
+        <td>运行重复自身的程度：对窗口内每次运行，取它在定义的任一节点上的最多尝试次数，再求平均值。1 表示没有节点运行两次。它读取持久运行，不读取追踪。</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>当你说不出那个数字时</h2>
+  <h2>过滤与分组</h2>
   <p>
-    上面每一个观察项，都是把一个测量值和你选定的上限相比。只要你知道这个测量值
-    应该是多少，这就行得通。最难抓的失控，是那种永远碰不到你会想到去设的任何上限
-    的：一次运行绕了八圈而不是两圈，跑完了，花了应有成本的四倍，而且没有报任何
-    错误。它的步数按绝对值并不高。它是<em>对那个定义而言</em>高，而只有那个定义
-    自己最近的运行才能说明这一点。
+    <code>filter</code> 缩小统计范围，格式与查询 API 相同：<code>{'{"field": "environment", "value": "production"}'}</code>，并可用 <code>and</code>、<code>or</code> 和 <code>not</code> 组合任意多个条件。它过滤的是运行，或监控对象所读取的内容：<code>score_mean</code> 对应评分，<code>metric</code> 对应数据点，<code>measure</code> 对应 <code>query_source</code>。读取持久运行的两种监控对象不支持过滤器。
   </p>
   <p>
-    <code>step_count_divergence</code> 不设以步数为单位的阈值。对每个定义版本，它
-    取出这个版本最近完成的那些运行的步数，取其中位作为通常的形状，然后报告那些
-    偏离程度超出一个标准化界限的运行。没有人需要知道 <code>checkout</code> 通常走
-    十一步，也没有人需要在它开始走十四步时回头改这个数字。
+    <code>group_by</code> 分别判断每个 <code>agent</code>、<code>tool</code> 或 <code>model</code>，每个都有自己的告警可以确认。这样能在二十个工具中找出坏掉的那一个，而它几乎不影响整个项目的错误率。分组监控统计的是步骤，因为一次运行并不只有一个工具或模型。它判断窗口内数据最多的 50 个名称，一个监控最多同时有 100 个告警。
   </p>
 
-  <h3>这个统计量，以及为什么是它</h3>
+  <h2>恢复阈值</h2>
   <p>
-    衡量一次运行偏离多远的，是修正 z 分数：
-    <span class="data">0.6745 &times; (steps &minus; median) &divide; MAD</span>，
-    其中 MAD 是相对中位数的绝对偏差的中位数。当这个分数超过 <code>z_bound</code>
-    时，这次运行就算偏离，<code>z_bound</code> 默认是
-    <span class="data">3.5</span>。
-  </p>
-  <p>
-    两个常数都是惯用值，没有一个是随意定的。对正态分布的数据，中位绝对偏差收敛到
-    0.6745&sigma; 而不是 &sigma;，所以原始比值的单位大约是三分之二个标准差。乘以
-    0.6745 把它换回 &sigma; 的单位，这样 3.5 才代表大家读到它时理解的意思。3.5 是
-    和这个统计量一起发表的界限，在正态数据上大约两千次运行里有一次。步数并不服从
-    正态分布，所以请把它当作调参的起点，而不是一个承诺的误报率。
-  </p>
-  <p>
-    用中位数和 MAD，而不用均值和标准差，是因为它们经得住要找的那个东西。一次走了
-    通常步数四十倍的运行，足以挪动均值、撑大标准差，把自己藏起来；而中位绝对偏差
-    要等到样本里多达一半是离群值时才会动。
+    数值在阈值附近来回变化时，告警会反复触发和恢复。请在安全一侧设置 <code>recovery_threshold</code>：阈值为 0.05、恢复值为 0.02 时，超过 5% 触发的告警会一直保持，直到错误率回到 2% 以下。
   </p>
 
-  <h3>内置的保护</h3>
+  <h2>试验监控</h2>
+  <p>
+    表单中有 <strong>Try it</strong> 按钮，对应 <code>POST /v1/api/monitors/backtest</code>。它用已有的数据评估监控，在一天、一周或一个月内最多取 288 个时刻，并显示你本来会收到多少告警。不会保存或发送任何内容。
+  </p>
+
+  <h2>异常的步骤数</h2>
+  <p>有些失控的运行不会碰到你能想到的上限：运行循环了八次而不是两次，最后完成，花费是应有的四倍，却没有报告错误。只有与它自己的定义相比，步骤数才显得多。</p>
+  <p>
+    <code>step_count_divergence</code> 把每次运行与同一定义版本最近完成的运行比较，并报告离中位数太远的运行。你不需要知道 <code>checkout</code> 通常要多少步。
+  </p>
+
+  <h3>如何给运行打分</h3>
+  <p>
+    距离用修正的 z 分数表示：<span class="data">0.6745 &times; (步骤数 &minus; 中位数) &divide; MAD</span>，其中 MAD 是各值与中位数之差的绝对值的中位数。分数超过 <code>z_bound</code> 时，运行即为偏离，默认值为 <span class="data">3.5</span>。使用中位数和 MAD，是因为单个极端运行几乎不会影响它们，却足以改变平均值和标准差，从而把自己掩盖起来。
+  </p>
+  <p>系数 0.6745 使分数以标准差为单位。对正态分布的数据，3.5 大约会在两千次运行中标出一次。步骤数并不服从正态分布，所以请把 3.5 当作初始值再调整。</p>
+
+  <h3>哪些运行会计入</h3>
   <ul>
     <li>
-      <strong>样本大到足以判断。</strong>一个定义版本在窗口里要有
-      <span class="data">12</span> 次完成的运行，这个观察项才会拿任何东西和它比。
-      十二个值的中位数落在第六和第七个之间，所以没有哪一次运行能单独决定中间在
-      哪里。少于这个数，一次异常的运行就会挪动中间本身，于是基线描述的是离群值而
-      不是常态。运行太少的版本读作样本不足，这会让一条仍然成立的告警原样留在那里。
-      这十二次是在监视器自己的窗口里计数的，所以两者要一起设：一个每小时只跑几次
-      的定义，需要一个以小时计的 <code>window_seconds</code> 才能凑够。
+      一个定义版本需要在窗口内有 <span class="data">12</span> 次完成的运行，才会开始比较。不足时读数为数据不足，已有的告警保持不变。所以每小时只运行几次的定义，需要把 <code>window_seconds</code> 设为几个小时。
     </li>
     <li>
-      <strong>不会除以零。</strong>一个没有循环也没有分支的定义，每次走的步数都
-      一样，所以它的 MAD 是零，任何偏离都是无穷异常。输出无穷大不是一个答案：它没法
-      比较，在一句需要有人据此行动的话里它印出来是 <code>inf</code>，到了 webhook
-      里是 <code>null</code>。mcpd 会退回到平均绝对偏差，并乘以 &radic;(&pi;/2)，
-      让它估计的是同一个 &sigma;。如果连它也是零，因为样本里每次运行走的步数完全
-      一样，那就没有比值可报，告警改用步数来说：“every one of the last 12 completed
-      runs took 9”。只有在这种情况下 <code>z_bound</code> 不适用，因为没有分数可以
-      和它比：调高界限是放宽什么算正常波动，而一个没有波动的群组没有什么可放宽的。
+      如果运行非常规律，MAD 为零，mcpd 会改用平均绝对偏差，并乘以 &radic;(&pi;/2)。如果每次运行的步骤数完全相同，就没有分数：任何其他数字都会报告为“every one of the last 12 completed runs took 9”，<code>z_bound</code> 不适用。
     </li>
-    <li>
-      <strong>一次只看定义的一个版本。</strong>运行按定义的<em>版本</em>分组。新
-      版本是一次有意的形状改变，所以 v3 的一次运行和 v2 的不同并不算异常，而把它们
-      混在一起会得到一个双峰样本，它的中位数哪个也描述不了。因此一个刚发布的版本在
-      攒够自己的十二次完成运行之前什么都不报告，这才是正确的顺序。
-    </li>
-    <li>
-      <strong>每次失败只报告一次。</strong>只有完成的运行进入基线，也只有完成的
-      运行会因为步数太<em>少</em>而被报告。提前结束，正是失败、被取消、超时和尚未
-      跑完的共同表现，而这个观察项存在的意义就是看见错误率看不见的东西。不过仍在
-      进行中的运行会被打分：一次已经跑得太长的运行，在它还在跑的时候就会被报告，
-      这正是这个观察项的全部意义。
-    </li>
+    <li>运行按定义的版本分组，所以 v3 的运行不会与 v2 的运行比较。新版本在自己有十二次完成的运行之前不会报告。</li>
+    <li>只有完成的运行才计入基线，也只有完成的运行才会因步骤太少而被报告。仍在进行的运行，一旦步骤过多就会报告。</li>
   </ul>
 
-  <h3>配置它</h3>
+  <h3>配置</h3>
   <p>
-    这个观察项有两个数字，因为它问两个问题。<code>z_bound</code> 问一次运行要偏离
-    多远，它是一个标准化分数，所以同一个 3.5 既适用于通常走四步的定义，也适用于
-    通常走四百步的定义。<code>threshold</code> 接着问一个窗口里可以有多少次这样的
-    运行，才去通知人，这是一个运维上的选择。把它设为 <code>0</code> 并配上
-    <code>above</code>，任何一次都会通知你。<code>below</code> 在这个观察项上没有
-    用处：每次运行都正常是健康状态，不是值得把人叫醒的状态。
+    <code>z_bound</code> 说明单次运行要偏离多远，同样的 3.5 既适用于四步的定义，也适用于四百步的定义。<code>threshold</code> 说明一个窗口最多允许多少次这样的运行。设为 <code>0</code> 并使用 <code>above</code>，有任何一次都会通知你。这个监控对象用 <code>below</code> 没有意义。
   </p>
 
   <pre><code class="language-json">{`{
@@ -189,74 +135,28 @@ const to = (route: string) => urlFor(route, code)
 }`}</code></pre>
 
   <p>
-    测得的值是偏离的运行次数，所以 <code>compare</code> 和 <code>threshold</code>
-    数的是运行而不是步数。详情会点出最严重的三次：<code>checkout v1 run r_9f2 took 40 steps
-    against a usual 10 (z 20.2)</code>。
+    测得的值是偏离的运行数。详情会列出最严重的三次：<code>checkout v1 run r_9f2 took 40 steps against a usual 10 (z 20.2)</code>。
   </p>
-  <p>
-    这个观察项读的是持久化运行存储，而不是存下的 trace，因为只有运行头才知道一次
-    运行固定在哪个定义版本上、已经走了多少步。下面的 <code>run_repetition</code>
-    也读它，只有这两个观察项这样做。一个不服务任何运行的守护进程会把它报告为样本
-    不足，并且明说。这里不读 <code>min_samples</code>：要紧的样本是按定义版本算
-    的，不是按窗口算的。
-  </p>
+  <p>不提供运行功能的守护进程会把这个监控对象报告为数据不足。它不读取 <code>min_samples</code>。</p>
 
-  <h2>当一次运行一直在做同一件事</h2>
+  <h2>重复的步骤</h2>
+  <p>不断回到同一节点的循环最终会成功，最后得到结果的重试风暴也是如此。两者都在重复工作，而错误率保持为零。</p>
   <p>
-    偏离问的是一次运行离它自己定义通常的形状有多远，它需要一群最近的运行才能回答。
-    还有一个更窄的问题，根本不需要群组：一次运行在同一个节点上绕了多少圈？
+    <code>run_repetition</code> 能找出它们。它对窗口内的每次运行取定义中任一节点的最多尝试次数，再求整个窗口的平均值。重试计入，循环的每次迭代也计入。<span class="data">1</span> 表示没有节点运行两次。
   </p>
-  <p>
-    这里有两种故障躲过了错误率。一个不断重新进入同一个节点的循环会成功，而一场
-    最终跑通了的重试风暴也是成功。两者都在一遍遍重复同样的工作，而错误率一直是零。
-    这也是步数单独给不出的读数：一次走了四十步、每个节点访问一次的运行，是一个长
-    定义；一次走了四十步、把一个节点访问了四十次的运行，是卡住了。
-  </p>
-  <p>
-    <code>run_repetition</code> 数的是尝试次数。对窗口里的每次运行，它取这次运行
-    在自己定义的每个节点上做过的尝试次数，留下最大的那个，再读出这个数在整个窗口
-    上的平均值。一次重试会在它重试的节点上再写一次尝试，一次循环迭代会在它重新
-    进入的节点上写一个新位置，所以两者都会计入。<span class="data">1</span>
-    表示没有任何节点跑过两次。
-  </p>
-  <p>
-    和偏离不同，这一项的阈值就在它所测的单位上。一个四十步长的定义和一个四步长的
-    定义，在没有重复时都读作 <span class="data">1</span>，所以这个数字在每个项目
-    里含义相同，你可以给它定一个上限。这让它成为一个普通的阈值观察项，只有读运行
-    存储这一点借自上面那个观察项。
-  </p>
+  <p>这个数字对短定义和长定义的含义相同，所以可以为它设置普通的阈值。</p>
 
-  <h3>它数什么</h3>
+  <h3>计入什么</h3>
   <ul>
-    <li>
-      <strong>扇出会计入。</strong>对九个元素的 <code>foreach</code> 是在一个节点
-      上的九次尝试，而日志分不清它和一个绕了九圈的循环：两者都是同一节点下带索引的
-      位置，只有定义知道是哪种结构写下了它们。所以定义里有扇出的项目读数偏高，它的
-      阈值要按这一点来设。每次评估都带着它的值，无论是否跳闸，所以在选定阈值之前，
-      先看看一个普通窗口报告的是多少。
-    </li>
-    <li>
-      <strong>跳过的位置不计入。</strong>一个为假的 <code>when</code> 守卫会写下
-      一行尝试记录，而节点从未运行，所以把它算进去，会让对一个过滤后列表的
-      <code>foreach</code> 读起来像是重复。
-    </li>
-    <li>
-      <strong>什么都没尝试过的运行被排除在外。</strong>不算作零：它没有重复任何
-      东西，是因为它什么都没运行，而样本里的一个零会把平均值拉到阈值所对照的
-      <span class="data">1</span> 以下。
-    </li>
-    <li>
-      <strong>仍在进行中的运行会计入。</strong>这正是大半的意义所在。一次卡在重试
-      循环里的运行，在它还在循环时就进入读数，而不是等它终于放弃之后。
-    </li>
+    <li>对九个条目的 <code>foreach</code> 计为同一节点的九次尝试，与九次循环相同。如果你的定义会扇出，请先看看正常窗口的读数，再设置阈值。</li>
+    <li>因 <code>when</code> 守卫为假而跳过的位置不计入。</li>
+    <li>没有尝试任何步骤的运行不计入平均值。</li>
+    <li>仍在进行的运行会计入，所以卡在重试循环中的运行在循环期间就能看到。</li>
   </ul>
 
-  <h3>配置它</h3>
+  <h3>配置</h3>
   <p>
-    和偏离不同，只有一个数字。<code>threshold</code> 是窗口在通知人之前可以达到的
-    平均尝试次数，<span class="data">1.2</span> 相当于窗口里五分之一的运行绕了两圈。
-    <code>below</code> 在这里没有用处：样本里每次运行至少尝试过一个节点至少一次，
-    所以读数的下限是 <span class="data">1</span>，永远不会低于它。
+    <code>threshold</code> 是窗口允许达到的平均尝试次数。<span class="data">1.2</span> 表示大约五分之一的运行重复了一次。这里用 <code>below</code> 没有意义，因为读数永远不会低于 <span class="data">1</span>。
   </p>
 
   <pre><code class="language-json">{`{
@@ -275,46 +175,19 @@ const to = (route: string) => urlFor(route, code)
   ]
 }`}</code></pre>
 
-  <p>
-    这里会读 <code>min_samples</code>，它数的是这个观察项从运行存储里读到的运行，
-    而不是 trace，所以一个 span 在别处摄取的部署，仍然按它的运行来判断。低于它的
-    窗口报告为样本不足，这会让一条仍然成立的告警原样留在那里。
-  </p>
-  <p>
-    详情会点出最严重的三次运行，以及每次绕圈的那个节点：
-    <code>checkout v1 run r_9f2 attempted settle 11 times</code>。没有任何重复的
-    运行不会被点名，因为里面没有可以打开查看的东西。
-  </p>
+  <p><code>min_samples</code> 统计的是从运行存储读取的运行，不是追踪。低于它的窗口会报告为数据不足，已有的告警保持不变。</p>
+  <p>详情会列出最严重的三次运行，以及各自重复的节点：<code>checkout v1 run r_9f2 attempted settle 11 times</code>。</p>
 
-  <h2>目标，当阈值问的是错的问题时</h2>
-  <p>
-    监视器问的是错误率此刻是不是高于百分之五。SLO 问的是更有用的东西：我们会不会
-    错过承诺的那个目标，以及我们正以多快的速度奔向那里。
-  </p>
-  <p>
-    这个区别要紧，是因为一个阈值分不清一次两分钟的抖动和一次缓慢的渗漏，而这两者
-    需要相反的应对。把阈值收紧到能抓住渗漏，那次抖动就会在凌晨三点把你叫醒。把它
-    放松到能睡过那次抖动，渗漏就能跑上一个星期。
-  </p>
+  <h2>服务等级目标</h2>
+  <p>SLO 告诉你是否会错过承诺的目标，以及有多快。当一个阈值无法兼顾两种情况时使用它：严到能发现缓慢的泄漏，就也会在每次两分钟的波动时触发。</p>
 
-  <h3>预算，以及它被消耗的速度</h3>
+  <h3>错误预算与消耗速率</h3>
   <p>
-    三十天里 <code>0.995</code> 的目标，是说允许千分之五的运行失败。那半个百分点
-    就是错误预算。消耗速率为 1，正好在三十天里把它花完；消耗速率为 10，三天就
-    花完。
+    三十天内 <code>0.995</code> 的目标，表示最多可以有百分之零点五的运行失败。这百分之零点五就是错误预算。消耗速率为 1 时，正好在三十天内用完；为 10 时，三天就用完。
   </p>
+  <p>mcpd 在两个窗口上测量消耗速率，只有两者都超过才触发：最近一小时快于 <span class="data">14.4x</span>，并且最近六小时快于 <span class="data">6x</span>。五分钟的中断只影响一小时的数字，所以不会告警。持续了一下午的泄漏两个都会影响。</p>
   <p>
-    mcpd 同时在两个窗口上度量消耗速度，只有两者一致时才跳闸：最近一小时快于
-    <span class="data">14.4x</span> <em>并且</em>最近六小时快于
-    <span class="data">6x</span>。这就是把那两种情况分开的办法。一次五分钟的故障
-    会推动一小时那个数字，推不动六小时那个，所以它不会呼叫人。一次跑了一下午的
-    渗漏，两个都推得动。
-  </p>
-  <p>
-    在你依赖它之前值得知道：在一个 99.5% 的目标上，那两个阈值对应的错误率大约是
-    7.2%。一个稳定在 5% 的失败率把预算消耗得快了十倍，会提前把它耗光，但它不会把
-    任何人叫醒。为此请盯着 <code>budget_remaining</code>；如果你想更早知道，就
-    再留一个 <code>score_mean</code> 或 <code>error_rate</code> 监视器。
+    对 99.5% 的目标，这些阈值相当于约 7.2% 的错误率。稳定的 5% 失败率以十倍的速度消耗预算，却不会触发告警。对这种情况，请查看 <code>budget_remaining</code>，或添加一个 <code>error_rate</code> 监控。
   </p>
 
   <pre><code class="language-json">{`{
@@ -332,23 +205,12 @@ const to = (route: string) => urlFor(route, code)
 }`}</code></pre>
 
   <p>
-    <code>GET /v1/api/slos</code> 返回每一个目标，连同它的成功率、剩下的预算
-    比例，以及两个消耗速率。
-    <code>POST /v1/api/slos/&#123;id&#125;/ack</code> 确认其中一个。它们的锁存和
-    确认方式和监视器完全一样，而一个薄到没法判断的窗口，永远不会解除一条仍然
-    成立的告警。
+    <code>GET /v1/api/slos</code> 返回每个目标及其成功率、剩余预算的比例和两个消耗速率。<code>POST /v1/api/slos/&#123;id&#125;/ack</code> 确认一个目标。它们的保持和确认方式与监控相同，运行太少的窗口不会清除已有的告警。
   </p>
-  <p>
-    预算超支之后 <code>budget_remaining</code> 会变成负数，而不是停在零。零和
-    “错过目标一百倍”是不同的处境，这个数字会说出是哪一种。
-  </p>
+  <p>预算超支后，<code>budget_remaining</code> 会低于零，所以你能看到超了多少。</p>
 
-  <h2>配置一个</h2>
-  <p>
-    监视器住在一个 JSON 文件里而不是命令行上，因为一个阈值、一个窗口和一次比较
-    放不进一个参数，而且它们应该像代码一样被评审。这个文件可以原样作为 Kubernetes
-    ConfigMap 挂载。
-  </p>
+  <h2>配置文件中的监控</h2>
+  <p>如果你自己运行守护进程，可以把监控和目标放在它的配置文件中，像代码一样评审。界面和 API 会显示它们，但不能修改。</p>
 
   <pre><code class="language-json">{`{
   "monitor_interval_seconds": 60,
@@ -379,81 +241,85 @@ const to = (route: string) => urlFor(route, code)
 
   <Command
     class="not-prose my-6"
-    title="带着已布防的监视器启动"
+    title="带监控启动"
     command="mcpd serve --config-file ./mcpd.json"
   />
 
-  <p>
-    未知的键会让启动失败，而不是被忽略。<code>threshold</code> 里一个悄悄什么都
-    不监视的拼写错误，是所有结果里最糟的那个，所以 mcpd 会出声拒绝它。
-  </p>
-  <p>
-    设置 <code>"enabled": false</code> 可以保留一个监视器的定义而不去评估它。
-    <code>mcpd config</code> 会打印有多少个已经布防。
-  </p>
+  <p>出现未知的键时启动会失败，所以 <code>threshold</code> 拼写错误不会让你得到一个什么都不检查的监控。</p>
+  <p>设置 <code>"enabled": false</code> 可以保留监控的定义但不评估它。<code>mcpd config</code> 会打印启用了多少个监控。</p>
 
-  <h2>一次状态变化会去哪里</h2>
+  <h2>通知目的地</h2>
+  <p>每次状态变化都会写入日志。要收到通知，请在 Monitors 界面添加目的地，并在监控上选择它。目的地由项目管理员添加，<strong>send a test</strong> 会显示接收方的响应。</p>
+  <table>
+    <thead>
+      <tr><th>渠道</th><th>需要什么</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Webhook</td><td>一个 URL，以及用于签名的密钥（可选）。</td></tr>
+      <tr><td>Slack</td><td>incoming webhook 的 URL。</td></tr>
+      <tr>
+        <td>PagerDuty</td>
+        <td>Events API v2 集成的 routing key。恢复时会解决由告警打开的事件。</td>
+      </tr>
+      <tr>
+        <td>电子邮件</td>
+        <td>最多 20 个地址。它使用守护进程自己的邮件服务器。在启用账户的守护进程上，每个地址都必须属于能读取该项目的成员。</td>
+      </tr>
+    </tbody>
+  </table>
   <p>
-    每一次状态变化都会被记进日志，监视器 id、项目、阈值和测得的值都作为结构化
-    字段，这样日志管道不用去解析一个句子就能路由它。如果你已经在跑一条日志管道，
-    那这就是全部的集成工作。
+    Slack URL、routing key 和签名密钥在存储前会加密，并且永远不会返回。这需要守护进程有一个密钥，用 <a href={urlFor('/docs/configuration', code)} class="link"><code>--secret-key</code></a> 设置。
   </p>
-  <p>
-    给监视器一个 <code>webhook</code>，mcpd 还会把这次状态变化 POST 出去。这个
-    请求体有意是通用的：Slack、PagerDuty、Opsgenie 和每一个流程工具都接受入站
-    webhook，而把载荷做成其中某一个的形状，就意味着要维护一套会过时的厂商集成。
-    一份存储上有几个副本时，同一时间只有其中一个持有监视器租约并发出这次转变，
-    所以接收方只会收到一次。
-  </p>
+  <p>如果接收方不可用，mcpd 会在十秒、一分钟、五分钟后重试，之后间隔逐渐加长，持续约 21 小时。之后不再尝试，通知会留在 Monitors 界面，附有原因和重新发送的按钮。告警先存储再发送，所以重启不会丢失；有多个副本时，由其中一个发送。</p>
+  <p>在启用账户的守护进程上，webhook URL 必须是 https，并且必须指向公共互联网。不会跟随重定向。</p>
 
+  <h3>Webhook 请求体</h3>
   <pre><code class="language-json">{`{
-  "monitor_id": "support-error-rate",
-  "name": "Support agent error rate above 5%",
+  "id": "monitor:mon_4f1c2a9b7e3d5a60:refunds:tripped:1788056034687391446",
+  "type": "monitor.tripped",
+  "at": "2026-08-28T02:13:54.687391446Z",
   "project": "support-desk",
+  "summary": "Agent errors for refunds is alerting",
+  "monitor_id": "mon_4f1c2a9b7e3d5a60",
+  "name": "Agent errors",
+  "group": "refunds",
   "condition": "tripped",
   "watch": "error_rate",
   "threshold": 0.05,
   "value": 0.5,
   "samples": 40,
-  "detail": "error rate is 0.5000, threshold above 0.0500, over 40 run(s)",
-  "at": "2026-08-28T02:13:54.687391446Z"
+  "detail": "Agent errors for refunds is 0.5000, threshold above 0.0500, over 40 step(s)"
 }`}</code></pre>
-
   <p>
-    一次失败的投递会被记进日志然后丢弃。重试要么会阻塞评估循环，要么需要一个
-    持久化的出站队列，而一条会悄悄落后的告警通路，比一条明显漏掉了一条消息的
-    更糟。
+    <code>type</code> 为 <code>monitor.tripped</code>、<code>monitor.recovered</code>、<code>slo.tripped</code>、<code>slo.recovered</code> 或 <code>test</code>。如果你的响应在返回途中丢失，同一通知可能到达两次。两次的 <code>id</code> 相同。
   </p>
 
-  <h2>读取与确认</h2>
+  <h3>Webhook 签名</h3>
   <p>
-    <code>GET /v1/api/monitors</code> 返回每一个监视器，连同它锁存的状态、它最近
-    一次的读数，以及它是什么时候跳闸的。
+    设置密钥后，每个请求都带有一个头：<code>mcpd-signature: t=1788056034,v1=5257a8…</code>。<code>v1</code> 是用你的密钥对 <code>t</code>、一个句点和原始请求体计算的 HMAC-SHA256 的十六进制值。请对收到的原始字节计算，用恒定时间比较两者，并拒绝超过五分钟的 <code>t</code>。
   </p>
-  <p>
-    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> 确认其中一个。确认会让
-    这次状态变化安静下来，但不会假装条件已经解除：只要它仍然越界，这个监视器就
-    保持在已确认状态，等到那个数字恢复了，它自己回到正常。没有人需要记着去
-    取消静音。
-  </p>
-  <p>
-    监视器的状态放在内存里，每次启动时从读数重建。它不做持久化，因为一次重启把
-    一条其实已经恢复的告警复活过来，比一次重启重新评估一遍要糟糕得多。
-  </p>
+  <pre><code class="language-python">{`import hashlib, hmac, time
 
-  <h2>接下来</h2>
+def from_mcpd(secret: str, header: str, body: bytes) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    signed = parts["t"].encode() + b"." + body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    recent = abs(time.time() - int(parts["t"])) < 300
+    return recent and hmac.compare_digest(expected, parts["v1"])`}</code></pre>
+
+  <h2>读取与确认告警</h2>
+  <p><code>GET /v1/api/monitors</code> 返回每个监控的当前状态、最近一次读数和触发时间；分组监控则返回每个组的这些信息。</p>
+  <p>
+    <code>POST /v1/api/monitors/&#123;id&#125;/ack</code> 确认一个监控，或用 <code>?group=</code> 确认其中一个组。只要仍超过阈值，监控就保持已确认状态；数字恢复后，它回到正常。
+  </p>
+  <p>状态会存储，所以重启不会再次通知已有的告警。更改监控测量的内容会重置状态。只更改阈值不会。</p>
+
+  <h2>下一步</h2>
   <ul>
     <li>
-      一个 <code>score_mean</code> 监视器盯着的那些评分器：
-      <a href={to('/docs/testing')} class="link">回归测试</a>。
+      <code>score_mean</code> 监控所观察的评分器：<a href={urlFor('/docs/testing', code)} class="link">回归测试</a>。
     </li>
-    <li>
-      mcpd 自己的健康状况，没有任何监视器覆盖它：
-      <a href={to('/docs/operations')} class="link">把它跑起来</a>。
-    </li>
-    <li>
-      每一个参数和文件设置：
-      <a href={to('/docs/configuration')} class="link">配置</a>。
-    </li>
+    <li>mcpd 自身的健康状况（没有监控覆盖它）：<a href={urlFor('/docs/operations', code)} class="link">运维</a>。</li>
+    <li>所有参数和文件设置：<a href={urlFor('/docs/configuration', code)} class="link">配置</a>。</li>
   </ul>
 </Doc>
