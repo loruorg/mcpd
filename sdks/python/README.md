@@ -1,11 +1,9 @@
 # mcpd for Python
 
-Agent observability and durable runs that are a process, not a dependency.
-This package sends traces, logs, metrics, scores and feedback to an
-[mcpd](https://mcpd.sh) daemon, and serves durable workflows from your own
-process: the daemon owns the run between steps, your code owns everything
-inside one. It has no required runtime dependencies, it never blocks your
-agent, and it never raises out of an instrumentation call.
+Sends traces, logs, metrics, scores and feedback to an [mcpd](https://mcpd.sh)
+daemon, and serves durable workflows from your own process. It has no required
+runtime dependencies, it never blocks your agent, and it never raises out of an
+instrumentation call.
 
 ```python
 from mcpd import FeedbackKind, Mcpd, SpanKind
@@ -58,8 +56,7 @@ Python 3.9 or newer. `pip install "mcpd-sdk[httpx]"` adds connection reuse throu
 
 ## What it guarantees
 
-These are the behaviours the [SDK contract](../SDK-CONTRACT.md) fixes across
-every mcpd SDK, and what they mean here.
+The [SDK contract](../SDK-CONTRACT.md) fixes these behaviours for every mcpd SDK.
 
 | Behaviour | In Python |
 | --- | --- |
@@ -99,9 +96,9 @@ Every field is settable in code and by environment variable. Code wins.
 you can disable mcpd in tests without changing the code under test.
 `capture_payloads=False` keeps prompts and completions in the process: spans
 are still recorded with their timing, status, usage, model, model parameters,
-correlation and errors, and `input` and `output` are dropped before they reach the queue. A
-span can say otherwise for itself with `capture_payloads=True` in its start
-fields, and the other way round.
+correlation and errors, and `input` and `output` are dropped before they reach
+the queue. A span can override it for itself with `capture_payloads` in its start
+fields, in either direction.
 
 ## Tracing
 
@@ -153,10 +150,8 @@ with mcpd.span("answer", kind="model_generation") as call:
 ```
 
 They are settings, not payload, so they are kept even when `capture_payloads`
-is off, and they are what somebody reproducing the run has to match. An
-argument you leave out is absent; one you pass is kept whatever it is, so
-`seed=0` is a seed. A second call replaces the first, because one set of
-settings describes one model call.
+is off. An argument you leave out is absent; one you pass is kept, so `seed=0`
+is a seed. A second call replaces the first.
 
 `span.event("cache_miss")` records a point in time rather than a duration.
 
@@ -171,9 +166,8 @@ with mcpd.trace("handler", traceparent=request.headers.get("traceparent")) as ru
     ...
 ```
 
-A malformed header starts a new trace rather than failing. An inbound decision
-not to sample is obeyed, because a trace that some services keep and others drop
-is not a trace.
+A malformed header starts a new trace. An inbound decision not to sample is
+obeyed, so every service keeps a trace or none does.
 
 ## The other four signals
 
@@ -205,7 +199,7 @@ with mcpd.trace("answer") as run:
     run.set_usage(input_tokens=12)
 mcpd.flush()
 assert sink.spans[0].usage.input_tokens == 12
-print(mcpd.stats())  # queued, dropped, capacity, exported, failed, rejected
+print(mcpd.stats())  # queued, dropped, capacity, exported, failed, rejected, redaction_failures
 ```
 
 `mcpd.record(span)` queues a `SpanRecord` that already ended, ids, parent and
@@ -231,6 +225,12 @@ cost = mcpd.analytics_cost("-7d", "-0s", group_by="model", bucket="1d")
 Also available: `list_spans`, `list_logs`, `list_scores`, `list_feedback`,
 `query_metrics`, `delete_trace`, `get_trajectory` and `health`.
 
+In async code, run them off the loop:
+
+```python
+detail = await asyncio.to_thread(mcpd.get_trace, trace_id)
+```
+
 ## Experiments
 
 `run_experiment` runs your code over every case of a dataset, each case in its
@@ -247,19 +247,13 @@ event loop. From async code, call `await mcpd.arun_experiment(...)`. The parts
 are there too: `list_dataset_items`, `create_experiment`, `score_experiment` and
 `experiment_results`.
 
-In async code, run them off the loop:
-
-```python
-detail = await asyncio.to_thread(mcpd.get_trace, trace_id)
-```
-
 ## Durable runs
 
-The same client drives the daemon's durable runs. A workflow is written once, in
-code: the graph goes to the daemon as a definition, and the step bodies stay in
-this process for a `Worker` to serve. The daemon holds the cursor, the retries,
-the timers and the waits, so a run survives a deploy, a crash and a week-long
-approval. No model, prompt or credential ever reaches the daemon.
+You write a workflow in code. The graph goes to the daemon as a definition, and
+the step bodies stay in this process for a `Worker` to serve. The daemon holds the
+cursor, the retries, the timers and the waits, so a run survives a deploy, a
+crash and a week-long approval. No model, prompt or credential ever reaches the
+daemon.
 
 ```python
 from mcpd import Mcpd, RetryableError, RetryPolicy, Worker, when, workflow
@@ -320,43 +314,41 @@ detail = mcpd.runs.get(run.run_id)
 print(detail.run.status, detail.run.output)
 ```
 
-What the pieces do:
-
-- **`workflow()`** builds the definition. `step` and `agent` are claimable and
+- `workflow()` builds the definition. `step` and `agent` are claimable and
   carry a body, as a call or a decorator; `sleep`, `sleep_until` and `wait_for`
   are held by the daemon with no process alive; `parallel`, `foreach` and
   `loop` fan out one claimable step per branch, item or iteration;
   `subworkflow` starts a child run. `input` templates and `when` guards read
   `input`, `steps.<id>` and `run` with `${path}` references the daemon renders
   per attempt.
-- **`Worker`** registers the definitions, long-polls for leases on a thread
+- `Worker` registers the definitions, long-polls for leases on a thread
   pool and serves each one: `started`, heartbeats while the body runs, then
   `complete` or `fail`. The four conflicts the daemon can answer are handled
   by reason, so a call that landed twice is a success and a fenced lease is
-  dropped, never reported as a failure. `worker.claim(n, run_id)` serves one
+  dropped. `worker.claim(n, run_id)` serves one
   run from a script.
-- **`StepContext`** carries the lease, `state`, `set_state` to merge keys into
+- `StepContext` carries the lease, `state`, `set_state` to merge keys into
   the run's state, `span` to nest spans under the step, `idempotency_key` for
   a third party that accepts one, and `cancelled`, an event set when the lease
   is lost or the run ends. What the body's spans spend is the step's usage:
   tokens are summed as each span ends and the last model seen wins, so the
   daemon prices the step from what the trace shows. `set_usage` is an explicit
   override, field by field, for a body that records no spans.
-- **Hooks and stats.** `Worker(on_lease=, on_step_start=, on_step_end=,
+- Hooks and stats. `Worker(on_lease=, on_step_start=, on_step_end=,
   on_conflict=)` sit beside `on_error`; `on_step_end` gets a `StepOutcome`
   (`completed`, or `failed` with its class). A hook that raises is reported
   through `on_error` and the loop goes on. `worker.stats()` answers `claimed`,
   `inflight`, `completed`, `failed` by class, `conflicts` by 409 reason and
   `unservable`.
-- **Raising** a `RetryableError` retries within the step's budget. A
+- Raising a `RetryableError` retries within the step's budget. A
   `StepFailure` names its own class. Any other exception is `fatal`, and the
   step's `on_error` decides whether the run fails or moves on.
-- **`mcpd.runs`**, **`mcpd.definitions`**, **`mcpd.events`** and
-  **`mcpd.steps`** mirror the HTTP run surface one for one. `runs.wait` and
+- `mcpd.runs`, `mcpd.definitions`, `mcpd.events` and
+  `mcpd.steps` mirror the HTTP run surface one for one. `runs.wait` and
   `runs.start_and_wait` follow a run to its end and hand back its output, or
   raise `RunFailedError` carrying the run. A 409 from a worker call is raised
   as `StepConflictError` with the daemon's reason.
-- **A lease's deadline** is enforced by the worker itself: a body that runs
+- A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` sees `ctx.cancelled` set and the attempt fails
   `retryable`. `ctx.input(decode)`, `ctx.prior(decode)` and
   `ctx.state_as(decode)` check a value with any callable, a dataclass or a
@@ -393,4 +385,5 @@ $ mcpd demo --data /tmp/mcpd-test.db --listen 127.0.0.1:4317
 $ MCPD_TEST_ENDPOINT=http://127.0.0.1:4317 python3 -m unittest discover
 ```
 
-A full worked example is in [`examples/python/quickstart.py`](../../examples/python/quickstart.py).
+A full worked example is in
+[`examples/python/quickstart.py`](../../examples/python/quickstart.py).
