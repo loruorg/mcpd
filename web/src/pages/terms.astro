@@ -1,0 +1,122 @@
+---
+import Legal from '@/layouts/Legal.astro'
+---
+
+<Legal
+  title="Terms of service"
+  description="The agreement for using hosted mcpd: accounts, your data, acceptable use, plans and payment, cancelling, availability and liability."
+  updated="2026-12-28"
+>
+  <p>
+    These terms are the agreement between you and Internet Technology Services LLC ("we") for the hosted mcpd service at
+    mcpd.sh/app and api.mcpd.sh. By creating an account you accept them, for yourself or for the organisation you act
+    for. If you accept for an organisation, you confirm that you may bind it.
+  </p>
+  <p>
+    The mcpd software is open source under the <a href="https://github.com/loruorg/mcpd/blob/main/LICENSE">Apache License
+    2.0</a>. That licence, and not this page, covers a copy you run yourself.
+  </p>
+
+  <h2>Your account</h2>
+  <p>
+    Give a working email address, keep your password and keys secret, and tell us at once if someone else has them. You
+    answer for what is done with your account and keys. You must be at least 16 years old and able to make a contract. An
+    organisation's owners decide who its members are and what they may do.
+  </p>
+
+  <h2>Your data</h2>
+  <p>
+    What you send stays yours. You let us store, process and show it as far as the service needs, and no further. We do
+    not train models on it. The <a href="/privacy">privacy policy</a> says how we handle it. You are responsible for
+    having the right to send it, and for keeping your own copy of anything you cannot afford to lose.
+  </p>
+  <p>
+    Do not send payment card numbers, health records covered by HIPAA, or other data that the law lets only a certified
+    system hold. The service is not certified for them.
+  </p>
+
+  <h2>Acceptable use</h2>
+  <p>You agree not to:</p>
+  <ul>
+    <li>break the law or another person's rights with the service</li>
+    <li>try to reach another customer's data, or probe or overload the service without our written consent</li>
+    <li>avoid a plan's limits, for example by splitting one organisation's traffic over many free ones</li>
+    <li>send malware, or use the service to reach systems you have no right to use</li>
+    <li>resell the hosted service as your own. The software's licence lets you run your own copy for that</li>
+  </ul>
+  <p>
+    Good-faith security research is welcome within the <a href="https://github.com/loruorg/mcpd/blob/main/SECURITY.md">security
+    policy</a>.
+  </p>
+
+  <h2>Plans and payment</h2>
+  <p>
+    The <a href="/pricing">pricing page</a> lists the plans, what each includes and what counts as an event. A paid plan
+    is billed each month in advance through Stripe. Events past the included ones are billed at the end of the period at
+    the listed rate. An owner can set a number of events at which storing stops. Prices do not include tax, which we add
+    where the law requires it.
+  </p>
+  <p>
+    When a period's events are used up on the Free plan, or your own limit is reached, new data is refused until the next
+    period. If a payment fails, Stripe tries again for some days. If it still fails, the organisation moves to the Free
+    plan and its limits.
+  </p>
+  <p>
+    We mail owners at least 30 days before a price they pay goes up. The new price starts with the next period after
+    that.
+  </p>
+
+  <h2>Cancelling and refunds</h2>
+  <p>
+    Cancel at any time on the Account screen. The plan runs to the end of the period you paid for, and then the
+    organisation moves to the Free plan. Data older than the Free plan keeps is then removed, so export what you need
+    first. We do not refund a period that has begun, except where the law gives you that right or where a fault of ours
+    made the service unusable.
+  </p>
+  <p>You can delete your account at any time. That ends this agreement and erases your data, as the privacy policy describes.</p>
+
+  <h2>Changes and availability</h2>
+  <p>
+    We work to keep the service running, but we promise no uptime unless we have signed an agreement that says so. We may
+    change or remove features. We mail owners at least 30 days before we remove one that you would miss, and at least 90
+    days before we close the service, and you can export your data in that time.
+  </p>
+
+  <h2>Suspension</h2>
+  <p>
+    We may limit or suspend an account that breaks these terms, puts other customers at risk, or that the law tells us to
+    stop. We tell you why, and give you time to fix it when that is safe. For a serious or repeated breach we may close
+    the account.
+  </p>
+
+  <h2>No warranty</h2>
+  <p>
+    The service is provided as it is. As far as the law allows, we give no warranty of any kind, including fitness for a
+    particular purpose. Costs, scores and alerts are computed from what your agents report and can be wrong. Do not make
+    them the only safeguard of anything that matters.
+  </p>
+
+  <h2>Liability</h2>
+  <p>
+    As far as the law allows, neither of us is liable to the other for indirect or consequential loss, or for lost
+    profit, revenue or data. Our total liability for a claim is limited to what you paid us in the 12 months before it
+    arose, or 100 US dollars if that is more. Nothing here limits liability that the law does not let us limit.
+  </p>
+  <p>
+    If someone brings a claim against us because of data you sent or because you broke these terms, you cover the
+    reasonable cost of it.
+  </p>
+
+  <h2>The rest</h2>
+  <p>
+    The law of the State of Wyoming, USA, governs this agreement, and its courts decide disputes. If you are a consumer,
+    you keep the protection of the law where you live. If part of this page cannot be enforced, the rest stands. You may
+    not pass this agreement on without our consent. We may pass it on with the business.
+  </p>
+  <p>
+    The date above says when this page last changed, and <a href="https://github.com/loruorg/mcpd/commits/main/web/src/pages/terms.astro">its
+    history</a> is public. We mail owners at least 30 days before a change that reduces your rights. If you do not
+    accept it, close the account before it starts.
+  </p>
+  <p>Questions: <a href="mailto:hi@mcpd.sh">hi@mcpd.sh</a>.</p>
+</Legal>

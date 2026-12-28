@@ -20,6 +20,15 @@ rather than every commit.
 
 ### Added
 
+- **Plans for the hosted version.** mcpd.sh has a free plan and paid ones,
+  billed by stored events through Stripe. An owner sees usage, buys, changes and
+  cancels on the Account screen, and can set a number of events at which storing
+  stops. A daemon that you run yourself has no plans and no limits from one.
+  Wire contract: six billing endpoints and the `PlanId` enum added.
+- **API keys can expire, and say when they were last used.** `expires_in_days`
+  when you create one, `expires_at` and `last_used_at` when you list them.
+- **`mcpd healthcheck`**, which the container image uses for its health check.
+- **An install script** for Linux and macOS at <https://mcpd.sh/install.sh>.
 - **An admin MCP server for the operator, with `--operator-account` and
   `--operator-token-sha256`.** One bearer token acts as one account at
   `POST /mcp/admin`: an agent can create a project for a new product, rename
@@ -149,6 +158,10 @@ rather than every commit.
 
 ### Changed
 
+- **The container image has no operating system in it.** It is the binary and a
+  certificate bundle, so there is no shell for `docker exec`. To use your own
+  certificate authority, mount a bundle over
+  `/etc/ssl/certs/ca-certificates.crt`.
 - **Package names and links.** The TypeScript SDK is `mcpd-sdk` on npm, the
   Python SDK is `mcpd-sdk` on PyPI and still imports as `mcpd`, and the Kotlin
   SDK is `sh.mcpd:mcpd-kotlin`, package `sh.mcpd`. The Go module, the image and

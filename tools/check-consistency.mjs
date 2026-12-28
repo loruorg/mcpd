@@ -87,7 +87,10 @@ function walkExt(dir, ext, out = []) {
 function checkMotion() {
   const pages = walk('web/src/pages')
   // The interface is itself live; the 404 page is a dead end, not a page to read.
-  const exempt = new Set(['web/src/pages/app.astro', 'web/src/pages/404.astro'])
+  // The policies and the price list hold nothing a figure could be computed from.
+  const exempt = new Set(
+    ['app', '404', 'pricing', 'terms', 'privacy'].map((name) => `web/src/pages/${name}.astro`),
+  )
   // A blog post has no product state for a figure to be computed from, so the
   // blog pages carry no graphic.
   const isBlog = (p) => p.startsWith(path.join('web/src/pages/blog') + path.sep)
@@ -1665,6 +1668,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/accounts.rs',
     'crates/mcpd-server/src/grpc.rs',
     'crates/mcpd-server/src/orgs.rs',
+    'crates/mcpd-server/src/billing/routes.rs',
     'crates/mcpd-server/src/sso.rs',
     'crates/mcpd-server/src/scim.rs',
     'crates/mcpd-server/src/prompts.rs',

@@ -1,7 +1,7 @@
 ---
 /**
- * The two ways to start, side by side: the free hosted version, or a daemon
- * of your own built from source. Shown at the top of the pages that teach an
+ * The two ways to start, side by side: the hosted version, or a daemon of your
+ * own from the released image. Shown at the top of the pages that teach an
  * install, so a reader always has a command that works today.
  */
 import Command from '@/components/Command.astro'
@@ -17,57 +17,57 @@ const code = localeOf(Astro.url.pathname)
 const TEXT: Record<Locale, { heading: string; body: string; hosted: string; label: string }> = {
   en: {
     heading: 'Start in a minute.',
-    body: 'Use the free hosted version, or build your own daemon from source with Rust and Node:',
+    body: 'Use the hosted version, free up to 100,000 events a month, or run your own daemon with a sample run in it:',
     hosted: 'Open mcpd.sh/app',
-    label: 'Build and run it',
+    label: 'Run your own',
   },
   fr: {
     heading: 'Démarrez en une minute.',
-    body: 'Utilisez la version hébergée gratuite, ou compilez votre propre daemon depuis les sources avec Rust et Node :',
+    body: 'Utilisez la version hébergée, gratuite jusqu’à 100 000 événements par mois, ou lancez votre propre daemon avec un run d’exemple :',
     hosted: 'Ouvrir mcpd.sh/app',
-    label: 'Compiler et lancer',
+    label: 'Lancer le vôtre',
   },
   es: {
     heading: 'Empieza en un minuto.',
-    body: 'Usa la versión alojada gratuita, o compila tu propio daemon desde el código fuente con Rust y Node:',
+    body: 'Usa la versión alojada, gratis hasta 100.000 eventos al mes, o ejecuta tu propio daemon con una ejecución de ejemplo:',
     hosted: 'Abrir mcpd.sh/app',
-    label: 'Compilar y ejecutar',
+    label: 'Ejecutar el tuyo',
   },
   zh: {
     heading: '一分钟即可开始。',
-    body: '使用免费的托管版本，或者用 Rust 和 Node 从源码构建你自己的守护进程：',
+    body: '使用托管版本，每月 100,000 个事件以内免费，或者运行你自己的守护进程，其中带有一次示例运行：',
     hosted: '打开 mcpd.sh/app',
-    label: '构建并运行',
+    label: '运行你自己的',
   },
   ja: {
     heading: '1 分で始められます。',
-    body: '無料のホスト版を使うか、Rust と Node を使ってソースから自分のデーモンをビルドします。',
+    body: '月 100,000 イベントまで無料のホスト版を使うか、サンプルの実行が入った自分のデーモンを動かします。',
     hosted: 'mcpd.sh/app を開く',
-    label: 'ビルドして実行',
+    label: '自分で動かす',
   },
   ko: {
     heading: '1분이면 시작합니다.',
-    body: '무료 호스팅 버전을 쓰거나, Rust와 Node로 소스에서 직접 데몬을 빌드하세요.',
+    body: '한 달 100,000개 이벤트까지 무료인 호스팅 버전을 쓰거나, 예제 실행이 들어 있는 데몬을 직접 실행하세요.',
     hosted: 'mcpd.sh/app 열기',
-    label: '빌드하고 실행',
+    label: '직접 실행',
   },
   it: {
     heading: 'Inizia in un minuto.',
-    body: 'Usa la versione ospitata gratuita, oppure compila il tuo daemon dai sorgenti con Rust e Node:',
+    body: 'Usa la versione ospitata, gratis fino a 100.000 eventi al mese, oppure avvia il tuo daemon con un’esecuzione di esempio:',
     hosted: 'Apri mcpd.sh/app',
-    label: 'Compila ed esegui',
+    label: 'Avvia il tuo',
   },
   tr: {
     heading: 'Bir dakikada başlayın.',
-    body: 'Ücretsiz barındırılan sürümü kullanın ya da kendi daemon’unuzu Rust ve Node ile kaynaktan derleyin:',
+    body: 'Ayda 100.000 olaya kadar ücretsiz barındırılan sürümü kullanın ya da içinde örnek bir çalışma olan kendi daemon’unuzu çalıştırın:',
     hosted: 'mcpd.sh/app adresini açın',
-    label: 'Derleyip çalıştırma',
+    label: 'Kendinizinkini çalıştırın',
   },
   pt: {
     heading: 'Comece em um minuto.',
-    body: 'Use a versão hospedada gratuita, ou compile o seu próprio daemon a partir do código-fonte com Rust e Node:',
+    body: 'Use a versão hospedada, grátis até 100.000 eventos por mês, ou rode o seu próprio daemon com uma execução de exemplo:',
     hosted: 'Abrir mcpd.sh/app',
-    label: 'Compilar e executar',
+    label: 'Rodar o seu',
   },
 }
 const t = TEXT[code]
@@ -84,7 +84,7 @@ const t = TEXT[code]
   <div class="border-t border-scribe-2 px-5 py-4">
     <Command
       label={t.label}
-      command="git clone https://github.com/loruorg/mcpd && cd mcpd && make build && ./target/release/mcpd demo"
+      command="docker run --rm -p 4317:4317 ghcr.io/loruorg/mcpd demo"
     />
   </div>
 </div>

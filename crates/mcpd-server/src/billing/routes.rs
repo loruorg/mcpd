@@ -3,7 +3,7 @@
 use super::plans::{Plan, PlanId};
 use super::stripe::{subscription_of, StripeError};
 use super::Billing;
-use crate::accounts::blocking;
+use crate::accounts::{blocking, Credential};
 use crate::auth::authorize_session;
 use crate::error::{ApiError, ApiResult};
 use crate::orgs::{member_of, need_owner, Member};
@@ -83,12 +83,12 @@ async fn owner(
     state: &AppState,
     headers: &HeaderMap,
     peer: Peer,
+    credential: &Credential,
     org_id: &str,
     action: &'static str,
     checked: impl FnOnce(&Member) -> ApiResult<()>,
 ) -> ApiResult<Member> {
-    let (credential, _) = authorize_session(state, headers)?;
-    let m = member_of(state, &credential, org_id).await?;
+    let m = member_of(state, credential, org_id).await?;
     let decision = need_owner(&m).and_then(|()| checked(&m));
     audited_as(state, headers, peer.0, decision, action, org_id, None, &m.email).await?;
     Ok(m)
@@ -110,7 +110,7 @@ fn sold(id: PlanId) -> ApiResult<&'static Plan> {
 }
 
 /// `GET /v1/api/orgs/{org_id}/billing`
-async fn get_billing(
+pub async fn get_billing(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Path(org_id): Path<String>,
@@ -121,16 +121,17 @@ async fn get_billing(
 }
 
 /// `PATCH /v1/api/orgs/{org_id}/billing`
-async fn update_billing(
+pub async fn update_billing(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     peer: Peer,
     Path(org_id): Path<String>,
     Json(req): Json<UpdateBillingRequest>,
 ) -> ApiResult<Json<OrgBilling>> {
+    let (credential, _) = authorize_session(&state, &headers)?;
     let b = billing(&state)?;
     let limit = req.event_limit.map(|n| (n > 0).then_some(n));
-    owner(&state, &headers, peer, &org_id, "billing_update", |_| {
+    owner(&state, &headers, peer, &credential, &org_id, "billing_update", |_| {
         if limit.is_some() && b.plan_of(&org_id).overage_cents_per_million.is_none() {
             return Err(ApiError::PlanLimit(
                 "this plan stops at its included events, so there is no bill to limit".to_owned(),
@@ -146,18 +147,19 @@ async fn update_billing(
 }
 
 /// `POST /v1/api/orgs/{org_id}/billing/checkout`
-async fn checkout(
+pub async fn checkout(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     peer: Peer,
     Path(org_id): Path<String>,
     Json(req): Json<CheckoutRequest>,
 ) -> ApiResult<Json<BillingLink>> {
+    let (credential, _) = authorize_session(&state, &headers)?;
     let b = billing(&state)?;
     let plan = sold(req.plan)?;
     let (accounts, id) = (Arc::clone(&b.accounts), org_id.clone());
     let row = blocking(move || accounts.billing(&id)).await?;
-    let m = owner(&state, &headers, peer, &org_id, "billing_checkout", |_| {
+    let m = owner(&state, &headers, peer, &credential, &org_id, "billing_checkout", |_| {
         if row.granted || row.plan().is_sold() {
             return Err(ApiError::Conflict(
                 "the organisation has a plan already; change it instead of buying a second"
@@ -176,18 +178,19 @@ async fn checkout(
 }
 
 /// `PUT /v1/api/orgs/{org_id}/billing/plan`
-async fn change_plan(
+pub async fn change_plan(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     peer: Peer,
     Path(org_id): Path<String>,
     Json(req): Json<CheckoutRequest>,
 ) -> ApiResult<Json<OrgBilling>> {
+    let (credential, _) = authorize_session(&state, &headers)?;
     let b = billing(&state)?;
     let plan = sold(req.plan)?;
     let (accounts, id) = (Arc::clone(&b.accounts), org_id.clone());
     let row = blocking(move || accounts.billing(&id)).await?;
-    owner(&state, &headers, peer, &org_id, "billing_plan_change", |_| {
+    owner(&state, &headers, peer, &credential, &org_id, "billing_plan_change", |_| {
         if row.granted || !row.plan().is_sold() {
             return Err(ApiError::Conflict(
                 "the organisation has no subscription to change; buy a plan first".to_owned(),
@@ -220,16 +223,17 @@ async fn change_plan(
 }
 
 /// `POST /v1/api/orgs/{org_id}/billing/portal`
-async fn portal(
+pub async fn portal(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     peer: Peer,
     Path(org_id): Path<String>,
 ) -> ApiResult<Json<BillingLink>> {
+    let (credential, _) = authorize_session(&state, &headers)?;
     let b = billing(&state)?;
     let (accounts, id) = (Arc::clone(&b.accounts), org_id.clone());
     let customer = blocking(move || accounts.billing(&id)).await?.customer;
-    owner(&state, &headers, peer, &org_id, "billing_portal", |_| {
+    owner(&state, &headers, peer, &credential, &org_id, "billing_portal", |_| {
         customer.as_ref().map(|_| ()).ok_or_else(|| {
             ApiError::Conflict("the organisation has never bought a plan".to_owned())
         })
@@ -244,7 +248,7 @@ async fn portal(
 }
 
 /// `POST /v1/billing/stripe`
-async fn webhook(
+pub async fn webhook(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     body: Bytes,
