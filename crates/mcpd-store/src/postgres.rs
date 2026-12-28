@@ -1131,11 +1131,6 @@ const PROJECTED: [&str; 34] = [
     "received_at",
 ];
 
-/// Nanoseconds to milliseconds, keeping absence as absence.
-fn ms(v: Option<f64>) -> Option<f64> {
-    v.map(|n| n / 1_000_000.0)
-}
-
 /// A bound value as the driver takes it.
 fn bound(v: Bind) -> Box<dyn ToSql + Sync + Send> {
     match v {
