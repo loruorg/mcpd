@@ -213,7 +213,7 @@ Starts a new run from one that has ended, from its first step or from a later on
 
 <div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/runs/{run_id}/events</code></div>
 
-The run's event log after a sequence number. Send `Accept: text/event-stream` and the same route answers server-sent events instead: one frame per row with `id` set to `seq`, held open until the run ends or you disconnect. `after` is the reattach point in both forms.
+The run's event log after a sequence number. Send `Accept: text/event-stream` and the same route answers server-sent events instead: one frame per row with `id` set to `seq`, held open until the run ends or you disconnect. `after` is the reattach point in both forms. A `Last-Event-ID` header is read where the query says nothing, so an `EventSource` that reconnects goes on where it was.
 
 **Path parameters**
 
@@ -227,8 +227,42 @@ The run's event log after a sequence number. Send `Accept: text/event-stream` an
 | --- | --- | --- | --- |
 | `after` | `i64` | `-1` | Return rows with a sequence number greater than this. Exclusive; the default returns the log from its first row. |
 | `limit` | `u32` | `500` | The most rows to return in one page. |
+| `deltas_after` | `u64` | · | On the event stream, also send the live output of the steps after this number, as frames named `step_delta` that each hold a `StepDelta`. Their `id` is `<seq>:<n>`. Zero starts at the oldest that is kept. Absent sends none. |
 
 **Response:** `RunEventPage`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No run with that id in a project the key reaches. |
+
+**Authentication:** an API key with `read` scope.
+
+---
+
+## Read a run's live output
+
+<div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/runs/{run_id}/deltas</code></div>
+
+What the bodies of a run have said while they run, after a number. With `wait_ms` the call waits for the first of it, so a reader that calls again with `next` follows the run and loses nothing when its connection drops. Output older than an hour is gone. The event stream carries the same with `deltas_after`. Recorded in the audit log.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `run_id` | `string` | The run to read. |
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `after` | `u64` | `0` | Return output with a number greater than this. The default starts at the oldest that is kept. |
+| `step` | `string` | · | Only the output of this step, by its step key. |
+| `limit` | `u32` | `500` | The most deltas to return, 1 to 1000. |
+| `wait_ms` | `u32` | `0` | How long to wait for output when there is none, 0 to 60000. The daemon may answer sooner with none. |
+
+**Response:** `RunDeltaPage`
 
 **Other responses**
 

@@ -5098,6 +5098,84 @@ defmodule Mcpd.StepResume do
   ]
 end
 
+defmodule Mcpd.AppendDeltas do
+  @moduledoc """
+  Some of what a body says while it runs.
+  """
+
+  @type t :: %__MODULE__{
+          index: non_neg_integer(),
+          items: [term()]
+        }
+
+  @enforce_keys [:index, :items]
+  defstruct [
+    index: nil,
+    items: [],
+  ]
+end
+
+defmodule Mcpd.DeltaAck do
+  @moduledoc """
+  What became of the output that was sent.
+  """
+
+  @type t :: %__MODULE__{
+          next: non_neg_integer(),
+          full: boolean()
+        }
+
+  @enforce_keys [:next, :full]
+  defstruct [
+    next: nil,
+    full: nil,
+  ]
+end
+
+defmodule Mcpd.StepDelta do
+  @moduledoc """
+  Live output of one attempt, as one call sent it.
+  """
+
+  @type t :: %__MODULE__{
+          n: non_neg_integer(),
+          step_key: String.t(),
+          attempt: non_neg_integer(),
+          index: non_neg_integer(),
+          items: [term()],
+          at: DateTime.t()
+        }
+
+  @enforce_keys [:n, :step_key, :attempt, :index, :items, :at]
+  defstruct [
+    n: nil,
+    step_key: nil,
+    attempt: nil,
+    index: nil,
+    items: [],
+    at: nil,
+  ]
+end
+
+defmodule Mcpd.RunDeltaPage do
+  @moduledoc """
+  The live output of a run after a number.
+  """
+
+  @type t :: %__MODULE__{
+          deltas: [Mcpd.StepDelta.t()],
+          next: non_neg_integer(),
+          ended: boolean()
+        }
+
+  @enforce_keys [:deltas, :next, :ended]
+  defstruct [
+    deltas: [],
+    next: nil,
+    ended: nil,
+  ]
+end
+
 defmodule Mcpd.StepError do
   @moduledoc """
   Why a step failed, as the worker reports it.

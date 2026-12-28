@@ -19,6 +19,9 @@ wf =
       StepContext.span(ctx, "model_call", [kind: :model_generation, model: "claude-sonnet-4", provider: "anthropic",
         usage: %{"input_tokens" => 120, "output_tokens" => 40}], fn -> :ok end)
 
+      StepContext.emit(ctx, "an answer")
+      StepContext.emit(ctx, " to a #{input["kind"]}")
+      StepContext.emit(ctx, %{"draftedFor" => input["kind"]})
       "an answer to a #{input["kind"]}"
     end,
     input: %{"kind" => "${steps.classify.output.kind}"}
@@ -93,7 +96,8 @@ detail =
     end
   end)
 
+said = mcpd |> Mcpd.watch_output(run.run_id) |> Enum.flat_map(& &1.items)
 :ok = Mcpd.shutdown(mcpd)
 
 IO.puts(:json.encode(%{"run_id" => run.run_id, "trace_id" => run.trace_id, "status" => to_string(detail.run.status),
-  "publish" => [to_string(first.outcome), to_string(second.outcome)]}))
+  "publish" => [to_string(first.outcome), to_string(second.outcome)], "said" => said}))

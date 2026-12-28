@@ -21,6 +21,9 @@ const wf = workflow({
         span.setModel('claude-sonnet-4', 'anthropic')
         span.setUsage({ inputTokens: 120, outputTokens: 40 })
       }, { kind: 'model_generation' })
+      ctx.emit('an answer')
+      ctx.emit(` to a ${input.kind}`)
+      ctx.emit({ draftedFor: input.kind })
       return `an answer to a ${input.kind}`
     },
     { input: { kind: '${steps.classify.output.kind}' } },
@@ -80,5 +83,7 @@ for (let i = 0; i < 60 && detail.run.status === 'running'; i++) {
   detail = await mcpd.runs.get(run.runId)
   if (detail.run.status === 'running') await new Promise((r) => setTimeout(r, 100))
 }
+const said: unknown[] = []
+for await (const delta of mcpd.runs.watchOutput(run.runId)) said.push(...delta.items)
 await mcpd.shutdown()
-console.log(JSON.stringify({ run_id: run.runId, trace_id: run.traceId, status: detail.run.status, publish: [first.outcome, second.outcome] }))
+console.log(JSON.stringify({ run_id: run.runId, trace_id: run.traceId, status: detail.run.status, publish: [first.outcome, second.outcome], said }))

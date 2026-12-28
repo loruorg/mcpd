@@ -150,15 +150,16 @@ internal class Transport(
      * Reads are the one part of this SDK that throws. A query is something the
      * caller asked for and is waiting on, so an empty result where there should
      * have been an error would be a lie; instrumentation, which the caller is
-     * not waiting on, stays silent instead.
+     * not waiting on, stays silent instead. [wait] is as in [postJson].
      */
     suspend fun <T> getJson(
         path: String,
         params: List<Pair<String, String?>>,
         deserializer: DeserializationStrategy<T>,
+        wait: Duration = Duration.ZERO,
     ): T {
         val request = HttpRequest.newBuilder(URI.create(url(path, params)))
-            .timeout(config.timeout.toJavaDuration())
+            .timeout((config.timeout + wait).toJavaDuration())
             .header("accept", "application/json")
             .header("user-agent", USER_AGENT)
             .also { builder -> config.apiKey?.let { builder.header("authorization", "Bearer $it") } }

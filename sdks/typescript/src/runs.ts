@@ -9,15 +9,18 @@
  */
 
 import type {
+  AppendDeltas,
   ClaimRequest,
   ClaimResponse,
   Correlation,
   Definition,
   DefinitionDocument,
   DefinitionVersion,
+  DeltaAck,
   EventReceipt,
   LeaseState,
   Run,
+  RunDeltaPage,
   RunDetail,
   RunEvent,
   RunEventPage,
@@ -26,6 +29,7 @@ import type {
   StepAck,
   OnEnd,
   StepConflict,
+  StepDelta,
   StepFailure as StepFailureBody,
   StepResult,
   WaitListResponse,
@@ -34,7 +38,7 @@ import type {
   WouldRepeat,
 } from './generated.js'
 import type { QueryValue, Transport } from './transport.js'
-import { McpdError, fromWire, iso } from './transport.js'
+import { McpdError, OUTPUT_OPAQUE_KEYS, fromWire, iso } from './transport.js'
 
 /** A worker call the daemon refused with one of the four closed reasons. */
 export class StepConflictError extends McpdError {
@@ -221,6 +225,11 @@ export class DefinitionsApi {
   }
 }
 
+/** How long one read of a run's output waits for more. */
+const OUTPUT_WAIT_MS = 20_000
+/** How many reads of a run's output in a row may fail before a watch gives up. */
+const OUTPUT_RETRIES = 5
+
 /** Runs: start, read, watch, cancel, run again, signal. */
 export class RunsApi {
   readonly #transport: Transport
@@ -318,6 +327,50 @@ export class RunsApi {
       if (ended) return
       if (page.hasMore) continue
       await sleep(pollMs)
+    }
+  }
+
+  /**
+   * What the bodies of a run have said while they run, after the delta numbered
+   * `after`. `waitMs` is how long the daemon may wait for output when there is
+   * none. What was said is kept for one hour.
+   */
+  async deltas(
+    runId: string,
+    options: { after?: number; step?: string; limit?: number; waitMs?: number } = {},
+  ): Promise<RunDeltaPage> {
+    return await this.#transport.get<RunDeltaPage>(
+      `/v1/api/runs/${encodeURIComponent(runId)}/deltas`,
+      { after: options.after, step: options.step, limit: options.limit, waitMs: options.waitMs },
+      { waitMs: options.waitMs, opaque: OUTPUT_OPAQUE_KEYS },
+    )
+  }
+
+  /**
+   * What the bodies of a run say, as they say it, until the run ends. A
+   * connection that is lost is made again and goes on where it was. Reads that
+   * keep failing throw, and `after` with the `n` of the last delta goes on from
+   * there.
+   */
+  async *watchOutput(
+    runId: string,
+    options: { after?: number; step?: string } = {},
+  ): AsyncGenerator<StepDelta, void, undefined> {
+    let after = options.after ?? 0
+    let failed = 0
+    for (;;) {
+      let page: RunDeltaPage
+      try {
+        page = await this.deltas(runId, { after, step: options.step, waitMs: OUTPUT_WAIT_MS })
+      } catch (error) {
+        if (!(error instanceof McpdError && error.retryable) || ++failed > OUTPUT_RETRIES) throw error
+        await sleep(1_000)
+        continue
+      }
+      failed = 0
+      yield* page.deltas
+      after = page.next
+      if (page.ended) return
     }
   }
 
@@ -482,6 +535,15 @@ export class StepsApi {
   async heartbeat(leaseId: string): Promise<LeaseState> {
     return await typed(
       this.#transport.post<LeaseState>(`/v1/api/steps/${encodeURIComponent(leaseId)}/heartbeat`, {}),
+    )
+  }
+
+  /** Send some of what the body says while it runs. A worker does this for `ctx.emit`. */
+  async appendDeltas(leaseId: string, deltas: AppendDeltas): Promise<DeltaAck> {
+    return await typed(
+      this.#transport.post<DeltaAck>(`/v1/api/steps/${encodeURIComponent(leaseId)}/deltas`, deltas, {
+        opaque: OUTPUT_OPAQUE_KEYS,
+      }),
     )
   }
 

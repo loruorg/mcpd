@@ -69,6 +69,11 @@ func main() {
 			_, span := m.Start(ctx, "model_call", mcpd.WithSpanKind(mcpd.SpanKindModelGeneration), mcpd.WithModel("claude-sonnet-4", "anthropic"))
 			span.SetTokens(120, 40)
 			span.End()
+			for _, item := range []any{"an answer", " to a " + input.Kind, map[string]any{"draftedFor": input.Kind}} {
+				if err := step.Emit(item); err != nil {
+					return nil, err
+				}
+			}
 			return "an answer to a " + input.Kind, nil
 		}, mcpd.Input(map[string]any{"kind": "${steps.classify.output.kind}"})).
 		WaitFor("approval", "approved", "${input.ticket}", time.Minute, mcpd.AcceptParked(),
@@ -174,10 +179,17 @@ func main() {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
+	said := []json.RawMessage{}
+	if err := m.WatchOutput(ctx, run.RunID, 0, func(delta mcpd.StepDelta) error {
+		said = append(said, delta.Items...)
+		return nil
+	}); err != nil {
+		panic(err)
+	}
 	if err := m.Shutdown(ctx); err != nil {
 		panic(err)
 	}
 	out, _ := json.Marshal(map[string]any{"run_id": run.RunID, "trace_id": run.TraceID, "status": detail.Run.Status,
-		"publish": []mcpd.EventOutcome{first.Outcome, second.Outcome}})
+		"publish": []mcpd.EventOutcome{first.Outcome, second.Outcome}, "said": said})
 	fmt.Println(string(out))
 }

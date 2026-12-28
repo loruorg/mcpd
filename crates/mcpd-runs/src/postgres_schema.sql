@@ -1,4 +1,4 @@
--- The durable run core, in Postgres. Schema version 7.
+-- The durable run core, in Postgres. Schema version 8.
 --
 -- The same tables, columns and keys as `schema.sql`, which carries the reasons
 -- for each of them. Three things differ, and each keeps the two backends
@@ -230,6 +230,30 @@ CREATE INDEX IF NOT EXISTS runs_session ON runs
     (project, mcpd_runs_correlation(correlation, 'session_id'), updated_at, run_id);
 CREATE INDEX IF NOT EXISTS runs_resource ON runs
     (project, mcpd_runs_correlation(correlation, 'resource_id'), updated_at, run_id);
+
+-- What bodies said while they ran, for whoever is watching. One row per call,
+-- kept for an hour. `total_bytes` is what the attempt has kept up to this row.
+CREATE TABLE IF NOT EXISTS step_output (
+    run_id      TEXT COLLATE "C" NOT NULL,
+    n           BIGINT NOT NULL,
+    step_key    TEXT COLLATE "C" NOT NULL,
+    attempt     BIGINT NOT NULL,
+    first_index BIGINT NOT NULL,
+    item_count  BIGINT NOT NULL,
+    items       TEXT COLLATE "C" NOT NULL,
+    total_bytes BIGINT NOT NULL,
+    at          BIGINT NOT NULL,
+    PRIMARY KEY (run_id, n)
+);
+CREATE INDEX IF NOT EXISTS step_output_attempt
+    ON step_output (run_id, step_key, attempt, first_index);
+CREATE INDEX IF NOT EXISTS step_output_at ON step_output (at);
+
+-- The last number given to a run's output. It outlives the rows it counts.
+CREATE TABLE IF NOT EXISTS step_output_heads (
+    run_id TEXT COLLATE "C" PRIMARY KEY,
+    last   BIGINT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS schedules (
     project            TEXT COLLATE "C" NOT NULL,

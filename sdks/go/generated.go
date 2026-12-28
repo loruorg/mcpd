@@ -4022,6 +4022,52 @@ type StepResume struct {
 	Output json.RawMessage `json:"output,omitempty"`
 }
 
+// Some of what a body says while it runs.
+type AppendDeltas struct {
+	// The number of the first item within the attempt, from zero. A call that is sent
+	// again names the same one, and nothing is kept twice.
+	Index uint64 `json:"index"`
+	// What it said, in order, 1000 at most. A string is text to be joined to the text
+	// before it. Anything else is yours to read.
+	Items []json.RawMessage `json:"items"`
+}
+
+// What became of the output that was sent.
+type DeltaAck struct {
+	// The index the next item has.
+	Next uint64 `json:"next"`
+	// Whether the attempt has kept the 4 MiB it may. Nothing sent after is kept, so stop
+	// sending.
+	Full bool `json:"full"`
+}
+
+// Live output of one attempt, as one call sent it.
+type StepDelta struct {
+	// Its number in the run, from one, increasing across every step. Read on after it to
+	// reattach.
+	N uint64 `json:"n"`
+	// Which step.
+	StepKey string `json:"step_key"`
+	// Which attempt. A later attempt starts its output over.
+	Attempt uint32 `json:"attempt"`
+	// How many items the attempt had sent before these.
+	Index uint64 `json:"index"`
+	// What it said, in order.
+	Items []json.RawMessage `json:"items"`
+	// When it was written.
+	At time.Time `json:"at"`
+}
+
+// The live output of a run after a number.
+type RunDeltaPage struct {
+	// The output, in order.
+	Deltas []StepDelta `json:"deltas"`
+	// The `after` of the next call.
+	Next uint64 `json:"next"`
+	// Whether the run has ended and nothing will follow.
+	Ended bool `json:"ended"`
+}
+
 // Why a step failed, as the worker reports it.
 type StepError struct {
 	// What kind of failure. Decides whether the daemon retries.

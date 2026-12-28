@@ -823,7 +823,12 @@ func (c *Client) Health(ctx context.Context) (*HealthStatus, error) {
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, values url.Values, out any) error {
-	raw, err := c.doRequest(ctx, http.MethodGet, path, values, nil, "", 0)
+	return c.getJSONHeld(ctx, path, values, out, 0)
+}
+
+// getJSONHeld is getJSON for a long poll, on the terms of postJSONHeld.
+func (c *Client) getJSONHeld(ctx context.Context, path string, values url.Values, out any, hold time.Duration) error {
+	raw, err := c.doRequest(ctx, http.MethodGet, path, values, nil, "", hold)
 	if err != nil {
 		return err
 	}

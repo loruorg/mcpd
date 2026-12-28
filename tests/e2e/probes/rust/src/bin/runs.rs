@@ -50,7 +50,11 @@ async fn main() {
                 span.set_model("claude-sonnet-4", "anthropic");
                 span.set_tokens(120, 40);
                 span.end();
-                Ok::<_, StepFailure>(format!("an answer to a {}", input["kind"].as_str().unwrap_or("")))
+                let kind = input["kind"].as_str().unwrap_or("");
+                ctx.emit("an answer");
+                ctx.emit(format!(" to a {kind}"));
+                ctx.emit(json!({ "draftedFor": kind }));
+                Ok::<_, StepFailure>(format!("an answer to a {kind}"))
             },
             StepOptions::new().input(json!({ "kind": "${steps.classify.output.kind}" })),
         )
@@ -181,6 +185,8 @@ async fn main() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
+    let mut said: Vec<Value> = Vec::new();
+    mcpd.watch_output(&run.run_id, 0, |delta| said.extend(delta.items)).await.expect("watch output");
     mcpd.shutdown().await.expect("shutdown");
     println!(
         "{}",
@@ -189,6 +195,7 @@ async fn main() {
             "trace_id": run.trace_id,
             "status": detail.run.status,
             "publish": [first.outcome, second.outcome],
+            "said": said,
         })
     );
 }

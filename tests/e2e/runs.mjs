@@ -70,6 +70,15 @@ function sorted(value) {
   return value
 }
 
+/** Items with the text that follows text joined, as a reader shows them: how it was cut depends on timing. */
+function joined(items) {
+  return items.reduce((out, item) => {
+    if (typeof item === 'string' && typeof out.at(-1) === 'string') out[out.length - 1] += item
+    else out.push(item)
+    return out
+  }, [])
+}
+
 function show(value) {
   const text = JSON.stringify(sorted(value))
   return text.length > 400 ? text.slice(0, 400) + '...' : text
@@ -110,7 +119,8 @@ async function readBack(project, probe) {
     }
     await new Promise((r) => setTimeout(r, 250))
   }
-  return { definition, detail, events, trace }
+  const output = await api(project, `/runs/${probe.run_id}/deltas`, { limit: 500 })
+  return { definition, detail, events, trace, output }
 }
 
 /** The part of what was read back that every language must agree on. */
@@ -154,13 +164,14 @@ function shape(read) {
       }))
       .sort((a, b) => `${a.name}/${a.parent}`.localeCompare(`${b.name}/${b.parent}`)),
     publish: read.probe.publish,
+    said: joined(read.output.deltas.flatMap((d) => d.items)),
   }
 }
 
 /* ----------------------------------------------------------------- checks -- */
 
 function pinned(lang, read) {
-  const { definition, detail, events, trace, probe } = read
+  const { definition, detail, events, trace, output, probe } = read
   const run = detail.run
   check(lang, 'the probe reports the run succeeded', probe.status === 'succeeded', probe.status)
   check(lang, 'the definition body is exactly the canonical document', same(definition.body, CANONICAL.definition_body), show(definition.body))
@@ -187,6 +198,9 @@ function pinned(lang, read) {
     draft?.usage?.input_tokens === CANONICAL.model.input_tokens && draft?.usage?.output_tokens === CANONICAL.model.output_tokens,
     show(draft?.usage),
   )
+  check(lang, 'the daemon kept what draft said while it ran', same(joined(output.deltas.flatMap((d) => d.items)), CANONICAL.said), show(output.deltas))
+  check(lang, 'what was said is under its step and attempt', output.deltas.every((d) => d.step_key === 'draft' && d.attempt === 0), show(output.deltas))
+  check(lang, 'the SDK read the same back', same(joined(probe.said ?? []), CANONICAL.said), show(probe.said ?? null))
   const approval = attempt('approval', 0)
   check(lang, 'the wait took the parked event', approval?.status === 'succeeded' && approval?.kind === 'wait', show(approval))
   check(lang, 'the wait output is the event payload', same(approval?.output, CANONICAL.event.payload), show(approval?.output))

@@ -347,6 +347,66 @@ defmodule Mcpd.StepWorkerTest do
     assert reported(h) == []
   end
 
+  defp serve_saying(h, items, pause) do
+    wf =
+      Workflow.new("support")
+      |> Workflow.step("classify", fn ctx, _, _ ->
+        Enum.each(items, fn item ->
+          StepContext.emit(ctx, item)
+          Process.sleep(pause)
+        end)
+
+        "done"
+      end)
+
+    :ok = StepWorker.register(h.worker, [wf])
+    claim_and_drain(h, 1)
+  end
+
+  defp deltas_sent(h) do
+    paths(h) |> Enum.with_index() |> Enum.filter(fn {path, _} -> path =~ "/deltas" end) |> Enum.map(fn {_, i} -> body(h, i) end)
+  end
+
+  test "what a body said is sent in order and joined before the step ends" do
+    h = harness([claimed([lease()]), started(), ok(%{"next" => 2, "full" => false}), acked()])
+    serve_saying(h, ["Hel", "lo", %{user_name: "ada"}], 0)
+
+    assert paths(h) == [
+             "POST /v1/api/steps/claim",
+             "POST /v1/api/steps/lease-1/started",
+             "POST /v1/api/steps/lease-1/deltas",
+             "POST /v1/api/steps/lease-1/complete"
+           ]
+
+    assert deltas_sent(h) == [%{"index" => 0, "items" => ["Hello", %{"user_name" => "ada"}]}]
+  end
+
+  test "a delta that did not arrive is sent again and nothing is joined to it" do
+    h = harness([claimed([lease()]), started(), acked()], [{"/deltas", [{503, "{}"}, ok(%{"next" => 2, "full" => false})]}])
+    serve_saying(h, ["a", "b"], 400)
+    assert deltas_sent(h) == [%{"index" => 0, "items" => ["a"]}, %{"index" => 0, "items" => ["a", "b"]}]
+    assert reported(h) == []
+  end
+
+  test "a refused delta does not fail the step" do
+    h = harness([claimed([lease()]), started(), {404, ~s({"error": "not_found", "message": "no"})}, acked()])
+    serve_saying(h, ["a"], 0)
+    assert List.last(paths(h)) == "POST /v1/api/steps/lease-1/complete"
+    assert reported(h) == []
+  end
+
+  test "watch_output goes on from the last delta until the run ends" do
+    page = fn n, item, ended ->
+      delta = %{"n" => n, "step_key" => "draft", "attempt" => 0, "index" => n - 1, "items" => [item], "at" => "2026-09-01T10:00:00Z"}
+      ok(%{"deltas" => [delta], "next" => n, "ended" => ended})
+    end
+
+    h = harness([page.(1, "Hel", false), page.(2, "lo", true)])
+    assert h.client |> Mcpd.watch_output("run-1") |> Enum.flat_map(& &1.items) |> Enum.join() == "Hello"
+    second = h.daemon |> FakeDaemon.requests() |> Enum.at(1) |> FakeDaemon.request_line()
+    assert second =~ "after=1" and second =~ "wait_ms=20000"
+  end
+
   test "a heartbeat that fails for any other reason is reported and the body goes on" do
     h = harness([registered(), claimed([lease()]), started(), {400, ~s({"error":"bad_request","message":"no"})}, acked()])
 

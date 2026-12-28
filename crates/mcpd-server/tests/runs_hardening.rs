@@ -77,6 +77,9 @@ impl RunStore for Counting {
     fn runnable(&self) -> Arc<Notify> {
         self.inner.runnable()
     }
+    fn output(&self) -> &dyn mcpd_runs::output::OutputStore {
+        self.inner.output()
+    }
     fn schedules(&self) -> &dyn mcpd_runs::schedule::ScheduleStore {
         self.inner.schedules()
     }

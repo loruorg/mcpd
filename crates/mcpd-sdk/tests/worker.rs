@@ -1322,3 +1322,113 @@ async fn child_runs_and_waits_are_branches_and_bodies() {
         ])
     );
 }
+
+fn said_by(items: &'static [&'static str], pause: Duration) -> Workflow {
+    Workflow::new("support").step(
+        "classify",
+        move |ctx: StepContext| async move {
+            for item in items {
+                ctx.emit(*item);
+                tokio::time::sleep(pause).await;
+            }
+            ctx.emit(json!({"user_name": "ada"}));
+            Ok::<_, StepFailure>("done")
+        },
+        StepOptions::new(),
+    )
+}
+
+fn deltas_sent(h: &Harness) -> Vec<Value> {
+    h.server.requests().iter().filter(|r| r.path().ends_with("/deltas")).map(|r| r.json()).collect()
+}
+
+#[tokio::test]
+async fn what_a_body_said_is_sent_in_order_and_joined_before_the_step_ends() {
+    let h = Harness::new(
+        vec![
+            claimed(vec![lease(json!({}))]),
+            started(),
+            ok(json!({"next": 2, "full": false})),
+            acked(),
+        ],
+        vec![],
+    )
+    .await;
+    claim_and_drain(&h.worker(said_by(&["Hel", "lo"], Duration::ZERO)), 1).await;
+    assert_eq!(
+        h.paths(),
+        [
+            "POST /v1/api/steps/claim",
+            "POST /v1/api/steps/lease-1/started",
+            "POST /v1/api/steps/lease-1/deltas",
+            "POST /v1/api/steps/lease-1/complete"
+        ]
+    );
+    assert_eq!(h.body(2), json!({"index": 0, "items": ["Hello", {"user_name": "ada"}]}));
+}
+
+#[tokio::test]
+async fn a_delta_that_did_not_arrive_is_sent_again_and_nothing_is_joined_to_it() {
+    let h = Harness::new(
+        vec![claimed(vec![lease(json!({}))]), started(), acked()],
+        vec![(
+            "/deltas",
+            vec![
+                Reply::Body(503, r#"{"error": "unavailable", "message": "no"}"#.to_owned()),
+                ok(json!({"next": 3, "full": false})),
+            ],
+        )],
+    )
+    .await;
+    claim_and_drain(&h.worker(said_by(&["a", "b"], Duration::from_millis(400))), 1).await;
+    assert_eq!(
+        deltas_sent(&h),
+        [
+            json!({"index": 0, "items": ["a"]}),
+            json!({"index": 0, "items": ["a", "b", {"user_name": "ada"}]})
+        ]
+    );
+    assert!(h.reported().is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_delta_does_not_fail_the_step() {
+    let h = Harness::new(
+        vec![
+            claimed(vec![lease(json!({}))]),
+            started(),
+            Reply::Body(404, r#"{"error": "not_found", "message": "no"}"#.to_owned()),
+            acked(),
+        ],
+        vec![],
+    )
+    .await;
+    claim_and_drain(&h.worker(said_by(&["a"], Duration::ZERO)), 1).await;
+    assert_eq!(h.paths().last().unwrap(), "POST /v1/api/steps/lease-1/complete");
+    assert!(h.reported().is_empty());
+}
+
+#[tokio::test]
+async fn watch_output_goes_on_from_the_last_delta_until_the_run_ends() {
+    let page = |n: u64, item: &str, ended: bool| {
+        ok(json!({
+            "deltas": [{"n": n, "step_key": "draft", "attempt": 0, "index": n - 1, "items": [item],
+                        "at": "2026-09-01T10:00:00Z"}],
+            "next": n, "ended": ended
+        }))
+    };
+    let h = Harness::new(vec![page(1, "Hel", false), page(2, "lo", true)], vec![]).await;
+    let mut said = String::new();
+    h.mcpd
+        .watch_output("run-1", 0, |delta| {
+            for item in &delta.items {
+                said.push_str(item.as_str().unwrap_or_default());
+            }
+        })
+        .await
+        .expect("watch");
+    assert_eq!(said, "Hello");
+    let asked: Vec<String> = h.server.requests().iter().map(|r| r.target.clone()).collect();
+    assert_eq!(asked.len(), 2);
+    assert!(asked[1].contains("after=1") && asked[1].contains("wait_ms=20000"), "{asked:?}");
+}

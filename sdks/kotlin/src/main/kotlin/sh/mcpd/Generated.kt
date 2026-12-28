@@ -4127,6 +4127,68 @@ data class StepResume(
 ) {
 }
 
+/** Some of what a body says while it runs. */
+@Serializable
+data class AppendDeltas(
+    /**
+     * The number of the first item within the attempt, from zero. A call that is sent
+     * again names the same one, and nothing is kept twice.
+     */
+    @SerialName("index") val index: Long,
+    /**
+     * What it said, in order, 1000 at most. A string is text to be joined to the text
+     * before it. Anything else is yours to read.
+     */
+    @SerialName("items") val items: List<JsonElement> = emptyList()
+) {
+}
+
+/** What became of the output that was sent. */
+@Serializable
+data class DeltaAck(
+    /** The index the next item has. */
+    @SerialName("next") val next: Long,
+    /**
+     * Whether the attempt has kept the 4 MiB it may. Nothing sent after is kept, so
+     * stop sending.
+     */
+    @SerialName("full") val full: Boolean
+) {
+}
+
+/** Live output of one attempt, as one call sent it. */
+@Serializable
+data class StepDelta(
+    /**
+     * Its number in the run, from one, increasing across every step. Read on after it
+     * to reattach.
+     */
+    @SerialName("n") val n: Long,
+    /** Which step. */
+    @SerialName("step_key") val stepKey: String,
+    /** Which attempt. A later attempt starts its output over. */
+    @SerialName("attempt") val attempt: Int,
+    /** How many items the attempt had sent before these. */
+    @SerialName("index") val index: Long,
+    /** What it said, in order. */
+    @SerialName("items") val items: List<JsonElement> = emptyList(),
+    /** When it was written. */
+    @SerialName("at") val at: Instant
+) {
+}
+
+/** The live output of a run after a number. */
+@Serializable
+data class RunDeltaPage(
+    /** The output, in order. */
+    @SerialName("deltas") val deltas: List<StepDelta> = emptyList(),
+    /** The `after` of the next call. */
+    @SerialName("next") val next: Long,
+    /** Whether the run has ended and nothing will follow. */
+    @SerialName("ended") val ended: Boolean
+) {
+}
+
 /** Why a step failed, as the worker reports it. */
 @Serializable
 data class StepError(

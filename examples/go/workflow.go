@@ -22,6 +22,8 @@ func deliver(text, idempotencyKey string) error {
 	return nil
 }
 
+func write(topic string) []string { return []string{"A note ", "about ", topic} }
+
 func workflowExample() {
 	ctx := context.Background()
 	m := mcpd.New(mcpd.WithProject("support"))
@@ -97,10 +99,29 @@ func workflowExample() {
 		})
 	// #endregion suspend
 
+	// #region emit
+	// Each piece of the answer goes to whoever is watching, as the model writes it.
+	notes := mcpd.NewWorkflow("note").
+		Step("write", func(ctx context.Context, step *mcpd.StepContext) (any, error) {
+			var input struct{ Topic string }
+			if err := step.Input(&input); err != nil {
+				return nil, err
+			}
+			var text strings.Builder
+			for _, piece := range write(input.Topic) {
+				if err := step.Emit(piece); err != nil {
+					return nil, err
+				}
+				text.WriteString(piece)
+			}
+			return map[string]any{"text": text.String()}, nil
+		})
+	// #endregion emit
+
 	// #region worker
 	// Serve step bodies for as long as this process lives: register, long-poll
 	// for leases, heartbeat while a body runs, answer every 409 by its reason.
-	worker := mcpd.NewWorker(m, mcpd.WorkerConcurrency(8)).Register(support, refunds)
+	worker := mcpd.NewWorker(m, mcpd.WorkerConcurrency(8)).Register(support, refunds, notes)
 	go func() { _ = worker.Serve(ctx) }()
 	// #endregion worker
 
@@ -131,6 +152,30 @@ func workflowExample() {
 	detail, _ := m.GetRun(ctx, run.RunID)
 	fmt.Println(detail.Run.Status, string(detail.Run.Output))
 	// #endregion run
+
+	// #region output
+	// Print what the bodies of a run say, as they say it, until the run ends.
+	note, err := m.StartRun(ctx, mcpd.StartRun{
+		Definition: "note",
+		Input:      map[string]any{"topic": "refunds"},
+	})
+	if err != nil {
+		panic(err)
+	}
+	err = m.WatchOutput(ctx, note.RunID, 0, func(delta mcpd.StepDelta) error {
+		for _, item := range delta.Items {
+			var text string
+			if err := json.Unmarshal(item, &text); err != nil {
+				return err
+			}
+			fmt.Print(text)
+		}
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	// #endregion output
 
 	// #region schedule
 	// Start a run every weekday at nine in Rome. Storing it again replaces it,

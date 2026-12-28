@@ -405,6 +405,9 @@ fmt.Println(detail.Run.Status, string(detail.Run.Output))
   `StartRunAndWait` follow a run to its end and hand back its output, or a
   `*RunFailedError` carrying the run. A 409 from a worker call is a
   `*StepConflictError` with the daemon's reason; `errors.As` finds it.
+- `step.Emit` says something while a body runs, such as the text of a
+  model call as it is written, and `WatchOutput` reads it until the run ends.
+  The daemon keeps it for one hour. The run goes on with what the body returns.
 - A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` sees its ctx cancelled and the attempt fails `retryable`.
   A value `Input`, `Prior` or `State` cannot decode fails the step

@@ -23,6 +23,9 @@ def draft(ctx, input, prior):
     with ctx.span("model_call", kind="model_generation") as span:
         span.set_model("claude-sonnet-4", "anthropic")
         span.set_usage(input_tokens=120, output_tokens=40)
+    ctx.emit("an answer")
+    ctx.emit(f" to a {input['kind']}")
+    ctx.emit({"draftedFor": input["kind"]})
     return f"an answer to a {input['kind']}"
 
 
@@ -89,6 +92,7 @@ for _ in range(60):
     detail = mcpd.runs.get(run.run_id)
     if detail.run.status == "running":
         time.sleep(0.1)
+said = [item for delta in mcpd.runs.watch_output(run.run_id) for item in delta.items]
 mcpd.shutdown()
 print(json.dumps({"run_id": run.run_id, "trace_id": run.trace_id, "status": str(getattr(detail.run.status, "value", detail.run.status)),
-                  "publish": [str(getattr(r.outcome, "value", r.outcome)) for r in (first, second)]}))
+                  "publish": [str(getattr(r.outcome, "value", r.outcome)) for r in (first, second)], "said": said}))

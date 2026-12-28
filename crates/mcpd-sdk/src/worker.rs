@@ -27,6 +27,7 @@ use tokio::sync::Notify;
 
 use crate::client::Mcpd;
 use crate::context::SpanContext;
+use crate::output::OutputSender;
 use crate::runs::ClaimSteps;
 use crate::span::{Span, UsageSink};
 use crate::workflow::{StepHandler, Workflow};
@@ -170,6 +171,7 @@ impl Accumulated {
 
 struct ContextInner {
     mcpd: Mcpd,
+    output: OutputSender,
     lease: StepLease,
     cancelled: AtomicBool,
     cancel_reason: Mutex<Option<String>>,
@@ -279,6 +281,7 @@ impl StepContext {
     fn new(mcpd: Mcpd, lease: StepLease) -> Self {
         Self {
             inner: Arc::new(ContextInner {
+                output: OutputSender::new(mcpd.clone(), &lease.lease_id),
                 mcpd,
                 lease,
                 cancelled: AtomicBool::new(false),
@@ -321,6 +324,14 @@ impl StepContext {
     pub fn suspend(&self, on: Suspension) -> StepFailure {
         *self.inner.suspended.lock().unwrap_or_else(|e| e.into_inner()) = Some(on);
         StepFailure::fatal("the step waits for an answer; return this from the body")
+    }
+
+    /// Say something while the body runs, to whoever is watching the run: a
+    /// string is text joined to the text before it, and anything else is sent
+    /// as JSON. Returns at once. What the run goes on with is what the body
+    /// returns.
+    pub fn emit(&self, item: impl Into<Value>) {
+        self.inner.output.push(item.into());
     }
 
     /// End the run when this body returns, succeeded, with what it returns as
@@ -1100,6 +1111,11 @@ impl Worker {
             result = handler(ctx.clone()) => Some(result),
             () = ctx.cancelled() => None,
         };
+        if ctx.is_cancelled() {
+            ctx.inner.output.stop();
+        } else {
+            ctx.inner.output.finish().await;
+        }
         stop_beat.notify_one();
         let _ = beat.await;
         if let Some(deadline) = deadline {

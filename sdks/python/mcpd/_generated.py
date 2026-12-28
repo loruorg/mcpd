@@ -2443,6 +2443,56 @@ class StepResume:
     """What the suspended attempt kept."""
 
 @dataclass(**_SLOTS)
+class AppendDeltas:
+    """Some of what a body says while it runs.
+    """
+
+    index: int
+    """The number of the first item within the attempt, from zero. A call that is sent again names the same one, and nothing is kept twice."""
+    items: list[Any] = field(default_factory=list)
+    """What it said, in order, 1000 at most. A string is text to be joined to the text before it. Anything else is yours to read."""
+
+@dataclass(**_SLOTS)
+class DeltaAck:
+    """What became of the output that was sent.
+    """
+
+    next: int
+    """The index the next item has."""
+    full: bool
+    """Whether the attempt has kept the 4 MiB it may. Nothing sent after is kept, so stop sending."""
+
+@dataclass(**_SLOTS)
+class StepDelta:
+    """Live output of one attempt, as one call sent it.
+    """
+
+    n: int
+    """Its number in the run, from one, increasing across every step. Read on after it to reattach."""
+    step_key: str
+    """Which step."""
+    attempt: int
+    """Which attempt. A later attempt starts its output over."""
+    index: int
+    """How many items the attempt had sent before these."""
+    at: datetime
+    """When it was written."""
+    items: list[Any] = field(default_factory=list)
+    """What it said, in order."""
+
+@dataclass(**_SLOTS)
+class RunDeltaPage:
+    """The live output of a run after a number.
+    """
+
+    next: int
+    """The `after` of the next call."""
+    ended: bool
+    """Whether the run has ended and nothing will follow."""
+    deltas: list[StepDelta] = field(default_factory=list)
+    """The output, in order."""
+
+@dataclass(**_SLOTS)
 class StepError:
     """Why a step failed, as the worker reports it.
     """

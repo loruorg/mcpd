@@ -10,6 +10,10 @@ async function deliver(text: string, idempotencyKey: string): Promise<boolean> {
   return text.length > 0 && idempotencyKey.length > 0
 }
 
+async function* write(topic: string): AsyncGenerator<string> {
+  yield* ['A note ', 'about ', topic]
+}
+
 // #region workflow
 const support = workflow({ id: 'support_ticket' })
   .step('classify', async (ctx, input: { ticket: string }) => ({
@@ -76,11 +80,23 @@ const refunds = workflow({ id: 'refund' }).step('refund', async (ctx, input: Ref
 })
 // #endregion suspend
 
+// #region emit
+// Each piece of the answer goes to whoever is watching, as the model writes it.
+const notes = workflow({ id: 'note' }).step('write', async (ctx, input: { topic: string }) => {
+  let text = ''
+  for await (const piece of write(input.topic)) {
+    ctx.emit(piece)
+    text += piece
+  }
+  return { text }
+})
+// #endregion emit
+
 // #region worker
 // Serve step bodies for as long as this process lives. The worker registers
 // the definition, long-polls for leases, heartbeats while a body runs, and
 // answers every 409 by its reason.
-const worker = new Worker(mcpd, { concurrency: 8 }).register(support, refunds)
+const worker = new Worker(mcpd, { concurrency: 8 }).register(support, refunds, notes)
 void worker.serve()
 // #endregion worker
 
@@ -105,6 +121,14 @@ for await (const event of mcpd.runs.watch(run.runId)) {
 const detail = await mcpd.runs.get(run.runId)
 console.log(detail.run.status, detail.run.output)
 // #endregion run
+
+// #region output
+// Print what the bodies of a run say, as they say it, until the run ends.
+const note = await mcpd.runs.start({ definitionId: 'note', input: { topic: 'refunds' } })
+for await (const delta of mcpd.runs.watchOutput(note.runId)) {
+  process.stdout.write(delta.items.join(''))
+}
+// #endregion output
 
 // #region schedule
 // Start a run every weekday at nine in Rome. Storing it again replaces it, so

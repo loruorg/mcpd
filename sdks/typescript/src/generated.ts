@@ -4307,6 +4307,86 @@ export interface StepResume {
 }
 
 /**
+ * Some of what a body says while it runs.
+ */
+export interface AppendDeltas {
+  /**
+   * The number of the first item within the attempt, from zero. A call that is sent
+   * again names the same one, and nothing is kept twice.
+   */
+  index: number
+  /**
+   * What it said, in order, 1000 at most. A string is text to be joined to the text
+   * before it. Anything else is yours to read.
+   */
+  items: unknown[]
+}
+
+/**
+ * What became of the output that was sent.
+ */
+export interface DeltaAck {
+  /**
+   * The index the next item has.
+   */
+  next: number
+  /**
+   * Whether the attempt has kept the 4 MiB it may. Nothing sent after is kept, so stop
+   * sending.
+   */
+  full: boolean
+}
+
+/**
+ * Live output of one attempt, as one call sent it.
+ */
+export interface StepDelta {
+  /**
+   * Its number in the run, from one, increasing across every step. Read on after it to
+   * reattach.
+   */
+  n: number
+  /**
+   * Which step.
+   */
+  stepKey: string
+  /**
+   * Which attempt. A later attempt starts its output over.
+   */
+  attempt: number
+  /**
+   * How many items the attempt had sent before these.
+   */
+  index: number
+  /**
+   * What it said, in order.
+   */
+  items: unknown[]
+  /**
+   * When it was written.
+   */
+  at: string
+}
+
+/**
+ * The live output of a run after a number.
+ */
+export interface RunDeltaPage {
+  /**
+   * The output, in order.
+   */
+  deltas: StepDelta[]
+  /**
+   * The `after` of the next call.
+   */
+  next: number
+  /**
+   * Whether the run has ended and nothing will follow.
+   */
+  ended: boolean
+}
+
+/**
  * Why a step failed, as the worker reports it.
  */
 export interface StepError {
