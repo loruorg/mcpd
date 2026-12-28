@@ -306,6 +306,8 @@ pub async fn list_monitors(
             out.push(shown_monitor(MonitorState::of(f.what, latched), f.version));
         }
     }
+    // Ids are random, so their order says nothing to a reader.
+    out.sort_by(|a, b| a.monitor.name.cmp(&b.monitor.name));
     Ok(Json(out))
 }
 
@@ -506,6 +508,7 @@ pub async fn list_slos(
             out.push(show_slo(&state, f).await?.0);
         }
     }
+    out.sort_by(|a, b| a.slo.name.cmp(&b.slo.name));
     Ok(Json(out))
 }
 
