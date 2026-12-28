@@ -107,6 +107,20 @@ class SpanStatus(str, Enum):
     CANCELLED = "cancelled"
     """Abandoned deliberately, by a caller or a timeout."""
 
+class SpanOutcome(str, Enum):
+    """How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it."""
+
+    RUNNING = "running"
+    """Not finished yet."""
+    SUCCEEDED = "succeeded"
+    """Finished, and nothing said it failed."""
+    FAILED = "failed"
+    """The status is `error`, or the step carries an `error`. For a run, at least one step failed."""
+    CANCELLED = "cancelled"
+    """Abandoned deliberately, by a caller or a timeout."""
+    BLOCKED = "blocked"
+    """A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."""
+
 class SignalType(str, Enum):
     """The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline."""
 
@@ -3163,6 +3177,16 @@ class Span:
     """Computed cost, on spans that consumed tokens."""
     model_parameters: ModelParameters | None = None
     """How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them."""
+    time_to_first_token_ms: float | None = None
+    """Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds."""
+    finish_reason: str | None = None
+    """Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one."""
+    outcome: SpanOutcome | None = None
+    """How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it."""
+    tool_version: str | None = None
+    """The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`."""
+    mcp_server: str | None = None
+    """The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`."""
     error: SpanError | None = None
     """Failure detail, when `status` is `error`."""
     links: list[SpanLink] | None = None
@@ -3209,12 +3233,16 @@ class Trace:
     """True once the root span has ended and no span is still open."""
     received_at: datetime
     """When the first span of this trace arrived."""
+    blocked_count: int = 0
+    """How many guardrails tripped in the run."""
     root_span_id: str | None = None
     """The root span, when one has arrived."""
     end_time: datetime | None = None
     """Latest end across the trace. Absent while anything is still running."""
     duration_ns: int | None = None
     """Wall-clock span of the whole trace."""
+    outcome: SpanOutcome | None = None
+    """How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete."""
     usage: TokenUsage | None = None
     """Token usage summed across every model span in the trace."""
     cost: Cost | None = None

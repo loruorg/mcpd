@@ -109,6 +109,24 @@
           "cancelled": "Abandoned deliberately, by a caller or a timeout."
         }
       },
+      "SpanOutcome": {
+        "type": "string",
+        "description": "How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "blocked"
+        ],
+        "x-enumDescriptions": {
+          "running": "Not finished yet.",
+          "succeeded": "Finished, and nothing said it failed.",
+          "failed": "The status is `error`, or the step carries an `error`. For a run, at least one step failed.",
+          "cancelled": "Abandoned deliberately, by a caller or a timeout.",
+          "blocked": "A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."
+        }
+      },
       "SignalType": {
         "type": "string",
         "description": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
@@ -6244,6 +6262,27 @@
             "$ref": "#/components/schemas/ModelParameters",
             "description": "How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them."
           },
+          "time_to_first_token_ms": {
+            "type": "number",
+            "format": "double",
+            "description": "Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds."
+          },
+          "finish_reason": {
+            "type": "string",
+            "description": "Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SpanOutcome",
+            "description": "How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it."
+          },
+          "tool_version": {
+            "type": "string",
+            "description": "The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`."
+          },
+          "mcp_server": {
+            "type": "string",
+            "description": "The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`."
+          },
           "error": {
             "$ref": "#/components/schemas/SpanError",
             "description": "Failure detail, when `status` is `error`."
@@ -6350,6 +6389,17 @@
             "minimum": 0,
             "description": "How many of them failed."
           },
+          "blocked_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many guardrails tripped in the run.",
+            "default": 0
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SpanOutcome",
+            "description": "How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete."
+          },
           "usage": {
             "$ref": "#/components/schemas/TokenUsage",
             "description": "Token usage summed across every model span in the trace."
@@ -6413,6 +6463,7 @@
           "start_time",
           "span_count",
           "error_count",
+          "blocked_count",
           "model_count",
           "tool_count",
           "correlation",
@@ -9125,10 +9176,30 @@
             }
           },
           {
+            "name": "min_time_to_first_token_ms",
+            "in": "query",
+            "required": false,
+            "description": "Only model calls whose first token took at least this long. A call that recorded no first token does not match.",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "max_time_to_first_token_ms",
+            "in": "query",
+            "required": false,
+            "description": "Only model calls whose first token took at most this long. A call that recorded no first token does not match.",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
-            "description": "`start_time`, `duration` or `cost`.",
+            "description": "`start_time`, `duration`, `cost` or `time_to_first_token`.",
             "schema": {
               "type": "string",
               "default": "start_time"

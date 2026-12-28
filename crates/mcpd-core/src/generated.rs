@@ -275,6 +275,63 @@ impl std::fmt::Display for SpanStatus {
     }
 }
 
+/// How a step or a run ended, as one word to filter and count by. mcpd derives it from
+/// the status, the error, the end time and a guardrail's verdict, so a producer never
+/// sends it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpanOutcome {
+    /// Not finished yet.
+    Running,
+    /// Finished, and nothing said it failed.
+    Succeeded,
+    /// The status is `error`, or the step carries an `error`. For a run, at least one step
+    /// failed.
+    Failed,
+    /// Abandoned deliberately, by a caller or a timeout.
+    Cancelled,
+    /// A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped`
+    /// attribute is true. For a run, a guardrail in it tripped and no step failed.
+    Blocked,
+}
+
+impl SpanOutcome {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Blocked => "blocked",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] =
+        &[Self::Running, Self::Succeeded, Self::Failed, Self::Cancelled, Self::Blocked];
+}
+
+impl std::str::FromStr for SpanOutcome {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "running" => Ok(Self::Running),
+            "succeeded" => Ok(Self::Succeeded),
+            "failed" => Ok(Self::Failed),
+            "cancelled" => Ok(Self::Cancelled),
+            "blocked" => Ok(Self::Blocked),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for SpanOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// The six signals mcpd stores. Every one of them is correlated by trace id, most of
 /// them by span id as well, and every one of them passes through the same redaction
 /// pipeline.
@@ -6120,6 +6177,27 @@ pub struct Span {
     /// that made no model call, and on one whose producer did not record them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_parameters: Option<ModelParameters>,
+    /// Milliseconds from the start of a streamed model call to its first token. Read at
+    /// ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from
+    /// OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_to_first_token_ms: Option<f64>,
+    /// Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from
+    /// `gen_ai.response.finish_reasons`; with several choices, the first one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    /// How the step ended. Derived by the daemon at ingest, and overwritten if a producer
+    /// sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<SpanOutcome>,
+    /// The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or
+    /// `gen_ai.tool.version`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_version: Option<String>,
+    /// The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or
+    /// `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_server: Option<String>,
     /// Failure detail, when `status` is `error`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<SpanError>,
@@ -6187,6 +6265,14 @@ pub struct Trace {
     pub span_count: u32,
     /// How many of them failed.
     pub error_count: u32,
+    /// How many guardrails tripped in the run.
+    #[serde(default = "trace_default_blocked_count")]
+    pub blocked_count: u32,
+    /// How the run ended: `failed` when any step failed, else `cancelled` when the root
+    /// was, else `blocked` when a guardrail tripped, else `running` until the run is
+    /// complete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<SpanOutcome>,
     /// Token usage summed across every model span in the trace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<TokenUsage>,
@@ -6223,6 +6309,11 @@ pub struct Trace {
     /// When the first span of this trace arrived.
     #[serde(with = "time::serde::rfc3339")]
     pub received_at: time::OffsetDateTime,
+}
+
+/// Spec-declared default for [`Trace::blocked_count`].
+fn trace_default_blocked_count() -> u32 {
+    0
 }
 
 impl Trace {

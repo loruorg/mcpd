@@ -151,6 +151,42 @@ func (v SpanStatus) Valid() bool {
 	return false
 }
 
+// How a step or a run ended, as one word to filter and count by. mcpd derives it from
+// the status, the error, the end time and a guardrail's verdict, so a producer never
+// sends it.
+type SpanOutcome string
+
+const (
+	// Not finished yet.
+	SpanOutcomeRunning SpanOutcome = "running"
+	// Finished, and nothing said it failed.
+	SpanOutcomeSucceeded SpanOutcome = "succeeded"
+	// The status is `error`, or the step carries an `error`. For a run, at least one step
+	// failed.
+	SpanOutcomeFailed SpanOutcome = "failed"
+	// Abandoned deliberately, by a caller or a timeout.
+	SpanOutcomeCancelled SpanOutcome = "cancelled"
+	// A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped`
+	// attribute is true. For a run, a guardrail in it tripped and no step failed.
+	SpanOutcomeBlocked SpanOutcome = "blocked"
+)
+
+// AllSpanOutcomes lists every SpanOutcome value, in declaration order.
+var AllSpanOutcomes = []SpanOutcome{SpanOutcomeRunning, SpanOutcomeSucceeded, SpanOutcomeFailed, SpanOutcomeCancelled, SpanOutcomeBlocked}
+
+// String returns the wire representation.
+func (v SpanOutcome) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v SpanOutcome) Valid() bool {
+	for _, c := range AllSpanOutcomes {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // The six signals mcpd stores. Every one of them is correlated by trace id, most of
 // them by span id as well, and every one of them passes through the same redaction
 // pipeline.
@@ -4315,6 +4351,22 @@ type Span struct {
 	// How the model was called: the sampling settings the caller chose. Absent on a span
 	// that made no model call, and on one whose producer did not record them.
 	ModelParameters *ModelParameters `json:"model_parameters,omitempty"`
+	// Milliseconds from the start of a streamed model call to its first token. Read at
+	// ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from
+	// OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds.
+	TimeToFirstTokenMs *float64 `json:"time_to_first_token_ms,omitempty"`
+	// Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from
+	// `gen_ai.response.finish_reasons`; with several choices, the first one.
+	FinishReason *string `json:"finish_reason,omitempty"`
+	// How the step ended. Derived by the daemon at ingest, and overwritten if a producer
+	// sends it.
+	Outcome *SpanOutcome `json:"outcome,omitempty"`
+	// The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or
+	// `gen_ai.tool.version`.
+	ToolVersion *string `json:"tool_version,omitempty"`
+	// The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or
+	// `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
+	McpServer *string `json:"mcp_server,omitempty"`
 	// Failure detail, when `status` is `error`.
 	Error *SpanError `json:"error,omitempty"`
 	// Causal references to other spans or traces.
@@ -4365,6 +4417,12 @@ type Trace struct {
 	SpanCount uint32 `json:"span_count"`
 	// How many of them failed.
 	ErrorCount uint32 `json:"error_count"`
+	// How many guardrails tripped in the run.
+	BlockedCount uint32 `json:"blocked_count"`
+	// How the run ended: `failed` when any step failed, else `cancelled` when the root
+	// was, else `blocked` when a guardrail tripped, else `running` until the run is
+	// complete.
+	Outcome *SpanOutcome `json:"outcome,omitempty"`
 	// Token usage summed across every model span in the trace.
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// Cost summed across the trace. This is the number a bill is reconciled against.
@@ -4393,6 +4451,13 @@ type Trace struct {
 	IsComplete bool `json:"is_complete"`
 	// When the first span of this trace arrived.
 	ReceivedAt time.Time `json:"received_at"`
+}
+
+// NewTrace returns a Trace with every spec-declared default applied.
+func NewTrace() Trace {
+	return Trace{
+		BlockedCount: 0,
+	}
 }
 
 // Table is the storage table Trace lives in.

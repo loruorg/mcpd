@@ -167,6 +167,31 @@
         }
       ]
     },
+    "SpanOutcome": {
+      "doc": "How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.",
+      "values": [
+        {
+          "name": "running",
+          "doc": "Not finished yet."
+        },
+        {
+          "name": "succeeded",
+          "doc": "Finished, and nothing said it failed."
+        },
+        {
+          "name": "failed",
+          "doc": "The status is `error`, or the step carries an `error`. For a run, at least one step failed."
+        },
+        {
+          "name": "cancelled",
+          "doc": "Abandoned deliberately, by a caller or a timeout."
+        },
+        {
+          "name": "blocked",
+          "doc": "A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed."
+        }
+      ]
+    },
     "SignalType": {
       "doc": "The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.",
       "values": [
@@ -5809,6 +5834,31 @@
           "doc": "How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them."
         },
         {
+          "name": "time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one."
+        },
+        {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it."
+        },
+        {
+          "name": "tool_version",
+          "type": "string?",
+          "doc": "The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`."
+        },
+        {
+          "name": "mcp_server",
+          "type": "string?",
+          "doc": "The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`."
+        },
+        {
           "name": "error",
           "type": "SpanError?",
           "doc": "Failure detail, when `status` is `error`."
@@ -5944,6 +5994,17 @@
           "name": "error_count",
           "type": "u32",
           "doc": "How many of them failed."
+        },
+        {
+          "name": "blocked_count",
+          "type": "u32",
+          "default": 0,
+          "doc": "How many guardrails tripped in the run."
+        },
+        {
+          "name": "outcome",
+          "type": "SpanOutcome?",
+          "doc": "How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete."
         },
         {
           "name": "usage",
@@ -8119,9 +8180,19 @@
           "doc": "Only spans at least this slow."
         },
         {
+          "name": "min_time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Only model calls whose first token took at least this long. A call that recorded no first token does not match."
+        },
+        {
+          "name": "max_time_to_first_token_ms",
+          "type": "f64?",
+          "doc": "Only model calls whose first token took at most this long. A call that recorded no first token does not match."
+        },
+        {
           "name": "sort",
           "type": "string?",
-          "doc": "`start_time`, `duration` or `cost`.",
+          "doc": "`start_time`, `duration`, `cost` or `time_to_first_token`.",
           "default": "start_time"
         },
         {

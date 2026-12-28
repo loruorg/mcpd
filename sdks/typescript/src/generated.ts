@@ -119,6 +119,30 @@ export type SpanStatus = typeof SpanStatus[keyof typeof SpanStatus]
 export const ALL_SPAN_STATUS: readonly SpanStatus[] = ['unset', 'ok', 'error', 'cancelled']
 
 /**
+  * How a step or a run ended, as one word to filter and count by. mcpd derives it from
+  * the status, the error, the end time and a guardrail's verdict, so a producer never
+  * sends it. */
+export const SpanOutcome = {
+  // Not finished yet.
+  Running: 'running',
+  // Finished, and nothing said it failed.
+  Succeeded: 'succeeded',
+  // The status is `error`, or the step carries an `error`. For a run, at least one step
+  // failed.
+  Failed: 'failed',
+  // Abandoned deliberately, by a caller or a timeout.
+  Cancelled: 'cancelled',
+  // A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped`
+  // attribute is true. For a run, a guardrail in it tripped and no step failed.
+  Blocked: 'blocked',
+} as const
+
+export type SpanOutcome = typeof SpanOutcome[keyof typeof SpanOutcome]
+
+/** Every `SpanOutcome` value, in declaration order. */
+export const ALL_SPAN_OUTCOME: readonly SpanOutcome[] = ['running', 'succeeded', 'failed', 'cancelled', 'blocked']
+
+/**
   * The six signals mcpd stores. Every one of them is correlated by trace id, most of
   * them by span id as well, and every one of them passes through the same redaction
   * pipeline. */
@@ -5548,6 +5572,32 @@ export interface Span {
    */
   modelParameters?: ModelParameters
   /**
+   * Milliseconds from the start of a streamed model call to its first token. Read at
+   * ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from
+   * OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds.
+   */
+  timeToFirstTokenMs?: number
+  /**
+   * Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from
+   * `gen_ai.response.finish_reasons`; with several choices, the first one.
+   */
+  finishReason?: string
+  /**
+   * How the step ended. Derived by the daemon at ingest, and overwritten if a producer
+   * sends it.
+   */
+  outcome?: SpanOutcome
+  /**
+   * The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or
+   * `gen_ai.tool.version`.
+   */
+  toolVersion?: string
+  /**
+   * The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or
+   * `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
+   */
+  mcpServer?: string
+  /**
    * Failure detail, when `status` is `error`.
    */
   error?: SpanError
@@ -5633,6 +5683,16 @@ export interface Trace {
    */
   errorCount: number
   /**
+   * How many guardrails tripped in the run.
+   */
+  blockedCount: number
+  /**
+   * How the run ended: `failed` when any step failed, else `cancelled` when the root
+   * was, else `blocked` when a guardrail tripped, else `running` until the run is
+   * complete.
+   */
+  outcome?: SpanOutcome
+  /**
    * Token usage summed across every model span in the trace.
    */
   usage?: TokenUsage
@@ -5685,6 +5745,11 @@ export interface Trace {
    */
   receivedAt: string
 }
+
+/** Spec-declared defaults for `Trace`. Spread these when constructing one. */
+export const traceDefaults = {
+  blockedCount: 0,
+} satisfies Partial<Trace>
 
 /**
  * A structured log line, correlated to the span that produced it. Logs are stored

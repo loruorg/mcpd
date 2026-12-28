@@ -20,6 +20,18 @@ rather than every commit.
 
 ### Added
 
+- **Time to first token.** The daemon reads how long a streamed model call took
+  to answer from the SDKs' `mcpd.time_to_first_token_ms` or OpenTelemetry's
+  `gen_ai.response.time_to_first_chunk`. Spans filter on
+  `min_time_to_first_token_ms` and `max_time_to_first_token_ms` and sort by
+  `time_to_first_token`, and each call writes one
+  `mcpd.model.time_to_first_token` metric point, labelled by model and
+  provider. Spans also carry their finish reason, tool version, MCP server and
+  outcome as fields, and runs carry an outcome and a count of tripped
+  guardrails. Spans already stored are read again on the first start.
+  Wire-contract change: the `SpanOutcome` enum, five `Span` fields, two `Trace`
+  fields and two query parameters.
+
 - **An admin MCP server for the operator, with `--operator-account` and
   `--operator-token-sha256`.** One bearer token acts as one account at
   `POST /mcp/admin`: an agent can create a project for a new product, rename

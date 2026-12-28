@@ -26,8 +26,8 @@ use mcpd_core::{
     CostBucket, Dataset, DatasetItem, EntityKind, ErasureResult, Experiment, ExperimentStatus,
     Feedback, FeedbackKind, GroupedStat, IngestResult, LatencyStats, LogLevel, LogRecord,
     MetricSeries, MetricSeriesPoint, MetricSeriesResponse, Score, ScoreSource, Span, SpanError,
-    SpanKind, SpanLink, SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace,
-    TraceDetail,
+    SpanKind, SpanLink, SpanOutcome, SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage,
+    Trace, TraceDetail,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -78,13 +78,20 @@ impl Default for ClickHouseConfig {
 /// Recorded in `mcpd.schema_version` beside a fingerprint of the statements
 /// that produced it, so `migrate` can tell "already applied" from "changed"
 /// without reading every table's definition.
-const SCHEMA_VERSION: u32 = 5;
+const SCHEMA_VERSION: u32 = 6;
 
 // 4 adds `aspect_notes`, `theme_snapshots`, `themes` and `theme_members`. The
 // fingerprint above covers the schema file, so appending the four tables is
 // enough to make an existing deployment apply them on its next start.
 //
 // 5 adds `documents` and `document_labels` the same way.
+//
+// 6 adds the columns `mcpd_core::facts` fills to `spans`, whose defaults read
+// the attributes of the rows already stored, and seven columns to `traces`,
+// which `migrate` then projects again.
+
+/// The first version whose `traces` rows carry every column they do now.
+const TRACES_REBUILT: u32 = 6;
 
 /// A ClickHouse-backed store.
 pub struct ClickHouseStore {
@@ -130,12 +137,25 @@ impl ClickHouseStore {
 
     /// Execute a query and return the raw response body.
     async fn post(&self, sql: &str, body: Option<String>) -> Result<String> {
+        self.post_within(sql, body, self.config.timeout, 30).await
+    }
+
+    /// The same, with its own bound on how long the statement may take. Only a
+    /// migration step needs more than the bound every query runs under.
+    async fn post_within(
+        &self,
+        sql: &str,
+        body: Option<String>,
+        timeout: Duration,
+        max_seconds: u32,
+    ) -> Result<String> {
         let mut req = self
             .http
             .post(&self.config.url)
+            .timeout(timeout)
             .query(&[("query", sql)])
             // Never let a runaway query take the server down with it.
-            .query(&[("max_execution_time", "30")])
+            .query(&[("max_execution_time", max_seconds)])
             // ClickHouse renders 64-bit integers as JSON strings by default, to
             // survive a reader whose numbers are doubles. Every 64-bit column
             // read here lands in a `u64`, so a quoted one is a deserialisation
@@ -656,6 +676,11 @@ struct SpanRow {
     model: String,
     provider: String,
     received_at: String,
+    ttft_ms: Option<f64>,
+    finish_reason: String,
+    outcome: String,
+    tool_version: String,
+    mcp_server: String,
 }
 
 impl From<SpanRow> for Span {
@@ -688,6 +713,11 @@ impl From<SpanRow> for Span {
             // storage column, the migration and the write path are the
             // model-parameter track's work.
             model_parameters: None,
+            time_to_first_token_ms: r.ttft_ms,
+            finish_reason: opt(r.finish_reason),
+            outcome: SpanOutcome::from_str(&r.outcome).ok(),
+            tool_version: opt(r.tool_version),
+            mcp_server: opt(r.mcp_server),
             error: parse_json(&r.error_json)
                 .and_then(|v| serde_json::from_value::<SpanError>(v).ok()),
             links: parse_json(&r.links_json)
@@ -761,6 +791,11 @@ fn span_row(s: &Span) -> Value {
         "model": s.model.clone().unwrap_or_default(),
         "provider": s.provider.clone().unwrap_or_default(),
         "received_at": ts_str(s.received_at),
+        "ttft_ms": s.time_to_first_token_ms,
+        "finish_reason": s.finish_reason.clone().unwrap_or_default(),
+        "outcome": s.outcome.map(|o| o.as_str()).unwrap_or_default(),
+        "tool_version": s.tool_version.clone().unwrap_or_default(),
+        "mcp_server": s.mcp_server.clone().unwrap_or_default(),
     })
 }
 
@@ -962,6 +997,7 @@ fn span_order_by(sort: SpanSort, order: Order) -> String {
         SpanSort::StartTime => "start_time",
         SpanSort::Duration => "ifNull(duration_ns, 0)",
         SpanSort::Cost => "ifNull(total_cost, 0)",
+        SpanSort::TimeToFirstToken => "ifNull(ttft_ms, 0)",
     };
     let dir = match order {
         Order::Asc => "ASC",
@@ -1029,6 +1065,9 @@ impl Store for ClickHouseStore {
         }
         self.resort_traces().await?;
         self.read_partitioning().await?;
+        if self.applied_version().await?.is_some_and(|v| v < TRACES_REBUILT) {
+            self.rebuild_every_trace().await?;
+        }
 
         // Recorded last. A crash part way through leaves no fingerprint, so the
         // next start replays the whole file, which is safe because every
@@ -1750,6 +1789,12 @@ impl Store for ClickHouseStore {
         }
         if let Some(d) = q.min_duration_ms {
             w.push(format!("duration_ns >= {}", d.saturating_mul(1_000_000)));
+        }
+        if let Some(ms) = q.min_time_to_first_token_ms {
+            w.push(format!("ttft_ms >= {ms}"));
+        }
+        if let Some(ms) = q.max_time_to_first_token_ms {
+            w.push(format!("ttft_ms <= {ms}"));
         }
         if let Some(p) = &q.prompt {
             w.push(format!(
@@ -3911,7 +3956,10 @@ impl ClickHouseStore {
                 let sql = if sql.starts_with("CREATE DATABASE") {
                     format!("CREATE DATABASE IF NOT EXISTS {}", self.config.database)
                 } else {
-                    sql.replace("mcpd.", &format!("{}.", self.config.database))
+                    // With the space before it, which every table reference
+                    // has. The column defaults name attributes such as
+                    // 'mcpd.tool.version', and those must stay as they are.
+                    sql.replace(" mcpd.", &format!(" {}.", self.config.database))
                 };
                 // The schema carries a 90 day TTL as its written form. With a
                 // retention set, rewrite the interval; with none, strip the
@@ -3958,6 +4006,17 @@ impl ClickHouseStore {
             ))
             .await?;
         Ok(rows.into_iter().next().map(|r| r.fingerprint))
+    }
+
+    /// The newest schema version recorded, or `None` on a new database.
+    async fn applied_version(&self) -> Result<Option<u32>> {
+        let rows: Vec<CountRow> = self
+            .select(&format!(
+                "SELECT version AS n FROM {} ORDER BY version DESC LIMIT 1",
+                self.table("schema_version")
+            ))
+            .await?;
+        Ok(rows.first().map(|r| r.n))
     }
 
     /// Whether one table exists in the configured database.
@@ -4175,6 +4234,23 @@ impl ClickHouseStore {
         self.execute(&format!("DROP TABLE {}", self.table("traces_resorted"))).await.map_err(fail)
     }
 
+    /// Project every stored run again, after a migration gave `traces` columns
+    /// its rows do not hold yet.
+    ///
+    /// In slices by a hash of the trace id. One statement over the whole table
+    /// would hold an aggregate state per run ever stored, all at once.
+    async fn rebuild_every_trace(&self) -> Result<()> {
+        const SLICES: u32 = 32;
+        const STEP: Duration = Duration::from_secs(600);
+        for slice in 0..SLICES {
+            let sql = self.projection_sql(&format!("cityHash64(trace_id) % {SLICES} = {slice}"));
+            self.post_within(&sql, None, STEP, STEP.as_secs() as u32)
+                .await
+                .map_err(|e| Error::Migration { version: TRACES_REBUILT, reason: e.to_string() })?;
+        }
+        Ok(())
+    }
+
     /// Recompute the trace projection for the given runs.
     ///
     /// Same reasoning as the embedded backend: spans arrive out of order, get
@@ -4183,53 +4259,67 @@ impl ClickHouseStore {
     /// projection win without a delete.
     async fn rebuild_traces(&self, trace_ids: &[String]) -> Result<()> {
         let list = trace_ids.iter().map(|t| quote(t)).collect::<Vec<_>>().join(",");
-        let version = OffsetDateTime::now_utc().unix_timestamp_nanos().max(0) as u64;
+        self.execute(&self.projection_sql(&format!("trace_id IN ({list})"))).await
+    }
 
-        // Two ClickHouse rules shape this query, and both were found by running
-        // it rather than by reading about it:
-        //
-        // 1. An aggregate may not appear inside another aggregate, and
-        //    `if(countIf(...) > 0, ..., argMin(...))` counts as exactly that.
-        //    So the counts are computed in an inner query and the status is
-        //    derived outside it.
-        // 2. Aliasing an aggregate to the name of the column it reads
-        //    (`min(start_time) AS start_time`) makes the next reference
-        //    resolve to the alias, which is then also read as nesting. Every
-        //    alias below is deliberately a different name from its source.
-        self.execute(&format!(
-            "INSERT INTO {traces}
+    /// The statement that projects the runs `which` selects.
+    ///
+    /// Two ClickHouse rules shape it, and both were found by running it rather
+    /// than by reading about it:
+    ///
+    /// 1. An aggregate may not appear inside another aggregate, and
+    ///    `if(countIf(...) > 0, ..., argMin(...))` counts as exactly that. So
+    ///    the counts are computed in an inner query and the status is derived
+    ///    outside it.
+    /// 2. Aliasing an aggregate to the name of the column it reads
+    ///    (`min(start_time) AS start_time`) makes the next reference resolve to
+    ///    the alias, which is then also read as nesting. Every alias below is
+    ///    deliberately a different name from its source.
+    ///
+    /// Everything a run inherits comes from its root span, chosen by the order
+    /// the other two backends use: the real root first, then the earliest span,
+    /// then the span id.
+    fn projection_sql(&self, which: &str) -> String {
+        let version = OffsetDateTime::now_utc().unix_timestamp_nanos().max(0) as u64;
+        let root = |col: &str| format!("argMin({col}, (if(is_root, 0, 1), start_time, span_id))");
+        format!(
+            "INSERT INTO {traces} (
+               trace_id, root_span_id, name, kind, status, start_time, end_time, duration_ns,
+               span_count, error_count, input_tokens, output_tokens, total_cost, currency,
+               model_count, tool_count, tags, project, environment, service_name, session_id,
+               thread_id, user_id, experiment_id, release, score_summary, feedback_summary,
+               min_score, is_complete, received_at, version, service_version, resource_id,
+               run_id, request_id, metadata, blocked_count, outcome)
              SELECT
-               trace_id, root_span_id, nm, knd,
-               if(err > 0, 'error', root_status) AS status,
+               tid, root_id, nm, knd,
+               if(err > 0, 'error', root_status),
                st, et, dur, sp, err, tin, tout, cost, 'USD',
                mc, tc, tg, prj, env, svc, sid, thr, uid, exp, rel,
-               '', '', toNullable(toFloat64(0)), complete, rcv, version
+               s.summary, f.summary, s.lowest, complete, rcv, {version},
+               ver, res, run, req, meta, blocked,
+               multiIf(err > 0 OR root_status = 'error', 'failed',
+                       root_status = 'cancelled', 'cancelled',
+                       blocked > 0, 'blocked',
+                       complete = 0, 'running', 'succeeded')
              FROM (
                SELECT
-                 trace_id,
+                 trace_id AS tid,
                  project AS prj,
-                 argMin(span_id, if(is_root, 0, 1)) AS root_span_id,
-                 argMin(name, if(is_root, 0, 1)) AS nm,
-                 argMin(kind, if(is_root, 0, 1)) AS knd,
-                 argMin(status, if(is_root, 0, 1)) AS root_status,
+                 {root_id} AS root_id, {nm} AS nm, {knd} AS knd, {root_status} AS root_status,
                  min(start_time) AS st,
                  max(end_time) AS et,
                  toNullable(toUInt64(greatest(0, dateDiff('nanosecond', min(start_time), max(end_time))))) AS dur,
                  toUInt32(count()) AS sp,
                  toUInt32(countIf(status = 'error')) AS err,
+                 toUInt32(countIf(outcome = 'blocked')) AS blocked,
                  sum(coalesce(input_tokens, 0)) AS tin,
                  sum(coalesce(output_tokens, 0)) AS tout,
                  sum(coalesce(total_cost, 0)) AS cost,
                  toUInt32(countIf(kind IN ('model_generation','model_inference'))) AS mc,
                  toUInt32(countIf(kind IN ('tool_call','mcp_tool_call','client_tool_call','provider_tool_call'))) AS tc,
-                 argMin(tags, if(is_root, 0, 1)) AS tg,
-                 any(environment) AS env,
-                 any(service_name) AS svc,
-                 any(session_id) AS sid,
-                 any(thread_id) AS thr,
-                 any(user_id) AS uid,
-                 any(experiment_id) AS exp,
-                 any(release) AS rel,
+                 {tg} AS tg, {env} AS env, {svc} AS svc, {sid} AS sid, {thr} AS thr,
+                 {uid} AS uid, {exp} AS exp, {rel} AS rel, {ver} AS ver, {res} AS res,
+                 {run} AS run, {req} AS req, {meta} AS meta,
                  -- `is_complete` is specified as the root having ended and
                  -- no span still open. The second half alone called a run of
                  -- nothing but event spans complete, because an event carries
@@ -4238,20 +4328,61 @@ impl ClickHouseStore {
                  -- embedded backend requires an end time as well, so this does.
                  toUInt8(countIf(end_time IS NULL AND is_event = 0) = 0
                          AND max(end_time) IS NOT NULL) AS complete,
-                 max(received_at) AS rcv,
-                 {version} AS version
+                 {rcv} AS rcv
                FROM {spans} FINAL
-               WHERE trace_id IN ({list})
+               WHERE {which}
                -- One row per project and trace id. A trace id is shared across
                -- a service boundary by design, and grouping on the id alone
                -- filed both projects' spans under whichever project `any`
                -- happened to pick.
                GROUP BY project, trace_id
-             )",
+             ) AS t
+             LEFT JOIN (
+               SELECT project, trace_id, min(low) AS lowest,
+                      concat('{{', arrayStringConcat(arraySort(groupArray(
+                          concat(toJSONString(toString(scorer_id)), ':', {mean}))), ','), '}}') AS summary
+               FROM (SELECT project, trace_id, scorer_id, avg(value) AS mean,
+                            toNullable(min(value)) AS low
+                     FROM {scores} FINAL WHERE trace_id != '' AND {which}
+                     GROUP BY project, trace_id, scorer_id)
+               GROUP BY project, trace_id
+             ) AS s ON s.project = t.prj AND s.trace_id = t.tid
+             LEFT JOIN (
+               SELECT project, trace_id,
+                      concat('{{', arrayStringConcat(arraySort(groupArray(
+                          concat(toJSONString(toString(kind)), ':', toString(n)))), ','), '}}') AS summary
+               FROM (SELECT project, trace_id, kind, count() AS n
+                     FROM {feedback} FINAL WHERE trace_id != '' AND {which}
+                     GROUP BY project, trace_id, kind)
+               GROUP BY project, trace_id
+             ) AS f ON f.project = t.prj AND f.trace_id = t.tid",
             traces = self.table("traces"),
             spans = self.table("spans"),
-        ))
-        .await
+            scores = self.table("scores"),
+            feedback = self.table("feedback"),
+            root_id = root("span_id"),
+            nm = root("name"),
+            knd = root("kind"),
+            root_status = root("status"),
+            tg = root("tags"),
+            env = root("environment"),
+            svc = root("service_name"),
+            sid = root("session_id"),
+            thr = root("thread_id"),
+            uid = root("user_id"),
+            exp = root("experiment_id"),
+            rel = root("release"),
+            ver = root("service_version"),
+            res = root("resource_id"),
+            run = root("run_id"),
+            req = root("request_id"),
+            meta = root("metadata"),
+            rcv = root("received_at"),
+            // A whole number keeps its `.0`, so it reads back as the float the
+            // other two backends answer. JSON has no NaN and no infinity.
+            mean = "multiIf(NOT isFinite(mean), 'null', \
+                    match(toString(mean), '[.e]'), toString(mean), concat(toString(mean), '.0'))",
+        )
     }
 }
 
@@ -4288,6 +4419,12 @@ struct TraceRow {
     feedback_summary: String,
     is_complete: u8,
     received_at: String,
+    service_version: String,
+    resource_id: String,
+    run_id: String,
+    request_id: String,
+    blocked_count: u32,
+    outcome: String,
 }
 
 impl From<TraceRow> for Trace {
@@ -4303,6 +4440,8 @@ impl From<TraceRow> for Trace {
             duration_ns: r.duration_ns,
             span_count: r.span_count,
             error_count: r.error_count,
+            blocked_count: r.blocked_count,
+            outcome: SpanOutcome::from_str(&r.outcome).ok(),
             usage: (r.input_tokens > 0 || r.output_tokens > 0).then_some(TokenUsage {
                 input_tokens: Some(r.input_tokens),
                 output_tokens: Some(r.output_tokens),
@@ -4327,13 +4466,13 @@ impl From<TraceRow> for Trace {
                 project: r.project,
                 environment: opt(r.environment),
                 service_name: opt(r.service_name),
-                service_version: None,
+                service_version: opt(r.service_version),
                 session_id: opt(r.session_id),
                 thread_id: opt(r.thread_id),
                 user_id: opt(r.user_id),
-                resource_id: None,
-                run_id: None,
-                request_id: None,
+                resource_id: opt(r.resource_id),
+                run_id: opt(r.run_id),
+                request_id: opt(r.request_id),
                 experiment_id: opt(r.experiment_id),
                 release: opt(r.release),
             },
@@ -4881,6 +5020,14 @@ mod ttl_tests {
         assert!(!ddl.contains("--"), "a comment survived: {ddl}");
         assert_eq!(without_leading_comments("-- a\n-- b\nSELECT 1"), "SELECT 1");
         assert_eq!(without_leading_comments("SELECT 1"), "SELECT 1");
+    }
+
+    #[test]
+    fn a_configured_database_renames_the_tables_and_not_the_attributes() {
+        let sql = store_for("telemetry", None).resolved_schema().join(";");
+        assert!(sql.contains("CREATE TABLE IF NOT EXISTS telemetry.spans"));
+        assert!(sql.contains("'mcpd.time_to_first_token_ms'"), "an attribute name was rewritten");
+        assert!(!sql.contains("TABLE mcpd.") && !sql.contains("EXISTS mcpd."));
     }
 
     #[test]

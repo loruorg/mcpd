@@ -144,6 +144,39 @@ enum class SpanStatus(val wire: String) {
 }
 
 /**
+ * How a step or a run ended, as one word to filter and count by. mcpd derives it
+ * from the status, the error, the end time and a guardrail's verdict, so a
+ * producer never sends it.
+ */
+@Serializable
+enum class SpanOutcome(val wire: String) {
+    /** Not finished yet. */
+    @SerialName("running") RUNNING("running"),
+    /** Finished, and nothing said it failed. */
+    @SerialName("succeeded") SUCCEEDED("succeeded"),
+    /**
+     * The status is `error`, or the step carries an `error`. For a run, at least one
+     * step failed.
+     */
+    @SerialName("failed") FAILED("failed"),
+    /** Abandoned deliberately, by a caller or a timeout. */
+    @SerialName("cancelled") CANCELLED("cancelled"),
+    /**
+     * A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped`
+     * attribute is true. For a run, a guardrail in it tripped and no step failed.
+     */
+    @SerialName("blocked") BLOCKED("blocked"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): SpanOutcome? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/**
  * The six signals mcpd stores. Every one of them is correlated by trace id, most
  * of them by span id as well, and every one of them passes through the same
  * redaction pipeline.
@@ -4893,6 +4926,32 @@ data class Span(
      * span that made no model call, and on one whose producer did not record them.
      */
     @SerialName("model_parameters") val modelParameters: ModelParameters? = null,
+    /**
+     * Milliseconds from the start of a streamed model call to its first token. Read at
+     * ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from
+     * OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds.
+     */
+    @SerialName("time_to_first_token_ms") val timeToFirstTokenMs: Double? = null,
+    /**
+     * Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest
+     * from `gen_ai.response.finish_reasons`; with several choices, the first one.
+     */
+    @SerialName("finish_reason") val finishReason: String? = null,
+    /**
+     * How the step ended. Derived by the daemon at ingest, and overwritten if a
+     * producer sends it.
+     */
+    @SerialName("outcome") val outcome: SpanOutcome? = null,
+    /**
+     * The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version`
+     * or `gen_ai.tool.version`.
+     */
+    @SerialName("tool_version") val toolVersion: String? = null,
+    /**
+     * The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or
+     * `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
+     */
+    @SerialName("mcp_server") val mcpServer: String? = null,
     /** Failure detail, when `status` is `error`. */
     @SerialName("error") val error: SpanError? = null,
     /** Causal references to other spans or traces. */
@@ -4954,12 +5013,20 @@ data class Trace(
     @SerialName("is_complete") val isComplete: Boolean,
     /** When the first span of this trace arrived. */
     @SerialName("received_at") val receivedAt: Instant,
+    /** How many guardrails tripped in the run. */
+    @SerialName("blocked_count") val blockedCount: Int = 0,
     /** The root span, when one has arrived. */
     @SerialName("root_span_id") val rootSpanId: String? = null,
     /** Latest end across the trace. Absent while anything is still running. */
     @SerialName("end_time") val endTime: Instant? = null,
     /** Wall-clock span of the whole trace. */
     @SerialName("duration_ns") val durationNs: Long? = null,
+    /**
+     * How the run ended: `failed` when any step failed, else `cancelled` when the root
+     * was, else `blocked` when a guardrail tripped, else `running` until the run is
+     * complete.
+     */
+    @SerialName("outcome") val outcome: SpanOutcome? = null,
     /** Token usage summed across every model span in the trace. */
     @SerialName("usage") val usage: TokenUsage? = null,
     /** Cost summed across the trace. This is the number a bill is reconciled against. */

@@ -22,8 +22,8 @@ use mcpd_core::{
     AnalyticsSummary, AuditEvent, Correlation, Cost, CostBreakdown, CostBucket, Dataset,
     DatasetItem, ErasureResult, Experiment, Feedback, FeedbackKind, GroupedStat, IngestResult,
     LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint, MetricSeriesResponse,
-    Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanStatus, ThemeSnapshot, TokenUsage,
-    Trace, TraceDetail,
+    Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome, SpanStatus,
+    ThemeSnapshot, TokenUsage, Trace, TraceDetail,
 };
 use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension, ToSql};
 use serde_json::Value;
@@ -78,7 +78,12 @@ use queries::*;
 /// the sense of 2 to 4.
 ///
 /// 8 adds `leases`, one new table and additive in the same sense.
-const SCHEMA_VERSION: u32 = 8;
+///
+/// 9 adds the five columns `mcpd_core::facts` fills to `spans`, by `ALTER
+/// TABLE`, and reads them out of the attributes of every stored span. It also
+/// rebuilds `traces`, which gains the rest of the correlation, the root's
+/// metadata, the outcome and the number of tripped guardrails.
+const SCHEMA_VERSION: u32 = 9;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.
@@ -92,8 +97,18 @@ const LOG_CORRELATION_COLUMNS: [&str; 7] = [
     "release",
 ];
 
-/// The first version whose `traces` table is keyed by project as well.
-const TRACES_BY_PROJECT: u32 = 5;
+/// The version that last changed the `traces` table. An older one is dropped and
+/// built again from the spans.
+const TRACES_REBUILT: u32 = 9;
+
+/// The columns version 9 adds to `spans`, with their types.
+const SPAN_FACT_COLUMNS: [(&str, &str); 5] = [
+    ("ttft_ms", "REAL"),
+    ("finish_reason", "TEXT"),
+    ("outcome", "TEXT"),
+    ("tool_version", "TEXT"),
+    ("mcp_server", "TEXT"),
+];
 
 const SCHEMA: &str = include_str!("schema.sql");
 
@@ -789,6 +804,91 @@ fn read_schema_version(conn: &Connection) -> Result<Option<u32>> {
         .map(Option::flatten)
 }
 
+/// Add a column to a table a released database already has.
+///
+/// A column that is already there is the expected answer on a database a
+/// crashed start half migrated, so that one error is not a failure. Every other
+/// one is.
+fn add_column(conn: &Connection, version: u32, table: &str, col: &str, kind: &str) -> Result<()> {
+    match conn.execute(&format!("ALTER TABLE {table} ADD COLUMN {col} {kind}"), []) {
+        Ok(_) => Ok(()),
+        Err(e) if e.to_string().contains("duplicate column name") => Ok(()),
+        Err(e) => Err(Error::Migration { version, reason: e.to_string() }),
+    }
+}
+
+/// Fill the version 9 columns of every span stored before them.
+///
+/// The spans whose attributes name something `mcpd_core::facts` reads go
+/// through the same code as a new span, a page at a time, and each page commits
+/// on its own. The outcome of all the others depends on three columns, so one
+/// statement does it. Both only touch rows with no outcome yet, so a start that
+/// was interrupted carries on where it stopped.
+fn fill_span_facts(conn: &mut Connection) -> Result<()> {
+    const PAGE: usize = 2_000;
+    let names = mcpd_core::facts::ATTRIBUTES
+        .iter()
+        .map(|a| format!("instr(attributes, '\"{a}\"') > 0"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    // Walked by primary key, so a page starts where the last one ended and never
+    // reads the rows before it again.
+    let mut after = (String::new(), String::new());
+    loop {
+        let tx = conn.transaction().map_err(be)?;
+        let page: Vec<Span> = tx
+            .prepare_cached(&format!(
+                "SELECT {SPAN_COLUMNS} FROM spans
+                 WHERE (trace_id, span_id) > (?1, ?2)
+                   AND outcome IS NULL AND attributes IS NOT NULL AND ({names})
+                 ORDER BY trace_id, span_id LIMIT {PAGE}"
+            ))
+            .map_err(be)?
+            .query_map([&after.0, &after.1], row_to_span)
+            .map_err(be)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(be)?;
+        {
+            let mut set = tx
+                .prepare_cached(
+                    "UPDATE spans SET ttft_ms = ?3, finish_reason = ?4, outcome = ?5,
+                            tool_version = ?6, mcp_server = ?7
+                     WHERE trace_id = ?1 AND span_id = ?2",
+                )
+                .map_err(be)?;
+            for mut s in page.iter().cloned() {
+                mcpd_core::facts::fill(&mut s);
+                set.execute(rusqlite::params![
+                    s.trace_id,
+                    s.span_id,
+                    s.time_to_first_token_ms,
+                    s.finish_reason,
+                    s.outcome.map(|o| o.as_str()),
+                    s.tool_version,
+                    s.mcp_server
+                ])
+                .map_err(be)?;
+            }
+        }
+        tx.commit().map_err(be)?;
+        match page.last() {
+            Some(s) if page.len() == PAGE => after = (s.trace_id.clone(), s.span_id.clone()),
+            _ => break,
+        }
+    }
+    conn.execute(
+        "UPDATE spans SET outcome = CASE
+            WHEN error_json IS NOT NULL OR status = 'error' THEN 'failed'
+            WHEN status = 'cancelled' THEN 'cancelled'
+            WHEN end_time IS NULL AND is_event = 0 THEN 'running'
+            ELSE 'succeeded' END
+         WHERE outcome IS NULL",
+        [],
+    )
+    .map_err(be)?;
+    Ok(())
+}
+
 #[async_trait::async_trait]
 impl Store for SqliteStore {
     fn name(&self) -> &'static str {
@@ -842,33 +942,27 @@ impl Store for SqliteStore {
                 return Ok(());
             }
 
-            // A database from before version 5 holds one projection row per
-            // trace id, merged across projects. It is dropped here and the file
-            // below creates it again with the new key. Each step commits on its
+            // An older projection lacks columns, and before version 5 it held
+            // one row per trace id, merged across projects. It is dropped here
+            // and the file below creates it again. Each step commits on its
             // own, and that is safe: until the version is recorded at the end,
             // every start lands here again and repeats the rebuild from the
             // spans, which are never touched.
-            let rebuild = before.is_some_and(|v| v < TRACES_BY_PROJECT);
+            let rebuild = before.is_some_and(|v| v < TRACES_REBUILT);
             if rebuild {
                 conn.execute("DROP TABLE IF EXISTS traces", []).map_err(|e| Error::Migration {
-                    version: TRACES_BY_PROJECT,
+                    version: TRACES_REBUILT,
                     reason: e.to_string(),
                 })?;
             }
 
             conn.execute_batch(SCHEMA)
                 .map_err(|e| Error::Migration { version: SCHEMA_VERSION, reason: e.to_string() })?;
-            // A column that is already there is the expected answer on a
-            // database a crashed start half migrated, so that one error is not
-            // a failure. Every other one is.
             for col in LOG_CORRELATION_COLUMNS {
-                match conn.execute(&format!("ALTER TABLE logs ADD COLUMN {col} TEXT"), []) {
-                    Ok(_) => {}
-                    Err(e) if e.to_string().contains("duplicate column name") => {}
-                    Err(e) => {
-                        return Err(Error::Migration { version: 6, reason: e.to_string() });
-                    }
-                }
+                add_column(conn, 6, "logs", col, "TEXT")?;
+            }
+            for (col, kind) in SPAN_FACT_COLUMNS {
+                add_column(conn, 9, "spans", col, kind)?;
             }
             conn.execute_batch(
                 "CREATE INDEX IF NOT EXISTS logs_thread ON logs (project, thread_id, timestamp)
@@ -877,9 +971,18 @@ impl Store for SqliteStore {
                      WHERE run_id IS NOT NULL;",
             )
             .map_err(|e| Error::Migration { version: 6, reason: e.to_string() })?;
+            conn.execute_batch(
+                "CREATE INDEX IF NOT EXISTS spans_ttft ON spans (project, ttft_ms)
+                     WHERE ttft_ms IS NOT NULL;
+                 CREATE INDEX IF NOT EXISTS spans_finish ON spans
+                     (project, finish_reason, start_time DESC) WHERE finish_reason IS NOT NULL;",
+            )
+            .map_err(|e| Error::Migration { version: 9, reason: e.to_string() })?;
             if rebuild {
+                fill_span_facts(conn)
+                    .map_err(|e| Error::Migration { version: 9, reason: e.to_string() })?;
                 let rebuilt = rebuild_traces(conn).map_err(|e| Error::Migration {
-                    version: TRACES_BY_PROJECT,
+                    version: TRACES_REBUILT,
                     reason: e.to_string(),
                 })?;
                 tracing::info!("rebuilt {rebuilt} trace projections, one per project and trace id");

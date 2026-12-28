@@ -45,6 +45,18 @@ fn parse<T: std::str::FromStr>(p: &Params, key: &str) -> ApiResult<Option<T>> {
     }
 }
 
+/// [`parse`] for a decimal, refusing the words `NaN` and `inf`: Rust reads them
+/// as numbers, and no row compares as wanted against either.
+fn number(p: &Params, key: &str) -> ApiResult<Option<f64>> {
+    match parse::<f64>(p, key)? {
+        Some(v) if !v.is_finite() => Err(ApiError::BadParam {
+            field: key.to_owned(),
+            message: format!("{key} must be a finite number"),
+        }),
+        v => Ok(v),
+    }
+}
+
 /// How far back a relative time such as `-7d` may reach, in days: about a
 /// hundred years, further than any retention window this daemon accepts.
 const RELATIVE_DAYS_MAX: i64 = 36_500;
@@ -197,6 +209,8 @@ pub const SPAN_PARAMS: &[&str] = &[
     "from",
     "to",
     "min_duration_ms",
+    "min_time_to_first_token_ms",
+    "max_time_to_first_token_ms",
     "sort",
     "order",
     "limit",
@@ -743,12 +757,14 @@ pub async fn list_spans(
             let sort = match get(&p, "sort") {
                 Some("duration") => SpanSort::Duration,
                 Some("cost") => SpanSort::Cost,
+                Some("time_to_first_token") => SpanSort::TimeToFirstToken,
                 Some("start_time") | None => SpanSort::StartTime,
                 Some(other) => {
                     return Err(ApiError::BadParam {
                         field: "sort".to_owned(),
                         message: format!(
-                            "{other:?} is not sortable; use start_time, duration or cost"
+                            "{other:?} is not sortable; use start_time, duration, cost or \
+                             time_to_first_token"
                         ),
                     })
                 }
@@ -764,12 +780,14 @@ pub async fn list_spans(
                 from: parse_time(&p, "from")?,
                 to: parse_time(&p, "to")?,
                 min_duration_ms: parse(&p, "min_duration_ms")?,
+                min_time_to_first_token_ms: number(&p, "min_time_to_first_token_ms")?,
+                max_time_to_first_token_ms: number(&p, "max_time_to_first_token_ms")?,
                 prompt: get(&p, "prompt").map(str::to_owned),
                 prompt_version: parse(&p, "prompt_version")?,
                 sort,
                 order: order(&p),
                 limit: parse::<u32>(&p, "limit")?.unwrap_or(50).clamp(1, 500),
-                cursor: page_cursor(&p, sort == SpanSort::Cost)?,
+                cursor: page_cursor(&p, sort.is_decimal())?,
             })
         },
         "list_spans",

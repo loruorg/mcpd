@@ -67,6 +67,28 @@ CREATE TABLE IF NOT EXISTS mcpd.spans (
     model                   LowCardinality(String),
     provider                LowCardinality(String),
     received_at             DateTime64(9, 'UTC'),
+    ttft_ms Nullable(Float64) DEFAULT coalesce(
+        JSONExtract(attributes, 'mcpd.time_to_first_token_ms', 'Nullable(Float64)'),
+        JSONExtract(attributes, 'gen_ai.response.time_to_first_chunk', 'Nullable(Float64)') * 1000,
+        JSONExtract(attributes, 'gen_ai.server.time_to_first_token', 'Nullable(Float64)') * 1000,
+        JSONExtract(attributes, 'ai.response.msToFirstChunk', 'Nullable(Float64)')),
+    finish_reason LowCardinality(String) DEFAULT coalesce(
+        nullIf(JSONExtractString(attributes, 'gen_ai.response.finish_reasons', 1), ''),
+        nullIf(JSONExtractString(attributes, 'gen_ai.response.finish_reasons'), ''),
+        nullIf(JSONExtractString(attributes, 'gen_ai.response.finish_reason'), ''),
+        JSONExtractString(attributes, 'finish_reason')),
+    outcome LowCardinality(String) DEFAULT multiIf(
+        kind = 'guardrail' AND JSONExtractBool(attributes, 'mcpd.guardrail.tripped'), 'blocked',
+        error_json != '' OR status = 'error', 'failed',
+        status = 'cancelled', 'cancelled',
+        end_time IS NULL AND is_event = 0, 'running', 'succeeded'),
+    tool_version String DEFAULT coalesce(
+        nullIf(JSONExtractString(attributes, 'mcpd.tool.version'), ''),
+        JSONExtractString(attributes, 'gen_ai.tool.version')),
+    mcp_server String DEFAULT coalesce(
+        nullIf(JSONExtractString(attributes, 'mcpd.mcp.server'), ''),
+        nullIf(JSONExtractString(attributes, 'mcp.server.name'), ''),
+        if(kind = 'mcp_tool_call', JSONExtractString(attributes, 'server.address'), '')),
     INDEX idx_name  name  TYPE bloom_filter GRANULARITY 4,
     INDEX idx_text (input, output) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4,
     INDEX idx_trace   trace_id      TYPE bloom_filter GRANULARITY 4,
@@ -128,6 +150,13 @@ CREATE TABLE IF NOT EXISTS mcpd.traces (
     is_complete     UInt8,
     received_at     DateTime64(9, 'UTC'),
     version         UInt64,
+    service_version String,
+    resource_id String,
+    run_id String,
+    request_id String,
+    metadata String,
+    blocked_count UInt32,
+    outcome LowCardinality(String) DEFAULT 'running',
     INDEX idx_start start_time TYPE minmax GRANULARITY 4,
     INDEX idx_session session_id TYPE bloom_filter GRANULARITY 4,
     INDEX idx_thread  thread_id  TYPE bloom_filter GRANULARITY 4,
@@ -374,3 +403,40 @@ CREATE TABLE IF NOT EXISTS mcpd.leases (
     expires_at DateTime64(9,'UTC'), progress Nullable(String),
     updated_at DateTime64(9,'UTC')
 ) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (job, holder);
+
+-- Version 6: what a span says about itself in its attributes, and the rest of
+-- the correlation, the root's metadata and the outcome on a run.
+--
+-- The span columns carry the rule as their default. A part written before the
+-- column existed has no value for it, and ClickHouse evaluates the default when
+-- it reads one, so stored spans answer without being rewritten. New spans
+-- arrive with the value `mcpd_core::facts` read, which is the same rule.
+ALTER TABLE mcpd.spans ADD COLUMN IF NOT EXISTS ttft_ms Nullable(Float64) DEFAULT coalesce(
+        JSONExtract(attributes, 'mcpd.time_to_first_token_ms', 'Nullable(Float64)'),
+        JSONExtract(attributes, 'gen_ai.response.time_to_first_chunk', 'Nullable(Float64)') * 1000,
+        JSONExtract(attributes, 'gen_ai.server.time_to_first_token', 'Nullable(Float64)') * 1000,
+        JSONExtract(attributes, 'ai.response.msToFirstChunk', 'Nullable(Float64)'));
+ALTER TABLE mcpd.spans ADD COLUMN IF NOT EXISTS finish_reason LowCardinality(String) DEFAULT coalesce(
+        nullIf(JSONExtractString(attributes, 'gen_ai.response.finish_reasons', 1), ''),
+        nullIf(JSONExtractString(attributes, 'gen_ai.response.finish_reasons'), ''),
+        nullIf(JSONExtractString(attributes, 'gen_ai.response.finish_reason'), ''),
+        JSONExtractString(attributes, 'finish_reason'));
+ALTER TABLE mcpd.spans ADD COLUMN IF NOT EXISTS outcome LowCardinality(String) DEFAULT multiIf(
+        kind = 'guardrail' AND JSONExtractBool(attributes, 'mcpd.guardrail.tripped'), 'blocked',
+        error_json != '' OR status = 'error', 'failed',
+        status = 'cancelled', 'cancelled',
+        end_time IS NULL AND is_event = 0, 'running', 'succeeded');
+ALTER TABLE mcpd.spans ADD COLUMN IF NOT EXISTS tool_version String DEFAULT coalesce(
+        nullIf(JSONExtractString(attributes, 'mcpd.tool.version'), ''),
+        JSONExtractString(attributes, 'gen_ai.tool.version'));
+ALTER TABLE mcpd.spans ADD COLUMN IF NOT EXISTS mcp_server String DEFAULT coalesce(
+        nullIf(JSONExtractString(attributes, 'mcpd.mcp.server'), ''),
+        nullIf(JSONExtractString(attributes, 'mcp.server.name'), ''),
+        if(kind = 'mcp_tool_call', JSONExtractString(attributes, 'server.address'), ''));
+ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS service_version String;
+ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS resource_id String;
+ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS run_id String;
+ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS request_id String;
+ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS metadata String;
+ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS blocked_count UInt32;
+ALTER TABLE mcpd.traces ADD COLUMN IF NOT EXISTS outcome LowCardinality(String) DEFAULT 'running';

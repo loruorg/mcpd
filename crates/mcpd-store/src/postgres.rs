@@ -33,8 +33,8 @@ use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, Correlation, Cost, CostBreakdown, CostBucket,
     Dataset, DatasetItem, EntityKind, ErasureResult, Experiment, Feedback, FeedbackKind,
     GroupedStat, IngestResult, LatencyStats, LogLevel, LogRecord, MetricSeries, MetricSeriesPoint,
-    MetricSeriesResponse, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanStatus,
-    Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
+    MetricSeriesResponse, Score, ScoreSource, Span, SpanError, SpanKind, SpanLink, SpanOutcome,
+    SpanStatus, Theme, ThemeSnapshot, ThemeState, TokenUsage, Trace, TraceDetail,
 };
 use serde_json::Value;
 use std::str::FromStr;
@@ -225,26 +225,16 @@ const MIGRATION_LOCK: i64 = 0x6d63_7064_0001;
 /// 7 adds `documents` and `document_labels`, two new tables.
 ///
 /// 8 adds `leases`, one new table.
-const SCHEMA_VERSION: i32 = 8;
-
-/// The first version whose `traces` table is keyed by project as well.
-const TRACES_BY_PROJECT: i32 = 5;
-
-/// The aggregates of one run's projection over its spans.
 ///
-/// One text for the per-run recompute on every write and the set-based
-/// rebuild in `migrate`, so the two cannot count differently.
-const TRACE_TOTALS: &str = "
-    COUNT(*)::bigint,
-    COUNT(*) FILTER (WHERE status = 'error')::bigint,
-    MIN(start_time), MAX(end_time),
-    COALESCE(SUM(input_tokens), 0)::bigint,
-    COALESCE(SUM(output_tokens), 0)::bigint,
-    COALESCE(SUM(total_cost), 0)::double precision,
-    COUNT(*) FILTER (WHERE kind IN ('model_generation','model_inference'))::bigint,
-    COUNT(*) FILTER (WHERE kind IN (
-        'tool_call','mcp_tool_call','client_tool_call','provider_tool_call'))::bigint,
-    COUNT(*) FILTER (WHERE end_time IS NULL AND NOT is_event)::bigint";
+/// 9 adds the five columns `mcpd_core::facts` fills to `spans`, reads them out
+/// of the attributes of every stored span, and rebuilds `traces`, which gains
+/// the rest of the correlation, the root's metadata, the outcome and the number
+/// of tripped guardrails.
+const SCHEMA_VERSION: i32 = 9;
+
+/// The version that last changed the `traces` table. An older one is dropped and
+/// built again from the spans.
+const TRACES_REBUILT: i32 = 9;
 
 /// Which span a run takes its name and identity from: the real root first,
 /// then the earliest span. The span id settles a tie, which two spans that
@@ -255,12 +245,10 @@ const ROOT_ORDER: &str = "is_root DESC, start_time ASC, span_id ASC";
 
 /// `avg_value` as the JSON number `serde_json` writes for the same `f64`.
 ///
-/// The rebuild writes the score summary in SQL, and `recompute_scores` writes
-/// it from Rust, so the two must read back as the same value. Postgres writes
-/// an integral double as `1`, which reads back as an integer; `serde_json`
-/// writes `1.0`, which reads back as a float. And `serde_json` writes NaN or an
-/// infinity, which JSON cannot hold, as `null`. The digits are exact only with
-/// `extra_float_digits` above zero, which the rebuild sets for its transaction.
+/// Postgres writes an integral double as `1`, which reads back as an integer
+/// where every other backend answers a float, and NaN or an infinity as a bare
+/// word that JSON cannot hold. The digits are exact only with
+/// `extra_float_digits` above zero, which both callers set.
 const SCORE_JSON_NUMBER: &str = "
     CASE WHEN avg_value IN ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8) THEN 'null'
          WHEN avg_value::text ~ '[.e]' THEN avg_value::text
@@ -580,12 +568,17 @@ fn status_of(s: &str) -> SpanStatus {
     SpanStatus::from_str(s).unwrap_or(SpanStatus::Unset)
 }
 
+fn outcome_of(s: Option<&str>) -> Option<SpanOutcome> {
+    s.and_then(|s| SpanOutcome::from_str(s).ok())
+}
+
 const SPAN_COLUMNS: &str = "\
     trace_id, span_id, parent_span_id, external_parent_span_id, name, kind, status, \
     start_time, end_time, duration_ns, is_root, is_event, entity_kind, entity_id, entity_name, \
     input, output, attributes, metadata, usage_json, cost_json, error_json, links_json, tags, \
     project, environment, service_name, service_version, session_id, thread_id, user_id, \
-    resource_id, run_id, request_id, experiment_id, release, model, provider, received_at";
+    resource_id, run_id, request_id, experiment_id, release, model, provider, received_at, \
+    ttft_ms, finish_reason, outcome, tool_version, mcp_server";
 
 fn row_to_span(r: &Row) -> Span {
     Span {
@@ -614,6 +607,11 @@ fn row_to_span(r: &Row) -> Span {
         // column, the migration and the write path are the model-parameter
         // track's work.
         model_parameters: None,
+        time_to_first_token_ms: r.get(39),
+        finish_reason: r.get(40),
+        outcome: outcome_of(r.get(41)),
+        tool_version: r.get(42),
+        mcp_server: r.get(43),
         error: dec::<SpanError>(r.get(21)),
         links: dec::<Vec<SpanLink>>(r.get(22)),
         tags: tags_in(r.get(23)),
@@ -643,7 +641,8 @@ const TRACE_COLUMNS: &str = "\
     span_count, error_count, input_tokens, output_tokens, total_cost, currency, \
     model_count, tool_count, tags, project, environment, service_name, session_id, \
     thread_id, user_id, experiment_id, release, score_summary, feedback_summary, \
-    is_complete, received_at";
+    is_complete, received_at, service_version, resource_id, run_id, request_id, \
+    blocked_count, outcome";
 
 fn row_to_trace(r: &Row) -> Trace {
     let input_tokens: i64 = r.get(10);
@@ -660,6 +659,8 @@ fn row_to_trace(r: &Row) -> Trace {
         duration_ns: r.get::<_, Option<i64>>(7).map(|v| v.max(0) as u64),
         span_count: r.get::<_, i64>(8).max(0) as u32,
         error_count: r.get::<_, i64>(9).max(0) as u32,
+        blocked_count: r.get::<_, i64>(33).max(0) as u32,
+        outcome: outcome_of(r.get(34)),
         // Zero tokens and zero cost are reported as absent rather than as a
         // figure: "we did not price this" and "this was free" are different
         // claims and the interface renders them differently.
@@ -687,13 +688,13 @@ fn row_to_trace(r: &Row) -> Trace {
             project: r.get(17),
             environment: r.get(18),
             service_name: r.get(19),
-            service_version: None,
+            service_version: r.get(29),
             session_id: r.get(20),
             thread_id: r.get(21),
             user_id: r.get(22),
-            resource_id: None,
-            run_id: None,
-            request_id: None,
+            resource_id: r.get(30),
+            run_id: r.get(31),
+            request_id: r.get(32),
             experiment_id: r.get(23),
             release: r.get(24),
         },
@@ -892,300 +893,232 @@ impl PostgresStore {
         self.pool.get().await.map_err(unreachable)
     }
 
-    /// Rebuild the projection for one trace from its spans.
+    /// Rebuild the projection of each run a batch touched.
     ///
-    /// Recomputed rather than incremented, for the same reason as in the
-    /// embedded store: spans arrive out of order, get retried, and get updated
-    /// in place. An incremental counter drifts under all three, and a wrong span
-    /// count in the list view destroys trust in every other number on the page.
-    ///
-    /// One row per project and trace id. A trace id is shared across a service
-    /// boundary by design, and folding two projects' spans into one row let the
-    /// project that wrote the earliest span own the whole run and read the
-    /// other project's payloads through it.
-    async fn recompute_trace(
+    /// A score or a piece of feedback that arrives before the first span of its
+    /// run finds no span to build from and writes nothing. The run's first span
+    /// comes through here too and picks both up.
+    async fn recompute_traces(
         tx: &tokio_postgres::Transaction<'_>,
-        project: &str,
-        trace_id: &str,
+        touched: &std::collections::BTreeSet<(String, String)>,
     ) -> Result<()> {
-        let totals = tx
-            .query_opt(
-                &format!("SELECT {TRACE_TOTALS} FROM spans WHERE project = $1 AND trace_id = $2"),
-                &[&project, &trace_id],
-            )
-            .await
-            .map_err(be)?;
-
-        let Some(t) = totals else { return Ok(()) };
-        let span_count: i64 = t.get(0);
-        if span_count == 0 {
+        if touched.is_empty() {
             return Ok(());
         }
-
-        // Prefer the real root. Falling back to the earliest span means a trace
-        // whose root has not arrived yet is still listed, with the best name we
-        // have, instead of disappearing until it does.
-        let root = tx
-            .query_opt(
-                &format!(
-                    "SELECT span_id, name, kind, status, tags, project, environment,
-                            service_name, session_id, thread_id, user_id, experiment_id,
-                            release, received_at
-                     FROM spans WHERE project = $1 AND trace_id = $2
-                     ORDER BY {ROOT_ORDER} LIMIT 1"
-                ),
-                &[&project, &trace_id],
-            )
-            .await
-            .map_err(be)?;
-        let Some(root) = root else { return Ok(()) };
-
-        let error_count: i64 = t.get(1);
-        let start_time: i64 = t.get(2);
-        let end_time: Option<i64> = t.get(3);
-        let open: i64 = t.get(9);
-        // `is_complete` is specified as the root having ended and no span still
-        // open. Reporting a duration for a run that is still going would be a
-        // measurement of nothing.
-        //
-        // An event span is excluded from the open count because it is a point
-        // in time and has no end to wait for. Counting one as unfinished left
-        // any run holding an event reading as still running for ever, with no
-        // duration, however much else arrived afterwards.
-        //
-        // The end time is then required on its own, because the exclusion alone
-        // called a run of nothing but events complete: it has nothing open, and
-        // nothing finished either, since its root has not arrived yet.
-        let is_complete = open == 0 && end_time.is_some();
-        // The time elapsed so far, for a run in flight as well as a finished
-        // one: the latest end any step has reported, less the earliest start.
-        // The specification calls this the wall-clock span of the whole trace,
-        // and the other two backends have always reported it this way; a run
-        // that has been going for an hour is the run an operator is looking
-        // for, and showing it with no duration hid it from the sort.
-        //
-        // Clamped, because a producer whose clock ran backwards can put the
-        // latest end before the earliest start, and a negative duration
-        // corrupts every aggregate that reads the column.
-        let duration = end_time.map(|e| (e - start_time).max(0));
-        let status: &str = if error_count > 0 { "error" } else { root.get(3) };
-
-        tx.execute(
-            "INSERT INTO traces (
-                trace_id, root_span_id, name, kind, status, start_time, end_time, duration_ns,
-                span_count, error_count, input_tokens, output_tokens, total_cost, currency,
-                model_count, tool_count, tags, project, environment, service_name, session_id,
-                thread_id, user_id, experiment_id, release, is_complete, received_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'USD',$14,$15,$16,$17,$18,
-                     $19,$20,$21,$22,$23,$24,$25,$26)
-             ON CONFLICT (project, trace_id) DO UPDATE SET
-                root_span_id = EXCLUDED.root_span_id, name = EXCLUDED.name,
-                kind = EXCLUDED.kind, status = EXCLUDED.status,
-                start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time,
-                duration_ns = EXCLUDED.duration_ns, span_count = EXCLUDED.span_count,
-                error_count = EXCLUDED.error_count, input_tokens = EXCLUDED.input_tokens,
-                output_tokens = EXCLUDED.output_tokens, total_cost = EXCLUDED.total_cost,
-                model_count = EXCLUDED.model_count, tool_count = EXCLUDED.tool_count,
-                tags = EXCLUDED.tags, environment = EXCLUDED.environment, service_name = EXCLUDED.service_name,
-                session_id = EXCLUDED.session_id, thread_id = EXCLUDED.thread_id,
-                user_id = EXCLUDED.user_id, experiment_id = EXCLUDED.experiment_id,
-                release = EXCLUDED.release, is_complete = EXCLUDED.is_complete,
-                received_at = EXCLUDED.received_at",
-            &[
-                &trace_id,
-                &root.get::<_, String>(0),
-                &root.get::<_, String>(1),
-                &root.get::<_, String>(2),
-                &status,
-                &start_time,
-                &end_time,
-                &duration,
-                &span_count,
-                &error_count,
-                &t.get::<_, i64>(4),
-                &t.get::<_, i64>(5),
-                &t.get::<_, f64>(6),
-                &t.get::<_, i64>(7),
-                &t.get::<_, i64>(8),
-                &root.get::<_, Option<String>>(4),
-                &root.get::<_, String>(5),
-                &root.get::<_, Option<String>>(6),
-                &root.get::<_, Option<String>>(7),
-                &root.get::<_, Option<String>>(8),
-                &root.get::<_, Option<String>>(9),
-                &root.get::<_, Option<String>>(10),
-                &root.get::<_, Option<String>>(11),
-                &root.get::<_, Option<String>>(12),
-                &is_complete,
-                &root.get::<_, i64>(13),
-            ],
-        )
-        .await
-        .map_err(be)?;
-
-        // The rollups are rebuilt here as well as where a score or a piece of
-        // feedback lands, because the projection row may not have existed when
-        // they did. Scoring a run while its spans are still streaming in is an
-        // ordinary ordering, and the `UPDATE traces` those two do reaches no
-        // row until the first span creates it. Without this the score was lost
-        // for good: the run listed with no score, and sorted worst-first as if
-        // it had never been judged. The embedded store rebuilds both here for
-        // the same reason.
-        Self::recompute_scores(tx, project, trace_id).await?;
-        Self::recompute_feedback(tx, project, trace_id).await?;
-
+        tx.batch_execute(EXACT_FLOATS).await.map_err(be)?;
+        let sql = tx.prepare(&projection_sql(true)).await.map_err(be)?;
+        for (project, trace_id) in touched {
+            tx.execute(&sql, &[project, trace_id]).await.map_err(be)?;
+        }
         Ok(())
     }
 
-    /// Refresh the score summary a trace carries, after scores are written.
-    async fn recompute_scores(
-        tx: &tokio_postgres::Transaction<'_>,
-        project: &str,
-        trace_id: &str,
-    ) -> Result<()> {
-        let rows = tx
-            .query(
-                "SELECT scorer_id, AVG(value)::double precision, MIN(value)::double precision
-                 FROM scores WHERE project = $1 AND trace_id = $2 GROUP BY scorer_id",
-                &[&project, &trace_id],
-            )
-            .await
-            .map_err(be)?;
-        if rows.is_empty() {
-            return Ok(());
-        }
-        let mut summary = serde_json::Map::new();
-        let mut min_score = f64::MAX;
-        for r in &rows {
-            // A bare number per scorer, which is what the spec calls this field
-            // and what the run list reads. An object per scorer here was not a
-            // richer shape, it was a shape the reader discards, so a Postgres
-            // deployment showed no score at all on a run that had them.
-            summary.insert(r.get::<_, String>(0), serde_json::json!(r.get::<_, f64>(1)));
-            // The worst single score, not the worst average. Sorting a run list
-            // by quality is a search for the run that failed a check, and an
-            // average hides the one bad answer among four good ones.
-            min_score = min_score.min(r.get::<_, f64>(2));
-        }
-        tx.execute(
-            "UPDATE traces SET score_summary = $1, min_score = $2
-             WHERE project = $3 AND trace_id = $4",
-            &[
-                &serde_json::to_string(&Value::Object(summary)).ok(),
-                &(min_score < f64::MAX).then_some(min_score),
-                &project,
-                &trace_id,
-            ],
-        )
-        .await
-        .map_err(be)?;
-        Ok(())
-    }
-
-    /// Refresh the feedback summary a trace carries.
-    async fn recompute_feedback(
-        tx: &tokio_postgres::Transaction<'_>,
-        project: &str,
-        trace_id: &str,
-    ) -> Result<()> {
-        let rows = tx
-            .query(
-                "SELECT kind, value, COUNT(*)::bigint FROM feedback
-                 WHERE project = $1 AND trace_id = $2 GROUP BY kind, value",
-                &[&project, &trace_id],
-            )
-            .await
-            .map_err(be)?;
-        if rows.is_empty() {
-            return Ok(());
-        }
-        let mut summary = serde_json::Map::new();
-        for r in &rows {
-            let key = format!("{}:{}", r.get::<_, String>(0), r.get::<_, String>(1));
-            summary.insert(key, serde_json::json!(r.get::<_, i64>(2)));
-        }
-        tx.execute(
-            "UPDATE traces SET feedback_summary = $1 WHERE project = $2 AND trace_id = $3",
-            &[&serde_json::to_string(&Value::Object(summary)).ok(), &project, &trace_id],
-        )
-        .await
-        .map_err(be)?;
-        Ok(())
-    }
-
-    /// Build the projection of every trace from its spans, one row per project
-    /// and trace id. Used once, by the migration that changed the key, inside
-    /// its transaction.
+    /// Build the projection of every trace. Used once, by the migrations that
+    /// changed the table, inside their transaction.
     ///
-    /// One statement over the whole table, not `recompute_trace` once per run.
-    /// The loop ran several queries a run, so 50,000 runs took over ten minutes
-    /// in a debug build. The dropped table's exclusive lock stopped every
-    /// reader and writer for all of it, and a startup probe restarted the
-    /// daemon before it finished.
-    ///
-    /// Each column is what the recompute writes: the aggregates and the root
-    /// order are the same text, a run with no scores or no feedback keeps a
-    /// NULL summary, and the summaries read back as the JSON `recompute_scores`
-    /// and `recompute_feedback` write. A test compares the rows each one writes.
+    /// One statement over the whole table, not one per run. The loop ran several
+    /// queries a run, so 50,000 runs took over ten minutes in a debug build. The
+    /// dropped table's exclusive lock stopped every reader and writer for all of
+    /// it, and a startup probe restarted the daemon before it finished.
     async fn rebuild_traces(tx: &tokio_postgres::Transaction<'_>) -> Result<u64> {
-        // The shortest digits that read back as the same double. A server or a
-        // role configured with zero or less writes fewer, and the summary would
-        // then hold a rounded average.
-        tx.batch_execute("SET LOCAL extra_float_digits = 3").await.map_err(be)?;
-        let sql = format!(
-            "WITH totals (project, trace_id, span_count, error_count, start_time, end_time,
-                          input_tokens, output_tokens, total_cost, model_count, tool_count,
-                          open)
-             AS (SELECT project, trace_id, {TRACE_TOTALS} FROM spans GROUP BY project, trace_id),
-             roots AS (
-                SELECT DISTINCT ON (project, trace_id)
-                       project, trace_id, span_id, name, kind, status, tags, environment,
-                       service_name, session_id, thread_id, user_id, experiment_id, release,
-                       received_at
-                FROM spans ORDER BY project, trace_id, {ROOT_ORDER}),
-             score AS (
-                SELECT project, trace_id,
-                       '{{' || string_agg(to_json(scorer_id)::text || ':' || {SCORE_JSON_NUMBER},
-                                          ',' ORDER BY scorer_id) || '}}' AS summary,
-                       MIN(min_value) AS min_score
-                FROM (SELECT project, trace_id, scorer_id,
-                             AVG(value)::double precision AS avg_value,
-                             MIN(value)::double precision AS min_value
-                      FROM scores WHERE trace_id IS NOT NULL
-                      GROUP BY project, trace_id, scorer_id) per_scorer
-                GROUP BY project, trace_id),
-             fb AS (
-                SELECT project, trace_id,
-                       '{{' || string_agg(to_json(kind || ':' || value)::text || ':' || n::text,
-                                          ',' ORDER BY kind, value) || '}}' AS summary
-                FROM (SELECT project, trace_id, kind, value, COUNT(*)::bigint AS n
-                      FROM feedback WHERE trace_id IS NOT NULL
-                      GROUP BY project, trace_id, kind, value) per_value
-                GROUP BY project, trace_id)
-             INSERT INTO traces (
-                trace_id, root_span_id, name, kind, status, start_time, end_time, duration_ns,
-                span_count, error_count, input_tokens, output_tokens, total_cost, currency,
-                model_count, tool_count, tags, project, environment, service_name, session_id,
-                thread_id, user_id, experiment_id, release, score_summary, feedback_summary,
-                min_score, is_complete, received_at)
-             SELECT t.trace_id, r.span_id, r.name, r.kind,
-                    CASE WHEN t.error_count > 0 THEN 'error' ELSE r.status END,
-                    t.start_time, t.end_time,
-                    CASE WHEN t.end_time IS NULL THEN NULL
-                         ELSE GREATEST(t.end_time - t.start_time, 0) END,
-                    t.span_count, t.error_count, t.input_tokens, t.output_tokens,
-                    t.total_cost, 'USD', t.model_count, t.tool_count, r.tags, t.project,
-                    r.environment, r.service_name, r.session_id, r.thread_id, r.user_id,
-                    r.experiment_id, r.release, s.summary, f.summary, s.min_score,
-                    t.open = 0 AND t.end_time IS NOT NULL, r.received_at
-             FROM totals t
-             JOIN roots r ON r.project = t.project AND r.trace_id = t.trace_id
-             LEFT JOIN score s ON s.project = t.project AND s.trace_id = t.trace_id
-             LEFT JOIN fb f ON f.project = t.project AND f.trace_id = t.trace_id"
+        tx.batch_execute(EXACT_FLOATS).await.map_err(be)?;
+        tx.execute(&projection_sql(false), &[]).await.map_err(be)
+    }
+
+    /// Fill the version 9 columns of every span stored before them.
+    ///
+    /// The spans whose attributes name something `mcpd_core::facts` reads go
+    /// through the same code as a new span, a page at a time and one statement
+    /// a page. The outcome of all the others depends on three columns, so one
+    /// statement does it.
+    async fn fill_span_facts(tx: &tokio_postgres::Transaction<'_>) -> Result<()> {
+        const PAGE: usize = 2_000;
+        let names = mcpd_core::facts::ATTRIBUTES
+            .iter()
+            .map(|a| format!("strpos(attributes, '\"{a}\"') > 0"))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let read = format!(
+            "SELECT {SPAN_COLUMNS} FROM spans
+             WHERE (trace_id, span_id) > ($1, $2)
+               AND outcome IS NULL AND attributes IS NOT NULL AND ({names})
+             ORDER BY trace_id, span_id LIMIT {PAGE}"
         );
-        tx.execute(&sql, &[]).await.map_err(be)
+        let mut after = (String::new(), String::new());
+        loop {
+            let rows = tx.query(&read, &[&after.0, &after.1]).await.map_err(be)?;
+            let mut spans: Vec<Span> = rows.iter().map(row_to_span).collect();
+            spans.iter_mut().for_each(mcpd_core::facts::fill);
+            let col = |f: fn(&Span) -> Option<String>| spans.iter().map(f).collect::<Vec<_>>();
+            tx.execute(
+                "UPDATE spans s SET ttft_ms = n.ttft, finish_reason = n.finish,
+                        outcome = n.outcome, tool_version = n.version, mcp_server = n.server
+                 FROM unnest($1::text[], $2::text[], $3::float8[], $4::text[], $5::text[],
+                             $6::text[], $7::text[])
+                      AS n(trace_id, span_id, ttft, finish, outcome, version, server)
+                 WHERE s.trace_id = n.trace_id AND s.span_id = n.span_id",
+                &[
+                    &col(|s| Some(s.trace_id.clone())),
+                    &col(|s| Some(s.span_id.clone())),
+                    &spans.iter().map(|s| s.time_to_first_token_ms).collect::<Vec<_>>(),
+                    &col(|s| s.finish_reason.clone()),
+                    &col(|s| s.outcome.map(|o| o.as_str().to_owned())),
+                    &col(|s| s.tool_version.clone()),
+                    &col(|s| s.mcp_server.clone()),
+                ],
+            )
+            .await
+            .map_err(be)?;
+            match spans.last() {
+                Some(s) if spans.len() == PAGE => after = (s.trace_id.clone(), s.span_id.clone()),
+                _ => break,
+            }
+        }
+        tx.execute(
+            "UPDATE spans SET outcome = CASE
+                WHEN error_json IS NOT NULL OR status = 'error' THEN 'failed'
+                WHEN status = 'cancelled' THEN 'cancelled'
+                WHEN end_time IS NULL AND NOT is_event THEN 'running'
+                ELSE 'succeeded' END
+             WHERE outcome IS NULL",
+            &[],
+        )
+        .await
+        .map_err(be)?;
+        Ok(())
     }
 }
+
+/// The shortest digits that read back as the same double. A server or a role
+/// configured with zero or less writes fewer, and a score summary would then
+/// hold a rounded average.
+const EXACT_FLOATS: &str = "SET LOCAL extra_float_digits = 3";
+
+/// The statement that builds trace projections from spans, scores and feedback.
+///
+/// One text for the two places that need it: every write, for the runs it
+/// touched, and the migration, for every run there is. `scope` narrows each
+/// read to one project and trace id, bound as `$1` and `$2`. The rules are the
+/// embedded store's, written out over `projection_sql` there.
+///
+/// The duration is the time elapsed so far, for a run in flight as well as a
+/// finished one: the latest end any step has reported, less the earliest
+/// start. An event span is left out of the open count because it is a point in
+/// time and has no end to wait for, and the end time is then required on its
+/// own, because a run of nothing but events has nothing finished either.
+fn projection_sql(scope: bool) -> String {
+    let own = if scope { "WHERE project = $1 AND trace_id = $2" } else { "" };
+    let named = if scope { own } else { "WHERE trace_id IS NOT NULL" };
+    format!(
+        "WITH totals AS (
+            SELECT project, trace_id,
+                   COUNT(*)::bigint AS span_count,
+                   COUNT(*) FILTER (WHERE status = 'error')::bigint AS error_count,
+                   COUNT(*) FILTER (WHERE outcome = 'blocked')::bigint AS blocked_count,
+                   MIN(start_time) AS start_time, MAX(end_time) AS end_time,
+                   COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+                   COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+                   COALESCE(SUM(total_cost), 0)::double precision AS total_cost,
+                   COUNT(*) FILTER (WHERE kind IN
+                       ('model_generation','model_inference'))::bigint AS model_count,
+                   COUNT(*) FILTER (WHERE kind IN ('tool_call','mcp_tool_call',
+                       'client_tool_call','provider_tool_call'))::bigint AS tool_count,
+                   COUNT(*) FILTER (WHERE end_time IS NULL AND NOT is_event) AS open
+            FROM spans {own} GROUP BY project, trace_id),
+         roots AS (
+            SELECT DISTINCT ON (project, trace_id)
+                   project, trace_id, span_id, name, kind, status, tags, environment,
+                   service_name, session_id, thread_id, user_id, experiment_id, release,
+                   service_version, resource_id, run_id, request_id, metadata, received_at
+            FROM spans {own} ORDER BY project, trace_id, {ROOT_ORDER}),
+         score AS (
+            SELECT project, trace_id,
+                   '{{' || string_agg(to_json(scorer_id)::text || ':' || {SCORE_JSON_NUMBER},
+                                      ',' ORDER BY scorer_id) || '}}' AS summary,
+                   MIN(min_value) AS min_score
+            FROM (SELECT project, trace_id, scorer_id,
+                         AVG(value)::double precision AS avg_value,
+                         MIN(value)::double precision AS min_value
+                  FROM scores {named} GROUP BY project, trace_id, scorer_id) per_scorer
+            GROUP BY project, trace_id),
+         fb AS (
+            SELECT project, trace_id,
+                   '{{' || string_agg(to_json(kind || ':' || value)::text || ':' || n::text,
+                                      ',' ORDER BY kind, value) || '}}' AS summary
+            FROM (SELECT project, trace_id, kind, value, COUNT(*)::bigint AS n
+                  FROM feedback {named} GROUP BY project, trace_id, kind, value) per_value
+            GROUP BY project, trace_id)
+         INSERT INTO traces (
+            trace_id, root_span_id, name, kind, status, start_time, end_time, duration_ns,
+            span_count, error_count, input_tokens, output_tokens, total_cost, currency,
+            model_count, tool_count, tags, project, environment, service_name, session_id,
+            thread_id, user_id, experiment_id, release, service_version, resource_id, run_id,
+            request_id, metadata, blocked_count, outcome, score_summary, feedback_summary,
+            min_score, is_complete, received_at)
+         SELECT t.trace_id, r.span_id, r.name, r.kind,
+                CASE WHEN t.error_count > 0 THEN 'error' ELSE r.status END,
+                t.start_time, t.end_time,
+                CASE WHEN t.end_time IS NULL THEN NULL
+                     ELSE GREATEST(t.end_time - t.start_time, 0) END,
+                t.span_count, t.error_count, t.input_tokens, t.output_tokens, t.total_cost,
+                'USD', t.model_count, t.tool_count, r.tags, t.project, r.environment,
+                r.service_name, r.session_id, r.thread_id, r.user_id, r.experiment_id,
+                r.release, r.service_version, r.resource_id, r.run_id, r.request_id, r.metadata,
+                t.blocked_count,
+                CASE WHEN t.error_count > 0 OR r.status = 'error' THEN 'failed'
+                     WHEN r.status = 'cancelled' THEN 'cancelled'
+                     WHEN t.blocked_count > 0 THEN 'blocked'
+                     WHEN t.open > 0 OR t.end_time IS NULL THEN 'running'
+                     ELSE 'succeeded' END,
+                s.summary, f.summary, s.min_score,
+                t.open = 0 AND t.end_time IS NOT NULL, r.received_at
+         FROM totals t
+         JOIN roots r ON r.project = t.project AND r.trace_id = t.trace_id
+         LEFT JOIN score s ON s.project = t.project AND s.trace_id = t.trace_id
+         LEFT JOIN fb f ON f.project = t.project AND f.trace_id = t.trace_id
+         ON CONFLICT (project, trace_id) DO UPDATE SET ({cols}) = ({excluded})",
+        cols = PROJECTED.join(", "),
+        excluded = PROJECTED.map(|c| format!("EXCLUDED.{c}")).join(", "),
+    )
+}
+
+/// Every column of `traces` but its key, for the upsert above.
+const PROJECTED: [&str; 34] = [
+    "root_span_id",
+    "name",
+    "kind",
+    "status",
+    "start_time",
+    "end_time",
+    "duration_ns",
+    "span_count",
+    "error_count",
+    "input_tokens",
+    "output_tokens",
+    "total_cost",
+    "model_count",
+    "tool_count",
+    "tags",
+    "environment",
+    "service_name",
+    "session_id",
+    "thread_id",
+    "user_id",
+    "experiment_id",
+    "release",
+    "service_version",
+    "resource_id",
+    "run_id",
+    "request_id",
+    "metadata",
+    "blocked_count",
+    "outcome",
+    "score_summary",
+    "feedback_summary",
+    "min_score",
+    "is_complete",
+    "received_at",
+];
 
 /// The columns a caller may group by, and the table each one describes.
 ///
@@ -1452,9 +1385,9 @@ impl Store for PostgresStore {
             return Ok(());
         }
 
-        // A database from before version 5 holds one projection row per trace
-        // id, merged across projects. It is dropped and the file below creates
-        // it again with the new key. All of it is one transaction, so a failure
+        // An older projection lacks columns, and before version 5 it held one
+        // row per trace id, merged across projects. It is dropped and the file
+        // below creates it again. All of it is one transaction, so a failure
         // leaves the old table where it was.
         // Two statements, because Postgres resolves every table a query names
         // before it runs any of it, so a single `CASE` over a table that may
@@ -1469,13 +1402,14 @@ impl Store for PostgresStore {
         } else {
             None
         };
-        let rebuild = before.is_some_and(|v| v < TRACES_BY_PROJECT);
+        let rebuild = before.is_some_and(|v| v < TRACES_REBUILT);
         if rebuild {
             tx.batch_execute("DROP TABLE IF EXISTS traces").await.map_err(be)?;
         }
 
         tx.batch_execute(include_str!("postgres_schema.sql")).await.map_err(be)?;
         if rebuild {
+            Self::fill_span_facts(&tx).await?;
             let rebuilt = Self::rebuild_traces(&tx).await?;
             tracing::info!("rebuilt {rebuilt} trace projections, one per project and trace id");
         }
@@ -1531,8 +1465,6 @@ impl Store for PostgresStore {
         // in each, rebuilt from that project's own rows.
         type Touched = std::collections::BTreeSet<(String, String)>;
         let mut touched = Touched::new();
-        let mut scored = Touched::new();
-        let mut fed = Touched::new();
 
         // Every write below changes a row only when it already belongs to the
         // sender's project. A row another project holds is left alone, the
@@ -1560,10 +1492,11 @@ impl Store for PostgresStore {
                     input_tokens, output_tokens, cost_json, total_cost, error_json, links_json,
                     tags, project, environment, service_name, service_version, session_id,
                     thread_id, user_id, resource_id, run_id, request_id, experiment_id, release,
-                    model, provider, received_at)
+                    model, provider, received_at, ttft_ms, finish_reason, outcome,
+                    tool_version, mcp_server)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
                          $20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,
-                         $37,$38,$39,$40,$41,$42)
+                         $37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47)
                  ON CONFLICT (trace_id, span_id) DO UPDATE SET
                     parent_span_id = EXCLUDED.parent_span_id, name = EXCLUDED.name,
                     kind = EXCLUDED.kind, status = EXCLUDED.status,
@@ -1577,7 +1510,9 @@ impl Store for PostgresStore {
                     total_cost = EXCLUDED.total_cost, error_json = EXCLUDED.error_json,
                     links_json = EXCLUDED.links_json, tags = EXCLUDED.tags,
                     model = EXCLUDED.model, provider = EXCLUDED.provider,
-                    received_at = EXCLUDED.received_at
+                    received_at = EXCLUDED.received_at, ttft_ms = EXCLUDED.ttft_ms,
+                    finish_reason = EXCLUDED.finish_reason, outcome = EXCLUDED.outcome,
+                    tool_version = EXCLUDED.tool_version, mcp_server = EXCLUDED.mcp_server
                  WHERE spans.project = EXCLUDED.project",
                     &[
                         &s.trace_id,
@@ -1627,6 +1562,11 @@ impl Store for PostgresStore {
                         &s.model,
                         &s.provider,
                         &received,
+                        &s.time_to_first_token_ms,
+                        &s.finish_reason,
+                        &s.outcome.map(|o| o.as_str()),
+                        &s.tool_version,
+                        &s.mcp_server,
                     ],
                 )
                 .await
@@ -1782,7 +1722,7 @@ impl Store for PostgresStore {
                 continue;
             }
             if let Some(t) = &s.trace_id {
-                scored.insert((s.correlation.project.clone(), t.clone()));
+                touched.insert((s.correlation.project.clone(), t.clone()));
             }
             accepted += 1;
         }
@@ -1828,7 +1768,7 @@ impl Store for PostgresStore {
                 continue;
             }
             if let Some(t) = &f.trace_id {
-                fed.insert((f.correlation.project.clone(), t.clone()));
+                touched.insert((f.correlation.project.clone(), t.clone()));
             }
             accepted += 1;
         }
@@ -1950,15 +1890,7 @@ impl Store for PostgresStore {
             .map_err(be)?;
         }
 
-        for (project, t) in &touched {
-            Self::recompute_trace(&tx, project, t).await?;
-        }
-        for (project, t) in &scored {
-            Self::recompute_scores(&tx, project, t).await?;
-        }
-        for (project, t) in &fed {
-            Self::recompute_feedback(&tx, project, t).await?;
-        }
+        Self::recompute_traces(&tx, &touched).await?;
 
         tx.commit().await.map_err(be)?;
         result.accepted = accepted;
@@ -2574,6 +2506,12 @@ impl Store for PostgresStore {
         if let Some(ms) = q.min_duration_ms {
             w.push("duration_ns >= {}", (ms as i64).saturating_mul(1_000_000));
         }
+        if let Some(ms) = q.min_time_to_first_token_ms {
+            w.push("ttft_ms >= {}", ms);
+        }
+        if let Some(ms) = q.max_time_to_first_token_ms {
+            w.push("ttft_ms <= {}", ms);
+        }
         // Compared as text, so a version an SDK sent as a number and one sent
         // as a string both match.
         if let Some(p) = &q.prompt {
@@ -2602,6 +2540,7 @@ impl Store for PostgresStore {
             SpanSort::StartTime => "start_time",
             SpanSort::Duration => "COALESCE(duration_ns, 0)",
             SpanSort::Cost => "COALESCE(total_cost, 0)",
+            SpanSort::TimeToFirstToken => "COALESCE(ttft_ms, 0)",
         };
 
         if let Some(c) = &q.cursor {
@@ -2610,22 +2549,19 @@ impl Store for PostgresStore {
             // Cost is compared as the float it is stored as, for the reason set
             // out over the trace listing: a rounded cursor either repeats a row
             // or skips one.
-            match q.sort {
-                SpanSort::Cost => {
-                    let (v, id) = decode_cursor_f64(c)?;
-                    w.push_raw(format!(
-                        "({sort_col}, span_id) {cmp} (${n}::double precision, ${})",
-                        n + 1
-                    ));
-                    w.bind(v);
-                    w.bind(id);
-                }
-                _ => {
-                    let (v, id) = decode_cursor(c)?;
-                    w.push_raw(format!("({sort_col}, span_id) {cmp} (${n}::bigint, ${})", n + 1));
-                    w.bind(v);
-                    w.bind(id);
-                }
+            if q.sort.is_decimal() {
+                let (v, id) = decode_cursor_f64(c)?;
+                w.push_raw(format!(
+                    "({sort_col}, span_id) {cmp} (${n}::double precision, ${})",
+                    n + 1
+                ));
+                w.bind(v);
+                w.bind(id);
+            } else {
+                let (v, id) = decode_cursor(c)?;
+                w.push_raw(format!("({sort_col}, span_id) {cmp} (${n}::bigint, ${})", n + 1));
+                w.bind(v);
+                w.bind(id);
             }
         }
 

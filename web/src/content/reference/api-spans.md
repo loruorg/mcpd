@@ -30,7 +30,9 @@ Search individual steps rather than whole runs. This is how you answer 'which to
 | `from` | `timestamp` | · | Start of the window. |
 | `to` | `timestamp` | · | End of the window. |
 | `min_duration_ms` | `u64` | · | Only spans at least this slow. |
-| `sort` | `string` | `start_time` | `start_time`, `duration` or `cost`. |
+| `min_time_to_first_token_ms` | `f64` | · | Only model calls whose first token took at least this long. A call that recorded no first token does not match. |
+| `max_time_to_first_token_ms` | `f64` | · | Only model calls whose first token took at most this long. A call that recorded no first token does not match. |
+| `sort` | `string` | `start_time` | `start_time`, `duration`, `cost` or `time_to_first_token`. |
 | `order` | `string` | `desc` | `asc` or `desc`. |
 | `limit` | `u32` | `50` | Page size, 1 to 500. |
 | `cursor` | `string` | · | Opaque cursor. |

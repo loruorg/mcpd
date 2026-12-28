@@ -64,6 +64,18 @@ The outcome of an operation.
 | `error` | Failed. `error` carries the detail. |
 | `cancelled` | Abandoned deliberately, by a caller or a timeout. |
 
+### SpanOutcome
+
+How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.
+
+| Value | Meaning |
+| --- | --- |
+| `running` | Not finished yet. |
+| `succeeded` | Finished, and nothing said it failed. |
+| `failed` | The status is `error`, or the step carries an `error`. For a run, at least one step failed. |
+| `cancelled` | Abandoned deliberately, by a caller or a timeout. |
+| `blocked` | A guardrail tripped: the step is a `guardrail` whose `mcpd.guardrail.tripped` attribute is true. For a run, a guardrail in it tripped and no step failed. |
+
 ### SignalType
 
 The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -2446,6 +2458,11 @@ Stored in the `spans` table.
 | `usage` | [`TokenUsage`](#tokenusage) | Token counts, on model and embedding spans. |
 | `cost` | [`Cost`](#cost) | Computed cost, on spans that consumed tokens. |
 | `model_parameters` | [`ModelParameters`](#modelparameters) | How the model was called: the sampling settings the caller chose. Absent on a span that made no model call, and on one whose producer did not record them. |
+| `time_to_first_token_ms` | `f64` | Milliseconds from the start of a streamed model call to its first token. Read at ingest from `mcpd.time_to_first_token_ms`, which the SDKs write, or from OpenTelemetry's `gen_ai.response.time_to_first_chunk`, which is in seconds. |
+| `finish_reason` | `string` | Why the model stopped, such as `stop`, `length` or `tool_calls`. Read at ingest from `gen_ai.response.finish_reasons`; with several choices, the first one. |
+| `outcome` | [`SpanOutcome`](#spanoutcome) | How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it. |
+| `tool_version` | `string` | The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`. |
+| `mcp_server` | `string` | The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`. |
 | `error` | [`SpanError`](#spanerror) | Failure detail, when `status` is `error`. |
 | `links` | [`SpanLink`](#spanlink)[] | Causal references to other spans or traces. |
 | `tags` | `string`[] | Free labels for filtering. Only meaningful on a root span, where they label the whole trace. |
@@ -2483,6 +2500,8 @@ Stored in the `traces` table.
 | `duration_ns` | `u64` | Wall-clock span of the whole trace. |
 | `span_count` | `u32` <span class="req">required</span> | How many spans have arrived. |
 | `error_count` | `u32` <span class="req">required</span> | How many of them failed. |
+| `blocked_count` | `u32` <span class="req">required</span> | How many guardrails tripped in the run. |
+| `outcome` | [`SpanOutcome`](#spanoutcome) | How the run ended: `failed` when any step failed, else `cancelled` when the root was, else `blocked` when a guardrail tripped, else `running` until the run is complete. |
 | `usage` | [`TokenUsage`](#tokenusage) | Token usage summed across every model span in the trace. |
 | `cost` | [`Cost`](#cost) | Cost summed across the trace. This is the number a bill is reconciled against. |
 | `model_count` | `u32` <span class="req">required</span> | How many model calls the run made. |

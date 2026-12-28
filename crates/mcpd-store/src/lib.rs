@@ -192,9 +192,20 @@ pub enum SpanSort {
     Duration,
     /// What it cost.
     Cost,
+    /// How long a streamed model call took to answer its first token.
+    ///
+    /// A step that recorded none sorts as a zero, as an absent duration and an
+    /// absent cost do.
+    TimeToFirstToken,
 }
 
 impl SpanSort {
+    /// Whether the sort key is a decimal, so a cursor over it is read as one.
+    #[must_use]
+    pub const fn is_decimal(self) -> bool {
+        matches!(self, Self::Cost | Self::TimeToFirstToken)
+    }
+
     /// The value a page cursor carries for `span` under this sort, as text.
     ///
     /// Every backend orders on the matching column and resumes from this, so
@@ -214,6 +225,7 @@ impl SpanSort {
                 .to_string(),
             Self::Duration => span.duration_ns.unwrap_or(0).to_string(),
             Self::Cost => span.cost.as_ref().and_then(|c| c.total_cost).unwrap_or(0.0).to_string(),
+            Self::TimeToFirstToken => span.time_to_first_token_ms.unwrap_or(0.0).to_string(),
         }
     }
 }
@@ -306,6 +318,10 @@ pub struct SpanQuery {
     pub to: Option<OffsetDateTime>,
     /// Only spans at least this slow.
     pub min_duration_ms: Option<u64>,
+    /// Only model calls whose first token took at least this long.
+    pub min_time_to_first_token_ms: Option<f64>,
+    /// Only model calls whose first token took at most this long.
+    pub max_time_to_first_token_ms: Option<f64>,
     /// Only spans an SDK linked to this prompt, by the `mcpd.prompt.name`
     /// attribute.
     pub prompt: Option<String>,
@@ -2597,6 +2613,11 @@ mod tests {
             usage: None,
             cost: None,
             model_parameters: None,
+            time_to_first_token_ms: None,
+            finish_reason: None,
+            outcome: None,
+            tool_version: None,
+            mcp_server: None,
             error: None,
             links: None,
             tags: Some(vec![String::new(), "real".into()]),

@@ -29,6 +29,8 @@ fn a_trace() -> Trace {
         duration_ns: Some(1_200_000_000),
         span_count: 4,
         error_count: 0,
+        blocked_count: 0,
+        outcome: None,
         usage: None,
         cost: None,
         model_count: 1,

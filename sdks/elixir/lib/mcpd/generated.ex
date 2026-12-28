@@ -226,6 +226,49 @@ defmodule Mcpd.SpanStatus do
   def from_wire(_), do: :error
 end
 
+defmodule Mcpd.SpanOutcome do
+  @moduledoc """
+  How a step or a run ended, as one word to filter and count by. mcpd derives it from the status, the error, the end time and a guardrail's verdict, so a producer never sends it.
+  """
+
+  @type t :: :running | :succeeded | :failed | :cancelled | :blocked
+
+  @values [
+    :running,
+    :succeeded,
+    :failed,
+    :cancelled,
+    :blocked,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:running), do: "running"
+  def to_wire(:succeeded), do: "succeeded"
+  def to_wire(:failed), do: "failed"
+  def to_wire(:cancelled), do: "cancelled"
+  def to_wire(:blocked), do: "blocked"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("running"), do: {:ok, :running}
+  def from_wire("succeeded"), do: {:ok, :succeeded}
+  def from_wire("failed"), do: {:ok, :failed}
+  def from_wire("cancelled"), do: {:ok, :cancelled}
+  def from_wire("blocked"), do: {:ok, :blocked}
+  def from_wire(_), do: :error
+end
+
 defmodule Mcpd.SignalType do
   @moduledoc """
   The six signals mcpd stores. Every one of them is correlated by trace id, most of them by span id as well, and every one of them passes through the same redaction pipeline.
@@ -5662,6 +5705,11 @@ defmodule Mcpd.Span do
           usage: Mcpd.TokenUsage.t() | nil,
           cost: Mcpd.Cost.t() | nil,
           model_parameters: Mcpd.ModelParameters.t() | nil,
+          time_to_first_token_ms: float() | nil,
+          finish_reason: String.t() | nil,
+          outcome: Mcpd.SpanOutcome.t() | nil,
+          tool_version: String.t() | nil,
+          mcp_server: String.t() | nil,
           error: Mcpd.SpanError.t() | nil,
           links: [Mcpd.SpanLink.t()] | nil,
           tags: [String.t()] | nil,
@@ -5696,6 +5744,11 @@ defmodule Mcpd.Span do
     usage: nil,
     cost: nil,
     model_parameters: nil,
+    time_to_first_token_ms: nil,
+    finish_reason: nil,
+    outcome: nil,
+    tool_version: nil,
+    mcp_server: nil,
     error: nil,
     links: [],
     tags: [],
@@ -5733,9 +5786,11 @@ defmodule Mcpd.Trace do
           correlation: Mcpd.Correlation.t(),
           is_complete: boolean(),
           received_at: DateTime.t(),
+          blocked_count: non_neg_integer(),
           root_span_id: String.t() | nil,
           end_time: DateTime.t() | nil,
           duration_ns: non_neg_integer() | nil,
+          outcome: Mcpd.SpanOutcome.t() | nil,
           usage: Mcpd.TokenUsage.t() | nil,
           cost: Mcpd.Cost.t() | nil,
           input_preview: String.t() | nil,
@@ -5759,9 +5814,11 @@ defmodule Mcpd.Trace do
     correlation: nil,
     is_complete: nil,
     received_at: nil,
+    blocked_count: 0,
     root_span_id: nil,
     end_time: nil,
     duration_ns: nil,
+    outcome: nil,
     usage: nil,
     cost: nil,
     input_preview: nil,
