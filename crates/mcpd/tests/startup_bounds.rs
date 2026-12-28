@@ -90,6 +90,30 @@ fn a_project_retention_of_zero_days_is_refused_naming_the_project() {
     assert!(err.contains("omit it"), "{err}");
 }
 
+/// Each signal's own window is held to the same bounds, and a name that is not a
+/// signal is refused rather than read as "keep it".
+#[test]
+fn a_window_for_one_signal_is_checked_and_shown() {
+    for (file, named) in [
+        (r#"{ "retention": { "logs": 0 } }"#, "retention.logs"),
+        (
+            r#"{ "projects": { "checkout": { "retention": { "scores": 36501 } } } }"#,
+            "project checkout retention.scores",
+        ),
+        (r#"{ "retention": { "log": 7 } }"#, "unknown field `log`"),
+    ] {
+        let err = refusal(&["--config-file", &config_file(file)]);
+        assert!(err.contains(named), "{named}: {err}");
+    }
+    let file = config_file(
+        r#"{ "retention": { "logs": 7 }, "projects": { "checkout": { "retention_days": 90 } } }"#,
+    );
+    let out = config_output(&["--config-file", &file, "--retention-days", "30"]);
+    let want = "traces 30 days, logs 7 days, metrics 30 days, scores 30 days, feedback 30 days, \
+                except checkout 90 days";
+    assert!(out.contains(want), "{out}");
+}
+
 /// The cutoff is now minus the window, and a window past the calendar's range
 /// panicked the first pass.
 #[test]

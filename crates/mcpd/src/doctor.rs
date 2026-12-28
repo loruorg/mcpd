@@ -1930,25 +1930,6 @@ fn check_projects(config: &ServerConfig, with_data: &BTreeSet<String>) -> Vec<Fi
 
 // ---------------------------------------------------------------- retention --
 
-/// The projects a retention pass will actually visit.
-///
-/// This mirrors the plan `main` builds. The part worth checking is what it
-/// leaves out: `--retention-days` reaches the default project and the projects
-/// named in the config file, and nothing else. A project that a sender created
-/// by naming it on a span is swept by neither.
-fn swept_projects(config: &ServerConfig) -> BTreeMap<String, u32> {
-    let mut plan = BTreeMap::new();
-    for (name, p) in &config.projects {
-        if let Some(days) = p.retention_days.or(config.retention_days) {
-            plan.insert(name.clone(), days);
-        }
-    }
-    if let Some(days) = config.retention_days {
-        plan.entry(config.default_project.clone()).or_insert(days);
-    }
-    plan
-}
-
 /// Check retention.
 ///
 /// `with_data` is `None` when the project list could not be read. The plan is
@@ -1961,7 +1942,7 @@ fn check_retention(
     now: OffsetDateTime,
 ) -> Vec<Finding> {
     let mut out = Vec::new();
-    let plan = swept_projects(config);
+    let plan = mcpd_server::retention::plan(config);
 
     if plan.is_empty() {
         // Skipped, not ok. Nothing was verified: this is the configuration
@@ -1969,13 +1950,13 @@ fn check_retention(
         // --config-file names the wrong file.
         out.push(Finding::skipped(
             "retention",
-            "no retention is configured. Neither --retention-days nor `retention_days` \
-             under a project is set, so nothing is ever deleted and there is no sweep to \
+            "no retention is configured. Neither --retention-days nor a `retention` or \
+             `retention_days` in the config file is set, so nothing is ever deleted and there is no sweep to \
              check.",
         ));
     } else {
         let mut swept: Vec<String> =
-            plan.iter().map(|(name, days)| format!("{name} at {days} days")).collect();
+            plan.iter().map(|(name, policy)| format!("{name} at {policy}")).collect();
         swept.sort();
         out.push(Finding::ok("retention", format!("swept every hour: {}", swept.join(", "))));
     }
@@ -1994,11 +1975,11 @@ fn check_retention(
             continue;
         }
         let oldest = activity.get(project).and_then(|a| a.oldest_start);
-        if config.retention_days.is_some() {
+        if !plan.is_empty() {
             out.push(Finding::warn(
                 "retention",
                 format!(
-                    "{project} holds runs and is never swept. --retention-days reaches the \
+                    "{project} holds runs and is never swept. A window reaches the \
                      project named by --project and the projects named under `projects` in \
                      --config-file, and {project} is neither.{}",
                     oldest.map_or(String::new(), |t| format!(
@@ -3639,33 +3620,6 @@ mod tests {
     }
 
     // ----------------------------------------------------------- retention --
-
-    #[test]
-    fn the_retention_plan_mirrors_the_one_main_builds() {
-        // `main` sweeps the projects named in the config file plus the default
-        // project, and nothing else. A project a sender created by naming it on
-        // a span is in neither list.
-        let mut c = config();
-        c.retention_days = Some(30);
-        c.projects.insert(
-            "checkout".to_owned(),
-            ProjectConfig { retention_days: Some(90), ..ProjectConfig::default() },
-        );
-        c.projects.insert("search".to_owned(), ProjectConfig::default());
-
-        let plan = swept_projects(&c);
-        assert_eq!(plan.get("checkout"), Some(&90), "a project's own window wins");
-        assert_eq!(plan.get("search"), Some(&30), "and falls back to the global one");
-        assert_eq!(plan.get("default"), Some(&30), "--project is always swept");
-        assert_eq!(plan.len(), 3);
-    }
-
-    #[test]
-    fn a_project_with_no_window_at_all_is_not_in_the_plan() {
-        let mut c = config();
-        c.projects.insert("checkout".to_owned(), ProjectConfig::default());
-        assert!(swept_projects(&c).is_empty());
-    }
 
     #[test]
     fn a_project_holding_runs_outside_the_plan_warns() {

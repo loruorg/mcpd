@@ -1871,6 +1871,7 @@ pub fn decode_delta_cursor(cursor: &str) -> Result<(i64, String)> {
 /// record of how a system behaved over a quarter. `None` for a signal means
 /// keep it, which is the only honest reading of an unset window.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RetentionPolicy {
     /// Days to keep runs and their steps. Spans and the trace projection go
     /// together: a run whose steps have expired is a row that lists a duration
@@ -1893,6 +1894,40 @@ impl RetentionPolicy {
     pub const fn uniform(days: u32) -> Self {
         let d = Some(days);
         Self { traces: d, logs: d, metrics: d, scores: d, feedback: d }
+    }
+
+    /// The same window for every signal, or none for any.
+    #[must_use]
+    pub const fn every(days: Option<u32>) -> Self {
+        match days {
+            Some(days) => Self::uniform(days),
+            None => Self { traces: None, logs: None, metrics: None, scores: None, feedback: None },
+        }
+    }
+
+    fn join(self, other: Self, of: fn(Option<u32>, Option<u32>) -> Option<u32>) -> Self {
+        Self {
+            traces: of(self.traces, other.traces),
+            logs: of(self.logs, other.logs),
+            metrics: of(self.metrics, other.metrics),
+            scores: of(self.scores, other.scores),
+            feedback: of(self.feedback, other.feedback),
+        }
+    }
+
+    /// This policy, with `other` for the signals it says nothing about.
+    #[must_use]
+    pub fn or(self, other: Self) -> Self {
+        self.join(other, Option::or)
+    }
+
+    /// The shorter of the two windows for each signal.
+    #[must_use]
+    pub fn within(self, other: Self) -> Self {
+        self.join(other, |a, b| match (a, b) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        })
     }
 
     /// True when no signal has a window, so a pass would delete nothing.
@@ -1931,6 +1966,25 @@ impl RetentionPolicy {
         let days = days?;
         let span = time::Duration::days(i64::from(days));
         Some(now.checked_sub(span).unwrap_or(OffsetDateTime::UNIX_EPOCH))
+    }
+}
+
+/// `30 days`, or each signal by name where they differ.
+impl std::fmt::Display for RetentionPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let days = |d: Option<u32>| match d {
+            None => "forever".to_owned(),
+            Some(1) => "1 day".to_owned(),
+            Some(d) => format!("{d} days"),
+        };
+        let windows = self.windows();
+        if windows.iter().all(|(_, d)| *d == self.traces) {
+            return f.write_str(&days(self.traces));
+        }
+        for (i, (name, d)) in windows.into_iter().enumerate() {
+            write!(f, "{}{name} {}", if i > 0 { ", " } else { "" }, days(d))?;
+        }
+        Ok(())
     }
 }
 
@@ -2192,16 +2246,16 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
         breakdown::cost(self, projects, from, to, group_by, bucket_seconds).await
     }
 
-    /// Delete signals older than the retention window. Returns how many rows
-    /// went. Called on a timer by the server.
+    /// Delete every signal that arrived before `older_than`. Returns how many
+    /// rows went. A cutoff in the future empties the project.
     async fn enforce_retention(&self, project: &str, older_than: OffsetDateTime) -> Result<u64>;
 
     /// Apply a window per signal, and say what changed.
     ///
-    /// The wider [`enforce_retention`](Self::enforce_retention) above is one
-    /// cutoff for everything and stays because it is what the daemon's timer
-    /// calls today. This one is the shape a deployment actually asks for, and
-    /// it is idempotent in the sense that matters on a cluster: a second pass
+    /// What the daemon's timer calls. The wider
+    /// [`enforce_retention`](Self::enforce_retention) above is one cutoff on
+    /// when a signal arrived, which is how a whole project is erased. This one
+    /// is idempotent in the sense that matters on a cluster: a second pass
     /// under the same policy with nothing newly expired removes no rows and
     /// issues no schema statement, which
     /// [`RetentionOutcome::ttl_changed`] reports.
