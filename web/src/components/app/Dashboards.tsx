@@ -238,6 +238,7 @@ function Board({
   /** The widget in the form: its place, or one past the end for a new one. */
   const [writing, setWriting] = useState<number | null>(null)
   const [watching, setWatching] = useState<{ draft: Partial<Monitor>; destinations: Destination[] } | null>(null)
+  const [made, setMade] = useState(false)
   const [nonce, setNonce] = useState(0)
   const { busy, run, failure } = useAction()
   const reading = { endpoint, project, window: looks, nonce }
@@ -304,6 +305,12 @@ function Board({
       {editing && <p className="mt-2 text-[0.8125rem] text-ink-3">It is saved with the window chosen above.</p>}
       {failure}
 
+      {made && !watching && (
+        <p className="mt-4 text-[0.8125rem] text-ink-2" role="status">
+          The monitor is made. It is on the Monitors screen.
+        </p>
+      )}
+
       {watching && (
         <div className="mt-6">
           <MonitorForm
@@ -312,7 +319,10 @@ function Board({
             base={null}
             draft={watching.draft}
             destinations={watching.destinations}
-            onSaved={() => setWatching(null)}
+            onSaved={() => {
+              setWatching(null)
+              setMade(true)
+            }}
             onCancel={() => setWatching(null)}
           />
         </div>

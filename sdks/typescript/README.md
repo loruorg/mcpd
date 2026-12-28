@@ -313,6 +313,20 @@ await mcpd.health()
 
 Reads throw an `McpdError` when they fail.
 
+`queryTraces` and `querySpans` take a filter with `and`, `or`, `not` and conditions on
+the steps of a run. `queryAnalytics` counts and averages what a filter matches,
+and `listThreads` lists conversations with their totals.
+
+```ts
+import { allOf, someSpan, where } from 'mcpd-sdk'
+
+const failed = allOf(where('metadata.tier', 'eq', 'gold'), someSpan(where('outcome', 'eq', 'failed')))
+const runs = await mcpd.queryTraces({ filter: failed, from: '-7d' })
+```
+
+See
+[Queries and dashboards](https://mcpd.sh/docs/queries).
+
 ## Durable runs
 
 You write a workflow in code. The graph goes to the daemon as a definition, and

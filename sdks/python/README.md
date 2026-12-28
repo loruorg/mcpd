@@ -225,6 +225,21 @@ cost = mcpd.analytics_cost("-7d", "-0s", group_by="model", bucket="1d")
 Also available: `list_spans`, `list_logs`, `list_scores`, `list_feedback`,
 `query_metrics`, `delete_trace`, `get_trajectory` and `health`.
 
+`query_traces` and `query_spans` take a filter with `and`, `or`, `not` and conditions on
+the steps of a run. `query_analytics` counts and averages what a filter matches,
+and `list_threads` lists conversations with their totals. The functions that
+build a filter are in `mcpd.search`.
+
+```python
+from mcpd.search import all_of, some_span, where
+
+failed = all_of(where("metadata.tier", "eq", "gold"), some_span(where("outcome", "eq", "failed")))
+runs = mcpd.query_traces(failed, from_="-7d")
+```
+
+See
+[Queries and dashboards](https://mcpd.sh/docs/queries).
+
 In async code, run them off the loop:
 
 ```python
