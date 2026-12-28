@@ -10,14 +10,14 @@ const langs = exampleLanguages('workflow')
 
 <Doc
   title="Schedules"
-  description="Start runs on a cron expression or once: timezones and clock changes, what happens when a run is still running, what happens to fires the daemon missed, and the history of each fire."
-  lede="A schedule starts runs of one definition at times the daemon works out. Nothing else has to be running at that time, and no fire starts two runs."
+  description="Start runs on a cron expression or once: timezones and clock changes, overlapping runs, missed fires, and the history of each fire."
+  lede="Start runs of a workflow on a cron expression or at one time. The daemon does the timing, so nothing else has to be running."
   og="docs"
 >
-  <h2>Storing one</h2>
+  <h2>Creating a schedule</h2>
   <p>
-    A schedule has a name of your own, and storing it replaces what is held
-    under that name. So a deploy can store the same schedule every time.
+    A schedule has a name you choose. Storing it again under that name replaces it, so a
+    deploy can store the same schedule every time.
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="every weekday at nine" />
@@ -39,7 +39,7 @@ const langs = exampleLanguages('workflow')
     next one is tried as usual.
   </p>
 
-  <h2>When it fires</h2>
+  <h2>Fire times</h2>
   <p>
     <code>cron</code> has five fields: minute, hour, day of month, month and
     day of week. A field takes a list, a range, a step such as
@@ -73,7 +73,7 @@ const langs = exampleLanguages('workflow')
     </li>
   </ul>
 
-  <h2>When a run is still running</h2>
+  <h2>Overlapping runs</h2>
   <p><code>overlap</code> says what a fire does while a run of the same schedule has not ended.</p>
   <table>
     <thead>
@@ -86,22 +86,22 @@ const langs = exampleLanguages('workflow')
     </tbody>
   </table>
 
-  <h2>When the daemon was down</h2>
+  <h2>Missed fires</h2>
   <p>
     A fire that is handled more than 60 seconds after its time was missed.
-    <code>missed</code> says what the fires of one outage come to.
-    <code>run_once</code>, the default, starts one run for the latest of them.
-    <code>skip</code> starts nothing. Either way the history has a row that
-    names the first and the last fire time that started no run.
+    <code>missed</code> says what happens after an outage. <code>run_once</code>, the
+    default, starts one run for the latest missed fire. <code>skip</code> starts
+    nothing. Either way the history has a row that names the first and the last fire
+    time that started no run.
   </p>
 
   <ScheduleOutage class="not-prose my-8" />
 
   <p>
-    Each fire is claimed in the database transaction that starts its run, with
-    the idempotency key <code>schedule_id:fire_time</code>. A daemon that stops
-    between two fires loses neither, and replicas that share a Postgres run
-    store start one run for one fire.
+    Each fire is claimed in the database transaction that starts its run, with the
+    idempotency key <code>schedule_id:fire_time</code>. Replicas that share a Postgres
+    run store therefore start one run for one fire, and a daemon that restarts loses
+    none.
   </p>
   <p>
     Storing a schedule again with the same timing keeps the fire it was waiting
@@ -109,7 +109,7 @@ const langs = exampleLanguages('workflow')
     one-time schedule that has fired does not fire again.
   </p>
 
-  <h2>Pausing, running now, deleting</h2>
+  <h2>Pausing, starting and deleting</h2>
 
   <Command
     class="not-prose my-6"
@@ -128,7 +128,7 @@ const langs = exampleLanguages('workflow')
     started stay.
   </p>
 
-  <h2>What each fire did</h2>
+  <h2>Schedule history</h2>
   <p>
     <code>GET /v1/api/schedules/{'{id}'}/fires</code> is the history, newest
     first: the time each fire was for, whether it <code>started</code>, was
