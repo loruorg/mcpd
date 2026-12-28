@@ -34,6 +34,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The sitemap dates each page by the last commit to its source.
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '26' }
       - name: build
@@ -44,6 +46,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+      - name: keep the live sitemap
+        run: curl -sf https://mcpd.sh/sitemap-0.xml -o before.xml || true
       # The token can deploy Workers in the account and edit Workers routes
       # and DNS on the mcpd.sh zone, nothing else. wrangler is pinned for the
       # same reason the actions are.
@@ -54,3 +58,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_VERSION: 4.156.0
         run: npx --yes "wrangler@$WRANGLER_VERSION" deploy
+      # Search engines are told after the fact, so a refusal is not a failure.
+      - name: announce new and changed pages
+        continue-on-error: true
+        run: node tools/indexnow.mjs before.xml web/dist/sitemap-0.xml
