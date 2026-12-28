@@ -1096,6 +1096,68 @@ export type ReviewStatus = typeof ReviewStatus[keyof typeof ReviewStatus]
 export const ALL_REVIEW_STATUS: readonly ReviewStatus[] = ['pending', 'reviewed', 'dismissed']
 
 /**
+  * What happened to a dataset case. */
+export const DatasetItemChangeKind = {
+  // The case was added.
+  Created: 'created',
+  // The case was replaced or edited.
+  Updated: 'updated',
+  // The case was deleted from the dataset. Its history stays.
+  Deleted: 'deleted',
+} as const
+
+export type DatasetItemChangeKind = typeof DatasetItemChangeKind[keyof typeof DatasetItemChangeKind]
+
+/** Every `DatasetItemChangeKind` value, in declaration order. */
+export const ALL_DATASET_ITEM_CHANGE_KIND: readonly DatasetItemChangeKind[] = ['created', 'updated', 'deleted']
+
+/**
+  * How an imported file is written. */
+export const ImportFormat = {
+  // Comma-separated values with a header row. A quoted value may hold commas, quotes and
+  // line breaks.
+  Csv: 'csv',
+  // One JSON object per line.
+  Jsonl: 'jsonl',
+} as const
+
+export type ImportFormat = typeof ImportFormat[keyof typeof ImportFormat]
+
+/** Every `ImportFormat` value, in declaration order. */
+export const ALL_IMPORT_FORMAT: readonly ImportFormat[] = ['csv', 'jsonl']
+
+/**
+  * What an experiment's pass marks say. */
+export const VerdictStatus = {
+  // Every gate and every threshold holds.
+  Passed: 'passed',
+  // At least one gate or threshold does not hold.
+  Failed: 'failed',
+  // The experiment has scores and no pass marks, so nothing decides whether it is good
+  // enough.
+  Scored: 'scored',
+} as const
+
+export type VerdictStatus = typeof VerdictStatus[keyof typeof VerdictStatus]
+
+/** Every `VerdictStatus` value, in declaration order. */
+export const ALL_VERDICT_STATUS: readonly VerdictStatus[] = ['passed', 'failed', 'scored']
+
+/**
+  * Which kind of pass mark a result is for. */
+export const PassMarkKind = {
+  // Every score must be perfect.
+  Gate: 'gate',
+  // The mean must be inside the limits.
+  Threshold: 'threshold',
+} as const
+
+export type PassMarkKind = typeof PassMarkKind[keyof typeof PassMarkKind]
+
+/** Every `PassMarkKind` value, in declaration order. */
+export const ALL_PASS_MARK_KIND: readonly PassMarkKind[] = ['gate', 'threshold']
+
+/**
  * Input tokens broken down by how the provider billed them. Every field is optional;
  * absent means the provider did not report it, which is different from zero.
  */
@@ -5486,6 +5548,397 @@ export interface CreateDatasetVersionRequest {
 }
 
 /**
+ * One turn of a multi-turn case: what the user says, and what the answer to it should
+ * be.
+ */
+export interface DatasetTurn {
+  /**
+   * What to send on this turn.
+   */
+  input: unknown
+  /**
+   * The reference answer to this turn, when there is one.
+   */
+  expected?: unknown
+  /**
+   * Scorers to run on this turn's answer, as well as the experiment's and the case's
+   * own.
+   */
+  scorers?: string[]
+}
+
+/**
+ * A recorded answer for one tool, so a case runs with no real side effect. An SDK's
+ * experiment runner answers from these and refuses a tool the case does not declare.
+ */
+export interface ToolMock {
+  /**
+   * The tool's name.
+   */
+  tool: string
+  /**
+   * Answer only a call with exactly these arguments. Absent answers any call to the
+   * tool. A mock with arguments that match is chosen before one without.
+   */
+  input?: unknown
+  /**
+   * What the tool returns.
+   */
+  output?: unknown
+  /**
+   * Fail the call with this message instead of returning `output`.
+   */
+  error?: string
+}
+
+/**
+ * The limits a scorer's mean has to stay inside. Name at least one of them.
+ */
+export interface ScoreThreshold {
+  /**
+   * The scorer.
+   */
+  scorerId: string
+  /**
+   * The lowest mean that passes.
+   */
+  min?: number
+  /**
+   * The highest mean that passes. Use it for a scorer where lower is better, such as
+   * `toxicity`.
+   */
+  max?: number
+}
+
+/**
+ * What an experiment has to reach to be good enough, decided from its own scores with
+ * no baseline.
+ */
+export interface PassMarks {
+  /**
+   * Scorers whose every score must be perfect: 1.0, or 0.0 for a scorer where lower is
+   * better. A run the scorer should have marked and did not also fails the gate.
+   */
+  gates: string[]
+  /**
+   * Scorers whose mean must stay inside limits.
+   */
+  thresholds: ScoreThreshold[]
+}
+
+/**
+ * How one pass mark came out.
+ */
+export interface PassMarkResult {
+  /**
+   * The scorer.
+   */
+  scorerId: string
+  /**
+   * A gate or a threshold.
+   */
+  kind: PassMarkKind
+  /**
+   * Whether it holds.
+   */
+  passed: boolean
+  /**
+   * The lowest mean that passes, for a threshold that has one.
+   */
+  min?: number
+  /**
+   * The highest mean that passes, for a threshold that has one.
+   */
+  max?: number
+  /**
+   * The scorer's mean over the experiment. Absent when it produced no score.
+   */
+  mean?: number
+  /**
+   * How many scores it produced.
+   */
+  n: number
+  /**
+   * How many runs it should have marked and did not.
+   */
+  missing: number
+  /**
+   * What decided it, in a sentence.
+   */
+  reason: string
+}
+
+/**
+ * Whether an experiment reached its pass marks.
+ */
+export interface ExperimentVerdict {
+  /**
+   * `passed`, `failed` or `scored`.
+   */
+  status: VerdictStatus
+  /**
+   * One row per pass mark, gates first.
+   */
+  marks: PassMarkResult[]
+  /**
+   * When it was decided.
+   */
+  decidedAt: string
+}
+
+/**
+ * The workflow definition an experiment runs its cases through.
+ */
+export interface ExperimentWorkflow {
+  /**
+   * Which definition.
+   */
+  definitionId: string
+  /**
+   * Which version of it. Every case runs on this one.
+   */
+  version: number
+  /**
+   * How many cases run at once.
+   */
+  concurrency: number
+}
+
+/**
+ * A change to a dataset. Absent fields keep their value.
+ */
+export interface UpdateDatasetRequest {
+  /**
+   * The new name.
+   */
+  name?: string
+  /**
+   * The new description. An empty string removes it.
+   */
+  description?: string
+  /**
+   * A JSON Schema every case's input must satisfy. An empty object removes it. Cases
+   * already stored are checked, and the change is refused when one does not satisfy it.
+   */
+  inputSchema?: unknown
+  /**
+   * The same for the expected answer. A case with no expected answer is not checked.
+   */
+  expectedSchema?: unknown
+}
+
+/**
+ * A change to one case. Absent fields keep their value, and `null` removes one.
+ */
+export interface UpdateDatasetItemRequest {
+  /**
+   * The new input.
+   */
+  input?: unknown
+  /**
+   * The new expected answer.
+   */
+  expected?: unknown
+  /**
+   * The new metadata, replacing all of the old.
+   */
+  metadata?: unknown
+  /**
+   * The new turns.
+   */
+  turns?: DatasetTurn[]
+  /**
+   * The new tool mocks.
+   */
+  toolMocks?: ToolMock[]
+  /**
+   * The new scorers for this case.
+   */
+  scorers?: string[]
+}
+
+/**
+ * One change to a dataset case, with the case as it stood after it.
+ */
+export interface DatasetItemChange {
+  /**
+   * Unique id.
+   */
+  changeId: string
+  /**
+   * Which dataset.
+   */
+  datasetId: string
+  /**
+   * Which case.
+   */
+  itemId: string
+  /**
+   * What happened.
+   */
+  change: DatasetItemChangeKind
+  /**
+   * The case after the change. For a deletion, the case as it was.
+   */
+  item: DatasetItem
+  /**
+   * Which key or account made it.
+   */
+  changedBy?: string
+  /**
+   * When.
+   */
+  changedAt: string
+}
+
+/**
+ * Which columns of an imported file fill which part of a case. A name is a CSV column,
+ * or a top-level key of a JSON line.
+ */
+export interface ImportMapping {
+  /**
+   * The columns that make the input. One column is the input itself. Several become an
+   * object keyed by column. Empty means the column called `input`.
+   */
+  input: string[]
+  /**
+   * The same for the expected answer. Empty means the column called `expected`, when
+   * there is one.
+   */
+  expected: string[]
+  /**
+   * Columns to keep as metadata, keyed by column. Empty keeps every column nothing else
+   * uses.
+   */
+  metadata: string[]
+  /**
+   * The column that holds each case's id. A row with the id of a stored case replaces
+   * it. Absent means the column called `item_id`, when there is one.
+   */
+  itemId?: string
+}
+
+/**
+ * A file to import into a dataset.
+ */
+export interface ImportDatasetRequest {
+  /**
+   * How the file is written.
+   */
+  format: ImportFormat
+  /**
+   * The file's text.
+   */
+  content: string
+  /**
+   * Which columns fill which part of a case.
+   */
+  mapping?: ImportMapping
+  /**
+   * Store nothing. The answer shows the cases the file would add and every row that
+   * cannot be imported.
+   */
+  dryRun: boolean
+}
+
+/** Spec-declared defaults for `ImportDatasetRequest`. Spread these when constructing one. */
+export const importDatasetRequestDefaults = {
+  dryRun: false,
+} satisfies Partial<ImportDatasetRequest>
+
+/**
+ * One row of an imported file that cannot be stored.
+ */
+export interface ImportError {
+  /**
+   * The line the row starts on, from 1.
+   */
+  line: number
+  /**
+   * What is wrong with it.
+   */
+  message: string
+}
+
+/**
+ * What an import did, or would do for a dry run.
+ */
+export interface ImportDatasetResult {
+  /**
+   * How many rows the file holds.
+   */
+  rows: number
+  /**
+   * How many cases were stored. Zero for a dry run.
+   */
+  imported: number
+  /**
+   * The file's columns, in the order they first appear.
+   */
+  columns: string[]
+  /**
+   * The first five cases the file makes.
+   */
+  sample: DatasetItem[]
+  /**
+   * Rows that cannot be stored, up to 100. A file with one stores nothing.
+   */
+  errors: ImportError[]
+}
+
+/**
+ * One case that differs between two versions of a dataset.
+ */
+export interface DatasetItemDiff {
+  /**
+   * Which case.
+   */
+  itemId: string
+  /**
+   * The case in the older version.
+   */
+  before: DatasetItem
+  /**
+   * The case in the newer one.
+   */
+  after: DatasetItem
+}
+
+/**
+ * What changed between two versions of a dataset.
+ */
+export interface DatasetDiff {
+  /**
+   * The dataset.
+   */
+  datasetId: string
+  /**
+   * The version compared from.
+   */
+  from: number
+  /**
+   * The version compared to. Absent means the cases as they are now.
+   */
+  to?: number
+  /**
+   * Cases only the newer side has.
+   */
+  added: DatasetItem[]
+  /**
+   * Cases only the older side has.
+   */
+  removed: DatasetItem[]
+  /**
+   * Cases both sides have, with different content.
+   */
+  changed: DatasetItemDiff[]
+  /**
+   * How many cases are the same on both sides.
+   */
+  unchanged: number
+}
+
+/**
  * One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
  * all hang off a span or a trace.
  * Stored in the `spans` table.
@@ -6027,6 +6480,16 @@ export interface Dataset {
    */
   itemCount: number
   /**
+   * A JSON Schema every case's input must satisfy. A case that does not is refused when
+   * it is written.
+   */
+  inputSchema?: unknown
+  /**
+   * A JSON Schema every expected answer must satisfy. A case with no expected answer is
+   * not checked.
+   */
+  expectedSchema?: unknown
+  /**
    * When it was created.
    */
   createdAt: string
@@ -6059,6 +6522,20 @@ export interface DatasetItem {
    */
   expected?: unknown
   /**
+   * For a multi-turn case, what the user says on each turn, in order. An experiment
+   * runner sends the turns one after another on one thread id. `input` is then not sent.
+   */
+  turns?: DatasetTurn[]
+  /**
+   * Recorded tool answers for this case. When present, even empty, a runner answers
+   * tools from them and refuses any other tool.
+   */
+  toolMocks?: ToolMock[]
+  /**
+   * Scorers to run on this case as well as the experiment's.
+   */
+  scorers?: string[]
+  /**
    * Anything else, such as a difficulty label or a source citation.
    */
   metadata?: unknown
@@ -6088,6 +6565,12 @@ export interface Experiment {
    */
   datasetId: string
   /**
+   * The frozen dataset version it ran against. Name one to run it. When a dataset is
+   * named with no version, the daemon freezes the cases as they are and records that
+   * version. Absent when the dataset had no case, or more cases than one version holds.
+   */
+  datasetVersion?: number
+  /**
    * Where it got to.
    */
   status: ExperimentStatus
@@ -6104,7 +6587,28 @@ export interface Experiment {
    */
   itemCount: number
   /**
-   * Aggregate score per scorer, with mean, standard deviation and count.
+   * The scorers it runs on every case.
+   */
+  scorers?: string[]
+  /**
+   * The settings those scorers run with.
+   */
+  config?: ScorerConfig
+  /**
+   * What it has to reach. When present, scoring the experiment also decides its verdict.
+   */
+  passMarks?: PassMarks
+  /**
+   * Whether it reached its pass marks. Written by the daemon, and ignored in a request.
+   */
+  verdict?: ExperimentVerdict
+  /**
+   * The workflow definition that answered the cases, for an experiment the daemon ran.
+   * Written by the daemon.
+   */
+  workflow?: ExperimentWorkflow
+  /**
+   * The mean of each scorer, keyed by scorer id.
    */
   summary?: unknown
   /**

@@ -130,7 +130,7 @@ mcpd maps both semantic conventions the ecosystem actually uses: OpenTelemetry's
 
 ## Evaluate it
 
-Twenty-two deterministic scorers run over stored runs, never inline, so an
+Twenty-three deterministic scorers run over stored runs, never inline, so an
 evaluation can never add latency to the thing it is judging. A model can grade
 as well, against any OpenAI-shaped endpoint including one on your own machine:
 nine shipped rubrics, from faithfulness to toxicity, score the model's itemised

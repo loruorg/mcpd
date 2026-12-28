@@ -605,6 +605,10 @@ fn documented_answers() -> Answers {
     e.insert("a label reads back", "production:1".into());
     e.insert("a moved label points at its new version", "production:2".into());
     e.insert("a removed label is gone", "true,false,".into());
+    e.insert(
+        "a case written again replaces the stored one",
+        "stored=1,1 held=\"second\"/false count=1".into(),
+    );
     e.insert("spans filter on the prompt they used, and its version", "3,2,0".into());
 
     // A project's feedback, newest first, filtered and keyset paged.
@@ -1458,6 +1462,12 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
         experiment_id: id("experiment"),
         name: name.to_owned(),
         dataset_id: String::new(),
+        dataset_version: None,
+        scorers: None,
+        config: None,
+        pass_marks: None,
+        verdict: None,
+        workflow: None,
         status: mcpd_core::ExperimentStatus::Running,
         started_at: Some(now),
         finished_at: None,
@@ -1492,6 +1502,8 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
         name: which.to_owned(),
         description: None,
         item_count: 0,
+        input_schema: None,
+        expected_schema: None,
         created_at: now,
         correlation: only_project(project),
     };
@@ -1500,15 +1512,19 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
         dataset_id: dataset_id.to_owned(),
         input: json!({ "q": "a question" }),
         expected: None,
+        turns: None,
+        tool_mocks: None,
+        scorers: None,
         metadata: None,
         source_trace_id: None,
     };
     let (da, db) = (dataset(&a, "ds-a"), dataset(&b, "ds-b"));
     let _ = store.put_dataset(&da).await;
     let _ = store.put_dataset(&db).await;
-    let _ = store.add_dataset_items(&da.dataset_id, &[item(&da.dataset_id)]).await;
-    let r =
-        refusal(store.add_dataset_items(&db.dataset_id, &[item(&db.dataset_id)]).await.map(|_| ()));
+    let _ = store.add_dataset_items(&da.dataset_id, &[item(&da.dataset_id)], None).await;
+    let r = refusal(
+        store.add_dataset_items(&db.dataset_id, &[item(&db.dataset_id)], None).await.map(|_| ()),
+    );
     let count = |d: String| async move {
         store.list_dataset_items(&d, 100).await.map_or(usize::MAX, |v| v.len())
     };
@@ -1520,6 +1536,56 @@ async fn observe_tenancy(store: &dyn Store, a: String, b: String) -> Answers {
     );
 
     out
+}
+
+/// A case written again under its own id, the way an import or an edit does.
+async fn observe_cases(store: &dyn Store, project: String) -> Answers {
+    let mut a = Answers::new();
+    let id = format!("{project}-cases");
+    let _ = store
+        .put_dataset(&mcpd_core::Dataset {
+            dataset_id: id.clone(),
+            name: "cases".into(),
+            description: None,
+            item_count: 0,
+            input_schema: None,
+            expected_schema: None,
+            created_at: OffsetDateTime::now_utc(),
+            correlation: only_project(&project),
+        })
+        .await;
+    let item = |q: &str| mcpd_core::DatasetItem {
+        item_id: format!("{id}-1"),
+        dataset_id: id.clone(),
+        input: json!(q),
+        expected: Some(json!("an answer")),
+        turns: None,
+        tool_mocks: None,
+        scorers: None,
+        metadata: None,
+        source_trace_id: None,
+    };
+    let mut stored = Vec::new();
+    for i in [item("first"), mcpd_core::DatasetItem { expected: None, ..item("second") }] {
+        stored.push(match store.add_dataset_items(&id, &[i], None).await {
+            Ok(n) => n.to_string(),
+            Err(e) => format!("error: {e}"),
+        });
+    }
+    let held = store.list_dataset_items(&id, 10).await.expect("read the cases");
+    let count = store.list_datasets(&project).await.expect("list")[0].item_count;
+    a.insert(
+        "a case written again replaces the stored one",
+        format!(
+            "stored={} held={} count={count}",
+            stored.join(","),
+            held.iter()
+                .map(|i| format!("{}/{}", i.input, i.expected.is_some()))
+                .collect::<Vec<_>>()
+                .join(";")
+        ),
+    );
+    a
 }
 
 /* --------------------------------------------------------------- discovery -- */
@@ -3071,6 +3137,7 @@ async fn every_backend_gives_the_documented_answer_to_the_same_question() {
         answers.extend(observe_metric_points(store.as_ref(), unique(&format!("mp-{name}"))).await);
         answers.extend(observe_feedback_list(store.as_ref(), unique(&format!("fb-{name}"))).await);
         answers.extend(observe_token_sort(store.as_ref(), unique(&format!("tok-{name}"))).await);
+        answers.extend(observe_cases(store.as_ref(), unique(&format!("case-{name}"))).await);
         answers.extend(observe_documents(store.as_ref(), unique(&format!("doc-{name}"))).await);
         answers.extend(observe_trace_filters(store.as_ref(), unique(&format!("tf-{name}"))).await);
         answers

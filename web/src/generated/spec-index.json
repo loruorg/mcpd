@@ -2,10 +2,10 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 47,
-    "types": 157,
+    "enums": 51,
+    "types": 173,
     "entities": 23,
-    "endpoints": 161,
+    "endpoints": 168,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -442,6 +442,20 @@
       "summary": "Create a dataset"
     },
     {
+      "id": "update_dataset",
+      "tag": "Datasets",
+      "method": "PATCH",
+      "path": "/v1/api/datasets/{dataset_id}",
+      "summary": "Change a dataset"
+    },
+    {
+      "id": "delete_dataset",
+      "tag": "Datasets",
+      "method": "DELETE",
+      "path": "/v1/api/datasets/{dataset_id}",
+      "summary": "Delete a dataset"
+    },
+    {
       "id": "list_dataset_items",
       "tag": "Datasets",
       "method": "GET",
@@ -454,6 +468,34 @@
       "method": "POST",
       "path": "/v1/api/datasets/{dataset_id}/items",
       "summary": "Add cases to a dataset"
+    },
+    {
+      "id": "update_dataset_item",
+      "tag": "Datasets",
+      "method": "PATCH",
+      "path": "/v1/api/datasets/{dataset_id}/items/{item_id}",
+      "summary": "Change one case"
+    },
+    {
+      "id": "delete_dataset_item",
+      "tag": "Datasets",
+      "method": "DELETE",
+      "path": "/v1/api/datasets/{dataset_id}/items/{item_id}",
+      "summary": "Delete one case"
+    },
+    {
+      "id": "list_dataset_item_changes",
+      "tag": "Datasets",
+      "method": "GET",
+      "path": "/v1/api/datasets/{dataset_id}/items/{item_id}/history",
+      "summary": "Read a case's history"
+    },
+    {
+      "id": "import_dataset_items",
+      "tag": "Datasets",
+      "method": "POST",
+      "path": "/v1/api/datasets/{dataset_id}/import",
+      "summary": "Import a CSV or JSONL file"
     },
     {
       "id": "capture_into_dataset",
@@ -475,6 +517,13 @@
       "method": "GET",
       "path": "/v1/api/datasets/{dataset_id}/versions",
       "summary": "List a dataset's versions"
+    },
+    {
+      "id": "diff_dataset_versions",
+      "tag": "Datasets",
+      "method": "GET",
+      "path": "/v1/api/datasets/{dataset_id}/versions/diff",
+      "summary": "Compare two versions"
     },
     {
       "id": "list_experiments",

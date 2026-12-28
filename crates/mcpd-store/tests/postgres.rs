@@ -919,8 +919,23 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
     // holding the one merged row version 4 would have written.
     {
         let c = catalogue(&scratch).await;
-        c.batch_execute("DROP TABLE traces").await.unwrap();
+        // The three tables version 9 adds columns to go back with it, as every
+        // version before it wrote them, with a row each.
+        c.batch_execute(
+            "DROP TABLE traces; DROP TABLE datasets; DROP TABLE dataset_items;
+             DROP TABLE experiments; DROP TABLE dataset_item_changes;",
+        )
+        .await
+        .unwrap();
         c.batch_execute(include_str!("fixtures/postgres-schema-v4.sql")).await.unwrap();
+        c.batch_execute(
+            r#"INSERT INTO datasets VALUES ('d', 'old set', NULL, 1, 7, 'pg-test', NULL);
+               INSERT INTO dataset_items VALUES ('i', 'd', '"q"', '"a"', NULL, NULL);
+               INSERT INTO experiments VALUES ('e', 'old run', 'd', 'succeeded', 1, 2, 1,
+                   NULL, NULL, NULL, NULL, NULL, 'pg-test', NULL);"#,
+        )
+        .await
+        .unwrap();
         c.execute(
             "INSERT INTO traces (trace_id, name, kind, status, start_time, span_count, project,
                                  received_at)
@@ -955,6 +970,16 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
         "each project's run must be rebuilt from its own spans, not kept from the merged row"
     );
     assert_ne!(upstream.trace.name, "merged", "the merged row must not survive the rebuild");
+    // Version 9 keeps the old datasets, cases and experiments, and what it adds
+    // can be written to them.
+    let set = s.list_datasets("pg-test").await.unwrap().remove(0);
+    assert_eq!((set.name.as_str(), set.item_count, set.input_schema), ("old set", 1, None));
+    let mut case = s.list_dataset_items("d", 10).await.unwrap().remove(0);
+    case.scorers = Some(vec!["answered".into()]);
+    s.add_dataset_items("d", std::slice::from_ref(&case), None).await.unwrap();
+    assert_eq!(s.list_dataset_items("d", 10).await.unwrap(), [case]);
+    let run = s.list_experiments("pg-test").await.unwrap().remove(0);
+    assert_eq!((run.name.as_str(), run.dataset_version, run.verdict), ("old run", None, None));
     s.migrate().await.expect("a second start must be a no-op");
     drop(s);
 

@@ -374,3 +374,26 @@ CREATE TABLE IF NOT EXISTS mcpd.leases (
     expires_at DateTime64(9,'UTC'), progress Nullable(String),
     updated_at DateTime64(9,'UTC')
 ) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (job, holder);
+
+-- Schemas on a dataset, turns, tool mocks and scorers on a case, the pinned
+-- version and the pass marks of an experiment. `dataset_version` is 0 when
+-- none is pinned.
+ALTER TABLE mcpd.datasets ADD COLUMN IF NOT EXISTS input_schema String DEFAULT '';
+ALTER TABLE mcpd.datasets ADD COLUMN IF NOT EXISTS expected_schema String DEFAULT '';
+ALTER TABLE mcpd.dataset_items ADD COLUMN IF NOT EXISTS turns String DEFAULT '';
+ALTER TABLE mcpd.dataset_items ADD COLUMN IF NOT EXISTS tool_mocks String DEFAULT '';
+ALTER TABLE mcpd.dataset_items ADD COLUMN IF NOT EXISTS scorers String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS dataset_version UInt32 DEFAULT 0;
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS scorers String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS config String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS pass_marks String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS verdict String DEFAULT '';
+ALTER TABLE mcpd.experiments ADD COLUMN IF NOT EXISTS workflow String DEFAULT '';
+
+-- Every change to a dataset case, with the case as it stood after it.
+CREATE TABLE IF NOT EXISTS mcpd.dataset_item_changes (
+    change_id String, dataset_id String, item_id String,
+    change LowCardinality(String), item String, source_trace_id String,
+    changed_by String, changed_at DateTime64(9,'UTC'),
+    INDEX idx_source source_trace_id TYPE bloom_filter GRANULARITY 4
+) ENGINE = ReplacingMergeTree ORDER BY (dataset_id, item_id, changed_at, change_id);

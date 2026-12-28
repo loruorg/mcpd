@@ -149,6 +149,9 @@ pub async fn erase_project(state: &AppState, project: &str) {
         Ok(n) => tracing::info!(project, "erased {n} rows of a deleted project"),
         Err(e) => tracing::error!(project, "erasing the project's signals failed: {e}"),
     }
+    if let Err(e) = state.store.erase_project_records(project).await {
+        tracing::error!(project, "erasing the project's datasets and documents failed: {e}");
+    }
 }
 
 fn name_of(raw: &str, field: &str) -> ApiResult<String> {

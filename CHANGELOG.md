@@ -31,6 +31,18 @@ rather than every commit.
   `SignalRequest.step_key` added. In Go and Rust, `SignalRun` and `signal_run`
   now take a `Signal`.
 
+- **Dataset editing, import and history.** Create, edit and delete datasets
+  and cases on the Datasets screen or over the API. Import a CSV or JSONL file
+  with a column mapping and a dry run that shows every row it cannot store.
+  Give a dataset JSON Schemas for its inputs and expected answers, checked
+  when a case is written. Each change to a case is kept with who made it, and
+  two versions can be compared. Deletions and history reads are in the audit
+  log. Wire-contract change: seven endpoints, and fields on `Dataset`,
+  `DatasetItem` and `Experiment`.
+- **Experiments pin their dataset version.** An experiment records the frozen
+  version it ran against, in `dataset_version`. Name one to run it, or the
+  daemon freezes the cases when the experiment is created. Results are read
+  from that version, so a later edit to a case does not change them.
 - **An admin MCP server for the operator, with `--operator-account` and
   `--operator-token-sha256`.** One bearer token acts as one account at
   `POST /mcp/admin`: an agent can create a project for a new product, rename
@@ -264,6 +276,14 @@ rather than every commit.
 - **A link with `?run=` opens the project that owns the run.** The list beside
   it showed another project's runs when the link named none, and the open run
   was not in the address.
+
+- Adding a dataset case with the id of a stored one now replaces it on every
+  backend. Postgres kept the old case and reported nothing added.
+- Erasing a person also empties the cases captured from their runs in frozen
+  dataset versions. Only the live case was emptied before.
+- Deleting a project also deletes its datasets, experiments, prompts, scorer
+  definitions, rules and review items. They were left behind before.
+- ClickHouse reports how many cases a dataset holds. It reported 0.
 - **Every screen of the interface reads the project you are on.** Spend,
   Workflows, Evaluations, Monitors, Logs, Threads and Metrics opened on
   `default` whatever the daemon held, so on a daemon with one project of

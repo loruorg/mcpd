@@ -40,7 +40,7 @@ obligations of both licences do not extend to mcpd's release artefacts.
 That is the project's reading, recorded here so the question has an answer
 on file; it is not legal advice.
 
-## Rust crates (349 crates, 28 licence expressions)
+## Rust crates (351 crates, 28 licence expressions)
 
 Reachable from a workspace member through a normal or build dependency,
 with every Cargo feature on, on every target. A crate that is only used on
@@ -462,10 +462,12 @@ one platform is still listed.
 - zerovec 0.11.9 (https://github.com/unicode-org/icu4x)
 - zerovec-derive 0.11.7 (https://github.com/unicode-org/icu4x)
 
-### Unlicense OR MIT (3)
+### Unlicense OR MIT (5)
 
 - aho-corasick 1.1.5 (https://github.com/BurntSushi/aho-corasick)
 - byteorder 1.5.1 (https://github.com/BurntSushi/byteorder)
+- csv 1.4.0 (https://github.com/BurntSushi/rust-csv)
+- csv-core 0.1.13 (https://github.com/BurntSushi/rust-csv)
 - memchr 2.8.4 (https://github.com/BurntSushi/memchr)
 
 ### Zlib (2)
@@ -479,7 +481,7 @@ one platform is still listed.
 - objc2-system-configuration 0.3.2 (https://github.com/madsmtm/objc2)
 - tinyvec 1.13.3 (https://github.com/Lokathor/tinyvec)
 
-## npm packages in web/ (425 packages, 14 licence expressions)
+## npm packages in web/ (429 packages, 14 licence expressions)
 
 Every entry in `web/package-lock.json`, including the platform-specific
 binaries npm marks optional and the packages only the build needs.
@@ -535,14 +537,18 @@ binaries npm marks optional and the packages only the build needs.
 - sax 1.6.1
 - sax 1.8.1
 
-### BSD-2-Clause (8)
+### BSD-2-Clause (12)
 
 - css-select 6.0.0
-- css-what 7.0.0
+- css-what 8.1.0
 - domelementtype 2.3.0
+- domelementtype 3.0.0
+- domelementtype 3.0.0
 - domhandler 5.0.3
-- domutils 3.2.2
-- entities 4.5.0
+- domhandler 6.0.1
+- domhandler 6.0.1
+- domutils 4.1.2
+- entities 9.0.0
 - http-cache-semantics 4.3.0
 - nth-check 2.1.1
 
@@ -808,7 +814,7 @@ binaries npm marks optional and the packages only the build needs.
 - devalue 6.0.4
 - devalue 6.0.4
 - devlop 1.1.0
-- dom-serializer 2.0.0
+- dom-serializer 3.2.0
 - dset 3.1.4
 - enhanced-resolve 5.27.3
 - es-module-lexer 3.0.6
@@ -964,6 +970,6 @@ are in the crate list above.
   Gradle writes no lock file, so their transitive dependencies are not
   enumerated here.
 
-  - org.jetbrains.kotlinx:kotlinx-serialization-json 1.11.0, Apache-2.0
+  - org.jetbrains.kotlinx:kotlinx-serialization-json 1.13.0, Apache-2.0
   - org.jetbrains.kotlinx:kotlinx-coroutines-core 1.11.0, Apache-2.0
 
