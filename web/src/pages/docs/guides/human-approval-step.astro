@@ -113,7 +113,7 @@ const answerPy = `mcpd.events.publish("refund_reviewed", "T-1042",
     <a href="/docs/sdks/python" class="link">Python</a>.
   </p>
 
-  <h2>1. Define the workflow with a wait</h2>
+  <h2>Define the workflow with a wait</h2>
   <p>
     A workflow is a definition that mcpd stores and walks. Three steps: the agent
     drafts, a <code>wait_event</code> step holds the run for the review, and the
@@ -147,7 +147,7 @@ const answerPy = `mcpd.events.publish("refund_reviewed", "T-1042",
     retries.
   </p>
 
-  <h2>2. Serve the steps with a worker</h2>
+  <h2>Serve the steps with a worker</h2>
   <p>
     The draft and the refund run in your process. A worker registers the
     definition, claims those steps when they are due, and reports each result. The
@@ -162,7 +162,7 @@ const answerPy = `mcpd.events.publish("refund_reviewed", "T-1042",
     ]}
   />
 
-  <h2>3. Start a run</h2>
+  <h2>Start a run</h2>
   <p>Start one run per request, from anywhere that holds an execute key.</p>
   <CodeSwitcher
     class="not-prose my-6"
@@ -180,7 +180,7 @@ const answerPy = `mcpd.events.publish("refund_reviewed", "T-1042",
     in the meantime.
   </p>
 
-  <h2>4. Send the reviewer's decision</h2>
+  <h2>Send the reviewer's decision</h2>
   <p>
     Your review screen publishes the event with the ticket as its key. Send your
     own <code>event_id</code>: a second click or a retried webhook with the same id
@@ -211,7 +211,7 @@ const answerPy = `mcpd.events.publish("refund_reviewed", "T-1042",
     <code>POST /v1/api/runs/&#123;run_id&#125;/signal</code>.
   </p>
 
-  <h2>5. Check what happened</h2>
+  <h2>Check what happened</h2>
   <p>
     The run's output carries the decision and the result. With the approval it is
     <code>{'{'}"refund": {'{'}...{'}'}, "review": {'{'}"approved": true, "by": "ops@example.com"{'}'}{'}'}</code>.

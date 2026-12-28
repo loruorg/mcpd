@@ -66,7 +66,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     <a href="/docs/quickstart" class="link">Quickstart</a>).
   </p>
 
-  <h2>1. Install the packages</h2>
+  <h2>Install the packages</h2>
   <p>
     Besides Pydantic AI, install the OpenTelemetry SDK, its OTLP over HTTP
     exporter, and the OpenInference span processor for Pydantic AI.
@@ -82,28 +82,28 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     <code>output.value</code>, which mcpd stores as the input and the output.
   </p>
 
-  <h2>2. Point the exporter at mcpd</h2>
+  <h2>Point the exporter at mcpd</h2>
   <p>
     mcpd takes OTLP on port 4317, over HTTP and gRPC. The HTTP exporter defaults
     to port 4318, so name the endpoint.
   </p>
   <CodeSwitcher class="not-prose my-6" title="environment" samples={[{ lang: 'curl', label: 'Environment', shiki: 'bash', code: env }]} />
 
-  <h2>3. Set up tracing and instrument every agent</h2>
+  <h2>Set up tracing and instrument every agent</h2>
   <p>
     Run this once when the process starts. <code>Agent.instrument_all()</code>
     turns on instrumentation for every agent, using the tracer provider you set.
   </p>
   <CodeSwitcher class="not-prose my-6" title="tracing setup" samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: setup }]} />
 
-  <h2>4. Run an agent</h2>
+  <h2>Run an agent</h2>
   <p>
     The agent code does not change. The agent's <code>name</code> becomes the
     name of the run in mcpd.
   </p>
   <CodeSwitcher class="not-prose my-6" title="agent.py" samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: agent }]} />
 
-  <h2>5. Read the trace</h2>
+  <h2>Read the trace</h2>
   <p>
     Open <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>
     and select the newest run in <strong>Runs</strong>, or read it from the API:

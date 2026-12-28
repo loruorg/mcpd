@@ -89,9 +89,9 @@ what it works to; there is no separate path with a firmer number behind it.
    five SDK packages, the Go module tag `sdks/go/vX.Y.Z`, provenance, and the
    GitHub release.
 
-The same workflow publishes the SDKs. npm, PyPI and crates.io trust it by its
-OIDC identity. Hex and Maven Central use secrets of the `release` environment,
-which only a `v*` tag can reach. A job skips a version that its registry already
+The same workflow publishes the SDKs. npm, PyPI, crates.io and Hex
+trust it by its OIDC identity. Maven Central uses secrets of the `release`
+environment, which only a `v*` tag can reach. A job skips a version that its registry already
 has, so re-running failed jobs is safe.
 
 ## Becoming a maintainer

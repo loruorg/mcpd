@@ -46,7 +46,7 @@ const smoke = `printf '%s\\n' \\
     runs, and a read key for it when the daemon has keys set.
   </p>
 
-  <h2>1. Make a read key for the agent</h2>
+  <h2>Make a read key for the agent</h2>
   <p>
     <code>mcpd mcp</code> is a client of a running daemon. It opens no data
     itself, and every tool call is a request to the daemon's query API with the
@@ -64,7 +64,7 @@ const smoke = `printf '%s\\n' \\
     <code>http://127.0.0.1:4317</code>.
   </p>
 
-  <h2>2. Add mcpd to Claude Code</h2>
+  <h2>Add mcpd to Claude Code</h2>
   <p>
     Claude Code starts the server as a child process when a session needs it. The
     <code>-e</code> options set its environment, and everything after
@@ -78,7 +78,7 @@ const smoke = `printf '%s\\n' \\
     connected.
   </p>
 
-  <h2>3. Add mcpd to Cursor</h2>
+  <h2>Add mcpd to Cursor</h2>
   <p>
     Put the server in <code>.cursor/mcp.json</code> in the project, or in
     <code>~/.cursor/mcp.json</code> for every project. Cursor asks before it runs
@@ -86,7 +86,7 @@ const smoke = `printf '%s\\n' \\
   </p>
   <CodeSwitcher class="not-prose my-6" title=".cursor/mcp.json" samples={[{ lang: 'curl', label: 'JSON', shiki: 'json', code: cursor }]} />
 
-  <h2>4. Ask about your runs</h2>
+  <h2>Ask about your runs</h2>
   <p>The server has three tools. The agent picks them; you ask in plain words.</p>
   <table>
     <thead>
@@ -123,7 +123,7 @@ const smoke = `printf '%s\\n' \\
     Payloads are cut at 1,200 characters a step and 20,000 a run.
   </p>
 
-  <h2>5. Check the server from a terminal</h2>
+  <h2>Check the server from a terminal</h2>
   <p>
     The server speaks JSON-RPC over standard input and output, so you can call a
     tool without an agent. This asks for the runs of the last hour:

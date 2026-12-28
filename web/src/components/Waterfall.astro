@@ -28,7 +28,7 @@ const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ f, label: fmt(Math.round(tot
   <div class="fig-head">
     <span class="legend">{s('fig.waterfall.title')}</span>
     <span class="data text-[0.75rem] text-ink-3">{SPECIMEN_TRACE}</span>
-    <span class="wf-fault annunciator ml-auto py-0.5 text-[0.625rem]" data-lit="oxide">{s('fig.waterfall.fault')}</span>
+    <span class="wf-fault annunciator ml-auto py-0.5 text-[0.75rem]" data-lit="oxide">{s('fig.waterfall.fault')}</span>
     <span class="data hidden text-[0.75rem] text-ink-3 sm:inline">8.42 s · {rows.length} spans · $0.00055</span>
   </div>
 
@@ -37,7 +37,7 @@ const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ f, label: fmt(Math.round(tot
     <div class="wf-axis relative h-4">
       {ticks.map((t, i) => (
         <span
-          class:list={['data absolute top-0 text-[0.625rem] text-ink-3', i % 2 === 1 && 'wf-odd']}
+          class:list={['data absolute top-0 text-[0.75rem] text-ink-3', i % 2 === 1 && 'wf-odd']}
           style={`left:${(t.f * 100).toFixed(3)}%; transform:translateX(${i === 0 ? '0' : i === ticks.length - 1 ? '-100%' : '-50%'})`}
         >{t.label}</span>
       ))}
@@ -54,7 +54,7 @@ const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ f, label: fmt(Math.round(tot
           <span class="flex min-w-0 items-center gap-2" style={`padding-left:${r.depth * 0.85}rem`}>
             <span class="h-2 w-2 shrink-0 rounded-[2px]" style="background:var(--kind)" aria-hidden="true"></span>
             <span class="data truncate text-[0.75rem] text-ink">{r.name}</span>
-            {r.status === 'error' && <span class="data shrink-0 text-[0.625rem] text-oxide">error</span>}
+            {r.status === 'error' && <span class="data shrink-0 text-[0.75rem] text-oxide">error</span>}
           </span>
           <span class="wf-track relative h-[0.9rem]">
             <span class="absolute inset-y-0" style={`left:${pct(r.at)}; width:max(3px, ${pct(r.ms)})`}>
@@ -65,9 +65,9 @@ const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ f, label: fmt(Math.round(tot
               ></span>
             </span>
           </span>
-          <span class="wf-metric data text-right text-[0.6875rem] text-ink-3">{fmt(r.ms)}</span>
-          <span class="wf-metric wf-wide data text-right text-[0.6875rem] text-ink-3">{r.tokens ?? ''}</span>
-          <span class="wf-metric wf-wide data text-right text-[0.6875rem] text-ink-3">{r.cost ?? ''}</span>
+          <span class="wf-metric data text-right text-[0.75rem] text-ink-3">{fmt(r.ms)}</span>
+          <span class="wf-metric wf-wide data text-right text-[0.75rem] text-ink-3">{r.tokens ?? ''}</span>
+          <span class="wf-metric wf-wide data text-right text-[0.75rem] text-ink-3">{r.cost ?? ''}</span>
         </li>
       ))}
     </ol>

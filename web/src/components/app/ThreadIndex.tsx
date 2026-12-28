@@ -121,14 +121,14 @@ export function ThreadIndex({
               >
                 <span className="flex items-baseline gap-2">
                   <span className="truncate text-[0.875rem] text-ink">{t.last_input_preview ?? t.last_name ?? t.thread_id}</span>
-                  <span className="data ml-auto shrink-0 text-[0.6875rem] text-ink-3" title={t.last_active_at}>
+                  <span className="data ml-auto shrink-0 text-[0.75rem] text-ink-3" title={t.last_active_at}>
                     {ago(t.last_active_at)}
                   </span>
                 </span>
-                <span className="data mt-1 block truncate text-[0.6875rem] text-ink-3" title={t.thread_id}>
+                <span className="data mt-1 block truncate text-[0.75rem] text-ink-3" title={t.thread_id}>
                   {project === ALL_PROJECTS ? `${t.project} / ${t.thread_id}` : t.thread_id}
                 </span>
-                <span className="data mt-1 flex flex-wrap gap-x-3 text-[0.6875rem] text-ink-3">
+                <span className="data mt-1 flex flex-wrap gap-x-3 text-[0.75rem] text-ink-3">
                   <span>
                     {t.run_count} run{t.run_count === 1 ? '' : 's'}
                   </span>

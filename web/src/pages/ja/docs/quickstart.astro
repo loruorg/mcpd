@@ -21,7 +21,7 @@ const url = (route: string) =>
   lede="デーモンが動き、エージェントを計装し、トレースが画面に出るまで。登録するものも、横に並べてインストールするものもありません。"
   og="quickstart"
 >
-  <h2>1. デーモンを起動する</h2>
+  <h2>デーモンを起動する</h2>
   <SourceBuild class="not-prose my-6" />
   <p>mcpd はストレージを組み込んだ 1 つのプロセスです。立ち上げるデータベースも、書く設定ファイルもありません。</p>
 
@@ -48,7 +48,7 @@ const url = (route: string) =>
 
   <p>先に出る警告は意図したものです。手元のノート PC では問題になりません。このポートに他から届くようになる前に、<a href={url('/deploy')} class="link">デプロイ</a>を読んでください。</p>
 
-  <h2>2. 何か送ってみる</h2>
+  <h2>何か送ってみる</h2>
   <p>入口は 2 つあり、私たちのものを選ぶ必要はありません。エージェントがすでに OpenTelemetry を出しているなら、その向き先を mcpd にするだけで、新しいコードは 1 行も書きません。</p>
 
   <Command command="export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317" />
@@ -57,17 +57,17 @@ const url = (route: string) =>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="接続する" />
 
-  <h2>3. 実行を計装する</h2>
+  <h2>実行を計装する</h2>
   <p>エージェントがする仕事を包みます。スパンは、何が入り、何が出て、どれだけ時間がかかり、いくらかかったかを記録します。子は自動で内側に入れ子になるので、そのブロックの中で行われたツール呼び出しは、どこに属するかを教えなくてもツリーの正しい位置に収まります。</p>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="実行を記録する" />
 
-  <h2>4. 読む</h2>
+  <h2>読む</h2>
   <p><a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a> を開きます。あなたの実行が一覧にあります。開けばツリー全体が見えます。モデル呼び出しにはプロンプトと補完、ツール呼び出しには引数と結果、そして所要時間、トークン数、コストが付きます。</p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>5. 気になる 1 件を見つける</h2>
+  <h2>気になる 1 件を見つける</h2>
   <p>時間を使う場所は一覧ではなく、検索です。mcpd はすべてのプロンプトと補完をインデックスするので、顧客が苦情を寄せたその発言をモデルがした実行に、そのままたどり着けます。</p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="検索して分析する" />

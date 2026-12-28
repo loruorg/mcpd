@@ -154,7 +154,7 @@ const linkTo = (route: string) => urlFor(route, code)
 
   <h2>怎样迁移</h2>
 
-  <h3>1. 把追踪发给 mcpd</h3>
+  <h3>把追踪发给 mcpd</h3>
   <p>
     如果你的智能体已经在发 OpenTelemetry，这就是两个环境变量的事。mcpd 通过
     HTTP 说 OTLP，用的是每个 OpenTelemetry SDK 都已经认识的端点。追踪可以是
@@ -175,7 +175,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     讲解了这一点和其余的设置。
   </p>
 
-  <h3>2. 让两者并行运行</h3>
+  <h3>让两者并行运行</h3>
   <p>
     mcpd 把它存下的 span 转发到你已经在用的目的地，所以你可以在切换之前用同一批
     追踪比较两者。日志、指标、评分、反馈和方面注释留在 mcpd 里。
@@ -187,7 +187,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     command="mcpd serve --forward-endpoint https://your-existing-collector"
   />
 
-  <h3>3. 迁移工作流</h3>
+  <h3>迁移工作流</h3>
   <p>
     用你的 SDK 里的构建器把每条工作流写成一个定义，再在 worker 里注册它的步骤
     主体。Mastra 步骤原来 suspend 的地方，放一个 <code>wait_event</code>，然后把
@@ -195,7 +195,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     等待见 <a href={linkTo('/docs/runs')} class="link">运行</a>。
   </p>
 
-  <h3>4. 迁移评估</h3>
+  <h3>迁移评估</h3>
   <p>
     在存下的运行上跑内置评分器，把你关心的生产运行捕获进数据集，再用实验比较
     不同版本。见

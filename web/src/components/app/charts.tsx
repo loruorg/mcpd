@@ -136,7 +136,7 @@ export function TimeChart({
   return (
     <div>
       <div className="flex justify-between">
-        <span className="data text-[0.6875rem] text-ink-3">{format(top)}</span>
+        <span className="data text-[0.75rem] text-ink-3">{format(top)}</span>
         {drawn.length > 1 && <Legend names={drawn.map((s) => s.id)} />}
       </div>
       <div
@@ -182,7 +182,7 @@ export function TimeChart({
               ...(x(on) > width / 2 ? { right: width - x(on) + 8 } : { left: x(on) + 8 }),
             }}
           >
-            <p className="data text-[0.6875rem] whitespace-nowrap text-ink-3">{slotLabel(at[on], bucketSeconds)}</p>
+            <p className="data text-[0.75rem] whitespace-nowrap text-ink-3">{slotLabel(at[on], bucketSeconds)}</p>
             {drawn.map((s, n) => (
               <p key={s.id} className="mt-1 flex items-center gap-2 text-[0.75rem] whitespace-nowrap">
                 <span className="inline-block h-[2px] w-3" style={{ background: TONES[n] }} />
@@ -200,8 +200,8 @@ export function TimeChart({
         )}
       </div>
       <div className="mt-1 flex justify-between">
-        <span className="data text-[0.6875rem] text-ink-3">{slotLabel(at[0], bucketSeconds)}</span>
-        <span className="data text-[0.6875rem] text-ink-3">{slotLabel(at[at.length - 1], bucketSeconds)}</span>
+        <span className="data text-[0.75rem] text-ink-3">{slotLabel(at[0], bucketSeconds)}</span>
+        <span className="data text-[0.75rem] text-ink-3">{slotLabel(at[at.length - 1], bucketSeconds)}</span>
       </div>
       <AsTable
         head={['Time', ...series.map((s) => s.id)]}

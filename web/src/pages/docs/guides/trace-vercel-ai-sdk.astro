@@ -71,7 +71,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     <a href="/docs/quickstart" class="link">Quickstart</a>).
   </p>
 
-  <h2>1. Install the packages</h2>
+  <h2>Install the packages</h2>
   <p>
     <code>@ai-sdk/otel</code> holds the AI SDK's OpenTelemetry integration.
     <code>@arizeai/openinference-vercel</code> rewrites its spans in the
@@ -80,7 +80,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
   </p>
   <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
 
-  <h2>2. Register the telemetry</h2>
+  <h2>Register the telemetry</h2>
   <p>
     Start the OpenTelemetry SDK with the OpenInference processor in front of the
     OTLP exporter, then register the AI SDK's <code>LegacyOpenTelemetry</code>
@@ -95,14 +95,14 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     so the run's tokens and cost would count each call twice.
   </Callout>
 
-  <h2>3. Point the exporter at mcpd</h2>
+  <h2>Point the exporter at mcpd</h2>
   <p>
     The OTLP exporter reads its endpoint from the environment. Name port 4317:
     mcpd serves OTLP there, and the HTTP exporter would otherwise try 4318.
   </p>
   <CodeSwitcher class="not-prose my-6" title="environment" samples={[{ lang: 'curl', label: 'Environment', shiki: 'bash', code: env }]} />
 
-  <h2>4. Name the call</h2>
+  <h2>Name the call</h2>
   <p>
     Your calls need no change. Add <code>telemetry.functionId</code> so the run
     has a name you can filter on. Without it the root span is named
@@ -110,7 +110,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
   </p>
   <CodeSwitcher class="not-prose my-6" title="agent.ts" samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: call }]} />
 
-  <h2>5. Read the trace</h2>
+  <h2>Read the trace</h2>
   <p>
     Open <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>
     and select the newest run in <strong>Runs</strong>, or read it from the API:

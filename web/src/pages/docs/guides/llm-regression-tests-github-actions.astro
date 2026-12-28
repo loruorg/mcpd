@@ -114,7 +114,7 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
     expect, and the mcpd SDK in the language of your agent.
   </p>
 
-  <h2>1. Build a dataset</h2>
+  <h2>Build a dataset</h2>
   <p>
     A dataset holds the cases: an input and, when there is one, the expected
     answer. Create it once. You can also capture failed production runs into it
@@ -128,7 +128,7 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
     fails.
   </p>
 
-  <h2>2. Write the experiment script</h2>
+  <h2>Write the experiment script</h2>
   <p>
     The SDK's experiment runner calls your agent once per case, four at a time,
     each inside its own run. It scores every answer against the case's expected
@@ -150,7 +150,7 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
     list on <a href="/docs/testing" class="link">Regression testing</a>.
   </p>
 
-  <h2>3. Store the keys and a baseline</h2>
+  <h2>Store the keys and a baseline</h2>
   <p>
     In the repository settings, add the secrets <code>MCPD_ENDPOINT</code> and
     <code>MCPD_API_KEY</code>. The key needs the ingest and write scopes to record
@@ -160,7 +160,7 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
   </p>
   <CodeSwitcher class="not-prose my-6" title="set the baseline" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: baseline }]} />
 
-  <h2>4. Add the workflow</h2>
+  <h2>Add the workflow</h2>
   <p>
     On a pull request the job runs the experiment, asks mcpd to compare it with the
     baseline, and fails when <code>regressed</code> is true. On <code>main</code>
@@ -175,7 +175,7 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
   </p>
   <CodeSwitcher class="not-prose my-6" title="the same check, with the binary" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: evalCli }]} />
 
-  <h2>5. Read the result</h2>
+  <h2>Read the result</h2>
   <TerminalCast
     class="not-prose my-8"
     title="a regression, as mcpd eval reports it"

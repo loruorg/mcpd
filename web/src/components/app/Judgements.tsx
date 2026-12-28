@@ -55,7 +55,7 @@ export function Judgements({
                     direction in this data, so a rule that reads low as bad is
                     inverted for every scorer where high is the bad end. */}
                 <span className="data text-[0.875rem] text-ink">{s.value.toFixed(2)}</span>
-                <span className="data text-[0.625rem] text-ink-3">
+                <span className="data text-[0.75rem] text-ink-3">
                   {s.min != null && s.min !== 0 ? `${s.min} to ${s.max ?? 1}` : `of ${s.max ?? 1}`}
                 </span>
                 <span className="ml-auto text-[0.75rem]">

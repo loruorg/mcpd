@@ -171,7 +171,7 @@ function WaterfallRow({
               a kind label beside it would leave three characters of name. The
               bar's colour still says the kind and the inspector names it. */}
           <span
-            className={`data hidden shrink-0 text-[0.5625rem] uppercase tracking-wider @[34rem]/wf:inline ${tone.text}`}
+            className={`data hidden shrink-0 text-[0.75rem] @[34rem]/wf:inline ${tone.text}`}
           >
             {kindLabel(s.kind)}
           </span>
@@ -188,17 +188,17 @@ function WaterfallRow({
           </span>
           {stop?.atLimit && <LimitMark />}
           {s.outcome === 'blocked' && (
-            <span className="data shrink-0 text-[0.625rem] text-amber" title="This guardrail tripped">
+            <span className="data shrink-0 text-[0.75rem] text-amber" title="This guardrail tripped">
               blocked
             </span>
           )}
           {row.attempt && (
-            <span className="data shrink-0 text-[0.625rem] text-ink-3" title={attemptTitle(row.attempt)}>
+            <span className="data shrink-0 text-[0.75rem] text-ink-3" title={attemptTitle(row.attempt)}>
               {row.attempt.n < row.attempt.of ? `try ${row.attempt.n}` : `${row.attempt.of} tries`}
             </span>
           )}
           {!open && row.hasChildren && (
-            <span className="data shrink-0 text-[0.625rem] text-ink-3" title={`${row.descendants} steps folded away`}>
+            <span className="data shrink-0 text-[0.75rem] text-ink-3" title={`${row.descendants} steps folded away`}>
               +{row.descendants}
             </span>
           )}
@@ -209,13 +209,13 @@ function WaterfallRow({
             <Bar bar={bar} total={ext.total} failed={failed} tone={tone.bar} name={s.name} />
           </span>
           <span
-            className={`w-14 shrink-0 text-right text-[0.6875rem] ${
+            className={`w-14 shrink-0 text-right text-[0.75rem] ${
               s.duration_ns != null ? 'data text-ink-3' : bar.running ? 'data text-amber' : 'text-ink-3'
             }`}
           >
             {s.duration_ns != null ? duration(s.duration_ns) : s.is_event ? 'event' : 'running'}
           </span>
-          <span className="hidden w-20 shrink-0 text-right text-[0.6875rem] text-ink-3 @[40rem]/wf:block">
+          <span className="hidden w-20 shrink-0 text-right text-[0.75rem] text-ink-3 @[40rem]/wf:block">
             {s.cost?.total_cost != null ? (
               <span className="data">{money(s.cost.total_cost, s.cost.currency)}</span>
             ) : blank && blank.code !== 'not-a-model-call' ? (
@@ -395,7 +395,7 @@ function TimeAxis({ totalMs }: { totalMs: number }) {
               // inspector at another, so the track can get narrower as the
               // panel gets wider. Numbers that do not fit are worse than no
               // numbers, so below 5rem the labels go and the ticks stay.
-              className={`data absolute bottom-0 whitespace-nowrap text-[0.625rem] leading-none text-ink-3 @max-[5rem]/track:hidden${
+              className={`data absolute bottom-0 whitespace-nowrap text-[0.75rem] leading-none text-ink-3 @max-[5rem]/track:hidden${
                 i % 2 === 1 ? ' @max-[17rem]/track:hidden' : ''
               }${i !== 0 && i !== TICKS - 1 ? ' @max-[7rem]/track:hidden' : ''}`}
               style={{
@@ -435,7 +435,7 @@ export function Legend({ kinds, live }: { kinds: string[]; live: boolean }) {
             style={{ background: kindColour(k).bar, opacity: 0.82 }}
             aria-hidden="true"
           />
-          <span className="legend text-[0.5625rem] text-ink-3">{kindLabel(k)}</span>
+          <span className="legend text-[0.75rem] text-ink-3">{kindLabel(k)}</span>
         </li>
       ))}
       {live && (
@@ -448,7 +448,7 @@ export function Legend({ kinds, live }: { kinds: string[]; live: boolean }) {
             }}
             aria-hidden="true"
           />
-          <span className="legend text-[0.5625rem] text-ink-3">not ended</span>
+          <span className="legend text-[0.75rem] text-ink-3">not ended</span>
         </li>
       )}
     </ul>

@@ -291,7 +291,7 @@ export function TraceTable({
                 onClick={() => onSort(key)}
                 title={`${c.help}\n\nSort by this column.`}
                 style={HEAD}
-                className={`flex items-center gap-1 truncate py-1.5 text-[0.6875rem] transition-colors hover:text-ink ${pad(i, rightmost)} ${
+                className={`flex items-center gap-1 truncate py-1.5 text-[0.75rem] transition-colors hover:text-ink ${pad(i, rightmost)} ${
                   c.end ? 'justify-end' : ''
                 } ${on ? 'text-ink' : 'text-ink-3'}`}
               >
@@ -316,7 +316,7 @@ export function TraceTable({
                 key={c.id}
                 title={c.help}
                 style={HEAD}
-                className={`truncate py-1.5 text-[0.6875rem] text-ink-3 ${pad(i, rightmost)} ${c.end ? 'text-right' : ''}`}
+                className={`truncate py-1.5 text-[0.75rem] text-ink-3 ${pad(i, rightmost)} ${c.end ? 'text-right' : ''}`}
               >
                 {c.label}
               </span>
@@ -328,7 +328,7 @@ export function TraceTable({
               // The raw key, whole, on hover. The header shows what fits.
               title={`${k}\n\nRead from each run’s correlation, then its score means, then its feedback counts.`}
               style={HEAD}
-              className={`truncate py-1.5 text-[0.6875rem] text-ink-3 ${pad(columns.length + i, rightmost)}`}
+              className={`truncate py-1.5 text-[0.75rem] text-ink-3 ${pad(columns.length + i, rightmost)}`}
             >
               {k}
             </span>
@@ -448,7 +448,7 @@ export function TraceTable({
               type="button"
               onClick={onMore}
               disabled={loadingMore}
-              className="legend panel-raised px-2.5 py-1 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink disabled:cursor-wait"
+              className="legend panel-raised px-2.5 py-1 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink disabled:cursor-wait"
             >
               {loadingMore ? 'reading' : 'read older runs'}
             </button>

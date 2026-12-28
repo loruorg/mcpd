@@ -165,7 +165,7 @@ const locale = localeOf(Astro.url.pathname)
 
   <h2>Nasıl geçilir</h2>
 
-  <h3>1. İzlerinizi mcpd'ye gönderin</h3>
+  <h3>İzlerinizi mcpd'ye gönderin</h3>
   <p>
     Ajanınız zaten OpenTelemetry yayıyorsa, bu iki ortam değişkeninden ibarettir.
     mcpd, HTTP üzerinden OTLP konuşur ve her OpenTelemetry SDK'sının zaten
@@ -187,7 +187,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     bunu ve diğer ayarları anlatır.
   </p>
 
-  <h3>2. İkisini yan yana çalıştırın</h3>
+  <h3>İkisini yan yana çalıştırın</h3>
   <p>
     mcpd sakladığı span'leri zaten kullandığınız hedefe iletir; böylece geçiş
     yapmadan önce ikisini aynı izler üzerinde karşılaştırabilirsiniz. Loglar,
@@ -200,7 +200,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     command="mcpd serve --forward-endpoint https://your-existing-collector"
   />
 
-  <h3>3. İş akışlarınızı taşıyın</h3>
+  <h3>İş akışlarınızı taşıyın</h3>
   <p>
     Her iş akışını SDK'nızdaki builder ile bir tanım olarak yazın ve adım
     gövdelerini bir worker'a kaydedin. Bir Mastra adımının askıya alındığı yere
@@ -210,7 +210,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     <a href={urlFor('/docs/runs', locale)} class="link">Çalıştırmalar</a>.
   </p>
 
-  <h3>4. Değerlendirmelerinizi taşıyın</h3>
+  <h3>Değerlendirmelerinizi taşıyın</h3>
   <p>
     Yerleşik scorer'ları saklanan çalıştırmalar üzerinde çalıştırın, önem
     verdiğiniz üretim çalıştırmalarını veri kümelerine yakalayın ve sürümleri

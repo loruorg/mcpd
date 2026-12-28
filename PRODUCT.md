@@ -142,9 +142,9 @@ site and the specification. There is no second licence and no directory held
 back from it, which `tools/check-consistency.mjs` now refuses mechanically
 rather than trusting to memory.
 
-**Explicitly undecided** — recorded rather than invented: hosted/cloud offering
-(none is claimed); pricing (the product is free; no paid tier is claimed
-anywhere).
+**Decided since**: the hosted version at mcpd.sh has a free plan and paid plans,
+in `crates/mcpd-server/src/billing/plans.json`. Hosting it yourself stays free,
+with every feature and no limits.
 
 ## Brand Commitments
 

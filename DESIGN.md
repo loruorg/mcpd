@@ -3,8 +3,8 @@
 <!-- impeccable:design-schema 1 -->
 
 The visual system for `mcpd`. Every value here is the one in
-`web/src/styles/panel.css`. The direction contract lives as an HTML comment at
-the top of `<body>` in `web/src/layouts/Base.astro`.
+`web/src/styles/panel.css`. The direction contract is the comment at the top of
+`web/src/layouts/Base.astro`.
 
 ---
 
@@ -15,7 +15,7 @@ spans arriving from many frameworks into one waterfall, a cost meter adding
 up, a workflow surviving a crash. It does not draw metaphors for the product.
 
 The look is calm, technical and quiet: neutral surfaces with a faint green
-cast, hairline edges, one brand green, and signal colours that each name a
+cast, few edges, one brand green, and signal colours that each name a
 kind of thing. It refuses the neon developer-tool page and the gradient SaaS
 page alike.
 
@@ -82,8 +82,8 @@ Each text level clears 4.5:1 on every surface of its own theme.
 
 `[data-kind="model|tool|retrieval|agent|..."]` sets `--kind` to the matching
 colour, so every figure and the interface colour a span the same way. Nothing
-is tinted for decoration. Status chips (`.annunciator` with `data-lit`) mix
-the signal into the card for their tint.
+is tinted for decoration. A status (`.annunciator` with `data-lit`) is a word
+in its signal colour, with no box behind it.
 
 ## Type
 
@@ -92,18 +92,19 @@ the signal into the card for their tint.
 | Display, body and interface | **Supreme** (variable 100-800), self-hosted |
 | Data, code, identifiers, labels | **Tabular** (variable 300-700), self-hosted |
 
-Display is Supreme 600 at `-0.032em` tracking with `text-wrap: balance`.
-`.legend` is Tabular 500 at `0.6875rem`, uppercase, `0.08em` tracking: it
-labels a region (a figure header, a column, a sidebar group), never sits above
-a heading as an eyebrow. Chinese, Japanese and Korean pages keep the Latin
-faces in front and hand their own script to the system's best face, with
-tracking, leading and line breaking set per writing system.
+Display is Supreme 600 with `text-wrap: balance`. Nothing sets letter-spacing or
+capitals. `.legend` is Supreme 500 at `0.8125rem`: it labels a region (a figure
+header, a column, a sidebar group) and never sits above a heading. No text is
+smaller than `0.75rem`. Chinese, Japanese and Korean pages keep the Latin faces in
+front and hand their own script to the system's best face, with leading and line
+breaking set per writing system.
 
 ## Radius and lines
 
 `--radius-panel: 8px` for cards and figures, `--radius-tile: 5px` for
-buttons, chips and inputs. Lines are `--color-scribe` (edges) and
-`--color-scribe-2` (divisions inside a card).
+buttons and inputs. Space and a change of surface separate things. A line
+(`--color-scribe`, `--color-scribe-2`) is for table rows, inputs, buttons and the
+frame of a figure. A container inside a container has no edge.
 
 ## Components
 
@@ -113,15 +114,15 @@ buttons, chips and inputs. Lines are `--color-scribe` (edges) and
 - **`.fig`, `.fig-head`, `.fig-foot`**: the frame every motion graphic sits in.
   A header strip with a `.legend`, the drawing, an optional caption strip.
 - **`.wordmarks`**: integration names set as text. Never other people's logos.
-- **`.annunciator`**: a status chip for real state only (firing, failed, up).
+- **`.annunciator`**: a coloured word for real state only (firing, failed, up).
 - **`.field`**: inputs and selects with no OS widget.
 - **`.ticks`**: a scale, only where something is measured.
 
 ## Motion
 
 Every page carries at least one motion graphic from the `MOTION` list in
-`tools/check-consistency.mjs`. Each explains one product idea with a stylised,
-live piece of real UI:
+`tools/check-consistency.mjs`, except the price, policy, about and comparison
+pages. Each explains one product idea with a live piece of real UI:
 
 | Graphic | Idea |
 | --- | --- |
@@ -164,6 +165,7 @@ is translucent over the page and sticky.
 ## What this system refuses
 
 No gradient text, no glow, no icon in a tinted tile, no pill badges for
-metadata, no kicker above a heading, no stock or borrowed logos, no hover
+metadata, no kicker above a heading, no numbered headings, no background grid,
+no stock or borrowed logos, no hover
 lift, no emoji, no hard-coded colour outside the token block, and no invented
 numbers in copy.

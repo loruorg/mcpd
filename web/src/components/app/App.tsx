@@ -209,7 +209,7 @@ export default function App() {
             )
           })}
           <span
-            className="data ml-auto max-w-[16rem] truncate text-[0.6875rem] text-ink-3"
+            className="data ml-auto max-w-[16rem] truncate text-[0.75rem] text-ink-3"
             title={`This interface is reading ${endpoint}`}
           >
             {endpoint.replace(/^https?:\/\//, '')}

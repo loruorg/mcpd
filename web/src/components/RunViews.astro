@@ -93,7 +93,7 @@ const levelColor: Record<string, string> = { INFO: 'var(--color-slate)', WARN: '
                 <span class="rv-bar absolute inset-0 origin-left rounded-[3px]" style="background:color-mix(in oklab, var(--kind) 80%, transparent)"></span>
               </span>
             </span>
-            <span class="data text-right text-[0.6875rem] text-ink-3">{r.ms >= 1000 ? `${(r.ms / 1000).toFixed(2)}s` : `${r.ms}ms`}</span>
+            <span class="data text-right text-[0.75rem] text-ink-3">{r.ms >= 1000 ? `${(r.ms / 1000).toFixed(2)}s` : `${r.ms}ms`}</span>
           </li>
         ))}
       </ol>
@@ -114,7 +114,7 @@ const levelColor: Record<string, string> = { INFO: 'var(--color-slate)', WARN: '
               m.role === 'user' ? 'border-scribe bg-panel-1' : m.role === 'tool' ? 'border-scribe-2 bg-well' : 'border-scribe bg-panel-2',
             ]}
           >
-            <span class="data mb-0.5 block text-[0.625rem] uppercase tracking-wider text-ink-3">
+            <span class="data mb-0.5 block text-[0.75rem] text-ink-3">
               {m.role}{m.tool && <span class="normal-case text-amber"> · {m.tool}</span>}
             </span>
             <span class:list={['block text-[0.8125rem] leading-snug', m.role === 'tool' || m.tool ? 'data text-[0.75rem] text-ink-2' : 'text-ink']}>{m.text}</span>

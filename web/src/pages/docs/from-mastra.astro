@@ -156,7 +156,7 @@ import PipelineDiagram from '@/components/PipelineDiagram.astro'
 
   <h2>How to move</h2>
 
-  <h3>1. Send your traces to mcpd</h3>
+  <h3>Send your traces to mcpd</h3>
   <p>
     If your agent already emits OpenTelemetry, this is two environment
     variables. mcpd takes traces, logs and metrics over OTLP, as JSON or
@@ -177,7 +177,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     the rest of the settings.
   </p>
 
-  <h3>2. Run both side by side</h3>
+  <h3>Run both side by side</h3>
   <p>
     mcpd forwards the traces, logs and metrics it stores to the destination you
     already use, so you can compare the two on the same data before you switch.
@@ -190,7 +190,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     command="mcpd serve --forward-endpoint https://your-existing-collector"
   />
 
-  <h3>3. Move your workflows</h3>
+  <h3>Move your workflows</h3>
   <p>
     Write each workflow as a definition with the builder in your SDK, and
     register its step bodies in a worker. Where a Mastra step suspended, put a
@@ -199,7 +199,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     <a href="/docs/runs" class="link">Runs</a> for events and waits.
   </p>
 
-  <h3>4. Move your evaluations</h3>
+  <h3>Move your evaluations</h3>
   <p>
     Run the built-in scorers over stored runs, capture the production runs you care about
     into datasets, and compare versions with experiments. See
