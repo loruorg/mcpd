@@ -87,9 +87,11 @@ function walkExt(dir, ext, out = []) {
 function checkMotion() {
   const pages = walk('web/src/pages')
   // The interface is itself live; the 404 page is a dead end, not a page to read.
-  // The policies and the price list hold nothing a figure could be computed from.
+  // The policies and the tables of prices and facts hold nothing a figure could be computed from.
   const exempt = new Set(
-    ['app', '404', 'pricing', 'terms', 'privacy'].map((name) => `web/src/pages/${name}.astro`),
+    ['app', '404', 'about', 'pricing', 'terms', 'privacy', 'compare/index', 'compare/[slug]'].map(
+      (name) => `web/src/pages/${name}.astro`,
+    ),
   )
   // A blog post has no product state for a figure to be computed from, so the
   // blog pages carry no graphic.

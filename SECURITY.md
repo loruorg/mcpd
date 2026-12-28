@@ -106,8 +106,7 @@ Test against your own instance. Never test against anyone else's data.
 mcpd is before 1.0. Fixes land on `main` and in the next release. There are no
 maintained older branches, so upgrading is the route to a fix.
 
-There is no bug bounty. There is no paid tier funding one. We can offer credit,
-a clear advisory and a fast fix.
+There is no bug bounty. We offer credit, a clear advisory and a fast fix.
 
 ## AI-assisted reports
 

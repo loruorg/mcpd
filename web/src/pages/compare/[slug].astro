@@ -1,0 +1,117 @@
+---
+/** One comparison page for each product in `lib/compare`. */
+import Base from '@/layouts/Base.astro'
+import { SITE } from '@/lib/site'
+import { CHECKED, OURS, RIVALS, ROWS, type Rival } from '@/lib/compare'
+
+export function getStaticPaths() {
+  return RIVALS.map((rival) => ({ params: { slug: rival.slug }, props: { rival } }))
+}
+const { rival } = Astro.props as { rival: Rival }
+const month = new Date(`${CHECKED}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const title = `mcpd vs ${rival.name}`
+const description = `mcpd and ${rival.name} compared: price, what is counted, retention, licence, self-hosting and single sign-on, as of ${month}.`
+const url = `${SITE.url}/compare/${rival.slug}`
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: title,
+    description,
+    url,
+    dateModified: CHECKED,
+    author: { '@type': 'Organization', '@id': `${SITE.url}/#organization`, name: SITE.name },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Compare', item: `${SITE.url}/compare` },
+      { '@type': 'ListItem', position: 2, name: title, item: url },
+    ],
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: rival.faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+  },
+].map((d) => JSON.stringify(d))
+const others = RIVALS.filter((r) => r.slug !== rival.slug)
+---
+
+<Base title={title} description={description} kind="article" updated={CHECKED} schema={schema}>
+  <div class="mx-auto max-w-[62rem] px-5 py-14 sm:px-8 lg:py-20">
+    <h1 class="display text-[clamp(2rem,4vw,3rem)]">{title}</h1>
+    <p class="mt-5 max-w-[62ch] text-[1.0625rem] leading-relaxed text-ink">{rival.answer}</p>
+
+    <div class="scroll-x mt-12">
+      <table class="w-full min-w-[40rem] text-left text-[0.9375rem]">
+        <caption class="sr-only">{title}, as of {month}</caption>
+        <thead>
+          <tr>
+            <td class="py-3 pl-3 pr-6"></td>
+            <th scope="col" class="w-[38%] py-3 pr-6 font-semibold text-ink">mcpd</th>
+            <th scope="col" class="w-[38%] py-3 pr-3 font-semibold text-ink">{rival.name}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ROWS.map(([key, label]) => (
+            <tr class="align-top odd:bg-panel-1">
+              <th scope="row" class="py-3 pl-3 pr-6 font-normal text-ink">{label}</th>
+              <td class="py-3 pr-6 text-ink-2">{OURS[key]}</td>
+              <td class="py-3 pr-3 text-ink-2">{rival[key]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-4 max-w-[70ch] text-[0.8125rem] leading-relaxed text-ink-3">
+      Prices are in US dollars for a monthly plan, from each vendor’s page on {CHECKED}:
+      {rival.sources.map((s, i) => <>{i > 0 && ', '}<a class="underline" href={s} rel="noopener nofollow">{new URL(s).host + new URL(s).pathname}</a></>)}.
+      Something out of date? Write to <a class="underline" href="mailto:hi@mcpd.sh">hi@mcpd.sh</a>.
+    </p>
+
+    <div class="mt-14 grid gap-x-12 gap-y-10 md:grid-cols-2">
+      <section>
+        <h2 class="text-[1.25rem] font-semibold text-ink">Choose {rival.name} when</h2>
+        <ul class="mt-4 list-disc space-y-3 pl-5 text-[0.9375rem] leading-relaxed text-ink-2">
+          {rival.theirs.map((t) => <li>{t}</li>)}
+        </ul>
+      </section>
+      <section>
+        <h2 class="text-[1.25rem] font-semibold text-ink">Choose mcpd when</h2>
+        <ul class="mt-4 list-disc space-y-3 pl-5 text-[0.9375rem] leading-relaxed text-ink-2">
+          {rival.ours.map((t) => <li>{t}</li>)}
+        </ul>
+      </section>
+    </div>
+
+    <section class="mt-14 max-w-[62ch]">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Moving to mcpd</h2>
+      <p class="mt-4 text-[0.9375rem] leading-relaxed text-ink-2">{rival.moving}</p>
+      <div class="mt-6 flex flex-wrap gap-3">
+        <a href="/app" class="btn btn-primary">Start free</a>
+        <a href="/docs/opentelemetry" class="btn btn-secondary">OpenTelemetry setup</a>
+      </div>
+    </section>
+
+    <section class="mt-14 max-w-[62ch]">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Questions</h2>
+      <dl class="mt-5 space-y-6">
+        {rival.faq.map((f) => (
+          <div>
+            <dt class="text-[0.9375rem] font-medium text-ink">{f.q}</dt>
+            <dd class="mt-1.5 text-[0.9375rem] leading-relaxed text-ink-2">{f.a}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+
+    <nav class="mt-14" aria-label="Other comparisons">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Other comparisons</h2>
+      <ul class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[0.9375rem]">
+        {others.map((r) => <li><a class="underline" href={`/compare/${r.slug}`}>mcpd vs {r.name}</a></li>)}
+      </ul>
+    </nav>
+  </div>
+</Base>
