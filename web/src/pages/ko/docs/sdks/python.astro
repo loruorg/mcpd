@@ -5,9 +5,6 @@ import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
 const scoped = `# Sync and async are the same object. Both end the span on the way out and
 # record the exception if the block raised.
 with mcpd.trace("nightly_summariser") as run:
@@ -69,47 +66,39 @@ const serverless = `def handler(event, context):
     # moment the handler returns, and the worker thread never runs again.
     mcpd.flush()
     return {"statusCode": 200, "body": answer}`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Python"
-  description="Python을 위한 mcpd SDK. 동기와 비동기 컨텍스트 매니저, contextvars를 통한 전파, 필수 의존성 없음, 그리고 절대 예외를 일으키지 않는 계측입니다."
-  lede="동기 코드와 비동기 코드를 위한 컨텍스트 매니저, contextvars에 기반한 활성 스팬, 그리고 필수 의존성은 하나도 없습니다."
+  description="Python용 mcpd SDK입니다. 동기와 비동기 컨텍스트 관리자를 제공하고, contextvars로 컨텍스트를 전합니다. 필수 의존성이 없으며 계측은 예외를 내지 않습니다."
+  lede="동기와 비동기 Python에서 스팬, 로그, 메트릭, 점수, 피드백을 기록합니다. 패키지에는 필수 의존성이 없습니다."
   og="docs"
 >
   <h2>설치</h2>
-  <p>
-    Python 3.9 이상입니다. 필수 의존성이 없는 것은 의도한 것입니다. 익스포터가 표준
-    라이브러리의 <code>urllib</code>과 <code>gzip</code>으로 돌아가므로, mcpd를
-    설치해도 잠금 파일에 아무것도 늘지 않고 에이전트가 이미 의존하고 있는 것과 충돌할
-    수도 없습니다.
-  </p>
+  <p>Python 3.9 이상이 필요합니다. 익스포터는 표준 라이브러리의 <code>urllib</code>과 <code>gzip</code>만 씁니다.</p>
 
   <Command
     command="pip install mcpd-sdk"
     primaryLabel="표준 라이브러리만"
-    secondary={[{ label: 'httpx 엑스트라와 함께', command: 'pip install "mcpd-sdk[httpx]"' }]}
+    secondary={[{ label: 'httpx extra 포함', command: 'pip install "mcpd-sdk[httpx]"' }]}
   />
 
-  <p>
-    <code>httpx</code> 엑스트라가 더해 주는 것은 연결 재사용뿐입니다. 그것이 없어도
-    SDK의 동작은 똑같습니다.
-  </p>
+  <p><code>httpx</code> extra를 쓰면 연결을 재사용합니다.</p>
 
   <h2>클라이언트 만들기</h2>
   <p>
-    프로세스마다 클라이언트 하나입니다. 모든 인자는 환경 변수도 읽으므로, 같은 코드가
-    고치는 곳 없이 개발과 운영 양쪽에서 돌아갑니다. 인자가 없는
-    <code>Mcpd()</code>는 <code>http://localhost:4317</code>의 데몬과 대화합니다.
+    프로세스마다 클라이언트를 하나 만드십시오. 모든 인수는 환경 변수에서도 읽습니다. 인수 없는 <code>Mcpd()</code>는 <code>http://localhost:4317</code>의 데몬과 통신합니다.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['python']} region="init" title="연결" />
+  <CodeSwitcher class="not-prose my-6" only={['python']} region="init" title="연결하기" />
 
-  <p>코드가 환경 변수를 이기고, 환경 변수가 기본값을 이깁니다.</p>
+  <p>코드가 환경 변수보다, 환경 변수가 기본값보다 우선합니다.</p>
 
   <table>
     <thead>
-      <tr><th>인자</th><th>환경 변수</th><th>기본값</th></tr>
+      <tr><th>인수</th><th>환경 변수</th><th>기본값</th></tr>
     </thead>
     <tbody>
       <tr><td><code>endpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
@@ -123,36 +112,33 @@ const serverless = `def handler(event, context):
       <tr><td><code>capture_payloads</code></td><td><code>MCPD_CAPTURE_PAYLOADS</code></td><td><code>true</code></td></tr>
       <tr><td><code>log_level</code></td><td><code>MCPD_LOG_LEVEL</code></td><td><code>debug</code></td></tr>
       <tr><td><code>batch_size</code></td><td><code>MCPD_BATCH_SIZE</code></td><td><code>128</code></td></tr>
-      <tr><td><code>flush_interval</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td><code>2.0</code>초</td></tr>
+      <tr>
+        <td><code>flush_interval</code></td>
+        <td><code>MCPD_FLUSH_INTERVAL_MS</code></td>
+        <td><code>2.0</code>초</td>
+      </tr>
       <tr><td><code>max_queue</code></td><td><code>MCPD_MAX_QUEUE</code></td><td><code>8192</code></td></tr>
-      <tr><td><code>timeout</code></td><td><code>MCPD_TIMEOUT_MS</code></td><td><code>10.0</code>초</td></tr>
+      <tr>
+        <td><code>timeout</code></td>
+        <td><code>MCPD_TIMEOUT_MS</code></td>
+        <td><code>10.0</code>초</td>
+      </tr>
     </tbody>
   </table>
 
   <p>
-    <code>enabled=False</code>는 모든 기록 호출을 아무 일도 하지 않는 호출로 만들면서도
-    올바른 객체는 그대로 돌려줍니다. 그래서 시험 대상 코드를 바꾸지 않고도 테스트에서
-    mcpd를 끌 수 있습니다. <code>capture_payloads=False</code>는 프롬프트와 컴플리션을
-    프로세스 안에 붙들어 둡니다. 스팬은 시각과 상태와 사용량과 모델과 상관 정보와 오류를
-    그대로 실은 채 기록되고, <code>input</code>과 <code>output</code>은 큐에 닿기 전에
-    버려집니다. 스팬 하나는 시작 필드의 <code>capture_payloads=True</code>로 자기 몫만
-    달리 정할 수 있고, 반대 방향도 됩니다.
+    <code>enabled=False</code>면 모든 기록 호출이 아무 일도 하지 않으면서 유효한 객체를 돌려주므로 테스트에서 mcpd를 끌 수 있습니다. <code>capture_payloads=False</code>면 프롬프트와 답변이 프로세스 안에 남습니다. 스팬은 시간, 상태, 사용량, 모델, 모델 매개변수, 상관 정보, 오류와 함께 기록되고 <code>input</code>과 <code>output</code>은 큐에 들어가기 전에 버려집니다. 스팬은 시작할 때 <code>capture_payloads=True</code>로 이를 바꿀 수 있습니다.
   </p>
 
   <h2>실행 기록하기</h2>
   <p>
-    <code>mcpd.trace(name)</code>은 실행을 시작하고, <code>mcpd.span(name)</code>은 지금
-    활성 상태인 것 아래에 단계를 시작합니다. 둘 다 컨텍스트 매니저입니다. 블록은
-    빠져나가는 길에 스팬을 끝내고, 예외가 났다면 그 예외를 기록한 다음 바뀌지 않은
-    그대로 통과시킵니다. 관측된다고 해서 오류 처리가 달라지지 않습니다.
+    <code>mcpd.trace(name)</code>은 실행을, <code>mcpd.span(name)</code>은 활성 상태인 것 아래에 단계를 시작합니다. 둘 다 컨텍스트 관리자입니다. 블록이 끝나면 스팬을 닫고, 예외가 났으면 기록하고, 예외는 그대로 통과시킵니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="trace" title="실행 기록하기" />
 
   <p>
-    <code>with</code> 블록 없이 쓴다면 <code>run.end()</code>를 직접 호출하십시오. 어느
-    쪽이든 스팬은 시작할 때 내보내지므로, 끝나지 않은 스팬은 끝나지 않은 스팬으로
-    보입니다. 대개는 그것이 찾고 있던 스팬입니다.
+    <code>with</code> 블록이 없으면 <code>run.end()</code>를 직접 호출하십시오. 어느 쪽이든 스팬은 시작할 때 내보내므로 끝나지 않은 스팬도 볼 수 있습니다.
   </p>
 
   <CodeSwitcher
@@ -163,9 +149,7 @@ const serverless = `def handler(event, context):
 
   <h2>컨텍스트</h2>
   <p>
-    활성 스팬은 <code>contextvars.ContextVar</code>입니다. <code>await</code>를 따라
-    태스크 안으로 들어가고 스레드 사이로 새어 나가지 않습니다. 그래서 세 프레임 아래에
-    있는 헬퍼도, 호출자가 인자를 줄줄이 넘겨 주지 않아도 올바른 부모의 자식을 엽니다.
+    활성 스팬은 <code>contextvars.ContextVar</code>입니다. <code>await</code>를 따라 태스크로 들어가고 스레드 사이에 새지 않으므로, 몇 단계 아래의 도우미 함수도 올바른 부모의 자식을 엽니다.
   </p>
 
   <CodeSwitcher
@@ -174,169 +158,89 @@ const serverless = `def handler(event, context):
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: nesting }]}
   />
 
-  <p>나오는 것은 시각과 페이로드가 붙은 트리입니다.</p>
+  <p>결과는 시간과 페이로드가 있는 트리입니다.</p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    서비스 사이에서 컨텍스트는 W3C <code>traceparent</code> 헤더에 실려 갑니다. 형식이
-    깨진 헤더는 그것을 실어 온 요청을 실패시키는 대신 새 트레이스를 시작합니다.
-    샘플링하지 않겠다고 들어온 결정은 그대로 따릅니다. 어떤 서비스는 남기고 어떤
-    서비스는 버린 트레이스는 트레이스가 아니기 때문입니다.
+    서비스 사이에서는 컨텍스트가 W3C <code>traceparent</code> 헤더로 전달됩니다. 형식이 잘못된 헤더면 새 트레이스를 시작하고, 샘플링하지 않는다는 수신 결정은 따릅니다.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="서비스 경계를 넘어"
+    title="서비스 경계 넘기"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: propagation }]}
   />
 
   <h2>모델, 사용량, 오류</h2>
   <p>
-    mcpd가 수집 시점에 값을 매기는 대상이 토큰 수이므로, 트레이스에 적힌 비용이 곧
-    청구받은 비용입니다. 제공자가 알려 준 값을 보고하십시오. <code>set_error</code>는
-    문자열이나 예외를 받고, 같은 동작으로 <code>status</code>를 <code>error</code>로
-    놓으며, 메시지는 언제나 채웁니다. ‘무언가 실패했다’로는 손쓸 수 있는 것이 없습니다.
+    mcpd는 수집할 때 토큰 수로 가격을 매기므로 제공자가 돌려준 수를 그대로 보고하십시오. <code>set_error</code>는 문자열이나 예외를 받아 <code>status</code>를 <code>error</code>로 바꾸고 항상 메시지를 기록합니다.
   </p>
   <p>
-    <code>set_model_parameters</code>는 호출에 쓴 설정을 기록합니다.
-    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
-    <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code>,
-    <code>has_response_format</code>입니다. 이것들은 페이로드가 아니라 설정이므로
-    <code>capture_payloads=False</code>에서도 남습니다. 중요한 것이 바로 이
-    경우입니다. 실행을 재현하려는 사람이 맞춰야 하는 값이 이것들이기 때문입니다. 빠뜨린
-    인자는 없는 것이고 넘긴 인자는 무엇이든 보관되므로, <code>seed=0</code>도
-    시드입니다. <code>has_response_format</code> 뒤의 스키마는 기록하지 않고, 스키마가
-    적용되었는지만 기록합니다.
+    <code>set_model_parameters</code>는 호출에 쓴 설정 <code>temperature</code>, <code>top_p</code>, <code>top_k</code>, <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code>, <code>has_response_format</code>을 기록합니다. 페이로드 수집을 꺼도 스팬에 남으므로 다른 사람이 실행을 재현할 수 있습니다. <code>has_response_format</code>은 스키마를 썼는지만 기록하고 스키마 자체는 기록하지 않습니다. 생략한 필드는 없는 것으로 남고 0은 유지됩니다. <code>seed=0</code>도 시드 값입니다.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="스팬이 싣는 것"
+    title="스팬에 담기는 것"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: payload }]}
   />
 
   <p>
-    나머지 세터는 <code>set_input</code>, <code>set_output</code>,
-    <code>set_metadata</code>, <code>set_attributes</code>,
-    <code>set_tags</code>, <code>set_entity</code>, <code>set_cost</code>,
-    <code>set_status</code>, <code>add_link</code>입니다. 모두 스팬을 돌려주고, 스팬이
-    시작할 때 키워드로 넘길 수도 있습니다. <code>external_parent_span_id=</code>는
-    mcpd가 아닌 트레이싱 시스템의 부모를 가리키며, 상관 정보로 실려 갈 뿐 부모 관계를
-    맺는 데는 쓰이지 않습니다.
+    나머지 설정 메서드는 <code>set_input</code>, <code>set_output</code>, <code>set_metadata</code>, <code>set_attributes</code>, <code>set_tags</code>, <code>set_entity</code>, <code>set_cost</code>, <code>set_status</code>, <code>add_link</code>입니다. 모두 스팬을 돌려주고, 스팬을 시작할 때 키워드 인수로 넘길 수도 있습니다. <code>external_parent_span_id=</code>는 mcpd가 아닌 트레이싱 시스템의 부모를 가리키며, 상관 정보로만 담고 부모 관계에는 쓰지 않습니다.
   </p>
 
   <h3>스트리밍 호출</h3>
   <p>
-    제공업체의 스트림을 <code>span.record_stream</code>에 넘기고, 대신 래퍼를
-    읽으십시오. 이터레이터에는 제너레이터를, 비동기 이터레이터에는 비동기 제너레이터를
-    돌려줍니다. OpenAI chat-completion 청크와 Anthropic 메시지 이벤트를 딕셔너리로든
-    제공업체 SDK 자체의 객체로든 받고, 모든 청크는 바뀌지 않은 채 지나갑니다.
-    텍스트나 도구 호출이 담긴 첫 청크가 첫 토큰까지의 시간을 표시합니다. 스트림이
-    끝나거나, 예외를 던지거나, <code>break</code>로 빠져나오면 스팬은 같은 호출을
-    스트리밍 없이 했을 때 <code>record_response</code>가 기록했을 내용과 출력으로서의
-    텍스트를 받고 끝납니다. 스트림에서 난 오류는 스팬에 표시되고 바뀌지 않은 채
-    전달됩니다. 보관하는 텍스트는 32,768자에서 잘리며, 그 한도에 이르면
-    <code>mcpd.stream.truncated</code>가 설정됩니다.
+    제공자의 스트림을 <code>span.record_stream</code>에 넘기고, 돌려받은 래퍼를 대신 읽으십시오. 이터레이터에는 제너레이터가, 비동기 이터레이터에는 비동기 제너레이터가 나옵니다. OpenAI chat-completion 청크와 Anthropic message 이벤트를 dict로든 제공자 SDK의 객체로든 받으며, 모든 청크가 그대로 나옵니다. 텍스트나 도구 호출이 있는 첫 청크가 첫 토큰까지 걸린 시간을 정합니다. 스트림이 끝나거나, 예외를 내거나, <code>break</code>로 빠져나오면 스팬에 같은 호출을 스트리밍 없이 했을 때 <code>record_response</code>가 기록했을 내용과 출력으로서의 텍스트가 들어가고 스팬이 끝납니다. 스트림의 오류는 스팬에 표시되고 그대로 전달됩니다. 보관하는 텍스트는 32,768자까지이며, 한도에 닿으면 <code>mcpd.stream.truncated</code>가 설정됩니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="stream" title="스트리밍 호출" />
 
   <h2>페이로드, 싱크, 끝난 스팬</h2>
   <p>
-    싱크는 비워 낸 배치가 가는 곳입니다. 기본값은 HTTP 전송 계층입니다.
-    <code>RecordingSink</code>는 모든 배치를 메모리에 들고 있어서, 테스트가 서버 없이
-    계측이 무엇을 기록했는지 검증합니다. <code>ConsoleSink</code>는 시그널마다 JSON 한
-    줄을 stderr로 출력합니다. 예외를 일으키는 싱크는 실패한 배치이고, 세어서 보고할 뿐
-    호출한 코드에서 나는 예외가 되지는 않습니다. <code>stats()</code>는 클라이언트가
-    만들어진 뒤로 무엇을 했는지 답합니다.
+    싱크는 꺼낸 배치가 가는 곳입니다. 기본값은 HTTP 전송입니다. <code>RecordingSink</code>는 모든 배치를 메모리에 보관하므로 테스트가 서버 없이 계측이 무엇을 기록했는지 확인할 수 있고, <code>ConsoleSink</code>는 신호마다 JSON 한 줄을 stderr에 출력합니다. 싱크가 예외를 내면 실패한 배치로 집계하고 알릴 뿐, 코드에 예외가 나지는 않습니다. <code>stats()</code>는 클라이언트를 만든 뒤 한 일을 돌려줍니다.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="기록된 것을 검증하기"
+    title="기록된 내용 검증하기"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: sinks }]}
   />
 
   <p>
-    <code>mcpd.testing</code>의 <code>TestClient</code>는 메모리에 기록하는
-    <code>Mcpd</code>입니다. 코드가 클라이언트를 받는 곳 어디에든 넘긴 다음, 기록된
-    것을 다시 읽으십시오. 이름이나 종류로 찾는 <code>spans()</code>, 반드시 있어야
-    하는 스팬 하나를 찾는 <code>recorded_span(name)</code>, 실행마다 트리로 돌려주는
-    <code>trees()</code>, <code>logs()</code>, <code>metrics()</code>,
-    <code>scores()</code>, <code>recorded_feedback()</code>, <code>reset()</code>이
-    있습니다. 각 접근자는 먼저 플러시합니다. 담긴 것은 데몬으로 갈 때와 똑같이
-    샘플링, 페이로드 수집, <code>redact</code>를 거쳤고, 테스트 실행에
-    <code>MCPD_ENABLED=false</code>를 설정해도 켜진 채로 남습니다.
-    <code>recorded_span</code>은 <code>AssertionError</code>를 던지므로, 스팬이 없으면
-    실제로 본 이름들과 함께 테스트가 실패합니다.
+    <code>mcpd.testing</code>의 <code>TestClient</code>는 메모리에 기록하는 <code>Mcpd</code>입니다. 코드가 클라이언트를 받는 곳에 넘긴 뒤 기록된 내용을 읽으십시오. <code>spans()</code>는 이름이나 종류로, <code>recorded_span(name)</code>은 반드시 있어야 할 스팬 하나를, <code>trees()</code>는 각 실행을 트리로 돌려줍니다. <code>logs()</code>, <code>metrics()</code>, <code>scores()</code>, <code>recorded_feedback()</code>, <code>reset()</code>도 있습니다. 읽는 메서드는 모두 먼저 플러시합니다. 내용은 데몬으로 갈 때와 똑같이 샘플링, 페이로드 수집, <code>redact</code>를 거치며, 테스트에서 <code>MCPD_ENABLED=false</code>를 설정해도 켜져 있습니다. <code>recorded_span</code>은 <code>AssertionError</code>를 내므로, 스팬이 없으면 찾은 이름들을 보여 주며 테스트가 실패합니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="testing" title="단위 테스트" />
 
   <p>
-    <code>mcpd.record(span)</code>은 이미 끝난 <code>SpanRecord</code>를, 들고
-    있는 id와 부모와 시각 그대로 큐에 넣습니다. 다른 트레이싱 시스템의 어댑터나 일괄
-    가져오기가 가지고 있는 것이 바로 그것입니다. 부모가 다시 매겨지지도, 시각이 다시
-    매겨지지도, 샘플링이 다시 결정되지도 않습니다. 형식이 깨진 레코드는 버려지고
-    <code>stats().rejected</code>에 세며, 예외를 일으키지는 않습니다.
+    <code>mcpd.record(span)</code>은 이미 끝난 <code>SpanRecord</code>를 가지고 있는 ID, 부모, 시각 그대로 큐에 넣습니다. 어댑터나 가져오기에 쓰십시오. 형식이 잘못된 기록은 버리고 <code>stats().rejected</code>에 집계합니다.
   </p>
 
-  <h2>지속성 실행</h2>
+  <h2>내구성 실행</h2>
   <p>
-    같은 클라이언트가 데몬의 지속성 실행도 다룹니다. <code>workflow()</code>는 정의를
-    만들고 단계 본문을 호출이나 데코레이터의 형태로 들고 있습니다. <code>Worker</code>는
-    그 정의를 등록하고, 스레드 풀에서 리스를 롱 폴링으로 기다렸다가 하나씩 처리합니다.
-    <code>mcpd.runs</code>, <code>mcpd.events</code>, <code>mcpd.definitions</code>는
-    실행 표면을 하나씩 그대로 옮겨 놓은 것입니다. 본문은 단계의 예산 안에서 다시
-    시도되도록 <code>class_="retryable"</code>을 붙인 <code>StepFailure</code>를
-    일으키고, <code>StepContext</code>를 통해 자기 단계 아래에 스팬을 기록합니다. 그
-    스팬들이 쓴 것이 곧 그 단계의 사용량입니다. 토큰은 스팬이 끝날 때마다 더해지고
-    마지막으로 본 모델이 이깁니다. 그래서 데몬은 트레이스가 보여 주는 것으로 단계에 값을
-    매깁니다. <code>ctx.set_usage</code>는 그것을 필드별로 덮어씁니다.
-    <code>Worker</code>는 <code>on_error</code> 옆에 훅 넷을 더 받고
-    (<code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>,
-    <code>on_conflict</code>), <code>worker.stats()</code>는 확보한 리스, 진행 중인 본문,
-    완료, 분류별 실패, 사유별 충돌, 처리할 수 없는 리스를 셉니다.
+    <code>workflow()</code>는 정의를 만들고 단계 본문을 호출이나 데코레이터 형태로 보관합니다. <code>Worker</code>는 정의를 등록하고, 스레드 풀에서 롱 폴링으로 리스를 받아 하나씩 처리합니다. <code>mcpd.runs</code>, <code>mcpd.events</code>, <code>mcpd.definitions</code>는 실행 엔드포인트를 호출합니다. 본문이 <code>class_="retryable"</code>인 <code>StepFailure</code>를 내면 단계의 한도 안에서 재시도하고, 스팬은 <code>StepContext</code>를 통해 자기 단계 아래에 기록합니다. 그 스팬들의 사용량은 단계의 사용량에 더해지며 <code>ctx.set_usage</code>로 필드마다 바꿀 수 있습니다. <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>, <code>on_conflict</code>, <code>on_error</code> 훅은 워커가 하는 일을 알려 주고, <code>worker.stats()</code>는 가져간 리스, 실행 중인 본문, 완료, 종류별 실패, 이유별 충돌, 처리할 수 없는 리스를 셉니다.
   </p>
-  <CodeSwitcher class="not-prose my-6" only={['python']} example="workflow" region="workflow" title="워크플로 하나" />
+  <CodeSwitcher class="not-prose my-6" only={['python']} example="workflow" region="workflow" title="워크플로" />
   <p>
-    각 구성 요소가 무엇을 하는지, 리스 프로토콜, 실행 API는
-    <a href={linkTo('/docs/workflows')} class="link">워크플로</a>,
-    <a href={linkTo('/docs/workers')} class="link">워커</a>,
-    <a href={linkTo('/docs/runs')} class="link">실행</a>에 있습니다.
+    구성 요소, 리스 프로토콜, 실행 API는 <a href={urlFor('/docs/workflows', code)} class="link">워크플로</a>, <a href={urlFor('/docs/workers', code)} class="link">워커</a>, <a href={urlFor('/docs/runs', code)} class="link">실행</a>에서 설명합니다.
   </p>
 
   <h2>점수와 피드백</h2>
   <p>
-    <code>min</code>과 <code>max</code>는 키워드 전용이고 기본값이 없습니다. 척도를
-    밝히지 않은 맨 숫자는 무엇과도 비교할 수 없으므로, 척도는 나중에 짐작하는 대신
-    호출하는 자리에서 강제합니다. 피드백은 사람의 판단이고 점수와 따로 둡니다. 둘은 서로
-    다른 질문에 답하는 것이라 함께 평균 내서는 안 됩니다.
+    척도가 없는 점수는 다른 점수와 비교할 수 없으므로 <code>min</code>과 <code>max</code>는 필수입니다. 피드백은 사람의 판단이며 점수와 따로 저장됩니다.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="score" title="점수와 피드백" />
 
-  <p>
-    대상을 지정하지 않으면 둘 다 활성 스팬의 트레이스에 붙습니다. 로그와 메트릭도
-    마찬가지입니다. 그래서 차트 위의 치솟은 봉우리에서 그것을 일으킨 실행을 열 수
-    있습니다.
-  </p>
+  <p>둘 다 트레이스를 지정하지 않으면 활성 스팬의 트레이스에 붙으며, 로그와 메트릭도 마찬가지입니다.</p>
 
   <h2>플러시와 종료</h2>
   <p>
-    기록은 메모리 안의 큐에 덧붙이고 바로 돌아옵니다. HTTP는 데몬 스레드가 합니다.
-    <code>flush()</code>는 기다리고 있던 것을 보내고, 제한 시간 안에 보내지 못했으면
-    <code>False</code>를 돌려줍니다. <code>shutdown()</code>은 플러시하고, 워커를 멈추고,
-    전송 계층을 놓아 줍니다. 둘 다 멱등합니다. 이벤트 루프 안에서는
-    <code>aflush()</code>와 <code>ashutdown()</code>을 호출하십시오. 같은 일을 루프를
-    막지 않고 합니다.
+    큐는 데몬 스레드가 보냅니다. <code>flush()</code>는 기다리는 것을 보내고, 제한 시간 안에 끝내지 못하면 <code>False</code>를 돌려줍니다. <code>shutdown()</code>은 플러시한 뒤 워커를 멈추고 전송을 해제합니다. 둘 다 두 번 호출해도 안전합니다. 이벤트 루프 안에서는 루프를 막지 않는 <code>aflush()</code>와 <code>ashutdown()</code>을 호출하십시오.
   </p>
-  <p>
-    서버리스 함수에서는 이것이 다른 어디에서보다 중요합니다. 런타임은 핸들러가 돌아오는
-    순간 프로세스를 얼리고 워커 스레드는 다시 돌지 않으므로, 아직 큐에 남아 있던 배치를
-    잃습니다.
-  </p>
+  <p>서버리스 함수에서는 핸들러가 돌아가기 전에 플러시하십시오. 그 뒤 런타임이 프로세스를 멈추므로 큐에 남은 배치는 사라집니다.</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -345,56 +249,29 @@ const serverless = `def handler(event, context):
   />
 
   <p>
-    클라이언트는 <code>atexit</code> 훅도 등록합니다. 그래서 종료를 잊은 평범한
-    스크립트도 마지막 배치를 보냅니다. 이 훅은 <code>os._exit()</code>나 치명적인 종료
-    신호에서는 돌지 않습니다. 안전망이지 대체물이 아닙니다.
+    클라이언트는 <code>atexit</code> 훅도 등록해 일반 스크립트의 마지막 배치를 보냅니다. <code>os._exit()</code>나 치명적인 시그널에서는 실행되지 않으므로 <code>shutdown()</code>은 그대로 호출하십시오.
   </p>
 
-  <h2>믿어도 되는 것</h2>
+  <h2>보장하는 것</h2>
   <ul>
+    <li>계측은 예외를 내지 않습니다. 실패는 간격마다 최대 한 번 로그에 남깁니다. 읽기 호출은 예외를 냅니다.</li>
+    <li>기록은 막히지 않습니다. 네트워크 작업은 백그라운드 워커가 하므로 에이전트의 지연 시간은 mcpd에 좌우되지 않습니다.</li>
     <li>
-      계측은 절대 예외를 일으키지 않습니다. 모든 기록 호출에는 보호막이 있고, 실패는 한
-      주기에 많아야 한 번 로그로 남기고 삼킵니다. 관측 가능성이 관측 대상을 무너뜨리는
-      일은 절대 없어야 합니다. 읽기 호출만은 예외이고 실제로 예외를 일으킵니다. 답을
-      기다리고 있는 쿼리는 사정이 다르기 때문입니다.
+      메모리에는 한도가 있습니다. 큐에는 신호가 <code>max_queue</code>개, 기본값으로 8192개까지 들어갑니다. 가득 차면 가장 오래된 것부터 버리고 <code>mcpd.dropped</code>에 집계하며, 간격마다 경고 하나를 로그에 남깁니다.
     </li>
-    <li>
-      기록은 블로킹하지 않습니다. 에이전트의 지연 시간이 mcpd가 빠른지, 살아 있는지에
-      달리는 일이 없습니다.
-    </li>
-    <li>
-      메모리에는 상한이 있습니다. 시그널 <code>max_queue</code>개, 기본값은 8192입니다.
-      가득 차면 가장 오래된 것부터 버리고, <code>mcpd.dropped</code>가 그 수를 세며, 한
-      주기에 경고 하나를 로그로 남깁니다. 상한 없는 버퍼는 네트워크 장애를 메모리
-      부족으로 인한 강제 종료로 바꿔 놓습니다.
-    </li>
-    <li>
-      샘플링 결정은 루트에서 트레이스 id로부터 한 번 내리고, 모든 자식이 물려받습니다.
-      들어온 <code>traceparent</code>가 언제나 이깁니다.
-    </li>
-    <li>
-      스팬은 시작할 때 내보내고 끝날 때 갱신하므로, 도중에 죽은 실행도 그대로 보입니다.
-    </li>
-    <li>
-      타임스탬프는 <code>time.time_ns()</code>에서 나오고, 아홉 자리 UTC로 전송선에
-      올라갑니다. 지역 시간은 분산 트레이스를 읽을 수 없게 만듭니다.
-    </li>
+    <li>샘플링은 루트에서 트레이스 ID로 한 번만 결정하고 모든 자식이 물려받습니다. 들어온 <code>traceparent</code>가 항상 우선합니다.</li>
+    <li>스팬은 시작할 때 내보내고 끝날 때 갱신하므로, 충돌한 실행도 보입니다.</li>
+    <li>타임스탬프는 <code>time.time_ns()</code>에서 가져와 소수점 아래 9자리의 UTC로 보냅니다.</li>
   </ul>
 
-  <h2>다시 읽기</h2>
+  <h2>데이터 읽기</h2>
   <p>
-    읽기 메서드는 HTTP API를 그대로 옮긴 것이고 생성된 타입을 돌려줍니다. 동기 방식이며
-    실패하면 <code>McpdError</code>를 일으킵니다. <code>from_</code>과 <code>to</code>는
-    <code>datetime</code>이나 <code>-15m</code>, <code>-1h</code>, <code>-7d</code> 같은
-    축약형을 받습니다. 비동기 코드에서는 <code>asyncio.to_thread</code>로 루프 바깥에서
-    돌리십시오.
+    읽기 메서드는 HTTP API에 대응하며 생성된 타입을 돌려줍니다. 동기로 동작하고 실패하면 <code>McpdError</code>를 냅니다. <code>from_</code>과 <code>to</code>는 <code>datetime</code>이나 <code>-15m</code>, <code>-1h</code>, <code>-7d</code> 같은 줄임 표기를 받습니다. 비동기 코드에서는 <code>asyncio.to_thread</code>로 루프 밖에서 실행하십시오.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="query" title="검색과 분석" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">실행 찾기</a>가 필터 전체를
-    다룹니다. <a href={linkTo('/docs/reference/data-model')} class="link">데이터 모델</a>은
-    이 타입들이 싣는 모든 필드를 나열합니다.
+    모든 필터는 <a href={urlFor('/docs/searching', code)} class="link">실행 찾기</a>에서 설명하고, 이 타입들의 모든 필드는 <a href="/docs/reference/data-model" class="link">데이터 모델</a>에 있습니다.
   </p>
 </Doc>
