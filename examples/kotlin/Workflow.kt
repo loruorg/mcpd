@@ -90,7 +90,11 @@ fun main() = runBlocking {
             val amount = input["amount"]!!.jsonPrimitive.double
             if (amount <= 100) return@step mapOf("refunded" to true)
             val answer = ctx.resume ?: ctx.suspendStep(
-                Suspension(1.days, message = "Refund $amount for ${input["order"]}?", payloadSchema = approval),
+                Suspension(
+                    1.days,
+                    message = "Refund $amount for ${input["order"]}?",
+                    payloadSchema = approval,
+                ),
             )
             val approved = answer.payload!!.jsonObject["approved"]!!.jsonPrimitive.boolean
             if (!approved) ctx.endRun() // the run ends here, succeeded, with this output

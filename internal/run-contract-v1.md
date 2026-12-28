@@ -1,24 +1,19 @@
 # The run contract, version 1
 
-Status: binding for the first served release of durable runs. Written
-2026-09-01 from `internal/framework-design.md` (five review rounds) and from
-what `crates/mcpd-runs` actually does. Where the design and this file differ,
-this file wins, because it is the one the code, the spec and six SDKs are built
-against in one pass. Where this file and `spec/mcpd.spec.json` differ after that
-pass, the spec wins, because the spec is generated into every language.
+Status: binding for durable runs, for the code, the spec and the six SDKs. Where
+this file and `spec/mcpd.spec.json` differ, the spec wins, because the spec is
+generated into every language.
 
-What is deliberately out of version 1, with the reason, is in section 10. A
-doc page that describes a mechanism from that section as present is a defect.
+What is out of version 1, with the reason, is in section 10. A doc page that
+describes a mechanism from that section as present is a defect.
 
----
-
-## 1. The idea, in three sentences
+## 1. The idea
 
 The daemon owns the run between steps: the versioned definition, the journal of
 step attempts, every deadline, every wait, the cancel, and the trace. The user's
 own process owns everything inside a step: the model call, the prompt, the tool
-body, the provider key, the framework, the language. The seam is seven HTTP
-calls a worker makes, and a step body is any code in any of the six SDK
+body, the provider key, the framework, the language. The seam is six HTTP
+calls a worker makes (section 7), and a step body is any code in any of the six SDK
 languages, or anything with an HTTP client.
 
 The daemon never executes user code and never holds a provider key.
@@ -52,8 +47,7 @@ generators can turn it into an identifier in six languages.
 Scopes gain two values: `execute` (start, cancel, signal, publish an event) and
 `worker` (register, claim, started, heartbeat, complete, fail). Both are closed
 by default: a scope with no key configured refuses every call, unlike the four
-existing scopes, because a daemon that lets any caller start work or claim it
-is a daemon anybody can spend. Flags: `--execute-key`, `--worker-key`, and the
+existing scopes. Flags: `--execute-key`, `--worker-key`, and the
 matching per-project entries. `admin` implies every scope.
 
 ## 3. The definition document
@@ -61,8 +55,7 @@ matching per-project entries. `admin` implies every scope.
 Posted as `body` (type `json`) on `DefinitionDocument`, validated at write
 time against `spec/definition.schema.json` and by the Rust validator. A body
 the walker cannot run is refused with a 400 naming the field. Unknown fields
-are refused, so a guard that is spelled wrong is an error and not a run that
-skips its guard.
+are refused, so a guard that is spelled wrong is an error.
 
 ```json
 {
@@ -107,7 +100,8 @@ The kinds:
   body; the daemon does not care.
 - `sleep`: `{ "ms": integer }`. No process is alive during it.
 - `sleep_until`: `{ "at": template string }` rendering to an RFC 3339 timestamp.
-- `wait_event`: `{ "event": string, "key": template string, "timeout_ms": integer, "accept_parked": true, "on_timeout": "fail", "message": template string?, "payload_schema": JSON Schema? }`.
+- `wait_event`:
+  `{ "event": string, "key": template string, "timeout_ms": integer, "accept_parked": true, "on_timeout": "fail", "message": template string?, "payload_schema": JSON Schema? }`.
   `key` is rendered per run, so `"${input.order_id}"` addresses this run and no
   other. The event payload becomes the step's output. `message` is rendered
   when the run reaches the wait and says, to whoever answers it, what is being
@@ -131,8 +125,9 @@ The kinds:
   iteration; absent means run `max_iterations` times. Inside the body, `iter.index`
   is the iteration number and `steps.<body id>` is this iteration's attempt.
   Afterwards `steps.<id>.outputs` is the array of iteration outputs.
-- `subworkflow`: `{ "definition": string, "version": integer?, "input": template JSON }`.
-  A child run. `version` absent pins the highest stored version at the parent's
+- `subworkflow`:
+  `{ "definition": string, "version": integer?, "input": template JSON }`. A
+  child run. `version` absent pins the highest stored version at the parent's
   start. The child's output becomes `steps.<id>.output`; a child that ends
   `failed`, `timed_out` or `cancelled` fails the parent step, which then follows
   its `on_error`. Cancel walks down. `max_steps` and `max_cost_usd` on the root
@@ -147,8 +142,7 @@ Every duration has an upper bound as well as a lower one: `limits.run_timeout_ms
 wait's `timeout_ms` are each at most 315360000000 (3650 days). A larger value
 is a 400 that names the field, the bound and the value. A deadline is stored as
 nanoseconds since the Unix epoch in a signed 64-bit integer, which ends in
-April 2262, and a duration added to the clock past that range stopped the
-daemon. A `sleep_until` is rendered per run and has no bound of its own: an
+April 2262. A `sleep_until` is rendered per run and has no bound of its own: an
 instant past April 2262 is stored as the latest instant the store holds, which
 means it does not come due.
 
@@ -180,9 +174,10 @@ The roots available at each position:
 A template is any JSON value. In a string, `${path}` is replaced by the value
 rendered as text (a string verbatim, a number or bool as JSON, an object or
 array as compact JSON, null as an empty string). A string that is exactly one
-`${path}` and nothing else yields the JSON value itself, so `"amount": "${steps.order.output.amount_usd}"`
-is a number. Objects and arrays are rendered recursively. There is no escape
-sequence in v1; a literal `${` is not expressible.
+`${path}` and nothing else yields the JSON value itself, so
+`"amount": "${steps.order.output.amount_usd}"` is a number. Objects and arrays
+are rendered recursively. There is no escape sequence in v1; a literal `${` is
+not expressible.
 
 ## 4. Definition versioning
 
@@ -204,7 +199,8 @@ at the parent's start and recorded in the parent run's `bindings`.
 
 ## 5. Runs
 
-`POST /v1/api/runs` with `{ project?, definition_id, version?, input?, correlation?, idempotency_key? }`.
+`POST /v1/api/runs` with
+`{ project?, definition_id, version?, input?, correlation?, idempotency_key? }`.
 
 - `project` is a selector: the daemon hands it to `authorize_project`, answers
   403 on a mismatch, fills it in for a single-project grant, and answers 400
@@ -488,8 +484,10 @@ wire are integer milliseconds; all timestamps RFC 3339 with `Z`.
 
 ### 7.1 Register
 
-`POST /v1/api/workers/register` with `{ project?, worker_id, definitions: [DefinitionDocument...] }`.
-Stores each document under section 4, answers `{ worker_id, registered: [{ id, version, assigned }...], lease_ttl_ms, heartbeat_ms }`.
+`POST /v1/api/workers/register` with
+`{ project?, worker_id, definitions: [DefinitionDocument...] }`. Stores each
+document under section 4, answers
+`{ worker_id, registered: [{ id, version, assigned }...], lease_ttl_ms, heartbeat_ms }`.
 Nothing about the worker itself is stored. Dispatch reads the runnable set,
 never a worker table. `heartbeat_ms` is a third of `lease_ttl_ms`.
 
@@ -591,7 +589,8 @@ and `idle` otherwise.
 
 ### 7.6 Fail
 
-`POST /v1/api/steps/{lease_id}/fail` with `{ error: { class, message, details?, retry_after_ms? } }`.
+`POST /v1/api/steps/{lease_id}/fail` with
+`{ error: { class, message, details?, retry_after_ms? } }`.
 
 | class | daemon behaviour |
 | --- | --- |
@@ -601,9 +600,10 @@ and `idle` otherwise.
 | `unservable` | the attempt returns to `pending` after one lease length, without spending the retry budget; the run's own deadline bounds it. |
 | `cancelled` | no retry; apply `on_error`. |
 
-`on_error: fail_run` ends the run `failed` with the message. `on_error: continue`
-marks the step `failed` and advances, so a later `when` can read
-`steps.<id>.status` and `steps.<id>.error`. Answers `{ run_status, next, attempts_left }`.
+`on_error: fail_run` ends the run `failed` with the message.
+`on_error: continue` marks the step `failed` and advances, so a later `when` can
+read `steps.<id>.status` and `steps.<id>.error`. Answers
+`{ run_status, next, attempts_left }`.
 
 `retry_after_ms` is at most 315360000000, the duration bound of section 3. A
 larger value is a 400 naming `error.retry_after_ms`, and nothing is written, so
@@ -718,8 +718,6 @@ correlation with `run_id` set. A closing span carries the identical `trace_id`,
 duplicates on every backend.
 
 ## 10. Not in version 1
-
-Named so a reader can tell a decision from neglect.
 
 - `Mcpd-Request-Id` and the `step_requests` table. The 409 `already_applied`
   reason covers the case that matters: a landed `complete` or `fail` whose reply

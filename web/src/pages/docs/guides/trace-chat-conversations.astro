@@ -87,7 +87,7 @@ curl -s --get http://localhost:4317/v1/api/analytics/summary \\
     <a href="/docs/opentelemetry" class="link">OpenTelemetry</a>.
   </p>
 
-  <h2>1. Choose the ids</h2>
+  <h2>Choose the ids</h2>
   <p>
     Make one trace per turn: one user message and everything the agent did to
     answer it. Then give each trace the ids that join it to the others:
@@ -107,7 +107,7 @@ curl -s --get http://localhost:4317/v1/api/analytics/summary \\
     every turn its own session, and nothing joins them.
   </p>
 
-  <h2>2. Set the session id on every turn</h2>
+  <h2>Set the session id on every turn</h2>
   <p>
     Set the ids on the root span of each turn. With an SDK, pass them when you
     open the run. With OpenTelemetry, set the attribute <code>session.id</code>;
@@ -135,7 +135,7 @@ curl -s --get http://localhost:4317/v1/api/analytics/summary \\
     whether the value it picks is the one you want before you set your own.
   </p>
 
-  <h2>3. Read one conversation</h2>
+  <h2>Read one conversation</h2>
   <p>
     In the interface, open <strong>Runs</strong> and type the id into the
     <strong>session</strong> filter. From the API, filter the trace list with
@@ -164,7 +164,7 @@ curl -s --get http://localhost:4317/v1/api/analytics/summary \\
     thread turn by turn.
   </p>
 
-  <h2>4. Measure every conversation</h2>
+  <h2>Measure every conversation</h2>
   <p>
     The analytics summary groups by <code>session_id</code>: one row per
     conversation with its number of runs, failures, latency, tokens and cost.

@@ -257,7 +257,7 @@ export function SpanInspector({
           next
         </Action>
         {at >= 0 && (
-          <span className="data text-[0.6875rem] text-ink-3">
+          <span className="data text-[0.75rem] text-ink-3">
             step {at + 1} of {rows.length}
           </span>
         )}
@@ -268,7 +268,7 @@ export function SpanInspector({
       </h3>
       {/* The same costume the kind wears in the waterfall, so one datum does
           not change face between the row you clicked and the panel it opened. */}
-      <p className={`data mt-1 text-[0.625rem] uppercase tracking-wider ${tone.text}`}>
+      <p className={`data mt-1 text-[0.75rem] ${tone.text}`}>
         {kindLabel(span.kind)}
       </p>
 
@@ -297,10 +297,10 @@ export function SpanInspector({
             <Highlight text={span.error.message} query={query} />
           </p>
           {span.error.kind && (
-            <p className="data mt-1 text-[0.6875rem] text-ink-3">{span.error.kind}</p>
+            <p className="data mt-1 text-[0.75rem] text-ink-3">{span.error.kind}</p>
           )}
           {span.error.stack && (
-            <pre className="scroll-x data mt-2 max-h-40 overflow-auto text-[0.6875rem] leading-relaxed text-ink-2">
+            <pre className="scroll-x data mt-2 max-h-40 overflow-auto text-[0.75rem] leading-relaxed text-ink-2">
               {span.error.stack}
             </pre>
           )}
@@ -430,7 +430,7 @@ function IdRow({
 }) {
   return (
     <>
-      <dt className="legend text-[0.5625rem] text-ink-3" title={note}>
+      <dt className="legend text-[0.75rem] text-ink-3" title={note}>
         {label}
       </dt>
       <dd className="min-w-0">

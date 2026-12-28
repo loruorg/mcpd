@@ -32,7 +32,7 @@ const EXAMPLE_DIR: Record<LanguageId, string> = {
 }
 
 /** The example programs, by the name a docs page asks for. */
-export type ExampleName = 'quickstart' | 'workflow' | 'experiment'
+export type ExampleName = 'quickstart' | 'workflow' | 'experiment' | 'search'
 
 const EXAMPLE_FILE: Record<ExampleName, Partial<Record<LanguageId, string>>> = {
   quickstart: {
@@ -62,6 +62,16 @@ const EXAMPLE_FILE: Record<ExampleName, Partial<Record<LanguageId, string>>> = {
     go: 'experiment.go',
     kotlin: 'Experiment.kt',
     elixir: 'experiment.exs',
+  },
+  // A filter, and the same filter under an aggregate.
+  search: {
+    typescript: 'search.ts',
+    python: 'search.py',
+    rust: 'search.rs',
+    go: 'search.go',
+    kotlin: 'Search.kt',
+    elixir: 'search.exs',
+    curl: 'search.sh',
   },
 }
 

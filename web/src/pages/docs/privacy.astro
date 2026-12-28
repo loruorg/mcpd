@@ -275,14 +275,23 @@ import TerminalCast from '@/components/TerminalCast.astro'
   <p>
     The pass runs on an hourly timer inside the daemon, not at query time. A
     retention sweep can delete a great many rows, and that work must never land
-    inside somebody's request. Each pass removes, in one transaction, the spans,
-    logs, metrics and trace rows whose <code>received_at</code> is older than
-    the cutoff, and the scores, feedback and aspect notes whose own timestamp
-    is, then logs how many rows went. Full-text index entries are cleared first,
-    while the rows that name them still exist, so nothing is orphaned.
+    inside somebody's request. The window counts from when a thing happened: a
+    run and its steps go by when they started, everything else by its own
+    timestamp. History you import is therefore as old as it was where it came
+    from, and a pass removes the part of it that is past the window. Full-text
+    index entries go with the rows they name.
   </p>
   <p>
-    The same pass, on the same window, trims the run store. It deletes every
+    Signals do not all deserve the same time. Logs are most of the bytes and are
+    rarely read after a week, and scores are small and show how an agent did over
+    a year. A <code>retention</code> block in the
+    <a href="/docs/configuration#retention-for-each-signal" class="link">config file</a>
+    gives <code>traces</code>, <code>logs</code>, <code>metrics</code>,
+    <code>scores</code> and <code>feedback</code> a window each, for the whole
+    daemon or for one project.
+  </p>
+  <p>
+    The same pass, on the window of the runs, trims the run store. It deletes every
     durable run whose root ended before the cutoff, with its child runs and
     everything stored for them, in batches so that workers are not held up
     while it works. A run that has not ended is never deleted, however long it
@@ -291,8 +300,9 @@ import TerminalCast from '@/components/TerminalCast.astro'
   <p>
     The pass covers the project named by <code>--project</code> and every
     project in the <code>projects</code> block of the config file, not only the
-    default. A project that sets its own <code>retention_days</code> there is
-    swept on that figure, and the rest are swept on the daemon's. A project in
+    default. A project that sets its own <code>retention_days</code> or
+    <code>retention</code> there is swept on that, and the rest are swept on the
+    daemon's. A project in
     neither place, one a sender named on its own, has no window and is never
     trimmed. That matters when one daemon serves several teams: a team that
     agreed to keep thirty days does not silently keep them because another

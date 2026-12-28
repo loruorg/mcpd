@@ -1,0 +1,100 @@
+---
+/**
+ * One filter, two questions.
+ *
+ * A filter is put together a condition at a time, and the runs it leaves are
+ * counted for each release. The conditions and the parameters are the ones the
+ * daemon reads, and the figures fall as conditions are added, because each one
+ * only takes runs away.
+ *
+ * The markup is the finished filter with its answer. Playing adds the
+ * conditions one after the other and moves the bars to each answer.
+ */
+import { localeOf } from '@/lib/i18n'
+import { strings } from '@/lib/ui-strings'
+
+interface Props {
+  class?: string
+}
+const { class: className = '' } = Astro.props
+const s = strings(localeOf(Astro.url.pathname))
+
+const CONDITIONS = [
+  'metadata.tier in ["gold", "platinum"]',
+  'not outcome = succeeded',
+  'some_span entity_name = refund_order',
+]
+/** Runs per release: with no condition, then after each one. */
+const RELEASES = [
+  { name: '2.4.0', runs: [412, 151, 24, 19] },
+  { name: '2.3.2', runs: [388, 139, 11, 3] },
+  { name: '2.3.1', runs: [295, 98, 9, 2] },
+]
+const MOST = 412
+const last = CONDITIONS.length
+---
+
+<figure class={`fig ${className}`} data-motion data-query>
+  <div class="fig-head">
+    <span class="legend">{s('fig.query.title')}</span>
+    <span class="data ml-auto text-[0.75rem] text-ink-3">POST /v1/api/analytics/query</span>
+  </div>
+  <div class="grid gap-x-8 gap-y-5 px-4 py-4 sm:grid-cols-2">
+    <ol class="m-0 list-none space-y-2 p-0" style="padding-left:0">
+      {CONDITIONS.map((c) => (
+        <li class="qd-if data text-[0.75rem] leading-relaxed text-ink-2">{c}</li>
+      ))}
+    </ol>
+    <ul class="m-0 list-none space-y-2.5 p-0" style="padding-left:0">
+      {RELEASES.map((r) => (
+        <li class="qd-row grid grid-cols-[3.5rem_minmax(0,1fr)_2.5rem] items-center gap-3" data-runs={r.runs.join(',')}>
+          <span class="data text-[0.75rem] text-ink-3">{r.name}</span>
+          <span class="h-2.5 overflow-hidden">
+            <span
+              class="qd-bar block h-2.5 w-full origin-left"
+              style={`background:var(--chart-1);transform:scaleX(${Math.sqrt(r.runs[last]! / MOST)})`}
+            ></span>
+          </span>
+          <span class="qd-n data text-right text-[0.75rem] text-ink">{r.runs[last]}</span>
+        </li>
+      ))}
+    </ul>
+  </div>
+  <figcaption class="fig-foot">{s('fig.query.caption')}</figcaption>
+</figure>
+
+<script>
+  import { animate, each, easeOut, span } from '@/lib/motion'
+
+  each('[data-query]', (fig) => {
+    const conditions = [...fig.querySelectorAll<HTMLElement>('.qd-if')]
+    const rows = [...fig.querySelectorAll<HTMLElement>('.qd-row')].map((row) => ({
+      runs: row.dataset.runs!.split(',').map(Number),
+      bar: row.querySelector<HTMLElement>('.qd-bar')!,
+      n: row.querySelector<HTMLElement>('.qd-n')!,
+    }))
+    const most = Math.max(...rows.flatMap((r) => r.runs))
+    const EACH = 1.7
+    const HOLD = 3.5
+    const total = conditions.length * EACH + HOLD + 1
+    animate(fig, (time) => {
+      const t = time % total
+      // How many conditions are on, with the one arriving as a fraction.
+      let on = 0
+      conditions.forEach((c, i) => {
+        const p = easeOut(span(t, 1 + i * EACH, 1.5 + i * EACH))
+        c.style.opacity = String(0.25 + 0.75 * p)
+        on += p
+      })
+      const from = Math.min(Math.floor(on), conditions.length)
+      const to = Math.min(from + 1, conditions.length)
+      for (const r of rows) {
+        const v = r.runs[from]! + (r.runs[to]! - r.runs[from]!) * (on - from)
+        // The root of the share, so nineteen beside four hundred is still seen.
+        r.bar.style.transform = `scaleX(${Math.sqrt(v / most)})`
+        const text = String(Math.round(v))
+        if (r.n.textContent !== text) r.n.textContent = text
+      }
+    })
+  })
+</script>

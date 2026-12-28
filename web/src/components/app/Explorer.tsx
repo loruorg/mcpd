@@ -643,7 +643,6 @@ export default function Explorer({
               {loading && !traces.length ? 'reading…' : `${traces.length}${hasMore ? '+' : ''} run${traces.length === 1 ? '' : 's'}`}
             </span>
           </div>
-          <div className="ticks opacity-40" aria-hidden="true" />
         </div>
 
         <FilterBar
@@ -765,7 +764,7 @@ function Advanced({
       <button
         type="button"
         title="Combine conditions with all, any and none, and ask about the steps of a run"
-        className="legend shrink-0 px-1 py-1 text-[0.5625rem] text-ink-3 transition-colors hover:text-ink"
+        className="legend shrink-0 px-1 py-1 text-[0.75rem] text-ink-3 transition-colors hover:text-ink"
       >
         advanced
       </button>,
@@ -924,7 +923,7 @@ function EmptyState({
       <button
         type="button"
         onClick={onClear}
-        className="legend panel-raised mt-3.5 px-2.5 py-1.5 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink"
+        className="legend panel-raised mt-3.5 px-2.5 py-1.5 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink"
       >
         clear every filter
       </button>
@@ -1019,7 +1018,7 @@ function FailureState({
         <button
           type="button"
           onClick={onRetry}
-          className="legend panel-raised mt-3.5 px-2.5 py-1.5 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink"
+          className="legend panel-raised mt-3.5 px-2.5 py-1.5 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink"
         >
           ask again
         </button>

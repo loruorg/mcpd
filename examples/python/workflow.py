@@ -55,15 +55,19 @@ support.output({"sent": "${steps.send.output.sent}"})
 # A body that finds out only while it runs that a person has to decide. The
 # answer runs it again from the first line, so it reads the answer first.
 refunds = workflow("refund")
+approval = {
+    "type": "object",
+    "properties": {"approved": {"type": "boolean"}},
+    "required": ["approved"],
+}
 
 
 @refunds.step("refund")
 def refund(ctx, input, prior):
     if input["amount"] > 100:
         if ctx.resume is None:
-            ctx.suspend(message=f"Refund {input['amount']} for {input['order']}?", timeout_ms=24 * 3_600_000,
-                        payload_schema={"type": "object", "properties": {"approved": {"type": "boolean"}},
-                                        "required": ["approved"]})
+            ctx.suspend(message=f"Refund {input['amount']} for {input['order']}?",
+                        timeout_ms=24 * 3_600_000, payload_schema=approval)
         if not ctx.resume.payload["approved"]:
             ctx.end_run()  # the run ends here, succeeded, with this output
             return {"refunded": False}

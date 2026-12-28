@@ -176,19 +176,13 @@
 
 /* ------------------------------------------------------- type metrics --- */
 /*
-   Tracking, leading and wrapping belong to the writing system, not to the
+   Leading and wrapping belong to the writing system, not to the
    brand, so they are tokens a locale sets rather than numbers a rule holds.
    Every rule below reads these; none of them carries its own figure.
 
-   Latin display type here is tracked in (-0.022em) and set very tight (1.02).
-   Both are wrong for CJK. A full-width glyph already fills its em box, so
-   negative tracking collides the characters and 1.02 leaves two lines touching.
-   Tracking goes to zero and every leading opens up.
-
-   The small engraved lettering keeps some tracking, reduced rather than
-   removed. It is the panel's signature treatment and CJK signage does letter a
-   short label out; what it cannot take is the 0.18em a row of Latin capitals
-   wants, which at full width pulls a four-character legend apart.
+   No letter-spacing anywhere: the faces carry their own. Latin display type is
+   set tight (1.04), and at that leading two lines of full-width glyphs touch,
+   so CJK opens every leading up.
 
    Wrapping. Latin is unchanged: `normal` and `auto` are the initial values and
    are named here only so the token has something to hold. Chinese and Japanese
@@ -209,11 +203,6 @@
    measure is already narrow. Revisit when a second engine ships it.
 */
 :root {
-  --track-display: -0.032em;
-  --track-heading: -0.015em;
-  --track-legend: 0.08em;
-  --track-label: 0.06em;
-  --track-column: 0.06em;
   --lead-display: 1.04;
   --lead-heading: 1.18;
   --lead-body: 1.6;
@@ -224,11 +213,6 @@
 :root:lang(zh),
 :root:lang(ja),
 :root:lang(ko) {
-  --track-display: 0em;
-  --track-heading: 0em;
-  --track-legend: 0.04em;
-  --track-label: 0.06em;
-  --track-column: 0.05em;
   --lead-display: 1.3;
   --lead-heading: 1.5;
   --lead-body: 1.85;
@@ -241,6 +225,7 @@
 
 /* ---------------------------------------------------------------- base --- */
 * { box-sizing: border-box; }
+*, ::before, ::after { border-color: var(--color-scribe-2); }
 
 html {
   -webkit-text-size-adjust: 100%;
@@ -285,7 +270,6 @@ body {
   /* ------------------------------------------------------------ surfaces --- */
   .panel {
     background: var(--color-panel-1);
-    border: 1px solid var(--color-scribe-2);
     border-radius: var(--radius-panel);
   }
   .panel-raised {
@@ -296,22 +280,17 @@ body {
   }
   .well {
     background: var(--color-well);
-    border: 1px solid var(--color-scribe);
     border-radius: var(--radius-panel);
   }
   /* The division between two sections: one hairline. */
   .seam { border-top: 1px solid var(--color-scribe-2); }
 
   /* -------------------------------------------------------------- legend --- */
-  /* A label for a region: a figure's header, a column, a sidebar group. Mono,
-     small and tracked. Never an eyebrow above a heading. */
+  /* A label for a region: a figure's header, a column, a sidebar group. Never
+     an eyebrow above a heading. */
   .legend {
-    font-family: var(--font-data);
     font-weight: 500;
-    font-size: 0.6875rem;
-    letter-spacing: var(--track-legend);
-    /* Language-sensitive: the browser applies the page's own case mapping. */
-    text-transform: uppercase;
+    font-size: 0.8125rem;
     color: var(--color-ink-3);
   }
 
@@ -319,7 +298,6 @@ body {
   .display {
     font-family: var(--font-display);
     font-weight: 600;
-    letter-spacing: var(--track-display);
     line-height: var(--lead-display);
     color: var(--color-ink);
     text-wrap: balance;
@@ -383,9 +361,6 @@ body {
   .btn-floor-secondary:hover { border-color: rgba(232, 236, 233, 0.6); }
 
   /* ------------------------------------------------------ landing pieces --- */
-  /* The hero sits on a faint measured grid that fades out: graph paper under
-     the instrument, never a gradient wash. */
-  .hero { isolation: isolate; }
   /* A CJK claim is shorter in characters and wider per glyph, so it is set a
      step smaller with a wider measure, and Japanese breaks at phrase edges
      where the engine can, so a word is not split across the display lines. */
@@ -394,37 +369,18 @@ body {
     max-width: 22ch;
   }
   :root:lang(ja) .hero h1 { word-break: auto-phrase; }
-  .hero::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background-image:
-      linear-gradient(var(--color-scribe-2) 1px, transparent 1px),
-      linear-gradient(90deg, var(--color-scribe-2) 1px, transparent 1px);
-    background-size: 32px 32px;
-    background-position: -1px -1px;
-    -webkit-mask-image: radial-gradient(ellipse 70% 60% at 70% 40%, #000 20%, transparent 75%);
-    mask-image: radial-gradient(ellipse 70% 60% at 70% 40%, #000 20%, transparent 75%);
-  }
-
   /* Other people's names, set as text in one weight: a list of what works,
      not a wall of borrowed logos. */
   .wordmarks {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.4rem 1.25rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
   .wordmarks li {
-    padding: 0.4rem 0.75rem;
-    border: 1px solid var(--color-scribe);
-    border-radius: var(--radius-tile);
-    background: var(--color-panel-2);
-    font-size: 0.875rem;
-    font-weight: 500;
+    font-size: 1rem;
     color: var(--color-ink);
   }
   .facts { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.6rem; }
@@ -445,12 +401,6 @@ body {
     border-bottom: 1.5px solid var(--color-accent);
     transform: rotate(-45deg);
   }
-  .target {
-    padding: 1rem 1.1rem;
-    border: 1px solid var(--color-scribe);
-    border-radius: var(--radius-panel);
-    background: var(--color-panel-2);
-  }
 
   /* --------------------------------------------------------- status chip --- */
   /* State, never metadata: a monitor firing, a run failing, a daemon up. The
@@ -458,35 +408,15 @@ body {
   .annunciator {
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
-    padding: 0.3rem 0.6rem;
-    background: var(--color-well);
-    border: 1px solid var(--color-scribe);
-    border-radius: var(--radius-tile);
-    font-family: var(--font-data);
+    gap: 0.4rem;
     font-weight: 500;
-    font-size: 0.6875rem;
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+    font-size: 0.8125rem;
     color: var(--color-ink-3);
-    transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out),
-      border-color 140ms var(--ease-out);
+    transition: color 140ms var(--ease-out);
   }
-  .annunciator[data-lit='amber'] {
-    background: var(--lit-amber-bg);
-    border-color: var(--lit-amber-edge);
-    color: var(--color-amber);
-  }
-  .annunciator[data-lit='oxide'] {
-    background: var(--lit-oxide-bg);
-    border-color: var(--lit-oxide-edge);
-    color: var(--color-oxide);
-  }
-  .annunciator[data-lit='olive'] {
-    background: var(--lit-olive-bg);
-    border-color: var(--lit-olive-edge);
-    color: var(--color-olive);
-  }
+  .annunciator[data-lit='amber'] { color: var(--color-amber); }
+  .annunciator[data-lit='oxide'] { color: var(--color-oxide); }
+  .annunciator[data-lit='olive'] { color: var(--color-olive); }
 
   .mcpd-tile-off { display: none; }
   @media (max-width: 1023px) {
@@ -521,13 +451,6 @@ body {
     background-image: repeating-linear-gradient(to right, var(--color-scribe) 0 1px, transparent 1px 100%);
     background-size: 12px 100%;
     height: 5px;
-  }
-  .ticks-major {
-    background-image:
-      repeating-linear-gradient(to right, var(--color-scribe) 0 1px, transparent 1px 100%),
-      repeating-linear-gradient(to right, var(--color-scribe-2) 0 1px, transparent 1px 100%);
-    background-size: 60px 100%, 12px 100%;
-    height: 9px;
   }
 
   /* --------------------------------------------------------------- field --- */
@@ -580,7 +503,6 @@ body {
   .prose h2, .prose h3, .prose h4 {
     font-family: var(--font-display);
     color: var(--color-ink);
-    letter-spacing: var(--track-heading);
     line-height: var(--lead-heading);
     /* More space above a heading than below it, always. */
     margin-top: 2.4em;
@@ -677,9 +599,7 @@ body {
     text-align: left;
     font-family: var(--font-display);
     font-weight: 600;
-    font-size: 0.6875rem;
-    letter-spacing: var(--track-column);
-    text-transform: uppercase;
+    font-size: 0.75rem;
     color: var(--color-ink-3);
     padding: 0.55rem 0.8rem 0.55rem 0;
     border-bottom: 1px solid var(--color-scribe);
@@ -794,9 +714,7 @@ body {
   .method {
     font-family: var(--font-display);
     font-weight: 600;
-    font-size: 0.6875rem;
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+    font-size: 0.75rem;
     color: var(--color-ink-3);
   }
   .method--get { color: var(--color-olive); }
@@ -835,9 +753,7 @@ body {
     margin-left: 0.45rem;
     font-family: var(--font-display);
     font-weight: 600;
-    font-size: 0.625rem;
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+    font-size: 0.75rem;
     color: var(--color-ink-3);
     white-space: nowrap;
   }

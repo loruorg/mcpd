@@ -56,6 +56,7 @@ export const DOCS: DocSection[] = [
     legend: 'Operate',
     entries: [
       { href: '/docs/searching', title: 'Finding a run', blurb: 'Full-text search, filters, and the query that finds bad answers.' },
+      { href: '/docs/queries', title: 'Queries and dashboards', blurb: 'One filter over runs and steps, counts and percentiles by any field, and pages of them.' },
       { href: '/docs/cost', title: 'Cost accounting', blurb: 'How a figure is produced, and how to price your own rates.' },
       { href: '/docs/evaluation', title: 'Scores and feedback', blurb: 'Machine evaluation and human judgement, kept apart on purpose.' },
       { href: '/docs/aspects', title: 'Aspect notes', blurb: 'One sentence about a finished run, written by your model and not by mcpd.' },

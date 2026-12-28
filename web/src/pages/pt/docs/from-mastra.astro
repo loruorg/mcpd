@@ -168,7 +168,7 @@ const url = (route: string) =>
 
   <h2>Como migrar</h2>
 
-  <h3>1. Envie seus traces para o mcpd</h3>
+  <h3>Envie seus traces para o mcpd</h3>
   <p>
     Se o seu agente já emite OpenTelemetry, isto são duas variáveis de ambiente.
     O mcpd fala OTLP sobre HTTP, nos endpoints que todo SDK do OpenTelemetry já
@@ -190,7 +190,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     passa por isso e pelo resto dos ajustes.
   </p>
 
-  <h3>2. Rode os dois lado a lado</h3>
+  <h3>Rode os dois lado a lado</h3>
   <p>
     O mcpd encaminha os spans que guarda para o destino que você já usa, então
     dá para comparar os dois sobre os mesmos traces antes de trocar. Logs,
@@ -203,7 +203,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     command="mcpd serve --forward-endpoint https://your-existing-collector"
   />
 
-  <h3>3. Migre seus workflows</h3>
+  <h3>Migre seus workflows</h3>
   <p>
     Escreva cada workflow como uma definição com o builder do seu SDK e registre
     os corpos das etapas num worker. Onde uma etapa do Mastra se suspendia,
@@ -213,7 +213,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
     <a href={url('/docs/runs')} class="link">Execuções</a>.
   </p>
 
-  <h3>4. Migre suas avaliações</h3>
+  <h3>Migre suas avaliações</h3>
   <p>
     Rode os scorers embutidos sobre as execuções guardadas, capture em datasets
     as execuções de produção que importam para você e compare versões com

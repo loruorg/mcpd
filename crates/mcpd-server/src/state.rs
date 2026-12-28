@@ -19,6 +19,9 @@ pub struct ServerConfig {
     pub max_batch_signals: usize,
     /// How long to keep data, in days. `None` keeps it forever.
     pub retention_days: Option<u32>,
+    /// A window of its own for a signal. One set here comes before
+    /// [`ServerConfig::retention_days`].
+    pub retention: mcpd_store::RetentionPolicy,
     /// Ingest keys, when ingest is protected. Empty means open ingest, which is
     /// correct on a laptop and wrong on the internet.
     pub ingest_keys: Vec<String>,
@@ -232,6 +235,10 @@ pub struct ProjectConfig {
     /// Days to keep this project's signals. Falls back to the global setting.
     #[serde(default)]
     pub retention_days: Option<u32>,
+    /// A window of its own for a signal of this project, before every other
+    /// setting: `{ "logs": 7, "scores": 365 }`.
+    #[serde(default)]
+    pub retention: mcpd_store::RetentionPolicy,
     /// Fraction of this project's traces to keep, 0.0 to 1.0. Falls back to the
     /// global policy.
     #[serde(default)]
@@ -844,6 +851,7 @@ impl Default for ServerConfig {
             max_body_bytes: 32 * 1024 * 1024,
             max_batch_signals: 10_000,
             retention_days: None,
+            retention: mcpd_store::RetentionPolicy::default(),
             ingest_keys: Vec::new(),
             read_keys: Vec::new(),
             write_keys: Vec::new(),

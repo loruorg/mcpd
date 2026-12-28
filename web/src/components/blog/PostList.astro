@@ -26,7 +26,7 @@ const { posts, heading: H = 'h2', compact = false } = Astro.props
           {longDay(p.data.publishDate)}
         </time>
         <div class="min-w-0">
-          <H class:list={['font-semibold tracking-[-0.015em] text-ink', compact ? 'text-[1rem]' : 'text-[1.1875rem] leading-snug']}>
+          <H class:list={['font-semibold text-ink', compact ? 'text-[1rem]' : 'text-[1.1875rem] leading-snug']}>
             <a href={postPath(p.id)} class="transition-colors hover:text-accent">{p.data.title}</a>
           </H>
           {!compact && <p class="mt-2 max-w-[68ch] text-[0.9375rem] leading-relaxed text-ink-2">{p.data.description}</p>}

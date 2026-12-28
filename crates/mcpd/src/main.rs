@@ -214,8 +214,8 @@ struct Cli {
 
     /// A JSON file holding the settings that are too structured for a flag:
     /// `monitors`, `slos`, `monitor_interval_seconds`, `forward` (one
-    /// destination or a list of them), `judge`, per-project keys, retention, sampling and
-    /// ceilings under `projects`, the run store's timings under `runs`,
+    /// destination or a list of them), `judge`, `retention` for each signal, per-project
+    /// keys, retention, sampling and ceilings under `projects`, the run store's timings under `runs`,
     /// `max_body_bytes`, `max_batch_signals`, `derived_metrics` and `aspects`.
     ///
     /// JSON rather than YAML or TOML because mcpd already parses JSON for
@@ -564,6 +564,10 @@ struct FileConfig {
     /// The model that grades runs, and what it grades against.
     #[serde(default)]
     judge: Option<mcpd_server::judge::JudgeConfig>,
+    /// How many days to keep each signal, before `--retention-days` for the ones
+    /// it names: `{ "logs": 7, "scores": 365 }`.
+    #[serde(default)]
+    retention: mcpd_store::RetentionPolicy,
     /// Per-project keys, retention and sampling. This is what makes a project a
     /// tenancy boundary rather than a label.
     #[serde(default)]
@@ -974,8 +978,15 @@ async fn main() -> Result<()> {
     // retention pass runs at boot, so a bad window acts before anyone reads a
     // log line about it.
     check_retention("--retention-days", cli.retention_days)?;
+    let each = |of: &str, policy: mcpd_store::RetentionPolicy| {
+        policy.windows().into_iter().try_for_each(|(signal, days)| {
+            check_retention(&format!("{of}retention.{signal}"), days)
+        })
+    };
+    each("", file.retention)?;
     for (name, project) in &file.projects {
         check_retention(&format!("project {name} retention_days"), project.retention_days)?;
+        each(&format!("project {name} "), project.retention)?;
     }
     // The settings the background timers would otherwise panic on, or read as
     // something other than what was written. Refused here, before any timer
@@ -1123,6 +1134,7 @@ async fn main() -> Result<()> {
         aspects: file.aspects.clone().unwrap_or_default(),
         forward,
         retention_days: cli.retention_days,
+        retention: file.retention,
         secret_keys: cli.secret_key.clone(),
         ingest_keys: cli.ingest_keys.clone(),
         read_keys: cli.read_keys.clone(),
@@ -1200,7 +1212,6 @@ async fn main() -> Result<()> {
                 database: cli.clickhouse_database.clone(),
                 user: cli.clickhouse_user.clone(),
                 password: cli.clickhouse_password.clone(),
-                retention_days: cli.retention_days,
                 ..Default::default()
             })
             .context("configuring the ClickHouse store")?;
@@ -1505,116 +1516,9 @@ async fn main() -> Result<()> {
     // warnings here are about scopes that need no key at all, and the first two
     // are the ones the quickstart and deploy pages quote line for line.
 
-    // Retention runs on a timer rather than at query time, so a large delete
-    // never lands in a user's request.
-    //
-    // Every configured project gets its own window, falling back to the global
-    // one. It used to run for `--project` alone, so on a shared daemon four
-    // teams' data was kept for ever while the fifth was trimmed, and nothing
-    // said so.
-    let retention_plan: Vec<(String, u32)> = {
-        let mut plan: Vec<(String, u32)> = config
-            .projects
-            .iter()
-            .filter_map(|(name, p)| {
-                p.retention_days.or(cli.retention_days).map(|d| (name.clone(), d))
-            })
-            .collect();
-        if let Some(days) = cli.retention_days {
-            if !plan.iter().any(|(n, _)| n == &cli.project) {
-                plan.push((cli.project.clone(), days));
-            }
-        }
-        plan
-    };
-
-    if !retention_plan.is_empty() || account_store.is_some() {
-        // Tracked and cancellable, so a stop between passes is immediate and a
-        // stop during a pass waits for the delete in flight rather than
-        // dropping it halfway. A panic in one pass is logged with the loop's
-        // name and the next pass runs on time, rather than retention ending
-        // for good while the daemon looked healthy.
-        let plan = Arc::new(retention_plan);
-        let store = Arc::clone(&store);
-        let runs = run_store.clone();
-        let tenants = Arc::clone(&state);
-        let global_days = config.account_settings.org_retention_days.or(cli.retention_days);
-        mcpd_server::spawn_loop(
-            &state,
-            "retention",
-            std::time::Duration::from_secs(3600),
-            mcpd_server::FirstPass::AtStart,
-            move || {
-                let (plan, store, runs) = (Arc::clone(&plan), Arc::clone(&store), runs.clone());
-                let tenants = Arc::clone(&tenants);
-                async move {
-                    // Organisations' projects are created while the daemon
-                    // runs, so they are read on every pass. Each takes its
-                    // organisation's window, else the organisation default,
-                    // else the global one. A project the configuration names
-                    // keeps the window the configuration gave it.
-                    let mut plan: Vec<(String, u32)> = plan.as_ref().clone();
-                    if let Some(accounts) = tenants.accounts.clone() {
-                        match tokio::task::spawn_blocking(move || accounts.retention_plan()).await {
-                            Ok(Ok(projects)) => {
-                                for (p, org, asked) in projects {
-                                    let days = mcpd_server::billing::retention(
-                                        &tenants,
-                                        &org,
-                                        asked,
-                                        global_days,
-                                    );
-                                    if let Some(d) = days {
-                                        if !plan.iter().any(|(n, _)| *n == p) {
-                                            plan.push((p, d));
-                                        }
-                                    }
-                                }
-                            }
-                            Ok(Err(e)) => tracing::error!("retention could not list accounts: {e}"),
-                            Err(e) => tracing::error!("retention could not list accounts: {e}"),
-                        }
-                    }
-                    for (project, days) in &plan {
-                        // The saturating form, so no window can panic the
-                        // pass. Start-up already refuses one past the bound;
-                        // this is the second line, for a plan built some
-                        // other way.
-                        let Some(cutoff) = mcpd_store::RetentionPolicy::cutoff(
-                            Some(*days),
-                            time::OffsetDateTime::now_utc(),
-                        ) else {
-                            continue;
-                        };
-                        match store.enforce_retention(project, cutoff).await {
-                            Ok(0) => {}
-                            Ok(n) => tracing::info!(project, days, "retention removed {n} rows"),
-                            Err(e) => tracing::error!(project, "retention pass failed: {e}"),
-                        }
-                        // The run store on the same window. It keeps every
-                        // run's input, output and state as sent, so a project
-                        // trimmed in the trace store and not here kept the
-                        // payloads anyway. Only run trees that have ended go.
-                        if let Some(runs) = &runs {
-                            match runs.apply_retention(project, cutoff).await {
-                                Ok(r) if r.runs_deleted == 0 => {}
-                                Ok(r) => tracing::info!(
-                                    project,
-                                    days,
-                                    runs = r.runs_deleted,
-                                    rows = r.rows_deleted,
-                                    "retention removed ended runs"
-                                ),
-                                Err(e) => {
-                                    tracing::error!(project, "run retention pass failed: {e}");
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-        );
-    }
+    // On a timer rather than at query time, so a large delete never lands in a
+    // user's request.
+    mcpd_server::retention::spawn(&state);
 
     let app = mcpd_server::router(Arc::clone(&state));
     let listener =
@@ -1782,16 +1686,21 @@ fn config_lines(
                 .join(", ")
         },
     );
+    let windows = mcpd_server::retention::plan(config);
     // The global window, then every project that sets its own. The line used
     // to print the flag alone, so a project kept for seven days read as thirty.
     row(
         "retention",
         with_exceptions(
-            config.retention_days.map_or("forever".to_owned(), |d| format!("{d} days")),
+            config
+                .retention
+                .or(mcpd_store::RetentionPolicy::every(config.retention_days))
+                .to_string(),
             config
                 .projects
                 .iter()
-                .filter_map(|(name, p)| p.retention_days.map(|d| format!("{name} {d} days"))),
+                .filter(|(_, p)| p.retention_days.is_some() || !p.retention.keeps_everything())
+                .filter_map(|(name, _)| Some(format!("{name} {}", windows.get(name)?))),
         ),
     );
     // With sign-up on, a scope with no configured key is not open: it takes an

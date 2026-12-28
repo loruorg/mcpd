@@ -230,7 +230,7 @@ export function Action({
       title={title}
       disabled={disabled}
       aria-pressed={pressed}
-      className={`legend panel-raised shrink-0 px-2 py-1 text-[0.5625rem] transition-colors ${
+      className={`legend panel-raised shrink-0 px-2 py-1 text-[0.75rem] transition-colors ${
         pressed ? 'bg-panel-3 text-ink' : 'text-ink-3 hover:bg-panel-3 hover:text-ink'
       } disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:text-ink-3 disabled:hover:bg-transparent disabled:hover:text-ink-3`}
     >
@@ -285,7 +285,7 @@ export function CopyValue({
       {state === 'idle' ? (
         children
       ) : (
-        <span className="legend text-[0.5625rem] text-ink-3">
+        <span className="legend text-[0.75rem] text-ink-3">
           {state === 'copied' ? 'copied' : 'copy refused'}
         </span>
       )}

@@ -4,26 +4,23 @@ Every mcpd SDK implements this surface. The names change to suit each language's
 conventions; the **behaviour does not**. A user who has read the TypeScript
 quickstart must be able to predict the Kotlin one.
 
-This file, together with `spec/mcpd.spec.json`, is what makes an API change a
-mechanical propagation instead of five independent guesses. When you change
-either, see [`AGENTS.md`](../AGENTS.md) for what else must change with it.
+When you change this file or `spec/mcpd.spec.json`, see
+[`AGENTS.md`](../AGENTS.md) for what else must change with it.
 
 ## 1. Non-negotiable behaviours
 
-These are the ones that are easy to get wrong and expensive to get wrong.
-
 | # | Behaviour | Why |
 | --- | --- | --- |
-| B1 | **Never throw from instrumentation.** A failed export, an unreachable server, a serialisation error: all are logged at most once per interval and swallowed. | Observability must never take down the thing it observes. This is the single most important rule in this document. |
+| B1 | **Never throw from instrumentation.** A failed export, an unreachable server, a serialisation error: all are logged at most once per interval and swallowed. | Observability must never take down the thing it observes. |
 | B2 | **Non-blocking by default.** Recording a span appends to an in-memory queue and returns. Network I/O happens on a background worker. | An agent's latency must not depend on mcpd being fast, or up. |
 | B3 | **Bounded memory.** The queue has a maximum size. When it is full, the oldest spans are dropped, a counter increments, and a warning is logged once per interval. | An unbounded buffer turns a network outage into an out-of-memory kill. |
 | B4 | **The trace decision is made once, at the root, and inherited.** | A half-recorded trace reads as a bug in the user's system. |
 | B5 | **`flush()` and `shutdown()` are explicit, awaitable, idempotent and bounded in time.** `shutdown()` flushes, stops the worker, and is safe to call twice. Both return by a deadline (section 2.4). | Serverless and short-lived processes lose everything without this, and a process trying to exit must not be held open by a daemon that never answers. |
 | B6 | **Ids are OpenTelemetry-shaped**: 32 lowercase hex for traces, 16 for spans, never all-zero. | Anything else breaks correlation with every other tool. |
-| B7 | **W3C `traceparent` is parsed on the way in and emitted on the way out.** | This is what makes a trace survive a service boundary. |
-| B8 | **An unfinished span is still sent.** Long-running spans are exported on start and updated on end. | A run that crashes mid-flight is exactly the run you need to see. |
+| B7 | **W3C `traceparent` is parsed on the way in and emitted on the way out.** | A trace has to survive a service boundary. |
+| B8 | **An unfinished span is still sent.** Long-running spans are exported on start and updated on end. | A run that crashes mid-flight must still be visible. |
 | B9 | **Timestamps are UTC with nanosecond resolution where the language allows.** Never local time. | Local timestamps make a distributed trace unreadable. |
-| B10 | **Errors recorded on a span set `status = error` and populate `error.message`.** An error with no message is rejected at the type level where possible. | "Something failed" is not actionable. |
+| B10 | **Errors recorded on a span set `status = error` and populate `error.message`.** An error with no message is rejected at the type level where possible. | A failure with no message gives nothing to act on. |
 
 ## 2. Client construction
 
@@ -88,9 +85,7 @@ queue, whether they came from the start options, from `set_input` and
 `set_output`, from an event or from `record`. Nothing sensitive is ever queued,
 so nothing sensitive can leave the process on a flush. A span can override the
 client for itself with `capture_payloads` in its start options, in either
-direction; the override applies to that span only. Server-side redaction is the
-other end of the same wire, and the wrong end for a team that must not send the
-bytes at all.
+direction; the override applies to that span only.
 
 ### 2.1.1 Redaction in the process
 
@@ -107,9 +102,9 @@ Two rules hold in every language.
   result for `attributes`, `metadata` or `fields` that is not a map, because it
   cannot be stored as one. A null result drops the field without counting:
   that is the redactor choosing to remove it. A span sent on start and again on
-  end (B8) is redacted each time, so a failure on its input counts once per record. It never raises into the caller (B1), and it
-  never lets the unredacted value through, because a broken redactor is the
-  case where sending the original does the most harm.
+  end (B8) is redacted each time, so a failure on its input counts once per
+  record. It never raises into the caller (B1), and it never lets the unredacted
+  value through.
 - **It runs after `capture_payloads`.** A payload capture has already
   stripped is never handed to `redact`.
 
@@ -127,8 +122,7 @@ Every SDK ships two more, under the SDK's `sinks` module or namespace:
 
 - `RecordingSink` keeps every batch in memory and exposes the `spans`, `logs`,
   `metrics`, `scores` and `feedback` it has seen, in arrival order, plus
-  `batches` (how many) and `clear()`. It is how a user asserts what their
-  instrumentation recorded without standing up a server.
+  `batches` (how many) and `clear()`.
 - `ConsoleSink` writes one JSON line per signal, shaped
   `{"signal": "span", ...record}`, to standard error by default, for a local
   dump while debugging.
@@ -173,7 +167,6 @@ flushing and another stopping the worker.
 
 ### 2.5 The test client
 
-A user testing their own code needs to see what it recorded without a daemon.
 Every SDK ships a test client in a module of its own:
 
 | Language | Name |
@@ -201,8 +194,7 @@ the daemon would have received, and nothing leaves the process.
   that has not ended.
 - `span(name)` answers the one finished span with that name, and fails with a
   message giving the count when there is none or more than one. It is the one
-  call here that raises, because it is called from a test and a failed
-  assertion is its purpose. Python spells it `recorded_span(name)`, because
+  call here that raises. Python spells it `recorded_span(name)`, because
   its client already has a `span` that starts one.
 - `logs()`, `metrics()`, `scores()` and `recorded_feedback()` answer the
   other signals in arrival order. The last is not `feedback()` because the
@@ -248,22 +240,19 @@ recorded span like any other, and `enabled = false` drops it like any other.
 
 `set_model_parameters` records how a model was called, in the spec's
 `ModelParameters`. It is the settings the caller chose, never what the provider
-did with them, and it is what somebody reproducing the run has to match.
+did with them.
 
 Three rules hold in every language.
 
 - **These are metadata, not payload.** No field carries prompt or completion
   text, `stop_sequences` included: those are short strings the caller wrote. So
-  they survive `capture_payloads = false`, which is the case that matters,
-  because a run recorded with its prompts kept in the process is still a run
-  that has to be reproducible. The response format is recorded as a boolean
+  they survive `capture_payloads = false`: such a run still has to be
+  reproducible. The response format is recorded as a boolean
   only; the schema or grammar itself is caller-owned content and is not sent.
 - **A value of zero is a value.** `seed = 0` is a seed and `temperature = 0` is
-  a temperature. Only "not given" is absent, and every SDK tests this, because
-  reading zero as absent is the mistake this kind of code invites.
+  a temperature. Only "not given" is absent, and every SDK tests this.
 - **One call describes one model call**, so a second call replaces the first
-  rather than merging into it. Settings half from one request and half from
-  another would describe a call nobody made.
+  rather than merging into it.
 
 Elixir spells it as the `model_parameters:` option on `Mcpd.span` and
 `Mcpd.with_span`, taking a keyword list or a `%Mcpd.ModelParameters{}`. An
@@ -286,8 +275,7 @@ context in Kotlin, a task-local in Rust.
 
 ### 3.1 Model calls
 
-A model call is the span most worth recording well, and recording it by hand
-is four calls and a mapping table per provider. Every SDK ships the mapping:
+Every SDK ships the mapping from a provider's response to a span:
 
 ```
 usage_from_openai(response)    -> TokenUsage?   # chat completions or responses
@@ -423,17 +411,11 @@ against the field, so an SDK sends it as given.
 `score` requires `min` and `max`: a bare number with no declared scale cannot be
 compared to anything, and every SDK enforces this at the call site.
 
-A score sent with no `source` is `live`. This was not written down anywhere, and
-one SDK defaulted to `offline` for exactly that reason, so the same call
-filtered differently depending on the language that made it. The
-cross-language suite now asserts it, but the contract is where it should have
-been settled first.
+A score sent with no `source` is `live`.
 
 A span inherits its parent's correlation, and a log emitted inside a run carries
 that run's correlation rather than the client's. Anything set on a run after it
-starts still reaches steps opened afterwards. Three SDKs read correlation from
-the client at construction instead, so a session or user set on the run never
-reached anything under it.
+starts still reaches steps opened afterwards.
 
 A correlation field that is present with no value never erases one that has a
 value. A log line and a metric point take the run's correlation when a run is
@@ -441,13 +423,12 @@ active and the client's when none is, merged field by field, and a field the
 nearer source leaves empty falls through to the further one. The three
 languages that can carry a key that is present and empty (`undefined` in
 TypeScript, `None` in Python, `nil` in Elixir) must not let it through as an
-erasure. A log line that loses its session is a log line nobody can find by
-session again, and the same call in another language kept it.
+erasure.
 
 ### 4.1 Structured fields on a log line
 
-`fields` is a map of whatever the caller has to hand, and two values in it have
-cost more than themselves:
+`fields` is a map of whatever the caller has to hand. Three kinds of value need
+care:
 
 - **An error is serialised, never collapsed.** A value that is the language's
   error type (a JavaScript `Error`, a Python `BaseException`, a Go `error`, a
@@ -456,17 +437,14 @@ cost more than themselves:
   itself. A plain JSON encode is not enough: it turns a JavaScript `Error` into
   `{}`, because `message` and `stack` are not enumerable properties, and in
   Python it raises. Go and Elixir report `type` and `message` only, because an
-  error value in neither language carries a stack; the field is left out rather
-  than filled with the stack of whatever goroutine or process happened to be
-  logging. An error nested inside a list or a map is serialised the same way,
-  and so is one under a metric's labels.
+  error value in neither language carries a stack, and the stack of the logging
+  goroutine or process is not sent in its place. An error nested inside a list
+  or a map is serialised the same way, and so is one under a metric's labels.
 - **A value that cannot be serialised costs itself and nothing else.** Under
   the same key it becomes a string that names it: its own string form where the
   language has a safe one, and its type where printing the value could itself go
-  wrong, as it can in Go on a structure that points at itself. Losing one
-  field is a small thing. Losing the batch it travelled in takes every span,
-  metric, score and piece of feedback that shared it, and that is B1 broken in
-  the quietest possible way: the process survives and the data does not.
+  wrong, as it can in Go on a structure that points at itself. It never costs
+  the batch it travelled in.
 - **A number JSON cannot carry costs itself too.** NaN and the two infinities
   have no JSON literal. An encoder either refuses the whole batch over one, or
   writes a `null` where the daemon needs a number and the daemon refuses the
@@ -478,12 +456,12 @@ cost more than themselves:
   optional setting, such as a model parameter, it is left out as though it had
   not been given. Elixir has no such float and is exempt.
 
-Rust is the exception to the shape of this, not to the rule: its `fields` are
-already a `serde_json::Value`, so nothing unserialisable can reach the queue.
-It exposes the serialiser itself as `error_fields`, and `log_error` puts the
-result under the `error` key, so an error goes on the wire in the same shape as
-everywhere else. It adds one key the others cannot: `causes`, the chain of
-`source` errors, which is what a Rust error carries instead of a stack.
+Rust follows the same rule in another shape: its `fields` are already a
+`serde_json::Value`, so nothing unserialisable can reach the queue. It exposes
+the serialiser itself as `error_fields`, and `log_error` puts the result under
+the `error` key, so an error goes on the wire in the same shape as everywhere
+else. It adds one key the others cannot: `causes`, the chain of `source` errors,
+which is what a Rust error carries instead of a stack.
 
 ### 4.2 The level floor
 
@@ -492,11 +470,10 @@ dropped at the call, before the record is built, so a `debug` line in a
 production process costs one comparison and no allocation.
 
 The default floor is `debug`. That records every level the spec defines except
-`trace`, whose own definition in the spec says it is off by default; the floor
-is what makes that true. Set `log_level` to `trace` to record everything.
-`MCPD_LOG_LEVEL` sets the same field, and a name outside the enum is ignored
-rather than treated as an error, because a typo in a deployment variable must
-not silence a service.
+`trace`, which the spec defines as off by default. Set `log_level` to `trace` to
+record everything. `MCPD_LOG_LEVEL` sets the same field, and a name outside the
+enum is ignored rather than treated as an error, because a typo in a deployment
+variable must not silence a service.
 
 The floor applies to `log` alone. It never filters a span, a metric, a score or
 a piece of feedback, and it never applies to what the read API returns: a
@@ -513,12 +490,10 @@ log_level_from_severity(int) -> level   # 1-4 trace, 5-8 debug, 9-12 info,
                                         # 13-16 warn, 17-20 error, 21 up fatal
 ```
 
-The numbers are the spec's own: `LogLevel` carries a `severity` for each value
-and five of the six SDKs already generate it. The ranges are the daemon's, and
-they are what an OTLP `LogRecord` arriving at the door is read by, so an SDK
-that mapped them differently would disagree with mcpd about the same number.
-A number below 1 reads as `trace` and one above 24 as `fatal`, so a sender's
-out-of-range value still becomes a level instead of a rejected record.
+The numbers are the spec's own: `LogLevel` carries a `severity` for each value.
+The ranges are the daemon's, which reads an OTLP `LogRecord` by them. A number
+below 1 reads as `trace` and one above 24 as `fatal`, so a sender's out-of-range
+value still becomes a level instead of a rejected record.
 
 ## 5. Query surface
 
@@ -548,10 +523,7 @@ it. `list_spans` also takes the rest of the correlation, `tags`, `provider`,
 `entity_name`, `tool_version`, `mcp_server`, `max_duration_ms`,
 `min_time_to_first_token_ms` and `max_time_to_first_token_ms`.
 
-Three more are part of this contract and are **not implemented in any SDK yet**.
-They are written down here rather than left out, because the obligation is the
-contract's and a surface the daemon serves that no client can reach is a gap
-somebody has to be able to find:
+Three more are part of this contract and are **not implemented in any SDK yet**:
 
 ```
 capabilities() -> StoreCapabilities
@@ -559,20 +531,17 @@ discover(facet, key?, prefix?, limit?) -> DiscoveryResponse
 poll_deltas(signal?, cursor?, since?, limit?) -> DeltaResponse
 ```
 
-Two rules go with them when they are added. `capabilities()` is read once at
-connect time, not per request: it describes the deployment and never changes
+Two rules go with them. `capabilities()` is read once at connect time: it
+describes the deployment and never changes
 while the daemon is up. And a `501` from `discover` or `poll_deltas` is never
 retried. It carries a `capability` field naming a field of `StoreCapabilities`,
-and it means this backend will never answer, so a client that retries it retries
-for ever.
+and it means this backend will never answer.
 
 A list method must send only the parameters the endpoint documents. The daemon
-refuses a parameter it does not apply, naming it, rather than dropping it, so a
-client that serialises a filter the endpoint has never had turns a silent wrong
-answer into a `400`. Five clients once sent `kind`, `from`, `to` and `cursor` to
-`list_feedback`, which reads one run's feedback and nothing else. Every SDK now
-takes a required trace id, an optional `limit` and the project, and sends
-nothing more; a call with no trace id is refused before it reaches the wire.
+refuses a parameter it does not apply with a `400` that names it.
+`list_feedback` reads one run's feedback: every SDK takes a required trace id, an
+optional `limit` and the project, and sends nothing more. A call with no trace id
+is refused before it reaches the wire.
 
 A list parameter goes on the wire once, as one comma-separated value:
 `tags=paid,eu`, never `tags=paid&tags=eu`. Every endpoint splits a list value on
@@ -595,8 +564,7 @@ list_threads(filters) -> ThreadListResponse           GET  /v1/api/threads
 `project` defaults to the client's in every one of them, in the body for the
 three that have one.
 
-A filter is a JSON document, and each SDK ships the functions that build one, so
-a caller never types its punctuation:
+A filter is a JSON document, and each SDK ships the functions that build one:
 
 | Function | JSON |
 | --- | --- |
@@ -763,8 +731,7 @@ other reads do): it is the caller's own code path, so B1 does not apply.
    Call `target` with the case's input inside that span, so spans the target
    opens are its children. Record what it returns as the output and end the
    span `ok`. When the target raises, record the error on the span (B10), end
-   it `error`, and carry on with the next case: one failing case is a result,
-   not a reason to stop.
+   it `error`, and carry on with the next case.
 
    A case with `turns` is a conversation. For each turn, in order, open a root
    span as above with the turn's `input` in place of the case's, the attribute
@@ -819,16 +786,16 @@ the tool, with the input and output recorded. What answers it:
    `error`, the call raises with that message. The span carries the attribute
    `mcpd.tool_mocked` set to `true`. `fn` is not called.
 2. Inside such a case, with no mock for the call, nothing answers: the call
-   raises, naming the tool, and `fn` is not called. A case that declares its
-   tools has said what may happen, and a real refund is not it.
+   raises, naming the tool, and `fn` is not called.
 3. Otherwise `fn` is called with the input.
 
 A raised error is recorded on the span and reaches the target.
 
 When any step of the runner itself fails (a read, a write, the flush), it
 posts the experiment with status `failed`, `finished_at` and `error` set to
-the message, if the experiment was created, and raises the original error. A failure to record the `failed` status is
-reported through the diagnostics channel and never hides the original error.
+the message, if the experiment was created, and raises the original error. A
+failure to record the `failed` status is reported through the diagnostics channel
+and never hides the original error.
 A `concurrency` below 1 is refused before the first request, and so is a
 client with `enabled = false`, because none of its runs would reach the daemon
 to be scored.
@@ -945,7 +912,6 @@ at most once per interval, as B1 asks of instrumentation. The limit is keyed by
 the kind and never by the message: a message names its step, and a key that
 held the step let every step of a failing run through, one line each.
 
-A worker is a process someone operates, so it can be observed from inside.
 Four hooks sit beside `on_error`, each optional:
 
 ```
@@ -995,8 +961,7 @@ Go, and a decoder function in TypeScript, Python and Elixir (`state_as` where
 the step `invalid_input` with the message
 `the step's <input|prior|state> could not be read: <reason>`, never the body's
 own exception: the value was rendered by the daemon from a template, so a
-shape the body did not expect is a template mistake, and one attempt is the
-right thing to charge for it.
+shape the body did not expect is a template mistake.
 
 The context carries `resume`, the answer to an earlier attempt's question or
 nothing, and offers `suspend` and `end_run`. `suspend` takes a timeout and,

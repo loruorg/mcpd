@@ -11,11 +11,10 @@
 # of them: feat, fix, docs and chore.
 name: pr-title
 
-# pull_request_target so the check also runs on a pull request from a fork.
-# It reads the title from the event payload; there is no checkout and no code
-# from the pull request runs, so the privileged context is not exposed.
+# It reads the title from the event and checks nothing out, so the read-only
+# token of a pull request from a fork is enough.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 concurrency:

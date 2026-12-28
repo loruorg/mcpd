@@ -54,12 +54,18 @@ const support = workflow({ id: 'support_ticket' })
 // #region suspend
 // A body that finds out only while it runs that a person has to decide. The
 // answer runs it again from the first line, so it reads the answer first.
-const refunds = workflow({ id: 'refund' }).step('refund', async (ctx, input: { order: string; amount: number }) => {
+const approval = {
+  type: 'object',
+  properties: { approved: { type: 'boolean' } },
+  required: ['approved'],
+}
+type Refund = { order: string; amount: number }
+const refunds = workflow({ id: 'refund' }).step('refund', async (ctx, input: Refund) => {
   if (input.amount > 100) {
     const answer = ctx.resume ?? ctx.suspend({
       message: `Refund ${input.amount} for ${input.order}?`,
       timeoutMs: 24 * 3_600_000,
-      payloadSchema: { type: 'object', properties: { approved: { type: 'boolean' } }, required: ['approved'] },
+      payloadSchema: approval,
     })
     if (!(answer.payload as { approved: boolean }).approved) {
       ctx.endRun() // the run ends here, succeeded, with this output

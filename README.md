@@ -80,19 +80,23 @@ them stored.
 ## What it does
 
 - Records spans, logs, metrics, scores, feedback and notes, joined by the run
-  that produced them.
+  that produced them. Search them, chart them, and keep the charts on a dashboard.
 - Prices each model call from a built-in price book, and shows cost by model,
   user or version.
 - Scores stored runs with built-in checks or with a model of your choice, live or
   over a dataset, and compares two versions with confidence intervals.
-- Watches thresholds and error budgets, and reports a change once.
-- Versions prompts, with labels to release and roll back.
-- Runs durable workflows. The daemon holds the cursor, the retries, the timers
-  and the waits, and your workers do the steps in any of the six languages.
-- Removes secrets before anything is written, keeps projects apart with scoped
+- Watches thresholds and error budgets, and tells Slack, PagerDuty, email or a
+  webhook once.
+- Versions prompts, with labels to release and roll back, and a playground to try
+  them.
+- Runs durable workflows, on demand or on a schedule. The daemon holds the cursor,
+  the retries, the timers and the waits, and your workers do the steps in any of the
+  six languages.
+- Removes secrets before a signal is written, keeps projects apart with scoped
   keys, and logs who read what.
-- Answers an agent about its own traces over the Model Context Protocol, with
-  `mcpd mcp`.
+- Answers an agent about its own traces over the Model Context Protocol, at `/mcp`
+  or with `mcpd mcp`.
+- Copies your history from Langfuse or LangSmith with `mcpd import`.
 
 ## Running it for other people
 

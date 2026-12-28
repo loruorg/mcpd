@@ -40,7 +40,6 @@ export interface HomeCopy {
   deployLink: string
   targets: [string, string][]
   ownLabel: string
-  fromSource: string
   closeTitle: string
   closeBody: string
 }
@@ -84,7 +83,7 @@ const H2 = 'display text-[clamp(1.85rem,3.4vw,2.75rem)]'
 </section>
 
 {/* ------------------------------------------------------------ works with */}
-<section class="border-y border-scribe-2 bg-panel-1">
+<section class="bg-panel-1">
   <div class="mx-auto max-w-[86rem] px-5 py-16 sm:px-8 lg:py-24">
     <div class="grid gap-10 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
       <div class="min-w-0">
@@ -108,7 +107,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
           <p class="legend">{c.frameworksLegend}</p>
           <ul class="wordmarks mt-3">
             {FRAMEWORKS.map((f) => <li>{f}</li>)}
-            <li class="!border-dashed !bg-transparent !text-ink-2">{c.ownLoop}</li>
+            <li class="!text-ink-2">{c.ownLoop}</li>
           </ul>
         </div>
         <div>
@@ -138,7 +137,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
 </section>
 
 {/* ------------------------------------------------------------- workflows */}
-<section class="border-y border-scribe-2 bg-panel-1">
+<section class="bg-panel-1">
   <div class="mx-auto max-w-[86rem] px-5 py-16 sm:px-8 lg:py-28">
     <div class="flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
       <h2 class={`${H2} max-w-[18ch]`}>{c.flowTitle}</h2>
@@ -173,7 +172,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
 </section>
 
 {/* ---------------------------------------------------------------- deploy */}
-<section class="border-t border-scribe-2 bg-panel-1">
+<section class="bg-panel-1">
   <div class="mx-auto max-w-[86rem] px-5 py-16 sm:px-8 lg:py-28">
     <div class="grid gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16">
       <div class="min-w-0">
@@ -183,7 +182,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
       </div>
       <div class="grid min-w-0 gap-3 sm:grid-cols-2">
         {c.targets.map(([title, body]) => (
-          <div class="target">
+          <div class="py-2">
             <p class="text-[0.9375rem] font-medium text-ink">{title}</p>
             <p class="mt-1 text-[0.875rem] leading-relaxed text-ink-2">{body}</p>
           </div>
@@ -191,10 +190,10 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
         <Command
           class="mt-3 sm:col-span-2"
           label={c.ownLabel}
-          command="git clone https://github.com/loruorg/mcpd && cd mcpd && make build && ./target/release/mcpd demo"
-          primaryLabel={c.fromSource}
+          command="docker run --rm -p 4317:4317 ghcr.io/loruorg/mcpd demo"
+          primaryLabel="Docker"
           secondary={[
-            { label: 'Docker', command: 'docker run -p 4317:4317 ghcr.io/loruorg/mcpd' },
+            { label: 'Linux, macOS', command: 'curl -fsSL https://mcpd.sh/install.sh | sh' },
             { label: 'Kubernetes', command: 'helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace' },
           ]}
         />
@@ -207,7 +206,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
 <section class="bg-floor text-floor-ink">
   <div class="mx-auto flex max-w-[86rem] flex-col items-start gap-8 px-5 py-16 sm:px-8 lg:flex-row lg:items-end lg:justify-between lg:py-24">
     <div>
-      <h2 class="max-w-[20ch] text-[clamp(1.85rem,3.6vw,3rem)] font-semibold leading-[1.08] tracking-[-0.03em] text-floor-ink">{c.closeTitle}</h2>
+      <h2 class="max-w-[20ch] text-[clamp(1.85rem,3.6vw,3rem)] font-semibold leading-[1.08] text-floor-ink">{c.closeTitle}</h2>
       <p class="mt-4 max-w-[46ch] text-[1rem] leading-relaxed text-floor-ink/75">{c.closeBody}</p>
     </div>
     <div class="flex flex-wrap gap-3">

@@ -104,8 +104,7 @@ CREATE TABLE IF NOT EXISTS mcpd.spans (
     INDEX idx_service service_name  TYPE set(1000) GRANULARITY 4
 ) ENGINE = ReplacingMergeTree(received_at)
 PARTITION BY toYYYYMMDD(start_time)
-ORDER BY (project, start_time, trace_id, span_id)
-TTL toDateTime(received_at) + INTERVAL 90 DAY;
+ORDER BY (project, start_time, trace_id, span_id);
 
 -- Sorted on the run and on nothing that can change. `start_time` used to be
 -- in the key, and it is the run's earliest span, which a later batch can lower:
@@ -259,9 +258,8 @@ CREATE TABLE IF NOT EXISTS mcpd.discovery (
 ) ENGINE = ReplacingMergeTree(last_seen) ORDER BY (project, facet, key, value);
 
 -- What `migrate` has already applied, so a start with nothing to do issues no
--- DDL. `fingerprint` is a digest of the statements this build would run,
--- retention included, so a changed schema or a changed retention window is
--- noticed and an unchanged one is not replayed. Replicated deployments are the
+-- DDL. `fingerprint` is a digest of the statements this build would run, so a
+-- changed schema is noticed and an unchanged one is not replayed. Replicated deployments are the
 -- reason: every replica calls `migrate` on start, and each `CREATE TABLE IF NOT
 -- EXISTS` and `MODIFY TTL` is metadata the whole cluster has to agree on.
 CREATE TABLE IF NOT EXISTS mcpd.schema_version (

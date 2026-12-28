@@ -1,11 +1,8 @@
 name: labeler
 
-# pull_request_target rather than pull_request: adding a label needs write
-# access to the pull request, and a run triggered by a fork does not have it.
-# This job checks nothing out and runs no code from the branch, which is what
-# makes that trigger safe to use here.
+# Labels pull requests from branches of this repository. It checks nothing out.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -19,6 +16,8 @@ concurrency:
 jobs:
   label:
     name: label by path
+    # A pull request from a fork gets a token that cannot label.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

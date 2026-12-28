@@ -255,10 +255,18 @@ fn auto_width(window: Duration) -> u32 {
     WIDTHS.into_iter().find(|w| i64::from(*w) >= target).unwrap_or(WIDTHS[WIDTHS.len() - 1])
 }
 
+/// A figure as it is written: a count with no decimal point.
+fn number(m: &Measure, v: Option<f64>) -> Value {
+    match (&m.of, v) {
+        (Counted::Rows | Counted::Distinct(_), Some(v)) => json!(v as u64),
+        _ => json!(v),
+    }
+}
+
 fn shown(q: &AggregateQuery, r: AggregateRow) -> AnalyticsRow {
     let named = |values: Vec<Option<f64>>| -> Value {
         Value::Object(
-            q.measures.iter().zip(values).map(|(m, v)| (m.name.clone(), json!(v))).collect(),
+            q.measures.iter().zip(values).map(|(m, v)| (m.name.clone(), number(m, v))).collect(),
         )
     };
     AnalyticsRow {

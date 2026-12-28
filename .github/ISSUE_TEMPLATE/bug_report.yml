@@ -5,23 +5,19 @@ body:
   - type: markdown
     attributes:
       value: |
-        Two things before you start.
+        If the problem is a security problem, close this form and email
+        hi@mcpd.sh. Do not post it.
 
-        **This form is not for vulnerabilities.** If the problem is a security
-        problem, close this and email hi@mcpd.sh. Do not post it.
-
-        **Read what you paste.** Traces carry prompts and completions.
-        Redaction runs before anything is stored, so what the interface shows
-        you has already been through it, but check anyway. Replace what you
-        cannot show with a placeholder, and say that you replaced it.
+        Read what you paste: traces carry prompts and completions, and
+        redaction does not catch everything. Replace what you cannot show with
+        a placeholder, and say that you replaced it.
 
   - type: textarea
     id: what-happened
     attributes:
       label: What happened, and what you expected instead
       description: >-
-        Both halves. "The trace is wrong" does not say which part of it you
-        were reading, or what it should have said.
+        Name the part of the trace or the screen, and what it should have said.
       placeholder: |
         I sent a run that makes one model call and three tool calls. The trace
         shows the model call and the first tool call and stops there. I
@@ -34,9 +30,8 @@ body:
     attributes:
       label: How to reproduce it
       description: >-
-        Start from a daemon someone else can start. `mcpd demo` fills a fresh
-        store with a sample run, so a report that reproduces against it needs
-        no data from you at all.
+        If you can, reproduce it against `mcpd demo`, which fills a fresh store
+        with a sample run. The report then needs no data from you.
       placeholder: |
         1. mcpd --data /tmp/bug.db
         2. Run examples/typescript/quickstart.ts against it
@@ -53,7 +48,6 @@ body:
         Run `curl -s localhost:4317/healthz` against the daemon that has the
         problem, and paste the whole reply. It carries the daemon version, the
         spec version it was generated from, and the storage backend it opened.
-        That decides most of the triage.
       render: json
     validations:
       required: true
@@ -64,8 +58,7 @@ body:
       label: Storage backend
       description: >-
         The three backends run different SQL behind one trait, so a bug in one
-        is often absent from the other two. `/healthz` names it as well, and
-        the two should agree.
+        is often absent from the other two. `/healthz` names it as well.
       options:
         - "SQLite, the embedded default"
         - "SQLite in memory (--data :memory:)"
@@ -81,7 +74,7 @@ body:
       label: How the data got in
       description: >-
         OTLP and native ingest decode along separate paths before they meet in
-        one pipeline. Naming the door narrows the search to one of them.
+        one pipeline.
       options:
         - "A native mcpd SDK"
         - "OTLP/HTTP JSON, to /v1/traces, /v1/logs or /v1/metrics"
@@ -101,11 +94,11 @@ body:
         of ours, including a framework that exports OTLP on your behalf.
       options:
         - "TypeScript (mcpd-sdk)"
-        - "Python (mcpd)"
+        - "Python (mcpd-sdk)"
         - "Rust (mcpd-sdk)"
         - "Go (github.com/loruorg/mcpd/sdks/go)"
         - "Kotlin (sh.mcpd:mcpd-kotlin)"
-        - "Elixir (:mcpd)"
+        - "Elixir (mcpd)"
         - "An OpenTelemetry SDK, not one of ours"
         - "None: raw HTTP, or no SDK is involved"
     validations:
@@ -142,8 +135,8 @@ body:
       label: Does it still happen with redaction turned off?
       description: >-
         Redaction rewrites payloads before they are written, and hashes
-        identifiers, so it is the first suspect whenever a value arrives
-        missing, altered or unrecognisable. Start a daemon with `--no-redact`
+        identifiers, so it is the usual cause of a missing or altered value.
+        Start a daemon with `--no-redact`
         against a throwaway store and try again. Do not paste the unredacted
         result here.
       options:
@@ -172,8 +165,8 @@ body:
       label: Daemon lines, and anything the SDK reported
       description: >-
         Start the daemon with `--log-format json` for structured lines. An SDK
-        never throws at your agent, by contract, so what it has to say arrives
-        on your own logger at most once per interval. Those lines belong here.
+        never throws at your agent. It reports to your own logger, at most once
+        per interval. Paste those lines here too.
       render: text
 
   - type: checkboxes

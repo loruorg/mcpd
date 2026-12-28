@@ -79,7 +79,7 @@ const labels = {
   <div class="fig-head">
     <span class="legend">{s('fig.durable.title')}</span>
     <span class="data hidden text-[0.75rem] text-ink-3 sm:inline">refund-request · run 2c81</span>
-    <span class="dr-status annunciator ml-auto py-0.5 text-[0.625rem]" data-lit="olive">{labels.done}</span>
+    <span class="dr-status annunciator ml-auto py-0.5 text-[0.75rem]" data-lit="olive">{labels.done}</span>
   </div>
 
   <div class="dr-body grid">
@@ -91,7 +91,7 @@ const labels = {
               <span class="data text-[0.8125rem] text-ink">{st.id}</span>
               <span class="dr-mark" aria-hidden="true"></span>
             </span>
-            <span class="data mt-0.5 block text-[0.6875rem] text-ink-3">{st.kind}</span>
+            <span class="data mt-0.5 block text-[0.75rem] text-ink-3">{st.kind}</span>
             <span class="dr-label mt-2 block text-[0.75rem] text-ink-2">{st.id === 'draft' ? s('fig.durable.attempt', { n: 2 }) : labels.done}</span>
             <span class="dr-meter" aria-hidden="true"><span></span></span>
           </li>
@@ -103,13 +103,13 @@ const labels = {
           <div class="dr-lane" data-worker={w.id} data-state={w.crash ? 'exited' : 'idle'}>
             <span class="data w-20 shrink-0 text-[0.75rem] text-ink-2">{w.id}</span>
             <span class="dr-lane-bar"></span>
-            <span class="dr-lane-label data shrink-0 text-[0.6875rem]">{w.crash ? labels.exited : labels.idle}</span>
+            <span class="dr-lane-label data shrink-0 text-[0.75rem]">{w.crash ? labels.exited : labels.idle}</span>
           </div>
         ))}
         <div class="dr-lane" data-worker="daemon" data-state="idle">
           <span class="data w-20 shrink-0 text-[0.75rem] text-ink">mcpd</span>
           <span class="dr-lane-bar"></span>
-          <span class="dr-lane-label data shrink-0 text-[0.6875rem]">{labels.holding}</span>
+          <span class="dr-lane-label data shrink-0 text-[0.75rem]">{labels.holding}</span>
         </div>
       </div>
     </div>

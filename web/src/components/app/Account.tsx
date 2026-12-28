@@ -309,14 +309,14 @@ export function AccountPanel({
                           <button
                             type="button"
                             onClick={() => revoke(k.id)}
-                            className="legend panel-raised px-2.5 py-1.5 text-[0.5625rem] text-oxide transition-colors hover:bg-panel-3"
+                            className="legend panel-raised px-2.5 py-1.5 text-[0.75rem] text-oxide transition-colors hover:bg-panel-3"
                           >
                             Revoke now
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirming(null)}
-                            className="legend px-2 py-1.5 text-[0.5625rem] text-ink-3 hover:text-ink"
+                            className="legend px-2 py-1.5 text-[0.75rem] text-ink-3 hover:text-ink"
                           >
                             Keep
                           </button>
@@ -325,7 +325,7 @@ export function AccountPanel({
                         <button
                           type="button"
                           onClick={() => setConfirming(k.id)}
-                          className="legend panel-raised px-2.5 py-1.5 text-[0.5625rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink"
+                          className="legend panel-raised px-2.5 py-1.5 text-[0.75rem] text-ink-3 transition-colors hover:bg-panel-3 hover:text-ink"
                         >
                           Revoke
                         </button>
@@ -366,7 +366,7 @@ function FreshKey({ created, onDone }: { created: CreatedAccountKey; onDone: () 
       <button
         type="button"
         onClick={onDone}
-        className="legend mt-3 px-0 py-1 text-[0.5625rem] text-ink-3 hover:text-ink"
+        className="legend mt-3 px-0 py-1 text-[0.75rem] text-ink-3 hover:text-ink"
       >
         I have copied it
       </button>
@@ -396,7 +396,7 @@ function Snippet({ text, label }: { text: string; label: string }) {
       <button
         type="button"
         onClick={copy}
-        className="legend panel-raised shrink-0 px-2.5 py-2 text-[0.5625rem] text-ink transition-colors hover:bg-panel-3"
+        className="legend panel-raised shrink-0 px-2.5 py-2 text-[0.75rem] text-ink transition-colors hover:bg-panel-3"
       >
         {copied ? 'Copied' : 'Copy'}
       </button>

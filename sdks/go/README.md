@@ -1,9 +1,8 @@
 # mcpd for Go
 
-Agent observability and durable runs for Go programs: agent runs, model calls,
-tool calls, logs, metrics, scores and human feedback, recorded to a local
-`mcpd` daemon, and workflows served from your own process. The daemon owns the
-run between steps; your code owns everything inside one.
+Records agent runs, model calls, tool calls, logs, metrics, scores and human
+feedback to an [mcpd](https://mcpd.sh) daemon, and serves durable workflows from
+your own process.
 
 ```go
 package main
@@ -77,19 +76,19 @@ A longer, runnable version of the same agent is in
 
 ## What it guarantees
 
-- **Instrumentation never fails your program.** No method that records anything
+- Instrumentation never fails your program. No method that records anything
   returns an error or panics, including on a nil client. A failed export is
   logged at most once per flush interval and dropped.
-- **Recording does not block.** `Start` and `End` append to an in-memory queue
+- Recording does not block. `Start` and `End` append to an in-memory queue
   and return; a background goroutine batches and sends.
-- **Memory is bounded.** The queue holds `WithMaxQueue` signals. When it is
+- Memory is bounded. The queue holds `WithMaxQueue` signals. When it is
   full the oldest are dropped and counted, visible in `Stats()`.
-- **The sampling decision is made once, at the root of a trace,** by hashing the
-  trace id, and inherited by every child. A trace is never half-recorded, and
-  every process in a fleet makes the same decision.
-- **Ids are OpenTelemetry-shaped** and W3C `traceparent` is read on the way in
+- The sampling decision is made once, at the root of a trace, by hashing the
+  trace id, and inherited by every child. Every process in a fleet makes the same
+  decision.
+- Ids are OpenTelemetry-shaped and W3C `traceparent` is read on the way in
   and written on the way out, so a trace survives a service boundary.
-- **An unfinished span is still exported.** Long-running spans go out when they
+- An unfinished span is still exported. Long-running spans go out when they
   start and are updated when they end, so a run that crashes mid-flight is
   visible. A span that ends before the next flush is sent once, finished.
 
@@ -117,16 +116,13 @@ Every setting has an option and an environment variable. Code wins.
 
 `WithEnabled(false)` turns recording into a no-op that still returns valid spans
 and ids, so tests can disable mcpd without changing a call site. The read
-methods keep working, because turning instrumentation off should not quietly
-turn a query into an empty answer.
+methods keep working.
 
 `WithCapturePayloads(false)` keeps prompts and completions in the process.
 Spans are still recorded with their timing, status, usage, model, model
-parameters, correlation and errors; `input` and `output` are dropped before they reach the queue, so
-nothing sensitive is ever queued or exported. One span can say otherwise for
-itself with `mcpd.WithSpanCapturePayloads(true)`, and the reverse on a client
-that captures. Server-side redaction is the other end of the same wire, and the
-wrong end for a team that must not send the bytes at all.
+parameters, correlation and errors; `input` and `output` are dropped before they
+reach the queue. One span can override it for itself, in either direction, with
+`mcpd.WithSpanCapturePayloads`.
 
 `WithSink` replaces where batches go; see [sinks and stats](#sinks-and-stats).
 
@@ -158,10 +154,8 @@ span.SetModelParameters(mcpd.ModelParameters{
 ```
 
 They are settings, not payload, so they are kept even when payload capture is
-off, and they are what somebody reproducing the run has to match. A nil field
-is absent; a pointer to zero is a value, so `Seed` set to zero is a seed. A
-second call replaces the first, because one set of settings describes one model
-call.
+off. A nil field is absent; a pointer to zero is a value, so `Seed` set to zero
+is a seed. A second call replaces the first.
 
 `RecordError` takes an `error`, so a recorded failure always has a message:
 
@@ -247,16 +241,17 @@ m.Flush(ctx)
 spans := sink.Spans() // and Logs, Metrics, Scores, Feedback, Batches, Clear
 ```
 
-`RecordingSink` is how a test asserts what the instrumentation recorded without
-a server. `ConsoleSink` writes one JSON line per signal, shaped
-`{"signal":"span",...}` with the wire's field names, to standard error or the
-`Writer` you give it. A sink runs on the exporter's goroutine inside the same
-guard as the transport: one that returns an error or panics is counted as a
-failed batch and logged, and never reaches the code that recorded the signals.
+`RecordingSink` keeps every signal in memory. `ConsoleSink` writes one JSON line
+per signal, shaped `{"signal":"span",...}` with the wire's field names, to
+standard error or the `Writer` you give it. A sink runs on the exporter's
+goroutine inside the same guard as the transport: one that returns an error or
+panics is counted as a failed batch and logged, and never reaches the code that
+recorded the signals.
 
-`m.Stats()` answers `Queued`, `Dropped`, `Capacity`, `Exported`, `Failed` and
-`Rejected`: what is waiting, what the bound evicted, how much the queue holds,
-what the sink accepted, the batches it refused and the spans `Record` refused.
+`m.Stats()` answers `Queued`, `Dropped`, `Capacity`, `Exported`, `Failed`,
+`Rejected` and `RedactionFailures`: what is waiting, what the bound evicted, how
+much the queue holds, what the sink accepted, the batches it refused, the spans
+`Record` refused and the values the redactor could not process.
 
 ## The other four signals
 
@@ -274,7 +269,7 @@ to anything.
 ## Reading data back
 
 The read methods mirror the HTTP API and return the generated types. They return
-errors, because the caller is waiting for an answer.
+errors.
 
 ```go
 traces, err := m.ListTraces(ctx, mcpd.TraceQuery{
@@ -296,11 +291,11 @@ scores the answers.
 
 ## Durable runs
 
-The same client drives the daemon's durable runs. A workflow is written once, in
-code: the graph goes to the daemon as a definition, and the step bodies stay in
-this process for a `Worker` to serve. The daemon holds the cursor, the retries,
-the timers and the waits, so a run survives a deploy, a crash and a week-long
-approval. No model, prompt or credential ever reaches the daemon.
+You write a workflow in code. The graph goes to the daemon as a definition, and
+the step bodies stay in this process for a `Worker` to serve. The daemon holds the
+cursor, the retries, the timers and the waits, so a run survives a deploy, a
+crash and a week-long approval. No model, prompt or credential ever reaches the
+daemon.
 
 ```go
 m := mcpd.New(mcpd.WithProject("support"))
@@ -355,9 +350,7 @@ detail, err := m.GetRun(ctx, run.RunID)
 fmt.Println(detail.Run.Status, string(detail.Run.Output))
 ```
 
-What the pieces do:
-
-- **`NewWorkflow`** builds the definition. `Step` and `Agent` are claimable and
+- `NewWorkflow` builds the definition. `Step` and `Agent` are claimable and
   carry a body; `Sleep`, `SleepUntil` and `WaitFor` are held by the daemon
   with no process alive; `Parallel`, `ForEach` and `Loop` fan out one
   claimable step per branch, item or iteration; `Subworkflow` starts a child
@@ -365,39 +358,38 @@ What the pieces do:
   `run` with `${path}` references the daemon renders per attempt. A mistake
   such as an id the daemon would refuse comes back from `Document`, so the
   chain reads without error checks at every step.
-- **`Worker`** registers the definitions, long-polls for leases and serves
+- `Worker` registers the definitions, long-polls for leases and serves
   each one on a goroutine: `started`, heartbeats while the body runs, then
   `complete` or `fail`. The four conflicts the daemon can answer are handled
   by reason, so a call that landed twice is a success and a fenced lease is
-  dropped, never reported as a failure. `Claim(ctx, n, runID)` serves one run
+  dropped. `Claim(ctx, n, runID)` serves one run
   from a script. A body that panics fails its step; the worker lives on.
-- **`StepContext`** carries the lease, `Input`, `Prior` and `State` decoders,
+- `StepContext` carries the lease, `Input`, `Prior` and `State` decoders,
   `SetState` to merge keys into the run's state, and `IdempotencyKey` for a
   third party that accepts one. The handler's ctx is cancelled when the lease
   is lost or the run ends, and `context.Cause` says why.
-- **Usage adds up on its own.** Every span started from the handler's ctx, or
+- Usage adds up on its own. Every span started from the handler's ctx, or
   from `step.Start`, and every span nested under one adds its usage to the
   step's when it ends: the counts are summed and the last model and provider
   seen win. A body that records its model calls as spans never sums tokens by
   hand, and `max_cost_usd` fires on what the trace shows. `SetUsage` and
   `SetTokens` are the explicit override: the fields they set replace the sum.
-- **A worker can be watched from inside.** `WorkerOnLease`,
+- A worker can be watched from inside. `WorkerOnLease`,
   `WorkerOnStepStart`, `WorkerOnStepEnd` and `WorkerOnConflict` sit beside
   `WorkerOnError`; a hook that panics is reported there and the loop goes on.
   `worker.Stats()` answers `Claimed`, `Inflight`, `Completed`, `Failed` by
-  class, `Conflicts` by reason and `Unservable`, since a fenced lease abandoned
-  in silence looks like no work at all from outside.
-- **Returning** `mcpd.Retryable(err, wait)` retries within the step's budget.
+  class, `Conflicts` by reason and `Unservable`.
+- Returning `mcpd.Retryable(err, wait)` retries within the step's budget.
   A `*mcpd.Failure` names its own class. Any other error is `fatal`, and the
   step's `OnFailure` option decides whether the run fails or moves on.
-- **`StartRun`**, **`GetRun`**, **`ListRuns`**, **`CancelRun`**,
-  **`RunEvents`**, **`WatchRun`**, **`SignalRun`**, **`PublishEvent`**,
-  **`PutDefinition`**, **`GetDefinition`**, **`ListDefinitions`** and the
+- `StartRun`, `GetRun`, `ListRuns`, `CancelRun`,
+  `RunEvents`, `WatchRun`, `SignalRun`, `PublishEvent`,
+  `PutDefinition`, `GetDefinition`, `ListDefinitions` and the
   worker calls mirror the HTTP run surface one for one. `WaitRun` and
   `StartRunAndWait` follow a run to its end and hand back its output, or a
   `*RunFailedError` carrying the run. A 409 from a worker call is a
   `*StepConflictError` with the daemon's reason; `errors.As` finds it.
-- **A lease's deadline** is enforced by the worker itself: a body that runs
+- A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` sees its ctx cancelled and the attempt fails `retryable`.
   A value `Input`, `Prior` or `State` cannot decode fails the step
   `invalid_input`.
@@ -420,7 +412,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-The upstream sampling decision is inherited, so the two halves of a trace agree.
+The upstream sampling decision is inherited.
 
 ## Shutting down
 

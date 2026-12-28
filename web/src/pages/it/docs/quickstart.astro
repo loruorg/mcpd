@@ -21,7 +21,7 @@ const url = (route: string) =>
   lede="Daemon avviato, agente strumentato, traccia sullo schermo. Niente a cui iscriversi e niente da installare a fianco."
   og="quickstart"
 >
-  <h2>1. Avvia il daemon</h2>
+  <h2>Avvia il daemon</h2>
   <SourceBuild class="not-prose my-6" />
   <p>
     mcpd è un solo processo, con lo storage compilato dentro. Non c’è un
@@ -60,7 +60,7 @@ const url = (route: string) =>
     <a href={url('/deploy')} class="link">Deploy</a>.
   </p>
 
-  <h2>2. Mandagli qualcosa</h2>
+  <h2>Mandagli qualcosa</h2>
   <p>
     Due strade per entrare, e non sei obbligato a prendere la nostra. Se il tuo
     agente emette già OpenTelemetry, puntalo su mcpd e non scrivere neanche una
@@ -77,7 +77,7 @@ const url = (route: string) =>
 
   <CodeSwitcher class="not-prose my-6" region="init" title="connettersi" />
 
-  <h2>3. Strumenta un’esecuzione</h2>
+  <h2>Strumenta un’esecuzione</h2>
   <p>
     Avvolgi il lavoro che fa il tuo agente. Uno span registra che cosa è
     entrato, che cosa è uscito, quanto tempo ci è voluto e quanto è costato; i
@@ -88,7 +88,7 @@ const url = (route: string) =>
 
   <CodeSwitcher class="not-prose my-6" region="trace" title="registrare un’esecuzione" />
 
-  <h2>4. Leggila</h2>
+  <h2>Leggila</h2>
   <p>
     Apri <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>.
     La tua esecuzione è nell’elenco. Aprila e hai tutto l’albero: ogni chiamata
@@ -99,7 +99,7 @@ const url = (route: string) =>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>5. Trova quella che conta</h2>
+  <h2>Trova quella che conta</h2>
   <p>
     Non è nell’elenco che passerai il tuo tempo, ma nella ricerca. mcpd
     indicizza ogni prompt e ogni completion, così vai dritto all’esecuzione in

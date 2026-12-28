@@ -73,7 +73,7 @@ export function TokenUsageView({ usage, stop }: { usage?: TokenUsage; stop: Stop
         <span className="data text-[0.9375rem] text-ink">
           {total != null ? tokens(total) : inTok != null ? tokens(inTok) : tokens(outTok ?? 0)}
         </span>
-        <span className="text-[0.6875rem] text-ink-3">{total != null ? 'total' : 'reported'}</span>
+        <span className="text-[0.75rem] text-ink-3">{total != null ? 'total' : 'reported'}</span>
       </div>
 
       {/* The bar fills its track exactly when both halves are known, and is not
@@ -123,7 +123,7 @@ export function TokenUsageView({ usage, stop }: { usage?: TokenUsage; stop: Stop
 
       {stop?.atLimit && (
         <div className="mt-4">
-          <span className="annunciator py-1 text-[0.625rem]" data-lit="amber">
+          <span className="annunciator py-1 text-[0.75rem]" data-lit="amber">
             Token limit
           </span>
           <p className="mt-2 max-w-[52ch] text-[0.8125rem] leading-snug text-ink-2">
@@ -159,9 +159,9 @@ function Key({
         style={{ background: tone }}
         aria-hidden="true"
       />
-      <span className="legend text-[0.5625rem] text-ink-3">{label}</span>
+      <span className="legend text-[0.75rem] text-ink-3">{label}</span>
       <span className="data text-[0.75rem] text-ink">{tokens(value)}</span>
-      <span className="data text-[0.6875rem] text-ink-3">{percent}%</span>
+      <span className="data text-[0.75rem] text-ink-3">{percent}%</span>
     </span>
   )
 }
@@ -190,7 +190,7 @@ function Breakdown({
   const denom = total && total > 0 ? total : sum
   return (
     <div>
-      <h5 className="legend text-[0.5625rem] text-ink-3">{title}</h5>
+      <h5 className="legend text-[0.75rem] text-ink-3">{title}</h5>
       {/* One grid for every row rather than a grid per row: the count column
           takes one width down the whole list, so the shares line up against
           each other and not against whatever each row happened to need. */}
@@ -214,7 +214,7 @@ function Breakdown({
         ))}
       </dl>
       {total != null && sum !== total && (
-        <p className="mt-1.5 text-[0.6875rem] leading-snug text-ink-3">
+        <p className="mt-1.5 text-[0.75rem] leading-snug text-ink-3">
           The categories add to {tokens(sum)} against a reported {tokens(total)}. The shares are
           measured against the reported figure.
         </p>

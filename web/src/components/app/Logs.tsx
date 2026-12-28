@@ -273,7 +273,6 @@ export default function Logs({
             </button>
           </p>
         )}
-        <div className="ticks opacity-40" aria-hidden="true" />
       </div>
 
       <div className="grid min-h-0 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
@@ -480,7 +479,7 @@ function LineRow({
     <>
       {dayLabel && (
         <li className="seam mt-1 bg-panel-1 px-4 py-1">
-          <span className="data text-[0.6875rem] text-ink-3">{dayLabel}</span>
+          <span className="data text-[0.75rem] text-ink-3">{dayLabel}</span>
         </li>
       )}
       <li
@@ -489,10 +488,10 @@ function LineRow({
         }`}
       >
         <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 sm:grid-cols-[4.75rem_3.25rem_minmax(0,1fr)_auto]">
-          <span className="data text-[0.6875rem] text-ink-3" title={line.timestamp}>
+          <span className="data text-[0.75rem] text-ink-3" title={line.timestamp}>
             {clock(line.timestamp)}
           </span>
-          <span className={`data text-[0.625rem] ${LEVEL_TONE[line.level] ?? 'text-ink-3'}`}>
+          <span className={`data text-[0.75rem] ${LEVEL_TONE[line.level] ?? 'text-ink-3'}`}>
             {line.level}
           </span>
           {/* The hit area is stretched over the whole row by the pseudo element,
@@ -512,13 +511,13 @@ function LineRow({
               <button
                 type="button"
                 onClick={() => onOpenTrace(line.trace_id!)}
-                className="link data text-[0.6875rem]"
+                className="link data text-[0.75rem]"
                 title={`Open run ${line.trace_id} in the explorer`}
               >
                 {line.trace_id.slice(0, 8)}
               </button>
             ) : (
-              <span className="data text-[0.6875rem] text-ink-3" title="Logged outside any run">
+              <span className="data text-[0.75rem] text-ink-3" title="Logged outside any run">
                 no run
               </span>
             )}
