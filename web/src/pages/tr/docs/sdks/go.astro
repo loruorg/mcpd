@@ -3,23 +3,25 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
 const code = localeOf(Astro.url.pathname)
-const linkTo = (href: string) => urlFor(href, code)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 const scoped = `ctx, span := m.Start(ctx, "retrieve_docs", mcpd.WithSpanKind(mcpd.SpanKindRetrieval))
 defer span.End()
 
-// Buradan aşağıda bu ctx'i alan her şey span'in altına düşer ve End
-// idempotenttir, yani bir defer ile açık bir çağrı süre konusunda
-// çelişemez.`
+// Buradan aşağıda bu ctx'i alan her şey span'in altına girer ve End
+// idempotenttir; bir defer ile açık bir çağrı süre konusunda çelişemez.`
 
 const nesting = `func handle(ctx context.Context, m *mcpd.Client, q string) string {
     ctx, run := m.Start(ctx, "support_agent", mcpd.WithSpanKind(mcpd.SpanKindAgentRun))
     defer run.End()
 
-    // draft'a span değil ctx geçilir. Düzeneğin tamamı budur.
+    // draft'a span değil ctx verilir. Düzeneğin tamamı budur.
     return draft(ctx, m, q)
 }
 
@@ -29,11 +31,11 @@ func draft(ctx context.Context, m *mcpd.Client, q string) string {
     return "..."
 }`
 
-const propagation = `// Giden: etkin trace bağlamını isteğin üzerine yazın.
+const propagation = `// Giden: etkin trace bağlamını isteğe yazın.
 req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 mcpd.Inject(ctx, req.Header)
 
-// Gelen: onu geri okuyup aynı trace'i sürdürün.
+// Gelen: geri okuyun ve aynı trace'i sürdürün.
 func handler(w http.ResponseWriter, r *http.Request) {
     ctx, span := m.Start(mcpd.Extract(r.Context(), r.Header), "handle_request")
     defer span.End()
@@ -42,21 +44,24 @@ func handler(w http.ResponseWriter, r *http.Request) {
 const payload = `span.SetModel("gpt-4o-mini", "openai")
 span.SetTokens(812, 96)
 
-// Modelin nasıl çağrıldığı. Payload değil ayardır: yakalama kapalıyken de tutulur.
+// Modelin nasıl çağrıldığı. Payload değil ayar: yakalama kapalıyken de
+// saklanır.
 span.SetModelParameters(mcpd.ModelParameters{
     Temperature: ptr(0.0),
     Seed:        ptr(int64(0)),
     MaxTokens:   ptr(uint64(1024)),
 })
 
-// Ya da tam döküm, böylece önbellekten gelen bir prompt öyle fiyatlandırılır.
+// Ya da ayrıntılı döküm; böylece önbellekteki istem önbellek fiyatıyla
+// ücretlenir.
 span.SetUsage(mcpd.TokenUsage{
     InputTokens:  ptr(uint64(812)),
     OutputTokens: ptr(uint64(96)),
     InputDetails: &mcpd.InputTokenDetails{CacheRead: ptr(uint64(640))},
 })
 
-// RecordError bir error alır, yani kaydedilen hata her zaman bir mesaj taşır.
+// RecordError bir error alır, bu yüzden kaydedilen hatanın her zaman iletisi
+// vardır.
 span.RecordError(err,
     mcpd.ErrorKind("SMTPTemporaryFailure"),
     mcpd.ErrorRetryable(true),
@@ -69,8 +74,8 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     run.SetOutput(answer)
     run.End()
 
-    // Yığın burada hâlâ bellekte. Runtime, handler döner dönmez bu süreci
-    // dondurur ve worker goroutine'i bir daha çalışmaz.
+    // Toplu istek burada hâlâ bellekte. İşleyici döner dönmez çalışma ortamı
+    // bu süreci dondurur ve worker goroutine'i bir daha çalışmaz.
     if err := m.Flush(ctx); err != nil {
         log.Printf("mcpd flush: %v", err)
     }
@@ -80,34 +85,31 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 
 <Doc
   title="Go"
-  description="Go için mcpd SDK'sı: baştan sona context.Context, yalnızca standart kütüphane ve hata döndürmeyen, nil bir istemcide bile güvenle çağrılabilen ölçümleme."
-  lede="Etkin span'i, her Go kütüphanesinin yaptığı gibi context.Context taşır. Üçüncü taraf bağımlılığı yok, başarısız olabilecek bir kayıt çağrısı da yok."
+  description="Go için mcpd SDK'sı: her yerde context.Context, yalnızca standart kitaplık, hata döndürmeyen ve nil bir istemcide bile çağrılabilen ölçümleme."
+  lede="Go'dan span, log, metrik, puan ve geri bildirim kaydedin. Etkin span <code>context.Context</code> içinde taşınır ve modülün üçüncü taraf bağımlılığı yoktur."
   og="docs"
 >
   <h2>Kurulum</h2>
   <p>
-    Go 1.21 veya üstü. Üçüncü taraf bağımlılığı yok: taşıyıcı, standart
-    kütüphanedeki <code>net/http</code> ve <code>compress/gzip</code>. Yani mcpd
-    eklemek modül grafiğinize başka hiçbir şey eklemez.
+    Go 1.21 ya da üstü. Aktarım, standart kitaplıktaki <code>net/http</code> ve
+    <code>compress/gzip</code> paketlerini kullanır.
   </p>
 
   <Command command="go get github.com/loruorg/mcpd/sdks/go" />
 
   <h2>İstemciyi oluşturma</h2>
   <p>
-    Süreç başına bir istemci. Her ayarın bir seçeneği ve bir ortam değişkeni
-    vardır, böylece aynı kod tek bir düzenleme olmadan hem geliştirmede hem
-    üretimde çalışır. Hiç seçenek verilmeyen <code>mcpd.New()</code>, yerel bir
-    daemon ile çalışır.
+    Süreç başına tek bir istemci oluşturun. Her ayarın bir seçeneği ve bir ortam
+    değişkeni vardır. Seçeneksiz <code>mcpd.New()</code> yerel bir daemon ile konuşur.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="init" title="bağlanma" />
 
-  <p>Kod ortam değişkenine, ortam değişkeni de varsayılana üstün gelir.</p>
+  <p>Kod ortamdan, ortam varsayılandan önce gelir.</p>
 
   <table>
     <thead>
-      <tr><th>Seçenek</th><th>Ortam değişkeni</th><th>Varsayılan</th></tr>
+      <tr><th>Seçenek</th><th>Ortam</th><th>Varsayılan</th></tr>
     </thead>
     <tbody>
       <tr><td><code>WithEndpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
@@ -127,58 +129,48 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   </table>
 
   <p>
-    <code>WithEnabled(false)</code> kaydı, yine de geçerli span'ler ve kimlikler
-    döndüren boş bir işleme çevirir; böylece bir test, çağrı yerlerini
-    değiştirmeden mcpd'yi kapatabilir. Okuma metotları çalışmayı sürdürür, çünkü
-    ölçümlemeyi kapatmak bir sorguyu sessizce boş bir yanıta çevirmemelidir.
+    <code>WithEnabled(false)</code> kaydı kapatır ama yine geçerli span'ler ve id'ler
+    döner; testlerde mcpd'yi kapatabilirsiniz. Okuma yöntemleri çalışmayı sürdürür.
   </p>
 
   <p>
-    <code>WithCapturePayloads(false)</code> prompt'ları ve tamamlamaları sürecin
-    içinde tutar: span'ler yine zamanlamasını, durumunu, token kullanımını,
-    modelini, ilişkilendirmesini ve hatalarını taşır, <code>input</code> ile
-    <code>output</code> ise kuyruğa varmadan atılır. Tek bir span,
-    <code>WithSpanCapturePayloads</code> ile kendisi için tersini söyleyebilir;
-    iki yönde de.
+    <code>WithCapturePayloads(false)</code> istemleri ve yanıtları süreçte tutar:
+    span'ler yine süreleri, durumları, kullanımları, modelleri, model parametreleri,
+    ilişkilendirmeleri ve hatalarıyla gider, <code>input</code> ve <code>output</code>
+    kuyruğa ulaşmadan atılır. Bir span bunu <code>WithSpanCapturePayloads</code> ile
+    kendisi için değiştirebilir.
   </p>
 
   <p>
-    <code>WithSink</code>, yığınların gittiği yeri değiştirir.
-    <code>RecordingSink</code> onları bellekte tutar, böylece bir test
-    ölçümlemenin ne kaydettiğini sunucu olmadan doğrular;
-    <code>ConsoleSink</code> ise sinyal başına tek bir JSON satırı yazar.
-    Başarısız olan bir sink <code>Stats()</code> içinde sayılır ve sinyalleri
-    kaydeden koda hiç ulaşmaz. <code>Record</code>, çoktan bitmiş bir span'i
-    kimlikleri ve zamanlarıyla birlikte verildiği gibi kuyruğa alır; bozuk olan
-    reddedilir ve sayılır, asla hata olarak döndürülmez.
-    <code>WithExternalParent</code> ise başka bir izleme sisteminden gelen üstü
-    yalnızca ilişkilendirme için taşır.
+    <code>WithSink</code> toplu isteklerin nereye gittiğini değiştirir.
+    <code>RecordingSink</code> bunları test için bellekte tutar,
+    <code>ConsoleSink</code> sinyal başına bir JSON satırı yazar. Hata veren bir sink
+    <code>Stats()</code> içinde sayılır. <code>Record</code>, zaten bitmiş bir span'i
+    id'leri ve zamanlarıyla verildiği gibi kuyruğa alır; bozuk olan reddedilir ve
+    sayılır. <code>WithExternalParent</code> başka bir izleme sisteminden gelen üst
+    span'i yalnızca ilişkilendirme için taşır.
   </p>
 
   <p>
-    Kendi birim testleriniz için <code>mcpdtest.New</code>,
-    <code>mcpd.New</code> ile aynı seçenekleri alır ve <code>Client</code> alanı
-    belleğe kaydeden bir <code>*mcpd.Client</code> olan bir kaydedici döndürür.
-    Kodunuz bir istemci aldığı her yerde o istemciyi verin, sonra kaydettiğini
-    geri okuyun: ada ya da türe göre <code>Spans</code>, var olması gereken tek
-    span için <code>Span(name)</code> (<code>MustSpan(t, name)</code> testi sizin
-    yerinize başarısız kılar), her çalıştırma bir ağaç olarak
-    <code>Trees</code>, <code>Logs</code>, <code>Metrics</code>,
-    <code>Scores</code>, <code>RecordedFeedback</code> ve <code>Reset</code>.
-    Her erişimci önce flush eder. Tuttuğu şey, bir daemon'a giderken olacağı
-    gibi örneklemeden, payload yakalamadan ve <code>WithRedact</code> adımından
-    geçmiştir ve test çalıştırması için <code>MCPD_ENABLED=false</code>
-    ayarlandığında da açık kalır.
+    Kendi birim testleriniz için <code>mcpdtest.New</code>, <code>mcpd.New</code> ile
+    aynı seçenekleri alır ve <code>Client</code> alanı belleğe kaydeden bir
+    <code>*mcpd.Client</code> olan bir kaydedici döner. O istemciyi kodunuzun istemci
+    aldığı her yere verin, sonra kaydettiklerini geri okuyun: ada ya da türe göre
+    <code>Spans</code>, var olması gereken tek span için <code>Span(name)</code>
+    (<code>MustSpan(t, name)</code> testi sizin yerinize başarısız kılar), her
+    çalıştırmayı ağaç olarak veren <code>Trees</code>, <code>Logs</code>,
+    <code>Metrics</code>, <code>Scores</code>, <code>RecordedFeedback</code> ve
+    <code>Reset</code>. Her biri önce flush yapar. İçindekiler, bir daemon'a giderken
+    olduğu gibi örneklemeden, payload yakalamadan ve <code>WithRedact</code> işlevinden
+    geçmiştir; testler için <code>MCPD_ENABLED=false</code> ayarlansa da açık kalır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="testing" title="bir birim testi" />
 
   <h2>Bir çalıştırmayı kaydetme</h2>
   <p>
-    <code>Start</code> yeni bir context ve bir span döndürür,
-    <code>defer span.End()</code> de onu kapatır. Go'da kapsamlı biçim bu
-    ikilidir: defer hem erken bir dönüşte hem de bir panik hâlinde çalışır, yani
-    aklınıza gelmeyen bir akış yolu bir span'i açık bırakamaz.
+    <code>Start</code> yeni bir bağlam ve bir span döner; <code>defer span.End()</code>,
+    erken dönüşte ya da panic durumunda bile onu kapatır.
   </p>
 
   <CodeSwitcher
@@ -187,216 +179,184 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: scoped }]}
   />
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="trace" title="bir çalıştırmayı kaydetme" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="trace" title="bir çalıştırmayı kaydetmek" />
 
   <h2>Bağlam</h2>
   <p>
-    <code>Start</code>, context'te hangi span varsa onun altına bir alt span
-    açar; hiçbiri yoksa bir kök açar. <code>Trace</code> her zaman bir kök
-    başlatır, <code>span.Child(ctx, name)</code> ise span'i bir context içinde
-    taşımadığınızda belirli bir span'in altına alt span başlatır. Burada ikinci
-    bir taşıma düzeneği icat edilmez: üst span, zaten geçirmekte olduğunuz
-    <code>ctx</code> içindedir.
+    <code>Start</code>, bağlamdaki span'in altında bir span, bağlamda span yoksa bir kök
+    açar. <code>Trace</code> her zaman bir kök, <code>span.Child(ctx, name)</code> ise
+    belli bir span'in altında bir span başlatır.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="iç içe geçme"
+    title="iç içe span'ler"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: nesting }]}
   />
 
   <p>
-    Servis sınırının ötesinde <code>Inject</code>, giden başlıklara bir W3C
-    <code>traceparent</code> yazar; <code>Extract</code> ise gelen başlıklardaki
-    değeri okuyup bir context'e koyar. İçinde böyle bir değer olmayan başlıklar
-    olduğu gibi döndürülür, yani okunamayan bir başlık, onu taşıyan isteği
-    başarısız kılmak yerine yeni bir trace başlatır. Yukarı akıştaki örnekleme
-    kararı kalıtılır, böylece bir trace'in iki yarısı birbiriyle uyuşur.
+    Servis sınırında <code>Inject</code> giden başlıklara bir W3C
+    <code>traceparent</code> yazar, <code>Extract</code> gelen başlıklardakini bir
+    bağlama okur. Okunabilir bir başlık yoksa yeni bir trace başlar. Yukarı akışın
+    örnekleme kararı devralınır.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="servis sınırının ötesinde"
+    title="servis sınırını aşmak"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: propagation }]}
   />
 
   <h2>Model, kullanım ve hatalar</h2>
   <p>
-    mcpd alım sırasında token sayılarını fiyatlandırır, dolayısıyla trace'te
-    gördüğünüz maliyet size faturalanan maliyettir. <code>RecordError</code> bir
-    dizge değil bir <code>error</code> alır; kaydedilen bir başarısızlığın
-    üzerinde bir mesaj olmasını garanti eden şey budur. <code>End</code> de
-    durumu <code>ok</code> yerine <code>error</code> olarak kaydeder.
+    mcpd token sayılarını alımda fiyatlar; sağlayıcınızın döndüğü sayıları bildirin.
+    <code>RecordError</code> bir <code>error</code> alır, bu yüzden kaydedilen hatanın
+    her zaman iletisi vardır. Ardından <code>End</code>, durumu <code>error</code>
+    olarak kaydeder.
   </p>
-
   <p>
-    <code>SetModelParameters</code>, çağrının yapıldığı ayarları kaydeder:
-    <code>Temperature</code>, <code>TopP</code>, <code>TopK</code>, <code>MaxTokens</code>, <code>Seed</code>, <code>StopSequences</code> ve <code>HasResponseFormat</code>. Bunlar payload değil ayardır, bu yüzden
-    <code>WithCapturePayloads(false)</code> olduğunda da korunurlar. Önemli olan da tam bu
-    durumdur: çalıştırmayı yeniden üretmeye çalışan birinin eşleştirmesi gereken
-    değerler bunlardır. Nil bir alan yoktur, sıfırı gösteren bir pointer ise bir değerdir; yani sıfır bir <code>Seed</code> da bir seed'dir. <code>HasResponseFormat</code> arkasındaki şema
-    kaydedilmez, yalnızca bir şemanın geçerli olup olmadığı kaydedilir.
+    <code>SetModelParameters</code> çağrının yapıldığı ayarları kaydeder:
+    <code>Temperature</code>, <code>TopP</code>, <code>TopK</code>,
+    <code>MaxTokens</code>, <code>Seed</code>, <code>StopSequences</code> ve
+    <code>HasResponseFormat</code>. Payload yakalama kapalıyken de span'de kalırlar;
+    çalıştırma yeniden üretilebilir. <code>HasResponseFormat</code> şemayı değil,
+    yalnızca bir şema olup olmadığını kaydeder. nil bir alan bulunmaz, sıfırı gösteren
+    bir işaretçi ise değerdir.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="bir span neler taşır"
+    title="bir span'in taşıdıkları"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: payload }]}
   />
 
   <p>
-    Span'in geri kalan metotları şunlardır: <code>SetInput</code>,
-    <code>SetOutput</code>, <code>SetMetadata</code>,
-    <code>SetAttributes</code>, <code>SetTags</code>, <code>SetStatus</code>,
-    <code>SetSession</code>, <code>SetThread</code>, <code>SetUser</code>,
-    <code>Event</code> ve <code>EndWithStatus</code>. Aynı alanlar, span
-    başlarken <code>With...</code> seçenekleriyle de verilebilir.
+    Span'in diğer yöntemleri <code>SetInput</code>, <code>SetOutput</code>,
+    <code>SetMetadata</code>, <code>SetAttributes</code>, <code>SetTags</code>,
+    <code>SetStatus</code>, <code>SetSession</code>, <code>SetThread</code>,
+    <code>SetUser</code>, <code>Event</code> ve <code>EndWithStatus</code>
+    yöntemleridir. Aynı alanlar span başlarken <code>With...</code> seçenekleriyle de
+    verilebilir.
   </p>
 
   <h3>Akışlı çağrılar</h3>
   <p>
-    Span'i ve sağlayıcının akışını <code>mcpd.RecordStream</code> işlevine
-    verin ve onun yerine döndürdüğü akışı okuyun. Resmî OpenAI ve Anthropic Go
-    SDK'larının döndürdüğü <code>ssestream.Stream</code> ile aynı
-    <code>Next</code>, <code>Current</code>, <code>Err</code> ve
-    <code>Close</code> yöntemlerine sahiptir; OpenAI chat-completion
-    parçalarını ve Anthropic mesaj olaylarını alır, her parça değişmeden geçer.
-    Metin ya da araç çağrısı taşıyan ilk parça, ilk token'a kadar geçen süreyi
-    işaretler. <code>Next</code> false döndürdüğünde ya da sondan önce
-    <code>Close</code> çağırdığınızda span, aynı çağrı akışsız yapılsaydı
-    <code>RecordResponse</code> neyi kaydedecek idiyse onu ve çıktı olarak
-    metni alır ve biter. Akıştan gelen bir hata span'i işaretler ve size
-    <code>Err</code> üzerinden değişmeden ulaşır.
-    Tutulan metin 32,768 karakterle sınırlıdır ve sınıra ulaşıldığında
-    <code>mcpd.stream.truncated</code> ayarlanır.
+    Span'i ve sağlayıcının akışını <code>mcpd.RecordStream</code> işlevine verin ve onun
+    döndüğü akışı okuyun. Resmî OpenAI ve Anthropic Go SDK'larının döndüğü
+    <code>ssestream.Stream</code> ile aynı <code>Next</code>, <code>Current</code>,
+    <code>Err</code> ve <code>Close</code> yöntemleri vardır; OpenAI chat completions
+    parçalarını ve Anthropic messages olaylarını alır ve her parça değişmeden gelir.
+    Metin ya da araç çağrısı içeren ilk parça, ilk token'a kadar geçen süreyi belirler.
+    <code>Next</code> false döndüğünde ya da bitmeden <code>Close</code> çağırdığınızda
+    span; aynı çağrı akışsız olsaydı <code>RecordResponse</code> ne kaydedecekse onu ve
+    çıktı olarak metni alır, sonra biter. Akıştan gelen bir hata span'i işaretler ve
+    <code>Err</code> ile size değişmeden ulaşır. Saklanan metin 32.768 karakterle
+    sınırlıdır; sınıra ulaşıldığında <code>mcpd.stream.truncated</code> ayarlanır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="stream" title="akışlı bir çağrı" />
 
   <h2>Kalıcı çalıştırmalar</h2>
   <p>
-    Daemon'ın kalıcı çalıştırmalarını da aynı istemci karşılar.
-    <code>NewWorkflow</code> tanımı kurar ve adım gövdelerini saklar; bir
-    <code>Worker</code> bu tanımı kaydeder, lease'ler için uzun yoklama yapar ve
-    her birini bir goroutine üzerinde karşılar; <code>StartRun</code>,
-    <code>WatchRun</code>, <code>PublishEvent</code> ve diğerleri çalıştırma
-    yüzeyini bire bir yansıtır. Bir gövde, adımın bütçesi içinde yeniden
-    denenmek için <code>mcpd.Retryable(err, wait)</code> döndürür; handler'ın
-    <code>ctx</code> değerinden başlatılan bir span de çalıştırmanın trace'inde
-    kendi adımının altına düşer. Böyle bir span'in harcadığı, adımın
-    kullanımıdır: span'ler bittikçe sayılar toplanır, en son görülen model
-    geçerli olur ve <code>SetUsage</code> kendi verdiği alanları geçersiz kılar.
-    Worker içeriden <code>WorkerOnLease</code>,
+    <code>NewWorkflow</code> tanımı kurar ve adım gövdelerini tutar. Bir
+    <code>Worker</code> onu kaydeder, uzun yoklamayla lease alır ve her birini bir
+    goroutine'de işler. <code>StartRun</code>, <code>WatchRun</code>,
+    <code>PublishEvent</code> ve diğerleri çalıştırma uç noktalarını çağırır. Bir gövde,
+    adımın bütçesi içinde yeniden denenmek için <code>mcpd.Retryable(err, wait)</code>
+    döner; işleyicinin <code>ctx</code> değerinden başlatılan bir span, çalıştırmanın
+    trace'inde kendi adımının altına girer. O span'lerin kullanımı adımınkine eklenir;
+    <code>SetUsage</code> ayarladığı alanların yerine geçer. <code>WorkerOnLease</code>,
     <code>WorkerOnStepStart</code>, <code>WorkerOnStepEnd</code>,
-    <code>WorkerOnConflict</code> ve <code>worker.Stats()</code> ile
-    izlenebilir.
+    <code>WorkerOnConflict</code> ve <code>worker.Stats()</code> worker'ın ne yaptığını
+    bildirir.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['go']} example="workflow" region="workflow" title="bir iş akışı" />
   <p>
-    Her yapının ne yaptığı, lease protokolü ve çalıştırma API'si şu sayfalarda:
-    <a href={linkTo('/docs/workflows')} class="link">İş akışları</a>,
-    <a href={linkTo('/docs/workers')} class="link">Worker'lar</a> ve
-    <a href={linkTo('/docs/runs')} class="link">Çalıştırmalar</a>.
+    Yapıları, lease protokolünü ve çalıştırma API'sini <a href={url('/docs/workflows')}
+    class="link">İş akışları</a>, <a href={url('/docs/workers')}
+    class="link">Worker'lar</a> ve <a href={url('/docs/runs')}
+    class="link">Çalıştırmalar</a> anlatır.
   </p>
 
   <h2>Puanlar ve geri bildirim</h2>
   <p>
-    <code>Score</code>, <code>min</code> ve <code>max</code> değerlerini sıradan
-    konumsal argümanlar olarak alır, yani ölçek atlanamaz. Çıplak bir 0.86,
-    hangi aralıkta durduğunu bilmeden hiçbir şey ifade etmez. Geri bildirim bir
-    insanın yargısıdır ve puandan ayrı durur; çünkü ikisi farklı sorulara yanıt
-    verir ve asla birlikte ortalanmamalıdır.
+    <code>min</code> ve <code>max</code> zorunludur, çünkü ölçeği olmayan bir puan
+    başkasıyla karşılaştırılamaz. Geri bildirim bir insanın yargısıdır ve puanlardan
+    ayrı saklanır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="score" title="puan ve geri bildirim" />
 
   <p>
-    Neyin değerlendirildiğini adlandırmak için <code>mcpd.TraceTarget(id)</code>
-    ya da <code>mcpd.SpanTarget(id, spanID)</code> verin; context'te hangi span
-    varsa onu kullanmak için ise boş bir <code>mcpd.Target&#123;&#125;</code>
-    verin.
+    Neyin değerlendirildiğini belirtmek için <code>mcpd.TraceTarget(id)</code> ya da
+    <code>mcpd.SpanTarget(id, spanID)</code>, bağlamdaki span'i kullanmak için boş bir
+    <code>mcpd.Target&#123;&#125;</code> verin.
   </p>
 
-  <h2>Beş sinyalin hepsi, tek bir kimlik kümesi</h2>
+  <h2>Ortak trace id'leri</h2>
   <p>
-    <code>Log</code>, <code>Metric</code>, <code>Score</code> ve
-    <code>Feedback</code> metotlarının hepsi context alır, yani beş sinyalin
-    hepsi aynı trace ve span id'lerini taşır. Bir grafikteki sıçramadan onu
-    doğuran çalıştırmayı açabilmenizi sağlayan şey budur.
+    <code>Log</code>, <code>Metric</code>, <code>Score</code> ve <code>Feedback</code>
+    bağlamı alır; span'lerle aynı trace ve span id'lerini taşırlar ve bir grafikteki
+    sıçramanın arkasındaki çalıştırmayı açabilirsiniz.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <h2>Flush ve kapatma</h2>
   <p>
-    <code>Start</code> ve <code>End</code> bellekteki bir kuyruğa ekleyip döner;
-    yığınlamayı ve göndermeyi arka plandaki bir goroutine yapar.
-    <code>Flush(ctx)</code> kuyrukta bekleyeni hiçbir şeyi durdurmadan gönderir.
-    <code>Shutdown(ctx)</code> flush eder, worker'ı durdurur ve
-    idempotenttir; <code>New</code> çağrısının yanına bir
-    <code>defer m.Shutdown(ctx)</code> koymak bu yüzden doğru alışkanlıktır.
+    Kuyruğu arka plandaki bir goroutine gönderir. <code>Flush(ctx)</code> bekleyenleri
+    gönderir. <code>Shutdown(ctx)</code> flush yapar, worker'ı durdurur ve iki kez
+    çağrılabilir; <code>New</code> satırının yanına <code>defer m.Shutdown(ctx)</code>
+    koyun.
   </p>
   <p>
-    Serverless bir fonksiyonda runtime, handler döner dönmez süreci dondurur ve
-    worker goroutine'i bir daha çalışmaz, yani hâlâ kuyrukta bekleyen bir
-    yığın kaybolur. Dönmeden önce flush edin.
+    Sunucusuz bir işlevde işleyici dönmeden önce flush yapın. Çalışma ortamı bundan
+    sonra süreci dondurur ve kuyruktaki toplu istek kaybolur.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="serverless bir handler"
+    title="sunucusuz bir işleyici"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: serverless }]}
   />
 
-  <h2>Güvenebilecekleriniz</h2>
+  <h2>Garantiler</h2>
   <ul>
     <li>
-      Bir şey kaydeden hiçbir metot hata döndürmez ve panik etmez; nil bir
-      istemcide bile. Başarısız bir dışa aktarım, flush aralığı başına en çok bir
-      kez loglanır ve atılır. Gözlemlenebilirlik, gözlediği şeyi asla
-      devirmemelidir.
+      Kayıt yapan hiçbir yöntem, nil bir istemcide bile, hata dönmez ya da panic
+      üretmez. Başarısız bir dışa aktarma flush aralığı başına en çok bir kez loga
+      yazılır ve atılır.
     </li>
     <li>
-      Kayıt bloklamaz, yani ajanınızın gecikmesi mcpd'nin hızlı ya da ayakta
-      olmasına hiç bağlı değildir.
+      Kayıt bekletmez. Ağ işini arka plandaki bir worker yapar; ajanınızın gecikmesi
+      mcpd'ye bağlı değildir.
     </li>
     <li>
-      Bellek sınırlıdır. Kuyruk <code>WithMaxQueue</code> kadar sinyal tutar;
-      bunun ötesinde en eskiler atılır ve sayılır. Bu sayı, dışa aktarılanlar,
-      vazgeçilenler ve <code>Record</code> tarafından reddedilenlerle birlikte
-      <code>Stats()</code> içinde görünür. Sınırsız bir tampon, bir ağ
-      kesintisini bellek yetersizliğinden ölüme çevirir.
+      Bellek sınırlıdır. Kuyruk <code>WithMaxQueue</code> kadar sinyal tutar. Bunun
+      ötesinde en eskileri atılır ve <code>Stats()</code> içinde sayılır.
     </li>
     <li>
-      Örnekleme kararı bir kez, kökte, trace id'sinin özeti alınarak verilir ve
-      her alt span'e kalıtılır. Böylece bir filodaki her süreç aynı trace
-      hakkında aynı kararı verir.
+      Örnekleme kararı kökte, trace id'nin hash'iyle bir kez verilir; her süreç aynı
+      trace için aynı kararı verir.
     </li>
     <li>
-      Bitmemiş bir span de dışa aktarılır. Uzun süren span'ler başladıklarında
-      çıkar ve bittiklerinde güncellenir, yani yolun ortasında çöken bir
-      çalıştırma görünür olur. Bir sonraki flush'tan önce biten bir span ise bir
-      kez, bitmiş hâliyle gönderilir.
+      Uzun süren bir span başladığında gönderilir, bittiğinde güncellenir; çöken bir
+      çalıştırma da görünür. Sonraki flush'tan önce biten bir span bir kez gönderilir.
     </li>
-    <li>
-      Kodlanamayan bir değer, çağrınızı başarısız kılmak yerine atılır ve
-      loglanır; çünkü bir payload'daki serileştirme hatası, ajanınızda bir
-      başarısızlık olarak yüzeye çıkmamalıdır.
-    </li>
+    <li>Kodlanamayan bir değer atılır ve loga yazılır.</li>
   </ul>
 
-  <h2>Geri okuma</h2>
+  <h2>Verileri okuma</h2>
   <p>
-    Okuma metotları HTTP API'yi yansıtır ve üretilmiş tipleri döndürür. Hata
-    döndüren tek metotlar bunlardır, çünkü çağıran taraf bir yanıt bekliyordur.
+    Okuma yöntemleri HTTP API'sini çağırır ve üretilmiş tipleri döner. Hata dönen
+    yöntemler yalnızca bunlardır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="query" title="arama ve analiz" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">Çalıştırma bulma</a>
-    filtreleri eksiksiz anlatır.
-    <a href={linkTo('/docs/reference/data-model')} class="link">Veri modeli</a>
-    bu tiplerin taşıdığı her alanı listeler.
+    Bütün süzgeçleri <a href={url('/docs/searching')} class="link">Çalıştırma bulma</a>
+    anlatır. Bu tiplerin taşıdığı her alanı <a href={url('/docs/reference/data-model')}
+    class="link">veri modeli</a> listeler.
   </p>
 </Doc>

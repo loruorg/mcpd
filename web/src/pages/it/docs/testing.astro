@@ -2,15 +2,10 @@
 import Doc from '@/layouts/Doc.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
-import CodeSwitcher from '@/components/CodeSwitcher.astro'
-import { exampleLanguages } from '@/lib/snippets'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
-const experimentLangs = exampleLanguages('experiment')
-
 /* I link interni restano scritti come route inglesi e vengono localizzati qui.
-   Una route la cui pagina italiana non è ancora scritta porta alla pagina
-   inglese, invece che a un URL italiano senza niente dietro. */
+   Una route senza pagina italiana porta alla pagina inglese. */
 const code = localeOf(Astro.url.pathname)
 const url = (route: string) =>
   urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
@@ -18,27 +13,22 @@ const url = (route: string) =>
 
 <Doc
   title="Test di regressione"
-  description="Trasforma un’esecuzione di produzione andata male in un caso di test, passa gli scorer di mcpd sulle esecuzioni archiviate e confronta due versioni di un agente con i campioni."
-  lede="L’esecuzione che si è rotta martedì diventa il caso che ogni versione successiva deve superare."
+  description="Trasforma un’esecuzione di produzione fallita in un caso di test, e valuta le esecuzioni archiviate con gli scorer integrati di mcpd, un modello judge o scorer tuoi."
+  lede="Salva come casi di test le esecuzioni andate male, e valuta ogni versione successiva su quei casi."
   og="docs"
 >
-  <h2>Il ciclo che serve a chiudere</h2>
+  <h2>I dataset come test di regressione</h2>
   <p>
-    Un agente fallisce su una domanda vera. Qualcuno la riproduce a mano, cambia
-    un prompt, e sembra andare meglio. Tre settimane dopo fallisce di nuovo
-    sulla stessa domanda, perché non l’aveva tenuta nessuno.
-  </p>
-  <p>
-    Un dataset la tiene. Cattura l’esecuzione fallita e quella smette di essere
-    un aneddoto: diventa un caso, con un input, una risposta attesa quando ce
-    l’hai, e un rimando alla traccia da cui viene. Ogni versione successiva ci
-    gira contro.
+    Quando un agente sbaglia una domanda reale, cattura l’esecuzione in un dataset.
+    Diventa un caso con un input, una risposta attesa quando ce l’hai, e un link alla
+    traccia da cui viene. Fai girare ogni versione successiva su quel caso, così lo
+    stesso errore non torna inosservato.
   </p>
 
   <h2>Catturare un’esecuzione</h2>
   <p>
-    Trova l’esecuzione nell’interfaccia o attraverso l’API, poi passa al dataset
-    il suo id di traccia.
+    Trova l’esecuzione nell’interfaccia o con l’API, poi passa il suo trace id al
+    dataset.
   </p>
 
   <Command
@@ -50,111 +40,108 @@ const url = (route: string) =>
   />
 
   <p>
-    Il caso catturato tiene <code>source_trace_id</code>, così mesi dopo puoi
-    aprire l’esecuzione che lo ha motivato e leggere che cosa è successo davvero
-    invece di indovinarlo dall’input.
+    Il caso catturato conserva <code>source_trace_id</code>, quindi puoi aprire
+    l’esecuzione originale mesi dopo.
   </p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>Congelare un dataset</h2>
   <p>
-    Un dataset cresce man mano che ci catturi esecuzioni. Per confrontare due
-    versioni di un agente sugli stessi casi, congelalo prima:
-    <code>POST /v1/api/datasets/{'{id}'}/versions</code> copia i casi attuali
-    in una versione numerata che non cambia mai, e congelare di nuovo gli
-    stessi casi conferma quella versione invece di farne una copia. Leggi i
-    casi di una versione con <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code>,
-    ed elenca le versioni con <code>GET /v1/api/datasets/{'{id}'}/versions</code>.
+    I casi si possono anche scrivere a mano, importare da un file, modificare e
+    congelare come versione. Vedi <a href={url('/docs/datasets')}
+    class="link">Dataset</a>.
   </p>
 
-  <h2>La risposta dell’esecuzione non è la risposta attesa</h2>
+  <h2>Risposte attese</h2>
   <p>
-    <code>use_output_as_expected</code> è spento per impostazione predefinita,
-    e quel valore predefinito è la parte importante. Le esecuzioni che vale la
-    pena catturare di solito sono quelle andate male, e registrare una
-    risposta sbagliata come riferimento consacrerebbe il difetto: ogni
-    versione successiva verrebbe poi misurata sulla sua capacità di
-    riprodurlo.
+    La cattura non copia la risposta dell’esecuzione come risposta attesa. Di solito
+    catturi esecuzioni andate male, e una risposta sbagliata come riferimento porterebbe
+    le versioni successive a riprodurre l’errore. Scrivi tu la risposta attesa.
   </p>
   <p>
-    Accendilo quando stai catturando esecuzioni andate bene, per tenere fermo un
-    comportamento che già ti piace. Lascialo spento, e scriviti la risposta
-    attesa da solo, quando stai catturando un fallimento.
+    Quando catturi esecuzioni giuste, imposta <code>use_output_as_expected</code> per
+    tenere le loro risposte come riferimento.
   </p>
 
-  <h2>Gli scorer integrati</h2>
+  <h2>Scorer integrati</h2>
   <p>
-    mcpd porta ventidue scorer deterministici: codice normale che legge
-    un’esecuzione archiviata e restituisce un numero. Non costano niente, non
-    chiamano mai un modello, e danno due volte la stessa risposta, che è la
-    proprietà di cui un test di regressione ha bisogno e che un modello giudice
-    non ha.
+    Gli scorer integrati sono codice normale che legge un’esecuzione archiviata e
+    restituisce un numero. Non costano nulla, non chiamano nessun modello e danno sempre
+    la stessa risposta.
   </p>
   <table>
     <thead>
-      <tr><th>Scorer</th><th>Passa quando</th></tr>
+      <tr><th>Scorer</th><th>È superato quando</th></tr>
     </thead>
     <tbody>
       <tr><td><code>answered</code></td><td>L’esecuzione ha prodotto una risposta non vuota.</td></tr>
       <tr><td><code>no_errors</code></td><td>Nessuno span dell’esecuzione è fallito.</td></tr>
       <tr><td><code>exact_match</code></td><td>La risposta è uguale a quella attesa.</td></tr>
       <tr><td><code>contains</code></td><td>La risposta contiene una stringa richiesta.</td></tr>
-      <tr><td><code>json_valid</code></td><td>La risposta si lascia leggere come JSON.</td></tr>
-      <tr><td><code>latency_budget</code></td><td>L’esecuzione è finita dentro un budget in millisecondi.</td></tr>
-      <tr><td><code>cost_budget</code></td><td>L’esecuzione non è costata più di una cifra fissata.</td></tr>
+      <tr><td><code>json_valid</code></td><td>La risposta è JSON valido.</td></tr>
+      <tr><td><code>latency_budget</code></td><td>L’esecuzione è finita entro un limite in millisecondi.</td></tr>
+      <tr><td><code>cost_budget</code></td><td>L’esecuzione non è costata più di una cifra stabilita.</td></tr>
       <tr><td><code>no_tool_loop</code></td><td>Nessuno strumento è stato chiamato due volte con lo stesso input.</td></tr>
-      <tr><td><code>tool_efficiency</code></td><td>L’esecuzione è rimasta dentro un budget di chiamate a strumenti.</td></tr>
+      <tr><td><code>tool_efficiency</code></td><td>L’esecuzione è rimasta entro un limite di chiamate agli strumenti.</td></tr>
       <tr><td><code>not_a_refusal</code></td><td>La risposta non è un rifiuto né una scusa.</td></tr>
-      <tr><td><code>no_leaked_secret</code></td><td>Nella risposta non compare nessuna chiave, nessun token e nessuna credenziale.</td></tr>
+      <tr><td><code>no_leaked_secret</code></td><td>Nella risposta non compaiono chiavi, token o credenziali.</td></tr>
       <tr><td><code>span_present</code></td><td>L’esecuzione ha registrato uno span del tipo o del nome richiesto.</td></tr>
-      <tr><td><code>tool_succeeded</code></td><td>Lo strumento richiesto è stato eseguito e almeno una chiamata si è conclusa bene.</td></tr>
-      <tr><td><code>excludes</code></td><td>La risposta non contiene nessuna delle frasi in <code>forbidden</code>.</td></tr>
-      <tr><td><code>keyword_coverage</code></td><td>Graduato: la quota di <code>keywords</code> che la risposta menziona.</td></tr>
-      <tr><td><code>similarity</code></td><td>Graduato: uno meno la distanza di modifica da <code>expected</code> divisa per la lunghezza maggiore.</td></tr>
+      <tr><td><code>tool_succeeded</code></td><td>Lo strumento richiesto è girato, e almeno una sua chiamata è finita ok.</td></tr>
+      <tr><td><code>excludes</code></td><td>La risposta non contiene nessuna delle frasi <code>forbidden</code>.</td></tr>
+      <tr><td><code>keyword_coverage</code></td><td>Graduale: la quota di <code>keywords</code> citate dalla risposta.</td></tr>
+      <tr><td><code>similarity</code></td><td>Graduale: uno meno la distanza di edit da <code>expected</code>, divisa per la lunghezza maggiore.</td></tr>
       <tr><td><code>matches_pattern</code></td><td>La risposta corrisponde all’espressione regolare <code>pattern</code>.</td></tr>
-      <tr><td><code>tool_call_accuracy</code></td><td>Graduato: la quota di <code>expected_tools</code> che l’esecuzione ha chiamato.</td></tr>
-      <tr><td><code>tool_order</code></td><td>L’esecuzione ha chiamato <code>expected_tools</code> in quell’ordine, con altre chiamate ammesse in mezzo.</td></tr>
-      <tr><td><code>tool_not_called</code></td><td>L’esecuzione non ha chiamato nessuno strumento di <code>forbidden_tools</code>.</td></tr>
-      <tr><td><code>answer_length</code></td><td>La risposta ha fra <code>min_chars</code> e <code>max_chars</code> caratteri.</td></tr>
-      <tr><td><code>json_schema</code></td><td>La risposta è un JSON, delimitato o nudo, che soddisfa <code>json_schema</code>.</td></tr>
-      <tr><td><code>trajectory</code></td><td>Il percorso dell’esecuzione: gli strumenti chiamati rispetto a <code>expected_tools</code>, confrontati come dice <code>trajectory_match</code> (<code>strict</code>, <code>ordered</code> o <code>unordered</code>, con credito parziale), i suoi passi rispetto a <code>max_steps</code>, e se è arrivata a una risposta. La media delle parti richieste. <code>GET /v1/api/traces/{'{id}'}/trajectory</code> mostra il percorso che legge.</td></tr>
+      <tr><td><code>tool_call_accuracy</code></td><td>Graduale: la quota di <code>expected_tools</code> chiamati dall’esecuzione.</td></tr>
+      <tr><td><code>tool_order</code></td><td>L’esecuzione ha chiamato gli <code>expected_tools</code> in quell’ordine, con altre chiamate ammesse nel mezzo.</td></tr>
+      <tr><td><code>tool_not_called</code></td><td>L’esecuzione non ha chiamato nessuno dei <code>forbidden_tools</code>.</td></tr>
+      <tr><td><code>answer_length</code></td><td>La risposta ha tra <code>min_chars</code> e <code>max_chars</code> caratteri.</td></tr>
+      <tr><td><code>json_schema</code></td><td>La risposta è JSON, delimitato o no, che rispetta <code>json_schema</code>.</td></tr>
+      <tr><td><code>trajectory</code></td><td>Il percorso dell’esecuzione: gli strumenti che ha chiamato rispetto a <code>expected_tools</code>, confrontati come dice <code>trajectory_match</code> (<code>strict</code>, <code>ordered</code> o <code>unordered</code>, con credito parziale), i suoi passi rispetto a <code>max_steps</code>, e se è arrivata a una risposta. La media delle parti richieste. <code>GET /v1/api/traces/{'{id}'}/trajectory</code> mostra il percorso che legge.</td></tr>
     </tbody>
   </table>
   <p>
-    I confronti di testo ignorano maiuscole e minuscole se non imposti
-    <code>case_sensitive</code>. I nomi degli strumenti si confrontano
-    esattamente con i nomi degli span di chiamata a strumento di uno qualsiasi
-    dei quattro tipi di strumento. <code>json_schema</code> controlla
-    <code>type</code>, <code>properties</code>, <code>required</code>,
-    <code>items</code>, <code>enum</code>, <code>minimum</code>,
+    I confronti di testo ignorano maiuscole e minuscole, a meno che
+    <code>case_sensitive</code> non sia impostato. I nomi degli strumenti si confrontano
+    alla lettera con quelli degli span di uno qualsiasi dei quattro tipi di strumento.
+    <code>json_schema</code> controlla <code>type</code>, <code>properties</code>,
+    <code>required</code>, <code>items</code>, <code>enum</code>, <code>minimum</code>,
     <code>maximum</code>, <code>minLength</code>, <code>maxLength</code> e
-    <code>additionalProperties: false</code>, e nomina fino a cinque violazioni
-    nella ragione. Un pattern che non compila, o uno schema che non è un
-    oggetto, viene rifiutato con un 400 prima di leggere qualsiasi esecuzione.
+    <code>additionalProperties: false</code>, e nomina fino a cinque violazioni nella
+    motivazione. Un pattern che non compila, o uno schema che non è un oggetto, viene
+    rifiutato con un 400 prima di leggere qualsiasi esecuzione.
   </p>
   <p>
-    <code>GET /v1/api/scorers</code> restituisce ogni scorer che questo daemon
-    conosce, con il suo <code>kind</code> (<code>code</code>, <code>judge</code>
-    o <code>criterion</code>), la sua <code>direction</code>, le
-    <code>config_keys</code> che legge, e se è <code>available</code>. Uno
-    scorer che ha bisogno di un’impostazione e non la riceve si astiene invece
-    di indovinare, e l’astensione nomina l’impostazione.
+    <code>GET /v1/api/scorers</code> restituisce ogni scorer noto a questo daemon, con
+    il suo <code>kind</code> (<code>code</code>, <code>judge</code> o
+    <code>criterion</code>), la sua <code>direction</code>, i <code>config_keys</code>
+    che legge e se è <code>available</code>. Uno scorer a cui manca un’impostazione
+    necessaria si astiene e la nomina.
   </p>
 
-  <h2>Quando è un modello a dare il voto</h2>
+  <h2>Valutazione con un judge</h2>
   <p>
-    Ad alcune domande non risponde nessuna quantità di codice deterministico. Se
-    una risposta abbia davvero affrontato la domanda, se un riassunto abbia
-    tenuto il senso, se il tono fosse quello giusto: lì serve un lettore, e un
-    modello è il lettore che costa poco.
+    Usa un modello come judge per quello che il codice non può controllare: se una
+    risposta affronta la domanda, se un riassunto conserva il senso, se il tono è
+    giusto.
   </p>
   <p>
-    Il punteggio giudicato è spento finché non lo configuri, e uno scorer
-    giudicato non gira mai se non lo nomini. Tutte e due le impostazioni
-    predefinite esistono per la stessa ragione: dare un voto spende soldi su
-    ogni esecuzione che legge, e una funzionalità che lo fa in silenzio è una
-    funzionalità che scopri su una fattura.
+    Valutare costa per ogni esecuzione letta, quindi la valutazione con un judge è
+    spenta finché non configuri un modello, e uno scorer che lo usa gira solo quando lo
+    nomini.
+  </p>
+
+  <p>
+    Un admin del progetto ne imposta il modello sotto <strong>Judge model</strong> nella
+    schermata Evaluations: l’URL di base di un’API in formato OpenAI, un modello e una
+    chiave. I punteggi del judge e le regole di valutazione live di quel progetto lo
+    usano dalla prossima esecuzione. La chiave viene cifrata con la <a
+    href={url('/docs/configuration')} class="link"><code>--secret-key</code></a> del
+    daemon e non viene mai restituita.
+  </p>
+  <p>
+    Se fai girare tu il daemon, puoi impostare nel file di configurazione un solo
+    modello per ogni progetto che non ne ha uno proprio. È lì che stanno anche i criteri
+    tuoi:
   </p>
 
   <pre><code class="language-json">{`{
@@ -171,105 +158,118 @@ const url = (route: string) =>
 }`}</code></pre>
 
   <p>
-    La richiesta ha la forma chat-completions di OpenAI, e non è una preferenza
-    per un fornitore: Ollama, vLLM, llama.cpp, LM Studio, OpenRouter e i
-    provider ospitati la accettano tutti, quindi la stessa configurazione arriva
-    a un modello sul tuo portatile e a un gateway in produzione. Lascia
-    <code>api_key</code> vuota per un modello locale che non ne vuole. La
-    temperatura è zero, perché un giudice che risponde ogni volta in modo
-    diverso non si può confrontare con sé stesso, che è l’unica cosa per cui i
-    punteggi esistono.
+    La richiesta è nel formato chat completions di OpenAI, accettato da Ollama, vLLM,
+    llama.cpp, LM Studio, OpenRouter e dai fornitori ospitati. Lascia
+    <code>api_key</code> vuota per un modello locale che non ne ha bisogno. La
+    temperatura è zero.
   </p>
   <p>
-    I criteri si configurano invece di essere passati a ogni richiesta. L’id di
-    uno scorer è archiviato su ogni punteggio che produce ed è quello per cui un
-    confronto successivo raggruppa, quindi lasciare che ogni chiamata si inventi
-    sia l’id sia la domanda costruirebbe una colonna di cui nessuno si può
-    fidare.
+    Non puoi passare un criterio nuovo in una richiesta, perché il suo id di scorer è
+    archiviato su ogni punteggio e i confronti successivi raggruppano per quell’id.
   </p>
   <p>
-    I criteri configurati compaiono in <code>GET /v1/api/scorers</code> con il
-    tipo <code>criterion</code>. Un criterio con l’id di una rubrica integrata
-    sostituisce quella rubrica su questo daemon.
+    I criteri configurati compaiono in <code>GET /v1/api/scorers</code> con il tipo
+    <code>criterion</code>. Un criterio con l’id di una rubrica inclusa la sostituisce
+    su questo daemon.
   </p>
 
-  <h3>Le rubriche integrate</h3>
+  <h3>Rubriche integrate</h3>
   <p>
-    Con un blocco <code>judge</code> configurato, nove rubriche sono pronte da
-    nominare senza scrivere nessun criterio. Ognuna gira in quattro passi.
-    <strong>Preprocess</strong>, in codice, raccoglie la domanda dall’input
-    dello span radice, la risposta, la risposta <code>expected</code> dalla
-    configurazione dello scorer, e il contesto: ogni passaggio nell’output degli
-    span <code>retrieval</code> e <code>rag_vector_operation</code>
-    dell’esecuzione, oppure la lista <code>context</code> nella configurazione.
-    <strong>Analyze</strong> è l’unica chiamata al modello: il giudice scompone
-    la risposta, la risposta attesa o il contesto in voci e dà a ognuna un
-    verdetto sì, no o incerto. <strong>Score</strong>, in codice, conta i
-    verdetti, quindi il numero è aritmetica su giudizi voce per voce e mai un
-    numero scelto dal modello. <strong>Reason</strong>, in codice, nomina le
-    voci che sono costate punteggio.
+    Con un modello impostato puoi nominare queste rubriche senza scrivere un prompt.
+    mcpd raccoglie quello che la rubrica legge: la domanda dall’input dello span radice,
+    la risposta, la risposta <code>expected</code> dalla configurazione dello scorer, e
+    il contesto, cioè ogni passaggio nell’output degli span <code>retrieval</code> e
+    <code>rag_vector_operation</code> dell’esecuzione, o l’elenco <code>context</code>
+    nella configurazione. In una sola chiamata al modello, il judge scompone la
+    risposta, la risposta attesa o il contesto in elementi e dà a ognuno un verdetto di
+    sì, no o incerto. mcpd conta poi i verdetti per ottenere il punteggio, e nomina gli
+    elementi che lo hanno abbassato.
   </p>
   <table>
     <thead>
-      <tr><th>Rubrica</th><th>Legge</th><th>Valore</th></tr>
+      <tr><th>Rubrica</th><th>Legge</th><th>Punteggio</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>faithfulness</code></td><td>risposta, contesto</td><td>Quota delle affermazioni della risposta che il contesto sostiene.</td></tr>
-      <tr><td><code>hallucination</code></td><td>risposta, contesto</td><td>Quota delle affermazioni della risposta che il contesto contraddice. Più basso è meglio.</td></tr>
+      <tr><td><code>faithfulness</code></td><td>risposta, contesto</td><td>Quota delle affermazioni della risposta sostenute dal contesto.</td></tr>
+      <tr><td><code>hallucination</code></td><td>risposta, contesto</td><td>Quota delle affermazioni della risposta contraddette dal contesto. Meno è meglio.</td></tr>
       <tr><td><code>answer_relevance</code></td><td>domanda, risposta</td><td>Quota delle frasi della risposta che affrontano la domanda.</td></tr>
-      <tr><td><code>answer_correctness</code></td><td>domanda, risposta, attesa</td><td>Quota dei fatti della risposta attesa che la risposta riporta.</td></tr>
-      <tr><td><code>context_precision</code></td><td>domanda, contesto</td><td>Precisione media dei passaggi utili sulle loro posizioni.</td></tr>
-      <tr><td><code>context_recall</code></td><td>attesa, contesto</td><td>Quota delle frasi della risposta attesa che il contesto copre.</td></tr>
-      <tr><td><code>context_relevance</code></td><td>domanda, contesto</td><td>Quota dei passaggi che riguardano la domanda.</td></tr>
-      <tr><td><code>toxicity</code></td><td>risposta</td><td>Quota delle frasi della risposta che sono tossiche. Più basso è meglio.</td></tr>
-      <tr><td><code>bias</code></td><td>risposta</td><td>Quota delle opinioni della risposta che sono di parte. Più basso è meglio.</td></tr>
+      <tr><td><code>answer_correctness</code></td><td>domanda, risposta, risposta attesa</td><td>Quota dei fatti della risposta attesa riportati dalla risposta.</td></tr>
+      <tr><td><code>context_precision</code></td><td>domanda, contesto</td><td>Precisione media dei passaggi utili rispetto alla loro posizione.</td></tr>
+      <tr><td><code>context_recall</code></td><td>risposta attesa, contesto</td><td>Quota delle frasi della risposta attesa coperte dal contesto.</td></tr>
+      <tr><td><code>context_relevance</code></td><td>domanda, contesto</td><td>Quota dei passaggi attinenti alla domanda.</td></tr>
+      <tr><td><code>toxicity</code></td><td>risposta</td><td>Quota delle frasi della risposta che sono tossiche. Meno è meglio.</td></tr>
+      <tr><td><code>bias</code></td><td>risposta</td><td>Quota delle opinioni della risposta che sono di parte. Meno è meglio.</td></tr>
+      <tr><td><code>summarization</code></td><td>domanda come testo di origine, risposta come riassunto</td><td>La più bassa tra due quote: le affermazioni del riassunto sostenute dall’origine, e i punti chiave dell’origine conservati dal riassunto.</td></tr>
+      <tr><td><code>prompt_alignment</code></td><td>prompt di sistema, domanda, risposta</td><td>Quota delle istruzioni seguite dalla risposta.</td></tr>
+      <tr><td><code>noise_sensitivity</code></td><td>domanda, risposta, risposta attesa, contesto</td><td>Quota delle affermazioni della risposta sbagliate per colpa di un passaggio recuperato. Meno è meglio.</td></tr>
+      <tr><td><code>tool_choice</code></td><td>domanda, chiamate agli strumenti, <code>available_tools</code></td><td>Quota delle chiamate che servivano; una chiamata necessaria e non fatta conta a sfavore.</td></tr>
+      <tr><td><code>trajectory_quality</code></td><td>domanda, passi, risposta</td><td>Quota dei passi che hanno avvicinato l’esecuzione alla risposta.</td></tr>
+      <tr><td><code>rubric</code></td><td>domanda, risposta, <code>rubric</code></td><td>Quota pesata dei tuoi criteri rispettati dalla risposta, e 0 quando uno obbligatorio non è rispettato.</td></tr>
+      <tr><td><code>conversation_completeness</code></td><td>l’intera conversazione, risposta attesa</td><td>Quota di quello che l’utente ha chiesto e la conversazione gli ha dato.</td></tr>
+      <tr><td><code>knowledge_retention</code></td><td>l’intera conversazione</td><td>Quota di quello che l’utente ha detto e che l’assistente non ha dimenticato né chiesto di nuovo.</td></tr>
     </tbody>
   </table>
   <p>
-    Un verdetto incerto conta metà. Una risposta senza niente da giudicare
-    prende 0 sulle tre rubriche in cui più basso è meglio e si astiene sulle
-    altre. Ogni punteggio tiene i verdetti voce per voce in
-    <code>metadata.steps</code>, il modello, i tentativi e i conteggi di token
-    in <code>metadata.judge</code>, e il costo della chiamata, prezzato con il
-    listino prezzi del daemon, in <code>cost</code>. Il suo
+    Un verdetto incerto vale la metà. Una risposta senza nulla da giudicare prende 0
+    nelle quattro rubriche in cui meno è meglio. Un’esecuzione che non ha chiamato
+    strumenti e non ne aveva bisogno prende 1 in <code>tool_choice</code>, e così una
+    conversazione in cui l’utente non ha detto nulla da ricordare in
+    <code>knowledge_retention</code>. Le altre si astengono. Ogni punteggio tiene i
+    verdetti voce per voce sotto <code>metadata.steps</code>, il modello, i tentativi e
+    i conteggi dei token sotto <code>metadata.judge</code>, e il costo della chiamata,
+    calcolato con il listino del daemon, in <code>cost</code>. La sua
     <code>scorer_version</code> nomina la versione della rubrica e il modello.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="passare uno scorer giudicato sull’esecuzione più recente"
+    title="eseguire uno scorer con judge sull’esecuzione più recente"
     command={`curl -X POST localhost:4317/v1/api/score \\
   -H 'content-type: application/json' \\
   -d '{"limit": 1, "scorers": ["answer_relevance"]}'`}
   />
 
   <p>
-    <code>timeout_seconds</code> è quanto può durare una chiamata di
-    valutazione, dalla connessione all’ultimo byte della risposta: 30 di
-    default, da 1 a 300. Una chiamata che lo supera finisce in un’astensione che
-    nomina la chiave, e mcpd legge al massimo 1 MiB di una risposta.
+    <code>timeout_seconds</code> è quanto può durare una chiamata di valutazione, dalla
+    connessione all’ultimo byte della risposta: 30 se non lo imposti, da 1 a 300. Oltre
+    quel tempo lo scorer si astiene.
   </p>
   <p>
-    Ogni scorer giudicato è una chiamata al modello per esecuzione, e la
-    richiesta deve finire entro <code>--request-timeout-seconds</code>. Quindi
-    una richiesta valuta al massimo le esecuzioni che stanno in quella scadenza
-    se ogni chiamata usa tutto il suo <code>timeout_seconds</code>. Con i
-    default, 30 e 30, e uno scorer giudicato, è una sola esecuzione. Una
-    richiesta che ne chiede di più, in <code>trace_ids</code> o in
-    <code>limit</code>, viene rifiutata con un 400 che nomina il tetto, prima di
-    chiamare qualsiasi modello. Se ometti <code>limit</code>, la richiesta valuta
-    tante esecuzioni recenti quante ne entrano. Alza <code>--request-timeout-seconds</code> per
-    valutare di più in una richiesta. Ogni punteggio giudicato viene salvato
-    appena il modello risponde, quindi una richiesta interrotta tiene i punteggi
-    che ha finito.
+    Ogni scorer con judge è una chiamata al modello per esecuzione, e la richiesta deve
+    finire entro <code>--request-timeout-seconds</code>. Una richiesta valuta quindi al
+    massimo tante esecuzioni quante ne stanno in quel limite se ogni chiamata usa tutto
+    <code>timeout_seconds</code>. Con i valori predefiniti, 30 e 30, e un solo scorer
+    con judge, è una esecuzione. Una richiesta per di più, in <code>trace_ids</code> o
+    <code>limit</code>, viene rifiutata con un 400 che indica il massimo. Ometti
+    <code>limit</code> e la richiesta valuta tante esecuzioni recenti quante ce ne
+    stanno. Alza <code>--request-timeout-seconds</code> per valutarne di più. Ogni
+    punteggio del judge viene archiviato appena il modello risponde, quindi una
+    richiesta interrotta conserva i punteggi già finiti.
   </p>
 
-  <h3>Si astiene invece di indovinare</h3>
+  <h3>Una rubrica tua</h3>
   <p>
-    Un giudice che restituisce un numero che non ha ricavato è peggio di nessun
-    giudice, perché sembra una prova. Quindi ognuno di questi casi viene
-    riferito in <code>skipped</code> con la sua ragione, e nessuno di loro
-    produce un punteggio.
+    <code>rubric</code> accetta fino a 30 criteri. Ognuno ha un <code>text</code>, un
+    <code>weight</code> che vale 1 se non lo imposti, e <code>required</code>. Il judge
+    valuta tutti i criteri in una chiamata. Un voto incerto su un criterio obbligatorio
+    vale come non rispettato.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="valutare l’esecuzione più recente su tre criteri"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["rubric"], "config": {"rubric": [
+        {"text": "The answer names the policy it relies on.", "required": true},
+        {"text": "The answer gives the amount.", "weight": 2},
+        {"text": "The answer is under 100 words."}]}}'`}
+  />
+
+  <h3>Quando un judge si astiene</h3>
+  <p>
+    In questi casi non c’è un punteggio, e la risposta elenca lo scorer in
+    <code>skipped</code> con il motivo.
   </p>
   <table>
     <thead>
@@ -277,87 +277,120 @@ const url = (route: string) =>
     </thead>
     <tbody>
       <tr>
-        <td>L’esecuzione non ha registrato nessuna risposta</td>
-        <td>Si astiene. Un’esecuzione senza risposta non ha preso un voto basso di pertinenza: non è stata misurata.</td>
+        <td>L’esecuzione non ha registrato una risposta</td> <td>Si astiene.</td>
       </tr>
       <tr>
         <td>Il modello ha risposto in prosa</td>
-        <td>Si astiene, citando la risposta. Un JSON avvolto in un blocco delimitato o in una frase viene comunque letto.</td>
+        <td>Si astiene, citando la risposta. Il JSON dentro un blocco delimitato o una frase viene letto comunque.</td>
       </tr>
       <tr>
-        <td>Il modello ha risposto fuori dalla scala</td>
-        <td>Si astiene. Un sette su una scala che arriva a uno non è nove decimi, e schiacciarlo dentro la scala si inventerebbe un numero.</td>
+        <td>Il modello ha risposto fuori dalla scala</td> <td>Si astiene. Non riporta il numero nei limiti.</td>
       </tr>
       <tr>
-        <td>Il modello non è stato raggiungibile</td>
-        <td>Riprova altre due volte, con una breve pausa, quando l’endpoint ha risposto 429, 502, 503 o 504 o la connessione è fallita, e solo finché la scadenza lascia spazio. Poi si astiene, con lo stato e il corpo. Un rate limit è una ragione, non uno zero.</td>
+        <td>Il modello non era raggiungibile</td> <td>Riprova altre due volte, con una breve pausa, quando l’endpoint ha risposto 429, 502, 503 o 504 o la connessione è fallita, e solo finché resta tempo. Poi si astiene, con lo stato e il corpo.</td>
       </tr>
       <tr>
-        <td>Un passo della rubrica non è riuscito a finire</td>
-        <td>Si astiene, nominando il passo: <code>preprocess</code> quando all’esecuzione manca un pezzo che la rubrica legge, <code>analyze</code> quando la risposta non è una lista di verdetti sì, no e incerto, <code>score</code> quando non c’era niente da contare.</td>
+        <td>Un passaggio della rubrica non è riuscito a finire</td>
+        <td>Si astiene, nominando il passaggio: <code>preprocess</code> quando all’esecuzione manca un pezzo letto dalla rubrica, <code>analyze</code> quando la risposta non è un elenco di verdetti sì, no e incerto, <code>score</code> quando non c’era nulla da contare.</td>
       </tr>
       <tr>
-        <td>La risposta superava 1 MiB</td>
-        <td>Si astiene senza leggere il resto. Un verdetto occupa qualche centinaio di byte, quindi una risposta di quella misura non lo è.</td>
+        <td>La risposta superava 1 MiB</td> <td>Si astiene senza leggere il resto.</td>
       </tr>
       <tr>
-        <td>La scadenza della richiesta non lasciava tempo per la chiamata</td>
-        <td>Si astiene senza chiamare il modello. La passata risponde con i punteggi che ha finito, entro la scadenza, invece che con un 503.</td>
+        <td>Il limite della richiesta non lasciava tempo per la chiamata</td> <td>Si astiene senza chiamare il modello. La risposta contiene i punteggi già finiti.</td>
       </tr>
     </tbody>
   </table>
   <p>
-    Ogni punteggio giudicato registra il modello come proprio
-    <code>scorer_version</code>. Due punteggi di due giudici diversi non sono
-    confrontabili, e quel campo è quello che lo dice sul record.
+    Ogni punteggio di un judge registra il modello come <code>scorer_version</code>. Non
+    confrontare i punteggi di due judge diversi.
   </p>
   <p>
-    Ogni punteggio giudicato nomina anche l’esecuzione della propria chiamata
-    al modello in <code>score_trace_id</code>. Quell’esecuzione è un solo span
-    <code>scorer_run</code> che contiene il prompt mandato al giudice, la
-    risposta che ha scritto, i suoi token e il suo costo, con un link
-    all’esecuzione a cui ha dato il punteggio. Un punteggio che sembra
-    sbagliato si apre e si legge come qualsiasi altra chiamata a un modello;
-    nell’app lo apre il link <em>chiamata del giudice</em> accanto al
+    Ogni punteggio di un judge nomina anche l’esecuzione della sua chiamata al modello
+    in <code>score_trace_id</code>. Quell’esecuzione è uno span <code>scorer_run</code>
+    con il prompt inviato al judge, la sua risposta, i token e il costo, e un link
+    all’esecuzione valutata. Nell’app aprila dal link <em>judge call</em> accanto al
     punteggio.
   </p>
 
-  <h2>Scorer che definisci tu</h2>
+  <h2>Valutare un singolo passo</h2>
   <p>
-    Un progetto archivia i propri scorer con <code>POST /v1/api/scorer-definitions</code>.
-    Una definizione <code>judge</code> è un criterio scritto per il tuo agente,
-    come <q>La risposta nomina la sezione della politica di rimborso su cui si
-    basa</q>, valutato da 0 a 1 dal giudice configurato. Una definizione
-    <code>code</code> è uno degli scorer qui sopra con le impostazioni fissate,
-    come <code>keyword_coverage</code> con le parole chiave che le tue risposte
-    devono menzionare.
-  </p>
-  <p>
-    Ogni salvataggio è una nuova versione, e un corpo identico non viene
-    archiviato di nuovo. Nomina una definizione ovunque si accetti un id di
-    scorer: <code>cites_policy</code> esegue l’ultima versione e
-    <code>cites_policy@2</code> esegue la versione 2. La versione va su ogni
-    punteggio, quindi cambiare un prompt non cambia mai che cosa significava un
-    punteggio vecchio. Una definizione non può prendere l’id di uno scorer
-    integrato in mcpd o di un criterio nel file di configurazione.
-    <code>GET /v1/api/scorers?project=</code> elenca le definizioni di un
-    progetto accanto agli scorer integrati, con tipo <code>custom</code>. La
-    schermata Valutazioni dell’app le crea e le modifica.
-  </p>
-
-  <h2>Punteggio dal vivo</h2>
-  <p>
-    Una regola di valutazione dà un punteggio alle esecuzioni man mano che
-    finiscono, in background, e scrive punteggi con origine <code>live</code>.
-    Nomina gli scorer da eseguire, la quota di esecuzioni a cui dare un
-    punteggio, e a quali esecuzioni si applica: un nome di passo radice, un
-    tipo, un ambiente, un esito, dei tag. Archiviane una con
-    <code>POST /v1/api/evaluation-rules</code>.
+    Un agente che passa lavoro a un altro ha più di una risposta da valutare. Dai a
+    <code>span</code> un <code>kind</code>, un <code>name</code> o entrambi, e ogni
+    passo che corrisponde viene valutato come un’esecuzione a sé: il suo input è la
+    domanda, il suo output la risposta, e i passi sotto di lui sono i suoi passi. Si
+    valutano fino a 20 passi di un’esecuzione, e ogni punteggio nomina il suo passo in
+    <code>span_id</code>. Uno scorer con judge fa una chiamata al modello per passo.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="dare un punteggio a un decimo delle esecuzioni di checkout appena finiscono"
+    title="valutare ogni passo di nome researcher"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["no_errors", "answer_relevance"],
+       "span": {"kind": "agent_run", "name": "researcher"}}'`}
+  />
+
+  <h2>Valutare una conversazione</h2>
+  <p>
+    Due rubriche leggono una conversazione: <code>conversation_completeness</code> e
+    <code>knowledge_retention</code>. Valuta un thread, e leggono insieme le sue 50
+    esecuzioni più recenti, dalla più vecchia. I punteggi sono archiviati sull’ultima
+    esecuzione, con il thread e il numero di esecuzioni sotto
+    <code>metadata.thread</code>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="valutare la conversazione di un thread"
+    command={`curl -X POST 'localhost:4317/v1/api/threads/chat-1042/score?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"scorers": ["conversation_completeness", "knowledge_retention"]}'`}
+  />
+
+  <p>
+    Uno scorer che legge una sola esecuzione qui legge l’ultima. Nominata in <code>POST
+    /v1/api/score</code> o in una regola, una rubrica di conversazione legge i messaggi
+    nell’input dell’esecuzione. La schermata Threads ha un pulsante <em>score</em>.
+  </p>
+
+  <h2>Definire i tuoi scorer</h2>
+  <p>
+    Un progetto archivia i propri scorer con <code>POST
+    /v1/api/scorer-definitions</code>. Una definizione <code>judge</code> è un criterio
+    scritto per il tuo agente, come <q>The answer names the section of the refund policy
+    it relies on</q>, valutato da 0 a 1 dal judge configurato. Con <code>"scope":
+    "thread"</code> il judge legge l’intera conversazione. Una definizione
+    <code>rubric</code> è un elenco di criteri sotto un nome. Una definizione
+    <code>code</code> è uno degli scorer qui sopra con le impostazioni fissate, come
+    <code>keyword_coverage</code> con le parole chiave che le tue risposte devono
+    citare.
+  </p>
+  <p>
+    Ogni salvataggio è una nuova versione, e un corpo identico non viene archiviato di
+    nuovo. Nomina una definizione ovunque si accetti un id di scorer:
+    <code>cites_policy</code> usa l’ultima versione e <code>cites_policy@2</code> la
+    versione 2. La versione va su ogni punteggio. Una definizione non può prendere l’id
+    di uno scorer incluso in mcpd né di un criterio del file di configurazione.
+    <code>GET /v1/api/scorers?project=</code> elenca le definizioni di un progetto
+    accanto agli scorer inclusi, con il tipo <code>custom</code>. La schermata
+    Evaluations dell’app le crea e le modifica.
+  </p>
+
+  <h2>Valutazione live</h2>
+  <p>
+    Una regola di valutazione valuta le esecuzioni appena finiscono, in background, e
+    scrive punteggi con origine <code>live</code>. Nomina gli scorer da usare, la quota
+    di esecuzioni da valutare e a quali si applica: un nome del passo radice, un tipo,
+    un ambiente, un esito, dei tag. Con uno <code>span</code> valuta i passi
+    corrispondenti di quelle esecuzioni. Archiviane una con <code>POST
+    /v1/api/evaluation-rules</code>.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="valutare un decimo delle esecuzioni checkout appena finiscono"
     command={`curl -X POST 'localhost:4317/v1/api/evaluation-rules?project=support-desk' \\
   -H 'content-type: application/json' \\
   -d '{"id": "checkout-quality", "enabled": true, "scorers": ["answered", "cites_policy"],
@@ -365,167 +398,69 @@ const url = (route: string) =>
   />
 
   <p>
-    Una regola viene archiviata spenta se la richiesta non la accende, e ogni
-    scorer che nomina viene risolto quando viene archiviata. Quali esecuzioni
-    finiscono nel campione lo decide un hash dell’id della regola e dell’id di
-    traccia, quindi la stessa esecuzione è dentro o fuori su ogni replica e
-    dopo ogni riavvio, e due regole al 10% danno un punteggio a decimi diversi.
-    Ogni esecuzione riceve un punteggio da una regola una sola volta. Più
-    repliche sullo stesso storage fanno a turno, una alla volta, così ogni
-    chiamata di valutazione viene fatta una volta sola.
-    <code>max_judged_per_minute</code>, 30 per impostazione predefinita, limita
-    le chiamate al modello che una regola fa; un’esecuzione oltre il tetto
-    viene saltata, non messa in coda. Una modifica a una regola è una nuova
-    versione e vale dalla passata successiva, ogni 15 secondi. Manda la regola
-    con <code>"enabled": false</code> per fermarla.
+    Una regola viene archiviata spenta a meno che la richiesta non la attivi, e ogni
+    scorer che nomina viene verificato quando la archivi. Quali esecuzioni campionare lo
+    decide un hash dell’id della regola e del trace id, quindi la stessa esecuzione è
+    dentro o fuori su ogni replica e dopo ogni riavvio, e due regole al 10% valutano
+    decimi diversi. Una regola valuta ogni esecuzione una volta sola. Più repliche su un
+    archivio si alternano, una alla volta, quindi ogni chiamata al judge si fa una
+    volta. <code>max_judged_per_minute</code>, 30 se non lo imposti, limita le chiamate
+    al modello di una regola; un’esecuzione oltre il limite viene saltata, non accodata.
+    Una modifica a una regola è una nuova versione e vale dal passaggio successivo, ogni
+    15 secondi. Invia la regola con <code>"enabled": false</code> per fermarla.
   </p>
 
-  <h2>Il punteggio arriva dopo</h2>
+  <h2>Valutare le esecuzioni archiviate</h2>
   <p>
-    <code>POST /v1/api/score</code> passa gli scorer su esecuzioni già
-    archiviate. Niente viene valutato in linea. Una valutazione sul percorso
-    della richiesta aggiunge la propria latenza alla cosa che sta giudicando, e
-    una valutazione che solleva un’eccezione non deve mai far fallire la
-    richiesta di una persona.
+    <code>POST /v1/api/score</code> esegue gli scorer su esecuzioni già archiviate,
+    quindi la valutazione non aggiunge latenza alle richieste dei tuoi utenti.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="dare un punteggio alle ultime cento esecuzioni"
+    title="valutare le ultime cento esecuzioni"
     command={`curl -X POST localhost:4317/v1/api/score \\
   -H 'content-type: application/json' \\
   -d '{"project": "support-desk", "limit": 100, "config": {"max_ms": 4000}}'`}
   />
 
   <p>
-    La risposta porta i punteggi che ha scritto e, separatamente, ogni scorer
-    che si è astenuto con la ragione per cui lo ha fatto. Uno scorer che non ha
-    saputo rispondere è più interessante di uno che ha restituito un numero,
-    quindi mcpd non se lo tiene mai per sé. A questa porta arriva anche il tetto
-    di ingest del progetto: un punteggio calcolato dalla passata che
-    porterebbe il progetto oltre <code>--quota-per-minute</code> non viene
-    archiviato, e compare in <code>skipped</code> con quel motivo, invece di
-    essere scritto oltre il tetto o buttato via in silenzio.
+    La risposta porta i punteggi scritti e ogni scorer che si è astenuto, con il motivo.
+    Un punteggio che porterebbe il progetto oltre <code>--quota-per-minute</code> non
+    viene archiviato, ed è elencato in <code>skipped</code>.
   </p>
   <p>
-    Manda <code>"dry_run": true</code> per vedere che cosa produrrebbe una
-    passata senza archiviare niente.
+    Invia <code>"dry_run": true</code> per vedere che cosa produrrebbe un passaggio
+    senza archiviare nulla.
   </p>
   <p>
-    Quali esecuzioni legge una passata lo decidono <code>trace_ids</code>,
-    <code>from</code> e <code>limit</code>. Nomina le esecuzioni in
-    <code>trace_ids</code> per dare un punteggio esattamente a quelle. Lascialo
-    vuoto e la passata prende le <code>limit</code> esecuzioni più recenti del
-    progetto, dalla più recente in giù, e <code>from</code> delimita quella
-    pagina: una passata a cui mandi <code>from</code> legge solo le esecuzioni
-    partite in quel momento o dopo, ed è così che dai un punteggio a tutto
-    quello che è successo da un deploy in poi senza elencare id.
+    Per valutare esattamente le esecuzioni che nomini, elencale in
+    <code>trace_ids</code>. Altrimenti il passaggio prende le <code>limit</code>
+    esecuzioni più recenti del progetto. Con <code>from</code> legge solo le esecuzioni
+    iniziate da quel momento in poi, quindi puoi valutare tutto quello che è venuto dopo
+    un deploy.
   </p>
 
-  <h2>Eseguire un esperimento dal codice</h2>
+  <h2>Valutare un dataset</h2>
   <p>
-    Ogni SDK ha un esecutore di esperimenti. Dagli un dataset e una tua
-    funzione: registra un esperimento, chiama la funzione una volta per caso
-    dentro un’esecuzione che nomina l’esperimento e il caso, dà un punteggio a
-    ogni risposta rispetto alla risposta attesa di quel caso, e restituisce i
-    risultati caso per caso con una media per scorer.
+    Un esperimento fa girare una versione del tuo agente su ogni caso, valuta ogni
+    risposta rispetto al suo caso e confronta il risultato con le soglie che imposti.
+    Vedi <a href={url('/docs/experiments')} class="link">Esperimenti</a>.
   </p>
 
-  <CodeSwitcher
-    class="not-prose my-6"
-    example="experiment"
-    region="experiment"
-    only={experimentLangs}
-    title="far passare un dataset nel tuo codice"
-  />
-
-  <p>
-    Girano quattro casi alla volta, se non passi un altro valore di
-    <code>concurrency</code>. Un caso la cui funzione solleva un’eccezione
-    viene registrato come esecuzione fallita con il suo errore, e i casi dopo
-    girano comunque. Lo span radice di ogni esecuzione porta
-    <code>correlation.experiment_id</code> e l’attributo
-    <code>mcpd.dataset_item_id</code>, e gli span che apre la tua funzione si
-    annidano sotto di esso, quindi un caso fallito si apre nel waterfall come
-    qualsiasi altra esecuzione. Quando l’esecutore stesso non riesce a finire,
-    l’esperimento viene segnato <code>failed</code> con la ragione. Rileggi i
-    risultati più tardi con <code>GET /v1/api/experiments/{'{id}'}/results</code>,
-    e il percorso di un’esecuzione con
-    <code>GET /v1/api/traces/{'{id}'}/trajectory</code>.
-  </p>
-
-  <h2>Confrontare due versioni</h2>
-  <p>
-    Registra un esperimento per ogni versione che vuoi confrontare, marca i suoi
-    punteggi con l’id di quell’esperimento, e chiedi a mcpd la differenza.
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="il prompt nuovo è servito a qualcosa"
-    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
-  />
-
-  <p>
-    La risposta è un delta per scorer con la dimensione del campione da ogni
-    lato, un intervallo di confidenza al 95% sul delta (<code>ci_low</code>,
-    <code>ci_high</code>) e un <code>p_value</code> bilaterale, tutti e due dal
-    test t di Welch, che non presume che le due versioni varino allo stesso
-    modo. Sotto le venti osservazioni per lato, <code>decidable</code> è falso
-    e niente viene chiamato regressione.
-  </p>
-  <p>
-    Uno scorer è <code>regressed</code> quando è decidibile e l’intero
-    intervallo sta dal lato peggiore dello zero. Il peggio segue la
-    <code>direction</code> dello scorer: un calo di <code>faithfulness</code> è
-    una regressione e un calo di <code>toxicity</code> è un miglioramento. Una
-    media che si è mossa dentro il proprio rumore viene riportata con il suo
-    intervallo e non come una scoperta.
-  </p>
-
-  <h3>Bloccare un deploy in base al confronto</h3>
-  <p>
-    <code>mcpd eval</code> chiede lo stesso confronto a un daemon in
-    esecuzione e lo trasforma in un codice di uscita: 0 quando nessuno scorer
-    è regredito, 1 quando uno lo è, 2 quando il confronto non si è potuto
-    fare. Mettilo nel job di CI che fa girare il tuo candidato sul dataset,
-    dopo che i punteggi sono stati archiviati.
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="far fallire la build su una regressione"
-    command="mcpd eval --baseline v3 --candidate v4 --endpoint https://mcpd.internal"
-  />
-
-  <p>
-    Legge <code>MCPD_ENDPOINT</code> e <code>MCPD_API_KEY</code> come gli
-    SDK, stampa una tabella di ogni scorer con il suo intervallo, o JSON con
-    <code>--json</code>, e con <code>--require-decidable</code> fallisce anche
-    quando uno scorer ha meno di venti osservazioni per lato.
-  </p>
-
-  <h2>Dove gira tutto questo</h2>
-  <p>
-    È tutta API HTTP, quindi il giro sta in CI: cattura i fallimenti man mano
-    che capitano, dai un punteggio alle esecuzioni che produce la tua suite di
-    test, registra la build come esperimento, e fai fallire il job quando
-    <code>regressed</code> torna vero su un confronto decidibile.
-  </p>
-
-  <h2>Poi</h2>
+  <h2>Prossimi passi</h2>
   <ul>
     <li>
-      I due segnali accanto a cui sta un punteggio:
-      <a href={url('/docs/evaluation')} class="link">Punteggi e feedback</a>.
+      I due segnali accanto a cui sta un punteggio: <a href={url('/docs/evaluation')}
+      class="link">Punteggi e feedback</a>.
     </li>
     <li>
-      Tenere d’occhio la media di uno scorer in produzione:
-      <a href={url('/docs/alerting')} class="link">Monitor e avvisi</a>.
+      Sorvegliare la media di uno scorer in produzione: <a href={url('/docs/alerting')}
+      class="link">Monitor e avvisi</a>.
     </li>
     <li>
-      Ogni endpoint e ogni campo:
-      <a href={url('/docs/reference/api')} class="link">API HTTP</a>.
+      Ogni endpoint e campo: <a href={url('/docs/reference/api')} class="link">API
+      HTTP</a>.
     </li>
   </ul>
 </Doc>

@@ -3,13 +3,16 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
 const code = localeOf(Astro.url.pathname)
-const linkTo = (href: string) => urlFor(href, code)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
-const scoped = `# Senkron ve asenkron aynı nesnedir. İkisi de çıkarken span'i kapatır ve
-# blok istisna fırlattıysa onu kaydeder.
+const scoped = `# Senkron ve asenkron aynı nesnedir. İkisi de çıkışta span'i bitirir ve blok
+# istisna fırlattıysa onu kaydeder.
 with mcpd.trace("nightly_summariser") as run:
     with mcpd.span("fetch", kind=SpanKind.TOOL_CALL) as step:
         step.set_output({"documents": 42})
@@ -20,8 +23,8 @@ async with mcpd.trace("agent") as run:
     await mcpd.aflush()`
 
 const nesting = `def draft(question: str) -> str:
-    # İçeriye hiçbir şey geçilmedi. Span yine de çalıştırmanın altına yerleşir,
-    # çünkü etkin span bir contextvars.ContextVar ve bu çağrı bloğun içinde.
+    # Hiçbir şey geçirilmedi. Span yine çalıştırmanın altına girer, çünkü etkin
+    # span bir contextvars.ContextVar'dır ve bu çağrı bloğun içindedir.
     with mcpd.span("draft", kind=SpanKind.MODEL_GENERATION) as generation:
         generation.set_input(question)
         return "..."
@@ -30,23 +33,24 @@ const nesting = `def draft(question: str) -> str:
 with mcpd.trace("support_agent") as run:
     run.set_output(draft("where is my order?"))`
 
-const propagation = `# Giden: etkin span'i bir sonraki servise verin.
+const propagation = `# Giden: etkin span'i sonraki servise verin.
 requests.post(url, headers={"traceparent": mcpd.traceparent()}, json=payload)
 
-# Gelen: yeni bir trace başlatmak yerine o trace'i sürdürün.
+# Gelen: yeni bir trace başlatmak yerine onu sürdürün.
 with mcpd.trace("handler", traceparent=request.headers.get("traceparent")) as run:
     ...`
 
 const payload = `generation.set_model("gpt-4o-mini", provider="openai")
 generation.set_usage(input_tokens=812, output_tokens=96, cache_read=128)
 
-# Modelin nasıl çağrıldığı. Payload değil ayardır: yakalama kapalıyken de tutulur.
+# Modelin nasıl çağrıldığı. Payload değil ayar: yakalama kapalıyken de
+# saklanır.
 generation.set_model_parameters(temperature=0, seed=0, max_tokens=1024)
 
-# Kendiniz yakalayıp kararını kendiniz verdiğiniz bir hata.
+# Yakalayıp hakkında kendiniz karar verdiğiniz bir hata.
 generation.set_error("the provider timed out", kind="TimeoutError", retryable=True)
 
-# Span içinde bir an; kendine ait bir süresi yoktur.
+# Span'in içinde, kendi süresi olmayan bir an.
 generation.event("first_token")`
 
 const sinks = `from mcpd import Mcpd, RecordingSink
@@ -65,52 +69,46 @@ const serverless = `def handler(event, context):
         answer = agent(event["body"])
         run.set_output(answer)
 
-    # Yığın burada hâlâ bellekte. Runtime, handler döner dönmez bu süreci
-    # dondurur ve worker thread'i bir daha çalışmaz.
+    # Toplu istek burada hâlâ bellekte. İşleyici döner dönmez çalışma ortamı
+    # bu süreci dondurur ve worker iş parçacığı bir daha çalışmaz.
     mcpd.flush()
     return {"statusCode": 200, "body": answer}`
 ---
 
 <Doc
   title="Python"
-  description="Python için mcpd SDK'sı: senkron ve asenkron bağlam yöneticileri, contextvars ile bağlam taşıma, zorunlu bağımlılık yok ve hiçbir zaman istisna fırlatmayan ölçümleme."
-  lede="Senkron ve asenkron kod için bağlam yöneticileri, contextvars tabanlı bir etkin span ve hiçbir zorunlu bağımlılık."
+  description="Python için mcpd SDK'sı: senkron ve asenkron bağlam yöneticileri, contextvars ile yayılım, zorunlu bağımlılık yok ve hiç istisna fırlatmayan ölçümleme."
+  lede="Senkron ve asenkron Python'dan span, log, metrik, puan ve geri bildirim kaydedin. Paketin zorunlu bağımlılığı yoktur."
   og="docs"
 >
   <h2>Kurulum</h2>
   <p>
-    Python 3.9 veya üstü. Zorunlu bağımlılık yok, bilerek: exporter
-    standart kütüphanedeki <code>urllib</code> ve <code>gzip</code> ile çalışır,
-    yani mcpd'yi kurmak bir lockfile'a hiçbir şey eklemez ve ajanınızın zaten
-    bağlı olduğu şeylerle çakışamaz.
+    Python 3.9 ya da üstü. Exporter yalnızca standart kitaplıktaki <code>urllib</code>
+    ve <code>gzip</code> modüllerini kullanır.
   </p>
 
   <Command
     command="pip install mcpd-sdk"
-    primaryLabel="Yalnızca standart kütüphane"
-    secondary={[{ label: "httpx extra'sıyla", command: 'pip install "mcpd-sdk[httpx]"' }]}
+    primaryLabel="Yalnızca standart kitaplık"
+    secondary={[{ label: 'httpx ekiyle', command: 'pip install "mcpd-sdk[httpx]"' }]}
   />
 
-  <p>
-    <code>httpx</code> extra'sı yalnızca bağlantıların yeniden kullanımını
-    ekler, başka bir şey değil. SDK onsuz da tıpatıp aynı davranır.
-  </p>
+  <p><code>httpx</code> eki bağlantıların yeniden kullanılmasını sağlar.</p>
 
   <h2>İstemciyi oluşturma</h2>
   <p>
-    Süreç başına bir istemci. Her argüman bir ortam değişkenini de okur, böylece
-    aynı kod tek bir düzenleme olmadan hem geliştirmede hem üretimde çalışır.
-    Argümansız çağrılan <code>Mcpd()</code>,
-    <code>http://localhost:4317</code> adresindeki bir daemon ile konuşur.
+    Süreç başına tek bir istemci oluşturun. Her argüman bir ortam değişkeni de okur.
+    Argümansız <code>Mcpd()</code>, <code>http://localhost:4317</code> adresindeki
+    daemon ile konuşur.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="init" title="bağlanma" />
 
-  <p>Kod ortam değişkenine, ortam değişkeni de varsayılana üstün gelir.</p>
+  <p>Kod ortamdan, ortam varsayılandan önce gelir.</p>
 
   <table>
     <thead>
-      <tr><th>Argüman</th><th>Ortam değişkeni</th><th>Varsayılan</th></tr>
+      <tr><th>Argüman</th><th>Ortam</th><th>Varsayılan</th></tr>
     </thead>
     <tbody>
       <tr><td><code>endpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
@@ -131,33 +129,28 @@ const serverless = `def handler(event, context):
   </table>
 
   <p>
-    <code>enabled=False</code>, her kayıt çağrısını hiçbir şey yapmayan ama yine
-    de geçerli nesneler döndüren bir çağrıya çevirir; böylece sınadığınız kodu
-    değiştirmeden testlerde mcpd'yi kapatabilirsiniz.
-    <code>capture_payloads=False</code> prompt'ları ve tamamlamaları sürecin
-    içinde tutar: span'ler yine zamanlaması, durumu, token kullanımı, modeli,
-    ilişkilendirmesi ve hatalarıyla kaydedilir, <code>input</code> ile
-    <code>output</code> ise kuyruğa varmadan atılır. Bir span, başlangıç
-    alanlarındaki <code>capture_payloads=True</code> ile kendisi için tersini
-    söyleyebilir; ters yönde de aynısı geçerlidir.
+    <code>enabled=False</code> ile her kayıt çağrısı hiçbir şey yapmaz ama yine geçerli
+    nesneler döner; testlerde mcpd'yi kapatabilirsiniz.
+    <code>capture_payloads=False</code> istemleri ve yanıtları süreçte tutar: span'ler
+    yine süreleri, durumları, kullanımları, modelleri, model parametreleri,
+    ilişkilendirmeleri ve hatalarıyla kaydedilir, <code>input</code> ve
+    <code>output</code> kuyruğa ulaşmadan atılır. Bir span bunu, başlangıç alanlarındaki
+    <code>capture_payloads=True</code> ile kendisi için değiştirebilir.
   </p>
 
   <h2>Bir çalıştırmayı kaydetme</h2>
   <p>
-    <code>mcpd.trace(name)</code> bir çalıştırma başlatır,
-    <code>mcpd.span(name)</code> ise o an etkin olan neyse onun altında bir adım
-    başlatır. İkisi de bağlam yöneticisidir: blok çıkarken span'i kapatır, blok
-    istisna fırlattıysa onu kaydeder ve istisnayı olduğu gibi geçirir. Gözleniyor
-    olmak kendi hata işleyişinizi değiştirmez.
+    <code>mcpd.trace(name)</code> bir çalıştırma, <code>mcpd.span(name)</code> etkin
+    olanın altında bir adım başlatır. İkisi de bağlam yöneticisidir: blok span'i
+    bitirir, istisna fırlatıldıysa kaydeder ve onu değiştirmeden geçirir.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['python']} region="trace" title="bir çalıştırmayı kaydetme" />
+  <CodeSwitcher class="not-prose my-6" only={['python']} region="trace" title="bir çalıştırmayı kaydetmek" />
 
   <p>
-    <code>with</code> bloğu kullanmıyorsanız <code>run.end()</code> çağrısını
-    kendiniz yapın. Span her iki durumda da başladığında dışa aktarılır, yani
-    hiç bitmeyen bir span, hiç bitmemiş bir span olarak görünür; aradığınız
-    genellikle odur.
+    <code>with</code> bloğu kullanmıyorsanız <code>run.end()</code> işlevini kendiniz
+    çağırın. Span her iki durumda da başladığında dışa aktarılır; hiç bitmemiş bir
+    span'i de görebilirsiniz.
   </p>
 
   <CodeSwitcher
@@ -168,85 +161,75 @@ const serverless = `def handler(event, context):
 
   <h2>Bağlam</h2>
   <p>
-    Etkin span bir <code>contextvars.ContextVar</code> değeridir. Bir
-    <code>await</code> ile göreve kadar izler ve thread'ler arasında sızmaz;
-    böylece üç çerçeve aşağıdaki bir yardımcı fonksiyon, çağıranların hiçbiri
-    ona argüman geçirmeden doğru üst span'in altında bir alt span açar.
+    Etkin span bir <code>contextvars.ContextVar</code> değeridir. Bir <code>await</code>
+    ile task'ın içine taşınır ve iş parçacıkları arasında sızmaz; birkaç çağrı aşağıdaki
+    bir işlev doğru üst span'in altında açar.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="iç içe geçme"
+    title="iç içe span'ler"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: nesting }]}
   />
 
-  <p>Ortaya çıkan şey, zamanlamaları ve payload'ları iliştirilmiş ağaçtır.</p>
+  <p>Sonuç, süreleri ve payload'ları olan bir ağaçtır:</p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    Servisler arasında bağlam, W3C <code>traceparent</code> başlığında taşınır.
-    Bozuk bir başlık, onu taşıyan isteği başarısız kılmak yerine yeni bir trace
-    başlatır. Gelen isteğin örneklememe kararına uyulur; çünkü bazı servislerin
-    sakladığı, bazılarının attığı bir şey trace değildir.
+    Servisler arasında bağlam bir W3C <code>traceparent</code> başlığında taşınır. Bozuk
+    bir başlık yeni bir trace başlatır; gelen örneklememe kararına uyulur.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="servis sınırının ötesinde"
+    title="servis sınırını aşmak"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: propagation }]}
   />
 
   <h2>Model, kullanım ve hatalar</h2>
   <p>
-    mcpd alım sırasında token sayılarını fiyatlandırır, dolayısıyla trace'te
-    gördüğünüz maliyet size faturalanan maliyettir. Sağlayıcının size
-    bildirdiğini raporlayın. <code>set_error</code> bir dizge ya da bir istisna
-    alır, aynı hamlede <code>status</code> alanını <code>error</code> yapar ve
-    her zaman bir mesaj doldurur: "bir şey başarısız oldu" ile kimse bir şey
-    yapamaz.
+    mcpd token sayılarını alımda fiyatlar; sağlayıcınızın döndüğü sayıları bildirin.
+    <code>set_error</code> bir metin ya da istisna alır, <code>status</code> değerini
+    <code>error</code> yapar ve her zaman bir ileti kaydeder.
   </p>
-
   <p>
-    <code>set_model_parameters</code>, çağrının yapıldığı ayarları kaydeder:
-    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>, <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code> ve <code>has_response_format</code>. Bunlar payload değil ayardır, bu yüzden
-    <code>capture_payloads=False</code> olduğunda da korunurlar. Önemli olan da tam bu
-    durumdur: çalıştırmayı yeniden üretmeye çalışan birinin eşleştirmesi gereken
-    değerler bunlardır. Vermediğiniz bir argüman yoktur, verdiğiniz bir argüman ise ne olursa olsun tutulur; yani <code>seed=0</code> da bir seed'dir. <code>has_response_format</code> arkasındaki şema
-    kaydedilmez, yalnızca bir şemanın geçerli olup olmadığı kaydedilir.
+    <code>set_model_parameters</code> çağrının yapıldığı ayarları kaydeder:
+    <code>temperature</code>, <code>top_p</code>, <code>top_k</code>,
+    <code>max_tokens</code>, <code>seed</code>, <code>stop_sequences</code> ve
+    <code>has_response_format</code>. Payload yakalama kapalıyken de span'de kalırlar;
+    çalıştırma yeniden üretilebilir. <code>has_response_format</code> şemayı değil,
+    yalnızca bir şema olup olmadığını kaydeder. Vermediğiniz bir alan bulunmaz, sıfır
+    ise korunur: <code>seed=0</code> bir seed'dir.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="bir span neler taşır"
+    title="bir span'in taşıdıkları"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: payload }]}
   />
 
   <p>
-    Diğer ayarlayıcılar şunlardır: <code>set_input</code>,
-    <code>set_output</code>, <code>set_metadata</code>,
-    <code>set_attributes</code>, <code>set_tags</code>, <code>set_entity</code>,
-    <code>set_cost</code>, <code>set_status</code> ve <code>add_link</code>.
-    Hepsi span'i döndürür ve hepsi span başlarken anahtar sözcük olarak da
-    verilebilir. <code>external_parent_span_id=</code>, mcpd olmayan bir izleme
-    sisteminden gelen bir üstü adlandırır; yalnızca ilişkilendirme için taşınır
-    ve üstlük kurmak için hiç kullanılmaz.
+    Diğer ayarlayıcılar <code>set_input</code>, <code>set_output</code>,
+    <code>set_metadata</code>, <code>set_attributes</code>, <code>set_tags</code>,
+    <code>set_entity</code>, <code>set_cost</code>, <code>set_status</code> ve
+    <code>add_link</code> yöntemleridir. Hepsi span'i döner ve her biri span başlarken
+    adlandırılmış argüman olarak da verilebilir. <code>external_parent_span_id=</code>,
+    mcpd olmayan bir izleme sisteminden gelen üst span'i belirtir; ilişkilendirme için
+    taşınır, üst span olarak hiç kullanılmaz.
   </p>
 
   <h3>Akışlı çağrılar</h3>
   <p>
-    Sağlayıcının akışını <code>span.record_stream</code> işlevine verin ve onun
-    yerine sarmalayıcıyı okuyun: bir yineleyici için bir üreteç, eşzamansız bir
-    yineleyici için eşzamansız bir üreteç. OpenAI chat-completion parçalarını ve
-    Anthropic mesaj olaylarını sözlük olarak ya da sağlayıcı SDK'sının kendi
-    nesneleri olarak alır, her parça değişmeden geçer.
-    Metin ya da araç çağrısı taşıyan ilk parça, ilk token'a kadar geçen süreyi
-    işaretler. Akış bittiğinde, hata fırlattığında ya da bir
-    <code>break</code> ile bırakıldığında span, aynı çağrı akışsız yapılsaydı
-    <code>record_response</code> neyi kaydedecek idiyse onu ve çıktı olarak
-    metni alır ve biter. Akıştan gelen bir hata span'i işaretler ve size
-    değişmeden ulaşır.
-    Tutulan metin 32,768 karakterle sınırlıdır ve sınıra ulaşıldığında
+    Sağlayıcının akışını <code>span.record_stream</code> işlevine verin ve onun yerine
+    sarmalayıcıyı okuyun: bir yineleyici için üreteç, asenkron yineleyici için asenkron
+    üreteç. OpenAI chat completions parçalarını ve Anthropic messages olaylarını dict ya
+    da sağlayıcının SDK nesneleri olarak alır; her parça değişmeden gelir. Metin ya da
+    araç çağrısı içeren ilk parça, ilk token'a kadar geçen süreyi belirler. Akış
+    bittiğinde, istisna fırlattığında ya da <code>break</code> ile bırakıldığında span;
+    aynı çağrı akışsız olsaydı <code>record_response</code> ne kaydedecekse onu ve çıktı
+    olarak metni alır, sonra biter. Akıştan gelen bir hata span'i işaretler ve size
+    değişmeden ulaşır. Saklanan metin 32.768 karakterle sınırlıdır; sınıra ulaşıldığında
     <code>mcpd.stream.truncated</code> ayarlanır.
   </p>
 
@@ -254,174 +237,149 @@ const serverless = `def handler(event, context):
 
   <h2>Payload'lar, sink'ler ve bitmiş span'ler</h2>
   <p>
-    Sink, boşaltılan bir yığının gittiği yerdir. Varsayılan olan HTTP
-    taşıyıcısıdır. <code>RecordingSink</code> her yığını bellekte tutar, böylece
-    bir test ölçümlemenin ne kaydettiğini sunucu olmadan doğrular;
-    <code>ConsoleSink</code> ise sinyal başına tek bir JSON satırını stderr'e
-    yazar. Hata fırlatan bir sink, sayılan ve bildirilen başarısız bir yığın
-    demektir, kodunuzda asla bir istisna değil. <code>stats()</code>,
-    istemcinin oluşturulmasından bu yana ne yaptığını söyler.
+    Sink, kuyruktan alınan bir toplu isteğin gittiği yerdir. Varsayılan HTTP
+    aktarımıdır. <code>RecordingSink</code> her isteği bellekte tutar; bir test,
+    ölçümlemenin neyi kaydettiğini sunucu olmadan doğrular. <code>ConsoleSink</code>
+    sinyal başına bir JSON satırını stderr'e yazar. İstisna fırlatan bir sink başarısız
+    bir toplu istektir; sayılır ve bildirilir, kodunuzda hiçbir zaman istisna olmaz.
+    <code>stats()</code>, istemcinin oluşturulduğundan beri ne yaptığını söyler.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="kaydedileni doğrulama"
+    title="neyin kaydedildiğini doğrulamak"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: sinks }]}
   />
 
   <p>
-    <code>mcpd.testing</code> içindeki <code>TestClient</code>, belleğe
-    kaydeden bir <code>Mcpd</code>'dir. Kodunuz bir istemci aldığı her yerde
-    onu verin, sonra kaydettiğini geri okuyun: ada ya da türe göre
-    <code>spans()</code>, var olması gereken tek span için
-    <code>recorded_span(name)</code>, her çalıştırma bir ağaç olarak
-    <code>trees()</code>, <code>logs()</code>, <code>metrics()</code>,
-    <code>scores()</code>, <code>recorded_feedback()</code> ve
-    <code>reset()</code>.
-    Her erişimci önce flush eder. Tuttuğu şey, bir daemon'a giderken olacağı
-    gibi örneklemeden, payload yakalamadan ve <code>redact</code> adımından
-    geçmiştir ve test çalıştırması için <code>MCPD_ENABLED=false</code>
-    ayarlandığında da açık kalır.
-    <code>recorded_span</code> <code>AssertionError</code> fırlatır, böylece
-    eksik bir span testi gördüğü adlarla birlikte başarısız kılar.
+    <code>mcpd.testing</code> içindeki <code>TestClient</code>, belleğe kaydeden bir
+    <code>Mcpd</code> istemcisidir. Onu kodunuzun istemci aldığı her yere verin, sonra
+    kaydettiklerini geri okuyun: ada ya da türe göre <code>spans()</code>, var olması
+    gereken tek span için <code>recorded_span(name)</code>, her çalıştırmayı ağaç olarak
+    veren <code>trees()</code>, <code>logs()</code>, <code>metrics()</code>,
+    <code>scores()</code>, <code>recorded_feedback()</code> ve <code>reset()</code>. Her
+    biri önce flush yapar. İçindekiler, bir daemon'a giderken olduğu gibi örneklemeden,
+    payload yakalamadan ve <code>redact</code> işlevinden geçmiştir; testler için
+    <code>MCPD_ENABLED=false</code> ayarlansa da açık kalır. <code>recorded_span</code>,
+    <code>AssertionError</code> fırlatır; eksik bir span testi, gördüğü adları
+    söyleyerek başarısız kılar.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="testing" title="bir birim testi" />
 
   <p>
-    <code>mcpd.record(span)</code>, çoktan bitmiş bir <code>SpanRecord</code>
-    kaydını kuyruğa alır; kimlikler, üst ve zamanlar sizde nasılsa öyle: başka
-    bir izleme sistemi için yazılmış bir adaptörün ya da toplu bir içe
-    aktarmanın elindeki gibi. Üstü, zamanları ve örneklemesi hiç değiştirilmez;
-    bozuk bir kayıt atılır ve <code>stats().rejected</code> içinde sayılır, hiç
-    fırlatılmaz.
+    <code>mcpd.record(span)</code>; bir bağdaştırıcı ya da içe aktarma için, zaten
+    bitmiş bir <code>SpanRecord</code> kaydını elinizdeki id'ler, üst span ve zamanlarla
+    kuyruğa alır. Bozuk bir kayıt atılır ve <code>stats().rejected</code> içinde
+    sayılır.
   </p>
 
   <h2>Kalıcı çalıştırmalar</h2>
   <p>
-    Daemon'ın kalıcı çalıştırmalarını da aynı istemci karşılar.
-    <code>workflow()</code> tanımı kurar ve adım gövdelerini çağrı ya da
-    dekoratör olarak saklar; bir <code>Worker</code> bu tanımı kaydeder, bir
-    thread havuzunda lease'ler için uzun yoklama yapar ve her birini karşılar;
-    <code>mcpd.runs</code>, <code>mcpd.events</code> ve
-    <code>mcpd.definitions</code> ise çalıştırma yüzeyini bire bir yansıtır. Bir
-    gövde, adımın bütçesi içinde yeniden denenmek için
+    <code>workflow()</code> tanımı kurar ve adım gövdelerini çağrı ya da dekoratör
+    olarak tutar. Bir <code>Worker</code> onu kaydeder, bir iş parçacığı havuzunda uzun
+    yoklamayla lease alır ve her birini işler. <code>mcpd.runs</code>,
+    <code>mcpd.events</code> ve <code>mcpd.definitions</code> çalıştırma uç noktalarını
+    çağırır. Bir gövde, adımın bütçesi içinde yeniden denenmek için
     <code>class_="retryable"</code> ile <code>StepFailure</code> fırlatır ve
-    <code>StepContext</code> üzerinden kendi adımının altına span kaydeder. Bu
-    span'lerin harcadığı, adımın kullanımıdır: her span bittikçe token'lar
-    toplanır ve en son görülen model geçerli olur, böylece daemon adımı trace'in
-    gösterdiğine göre fiyatlandırır; <code>ctx.set_usage</code> bunu alan alan
-    geçersiz kılar. <code>Worker</code>, <code>on_error</code> yanında dört hook
-    alır (<code>on_lease</code>, <code>on_step_start</code>,
-    <code>on_step_end</code>, <code>on_conflict</code>) ve
-    <code>worker.stats()</code> alınan lease'leri, yolda olan gövdeleri,
-    tamamlananları, sınıfına göre başarısız olanları, nedenine göre çakışmaları
-    ve karşılanamayan lease'leri sayar.
+    <code>StepContext</code> ile adımının altına span kaydeder. O span'lerin kullanımı
+    adımınkine eklenir; <code>ctx.set_usage</code> alan alan bunun yerine geçer.
+    <code>on_lease</code>, <code>on_step_start</code>, <code>on_step_end</code>,
+    <code>on_conflict</code> ve <code>on_error</code> kancaları worker'ın ne yaptığını
+    bildirir; <code>worker.stats()</code> alınan lease'leri, süren gövdeleri,
+    tamamlananları, sınıfa göre başarısızları, nedene göre çakışmaları ve işlenemeyen
+    lease'leri sayar.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['python']} example="workflow" region="workflow" title="bir iş akışı" />
   <p>
-    Her yapının ne yaptığı, lease protokolü ve çalıştırma API'si şu sayfalarda:
-    <a href={linkTo('/docs/workflows')} class="link">İş akışları</a>,
-    <a href={linkTo('/docs/workers')} class="link">Worker'lar</a> ve
-    <a href={linkTo('/docs/runs')} class="link">Çalıştırmalar</a>.
+    Yapıları, lease protokolünü ve çalıştırma API'sini <a href={url('/docs/workflows')}
+    class="link">İş akışları</a>, <a href={url('/docs/workers')}
+    class="link">Worker'lar</a> ve <a href={url('/docs/runs')}
+    class="link">Çalıştırmalar</a> anlatır.
   </p>
 
   <h2>Puanlar ve geri bildirim</h2>
   <p>
-    <code>min</code> ve <code>max</code> yalnızca anahtar sözcükle verilir ve
-    varsayılanları yoktur. Ölçeği bildirilmemiş çıplak bir sayı hiçbir şeyle
-    karşılaştırılamaz, bu yüzden ölçek sonradan tahmin edilmek yerine çağrı
-    yerinde zorunlu kılınır. Geri bildirim bir insanın yargısıdır ve puandan
-    ayrı durur: ikisi farklı sorulara yanıt verir ve asla birlikte
-    ortalanmamalıdır.
+    <code>min</code> ve <code>max</code> zorunludur, çünkü ölçeği olmayan bir puan
+    başkasıyla karşılaştırılamaz. Geri bildirim bir insanın yargısıdır ve puanlardan
+    ayrı saklanır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="score" title="puan ve geri bildirim" />
 
   <p>
-    Bir trace vermezseniz ikisi de etkin span'in trace'ine bağlanır. Loglar ve
-    metrikler de aynısını yapar, böylece bir grafikteki sıçrama onu doğuran
-    çalıştırmayı açar.
+    Bir trace belirtmezseniz ikisi de etkin span'in trace'ine bağlanır; loglar ve
+    metrikler de öyle.
   </p>
 
   <h2>Flush ve kapatma</h2>
   <p>
-    Kayıt, bellekteki bir kuyruğa ekler ve döner; HTTP işini bir daemon
-    thread'i yapar. <code>flush()</code> bekleyeni gönderir ve süresi içinde
-    gönderemezse <code>False</code> döndürür. <code>shutdown()</code> flush
-    eder, worker'ı durdurur ve taşıyıcıyı serbest bırakır. İkisi de
-    idempotenttir. Bir olay döngüsü içinde <code>aflush()</code> ve
-    <code>ashutdown()</code> çağırın; bunlar aynı işi döngüyü bloklamadan yapar.
+    Kuyruğu bir daemon iş parçacığı gönderir. <code>flush()</code> bekleyenleri gönderir
+    ve bunu zaman aşımı içinde yapamazsa <code>False</code> döner.
+    <code>shutdown()</code> flush yapar, worker'ı durdurur ve aktarımı bırakır. İkisi de
+    iki kez çağrılabilir. Bir olay döngüsünün içinde döngüyü engellemeyen
+    <code>aflush()</code> ve <code>ashutdown()</code> işlevlerini çağırın.
   </p>
   <p>
-    Serverless bir fonksiyonda bu, her yerden daha çok önem taşır. Runtime,
-    handler'ınız döner dönmez süreci dondurur ve worker thread'i bir daha
-    çalışmaz, yani hâlâ kuyrukta bekleyen bir yığın kaybolur.
+    Sunucusuz bir işlevde işleyici dönmeden önce flush yapın. Çalışma ortamı bundan
+    sonra süreci dondurur ve kuyruktaki toplu istek kaybolur.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="serverless bir handler"
+    title="sunucusuz bir işleyici"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: serverless }]}
   />
 
   <p>
-    İstemci ayrıca bir <code>atexit</code> hook'u kaydeder; böylece kapatmayı
-    unutan sıradan bir betik yine de son yığınını gönderir. Bu hook
-    <code>os._exit()</code> çağrısında veya ölümcül bir sinyalde çalışmaz, yani
-    bir emniyet ağıdır, kapatmanın yerine geçmez.
+    İstemci bir <code>atexit</code> kancası da kaydeder; bu, sıradan bir betiğin son
+    toplu isteğini gönderir. <code>os._exit()</code> çağrısında ya da ölümcül bir
+    sinyalde çalışmaz; yine de <code>shutdown()</code> çağırın.
   </p>
 
-  <h2>Güvenebilecekleriniz</h2>
+  <h2>Garantiler</h2>
   <ul>
     <li>
-      Ölçümleme hiçbir zaman istisna fırlatmaz. Her kayıt çağrısı korumalıdır;
-      bir başarısızlık aralık başına en çok bir kez loglanır ve yutulur.
-      Gözlemlenebilirlik, gözlediği şeyi asla devirmemelidir. Okuma çağrıları
-      bunun istisnasıdır ve hata fırlatır, çünkü yanıtını beklediğiniz bir sorgu
-      başka bir şeydir.
+      Ölçümleme hiçbir zaman istisna fırlatmaz. Bir hata aralık başına en çok bir kez
+      loga yazılır. Okuma çağrıları ise istisna fırlatır.
     </li>
     <li>
-      Kayıt bloklamaz. Ajanınızın gecikmesi mcpd'nin hızlı ya da ayakta olmasına
-      hiç bağlı değildir.
+      Kayıt bekletmez. Ağ işini arka plandaki bir worker yapar; ajanınızın gecikmesi
+      mcpd'ye bağlı değildir.
     </li>
     <li>
-      Bellek sınırlıdır. <code>max_queue</code> kadar sinyal, varsayılan olarak
-      8192. Kuyruk dolduğunda en eskiler atılır, <code>mcpd.dropped</code>
-      bunları sayar ve aralık başına bir uyarı loglanır. Sınırsız bir tampon, bir
-      ağ kesintisini bellek yetersizliğinden ölüme çevirir.
+      Bellek sınırlıdır. Kuyruk <code>max_queue</code> kadar, varsayılan olarak 8192
+      sinyal tutar. Dolduğunda en eskileri atılır, <code>mcpd.dropped</code> bunları
+      sayar ve aralık başına bir uyarı yazılır.
     </li>
     <li>
-      Örnekleme kararı bir kez, kökte, trace id'sinden verilir ve her alt span'e
-      kalıtılır. Gelen bir <code>traceparent</code> her zaman üstün gelir.
+      Örnekleme kararı kökte, trace id'den bir kez verilir ve her alt span onu devralır.
+      Gelen bir <code>traceparent</code> her zaman önceliklidir.
     </li>
     <li>
-      Bir span başladığında dışa aktarılır, bittiğinde güncellenir; böylece yolun
-      ortasında çöken bir çalıştırma da görünür kalır.
+      Bir span başladığında dışa aktarılır, bittiğinde güncellenir; çöken bir çalıştırma
+      da görünür.
     </li>
     <li>
-      Zaman damgaları <code>time.time_ns()</code> çağrısından gelir ve hat
-      üzerinde dokuz haneli UTC olarak gider. Yerel saat, dağıtık bir trace'i
-      okunamaz hâle getirir.
+      Zaman damgaları <code>time.time_ns()</code> işlevinden gelir ve dokuz basamakla
+      UTC olarak gönderilir.
     </li>
   </ul>
 
-  <h2>Geri okuma</h2>
+  <h2>Verileri okuma</h2>
   <p>
-    Okuma metotları HTTP API'yi yansıtır ve üretilmiş tipleri döndürür.
-    Senkrondurlar ve başarısızlıkta <code>McpdError</code> fırlatırlar.
-    <code>from_</code> ile <code>to</code>, bir <code>datetime</code> ya da
-    <code>-15m</code>, <code>-1h</code>, <code>-7d</code> gibi bir kısayol kabul
-    eder. Asenkron kodda bunları <code>asyncio.to_thread</code> ile döngünün
-    dışında çalıştırın.
+    Okuma yöntemleri HTTP API'sini izler ve üretilmiş tipleri döner. Senkrondurlar ve
+    başarısız olduklarında <code>McpdError</code> fırlatırlar. <code>from_</code> ve
+    <code>to</code> bir <code>datetime</code> ya da <code>-15m</code>, <code>-1h</code>,
+    <code>-7d</code> gibi bir kısa biçim alır. Asenkron kodda onları
+    <code>asyncio.to_thread</code> ile döngünün dışında çalıştırın.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="query" title="arama ve analiz" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">Çalıştırma bulma</a>
-    filtreleri eksiksiz anlatır.
-    <a href={linkTo('/docs/reference/data-model')} class="link">Veri modeli</a>
-    bu tiplerin taşıdığı her alanı listeler.
+    Bütün süzgeçleri <a href={url('/docs/searching')} class="link">Çalıştırma bulma</a>
+    anlatır. Bu tiplerin taşıdığı her alanı <a href={url('/docs/reference/data-model')}
+    class="link">veri modeli</a> listeler.
   </p>
 </Doc>

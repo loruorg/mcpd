@@ -2,17 +2,20 @@
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
 const code = localeOf(Astro.url.pathname)
-const linkTo = (href: string) => urlFor(href, code)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 const install = `dependencies {
     implementation("sh.mcpd:mcpd-kotlin:0.2.0")
 }`
 
-const scoped = `// Bloğun değeri span'in değeridir, yani ölçümleme sizi kodu onun çevresinde
-// yeniden kurmaya zorlamaz.
+const scoped = `// Bloğun değeri span'in değeridir; ölçümleme sizi çevresindeki kodu yeniden
+// düzenlemeye zorlamaz.
 val answer = mcpd.span("retrieve_context", SpanKind.RETRIEVAL) { span ->
     span.setInput(query)
     val docs = index.search(query)
@@ -31,7 +34,7 @@ try {
 }`
 
 const nesting = `mcpd.span("support_agent", SpanKind.AGENT_RUN) { run ->
-    // draft'a hiçbir şey geçilmez. Kaç suspend çağrı aşağıda olursa olsun,
+    // draft'a hiçbir şey verilmez. Kaç suspend çağrısı aşağıda olursa olsun
     // çalıştırmayı coroutine bağlamından bulur.
     run.setOutput(draft(question))
 }
@@ -42,10 +45,10 @@ suspend fun draft(question: String): String =
         "..."
     }`
 
-const propagation = `// Giden: başlığı bir sonraki servise verin.
+const propagation = `// Giden: başlığı sonraki servise verin.
 request.header("traceparent", span.traceparent())
 
-// Gelen: yeni bir trace başlatmak yerine o trace'i sürdürün.
+// Gelen: yeni bir trace başlatmak yerine onu sürdürün.
 mcpd.span("checkout", traceparent = headers["traceparent"]) { span ->
     charge(span)
 }`
@@ -53,28 +56,28 @@ mcpd.span("checkout", traceparent = headers["traceparent"]) { span ->
 const payload = `generation.setModel("gpt-4o", provider = "openai")
 generation.setUsage(inputTokens = 1_180, outputTokens = 96)
 
-// Modelin nasıl çağrıldığı. Payload değil ayardır: yakalama kapalıyken de tutulur.
+// Modelin nasıl çağrıldığı. Payload değil ayar: yakalama kapalıyken de
+// saklanır.
 generation.setModelParameters(temperature = 0.0, seed = 0, maxTokens = 1_024)
 
-// setError elinizdeki throwable'ı alır; mesaj, sınıf ve yığın izinin hepsi
-// ondan gelir.
+// setError elinizdeki throwable'ı alır; ileti, sınıf ve yığın ondan gelir.
 tool.setError(e, retryable = true)
 
-// Ya da doğrudan bir mesaj; iki durumda da mesaj zorunludur.
+// Ya da doğrudan bir ileti; ileti her durumda zorunludur.
 tool.setError("the shipping service returned 503")`
 
-const surface = `// Prompt'ları ve tamamlamaları sürecin içinde tutun: span yine zamanlamasını,
-// durumunu, kullanımını, modelini, model parametrelerini, ilişkilendirmesini ve
+const surface = `// İstemleri ve yanıtları süreçte tutun: span yine süresini, durumunu,
+// kullanımını, modelini, model parametrelerini, ilişkilendirmesini ve
 // hatalarını taşır.
 val quiet = Mcpd(McpdConfig(capturePayloads = false))
-quiet.span("draft_answer", input = question, capturePayloads = true) { }  // bu tutulur
+quiet.span("draft_answer", input = question, capturePayloads = true) { }  // bu ise saklanır
 
-// Başka bir izleyicinin bitirdiği bir span, verildiği gibi kuyruğa girer: üstü,
-// zamanları ve örneklemesi değiştirilmez. Bozuk bir kimlik atılır ve sayılır,
-// hiç fırlatılmaz.
+// Başka bir izleyicinin zaten bitirdiği bir span, verildiği gibi kuyruğa
+// girer: üst span'i, zamanları ve örneklemesi değişmez. Bozuk bir id atılır ve
+// sayılır, istisna fırlatılmaz.
 mcpd.record(finishedSpan)
 
-// Kaydedileni sunucu olmadan doğrulayın.
+// Neyin kaydedildiğini sunucusuz kanıtlayın.
 val recorder = RecordingSink()
 val local = Mcpd(McpdConfig(sink = recorder))
 local.span("support_agent") { run -> run.setUsage(inputTokens = 12, outputTokens = 3) }
@@ -87,7 +90,7 @@ val stats = local.stats()`
 const shutdown = `// Bir JVM servisi: çıkarken kapatın.
 Runtime.getRuntime().addShutdownHook(Thread { mcpd.close() })
 
-// Kısa ömürlü bir worker: use ile kullanın, kapanış süslü parantezinde kapanır.
+// Kısa ömürlü bir worker: use kullanın, kapanan süslü parantezde kapanır.
 Mcpd(McpdConfig(project = "batch")).use { mcpd ->
     mcpd.span("reindex") { run -> reindex(run) }
 }`
@@ -95,16 +98,14 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
 
 <Doc
   title="Kotlin"
-  description="Kotlin için mcpd SDK'sı: coroutine bağlamında tutulan etkin span, doğru ele alınan yapısal eşzamanlılık ve iptal, hiçbir zaman hata fırlatmayan ölçümleme."
-  lede="Önce coroutine. Etkin span coroutine bağlamında durur, iptal bir başarısızlık olarak değil iptal olarak kaydedilir ve buradaki hiçbir şey ajanınıza hata fırlatmaz."
+  description="Kotlin için mcpd SDK'sı: coroutine bağlamında etkin span, doğru işlenen yapılandırılmış eşzamanlılık ve iptal, hiç istisna fırlatmayan ölçümleme."
+  lede="Kotlin'den span, log, metrik, puan ve geri bildirim kaydedin. Etkin span coroutine bağlamındadır; iptal edilen bir coroutine başarısız değil, iptal edilmiş olarak kaydedilir."
   og="docs"
 >
   <h2>Kurulum</h2>
   <p>
-    Kotlin 2.4 ile derlenir, JVM 17 veya üstü gerekir. Tek bağımlılıklar
-    kotlinx coroutines ve serialization. HTTP işini JDK'nın kendi istemcisi
-    yapar, yani HTTP konusunda zaten bir tercihi olan bir servise hiçbir şey
-    eklenmez.
+    Kotlin 2.4 ile, JVM 17 ve üstü için derlenir. Tek bağımlılıkları kotlinx coroutines
+    ve serialization'dır. HTTP, JDK'nın kendi istemcisidir.
   </p>
 
   <CodeSwitcher
@@ -115,19 +116,18 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
 
   <h2>İstemciyi oluşturma</h2>
   <p>
-    Süreç başına bir örnek. <code>McpdConfig</code> alanlarının her biri
-    varsayılanını bir ortam değişkeninden okur ve kodda da verilebilir, böylece
-    aynı kod tek bir düzenleme olmadan hem geliştirmede hem üretimde çalışır.
-    Argümansız <code>Mcpd()</code>, yerel bir mcpd ile çalışır.
+    Süreç başına tek bir örnek oluşturun. <code>McpdConfig</code> alanlarının her biri
+    varsayılanını bir ortam değişkeninden okur. Argümansız <code>Mcpd()</code> yerel bir
+    mcpd ile konuşur.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="init" title="bağlanma" />
 
-  <p>Kod ortam değişkenine, ortam değişkeni de varsayılana üstün gelir.</p>
+  <p>Kod ortamdan, ortam varsayılandan önce gelir.</p>
 
   <table>
     <thead>
-      <tr><th>Alan</th><th>Ortam değişkeni</th><th>Varsayılan</th></tr>
+      <tr><th>Alan</th><th>Ortam</th><th>Varsayılan</th></tr>
     </thead>
     <tbody>
       <tr><td><code>endpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
@@ -148,18 +148,16 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   </table>
 
   <p>
-    <code>enabled = false</code>, her kayıt çağrısını yine de geçerli span'ler
-    döndüren boş bir işleme çevirir; böylece testlerde sınanan koda dokunmadan
-    mcpd kapatılabilir. Okumalar yine sunucuya gider: bir sorgu, çağıranın
-    yanıtını beklediği bir şeydir ve boş bir yanıt yalan olurdu.
+    <code>enabled = false</code> ile her kayıt çağrısı hiçbir şey yapmaz ama yine
+    geçerli span'ler döner; testlerde mcpd'yi kapatabilirsiniz. Okumalar yine sunucuya
+    gider.
   </p>
 
   <h2>Bir çalıştırmayı kaydetme</h2>
   <p>
-    <code>span</code> alışılmış biçimdir. Span'i kapatır, bloğun çağırdığı her
-    şey için onu etkin span yapar ve blok ne döndürdüyse onu döndürür. Hata
-    fırlatan bir blok, istisnayı taşıyan bir <code>error</code> span'i bırakır ve
-    istisnayı olduğu gibi yeniden fırlatır.
+    <code>span</code>, bloğun çağırdığı her şey için span'i etkin yapar, onu bitirir ve
+    bloğun döndüğünü döner. İstisna fırlatan bir blok, istisnayı taşıyan bir
+    <code>error</code> span'i bırakır ve onu değiştirmeden yeniden fırlatır.
   </p>
 
   <CodeSwitcher
@@ -169,100 +167,90 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    İptal edilen bir blok farklıdır ve farklı kaydedilir. Çağıranı ya da bir
-    zaman aşımı tarafından terk edilen bir coroutine, span'i <code>error</code>
-    yerine <code>cancelled</code> olarak kapatır; çünkü bilerek yapılan bir
-    terk, işlemin başarısızlığı değildir ve trace listesinde öyle okunmamalıdır.
+    Çağıranın ya da bir zaman aşımının iptal ettiği coroutine, span'i <code>error</code>
+    değil <code>cancelled</code> olarak bitirir.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="trace" title="bir çalıştırmayı kaydetme" />
+  <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="trace" title="bir çalıştırmayı kaydetmek" />
 
-  <p>Blok yapısı size uymuyorsa span'i kendiniz başlatıp kendiniz kapatın.</p>
+  <p>Blok kullanmıyorsanız span'i kendiniz başlatıp bitirin:</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="bloksuz"
+    title="blok olmadan"
     samples={[{ lang: 'kotlin', label: 'Kotlin', shiki: 'kotlin', code: manual }]}
   />
 
   <h2>Bağlam</h2>
   <p>
-    Etkin span, coroutine bağlamının bir ögesidir; yani thread'i değil
-    coroutine'i izler. Birkaç katman aşağıdaki bir suspend fonksiyon, hiçbir
-    çağıran ona bir üst vermeden doğru üst span'in altında bir alt span açar ve
-    aynı dispatcher üzerindeki iki çalıştırma birbirinin span'lerini hiç görmez.
-    Etkin span'i <code>mcpd.currentSpan()</code> ile okuyun, başlığını ise
-    <code>mcpd.traceparent()</code> ile alın.
+    Etkin span, coroutine bağlamının bir öğesidir; iş parçacığını değil coroutine'i
+    izler. Birkaç çağrı aşağıdaki bir suspend işlevi doğru üst span'in altında açar ve
+    eşzamanlı çalıştırmalar ayrı kalır. Span'i <code>mcpd.currentSpan()</code>,
+    başlığını <code>mcpd.traceparent()</code> ile okuyun.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="iç içe geçme"
+    title="iç içe span'ler"
     samples={[{ lang: 'kotlin', label: 'Kotlin', shiki: 'kotlin', code: nesting }]}
   />
 
   <p>
-    Servisler arasında bağlam, örnekleme kararını da birlikte taşıyan W3C
-    <code>traceparent</code> başlığında gider; böylece bir trace hiçbir zaman
-    yarım kaydedilmez. Bozuk bir başlık, onu taşıyan isteği başarısız kılmak
-    yerine yeni bir trace başlatır.
+    Servisler arasında bağlam, örnekleme kararıyla birlikte bir W3C
+    <code>traceparent</code> başlığında taşınır. Bozuk bir başlık yeni bir trace
+    başlatır.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="servis sınırının ötesinde"
+    title="servis sınırını aşmak"
     samples={[{ lang: 'kotlin', label: 'Kotlin', shiki: 'kotlin', code: propagation }]}
   />
 
   <h2>Model, kullanım ve hatalar</h2>
   <p>
-    mcpd alım sırasında token sayılarını maliyete çevirir, dolayısıyla trace'te
-    gördüğünüz rakam size faturalanan rakamdır. Bir hatayı kaydetmek aynı
-    hamlede span'in durumunu <code>error</code> yapar ve her zaman bir mesaj
-    bulunur: "bir şey başarısız oldu" ile kimse bir şey yapamaz.
+    mcpd token sayılarını alımda fiyatlar; sağlayıcınızın döndüğü sayıları bildirin.
+    Hata kaydetmek span'in durumunu <code>error</code> yapar ve her zaman bir ileti
+    bulunur.
   </p>
-
   <p>
-    <code>setModelParameters</code>, çağrının yapıldığı ayarları kaydeder:
-    <code>temperature</code>, <code>topP</code>, <code>topK</code>, <code>maxTokens</code>, <code>seed</code>, <code>stopSequences</code> ve <code>hasResponseFormat</code>. Bunlar payload değil ayardır, bu yüzden
-    <code>capturePayloads = false</code> olduğunda da korunurlar. Önemli olan da tam bu
-    durumdur: çalıştırmayı yeniden üretmeye çalışan birinin eşleştirmesi gereken
-    değerler bunlardır. Vermediğiniz bir argüman yoktur, verdiğiniz bir argüman ise ne olursa olsun tutulur; yani <code>seed = 0</code> da bir seed'dir. <code>hasResponseFormat</code> arkasındaki şema
-    kaydedilmez, yalnızca bir şemanın geçerli olup olmadığı kaydedilir.
+    <code>setModelParameters</code> çağrının yapıldığı ayarları kaydeder:
+    <code>temperature</code>, <code>topP</code>, <code>topK</code>,
+    <code>maxTokens</code>, <code>seed</code>, <code>stopSequences</code> ve
+    <code>hasResponseFormat</code>. Payload yakalama kapalıyken de span'de kalırlar;
+    çalıştırma yeniden üretilebilir. <code>hasResponseFormat</code> şemayı değil,
+    yalnızca bir şema olup olmadığını kaydeder. Vermediğiniz bir alan bulunmaz, sıfır
+    ise korunur: <code>seed = 0</code> bir seed'dir.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="bir span neler taşır"
+    title="bir span'in taşıdıkları"
     samples={[{ lang: 'kotlin', label: 'Kotlin', shiki: 'kotlin', code: payload }]}
   />
 
   <p>
-    Geri kalanlar <code>setInput</code>, <code>setOutput</code>,
-    <code>setMetadata</code>, <code>setAttribute</code>,
-    <code>setAttributes</code>, <code>setTags</code>,
-    <code>setCorrelation</code> ve <code>addLink</code>; ayrıca açık bir alt span
-    için <code>child</code>, bir zaman noktası için <code>event</code>. Hepsi her
-    thread'den güvenle çağrılabilir ve hiçbiri hata fırlatmaz. Başka bir izleme
-    sisteminin ağacına ait bir span, onu <code>externalParentSpanId</code> ile
-    adlandırır; bu değer ilişkilendirme için taşınır ve mcpd'nin kendi ağacında
-    hiçbir zaman üst olarak kullanılmaz.
+    Diğerleri <code>setInput</code>, <code>setOutput</code>, <code>setMetadata</code>,
+    <code>setAttribute</code>, <code>setAttributes</code>, <code>setTags</code>,
+    <code>setCorrelation</code> ve <code>addLink</code>; ayrıca açıkça alt span açan
+    <code>child</code> ve zamanda bir nokta için <code>event</code> vardır. Hepsi her iş
+    parçacığından çağrılabilir ve hiçbiri istisna fırlatmaz. Başka bir izleyicinin
+    ağacına ait bir span bunu <code>externalParentSpanId</code> ile belirtir; değer
+    ilişkilendirme için taşınır, mcpd'nin kendi ağacında üst span olarak hiç
+    kullanılmaz.
   </p>
 
   <h3>Akışlı çağrılar</h3>
   <p>
-    Sağlayıcının <code>Flow</code> nesnesini <code>span.recordStream</code>
-    işlevine verin ve onun yerine döndürdüğü akışı toplayın. OpenAI
-    chat-completion parçalarını ve Anthropic mesaj olaylarını
-    <code>JsonElement</code> ya da <code>Map</code> olarak alır, her parça
-    değişmeden geçer.
-    Metin ya da araç çağrısı taşıyan ilk parça, ilk token'a kadar geçen süreyi
-    işaretler. Akış tamamlandığında, hata fırlattığında ya da
-    <code>take</code>, <code>first</code> veya iptal ile erken durduğunuzda span,
-    aynı çağrı akışsız yapılsaydı <code>recordResponse</code> neyi kaydedecek
-    idiyse onu ve çıktı olarak metni alır ve biter. Akıştan gelen bir istisna
-    span'i işaretler ve size değişmeden ulaşır.
-    Tutulan metin 32,768 karakterle sınırlıdır ve sınıra ulaşıldığında
+    Sağlayıcının <code>Flow</code> değerini <code>span.recordStream</code> işlevine
+    verin ve onun döndüğü akışı toplayın. OpenAI chat completions parçalarını ve
+    Anthropic messages olaylarını <code>JsonElement</code> ya da <code>Map</code> olarak
+    alır; her parça değişmeden gelir. Metin ya da araç çağrısı içeren ilk parça, ilk
+    token'a kadar geçen süreyi belirler. Akış tamamlandığında, istisna fırlattığında ya
+    da <code>take</code>, <code>first</code> veya iptal ile erken durdurduğunuzda span;
+    aynı çağrı akışsız olsaydı <code>recordResponse</code> ne kaydedecekse onu ve çıktı
+    olarak metni alır, sonra biter. Akıştan gelen bir istisna span'i işaretler ve size
+    değişmeden ulaşır. Saklanan metin 32.768 karakterle sınırlıdır; sınıra ulaşıldığında
     <code>mcpd.stream.truncated</code> ayarlanır.
   </p>
 
@@ -270,15 +258,12 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
 
   <h2>Payload'lar, sink'ler ve bitmiş span'ler</h2>
   <p>
-    <code>capturePayloads = false</code>, <code>input</code> ve
-    <code>output</code> alanlarını sürecin içinde tutar: kayıt kuyruğa varmadan
-    atılırlar, böylece bir flush sırasında hassas hiçbir şey dışarı çıkmaz; tek
-    bir span bunu kendisi için geçersiz kılabilir. Exporter her yığını bir
-    <code>Sink</code> nesnesine verir: varsayılan olarak HTTP taşıyıcısına, bir
-    test için yığınları bellekte tutan bir <code>RecordingSink</code> nesnesine
-    ya da sinyal başına tek bir JSON satırı yazan bir <code>ConsoleSink</code>
-    nesnesine. Hata fırlatan bir sink, aralık başına bir kez bildirilen ve
-    çağırana asla iletilmeyen başarısız bir yığın demektir.
+    <code>capturePayloads = false</code>, <code>input</code> ve <code>output</code>
+    değerlerini süreçte tutar; tek bir span bunu kendisi için değiştirebilir. Exporter
+    her toplu isteği bir <code>Sink</code> nesnesine verir: varsayılan olarak HTTP
+    aktarımı, test için istekleri bellekte tutan bir <code>RecordingSink</code> ya da
+    sinyal başına bir JSON satırı yazan bir <code>ConsoleSink</code>. İstisna fırlatan
+    bir sink başarısız bir toplu istektir ve aralık başına bir kez bildirilir.
   </p>
 
   <CodeSwitcher
@@ -288,100 +273,83 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
   />
 
   <p>
-    <code>sh.mcpd.testing.TestClient</code> belleğe kaydeder ve
-    <code>client</code> alanı bir <code>Mcpd</code>'dir. Kodunuz bir istemci
-    aldığı her yerde onu verin, sonra kaydettiğini geri okuyun: ada ya da türe
-    göre <code>spans()</code>, var olması gereken tek span için
-    <code>span(name)</code>, her çalıştırma bir ağaç olarak
-    <code>trees()</code>, <code>logs()</code>, <code>metrics()</code>,
-    <code>scores()</code>, <code>recordedFeedback()</code> ve
-    <code>reset()</code>.
-    Her erişimci önce flush eder. Tuttuğu şey, bir daemon'a giderken olacağı
-    gibi örneklemeden, payload yakalamadan ve <code>redact</code> adımından
-    geçmiştir ve test çalıştırması için <code>MCPD_ENABLED=false</code>
-    ayarlandığında da açık kalır.
+    <code>sh.mcpd.testing.TestClient</code> belleğe kaydeder ve <code>client</code>
+    alanı bir <code>Mcpd</code> istemcisidir. Onu kodunuzun istemci aldığı her yere
+    verin, sonra kaydettiklerini geri okuyun: ada ya da türe göre <code>spans()</code>,
+    var olması gereken tek span için <code>span(name)</code>, her çalıştırmayı ağaç
+    olarak veren <code>trees()</code>, <code>logs()</code>, <code>metrics()</code>,
+    <code>scores()</code>, <code>recordedFeedback()</code> ve <code>reset()</code>. Her
+    biri önce flush yapar. İçindekiler, bir daemon'a giderken olduğu gibi örneklemeden,
+    payload yakalamadan ve <code>redact</code> işlevinden geçmiştir; testler için
+    <code>MCPD_ENABLED=false</code> ayarlansa da açık kalır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="testing" title="bir birim testi" />
 
   <h2>Kalıcı çalıştırmalar</h2>
   <p>
-    Daemon'ın kalıcı çalıştırmalarını da aynı istemci karşılar.
-    <code>Workflow</code> tanımı kurar ve adım gövdelerini suspend lambda olarak
-    saklar; bir <code>Worker</code> bu tanımı kaydeder, lease'ler için uzun
-    yoklama yapar ve her birini bir coroutine üzerinde karşılar;
-    <code>startRun</code>, <code>watchRun</code>, <code>publishEvent</code> ve
-    diğerleri ise istemci üzerinde çalıştırma yüzeyini bire bir yansıtan
-    uzantılardır. Bir gövde, adımın bütçesi içinde yeniden denenmek için
-    <code>RetryableException</code> fırlatır ve <code>StepContext</code>
-    üzerinden kendi adımının altına span kaydeder. Bağlam üzerinden açılan her
-    span, bittikçe kendi kullanımını adımınkine ekler; böylece model çağrılarını
-    kaydeden bir gövde token'ları hiç elle toplamaz. <code>setUsage</code> ise
-    span'lerin topladığını geçersiz kılar. Bir <code>Worker</code>,
-    <code>onError</code> yanında dört isteğe bağlı hook alır
-    (<code>onLease</code>, <code>onStepStart</code>, <code>onStepEnd</code>,
-    <code>onConflict</code>) ve <code>stats()</code> çağrısını yanıtlar:
-    talepler, yolda olan gövdeler, tamamlamalar, sınıfına göre başarısızlıklar,
-    nedenine göre çakışmalar ve karşılanamayan lease'ler.
+    <code>Workflow</code> tanımı kurar ve adım gövdelerini suspend lambda olarak tutar.
+    Bir <code>Worker</code> onu kaydeder, uzun yoklamayla lease alır ve her birini bir
+    coroutine'de işler. <code>startRun</code>, <code>watchRun</code>,
+    <code>publishEvent</code> ve diğerleri, çalıştırma uç noktalarını çağıran istemci
+    uzantılarıdır. Bir gövde, adımın bütçesi içinde yeniden denenmek için
+    <code>RetryableException</code> fırlatır ve <code>StepContext</code> ile adımının
+    altına span kaydeder. O span'lerin kullanımı adımınkine eklenir;
+    <code>setUsage</code> bunun yerine geçer. <code>onLease</code>,
+    <code>onStepStart</code>, <code>onStepEnd</code>, <code>onConflict</code> ve
+    <code>onError</code> kancaları worker'ın ne yaptığını bildirir; <code>stats()</code>
+    claim'leri, süren gövdeleri, tamamlananları, sınıfa göre başarısızlıkları, nedene
+    göre çakışmaları ve işlenemeyen lease'leri sayar.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} example="workflow" region="workflow" title="bir iş akışı" />
   <p>
-    Her yapının ne yaptığı, lease protokolü ve çalıştırma API'si şu sayfalarda:
-    <a href={linkTo('/docs/workflows')} class="link">İş akışları</a>,
-    <a href={linkTo('/docs/workers')} class="link">Worker'lar</a> ve
-    <a href={linkTo('/docs/runs')} class="link">Çalıştırmalar</a>.
+    Yapıları, lease protokolünü ve çalıştırma API'sini <a href={url('/docs/workflows')}
+    class="link">İş akışları</a>, <a href={url('/docs/workers')}
+    class="link">Worker'lar</a> ve <a href={url('/docs/runs')}
+    class="link">Çalıştırmalar</a> anlatır.
   </p>
 
   <h2>Puanlar ve geri bildirim</h2>
   <p>
-    <code>min</code> ve <code>max</code> zorunlu parametrelerdir. Yedi, on
-    üzerinden çok iyidir ama yüz üzerinden kötüdür; yani ölçeği bildirilmemiş
-    bir sayı hiçbir şeyle karşılaştırılamaz. Geri bildirim bir insanın
-    yargısıdır ve puandan ayrı durur; çünkü ikisi farklı sorulara yanıt verir ve
-    asla birlikte ortalanmamalıdır.
+    <code>min</code> ve <code>max</code> zorunludur, çünkü ölçeği olmayan bir puan
+    başkasıyla karşılaştırılamaz. Geri bildirim bir insanın yargısıdır ve puanlardan
+    ayrı saklanır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="score" title="puan ve geri bildirim" />
 
   <p>
-    Loglar ve metrikler etkin span'e bağlanır, böylece bir grafikteki sıçrama
-    onu doğuran çalıştırmayı açar.
+    Loglar ve metrikler etkin span'e bağlanır; bir grafikteki sıçrama, ona yol açan
+    çalıştırmayı açar.
   </p>
 
   <h2>Flush ve kapatma</h2>
   <p>
-    Kayıt, bellekteki sınırlı bir kuyruğa ekler ve döner; yığınlamayı,
-    sıkıştırmayı ve göndermeyi bir worker coroutine'i yapar.
-    <code>flush()</code> kuyrukta bekleyeni gönderir ve bekler.
-    <code>shutdown()</code> worker'ı durdurur, kalanı gönderir ve iki kez
-    çağrılması güvenlidir. Son dışa aktarım iptal edilemez biçimde çalışır;
-    çünkü kapatmaya genellikle iptal sırasında bir <code>finally</code>
-    bloğundan gelinir ve sürecin neden gittiğini açıklayan yığın da o son
-    yığındır.
+    Kuyruğu bir worker coroutine'i gönderir. <code>flush()</code> bekleyenleri gönderir
+    ve bitmesini bekler. <code>shutdown()</code> worker'ı durdurur, kalanları iptal
+    sırasında bile gönderir ve iki kez çağrılabilir.
   </p>
   <p>
-    <code>Mcpd</code> bir <code>AutoCloseable</code> olduğu için hem
-    <code>use</code> hem de bir kapatma hook'u işe yarar. İkisini de çağırmayan
-    serverless bir fonksiyon ya da kısa ömürlü bir worker son yığınını kaybeder,
-    çünkü runtime handler döner dönmez zamanlamayı durdurur.
+    <code>Mcpd</code>, <code>AutoCloseable</code> arayüzünü uygular; <code>use</code> da
+    bir kapatma kancası da işler. İkisini de çağırmayan sunucusuz bir işlev ya da kısa
+    ömürlü bir worker son toplu isteğini kaybeder.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="kapatma"
+    title="kapatmak"
     samples={[{ lang: 'kotlin', label: 'Kotlin', shiki: 'kotlin', code: shutdown }]}
   />
 
-  <h2>Geri aldıklarınız</h2>
+  <h2>Verileri okuma</h2>
   <p>
-    Okuma metotları HTTP API'yi bire bir yansıtır ve üretilmiş tipleri döndürür.
-    Hata fırlatan tek metotlar bunlardır ve <code>McpdException</code>
-    fırlatırlar: yanıtını beklediğiniz bir sorgu, yutulacak bir şey değildir.
+    Okuma yöntemleri HTTP API'sini çağırır ve üretilmiş tipleri döner. İstisna fırlatan
+    yöntemler yalnızca bunlardır; <code>McpdException</code> fırlatırlar.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="çalıştırmayı geri okuma"
+    title="çalıştırmayı geri okumak"
     lines={[
       { cmd: 'gradle run' },
       { out: '> Task :run' },
@@ -395,49 +363,38 @@ Mcpd(McpdConfig(project = "batch")).use { mcpd ->
 
   <CodeSwitcher class="not-prose my-6" only={['kotlin']} region="query" title="arama ve analiz" />
 
-  <h2>Güvenebilecekleriniz</h2>
+  <h2>Garantiler</h2>
   <ul>
     <li>
-      Ölçümleme hiçbir zaman hata fırlatmaz. Başarısız bir dışa aktarım,
-      erişilemeyen bir sunucu ya da serileştirilemeyen bir değer,
-      <code>java.util.logging</code> üzerinden 30 saniyede en çok bir kez
-      bildirilir, geri kalanında yutulur. Gözlemlenebilirlik, gözlediği şeyi
-      asla devirmemelidir.
+      Ölçümleme hiçbir zaman istisna fırlatmaz. Bir hata, <code>java.util.logging</code>
+      ile 30 saniyede en çok bir kez bildirilir.
     </li>
     <li>
-      Kayıt bloklamaz, yani servisinizin gecikmesi mcpd'nin hızlı ya da ayakta
-      olmasına hiç bağlı değildir.
+      Kayıt bekletmez. Ağ işini arka plandaki bir worker yapar; ajanınızın gecikmesi
+      mcpd'ye bağlı değildir.
     </li>
     <li>
-      Bellek sınırlıdır. Kuyruk <code>maxQueue</code> kadar sinyal tutar; bunun
-      ötesinde en eskiler atılır ve sayılır; bu sayı <code>droppedSignals</code>
-      alanından ve <code>stats()</code> içinden okunur. Sınırsız bir tampon, bir
-      ağ kesintisini bellek yetersizliğinden ölüme çevirir.
+      Bellek sınırlıdır. Kuyruk <code>maxQueue</code> kadar sinyal tutar. Bunun ötesinde
+      en eskileri atılır; <code>droppedSignals</code> ve <code>stats()</code> içinde
+      sayılır.
     </li>
     <li>
-      Örnekleme kararı bir kez, kökte verilir ve aşağıya kalıtılır.
+      Örnekleme kararı kökte bir kez verilir ve devralınır.
     </li>
     <li>
-      Bir span hem başladığında hem bittiğinde dışa aktarılır, yani yolun
-      ortasında çökmüş bir çalıştırma yine de görünür olur. Bir span, başlangıç
-      kaydı gönderilmeden önce biterse kayıt yerinde güncellenir ve yalnızca bir
-      tanesi gönderilir.
+      Bir span başladığında ve bittiğinde dışa aktarılır; çöken bir çalıştırma da
+      görünür. Bir span başlangıç kaydı gönderilmeden biterse tek bir kayıt gönderilir.
     </li>
     <li>
-      Yığınlar 1 KiB üzerinde gzip ile sıkıştırılır ve yeniden denemeyi atlatan
-      bir idempotency anahtarı taşır; böylece sunucu kaydettikten sonra zaman
-      aşımına uğrayan bir istek iki kez sayılamaz.
+      1 KiB'den büyük toplu istekler gzip ile sıkıştırılır ve yeniden denemede korunan
+      bir idempotency anahtarı taşır; yeniden denenen bir istek iki kez sayılmaz.
     </li>
-    <li>
-      Süreler monotonik bir saatten ölçülür, yani bir NTP sıçraması negatif bir
-      süre üretemez.
-    </li>
+    <li>Süreler monoton bir saatle ölçülür.</li>
   </ul>
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">Çalıştırma bulma</a>
-    filtreleri eksiksiz anlatır.
-    <a href={linkTo('/docs/reference/data-model')} class="link">Veri modeli</a>
-    bu tiplerin taşıdığı her alanı listeler.
+    Bütün süzgeçleri <a href={url('/docs/searching')} class="link">Çalıştırma bulma</a>
+    anlatır. Bu tiplerin taşıdığı her alanı <a href={url('/docs/reference/data-model')}
+    class="link">veri modeli</a> listeler.
   </p>
 </Doc>
