@@ -2,8 +2,8 @@ apiVersion: v2
 name: mcpd
 description: Agent observability in a single binary, with storage compiled in.
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.2.0
+appVersion: "0.2.0"
 home: https://mcpd.sh
 sources:
   - https://github.com/loruorg/mcpd

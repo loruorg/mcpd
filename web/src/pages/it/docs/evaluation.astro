@@ -1,12 +1,12 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
 /* I link interni restano scritti come route inglesi e vengono localizzati qui.
-   Una route la cui pagina italiana non è ancora scritta porta alla pagina
-   inglese, invece che a un URL italiano senza niente dietro. */
+   Una route senza pagina italiana porta alla pagina inglese. */
 const code = localeOf(Astro.url.pathname)
 const url = (route: string) =>
   urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
@@ -14,39 +14,31 @@ const url = (route: string) =>
 
 <Doc
   title="Punteggi e feedback"
-  description="Come mcpd registra la valutazione automatica e il giudizio umano, perché stanno separati, e la query che trova le esecuzioni che uno scorer ha messo sotto la soglia."
-  lede="Un punteggio è quello che ha pensato una macchina. Un feedback è quello che ha pensato una persona. mcpd li tiene come due segnali e non fa mai la media dell’uno nell’altro."
+  description="Registra in mcpd i punteggi delle macchine e il feedback delle persone sulle esecuzioni, rivedile in squadra e trova quelle a cui uno scorer ha dato un punteggio basso."
+  lede="Un punteggio è il giudizio di una macchina su un’esecuzione. Il feedback è quello di una persona. mcpd li archivia separatamente e non ne fa mai una media insieme."
   og="docs"
 >
-  <h2>Due segnali, non un numero solo</h2>
+  <h2>Punteggi e feedback</h2>
   <p>
-    Un <strong>punteggio</strong> è una valutazione automatica: un modello
-    giudice, un’espressione regolare, uno unit test, qualunque cosa sappia
-    produrre un numero su un’esecuzione. Un record di <strong>feedback</strong>
-    è il giudizio di una persona: un pollice giù nel tuo prodotto, il voto di un
-    revisore, una risposta corretta.
+    Un <strong>punteggio</strong> è la valutazione di una macchina: un modello judge,
+    un’espressione regolare, un test unitario, qualsiasi cosa possa produrre un numero
+    su un’esecuzione. Un <strong>feedback</strong> è il giudizio di una persona: un
+    pollice in giù nel tuo prodotto, il voto di un revisore, una risposta corretta.
   </p>
   <p>
-    Tutti e due si attaccano a un <code>trace_id</code> o a uno
-    <code>span_id</code>, tutti e due arrivano come segnali a pieno titolo, e
-    tutti e due sono archiviati in una tabella propria. Non vengono mai
-    combinati. Un giudice che dà 0.9 di pertinenza e un cliente che preme
-    pollice giù dicono tutti e due il vero, e il disaccordo fra i due è la cosa
-    più utile che c’è sull’esecuzione. Una media cancellerebbe esattamente
-    quello, e ti lascerebbe un numero su cui nessuno può agire.
+    Entrambi si collegano a un <code>trace_id</code> o a uno <code>span_id</code> e
+    stanno in tabelle proprie. Quando un judge dà 0.9 per la pertinenza e il cliente
+    preme il pollice in giù, li vedi tutti e due.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>Un punteggio dichiara la sua scala</h2>
+  <h2>Campi di un punteggio</h2>
   <p>
-    <code>min</code> e <code>max</code> fanno parte del punteggio. Senza di loro
-    un valore non è interpretabile: 0.86 può essere un buon risultato su una
-    scala da 0 a 1, uno scarso su una scala da 0 a 5, oppure una distanza in cui
-    più basso è meglio. Sei mesi dopo, con due scorer nello stesso progetto,
-    nessuno sa più dire quale delle tre. La specifica li porta a 0 e 1 per
-    impostazione predefinita, e ogni SDK li richiede sul posto della chiamata,
-    così un valore predefinito non viene mai accettato per sbaglio.
+    Invia <code>min</code> e <code>max</code> con ogni punteggio. Senza la scala nessuno
+    può dire se 0.86 è buono: potrebbe essere su 0-1, su 0-5, o una distanza in cui meno
+    è meglio. La specifica usa 0 e 1 come valori predefiniti, e ogni SDK li richiede
+    nella chiamata.
   </p>
 
   <table>
@@ -59,8 +51,7 @@ const url = (route: string) =>
         <td>Quale scorer lo ha prodotto, per esempio <code>answer_relevance</code>. Obbligatorio.</td>
       </tr>
       <tr>
-        <td><code>scorer_version</code></td>
-        <td>Un punteggio si confronta solo con un altro punteggio della stessa versione. Cambia il prompt di un giudice e hai un nuovo scorer, non il seguito di quello vecchio.</td>
+        <td><code>scorer_version</code></td> <td>I punteggi si confrontano solo dentro una versione. Quando cambi il prompt di un judge, cambia la versione.</td>
       </tr>
       <tr>
         <td><code>value</code></td>
@@ -72,19 +63,17 @@ const url = (route: string) =>
       </tr>
       <tr>
         <td><code>label</code></td>
-        <td>Un risultato categoriale, quando lo scorer ne produce uno accanto al numero.</td>
+        <td>Un risultato per categorie, quando lo scorer ne produce uno insieme al numero.</td>
       </tr>
       <tr>
-        <td><code>reason</code></td>
-        <td>Il perché. Per un modello giudice è la sua spiegazione, ed è quello che rende un punteggio discutibile invece che magico.</td>
+        <td><code>reason</code></td> <td>Il perché. Per un modello judge, la sua spiegazione.</td>
       </tr>
       <tr>
         <td><code>source</code></td>
-        <td>Live, offline, esperimento o manuale.</td>
+        <td>Live, offline, experiment o manual.</td>
       </tr>
       <tr>
-        <td><code>score_trace_id</code></td>
-        <td>La traccia dell’esecuzione che ha prodotto il punteggio, così un punteggio sospetto si apre e si legge come qualunque altra esecuzione.</td>
+        <td><code>score_trace_id</code></td> <td>La traccia dell’esecuzione che ha dato il punteggio, così puoi aprire un punteggio sospetto e leggere com’è nato.</td>
       </tr>
       <tr>
         <td><code>cost</code></td>
@@ -93,89 +82,115 @@ const url = (route: string) =>
     </tbody>
   </table>
 
-  <h2>Registrarne uno</h2>
+  <h2>Registrare un punteggio</h2>
   <p>
-    L’helper dell’SDK accoda un punteggio nello stesso modo in cui accoda uno
-    span, quindi la chiamata non blocca e non può sollevare eccezioni. Senza un
-    <code>traceId</code> si attacca alla traccia dello span attivo.
+    L’helper dell’SDK mette in coda un punteggio come mette in coda uno span, quindi la
+    chiamata non blocca e non può lanciare eccezioni. Senza un <code>traceId</code> si
+    collega alla traccia dello span attivo.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="score" title="punteggio e feedback" />
 
   <p>
-    Su HTTP è <code>POST /v1/api/scores</code>, che prende uno
-    <code>Score</code> come corpo. Un punteggio deve nominare il
-    <code>trace_id</code> o lo <code>span_id</code> di cui parla; un punteggio
-    attaccato a niente viene rifiutato con 400 invece di essere archiviato dove
-    non lo troverà mai nessuno. Manda <code>score_id</code> come stringa vuota e
-    il server ne genera uno.
+    Via HTTP, invia uno <code>Score</code> a <code>POST /v1/api/scores</code>. Deve
+    nominare il <code>trace_id</code> o lo <code>span_id</code> a cui si riferisce,
+    altrimenti viene rifiutato con un 400. Invia <code>score_id</code> come stringa
+    vuota e il server ne genera uno.
   </p>
 
-  <h2>Da dove viene un punteggio</h2>
+  <h2>Origini dei punteggi</h2>
   <p>
-    <code>source</code> è separato da <code>scorer_id</code> perché lo stesso
-    scorer gira in più di un contesto, e i contesti non sono confrontabili.
-    Ridare un punteggio al traffico della settimana scorsa con il giudice di
-    oggi non è la prova che la qualità sia migliorata.
+    <code>source</code> dice in quale contesto è girato lo scorer. Confronta i punteggi
+    solo dentro la stessa origine: rivalutare il traffico della settimana scorsa con il
+    judge di oggi non dimostra che la qualità sia migliorata.
   </p>
 
   <table>
     <thead>
-      <tr><th>Origine</th><th>Che cosa vuol dire</th></tr>
+      <tr><th>Origine</th><th>Significato</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>live</code></td><td>Prodotto online, mentre l’esecuzione tracciata avveniva.</td></tr>
-      <tr><td><code>offline</code></td><td>Prodotto dopo, dando un punteggio a tracce già archiviate.</td></tr>
-      <tr><td><code>experiment</code></td><td>Prodotto da un esperimento eseguito su un dataset.</td></tr>
-      <tr><td><code>manual</code></td><td>Inserito da una persona, tramite l’API o l’interfaccia.</td></tr>
+      <tr><td><code>live</code></td><td>Prodotto in linea, mentre girava l’esecuzione tracciata.</td></tr>
+      <tr><td><code>offline</code></td><td>Prodotto dopo, valutando tracce archiviate.</td></tr>
+      <tr><td><code>experiment</code></td><td>Prodotto da un esperimento su un dataset.</td></tr>
+      <tr><td><code>manual</code></td><td>Inserito da una persona, con l’API o l’interfaccia.</td></tr>
     </tbody>
   </table>
 
   <p>
-    Un punteggio scritto attraverso un SDK vale <code>live</code> se non dici
-    altro. Per gli altri tre lo imposti tu.
+    Un punteggio scritto con un SDK ha <code>live</code> come valore predefinito. Per
+    gli altri tre impostalo tu.
   </p>
 
-  <h2>Dare un punteggio costa, quindi viene registrato</h2>
+  <h2>Il costo della valutazione</h2>
   <p>
-    Una valutazione giudicata di solito è un’altra chiamata al modello. Dare un
-    punteggio a ogni esecuzione di produzione con un giudice grande può costare
-    più di quanto sia costato servire il traffico, ed è una fattura che le
-    persone scoprono tardi. Uno <code>Score</code> porta quindi un
-    <code>cost</code> nella stessa forma in cui lo porta uno span, con una
-    valuta, una divisione fra input e output, e il listino che ha prodotto la
-    cifra. Impostalo quando scrivi il punteggio tramite l’API HTTP o un batch di
-    ingest nativo.
+    Un punteggio dato da un judge è di solito un’altra chiamata al modello, e valutare
+    ogni esecuzione di produzione con un modello grande può costare più che servire il
+    traffico. Uno <code>Score</code> porta quindi un <code>cost</code> nella stessa
+    forma di uno span, con una valuta, la divisione tra input e output e il listino che
+    ha prodotto la cifra. Impostalo quando scrivi il punteggio con l’API HTTP o con un
+    batch di ingest nativo.
   </p>
   <p>
-    <code>score_trace_id</code> è l’altra metà della stessa idea. Traccia
-    l’esecuzione che produce il punteggio e l’id finisce sul punteggio, così un
-    giudice che ha cominciato a bocciare tutto si può aprire, leggere e mostrare
-    rotto. Il giudice del daemon lo fa per ogni punteggio che produce.
+    Se tracci l’esecuzione che dà il punteggio, metti il suo id in
+    <code>score_trace_id</code>. Quando un judge comincia a dare voti bassi a tutto,
+    puoi aprire le sue esecuzioni e vedere perché. Il judge del daemon lo fa per ogni
+    punteggio che produce.
   </p>
 
   <h2>La coda di revisione</h2>
   <p>
-    Le esecuzioni che una persona dovrebbe guardare vanno nella coda di
-    revisione: <code>POST /v1/api/review-queue</code> con l’id di traccia e,
-    se vuoi, il passo, il feedback che l’ha motivata, un assegnatario e una
-    nota. Un elemento parte <code>pending</code>;
-    <code>PATCH /v1/api/review-queue/{'{id}'}</code> lo assegna, oppure lo
-    segna <code>reviewed</code> o <code>dismissed</code> con quello che il
-    revisore ha trovato. Ogni modifica è una nuova versione dell’elemento,
-    quindi resta traccia di chi ha deciso che cosa, e quando.
-    <code>GET /v1/api/review-queue</code> filtra per stato e assegnatario e
-    conta quello che è ancora in attesa. La schermata Revisione dell’app ci
-    lavora sopra, e un’esecuzione si può mettere in coda dal pannello
-    dell’esecuzione.
+    Le esecuzioni che una persona dovrebbe guardare vanno nella coda di revisione:
+    <code>POST /v1/api/review-queue</code> con il trace id e, se vuoi, il passo, il
+    feedback che l’ha motivata, un assegnatario e una nota. Un elemento parte come
+    <code>pending</code>; <code>PATCH /v1/api/review-queue/{'{id}'}</code> lo assegna, o
+    lo segna <code>reviewed</code> o <code>dismissed</code> con quello che il revisore
+    ha trovato. Ogni modifica è una nuova versione dell’elemento, quindi resta traccia
+    di chi ha deciso che cosa e quando. <code>GET /v1/api/review-queue</code> filtra per
+    stato e assegnatario e conta quello che è ancora in attesa. Nell’app la coda si
+    lavora dalla schermata Review, e un’esecuzione si può aggiungere dal suo pannello.
   </p>
 
-  <h2>Il giudizio delle persone</h2>
+  <h3>Campi di annotazione</h3>
   <p>
-    Il feedback si scrive dal tuo prodotto. Chiamalo dal controllo che la
-    persona ha davvero premuto e il giudizio atterra esattamente sulla traccia
-    che ha prodotto la risposta a cui stava reagendo. <code>kind</code> decide
-    la forma di <code>value</code>.
+    Un progetto stabilisce le domande a cui rispondono i suoi revisori, nella schermata
+    Review o con <code>PUT /v1/api/annotation-fields</code>. Un campo è
+    <code>text</code>, un <code>number</code> con <code>min</code> e <code>max</code>
+    facoltativi, un <code>boolean</code>, o una <code>choice</code> tra
+    <code>options</code>. Un progetto ne ha fino a 50.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="chiedere ai revisori un tono e un voto"
+    command={`curl -X PUT 'localhost:4317/v1/api/annotation-fields?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"fields": [
+        {"name": "tone", "kind": "choice", "options": ["warm", "curt"], "required": true},
+        {"name": "quality", "kind": "number", "min": 1, "max": 5}]}'`}
+  />
+
+  <p>
+    Invia le risposte in <code>annotations</code> sull’elemento di revisione, come
+    <code>{'{"tone": "curt", "quality": 2}'}</code>. Una risposta che non rispetta il
+    suo campo viene rifiutata con un 400 che dice che cosa accetta il campo, e una
+    revisione non si può segnare <code>reviewed</code> finché un campo
+    <code>required</code> è vuoto. Le risposte di una revisione conclusa sono archiviate
+    sull’esecuzione come feedback di tipo <code>annotation</code>. Se cambi una
+    risposta, cambia il suo feedback. Se riapri o scarti la revisione, il suo feedback
+    viene eliminato.
+  </p>
+  <p>
+    La richiesta sostituisce l’intero elenco. Invia la <code>version</code> che hai
+    letto per far rifiutare la modifica con un 409 quando qualcun altro ha cambiato
+    prima i campi. Un campo che togli mantiene le risposte che ha già.
+  </p>
+
+  <h2>Feedback delle persone</h2>
+  <p>
+    Invia il feedback dal controllo che la persona ha premuto nel tuo prodotto, con il
+    trace id della risposta a cui reagiva. <code>kind</code> decide la forma di
+    <code>value</code>.
   </p>
 
   <table>
@@ -183,23 +198,24 @@ const url = (route: string) =>
       <tr><th>Tipo</th><th><code>value</code></th></tr>
     </thead>
     <tbody>
-      <tr><td><code>thumbs</code></td><td><code>up</code> oppure <code>down</code>.</td></tr>
-      <tr><td><code>rating</code></td><td>Un numero, su una scala che dichiara chi lo produce.</td></tr>
+      <tr><td><code>thumbs</code></td><td><code>up</code> o <code>down</code>.</td></tr>
+      <tr><td><code>rating</code></td><td>Un numero, su una scala dichiarata da chi lo produce.</td></tr>
       <tr><td><code>correction</code></td><td>La risposta giusta, come testo.</td></tr>
       <tr><td><code>tag</code></td><td>Un’etichetta scelta da un insieme.</td></tr>
-      <tr><td><code>comment</code></td><td>Prosa libera, senza nessun punteggio attaccato.</td></tr>
+      <tr><td><code>comment</code></td><td>Testo libero, senza un punteggio.</td></tr>
+      <tr><td><code>annotation</code></td><td>Una risposta a uno dei campi di annotazione del progetto: <code>{'{"field": "tone", "value": "curt"}'}</code>. Rifiutata quando non rispetta il campo.</td></tr>
     </tbody>
   </table>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="un pollice giù dal tuo prodotto"
+    title="un pollice in giù dal tuo prodotto"
     samples={[
       {
         lang: 'typescript',
         label: 'TypeScript',
         shiki: 'typescript',
-        code: `// Nessun traceId: si attacca alla traccia dello span attivo.
+        code: `// No traceId: it attaches to the active span's trace.
 mcpd.feedback({
   kind: 'thumbs',
   value: 'down',
@@ -228,26 +244,19 @@ mcpd.feedback({
   />
 
   <p>
-    L’oscuramento cerca corrispondenze sui nomi delle chiavi, e passa sopra i
-    <code>metadata</code> che attacchi a un giudizio. <code>author_id</code>
-    viene archiviato come lo mandi, quindi manda uno pseudonimo invece di un
-    indirizzo email. Vedi
-    <a href={url('/docs/privacy')} class="link">Oscuramento e conservazione</a>.
+    L’oscuramento si basa sui nomi delle chiavi e passa sui <code>metadata</code> che
+    alleghi a un giudizio. <code>author_id</code> viene archiviato come lo invii, quindi
+    invia un id pseudonimo e non un indirizzo email. Vedi <a href={url('/docs/privacy')}
+    class="link">Oscuramento e conservazione</a>.
   </p>
 
-  <h2>Valutare quello che l’esecuzione ha fatto, non quello che ha detto</h2>
+  <h2>Controllare che cosa ha fatto l’esecuzione</h2>
   <p>
-    La maggior parte degli scorer legge la risposta di un’esecuzione. Un agente
-    che chiude con <em>Ho eseguito tutti i test e non ci sono regressioni</em>
-    li soddisfa tutti, e soddisfa anche un modello giudice, perché la frase è
-    ben formata e dice la cosa giusta. La frase è il resoconto che l’agente fa
-    del proprio lavoro, e un resoconto non è una prova. Se il comando dei test
-    non è mai partito, nessuno scorer che legge la risposta te lo può dire.
+    La maggior parte degli scorer legge la risposta di un’esecuzione. Un agente che
+    conclude con <em>I ran all the tests and there were no regressions</em> li supera, e
+    supera anche un modello judge, pure se il comando dei test non è mai girato.
   </p>
-  <p>
-    Due scorer integrati leggono invece la traccia. Ignorano del tutto la
-    risposta e chiedono che cosa ha registrato l’esecuzione.
-  </p>
+  <p>Due scorer integrati ignorano la risposta e leggono quello che ha registrato la traccia.</p>
 
   <table>
     <thead>
@@ -257,22 +266,19 @@ mcpd.feedback({
       <tr>
         <td><code>span_present</code></td>
         <td>L’esecuzione ha registrato almeno uno span del tipo o del nome richiesto.</td>
-        <td><code>span_kind</code>, <code>span_name</code>, o tutti e due insieme. Se li imposti entrambi, devono valere entrambi.</td>
+        <td><code>span_kind</code>, <code>span_name</code> o entrambi. Se li imposti entrambi, devono valere entrambi.</td>
       </tr>
       <tr>
         <td><code>tool_succeeded</code></td>
-        <td>Uno span di strumento con quel nome è stato eseguito, e almeno una sua chiamata si è conclusa <code>ok</code>.</td>
+        <td>È girato uno span di strumento con quel nome, e almeno una sua chiamata è finita <code>ok</code>.</td>
         <td><code>tool_name</code>.</td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    Tutti e due hanno bisogno di configurazione, quindi nessuno dei due gira
-    nell’insieme predefinito. Uno scorer che passasse perché nessuno gli ha
-    detto che cosa cercare riferirebbe ogni esecuzione come se avesse fatto un
-    lavoro che nessuno ha controllato, che è proprio il fallimento che esiste
-    per scoprire. Nominali, e dagli le loro impostazioni:
+    Entrambi richiedono una configurazione, quindi nessuno dei due gira nell’insieme
+    predefinito. Nominali e dai loro le impostazioni:
   </p>
 
   <pre><code class="language-json">{`{
@@ -286,25 +292,18 @@ mcpd.feedback({
 }`}</code></pre>
 
   <p>
-    <code>span_name</code> e <code>tool_name</code> si confrontano
-    esattamente, e <code>case_sensitive</code> non li allenta. Il nome di uno
-    span è un identificatore scelto dal tuo codice, non prosa, e un confronto
-    largo lascerebbe che <code>run_tests_dry</code> soddisfi un’asserzione su
-    <code>run_tests</code>, proprio sull’esecuzione per cui il controllo è
-    stato scritto. <code>tool_succeeded</code> accetta uno qualsiasi dei
-    quattro tipi di span di strumento, <code>tool_call</code>,
-    <code>client_tool_call</code>, <code>provider_tool_call</code> e
-    <code>mcp_tool_call</code>, perché quale registra un’esecuzione dice dove
-    vive lo strumento, non se è stato eseguito.
+    <code>span_name</code> e <code>tool_name</code> si confrontano alla lettera, e
+    <code>case_sensitive</code> non allenta il confronto, quindi
+    <code>run_tests_dry</code> non soddisfa un controllo su <code>run_tests</code>.
+    <code>tool_succeeded</code> accetta uno qualsiasi dei quattro tipi di span di
+    strumento: <code>tool_call</code>, <code>client_tool_call</code>,
+    <code>provider_tool_call</code> e <code>mcp_tool_call</code>.
   </p>
 
-  <h3>Due modi di prendere zero, e sono difetti diversi</h3>
+  <h3>Leggere un punteggio di zero</h3>
   <p>
-    Uno strumento mai eseguito e uno strumento eseguito e fallito sono tutti e
-    due uno zero, e correggerli sono lavori opposti: uno è un passo che
-    l’agente ha saltato, l’altro un passo che si è rotto. La
-    <code>reason</code> li separa, e porta l’errore registrato, così il
-    punteggio si può usare senza aprire l’esecuzione.
+    Uno strumento mai girato e uno girato e fallito danno entrambi zero.
+    <code>reason</code> dice quale dei due, e porta l’errore registrato.
   </p>
 
   <table>
@@ -313,132 +312,134 @@ mcpd.feedback({
     </thead>
     <tbody>
       <tr>
-        <td>Lo strumento non è mai stato eseguito.</td>
+        <td>Lo strumento non è mai girato.</td>
         <td><code>"run_tests" never ran; the run records 2 tool call(s), named: lookup_order, send_email</code></td>
       </tr>
       <tr>
-        <td>È stato eseguito ed è fallito.</td>
+        <td>È girato ed è fallito.</td>
         <td><code>"run_tests" ran 1 time(s) and none ended ok; the last ended error: pytest exited 1: 3 failed</code></td>
       </tr>
       <tr>
-        <td>È fallito, è stato riprovato, e ha funzionato.</td>
+        <td>È fallito, è stato ritentato e ha funzionato.</td>
         <td><code>"run_tests" ran 2 time(s), 1 ended ok and 1 did not</code></td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    <code>span_present</code> fa la stessa cosa per il proprio zero: nomina che
-    cosa ha cercato e poi che cosa contiene davvero l’esecuzione, perché un
-    nome sbagliato e una strumentazione assente non si distinguono da un
-    semplice <em>non trovato</em> e come correzioni non hanno niente in comune.
+    <code>span_present</code> nomina quello che cercava e quello che l’esecuzione
+    contiene, così distingui un nome sbagliato da una strumentazione mancante.
   </p>
 
-  <h3>Che cosa dimostrano questi scorer, e che cosa no</h3>
+  <h3>Limiti di questi scorer</h3>
   <p>
-    Dimostrano che un’azione è stata <strong>registrata</strong>. Non
-    dimostrano che fosse corretta. Uno span <code>run_tests</code> concluso
-    <code>ok</code> dice che lo strumento è tornato senza sollevare eccezioni,
-    non che abbia eseguito la suite giusta, non che l’abbia eseguita tutta, e
-    non che qualcuno abbia letto il risultato. Prendere un
-    <code>tool_succeeded</code> verde come prova che il codice funziona è lo
-    stesso errore di fidarsi della frase, un passo più avanti.
+    Dimostrano che un’azione è stata registrata. Uno span <code>run_tests</code> finito
+    <code>ok</code> dice che lo strumento è terminato senza errori. Non dice che ha
+    eseguito la suite giusta, né che qualcosa abbia letto il risultato.
   </p>
   <p>
-    Misurano anche la traccia e non il mondo. Uno span esiste perché il tuo
-    processo ne ha registrato uno. Il lavoro fatto dentro un passo che non hai
-    mai strumentato qui è invisibile, e si legge esattamente come un lavoro
-    mai fatto, che è l’unico modo in cui questi scorer riferiscono un
-    fallimento che non c’è. Quando uno dei due dà zero, controlla la
-    strumentazione prima di concludere che l’agente ha mentito.
+    Il lavoro dentro un passo che non hai strumentato sembra uguale a un lavoro mai
+    avvenuto. Quando uno di questi dà zero, controlla prima la strumentazione.
   </p>
   <p>
-    Tutti e due valgono anche quando la cattura del payload è spenta. Nessuno
-    dei due legge un input, un output o un completamento: leggono tipo, nome e
-    stato dello span, che il daemon tiene qualunque siano le tue impostazioni
-    di cattura.
+    Funzionano entrambi con la cattura dei payload spenta, perché leggono solo tipo,
+    nome e stato degli span.
   </p>
 
-  <h2>La query che trova le risposte sbagliate</h2>
+  <h2>Trovare le esecuzioni con punteggi bassi</h2>
   <p>
-    È a questo che servono i punteggi. <code>has_score</code> nomina uno scorer
-    e <code>score_below</code> fissa l’asticella, e l’elenco delle tracce
-    restituisce le esecuzioni che quello scorer ha messo sotto. Il confronto è
-    stretto, quindi <code>score_below=0.5</code> esclude un’esecuzione che ha
-    preso esattamente 0.5.
+    <code>has_score</code> nomina uno scorer e <code>score_below</code> fissa il limite,
+    e l’elenco delle tracce restituisce le esecuzioni sotto quel limite. Il confronto è
+    stretto, quindi <code>score_below=0.5</code> esclude un’esecuzione con esattamente
+    0.5.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" region="query" title="trovare le esecuzioni con un punteggio basso" />
+  <CodeSwitcher class="not-prose my-6" region="query" title="trovare le esecuzioni con punteggi bassi" />
 
   <p>
-    <code>score_below</code> vuol dire qualcosa solo con <code>has_score</code>
-    accanto: un’asticella senza nessuno scorer nominato è un’asticella su
-    niente. Sono tutti e due parametri di <code>GET /v1/api/traces</code>,
-    quindi si combinano con ogni altro filtro che c’è lì. Le risposte sbagliate
-    di un solo modello, in produzione, nell’ultimo giorno, sono una richiesta
-    sola.
+    Usa <code>score_below</code> insieme a <code>has_score</code>. Entrambi sono
+    parametri di <code>GET /v1/api/traces</code>, quindi si combinano con ogni altro
+    filtro: le risposte sbagliate di un modello, in produzione, nell’ultimo giorno, sono
+    una sola richiesta.
   </p>
 
-  <h2>Rileggerli</h2>
+  <h2>Elencare punteggi e feedback</h2>
   <p>
-    <code>GET /v1/api/scores</code> elenca le valutazioni automatiche, filtrate
-    per <code>scorer_id</code>, <code>source</code>, <code>trace_id</code>,
-    <code>experiment_id</code>, <code>min_value</code>, <code>max_value</code>
-    e una finestra temporale, con paginazione a cursore. <code>source</code>
-    prende <code>live</code>, <code>offline</code>, <code>experiment</code> o
-    <code>manual</code>, ed è così che rileggi i punteggi del giudice senza
-    quelli che ha digitato una persona.
-    <code>GET /v1/api/feedback</code> prende un <code>trace_id</code> e
-    restituisce i giudizi su quell’esecuzione. Nomina sempre l’esecuzione: senza
-    <code>trace_id</code> l’endpoint rifiuta con un 400 che nomina il parametro,
-    invece di un elenco vuoto che si leggerebbe come se nessuno avesse giudicato
-    niente.
+    <code>GET /v1/api/scores</code> elenca i punteggi, filtrati per
+    <code>scorer_id</code>, <code>source</code>, <code>trace_id</code>,
+    <code>experiment_id</code>, <code>min_value</code>, <code>max_value</code> e una
+    finestra temporale, con paginazione a cursore. <code>GET /v1/api/feedback</code>
+    elenca allo stesso modo il feedback di un progetto, filtrato per
+    <code>trace_id</code>, <code>span_id</code>, <code>kind</code>,
+    <code>author_kind</code> e una finestra temporale.
   </p>
+  <p>Entrambi gli elenchi partono dal più recente e rifiutano un parametro <code>order</code>.</p>
   <p>
-    L’elenco dei punteggi non prende nessun <code>order</code>: è dal più
-    recente, e il suo cursore confronta in un verso solo. Gli elenchi delle
-    esecuzioni e degli span invece uno lo prendono, quindi qui viene rifiutato
-    per nome invece che accettato e buttato via. Lo stesso vale per i filtri
-    <code>kind</code>, <code>from</code>, <code>to</code> e
-    <code>cursor</code> che diversi client SDK ti lasciano impostare su una
-    query di feedback: tutti e quattro vengono rifiutati per nome.
-  </p>
-  <p>
-    Per leggere un’esecuzione e tutto quello che le è attaccato in una volta
-    sola, chiedi gli extra per nome:
-    <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>,
-    oppure <code>include=all</code> per avere anche i log.
+    Per leggere un’esecuzione con tutto ciò che le è collegato, chiedi gli extra per
+    nome: <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>, o
+    <code>include=all</code> per avere anche i log.
   </p>
 
-  <h2>Che cosa porta l’elenco delle tracce</h2>
+  <h2>Eliminare un punteggio o un feedback</h2>
   <p>
-    Ogni traccia archiviata tiene due aggregati, così l’elenco non ha bisogno di
-    nessuna join. Uno è il valore medio <em>per scorer</em>: una media dentro
-    <code>answer_relevance</code>, e una media separata dentro
-    <code>groundedness</code>. L’altro è un conteggio del feedback
-    <em>per tipo</em>: tre pollici, una correzione. Conteggi, non una media,
-    perché la media di un pollice su e di una correzione non è una quantità.
-  </p>
-  <p>
-    mcpd tiene ogni punteggio separato, per scelta. Una cifra
-    sola che mette insieme un modello giudice, un’espressione regolare e il
-    pollice giù di un cliente sarebbe un numero senza unità e senza nessun modo
-    di discuterci. mcpd ti mostra le parti e ti lascia decidere.
+    <code>DELETE /v1/api/scores/{'{score_id}'}</code> e
+    <code>DELETE /v1/api/feedback/{'{feedback_id}'}</code> eliminano un record e
+    lasciano l’esecuzione. Medie e conteggi dell’esecuzione si ricalcolano senza di
+    esso. Entrambe richiedono l’ambito <code>write</code> e sono nel registro di audit
+    come <code>delete_score</code> e <code>delete_feedback</code>. Il pannello
+    dell’esecuzione ha un link per eliminare accanto a ogni punteggio e a ogni feedback.
   </p>
 
-  <h2>Poi</h2>
+  <h2>Andamenti e suddivisioni</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> fa calcoli su ogni punteggio o feedback di
+    una finestra. Questa chiede come si è mosso ogni scorer nell’ultima settimana, un
+    punto ogni poche ore, rispetto alla settimana prima:
+  </p>
+  <pre><code class="language-json">{`{
+  "source": "scores",
+  "from": "-7d",
+  "measures": [{ "agg": "mean", "field": "value" }, { "agg": "count" }],
+  "group_by": ["scorer_id"],
+  "bucket": "auto",
+  "compare_previous": true
+}`}</code></pre>
+  <p>
+    Sostituisci <code>source</code> con <code>feedback</code> per lavorare su quello che
+    hanno detto le persone. <code>rating</code> è il valore quando è un numero, quindi
+    <code>{'{'}"agg": "mean", "field": "rating"{'}'}</code> fa la media dei voti e
+    ignora i pollici.
+    <code>{'{'}"agg": "count_distinct", "field": "author_id"{'}'}</code> conta le
+    persone. Raggruppare per <code>kind</code> e <code>value</code> conta quante hanno
+    dato ogni risposta.
+  </p>
+  <p>
+    La schermata Evaluations li disegna per la finestra che scegli: un grafico per ogni
+    scorer, che cosa hanno dato le persone e quante volte, e il feedback più recente con
+    l’esecuzione a cui si riferisce.
+  </p>
+
+  <h2>Punteggi nell’elenco delle tracce</h2>
+  <p>
+    Ogni traccia archiviata tiene il valore medio <em>per scorer</em> e un conteggio del
+    feedback <em>per tipo</em>: una media per <code>answer_relevance</code>, un’altra
+    per <code>groundedness</code> e, per esempio, tre pollici e una correzione. mcpd non
+    combina mai gli scorer in una sola cifra.
+  </p>
+
+  <h2>Prossimi passi</h2>
   <ul>
     <li>
-      Tutto il resto su cui puoi filtrare:
-      <a href={url('/docs/searching')} class="link">Trovare un’esecuzione</a>.
+      Tutto il resto su cui puoi filtrare: <a href={url('/docs/searching')}
+      class="link">Trovare un’esecuzione</a>.
     </li>
     <li>
-      Di che cosa è fatta una cifra di costo:
-      <a href={url('/docs/cost')} class="link">Contabilità dei costi</a>.
+      Da che cosa è composta una cifra di costo: <a href={url('/docs/cost')}
+      class="link">Contabilità dei costi</a>.
     </li>
     <li>
-      Che cosa succede all’id di un autore prima di essere archiviato:
-      <a href={url('/docs/privacy')} class="link">Oscuramento e conservazione</a>.
+      Che cosa succede ai dati prima dell’archiviazione: <a href={url('/docs/privacy')}
+      class="link">Oscuramento e conservazione</a>.
     </li>
   </ul>
 </Doc>

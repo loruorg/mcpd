@@ -38,7 +38,7 @@ $ mcpd demo --data ./mcpd.db
 ## Install
 
 ```elixir
-{:mcpd, "~> 0.1"}
+{:mcpd, "~> 0.2"}
 ```
 
 Elixir 1.17 or later on OTP 27 or later, because the SDK calls OTP 27's `:json` module.

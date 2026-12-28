@@ -5,8 +5,7 @@ import SamplingGate from '@/components/SamplingGate.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
 /* I link interni restano scritti come route inglesi e vengono localizzati qui.
-   Una route la cui pagina italiana non è ancora scritta porta alla pagina
-   inglese, invece che a un URL italiano senza niente dietro. */
+   Una route senza pagina italiana porta alla pagina inglese. */
 const code = localeOf(Astro.url.pathname)
 const url = (route: string) =>
   urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
@@ -14,35 +13,25 @@ const url = (route: string) =>
 
 <Doc
   title="Campionamento"
-  description="Le cinque strategie di campionamento di mcpd, perché la decisione si prende alla radice, come l’hash deterministico fa accordare una flotta, e in che cosa differiscono le decisioni in testa e in coda."
-  lede="Tenere una frazione delle tracce, senza tenere una frazione di ognuna."
+  description="Tenere una frazione delle tracce in mcpd: le strategie di campionamento, come impostare un tasso, come più istanze concordano, e come differiscono le decisioni head e tail."
+  lede="Tieni una frazione delle tue tracce, ognuna intera."
   og="docs"
 >
-  <h2>La decisione si prende una volta sola, alla radice</h2>
+  <h2>Che cosa tiene una traccia campionata</h2>
   <p>
-    Una traccia si tiene o si scarta intera. La decisione si prende quando lo
-    span radice parte, ed è ereditata da ogni figlio, così un’esecuzione non è
-    mai registrata a metà.
-  </p>
-  <p>
-    È la regola da cui discende tutto il resto. Una traccia a cui manca un 30%
-    a caso dei suoi span non si legge come una traccia campionata. Si legge come
-    un difetto del sistema che stai osservando: una chiamata a uno strumento che
-    a quanto pare non è mai avvenuta, una chiamata al modello senza un padre, un
-    buco dove dovrebbe esserci il recupero dei documenti. Ci perderai un
-    pomeriggio prima di capire che il buco è il tuo strumento di osservabilità e
-    non il tuo agente.
+    Una traccia si tiene o si scarta intera. La decisione si prende quando inizia lo
+    span radice, e ogni figlio la eredita, quindi un’esecuzione non viene mai registrata
+    a metà.
   </p>
 
-  <h2>Il comportamento predefinito tiene tutto</h2>
+  <h2>Il comportamento predefinito</h2>
   <p>
-    Senza campionamento configurato la politica è <code>always</code>, ed è il
-    valore predefinito giusto finché non è il volume a dire altro. Il
-    campionamento sacrifica proprio l’esecuzione che vorrai leggere. Pagalo solo
-    quando ti ci costringono lo storage o la banda.
+    mcpd tiene tutto finché non configuri il campionamento. Lascialo così finché spazio
+    o banda non diventano un problema, perché un’esecuzione scartata non si può leggere
+    dopo.
   </p>
 
-  <h2>Le cinque strategie</h2>
+  <h2>Strategie</h2>
   <table>
     <thead>
       <tr><th>Strategia</th><th>Comportamento</th></tr>
@@ -50,11 +39,11 @@ const url = (route: string) =>
     <tbody>
       <tr>
         <td><code>always</code></td>
-        <td>Tiene tutto. È il valore predefinito.</td>
+        <td>Tiene tutto. È quella predefinita.</td>
       </tr>
       <tr>
         <td><code>never</code></td>
-        <td>Non tiene niente.</td>
+        <td>Non tiene nulla.</td>
       </tr>
       <tr>
         <td><code>ratio</code></td>
@@ -62,135 +51,101 @@ const url = (route: string) =>
       </tr>
       <tr>
         <td><code>deterministic</code></td>
-        <td>Tiene una frazione fissa, decisa calcolando l’hash dell’id di traccia. Ogni collector arriva alla stessa risposta senza parlare con nessun altro.</td>
+        <td>Tiene una frazione fissa, decisa con un hash del trace id. Ogni collector arriva alla stessa risposta senza parlare con gli altri.</td>
       </tr>
       <tr>
         <td><code>tail</code></td>
-        <td>Rimanda la decisione a quando la traccia è finita, poi tiene ogni errore e ogni esecuzione lenta, qualunque cosa dica il tasso.</td>
+        <td>Rimanda la decisione alla fine della traccia, poi tiene ogni errore e ogni esecuzione lenta qualunque sia il tasso.</td>
       </tr>
     </tbody>
   </table>
 
   <h2>Impostare un tasso</h2>
   <p>
-    <code>--sample</code>, oppure <code>MCPD_SAMPLE</code>, prende una frazione
-    da 0.0 a 1.0 e configura la strategia deterministica. Un valore fuori da
-    quell’intervallo ferma il daemon all’avvio con un messaggio che nomina
-    quello che gli hai passato. Non lo riporta dentro l’intervallo, perché un
-    tasso scritto male che in silenzio diventa 1.0 lo scopri un mese dopo dalla
-    fattura dello storage.
+    <code>--sample</code>, o <code>MCPD_SAMPLE</code>, accetta una frazione da 0.0 a 1.0
+    e configura la strategia deterministica. Un valore fuori da quell’intervallo ferma
+    il daemon all’avvio con un messaggio che dice che cosa hai passato.
   </p>
 
   <Command
     class="not-prose my-6"
-    label="tieni una traccia su dieci"
+    label="tenere una traccia su dieci"
     command="mcpd --sample 0.1"
     primaryLabel="Come opzione"
     secondary={[
-      { label: 'Come ambiente', command: 'MCPD_SAMPLE=0.1 mcpd' },
-      { label: 'Conferma che cosa ha letto', command: 'mcpd config' },
+      { label: 'come ambiente', command: 'MCPD_SAMPLE=0.1 mcpd' },
+      { label: 'verificare che cosa ha letto', command: 'mcpd config' },
     ]}
   />
 
   <p>
-    Ogni SDK legge la stessa frazione, come <code>sample</code> nella
-    configurazione del client o come <code>MCPD_SAMPLE</code> nell’ambiente.
-    Campionare nel client costa di meno: uno span non campionato non finisce mai
-    in coda e non viene mai esportato, quindi non costa niente in banda.
-    Campionare nel daemon ti costa il viaggio di andata e ritorno, ma tiene il
-    tasso in un posto solo, che è quello che vuoi quando una dozzina di servizi
-    riferiscono a una sola istanza.
+    Ogni SDK legge la stessa frazione, come <code>sample</code> nella configurazione del
+    client o <code>MCPD_SAMPLE</code> nell’ambiente. Campionare nel client costa meno:
+    uno span non campionato non entra mai in coda e non viene esportato, quindi non usa
+    banda. Campionare nel daemon tiene il tasso in un solo posto, utile quando una
+    dozzina di servizi invia a una sola istanza.
   </p>
   <p>
-    Il daemon campiona con <code>always</code> o
-    <code>deterministic</code>: <code>--sample</code> e il <code>sample</code>
-    di un progetto nel file di configurazione impostano entrambi la strategia
-    deterministica.
+    Il daemon campiona con <code>always</code> o <code>deterministic</code>:
+    <code>--sample</code> e il <code>sample</code> di un progetto nel file di
+    configurazione impostano entrambi la strategia deterministica.
   </p>
 
-  <h2>Perché l’hash fa accordare una flotta</h2>
+  <h2>Come concordano più istanze</h2>
   <p>
-    Fai girare più istanze di mcpd dietro un bilanciatore e gli span di una
-    traccia non arrivano tutti alla stessa. Un campionatore che tira a sorte per
-    istanza, o per span, terrebbe una parte di una traccia e scarterebbe il
-    resto, che è proprio il guasto che la prima regola esiste per impedire.
+    Quando più istanze di mcpd girano dietro un bilanciatore, gli span di una traccia
+    non arrivano tutti alla stessa. La strategia deterministica mappa il trace id
+    sull’intero intervallo a 64 bit e tiene la traccia quando quel valore è sotto la
+    soglia del tasso. Ogni istanza calcola lo stesso numero dallo stesso id, quindi
+    concordano senza stato condiviso, e un batch ripetuto riceve la stessa risposta.
   </p>
   <p>
-    La strategia deterministica proietta l’id di traccia su tutto l’intervallo
-    a 64 bit e tiene la traccia quando quel valore cade sotto la soglia che il
-    tasso implica. Ogni istanza calcola lo stesso numero dallo stesso id,
-    quindi vanno tutte d’accordo, senza stato condiviso, senza un protocollo
-    di coordinamento e senza niente che possa perdere il passo. Lo stesso id
-    dà anche la stessa risposta a un nuovo tentativo, quindi un batch
-    rigiocato non può arrivare a metà.
-  </p>
-  <p>
-    Due dettagli tengono precisa quella proiezione. Legge i sedici caratteri
-    esadecimali <em>in coda</em> all’id: OpenTelemetry richiede che gli id di
-    traccia siano casuali, ma qualche produttore ricava i byte di testa da un
-    timestamp, e un campionatore che leggesse quelli si correlerebbe all’ora
-    del giorno invece di campionare. Quando l’id non è affatto esadecimale,
-    ripiega su un hash vero con un mescolamento finale, invece di degenerare
-    nel tenere tutto, così il tasso ottenuto resta vicino a quello che hai
-    chiesto.
+    L’hash legge gli <em>ultimi</em> sedici caratteri esadecimali dell’id, perché alcuni
+    produttori ricavano i primi byte da un timestamp. Un id non esadecimale viene prima
+    trasformato in hash, quindi il tasso effettivo resta vicino a quello richiesto.
   </p>
 
-  <h2>Negli SDK, una decisione a monte vince</h2>
+  <h2>Decisioni prese a monte</h2>
   <p>
-    Quando un SDK continua una traccia a partire da un <code>traceparent</code>
-    W3C in arrivo, eredita il flag di campionamento insieme agli id e non
-    applica il proprio tasso. Vale in tutte e due le direzioni: il flag alzato
-    tiene la traccia qualunque sia il tasso locale, e il flag abbassato la
-    scarta qualunque sia il tasso locale.
+    Quando un SDK continua una traccia da un <code>traceparent</code> W3C in ingresso,
+    prende il flag di campionamento insieme agli id e ignora il proprio tasso. Un flag
+    attivo tiene la traccia e uno spento la scarta, quindi i servizi che condividono una
+    traccia non ne tengono ognuno una parte diversa.
   </p>
   <p>
-    Il daemon applica il proprio tasso. Quando uno span arriva via OTLP, il
-    daemon conserva il suo byte di trace-flags nell’attributo
-    <code>mcpd.otlp.flags</code>, e un daemon con un tasso applica quel tasso a
-    ogni traccia, qualunque cosa dica il flag.
-  </p>
-  <p>
-    L’alternativa è peggiore di come suona. Se ogni servizio applicasse il
-    proprio tasso, una traccia che ne attraversa quattro sarebbe tenuta da due e
-    scartata da due, e quello che ti resterebbe alla fine non è una traccia
-    distribuita. È un insieme di buchi a forma di traccia.
+    Il daemon applica il proprio tasso. Il suo ingresso OTLP conserva il byte
+    trace-flags su ogni span, nell’attributo <code>mcpd.otlp.flags</code>, e un daemon
+    con un tasso lo applica a ogni traccia, qualunque cosa dica il flag.
   </p>
 
-  <h2>Decisioni in testa e in coda</h2>
+  <h2>Decisioni head e tail</h2>
   <p>
-    Un campionatore di testa decide quando la traccia parte, solo dall’id di
-    traccia. Costa poco e non tiene niente in memoria, e il tasso si applica in
-    modo uniforme: a un decimo, tiene anche un decimo dei fallimenti.
+    Un campionatore head decide quando la traccia inizia, dal solo trace id. Non tiene
+    nulla in memoria, e il tasso vale in modo uniforme: con un decimo, tiene anche un
+    decimo dei fallimenti.
   </p>
 
-  {/* Il pennino sta 200 unità più dentro rispetto al valore predefinito del
-      componente. Qui una colonna di articolo è larga 662px a ogni misura
-      desktop, e il braccio predefinito sta a 760, quindi questo grafico non
-      aveva mai disegnato il suo pennino: l’unico elemento che fa di un
-      registratore un registratore restava fuori campo a ogni larghezza,
-      compresa quella di un telefono. */}
+  {/* The pen stands 200 units in rather than at the component's default. An
+      article column is 662px wide at every desktop size here, and the default
+      arm stands at 760, so this chart had never once drawn its pen: the one
+      element that makes a recorder a recorder was outside the field at every
+      width, including a phone's. */}
   <SamplingGate class="not-prose my-8" />
 
   <p>
-    Ecco che aspetto ha una registrazione di latenza: una linea di base piatta e
-    una manciata di escursioni. Il volume sta nella linea di base e le risposte
-    stanno nelle escursioni. Una decisione di coda aspetta che la traccia
-    finisca, poi la tiene se qualcosa al suo interno è andato in errore o se è
-    durata più di una soglia, e altrimenti applica lo stesso hash
-    deterministico.
+    Una decisione tail aspetta la fine della traccia. Tiene la traccia se qualcosa è
+    andato in errore o se è durata più di una soglia, e applica lo stesso hash
+    deterministico alle altre.
   </p>
   <p>
-    Il percorso di ingest del daemon prende la decisione di testa, quindi non
-    trattiene nessuna traccia. Il campionamento di coda gira dopo che
-    l’esecuzione è stata archiviata: quando un’esecuzione è finita da
-    <code>decide_after_seconds</code>, una passata in background la tiene se un
-    passo è fallito, se è stata lenta, se è costata troppo, se uno scorer le ha
-    dato un punteggio basso o se una persona ha lasciato un feedback su di
-    essa, tiene il resto al <code>rate</code> in base a un hash dell’id di
-    traccia, e cancella quello che scarta. Niente aspetta in memoria, ogni
-    replica fa la stessa scelta, una replica alla volta esegue la passata, e le
-    metriche ricavate all’ingest contano comunque ogni esecuzione. Accendilo per progetto nel file di
-    configurazione:
+    Il daemon prende la decisione head all’ingest. Il campionamento tail gira dopo
+    l’archiviazione: quando un’esecuzione è finita da <code>decide_after_seconds</code>,
+    un passaggio in background la tiene se un passo è fallito, se è stata lenta, se è
+    costata troppo, se uno scorer le ha dato un punteggio basso o se una persona ha
+    lasciato un feedback. Tiene le altre al tasso <code>rate</code>, con un hash del
+    trace id, ed elimina quelle che scarta. Il passaggio gira su una sola replica alla
+    volta, e le metriche derivate all’ingest contano comunque ogni esecuzione. Attivalo
+    per progetto nel file di configurazione:
   </p>
 
   <pre class="not-prose my-6"><code>{`projects:
@@ -202,34 +157,26 @@ const url = (route: string) =>
       keep_score_below: 0.5
       decide_after_seconds: 300`}</code></pre>
 
+  <h2>Contare le tracce scartate</h2>
   <p>
-    Ogni esecuzione scartata viene contata in
-    <code>mcpd_traces_sampled_out_total</code>.
+    Ogni traccia scartata è contata in <code>mcpd_traces_sampled_out_total</code>,
+    esportata su <code>/metrics</code> nel formato testuale di Prometheus. Scrivi il
+    tasso dove la tua squadra può leggerlo, così una traccia mancante non sembra un bug.
   </p>
 
-  <h2>Sapere che cosa è stato scartato</h2>
-  <p>
-    Ogni span che il campionatore butta via incrementa
-    <code>mcpd_traces_sampled_out_total</code>, esportato su
-    <code>/metrics</code> in formato testo Prometheus. Metti il tasso per
-    iscritto in un posto che la tua squadra legge. Una traccia mancante con un
-    tasso di campionamento documentato è una spiegazione; una traccia mancante
-    senza spiegazione è un ticket di assistenza, e di solito a scriverlo sei tu.
-  </p>
-
-  <h2>Avanti</h2>
+  <h2>Prossimi passi</h2>
   <ul>
     <li>
-      L’altro modo di archiviare di meno:
-      <a href={url('/docs/privacy')} class="link">Oscuramento e conservazione</a>.
+      L’altro modo di archiviare meno: <a href={url('/docs/privacy')}
+      class="link">Oscuramento e conservazione</a>.
     </li>
     <li>
-      Ogni opzione e ogni variabile d’ambiente:
-      <a href={url('/docs/configuration')} class="link">Configurazione</a>.
+      Ogni opzione e variabile d’ambiente: <a href={url('/docs/configuration')}
+      class="link">Configurazione</a>.
     </li>
     <li>
-      Leggere <code>/metrics</code> e il resto dei segnali del daemon stesso:
-      <a href={url('/docs/operations')} class="link">Gestione</a>.
+      Leggere <code>/metrics</code> e gli altri segnali del daemon: <a
+      href={url('/docs/operations')} class="link">Gestione</a>.
     </li>
   </ul>
 </Doc>

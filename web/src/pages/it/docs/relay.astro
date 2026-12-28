@@ -5,8 +5,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
 /* I link interni restano scritti come route inglesi e vengono localizzati qui.
-   Una route la cui pagina italiana non è ancora scritta porta alla pagina
-   inglese, invece che a un URL italiano senza niente dietro. */
+   Una route senza pagina italiana porta alla pagina inglese. */
 const code = localeOf(Astro.url.pathname)
 const url = (route: string) =>
   urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
@@ -14,28 +13,25 @@ const url = (route: string) =>
 
 <Doc
   title="Relay e regioni"
-  description="Esegui mcpd relay in ogni regione: scrive ogni richiesta su disco e la spedisce ai tuoi daemon in ordine, con failover e senza contare due volte."
-  lede="Un collector accanto ai tuoi agenti, e il collegamento fra le regioni attraversato con i tentativi."
+  description="Esegui mcpd relay in ogni regione: salva su disco ogni richiesta di ingest e la consegna in ordine ai tuoi daemon, con failover e senza doppi conteggi."
+  lede="Esegui accanto ai tuoi agenti un collector che tiene i loro dati su disco finché un daemon non li ha presi."
   og="docs"
 >
   <h2>Che cos’è un relay</h2>
   <p>
-    <code>mcpd relay</code> fa girare lo stesso binario come collector che non
-    archivia niente. Accetta ogni richiesta HTTP di ingest che accetta un
-    daemon, scrive la richiesta in uno spool su disco, risponde al mittente e
-    poi spedisce la richiesta ai daemon indicati da <code>--upstream</code>.
-    Non apre nessuno storage.
+    <code>mcpd relay</code> esegue lo stesso binario come collector che non archivia
+    nulla di suo. Accetta ogni richiesta di ingest HTTP che un daemon accetta, la scrive
+    in uno spool su disco, risponde al mittente e poi la consegna ai daemon nominati da
+    <code>--upstream</code>. Non apre nessun archivio.
   </p>
   <p>
-    Fanne girare uno in ogni regione in cui girano i tuoi agenti. Un mittente
-    parla allora con un collector a pochi millisecondi di distanza, e il
-    collegamento fra le regioni lo attraversa il relay, con i tentativi,
-    invece di ogni agente per conto suo.
+    Eseguine uno in ogni regione in cui girano i tuoi agenti. I mittenti parlano così
+    con un collector vicino, e il relay porta i dati tra le regioni, con i tentativi.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="un relay di bordo con due upstream"
+    title="un relay periferico con due upstream"
     command={`mcpd relay \\
   --ingest-key $INGEST_KEY \\
   --upstream http://mcpd.eu.internal:4317 \\
@@ -47,7 +43,7 @@ const url = (route: string) =>
         command: 'MCPD_INGEST_KEYS=$INGEST_KEY MCPD_UPSTREAMS=http://mcpd.eu.internal:4317,http://mcpd.us.internal:4317 mcpd relay',
       },
       {
-        label: 'Una chiave upstream',
+        label: 'Una sola chiave upstream',
         command: 'mcpd relay --upstream http://mcpd.eu.internal:4317 --upstream-key $UPSTREAM_KEY',
       },
     ]}
@@ -67,72 +63,65 @@ const url = (route: string) =>
     ]}
   />
 
-  <h2>Che cosa risponde</h2>
+  <h2>Risposte ai mittenti</h2>
   <p>
-    Qualunque POST, su qualunque percorso diverso dalle sonde, viene accettato.
-    I percorsi OTLP <code>/v1/traces</code>, <code>/v1/logs</code> e
-    <code>/v1/metrics</code> rispondono 200 con un <code>partialSuccess</code>
-    OTLP, che è quello che si aspetta un exporter OpenTelemetry. Ogni altro
-    percorso risponde 202 con l’header <code>mcpd-relay: spooled</code> e il
-    corpo <code>&#123;"accepted":0,"duplicate":0,"rejected":0&#125;</code>: la
-    richiesta è trattenuta e verrà consegnata, e i conteggi veri spettano
-    all’upstream, che non l’ha ancora vista. Ogni SDK legge qualunque 2xx come
+    Il relay accetta qualsiasi POST, su qualsiasi percorso tranne le sonde. I percorsi
+    OTLP <code>/v1/traces</code>, <code>/v1/logs</code> e <code>/v1/metrics</code>
+    rispondono 200 con un <code>partialSuccess</code> OTLP, come si aspetta un exporter
+    OpenTelemetry. Ogni altro percorso risponde 202 con l’header <code>mcpd-relay:
+    spooled</code> e il corpo
+    <code>&#123;"accepted":0,"duplicate":0,"rejected":0&#125;</code>. I conteggi sono
+    zero perché l’upstream non ha ancora visto la richiesta. Ogni SDK legge un 2xx come
     successo.
   </p>
   <p>
-    Il relay controlla <code>--ingest-key</code> da sé, prima di scrivere
-    qualunque cosa, e applica <code>--max-body-bytes</code> e
-    <code>--request-timeout-seconds</code> come fa un daemon. La richiesta è
-    nello spool, <code>&lt;spool-dir&gt;/relay</code>, prima che parta la
-    risposta.
+    Il relay controlla <code>--ingest-key</code> da sé, prima di scrivere qualsiasi
+    cosa, e applica <code>--max-body-bytes</code> e
+    <code>--request-timeout-seconds</code> come fa un daemon. La richiesta è nello
+    spool, <code>&lt;spool-dir&gt;/relay</code>, prima che parta la risposta.
   </p>
 
   <h2>Consegna e failover</h2>
   <p>
-    Quattro worker spediscono lo spool. Ogni richiesta va al primo upstream,
-    nell’ordine di <code>--upstream</code>, che non sta aspettando. Un errore
-    che si può ritentare mette in attesa quell’upstream, con backoff e jitter
-    o per tutto il tempo indicato dal suo <code>Retry-After</code>, e la
-    richiesta passa subito all’upstream successivo. Quando l’attesa finisce,
-    il primario torna a essere provato per primo, così il traffico ci ritorna
-    da solo.
+    Quattro worker svuotano lo spool. Ogni richiesta va al primo upstream, nell’ordine
+    di <code>--upstream</code>, che non è in pausa. Un errore che si può ritentare mette
+    in pausa quell’upstream, con backoff e jitter o per il tempo indicato dal suo
+    <code>Retry-After</code>, e la richiesta passa subito all’upstream successivo.
+    Quando la pausa finisce si riprova per primo il primario, quindi il traffico ci
+    torna da solo.
   </p>
   <p>
-    Un rifiuto definitivo, come un 400, non viene mandato all’upstream
-    successivo: rifiuterebbe gli stessi byte. La richiesta viene spostata in
-    <code>dead/</code> nella directory di spool e contata.
+    Un rifiuto definitivo, come un 400, non passa all’upstream successivo, che
+    rifiuterebbe gli stessi byte. La richiesta viene spostata in <code>dead/</code>
+    nella directory di spool e contata.
   </p>
 
-  <h3>Nessun conteggio doppio</h3>
+  <h3>Duplicati</h3>
   <p>
-    La consegna è almeno una volta, e un nuovo invio viene archiviato una volta
-    sola. Ogni richiesta porta un header <code>Idempotency-Key</code>: quello
-    del mittente quando ne ha mandato uno, altrimenti <code>relay-</code>
-    seguito da un digest del percorso, della codifica del contenuto e del
-    corpo. Ogni porta di ingest del daemon rispetta l’header, e una chiave nel
-    corpo di un batch nativo ha la precedenza su di esso. Una richiesta che il
-    relay rimanda dopo un timeout, o che manda al secondario dopo che il
-    primario l’ha presa e la risposta è andata persa, viene riconosciuta e
-    riportata come duplicato.
+    La consegna avviene almeno una volta, e un nuovo invio viene archiviato una volta
+    sola. Ogni richiesta porta un header <code>Idempotency-Key</code>: quello del
+    mittente se ne ha inviato uno, altrimenti <code>relay-</code> seguito da un digest
+    del percorso, della codifica del contenuto e del corpo. Ogni percorso di ingest del
+    daemon rispetta l’header, e una chiave nel corpo di un batch nativo prevale su di
+    esso. Quando il relay rinvia una richiesta che un upstream aveva già preso,
+    l’upstream riporta un duplicato.
   </p>
 
   <h3>Chiavi</h3>
   <p>
-    Con <code>--upstream-key</code>, il relay presenta quella chiave a ogni
-    upstream come token Bearer. Senza, l’header <code>Authorization</code> o
-    <code>x-mcpd-key</code> del mittente viene conservato con la richiesta
-    nello spool, in un file che solo l’utente del relay può leggere, e passato
-    avanti. La seconda forma mantiene il progetto e l’ambito di ogni mittente
-    così come li vede l’upstream.
+    Con <code>--upstream-key</code> il relay presenta quella chiave a ogni upstream come
+    Bearer token. Senza, l’header <code>Authorization</code> o <code>x-mcpd-key</code>
+    del mittente resta con la richiesta nello spool, in un file che solo l’utente del
+    relay può leggere, e viene inoltrato. Il secondo modo conserva, dal punto di vista
+    dell’upstream, il progetto e l’ambito di ogni mittente.
   </p>
 
-  <h2>Contropressione e prontezza</h2>
+  <h2>Contropressione e readiness</h2>
   <p>
-    Lo spool è limitato da <code>--spool-max-bytes</code>, 1 GiB per il relay
-    se non lo imposti. Quando è pieno, una richiesta viene rifiutata con un 503
-    e <code>Retry-After: 5</code>. Ogni SDK ed exporter OpenTelemetry lo
-    ritenta, così i dati li tiene il mittente invece di essere scartati dal
-    relay.
+    Lo spool è limitato da <code>--spool-max-bytes</code>, 1 GiB per il relay se non lo
+    imposti. Quando è pieno, il relay rifiuta una richiesta con un 503 e
+    <code>Retry-After: 5</code>. Ogni SDK ed exporter OpenTelemetry ritenta, quindi i
+    dati restano al mittente e nulla va perso.
   </p>
   <p>
     <code>/healthz</code> risponde sempre 200. <code>/readyz</code> risponde:
@@ -140,18 +129,18 @@ const url = (route: string) =>
   <ul>
     <li>200 <code>ok</code> finché un upstream è raggiungibile;</li>
     <li>
-      200 <code>degraded</code>, con un <code>detail</code>, quando nessun
-      upstream ha risposto al suo <code>/readyz</code> o ha preso una consegna
-      negli ultimi 30 secondi. Gli upstream vengono sondati ogni 5 secondi;
+      200 <code>degraded</code>, con un <code>detail</code>, quando nessun upstream ha
+      risposto al suo <code>/readyz</code> o preso una consegna negli ultimi 30 secondi.
+      Gli upstream vengono interrogati ogni 5 secondi;
     </li>
     <li>
-      503 quando lo spool è pieno, o quando nessun upstream è raggiungibile e
-      lo spool è pieno almeno all’80%.
+      503 quando lo spool è pieno, o quando nessun upstream è raggiungibile e lo spool è
+      pieno almeno all’80%.
     </li>
   </ul>
   <p>
-    Un load balancer quindi continua a mandare traffico a un relay che sta
-    accumulando, e lo sposta via da uno che non può più prenderlo.
+    Un bilanciatore continua quindi a inviare a un relay che sta accumulando, e smette
+    di inviare a uno pieno.
   </p>
 
   <h3>Metriche del relay</h3>
@@ -164,11 +153,11 @@ const url = (route: string) =>
         <tr><td><code>mcpd_relay_accepted_total</code></td><td>counter</td><td>Richieste scritte nello spool</td></tr>
         <tr><td><code>mcpd_relay_refused_full_total</code></td><td>counter</td><td>Richieste rifiutate con un 503 perché lo spool era pieno</td></tr>
         <tr><td><code>mcpd_relay_failovers_total</code></td><td>counter</td><td>Richieste consegnate a un upstream diverso dal primo</td></tr>
-        <tr><td><code>mcpd_relay_dead_letter_total</code></td><td>counter</td><td>Richieste che un upstream ha rifiutato in modo definitivo, spostate in <code>dead/</code></td></tr>
+        <tr><td><code>mcpd_relay_dead_letter_total</code></td><td>counter</td><td>Richieste rifiutate in modo definitivo da un upstream, spostate in <code>dead/</code></td></tr>
         <tr><td><code>mcpd_relay_spool_entries</code></td><td>gauge</td><td>Richieste in attesa nello spool</td></tr>
         <tr><td><code>mcpd_relay_spool_bytes</code></td><td>gauge</td><td>Byte contenuti nello spool</td></tr>
-        <tr><td><code>mcpd_relay_spool_oldest_seconds</code></td><td>gauge</td><td>Età della richiesta in attesa più vecchia, oppure 0</td></tr>
-        <tr><td><code>mcpd_relay_delivered_total</code></td><td>counter</td><td>Richieste accettate da un upstream, con le etichette <code>upstream</code> e <code>order</code></td></tr>
+        <tr><td><code>mcpd_relay_spool_oldest_seconds</code></td><td>gauge</td><td>Età della richiesta in attesa più vecchia, o 0</td></tr>
+        <tr><td><code>mcpd_relay_delivered_total</code></td><td>counter</td><td>Richieste accettate da un upstream, con etichette <code>upstream</code> e <code>order</code></td></tr>
         <tr><td><code>mcpd_relay_failed_attempts_total</code></td><td>counter</td><td>Tentativi che un upstream non ha accettato, con le stesse etichette</td></tr>
         <tr><td><code>mcpd_relay_upstream_up</code></td><td>gauge</td><td>1 quando l’upstream ha risposto negli ultimi 30 secondi, altrimenti 0</td></tr>
         <tr><td><code>mcpd_uptime_seconds</code></td><td>gauge</td><td>Secondi dall’avvio di questo processo</td></tr>
@@ -176,78 +165,75 @@ const url = (route: string) =>
     </table>
   </div>
   <p>
-    Un <code>mcpd_relay_failovers_total</code> che sale vuol dire che il
-    primario sta fallendo e che il secondario porta il suo traffico.
-    <code>mcpd_relay_spool_oldest_seconds</code> dice quanto è indietro la
-    consegna.
+    Un <code>mcpd_relay_failovers_total</code> che cresce significa che il primario non
+    funziona e che il secondario ne porta il traffico.
+    <code>mcpd_relay_spool_oldest_seconds</code> dice di quanto la consegna è in
+    ritardo.
   </p>
 
-  <h2>Più regioni</h2>
+  <h2>Gestire più regioni</h2>
   <p>
-    Fai girare più repliche del daemon, in una regione o in più regioni, su un
-    solo storage Postgres o ClickHouse, con le esecuzioni in Postgres
-    (<code>--runs-data postgres://...</code>) o spente: uno storage delle
-    esecuzioni incorporato appartiene a un solo processo. Il
-    <code>/readyz</code> di ogni replica riflette già se raggiunge lo storage.
-    Metti davanti a loro un relay in ogni regione, con <code>--upstream</code>
-    che elenca prima il daemon più vicino e poi un daemon in un’altra regione.
+    Esegui più repliche del daemon, in una o più regioni, su un solo archivio Postgres o
+    ClickHouse, con le esecuzioni in Postgres (<code>--runs-data postgres://...</code>)
+    o disattivate: un archivio delle esecuzioni incorporato appartiene a un solo
+    processo. Il <code>/readyz</code> di ogni replica dice già se raggiunge l’archivio.
+    Metti un relay in ogni regione davanti a loro, con <code>--upstream</code> che
+    elenca prima il daemon più vicino e poi un daemon in un’altra regione.
   </p>
   <p>
-    Quattro impostazioni si comportano in modo diverso quando c’è più di una
-    replica:
+    Con più di una replica, quattro impostazioni si comportano in modo diverso:
   </p>
   <ul>
     <li>
-      Le chiavi di idempotenza stanno nello storage condiviso, quindi un nuovo
-      invio che arriva su un’altra replica viene comunque riconosciuto.
-      Postgres registra la chiave nella stessa transazione del batch.
+      Le chiavi di idempotenza stanno nell’archivio condiviso, quindi un nuovo invio che
+      arriva a un’altra replica viene riconosciuto lo stesso. Postgres registra la
+      chiave nella stessa transazione del batch.
     </li>
     <li>
-      I tetti di quota al minuto sono contati per replica. Dividi il tetto che
-      vuoi per il numero di repliche.
+      I limiti al minuto si contano per replica. Dividi il limite che vuoi per il numero
+      di repliche.
     </li>
     <li>
-      Il punteggio dal vivo, il campionamento di coda e gli alert dei monitor
-      girano su una replica alla volta. Le repliche fanno a turno attraverso un
-      lease nello storage condiviso: chi lo tiene lo rinnova a ogni passata, lo
-      lascia quando si spegne, e un’altra replica subentra entro tre passate se
-      si ferma. Ogni replica valuta i suoi monitor e obiettivi, quindi ognuna
-      risponde all’API dei monitor, e solo chi tiene il lease manda il webhook.
-      Configurali allo stesso modo su ogni replica.
+      Il punteggio live, il campionamento tail e gli avvisi dei monitor girano su una
+      sola replica alla volta. Le repliche si alternano con un lease nell’archivio
+      condiviso: chi lo detiene lo rinnova a ogni passaggio e lo lascia quando si
+      arresta, e se si ferma un’altra replica subentra entro tre passaggi. Ogni replica
+      valuta i suoi monitor e obiettivi, quindi ognuna risponde all’API dei monitor, e
+      solo chi detiene il lease chiama il webhook. Configurali allo stesso modo su ogni
+      replica.
     </li>
     <li>
-      L’analisi degli aspetti gira su ogni replica che la ha configurata.
-      Configurala su una replica.
+      L’analisi degli aspetti gira su ogni replica che la ha configurata. Configurala su
+      una sola replica.
     </li>
   </ul>
 
-  <h3>Deploy di esempio</h3>
+  <h3>Installazioni di esempio</h3>
   <p>
-    <code>deploy/docker/docker-compose.multi-region.yml</code> avvia Postgres,
-    due daemon e un relay su una sola macchina: tutta la topologia in una
-    forma che puoi provare.
+    <code>deploy/docker/docker-compose.multi-region.yml</code> avvia Postgres, due
+    daemon e un relay su una sola macchina, così puoi provare tutta la configurazione.
   </p>
   <p>
     Il chart Helm accetta <code>mode: relay</code>. Tre file di valori sotto
     <code>deploy/helm/examples/</code> descrivono una regione ciascuno:
     <code>region-core.yaml</code>, <code>region-standby.yaml</code> e
-    <code>region-edge-relay.yaml</code>, l’ultimo per una regione che fa girare
-    solo un relay.
+    <code>region-edge-relay.yaml</code>, l’ultimo per una regione che esegue solo un
+    relay.
   </p>
 
-  <h2>Avanti</h2>
+  <h2>Prossimi passi</h2>
   <ul>
     <li>
-      Copiare i dati verso altri fornitori:
-      <a href={url('/docs/forwarding')} class="link">Inoltro</a>.
+      Copiare i dati verso altri fornitori: <a href={url('/docs/forwarding')}
+      class="link">Inoltro</a>.
     </li>
     <li>
-      Sonde, metriche e storage:
-      <a href={url('/docs/operations')} class="link">Gestione</a>.
+      Sonde, metriche e archivi: <a href={url('/docs/operations')}
+      class="link">Gestione</a>.
     </li>
     <li>
-      Ogni opzione:
-      <a href={url('/docs/configuration')} class="link">Configurazione</a>.
+      Ogni opzione: <a href={url('/docs/configuration')}
+      class="link">Configurazione</a>.
     </li>
   </ul>
 </Doc>
