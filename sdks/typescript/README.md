@@ -1,10 +1,8 @@
 # mcpd-sdk
 
-Agent observability and durable runs for TypeScript and JavaScript. Records
-what your agent did, what the model was sent, what it returned, what it cost,
-and what a scorer or a person thought of the answer, then posts it to an
-[mcpd](https://mcpd.sh) daemon. The same client serves durable workflows: the
-daemon owns the run between steps, your process owns everything inside one.
+Records what your agent did, what the model was sent and returned, what it cost,
+and how the answer was scored, and sends it to an [mcpd](https://mcpd.sh) daemon.
+The same client serves durable workflows from your own process.
 
 No runtime dependencies. Built-in `fetch` and `node:zlib` only.
 
@@ -106,8 +104,7 @@ mcpd.log('warn', 'retrying the tool', { attempt: 2 })
 // Metrics, with an exemplar link back to the span that produced them.
 mcpd.metric('support.tickets', 1, 'counter', { labels: { queue: 'tier-1' } })
 
-// Machine evaluation, and human evaluation. Kept apart on purpose: they answer
-// different questions and must never be averaged together.
+// Machine evaluation, and human evaluation. Never average the two together.
 mcpd.score({ traceId: run.traceId, scorerId: 'groundedness', value: 0.4, min: 0, max: 1 })
 mcpd.feedback({ traceId: run.traceId, kind: 'correction', value: 'the eta was wrong' })
 ```
@@ -118,19 +115,16 @@ throws, whatever the daemon is doing.
 `setModelParameters` records the sampling settings a call was made with:
 `temperature`, `topP`, `topK`, `maxTokens`, `seed`, `stopSequences` and
 `hasResponseFormat`. They are settings, not payload, so they are kept even when
-`capturePayloads` is off, and they are what somebody reproducing the run has to
-match. A field you leave out is absent; a field you pass is kept whatever it is,
-so `seed: 0` is a seed. A second call replaces the first, because one set of
-settings describes one model call.
+`capturePayloads` is off. A field you leave out is absent; a field you pass is
+kept, so `seed: 0` is a seed. A second call replaces the first.
 
 ## Correlation
 
 Five fields say who a run was for: session, thread, user, request and release.
 Set them on the run, once. Every step started afterwards inherits them, and so
 does every log, metric, score and piece of feedback recorded while the run is
-active. That is what makes a session filter return the whole run rather than
-its first span, and what makes erasure by subject reach every row the run
-wrote.
+active. A session filter then returns the whole run, and erasure by subject
+reaches every row the run wrote.
 
 ```ts
 const run = mcpd.trace('support_agent', {
@@ -218,15 +212,14 @@ Every field is settable in code and by environment variable. Code wins.
 | `sink` | | the HTTP transport |
 
 `enabled: false` records nothing and sends nothing, while every call still
-returns a valid object and the list reads return an empty page. A test suite can
-switch mcpd off without changing a line of instrumentation.
+returns a valid object and the list reads return an empty page, so a test suite
+can switch mcpd off.
 
 `capturePayloads: false` keeps prompts and completions in the process. A span is
 still recorded with its timing, status, usage, model, model parameters,
-correlation and errors;
-`input` and `output` are dropped before they reach the queue, so nothing
-sensitive can leave on a flush. A span overrides it for itself with
-`capturePayloads` in its start options, in either direction.
+correlation and errors; `input` and `output` are dropped before they reach the
+queue. A span overrides it for itself with `capturePayloads` in its start
+options, in either direction.
 
 ## Streamed model calls
 
@@ -257,9 +250,8 @@ expect((await mcpd.span('model_call')).usage?.outputTokens).toBe(37)
 expect((await mcpd.trees())[0]?.span.name).toBe('answer_question')
 ```
 
-Underneath it is a `RecordingSink`, which you can also pass yourself. A `RecordingSink` replaces the network with memory, so a test reads back the
-spans, logs, metrics, scores and feedback the code under test produced, with no
-server and no port:
+Underneath it is a `RecordingSink`, which keeps every signal in memory. You can
+also pass one yourself:
 
 ```ts
 import { Mcpd, RecordingSink } from 'mcpd-sdk'
@@ -277,8 +269,8 @@ expect(sink.scores[0]?.scorerId).toBe('answer_relevance')
 A `ConsoleSink` prints one JSON line per signal to standard error instead, and
 any object with an `export(batch, ingestKey)` method is a sink. A sink that
 throws is a failed batch and a diagnostic, never an exception in your code.
-`mcpd.stats()` answers `queued`, `dropped`, `capacity`, `exported`, `failed`
-and `rejected`.
+`mcpd.stats()` answers `queued`, `dropped`, `capacity`, `exported`, `failed`,
+`rejected` and `redactionFailures`.
 
 ## Record a finished span
 
@@ -319,16 +311,15 @@ await mcpd.analyticsCost({ from, to, groupBy: 'provider' })
 await mcpd.health()
 ```
 
-Reads throw an `McpdError` when they fail. A query you asked for and are waiting
-on is not something to swallow.
+Reads throw an `McpdError` when they fail.
 
 ## Durable runs
 
-The same client drives the daemon's durable runs. A workflow is written once, in
-code: the graph goes to the daemon as a definition, and the step bodies stay in
-this process for a `Worker` to serve. The daemon holds the cursor, the retries,
-the timers and the waits, so a run survives a deploy, a crash and a week-long
-approval. No model, prompt or credential ever reaches the daemon.
+You write a workflow in code. The graph goes to the daemon as a definition, and
+the step bodies stay in this process for a `Worker` to serve. The daemon holds the
+cursor, the retries, the timers and the waits, so a run survives a deploy, a
+crash and a week-long approval. No model, prompt or credential ever reaches the
+daemon.
 
 ```ts
 import { Mcpd, RetryableError, Worker, when, workflow } from 'mcpd-sdk'
@@ -387,42 +378,39 @@ const detail = await mcpd.runs.get(run.runId)
 console.log(detail.run.status, detail.run.output)
 ```
 
-What the pieces do:
-
-- **`workflow()`** builds the definition. `step` and `agent` are claimable and
+- `workflow()` builds the definition. `step` and `agent` are claimable and
   carry a body; `sleep`, `sleepUntil` and `waitFor` are held by the daemon with
   no process alive; `parallel`, `foreach` and `loop` fan out one claimable step
   per branch, item or iteration; `subworkflow` starts a child run. `input`
   templates and `when` guards read `input`, `steps.<id>` and `run` with
   `${path}` references the daemon renders per attempt.
-- **`Worker`** registers the definitions, long-polls for leases and serves each
-  one: `started`, heartbeats while the body runs, then `complete` or `fail`. The
-  four conflicts the daemon can answer are handled by reason, so a call that
-  landed twice is a success and a fenced lease is dropped, never reported as a
-  failure. `worker.claim(max, runId)` serves one run from a script.
-- **`StepContext`** carries the lease, `state`, `setState` to merge keys into the
+- `Worker` registers the definitions, long-polls for leases and serves each one:
+  `started`, heartbeats while the body runs, then `complete` or `fail`. The four
+  conflicts the daemon can answer are handled by reason, so a call that landed
+  twice is a success and a fenced lease is dropped. `worker.claim(max, runId)`
+  serves one run from a script.
+- `StepContext` carries the lease, `state`, `setState` to merge keys into the
   run's state, `withSpan` to nest spans under the step, `idempotencyKey` for a
   third party that accepts one, and `signal`, which aborts when the lease is
   lost or the run ends.
-- **Usage adds up.** A span recorded through the context, and every span nested
+- Usage adds up. A span recorded through the context, and every span nested
   under it, adds its usage to the step's when it ends: tokens are summed and
   the last model seen wins, so a body that records its model calls as spans
   never sums tokens by hand. `ctx.setUsage` is an explicit override: the fields
   it sets replace the accumulated ones.
-- **Hooks and stats.** `onLease`, `onStepStart`, `onStepEnd` and `onConflict`
+- Hooks and stats. `onLease`, `onStepStart`, `onStepEnd` and `onConflict`
   sit beside `onError`, each wrapped so a hook of yours cannot break the serve
   loop. `worker.stats()` counts claims, completions, failures by class,
-  conflicts by reason and unservable leases, so a fenced lease abandoned in
-  silence is visible from inside the process.
-- **Throwing** a `RetryableError` retries within the step's budget. A
+  conflicts by reason and unservable leases.
+- Throwing a `RetryableError` retries within the step's budget. A
   `StepFailure` names its own class. Any other throw is `fatal`, and the step's
   `onError` decides whether the run fails or moves on.
-- **`mcpd.runs`**, **`mcpd.definitions`**, **`mcpd.events`** and
-  **`mcpd.steps`** mirror the HTTP run surface one for one. `runs.wait` and
+- `mcpd.runs`, `mcpd.definitions`, `mcpd.events` and
+  `mcpd.steps` mirror the HTTP run surface one for one. `runs.wait` and
   `runs.startAndWait` follow a run to its end and hand back its output, or
   throw `RunFailedError` carrying the run. A 409 from a worker call is thrown
   as `StepConflictError` with the daemon's reason.
-- **A lease's deadline** is enforced by the worker itself: a body that runs
+- A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` is aborted through `ctx.signal` and the attempt fails
   `retryable`. `ctx.input(decode)`, `ctx.prior(decode)` and
   `ctx.stateAs(decode)` check a value with a decoder of your own, and a value
@@ -434,36 +422,34 @@ The wire protocol, the definition document and every closed enum are in
 
 ## What you can rely on
 
-- **Instrumentation never throws.** A failed export, an unreachable daemon or a
+- Instrumentation never throws. A failed export, an unreachable daemon or a
   payload that will not serialise is reported at most once per interval through
   `onError` and then let go.
-- **Recording does not block.** It appends to a queue. The network happens on a
+- Recording does not block. It appends to a queue. The network happens on a
   background worker.
-- **Memory is bounded.** The queue holds `maxQueue` signals. When it is full the
-  oldest is dropped and counted, which is a smaller failure than an
-  out-of-memory kill.
-- **The sampling decision is made once, at the root, and inherited.** A trace is
+- Memory is bounded. The queue holds `maxQueue` signals. When it is full the
+  oldest is dropped and counted.
+- The sampling decision is made once, at the root, and inherited. A trace is
   never half-recorded.
-- **`flush()` and `shutdown()` are awaitable, idempotent and bounded in time.**
+- `flush()` and `shutdown()` are awaitable, idempotent and bounded in time.
   `shutdown()` flushes, stops the worker, and is safe to call twice. Both
   return within `timeoutMs`, 10 seconds by default, even when the daemon never
   answers; `flush()` resolves `false` when the deadline passed first.
-- **Ids are OpenTelemetry-shaped.** 32 lowercase hex for a trace, 16 for a span,
+- Ids are OpenTelemetry-shaped. 32 lowercase hex for a trace, 16 for a span,
   never all zero.
-- **An open span is still sent.** A span is queued when it starts and again when
+- An open span is still sent. A span is queued when it starts and again when
   it ends, so a run that crashes mid-flight is still visible. If the start
   record has not left yet, the end record replaces it, so a fast span costs one
   record and not two.
-- **Timestamps are UTC RFC 3339 with nanosecond digits.**
-- **Recording an error sets the status to `error` and requires a message.**
+- Timestamps are UTC RFC 3339 with nanosecond digits.
+- Recording an error sets the status to `error` and requires a message.
 
 ## Payloads are never rewritten
 
 The daemon speaks `snake_case` and this SDK speaks `camelCase`, so keys are
 converted on the wire. Conversion stops at the free-form fields: `input`,
 `output`, `attributes`, `metadata`, `fields`, `labels` and their kin are sent
-exactly as you wrote them. Your prompt is the most valuable thing mcpd stores
-and nothing here edits it.
+exactly as you wrote them.
 
 ## Batches, gzip and retries
 
@@ -472,8 +458,7 @@ is available. Each batch carries an idempotency key that stays the same across
 retries, so a timeout after the daemon already stored the batch cannot
 double-count it. Retries happen on 429, 502, 503, 504 and on a connection error:
 three attempts, exponential backoff from 250 ms with jitter, honouring
-`Retry-After`. Any other 4xx is not retried, because the batch is malformed and
-will stay malformed.
+`Retry-After`. Any other 4xx is not retried.
 
 ## Runtimes
 

@@ -1,8 +1,9 @@
 # mcpd for Kotlin
 
-Agent observability for JVM services. Coroutine-first, no framework, and no
-dependency on mcpd being up: recording a span appends to a bounded in-memory
-queue and returns, and a background worker batches and sends.
+Agent observability and durable runs for JVM services, sent to an
+[mcpd](https://mcpd.sh) daemon. Recording a span appends to a bounded in-memory
+queue and returns, and a background worker batches and sends, so your service
+does not depend on mcpd being up.
 
 ```kotlin
 import sh.mcpd.FeedbackKind
@@ -53,8 +54,7 @@ dependencies {
 ```
 
 The only dependencies are kotlinx coroutines, serialization and datetime. HTTP
-is the JDK's own client, so nothing is added to a service that already has an
-opinion about HTTP.
+is the JDK's own client.
 
 ## Configuration
 
@@ -80,16 +80,13 @@ code, so code wins. `Mcpd()` with no arguments works against a local mcpd.
 
 `enabled = false` makes every recording call a no-op that still returns valid
 spans, so mcpd can be turned off in tests without touching the code under test.
-Reads still go to the server: a query is something you are waiting on, and an
-empty answer would be a lie.
+Reads still go to the server.
 
 `capturePayloads = false` keeps prompts and completions in the process. A span
 is still recorded with its timing, status, usage, model, model parameters,
-correlation and errors; `input` and `output` are dropped before they reach the queue, so
-nothing sensitive is queued and nothing sensitive leaves on a flush. One span
-can override it for itself, in either direction, with `capturePayloads` as it
-starts. Redaction on the daemon is the other end of the same wire, and the
-wrong end for a team that must not send the bytes at all.
+correlation and errors; `input` and `output` are dropped before they reach the
+queue. One span can override it for itself, in either direction, with
+`capturePayloads` as it starts.
 
 `redact` masks values before they are queued. It gets each span's `input`,
 `output`, `attributes` and `metadata`, and each log line's `fields`, and returns
@@ -145,10 +142,8 @@ call.setModelParameters(temperature = 0.0, seed = 0, maxTokens = 1024)
 ```
 
 They are settings, not payload, so they are kept even when `capturePayloads` is
-off, and they are what somebody reproducing the run has to match. An argument
-you leave out is absent; one you pass is kept whatever it is, so `seed = 0` is
-a seed. A second call replaces the first, because one set of settings describes
-one model call.
+off. An argument you leave out is absent; one you pass is kept, so `seed = 0` is
+a seed. A second call replaces the first.
 
 `recordResponse` reads an OpenAI or Anthropic response, as a `JsonElement` or
 a `Map`: the model, the provider, the usage with its cache and reasoning
@@ -183,15 +178,13 @@ request.header("traceparent", span.traceparent())
 mcpd.span("checkout", traceparent = headers["traceparent"]) { ... }
 ```
 
-The W3C `traceparent` carries the sampling decision with it, so a trace is
-never half recorded.
+The W3C `traceparent` carries the sampling decision with it.
 
 ## Assert what you recorded
 
 The exporter hands every batch to a `Sink`. The HTTP transport is the default
-and the only sink that talks to a daemon; the two others keep the batch in the
-process, which is how a test proves its instrumentation recorded the span, the
-score and the usage it meant to without standing up a server.
+and the only sink that talks to a daemon. The two others keep the batch in the
+process, so a test can check what its instrumentation recorded without a server.
 
 ```kotlin
 val recorder = RecordingSink()
@@ -223,16 +216,15 @@ mcpd.feedback(traceId, FeedbackKind.RATING, 4, comment = "nearly right")
 
 Logs and metrics attach to the active span, so a spike on a chart opens the run
 that caused it. `score` requires `min` and `max`: 7 is excellent out of 10 and
-poor out of 100, and a number with no declared scale cannot be compared to
-anything.
+poor out of 100.
 
 ## Durable runs
 
-The same client drives the daemon's durable runs. A workflow is written once, in
-code: the graph goes to the daemon as a definition, and the step bodies stay in
-this process for a `Worker` to serve. The daemon holds the cursor, the retries,
-the timers and the waits, so a run survives a deploy, a crash and a week-long
-approval. No model, prompt or credential ever reaches the daemon.
+You write a workflow in code. The graph goes to the daemon as a definition, and
+the step bodies stay in this process for a `Worker` to serve. The daemon holds the
+cursor, the retries, the timers and the waits, so a run survives a deploy, a
+crash and a week-long approval. No model, prompt or credential ever reaches the
+daemon.
 
 ```kotlin
 val mcpd = Mcpd(McpdConfig(project = "support"))
@@ -282,14 +274,12 @@ val run = mcpd.startRun("support_ticket", input = mapOf("ticket" to "Q-42"))
 mcpd.publishEvent("approved", "Q-42", payload = mapOf("by" to "ops"), eventId = "hook-1")
 
 // Follow the journal to the end, then read the run.
-mcpd.watchRun(run.runId) { event -> println("${'$'}{event.seq} ${'$'}{event.kind}") }
+mcpd.watchRun(run.runId) { event -> println("${event.seq} ${event.kind}") }
 val detail = mcpd.getRun(run.runId)
-println("${'$'}{detail.run.status} ${'$'}{detail.run.output}")
+println("${detail.run.status} ${detail.run.output}")
 ```
 
-What the pieces do:
-
-- **`Workflow`** builds the definition. `step` and `agent` are claimable and
+- `Workflow` builds the definition. `step` and `agent` are claimable and
   carry a body; `sleep`, `sleepUntil` and `waitFor` are held by the daemon
   with no process alive; `parallel`, `forEach` and `loop` fan out one
   claimable step per branch, item or iteration; `subworkflow` starts a child
@@ -297,17 +287,17 @@ What the pieces do:
   effect, the timeout, the retry policy and the rest; `${path}` references
   read `input`, `steps.<id>` and `run` and are rendered per attempt. An id the
   daemon would refuse throws as it is added.
-- **`Worker`** registers the definitions, long-polls for leases and serves
+- `Worker` registers the definitions, long-polls for leases and serves
   each one on a coroutine: `started`, heartbeats while the body runs, then
   `complete` or `fail`. The four conflicts the daemon can answer are handled
   by reason, so a call that landed twice is a success and a fenced lease is
-  dropped, never reported as a failure. `claim(n, runId)` serves one run from
+  dropped. `claim(n, runId)` serves one run from
   a script. Four optional hooks sit beside `onError`: `onLease`,
   `onStepStart`, `onStepEnd` (with a `StepOutcome`) and `onConflict` (with the
   daemon's reason); a hook that throws is reported and the loop goes on.
   `worker.stats()` answers `claimed`, `inflight`, `completed`, `failed` by
   class, `conflicts` by reason and `unservable`.
-- **`StepContext`** carries the lease, `input`, `prior` and `state` decoders,
+- `StepContext` carries the lease, `input`, `prior` and `state` decoders,
   `setState` to merge keys into the run's state, `span` to nest spans under
   the step, `idempotencyKey` for a third party that accepts one, and
   `cancelled`, a deferred that completes when the lease is lost or the run
@@ -315,17 +305,17 @@ What the pieces do:
   adds its usage to the step's as it ends, so a body that records its model
   calls never sums tokens by hand; `setUsage` and `setTokens` override what
   the spans summed.
-- **Throwing** a `RetryableException` retries within the step's budget. A
+- Throwing a `RetryableException` retries within the step's budget. A
   `StepFailureException` names its own class. Any other throw is `fatal`, and
   the step's `onError` decides whether the run fails or moves on.
-- **`startRun`**, **`getRun`**, **`listRuns`**, **`cancelRun`**,
-  **`runEvents`**, **`watchRun`**, **`signalRun`**, **`publishEvent`**,
-  **`putDefinition`**, **`getDefinition`**, **`listDefinitions`** and the
+- `startRun`, `getRun`, `listRuns`, `cancelRun`,
+  `runEvents`, `watchRun`, `signalRun`, `publishEvent`,
+  `putDefinition`, `getDefinition`, `listDefinitions` and the
   worker calls mirror the HTTP run surface one for one. `waitRun` and
   `startRunAndWait` follow a run to its end and hand back its output, or
   throw `RunFailedException` carrying the run. A 409 from a worker call is a
   `StepConflictException` with the daemon's reason.
-- **A lease's deadline** is enforced by the worker itself: a body that runs
+- A lease's deadline is enforced by the worker itself: a body that runs
   past `deadline_ms` sees `cancelled` complete and the attempt fails
   `retryable`. A value `input`, `prior` or `state` cannot decode fails the
   step `invalid_input`.
@@ -388,8 +378,7 @@ further batch and gives up what is still queued.
   value that would not serialise is reported at most once every 30 seconds
   through `java.util.logging` and otherwise swallowed.
 - Memory is bounded. The queue holds `maxQueue` signals; past that the oldest
-  are dropped and counted, readable as `droppedSignals` and in `stats()`. An
-  unbounded buffer turns a network outage into an out-of-memory kill.
+  are dropped and counted, readable as `droppedSignals` and in `stats()`.
 - The sampling decision is made once, at the root, and inherited.
 - Ids are OpenTelemetry-shaped: 32 lowercase hex for a trace, 16 for a span,
   never all-zero.
