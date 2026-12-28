@@ -20,6 +20,26 @@ rather than every commit.
 
 ### Added
 
+- **Monitors and objectives in the product.** Create, change and delete them on
+  the Monitors screen or over the API; the ones in the configuration file stay
+  and are read only there. A monitor can filter what it counts, alert for each
+  agent, tool or model by itself, recover at a level of its own, and watch any
+  stored metric at any percentile. Try it on the data you have before you save
+  it. The condition is stored, so a restart no longer sends a standing alert
+  again. Wire contract: thirteen endpoints and their types, fields on `Monitor`,
+  `MonitorState` and `Slo`, `Monitor.z_bound`, and the watch `metric`.
+- **Alerts to Slack, PagerDuty, email and signed webhooks.** A project's admin
+  adds destinations and sends a test. An alert is stored before it is sent, tried
+  again for about 21 hours when the receiver is down, and listed with the reason
+  when mcpd gave up. The webhooks in the configuration file go the same way, and
+  their body gained `id`, `type` and `summary`. On a daemon with accounts a
+  destination must be on the public internet.
+- **A model for each project.** An admin sets an OpenAI-shaped URL, a model and
+  a key under Evaluations, and the project's judged and live scores use it
+  in place of the daemon's `judge` block. The key is encrypted and never
+  returned. Wire contract: four `/v1/api/model-settings` endpoints.
+- **`score_mean` counts scores.** A monitor's `min_samples` is the number of
+  scores in the window for this watch, not the number of runs.
 - **Prompts made of parts.** Write `{{> tone@production}}` in a prompt and a
   reader gets the text of the prompt `tone` in its place, so moving one label
   releases a shared rule to every prompt that names it. The daemon puts parts in

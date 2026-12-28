@@ -1,7 +1,7 @@
 /** Where a project's alerts go: the list, the form, a test, and the choice a monitor makes. */
 
 import { useState } from 'react'
-import type { Delivery, Destination, DestinationType, PutDestinationRequest } from '@/generated/types'
+import type { Delivery, Destination, DestinationChannel, PutDestinationRequest } from '@/generated/types'
 import { Action, Area, Field, Remove, useAction } from '../datasets/form'
 import { Empty } from '../screen-kit'
 import { alerts } from './api'
@@ -9,8 +9,8 @@ import { DESTINATION } from './describe'
 
 /** What a reader sees of a destination: never its secret, so never the whole URL. */
 function detail(d: Destination): string {
-  if (d.type === 'email') return d.to.join(', ')
-  if (d.type === 'webhook') return `${d.host ?? ''}${d.signed ? ', signed' : ', not signed'}`
+  if (d.channel === 'email') return d.to.join(', ')
+  if (d.channel === 'webhook') return `${d.host ?? ''}${d.signed ? ', signed' : ', not signed'}`
   return ''
 }
 
@@ -48,7 +48,7 @@ export default function Destinations({
               {destinations.map((d) => (
                 <tr key={d.id} className="border-t border-scribe align-top">
                   <td className="px-3 py-1.5">{d.name}</td>
-                  <td className="px-3 py-1.5">{DESTINATION[d.type]}</td>
+                  <td className="px-3 py-1.5">{DESTINATION[d.channel]}</td>
                   <td className="px-3 py-1.5 text-ink-2">{detail(d)}</td>
                   <td className="px-3 py-1.5">
                     <div className="flex flex-wrap justify-end gap-x-4">
@@ -126,7 +126,7 @@ function DestinationForm({
   onSaved: () => void
   onCancel: () => void
 }) {
-  const [type, setType] = useState<DestinationType>(base?.type ?? 'webhook')
+  const [channel, setChannel] = useState<DestinationChannel>(base?.channel ?? 'webhook')
   const [name, setName] = useState(base?.name ?? '')
   const [url, setUrl] = useState('')
   const [secret, setSecret] = useState('')
@@ -138,11 +138,11 @@ function DestinationForm({
 
   const save = () =>
     run(async () => {
-      const body: PutDestinationRequest = { name, type, version: base?.version }
-      if (type === 'webhook' || type === 'slack') body.url = url.trim() || undefined
-      if (type === 'webhook') body.secret = unsign ? '' : secret.trim() || undefined
-      if (type === 'pagerduty') body.routing_key = routingKey.trim() || undefined
-      if (type === 'email') body.to = to.split(/[\s,]+/).filter(Boolean)
+      const body: PutDestinationRequest = { name, channel, version: base?.version }
+      if (channel === 'webhook' || channel === 'slack') body.url = url.trim() || undefined
+      if (channel === 'webhook') body.secret = unsign ? '' : secret.trim() || undefined
+      if (channel === 'pagerduty') body.routing_key = routingKey.trim() || undefined
+      if (channel === 'email') body.to = to.split(/[\s,]+/).filter(Boolean)
       if (base) await alerts.updateDestination(project, base.id, body, { endpoint })
       else await alerts.createDestination(project, body, { endpoint })
       onSaved()
@@ -166,9 +166,9 @@ function DestinationForm({
         <Field label="Type">
           <select
             className="field w-full"
-            value={type}
+            value={channel}
             disabled={!!base}
-            onChange={(e) => setType(e.target.value as DestinationType)}
+            onChange={(e) => setChannel(e.target.value as DestinationChannel)}
           >
             {Object.entries(DESTINATION).map(([id, label]) => (
               <option key={id} value={id}>
@@ -178,19 +178,19 @@ function DestinationForm({
           </select>
         </Field>
       </div>
-      {(type === 'webhook' || type === 'slack') && (
-        <Field label={type === 'slack' ? 'Incoming webhook URL' : 'URL'} hint={kept}>
+      {(channel === 'webhook' || channel === 'slack') && (
+        <Field label={channel === 'slack' ? 'Incoming webhook URL' : 'URL'} hint={kept}>
           <input
             className="field data w-full"
             type="url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder={type === 'slack' ? 'https://hooks.slack.com/services/…' : 'https://example.com/alerts'}
+            placeholder={channel === 'slack' ? 'https://hooks.slack.com/services/…' : 'https://example.com/alerts'}
             required={!base}
           />
         </Field>
       )}
-      {type === 'webhook' && (
+      {channel === 'webhook' && (
         <div className="space-y-2">
           <Field
             label="Signing secret"
@@ -218,7 +218,7 @@ function DestinationForm({
           </div>
         </div>
       )}
-      {type === 'pagerduty' && (
+      {channel === 'pagerduty' && (
         <Field label="Routing key" hint={kept ?? 'From an Events API v2 integration on your service.'}>
           <input
             className="field data w-full"
@@ -228,7 +228,7 @@ function DestinationForm({
           />
         </Field>
       )}
-      {type === 'email' && (
+      {channel === 'email' && (
         <Area
           label="Recipients"
           hint="One address on each line. On a daemon with accounts, only members who can read this project."

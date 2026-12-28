@@ -565,6 +565,8 @@ class MonitorWatch(str, Enum):
     """How far a run strays from the usual shape of its own definition. This watch sets no threshold in steps, because a step count is never high in absolute terms, only high for that definition. It reads the recent completed runs of one definition version, takes the median step count as the usual shape, and reports a run whose modified z-score against the median absolute deviation exceeds the monitor's bound, 3.5 by default. The median absolute deviation is used rather than a mean and a standard deviation because it tolerates up to half its sample being outliers, which is the case here: a runaway cohort must not be allowed to redefine normal. Fewer than twelve completed runs and the watch says nothing rather than guessing. A run that takes several times its usual number of steps trips this long before it reaches `max_steps`, and while its error rate is still zero."""
     RUN_REPETITION = "run_repetition"
     """How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`."""
+    METRIC = "metric"
+    """One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."""
 
 class MonitorCompare(str, Enum):
     """Which way a monitor's threshold is breached."""
@@ -585,6 +587,46 @@ class MonitorCondition(str, Enum):
     """Tripped, acknowledged, and still breaching. Returns to `nominal` on its own when the number recovers."""
     INSUFFICIENT = "insufficient"
     """Not enough data in the window to judge. Also the state before the first evaluation."""
+
+class MonitorGroupBy(str, Enum):
+    """What a grouped monitor splits on. Each value is judged by itself and has its own alert."""
+
+    AGENT = "agent"
+    """The agent a step belongs to."""
+    TOOL = "tool"
+    """The tool a step called."""
+    MODEL = "model"
+    """The model a step called."""
+
+class AlertSource(str, Enum):
+    """Where a monitor or an objective is defined."""
+
+    CONFIG = "config"
+    """The daemon's configuration file. Read only here."""
+    STORED = "stored"
+    """The product: created, changed and deleted through the API or the interface."""
+
+class DestinationChannel(str, Enum):
+    """How a destination is reached."""
+
+    WEBHOOK = "webhook"
+    """A JSON POST to a URL, signed when a secret is set."""
+    SLACK = "slack"
+    """A Slack incoming webhook."""
+    PAGERDUTY = "pagerduty"
+    """PagerDuty, through the Events API v2. A recovery resolves the incident the alert opened."""
+    EMAIL = "email"
+    """Mail, through the daemon's own mail server."""
+
+class DeliveryState(str, Enum):
+    """Where a notification stands."""
+
+    PENDING = "pending"
+    """Waiting for its next attempt."""
+    DELIVERED = "delivered"
+    """The receiver took it."""
+    DEAD = "dead"
+    """Every attempt failed, or the receiver refused it for good. It can be sent again by hand."""
 
 class TextSearch(str, Enum):
     """What the `q` parameter matches on this deployment's storage backend. Reported by `GET /v1/api/capabilities` so a search box can say what it searches instead of leaving a reader to infer it from a result set."""
@@ -2132,9 +2174,11 @@ class WorkerRegistered:
 
 @dataclass(**_SLOTS)
 class Monitor:
-    """A saved condition the daemon evaluates on a schedule. Monitors are configured in the daemon's configuration file, not through the API.
+    """A saved condition the daemon evaluates on a schedule, and tells its destinations about when it trips and when it recovers. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
     """
 
+    source: AlertSource
+    """Where it is defined."""
     id: str
     """Stable identifier."""
     name: str
@@ -2147,16 +2191,32 @@ class Monitor:
     """Which direction trips it."""
     threshold: float
     """The threshold."""
+    destinations: list[str] = field(default_factory=list)
+    """The ids of the destinations it notifies."""
     window_seconds: int = 300
     """How far back each evaluation looks."""
     min_samples: int = 20
     """The fewest runs the window must contain before the monitor will trip. Without it a single failed run in a quiet hour is a 100% error rate, and the first thing anyone does with an alert that cries wolf is mute it."""
+    z_bound: float = 3.5
+    """How far one run may stray from the usual step count of its definition before it counts as divergent, as a modified z-score. Read only by `step_count_divergence`. The threshold then says how many such runs a window may hold."""
     enabled: bool = True
     """Whether it is evaluated at all."""
+    version: int | None = None
+    """Its version, which a change names. Absent for one in the configuration file."""
     scorer_id: str | None = None
     """Which scorer, when `watch` is `score_mean`."""
+    metric: str | None = None
+    """Which metric, when `watch` is `metric`."""
+    aggregation: str | None = None
+    """How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."""
+    recovery_threshold: float | None = None
+    """Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."""
+    filter: Any | None = None
+    """Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`."""
+    group_by: MonitorGroupBy | None = None
+    """Judge each value by itself, with an alert for each. The 50 values with the most data in the window are judged."""
     webhook: str | None = None
-    """Where to POST when it trips or clears. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."""
+    """The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. A monitor made in the product uses `destinations` instead."""
 
 @dataclass(**_SLOTS)
 class MonitorReading:
@@ -2184,17 +2244,113 @@ class MonitorState:
     monitor: Monitor
     """The monitor."""
     condition: MonitorCondition
-    """Its current condition."""
+    """Its current condition. For a grouped monitor, the worst among its groups."""
+    groups: list[MonitorGroup] = field(default_factory=list)
+    """Each value of `group_by` and the condition it is latched in, the worst first. Empty when the monitor is not grouped."""
     last: MonitorReading | None = None
-    """The most recent reading. Absent before the first evaluation."""
+    """The most recent reading. Absent before the first evaluation. For a grouped monitor, the reading of its worst group."""
     tripped_at: datetime | None = None
     """When it first tripped, while it stays tripped."""
 
 @dataclass(**_SLOTS)
-class Slo:
-    """A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Objectives are configured in the daemon's configuration file, not through the API.
+class MonitorGroup:
+    """One value of a grouped monitor, judged by itself.
     """
 
+    key: str
+    """The value, such as a model id."""
+    condition: MonitorCondition
+    """Its current condition."""
+    last: MonitorReading | None = None
+    """The most recent reading."""
+    tripped_at: datetime | None = None
+    """When it first tripped, while it stays tripped."""
+
+@dataclass(**_SLOTS)
+class PutMonitorRequest:
+    """A monitor to create, or the whole of one that replaces what is stored.
+    """
+
+    name: str
+    """What a person should read when it trips."""
+    watch: MonitorWatch
+    """What it measures."""
+    compare: MonitorCompare
+    """Which direction trips it."""
+    threshold: float
+    """The threshold."""
+    scorer_id: str | None = None
+    """Which scorer, when `watch` is `score_mean`."""
+    metric: str | None = None
+    """Which metric, when `watch` is `metric`."""
+    aggregation: str | None = None
+    """How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."""
+    recovery_threshold: float | None = None
+    """Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`."""
+    window_seconds: int | None = None
+    """How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300."""
+    min_samples: int | None = None
+    """The fewest runs, or points for a metric, the window must contain before it will trip. Defaults to 20."""
+    z_bound: float | None = None
+    """The modified z-score past which a run is divergent. Defaults to 3.5."""
+    filter: Any | None = None
+    """Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs."""
+    group_by: MonitorGroupBy | None = None
+    """Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."""
+    destinations: list[str] | None = None
+    """The ids of the destinations to notify. None means the alert is only shown and logged."""
+    enabled: bool | None = None
+    """Whether it is evaluated. Defaults to `true`."""
+    version: int | None = None
+    """When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."""
+
+@dataclass(**_SLOTS)
+class BacktestRequest:
+    """A monitor to try on stored data. Nothing is saved and nothing is sent.
+    """
+
+    monitor: PutMonitorRequest
+    """The monitor."""
+    from_: datetime | None = None
+    """Where to start. Defaults to 24 hours before `to`."""
+    to: datetime | None = None
+    """Where to stop. Defaults to now."""
+
+@dataclass(**_SLOTS)
+class BacktestSeries:
+    """What one value of a backtested monitor would have done.
+    """
+
+    alerts: int
+    """How many times it would have tripped."""
+    readings: list[MonitorReading] = field(default_factory=list)
+    """Each evaluation, oldest first, with the condition it would have been latched in."""
+    key: str | None = None
+    """The value of `group_by`. Absent when the monitor is not grouped."""
+
+@dataclass(**_SLOTS)
+class Backtest:
+    """What a monitor would have done over stored data.
+    """
+
+    from_: datetime
+    """The first evaluation."""
+    to: datetime
+    """The last one."""
+    step_seconds: int
+    """The time between two evaluations. Wider than the daemon's own interval on a long range, so a breach shorter than this and than the monitor's window can be missed."""
+    alerts: int
+    """How many alerts it would have sent, recoveries not counted."""
+    series: list[BacktestSeries] = field(default_factory=list)
+    """One for each value of `group_by`, the one with the most alerts first, or one for a monitor that is not grouped."""
+
+@dataclass(**_SLOTS)
+class Slo:
+    """A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
+    """
+
+    source: AlertSource
+    """Where it is defined."""
     id: str
     """Stable identifier."""
     name: str
@@ -2203,14 +2359,18 @@ class Slo:
     """Which project it covers."""
     objective: float
     """The fraction of runs that must succeed, between 0 and 1. `0.995` is ninety-nine and a half percent of runs."""
+    destinations: list[str] = field(default_factory=list)
+    """The ids of the destinations it notifies."""
     window_days: int = 30
     """How long the promise is measured over."""
     min_samples: int = 20
     """The fewest runs a burn window must hold before it may trip."""
     enabled: bool = True
     """Whether it is evaluated at all."""
+    version: int | None = None
+    """Its version, which a change names. Absent for one in the configuration file."""
     webhook: str | None = None
-    """Where to POST on a transition. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential."""
+    """The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. An objective made in the product uses `destinations` instead."""
 
 @dataclass(**_SLOTS)
 class SloReading:
@@ -2249,6 +2409,100 @@ class SloState:
     """The most recent reading. Absent before the first evaluation."""
     tripped_at: datetime | None = None
     """When it first tripped, while it stays tripped."""
+
+@dataclass(**_SLOTS)
+class PutSloRequest:
+    """An objective to create, or the whole of one that replaces what is stored.
+    """
+
+    name: str
+    """What a person should read."""
+    objective: float
+    """The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995."""
+    window_days: int | None = None
+    """How long the promise is measured over, from 1 to 365. Defaults to 30."""
+    min_samples: int | None = None
+    """The fewest runs a burn window must hold before it may trip. Defaults to 20."""
+    destinations: list[str] | None = None
+    """The ids of the destinations to notify."""
+    enabled: bool | None = None
+    """Whether it is evaluated. Defaults to `true`."""
+    version: int | None = None
+    """When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."""
+
+@dataclass(**_SLOTS)
+class Destination:
+    """Somewhere a project sends alerts. The parts that let their holder post are written and never returned.
+    """
+
+    id: str
+    """Its id."""
+    project: str
+    """Which project it belongs to."""
+    name: str
+    """What a person calls it."""
+    channel: DestinationChannel
+    """How it is reached."""
+    signed: bool
+    """Whether a webhook is signed."""
+    version: int
+    """Its version, which a change names."""
+    created_at: datetime
+    """When it was created."""
+    updated_at: datetime
+    """When it was last changed."""
+    to: list[str] = field(default_factory=list)
+    """The recipients of an email destination."""
+    host: str | None = None
+    """The host a webhook posts to. The rest of the URL is not returned, because it is often a credential."""
+
+@dataclass(**_SLOTS)
+class PutDestinationRequest:
+    """A destination to create, or a change to one. A secret left out of a change keeps the stored one.
+    """
+
+    name: str
+    """What a person calls it."""
+    channel: DestinationChannel
+    """How it is reached. A change cannot alter it."""
+    url: str | None = None
+    """The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be https and on the public internet."""
+    secret: str | None = None
+    """What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of `<t>.<body>` with it and compares the result with `v1` in the header `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it."""
+    routing_key: str | None = None
+    """The routing key of a `pagerduty` integration."""
+    to: list[str] | None = None
+    """The recipients of an `email` destination, up to 20. On a daemon with accounts each must be a member who can read the project."""
+    version: int | None = None
+    """When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create."""
+
+@dataclass(**_SLOTS)
+class Delivery:
+    """One notification to one receiver, and what became of it. Kept for 14 days after it ended.
+    """
+
+    id: str
+    """Its id."""
+    project: str
+    """Which project it belongs to."""
+    event: str
+    """What happened, such as `monitor.tripped`."""
+    summary: str
+    """The line a person reads."""
+    state: DeliveryState
+    """Where it stands."""
+    attempts: int
+    """How many attempts have been made."""
+    created_at: datetime
+    """When it was written."""
+    updated_at: datetime
+    """When it last changed."""
+    destination_id: str | None = None
+    """The destination it goes to. Absent for a webhook from the configuration file or a run."""
+    next_attempt_at: datetime | None = None
+    """When the next attempt is due, while it is pending."""
+    last_error: str | None = None
+    """Why the last attempt failed."""
 
 @dataclass(**_SLOTS)
 class StoreCapabilities:

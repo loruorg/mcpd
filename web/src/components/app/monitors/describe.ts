@@ -1,6 +1,6 @@
 /** How a monitor reads in words, in the list and in the form. */
 
-import type { DestinationType, Monitor, MonitorCondition, MonitorGroupBy, MonitorWatch } from '@/generated/types'
+import type { DestinationChannel, Monitor, MonitorCondition, MonitorGroupBy, MonitorWatch } from '@/generated/types'
 
 export const TONE: Record<MonitorCondition, string> = {
   nominal: 'text-ink-2',
@@ -40,7 +40,7 @@ export const GROUP: Record<MonitorGroupBy, string> = { agent: 'agent', tool: 'to
 /** The watches that read durable runs, which take neither a filter nor a group. */
 export const readsRuns = (w: MonitorWatch) => w === 'step_count_divergence' || w === 'run_repetition'
 
-export const DESTINATION: Record<DestinationType, string> = {
+export const DESTINATION: Record<DestinationChannel, string> = {
   webhook: 'Webhook',
   slack: 'Slack',
   pagerduty: 'PagerDuty',

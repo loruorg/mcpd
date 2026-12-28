@@ -1687,6 +1687,8 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/operator.rs',
     'crates/mcpd-server/src/mcp/http.rs',
     'crates/mcpd-server/src/model/api.rs',
+    'crates/mcpd-server/src/monitor/api.rs',
+    'crates/mcpd-server/src/outbound/api.rs',
   ]
   if (!exists(router)) {
     fail(router, 'is missing; the scope check cannot run without the route table')
@@ -1981,21 +1983,12 @@ function checkSidebarStrings() {
 /* ------------------- 8h. every published watch is one the daemon implements */
 
 /**
- * Compare the `MonitorWatch` values the spec publishes against the `Watch`
- * variants the daemon actually reads, and against the table the alerting page
- * shows an operator.
+ * The watches the spec publishes, against the ones the daemon reads and the
+ * ones the alerting page explains.
  *
- * This exists because the three drifted and nothing noticed. `run_repetition`
- * was added to `spec/mcpd.spec.json`, generated into the Rust model, all six
- * SDK types, the OpenAPI document and the published reference, and the daemon
- * had no variant for it. An operator who configured the documented value got a
- * daemon that refused to read its configuration at all, which is the worst
- * shape a documentation defect can take: the reference was right, the product
- * was wrong, and the only symptom was a process that would not start.
- *
- * Read from source rather than from a build, so it works in a clean checkout.
- * The daemon's enum carries `#[serde(rename_all = "snake_case")]`, so the wire
- * spelling is the variant name in snake case and the comparison is exact.
+ * They were three hand-kept lists once, and `run_repetition` was missing from
+ * the daemon's: an operator who configured the documented value got a daemon
+ * that refused to read its configuration at all.
  */
 function checkMonitorWatches() {
   const impl = 'crates/mcpd-server/src/monitor.rs'
@@ -2004,21 +1997,12 @@ function checkMonitorWatches() {
   const published = spec.enums?.MonitorWatch?.values?.map((v) => v.name)
   if (!published?.length) return fail('spec/mcpd.spec.json', 'has no MonitorWatch enum to check watches against')
 
+  // The daemon reads the generated enum, so it cannot lack a variant. What is
+  // left to check is that it still does.
   if (!exists(impl)) return fail(impl, 'is absent, so the published watches were compared against nothing')
-  const body = read(impl).match(/pub enum Watch \{([\s\S]*?)^\}/m)
-  if (!body) return fail(impl, 'has no `pub enum Watch` block; did the monitor module change shape?')
-  const snake = (v) => v.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
-  const implemented = new Set(
-    [...body[1].matchAll(/^\s{4}([A-Z][A-Za-z0-9]*),$/gm)].map((m) => snake(m[1])),
-  )
-
-  const missing = published.filter((w) => !implemented.has(w))
-  const extra = [...implemented].filter((w) => !published.includes(w))
-  if (missing.length) {
-    fail(impl, `the spec publishes ${missing.join(', ')} and this enum has no variant for it, so a monitor written from the reference will not parse`)
-  }
-  if (extra.length) {
-    fail(impl, `reads watches the spec never published: ${extra.join(', ')}`)
+  const generated = /MonitorWatch as Watch/.test(read(impl))
+  if (!generated) {
+    fail(impl, 'no longer takes its watches from the generated MonitorWatch, so the two can drift')
   }
 
   // And the table an operator actually reads. AGENTS.md: a table that is
@@ -2032,7 +2016,7 @@ function checkMonitorWatches() {
     notices.push(`${page} is absent, so the watch table was not checked`)
   }
 
-  if (!missing.length && !extra.length && !undocumented.length) {
+  if (generated && !undocumented.length) {
     notes.push(`monitors: ${published.length} watches, published and implemented and documented alike`)
   }
 }

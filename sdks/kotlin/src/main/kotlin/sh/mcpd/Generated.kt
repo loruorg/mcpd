@@ -1109,6 +1109,12 @@ enum class MonitorWatch(val wire: String) {
      * raise this before either reaches `error_rate`.
      */
     @SerialName("run_repetition") RUN_REPETITION("run_repetition"),
+    /**
+     * One stored metric, named by `metric` and reduced over the window by
+     * `aggregation`. This is how a monitor watches anything the others do not, such as
+     * `mcpd.model.time_to_first_token` at its 95th percentile.
+     */
+    @SerialName("metric") METRIC("metric"),
     ;
 
     override fun toString(): String = wire
@@ -1167,6 +1173,91 @@ enum class MonitorCondition(val wire: String) {
     companion object {
         /** Parse a wire value, or null when this version of the spec does not define it. */
         fun fromWire(s: String): MonitorCondition? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/**
+ * What a grouped monitor splits on. Each value is judged by itself and has its own
+ * alert.
+ */
+@Serializable
+enum class MonitorGroupBy(val wire: String) {
+    /** The agent a step belongs to. */
+    @SerialName("agent") AGENT("agent"),
+    /** The tool a step called. */
+    @SerialName("tool") TOOL("tool"),
+    /** The model a step called. */
+    @SerialName("model") MODEL("model"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): MonitorGroupBy? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** Where a monitor or an objective is defined. */
+@Serializable
+enum class AlertSource(val wire: String) {
+    /** The daemon's configuration file. Read only here. */
+    @SerialName("config") CONFIG("config"),
+    /** The product: created, changed and deleted through the API or the interface. */
+    @SerialName("stored") STORED("stored"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): AlertSource? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** How a destination is reached. */
+@Serializable
+enum class DestinationChannel(val wire: String) {
+    /** A JSON POST to a URL, signed when a secret is set. */
+    @SerialName("webhook") WEBHOOK("webhook"),
+    /** A Slack incoming webhook. */
+    @SerialName("slack") SLACK("slack"),
+    /**
+     * PagerDuty, through the Events API v2. A recovery resolves the incident the alert
+     * opened.
+     */
+    @SerialName("pagerduty") PAGERDUTY("pagerduty"),
+    /** Mail, through the daemon's own mail server. */
+    @SerialName("email") EMAIL("email"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): DestinationChannel? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/** Where a notification stands. */
+@Serializable
+enum class DeliveryState(val wire: String) {
+    /** Waiting for its next attempt. */
+    @SerialName("pending") PENDING("pending"),
+    /** The receiver took it. */
+    @SerialName("delivered") DELIVERED("delivered"),
+    /**
+     * Every attempt failed, or the receiver refused it for good. It can be sent again
+     * by hand.
+     */
+    @SerialName("dead") DEAD("dead"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): DeliveryState? = entries.firstOrNull { it.wire == s }
     }
 }
 
@@ -3570,11 +3661,15 @@ data class WorkerRegistered(
 }
 
 /**
- * A saved condition the daemon evaluates on a schedule. Monitors are configured in
- * the daemon's configuration file, not through the API.
+ * A saved condition the daemon evaluates on a schedule, and tells its destinations
+ * about when it trips and when it recovers. Create one through the API or the
+ * interface, or define it in the daemon's configuration file, where it is read
+ * only.
  */
 @Serializable
 data class Monitor(
+    /** Where it is defined. */
+    @SerialName("source") val source: AlertSource,
     /** Stable identifier. */
     @SerialName("id") val id: String,
     /** What a person should read when it trips. */
@@ -3587,6 +3682,8 @@ data class Monitor(
     @SerialName("compare") val compare: MonitorCompare,
     /** The threshold. */
     @SerialName("threshold") val threshold: Double,
+    /** The ids of the destinations it notifies. */
+    @SerialName("destinations") val destinations: List<String>,
     /** How far back each evaluation looks. */
     @SerialName("window_seconds") val windowSeconds: Int = 300,
     /**
@@ -3595,13 +3692,47 @@ data class Monitor(
      * anyone does with an alert that cries wolf is mute it.
      */
     @SerialName("min_samples") val minSamples: Long = 20,
+    /**
+     * How far one run may stray from the usual step count of its definition before it
+     * counts as divergent, as a modified z-score. Read only by
+     * `step_count_divergence`. The threshold then says how many such runs a window may
+     * hold.
+     */
+    @SerialName("z_bound") val zBound: Double = 3.5,
     /** Whether it is evaluated at all. */
     @SerialName("enabled") val enabled: Boolean = true,
+    /** Its version, which a change names. Absent for one in the configuration file. */
+    @SerialName("version") val version: Int? = null,
     /** Which scorer, when `watch` is `score_mean`. */
     @SerialName("scorer_id") val scorerId: String? = null,
+    /** Which metric, when `watch` is `metric`. */
+    @SerialName("metric") val metric: String? = null,
     /**
-     * Where to POST when it trips or clears. Set as a full URL in the config file; the
-     * API returns only its host, because a webhook URL is often its own credential.
+     * How the metric is reduced over the window, when `watch` is `metric`: `sum`,
+     * `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+     */
+    @SerialName("aggregation") val aggregation: String? = null,
+    /**
+     * Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a
+     * value that hovers around the threshold does not trip and recover again and
+     * again. Defaults to `threshold`.
+     */
+    @SerialName("recovery_threshold") val recoveryThreshold: Double? = null,
+    /**
+     * Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+     * `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+     * `not`.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Judge each value by itself, with an alert for each. The 50 values with the most
+     * data in the window are judged.
+     */
+    @SerialName("group_by") val groupBy: MonitorGroupBy? = null,
+    /**
+     * The host of the webhook set in the configuration file, never the whole URL,
+     * because a webhook URL is often its own credential. A monitor made in the product
+     * uses `destinations` instead.
      */
     @SerialName("webhook") val webhook: String? = null
 ) {
@@ -3630,12 +3761,142 @@ data class MonitorReading(
 data class MonitorState(
     /** The monitor. */
     @SerialName("monitor") val monitor: Monitor,
-    /** Its current condition. */
+    /** Its current condition. For a grouped monitor, the worst among its groups. */
     @SerialName("condition") val condition: MonitorCondition,
-    /** The most recent reading. Absent before the first evaluation. */
+    /**
+     * Each value of `group_by` and the condition it is latched in, the worst first.
+     * Empty when the monitor is not grouped.
+     */
+    @SerialName("groups") val groups: List<MonitorGroup>,
+    /**
+     * The most recent reading. Absent before the first evaluation. For a grouped
+     * monitor, the reading of its worst group.
+     */
     @SerialName("last") val last: MonitorReading? = null,
     /** When it first tripped, while it stays tripped. */
     @SerialName("tripped_at") val trippedAt: Instant? = null
+) {
+}
+
+/** One value of a grouped monitor, judged by itself. */
+@Serializable
+data class MonitorGroup(
+    /** The value, such as a model id. */
+    @SerialName("key") val key: String,
+    /** Its current condition. */
+    @SerialName("condition") val condition: MonitorCondition,
+    /** The most recent reading. */
+    @SerialName("last") val last: MonitorReading? = null,
+    /** When it first tripped, while it stays tripped. */
+    @SerialName("tripped_at") val trippedAt: Instant? = null
+) {
+}
+
+/** A monitor to create, or the whole of one that replaces what is stored. */
+@Serializable
+data class PutMonitorRequest(
+    /** What a person should read when it trips. */
+    @SerialName("name") val name: String,
+    /** What it measures. */
+    @SerialName("watch") val watch: MonitorWatch,
+    /** Which direction trips it. */
+    @SerialName("compare") val compare: MonitorCompare,
+    /** The threshold. */
+    @SerialName("threshold") val threshold: Double,
+    /** Which scorer, when `watch` is `score_mean`. */
+    @SerialName("scorer_id") val scorerId: String? = null,
+    /** Which metric, when `watch` is `metric`. */
+    @SerialName("metric") val metric: String? = null,
+    /**
+     * How the metric is reduced over the window, when `watch` is `metric`: `sum`,
+     * `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+     */
+    @SerialName("aggregation") val aggregation: String? = null,
+    /**
+     * Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a
+     * value that hovers around the threshold does not trip and recover again and
+     * again. Defaults to `threshold`.
+     */
+    @SerialName("recovery_threshold") val recoveryThreshold: Double? = null,
+    /** How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300. */
+    @SerialName("window_seconds") val windowSeconds: Int? = null,
+    /**
+     * The fewest runs, or points for a metric, the window must contain before it will
+     * trip. Defaults to 20.
+     */
+    @SerialName("min_samples") val minSamples: Long? = null,
+    /** The modified z-score past which a run is divergent. Defaults to 3.5. */
+    @SerialName("z_bound") val zBound: Double? = null,
+    /**
+     * Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+     * `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+     * `not`. Not taken by `score_mean` or by the two watches that read durable runs.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Judge each value by itself, with an alert for each. Taken by `error_rate`,
+     * `latency_p95`, `cost`, `trace_count` and `metric`.
+     */
+    @SerialName("group_by") val groupBy: MonitorGroupBy? = null,
+    /**
+     * The ids of the destinations to notify. None means the alert is only shown and
+     * logged.
+     */
+    @SerialName("destinations") val destinations: List<String>? = null,
+    /** Whether it is evaluated. Defaults to `true`. */
+    @SerialName("enabled") val enabled: Boolean? = null,
+    /**
+     * When changing one, the version it replaces. Refused with 409 when somebody
+     * changed it since. Leave it out to create.
+     */
+    @SerialName("version") val version: Int? = null
+) {
+}
+
+/** A monitor to try on stored data. Nothing is saved and nothing is sent. */
+@Serializable
+data class BacktestRequest(
+    /** The monitor. */
+    @SerialName("monitor") val monitor: PutMonitorRequest,
+    /** Where to start. Defaults to 24 hours before `to`. */
+    @SerialName("from") val from: Instant? = null,
+    /** Where to stop. Defaults to now. */
+    @SerialName("to") val to: Instant? = null
+) {
+}
+
+/** What one value of a backtested monitor would have done. */
+@Serializable
+data class BacktestSeries(
+    /** How many times it would have tripped. */
+    @SerialName("alerts") val alerts: Int,
+    /** Each evaluation, oldest first, with the condition it would have been latched in. */
+    @SerialName("readings") val readings: List<MonitorReading>,
+    /** The value of `group_by`. Absent when the monitor is not grouped. */
+    @SerialName("key") val key: String? = null
+) {
+}
+
+/** What a monitor would have done over stored data. */
+@Serializable
+data class Backtest(
+    /** The first evaluation. */
+    @SerialName("from") val from: Instant,
+    /** The last one. */
+    @SerialName("to") val to: Instant,
+    /**
+     * The time between two evaluations. Wider than the daemon's own interval on a long
+     * range, so a breach shorter than this and than the monitor's window can be
+     * missed.
+     */
+    @SerialName("step_seconds") val stepSeconds: Int,
+    /** How many alerts it would have sent, recoveries not counted. */
+    @SerialName("alerts") val alerts: Int,
+    /**
+     * One for each value of `group_by`, the one with the most alerts first, or one for
+     * a monitor that is not grouped.
+     */
+    @SerialName("series") val series: List<BacktestSeries>
 ) {
 }
 
@@ -3644,11 +3905,13 @@ data class MonitorState(
  * A monitor asks whether a number is over a line right now. An objective asks
  * whether the promise is going to be missed and how fast the error budget is
  * burning, over two windows at once, so a two minute blip and a slow leak get the
- * different answers they need. Objectives are configured in the daemon's
- * configuration file, not through the API.
+ * different answers they need. Create one through the API or the interface, or
+ * define it in the daemon's configuration file, where it is read only.
  */
 @Serializable
 data class Slo(
+    /** Where it is defined. */
+    @SerialName("source") val source: AlertSource,
     /** Stable identifier. */
     @SerialName("id") val id: String,
     /** What a person should read. */
@@ -3660,15 +3923,20 @@ data class Slo(
      * and a half percent of runs.
      */
     @SerialName("objective") val objective: Double,
+    /** The ids of the destinations it notifies. */
+    @SerialName("destinations") val destinations: List<String>,
     /** How long the promise is measured over. */
     @SerialName("window_days") val windowDays: Int = 30,
     /** The fewest runs a burn window must hold before it may trip. */
     @SerialName("min_samples") val minSamples: Long = 20,
     /** Whether it is evaluated at all. */
     @SerialName("enabled") val enabled: Boolean = true,
+    /** Its version, which a change names. Absent for one in the configuration file. */
+    @SerialName("version") val version: Int? = null,
     /**
-     * Where to POST on a transition. Set as a full URL in the config file; the API
-     * returns only its host, because a webhook URL is often its own credential.
+     * The host of the webhook set in the configuration file, never the whole URL,
+     * because a webhook URL is often its own credential. An objective made in the
+     * product uses `destinations` instead.
      */
     @SerialName("webhook") val webhook: String? = null
 ) {
@@ -3719,6 +3987,131 @@ data class SloState(
     @SerialName("last") val last: SloReading? = null,
     /** When it first tripped, while it stays tripped. */
     @SerialName("tripped_at") val trippedAt: Instant? = null
+) {
+}
+
+/** An objective to create, or the whole of one that replaces what is stored. */
+@Serializable
+data class PutSloRequest(
+    /** What a person should read. */
+    @SerialName("name") val name: String,
+    /** The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995. */
+    @SerialName("objective") val objective: Double,
+    /** How long the promise is measured over, from 1 to 365. Defaults to 30. */
+    @SerialName("window_days") val windowDays: Int? = null,
+    /** The fewest runs a burn window must hold before it may trip. Defaults to 20. */
+    @SerialName("min_samples") val minSamples: Long? = null,
+    /** The ids of the destinations to notify. */
+    @SerialName("destinations") val destinations: List<String>? = null,
+    /** Whether it is evaluated. Defaults to `true`. */
+    @SerialName("enabled") val enabled: Boolean? = null,
+    /**
+     * When changing one, the version it replaces. Refused with 409 when somebody
+     * changed it since. Leave it out to create.
+     */
+    @SerialName("version") val version: Int? = null
+) {
+}
+
+/**
+ * Somewhere a project sends alerts. The parts that let their holder post are
+ * written and never returned.
+ */
+@Serializable
+data class Destination(
+    /** Its id. */
+    @SerialName("id") val id: String,
+    /** Which project it belongs to. */
+    @SerialName("project") val project: String,
+    /** What a person calls it. */
+    @SerialName("name") val name: String,
+    /** How it is reached. */
+    @SerialName("channel") val channel: DestinationChannel,
+    /** Whether a webhook is signed. */
+    @SerialName("signed") val signed: Boolean,
+    /** The recipients of an email destination. */
+    @SerialName("to") val to: List<String>,
+    /** Its version, which a change names. */
+    @SerialName("version") val version: Int,
+    /** When it was created. */
+    @SerialName("created_at") val createdAt: Instant,
+    /** When it was last changed. */
+    @SerialName("updated_at") val updatedAt: Instant,
+    /**
+     * The host a webhook posts to. The rest of the URL is not returned, because it is
+     * often a credential.
+     */
+    @SerialName("host") val host: String? = null
+) {
+}
+
+/**
+ * A destination to create, or a change to one. A secret left out of a change keeps
+ * the stored one.
+ */
+@Serializable
+data class PutDestinationRequest(
+    /** What a person calls it. */
+    @SerialName("name") val name: String,
+    /** How it is reached. A change cannot alter it. */
+    @SerialName("channel") val channel: DestinationChannel,
+    /**
+     * The URL of a `webhook` or `slack` destination. On a daemon with accounts it must
+     * be https and on the public internet.
+     */
+    @SerialName("url") val url: String? = null,
+    /**
+     * What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256
+     * of `<t>.<body>` with it and compares the result with `v1` in the header
+     * `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it.
+     */
+    @SerialName("secret") val secret: String? = null,
+    /** The routing key of a `pagerduty` integration. */
+    @SerialName("routing_key") val routingKey: String? = null,
+    /**
+     * The recipients of an `email` destination, up to 20. On a daemon with accounts
+     * each must be a member who can read the project.
+     */
+    @SerialName("to") val to: List<String>? = null,
+    /**
+     * When changing one, the version it replaces. Refused with 409 when somebody
+     * changed it since. Leave it out to create.
+     */
+    @SerialName("version") val version: Int? = null
+) {
+}
+
+/**
+ * One notification to one receiver, and what became of it. Kept for 14 days after
+ * it ended.
+ */
+@Serializable
+data class Delivery(
+    /** Its id. */
+    @SerialName("id") val id: String,
+    /** Which project it belongs to. */
+    @SerialName("project") val project: String,
+    /** What happened, such as `monitor.tripped`. */
+    @SerialName("event") val event: String,
+    /** The line a person reads. */
+    @SerialName("summary") val summary: String,
+    /** Where it stands. */
+    @SerialName("state") val state: DeliveryState,
+    /** How many attempts have been made. */
+    @SerialName("attempts") val attempts: Int,
+    /** When it was written. */
+    @SerialName("created_at") val createdAt: Instant,
+    /** When it last changed. */
+    @SerialName("updated_at") val updatedAt: Instant,
+    /**
+     * The destination it goes to. Absent for a webhook from the configuration file or
+     * a run.
+     */
+    @SerialName("destination_id") val destinationId: String? = null,
+    /** When the next attempt is due, while it is pending. */
+    @SerialName("next_attempt_at") val nextAttemptAt: Instant? = null,
+    /** Why the last attempt failed. */
+    @SerialName("last_error") val lastError: String? = null
 ) {
 }
 

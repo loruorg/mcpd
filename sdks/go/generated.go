@@ -1264,10 +1264,14 @@ const (
 	// node ran twice. A loop that re-enters the same node, and a retry storm, both raise
 	// this before either reaches `error_rate`.
 	MonitorWatchRunRepetition MonitorWatch = "run_repetition"
+	// One stored metric, named by `metric` and reduced over the window by `aggregation`.
+	// This is how a monitor watches anything the others do not, such as
+	// `mcpd.model.time_to_first_token` at its 95th percentile.
+	MonitorWatchMetric MonitorWatch = "metric"
 )
 
 // AllMonitorWatches lists every MonitorWatch value, in declaration order.
-var AllMonitorWatches = []MonitorWatch{MonitorWatchErrorRate, MonitorWatchLatencyP95, MonitorWatchCost, MonitorWatchTraceCount, MonitorWatchScoreMean, MonitorWatchStepCountDivergence, MonitorWatchRunRepetition}
+var AllMonitorWatches = []MonitorWatch{MonitorWatchErrorRate, MonitorWatchLatencyP95, MonitorWatchCost, MonitorWatchTraceCount, MonitorWatchScoreMean, MonitorWatchStepCountDivergence, MonitorWatchRunRepetition, MonitorWatchMetric}
 
 // String returns the wire representation.
 func (v MonitorWatch) String() string { return string(v) }
@@ -1335,6 +1339,121 @@ func (v MonitorCondition) String() string { return string(v) }
 // Valid reports whether v is a value this version of the spec defines.
 func (v MonitorCondition) Valid() bool {
 	for _, c := range AllMonitorConditions {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What a grouped monitor splits on. Each value is judged by itself and has its own
+// alert.
+type MonitorGroupBy string
+
+const (
+	// The agent a step belongs to.
+	MonitorGroupByAgent MonitorGroupBy = "agent"
+	// The tool a step called.
+	MonitorGroupByTool MonitorGroupBy = "tool"
+	// The model a step called.
+	MonitorGroupByModel MonitorGroupBy = "model"
+)
+
+// AllMonitorGroupBys lists every MonitorGroupBy value, in declaration order.
+var AllMonitorGroupBys = []MonitorGroupBy{MonitorGroupByAgent, MonitorGroupByTool, MonitorGroupByModel}
+
+// String returns the wire representation.
+func (v MonitorGroupBy) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v MonitorGroupBy) Valid() bool {
+	for _, c := range AllMonitorGroupBys {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// Where a monitor or an objective is defined.
+type AlertSource string
+
+const (
+	// The daemon's configuration file. Read only here.
+	AlertSourceConfig AlertSource = "config"
+	// The product: created, changed and deleted through the API or the interface.
+	AlertSourceStored AlertSource = "stored"
+)
+
+// AllAlertSources lists every AlertSource value, in declaration order.
+var AllAlertSources = []AlertSource{AlertSourceConfig, AlertSourceStored}
+
+// String returns the wire representation.
+func (v AlertSource) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v AlertSource) Valid() bool {
+	for _, c := range AllAlertSources {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// How a destination is reached.
+type DestinationChannel string
+
+const (
+	// A JSON POST to a URL, signed when a secret is set.
+	DestinationChannelWebhook DestinationChannel = "webhook"
+	// A Slack incoming webhook.
+	DestinationChannelSlack DestinationChannel = "slack"
+	// PagerDuty, through the Events API v2. A recovery resolves the incident the alert
+	// opened.
+	DestinationChannelPagerduty DestinationChannel = "pagerduty"
+	// Mail, through the daemon's own mail server.
+	DestinationChannelEmail DestinationChannel = "email"
+)
+
+// AllDestinationChannels lists every DestinationChannel value, in declaration order.
+var AllDestinationChannels = []DestinationChannel{DestinationChannelWebhook, DestinationChannelSlack, DestinationChannelPagerduty, DestinationChannelEmail}
+
+// String returns the wire representation.
+func (v DestinationChannel) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v DestinationChannel) Valid() bool {
+	for _, c := range AllDestinationChannels {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// Where a notification stands.
+type DeliveryState string
+
+const (
+	// Waiting for its next attempt.
+	DeliveryStatePending DeliveryState = "pending"
+	// The receiver took it.
+	DeliveryStateDelivered DeliveryState = "delivered"
+	// Every attempt failed, or the receiver refused it for good. It can be sent again by
+	// hand.
+	DeliveryStateDead DeliveryState = "dead"
+)
+
+// AllDeliveryStates lists every DeliveryState value, in declaration order.
+var AllDeliveryStates = []DeliveryState{DeliveryStatePending, DeliveryStateDelivered, DeliveryStateDead}
+
+// String returns the wire representation.
+func (v DeliveryState) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v DeliveryState) Valid() bool {
+	for _, c := range AllDeliveryStates {
 		if c == v {
 			return true
 		}
@@ -3451,9 +3570,14 @@ type WorkerRegistered struct {
 	HeartbeatMs uint64 `json:"heartbeat_ms"`
 }
 
-// A saved condition the daemon evaluates on a schedule. Monitors are configured in the
-// daemon's configuration file, not through the API.
+// A saved condition the daemon evaluates on a schedule, and tells its destinations
+// about when it trips and when it recovers. Create one through the API or the
+// interface, or define it in the daemon's configuration file, where it is read only.
 type Monitor struct {
+	// Where it is defined.
+	Source AlertSource `json:"source"`
+	// Its version, which a change names. Absent for one in the configuration file.
+	Version *uint32 `json:"version,omitempty"`
 	// Stable identifier.
 	ID string `json:"id"`
 	// What a person should read when it trips.
@@ -3464,18 +3588,41 @@ type Monitor struct {
 	Watch MonitorWatch `json:"watch"`
 	// Which scorer, when `watch` is `score_mean`.
 	ScorerID *string `json:"scorer_id,omitempty"`
+	// Which metric, when `watch` is `metric`.
+	Metric *string `json:"metric,omitempty"`
+	// How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
+	// `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+	Aggregation *string `json:"aggregation,omitempty"`
 	// Which direction trips it.
 	Compare MonitorCompare `json:"compare"`
 	// The threshold.
 	Threshold float64 `json:"threshold"`
+	// Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value
+	// that hovers around the threshold does not trip and recover again and again. Defaults
+	// to `threshold`.
+	RecoveryThreshold *float64 `json:"recovery_threshold,omitempty"`
 	// How far back each evaluation looks.
 	WindowSeconds uint32 `json:"window_seconds"`
 	// The fewest runs the window must contain before the monitor will trip. Without it a
 	// single failed run in a quiet hour is a 100% error rate, and the first thing anyone
 	// does with an alert that cries wolf is mute it.
 	MinSamples uint64 `json:"min_samples"`
-	// Where to POST when it trips or clears. Set as a full URL in the config file; the API
-	// returns only its host, because a webhook URL is often its own credential.
+	// How far one run may stray from the usual step count of its definition before it
+	// counts as divergent, as a modified z-score. Read only by `step_count_divergence`.
+	// The threshold then says how many such runs a window may hold.
+	ZBound float64 `json:"z_bound"`
+	// Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+	// `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+	// `not`.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Judge each value by itself, with an alert for each. The 50 values with the most data
+	// in the window are judged.
+	GroupBy *MonitorGroupBy `json:"group_by,omitempty"`
+	// The ids of the destinations it notifies.
+	Destinations []string `json:"destinations"`
+	// The host of the webhook set in the configuration file, never the whole URL, because
+	// a webhook URL is often its own credential. A monitor made in the product uses
+	// `destinations` instead.
 	Webhook *string `json:"webhook,omitempty"`
 	// Whether it is evaluated at all.
 	Enabled bool `json:"enabled"`
@@ -3486,6 +3633,7 @@ func NewMonitor() Monitor {
 	return Monitor{
 		WindowSeconds: 300,
 		MinSamples:    20,
+		ZBound:        3.5,
 		Enabled:       true,
 	}
 }
@@ -3510,21 +3658,122 @@ type MonitorReading struct {
 type MonitorState struct {
 	// The monitor.
 	Monitor Monitor `json:"monitor"`
-	// Its current condition.
+	// Its current condition. For a grouped monitor, the worst among its groups.
 	Condition MonitorCondition `json:"condition"`
-	// The most recent reading. Absent before the first evaluation.
+	// The most recent reading. Absent before the first evaluation. For a grouped monitor,
+	// the reading of its worst group.
 	Last *MonitorReading `json:"last,omitempty"`
 	// When it first tripped, while it stays tripped.
 	TrippedAt *time.Time `json:"tripped_at,omitempty"`
+	// Each value of `group_by` and the condition it is latched in, the worst first. Empty
+	// when the monitor is not grouped.
+	Groups []MonitorGroup `json:"groups"`
+}
+
+// One value of a grouped monitor, judged by itself.
+type MonitorGroup struct {
+	// The value, such as a model id.
+	Key string `json:"key"`
+	// Its current condition.
+	Condition MonitorCondition `json:"condition"`
+	// The most recent reading.
+	Last *MonitorReading `json:"last,omitempty"`
+	// When it first tripped, while it stays tripped.
+	TrippedAt *time.Time `json:"tripped_at,omitempty"`
+}
+
+// A monitor to create, or the whole of one that replaces what is stored.
+type PutMonitorRequest struct {
+	// What a person should read when it trips.
+	Name string `json:"name"`
+	// What it measures.
+	Watch MonitorWatch `json:"watch"`
+	// Which scorer, when `watch` is `score_mean`.
+	ScorerID *string `json:"scorer_id,omitempty"`
+	// Which metric, when `watch` is `metric`.
+	Metric *string `json:"metric,omitempty"`
+	// How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
+	// `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+	Aggregation *string `json:"aggregation,omitempty"`
+	// Which direction trips it.
+	Compare MonitorCompare `json:"compare"`
+	// The threshold.
+	Threshold float64 `json:"threshold"`
+	// Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value
+	// that hovers around the threshold does not trip and recover again and again. Defaults
+	// to `threshold`.
+	RecoveryThreshold *float64 `json:"recovery_threshold,omitempty"`
+	// How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300.
+	WindowSeconds *uint32 `json:"window_seconds,omitempty"`
+	// The fewest runs, or points for a metric, the window must contain before it will
+	// trip. Defaults to 20.
+	MinSamples *uint64 `json:"min_samples,omitempty"`
+	// The modified z-score past which a run is divergent. Defaults to 3.5.
+	ZBound *float64 `json:"z_bound,omitempty"`
+	// Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+	// `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+	// `not`. Not taken by `score_mean` or by the two watches that read durable runs.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Judge each value by itself, with an alert for each. Taken by `error_rate`,
+	// `latency_p95`, `cost`, `trace_count` and `metric`.
+	GroupBy *MonitorGroupBy `json:"group_by,omitempty"`
+	// The ids of the destinations to notify. None means the alert is only shown and
+	// logged.
+	Destinations []string `json:"destinations,omitempty"`
+	// Whether it is evaluated. Defaults to `true`.
+	Enabled *bool `json:"enabled,omitempty"`
+	// When changing one, the version it replaces. Refused with 409 when somebody changed
+	// it since. Leave it out to create.
+	Version *uint32 `json:"version,omitempty"`
+}
+
+// A monitor to try on stored data. Nothing is saved and nothing is sent.
+type BacktestRequest struct {
+	// The monitor.
+	Monitor PutMonitorRequest `json:"monitor"`
+	// Where to start. Defaults to 24 hours before `to`.
+	From *time.Time `json:"from,omitempty"`
+	// Where to stop. Defaults to now.
+	To *time.Time `json:"to,omitempty"`
+}
+
+// What one value of a backtested monitor would have done.
+type BacktestSeries struct {
+	// The value of `group_by`. Absent when the monitor is not grouped.
+	Key *string `json:"key,omitempty"`
+	// How many times it would have tripped.
+	Alerts uint32 `json:"alerts"`
+	// Each evaluation, oldest first, with the condition it would have been latched in.
+	Readings []MonitorReading `json:"readings"`
+}
+
+// What a monitor would have done over stored data.
+type Backtest struct {
+	// The first evaluation.
+	From time.Time `json:"from"`
+	// The last one.
+	To time.Time `json:"to"`
+	// The time between two evaluations. Wider than the daemon's own interval on a long
+	// range, so a breach shorter than this and than the monitor's window can be missed.
+	StepSeconds uint32 `json:"step_seconds"`
+	// How many alerts it would have sent, recoveries not counted.
+	Alerts uint32 `json:"alerts"`
+	// One for each value of `group_by`, the one with the most alerts first, or one for a
+	// monitor that is not grouped.
+	Series []BacktestSeries `json:"series"`
 }
 
 // A service level objective: the fraction of runs that must succeed over a window. A
 // monitor asks whether a number is over a line right now. An objective asks whether
 // the promise is going to be missed and how fast the error budget is burning, over two
 // windows at once, so a two minute blip and a slow leak get the different answers they
-// need. Objectives are configured in the daemon's configuration file, not through the
-// API.
+// need. Create one through the API or the interface, or define it in the daemon's
+// configuration file, where it is read only.
 type Slo struct {
+	// Where it is defined.
+	Source AlertSource `json:"source"`
+	// Its version, which a change names. Absent for one in the configuration file.
+	Version *uint32 `json:"version,omitempty"`
 	// Stable identifier.
 	ID string `json:"id"`
 	// What a person should read.
@@ -3538,8 +3787,11 @@ type Slo struct {
 	WindowDays uint32 `json:"window_days"`
 	// The fewest runs a burn window must hold before it may trip.
 	MinSamples uint64 `json:"min_samples"`
-	// Where to POST on a transition. Set as a full URL in the config file; the API returns
-	// only its host, because a webhook URL is often its own credential.
+	// The ids of the destinations it notifies.
+	Destinations []string `json:"destinations"`
+	// The host of the webhook set in the configuration file, never the whole URL, because
+	// a webhook URL is often its own credential. An objective made in the product uses
+	// `destinations` instead.
 	Webhook *string `json:"webhook,omitempty"`
 	// Whether it is evaluated at all.
 	Enabled bool `json:"enabled"`
@@ -3590,6 +3842,103 @@ type SloState struct {
 	Last *SloReading `json:"last,omitempty"`
 	// When it first tripped, while it stays tripped.
 	TrippedAt *time.Time `json:"tripped_at,omitempty"`
+}
+
+// An objective to create, or the whole of one that replaces what is stored.
+type PutSloRequest struct {
+	// What a person should read.
+	Name string `json:"name"`
+	// The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995.
+	Objective float64 `json:"objective"`
+	// How long the promise is measured over, from 1 to 365. Defaults to 30.
+	WindowDays *uint32 `json:"window_days,omitempty"`
+	// The fewest runs a burn window must hold before it may trip. Defaults to 20.
+	MinSamples *uint64 `json:"min_samples,omitempty"`
+	// The ids of the destinations to notify.
+	Destinations []string `json:"destinations,omitempty"`
+	// Whether it is evaluated. Defaults to `true`.
+	Enabled *bool `json:"enabled,omitempty"`
+	// When changing one, the version it replaces. Refused with 409 when somebody changed
+	// it since. Leave it out to create.
+	Version *uint32 `json:"version,omitempty"`
+}
+
+// Somewhere a project sends alerts. The parts that let their holder post are written
+// and never returned.
+type Destination struct {
+	// Its id.
+	ID string `json:"id"`
+	// Which project it belongs to.
+	Project string `json:"project"`
+	// What a person calls it.
+	Name string `json:"name"`
+	// How it is reached.
+	Channel DestinationChannel `json:"channel"`
+	// The host a webhook posts to. The rest of the URL is not returned, because it is
+	// often a credential.
+	Host *string `json:"host,omitempty"`
+	// Whether a webhook is signed.
+	Signed bool `json:"signed"`
+	// The recipients of an email destination.
+	To []string `json:"to"`
+	// Its version, which a change names.
+	Version uint32 `json:"version"`
+	// When it was created.
+	CreatedAt time.Time `json:"created_at"`
+	// When it was last changed.
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// A destination to create, or a change to one. A secret left out of a change keeps the
+// stored one.
+type PutDestinationRequest struct {
+	// What a person calls it.
+	Name string `json:"name"`
+	// How it is reached. A change cannot alter it.
+	Channel DestinationChannel `json:"channel"`
+	// The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be
+	// https and on the public internet.
+	URL *string `json:"url,omitempty"`
+	// What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of
+	// `<t>.<body>` with it and compares the result with `v1` in the header
+	// `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it.
+	Secret *string `json:"secret,omitempty"`
+	// The routing key of a `pagerduty` integration.
+	RoutingKey *string `json:"routing_key,omitempty"`
+	// The recipients of an `email` destination, up to 20. On a daemon with accounts each
+	// must be a member who can read the project.
+	To []string `json:"to,omitempty"`
+	// When changing one, the version it replaces. Refused with 409 when somebody changed
+	// it since. Leave it out to create.
+	Version *uint32 `json:"version,omitempty"`
+}
+
+// One notification to one receiver, and what became of it. Kept for 14 days after it
+// ended.
+type Delivery struct {
+	// Its id.
+	ID string `json:"id"`
+	// Which project it belongs to.
+	Project string `json:"project"`
+	// The destination it goes to. Absent for a webhook from the configuration file or a
+	// run.
+	DestinationID *string `json:"destination_id,omitempty"`
+	// What happened, such as `monitor.tripped`.
+	Event string `json:"event"`
+	// The line a person reads.
+	Summary string `json:"summary"`
+	// Where it stands.
+	State DeliveryState `json:"state"`
+	// How many attempts have been made.
+	Attempts uint32 `json:"attempts"`
+	// When the next attempt is due, while it is pending.
+	NextAttemptAt *time.Time `json:"next_attempt_at,omitempty"`
+	// Why the last attempt failed.
+	LastError *string `json:"last_error,omitempty"`
+	// When it was written.
+	CreatedAt time.Time `json:"created_at"`
+	// When it last changed.
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // What the storage backend behind this daemon can and cannot do. Three backends

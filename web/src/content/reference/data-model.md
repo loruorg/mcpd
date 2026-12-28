@@ -450,6 +450,7 @@ What a monitor measures over its window.
 | `score_mean` | The mean of the scorer named by `scorer_id`. |
 | `step_count_divergence` | How far a run strays from the usual shape of its own definition. This watch sets no threshold in steps, because a step count is never high in absolute terms, only high for that definition. It reads the recent completed runs of one definition version, takes the median step count as the usual shape, and reports a run whose modified z-score against the median absolute deviation exceeds the monitor's bound, 3.5 by default. The median absolute deviation is used rather than a mean and a standard deviation because it tolerates up to half its sample being outliers, which is the case here: a runaway cohort must not be allowed to redefine normal. Fewer than twelve completed runs and the watch says nothing rather than guessing. A run that takes several times its usual number of steps trips this long before it reaches `max_steps`, and while its error rate is still zero. |
 | `run_repetition` | How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`. |
+| `metric` | One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile. |
 
 ### MonitorCompare
 
@@ -470,6 +471,46 @@ Where a monitor or an objective stands. A tripped condition latches: it stays tr
 | `tripped` | Tripped, and not yet acknowledged. |
 | `acknowledged` | Tripped, acknowledged, and still breaching. Returns to `nominal` on its own when the number recovers. |
 | `insufficient` | Not enough data in the window to judge. Also the state before the first evaluation. |
+
+### MonitorGroupBy
+
+What a grouped monitor splits on. Each value is judged by itself and has its own alert.
+
+| Value | Meaning |
+| --- | --- |
+| `agent` | The agent a step belongs to. |
+| `tool` | The tool a step called. |
+| `model` | The model a step called. |
+
+### AlertSource
+
+Where a monitor or an objective is defined.
+
+| Value | Meaning |
+| --- | --- |
+| `config` | The daemon's configuration file. Read only here. |
+| `stored` | The product: created, changed and deleted through the API or the interface. |
+
+### DestinationChannel
+
+How a destination is reached.
+
+| Value | Meaning |
+| --- | --- |
+| `webhook` | A JSON POST to a URL, signed when a secret is set. |
+| `slack` | A Slack incoming webhook. |
+| `pagerduty` | PagerDuty, through the Events API v2. A recovery resolves the incident the alert opened. |
+| `email` | Mail, through the daemon's own mail server. |
+
+### DeliveryState
+
+Where a notification stands.
+
+| Value | Meaning |
+| --- | --- |
+| `pending` | Waiting for its next attempt. |
+| `delivered` | The receiver took it. |
+| `dead` | Every attempt failed, or the receiver refused it for good. It can be sent again by hand. |
 
 ### TextSearch
 
@@ -1663,20 +1704,29 @@ What registering answered.
 
 ### Monitor
 
-A saved condition the daemon evaluates on a schedule. Monitors are configured in the daemon's configuration file, not through the API.
+A saved condition the daemon evaluates on a schedule, and tells its destinations about when it trips and when it recovers. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `source` | [`AlertSource`](#alertsource) <span class="req">required</span> | Where it is defined. |
+| `version` | `u32` | Its version, which a change names. Absent for one in the configuration file. |
 | `id` | `string` <span class="req">required</span> | Stable identifier. |
 | `name` | `string` <span class="req">required</span> | What a person should read when it trips. |
 | `project` | `string` <span class="req">required</span> | Which project it watches. |
 | `watch` | [`MonitorWatch`](#monitorwatch) <span class="req">required</span> | What it measures. |
 | `scorer_id` | `string` | Which scorer, when `watch` is `score_mean`. |
+| `metric` | `string` | Which metric, when `watch` is `metric`. |
+| `aggregation` | `string` | How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`. |
 | `compare` | [`MonitorCompare`](#monitorcompare) <span class="req">required</span> | Which direction trips it. |
 | `threshold` | `f64` <span class="req">required</span> | The threshold. |
+| `recovery_threshold` | `f64` | Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`. |
 | `window_seconds` | `u32` <span class="req">required</span> | How far back each evaluation looks. |
 | `min_samples` | `u64` <span class="req">required</span> | The fewest runs the window must contain before the monitor will trip. Without it a single failed run in a quiet hour is a 100% error rate, and the first thing anyone does with an alert that cries wolf is mute it. |
-| `webhook` | `string` | Where to POST when it trips or clears. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential. |
+| `z_bound` | `f64` <span class="req">required</span> | How far one run may stray from the usual step count of its definition before it counts as divergent, as a modified z-score. Read only by `step_count_divergence`. The threshold then says how many such runs a window may hold. |
+| `filter` | `json` | Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. |
+| `group_by` | [`MonitorGroupBy`](#monitorgroupby) | Judge each value by itself, with an alert for each. The 50 values with the most data in the window are judged. |
+| `destinations` | `string`[] <span class="req">required</span> | The ids of the destinations it notifies. |
+| `webhook` | `string` | The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. A monitor made in the product uses `destinations` instead. |
 | `enabled` | `bool` <span class="req">required</span> | Whether it is evaluated at all. |
 
 ### MonitorReading
@@ -1699,23 +1749,93 @@ A monitor and the condition it is latched in.
 | Field | Type | Description |
 | --- | --- | --- |
 | `monitor` | [`Monitor`](#monitor) <span class="req">required</span> | The monitor. |
-| `condition` | [`MonitorCondition`](#monitorcondition) <span class="req">required</span> | Its current condition. |
-| `last` | [`MonitorReading`](#monitorreading) | The most recent reading. Absent before the first evaluation. |
+| `condition` | [`MonitorCondition`](#monitorcondition) <span class="req">required</span> | Its current condition. For a grouped monitor, the worst among its groups. |
+| `last` | [`MonitorReading`](#monitorreading) | The most recent reading. Absent before the first evaluation. For a grouped monitor, the reading of its worst group. |
 | `tripped_at` | `timestamp` | When it first tripped, while it stays tripped. |
+| `groups` | [`MonitorGroup`](#monitorgroup)[] <span class="req">required</span> | Each value of `group_by` and the condition it is latched in, the worst first. Empty when the monitor is not grouped. |
 
-### Slo
+### MonitorGroup
 
-A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Objectives are configured in the daemon's configuration file, not through the API.
+One value of a grouped monitor, judged by itself.
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `key` | `string` <span class="req">required</span> | The value, such as a model id. |
+| `condition` | [`MonitorCondition`](#monitorcondition) <span class="req">required</span> | Its current condition. |
+| `last` | [`MonitorReading`](#monitorreading) | The most recent reading. |
+| `tripped_at` | `timestamp` | When it first tripped, while it stays tripped. |
+
+### PutMonitorRequest
+
+A monitor to create, or the whole of one that replaces what is stored.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | What a person should read when it trips. |
+| `watch` | [`MonitorWatch`](#monitorwatch) <span class="req">required</span> | What it measures. |
+| `scorer_id` | `string` | Which scorer, when `watch` is `score_mean`. |
+| `metric` | `string` | Which metric, when `watch` is `metric`. |
+| `aggregation` | `string` | How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`. |
+| `compare` | [`MonitorCompare`](#monitorcompare) <span class="req">required</span> | Which direction trips it. |
+| `threshold` | `f64` <span class="req">required</span> | The threshold. |
+| `recovery_threshold` | `f64` | Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value that hovers around the threshold does not trip and recover again and again. Defaults to `threshold`. |
+| `window_seconds` | `u32` | How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300. |
+| `min_samples` | `u64` | The fewest runs, or points for a metric, the window must contain before it will trip. Defaults to 20. |
+| `z_bound` | `f64` | The modified z-score past which a run is divergent. Defaults to 3.5. |
+| `filter` | `json` | Only what matches this filter, in the shape `POST /v1/api/spans/query` takes: `{"field": "environment", "value": "production"}`, joined with `and`, `or` and `not`. Not taken by `score_mean` or by the two watches that read durable runs. |
+| `group_by` | [`MonitorGroupBy`](#monitorgroupby) | Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`. |
+| `destinations` | `string`[] | The ids of the destinations to notify. None means the alert is only shown and logged. |
+| `enabled` | `bool` | Whether it is evaluated. Defaults to `true`. |
+| `version` | `u32` | When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create. |
+
+### BacktestRequest
+
+A monitor to try on stored data. Nothing is saved and nothing is sent.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `monitor` | [`PutMonitorRequest`](#putmonitorrequest) <span class="req">required</span> | The monitor. |
+| `from` | `timestamp` | Where to start. Defaults to 24 hours before `to`. |
+| `to` | `timestamp` | Where to stop. Defaults to now. |
+
+### BacktestSeries
+
+What one value of a backtested monitor would have done.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `key` | `string` | The value of `group_by`. Absent when the monitor is not grouped. |
+| `alerts` | `u32` <span class="req">required</span> | How many times it would have tripped. |
+| `readings` | [`MonitorReading`](#monitorreading)[] <span class="req">required</span> | Each evaluation, oldest first, with the condition it would have been latched in. |
+
+### Backtest
+
+What a monitor would have done over stored data.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `from` | `timestamp` <span class="req">required</span> | The first evaluation. |
+| `to` | `timestamp` <span class="req">required</span> | The last one. |
+| `step_seconds` | `u32` <span class="req">required</span> | The time between two evaluations. Wider than the daemon's own interval on a long range, so a breach shorter than this and than the monitor's window can be missed. |
+| `alerts` | `u32` <span class="req">required</span> | How many alerts it would have sent, recoveries not counted. |
+| `series` | [`BacktestSeries`](#backtestseries)[] <span class="req">required</span> | One for each value of `group_by`, the one with the most alerts first, or one for a monitor that is not grouped. |
+
+### Slo
+
+A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `source` | [`AlertSource`](#alertsource) <span class="req">required</span> | Where it is defined. |
+| `version` | `u32` | Its version, which a change names. Absent for one in the configuration file. |
 | `id` | `string` <span class="req">required</span> | Stable identifier. |
 | `name` | `string` <span class="req">required</span> | What a person should read. |
 | `project` | `string` <span class="req">required</span> | Which project it covers. |
 | `objective` | `f64` <span class="req">required</span> | The fraction of runs that must succeed, between 0 and 1. `0.995` is ninety-nine and a half percent of runs. |
 | `window_days` | `u32` <span class="req">required</span> | How long the promise is measured over. |
 | `min_samples` | `u64` <span class="req">required</span> | The fewest runs a burn window must hold before it may trip. |
-| `webhook` | `string` | Where to POST on a transition. Set as a full URL in the config file; the API returns only its host, because a webhook URL is often its own credential. |
+| `destinations` | `string`[] <span class="req">required</span> | The ids of the destinations it notifies. |
+| `webhook` | `string` | The host of the webhook set in the configuration file, never the whole URL, because a webhook URL is often its own credential. An objective made in the product uses `destinations` instead. |
 | `enabled` | `bool` <span class="req">required</span> | Whether it is evaluated at all. |
 
 ### SloReading
@@ -1744,6 +1864,69 @@ An objective and the condition it is latched in.
 | `condition` | [`MonitorCondition`](#monitorcondition) <span class="req">required</span> | Its current condition. |
 | `last` | [`SloReading`](#sloreading) | The most recent reading. Absent before the first evaluation. |
 | `tripped_at` | `timestamp` | When it first tripped, while it stays tripped. |
+
+### PutSloRequest
+
+An objective to create, or the whole of one that replaces what is stored.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | What a person should read. |
+| `objective` | `f64` <span class="req">required</span> | The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995. |
+| `window_days` | `u32` | How long the promise is measured over, from 1 to 365. Defaults to 30. |
+| `min_samples` | `u64` | The fewest runs a burn window must hold before it may trip. Defaults to 20. |
+| `destinations` | `string`[] | The ids of the destinations to notify. |
+| `enabled` | `bool` | Whether it is evaluated. Defaults to `true`. |
+| `version` | `u32` | When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create. |
+
+### Destination
+
+Somewhere a project sends alerts. The parts that let their holder post are written and never returned.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` <span class="req">required</span> | Its id. |
+| `project` | `string` <span class="req">required</span> | Which project it belongs to. |
+| `name` | `string` <span class="req">required</span> | What a person calls it. |
+| `channel` | [`DestinationChannel`](#destinationchannel) <span class="req">required</span> | How it is reached. |
+| `host` | `string` | The host a webhook posts to. The rest of the URL is not returned, because it is often a credential. |
+| `signed` | `bool` <span class="req">required</span> | Whether a webhook is signed. |
+| `to` | `string`[] <span class="req">required</span> | The recipients of an email destination. |
+| `version` | `u32` <span class="req">required</span> | Its version, which a change names. |
+| `created_at` | `timestamp` <span class="req">required</span> | When it was created. |
+| `updated_at` | `timestamp` <span class="req">required</span> | When it was last changed. |
+
+### PutDestinationRequest
+
+A destination to create, or a change to one. A secret left out of a change keeps the stored one.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | What a person calls it. |
+| `channel` | [`DestinationChannel`](#destinationchannel) <span class="req">required</span> | How it is reached. A change cannot alter it. |
+| `url` | `string` | The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be https and on the public internet. |
+| `secret` | `string` | What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of `<t>.<body>` with it and compares the result with `v1` in the header `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it. |
+| `routing_key` | `string` | The routing key of a `pagerduty` integration. |
+| `to` | `string`[] | The recipients of an `email` destination, up to 20. On a daemon with accounts each must be a member who can read the project. |
+| `version` | `u32` | When changing one, the version it replaces. Refused with 409 when somebody changed it since. Leave it out to create. |
+
+### Delivery
+
+One notification to one receiver, and what became of it. Kept for 14 days after it ended.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` <span class="req">required</span> | Its id. |
+| `project` | `string` <span class="req">required</span> | Which project it belongs to. |
+| `destination_id` | `string` | The destination it goes to. Absent for a webhook from the configuration file or a run. |
+| `event` | `string` <span class="req">required</span> | What happened, such as `monitor.tripped`. |
+| `summary` | `string` <span class="req">required</span> | The line a person reads. |
+| `state` | [`DeliveryState`](#deliverystate) <span class="req">required</span> | Where it stands. |
+| `attempts` | `u32` <span class="req">required</span> | How many attempts have been made. |
+| `next_attempt_at` | `timestamp` | When the next attempt is due, while it is pending. |
+| `last_error` | `string` | Why the last attempt failed. |
+| `created_at` | `timestamp` <span class="req">required</span> | When it was written. |
+| `updated_at` | `timestamp` <span class="req">required</span> | When it last changed. |
 
 ### StoreCapabilities
 

@@ -1640,7 +1640,8 @@ defmodule Mcpd.MonitorWatch do
           :trace_count |
           :score_mean |
           :step_count_divergence |
-          :run_repetition
+          :run_repetition |
+          :metric
 
   @values [
     :error_rate,
@@ -1650,6 +1651,7 @@ defmodule Mcpd.MonitorWatch do
     :score_mean,
     :step_count_divergence,
     :run_repetition,
+    :metric,
   ]
 
   @doc "Every value, in declaration order."
@@ -1665,6 +1667,7 @@ defmodule Mcpd.MonitorWatch do
   def to_wire(:score_mean), do: "score_mean"
   def to_wire(:step_count_divergence), do: "step_count_divergence"
   def to_wire(:run_repetition), do: "run_repetition"
+  def to_wire(:metric), do: "metric"
 
   @doc """
   Parse a wire value.
@@ -1681,6 +1684,7 @@ defmodule Mcpd.MonitorWatch do
   def from_wire("score_mean"), do: {:ok, :score_mean}
   def from_wire("step_count_divergence"), do: {:ok, :step_count_divergence}
   def from_wire("run_repetition"), do: {:ok, :run_repetition}
+  def from_wire("metric"), do: {:ok, :metric}
   def from_wire(_), do: :error
 end
 
@@ -1755,6 +1759,154 @@ defmodule Mcpd.MonitorCondition do
   def from_wire("tripped"), do: {:ok, :tripped}
   def from_wire("acknowledged"), do: {:ok, :acknowledged}
   def from_wire("insufficient"), do: {:ok, :insufficient}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.MonitorGroupBy do
+  @moduledoc """
+  What a grouped monitor splits on. Each value is judged by itself and has its own alert.
+  """
+
+  @type t :: :agent | :tool | :model
+
+  @values [
+    :agent,
+    :tool,
+    :model,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:agent), do: "agent"
+  def to_wire(:tool), do: "tool"
+  def to_wire(:model), do: "model"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("agent"), do: {:ok, :agent}
+  def from_wire("tool"), do: {:ok, :tool}
+  def from_wire("model"), do: {:ok, :model}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.AlertSource do
+  @moduledoc """
+  Where a monitor or an objective is defined.
+  """
+
+  @type t :: :config | :stored
+
+  @values [
+    :config,
+    :stored,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:config), do: "config"
+  def to_wire(:stored), do: "stored"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("config"), do: {:ok, :config}
+  def from_wire("stored"), do: {:ok, :stored}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.DestinationChannel do
+  @moduledoc """
+  How a destination is reached.
+  """
+
+  @type t :: :webhook | :slack | :pagerduty | :email
+
+  @values [
+    :webhook,
+    :slack,
+    :pagerduty,
+    :email,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:webhook), do: "webhook"
+  def to_wire(:slack), do: "slack"
+  def to_wire(:pagerduty), do: "pagerduty"
+  def to_wire(:email), do: "email"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("webhook"), do: {:ok, :webhook}
+  def from_wire("slack"), do: {:ok, :slack}
+  def from_wire("pagerduty"), do: {:ok, :pagerduty}
+  def from_wire("email"), do: {:ok, :email}
+  def from_wire(_), do: :error
+end
+
+defmodule Mcpd.DeliveryState do
+  @moduledoc """
+  Where a notification stands.
+  """
+
+  @type t :: :pending | :delivered | :dead
+
+  @values [
+    :pending,
+    :delivered,
+    :dead,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:pending), do: "pending"
+  def to_wire(:delivered), do: "delivered"
+  def to_wire(:dead), do: "dead"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("pending"), do: {:ok, :pending}
+  def from_wire("delivered"), do: {:ok, :delivered}
+  def from_wire("dead"), do: {:ok, :dead}
   def from_wire(_), do: :error
 end
 
@@ -4416,35 +4568,53 @@ end
 
 defmodule Mcpd.Monitor do
   @moduledoc """
-  A saved condition the daemon evaluates on a schedule. Monitors are configured in the daemon's configuration file, not through the API.
+  A saved condition the daemon evaluates on a schedule, and tells its destinations about when it trips and when it recovers. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
   """
 
   @type t :: %__MODULE__{
+          source: Mcpd.AlertSource.t(),
           id: String.t(),
           name: String.t(),
           project: String.t(),
           watch: Mcpd.MonitorWatch.t(),
           compare: Mcpd.MonitorCompare.t(),
           threshold: float(),
+          destinations: [String.t()],
           window_seconds: non_neg_integer(),
           min_samples: non_neg_integer(),
+          z_bound: float(),
           enabled: boolean(),
+          version: non_neg_integer() | nil,
           scorer_id: String.t() | nil,
+          metric: String.t() | nil,
+          aggregation: String.t() | nil,
+          recovery_threshold: float() | nil,
+          filter: term() | nil,
+          group_by: Mcpd.MonitorGroupBy.t() | nil,
           webhook: String.t() | nil
         }
 
-  @enforce_keys [:id, :name, :project, :watch, :compare, :threshold]
+  @enforce_keys [:source, :id, :name, :project, :watch, :compare, :threshold, :destinations]
   defstruct [
+    source: nil,
     id: nil,
     name: nil,
     project: nil,
     watch: nil,
     compare: nil,
     threshold: nil,
+    destinations: [],
     window_seconds: 300,
     min_samples: 20,
+    z_bound: 3.5,
     enabled: true,
+    version: nil,
     scorer_id: nil,
+    metric: nil,
+    aggregation: nil,
+    recovery_threshold: nil,
+    filter: nil,
+    group_by: nil,
     webhook: nil,
   ]
 end
@@ -4482,44 +4652,179 @@ defmodule Mcpd.MonitorState do
   @type t :: %__MODULE__{
           monitor: Mcpd.Monitor.t(),
           condition: Mcpd.MonitorCondition.t(),
+          groups: [Mcpd.MonitorGroup.t()],
           last: Mcpd.MonitorReading.t() | nil,
           tripped_at: DateTime.t() | nil
         }
 
-  @enforce_keys [:monitor, :condition]
+  @enforce_keys [:monitor, :condition, :groups]
   defstruct [
     monitor: nil,
+    condition: nil,
+    groups: [],
+    last: nil,
+    tripped_at: nil,
+  ]
+end
+
+defmodule Mcpd.MonitorGroup do
+  @moduledoc """
+  One value of a grouped monitor, judged by itself.
+  """
+
+  @type t :: %__MODULE__{
+          key: String.t(),
+          condition: Mcpd.MonitorCondition.t(),
+          last: Mcpd.MonitorReading.t() | nil,
+          tripped_at: DateTime.t() | nil
+        }
+
+  @enforce_keys [:key, :condition]
+  defstruct [
+    key: nil,
     condition: nil,
     last: nil,
     tripped_at: nil,
   ]
 end
 
-defmodule Mcpd.Slo do
+defmodule Mcpd.PutMonitorRequest do
   @moduledoc """
-  A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Objectives are configured in the daemon's configuration file, not through the API.
+  A monitor to create, or the whole of one that replaces what is stored.
   """
 
   @type t :: %__MODULE__{
+          name: String.t(),
+          watch: Mcpd.MonitorWatch.t(),
+          compare: Mcpd.MonitorCompare.t(),
+          threshold: float(),
+          scorer_id: String.t() | nil,
+          metric: String.t() | nil,
+          aggregation: String.t() | nil,
+          recovery_threshold: float() | nil,
+          window_seconds: non_neg_integer() | nil,
+          min_samples: non_neg_integer() | nil,
+          z_bound: float() | nil,
+          filter: term() | nil,
+          group_by: Mcpd.MonitorGroupBy.t() | nil,
+          destinations: [String.t()] | nil,
+          enabled: boolean() | nil,
+          version: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:name, :watch, :compare, :threshold]
+  defstruct [
+    name: nil,
+    watch: nil,
+    compare: nil,
+    threshold: nil,
+    scorer_id: nil,
+    metric: nil,
+    aggregation: nil,
+    recovery_threshold: nil,
+    window_seconds: nil,
+    min_samples: nil,
+    z_bound: nil,
+    filter: nil,
+    group_by: nil,
+    destinations: nil,
+    enabled: nil,
+    version: nil,
+  ]
+end
+
+defmodule Mcpd.BacktestRequest do
+  @moduledoc """
+  A monitor to try on stored data. Nothing is saved and nothing is sent.
+  """
+
+  @type t :: %__MODULE__{
+          monitor: Mcpd.PutMonitorRequest.t(),
+          from: DateTime.t() | nil,
+          to: DateTime.t() | nil
+        }
+
+  @enforce_keys [:monitor]
+  defstruct [
+    monitor: nil,
+    from: nil,
+    to: nil,
+  ]
+end
+
+defmodule Mcpd.BacktestSeries do
+  @moduledoc """
+  What one value of a backtested monitor would have done.
+  """
+
+  @type t :: %__MODULE__{
+          alerts: non_neg_integer(),
+          readings: [Mcpd.MonitorReading.t()],
+          key: String.t() | nil
+        }
+
+  @enforce_keys [:alerts, :readings]
+  defstruct [
+    alerts: nil,
+    readings: [],
+    key: nil,
+  ]
+end
+
+defmodule Mcpd.Backtest do
+  @moduledoc """
+  What a monitor would have done over stored data.
+  """
+
+  @type t :: %__MODULE__{
+          from: DateTime.t(),
+          to: DateTime.t(),
+          step_seconds: non_neg_integer(),
+          alerts: non_neg_integer(),
+          series: [Mcpd.BacktestSeries.t()]
+        }
+
+  @enforce_keys [:from, :to, :step_seconds, :alerts, :series]
+  defstruct [
+    from: nil,
+    to: nil,
+    step_seconds: nil,
+    alerts: nil,
+    series: [],
+  ]
+end
+
+defmodule Mcpd.Slo do
+  @moduledoc """
+  A service level objective: the fraction of runs that must succeed over a window. A monitor asks whether a number is over a line right now. An objective asks whether the promise is going to be missed and how fast the error budget is burning, over two windows at once, so a two minute blip and a slow leak get the different answers they need. Create one through the API or the interface, or define it in the daemon's configuration file, where it is read only.
+  """
+
+  @type t :: %__MODULE__{
+          source: Mcpd.AlertSource.t(),
           id: String.t(),
           name: String.t(),
           project: String.t(),
           objective: float(),
+          destinations: [String.t()],
           window_days: non_neg_integer(),
           min_samples: non_neg_integer(),
           enabled: boolean(),
+          version: non_neg_integer() | nil,
           webhook: String.t() | nil
         }
 
-  @enforce_keys [:id, :name, :project, :objective]
+  @enforce_keys [:source, :id, :name, :project, :objective, :destinations]
   defstruct [
+    source: nil,
     id: nil,
     name: nil,
     project: nil,
     objective: nil,
+    destinations: [],
     window_days: 30,
     min_samples: 20,
     enabled: true,
+    version: nil,
     webhook: nil,
   ]
 end
@@ -4573,6 +4878,128 @@ defmodule Mcpd.SloState do
     condition: nil,
     last: nil,
     tripped_at: nil,
+  ]
+end
+
+defmodule Mcpd.PutSloRequest do
+  @moduledoc """
+  An objective to create, or the whole of one that replaces what is stored.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t(),
+          objective: float(),
+          window_days: non_neg_integer() | nil,
+          min_samples: non_neg_integer() | nil,
+          destinations: [String.t()] | nil,
+          enabled: boolean() | nil,
+          version: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:name, :objective]
+  defstruct [
+    name: nil,
+    objective: nil,
+    window_days: nil,
+    min_samples: nil,
+    destinations: nil,
+    enabled: nil,
+    version: nil,
+  ]
+end
+
+defmodule Mcpd.Destination do
+  @moduledoc """
+  Somewhere a project sends alerts. The parts that let their holder post are written and never returned.
+  """
+
+  @type t :: %__MODULE__{
+          id: String.t(),
+          project: String.t(),
+          name: String.t(),
+          channel: Mcpd.DestinationChannel.t(),
+          signed: boolean(),
+          to: [String.t()],
+          version: non_neg_integer(),
+          created_at: DateTime.t(),
+          updated_at: DateTime.t(),
+          host: String.t() | nil
+        }
+
+  @enforce_keys [:id, :project, :name, :channel, :signed, :to, :version, :created_at, :updated_at]
+  defstruct [
+    id: nil,
+    project: nil,
+    name: nil,
+    channel: nil,
+    signed: nil,
+    to: [],
+    version: nil,
+    created_at: nil,
+    updated_at: nil,
+    host: nil,
+  ]
+end
+
+defmodule Mcpd.PutDestinationRequest do
+  @moduledoc """
+  A destination to create, or a change to one. A secret left out of a change keeps the stored one.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t(),
+          channel: Mcpd.DestinationChannel.t(),
+          url: String.t() | nil,
+          secret: String.t() | nil,
+          routing_key: String.t() | nil,
+          to: [String.t()] | nil,
+          version: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:name, :channel]
+  defstruct [
+    name: nil,
+    channel: nil,
+    url: nil,
+    secret: nil,
+    routing_key: nil,
+    to: nil,
+    version: nil,
+  ]
+end
+
+defmodule Mcpd.Delivery do
+  @moduledoc """
+  One notification to one receiver, and what became of it. Kept for 14 days after it ended.
+  """
+
+  @type t :: %__MODULE__{
+          id: String.t(),
+          project: String.t(),
+          event: String.t(),
+          summary: String.t(),
+          state: Mcpd.DeliveryState.t(),
+          attempts: non_neg_integer(),
+          created_at: DateTime.t(),
+          updated_at: DateTime.t(),
+          destination_id: String.t() | nil,
+          next_attempt_at: DateTime.t() | nil,
+          last_error: String.t() | nil
+        }
+
+  @enforce_keys [:id, :project, :event, :summary, :state, :attempts, :created_at, :updated_at]
+  defstruct [
+    id: nil,
+    project: nil,
+    event: nil,
+    summary: nil,
+    state: nil,
+    attempts: nil,
+    created_at: nil,
+    updated_at: nil,
+    destination_id: nil,
+    next_attempt_at: nil,
+    last_error: nil,
   ]
 end
 

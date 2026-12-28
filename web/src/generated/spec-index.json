@@ -2,10 +2,10 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 57,
-    "types": 193,
+    "enums": 61,
+    "types": 202,
     "entities": 23,
-    "endpoints": 187,
+    "endpoints": 201,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -862,6 +862,34 @@
       "summary": "Acknowledge a monitor"
     },
     {
+      "id": "create_monitor",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/monitors",
+      "summary": "Create a monitor"
+    },
+    {
+      "id": "update_monitor",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/monitors/{id}",
+      "summary": "Change a monitor"
+    },
+    {
+      "id": "delete_monitor",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/monitors/{id}",
+      "summary": "Delete a monitor"
+    },
+    {
+      "id": "backtest_monitor",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/monitors/backtest",
+      "summary": "Try a monitor on stored data"
+    },
+    {
       "id": "list_slos",
       "tag": "Monitors",
       "method": "GET",
@@ -874,6 +902,76 @@
       "method": "POST",
       "path": "/v1/api/slos/{id}/ack",
       "summary": "Acknowledge an objective"
+    },
+    {
+      "id": "create_slo",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/slos",
+      "summary": "Create an objective"
+    },
+    {
+      "id": "update_slo",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/slos/{id}",
+      "summary": "Change an objective"
+    },
+    {
+      "id": "delete_slo",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/slos/{id}",
+      "summary": "Delete an objective"
+    },
+    {
+      "id": "list_destinations",
+      "tag": "Monitors",
+      "method": "GET",
+      "path": "/v1/api/destinations",
+      "summary": "List destinations"
+    },
+    {
+      "id": "create_destination",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/destinations",
+      "summary": "Create a destination"
+    },
+    {
+      "id": "update_destination",
+      "tag": "Monitors",
+      "method": "PUT",
+      "path": "/v1/api/destinations/{id}",
+      "summary": "Change a destination"
+    },
+    {
+      "id": "delete_destination",
+      "tag": "Monitors",
+      "method": "DELETE",
+      "path": "/v1/api/destinations/{id}",
+      "summary": "Delete a destination"
+    },
+    {
+      "id": "test_destination",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/destinations/{id}/test",
+      "summary": "Send a test"
+    },
+    {
+      "id": "list_deliveries",
+      "tag": "Monitors",
+      "method": "GET",
+      "path": "/v1/api/deliveries",
+      "summary": "List notifications"
+    },
+    {
+      "id": "retry_delivery",
+      "tag": "Monitors",
+      "method": "POST",
+      "path": "/v1/api/deliveries/{id}/retry",
+      "summary": "Send a notification again"
     },
     {
       "id": "list_aspects",

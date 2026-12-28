@@ -839,12 +839,16 @@ export const MonitorWatch = {
   // node ran twice. A loop that re-enters the same node, and a retry storm, both raise
   // this before either reaches `error_rate`.
   RunRepetition: 'run_repetition',
+  // One stored metric, named by `metric` and reduced over the window by `aggregation`.
+  // This is how a monitor watches anything the others do not, such as
+  // `mcpd.model.time_to_first_token` at its 95th percentile.
+  Metric: 'metric',
 } as const
 
 export type MonitorWatch = typeof MonitorWatch[keyof typeof MonitorWatch]
 
 /** Every `MonitorWatch` value, in declaration order. */
-export const ALL_MONITOR_WATCH: readonly MonitorWatch[] = ['error_rate', 'latency_p95', 'cost', 'trace_count', 'score_mean', 'step_count_divergence', 'run_repetition']
+export const ALL_MONITOR_WATCH: readonly MonitorWatch[] = ['error_rate', 'latency_p95', 'cost', 'trace_count', 'score_mean', 'step_count_divergence', 'run_repetition', 'metric']
 
 /**
   * Which way a monitor's threshold is breached. */
@@ -881,6 +885,73 @@ export type MonitorCondition = typeof MonitorCondition[keyof typeof MonitorCondi
 
 /** Every `MonitorCondition` value, in declaration order. */
 export const ALL_MONITOR_CONDITION: readonly MonitorCondition[] = ['nominal', 'tripped', 'acknowledged', 'insufficient']
+
+/**
+  * What a grouped monitor splits on. Each value is judged by itself and has its own
+  * alert. */
+export const MonitorGroupBy = {
+  // The agent a step belongs to.
+  Agent: 'agent',
+  // The tool a step called.
+  Tool: 'tool',
+  // The model a step called.
+  Model: 'model',
+} as const
+
+export type MonitorGroupBy = typeof MonitorGroupBy[keyof typeof MonitorGroupBy]
+
+/** Every `MonitorGroupBy` value, in declaration order. */
+export const ALL_MONITOR_GROUP_BY: readonly MonitorGroupBy[] = ['agent', 'tool', 'model']
+
+/**
+  * Where a monitor or an objective is defined. */
+export const AlertSource = {
+  // The daemon's configuration file. Read only here.
+  Config: 'config',
+  // The product: created, changed and deleted through the API or the interface.
+  Stored: 'stored',
+} as const
+
+export type AlertSource = typeof AlertSource[keyof typeof AlertSource]
+
+/** Every `AlertSource` value, in declaration order. */
+export const ALL_ALERT_SOURCE: readonly AlertSource[] = ['config', 'stored']
+
+/**
+  * How a destination is reached. */
+export const DestinationChannel = {
+  // A JSON POST to a URL, signed when a secret is set.
+  Webhook: 'webhook',
+  // A Slack incoming webhook.
+  Slack: 'slack',
+  // PagerDuty, through the Events API v2. A recovery resolves the incident the alert
+  // opened.
+  Pagerduty: 'pagerduty',
+  // Mail, through the daemon's own mail server.
+  Email: 'email',
+} as const
+
+export type DestinationChannel = typeof DestinationChannel[keyof typeof DestinationChannel]
+
+/** Every `DestinationChannel` value, in declaration order. */
+export const ALL_DESTINATION_CHANNEL: readonly DestinationChannel[] = ['webhook', 'slack', 'pagerduty', 'email']
+
+/**
+  * Where a notification stands. */
+export const DeliveryState = {
+  // Waiting for its next attempt.
+  Pending: 'pending',
+  // The receiver took it.
+  Delivered: 'delivered',
+  // Every attempt failed, or the receiver refused it for good. It can be sent again by
+  // hand.
+  Dead: 'dead',
+} as const
+
+export type DeliveryState = typeof DeliveryState[keyof typeof DeliveryState]
+
+/** Every `DeliveryState` value, in declaration order. */
+export const ALL_DELIVERY_STATE: readonly DeliveryState[] = ['pending', 'delivered', 'dead']
 
 /**
   * What the `q` parameter matches on this deployment's storage backend. Reported by
@@ -3724,10 +3795,19 @@ export interface WorkerRegistered {
 }
 
 /**
- * A saved condition the daemon evaluates on a schedule. Monitors are configured in the
- * daemon's configuration file, not through the API.
+ * A saved condition the daemon evaluates on a schedule, and tells its destinations
+ * about when it trips and when it recovers. Create one through the API or the
+ * interface, or define it in the daemon's configuration file, where it is read only.
  */
 export interface Monitor {
+  /**
+   * Where it is defined.
+   */
+  source: AlertSource
+  /**
+   * Its version, which a change names. Absent for one in the configuration file.
+   */
+  version?: number
   /**
    * Stable identifier.
    */
@@ -3749,6 +3829,15 @@ export interface Monitor {
    */
   scorer_id?: string
   /**
+   * Which metric, when `watch` is `metric`.
+   */
+  metric?: string
+  /**
+   * How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
+   * `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+   */
+  aggregation?: string
+  /**
    * Which direction trips it.
    */
   compare: MonitorCompare
@@ -3756,6 +3845,12 @@ export interface Monitor {
    * The threshold.
    */
   threshold: number
+  /**
+   * Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value
+   * that hovers around the threshold does not trip and recover again and again. Defaults
+   * to `threshold`.
+   */
+  recovery_threshold?: number
   /**
    * How far back each evaluation looks.
    */
@@ -3767,8 +3862,30 @@ export interface Monitor {
    */
   min_samples: number
   /**
-   * Where to POST when it trips or clears. Set as a full URL in the config file; the API
-   * returns only its host, because a webhook URL is often its own credential.
+   * How far one run may stray from the usual step count of its definition before it
+   * counts as divergent, as a modified z-score. Read only by `step_count_divergence`.
+   * The threshold then says how many such runs a window may hold.
+   */
+  z_bound: number
+  /**
+   * Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+   * `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+   * `not`.
+   */
+  filter?: unknown
+  /**
+   * Judge each value by itself, with an alert for each. The 50 values with the most data
+   * in the window are judged.
+   */
+  group_by?: MonitorGroupBy
+  /**
+   * The ids of the destinations it notifies.
+   */
+  destinations: string[]
+  /**
+   * The host of the webhook set in the configuration file, never the whole URL, because
+   * a webhook URL is often its own credential. A monitor made in the product uses
+   * `destinations` instead.
    */
   webhook?: string
   /**
@@ -3781,6 +3898,7 @@ export interface Monitor {
 export const monitorDefaults = {
   window_seconds: 300,
   min_samples: 20,
+  z_bound: 3.5,
   enabled: true,
 } satisfies Partial<Monitor>
 
@@ -3823,11 +3941,39 @@ export interface MonitorState {
    */
   monitor: Monitor
   /**
+   * Its current condition. For a grouped monitor, the worst among its groups.
+   */
+  condition: MonitorCondition
+  /**
+   * The most recent reading. Absent before the first evaluation. For a grouped monitor,
+   * the reading of its worst group.
+   */
+  last?: MonitorReading
+  /**
+   * When it first tripped, while it stays tripped.
+   */
+  tripped_at?: string
+  /**
+   * Each value of `group_by` and the condition it is latched in, the worst first. Empty
+   * when the monitor is not grouped.
+   */
+  groups: MonitorGroup[]
+}
+
+/**
+ * One value of a grouped monitor, judged by itself.
+ */
+export interface MonitorGroup {
+  /**
+   * The value, such as a model id.
+   */
+  key: string
+  /**
    * Its current condition.
    */
   condition: MonitorCondition
   /**
-   * The most recent reading. Absent before the first evaluation.
+   * The most recent reading.
    */
   last?: MonitorReading
   /**
@@ -3837,14 +3983,165 @@ export interface MonitorState {
 }
 
 /**
+ * A monitor to create, or the whole of one that replaces what is stored.
+ */
+export interface PutMonitorRequest {
+  /**
+   * What a person should read when it trips.
+   */
+  name: string
+  /**
+   * What it measures.
+   */
+  watch: MonitorWatch
+  /**
+   * Which scorer, when `watch` is `score_mean`.
+   */
+  scorer_id?: string
+  /**
+   * Which metric, when `watch` is `metric`.
+   */
+  metric?: string
+  /**
+   * How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`,
+   * `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`.
+   */
+  aggregation?: string
+  /**
+   * Which direction trips it.
+   */
+  compare: MonitorCompare
+  /**
+   * The threshold.
+   */
+  threshold: number
+  /**
+   * Where a tripped monitor recovers. Set it on the safe side of `threshold`, so a value
+   * that hovers around the threshold does not trip and recover again and again. Defaults
+   * to `threshold`.
+   */
+  recovery_threshold?: number
+  /**
+   * How far back each evaluation looks, from 60 seconds to 30 days. Defaults to 300.
+   */
+  window_seconds?: number
+  /**
+   * The fewest runs, or points for a metric, the window must contain before it will
+   * trip. Defaults to 20.
+   */
+  min_samples?: number
+  /**
+   * The modified z-score past which a run is divergent. Defaults to 3.5.
+   */
+  z_bound?: number
+  /**
+   * Only what matches this filter, in the shape `POST /v1/api/spans/query` takes:
+   * `{"field": "environment", "value": "production"}`, joined with `and`, `or` and
+   * `not`. Not taken by `score_mean` or by the two watches that read durable runs.
+   */
+  filter?: unknown
+  /**
+   * Judge each value by itself, with an alert for each. Taken by `error_rate`,
+   * `latency_p95`, `cost`, `trace_count` and `metric`.
+   */
+  group_by?: MonitorGroupBy
+  /**
+   * The ids of the destinations to notify. None means the alert is only shown and
+   * logged.
+   */
+  destinations?: string[]
+  /**
+   * Whether it is evaluated. Defaults to `true`.
+   */
+  enabled?: boolean
+  /**
+   * When changing one, the version it replaces. Refused with 409 when somebody changed
+   * it since. Leave it out to create.
+   */
+  version?: number
+}
+
+/**
+ * A monitor to try on stored data. Nothing is saved and nothing is sent.
+ */
+export interface BacktestRequest {
+  /**
+   * The monitor.
+   */
+  monitor: PutMonitorRequest
+  /**
+   * Where to start. Defaults to 24 hours before `to`.
+   */
+  from?: string
+  /**
+   * Where to stop. Defaults to now.
+   */
+  to?: string
+}
+
+/**
+ * What one value of a backtested monitor would have done.
+ */
+export interface BacktestSeries {
+  /**
+   * The value of `group_by`. Absent when the monitor is not grouped.
+   */
+  key?: string
+  /**
+   * How many times it would have tripped.
+   */
+  alerts: number
+  /**
+   * Each evaluation, oldest first, with the condition it would have been latched in.
+   */
+  readings: MonitorReading[]
+}
+
+/**
+ * What a monitor would have done over stored data.
+ */
+export interface Backtest {
+  /**
+   * The first evaluation.
+   */
+  from: string
+  /**
+   * The last one.
+   */
+  to: string
+  /**
+   * The time between two evaluations. Wider than the daemon's own interval on a long
+   * range, so a breach shorter than this and than the monitor's window can be missed.
+   */
+  step_seconds: number
+  /**
+   * How many alerts it would have sent, recoveries not counted.
+   */
+  alerts: number
+  /**
+   * One for each value of `group_by`, the one with the most alerts first, or one for a
+   * monitor that is not grouped.
+   */
+  series: BacktestSeries[]
+}
+
+/**
  * A service level objective: the fraction of runs that must succeed over a window. A
  * monitor asks whether a number is over a line right now. An objective asks whether
  * the promise is going to be missed and how fast the error budget is burning, over two
  * windows at once, so a two minute blip and a slow leak get the different answers they
- * need. Objectives are configured in the daemon's configuration file, not through the
- * API.
+ * need. Create one through the API or the interface, or define it in the daemon's
+ * configuration file, where it is read only.
  */
 export interface Slo {
+  /**
+   * Where it is defined.
+   */
+  source: AlertSource
+  /**
+   * Its version, which a change names. Absent for one in the configuration file.
+   */
+  version?: number
   /**
    * Stable identifier.
    */
@@ -3871,8 +4168,13 @@ export interface Slo {
    */
   min_samples: number
   /**
-   * Where to POST on a transition. Set as a full URL in the config file; the API returns
-   * only its host, because a webhook URL is often its own credential.
+   * The ids of the destinations it notifies.
+   */
+  destinations: string[]
+  /**
+   * The host of the webhook set in the configuration file, never the whole URL, because
+   * a webhook URL is often its own credential. An objective made in the product uses
+   * `destinations` instead.
    */
   webhook?: string
   /**
@@ -3954,6 +4256,181 @@ export interface SloState {
    * When it first tripped, while it stays tripped.
    */
   tripped_at?: string
+}
+
+/**
+ * An objective to create, or the whole of one that replaces what is stored.
+ */
+export interface PutSloRequest {
+  /**
+   * What a person should read.
+   */
+  name: string
+  /**
+   * The fraction of runs that must succeed, from 0 up to 1. Write 99.5% as 0.995.
+   */
+  objective: number
+  /**
+   * How long the promise is measured over, from 1 to 365. Defaults to 30.
+   */
+  window_days?: number
+  /**
+   * The fewest runs a burn window must hold before it may trip. Defaults to 20.
+   */
+  min_samples?: number
+  /**
+   * The ids of the destinations to notify.
+   */
+  destinations?: string[]
+  /**
+   * Whether it is evaluated. Defaults to `true`.
+   */
+  enabled?: boolean
+  /**
+   * When changing one, the version it replaces. Refused with 409 when somebody changed
+   * it since. Leave it out to create.
+   */
+  version?: number
+}
+
+/**
+ * Somewhere a project sends alerts. The parts that let their holder post are written
+ * and never returned.
+ */
+export interface Destination {
+  /**
+   * Its id.
+   */
+  id: string
+  /**
+   * Which project it belongs to.
+   */
+  project: string
+  /**
+   * What a person calls it.
+   */
+  name: string
+  /**
+   * How it is reached.
+   */
+  channel: DestinationChannel
+  /**
+   * The host a webhook posts to. The rest of the URL is not returned, because it is
+   * often a credential.
+   */
+  host?: string
+  /**
+   * Whether a webhook is signed.
+   */
+  signed: boolean
+  /**
+   * The recipients of an email destination.
+   */
+  to: string[]
+  /**
+   * Its version, which a change names.
+   */
+  version: number
+  /**
+   * When it was created.
+   */
+  created_at: string
+  /**
+   * When it was last changed.
+   */
+  updated_at: string
+}
+
+/**
+ * A destination to create, or a change to one. A secret left out of a change keeps the
+ * stored one.
+ */
+export interface PutDestinationRequest {
+  /**
+   * What a person calls it.
+   */
+  name: string
+  /**
+   * How it is reached. A change cannot alter it.
+   */
+  channel: DestinationChannel
+  /**
+   * The URL of a `webhook` or `slack` destination. On a daemon with accounts it must be
+   * https and on the public internet.
+   */
+  url?: string
+  /**
+   * What signs a `webhook`, 16 characters or more. The receiver computes HMAC-SHA256 of
+   * `<t>.<body>` with it and compares the result with `v1` in the header
+   * `mcpd-signature: t=<unix seconds>,v1=<hex>`. An empty string removes it.
+   */
+  secret?: string
+  /**
+   * The routing key of a `pagerduty` integration.
+   */
+  routing_key?: string
+  /**
+   * The recipients of an `email` destination, up to 20. On a daemon with accounts each
+   * must be a member who can read the project.
+   */
+  to?: string[]
+  /**
+   * When changing one, the version it replaces. Refused with 409 when somebody changed
+   * it since. Leave it out to create.
+   */
+  version?: number
+}
+
+/**
+ * One notification to one receiver, and what became of it. Kept for 14 days after it
+ * ended.
+ */
+export interface Delivery {
+  /**
+   * Its id.
+   */
+  id: string
+  /**
+   * Which project it belongs to.
+   */
+  project: string
+  /**
+   * The destination it goes to. Absent for a webhook from the configuration file or a
+   * run.
+   */
+  destination_id?: string
+  /**
+   * What happened, such as `monitor.tripped`.
+   */
+  event: string
+  /**
+   * The line a person reads.
+   */
+  summary: string
+  /**
+   * Where it stands.
+   */
+  state: DeliveryState
+  /**
+   * How many attempts have been made.
+   */
+  attempts: number
+  /**
+   * When the next attempt is due, while it is pending.
+   */
+  next_attempt_at?: string
+  /**
+   * Why the last attempt failed.
+   */
+  last_error?: string
+  /**
+   * When it was written.
+   */
+  created_at: string
+  /**
+   * When it last changed.
+   */
+  updated_at: string
 }
 
 /**

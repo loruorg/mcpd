@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react'
 import type { EvaluationRule, Score, ScoreRunResult, ScorerDefinition, ScorerInfo } from '@/generated/types'
 import { evalSetup, LiveRules, ScorerDefinitions } from './EvalSetup'
+import { ModelSettingsPanel } from './ModelSettings'
 import { Disconnected } from './Explorer'
 import { FeedbackTrends, ScoreTrends } from './EvalTrends'
 import { COST_WINDOWS, useConnection } from './shell'
@@ -118,6 +119,10 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
               onChanged={() => setNonce((n) => n + 1)}
             />
           )}
+        </Section>
+
+        <Section title="Judge model">
+          <ModelSettingsPanel endpoint={endpoint} project={project} onChanged={() => setNonce((n) => n + 1)} />
         </Section>
 
         <Section title="Scorers this project defined">
