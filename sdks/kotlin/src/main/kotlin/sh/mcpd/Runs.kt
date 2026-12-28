@@ -201,11 +201,36 @@ suspend fun Mcpd.startRunAndWait(
     return waitRun(run.runId, timeout = timeout, poll = poll)
 }
 
-/** Deliver an event to one run through its own open wait. */
-suspend fun Mcpd.signalRun(runId: String, event: String, payload: Any? = null, eventId: String? = null): EventReceipt {
+/**
+ * What the project's running runs are waiting for, the wait that expires
+ * soonest first, each with its message and the schema of an answer.
+ */
+suspend fun Mcpd.listWaits(
+    event: String? = null,
+    limit: Int? = null,
+    cursor: String? = null,
+    project: String = config.project,
+): WaitListResponse = transport.getJson(
+    "/v1/api/waits",
+    listOf("project" to project, "event" to event, "limit" to limit?.toString(), "cursor" to cursor),
+    WaitListResponse.serializer(),
+)
+
+/**
+ * Deliver an event to one run through its own open wait. [stepKey] names the
+ * wait when the run holds several on the event.
+ */
+suspend fun Mcpd.signalRun(
+    runId: String,
+    event: String,
+    payload: Any? = null,
+    eventId: String? = null,
+    stepKey: String? = null,
+): EventReceipt {
     val body = JsonObject(
         buildMap {
             put("event", JsonPrimitive(event))
+            stepKey?.let { put("step_key", JsonPrimitive(it)) }
             payload?.let { put("payload", toJsonElement(it)) }
             eventId?.let { put("event_id", JsonPrimitive(it)) }
         },

@@ -51,7 +51,8 @@ func TestTheDocumentSpellsEveryConstructTheWayTheDaemonReadsIt(t *testing.T) {
 		Agent("draft", noop, Guard(When("steps.classify.output.kind", "eq", "question")), ContinueOnError()).
 		Sleep("cool", 10*time.Millisecond).
 		SleepUntil("bill", "${input.billing_date}").
-		WaitFor("approval", "approved", "${input.ticket}", time.Second, OnTimeout(WaitTimeoutContinue), AcceptParked()).
+		WaitFor("approval", "approved", "${input.ticket}", time.Second, OnTimeout(WaitTimeoutContinue), AcceptParked(),
+			Asking("Send ${input.ticket}?"), PayloadSchema(map[string]any{"type": "object", "required": []string{"approved"}})).
 		Parallel("checks", func(b *Branch) { b.Step("fraud", noop).Agent("policy", noop) }).
 		ForEach("notify", "input.recipients", 10, func(b *Branch) {
 			b.Step("send", noop, Input(map[string]any{"to": "${item}", "position": "${index}"}))
@@ -84,7 +85,8 @@ func TestTheDocumentSpellsEveryConstructTheWayTheDaemonReadsIt(t *testing.T) {
 			map[string]any{"kind": "sleep", "id": "cool", "ms": 10},
 			map[string]any{"kind": "sleep_until", "id": "bill", "at": "${input.billing_date}"},
 			map[string]any{"kind": "wait_event", "id": "approval", "event": "approved", "key": "${input.ticket}",
-				"timeout_ms": 1000, "accept_parked": true, "on_timeout": "continue"},
+				"timeout_ms": 1000, "accept_parked": true, "on_timeout": "continue", "message": "Send ${input.ticket}?",
+				"payload_schema": map[string]any{"type": "object", "required": []any{"approved"}}},
 			map[string]any{"kind": "parallel", "id": "checks", "branches": []any{
 				map[string]any{"kind": "task", "id": "fraud"}, map[string]any{"kind": "agent", "id": "policy"}}},
 			map[string]any{"kind": "foreach", "id": "notify", "over": "input.recipients",

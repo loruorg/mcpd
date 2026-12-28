@@ -6,9 +6,8 @@ export const SITE = {
   /** Used as the default share description and the meta description fallback. */
   tagline: 'The unopinionated agent observatory.',
   description:
-    'Free, open-source observability for AI agents. Any framework, any language, any ' +
-    'model provider, through OpenTelemetry or six SDKs. Self-host one binary, or use it ' +
-    'free at mcpd.sh.',
+    'Open-source observability, evaluation and durable workflows for AI agents in any framework ' +
+    'or language, through OpenTelemetry or six SDKs. Self-host one binary, or use mcpd.sh.',
   repo: 'https://github.com/loruorg/mcpd',
   licence: 'Apache-2.0',
   /** The port mcpd listens on by default. Referenced in a lot of copy. */

@@ -20,6 +20,29 @@ rather than every commit.
 
 ### Added
 
+- **Start and answer runs from the interface.** The Workflows screen starts a
+  run with a form made from the definition's `input_schema`, and answers an
+  open wait with Approve and Reject buttons or a form. A new Waiting view lists
+  every open wait of the project. A `wait_event` takes a `message`, which says
+  what is asked, and a `payload_schema`: an answer that does not satisfy it is
+  refused with a 400 and the wait stays open. A signal can name the
+  `step_key` it answers, and signals are now recorded in the audit log.
+  Wire contract: `GET /v1/api/waits`, four `RunWait` fields and
+  `SignalRequest.step_key` added. In Go and Rust, `SignalRun` and `signal_run`
+  now take a `Signal`.
+- **Saved secrets are encrypted, with `--secret-key`.** The key encrypts what a
+  project saves in the daemon, such as a Slack webhook URL, a webhook's signing
+  secret or a model API key. Without it the daemon runs as before and refuses
+  to save one. The chart takes it as `keys.secret`.
+- **Plans for the hosted version.** mcpd.sh has a free plan and paid ones,
+  billed by stored events through Stripe. An owner sees usage, buys, changes and
+  cancels on the Account screen, and can set a number of events at which storing
+  stops. A daemon that you run yourself has no plans and no limits from one.
+  Wire contract: six billing endpoints and the `PlanId` enum added.
+- **API keys can expire, and say when they were last used.** `expires_in_days`
+  when you create one, `expires_at` and `last_used_at` when you list them.
+- **`mcpd healthcheck`**, which the container image uses for its health check.
+- **An install script** for Linux and macOS at <https://mcpd.sh/install.sh>.
 - **Dataset editing, import and history.** Create, edit and delete datasets
   and cases on the Datasets screen or over the API. Import a CSV or JSONL file
   with a column mapping and a dry run that shows every row it cannot store.
@@ -177,6 +200,10 @@ rather than every commit.
 
 ### Changed
 
+- **The container image has no operating system in it.** It is the binary and a
+  certificate bundle, so there is no shell for `docker exec`. To use your own
+  certificate authority, mount a bundle over
+  `/etc/ssl/certs/ca-certificates.crt`.
 - **Package names and links.** The TypeScript SDK is `mcpd-sdk` on npm, the
   Python SDK is `mcpd-sdk` on PyPI and still imports as `mcpd`, and the Kotlin
   SDK is `sh.mcpd:mcpd-kotlin`, package `sh.mcpd`. The Go module, the image and
@@ -273,6 +300,14 @@ rather than every commit.
   stall behind a large one.
 
 ### Fixed
+
+- **The journal of a running run updates as it happens.** The Workflows screen
+  listened for unnamed stream events and the daemon names each one, so the
+  journal stood still until the run was opened again. It also sends the key or
+  session now, so it works on a daemon with keys.
+- **A link with `?run=` opens the project that owns the run.** The list beside
+  it showed another project's runs when the link named none, and the open run
+  was not in the address.
 
 - Adding a dataset case with the id of a stored one now replaces it on every
   backend. Postgres kept the old case and reported nothing added.

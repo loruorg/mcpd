@@ -1627,7 +1627,6 @@ dependencies = [
 name = "mcpd-server"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "argon2",
  "async-trait",
  "aws-lc-rs",

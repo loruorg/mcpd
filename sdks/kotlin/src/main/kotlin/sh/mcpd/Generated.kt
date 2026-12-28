@@ -722,8 +722,8 @@ enum class RunEventKind(val wire: String) {
     /** A `when` guard was false. Payload: `step_key`. */
     @SerialName("step_skipped") STEP_SKIPPED("step_skipped"),
     /**
-     * The run reached a `wait_event`. Payload: `step_key`, `event`, `key`,
-     * `expires_at`.
+     * The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+     * `message` when the definition has one.
      */
     @SerialName("run_waiting") RUN_WAITING("run_waiting"),
     /** An event resumed a waiting run. Payload: `step_key`, `event_id`. */
@@ -1486,6 +1486,30 @@ enum class ReviewStatus(val wire: String) {
     companion object {
         /** Parse a wire value, or null when this version of the spec does not define it. */
         fun fromWire(s: String): ReviewStatus? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+/**
+ * A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from
+ * one.
+ */
+@Serializable
+enum class PlanId(val wire: String) {
+    /** No price. Ingest stops at the included events until the next month. */
+    @SerialName("free") FREE("free"),
+    /** A monthly price and a price for each event past the included ones. */
+    @SerialName("pro") PRO("pro"),
+    /** More events, a year of data, single sign-on, SCIM and the audit log. */
+    @SerialName("scale") SCALE("scale"),
+    /** Agreed by contract and set by the operator. */
+    @SerialName("enterprise") ENTERPRISE("enterprise"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): PlanId? = entries.firstOrNull { it.wire == s }
     }
 }
 
@@ -2626,14 +2650,28 @@ data class RunTimer(
 data class RunWait(
     /** Which run. */
     @SerialName("run_id") val runId: String,
-    /** The `wait_event` step that is waiting. */
+    /** Which definition the run is of. */
+    @SerialName("definition_id") val definitionId: String,
+    /** The step that is waiting. */
     @SerialName("step_key") val stepKey: String,
     /** The event name an inbound event must match. */
     @SerialName("event") val event: String,
     /** The rendered key that picks this run out of every run waiting on that event. */
     @SerialName("key") val key: String,
+    /** When the run reached the wait. */
+    @SerialName("created_at") val createdAt: Instant,
     /** When waiting stops and the node's `on_timeout` applies. */
-    @SerialName("expires_at") val expiresAt: Instant
+    @SerialName("expires_at") val expiresAt: Instant,
+    /**
+     * What is being asked, when the definition says: its `message` template, rendered
+     * when the run reached the wait.
+     */
+    @SerialName("message") val message: String? = null,
+    /**
+     * The JSON Schema an answer has to satisfy, when the definition declares one. A
+     * payload that does not is a 400 and the wait stays open.
+     */
+    @SerialName("payload_schema") val payloadSchema: JsonElement? = null
 ) {
 }
 
@@ -2657,6 +2695,16 @@ data class RunListResponse(
     /** The matching runs, newest first. */
     @SerialName("runs") val runs: List<Run>,
     /** Cursor and totals. */
+    @SerialName("page") val page: Page
+) {
+}
+
+/** A page of open waits. */
+@Serializable
+data class WaitListResponse(
+    /** The waits that can still be answered, the one expiring soonest first. */
+    @SerialName("waits") val waits: List<RunWait>,
+    /** The cursor for the next page. */
     @SerialName("page") val page: Page
 ) {
 }
@@ -3077,7 +3125,15 @@ data class EventReceipt(
 data class SignalRequest(
     /** The event name. The run must hold an open wait on it. */
     @SerialName("event") val event: String,
-    /** Becomes the waiting step's output. */
+    /**
+     * Which wait, when the run holds several on the event. Absent takes the one that
+     * expires soonest.
+     */
+    @SerialName("step_key") val stepKey: String? = null,
+    /**
+     * Becomes the waiting step's output. Checked against the wait's `payload_schema`
+     * when it has one.
+     */
     @SerialName("payload") val payload: JsonElement? = null,
     /** Your own id for this event, deduplicated as on a published event. */
     @SerialName("event_id") val eventId: String? = null
@@ -3973,7 +4029,14 @@ data class AccountKey(
      * The email of the account that created the key. Set in an organisation's key
      * list, so an admin can see whose key it is.
      */
-    @SerialName("created_by") val createdBy: String? = null
+    @SerialName("created_by") val createdBy: String? = null,
+    /** When the key stops working. Absent for a key that does not expire. */
+    @SerialName("expires_at") val expiresAt: Instant? = null,
+    /**
+     * When the key last authorised a request, to within a minute. Absent when it never
+     * has.
+     */
+    @SerialName("last_used_at") val lastUsedAt: Instant? = null
 ) {
 }
 
@@ -3991,7 +4054,12 @@ data class CreateAccountKeyRequest(
      * The project the key reaches. Defaults to the account's own project. Your role on
      * the project must allow the scope.
      */
-    @SerialName("project") val project: String? = null
+    @SerialName("project") val project: String? = null,
+    /**
+     * Days until the key stops working, 1 to 3650. Absent for a key that does not
+     * expire.
+     */
+    @SerialName("expires_in_days") val expiresInDays: Int? = null
 ) {
 }
 
@@ -4908,6 +4976,114 @@ data class DatasetVersion(
 data class CreateDatasetVersionRequest(
     /** What changed since the version before. */
     @SerialName("note") val note: String? = null
+) {
+}
+
+/** What a plan costs and allows. A limit that is absent is no limit. */
+@Serializable
+data class BillingPlan(
+    /** Which plan. */
+    @SerialName("id") val id: PlanId,
+    /** Its name. */
+    @SerialName("name") val name: String,
+    /** Whether a member may have a role on one project. */
+    @SerialName("project_roles") val projectRoles: Boolean,
+    /** Whether single sign-on can be set up. */
+    @SerialName("sso") val sso: Boolean,
+    /** Whether SCIM provisioning can be set up. */
+    @SerialName("scim") val scim: Boolean,
+    /** Whether admins can read the organisation's audit log. */
+    @SerialName("audit_log") val auditLog: Boolean,
+    /** Who answers, and how fast. */
+    @SerialName("support") val support: String,
+    /** The price of a month in US cents. Absent when the price is agreed by contract. */
+    @SerialName("monthly_cents") val monthlyCents: Int? = null,
+    /** Events a period includes. */
+    @SerialName("events_included") val eventsIncluded: Long? = null,
+    /**
+     * The price in US cents of a million events past the included ones. Absent when
+     * ingest stops there instead.
+     */
+    @SerialName("overage_cents_per_million") val overageCentsPerMillion: Int? = null,
+    /** How long data is kept, in days. */
+    @SerialName("retention_days") val retentionDays: Int? = null,
+    /** Members the organisation may have, waiting invitations included. */
+    @SerialName("seats") val seats: Int? = null,
+    /** Projects the organisation may own. */
+    @SerialName("projects") val projects: Int? = null
+) {
+}
+
+/** An organisation's plan and what it has used in the current period. */
+@Serializable
+data class OrgBilling(
+    /** The organisation. */
+    @SerialName("org_id") val orgId: String,
+    /** The plan in force. */
+    @SerialName("plan") val plan: BillingPlan,
+    /** Every plan, cheapest first. */
+    @SerialName("plans") val plans: List<BillingPlan>,
+    /** The operator set the plan, so there is no subscription behind it. */
+    @SerialName("granted") val granted: Boolean,
+    /** The subscription ends with the current period. */
+    @SerialName("cancel_at_period_end") val cancelAtPeriodEnd: Boolean,
+    /** When the current period began. A calendar month in UTC without a subscription. */
+    @SerialName("period_start") val periodStart: Instant,
+    /** When it ends and the count starts again. */
+    @SerialName("period_end") val periodEnd: Instant,
+    /**
+     * Events stored in the current period. One event is one span, log line, metric
+     * point, score, feedback record or aspect note. A durable run and each attempt of
+     * a step write one span each. Metrics mcpd derives are not counted.
+     */
+    @SerialName("events_used") val eventsUsed: Long,
+    /** What the events past the included ones cost so far, in US cents. */
+    @SerialName("overage_cents") val overageCents: Long,
+    /** Members and waiting invitations. */
+    @SerialName("members") val members: Int,
+    /** Projects. */
+    @SerialName("projects") val projects: Int,
+    /** Whether owners get a mail when usage reaches 80% and 100%. */
+    @SerialName("usage_mail") val usageMail: Boolean,
+    /**
+     * The subscription's status in Stripe, such as `active` or `past_due`. Absent
+     * without a subscription.
+     */
+    @SerialName("status") val status: String? = null,
+    /**
+     * Where ingest stops in the current period: the plan's included events on the free
+     * plan, or the limit an owner set. Absent when ingest never stops.
+     */
+    @SerialName("event_limit") val eventLimit: Long? = null
+) {
+}
+
+/** Which plan to buy. */
+@Serializable
+data class CheckoutRequest(
+    /** `pro` or `scale`. */
+    @SerialName("plan") val plan: PlanId
+) {
+}
+
+/** A page at Stripe to open. */
+@Serializable
+data class BillingLink(
+    /** Where to send the browser. It works once and expires. */
+    @SerialName("url") val url: String
+) {
+}
+
+/** Billing settings an owner can change. An absent field is left as it is. */
+@Serializable
+data class UpdateBillingRequest(
+    /**
+     * Stop ingest after this many events in a period, so a bill cannot pass a number
+     * you chose. `0` removes the limit. Only on a paid plan.
+     */
+    @SerialName("event_limit") val eventLimit: Long? = null,
+    /** Whether owners get a mail when usage reaches 80% and 100%. */
+    @SerialName("usage_mail") val usageMail: Boolean? = null
 ) {
 }
 

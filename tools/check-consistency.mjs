@@ -87,7 +87,10 @@ function walkExt(dir, ext, out = []) {
 function checkMotion() {
   const pages = walk('web/src/pages')
   // The interface is itself live; the 404 page is a dead end, not a page to read.
-  const exempt = new Set(['web/src/pages/app.astro', 'web/src/pages/404.astro'])
+  // The policies and the price list hold nothing a figure could be computed from.
+  const exempt = new Set(
+    ['app', '404', 'pricing', 'terms', 'privacy'].map((name) => `web/src/pages/${name}.astro`),
+  )
   // A blog post has no product state for a figure to be computed from, so the
   // blog pages carry no graphic.
   const isBlog = (p) => p.startsWith(path.join('web/src/pages/blog') + path.sep)
@@ -425,6 +428,10 @@ function checkDeployEnv() {
     // Helm carries structured settings in values.yaml, so a config file inside
     // the container would be a second source of truth for the same thing.
     'MCPD_CONFIG_FILE',
+    // The two halves of selling mcpd.sh's own plans. A daemon somebody runs
+    // for themselves leaves them unset, so no chart value offers them.
+    'MCPD_STRIPE_SECRET_KEY',
+    'MCPD_STRIPE_WEBHOOK_SECRET',
   ])
   const missing = []
   for (const m of help.matchAll(/\[env: (MCPD_[A-Z0-9_]+)/g)) {
@@ -496,6 +503,8 @@ const CONFIG_LINE_OF = {
   '--mail-http-token': 'signup',
   '--operator-account': 'signup',
   '--operator-token-sha256': 'signup',
+  '--stripe-secret-key': 'signup',
+  '--stripe-webhook-secret': 'signup',
   '--org-quota-per-minute': 'signup',
   '--org-retention-days': 'signup',
   '--sample': 'sampling',
@@ -504,6 +513,7 @@ const CONFIG_LINE_OF = {
   '--redact-key-contains': 'redaction',
   '--redact-max-string': 'redaction',
   '--redact-key': 'redact key',
+  '--secret-key': 'saved secrets',
   '--cors-origin': 'cors',
   '--request-timeout-seconds': 'timeout',
   '--max-body-bytes': 'limits',
@@ -1656,9 +1666,11 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/query.rs',
     'crates/mcpd-server/src/ingest.rs',
     'crates/mcpd-server/src/runs.rs',
+    'crates/mcpd-server/src/waits.rs',
     'crates/mcpd-server/src/accounts.rs',
     'crates/mcpd-server/src/grpc.rs',
     'crates/mcpd-server/src/orgs.rs',
+    'crates/mcpd-server/src/billing/routes.rs',
     'crates/mcpd-server/src/sso.rs',
     'crates/mcpd-server/src/scim.rs',
     'crates/mcpd-server/src/prompts.rs',

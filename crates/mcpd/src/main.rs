@@ -129,6 +129,21 @@ struct Cli {
     #[arg(long, env = "MCPD_REDACT_KEY", global = true)]
     redact_key: Option<String>,
 
+    /// The key that encrypts the secrets projects save: a destination's Slack
+    /// URL, a webhook's signing secret, a model API key. At least 32
+    /// characters, such as the output of `openssl rand -hex 32`. Without it
+    /// the daemon refuses to save one. To replace it, give the new key first
+    /// and the old one after a comma until each secret has been saved again.
+    /// Prefer the environment variable, so it is not in the process list.
+    #[arg(
+        long,
+        env = "MCPD_SECRET_KEY",
+        global = true,
+        value_delimiter = ',',
+        hide_env_values = true
+    )]
+    secret_key: Vec<String>,
+
     /// Also mask any value whose key contains this, on top of the built-in
     /// rules. Matched on lowercase substrings of the key, so `ticket` covers
     /// `ticket_id` and `supportTicket`. Repeat for several.
@@ -402,6 +417,17 @@ struct AccountFlags {
     /// itself is never configured, so the environment cannot leak it.
     #[arg(long, env = "MCPD_OPERATOR_TOKEN_SHA256", global = true, hide_env_values = true)]
     operator_token_sha256: Option<String>,
+
+    /// The Stripe secret key hosted mcpd sells its plans with. Leave it unset
+    /// on a daemon you run yourself: without it there are no plans and no
+    /// limits from one.
+    #[arg(long, env = "MCPD_STRIPE_SECRET_KEY", global = true, hide_env_values = true)]
+    stripe_secret_key: Option<String>,
+
+    /// The signing secret of the Stripe webhook that posts to
+    /// /v1/billing/stripe. Needed with --stripe-secret-key.
+    #[arg(long, env = "MCPD_STRIPE_WEBHOOK_SECRET", global = true, hide_env_values = true)]
+    stripe_webhook_secret: Option<String>,
 }
 
 /// The `accounts` block of the config file.
@@ -823,6 +849,9 @@ enum Command {
     /// Check this deployment and report what is misconfigured. Exits 2 on a
     /// fault, so it can gate a deploy.
     Doctor(doctor::Args),
+    /// Ask the daemon on this machine whether it is alive. Exits 1 when it is
+    /// not. The container image's health check runs it.
+    Healthcheck,
     /// Run as an edge collector: accept every ingest door, spool each request
     /// to disk, and ship it to the daemons --upstream names, in order.
     Relay,
@@ -834,6 +863,32 @@ enum Command {
     Eval(eval_cli::Args),
 }
 
+/// Request `/healthz` on this machine, on the port `--listen` names.
+///
+/// The liveness endpoint, never the readiness one: `/readyz` touches storage,
+/// and a slow query must not mark a container unhealthy. In the binary, so the
+/// image needs no shell and no HTTP client of its own.
+fn healthcheck(listen: &str) -> Result<()> {
+    use std::io::{Read, Write};
+    let port = listen
+        .rsplit_once(':')
+        .and_then(|(_, p)| p.parse::<u16>().ok())
+        .with_context(|| format!("--listen names no port: {listen:?}"))?;
+    let wait = std::time::Duration::from_secs(2);
+    let mut io = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), wait)
+        .with_context(|| format!("nothing listens on 127.0.0.1:{port}"))?;
+    io.set_read_timeout(Some(wait))?;
+    io.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+    let mut head = [0; 12];
+    io.read_exact(&mut head).context("the daemon closed the connection")?;
+    anyhow::ensure!(
+        &head[9..] == b"200",
+        "the daemon answered {:?}",
+        String::from_utf8_lossy(&head)
+    );
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -843,6 +898,9 @@ async fn main() -> Result<()> {
     // owns stdout for JSON-RPC: one log line in that stream ends the session for
     // every MCP client. Returning here means no subscriber is ever installed, so
     // tracing events inside the server are no-ops rather than corruption.
+    if matches!(cli.command, Some(Command::Healthcheck)) {
+        return healthcheck(&cli.listen);
+    }
     if let Some(Command::Mcp(args)) = &cli.command {
         return mcp::run(args, &cli.project).await;
     }
@@ -983,6 +1041,7 @@ async fn main() -> Result<()> {
         );
     }
 
+    mcpd_server::sealed::Sealer::new(&cli.secret_key).map_err(anyhow::Error::msg)?;
     // The two redaction additions contradict `--no-redact`, which turns the
     // whole pipeline off. Applying them to a disabled redactor would store
     // everything and print a configuration that says it does not.
@@ -1018,6 +1077,16 @@ async fn main() -> Result<()> {
     // this block.
     let defaults = ServerConfig::default();
     let account_settings = account_settings(&cli, &file)?;
+    let stripe = mcpd_server::billing::stripe::StripeSettings::from_flags(
+        cli.account_flags.stripe_secret_key.as_deref(),
+        cli.account_flags.stripe_webhook_secret.as_deref(),
+    )
+    .map_err(anyhow::Error::msg)?;
+    if stripe.is_some() && !account_settings.enabled {
+        anyhow::bail!(
+            "--stripe-secret-key sells plans to organisations, and accounts are off; add --signup"
+        );
+    }
     let mut config = ServerConfig {
         default_project: cli.project.clone(),
         max_body_bytes: limit_from(
@@ -1043,6 +1112,7 @@ async fn main() -> Result<()> {
         aspects: file.aspects.clone().unwrap_or_default(),
         forward,
         retention_days: cli.retention_days,
+        secret_keys: cli.secret_key.clone(),
         ingest_keys: cli.ingest_keys.clone(),
         read_keys: cli.read_keys.clone(),
         write_keys: cli.write_keys.clone(),
@@ -1053,6 +1123,7 @@ async fn main() -> Result<()> {
         trusted_identity,
         signup: cli.signup,
         account_settings,
+        stripe,
         client_ip,
         sampling: match cli.sample {
             Some(p) if (0.0..=1.0).contains(&p) => Policy::deterministic(p),
@@ -1247,6 +1318,14 @@ async fn main() -> Result<()> {
                 .to_owned(),
         );
     }
+    if cli.secret_key.iter().any(|k| doctor::is_placeholder(k)) {
+        refusals.push(
+            "  keys: --secret-key is the placeholder from an example file, not a key, so every \
+             secret it encrypts can be read by anyone who read that file. Generate one with \
+             `openssl rand -hex 32` and set that in its place."
+                .to_owned(),
+        );
+    }
     if !refusals.is_empty() {
         anyhow::bail!(
             "the configuration cannot do what it says, so mcpd will not start:\n{}\nFix the \
@@ -1293,6 +1372,9 @@ async fn main() -> Result<()> {
     // Monitors run in the background for the life of the process. `spawn` is a
     // no-op when none are configured, so this costs nothing by default.
     mcpd_server::monitor::spawn(Arc::clone(&state));
+    // The sender of alerts and run events. Always on: what it sends is written
+    // through the API, and a pass with nothing due is one indexed read.
+    mcpd_server::outbound::spawn(Arc::clone(&state));
     // Live scoring. Its rules are data written through the API, so it always
     // runs, and a pass with no enabled rule reads one list per project.
     mcpd_server::live::spawn(Arc::clone(&state));
@@ -1316,6 +1398,10 @@ async fn main() -> Result<()> {
     // Forwarding's workers, now rather than at the first ingest, so a backlog a
     // previous process left in the spools is sent without waiting for traffic.
     mcpd_server::forward::spawn(&state);
+    // When keys were used, and usage against the plans this daemon sells. Each
+    // is a no-op without accounts or without the Stripe secrets.
+    mcpd_server::accounts::spawn(&state);
+    mcpd_server::billing::spawn(&state);
 
     if matches!(cli.command, Some(Command::Demo)) {
         let n = demo::seed(
@@ -1440,7 +1526,7 @@ async fn main() -> Result<()> {
         let plan = Arc::new(retention_plan);
         let store = Arc::clone(&store);
         let runs = run_store.clone();
-        let accounts = account_store.clone();
+        let tenants = Arc::clone(&state);
         let global_days = config.account_settings.org_retention_days.or(cli.retention_days);
         mcpd_server::spawn_loop(
             &state,
@@ -1449,7 +1535,7 @@ async fn main() -> Result<()> {
             mcpd_server::FirstPass::AtStart,
             move || {
                 let (plan, store, runs) = (Arc::clone(&plan), Arc::clone(&store), runs.clone());
-                let accounts = accounts.clone();
+                let tenants = Arc::clone(&tenants);
                 async move {
                     // Organisations' projects are created while the daemon
                     // runs, so they are read on every pass. Each takes its
@@ -1457,16 +1543,20 @@ async fn main() -> Result<()> {
                     // else the global one. A project the configuration names
                     // keeps the window the configuration gave it.
                     let mut plan: Vec<(String, u32)> = plan.as_ref().clone();
-                    if let Some(accounts) = accounts {
-                        match tokio::task::spawn_blocking(move || {
-                            accounts.retention_plan(global_days)
-                        })
-                        .await
-                        {
+                    if let Some(accounts) = tenants.accounts.clone() {
+                        match tokio::task::spawn_blocking(move || accounts.retention_plan()).await {
                             Ok(Ok(projects)) => {
-                                for (p, d) in projects {
-                                    if !plan.iter().any(|(n, _)| *n == p) {
-                                        plan.push((p, d));
+                                for (p, org, asked) in projects {
+                                    let days = mcpd_server::billing::retention(
+                                        &tenants,
+                                        &org,
+                                        asked,
+                                        global_days,
+                                    );
+                                    if let Some(d) = days {
+                                        if !plan.iter().any(|(n, _)| *n == p) {
+                                            plan.push((p, d));
+                                        }
                                     }
                                 }
                             }
@@ -1746,6 +1836,9 @@ fn config_lines(
                 if let Some(op) = &s.operator {
                     line.push_str(&format!("; operator token acts as {}", op.account_id));
                 }
+                if config.stripe.is_some() {
+                    line.push_str("; plans sold through stripe");
+                }
                 line
             }
         },
@@ -1874,6 +1967,14 @@ fn config_lines(
             (_, true) => "not used: redaction is off".to_owned(),
             (Some(_), false) => "set".to_owned(),
             (None, false) => "built in, which is public; set --redact-key".to_owned(),
+        },
+    );
+    row(
+        "saved secrets",
+        if config.secret_keys.iter().any(|k| !k.trim().is_empty()) {
+            "encrypted with --secret-key".to_owned()
+        } else {
+            "refused: no --secret-key".to_owned()
         },
     );
     // Both halves of the origin policy on one line: "same-origin only" is the

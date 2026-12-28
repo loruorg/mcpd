@@ -26,7 +26,8 @@ def draft(ctx, input, prior):
     return f"an answer to a {input['kind']}"
 
 
-wf.wait_for("approval", event="approved", key="${input.ticket}", timeout_ms=60_000, accept_parked=True)
+wf.wait_for("approval", event="approved", key="${input.ticket}", timeout_ms=60_000, accept_parked=True,
+            message="Send the answer to ${input.ticket}?", payload_schema={"type": "object", "required": ["by"]})
 
 
 @wf.step(

@@ -500,7 +500,8 @@ pub async fn put_sso(
     let a = Arc::clone(&m.accounts);
     let id = org_id.clone();
     let existing = blocking(move || a.sso_settings(&id)).await?;
-    let mut decision = need_manager(m.role);
+    let mut decision = need_manager(m.role)
+        .and_then(|()| crate::billing::need(&state, &org_id, crate::billing::Feature::Sso));
     if decision.is_ok() && existing.as_ref().is_some_and(|e| e.config_managed) {
         decision = Err(ApiError::Conflict(
             "the configuration file sets this organisation's single sign-on; change it there"
@@ -603,7 +604,8 @@ pub async fn create_scim_token(
         &state,
         &headers,
         peer.0,
-        need_manager(m.role),
+        need_manager(m.role)
+            .and_then(|()| crate::billing::need(&state, &org_id, crate::billing::Feature::Scim)),
         "scim_token_rotate",
         &org_id,
         None,
@@ -675,6 +677,7 @@ pub async fn sso_start(
     let id = org_id.clone();
     let (settings, row) = blocking(move || Ok((a.sso_settings(&id)?, a.org_row(&id)?))).await?;
     let (Some(settings), Some(row)) = (settings, row) else { return Err(none()) };
+    crate::billing::need(&state, &org_id, crate::billing::Feature::Sso)?;
     let verifier = random_b64(32);
     let nonce = random_b64(24);
     let binding = random_b64(32);

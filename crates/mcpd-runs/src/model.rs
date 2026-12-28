@@ -950,6 +950,12 @@ pub enum Construct {
         accept_parked: bool,
         /// What the deadline passing does.
         on_timeout: WaitTimeout,
+        /// What is being asked, rendered.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        /// What an answer has to satisfy.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload_schema: Option<Value>,
     },
     /// A fixed fan-out.
     Parallel {
@@ -1211,10 +1217,12 @@ pub struct Timer {
 }
 
 /// A suspension waiting for an event.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wait {
     /// Which run.
     pub run_id: RunId,
+    /// Which definition that run is of.
+    pub definition_id: String,
     /// Which step.
     pub step_key: StepKey,
     /// Which project.
@@ -1229,6 +1237,12 @@ pub struct Wait {
     pub expires_at: OffsetDateTime,
     /// The `workflow_wait_event` span opened for it.
     pub span_id: String,
+    /// When the run reached it.
+    pub created_at: OffsetDateTime,
+    /// What is being asked, rendered from the run's own data.
+    pub message: Option<String>,
+    /// The JSON Schema an answer has to satisfy.
+    pub payload_schema: Option<Value>,
 }
 
 /// A lifecycle record. A disconnected reader reattaches at a sequence number

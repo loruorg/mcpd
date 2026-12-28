@@ -608,8 +608,15 @@ impl ClickHouseStore {
             format!("dataset_id IN (SELECT dataset_id FROM {} WHERE {of})", self.table("datasets"));
         self.ch_delete("dataset_item_changes", &owned).await?;
         self.ch_delete("dataset_items", &owned).await?;
-        for table in ["datasets", "experiment_cases", "experiments", "document_labels", "documents"]
-        {
+        for table in [
+            "datasets",
+            "experiment_cases",
+            "experiments",
+            "document_labels",
+            "documents",
+            "project_documents",
+            "deliveries",
+        ] {
             self.ch_delete(table, &of).await?;
         }
         Ok(())

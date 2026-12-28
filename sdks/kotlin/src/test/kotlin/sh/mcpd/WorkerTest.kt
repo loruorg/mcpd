@@ -396,11 +396,22 @@ class WorkerTest {
         val receipt = 200 to """{"outcome": "delivered", "event_id": "evt-1"}"""
         Harness(listOf(receipt, receipt)).use { h ->
             h.mcpd.publishEvent("approved", "T-1", payload = mapOf("by" to "ops"), eventId = "evt-1")
-            h.mcpd.signalRun("run-1", "approved", payload = mapOf("by" to "ops"), eventId = "evt-2")
+            h.mcpd.signalRun("run-1", "approved", payload = mapOf("by" to "ops"), eventId = "evt-2", stepKey = "approval")
             assertEquals("POST /v1/api/events", h.paths()[0])
             assertEquals(h.json("""{"project": "test", "event": "approved", "key": "T-1", "payload": {"by": "ops"}, "event_id": "evt-1"}"""), h.body(0))
             assertEquals("POST /v1/api/runs/run-1/signal", h.paths()[1])
-            assertEquals(h.json("""{"event": "approved", "payload": {"by": "ops"}, "event_id": "evt-2"}"""), h.body(1))
+            assertEquals(h.json("""{"event": "approved", "step_key": "approval", "payload": {"by": "ops"}, "event_id": "evt-2"}"""), h.body(1))
+        }
+    }
+
+    @Test
+    fun `the open waits are listed with what they ask`() = runBlocking {
+        val page = 200 to """{"waits": [{"run_id": "run-1", "definition_id": "refund", "step_key": "approval", "event": "approved", "key": "T-1", "message": "Refund T-1?", "payload_schema": {"max_length": 1}, "created_at": "2026-01-01T00:00:00Z", "expires_at": "2026-01-02T00:00:00Z"}], "page": {"has_more": false}}"""
+        Harness(listOf(page)).use { h ->
+            val waits = h.mcpd.listWaits(event = "approved", limit = 5).waits
+            assertEquals("/v1/api/waits?project=test&event=approved&limit=5", h.server.requests.single().path)
+            assertEquals("Refund T-1?", waits.single().message)
+            assertEquals(h.json("""{"max_length": 1}"""), waits.single().payloadSchema)
         }
     }
 

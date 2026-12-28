@@ -81,7 +81,7 @@ pub use prompts::{
     render_prompt, GetPrompt, PromptFallback, PromptRenderError, Rendered, DEFAULT_PROMPT_LABEL,
     DEFAULT_PROMPT_TTL,
 };
-pub use runs::{ClaimSteps, PublishEvent, RunFilter, RunResult, StartRun};
+pub use runs::{ClaimSteps, PublishEvent, RunFilter, RunResult, Signal, StartRun, WaitFilter};
 pub use sink::{ConsoleSink, RecordingSink, Sink};
 pub use span::Span;
 pub use stream::{RecordedStream, STREAM_MAX_TOOL_CALLS, STREAM_TEXT_BUDGET};

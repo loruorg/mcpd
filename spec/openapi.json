@@ -454,7 +454,7 @@
           "step_finished": "An attempt succeeded. Payload: `step_key`, `attempt`.",
           "step_failed": "An attempt failed. Payload: `step_key`, `attempt`, `class`, `message`, `attempts_left`.",
           "step_skipped": "A `when` guard was false. Payload: `step_key`.",
-          "run_waiting": "The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`.",
+          "run_waiting": "The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one.",
           "run_resumed": "An event resumed a waiting run. Payload: `step_key`, `event_id`.",
           "run_ended": "The run reached a terminal status. Payload: `status`, and `error` when there is one."
         }
@@ -851,6 +851,22 @@
           "pending": "Waiting for a person.",
           "reviewed": "A person looked at it and recorded what they found.",
           "dismissed": "A person looked at it and it needed nothing."
+        }
+      },
+      "PlanId": {
+        "type": "string",
+        "description": "A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one.",
+        "enum": [
+          "free",
+          "pro",
+          "scale",
+          "enterprise"
+        ],
+        "x-enumDescriptions": {
+          "free": "No price. Ingest stops at the included events until the next month.",
+          "pro": "A monthly price and a price for each event past the included ones.",
+          "scale": "More events, a year of data, single sign-on, SCIM and the audit log.",
+          "enterprise": "Agreed by contract and set by the operator."
         }
       },
       "DatasetItemChangeKind": {
@@ -2704,9 +2720,13 @@
             "type": "string",
             "description": "Which run."
           },
+          "definition_id": {
+            "type": "string",
+            "description": "Which definition the run is of."
+          },
           "step_key": {
             "type": "string",
-            "description": "The `wait_event` step that is waiting."
+            "description": "The step that is waiting."
           },
           "event": {
             "type": "string",
@@ -2716,6 +2736,18 @@
             "type": "string",
             "description": "The rendered key that picks this run out of every run waiting on that event."
           },
+          "message": {
+            "type": "string",
+            "description": "What is being asked, when the definition says: its `message` template, rendered when the run reached the wait."
+          },
+          "payload_schema": {
+            "description": "The JSON Schema an answer has to satisfy, when the definition declares one. A payload that does not is a 400 and the wait stays open."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the run reached the wait."
+          },
           "expires_at": {
             "type": "string",
             "format": "date-time",
@@ -2724,9 +2756,11 @@
         },
         "required": [
           "run_id",
+          "definition_id",
           "step_key",
           "event",
           "key",
+          "created_at",
           "expires_at"
         ]
       },
@@ -2785,6 +2819,27 @@
         },
         "required": [
           "runs",
+          "page"
+        ]
+      },
+      "WaitListResponse": {
+        "type": "object",
+        "description": "A page of open waits.",
+        "properties": {
+          "waits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunWait"
+            },
+            "description": "The waits that can still be answered, the one expiring soonest first."
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page",
+            "description": "The cursor for the next page."
+          }
+        },
+        "required": [
+          "waits",
           "page"
         ]
       },
@@ -3333,8 +3388,12 @@
             "type": "string",
             "description": "The event name. The run must hold an open wait on it."
           },
+          "step_key": {
+            "type": "string",
+            "description": "Which wait, when the run holds several on the event. Absent takes the one that expires soonest."
+          },
           "payload": {
-            "description": "Becomes the waiting step's output."
+            "description": "Becomes the waiting step's output. Checked against the wait's `payload_schema` when it has one."
           },
           "event_id": {
             "type": "string",
@@ -4598,6 +4657,16 @@
           "created_by": {
             "type": "string",
             "description": "The email of the account that created the key. Set in an organisation's key list, so an admin can see whose key it is."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the key stops working. Absent for a key that does not expire."
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the key last authorised a request, to within a minute. Absent when it never has."
           }
         },
         "required": [
@@ -4623,6 +4692,12 @@
           "project": {
             "type": "string",
             "description": "The project the key reaches. Defaults to the account's own project. Your role on the project must allow the scope."
+          },
+          "expires_in_days": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Days until the key stops working, 1 to 3650. Absent for a key that does not expire."
           }
         },
         "required": [
@@ -6231,6 +6306,218 @@
           "note": {
             "type": "string",
             "description": "What changed since the version before."
+          }
+        }
+      },
+      "BillingPlan": {
+        "type": "object",
+        "description": "What a plan costs and allows. A limit that is absent is no limit.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PlanId",
+            "description": "Which plan."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "monthly_cents": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The price of a month in US cents. Absent when the price is agreed by contract."
+          },
+          "events_included": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Events a period includes."
+          },
+          "overage_cents_per_million": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The price in US cents of a million events past the included ones. Absent when ingest stops there instead."
+          },
+          "retention_days": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How long data is kept, in days."
+          },
+          "seats": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Members the organisation may have, waiting invitations included."
+          },
+          "projects": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Projects the organisation may own."
+          },
+          "project_roles": {
+            "type": "boolean",
+            "description": "Whether a member may have a role on one project."
+          },
+          "sso": {
+            "type": "boolean",
+            "description": "Whether single sign-on can be set up."
+          },
+          "scim": {
+            "type": "boolean",
+            "description": "Whether SCIM provisioning can be set up."
+          },
+          "audit_log": {
+            "type": "boolean",
+            "description": "Whether admins can read the organisation's audit log."
+          },
+          "support": {
+            "type": "string",
+            "description": "Who answers, and how fast."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "project_roles",
+          "sso",
+          "scim",
+          "audit_log",
+          "support"
+        ]
+      },
+      "OrgBilling": {
+        "type": "object",
+        "description": "An organisation's plan and what it has used in the current period.",
+        "properties": {
+          "org_id": {
+            "type": "string",
+            "description": "The organisation."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/BillingPlan",
+            "description": "The plan in force."
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingPlan"
+            },
+            "description": "Every plan, cheapest first."
+          },
+          "granted": {
+            "type": "boolean",
+            "description": "The operator set the plan, so there is no subscription behind it."
+          },
+          "status": {
+            "type": "string",
+            "description": "The subscription's status in Stripe, such as `active` or `past_due`. Absent without a subscription."
+          },
+          "cancel_at_period_end": {
+            "type": "boolean",
+            "description": "The subscription ends with the current period."
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the current period began. A calendar month in UTC without a subscription."
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ends and the count starts again."
+          },
+          "events_used": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Events stored in the current period. One event is one span, log line, metric point, score, feedback record or aspect note. A durable run and each attempt of a step write one span each. Metrics mcpd derives are not counted."
+          },
+          "event_limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops."
+          },
+          "overage_cents": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "What the events past the included ones cost so far, in US cents."
+          },
+          "members": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Members and waiting invitations."
+          },
+          "projects": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Projects."
+          },
+          "usage_mail": {
+            "type": "boolean",
+            "description": "Whether owners get a mail when usage reaches 80% and 100%."
+          }
+        },
+        "required": [
+          "org_id",
+          "plan",
+          "plans",
+          "granted",
+          "cancel_at_period_end",
+          "period_start",
+          "period_end",
+          "events_used",
+          "overage_cents",
+          "members",
+          "projects",
+          "usage_mail"
+        ]
+      },
+      "CheckoutRequest": {
+        "type": "object",
+        "description": "Which plan to buy.",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/PlanId",
+            "description": "`pro` or `scale`."
+          }
+        },
+        "required": [
+          "plan"
+        ]
+      },
+      "BillingLink": {
+        "type": "object",
+        "description": "A page at Stripe to open.",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where to send the browser. It works once and expires."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "UpdateBillingRequest": {
+        "type": "object",
+        "description": "Billing settings an owner can change. An absent field is left as it is.",
+        "properties": {
+          "event_limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan."
+          },
+          "usage_mail": {
+            "type": "boolean",
+            "description": "Whether owners get a mail when usage reaches 80% and 100%."
           }
         }
       },
@@ -14278,7 +14565,7 @@
           "Runs"
         ],
         "summary": "Deliver an event to one run",
-        "description": "Delivers an event to one run by id. The daemon reads the run's open wait on `event`, takes its key, and routes the event as the publish endpoint would, with the same deduplication.",
+        "description": "Delivers an event to one run by id. The daemon reads the run's open wait on `event`, takes its key, and routes the event as the publish endpoint would, with the same deduplication. Recorded in the audit log, because it is how an approval is given.",
         "parameters": [
           {
             "name": "run_id",
@@ -14312,13 +14599,90 @@
             }
           },
           "400": {
-            "description": "The request was malformed. The body names the field and the problem."
+            "description": "The payload does not satisfy the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent, so the corrected payload can be sent under the same id."
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
           },
           "404": {
             "description": "No run with that id, or the run holds no open wait on that event."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/waits": {
+      "get": {
+        "operationId": "list_waits",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "List open waits",
+        "description": "Every wait of the project that can still be answered, across its running runs, the one expiring soonest first. Each carries what is being asked and the schema of an answer, which is enough to draw an approval form. Answer one with the signal endpoint. Recorded in the audit log.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "event",
+            "in": "query",
+            "required": false,
+            "description": "Only waits on this event.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 500.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor from a previous page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."
@@ -14361,7 +14725,7 @@
             }
           },
           "400": {
-            "description": "The request was malformed. The body names the field and the problem."
+            "description": "Runs are waiting on the key and none of them accepts the payload, by the wait's `payload_schema`. The message names the step and the field. Nothing is written and the event id is not spent."
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
@@ -17747,6 +18111,343 @@
         ]
       }
     },
+    "/v1/api/orgs/{org_id}/billing": {
+      "get": {
+        "operationId": "get_org_billing",
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Read the plan and usage",
+        "description": "The organisation's plan, what it has used in the current period and every plan on sale. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "description": "The organisation's `id`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgBilling"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "update_org_billing",
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Set the event limit",
+        "description": "Sets the number of events at which ingest stops, and whether usage mail is sent. Owner. Audited as `billing_update`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "description": "The organisation's `id`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBillingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgBilling"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "402": {
+            "description": "The free plan already stops at its included events."
+          },
+          "403": {
+            "description": "Only an owner may change billing."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/orgs/{org_id}/billing/checkout": {
+      "post": {
+        "operationId": "create_checkout",
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Buy a plan",
+        "description": "Opens a Stripe Checkout page for a plan. The plan is in force when Stripe confirms the subscription. Owner. Audited as `billing_checkout`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "description": "The organisation's `id`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "403": {
+            "description": "Only an owner may change billing."
+          },
+          "409": {
+            "description": "The organisation already has a subscription; change its plan instead."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          },
+          "503": {
+            "description": "Stripe did not answer."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/orgs/{org_id}/billing/plan": {
+      "put": {
+        "operationId": "change_plan",
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Change the plan",
+        "description": "Moves the subscription to another paid plan now. The period ends and is invoiced with its usage, the unused part of the old price is credited, and a new period starts. To go back to the free plan, cancel in the portal. Owner. Audited as `billing_plan_change`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "description": "The organisation's `id`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgBilling"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "403": {
+            "description": "Only an owner may change billing."
+          },
+          "409": {
+            "description": "The organisation has no subscription, or is on that plan already."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          },
+          "503": {
+            "description": "Stripe did not answer."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/orgs/{org_id}/billing/portal": {
+      "post": {
+        "operationId": "create_billing_portal",
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Open the billing portal",
+        "description": "Opens Stripe's page for the card, the invoices, the tax details and cancelling. Owner. Audited as `billing_portal`. Answers 404 when the daemon has no accounts, sells no plans, or the organisation is not one you belong to.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "description": "The organisation's `id`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "403": {
+            "description": "Only an owner may change billing."
+          },
+          "409": {
+            "description": "The organisation has never bought a plan."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          },
+          "503": {
+            "description": "Stripe did not answer."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/billing/stripe": {
+      "post": {
+        "operationId": "stripe_webhook",
+        "tags": [
+          "Billing"
+        ],
+        "summary": "Receive a Stripe event",
+        "description": "Where Stripe reports a subscription. The `Stripe-Signature` header is checked against the endpoint's signing secret, and the subscription is then read back from Stripe, so an event that arrives late or twice changes nothing. Answers 404 when the daemon sells no plans.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "The signature does not match, or the body is not a Stripe event."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          },
+          "503": {
+            "description": "Stripe did not answer when the subscription was read back; Stripe sends the event again."
+          }
+        },
+        "security": []
+      }
+    },
     "/v1/api/orgs/{org_id}/group-roles": {
       "get": {
         "operationId": "get_group_roles",
@@ -18925,7 +19626,7 @@
           "Operator"
         ],
         "summary": "The admin MCP server",
-        "description": "A Model Context Protocol server over streamable HTTP, for an agent that sets up products on this daemon. Each POST carries one JSON-RPC message or a batch, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. Its tools act as the account `--operator-account` names: overview, list_orgs, list_projects, get_project, create_project, update_project, delete_project, create_project_key, rotate_project_key, revoke_project_key and list_audit. No tool returns a key's secret: a key tool answers with the key's id, its prefix and the pickup URL below. Every tool call is audited as `operator_<tool>` under the account's organisation. Answers 404 when the daemon has no operator token.",
+        "description": "A Model Context Protocol server over streamable HTTP, for an agent that sets up products on this daemon. Each POST carries one JSON-RPC message or a batch, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. Its tools act as the account `--operator-account` names: overview, list_orgs, list_projects, get_project, create_project, update_project, delete_project, create_project_key, rotate_project_key, revoke_project_key, set_org_plan and list_audit. No tool returns a key's secret: a key tool answers with the key's id, its prefix and the pickup URL below. Every tool call is audited as `operator_<tool>` under the account's organisation. Answers 404 when the daemon has no operator token.",
         "requestBody": {
           "required": true,
           "content": {

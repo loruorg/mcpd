@@ -81,9 +81,9 @@ const ogImage = image ?? new URL(`/og/${og}.png`, SITE.url).href
 const ogImageAlt = imageAlt ?? `${title} · ${SITE.name}`
 const fullTitle = title === SITE.name ? `${SITE.name} · ${SITE.tagline}` : `${title} · ${SITE.name}`
 
-/* Structured data. Only claims that are true: mcpd is free and open source,
-   so `offers` is priced at zero rather than omitted, and no rating, review or
-   organisation is asserted because none exists. */
+/* Structured data. Only claims that are true: the software is free, so its
+   offer is priced at zero, and no rating or review is asserted because none
+   exists. The pricing page lists the hosted plans in its own document. */
 const structured =
   kind === 'software'
     ? {
@@ -178,6 +178,7 @@ const structured =
         <script type="application/ld+json" set:html={JSON.stringify(structured)} />
       )
     }
+    {import.meta.env.PUBLIC_MCPD_ENDPOINT && <script is:inline defer data-site="59" src="https://api.micaforge.com/mf.js" />}
     <slot name="head" />
   </head>
 

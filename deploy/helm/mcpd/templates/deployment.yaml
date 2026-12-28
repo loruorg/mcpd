@@ -366,6 +366,14 @@ spec:
                   key: redact-key
                   optional: true
             {{- end }}
+            {{- if or .Values.keys.secret .Values.keys.existingSecret }}
+            - name: MCPD_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "mcpd.secretName" . }}
+                  key: secret-key
+                  optional: true
+            {{- end }}
             {{- if $configSource }}
             - name: MCPD_CONFIG_FILE
               value: /etc/mcpd/mcpd.json

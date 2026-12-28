@@ -64,7 +64,8 @@ func main() {
 			span.End()
 			return "an answer to a " + input.Kind, nil
 		}, mcpd.Input(map[string]any{"kind": "${steps.classify.output.kind}"})).
-		WaitFor("approval", "approved", "${input.ticket}", time.Minute, mcpd.AcceptParked()).
+		WaitFor("approval", "approved", "${input.ticket}", time.Minute, mcpd.AcceptParked(),
+			mcpd.Asking("Send the answer to ${input.ticket}?"), mcpd.PayloadSchema(map[string]any{"type": "object", "required": []string{"by"}})).
 		Step("send", func(ctx context.Context, step *mcpd.StepContext) (any, error) {
 			var input struct {
 				Text string `json:"text"`

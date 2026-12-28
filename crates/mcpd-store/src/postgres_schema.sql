@@ -414,6 +414,43 @@ CREATE TABLE IF NOT EXISTS document_labels (
     PRIMARY KEY (project, kind, id, label)
 );
 
+-- What a project saved and edits in place: monitors, dashboards, settings.
+-- `version` counts the writes, and a write names the one it replaces.
+CREATE TABLE IF NOT EXISTS project_documents (
+    project    TEXT    NOT NULL,
+    kind       TEXT    NOT NULL,
+    id         TEXT    NOT NULL,
+    version    BIGINT  NOT NULL,
+    body       TEXT    NOT NULL,
+    created_at BIGINT  NOT NULL,
+    updated_at BIGINT  NOT NULL,
+    updated_by TEXT,
+    PRIMARY KEY (project, kind, id)
+);
+
+CREATE INDEX IF NOT EXISTS project_documents_kind ON project_documents (kind, project, id);
+
+-- Notifications on their way out, and what became of them. The due index is
+-- partial, so a pass that finds nothing to send reads nothing.
+CREATE TABLE IF NOT EXISTS deliveries (
+    project         TEXT    NOT NULL,
+    id              TEXT    NOT NULL,
+    destination_id  TEXT,
+    address         TEXT    NOT NULL,
+    event           TEXT    NOT NULL,
+    state           TEXT    NOT NULL,
+    attempts        BIGINT  NOT NULL,
+    next_attempt_at BIGINT  NOT NULL,
+    last_error      TEXT,
+    created_at      BIGINT  NOT NULL,
+    updated_at      BIGINT  NOT NULL,
+    PRIMARY KEY (project, id)
+);
+
+CREATE INDEX IF NOT EXISTS deliveries_due ON deliveries (next_attempt_at, id)
+    WHERE state = 'pending';
+CREATE INDEX IF NOT EXISTS deliveries_listed ON deliveries (project, created_at DESC, id DESC);
+
 -- The audit log: who read a payload, and who deleted one.
 --
 -- Not covered by the retention pass, on purpose. A log that deleted itself on
@@ -612,7 +649,7 @@ CREATE INDEX IF NOT EXISTS dataset_item_changes_item ON dataset_item_changes
 CREATE INDEX IF NOT EXISTS dataset_item_changes_trace ON dataset_item_changes (source_trace_id)
     WHERE source_trace_id IS NOT NULL;
 
--- Version 10: how far each case of an experiment the daemon runs has got.
+-- Version 11: how far each case of an experiment the daemon runs has got.
 CREATE TABLE IF NOT EXISTS experiment_cases (
     project       TEXT    NOT NULL,
     experiment_id TEXT    NOT NULL,

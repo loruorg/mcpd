@@ -197,6 +197,7 @@ impl Outbox {
 }
 
 /// The sender the daemon holds.
+#[derive(Clone)]
 pub struct Mailer {
     config: MailConfig,
     transport: Option<AsyncSmtpTransport<Tokio1Executor>>,
@@ -310,10 +311,43 @@ impl Mailer {
         body: String,
         link: Option<&str>,
     ) {
-        match &self.config {
+        let (mailer, to, subject) = (self.clone(), to.to_owned(), subject.to_owned());
+        let link = link.map(str::to_owned);
+        let send = async move {
+            // The recipient is not logged: it is personal data, and the
+            // subject says which kind of mail failed.
+            if let Err(why) = mailer.deliver(&to, &subject, body, link.as_deref()).await {
+                tracing::error!(subject, "mail not sent: {why}");
+            }
+        };
+        match self.config {
             MailConfig::Refuse => {}
+            // Nothing to wait for, so it is done before this returns.
+            MailConfig::Memory(_) | MailConfig::Log => {
+                let _ = futures::FutureExt::now_or_never(send);
+            }
+            MailConfig::Http(_) | MailConfig::Smtp(_) => {
+                tasks.spawn(send);
+            }
+        }
+    }
+
+    /// Send a mail and wait for the server's answer.
+    ///
+    /// # Errors
+    /// Why it was not sent, without the recipient.
+    pub async fn deliver(
+        &self,
+        to: &str,
+        subject: &str,
+        body: String,
+        link: Option<&str>,
+    ) -> Result<(), String> {
+        match &self.config {
+            MailConfig::Refuse => Err("this daemon has no mail server".to_owned()),
             MailConfig::Memory(outbox) => {
                 outbox.push(Mail { to: to.to_owned(), subject: subject.to_owned(), body });
+                Ok(())
             }
             MailConfig::Log => {
                 tracing::info!(
@@ -322,9 +356,10 @@ impl Mailer {
                     link = link.unwrap_or(""),
                     "mail not sent: no smtp server"
                 );
+                Ok(())
             }
             MailConfig::Http(h) => {
-                let Some(client) = self.http.clone() else { return };
+                let client = self.http.as_ref().ok_or("the mail client is not set up")?;
                 let mut request = client.post(&h.url).json(&serde_json::json!({
                     "to": to,
                     "subject": subject,
@@ -333,48 +368,26 @@ impl Mailer {
                 if let Some(token) = &h.token {
                     request = request.bearer_auth(token);
                 }
-                let subject = subject.to_owned();
-                tasks.spawn(async move {
-                    // As with SMTP, the recipient is not logged.
-                    match request.send().await {
-                        Ok(r) if r.status().is_success() => {}
-                        Ok(r) => {
-                            tracing::error!(subject, status = r.status().as_u16(), "mail not sent")
-                        }
-                        Err(e) => tracing::error!(subject, "mail not sent: {e}"),
-                    }
-                });
+                match request.send().await {
+                    Ok(r) if r.status().is_success() => Ok(()),
+                    Ok(r) => Err(format!("the mail endpoint answered {}", r.status())),
+                    Err(e) => Err(crate::outbound_error(e)),
+                }
             }
             MailConfig::Smtp(_) => {
-                let (Some(transport), Some(from)) = (self.transport.clone(), self.from.clone())
-                else {
-                    return;
+                let (Some(transport), Some(from)) = (&self.transport, &self.from) else {
+                    return Err("the mail server is not set up".to_owned());
                 };
-                let Ok(rcpt) = to.parse::<Mailbox>() else {
-                    tracing::warn!("mail not sent: the recipient is not an address");
-                    return;
-                };
+                let to: Mailbox =
+                    to.parse().map_err(|_| "the recipient is not an address".to_owned())?;
                 let message = Message::builder()
-                    .from(from)
-                    .to(rcpt)
+                    .from(from.clone())
+                    .to(to)
                     .subject(subject)
                     .header(ContentType::TEXT_PLAIN)
-                    .body(body);
-                let message = match message {
-                    Ok(m) => m,
-                    Err(e) => {
-                        tracing::error!("mail not built: {e}");
-                        return;
-                    }
-                };
-                let subject = subject.to_owned();
-                tasks.spawn(async move {
-                    // The recipient is not logged: it is personal data, and the
-                    // subject says which kind of mail failed.
-                    if let Err(e) = transport.send(message).await {
-                        tracing::error!(subject, "mail not sent: {e}");
-                    }
-                });
+                    .body(body)
+                    .map_err(|e| format!("the mail could not be built: {e}"))?;
+                transport.send(message).await.map(|_| ()).map_err(|e| e.to_string())
             }
         }
     }

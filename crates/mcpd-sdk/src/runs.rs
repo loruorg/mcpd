@@ -11,8 +11,8 @@ use std::time::Duration;
 use mcpd_core::{
     ClaimRequest, ClaimResponse, Correlation, Definition, DefinitionDocument, DefinitionVersion,
     EventReceipt, LeaseState, PublishEventRequest, Run, RunDetail, RunEvent, RunEventKind,
-    RunEventPage, RunListResponse, RunStatus, StartRunRequest, StepAck, StepError, StepFailure,
-    StepResult, WorkerRegistered, WorkerRegistration,
+    RunEventPage, RunListResponse, RunStatus, SignalRequest, StartRunRequest, StepAck, StepError,
+    StepFailure, StepResult, WaitListResponse, WorkerRegistered, WorkerRegistration,
 };
 use serde_json::Value;
 
@@ -124,6 +124,61 @@ impl PublishEvent {
         self.event_id = Some(id.into());
         self
     }
+}
+
+/// What [`Mcpd::signal_run`] takes.
+#[derive(Debug, Clone, Default)]
+pub struct Signal {
+    /// The event name. The run must hold an open wait on it.
+    pub event: String,
+    /// Which wait, when the run holds several on the event.
+    pub step_key: Option<String>,
+    /// What the waiting step reads as its output.
+    pub payload: Option<Value>,
+    /// Yours to supply; a repeat of a supplied id is answered `duplicate`.
+    pub event_id: Option<String>,
+}
+
+impl Signal {
+    /// An event for a run's open wait.
+    #[must_use]
+    pub fn new(event: impl Into<String>) -> Self {
+        Self { event: event.into(), ..Self::default() }
+    }
+
+    /// Name the wait, when the run holds several on the event.
+    #[must_use]
+    pub fn step_key(mut self, step_key: impl Into<String>) -> Self {
+        self.step_key = Some(step_key.into());
+        self
+    }
+
+    /// The payload the waiting step reads as its output.
+    #[must_use]
+    pub fn payload(mut self, payload: Value) -> Self {
+        self.payload = Some(payload);
+        self
+    }
+
+    /// An id of your own, so a retry is a duplicate and not a second event.
+    #[must_use]
+    pub fn event_id(mut self, id: impl Into<String>) -> Self {
+        self.event_id = Some(id.into());
+        self
+    }
+}
+
+/// What [`Mcpd::list_waits`] takes.
+#[derive(Debug, Clone, Default)]
+pub struct WaitFilter {
+    /// Which project. `None` means the client's own.
+    pub project: Option<String>,
+    /// Only waits on this event.
+    pub event: Option<String>,
+    /// Page size.
+    pub limit: Option<u32>,
+    /// The cursor from the previous page.
+    pub cursor: Option<String>,
 }
 
 /// What [`Mcpd::wait_run`] answers: the run as it ended, with its output to
@@ -444,26 +499,38 @@ impl Mcpd {
         self.wait_run(&run.run_id, -1, timeout).await
     }
 
-    /// Deliver an event to one run through its own open wait.
+    /// What the project's running runs are waiting for, the wait that expires
+    /// soonest first, each with its message and the schema of an answer.
     ///
     /// # Errors
     /// As [`Mcpd::list_traces`].
-    pub async fn signal_run(
-        &self,
-        run_id: &str,
-        event: &str,
-        payload: Option<Value>,
-        event_id: Option<&str>,
-    ) -> Result<EventReceipt, Error> {
-        let mut body = serde_json::Map::new();
-        body.insert("event".into(), event.into());
-        if let Some(p) = payload {
-            body.insert("payload".into(), p);
+    pub async fn list_waits(&self, filter: &WaitFilter) -> Result<WaitListResponse, Error> {
+        let mut params = self.project_param(filter.project.as_deref());
+        if let Some(e) = &filter.event {
+            params.push(("event", e.clone()));
         }
-        if let Some(id) = event_id {
-            body.insert("event_id".into(), id.into());
+        if let Some(l) = filter.limit {
+            params.push(("limit", l.to_string()));
         }
-        self.post(&format!("/v1/api/runs/{run_id}/signal"), Vec::new(), &Value::Object(body)).await
+        if let Some(c) = &filter.cursor {
+            params.push(("cursor", c.clone()));
+        }
+        self.get("/v1/api/waits", params).await
+    }
+
+    /// Deliver an event to one run through its own open wait.
+    ///
+    /// # Errors
+    /// [`Error::Api`] with status 404 when the run holds no such wait, and 400
+    /// when the payload does not satisfy the wait's schema.
+    pub async fn signal_run(&self, run_id: &str, signal: Signal) -> Result<EventReceipt, Error> {
+        let body = SignalRequest {
+            event: signal.event,
+            step_key: signal.step_key,
+            payload: signal.payload,
+            event_id: signal.event_id,
+        };
+        self.post(&format!("/v1/api/runs/{run_id}/signal"), Vec::new(), &body).await
     }
 
     /// Route an event by name and key to the run waiting for it.

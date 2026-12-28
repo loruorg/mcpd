@@ -2121,6 +2121,46 @@ defmodule Mcpd.ReviewStatus do
   def from_wire(_), do: :error
 end
 
+defmodule Mcpd.PlanId do
+  @moduledoc """
+  A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one.
+  """
+
+  @type t :: :free | :pro | :scale | :enterprise
+
+  @values [
+    :free,
+    :pro,
+    :scale,
+    :enterprise,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:free), do: "free"
+  def to_wire(:pro), do: "pro"
+  def to_wire(:scale), do: "scale"
+  def to_wire(:enterprise), do: "enterprise"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("free"), do: {:ok, :free}
+  def from_wire("pro"), do: {:ok, :pro}
+  def from_wire("scale"), do: {:ok, :scale}
+  def from_wire("enterprise"), do: {:ok, :enterprise}
+  def from_wire(_), do: :error
+end
+
 defmodule Mcpd.DatasetItemChangeKind do
   @moduledoc """
   What happened to a dataset case.
@@ -3373,19 +3413,27 @@ defmodule Mcpd.RunWait do
 
   @type t :: %__MODULE__{
           run_id: String.t(),
+          definition_id: String.t(),
           step_key: String.t(),
           event: String.t(),
           key: String.t(),
-          expires_at: DateTime.t()
+          created_at: DateTime.t(),
+          expires_at: DateTime.t(),
+          message: String.t() | nil,
+          payload_schema: term() | nil
         }
 
-  @enforce_keys [:run_id, :step_key, :event, :key, :expires_at]
+  @enforce_keys [:run_id, :definition_id, :step_key, :event, :key, :created_at, :expires_at]
   defstruct [
     run_id: nil,
+    definition_id: nil,
     step_key: nil,
     event: nil,
     key: nil,
+    created_at: nil,
     expires_at: nil,
+    message: nil,
+    payload_schema: nil,
   ]
 end
 
@@ -3423,6 +3471,23 @@ defmodule Mcpd.RunListResponse do
   @enforce_keys [:runs, :page]
   defstruct [
     runs: [],
+    page: nil,
+  ]
+end
+
+defmodule Mcpd.WaitListResponse do
+  @moduledoc """
+  A page of open waits.
+  """
+
+  @type t :: %__MODULE__{
+          waits: [Mcpd.RunWait.t()],
+          page: Mcpd.Page.t()
+        }
+
+  @enforce_keys [:waits, :page]
+  defstruct [
+    waits: [],
     page: nil,
   ]
 end
@@ -3804,6 +3869,7 @@ defmodule Mcpd.SignalRequest do
 
   @type t :: %__MODULE__{
           event: String.t(),
+          step_key: String.t() | nil,
           payload: term() | nil,
           event_id: String.t() | nil
         }
@@ -3811,6 +3877,7 @@ defmodule Mcpd.SignalRequest do
   @enforce_keys [:event]
   defstruct [
     event: nil,
+    step_key: nil,
     payload: nil,
     event_id: nil,
   ]
@@ -4593,7 +4660,9 @@ defmodule Mcpd.AccountKey do
           prefix: String.t(),
           created_at: DateTime.t(),
           name: String.t() | nil,
-          created_by: String.t() | nil
+          created_by: String.t() | nil,
+          expires_at: DateTime.t() | nil,
+          last_used_at: DateTime.t() | nil
         }
 
   @enforce_keys [:id, :scope, :project, :prefix, :created_at]
@@ -4605,6 +4674,8 @@ defmodule Mcpd.AccountKey do
     created_at: nil,
     name: nil,
     created_by: nil,
+    expires_at: nil,
+    last_used_at: nil,
   ]
 end
 
@@ -4616,7 +4687,8 @@ defmodule Mcpd.CreateAccountKeyRequest do
   @type t :: %__MODULE__{
           scope: Mcpd.KeyScope.t(),
           name: String.t() | nil,
-          project: String.t() | nil
+          project: String.t() | nil,
+          expires_in_days: non_neg_integer() | nil
         }
 
   @enforce_keys [:scope]
@@ -4624,6 +4696,7 @@ defmodule Mcpd.CreateAccountKeyRequest do
     scope: nil,
     name: nil,
     project: nil,
+    expires_in_days: nil,
   ]
 end
 
@@ -5781,6 +5854,132 @@ defmodule Mcpd.CreateDatasetVersionRequest do
 
   defstruct [
     note: nil,
+  ]
+end
+
+defmodule Mcpd.BillingPlan do
+  @moduledoc """
+  What a plan costs and allows. A limit that is absent is no limit.
+  """
+
+  @type t :: %__MODULE__{
+          id: Mcpd.PlanId.t(),
+          name: String.t(),
+          project_roles: boolean(),
+          sso: boolean(),
+          scim: boolean(),
+          audit_log: boolean(),
+          support: String.t(),
+          monthly_cents: non_neg_integer() | nil,
+          events_included: non_neg_integer() | nil,
+          overage_cents_per_million: non_neg_integer() | nil,
+          retention_days: non_neg_integer() | nil,
+          seats: non_neg_integer() | nil,
+          projects: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:id, :name, :project_roles, :sso, :scim, :audit_log, :support]
+  defstruct [
+    id: nil,
+    name: nil,
+    project_roles: nil,
+    sso: nil,
+    scim: nil,
+    audit_log: nil,
+    support: nil,
+    monthly_cents: nil,
+    events_included: nil,
+    overage_cents_per_million: nil,
+    retention_days: nil,
+    seats: nil,
+    projects: nil,
+  ]
+end
+
+defmodule Mcpd.OrgBilling do
+  @moduledoc """
+  An organisation's plan and what it has used in the current period.
+  """
+
+  @type t :: %__MODULE__{
+          org_id: String.t(),
+          plan: Mcpd.BillingPlan.t(),
+          plans: [Mcpd.BillingPlan.t()],
+          granted: boolean(),
+          cancel_at_period_end: boolean(),
+          period_start: DateTime.t(),
+          period_end: DateTime.t(),
+          events_used: non_neg_integer(),
+          overage_cents: non_neg_integer(),
+          members: non_neg_integer(),
+          projects: non_neg_integer(),
+          usage_mail: boolean(),
+          status: String.t() | nil,
+          event_limit: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:org_id, :plan, :plans, :granted, :cancel_at_period_end, :period_start, :period_end, :events_used, :overage_cents, :members, :projects, :usage_mail]
+  defstruct [
+    org_id: nil,
+    plan: nil,
+    plans: [],
+    granted: nil,
+    cancel_at_period_end: nil,
+    period_start: nil,
+    period_end: nil,
+    events_used: nil,
+    overage_cents: nil,
+    members: nil,
+    projects: nil,
+    usage_mail: nil,
+    status: nil,
+    event_limit: nil,
+  ]
+end
+
+defmodule Mcpd.CheckoutRequest do
+  @moduledoc """
+  Which plan to buy.
+  """
+
+  @type t :: %__MODULE__{
+          plan: Mcpd.PlanId.t()
+        }
+
+  @enforce_keys [:plan]
+  defstruct [
+    plan: nil,
+  ]
+end
+
+defmodule Mcpd.BillingLink do
+  @moduledoc """
+  A page at Stripe to open.
+  """
+
+  @type t :: %__MODULE__{
+          url: String.t()
+        }
+
+  @enforce_keys [:url]
+  defstruct [
+    url: nil,
+  ]
+end
+
+defmodule Mcpd.UpdateBillingRequest do
+  @moduledoc """
+  Billing settings an owner can change. An absent field is left as it is.
+  """
+
+  @type t :: %__MODULE__{
+          event_limit: non_neg_integer() | nil,
+          usage_mail: boolean() | nil
+        }
+
+  defstruct [
+    event_limit: nil,
+    usage_mail: nil,
   ]
 end
 

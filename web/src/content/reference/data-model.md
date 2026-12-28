@@ -292,7 +292,7 @@ What a row in a run's event log records. Every row is written in the transaction
 | `step_finished` | An attempt succeeded. Payload: `step_key`, `attempt`. |
 | `step_failed` | An attempt failed. Payload: `step_key`, `attempt`, `class`, `message`, `attempts_left`. |
 | `step_skipped` | A `when` guard was false. Payload: `step_key`. |
-| `run_waiting` | The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`. |
+| `run_waiting` | The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one. |
 | `run_resumed` | An event resumed a waiting run. Payload: `step_key`, `event_id`. |
 | `run_ended` | The run reached a terminal status. Payload: `status`, and `error` when there is one. |
 
@@ -570,6 +570,17 @@ Where an item in the review queue has got to.
 | `pending` | Waiting for a person. |
 | `reviewed` | A person looked at it and recorded what they found. |
 | `dismissed` | A person looked at it and it needed nothing. |
+
+### PlanId
+
+A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one.
+
+| Value | Meaning |
+| --- | --- |
+| `free` | No price. Ingest stops at the included events until the next month. |
+| `pro` | A monthly price and a price for each event past the included ones. |
+| `scale` | More events, a year of data, single sign-on, SCIM and the audit log. |
+| `enterprise` | Agreed by contract and set by the operator. |
 
 ### DatasetItemChangeKind
 
@@ -1199,9 +1210,13 @@ A suspension waiting for an event.
 | Field | Type | Description |
 | --- | --- | --- |
 | `run_id` | `string` <span class="req">required</span> | Which run. |
-| `step_key` | `string` <span class="req">required</span> | The `wait_event` step that is waiting. |
+| `definition_id` | `string` <span class="req">required</span> | Which definition the run is of. |
+| `step_key` | `string` <span class="req">required</span> | The step that is waiting. |
 | `event` | `string` <span class="req">required</span> | The event name an inbound event must match. |
 | `key` | `string` <span class="req">required</span> | The rendered key that picks this run out of every run waiting on that event. |
+| `message` | `string` | What is being asked, when the definition says: its `message` template, rendered when the run reached the wait. |
+| `payload_schema` | `json` | The JSON Schema an answer has to satisfy, when the definition declares one. A payload that does not is a 400 and the wait stays open. |
+| `created_at` | `timestamp` <span class="req">required</span> | When the run reached the wait. |
 | `expires_at` | `timestamp` <span class="req">required</span> | When waiting stops and the node's `on_timeout` applies. |
 
 ### RunDetail
@@ -1223,6 +1238,15 @@ A page of runs.
 | --- | --- | --- |
 | `runs` | [`Run`](#run)[] <span class="req">required</span> | The matching runs, newest first. |
 | `page` | [`Page`](#page) <span class="req">required</span> | Cursor and totals. |
+
+### WaitListResponse
+
+A page of open waits.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `waits` | [`RunWait`](#runwait)[] <span class="req">required</span> | The waits that can still be answered, the one expiring soonest first. |
+| `page` | [`Page`](#page) <span class="req">required</span> | The cursor for the next page. |
 
 ### RunEventPage
 
@@ -1425,7 +1449,8 @@ An event for one run, addressed by run id rather than by key. The daemon reads t
 | Field | Type | Description |
 | --- | --- | --- |
 | `event` | `string` <span class="req">required</span> | The event name. The run must hold an open wait on it. |
-| `payload` | `json` | Becomes the waiting step's output. |
+| `step_key` | `string` | Which wait, when the run holds several on the event. Absent takes the one that expires soonest. |
+| `payload` | `json` | Becomes the waiting step's output. Checked against the wait's `payload_schema` when it has one. |
 | `event_id` | `string` | Your own id for this event, deduplicated as on a published event. |
 
 ### WorkerRegistration
@@ -1840,6 +1865,8 @@ One API key an account holds. The secret is not part of it: the daemon keeps onl
 | `prefix` | `string` <span class="req">required</span> | The first characters of the secret, so you can tell which key a process holds without the daemon storing the secret. |
 | `created_at` | `timestamp` <span class="req">required</span> | When the key was created. |
 | `created_by` | `string` | The email of the account that created the key. Set in an organisation's key list, so an admin can see whose key it is. |
+| `expires_at` | `timestamp` | When the key stops working. Absent for a key that does not expire. |
+| `last_used_at` | `timestamp` | When the key last authorised a request, to within a minute. Absent when it never has. |
 
 ### CreateAccountKeyRequest
 
@@ -1850,6 +1877,7 @@ A request for a new API key.
 | `scope` | [`KeyScope`](#keyscope) <span class="req">required</span> | What the key may do. One scope per key. |
 | `name` | `string` | A label for the key, such as the service that will hold it. At most 100 characters. |
 | `project` | `string` | The project the key reaches. Defaults to the account's own project. Your role on the project must allow the scope. |
+| `expires_in_days` | `u32` | Days until the key stops working, 1 to 3650. Absent for a key that does not expire. |
 
 ### CreatedAccountKey
 
@@ -2459,6 +2487,72 @@ Freeze the dataset's current cases as a new version.
 | Field | Type | Description |
 | --- | --- | --- |
 | `note` | `string` | What changed since the version before. |
+
+### BillingPlan
+
+What a plan costs and allows. A limit that is absent is no limit.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | [`PlanId`](#planid) <span class="req">required</span> | Which plan. |
+| `name` | `string` <span class="req">required</span> | Its name. |
+| `monthly_cents` | `u32` | The price of a month in US cents. Absent when the price is agreed by contract. |
+| `events_included` | `u64` | Events a period includes. |
+| `overage_cents_per_million` | `u32` | The price in US cents of a million events past the included ones. Absent when ingest stops there instead. |
+| `retention_days` | `u32` | How long data is kept, in days. |
+| `seats` | `u32` | Members the organisation may have, waiting invitations included. |
+| `projects` | `u32` | Projects the organisation may own. |
+| `project_roles` | `bool` <span class="req">required</span> | Whether a member may have a role on one project. |
+| `sso` | `bool` <span class="req">required</span> | Whether single sign-on can be set up. |
+| `scim` | `bool` <span class="req">required</span> | Whether SCIM provisioning can be set up. |
+| `audit_log` | `bool` <span class="req">required</span> | Whether admins can read the organisation's audit log. |
+| `support` | `string` <span class="req">required</span> | Who answers, and how fast. |
+
+### OrgBilling
+
+An organisation's plan and what it has used in the current period.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `org_id` | `string` <span class="req">required</span> | The organisation. |
+| `plan` | [`BillingPlan`](#billingplan) <span class="req">required</span> | The plan in force. |
+| `plans` | [`BillingPlan`](#billingplan)[] <span class="req">required</span> | Every plan, cheapest first. |
+| `granted` | `bool` <span class="req">required</span> | The operator set the plan, so there is no subscription behind it. |
+| `status` | `string` | The subscription's status in Stripe, such as `active` or `past_due`. Absent without a subscription. |
+| `cancel_at_period_end` | `bool` <span class="req">required</span> | The subscription ends with the current period. |
+| `period_start` | `timestamp` <span class="req">required</span> | When the current period began. A calendar month in UTC without a subscription. |
+| `period_end` | `timestamp` <span class="req">required</span> | When it ends and the count starts again. |
+| `events_used` | `u64` <span class="req">required</span> | Events stored in the current period. One event is one span, log line, metric point, score, feedback record or aspect note. A durable run and each attempt of a step write one span each. Metrics mcpd derives are not counted. |
+| `event_limit` | `u64` | Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops. |
+| `overage_cents` | `u64` <span class="req">required</span> | What the events past the included ones cost so far, in US cents. |
+| `members` | `u32` <span class="req">required</span> | Members and waiting invitations. |
+| `projects` | `u32` <span class="req">required</span> | Projects. |
+| `usage_mail` | `bool` <span class="req">required</span> | Whether owners get a mail when usage reaches 80% and 100%. |
+
+### CheckoutRequest
+
+Which plan to buy.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `plan` | [`PlanId`](#planid) <span class="req">required</span> | `pro` or `scale`. |
+
+### BillingLink
+
+A page at Stripe to open.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `url` | `string` <span class="req">required</span> | Where to send the browser. It works once and expires. |
+
+### UpdateBillingRequest
+
+Billing settings an owner can change. An absent field is left as it is.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `event_limit` | `u64` | Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan. |
+| `usage_mail` | `bool` | Whether owners get a mail when usage reaches 80% and 100%. |
 
 ### DatasetTurn
 

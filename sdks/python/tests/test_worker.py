@@ -492,12 +492,23 @@ class RunApiTest(unittest.TestCase):
         receipt = ok({"outcome": "delivered", "event_id": "evt-1"})
         h = Harness([receipt, receipt])
         h.mcpd.events.publish("approved", "T-1", payload={"by": "ops"}, event_id="evt-1")
-        h.mcpd.runs.signal("run-1", "approved", payload={"by": "ops"}, event_id="evt-2")
+        h.mcpd.runs.signal("run-1", "approved", step_key="approval", payload={"by": "ops"}, event_id="evt-2")
         self.assertEqual(h.sender.calls[0]["url"], "http://mcpd.test/v1/api/events")
         self.assertEqual(h.body(0), {"project": "test", "event": "approved", "key": "T-1", "payload": {"by": "ops"},
                                      "event_id": "evt-1"})
         self.assertEqual(h.sender.calls[1]["url"], "http://mcpd.test/v1/api/runs/run-1/signal")
-        self.assertEqual(h.body(1), {"event": "approved", "payload": {"by": "ops"}, "event_id": "evt-2"})
+        self.assertEqual(h.body(1), {"event": "approved", "step_key": "approval", "payload": {"by": "ops"},
+                                     "event_id": "evt-2"})
+        h.close()
+
+    def test_the_open_waits_are_listed_with_what_they_ask(self):
+        h = Harness([ok({"waits": [{"run_id": "run-1", "definition_id": "refund", "step_key": "approval", "event": "approved", "key": "T-1", "message": "Refund T-1?", "payload_schema": {"max_length": 1}, "created_at": "2026-01-01T00:00:00Z", "expires_at": "2026-01-02T00:00:00Z"}],
+                         "page": {"has_more": False}})])
+        page = h.mcpd.runs.waits(event="approved", limit=5)
+        self.assertEqual(h.sender.calls[0]["url"],
+                         "http://mcpd.test/v1/api/waits?project=test&event=approved&limit=5")
+        self.assertEqual(page.waits[0].message, "Refund T-1?")
+        self.assertEqual(page.waits[0].payload_schema, {"max_length": 1})
         h.close()
 
     def test_a_409_from_a_worker_call_is_a_typed_conflict_and_any_other_409_is_itself(self):

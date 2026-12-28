@@ -43,7 +43,8 @@ fun main() = runBlocking {
             }
             "an answer to a $kind"
         }
-        .waitFor("approval", "approved", "\${input.ticket}", 60.seconds, StepOptions(acceptParked = true))
+        .waitFor("approval", "approved", "\${input.ticket}", 60.seconds, StepOptions(acceptParked = true,
+            message = "Send the answer to \${input.ticket}?", payloadSchema = mapOf("type" to "object", "required" to listOf("by"))))
         .step(
             "send",
             StepOptions(

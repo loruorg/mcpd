@@ -1,4 +1,9 @@
--- The durable run core. Schema version 2.
+-- The durable run core. Schema version 3.
+--
+-- Every statement here is safe on a database that already has the table, so
+-- `migrate` runs the whole file on each start. A column added to a table that
+-- shipped without it also goes in `columns.rs`, which is what an existing
+-- database gains it from.
 --
 -- Timestamps are INTEGER nanoseconds since the Unix epoch, the same convention
 -- the observability schema uses, so a run row and a span row sort against each
@@ -146,9 +151,15 @@ CREATE TABLE IF NOT EXISTS waits (
     expires_at      INTEGER NOT NULL,
     span_id         TEXT    NOT NULL,
     created_at      INTEGER NOT NULL,
+    -- What a person answering is told, rendered when the wait opened.
+    message         TEXT,
+    -- The JSON Schema an answer has to satisfy. Held on the row so that a
+    -- delivery decides without the definition.
+    payload_schema  TEXT,
     PRIMARY KEY (run_id, step_key)
 );
 CREATE INDEX IF NOT EXISTS waits_lookup ON waits (project, event, correlation_key);
+CREATE INDEX IF NOT EXISTS waits_open   ON waits (project, expires_at, run_id, step_key);
 
 CREATE TABLE IF NOT EXISTS run_events (
     run_id  TEXT    NOT NULL,

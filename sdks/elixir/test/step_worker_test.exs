@@ -476,10 +476,31 @@ defmodule Mcpd.StepWorkerTest do
     receipt = ok(%{"outcome" => "delivered", "event_id" => "evt-1"})
     h = harness([receipt, receipt])
     {:ok, _} = Mcpd.publish_event(h.client, "approved", "T-1", payload: %{"by" => "ops"}, event_id: "evt-1")
-    {:ok, _} = Mcpd.signal_run(h.client, "run-1", "approved", payload: %{"by" => "ops"}, event_id: "evt-2")
+    {:ok, _} = Mcpd.signal_run(h.client, "run-1", "approved", step_key: "approval", payload: %{"by" => "ops"}, event_id: "evt-2")
     assert paths(h) == ["POST /v1/api/events", "POST /v1/api/runs/run-1/signal"]
     assert body(h, 0) == %{"project" => "test", "event" => "approved", "key" => "T-1", "payload" => %{"by" => "ops"}, "event_id" => "evt-1"}
-    assert body(h, 1) == %{"event" => "approved", "payload" => %{"by" => "ops"}, "event_id" => "evt-2"}
+    assert body(h, 1) == %{"event" => "approved", "step_key" => "approval", "payload" => %{"by" => "ops"}, "event_id" => "evt-2"}
+  end
+
+  test "the open waits are listed with what they ask" do
+    wait = %{
+      "run_id" => "run-1",
+      "definition_id" => "refund",
+      "step_key" => "approval",
+      "event" => "approved",
+      "key" => "T-1",
+      "message" => "Refund T-1?",
+      "payload_schema" => %{"type" => "object"},
+      "created_at" => "2026-01-01T00:00:00Z",
+      "expires_at" => "2026-01-02T00:00:00Z"
+    }
+
+    h = harness([ok(%{"waits" => [wait], "page" => %{"has_more" => false}})])
+    {:ok, page} = Mcpd.list_waits(h.client, event: "approved", limit: 5)
+    assert [%Mcpd.RunWait{message: "Refund T-1?", payload_schema: %{"type" => "object"}}] = page.waits
+    assert [line] = h.daemon |> FakeDaemon.requests() |> Enum.map(&FakeDaemon.request_line/1)
+    assert line =~ "GET /v1/api/waits?"
+    assert line =~ "event=approved"
   end
 
   test "a 409 from a worker call is a typed conflict, and any other 409 is itself" do

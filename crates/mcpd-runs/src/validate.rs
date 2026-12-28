@@ -111,6 +111,30 @@ fn check_template(value: &Value, at: &str, scope: RootScope) -> Result<()> {
     Ok(())
 }
 
+fn check_schema(schema: &Value, at: &str) -> Result<()> {
+    if !schema.is_object() {
+        return Err(invalid(format!("{at}: must be a JSON Schema object")));
+    }
+    jsonschema::validator_for(schema)
+        .map(|_| ())
+        .map_err(|e| invalid(format!("{at}: not a valid JSON Schema: {e}")))
+}
+
+/// Why a value does not satisfy a schema, if it does not. `name` is what the
+/// message calls the value, so it reads as the field the caller sent. An absent
+/// value is checked as null.
+pub(crate) fn schema_violation(
+    schema: &Value,
+    value: Option<&Value>,
+    name: &str,
+) -> Option<String> {
+    let validator = jsonschema::validator_for(schema).ok()?;
+    let value = value.unwrap_or(&Value::Null);
+    let mut errors = validator.iter_errors(value);
+    let first = errors.next()?;
+    Some(format!("{name}{}: {first}", first.instance_path()))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn check_node(
     node: &Node,
@@ -175,7 +199,7 @@ fn check_node(
             }
             check_template(&Value::String(template.clone()), &format!("{at}.at"), scope)?;
         }
-        Node::WaitEvent { event, key, timeout_ms, .. } => {
+        Node::WaitEvent { event, key, timeout_ms, message, payload_schema, .. } => {
             if event.is_empty() {
                 return Err(invalid(format!("{at}.event: must not be empty")));
             }
@@ -187,6 +211,16 @@ fn check_node(
                 return Err(invalid(format!("{at}.timeout_ms: must be positive")));
             }
             check_upper(&format!("{at}.timeout_ms"), *timeout_ms)?;
+            if let Some(message) = message {
+                let at = format!("{at}.message");
+                if message.is_empty() {
+                    return Err(invalid(format!("{at}: must not be empty")));
+                }
+                check_template(&Value::String(message.clone()), &at, scope)?;
+            }
+            if let Some(schema) = payload_schema {
+                check_schema(schema, &format!("{at}.payload_schema"))?;
+            }
         }
         Node::Parallel { branches, .. } => {
             if branches.is_empty() {
@@ -302,8 +336,7 @@ pub fn validate(graph: &Graph, definition_id: &str, materialise_budget: usize) -
         return Err(invalid(format!("id: \"{definition_id}\" does not match ^[a-z][a-z0-9_]*$")));
     }
     if let Some(schema) = &graph.input_schema {
-        jsonschema::validator_for(schema)
-            .map_err(|e| invalid(format!("input_schema: not a valid JSON Schema: {e}")))?;
+        check_schema(schema, "input_schema")?;
     }
     if graph.limits.max_steps.is_some_and(|n| n < 0) {
         return Err(invalid("limits.max_steps: must not be negative".into()));

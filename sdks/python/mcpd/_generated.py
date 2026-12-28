@@ -380,7 +380,7 @@ class RunEventKind(str, Enum):
     STEP_SKIPPED = "step_skipped"
     """A `when` guard was false. Payload: `step_key`."""
     RUN_WAITING = "run_waiting"
-    """The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`."""
+    """The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one."""
     RUN_RESUMED = "run_resumed"
     """An event resumed a waiting run. Payload: `step_key`, `event_id`."""
     RUN_ENDED = "run_ended"
@@ -675,6 +675,18 @@ class ReviewStatus(str, Enum):
     """A person looked at it and recorded what they found."""
     DISMISSED = "dismissed"
     """A person looked at it and it needed nothing."""
+
+class PlanId(str, Enum):
+    """A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from one."""
+
+    FREE = "free"
+    """No price. Ingest stops at the included events until the next month."""
+    PRO = "pro"
+    """A monthly price and a price for each event past the included ones."""
+    SCALE = "scale"
+    """More events, a year of data, single sign-on, SCIM and the audit log."""
+    ENTERPRISE = "enterprise"
+    """Agreed by contract and set by the operator."""
 
 class DatasetItemChangeKind(str, Enum):
     """What happened to a dataset case."""
@@ -1507,14 +1519,22 @@ class RunWait:
 
     run_id: str
     """Which run."""
+    definition_id: str
+    """Which definition the run is of."""
     step_key: str
-    """The `wait_event` step that is waiting."""
+    """The step that is waiting."""
     event: str
     """The event name an inbound event must match."""
     key: str
     """The rendered key that picks this run out of every run waiting on that event."""
+    created_at: datetime
+    """When the run reached the wait."""
     expires_at: datetime
     """When waiting stops and the node's `on_timeout` applies."""
+    message: str | None = None
+    """What is being asked, when the definition says: its `message` template, rendered when the run reached the wait."""
+    payload_schema: Any | None = None
+    """The JSON Schema an answer has to satisfy, when the definition declares one. A payload that does not is a 400 and the wait stays open."""
 
 @dataclass(**_SLOTS)
 class RunDetail:
@@ -1539,6 +1559,16 @@ class RunListResponse:
     """Cursor and totals."""
     runs: list[Run] = field(default_factory=list)
     """The matching runs, newest first."""
+
+@dataclass(**_SLOTS)
+class WaitListResponse:
+    """A page of open waits.
+    """
+
+    page: Page
+    """The cursor for the next page."""
+    waits: list[RunWait] = field(default_factory=list)
+    """The waits that can still be answered, the one expiring soonest first."""
 
 @dataclass(**_SLOTS)
 class RunEventPage:
@@ -1807,8 +1837,10 @@ class SignalRequest:
 
     event: str
     """The event name. The run must hold an open wait on it."""
+    step_key: str | None = None
+    """Which wait, when the run holds several on the event. Absent takes the one that expires soonest."""
     payload: Any | None = None
-    """Becomes the waiting step's output."""
+    """Becomes the waiting step's output. Checked against the wait's `payload_schema` when it has one."""
     event_id: str | None = None
     """Your own id for this event, deduplicated as on a published event."""
 
@@ -2365,6 +2397,10 @@ class AccountKey:
     """The label given when the key was created."""
     created_by: str | None = None
     """The email of the account that created the key. Set in an organisation's key list, so an admin can see whose key it is."""
+    expires_at: datetime | None = None
+    """When the key stops working. Absent for a key that does not expire."""
+    last_used_at: datetime | None = None
+    """When the key last authorised a request, to within a minute. Absent when it never has."""
 
 @dataclass(**_SLOTS)
 class CreateAccountKeyRequest:
@@ -2377,6 +2413,8 @@ class CreateAccountKeyRequest:
     """A label for the key, such as the service that will hold it. At most 100 characters."""
     project: str | None = None
     """The project the key reaches. Defaults to the account's own project. Your role on the project must allow the scope."""
+    expires_in_days: int | None = None
+    """Days until the key stops working, 1 to 3650. Absent for a key that does not expire."""
 
 @dataclass(**_SLOTS)
 class CreatedAccountKey:
@@ -3155,6 +3193,98 @@ class CreateDatasetVersionRequest:
 
     note: str | None = None
     """What changed since the version before."""
+
+@dataclass(**_SLOTS)
+class BillingPlan:
+    """What a plan costs and allows. A limit that is absent is no limit.
+    """
+
+    id: PlanId
+    """Which plan."""
+    name: str
+    """Its name."""
+    project_roles: bool
+    """Whether a member may have a role on one project."""
+    sso: bool
+    """Whether single sign-on can be set up."""
+    scim: bool
+    """Whether SCIM provisioning can be set up."""
+    audit_log: bool
+    """Whether admins can read the organisation's audit log."""
+    support: str
+    """Who answers, and how fast."""
+    monthly_cents: int | None = None
+    """The price of a month in US cents. Absent when the price is agreed by contract."""
+    events_included: int | None = None
+    """Events a period includes."""
+    overage_cents_per_million: int | None = None
+    """The price in US cents of a million events past the included ones. Absent when ingest stops there instead."""
+    retention_days: int | None = None
+    """How long data is kept, in days."""
+    seats: int | None = None
+    """Members the organisation may have, waiting invitations included."""
+    projects: int | None = None
+    """Projects the organisation may own."""
+
+@dataclass(**_SLOTS)
+class OrgBilling:
+    """An organisation's plan and what it has used in the current period.
+    """
+
+    org_id: str
+    """The organisation."""
+    plan: BillingPlan
+    """The plan in force."""
+    granted: bool
+    """The operator set the plan, so there is no subscription behind it."""
+    cancel_at_period_end: bool
+    """The subscription ends with the current period."""
+    period_start: datetime
+    """When the current period began. A calendar month in UTC without a subscription."""
+    period_end: datetime
+    """When it ends and the count starts again."""
+    events_used: int
+    """Events stored in the current period. One event is one span, log line, metric point, score, feedback record or aspect note. A durable run and each attempt of a step write one span each. Metrics mcpd derives are not counted."""
+    overage_cents: int
+    """What the events past the included ones cost so far, in US cents."""
+    members: int
+    """Members and waiting invitations."""
+    projects: int
+    """Projects."""
+    usage_mail: bool
+    """Whether owners get a mail when usage reaches 80% and 100%."""
+    plans: list[BillingPlan] = field(default_factory=list)
+    """Every plan, cheapest first."""
+    status: str | None = None
+    """The subscription's status in Stripe, such as `active` or `past_due`. Absent without a subscription."""
+    event_limit: int | None = None
+    """Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops."""
+
+@dataclass(**_SLOTS)
+class CheckoutRequest:
+    """Which plan to buy.
+    """
+
+    plan: PlanId
+    """`pro` or `scale`."""
+
+@dataclass(**_SLOTS)
+class BillingLink:
+    """A page at Stripe to open.
+    """
+
+    url: str
+    """Where to send the browser. It works once and expires."""
+
+@dataclass(**_SLOTS)
+class UpdateBillingRequest:
+    """Billing settings an owner can change. An absent field is left as it is.
+    """
+
+    event_limit: int | None = None
+    """Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan."""
+    usage_mail: bool | None = None
+    """Whether owners get a mail when usage reaches 80% and 100%."""
 
 @dataclass(**_SLOTS)
 class DatasetTurn:

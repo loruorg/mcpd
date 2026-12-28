@@ -52,6 +52,7 @@
 //! differs goes in a mail to the address, which only its owner reads.
 
 pub(crate) mod access;
+pub mod billing_store;
 mod lifecycle;
 pub mod org_store;
 pub mod roles;
@@ -85,6 +86,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
@@ -98,6 +100,9 @@ pub const MAX_PASSWORD_BYTES: usize = 1024;
 
 /// Longest email address accepted, in bytes, which is the RFC 5321 limit.
 pub const MAX_EMAIL_BYTES: usize = 254;
+
+/// Longest life a key can be given, in days.
+pub const MAX_KEY_DAYS: u32 = 3650;
 
 /// Most API keys one account may hold.
 pub const MAX_KEYS_PER_ACCOUNT: usize = 50;
@@ -294,6 +299,34 @@ pub struct Credential {
     pub kind: CredentialKind,
 }
 
+/// When a key was last presented, shared by every clone of its credential.
+///
+/// Kept in memory and written to the file by [`AccountStore::save_key_use`],
+/// so authorising a request stays a map lookup and never a write.
+#[derive(Debug, Clone, Default)]
+pub struct KeyUse(Arc<(AtomicI64, AtomicI64)>);
+
+impl KeyUse {
+    fn touch(&self) {
+        self.0 .0.store(now_secs(), Ordering::Relaxed);
+    }
+
+    /// The time to write, when it is newer than the one in the file.
+    fn unsaved(&self) -> Option<i64> {
+        let at = self.0 .0.load(Ordering::Relaxed);
+        (at > self.0 .1.swap(at, Ordering::Relaxed)).then_some(at)
+    }
+}
+
+/// Two credentials are the same credential whenever either was used.
+impl PartialEq for KeyUse {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for KeyUse {}
+
 /// The two kinds of account credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CredentialKind {
@@ -305,6 +338,10 @@ pub enum CredentialKind {
         scope: Scope,
         /// The one project it reaches.
         project: String,
+        /// When it stops working, when it does.
+        expires_at: Option<OffsetDateTime>,
+        /// When it was last presented.
+        used: KeyUse,
     },
     /// A session from logging in. Every scope the account's roles carry, until
     /// it expires.
@@ -468,8 +505,8 @@ impl AccountStore {
         conn.execute("DELETE FROM org_invites WHERE expires_at <= ?1", [now_secs()])?;
         let mut live = HashMap::new();
         let mut keys = conn.prepare(
-            "SELECT k.digest, k.id, k.scope, k.account_id, k.project FROM account_keys k
-             WHERE k.project IS NOT NULL",
+            "SELECT k.digest, k.id, k.scope, k.account_id, k.project, k.expires_at
+             FROM account_keys k WHERE k.project IS NOT NULL",
         )?;
         let rows = keys.query_map([], |r| {
             Ok((
@@ -478,19 +515,20 @@ impl AccountStore {
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, String>(4)?,
+                r.get::<_, Option<i64>>(5)?,
             ))
         })?;
         for row in rows {
-            let (hex_digest, id, scope, account_id, project) = row?;
+            let (hex_digest, id, scope, account_id, project, expires) = row?;
             // A row this build cannot read grants nothing, rather than
             // guessing what it was meant to grant.
             let (Some(d), Some(scope)) = (parse_digest(&hex_digest), scope_of(&scope)) else {
                 continue;
             };
-            live.insert(
-                d,
-                Credential { account_id, kind: CredentialKind::Key { id, scope, project } },
-            );
+            let expires_at = expires.map(at);
+            let kind =
+                CredentialKind::Key { id, scope, project, expires_at, used: KeyUse::default() };
+            live.insert(d, Credential { account_id, kind });
         }
         let mut sessions = conn
             .prepare("SELECT digest, expires_at, account_id, id, org_id FROM account_sessions")?;
@@ -567,19 +605,24 @@ impl AccountStore {
 
     /// What a presented secret is, or `None` when it is no live credential.
     ///
-    /// An expired session is `None` here even before anything has removed it,
-    /// and so is every credential of a deactivated account.
+    /// An expired session or key is `None` here even before anything has removed
+    /// it, and so is every credential of a deactivated account.
     #[must_use]
     pub fn lookup(&self, presented: &str) -> Option<Credential> {
         let found = self.live.read().ok()?.get(&digest(presented))?.clone();
-        if let CredentialKind::Session { expires_at, .. } = &found.kind {
-            if *expires_at <= OffsetDateTime::now_utc() {
-                return None;
-            }
+        let expires = match &found.kind {
+            CredentialKind::Session { expires_at, .. } => Some(*expires_at),
+            CredentialKind::Key { expires_at, .. } => *expires_at,
+        };
+        if expires.is_some_and(|t| t <= OffsetDateTime::now_utc()) {
+            return None;
         }
         let disabled = self.access.read().ok()?.get(&found.account_id).is_none_or(|a| a.disabled);
         if disabled {
             return None;
+        }
+        if let CredentialKind::Key { used, .. } = &found.kind {
+            used.touch();
         }
         Some(found)
     }
@@ -642,32 +685,22 @@ impl AccountStore {
         self.reach_of(account_id)?.projects.get(project).cloned()
     }
 
-    /// Every project an account-owned organisation holds, with the retention
-    /// it keeps, for the retention pass. `default_days` applies to an
-    /// organisation that sets none.
+    /// Every project an organisation owns, with the organisation and the
+    /// retention it set, for the retention pass.
     ///
     /// # Errors
     /// Returns an [`AccountError`] when the file cannot be read.
-    pub fn retention_plan(
-        &self,
-        default_days: Option<u32>,
-    ) -> Result<Vec<(String, u32)>, AccountError> {
+    pub fn retention_plan(&self) -> Result<Vec<(String, String, Option<u32>)>, AccountError> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
-            "SELECT p.project, o.retention_days FROM org_projects p JOIN orgs o ON o.id = p.org_id
-             ORDER BY p.created_at",
+            "SELECT p.project, o.id, o.retention_days FROM org_projects p
+             JOIN orgs o ON o.id = p.org_id ORDER BY p.created_at",
         )?;
-        let rows =
-            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)))?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (project, days) = row?;
-            let days = days.and_then(|d| u32::try_from(d).ok()).or(default_days);
-            if let Some(d) = days {
-                out.push((project, d));
-            }
-        }
-        Ok(out)
+        let rows = stmt.query_map([], |r| {
+            let days: Option<i64> = r.get(2)?;
+            Ok((r.get(0)?, r.get(1)?, days.and_then(|d| u32::try_from(d).ok())))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Every project an account owns, oldest first.
@@ -983,11 +1016,13 @@ impl AccountStore {
                 r.get::<_, i64>(4)?,
                 r.get::<_, Option<String>>(5)?,
                 r.get::<_, Option<String>>(6)?,
+                r.get::<_, Option<i64>>(7)?,
+                r.get::<_, Option<i64>>(8)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, scope, name, prefix, created, project, created_by) = row?;
+            let (id, scope, name, prefix, created, project, created_by, expires, used) = row?;
             let (Some(scope), Some(project)) = (scope_of(&scope), project) else { continue };
             out.push(AccountKey {
                 id,
@@ -997,6 +1032,8 @@ impl AccountStore {
                 prefix,
                 created_at: at(created),
                 created_by,
+                expires_at: expires.map(at),
+                last_used_at: used.map(at),
             });
         }
         Ok(out)
@@ -1008,8 +1045,8 @@ impl AccountStore {
     /// Returns an [`AccountError`] when the file cannot be read.
     pub fn list_keys(&self, account_id: &str) -> Result<Vec<AccountKey>, AccountError> {
         self.key_rows(
-            "SELECT id, scope, name, prefix, created_at, project, NULL FROM account_keys
-             WHERE account_id = ?1 ORDER BY created_at DESC, rowid DESC",
+            "SELECT id, scope, name, prefix, created_at, project, NULL, expires_at, last_used_at
+             FROM account_keys WHERE account_id = ?1 ORDER BY created_at DESC, rowid DESC",
             account_id,
         )
     }
@@ -1026,6 +1063,7 @@ impl AccountStore {
         project: &str,
         scope: Scope,
         name: Option<String>,
+        expires_at: Option<OffsetDateTime>,
     ) -> Result<Option<CreatedAccountKey>, AccountError> {
         let secret = secret("mcpdk_");
         let d = digest(&secret);
@@ -1045,9 +1083,19 @@ impl AccountStore {
             }
             tx.execute(
                 "INSERT INTO account_keys (id, account_id, scope, name, prefix, digest,
-                                           created_at, project)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![id, account_id, scope.as_str(), name, prefix, hex::encode(d), now, project],
+                                           created_at, project, expires_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    id,
+                    account_id,
+                    scope.as_str(),
+                    name,
+                    prefix,
+                    hex::encode(d),
+                    now,
+                    project,
+                    expires_at.map(OffsetDateTime::unix_timestamp)
+                ],
             )?;
             tx.commit()?;
         }
@@ -1055,7 +1103,13 @@ impl AccountStore {
             d,
             Credential {
                 account_id: account_id.to_owned(),
-                kind: CredentialKind::Key { id: id.clone(), scope, project: project.to_owned() },
+                kind: CredentialKind::Key {
+                    id: id.clone(),
+                    scope,
+                    project: project.to_owned(),
+                    expires_at,
+                    used: KeyUse::default(),
+                },
             },
         );
         Ok(Some(CreatedAccountKey {
@@ -1067,9 +1121,39 @@ impl AccountStore {
                 prefix,
                 created_at: at(now),
                 created_by: None,
+                expires_at,
+                last_used_at: None,
             },
             secret,
         }))
+    }
+
+    /// Write down when each key was last used, for the keys used since the last
+    /// call.
+    ///
+    /// # Errors
+    /// Returns an [`AccountError`] when the file cannot be written.
+    pub fn save_key_use(&self) -> Result<(), AccountError> {
+        let used: Vec<(String, i64)> = self
+            .live
+            .read()
+            .map_err(|_| AccountError::Poisoned)?
+            .values()
+            .filter_map(|c| match &c.kind {
+                CredentialKind::Key { id, used, .. } => used.unsaved().map(|t| (id.clone(), t)),
+                CredentialKind::Session { .. } => None,
+            })
+            .collect();
+        if used.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn()?;
+        let tx = conn.transaction()?;
+        for (id, t) in used {
+            tx.execute("UPDATE account_keys SET last_used_at = ?2 WHERE id = ?1", params![id, t])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Delete key rows matching a condition, and drop them from memory.
@@ -1449,6 +1533,25 @@ pub(crate) fn link(state: &AppState, fragment: &str) -> String {
     format!("{}/#{fragment}", state.config.account_settings.base_url())
 }
 
+/// Write key use down once a minute, on a daemon with accounts.
+pub fn spawn(state: &Arc<AppState>) {
+    let Some(accounts) = state.accounts.clone() else { return };
+    crate::spawn_loop(
+        state,
+        "key-use",
+        std::time::Duration::from_secs(60),
+        crate::FirstPass::AfterInterval,
+        move || {
+            let accounts = Arc::clone(&accounts);
+            async move {
+                if let Err(e) = blocking(move || accounts.save_key_use()).await {
+                    tracing::error!("key use could not be written: {e}");
+                }
+            }
+        },
+    );
+}
+
 /// Send a mail, unless this address has had its share this hour. Quietly: the
 /// caller's answer must not change with whether the mail went.
 pub(crate) fn mail(state: &AppState, to: &str, subject: &str, body: String, link: Option<&str>) {
@@ -1746,7 +1849,13 @@ pub async fn login(
     let a = Arc::clone(&accounts);
     let id = record.account_id.clone();
     let mail_addr = email.clone();
-    if let Some(org) = blocking(move || a.sso_required_for(&id, &mail_addr)).await? {
+    // A plan that no longer has single sign-on cannot demand it either, or the
+    // members of an organisation that moved down would have no way in.
+    let required = blocking(move || a.sso_required_for(&id, &mail_addr)).await?;
+    let required = required.filter(|(org_id, _)| {
+        crate::billing::need(&state, org_id, crate::billing::Feature::Sso).is_ok()
+    });
+    if let Some((_, org)) = required {
         return Err(ApiError::SsoRequired(format!(
             "your organisation {org:?} requires single sign-on for {}; use Log in with SSO",
             email_domain(&email)
@@ -1849,9 +1958,22 @@ pub async fn create_account_key(
             scope.as_str()
         )));
     }
-    let created =
-        blocking(move || accounts.create_key(&credential.account_id, &project, scope, name))
-            .await?;
+    let expires_at = match req.expires_in_days {
+        None => None,
+        Some(days @ 1..=MAX_KEY_DAYS) => {
+            Some(OffsetDateTime::now_utc() + time::Duration::days(i64::from(days)))
+        }
+        Some(days) => {
+            return Err(ApiError::BadParam {
+                field: "expires_in_days".to_owned(),
+                message: format!("a key lasts 1 to {MAX_KEY_DAYS} days, got {days}"),
+            })
+        }
+    };
+    let created = blocking(move || {
+        accounts.create_key(&credential.account_id, &project, scope, name, expires_at)
+    })
+    .await?;
     created.map(Json).ok_or_else(|| ApiError::BadParam {
         field: "scope".to_owned(),
         message: format!(
@@ -2402,7 +2524,7 @@ mod tests {
         let store = AccountStore::open(path).unwrap();
         let (id, session) = signed_up(&store, "ana@example.com");
         let project = session.project.clone().unwrap();
-        let key = store.create_key(&id, &project, Scope::Ingest, None).unwrap().unwrap();
+        let key = store.create_key(&id, &project, Scope::Ingest, None, None).unwrap().unwrap();
         let token = store.issue_token(TokenPurpose::Reset, Some(&id), None, 60).unwrap();
         drop(store);
         let bytes = std::fs::read(path).unwrap();
@@ -2476,7 +2598,7 @@ mod tests {
         let store = AccountStore::open(":memory:").unwrap();
         let (id, s) = signed_up(&store, "ana@example.com");
         let k = store
-            .create_key(&id, s.project.as_deref().unwrap(), Scope::Read, Some("ci".into()))
+            .create_key(&id, s.project.as_deref().unwrap(), Scope::Read, Some("ci".into()), None)
             .unwrap()
             .unwrap();
         assert!(store.lookup(&k.secret).is_some());
@@ -2493,7 +2615,7 @@ mod tests {
         let (b_id, b) = signed_up(&store, "b@example.com");
         assert_ne!(a.project, b.project);
         let key = store
-            .create_key(&a_id, a.project.as_deref().unwrap(), Scope::Ingest, None)
+            .create_key(&a_id, a.project.as_deref().unwrap(), Scope::Ingest, None, None)
             .unwrap()
             .unwrap();
         assert!(!store.revoke_key(&b_id, &key.key.id).unwrap());
@@ -2524,9 +2646,9 @@ mod tests {
         let (id, s) = signed_up(&store, "a@example.com");
         let p = s.project.unwrap();
         for _ in 0..MAX_KEYS_PER_ACCOUNT {
-            assert!(store.create_key(&id, &p, Scope::Ingest, None).unwrap().is_some());
+            assert!(store.create_key(&id, &p, Scope::Ingest, None, None).unwrap().is_some());
         }
-        assert!(store.create_key(&id, &p, Scope::Ingest, None).unwrap().is_none());
+        assert!(store.create_key(&id, &p, Scope::Ingest, None, None).unwrap().is_none());
     }
 
     #[test]

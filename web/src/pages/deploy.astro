@@ -53,9 +53,9 @@ const chartValues = [
   <h2>One container</h2>
   <SourceBuild class="not-prose my-6" />
   <p>
-    The fastest start is the free hosted version at
-    <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a>, with every
-    feature included. This page is for running mcpd yourself.
+    The fastest start is the hosted version at
+    <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a>, free up
+    to 100,000 events a month. This page is for running mcpd yourself.
   </p>
   <p>
     mcpd is a single process with its storage compiled in. There is no database
@@ -144,9 +144,9 @@ const chartValues = [
     Two decisions in this file are worth explaining, because both look like
     omissions. The port is published on <code>127.0.0.1</code>, so nothing
     outside the host can reach it while you are still setting keys. And the file
-    has no healthcheck because the image has one: it requests
-    <code>/healthz</code> every 30 seconds with the busybox <code>wget</code> in
-    the image, on the port in <code>MCPD_LISTEN</code>, and
+    has no healthcheck because the image has one: <code>mcpd healthcheck</code>
+    asks <code>/healthz</code> every 30 seconds on the port in
+    <code>MCPD_LISTEN</code>, and
     <code>docker compose ps</code> shows the result. Docker does not restart a
     container for being unhealthy; the restart policy acts when the process
     exits.
@@ -511,6 +511,7 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
       { out: 'quota           unlimited' },
       { out: 'redaction       on' },
       { out: 'redact key      set', tone: 'ok' },
+      { out: 'saved secrets   refused: no --secret-key' },
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },

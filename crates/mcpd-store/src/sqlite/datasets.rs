@@ -595,6 +595,8 @@ pub(super) fn erase_project_records_sync(conn: &mut Connection, project: &str) -
         "DELETE FROM experiments WHERE project = ?1".to_owned(),
         "DELETE FROM document_labels WHERE project = ?1".to_owned(),
         "DELETE FROM documents WHERE project = ?1".to_owned(),
+        "DELETE FROM project_documents WHERE project = ?1".to_owned(),
+        "DELETE FROM deliveries WHERE project = ?1".to_owned(),
     ] {
         tx.execute(&sql, [project]).map_err(be)?;
     }

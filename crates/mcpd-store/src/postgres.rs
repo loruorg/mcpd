@@ -44,6 +44,8 @@ use tokio_postgres::types::ToSql;
 use tokio_postgres::{NoTls, Row};
 
 mod datasets;
+mod deliveries;
+mod project_documents;
 
 /// How to reach the server.
 #[derive(Debug, Clone)]
@@ -231,8 +233,10 @@ const MIGRATION_LOCK: i64 = 0x6d63_7064_0001;
 /// 9 adds `dataset_item_changes`, and nullable columns to `datasets`,
 /// `dataset_items` and `experiments`.
 ///
-/// 10 adds `experiment_cases`, one new table.
-const SCHEMA_VERSION: i32 = 10;
+/// 10 adds `project_documents` and `deliveries`, two new tables.
+///
+/// 11 adds `experiment_cases`, one new table.
+const SCHEMA_VERSION: i32 = 11;
 
 /// The first version whose `traces` table is keyed by project as well.
 const TRACES_BY_PROJECT: i32 = 5;

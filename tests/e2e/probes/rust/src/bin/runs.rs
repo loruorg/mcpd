@@ -38,7 +38,16 @@ async fn main() {
             },
             StepOptions::new().input(json!({ "kind": "${steps.classify.output.kind}" })),
         )
-        .wait_for("approval", "approved", "${input.ticket}", Duration::from_secs(60), StepOptions::new().accept_parked())
+        .wait_for(
+            "approval",
+            "approved",
+            "${input.ticket}",
+            Duration::from_secs(60),
+            StepOptions::new()
+                .accept_parked()
+                .message("Send the answer to ${input.ticket}?")
+                .payload_schema(json!({ "type": "object", "required": ["by"] })),
+        )
         .step(
             "send",
             |ctx: StepContext| async move {

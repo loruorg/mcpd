@@ -1328,7 +1328,8 @@ pub enum RunEventKind {
     StepFailed,
     /// A `when` guard was false. Payload: `step_key`.
     StepSkipped,
-    /// The run reached a `wait_event`. Payload: `step_key`, `event`, `key`, `expires_at`.
+    /// The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
+    /// `message` when the definition has one.
     RunWaiting,
     /// An event resumed a waiting run. Payload: `step_key`, `event_id`.
     RunResumed,
@@ -2709,6 +2710,55 @@ impl std::str::FromStr for ReviewStatus {
 }
 
 impl std::fmt::Display for ReviewStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A plan of hosted mcpd. A daemon you run yourself has no plans and no limits from
+/// one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanId {
+    /// No price. Ingest stops at the included events until the next month.
+    Free,
+    /// A monthly price and a price for each event past the included ones.
+    Pro,
+    /// More events, a year of data, single sign-on, SCIM and the audit log.
+    Scale,
+    /// Agreed by contract and set by the operator.
+    Enterprise,
+}
+
+impl PlanId {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Pro => "pro",
+            Self::Scale => "scale",
+            Self::Enterprise => "enterprise",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Free, Self::Pro, Self::Scale, Self::Enterprise];
+}
+
+impl std::str::FromStr for PlanId {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "free" => Ok(Self::Free),
+            "pro" => Ok(Self::Pro),
+            "scale" => Ok(Self::Scale),
+            "enterprise" => Ok(Self::Enterprise),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for PlanId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
@@ -4101,12 +4151,25 @@ pub struct RunTimer {
 pub struct RunWait {
     /// Which run.
     pub run_id: String,
-    /// The `wait_event` step that is waiting.
+    /// Which definition the run is of.
+    pub definition_id: String,
+    /// The step that is waiting.
     pub step_key: String,
     /// The event name an inbound event must match.
     pub event: String,
     /// The rendered key that picks this run out of every run waiting on that event.
     pub key: String,
+    /// What is being asked, when the definition says: its `message` template, rendered when
+    /// the run reached the wait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The JSON Schema an answer has to satisfy, when the definition declares one. A
+    /// payload that does not is a 400 and the wait stays open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_schema: Option<serde_json::Value>,
+    /// When the run reached the wait.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: time::OffsetDateTime,
     /// When waiting stops and the node's `on_timeout` applies.
     #[serde(with = "time::serde::rfc3339")]
     pub expires_at: time::OffsetDateTime,
@@ -4135,6 +4198,16 @@ pub struct RunListResponse {
     #[serde(default)]
     pub runs: Vec<Run>,
     /// Cursor and totals.
+    pub page: Page,
+}
+
+/// A page of open waits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WaitListResponse {
+    /// The waits that can still be answered, the one expiring soonest first.
+    #[serde(default)]
+    pub waits: Vec<RunWait>,
+    /// The cursor for the next page.
     pub page: Page,
 }
 
@@ -4509,7 +4582,12 @@ pub struct EventReceipt {
 pub struct SignalRequest {
     /// The event name. The run must hold an open wait on it.
     pub event: String,
-    /// Becomes the waiting step's output.
+    /// Which wait, when the run holds several on the event. Absent takes the one that
+    /// expires soonest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_key: Option<String>,
+    /// Becomes the waiting step's output. Checked against the wait's `payload_schema` when
+    /// it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload: Option<serde_json::Value>,
     /// Your own id for this event, deduplicated as on a published event.
@@ -5283,6 +5361,15 @@ pub struct AccountKey {
     /// an admin can see whose key it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_by: Option<String>,
+    /// When the key stops working. Absent for a key that does not expire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<time::OffsetDateTime>,
+    /// When the key last authorised a request, to within a minute. Absent when it never
+    /// has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_used_at: Option<time::OffsetDateTime>,
 }
 
 /// A request for a new API key.
@@ -5297,6 +5384,9 @@ pub struct CreateAccountKeyRequest {
     /// project must allow the scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Days until the key stops working, 1 to 3650. Absent for a key that does not expire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<u32>,
 }
 
 /// A new API key, with its secret. This is the only time the secret is shown.
@@ -6241,6 +6331,118 @@ pub struct CreateDatasetVersionRequest {
 impl Default for CreateDatasetVersionRequest {
     fn default() -> Self {
         Self { note: None }
+    }
+}
+
+/// What a plan costs and allows. A limit that is absent is no limit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BillingPlan {
+    /// Which plan.
+    pub id: PlanId,
+    /// Its name.
+    pub name: String,
+    /// The price of a month in US cents. Absent when the price is agreed by contract.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_cents: Option<u32>,
+    /// Events a period includes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events_included: Option<u64>,
+    /// The price in US cents of a million events past the included ones. Absent when ingest
+    /// stops there instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overage_cents_per_million: Option<u32>,
+    /// How long data is kept, in days.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention_days: Option<u32>,
+    /// Members the organisation may have, waiting invitations included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seats: Option<u32>,
+    /// Projects the organisation may own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<u32>,
+    /// Whether a member may have a role on one project.
+    pub project_roles: bool,
+    /// Whether single sign-on can be set up.
+    pub sso: bool,
+    /// Whether SCIM provisioning can be set up.
+    pub scim: bool,
+    /// Whether admins can read the organisation's audit log.
+    pub audit_log: bool,
+    /// Who answers, and how fast.
+    pub support: String,
+}
+
+/// An organisation's plan and what it has used in the current period.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrgBilling {
+    /// The organisation.
+    pub org_id: String,
+    /// The plan in force.
+    pub plan: BillingPlan,
+    /// Every plan, cheapest first.
+    #[serde(default)]
+    pub plans: Vec<BillingPlan>,
+    /// The operator set the plan, so there is no subscription behind it.
+    pub granted: bool,
+    /// The subscription's status in Stripe, such as `active` or `past_due`. Absent without
+    /// a subscription.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// The subscription ends with the current period.
+    pub cancel_at_period_end: bool,
+    /// When the current period began. A calendar month in UTC without a subscription.
+    #[serde(with = "time::serde::rfc3339")]
+    pub period_start: time::OffsetDateTime,
+    /// When it ends and the count starts again.
+    #[serde(with = "time::serde::rfc3339")]
+    pub period_end: time::OffsetDateTime,
+    /// Events stored in the current period. One event is one span, log line, metric point,
+    /// score, feedback record or aspect note. A durable run and each attempt of a step
+    /// write one span each. Metrics mcpd derives are not counted.
+    pub events_used: u64,
+    /// Where ingest stops in the current period: the plan's included events on the free
+    /// plan, or the limit an owner set. Absent when ingest never stops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_limit: Option<u64>,
+    /// What the events past the included ones cost so far, in US cents.
+    pub overage_cents: u64,
+    /// Members and waiting invitations.
+    pub members: u32,
+    /// Projects.
+    pub projects: u32,
+    /// Whether owners get a mail when usage reaches 80% and 100%.
+    pub usage_mail: bool,
+}
+
+/// Which plan to buy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CheckoutRequest {
+    /// `pro` or `scale`.
+    pub plan: PlanId,
+}
+
+/// A page at Stripe to open.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BillingLink {
+    /// Where to send the browser. It works once and expires.
+    pub url: String,
+}
+
+/// Billing settings an owner can change. An absent field is left as it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateBillingRequest {
+    /// Stop ingest after this many events in a period, so a bill cannot pass a number you
+    /// chose. `0` removes the limit. Only on a paid plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_limit: Option<u64>,
+    /// Whether owners get a mail when usage reaches 80% and 100%.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_mail: Option<bool>,
+}
+
+impl Default for UpdateBillingRequest {
+    fn default() -> Self {
+        Self { event_limit: None, usage_mail: None }
     }
 }
 
