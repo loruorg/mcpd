@@ -375,6 +375,24 @@ CREATE TABLE IF NOT EXISTS mcpd.leases (
     updated_at DateTime64(9,'UTC')
 ) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (job, holder);
 
+-- What a project saved and edits in place: monitors, dashboards, settings.
+-- A write appends the next version. Where two landed under one version, the
+-- one with the smallest (landed_at, writer) is the one every reader takes.
+CREATE TABLE IF NOT EXISTS mcpd.project_documents (
+    project LowCardinality(String), kind LowCardinality(String), id String,
+    version UInt32, body String, created_at DateTime64(9,'UTC'),
+    updated_at DateTime64(9,'UTC'), updated_by String, writer String,
+    landed_at DateTime64(9,'UTC') DEFAULT now64(9)
+) ENGINE = MergeTree ORDER BY (kind, project, id, version, landed_at, writer);
+
+-- Notifications on their way out, and what became of them. An update is a
+-- newer copy of the row.
+CREATE TABLE IF NOT EXISTS mcpd.deliveries (
+    project LowCardinality(String), id String, destination_id String,
+    address String, event String, state LowCardinality(String), attempts UInt32,
+    next_attempt_at DateTime64(9,'UTC'), last_error String,
+    created_at DateTime64(9,'UTC'), updated_at DateTime64(9,'UTC')
+) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (project, id);
 -- Schemas on a dataset, turns, tool mocks and scorers on a case, the pinned
 -- version and the pass marks of an experiment. `dataset_version` is 0 when
 -- none is pinned.

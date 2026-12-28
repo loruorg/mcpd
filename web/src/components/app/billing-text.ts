@@ -1,0 +1,29 @@
+/** The words around a plan's numbers, apart from the screen so a test can read them. */
+
+import type { BillingPlan, OrgBilling } from '@/generated/types'
+
+export const count = (n: number) => n.toLocaleString('en-US')
+
+/** US cents as dollars, with the cents only when there are any. */
+export function cents(n: number): string {
+  return `$${(n / 100).toLocaleString('en-US', { minimumFractionDigits: n % 100 ? 2 : 0, maximumFractionDigits: 2 })}`
+}
+
+export function priceLine(p: BillingPlan): string {
+  if (p.monthly_cents === undefined) return 'by contract'
+  return p.monthly_cents === 0 ? 'no charge' : `${cents(p.monthly_cents)} a month`
+}
+
+/** What happens past the included events. */
+export function overageLine(p: BillingPlan): string {
+  if (p.overage_cents_per_million !== undefined) return `${cents(p.overage_cents_per_million)} a million`
+  return p.events_included === undefined ? 'by contract' : 'storing stops'
+}
+
+export function eventsLine(b: OrgBilling): string {
+  const until = new Date(b.period_end).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+  const used = count(b.events_used)
+  if (b.event_limit !== undefined) return `${used} of ${count(b.event_limit)} events used. The count starts again on ${until}.`
+  if (b.plan.events_included === undefined) return `${used} events this period, which ends on ${until}.`
+  return `${used} events used, ${count(b.plan.events_included)} included. The count starts again on ${until}.`
+}

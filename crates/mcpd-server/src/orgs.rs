@@ -67,7 +67,7 @@ fn need_manager(m: &Member) -> ApiResult<()> {
     }
 }
 
-fn need_owner(m: &Member) -> ApiResult<()> {
+pub(crate) fn need_owner(m: &Member) -> ApiResult<()> {
     if m.role == Role::Owner {
         Ok(())
     } else {
@@ -78,6 +78,8 @@ fn need_owner(m: &Member) -> ApiResult<()> {
 /// An organisation as the wire shows it, with the defaults it inherits filled in.
 pub(crate) fn org_to_wire(state: &AppState, row: OrgRow, role: Role) -> Org {
     let settings = &state.config.account_settings;
+    let default = settings.org_retention_days.or(state.config.retention_days);
+    let retention_days = crate::billing::retention(state, &row.id, row.retention_days, default);
     Org {
         id: row.id,
         name: row.name,
@@ -85,10 +87,7 @@ pub(crate) fn org_to_wire(state: &AppState, row: OrgRow, role: Role) -> Org {
         created_at: OffsetDateTime::from_unix_timestamp(row.created_at)
             .unwrap_or(OffsetDateTime::UNIX_EPOCH),
         quota_per_minute: row.quota_per_minute.or(settings.org_quota_per_minute),
-        retention_days: row
-            .retention_days
-            .or(settings.org_retention_days)
-            .or(state.config.retention_days),
+        retention_days,
         members: row.members,
         projects: row.projects,
         managed_by_config: row.config_managed,
@@ -106,6 +105,9 @@ pub fn sync_quotas_with(quotas: &ProjectQuotas, accounts: &AccountStore, default
 /// [`sync_quotas_with`], from the daemon's state, after a change to projects
 /// or ceilings.
 pub fn sync_quotas(state: &AppState) {
+    if let Some(b) = &state.billing {
+        b.sync();
+    }
     if let Some(accounts) = &state.accounts {
         sync_quotas_with(
             &state.quotas,
@@ -115,8 +117,8 @@ pub fn sync_quotas(state: &AppState) {
     }
 }
 
-/// Erase a project's stored signals and runs, through the same paths retention
-/// uses. A run still going is cancelled first, because retention leaves
+/// Erase a project's stored signals, runs and saved documents, through the
+/// same paths retention uses. A run still going is cancelled first, because retention leaves
 /// unfinished runs alone and a deleted project must not keep any.
 pub async fn erase_project(state: &AppState, project: &str) {
     let far = OffsetDateTime::now_utc() + time::Duration::days(1);
@@ -403,6 +405,7 @@ pub async fn create_org(
                 .to_owned(),
         ));
     }
+    crate::billing::need_free_org(&state, &credential.account_id).await?;
     let a = Arc::clone(&accounts);
     let id = credential.account_id.clone();
     let row = blocking(move || a.create_org(&id, &name)).await?;
@@ -469,11 +472,12 @@ pub async fn update_org(
         None => None,
         Some(0) => Some(None),
         Some(n) => {
-            if let Some(cap) = settings.org_retention_days.or(state.config.retention_days) {
+            let cap = settings.org_retention_days.or(state.config.retention_days);
+            if let Some(cap) = crate::billing::retention(&state, &org_id, None, cap) {
                 if n > cap {
                     return Err(ApiError::BadParam {
                         field: "retention_days".to_owned(),
-                        message: format!("this daemon keeps data at most {cap} days"),
+                        message: format!("data is kept at most {cap} days here"),
                     });
                 }
             }
@@ -533,6 +537,7 @@ pub async fn delete_org(
         }
     }
     audited_as(&state, &headers, peer.0, decision, "org_delete", &org_id, None, &m.email).await?;
+    crate::billing::close(&state, &org_id).await?;
     let a = Arc::clone(&m.accounts);
     let id = org_id.clone();
     let erased = blocking(move || a.delete_org(&id)).await?;
@@ -666,7 +671,12 @@ pub async fn set_project_role(
 ) -> ApiResult<Json<OrgMember>> {
     let (credential, _) = authorize_session(&state, &headers)?;
     let m = member_of(&state, &credential, &org_id).await?;
-    let decision = need_manager(&m);
+    // Taking a role back is always allowed, so moving down a plan never leaves
+    // a role nobody can remove.
+    let decision = need_manager(&m).and_then(|()| match req.role {
+        None => Ok(()),
+        Some(_) => crate::billing::need(&state, &org_id, crate::billing::Feature::ProjectRoles),
+    });
     audited_as(
         &state,
         &headers,
@@ -725,6 +735,12 @@ pub async fn create_invite(
     let mut decision = need_manager(&m);
     if decision.is_ok() && role == Role::Owner && m.role != Role::Owner {
         decision = Err(ApiError::Forbidden("only an owner may invite an owner".to_owned()));
+    }
+    if decision.is_ok() && !grants.is_empty() {
+        decision = crate::billing::need(&state, &org_id, crate::billing::Feature::ProjectRoles);
+    }
+    if decision.is_ok() {
+        decision = crate::billing::need_seat(&state, &org_id).await;
     }
     if decision.is_ok() {
         let a = Arc::clone(&m.accounts);
@@ -950,17 +966,12 @@ pub async fn create_org_project(
     let (credential, _) = authorize_session(&state, &headers)?;
     let m = member_of(&state, &credential, &org_id).await?;
     let label = req.label.as_deref().map(|l| name_of(l, "label")).transpose()?;
-    audited_as(
-        &state,
-        &headers,
-        peer.0,
-        need_manager(&m),
-        "project_create",
-        &org_id,
-        None,
-        &m.email,
-    )
-    .await?;
+    let decision = match need_manager(&m) {
+        Ok(()) => crate::billing::need_project(&state, &org_id).await,
+        refused => refused,
+    };
+    audited_as(&state, &headers, peer.0, decision, "project_create", &org_id, None, &m.email)
+        .await?;
     let a = Arc::clone(&m.accounts);
     let made = blocking(move || a.create_project(&org_id, label.as_deref())).await?;
     sync_quotas(&state);
@@ -1090,6 +1101,7 @@ pub async fn list_org_audit(
     let (credential, _) = authorize_session(&state, &headers)?;
     let m = member_of(&state, &credential, &org_id).await?;
     need_manager(&m)?;
+    crate::billing::need(&state, &org_id, crate::billing::Feature::AuditLog)?;
     let q =
         mcpd_store::AuditQuery { project: org_id, action: None, from: None, to: None, limit: 500 };
     Ok(Json(state.store.list_audit(&q).await?))

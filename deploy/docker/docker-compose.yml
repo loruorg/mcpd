@@ -61,9 +61,8 @@ services:
     volumes:
       - mcpd-data:/data
 
-    # No healthcheck here, because the image has one: it requests /healthz
-    # every 30 seconds with the busybox wget in the image, on the port in
-    # MCPD_LISTEN, and `docker compose ps` shows the result. It is the liveness
+    # No healthcheck here, because the image has one: `mcpd healthcheck` asks
+    # /healthz every 30 seconds on the port in MCPD_LISTEN, and `docker compose ps` shows the result. It is the liveness
     # endpoint, never /readyz, so a slow query does not mark the daemon sick.
     # Docker does not restart a container for being unhealthy; the restart
     # policy above acts when the process exits.

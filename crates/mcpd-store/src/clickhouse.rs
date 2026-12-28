@@ -33,9 +33,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::str::FromStr;
 use std::time::Duration;
+use time::OffsetDateTime;
 
 mod datasets;
-use time::OffsetDateTime;
+mod deliveries;
+mod project_documents;
 
 const SCHEMA: &str = include_str!("clickhouse_schema.sql");
 
@@ -80,7 +82,7 @@ impl Default for ClickHouseConfig {
 /// Recorded in `mcpd.schema_version` beside a fingerprint of the statements
 /// that produced it, so `migrate` can tell "already applied" from "changed"
 /// without reading every table's definition.
-const SCHEMA_VERSION: u32 = 6;
+const SCHEMA_VERSION: u32 = 7;
 
 // 4 adds `aspect_notes`, `theme_snapshots`, `themes` and `theme_members`. The
 // fingerprint above covers the schema file, so appending the four tables is
@@ -90,6 +92,8 @@ const SCHEMA_VERSION: u32 = 6;
 //
 // 6 adds `dataset_item_changes`, and columns to `datasets`, `dataset_items` and
 // `experiments`.
+//
+// 7 adds `project_documents` and `deliveries`.
 
 /// A ClickHouse-backed store.
 pub struct ClickHouseStore {
@@ -107,6 +111,9 @@ pub struct ClickHouseStore {
     /// The version of the last lease row this process wrote, in nanoseconds.
     /// See `write_lease`.
     lease_version: std::sync::atomic::AtomicI64,
+    /// Held while this process writes a project document, because the server
+    /// has no compare-and-set to order two of them.
+    document_writes: tokio::sync::Mutex<()>,
 }
 
 impl ClickHouseStore {
@@ -125,6 +132,7 @@ impl ClickHouseStore {
             http,
             day_partitioned: std::sync::atomic::AtomicBool::new(true),
             lease_version: std::sync::atomic::AtomicI64::new(0),
+            document_writes: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -490,6 +498,7 @@ fn is_replacing(table: &str) -> bool {
             | "theme_snapshots"
             | "themes"
             | "theme_members"
+            | "deliveries"
     )
 }
 

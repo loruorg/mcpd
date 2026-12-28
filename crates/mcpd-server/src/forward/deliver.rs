@@ -114,7 +114,7 @@ pub async fn post(
             let status = res.status();
             // The first line of what the destination said, which is usually
             // the reason, bounded so a large error page cannot flood the log.
-            let said = res.text().await.unwrap_or_default();
+            let said = first_bytes(res).await;
             let said: String = said.lines().next().unwrap_or("").chars().take(200).collect();
             Outcome::Refused {
                 why: if said.is_empty() {
@@ -130,6 +130,19 @@ pub async fn post(
             after: None,
         },
     }
+}
+
+/// The start of an answer's body. Never the whole of it: the other side
+/// chooses how much it sends, and only one line of it is used.
+async fn first_bytes(mut res: reqwest::Response) -> String {
+    const ENOUGH: usize = 4096;
+    let mut body = Vec::new();
+    while body.len() < ENOUGH {
+        let Ok(Some(chunk)) = res.chunk().await else { break };
+        body.extend_from_slice(&chunk);
+    }
+    body.truncate(ENOUGH);
+    String::from_utf8_lossy(&body).into_owned()
 }
 
 fn gzipped(body: &[u8]) -> Option<Vec<u8>> {

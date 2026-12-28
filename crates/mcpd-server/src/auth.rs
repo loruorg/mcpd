@@ -467,6 +467,79 @@ mod tests {
     fn state_from(config: crate::state::ServerConfig) -> AppState {
         struct Null;
         #[async_trait::async_trait]
+        impl mcpd_store::ProjectDocuments for Null {
+            async fn put_project_document(
+                &self,
+                _: &mcpd_store::ProjectDocumentWrite,
+            ) -> mcpd_store::Result<mcpd_store::ProjectDocument> {
+                unimplemented!()
+            }
+            async fn get_project_document(
+                &self,
+                _: &str,
+                _: mcpd_store::ProjectDocumentKind,
+                _: &str,
+            ) -> mcpd_store::Result<Option<mcpd_store::ProjectDocument>> {
+                unimplemented!()
+            }
+            async fn list_project_documents(
+                &self,
+                _: &str,
+                _: mcpd_store::ProjectDocumentKind,
+            ) -> mcpd_store::Result<Vec<mcpd_store::ProjectDocument>> {
+                unimplemented!()
+            }
+            async fn scan_project_documents(
+                &self,
+                _: mcpd_store::ProjectDocumentKind,
+            ) -> mcpd_store::Result<Vec<mcpd_store::ProjectDocument>> {
+                unimplemented!()
+            }
+            async fn delete_project_document(
+                &self,
+                _: &str,
+                _: mcpd_store::ProjectDocumentKind,
+                _: &str,
+            ) -> mcpd_store::Result<bool> {
+                unimplemented!()
+            }
+        }
+        #[async_trait::async_trait]
+        impl mcpd_store::Deliveries for Null {
+            async fn enqueue_delivery(&self, _: &mcpd_store::Delivery) -> mcpd_store::Result<bool> {
+                unimplemented!()
+            }
+            async fn due_deliveries(
+                &self,
+                _: time::OffsetDateTime,
+                _: u32,
+            ) -> mcpd_store::Result<Vec<mcpd_store::Delivery>> {
+                unimplemented!()
+            }
+            async fn update_delivery(&self, _: &mcpd_store::Delivery) -> mcpd_store::Result<()> {
+                unimplemented!()
+            }
+            async fn get_delivery(
+                &self,
+                _: &str,
+                _: &str,
+            ) -> mcpd_store::Result<Option<mcpd_store::Delivery>> {
+                unimplemented!()
+            }
+            async fn list_deliveries(
+                &self,
+                _: &mcpd_store::DeliveryQuery,
+            ) -> mcpd_store::Result<Vec<mcpd_store::Delivery>> {
+                unimplemented!()
+            }
+            async fn pending_deliveries(&self, _: &str) -> mcpd_store::Result<u64> {
+                unimplemented!()
+            }
+            async fn prune_deliveries(&self, _: time::OffsetDateTime) -> mcpd_store::Result<u64> {
+                unimplemented!()
+            }
+        }
+        #[async_trait::async_trait]
         impl mcpd_store::Store for Null {
             fn name(&self) -> &'static str {
                 "null"

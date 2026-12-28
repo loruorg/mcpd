@@ -53,7 +53,7 @@ export function AccountPanel({
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>('keys')
+  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).has('org') ? 'orgs' : 'keys'))
   const [projects, setProjects] = useState<{ project: string; label: string }[]>([])
   const [keyProject, setKeyProject] = useState('')
   // An invitation opened while logged in, or opened while logged out and kept
@@ -287,6 +287,7 @@ export function AccountPanel({
                   <th className="legend py-2 pr-4 font-normal text-ink-3">Project</th>
                   <th className="legend py-2 pr-4 font-normal text-ink-3">Starts with</th>
                   <th className="legend py-2 pr-4 font-normal text-ink-3">Created</th>
+                  <th className="legend py-2 pr-4 font-normal text-ink-3">Last used</th>
                   <th className="py-2" />
                 </tr>
               </thead>
@@ -298,6 +299,10 @@ export function AccountPanel({
                     <td className="data py-2 pr-4 text-ink-2">{k.project}</td>
                     <td className="data py-2 pr-4 text-ink-2">{k.prefix}</td>
                     <td className="data py-2 pr-4 text-ink-2">{new Date(k.created_at).toLocaleDateString()}</td>
+                    <td className="data py-2 pr-4 text-ink-2">
+                      {k.last_used_at ? new Date(k.last_used_at).toLocaleDateString() : 'never'}
+                      {k.expires_at && `, stops ${new Date(k.expires_at).toLocaleDateString()}`}
+                    </td>
                     <td className="py-2 text-right">
                       {confirming === k.id ? (
                         <span className="inline-flex gap-2">

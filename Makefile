@@ -151,7 +151,7 @@ site: ## Typecheck and build the documentation site
 	# both snippet maps, but nothing ran the typechecker, so adding a sixth SDK
 	# surfaced as a crash halfway through the build instead of a type error.
 	cd web && npx astro sync && npx tsrs --noEmit -p tsconfig.json
-	cd web && $(NODE) --test tests/project.test.ts
+	cd web && $(NODE) --test tests/
 	$(MAKE) blog-check
 	cd web && $(NPM) run build
 

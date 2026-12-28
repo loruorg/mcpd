@@ -35,8 +35,10 @@ use time::OffsetDateTime;
 mod aspects;
 mod convert;
 mod datasets;
+mod deliveries;
 mod documents;
 mod leases;
+mod project_documents;
 mod queries;
 use aspects::*;
 use convert::*;
@@ -83,7 +85,10 @@ use queries::*;
 ///
 /// 9 adds `dataset_item_changes`, and nullable columns to `datasets`,
 /// `dataset_items` and `experiments`, by `ALTER TABLE` as 6 does.
-const SCHEMA_VERSION: u32 = 9;
+///
+/// 10 adds `project_documents` and `deliveries`, two new tables and additive in
+/// the sense of 2 to 4.
+const SCHEMA_VERSION: u32 = 10;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.

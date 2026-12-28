@@ -128,6 +128,14 @@ const year = new Date().getUTCFullYear()
         class="text-[0.9375rem] text-floor-ink/85 transition-colors hover:text-floor-ink"
         >{s('colophon.contributing')}</a
       >
+      {/* English only, like the blog. */}
+      {[['/pricing', s('rail.pricing')], ['/terms', s('colophon.terms')], ['/privacy', s('colophon.privacy')]].map(([path, label]) => (
+        <a
+          href={path}
+          hreflang={locale === DEFAULT_LOCALE ? undefined : 'en'}
+          class="text-[0.9375rem] text-floor-ink/85 transition-colors hover:text-floor-ink"
+        >{label}</a>
+      ))}
       <p class="ml-auto text-[0.8125rem] text-floor-ink/72">
         {s('colophon.promise')}
       </p>

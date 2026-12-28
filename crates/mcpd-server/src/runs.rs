@@ -415,6 +415,7 @@ pub async fn start_run(
 ) -> ApiResult<Json<wire::Run>> {
     let grant = authorize(&state, &headers, Scope::Execute)?;
     let project = select_project(&state, &grant, req.project.as_deref())?;
+    crate::billing::need_events(&state, &project)?;
     let store = runs(&state)?;
     // `project` and `run_id` inside the correlation are the daemon's to set.
     let correlation = req.correlation.map(|c| {
@@ -1260,7 +1261,7 @@ pub async fn drain_once(state: &Arc<AppState>) -> usize {
             }
         };
         let batch = mcpd_store::Batch { ingest_key: Some(row.ingest_key), ..Default::default() };
-        match crate::ingest::finish(state, vec![span], batch, &Grant::All).await {
+        match crate::ingest::finish_run_span(state, span, batch).await {
             Ok(_) => {
                 written += 1;
                 done.push(row.outbox_id);

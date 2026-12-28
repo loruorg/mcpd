@@ -58,7 +58,7 @@ const chartValues = [
   <SourceBuild class="not-prose my-6" />
   <p>
     最快的起步方式是 <a href="https://mcpd.sh/app" class="link">mcpd.sh/app</a>
-    上免费的托管版本，所有功能都包含在内。这一页讲的是自己运行 mcpd。
+    上的托管版本，每月 100,000 个事件以内免费。这一页讲的是自己运行 mcpd。
   </p>
   <p>
     mcpd 是一个单进程，存储被编译在里面。旁边没有数据库要跑，没有 sidecar，
@@ -140,8 +140,8 @@ const chartValues = [
   <p>
     这个文件里有两个决定值得解释，因为它们看起来都像是遗漏。端口发布在
     <code>127.0.0.1</code> 上，所以在你还在设置密钥期间，宿主机之外的任何东西都
-    够不到它。另外这个文件里没有 healthcheck，因为镜像自带一个：它用镜像里
-    busybox 的 <code>wget</code>，每 30 秒请求一次 <code>MCPD_LISTEN</code>
+    够不到它。另外这个文件里没有 healthcheck，因为镜像自带一个：
+    <code>mcpd healthcheck</code> 每 30 秒请求一次 <code>MCPD_LISTEN</code>
     端口上的 <code>/healthz</code>，结果显示在 <code>docker compose ps</code>
     里。Docker 不会因为容器不健康就重启它；重启策略只在进程退出时起作用。
   </p>

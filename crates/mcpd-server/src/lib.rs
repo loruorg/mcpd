@@ -21,6 +21,7 @@
 pub mod accounts;
 pub mod aspects;
 pub mod auth;
+pub mod billing;
 pub mod curation;
 pub mod datasets;
 pub mod definitions;
@@ -40,12 +41,14 @@ pub mod mail;
 pub mod monitor;
 pub mod operator;
 pub mod orgs;
+pub mod outbound;
 pub mod pipeline;
 pub mod prompts;
 pub mod query;
 pub mod relay;
 pub mod runs;
 pub mod scim;
+pub mod sealed;
 pub mod spool;
 pub mod sso;
 pub mod state;
@@ -86,6 +89,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(ops_router())
         .merge(scim::router())
         .merge(operator::router())
+        .merge(billing::webhook_routes())
         .merge(ui::router())
         .layer(axum::middleware::from_fn(grpc::refuse_unknown));
     layered(routes, state)
@@ -304,6 +308,7 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         // each assembled in its own module.
         .merge(accounts::routes())
         .merge(orgs::routes())
+        .merge(billing::routes())
         .merge(sso::routes());
     match layers::cors_for(&config.cors_origins) {
         Some(cors) => routes.layer(cors),
