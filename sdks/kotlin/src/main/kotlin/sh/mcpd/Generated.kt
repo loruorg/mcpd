@@ -562,6 +562,12 @@ enum class StepKind(val wire: String) {
      * to a worker.
      */
     @SerialName("wait") WAIT("wait"),
+    /**
+     * What a child run returned, kept as one row in a run that was started again from
+     * a later step. Never offered to a worker. A run that starts its own child has the
+     * child run in place of a row.
+     */
+    @SerialName("subworkflow") SUBWORKFLOW("subworkflow"),
     ;
 
     override fun toString(): String = wire
@@ -701,7 +707,10 @@ enum class TimerKind(val wire: String) {
  */
 @Serializable
 enum class RunEventKind(val wire: String) {
-    /** The run was created. Payload: `definition_id`, `definition_version`. */
+    /**
+     * The run was created. Payload: `definition_id`, `definition_version`, and
+     * `rerun_of` and `from_step` when it was started again from another run.
+     */
     @SerialName("run_started") RUN_STARTED("run_started"),
     /**
      * The cursor moved. Payload: `index`, `construct`, and `step_key` when the
@@ -3105,6 +3114,56 @@ data class StartRunRequest(
      * run and starts nothing, and two simultaneous posts of one key produce one run.
      */
     @SerialName("idempotency_key") val idempotencyKey: String? = null
+) {
+}
+
+/**
+ * A request to start a new run from one that has ended. An empty body starts the
+ * same run again.
+ */
+@Serializable
+data class RerunRequest(
+    /**
+     * The id of a top-level step to start at. Everything before it is copied from the
+     * ended run and does not run again. Absent starts at the first step and copies
+     * nothing.
+     */
+    @SerialName("from_step") val fromStep: String? = null,
+    /**
+     * The new run's input, checked against the `input_schema`. Absent keeps the ended
+     * run's.
+     */
+    @SerialName("input") val input: JsonElement? = null,
+    /**
+     * Which version of the definition. Absent keeps the ended run's. With `from_step`,
+     * every step before it must be the same in both versions.
+     */
+    @SerialName("version") val version: Int? = null,
+    /**
+     * Say `true` to run again an `at_most_once` step that already started. Absent
+     * refuses with a 409 that lists the steps.
+     */
+    @SerialName("repeat_at_most_once") val repeatAtMostOnce: Boolean? = null,
+    /** As on a start: a repost within 24 hours returns the same run and starts nothing. */
+    @SerialName("idempotency_key") val idempotencyKey: String? = null
+) {
+}
+
+/**
+ * The body of a 409 from a rerun. An `at_most_once` step that already started
+ * would run again.
+ */
+@Serializable
+data class WouldRepeat(
+    /** Always `would_repeat`. */
+    @SerialName("error") val error: String,
+    /** The reason, in words. */
+    @SerialName("message") val message: String,
+    /**
+     * The steps that would run again. A step of a child run is written after the step
+     * that started the child: `billing > charge`.
+     */
+    @SerialName("steps") val steps: List<String>
 ) {
 }
 
@@ -6368,6 +6427,13 @@ data class Run(
     @SerialName("idempotency_key") val idempotencyKey: String? = null,
     /** The schedule that started it, when one did. */
     @SerialName("schedule_id") val scheduleId: String? = null,
+    /** The ended run this one was started again from, when it was. */
+    @SerialName("rerun_of") val rerunOf: String? = null,
+    /**
+     * The top-level step it started at, when it was started again from one. What came
+     * before that step was copied from `rerun_of`.
+     */
+    @SerialName("rerun_from") val rerunFrom: String? = null,
     /** The run whose `subworkflow` step started this one. */
     @SerialName("parent_run_id") val parentRunId: String? = null,
     /** The step in the parent that this run is the body of. */
@@ -6417,6 +6483,8 @@ data class StepAttempt(
     @SerialName("input") val input: JsonElement? = null,
     /** What the worker returned on `complete`, or the event payload on a resumed wait. */
     @SerialName("output") val output: JsonElement? = null,
+    /** The object the worker sent as `state` on `complete`, merged into the run's own. */
+    @SerialName("state") val state: JsonElement? = null,
     /** Why it failed, when it did. */
     @SerialName("error") val error: StepError? = null,
     /** The token usage the worker reported on `complete`. */
@@ -6439,7 +6507,12 @@ data class StepAttempt(
     /** How many attempts the node's retry budget still allows after this one. */
     @SerialName("attempts_left") val attemptsLeft: Int? = null,
     /** When it reached a terminal status. */
-    @SerialName("ended_at") val endedAt: Instant? = null
+    @SerialName("ended_at") val endedAt: Instant? = null,
+    /**
+     * The run this row was copied from, when its run was started again from a later
+     * step. The body did not run here.
+     */
+    @SerialName("copied_from") val copiedFrom: String? = null
 ) {
     companion object {
         /** The storage table this entity lives in. */

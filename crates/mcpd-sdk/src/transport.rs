@@ -15,7 +15,7 @@
 //!   bad request into a self-inflicted flood.
 
 use crate::{Config, Error};
-use mcpd_core::{IngestBatch, IngestResult, StepConflict};
+use mcpd_core::{IngestBatch, IngestResult, StepConflict, WouldRepeat};
 use rand::RngExt;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -259,12 +259,15 @@ impl Transport {
             let text = response.text().await.ok();
             if status == reqwest::StatusCode::CONFLICT {
                 // The run surface answers a refused worker call with a closed
-                // reason. Anything else that is 409 (a version already taken)
-                // has no `reason` and stays an API error.
-                if let Some(conflict) =
-                    text.as_deref().and_then(|t| serde_json::from_str::<StepConflict>(t).ok())
-                {
+                // reason, and a refused rerun with the steps it would repeat.
+                // Anything else that is 409 (a version already taken) has
+                // neither and stays an API error.
+                let body = text.as_deref().unwrap_or_default();
+                if let Ok(conflict) = serde_json::from_str::<StepConflict>(body) {
                     return Err(Error::Conflict(Box::new(conflict)));
+                }
+                if let Ok(refusal) = serde_json::from_str::<WouldRepeat>(body) {
+                    return Err(Error::WouldRepeat(Box::new(refusal)));
                 }
             }
             return Err(Error::Api { status: status.as_u16(), message: describe(status, text) });

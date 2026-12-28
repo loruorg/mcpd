@@ -49,7 +49,7 @@ export function useJsonForm(schema: unknown, { omit, value }: { omit?: string; v
       }
     }
     const result = readDraft(fields, draft)
-    if (result.ok) return { value: result.value }
+    if (result.ok) return { value: { ...unasked(fields, value, omit), ...result.value } }
     setErrors(result.errors)
     return undefined
   }
@@ -63,6 +63,13 @@ export function useJsonForm(schema: unknown, { omit, value }: { omit?: string; v
     errors,
     read,
   }
+}
+
+/** What the edited value holds that no control shows. It is kept, not dropped. */
+function unasked(fields: Field[], value: unknown, omit?: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return {}
+  const asked = new Set([...fields.map((f) => f.name), omit])
+  return Object.fromEntries(Object.entries(value).filter(([k]) => !asked.has(k)))
 }
 
 export function SchemaForm({ form, label }: { form: JsonForm; label: string }) {

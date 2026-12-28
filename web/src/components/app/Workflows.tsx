@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import type { Run } from '@/generated/types'
 import { Disconnected } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
 import { Inbox } from './workflows/Inbox'
@@ -168,6 +169,10 @@ export default function Workflows({
                 onOpenTrace={onOpenTrace}
                 onOpenRun={openRun}
                 onEnded={() => void list.load()}
+                onStarted={(started) => {
+                  openRun(started.run_id)
+                  void list.load()
+                }}
               />
             ) : (
               <p className="max-w-[40ch] text-[0.875rem] leading-relaxed text-ink-3">
@@ -189,6 +194,7 @@ function OpenRun({
   onOpenTrace,
   onOpenRun,
   onEnded,
+  onStarted,
 }: {
   runId: string
   endpoint: string
@@ -197,6 +203,7 @@ function OpenRun({
   onOpenTrace: (traceId: string) => void
   onOpenRun: (runId: string) => void
   onEnded: () => void
+  onStarted: (run: Run) => void
 }) {
   const { detail, events, error, reload } = useRun(runId, endpoint, onEnded)
   const owner = detail?.run.project
@@ -214,6 +221,7 @@ function OpenRun({
       reload={reload}
       onOpenTrace={onOpenTrace}
       onOpenRun={onOpenRun}
+      onStarted={onStarted}
     />
   )
 }

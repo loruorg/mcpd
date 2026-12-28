@@ -148,7 +148,7 @@ from .logs import (
     severity_number,
 )
 from .prompts import PromptRenderError, render_prompt
-from .runs import DefinitionsApi, EventsApi, RunFailedError, RunResult, RunsApi, StepConflictError, StepsApi
+from .runs import DefinitionsApi, EventsApi, RunFailedError, RunResult, RunsApi, StepConflictError, StepsApi, WouldRepeatError
 from .schedules import SchedulesApi
 from .sinks import ConsoleSink, RecordingSink, Sink
 from .span import Span
@@ -226,6 +226,7 @@ __all__ = [
     "RunFailedError",
     "RunResult",
     "StepConflictError",
+    "WouldRepeatError",
     "StepContext",
     "StepFailure",
     "StepOutcome",

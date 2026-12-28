@@ -3,9 +3,9 @@
   "apiVersion": "v1",
   "counts": {
     "enums": 57,
-    "types": 188,
+    "types": 190,
     "entities": 23,
-    "endpoints": 187,
+    "endpoints": 188,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -713,6 +713,13 @@
       "method": "POST",
       "path": "/v1/api/runs/{run_id}/cancel",
       "summary": "Cancel a run"
+    },
+    {
+      "id": "rerun_run",
+      "tag": "Runs",
+      "method": "POST",
+      "path": "/v1/api/runs/{run_id}/rerun",
+      "summary": "Run a run again"
     },
     {
       "id": "list_run_events",

@@ -32,6 +32,7 @@ from ._generated import (
     RunStatus,
     StartRunRequest,
     StepAck,
+    RerunRequest,
     StepConflict,
     StepError,
     StepErrorClass,
@@ -41,6 +42,7 @@ from ._generated import (
     StepUsage,
     WorkerRegistered,
     WorkerRegistration,
+    WouldRepeat,
 )
 from .transport import McpdError, Transport, TransportError, decode, encode_params
 from .workflow import Workflow
@@ -89,12 +91,23 @@ class StepConflictError(McpdError):
         self.body = cause.body
 
 
+class WouldRepeatError(McpdError):
+    """A rerun refused because an `at_most_once` step that already started would run again."""
+
+    def __init__(self, refusal: WouldRepeat, cause: TransportError) -> None:
+        super().__init__(refusal.message)
+        #: The steps that would run again.
+        self.steps = refusal.steps
+        self.status = 409
+        self.body = cause.body
+
+
 def _plain(value: Any) -> Any:
     return getattr(value, "value", value)
 
 
 def _typed(call: Callable[[], T]) -> T:
-    """Run a worker call, raising a 409 as a typed conflict and anything else unchanged."""
+    """Run a call, raising a 409 as a typed refusal and anything else unchanged."""
     try:
         return call()
     except TransportError as exc:
@@ -105,6 +118,8 @@ def _typed(call: Callable[[], T]) -> T:
                 raise exc
             if isinstance(parsed, dict) and "reason" in parsed:
                 raise StepConflictError(decode(StepConflict, parsed), exc) from exc
+            if isinstance(parsed, dict) and "steps" in parsed:
+                raise WouldRepeatError(decode(WouldRepeat, parsed), exc) from exc
         raise
 
 
@@ -138,7 +153,7 @@ class DefinitionsApi:
 
 
 class RunsApi:
-    """Runs: start, read, watch, cancel, signal."""
+    """Runs: start, read, watch, cancel, run again, signal."""
 
     def __init__(self, transport: Transport, project: str) -> None:
         self._transport = transport
@@ -168,17 +183,30 @@ class RunsApi:
         return decode(RunDetail, self._transport.get(f"/v1/api/runs/{run_id}"))
 
     def list(self, *, status: Optional[Union[RunStatus, str]] = None, definition_id: Optional[str] = None,
-             limit: Optional[int] = None, cursor: Optional[str] = None,
+             rerun_of: Optional[str] = None, limit: Optional[int] = None, cursor: Optional[str] = None,
              project: Optional[str] = None) -> RunListResponse:
         """Runs in the project, most recently updated first."""
         return decode(RunListResponse, self._transport.get("/v1/api/runs", {
             "project": project or self._project, "status": status, "definition_id": definition_id,
-            "limit": limit, "cursor": cursor,
+            "rerun_of": rerun_of, "limit": limit, "cursor": cursor,
         }))
 
     def cancel(self, run_id: str) -> Run:
         """End a run and every child run under it. Cancelling an ended run changes nothing."""
         return decode(Run, self._transport.post(f"/v1/api/runs/{run_id}/cancel", {}))
+
+    def rerun(self, run_id: str, *, from_step: Optional[str] = None, input: Any = None,
+              version: Optional[int] = None, repeat_at_most_once: Optional[bool] = None,
+              idempotency_key: Optional[str] = None) -> Run:
+        """Start a new run from one that has ended, from its first step or from `from_step`.
+
+        The ended run does not change. `input` and `version` default to its
+        own. Raises `WouldRepeatError` when an `at_most_once` step that already
+        started would run again; `repeat_at_most_once=True` runs it all the same.
+        """
+        request = RerunRequest(from_step=from_step, input=input, version=version,
+                               repeat_at_most_once=repeat_at_most_once, idempotency_key=idempotency_key)
+        return decode(Run, _typed(lambda: self._transport.post(f"/v1/api/runs/{run_id}/rerun", request)))
 
     def events(self, run_id: str, *, after: Optional[int] = None, limit: Optional[int] = None) -> RunEventPage:
         """A page of the run's journal, from `after` exclusive."""

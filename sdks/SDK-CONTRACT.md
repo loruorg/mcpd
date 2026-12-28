@@ -949,7 +949,7 @@ right thing to charge for it.
 
 ### 7.4 The run API
 
-`runs.start`, `runs.get`, `runs.list`, `runs.cancel`, `runs.events`,
+`runs.start`, `runs.get`, `runs.list`, `runs.cancel`, `runs.rerun`, `runs.events`,
 `runs.watch` (every event from `after` exclusive until `run_ended`, by polling
 or the SSE stream), `runs.wait`, `runs.start_and_wait`, `runs.signal` (with an
 optional `step_key`), `runs.waits` (the open waits of the project),
@@ -957,6 +957,12 @@ optional `step_key`), `runs.waits` (the open waits of the project),
 and the worker calls under `steps`, each mirroring its endpoint one for one.
 Run calls throw, like reads. A 409 from a worker call is thrown as a typed
 conflict carrying the daemon's reason.
+
+`rerun` takes a run id and `from_step`, `input`, `version`,
+`repeat_at_most_once` and `idempotency_key`, all optional, and sends only what
+it was given. The 409 `would_repeat` is a typed failure that holds the step
+keys (`WouldRepeatError`, `Error::WouldRepeat`, `*WouldRepeatError`,
+`WouldRepeatException`, `{:error, {:would_repeat, steps}}`).
 
 `wait` follows the journal to `run_ended` and answers a run result: the
 status, the output, the cost, the steps used, the trace id and the run in
@@ -984,6 +990,8 @@ error. `start_and_wait` is the two in one call.
 - A decoder that refuses the input: the step fails `invalid_input`.
 - `wait`: the output once the run ends, the typed failure for a run that did
   not succeed, the timeout while it is still going, and `start_and_wait`.
+- `rerun`: the body with every option and with none, and the steps of a
+  `would_repeat`.
 - Usage accumulation: a body that sets usage on two spans under the context
   and none on the context completes with the sum on the wire and the last
   model seen; a body that also calls `set_usage` completes with what it set.

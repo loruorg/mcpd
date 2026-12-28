@@ -238,6 +238,7 @@ What a step attempt is an attempt at. `task` and `agent` are claimable. A `wait`
 | `task` | Claimable work. The worker runs whatever code it registered under this step id. |
 | `agent` | Claimable work whose body is the worker's own agent loop. Identical on the wire to `task`; the kind is recorded so the trace and the interface can tell an agent turn from a plain step. |
 | `wait` | A suspension the daemon resumes on an event or ends on a deadline. Never offered to a worker. |
+| `subworkflow` | What a child run returned, kept as one row in a run that was started again from a later step. Never offered to a worker. A run that starts its own child has the child run in place of a row. |
 
 ### ConstructKind
 
@@ -285,7 +286,7 @@ What a row in a run's event log records. Every row is written in the transaction
 
 | Value | Meaning |
 | --- | --- |
-| `run_started` | The run was created. Payload: `definition_id`, `definition_version`. |
+| `run_started` | The run was created. Payload: `definition_id`, `definition_version`, and `rerun_of` and `from_step` when it was started again from another run. |
 | `run_cursor` | The cursor moved. Payload: `index`, `construct`, and `step_key` when the construct has one. |
 | `step_leased` | A worker claimed an attempt. Payload: `step_key`, `attempt`, `worker_id`. |
 | `step_started` | A worker posted `started`. Payload: `step_key`, `attempt`. |
@@ -1433,6 +1434,28 @@ A request to start a run.
 | `input` | `json` | The run's input. Validated against the definition's `input_schema` when it declares one; a failure is a 400. |
 | `correlation` | [`Correlation`](#correlation) | Context to store on the run and copy onto every span the daemon writes for it. `project` and `run_id` inside it are ignored: the run's own values win. |
 | `idempotency_key` | `string` | Makes the start idempotent per project for 24 hours: a repost returns the same run and starts nothing, and two simultaneous posts of one key produce one run. |
+
+### RerunRequest
+
+A request to start a new run from one that has ended. An empty body starts the same run again.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `from_step` | `string` | The id of a top-level step to start at. Everything before it is copied from the ended run and does not run again. Absent starts at the first step and copies nothing. |
+| `input` | `json` | The new run's input, checked against the `input_schema`. Absent keeps the ended run's. |
+| `version` | `u32` | Which version of the definition. Absent keeps the ended run's. With `from_step`, every step before it must be the same in both versions. |
+| `repeat_at_most_once` | `bool` | Say `true` to run again an `at_most_once` step that already started. Absent refuses with a 409 that lists the steps. |
+| `idempotency_key` | `string` | As on a start: a repost within 24 hours returns the same run and starts nothing. |
+
+### WouldRepeat
+
+The body of a 409 from a rerun. An `at_most_once` step that already started would run again.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `error` | `string` <span class="req">required</span> | Always `would_repeat`. |
+| `message` | `string` <span class="req">required</span> | The reason, in words. |
+| `steps` | `string`[] <span class="req">required</span> | The steps that would run again. A step of a child run is written after the step that started the child: `billing > charge`. |
 
 ### ClaimRequest
 
@@ -3273,6 +3296,8 @@ Stored in the `runs` table.
 | `deadline_at` | `timestamp` | When `limits.run_timeout_ms` passes. Absent when the definition declares no timeout, and once the run has ended. |
 | `idempotency_key` | `string` | The key the start request carried, when it carried one. A repost of it within 24 hours returns this run. |
 | `schedule_id` | `string` | The schedule that started it, when one did. |
+| `rerun_of` | `string` | The ended run this one was started again from, when it was. |
+| `rerun_from` | `string` | The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`. |
 | `root_run_id` | `string` <span class="req">required</span> | The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root. |
 | `parent_run_id` | `string` | The run whose `subworkflow` step started this one. |
 | `parent_step_key` | `string` | The step in the parent that this run is the body of. |
@@ -3299,6 +3324,7 @@ Stored in the `step_attempts` table.
 | `status` | [`AttemptStatus`](#attemptstatus) <span class="req">required</span> | Where the attempt is. |
 | `input` | `json` | The rendered input handed to the worker, on a claimable step. |
 | `output` | `json` | What the worker returned on `complete`, or the event payload on a resumed wait. |
+| `state` | `json` | The object the worker sent as `state` on `complete`, merged into the run's own. |
 | `error` | [`StepError`](#steperror) | Why it failed, when it did. |
 | `usage` | [`StepUsage`](#stepusage) | The token usage the worker reported on `complete`. |
 | `cost_usd` | `f64` | What the daemon priced that usage at. |
@@ -3311,6 +3337,7 @@ Stored in the `step_attempts` table.
 | `attempts_left` | `u32` | How many attempts the node's retry budget still allows after this one. |
 | `ended_at` | `timestamp` | When it reached a terminal status. |
 | `created_at` | `timestamp` <span class="req">required</span> | When the row was written. |
+| `copied_from` | `string` | The run this row was copied from, when its run was started again from a later step. The body did not run here. |
 
 **Primary key:** `run_id`, `step_key`, `attempt`
 

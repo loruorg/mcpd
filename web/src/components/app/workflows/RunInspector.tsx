@@ -1,13 +1,14 @@
 /** One run: where it is, what it waits for, its attempts and its journal. */
 
 import { useState } from 'react'
-import type { RunDetail, RunEvent, StepAttempt } from '@/generated/types'
+import type { Run, RunDetail, RunEvent, StepAttempt } from '@/generated/types'
 import { ago, money } from '@/lib/api'
 import { message, when } from '../screen-kit'
 import { clock } from '../shell'
 import { Answer } from './Answer'
 import { runsApi } from './calls'
 import { ATTEMPT_TONE, Fact, Payload, Problem, STATUS_TONE, words } from './parts'
+import { Reruns, RunAgain } from './RunAgain'
 
 export function RunInspector({
   endpoint,
@@ -17,6 +18,7 @@ export function RunInspector({
   reload,
   onOpenTrace,
   onOpenRun,
+  onStarted,
 }: {
   endpoint: string
   detail: RunDetail | null
@@ -25,9 +27,12 @@ export function RunInspector({
   reload: () => Promise<void>
   onOpenTrace: (traceId: string) => void
   onOpenRun: (runId: string) => void
+  /** A new run was started from this one. */
+  onStarted: (run: Run) => void
 }) {
   const [cancelling, setCancelling] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  const [again, setAgain] = useState(false)
   if (!detail) return error ? <Problem>{error}</Problem> : <p className="text-[0.875rem] text-ink-3">Reading the run.</p>
 
   const { run } = detail
@@ -44,6 +49,10 @@ export function RunInspector({
     } finally {
       setCancelling(false)
     }
+  }
+
+  if (again) {
+    return <RunAgain run={run} endpoint={endpoint} onStarted={onStarted} onClose={() => setAgain(false)} />
   }
 
   return (
@@ -69,6 +78,9 @@ export function RunInspector({
           muted={run.cost_usd === 0}
         />
         {run.schedule_id && <Fact label="Schedule" value={run.schedule_id} />}
+        {run.rerun_of && (
+          <Fact label="Started again" value={run.rerun_from ? `from ${run.rerun_from}` : 'from the first step'} />
+        )}
         {run.idempotency_key && <Fact label="Idempotency key" value={run.idempotency_key} />}
       </dl>
 
@@ -86,6 +98,16 @@ export function RunInspector({
         {run.parent_run_id && (
           <button type="button" onClick={() => onOpenRun(run.parent_run_id!)} className="text-ink-2 hover:text-ink">
             Open the parent run
+          </button>
+        )}
+        {run.rerun_of && (
+          <button type="button" onClick={() => onOpenRun(run.rerun_of!)} className="text-ink-2 hover:text-ink">
+            Open the run it came from
+          </button>
+        )}
+        {!running && (
+          <button type="button" onClick={() => setAgain(true)} className="text-ink-2 hover:text-ink">
+            Run again
           </button>
         )}
         {running && (
@@ -115,6 +137,8 @@ export function RunInspector({
       <Payload label="Input" value={run.input} />
       <Payload label="Output" value={run.output} />
       <Payload label="State" value={isEmpty(run.state) ? undefined : run.state} />
+
+      <Reruns run={run} endpoint={endpoint} onOpenRun={onOpenRun} />
 
       {detail.attempts.length > 0 && (
         <section className="mt-5">
@@ -177,7 +201,7 @@ function Attempt({ attempt: a }: { attempt: StepAttempt }) {
           <span className="ml-2 text-[0.75rem] text-ink-3">{a.kind}</span>
         </span>
         <span className={`data text-[0.75rem] ${ATTEMPT_TONE[a.status] ?? 'text-ink-2'}`}>{words(a.status)}</span>
-        <span className="data text-[0.75rem] text-ink-3">{a.lease_owner ?? ''}</span>
+        <span className="data text-[0.75rem] text-ink-3">{a.copied_from ? 'copied' : (a.lease_owner ?? '')}</span>
       </button>
       {open && (
         <div className="pb-3">
@@ -194,6 +218,7 @@ function Attempt({ attempt: a }: { attempt: StepAttempt }) {
           )}
           <Payload label="Input" value={a.input} />
           <Payload label="Output" value={a.output} />
+          <Payload label="State" value={a.state} />
         </div>
       )}
     </li>
@@ -207,7 +232,7 @@ function payloadLine(payload: unknown): string {
   if (!payload || typeof payload !== 'object') return ''
   const p = payload as Record<string, unknown>
   const parts: string[] = typeof p.step_key === 'string' ? [p.step_key] : []
-  for (const key of ['attempt', 'worker_id', 'class', 'message', 'status', 'event', 'construct', 'index']) {
+  for (const key of ['rerun_of', 'from_step', 'attempt', 'worker_id', 'class', 'message', 'status', 'event', 'construct', 'index']) {
     if (p[key] !== undefined && p[key] !== null) parts.push(`${words(key)} ${String(p[key])}`)
   }
   return parts.join(' · ')

@@ -29,6 +29,15 @@ rather than every commit.
   Schedules view. The timezone database is compiled in. Wire contract: eight
   `/v1/api/schedules` endpoints, `Run.schedule_id` and
   `ErasureResult.schedules_erased` added.
+- **Run a run again.** Start a new run from one that has ended, from its first
+  step or from a later one, with the same or a new input and version. The
+  attempts and outputs before the chosen step are copied, so nothing before it
+  runs twice. A version whose earlier steps differ is refused, and so is a rerun
+  that would run a started `at_most_once` step again, until the caller says
+  so. In all six SDKs, over the API and on the run itself in the interface.
+  Wire contract: `POST /v1/api/runs/{run_id}/rerun`, `Run.rerun_of`,
+  `Run.rerun_from`, `StepAttempt.state`, `StepAttempt.copied_from`, the step
+  kind `subworkflow` and the `rerun_of` filter of the run list added.
 - **Prompts made of parts.** Write `{{> tone@production}}` in a prompt and a
   reader gets the text of the prompt `tone` in its place, so moving one label
   releases a shared rule to every prompt that names it. The daemon puts parts in

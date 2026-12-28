@@ -1066,6 +1066,10 @@ pub enum StepKind {
     /// A suspension the daemon resumes on an event or ends on a deadline. Never offered to
     /// a worker.
     Wait,
+    /// What a child run returned, kept as one row in a run that was started again from a
+    /// later step. Never offered to a worker. A run that starts its own child has the child
+    /// run in place of a row.
+    Subworkflow,
 }
 
 impl StepKind {
@@ -1075,11 +1079,12 @@ impl StepKind {
             Self::Task => "task",
             Self::Agent => "agent",
             Self::Wait => "wait",
+            Self::Subworkflow => "subworkflow",
         }
     }
 
     /// Every variant, in declaration order.
-    pub const ALL: &'static [Self] = &[Self::Task, Self::Agent, Self::Wait];
+    pub const ALL: &'static [Self] = &[Self::Task, Self::Agent, Self::Wait, Self::Subworkflow];
 }
 
 impl std::str::FromStr for StepKind {
@@ -1089,6 +1094,7 @@ impl std::str::FromStr for StepKind {
             "task" => Ok(Self::Task),
             "agent" => Ok(Self::Agent),
             "wait" => Ok(Self::Wait),
+            "subworkflow" => Ok(Self::Subworkflow),
             _ => Err(()),
         }
     }
@@ -1312,7 +1318,8 @@ impl std::fmt::Display for TimerKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunEventKind {
-    /// The run was created. Payload: `definition_id`, `definition_version`.
+    /// The run was created. Payload: `definition_id`, `definition_version`, and `rerun_of`
+    /// and `from_step` when it was started again from another run.
     RunStarted,
     /// The cursor moved. Payload: `index`, `construct`, and `step_key` when the construct
     /// has one.
@@ -4712,6 +4719,58 @@ pub struct StartRunRequest {
     pub idempotency_key: Option<String>,
 }
 
+/// A request to start a new run from one that has ended. An empty body starts the same
+/// run again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RerunRequest {
+    /// The id of a top-level step to start at. Everything before it is copied from the
+    /// ended run and does not run again. Absent starts at the first step and copies
+    /// nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_step: Option<String>,
+    /// The new run's input, checked against the `input_schema`. Absent keeps the ended
+    /// run's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<serde_json::Value>,
+    /// Which version of the definition. Absent keeps the ended run's. With `from_step`,
+    /// every step before it must be the same in both versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    /// Say `true` to run again an `at_most_once` step that already started. Absent refuses
+    /// with a 409 that lists the steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat_at_most_once: Option<bool>,
+    /// As on a start: a repost within 24 hours returns the same run and starts nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotency_key: Option<String>,
+}
+
+impl Default for RerunRequest {
+    fn default() -> Self {
+        Self {
+            from_step: None,
+            input: None,
+            version: None,
+            repeat_at_most_once: None,
+            idempotency_key: None,
+        }
+    }
+}
+
+/// The body of a 409 from a rerun. An `at_most_once` step that already started would
+/// run again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WouldRepeat {
+    /// Always `would_repeat`.
+    pub error: String,
+    /// The reason, in words.
+    pub message: String,
+    /// The steps that would run again. A step of a child run is written after the step that
+    /// started the child: `billing > charge`.
+    #[serde(default)]
+    pub steps: Vec<String>,
+}
+
 /// A worker asking for work.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClaimRequest {
@@ -7934,6 +7993,13 @@ pub struct Run {
     /// The schedule that started it, when one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule_id: Option<String>,
+    /// The ended run this one was started again from, when it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rerun_of: Option<String>,
+    /// The top-level step it started at, when it was started again from one. What came
+    /// before that step was copied from `rerun_of`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rerun_from: Option<String>,
     /// The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
     /// a root.
     pub root_run_id: String,
@@ -7989,6 +8055,9 @@ pub struct StepAttempt {
     /// What the worker returned on `complete`, or the event payload on a resumed wait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<serde_json::Value>,
+    /// The object the worker sent as `state` on `complete`, merged into the run's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<serde_json::Value>,
     /// Why it failed, when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<StepError>,
@@ -8031,6 +8100,10 @@ pub struct StepAttempt {
     /// When the row was written.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: time::OffsetDateTime,
+    /// The run this row was copied from, when its run was started again from a later step.
+    /// The body did not run here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_from: Option<String>,
 }
 
 impl StepAttempt {

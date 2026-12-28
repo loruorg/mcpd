@@ -430,12 +430,16 @@ export const StepKind = {
   // A suspension the daemon resumes on an event or ends on a deadline. Never offered to
   // a worker.
   Wait: 'wait',
+  // What a child run returned, kept as one row in a run that was started again from a
+  // later step. Never offered to a worker. A run that starts its own child has the child
+  // run in place of a row.
+  Subworkflow: 'subworkflow',
 } as const
 
 export type StepKind = typeof StepKind[keyof typeof StepKind]
 
 /** Every `StepKind` value, in declaration order. */
-export const ALL_STEP_KIND: readonly StepKind[] = ['task', 'agent', 'wait']
+export const ALL_STEP_KIND: readonly StepKind[] = ['task', 'agent', 'wait', 'subworkflow']
 
 /**
   * What a run's cursor names: the construct at its current position in the definition's
@@ -525,7 +529,8 @@ export const ALL_TIMER_KIND: readonly TimerKind[] = ['sleep', 'lease_expiry', 'r
   * that made the change it describes, so a reader that has seen sequence number n has
   * seen every change below it. */
 export const RunEventKind = {
-  // The run was created. Payload: `definition_id`, `definition_version`.
+  // The run was created. Payload: `definition_id`, `definition_version`, and `rerun_of`
+  // and `from_step` when it was started again from another run.
   RunStarted: 'run_started',
   // The cursor moved. Payload: `index`, `construct`, and `step_key` when the construct
   // has one.
@@ -3175,6 +3180,58 @@ export interface StartRunRequest {
    * and starts nothing, and two simultaneous posts of one key produce one run.
    */
   idempotencyKey?: string
+}
+
+/**
+ * A request to start a new run from one that has ended. An empty body starts the same
+ * run again.
+ */
+export interface RerunRequest {
+  /**
+   * The id of a top-level step to start at. Everything before it is copied from the
+   * ended run and does not run again. Absent starts at the first step and copies
+   * nothing.
+   */
+  fromStep?: string
+  /**
+   * The new run's input, checked against the `input_schema`. Absent keeps the ended
+   * run's.
+   */
+  input?: unknown
+  /**
+   * Which version of the definition. Absent keeps the ended run's. With `from_step`,
+   * every step before it must be the same in both versions.
+   */
+  version?: number
+  /**
+   * Say `true` to run again an `at_most_once` step that already started. Absent refuses
+   * with a 409 that lists the steps.
+   */
+  repeatAtMostOnce?: boolean
+  /**
+   * As on a start: a repost within 24 hours returns the same run and starts nothing.
+   */
+  idempotencyKey?: string
+}
+
+/**
+ * The body of a 409 from a rerun. An `at_most_once` step that already started would
+ * run again.
+ */
+export interface WouldRepeat {
+  /**
+   * Always `would_repeat`.
+   */
+  error: string
+  /**
+   * The reason, in words.
+   */
+  message: string
+  /**
+   * The steps that would run again. A step of a child run is written after the step that
+   * started the child: `billing > charge`.
+   */
+  steps: string[]
 }
 
 /**
@@ -7442,6 +7499,15 @@ export interface Run {
    */
   scheduleId?: string
   /**
+   * The ended run this one was started again from, when it was.
+   */
+  rerunOf?: string
+  /**
+   * The top-level step it started at, when it was started again from one. What came
+   * before that step was copied from `rerun_of`.
+   */
+  rerunFrom?: string
+  /**
    * The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
    * a root.
    */
@@ -7513,6 +7579,10 @@ export interface StepAttempt {
    */
   output?: unknown
   /**
+   * The object the worker sent as `state` on `complete`, merged into the run's own.
+   */
+  state?: unknown
+  /**
    * Why it failed, when it did.
    */
   error?: StepError
@@ -7562,6 +7632,11 @@ export interface StepAttempt {
    * When the row was written.
    */
   createdAt: string
+  /**
+   * The run this row was copied from, when its run was started again from a later step.
+   * The body did not run here.
+   */
+  copiedFrom?: string
 }
 
 /**

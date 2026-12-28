@@ -6,6 +6,7 @@ import type {
   Definition,
   DeleteResult,
   EventReceipt,
+  RerunRequest,
   Run,
   RunDetail,
   RunEventPage,
@@ -32,6 +33,7 @@ export interface RunQuery {
   project: string
   status?: string
   definition_id?: string
+  rerun_of?: string
   limit?: number
   cursor?: string
 }
@@ -41,6 +43,8 @@ export const runsApi = {
   get: (id: string, o?: ClientOptions) => request<RunDetail>(`/v1/api/runs/${seg(id)}`, o),
   start: (body: StartRunRequest, o?: ClientOptions) => request<Run>('/v1/api/runs', o, body),
   cancel: (id: string, o?: ClientOptions) => request<Run>(`/v1/api/runs/${seg(id)}/cancel`, o, {}),
+  rerun: (id: string, body: RerunRequest, o?: ClientOptions) =>
+    request<Run>(`/v1/api/runs/${seg(id)}/rerun`, o, body),
   signal: (id: string, body: SignalRequest, o?: ClientOptions) =>
     request<EventReceipt>(`/v1/api/runs/${seg(id)}/signal`, o, body),
   events: (id: string, q: { after?: number; limit?: number }, o?: ClientOptions) =>

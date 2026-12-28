@@ -288,6 +288,7 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/runs", get(runs::list_runs))
         .route("/v1/api/runs/{run_id}", get(runs::get_run))
         .route("/v1/api/runs/{run_id}/cancel", post(runs::cancel_run))
+        .route("/v1/api/runs/{run_id}/rerun", post(runs::rerun_run))
         .route("/v1/api/runs/{run_id}/events", get(runs::list_run_events))
         .route("/v1/api/runs/{run_id}/cause", get(runs::get_step_cause))
         .route("/v1/api/runs/{run_id}/signal", post(waits::signal_run))

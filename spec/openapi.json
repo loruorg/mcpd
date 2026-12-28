@@ -361,12 +361,14 @@
         "enum": [
           "task",
           "agent",
-          "wait"
+          "wait",
+          "subworkflow"
         ],
         "x-enumDescriptions": {
           "task": "Claimable work. The worker runs whatever code it registered under this step id.",
           "agent": "Claimable work whose body is the worker's own agent loop. Identical on the wire to `task`; the kind is recorded so the trace and the interface can tell an agent turn from a plain step.",
-          "wait": "A suspension the daemon resumes on an event or ends on a deadline. Never offered to a worker."
+          "wait": "A suspension the daemon resumes on an event or ends on a deadline. Never offered to a worker.",
+          "subworkflow": "What a child run returned, kept as one row in a run that was started again from a later step. Never offered to a worker. A run that starts its own child has the child run in place of a row."
         }
       },
       "ConstructKind": {
@@ -447,7 +449,7 @@
           "run_ended"
         ],
         "x-enumDescriptions": {
-          "run_started": "The run was created. Payload: `definition_id`, `definition_version`.",
+          "run_started": "The run was created. Payload: `definition_id`, `definition_version`, and `rerun_of` and `from_step` when it was started again from another run.",
           "run_cursor": "The cursor moved. Payload: `index`, `construct`, and `step_key` when the construct has one.",
           "step_leased": "A worker claimed an attempt. Payload: `step_key`, `attempt`, `worker_id`.",
           "step_started": "A worker posted `started`. Payload: `step_key`, `attempt`.",
@@ -3328,6 +3330,59 @@
         },
         "required": [
           "definition_id"
+        ]
+      },
+      "RerunRequest": {
+        "type": "object",
+        "description": "A request to start a new run from one that has ended. An empty body starts the same run again.",
+        "properties": {
+          "from_step": {
+            "type": "string",
+            "description": "The id of a top-level step to start at. Everything before it is copied from the ended run and does not run again. Absent starts at the first step and copies nothing."
+          },
+          "input": {
+            "description": "The new run's input, checked against the `input_schema`. Absent keeps the ended run's."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Which version of the definition. Absent keeps the ended run's. With `from_step`, every step before it must be the same in both versions."
+          },
+          "repeat_at_most_once": {
+            "type": "boolean",
+            "description": "Say `true` to run again an `at_most_once` step that already started. Absent refuses with a 409 that lists the steps."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "As on a start: a repost within 24 hours returns the same run and starts nothing."
+          }
+        }
+      },
+      "WouldRepeat": {
+        "type": "object",
+        "description": "The body of a 409 from a rerun. An `at_most_once` step that already started would run again.",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Always `would_repeat`."
+          },
+          "message": {
+            "type": "string",
+            "description": "The reason, in words."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The steps that would run again. A step of a child run is written after the step that started the child: `billing > charge`."
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "steps"
         ]
       },
       "ClaimRequest": {
@@ -8439,6 +8494,14 @@
             "type": "string",
             "description": "The schedule that started it, when one did."
           },
+          "rerun_of": {
+            "type": "string",
+            "description": "The ended run this one was started again from, when it was."
+          },
+          "rerun_from": {
+            "type": "string",
+            "description": "The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`."
+          },
           "root_run_id": {
             "type": "string",
             "description": "The root of the run tree, which ceilings are enforced against. Equal to `run_id` on a root."
@@ -8527,6 +8590,9 @@
           "output": {
             "description": "What the worker returned on `complete`, or the event payload on a resumed wait."
           },
+          "state": {
+            "description": "The object the worker sent as `state` on `complete`, merged into the run's own."
+          },
           "error": {
             "$ref": "#/components/schemas/StepError",
             "description": "Why it failed, when it did."
@@ -8583,6 +8649,10 @@
             "type": "string",
             "format": "date-time",
             "description": "When the row was written."
+          },
+          "copied_from": {
+            "type": "string",
+            "description": "The run this row was copied from, when its run was started again from a later step. The body did not run here."
           }
         },
         "required": [
@@ -14646,6 +14716,15 @@
             }
           },
           {
+            "name": "rerun_of",
+            "in": "query",
+            "required": false,
+            "description": "Only runs started again from this run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -14783,6 +14862,76 @@
           },
           "404": {
             "description": "No run with that id in a project the key reaches."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/runs/{run_id}/rerun": {
+      "post": {
+        "operationId": "rerun_run",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Run a run again",
+        "description": "Starts a new run from one that has ended, from its first step or from a later one. The ended run does not change. The new run has its own trace, starts its ceilings from zero, keeps the correlation, and names its source in `rerun_of`. With `from_step`, the attempts and outputs of every step before it are copied, so later steps read them as before. Recorded in the audit log.",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "description": "The run to start again. It must have ended.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RerunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The run is still going, it never reached `from_step`, `from_step` is inside another step, a step before it differs between the two versions, or the input does not satisfy the `input_schema`. The message says which."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No run with that id in a project the key reaches, or no such version."
+          },
+          "409": {
+            "description": "An `at_most_once` step that already started would run again. Nothing was started. Send `repeat_at_most_once` to run it all the same.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WouldRepeat"
+                }
+              }
+            }
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

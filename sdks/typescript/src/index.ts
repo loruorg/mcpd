@@ -79,8 +79,8 @@ export type {
 } from './workflow.js'
 export { RetryableError, StepContext, StepFailure, Worker } from './worker.js'
 export type { StepOutcome, WorkerOptions, WorkerStats } from './worker.js'
-export { DefinitionsApi, EventsApi, RunsApi, StepConflictError, RunFailedError, StepsApi } from './runs.js'
-export type { Scoped, StartRunOptions, RunResult } from './runs.js'
+export { DefinitionsApi, EventsApi, RunsApi, StepConflictError, RunFailedError, StepsApi, WouldRepeatError } from './runs.js'
+export type { RerunOptions, Scoped, StartRunOptions, RunResult } from './runs.js'
 export { SchedulesApi } from './schedules.js'
 export type { ScheduleOptions, ScheduleTiming } from './schedules.js'
 

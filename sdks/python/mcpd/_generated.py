@@ -311,6 +311,8 @@ class StepKind(str, Enum):
     """Claimable work whose body is the worker's own agent loop. Identical on the wire to `task`; the kind is recorded so the trace and the interface can tell an agent turn from a plain step."""
     WAIT = "wait"
     """A suspension the daemon resumes on an event or ends on a deadline. Never offered to a worker."""
+    SUBWORKFLOW = "subworkflow"
+    """What a child run returned, kept as one row in a run that was started again from a later step. Never offered to a worker. A run that starts its own child has the child run in place of a row."""
 
 class ConstructKind(str, Enum):
     """What a run's cursor names: the construct at its current position in the definition's `steps`. Every kind except `end` is a node kind a definition can declare."""
@@ -366,7 +368,7 @@ class RunEventKind(str, Enum):
     """What a row in a run's event log records. Every row is written in the transaction that made the change it describes, so a reader that has seen sequence number n has seen every change below it."""
 
     RUN_STARTED = "run_started"
-    """The run was created. Payload: `definition_id`, `definition_version`."""
+    """The run was created. Payload: `definition_id`, `definition_version`, and `rerun_of` and `from_step` when it was started again from another run."""
     RUN_CURSOR = "run_cursor"
     """The cursor moved. Payload: `index`, `construct`, and `step_key` when the construct has one."""
     STEP_LEASED = "step_leased"
@@ -1811,6 +1813,34 @@ class StartRunRequest:
     """Context to store on the run and copy onto every span the daemon writes for it. `project` and `run_id` inside it are ignored: the run's own values win."""
     idempotency_key: str | None = None
     """Makes the start idempotent per project for 24 hours: a repost returns the same run and starts nothing, and two simultaneous posts of one key produce one run."""
+
+@dataclass(**_SLOTS)
+class RerunRequest:
+    """A request to start a new run from one that has ended. An empty body starts the same run again.
+    """
+
+    from_step: str | None = None
+    """The id of a top-level step to start at. Everything before it is copied from the ended run and does not run again. Absent starts at the first step and copies nothing."""
+    input: Any | None = None
+    """The new run's input, checked against the `input_schema`. Absent keeps the ended run's."""
+    version: int | None = None
+    """Which version of the definition. Absent keeps the ended run's. With `from_step`, every step before it must be the same in both versions."""
+    repeat_at_most_once: bool | None = None
+    """Say `true` to run again an `at_most_once` step that already started. Absent refuses with a 409 that lists the steps."""
+    idempotency_key: str | None = None
+    """As on a start: a repost within 24 hours returns the same run and starts nothing."""
+
+@dataclass(**_SLOTS)
+class WouldRepeat:
+    """The body of a 409 from a rerun. An `at_most_once` step that already started would run again.
+    """
+
+    error: str
+    """Always `would_repeat`."""
+    message: str
+    """The reason, in words."""
+    steps: list[str] = field(default_factory=list)
+    """The steps that would run again. A step of a child run is written after the step that started the child: `billing > charge`."""
 
 @dataclass(**_SLOTS)
 class ClaimRequest:
@@ -4247,6 +4277,10 @@ class Run:
     """The key the start request carried, when it carried one. A repost of it within 24 hours returns this run."""
     schedule_id: str | None = None
     """The schedule that started it, when one did."""
+    rerun_of: str | None = None
+    """The ended run this one was started again from, when it was."""
+    rerun_from: str | None = None
+    """The top-level step it started at, when it was started again from one. What came before that step was copied from `rerun_of`."""
     parent_run_id: str | None = None
     """The run whose `subworkflow` step started this one."""
     parent_step_key: str | None = None
@@ -4283,6 +4317,8 @@ class StepAttempt:
     """The rendered input handed to the worker, on a claimable step."""
     output: Any | None = None
     """What the worker returned on `complete`, or the event payload on a resumed wait."""
+    state: Any | None = None
+    """The object the worker sent as `state` on `complete`, merged into the run's own."""
     error: StepError | None = None
     """Why it failed, when it did."""
     usage: StepUsage | None = None
@@ -4303,6 +4339,8 @@ class StepAttempt:
     """How many attempts the node's retry budget still allows after this one."""
     ended_at: datetime | None = None
     """When it reached a terminal status."""
+    copied_from: str | None = None
+    """The run this row was copied from, when its run was started again from a later step. The body did not run here."""
 
     TABLE = "step_attempts"
 

@@ -841,12 +841,13 @@ defmodule Mcpd.StepKind do
   What a step attempt is an attempt at. `task` and `agent` are claimable. A `wait` row is written by the event that resumes it or the deadline that ends it, so a wait's output and status read like any other step's.
   """
 
-  @type t :: :task | :agent | :wait
+  @type t :: :task | :agent | :wait | :subworkflow
 
   @values [
     :task,
     :agent,
     :wait,
+    :subworkflow,
   ]
 
   @doc "Every value, in declaration order."
@@ -858,6 +859,7 @@ defmodule Mcpd.StepKind do
   def to_wire(:task), do: "task"
   def to_wire(:agent), do: "agent"
   def to_wire(:wait), do: "wait"
+  def to_wire(:subworkflow), do: "subworkflow"
 
   @doc """
   Parse a wire value.
@@ -870,6 +872,7 @@ defmodule Mcpd.StepKind do
   def from_wire("task"), do: {:ok, :task}
   def from_wire("agent"), do: {:ok, :agent}
   def from_wire("wait"), do: {:ok, :wait}
+  def from_wire("subworkflow"), do: {:ok, :subworkflow}
   def from_wire(_), do: :error
 end
 
@@ -3934,6 +3937,47 @@ defmodule Mcpd.StartRunRequest do
     input: nil,
     correlation: nil,
     idempotency_key: nil,
+  ]
+end
+
+defmodule Mcpd.RerunRequest do
+  @moduledoc """
+  A request to start a new run from one that has ended. An empty body starts the same run again.
+  """
+
+  @type t :: %__MODULE__{
+          from_step: String.t() | nil,
+          input: term() | nil,
+          version: non_neg_integer() | nil,
+          repeat_at_most_once: boolean() | nil,
+          idempotency_key: String.t() | nil
+        }
+
+  defstruct [
+    from_step: nil,
+    input: nil,
+    version: nil,
+    repeat_at_most_once: nil,
+    idempotency_key: nil,
+  ]
+end
+
+defmodule Mcpd.WouldRepeat do
+  @moduledoc """
+  The body of a 409 from a rerun. An `at_most_once` step that already started would run again.
+  """
+
+  @type t :: %__MODULE__{
+          error: String.t(),
+          message: String.t(),
+          steps: [String.t()]
+        }
+
+  @enforce_keys [:error, :message, :steps]
+  defstruct [
+    error: nil,
+    message: nil,
+    steps: [],
   ]
 end
 
@@ -7389,6 +7433,8 @@ defmodule Mcpd.Run do
           deadline_at: DateTime.t() | nil,
           idempotency_key: String.t() | nil,
           schedule_id: String.t() | nil,
+          rerun_of: String.t() | nil,
+          rerun_from: String.t() | nil,
           parent_run_id: String.t() | nil,
           parent_step_key: String.t() | nil,
           ended_at: DateTime.t() | nil
@@ -7419,6 +7465,8 @@ defmodule Mcpd.Run do
     deadline_at: nil,
     idempotency_key: nil,
     schedule_id: nil,
+    rerun_of: nil,
+    rerun_from: nil,
     parent_run_id: nil,
     parent_step_key: nil,
     ended_at: nil,
@@ -7451,6 +7499,7 @@ defmodule Mcpd.StepAttempt do
           created_at: DateTime.t(),
           input: term() | nil,
           output: term() | nil,
+          state: term() | nil,
           error: Mcpd.StepError.t() | nil,
           usage: Mcpd.StepUsage.t() | nil,
           cost_usd: float() | nil,
@@ -7460,7 +7509,8 @@ defmodule Mcpd.StepAttempt do
           orphaned_at: DateTime.t() | nil,
           reclaim_until: DateTime.t() | nil,
           attempts_left: non_neg_integer() | nil,
-          ended_at: DateTime.t() | nil
+          ended_at: DateTime.t() | nil,
+          copied_from: String.t() | nil
         }
 
   @enforce_keys [:run_id, :step_key, :attempt, :kind, :effect, :status, :span_id, :created_at]
@@ -7475,6 +7525,7 @@ defmodule Mcpd.StepAttempt do
     created_at: nil,
     input: nil,
     output: nil,
+    state: nil,
     error: nil,
     usage: nil,
     cost_usd: nil,
@@ -7485,6 +7536,7 @@ defmodule Mcpd.StepAttempt do
     reclaim_until: nil,
     attempts_left: nil,
     ended_at: nil,
+    copied_from: nil,
   ]
 
   @doc "The storage table this entity lives in."

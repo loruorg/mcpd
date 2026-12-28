@@ -601,6 +601,7 @@ defmodule Mcpd do
   defdelegate get_run(client, run_id), to: Mcpd.Runs
   defdelegate list_runs(client, filters \\ []), to: Mcpd.Runs
   defdelegate cancel_run(client, run_id), to: Mcpd.Runs
+  defdelegate rerun_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate run_events(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate watch_run(client, run_id, opts \\ []), to: Mcpd.Runs
   defdelegate wait_run(client, run_id, opts \\ []), to: Mcpd.Runs

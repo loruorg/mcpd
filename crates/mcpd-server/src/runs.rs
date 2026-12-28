@@ -29,8 +29,8 @@ use axum::Json;
 use futures::StreamExt;
 use mcpd_core as wire;
 use mcpd_runs::{
-    Attempt, Definition, DefinitionDocument, Lease, RunFilter, RunStore, StartRun, StepCompletion,
-    StepError, Timer,
+    Attempt, Definition, DefinitionDocument, Lease, Rerun, RunFilter, RunStore, StartRun,
+    StepCompletion, StepError, Timer,
 };
 use serde::Deserialize;
 use std::str::FromStr;
@@ -145,6 +145,17 @@ pub(crate) fn map_err(err: mcpd_runs::Error) -> ApiError {
                 Err(e) => e,
             }
         }
+        mcpd_runs::Error::WouldRepeat { steps } => {
+            ApiError::WouldRepeat(Box::new(wire::WouldRepeat {
+                error: "would_repeat".to_owned(),
+                message: format!(
+                    "running again would repeat {}, which is at_most_once and already started; \
+                     start from a later step, or send repeat_at_most_once",
+                    steps.join(", ")
+                ),
+                steps,
+            }))
+        }
         mcpd_runs::Error::Backend(message) => ApiError::Internal(format!("run store: {message}")),
         mcpd_runs::Error::Retry(message) => ApiError::Internal(format!("run store: {message}")),
     }
@@ -238,6 +249,8 @@ pub(crate) fn to_run(r: mcpd_runs::Run) -> ApiResult<wire::Run> {
         deadline_at: r.deadline_at,
         idempotency_key: r.idempotency_key,
         schedule_id: r.schedule_id,
+        rerun_of: r.rerun_of,
+        rerun_from: r.rerun_from,
         root_run_id: r.root_run_id,
         parent_run_id: r.parent_run_id,
         parent_step_key: r.parent_step_key,
@@ -269,6 +282,7 @@ fn to_attempt(a: Attempt) -> ApiResult<wire::StepAttempt> {
         attempt: u32::try_from(a.attempt).unwrap_or(u32::MAX),
         input: a.input,
         output: a.output,
+        state: a.state,
         cost_usd: a.cost_usd,
         span_id: a.span_id,
         lease_owner: a.lease_owner,
@@ -279,6 +293,7 @@ fn to_attempt(a: Attempt) -> ApiResult<wire::StepAttempt> {
         attempts_left: None,
         ended_at: a.ended_at,
         created_at: a.created_at,
+        copied_from: a.copied_from,
     })
 }
 
@@ -471,6 +486,8 @@ pub struct RunListQuery {
     pub status: Option<String>,
     /// Only runs of this definition.
     pub definition_id: Option<String>,
+    /// Only runs started again from this run.
+    pub rerun_of: Option<String>,
     /// Page size, 1 to 500.
     pub limit: Option<u32>,
     /// The cursor a previous page handed back.
@@ -501,7 +518,12 @@ pub async fn list_runs(
     let limit = usize::try_from(q.limit.unwrap_or(50).clamp(1, 500)).unwrap_or(50);
     let page = store
         .list_runs(
-            RunFilter { project, status, definition_id: q.definition_id.filter(|d| !d.is_empty()) },
+            RunFilter {
+                project,
+                status,
+                definition_id: q.definition_id.filter(|d| !d.is_empty()),
+                rerun_of: q.rerun_of.filter(|r| !r.is_empty()),
+            },
             limit,
             cursor,
         )
@@ -703,6 +725,42 @@ pub async fn cancel_run(
     )
     .await?;
     let run = store.cancel(&run_id, OffsetDateTime::now_utc()).await.map_err(map_err)?;
+    Ok(Json(to_run(run)?))
+}
+
+/// `POST /v1/api/runs/{run_id}/rerun`: a new run from one that has ended.
+pub async fn rerun_run(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    peer: Peer,
+    Path(run_id): Path<String>,
+    Json(req): Json<wire::RerunRequest>,
+) -> ApiResult<Json<wire::Run>> {
+    let store = runs(&state)?;
+    // Audited: it carries a run's recorded outputs into a new run, and it
+    // answers with the input and the state.
+    let (source, ()) = audited_run(
+        &state,
+        &headers,
+        peer.0,
+        authorize(&state, &headers, Scope::Execute),
+        || Ok(()),
+        "rerun_run",
+        store.as_ref(),
+        &run_id,
+    )
+    .await?;
+    crate::billing::need_events(&state, &source.project)?;
+    let rerun = Rerun {
+        run_id,
+        from_step: req.from_step.filter(|s| !s.is_empty()),
+        input: req.input,
+        version: req.version,
+        repeat_at_most_once: req.repeat_at_most_once.unwrap_or(false),
+        idempotency_key: req.idempotency_key.filter(|k| !k.trim().is_empty()),
+    };
+    let run = store.rerun(rerun, OffsetDateTime::now_utc()).await.map_err(map_err)?;
+    state.metrics.runs_started.fetch_add(1, Ordering::Relaxed);
     Ok(Json(to_run(run)?))
 }
 

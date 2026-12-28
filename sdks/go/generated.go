@@ -651,10 +651,14 @@ const (
 	// A suspension the daemon resumes on an event or ends on a deadline. Never offered to
 	// a worker.
 	StepKindWait StepKind = "wait"
+	// What a child run returned, kept as one row in a run that was started again from a
+	// later step. Never offered to a worker. A run that starts its own child has the child
+	// run in place of a row.
+	StepKindSubworkflow StepKind = "subworkflow"
 )
 
 // AllStepKinds lists every StepKind value, in declaration order.
-var AllStepKinds = []StepKind{StepKindTask, StepKindAgent, StepKindWait}
+var AllStepKinds = []StepKind{StepKindTask, StepKindAgent, StepKindWait, StepKindSubworkflow}
 
 // String returns the wire representation.
 func (v StepKind) String() string { return string(v) }
@@ -794,7 +798,8 @@ func (v TimerKind) Valid() bool {
 type RunEventKind string
 
 const (
-	// The run was created. Payload: `definition_id`, `definition_version`.
+	// The run was created. Payload: `definition_id`, `definition_version`, and `rerun_of`
+	// and `from_step` when it was started again from another run.
 	RunEventKindRunStarted RunEventKind = "run_started"
 	// The cursor moved. Payload: `index`, `construct`, and `step_key` when the construct
 	// has one.
@@ -3111,6 +3116,38 @@ type StartRunRequest struct {
 	// Makes the start idempotent per project for 24 hours: a repost returns the same run
 	// and starts nothing, and two simultaneous posts of one key produce one run.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+}
+
+// A request to start a new run from one that has ended. An empty body starts the same
+// run again.
+type RerunRequest struct {
+	// The id of a top-level step to start at. Everything before it is copied from the
+	// ended run and does not run again. Absent starts at the first step and copies
+	// nothing.
+	FromStep *string `json:"from_step,omitempty"`
+	// The new run's input, checked against the `input_schema`. Absent keeps the ended
+	// run's.
+	Input json.RawMessage `json:"input,omitempty"`
+	// Which version of the definition. Absent keeps the ended run's. With `from_step`,
+	// every step before it must be the same in both versions.
+	Version *uint32 `json:"version,omitempty"`
+	// Say `true` to run again an `at_most_once` step that already started. Absent refuses
+	// with a 409 that lists the steps.
+	RepeatAtMostOnce *bool `json:"repeat_at_most_once,omitempty"`
+	// As on a start: a repost within 24 hours returns the same run and starts nothing.
+	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+}
+
+// The body of a 409 from a rerun. An `at_most_once` step that already started would
+// run again.
+type WouldRepeat struct {
+	// Always `would_repeat`.
+	Error string `json:"error"`
+	// The reason, in words.
+	Message string `json:"message"`
+	// The steps that would run again. A step of a child run is written after the step that
+	// started the child: `billing > charge`.
+	Steps []string `json:"steps"`
 }
 
 // A worker asking for work.
@@ -5611,6 +5648,11 @@ type Run struct {
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
 	// The schedule that started it, when one did.
 	ScheduleID *string `json:"schedule_id,omitempty"`
+	// The ended run this one was started again from, when it was.
+	RerunOf *string `json:"rerun_of,omitempty"`
+	// The top-level step it started at, when it was started again from one. What came
+	// before that step was copied from `rerun_of`.
+	RerunFrom *string `json:"rerun_from,omitempty"`
 	// The root of the run tree, which ceilings are enforced against. Equal to `run_id` on
 	// a root.
 	RootRunID string `json:"root_run_id"`
@@ -5653,6 +5695,8 @@ type StepAttempt struct {
 	Input json.RawMessage `json:"input,omitempty"`
 	// What the worker returned on `complete`, or the event payload on a resumed wait.
 	Output json.RawMessage `json:"output,omitempty"`
+	// The object the worker sent as `state` on `complete`, merged into the run's own.
+	State json.RawMessage `json:"state,omitempty"`
 	// Why it failed, when it did.
 	Error *StepError `json:"error,omitempty"`
 	// The token usage the worker reported on `complete`.
@@ -5679,6 +5723,9 @@ type StepAttempt struct {
 	EndedAt *time.Time `json:"ended_at,omitempty"`
 	// When the row was written.
 	CreatedAt time.Time `json:"created_at"`
+	// The run this row was copied from, when its run was started again from a later step.
+	// The body did not run here.
+	CopiedFrom *string `json:"copied_from,omitempty"`
 }
 
 // Table is the storage table StepAttempt lives in.

@@ -220,6 +220,40 @@ const langs = exampleLanguages('workflow')
     it keeps its own error.
   </p>
 
+  <h2 id="rerun">Running a run again</h2>
+  <p>
+    <code>POST /v1/api/runs/{'{run}'}/rerun</code> starts a new run from one
+    that has ended. The ended run does not change. The new one has its own
+    trace, counts its ceilings from zero, and names its source in
+    <code>rerun_of</code>. An empty body starts the same run again; send
+    <code>input</code> or <code>version</code> to change either. In an SDK the
+    call is <code>runs.rerun</code> or <code>rerun_run</code>. In the interface
+    it is the Run again button on the run.
+  </p>
+  <p>
+    <code>from_step</code> starts at a later step. Everything before it is
+    copied: the attempts, their outputs, and the state they had built up. The
+    steps after it read those outputs as they did before, and the work that
+    already succeeded is not paid for twice. Name a top-level step the run
+    reached. A branch, an item or an iteration cannot be named, because its
+    container runs again whole. A child run before the step is not run again
+    either; what it returned is copied as one attempt.
+  </p>
+  <p>
+    To carry on after a fix, store the new version and pass its number with
+    <code>from_step</code>. The steps before it must be identical in both
+    versions. When one differs, the daemon answers 400 and names it, because
+    the copied outputs came from a step the new version no longer has.
+  </p>
+  <p>
+    A step declared <code>at_most_once</code> that already started is
+    protected. If the new run would reach it, the call is a 409
+    <code>would_repeat</code> that lists the steps, and nothing starts. Send
+    <code>repeat_at_most_once</code> when running it again is what you want.
+    The new run gives the step a new idempotency key, so a payment provider
+    sees a second request.
+  </p>
+
   <h2>The run in its trace</h2>
   <p>
     Every run is also a trace. The daemon opens a root span for the run and
@@ -244,7 +278,8 @@ const langs = exampleLanguages('workflow')
   <h2>Reading runs back</h2>
   <p>
     <code>GET /v1/api/runs</code> lists a project's runs, most recently updated
-    first, filtered by status or definition. <code>GET /v1/api/runs/{'{run}'}</code>
+    first, filtered by status, definition or the run they were started again
+    from. <code>GET /v1/api/runs/{'{run}'}</code>
     is the run and everything durable about it: every attempt with its lease
     owner, timings, error and usage; the timers still pending; the waits still
     open. The <a href="/app?screen=workflows" class="link">Workflows screen</a>
@@ -255,7 +290,7 @@ const langs = exampleLanguages('workflow')
     log, as <code>list_runs</code> and <code>get_run</code>, and so are the
     journal (<code>list_run_events</code>, once per request, a stream
     included), the cause walk (<code>get_step_cause</code>), a cancel
-    (<code>cancel_run</code>), a signal (<code>signal_run</code>) and the list
+    (<code>cancel_run</code>), a rerun (<code>rerun_run</code>), a signal (<code>signal_run</code>) and the list
     of open waits (<code>list_waits</code>). A refused read is recorded against the project
     that owns the run. The worker calls are not recorded; see
     <a href="/docs/workers" class="link">Workers</a>.
