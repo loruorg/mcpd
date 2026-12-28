@@ -113,6 +113,9 @@ export default function MonitorForm({
 
   const ofRuns = readsRuns(watch)
   const takesField = agg !== 'count' && agg !== 'share'
+  // Any other number is limited by the monitor's filter. One that came with a
+  // filter of its own keeps it.
+  const takesOnly = agg === 'share' || from?.measure?.filter != null
   // Only a step or a metric point has one agent, tool or model.
   const groups =
     watch === 'measure' ? source === 'spans' || source === 'metrics' : !ofRuns && watch !== 'score_mean'
@@ -132,7 +135,7 @@ export default function MonitorForm({
               agg,
               field: takesField ? field : undefined,
               label: agg === from?.measure?.agg && field === (from?.measure?.field ?? '') ? from.measure.label : undefined,
-              filter: parsedFilter(only, 'The filter of the number'),
+              filter: takesOnly ? parsedFilter(only, 'The filter of the number') : undefined,
             }
           : undefined,
       compare,
@@ -267,7 +270,7 @@ export default function MonitorForm({
           </>
         )}
       </div>
-      {watch === 'measure' && (agg === 'share' || from?.measure?.filter != null) && (
+      {watch === 'measure' && takesOnly && (
         <Area
           label={agg === 'share' ? 'The share that matches' : 'Count only'}
           hint={agg === 'share' ? 'JSON. The number is how much of the rest this matches.' : 'Optional JSON.'}
