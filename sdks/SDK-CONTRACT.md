@@ -537,7 +537,12 @@ health() -> HealthStatus
 `max_duration_ms`, `max_cost`, `min_tokens`, `score_above` (with `has_score`)
 and `has_feedback`, a boolean sent as `true` or `false`. `list_spans` takes
 `prompt` and `prompt_version`, which match the spans a prompt was linked to
-(section 5.1).
+(section 5.1). Both take `outcome`, `finish_reason`, `resource_id`, `run_id`,
+`request_id`, `service_name`, `service_version`, `release` and `metadata`, a map
+sent as one `metadata.<key>=<value>` per entry with the key as the caller wrote
+it. `list_spans` also takes the rest of the correlation, `tags`, `provider`,
+`entity_name`, `tool_version`, `mcp_server`, `max_duration_ms`,
+`min_time_to_first_token_ms` and `max_time_to_first_token_ms`.
 
 Three more are part of this contract and are **not implemented in any SDK yet**.
 They are written down here rather than left out, because the obligation is the
@@ -573,6 +578,42 @@ answers for one tag instead of all of them, with a 200.
 The metric `filter` is label equality pairs in the daemon's own spelling,
 `key:value` joined by commas: `filter=model:gpt-4o,status:ok`. A JSON object in
 that place matches no point, and the daemon answers 200 with an empty series.
+
+### 5.0 Combined filters, threads and analytics
+
+```
+query_traces(TraceSearch) -> TraceListResponse        POST /v1/api/traces/query
+query_spans(SpanSearch) -> SpanListResponse           POST /v1/api/spans/query
+query_analytics(AnalyticsQuery) -> AnalyticsResult    POST /v1/api/analytics/query
+list_threads(filters) -> ThreadListResponse           GET  /v1/api/threads
+```
+
+`project` defaults to the client's in every one of them, in the body for the
+three that have one.
+
+A filter is a JSON document, and each SDK ships the functions that build one, so
+a caller never types its punctuation:
+
+| Function | JSON |
+| --- | --- |
+| `where(field, op, value)` | `{"field": field, "op": op, "value": value}` |
+| `exists(field)` | `{"field": field, "op": "exists", "value": true}` |
+| `all_of(filters...)` | `{"and": [...]}` |
+| `any_of(filters...)` | `{"or": [...]}` |
+| `none_of(filters...)` | `{"not": filter}` for one, `{"not": {"or": [...]}}` for several |
+| `some_span(filter)` | `{"some_span": filter}`, a condition on one step of a run |
+| `in_trace(filter)` | `{"in_trace": filter}`, a condition on the run of a step |
+
+They live in a module of their own, called `search`, because the workflow guards
+of section 7.1 use several of these names. A language that can export them at the
+top level without a clash does that as well.
+
+Field names are the daemon's, in snake case, in every language, and a key after
+`metadata.`, `attributes.` or `labels.` is sent as written. The SDK does not
+check them: the daemon refuses a field it does not have, naming the ones it has,
+and a copy of that list here would go stale. A filter, and the `group`, `values`
+and `previous` objects of an answer, are free-form JSON to a client that renames
+keys: they are neither converted on the way out nor on the way in.
 
 ### 5.1 Prompts
 
@@ -1020,7 +1061,10 @@ error. `start_and_wait` is the two in one call.
   error, chat `content` rendered and other fields kept, and `set_prompt` setting
   both attributes without raising on a bad prompt.
 - Tests that `list_traces` and `list_spans` send the filters of section 5 and
-  nothing else.
+  nothing else, and that a metadata key goes out as it was written.
+- Tests for section 5.0: every builder as the JSON in its table; each of the
+  four calls on its path with the client's project; and an analytics answer
+  whose group and value keys read back unchanged.
 - Tests for the experiments of section 5.2: each read and write on its path
   with its body; a run of several cases creating the experiment as `running`,
   opening one root span per case with the experiment id, the case id and the

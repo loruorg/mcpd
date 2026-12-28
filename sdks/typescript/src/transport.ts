@@ -175,6 +175,18 @@ export const PROMPT_OPAQUE_KEYS: ReadonlySet<string> = new Set([...OPAQUE_KEYS, 
 export const SCORER_OPAQUE_KEYS: ReadonlySet<string> = new Set([...OPAQUE_KEYS, 'jsonSchema', 'json_schema'])
 
 /**
+ * `OPAQUE_KEYS` plus a query's `filter` and the parts of its answer that are
+ * keyed by the caller's own field names and labels.
+ */
+export const QUERY_OPAQUE_KEYS: ReadonlySet<string> = new Set([
+  ...OPAQUE_KEYS,
+  'filter',
+  'group',
+  'values',
+  'previous',
+])
+
+/**
  * `OPAQUE_KEYS` plus each case's `scores`, keyed by scorer ids such as
  * `exact_match` that must read back as written.
  */
@@ -497,7 +509,8 @@ export function encodeQuery(query: Record<string, QueryValue> | undefined): stri
   const parts: string[] = []
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === '') continue
-    const name = snakeKey(key)
+    // A metadata key is the caller's own, and goes out as written.
+    const name = key.startsWith('metadata.') ? key : snakeKey(key)
     // One comma-joined value, never a repeated key. The daemon reads the query
     // as a map, so `tags=a&tags=b` keeps only `b` and answers for one tag
     // instead of both.

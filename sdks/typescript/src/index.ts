@@ -33,8 +33,10 @@ export type {
   ScoreQuery,
   SignalTarget,
   SpanQuery,
+  ThreadQuery,
   TraceOptions,
   TraceQuery,
+  MetadataFilter,
   WindowQuery,
 } from './client.js'
 
@@ -93,6 +95,10 @@ export {
   parseLogLevel,
 } from './logging.js'
 export type { ErrorFields } from './logging.js'
+
+// Filters for the combined searches and the analytics query.
+export { allOf, anyOf, exists, inTrace, noneOf, someSpan, where } from './search.js'
+export type { Filter } from './search.js'
 
 export { McpdError } from './transport.js'
 export type { Diagnostics, FetchLike, QueryValue } from './transport.js'
