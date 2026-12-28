@@ -101,7 +101,12 @@ use runner::{bound, within_deadline};
 /// metadata, the outcome and the number of tripped guardrails.
 ///
 /// 13 adds `parameters_json` to `spans`, the settings a model was called with.
-const SCHEMA_VERSION: u32 = 13;
+///
+/// 14 adds `search_row` to `spans` and `logs`: the number of the row in the
+/// full-text index that copies this one. The index can only be read whole or by
+/// that number, so a write that replaced its copy by id read the whole index,
+/// and ingest slowed down with everything the file held.
+const SCHEMA_VERSION: u32 = 14;
 
 /// The columns version 6 adds to `logs`, in the order every log query reads
 /// them after the original fourteen.
@@ -560,16 +565,17 @@ fn erase_rows_sync(
     // which is the one thing an erasure request has to stop.
     tx.execute(
         &format!(
-            "DELETE FROM logs_fts WHERE project = ?1 AND log_id IN
-             (SELECT log_id FROM logs WHERE project = ?1
+            "DELETE FROM logs_fts WHERE rowid IN
+             (SELECT search_row FROM logs WHERE project = ?1
               AND ({ATTACHED} OR user_id = ?2))"
         ),
         rusqlite::params![&p, &u],
     )
     .map_err(be)?;
     tx.execute(
-        "DELETE FROM spans_fts WHERE project = ?1
-         AND trace_id IN (SELECT trace_id FROM erasure_targets)",
+        "DELETE FROM spans_fts WHERE rowid IN
+         (SELECT search_row FROM spans WHERE project = ?1
+          AND trace_id IN (SELECT trace_id FROM erasure_targets))",
         rusqlite::params![&p],
     )
     .map_err(be)?;
@@ -827,6 +833,26 @@ fn read_schema_version(conn: &Connection) -> Result<Option<u32>> {
         .map(Option::flatten)
 }
 
+/// Point every row stored before version 14 at its copy in the search index.
+///
+/// One pass over the index, finding each row by its key.
+fn link_search_rows(conn: &Connection, table: &str, id: &str) -> Result<()> {
+    conn.execute(
+        &format!(
+            "UPDATE {table} SET search_row = f.rowid
+             FROM (SELECT rowid, project, {id} FROM {table}_fts) AS f
+             WHERE {table}.project = f.project AND {}",
+            id.split(", ")
+                .map(|c| format!("{table}.{c} = f.{c}"))
+                .collect::<Vec<_>>()
+                .join(" AND ")
+        ),
+        [],
+    )
+    .map_err(be)?;
+    Ok(())
+}
+
 /// Fill the version 12 columns of every span stored before them.
 ///
 /// The spans whose attributes name something `mcpd_core::facts` reads go
@@ -978,6 +1004,13 @@ impl Store for SqliteStore {
                 add_column(conn, 12, "spans", column)?;
             }
             add_column(conn, 13, "spans", "parameters_json TEXT")?;
+            for (table, id) in [("spans", "trace_id, span_id"), ("logs", "log_id")] {
+                add_column(conn, 14, table, "search_row INTEGER")?;
+                if before.is_some_and(|v| v < 14) {
+                    link_search_rows(conn, table, id)
+                        .map_err(|e| Error::Migration { version: 14, reason: e.to_string() })?;
+                }
+            }
             conn.execute_batch(
                 "CREATE INDEX IF NOT EXISTS logs_thread ON logs (project, thread_id, timestamp)
                      WHERE thread_id IS NOT NULL;
@@ -1065,7 +1098,10 @@ impl Store for SqliteStore {
             let tx = conn.transaction().map_err(be)?;
             let mut n = 0u32;
             for sql in [
-                "DELETE FROM spans_fts WHERE trace_id = ?1 AND project = ?2",
+                "DELETE FROM spans_fts WHERE rowid IN
+                 (SELECT search_row FROM spans WHERE trace_id = ?1 AND project = ?2)",
+                "DELETE FROM logs_fts WHERE rowid IN
+                 (SELECT search_row FROM logs WHERE trace_id = ?1 AND project = ?2)",
                 "DELETE FROM spans WHERE trace_id = ?1 AND project = ?2",
                 "DELETE FROM logs WHERE trace_id = ?1 AND project = ?2",
                 "DELETE FROM metrics WHERE trace_id = ?1 AND project = ?2",
@@ -1074,10 +1110,10 @@ impl Store for SqliteStore {
                 "DELETE FROM aspect_notes WHERE trace_id = ?1 AND project = ?2",
                 "DELETE FROM traces WHERE trace_id = ?1 AND project = ?2",
             ] {
-                // The index rows are not counted: they are copies of the span
-                // rows the next statement deletes and counts.
+                // The index rows are not counted: they are copies of rows a later
+                // statement deletes and counts.
                 let count = tx.execute(sql, rusqlite::params![&t, &p]).map_err(be)?;
-                if !sql.contains("spans_fts") {
+                if !sql.contains("_fts") {
                     n += count as u32;
                 }
             }
@@ -1227,20 +1263,15 @@ impl Store for SqliteStore {
             let mut n = 0u64;
             // Clear the FTS rows first, while the spans that name them still
             // exist; doing it after would orphan them.
-            //
-            // In this project only. A span id is unique within its trace, not
-            // across projects, and matching the id alone removed another
-            // project's search rows for a span that shared it, so that span
-            // could no longer be found by its text.
             tx.execute(
-                "DELETE FROM spans_fts WHERE project = ?1 AND span_id IN \
-                 (SELECT span_id FROM spans WHERE project = ?1 AND received_at < ?2)",
+                "DELETE FROM spans_fts WHERE rowid IN \
+                 (SELECT search_row FROM spans WHERE project = ?1 AND received_at < ?2)",
                 rusqlite::params![&p, cutoff],
             )
             .map_err(be)?;
             tx.execute(
-                "DELETE FROM logs_fts WHERE log_id IN \
-                 (SELECT log_id FROM logs WHERE project = ?1 AND received_at < ?2)",
+                "DELETE FROM logs_fts WHERE rowid IN \
+                 (SELECT search_row FROM logs WHERE project = ?1 AND received_at < ?2)",
                 rusqlite::params![&p, cutoff],
             )
             .map_err(be)?;

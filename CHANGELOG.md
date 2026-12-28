@@ -102,6 +102,11 @@ Each GitHub release also lists the merged pull requests.
   retrieval steps with the passages they returned and their scores, for the
   thread or for all threads of its resource. Wire-contract change: one endpoint
   and two types.
+- **The embedded store stays fast as it fills.** Each write of a step or a log
+  line read the whole search index, and each write to a scored run read every
+  score of the project. 125,000 steps now take about 9 seconds to store, where
+  they took minutes, and the first start of an older file links its rows once.
+  Deleting a run also takes its log text out of the search index.
 - **Keep each signal for its own time.** A `retention` block in the config file,
   for the daemon and for each project, sets days for `traces`, `logs`, `metrics`,
   `scores` and `feedback`: logs for a week and scores for a year. The window

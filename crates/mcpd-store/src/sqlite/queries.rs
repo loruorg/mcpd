@@ -47,18 +47,15 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                     service_version, session_id, thread_id, user_id, resource_id, run_id,
                     request_id, experiment_id, release, model, provider, received_at,
                     ttft_ms, finish_reason, outcome, tool_version, mcp_server,
-                    parameters_json
+                    parameters_json, search_row
                  ) VALUES (
                     ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,
                     ?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,
-                    ?39,?40,?41,?42,?43,?44,?45,?46,?47,?48)",
+                    ?39,?40,?41,?42,?43,?44,?45,?46,?47,?48,?49)",
             )
             .map_err(be)?;
-        let mut del_fts = tx
-            .prepare_cached(
-                "DELETE FROM spans_fts WHERE span_id = ?1 AND trace_id = ?2 AND project = ?3",
-            )
-            .map_err(be)?;
+        let mut del_fts =
+            tx.prepare_cached("DELETE FROM spans_fts WHERE rowid = ?1").map_err(be)?;
         let mut ins_fts = tx
             .prepare_cached(
                 "INSERT INTO spans_fts (trace_id, span_id, project, name, input, output)
@@ -66,7 +63,9 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
             )
             .map_err(be)?;
         let mut span_owner = tx
-            .prepare_cached("SELECT project FROM spans WHERE trace_id = ?1 AND span_id = ?2")
+            .prepare_cached(
+                "SELECT project, search_row FROM spans WHERE trace_id = ?1 AND span_id = ?2",
+            )
             .map_err(be)?;
 
         for (index, mut span) in batch.spans.into_iter().enumerate() {
@@ -75,8 +74,8 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                 span.received_at = from_nanos(now);
             }
             let c = &span.correlation;
-            let owner = owner_of(&mut span_owner, rusqlite::params![span.trace_id, span.span_id])?;
-            if crate::foreign(owner.as_deref(), &c.project) {
+            let held = held(&mut span_owner, rusqlite::params![span.trace_id, span.span_id])?;
+            if crate::foreign(held.owner.as_deref(), &c.project) {
                 crate::refuse_foreign(
                     &mut result,
                     mcpd_core::SignalType::Span,
@@ -86,6 +85,23 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                 );
                 continue;
             }
+            // Keep the search index in step. A span is written again as it is
+            // updated, so its old row goes first. By its number: the index has
+            // no other way to one row but to read all of them.
+            if let Some(row) = held.search_row {
+                del_fts.execute([row]).map_err(be)?;
+            }
+            ins_fts
+                .execute(rusqlite::params![
+                    span.trace_id,
+                    span.span_id,
+                    c.project,
+                    span.name,
+                    span.input.as_ref().map(searchable_text),
+                    span.output.as_ref().map(searchable_text),
+                ])
+                .map_err(be)?;
+            let search_row = tx.last_insert_rowid();
             ins_span
                 .execute(rusqlite::params![
                     span.trace_id,
@@ -136,22 +152,7 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                     span.tool_version,
                     span.mcp_server,
                     enc(&span.model_parameters),
-                ])
-                .map_err(be)?;
-
-            // Keep the search index in step. A span can be written more than
-            // once as it is updated, so the old row goes first.
-            del_fts
-                .execute(rusqlite::params![span.span_id, span.trace_id, c.project])
-                .map_err(be)?;
-            ins_fts
-                .execute(rusqlite::params![
-                    span.trace_id,
-                    span.span_id,
-                    c.project,
-                    span.name,
-                    span.input.as_ref().map(searchable_text),
-                    span.output.as_ref().map(searchable_text),
+                    search_row,
                 ])
                 .map_err(be)?;
 
@@ -165,9 +166,9 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                     log_id, trace_id, span_id, timestamp, level, severity, message, fields,
                     logger, project, environment, service_name, session_id, user_id, received_at,
                     service_version, thread_id, resource_id, run_id, request_id, experiment_id,
-                    release
+                    release, search_row
                  ) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,
-                           ?16,?17,?18,?19,?20,?21,?22)",
+                           ?16,?17,?18,?19,?20,?21,?22,?23)",
             )
             .map_err(be)?;
         let mut ins_log_fts = tx
@@ -177,18 +178,18 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
             .map_err(be)?;
         // A replayed log replaces its own row, so its old index entry goes
         // first. Without this every resend added a second hit for the same line.
-        let mut del_log_fts = tx
-            .prepare_cached("DELETE FROM logs_fts WHERE log_id = ?1 AND project = ?2")
+        let mut del_log_fts =
+            tx.prepare_cached("DELETE FROM logs_fts WHERE rowid = ?1").map_err(be)?;
+        let mut log_owner = tx
+            .prepare_cached("SELECT project, search_row FROM logs WHERE log_id = ?1")
             .map_err(be)?;
-        let mut log_owner =
-            tx.prepare_cached("SELECT project FROM logs WHERE log_id = ?1").map_err(be)?;
         for (index, mut log) in batch.logs.into_iter().enumerate() {
             if log.received_at == OffsetDateTime::UNIX_EPOCH {
                 log.received_at = from_nanos(now);
             }
             let c = &log.correlation;
-            let owner = owner_of(&mut log_owner, rusqlite::params![log.log_id])?;
-            if crate::foreign(owner.as_deref(), &c.project) {
+            let held = held(&mut log_owner, rusqlite::params![log.log_id])?;
+            if crate::foreign(held.owner.as_deref(), &c.project) {
                 crate::refuse_foreign(
                     &mut result,
                     mcpd_core::SignalType::Log,
@@ -198,6 +199,18 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                 );
                 continue;
             }
+            if let Some(row) = held.search_row {
+                del_log_fts.execute([row]).map_err(be)?;
+            }
+            ins_log_fts
+                .execute(rusqlite::params![
+                    log.log_id,
+                    c.project,
+                    log.message,
+                    log.fields.as_ref().map(searchable_text)
+                ])
+                .map_err(be)?;
+            let search_row = tx.last_insert_rowid();
             ins_log
                 .execute(rusqlite::params![
                     log.log_id,
@@ -222,15 +235,7 @@ pub(super) fn write_batch(conn: &mut Connection, batch: Batch) -> Result<IngestR
                     c.request_id,
                     c.experiment_id,
                     c.release,
-                ])
-                .map_err(be)?;
-            del_log_fts.execute(rusqlite::params![log.log_id, c.project]).map_err(be)?;
-            ins_log_fts
-                .execute(rusqlite::params![
-                    log.log_id,
-                    c.project,
-                    log.message,
-                    log.fields.as_ref().map(searchable_text)
+                    search_row,
                 ])
                 .map_err(be)?;
             result.accepted += 1;
@@ -438,6 +443,22 @@ pub(super) fn owner_of(
     id: impl rusqlite::Params,
 ) -> Result<Option<String>> {
     stmt.query_row(id, |r| r.get(0)).optional().map_err(be)
+}
+
+/// What is stored under an id already.
+#[derive(Default)]
+struct Held {
+    owner: Option<String>,
+    /// Its row in the search index.
+    search_row: Option<i64>,
+}
+
+fn held(stmt: &mut rusqlite::CachedStatement<'_>, id: impl rusqlite::Params) -> Result<Held> {
+    let held = stmt
+        .query_row(id, |r| Ok(Held { owner: r.get(0)?, search_row: r.get(1)? }))
+        .optional()
+        .map_err(be)?;
+    Ok(held.unwrap_or_default())
 }
 
 /// Which span a run takes its name and identity from: the real root first,
@@ -1642,8 +1663,8 @@ pub(super) fn apply_retention_sync(
 
     if let Some(cut) = RetentionPolicy::cutoff(policy.traces, now).map(to_nanos) {
         tx.execute(
-            "DELETE FROM spans_fts WHERE project = ?1 AND span_id IN \
-             (SELECT span_id FROM spans WHERE project = ?1 AND start_time < ?2)",
+            "DELETE FROM spans_fts WHERE rowid IN \
+             (SELECT search_row FROM spans WHERE project = ?1 AND start_time < ?2)",
             rusqlite::params![project, cut],
         )
         .map_err(be)?;
@@ -1687,8 +1708,8 @@ pub(super) fn apply_retention_sync(
     }
     if let Some(cut) = RetentionPolicy::cutoff(policy.logs, now).map(to_nanos) {
         tx.execute(
-            "DELETE FROM logs_fts WHERE project = ?1 AND log_id IN \
-             (SELECT log_id FROM logs WHERE project = ?1 AND timestamp < ?2)",
+            "DELETE FROM logs_fts WHERE rowid IN \
+             (SELECT search_row FROM logs WHERE project = ?1 AND timestamp < ?2)",
             rusqlite::params![project, cut],
         )
         .map_err(be)?;

@@ -177,8 +177,8 @@ async fn measure(store: &dyn Store, one: &Projects, both: &Projects) -> Vec<Take
     };
     let gold = || json!({ "field": "metadata.tier", "value": "gold" });
     let deep = || {
-        json!({ "and": [gold(), { "not": { "field": "tag", "value": "team-0" } },
-            { "some_span": { "and": [{ "field": "tool_version", "value": "3.0" },
+        json!({ "and": [gold(), { "not": { "field": "tag", "value": "team-5" } },
+            { "some_span": { "and": [{ "field": "tool_version", "value": "2.0" },
                                      { "field": "status", "value": "error" }] } }] })
     };
     vec![
@@ -257,12 +257,20 @@ async fn every_query_is_quick_over_a_hundred_thousand_steps() {
         let prefix = unique("t");
         let now = OffsetDateTime::now_utc();
         let start = Instant::now();
+        let mut quarters = Vec::new();
         for first in (0..RUNS).step_by(PER_BATCH) {
+            if first % (RUNS / 4) == 0 {
+                quarters.push(start.elapsed());
+            }
             let mut b = Batch::default();
             (first..first + PER_BATCH).for_each(|i| run(&names, &prefix, i, now, &mut b));
             assert_eq!(store.ingest(b).await.expect("ingest").rejected, 0);
         }
-        println!("\n{}: {} steps written in {:.1?}", store.name(), RUNS * 5, start.elapsed());
+        quarters.push(start.elapsed());
+        // A write that slows down as the store fills shows in the last quarter.
+        let each: Vec<String> =
+            quarters.windows(2).map(|q| format!("{:.1?}", q[1] - q[0])).collect();
+        println!("\n{}: {} steps written, by quarter {}", store.name(), RUNS * 5, each.join(", "));
         let one: Projects = names[0].as_str().into();
         let both = Projects::many(names.clone()).expect("two projects");
         for t in measure(store.as_ref(), &one, &both).await {
