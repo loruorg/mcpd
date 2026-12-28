@@ -4684,6 +4684,18 @@ data class SsoCallbackRequest(
 ) {
 }
 
+/** A prompt whose text is part of another one, and the version that was used. */
+@Serializable
+data class PromptPart(
+    /** The part's name. */
+    @SerialName("name") val name: String,
+    /** The label it was named by. `latest` when the prompt names none. */
+    @SerialName("label") val label: String,
+    /** The version that label pointed at. */
+    @SerialName("version") val version: Int
+) {
+}
+
 /**
  * A new version of a prompt. Posting a body identical to the latest version stores
  * nothing new and returns that version, so a deploy that posts its prompts on
@@ -6594,7 +6606,10 @@ data class Prompt(
     @SerialName("labels") val labels: List<String>,
     /** When this version was stored. */
     @SerialName("created_at") val createdAt: Instant,
-    /** The template, for a `text` prompt. Variables are written `{{name}}`. */
+    /**
+     * The template, for a `text` prompt. Variables are written `{{name}}`, and `{{>
+     * other@label}}` is the text of another prompt.
+     */
     @SerialName("template") val template: String? = null,
     /**
      * The messages, for a `chat` prompt: an array of objects with `role` and
@@ -6606,6 +6621,12 @@ data class Prompt(
      * daemon stores them and does not read them.
      */
     @SerialName("config") val config: JsonElement? = null,
+    /**
+     * The other prompts whose text was put into this one, on an answer where they
+     * were. Absent when it has none, and on a list, which gives the body as it was
+     * stored.
+     */
+    @SerialName("parts") val parts: List<PromptPart>? = null,
     /** What changed in this version, written by whoever stored it. */
     @SerialName("note") val note: String? = null,
     /** Which key or account stored it. */

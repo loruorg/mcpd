@@ -30,4 +30,5 @@ clap = { version = "4", features = ["derive", "env"] }
 # The MCP subcommand is an HTTP client of a deployed daemon. This is already
 # in the binary through mcpd-server, so it costs the build nothing new.
 reqwest.workspace = true
+async-trait = "0.1"
 axum = "0.8"

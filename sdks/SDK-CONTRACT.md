@@ -595,6 +595,11 @@ asks again with no selector, which returns the latest version. A prompt with no
 `production` label yet still works, and labelling a version later changes what
 the same call returns without a deploy.
 
+**Parts.** A body may name another prompt as `{{> name@label}}`. The daemon puts
+its text in before it answers, so an SDK never sees one in a fetched prompt and
+does nothing about them. In a fallback, which the daemon never saw, it is not a
+variable and stays as written.
+
 **Caching.** Each client keeps fetched prompts in memory, keyed by project, name
 and selector (the label, the version, or the default). The cache holds at most
 256 entries and evicts the oldest when full (B3).

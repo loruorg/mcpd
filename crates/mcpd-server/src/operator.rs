@@ -30,6 +30,7 @@ use crate::accounts::roles::Role;
 use crate::accounts::{self, blocking, AccountStore};
 use crate::auth::presented_key;
 use crate::error::{ApiError, ApiResult};
+use crate::mcp::rpc::{answer, Answer, RpcError, Toolbox};
 use crate::query::audited_as;
 use crate::state::AppState;
 use axum::body::Bytes;
@@ -56,9 +57,6 @@ pub const MAX_PICKUPS: usize = 100;
 
 /// Longest argument text kept in an audit row, in characters.
 const MAX_AUDIT_ARGS: usize = 500;
-
-/// Protocol revisions this server speaks, newest first.
-const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// The operator token and the account it acts as.
 #[derive(Clone)]
@@ -224,28 +222,10 @@ pub async fn operator_mcp(
         Err(e) => return refusal(e),
     };
     let base = api_base(&headers);
-    let Ok(message) = serde_json::from_slice::<Value>(&body) else {
-        return Json(rpc_error(&Value::Null, -32700, "the body is not JSON")).into_response();
-    };
     let ctx = Ctx { state: &state, headers: &headers, op: &op, base: &base };
-    match message {
-        Value::Array(batch) => {
-            let mut replies = Vec::new();
-            for m in batch {
-                if let Some(r) = handle(&ctx, m).await {
-                    replies.push(r);
-                }
-            }
-            if replies.is_empty() {
-                StatusCode::ACCEPTED.into_response()
-            } else {
-                Json(Value::Array(replies)).into_response()
-            }
-        }
-        m => match handle(&ctx, m).await {
-            Some(r) => Json(r).into_response(),
-            None => StatusCode::ACCEPTED.into_response(),
-        },
+    match answer(&ctx, &body).await {
+        Some(reply) => Json(reply).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
     }
 }
 
@@ -324,49 +304,28 @@ struct Ctx<'a> {
     base: &'a str,
 }
 
-fn rpc_ok(id: &Value, result: Value) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "result": result })
-}
+#[async_trait::async_trait]
+impl Toolbox for Ctx<'_> {
+    fn name(&self) -> &'static str {
+        "mcpd-admin"
+    }
 
-fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
-}
+    fn instructions(&self) -> &'static str {
+        INSTRUCTIONS
+    }
 
-/// One JSON-RPC message. `None` for a notification, which gets no reply.
-async fn handle(ctx: &Ctx<'_>, message: Value) -> Option<Value> {
-    let id = message.get("id").cloned();
-    let method = message.get("method").and_then(Value::as_str).unwrap_or_default();
-    let params = message.get("params").cloned().unwrap_or(Value::Null);
-    let id = id?;
-    Some(match method {
-        "initialize" => rpc_ok(&id, initialize(&params)),
-        "ping" => rpc_ok(&id, json!({})),
-        "tools/list" => rpc_ok(&id, json!({ "tools": tools() })),
-        "tools/call" => {
-            let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            if !TOOLS.iter().any(|t| t.name == name) {
-                return Some(rpc_error(&id, -32602, &format!("there is no tool {name:?}")));
-            }
-            let outcome = call(ctx, name, &args).await;
-            audit(ctx, name, &args, &outcome).await;
-            let result = match outcome {
-                Ok(v) => json!({
-                    "content": [{ "type": "text", "text": pretty(&v) }],
-                    "structuredContent": v,
-                    "isError": false,
-                }),
-                Err(e) => json!({
-                    "content": [{ "type": "text", "text": e.to_string() }],
-                    "isError": true,
-                }),
-            };
-            rpc_ok(&id, result)
+    fn tools(&self) -> Vec<Value> {
+        tools()
+    }
+
+    async fn call(&self, name: &str, args: &Value) -> Result<Result<Answer, String>, RpcError> {
+        if !TOOLS.iter().any(|t| t.name == name) {
+            return Err(RpcError::new(-32602, format!("there is no tool {name:?}")));
         }
-        "resources/list" => rpc_ok(&id, json!({ "resources": [] })),
-        "prompts/list" => rpc_ok(&id, json!({ "prompts": [] })),
-        other => rpc_error(&id, -32601, &format!("this server has no method {other:?}")),
-    })
+        let outcome = call(self, name, args).await;
+        audit(self, name, args, &outcome).await;
+        Ok(outcome.map(|v| Answer { text: pretty(&v), data: Some(v) }).map_err(|e| e.to_string()))
+    }
 }
 
 fn pretty(v: &Value) -> String {
@@ -398,17 +357,6 @@ rotate_project_key replaces the keys of one scope; use it when a secret was \
 lost or leaked, or the pickup expired. delete_project erases the project's \
 data for good and needs confirm set to the project id. Every call is \
 audited; list_audit reads the log.";
-
-fn initialize(params: &Value) -> Value {
-    let asked = params.get("protocolVersion").and_then(Value::as_str);
-    let chosen = asked.filter(|v| PROTOCOL_VERSIONS.contains(v)).unwrap_or(PROTOCOL_VERSIONS[0]);
-    json!({
-        "protocolVersion": chosen,
-        "capabilities": { "tools": { "listChanged": false } },
-        "serverInfo": { "name": "mcpd-admin", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": INSTRUCTIONS,
-    })
-}
 
 struct Tool {
     name: &'static str,

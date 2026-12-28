@@ -220,3 +220,79 @@ async fn spans_filter_on_the_prompt_they_used() {
         call(&app, "GET", "/v1/api/spans?prompt=greet&prompt_version=2", READ, None).await;
     assert_eq!(one["spans"].as_array().map(Vec::len), Some(1));
 }
+
+async fn store(app: &Router, body: Value) -> (StatusCode, Value) {
+    call(app, "POST", "/v1/api/prompts", WRITE, Some(body)).await
+}
+
+#[tokio::test]
+async fn a_part_is_put_in_when_the_prompt_is_read_and_follows_its_label() {
+    let app = app().await;
+    let ok = |r: (StatusCode, Value)| assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+    ok(store(&app, json!({ "name": "sign", "template": "- {{team}}" })).await);
+    let tone = json!({ "name": "tone", "template": "Be brief.\n{{> sign}}", "labels": ["prod"] });
+    ok(store(&app, tone).await);
+    ok(store(
+        &app,
+        json!({ "name": "triage", "messages": [
+            { "role": "system", "content": "{{> tone@prod}} Triage {{ticket}}." },
+            { "role": "user", "content": [{ "type": "text", "text": "{{>tone@prod}}" }] },
+        ] }),
+    )
+    .await);
+
+    let (_, p) = call(&app, "GET", "/v1/api/prompts/triage", READ, None).await;
+    assert_eq!(p["messages"][0]["content"], "Be brief.\n- {{team}} Triage {{ticket}}.");
+    assert_eq!(p["messages"][1]["content"][0]["text"], "Be brief.\n- {{team}}");
+    assert_eq!(p["variables"], json!(["team", "ticket"]), "a part brings its variables");
+    let parts: Vec<_> = p["parts"].as_array().unwrap().iter().map(|x| &x["name"]).collect();
+    assert_eq!(parts, ["tone", "sign"], "each part once");
+
+    let (_, raw) = call(&app, "GET", "/v1/api/prompts/triage?resolve=false", READ, None).await;
+    assert_eq!(raw["messages"][0]["content"], "{{> tone@prod}} Triage {{ticket}}.");
+    assert!(raw.get("parts").is_none());
+
+    ok(store(&app, json!({ "name": "tone", "template": "Be kind.", "labels": ["prod"] })).await);
+    let (_, p) = call(&app, "GET", "/v1/api/prompts/triage", READ, None).await;
+    assert_eq!(p["messages"][0]["content"], "Be kind. Triage {{ticket}}.");
+    assert_eq!((&p["version"], &p["parts"][0]["version"]), (&json!(1), &json!(2)));
+}
+
+#[tokio::test]
+async fn a_part_that_cannot_be_put_in_is_refused_with_the_reason() {
+    let app = app().await;
+    store(&app, json!({ "name": "a", "template": "A" })).await;
+    store(&app, json!({ "name": "b", "template": "{{> a}}" })).await;
+    store(&app, json!({ "name": "chat", "messages": [{ "role": "user", "content": "x" }] })).await;
+    for (template, reason) in [
+        ("{{> nobody}}", "no prompt called nobody"),
+        ("{{> chat@prod}}", "carries the label"),
+        ("{{> chat}}", "chat prompt"),
+        ("{{> b}}", "part of itself"),
+        ("{{> a b}}", "is not a part"),
+    ] {
+        let (status, body) = store(&app, json!({ "name": "a", "template": template })).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{template}: {body}");
+        assert!(body["message"].as_str().unwrap().contains(reason), "{template}: {body}");
+    }
+    // Six in a row is one deeper than parts may go.
+    for i in 1..=5 {
+        let below = if i == 1 { "a".to_owned() } else { format!("d{}", i - 1) };
+        let part = json!({ "name": format!("d{i}"), "template": format!("{{{{> {below}}}}}") });
+        assert_eq!(store(&app, part).await.0, StatusCode::OK, "{i}");
+    }
+    let (status, body) = store(&app, json!({ "name": "top", "template": "{{> d5}}" })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+/// Each level doubles the one below. Without a bound on the text, twenty
+/// short prompts would ask the daemon for a string of a terabyte.
+#[tokio::test]
+async fn parts_that_multiply_are_stopped_by_size() {
+    let app = app().await;
+    store(&app, json!({ "name": "m0", "template": "x".repeat(60_000) })).await;
+    let many = "{{> m0}}".repeat(10);
+    let (status, body) = store(&app, json!({ "name": "m1", "template": many })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body["message"].as_str().unwrap().contains("longer than"), "{body}");
+}

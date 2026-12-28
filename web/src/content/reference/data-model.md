@@ -2287,6 +2287,16 @@ What the provider sent back to the redirect URL.
 | `code` | `string` <span class="req">required</span> | The `code` parameter. |
 | `binding` | `string` <span class="req">required</span> | The binding from the start of the flow. |
 
+### PromptPart
+
+A prompt whose text is part of another one, and the version that was used.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | The part's name. |
+| `label` | `string` <span class="req">required</span> | The label it was named by. `latest` when the prompt names none. |
+| `version` | `u32` <span class="req">required</span> | The version that label pointed at. |
+
 ### CreatePromptRequest
 
 A new version of a prompt. Posting a body identical to the latest version stores nothing new and returns that version, so a deploy that posts its prompts on every start is a no-op when nothing changed.
@@ -3349,11 +3359,12 @@ Stored in the `documents` table.
 | `name` | `string` <span class="req">required</span> | The prompt's name, unique within the project. Letters, digits, `-`, `_`, `.` and `/`, up to 128 characters. |
 | `version` | `u32` <span class="req">required</span> | Its version, from 1, assigned by the daemon in the order versions arrive. |
 | `kind` | [`PromptKind`](#promptkind) <span class="req">required</span> | Whether the body is one template or a list of messages. |
-| `template` | `string` | The template, for a `text` prompt. Variables are written `{{name}}`. |
+| `template` | `string` | The template, for a `text` prompt. Variables are written `{{name}}`, and `{{> other@label}}` is the text of another prompt. |
 | `messages` | `json` | The messages, for a `chat` prompt: an array of objects with `role` and `content`, where `content` is a template. |
 | `config` | `json` | Model settings stored with the prompt, such as `model` and `temperature`. The daemon stores them and does not read them. |
 | `variables` | `string`[] <span class="req">required</span> | Every variable the body names, in order of first use, without duplicates. |
 | `labels` | `string`[] <span class="req">required</span> | The labels that point at this version now. |
+| `parts` | [`PromptPart`](#promptpart)[] | The other prompts whose text was put into this one, on an answer where they were. Absent when it has none, and on a list, which gives the body as it was stored. |
 | `note` | `string` | What changed in this version, written by whoever stored it. |
 | `created_by` | `string` | Which key or account stored it. |
 | `created_at` | `timestamp` <span class="req">required</span> | When this version was stored. |

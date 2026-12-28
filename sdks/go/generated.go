@@ -4206,6 +4206,16 @@ type SsoCallbackRequest struct {
 	Binding string `json:"binding"`
 }
 
+// A prompt whose text is part of another one, and the version that was used.
+type PromptPart struct {
+	// The part's name.
+	Name string `json:"name"`
+	// The label it was named by. `latest` when the prompt names none.
+	Label string `json:"label"`
+	// The version that label pointed at.
+	Version uint32 `json:"version"`
+}
+
 // A new version of a prompt. Posting a body identical to the latest version stores
 // nothing new and returns that version, so a deploy that posts its prompts on every
 // start is a no-op when nothing changed.
@@ -5733,7 +5743,8 @@ type Prompt struct {
 	Version uint32 `json:"version"`
 	// Whether the body is one template or a list of messages.
 	Kind PromptKind `json:"kind"`
-	// The template, for a `text` prompt. Variables are written `{{name}}`.
+	// The template, for a `text` prompt. Variables are written `{{name}}`, and `{{>
+	// other@label}}` is the text of another prompt.
 	Template *string `json:"template,omitempty"`
 	// The messages, for a `chat` prompt: an array of objects with `role` and `content`,
 	// where `content` is a template.
@@ -5745,6 +5756,9 @@ type Prompt struct {
 	Variables []string `json:"variables"`
 	// The labels that point at this version now.
 	Labels []string `json:"labels"`
+	// The other prompts whose text was put into this one, on an answer where they were.
+	// Absent when it has none, and on a list, which gives the body as it was stored.
+	Parts []PromptPart `json:"parts,omitempty"`
 	// What changed in this version, written by whoever stored it.
 	Note *string `json:"note,omitempty"`
 	// Which key or account stored it.
