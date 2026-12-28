@@ -2,7 +2,7 @@
 
 use super::{be, dec, enc, from_nanos, json_in, json_out, to_nanos, PostgresStore};
 use crate::cases::{change_row, changes_for, emptied, empty_version, Reach};
-use crate::{correlation_of, DocKind, Error, Result};
+use crate::{correlation_of, CaseState, DocKind, Error, ExperimentCase, Result};
 use deadpool_postgres::GenericClient;
 use mcpd_core::{Cost, Dataset, DatasetItem, DatasetItemChange, DatasetItemChangeKind, Experiment};
 use serde_json::Value;
@@ -513,16 +513,30 @@ impl PostgresStore {
     }
 
     pub(super) async fn pg_list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
+        self.pg_experiments("project = $1", &[&project]).await
+    }
+
+    pub(super) async fn pg_running_experiments(&self) -> Result<Vec<Experiment>> {
+        self.pg_experiments("status = 'running' AND workflow IS NOT NULL", &[]).await
+    }
+
+    async fn pg_experiments(
+        &self,
+        filter: &str,
+        binds: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    ) -> Result<Vec<Experiment>> {
         let conn = self.conn().await?;
         Ok(conn
             .query(
-                "SELECT experiment_id, name, dataset_id, status, started_at, finished_at,
+                &format!(
+                    "SELECT experiment_id, name, dataset_id, status, started_at, finished_at,
                         item_count, summary, baseline_id, cost_json, error, metadata, project,
                         environment, dataset_version, scorers, config, pass_marks, verdict,
                         workflow
-                 FROM experiments WHERE project = $1
-                 ORDER BY started_at DESC NULLS LAST, experiment_id",
-                &[&project],
+                 FROM experiments WHERE {filter}
+                 ORDER BY started_at DESC NULLS LAST, experiment_id"
+                ),
+                binds,
             )
             .await
             .map_err(be)?
@@ -553,14 +567,69 @@ impl PostgresStore {
     }
 
     pub(super) async fn pg_delete_experiment(&self, project: &str, id: &str) -> Result<bool> {
+        let mut conn = self.conn().await?;
+        let tx = conn.transaction().await.map_err(be)?;
+        let mut gone = 0;
+        for table in ["experiment_cases", "experiments"] {
+            gone = tx
+                .execute(
+                    &format!("DELETE FROM {table} WHERE experiment_id = $1 AND project = $2"),
+                    &[&id, &project],
+                )
+                .await
+                .map_err(be)?;
+        }
+        tx.commit().await.map_err(be)?;
+        Ok(gone > 0)
+    }
+
+    pub(super) async fn pg_put_case(&self, project: &str, c: &ExperimentCase) -> Result<()> {
         let conn = self.conn().await?;
         conn.execute(
-            "DELETE FROM experiments WHERE experiment_id = $1 AND project = $2",
-            &[&id, &project],
+            "INSERT INTO experiment_cases
+             (project, experiment_id, item_id, turn, run_id, trace_id, state)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)
+             ON CONFLICT (project, experiment_id, item_id, turn) DO UPDATE SET
+                run_id = EXCLUDED.run_id, trace_id = EXCLUDED.trace_id, state = EXCLUDED.state",
+            &[
+                &project,
+                &c.experiment_id,
+                &c.item_id,
+                &i64::from(c.turn),
+                &c.run_id,
+                &c.trace_id,
+                &c.state.as_str(),
+            ],
         )
         .await
-        .map(|n| n > 0)
-        .map_err(be)
+        .map_err(be)?;
+        Ok(())
+    }
+
+    pub(super) async fn pg_list_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>> {
+        let conn = self.conn().await?;
+        Ok(conn
+            .query(
+                "SELECT item_id, turn, run_id, trace_id, state FROM experiment_cases
+                 WHERE project = $1 AND experiment_id = $2 ORDER BY item_id COLLATE \"C\", turn",
+                &[&project, &experiment_id],
+            )
+            .await
+            .map_err(be)?
+            .iter()
+            .map(|r| ExperimentCase {
+                experiment_id: experiment_id.to_owned(),
+                item_id: r.get(0),
+                turn: u32::try_from(r.get::<_, i64>(1)).unwrap_or(u32::MAX),
+                run_id: r.get(2),
+                trace_id: r.get(3),
+                state: CaseState::read(r.get(4)),
+            })
+            .collect())
     }
 
     pub(super) async fn pg_erase_project_records(&self, project: &str) -> Result<()> {
@@ -571,6 +640,7 @@ impl PostgresStore {
             format!("DELETE FROM dataset_item_changes WHERE {owned}"),
             format!("DELETE FROM dataset_items WHERE {owned}"),
             "DELETE FROM datasets WHERE project = $1".to_owned(),
+            "DELETE FROM experiment_cases WHERE project = $1".to_owned(),
             "DELETE FROM experiments WHERE project = $1".to_owned(),
             "DELETE FROM document_labels WHERE project = $1".to_owned(),
             "DELETE FROM documents WHERE project = $1".to_owned(),

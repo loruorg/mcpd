@@ -3118,7 +3118,8 @@ defmodule Mcpd.ScoreRunResult do
           traces_scored: non_neg_integer(),
           scores_written: non_neg_integer(),
           skipped: [Mcpd.SkippedScorer.t()],
-          scores: [Mcpd.Score.t()]
+          scores: [Mcpd.Score.t()],
+          next_cursor: String.t() | nil
         }
 
   @enforce_keys [:traces_scored, :scores_written, :skipped, :scores]
@@ -3127,6 +3128,7 @@ defmodule Mcpd.ScoreRunResult do
     scores_written: nil,
     skipped: [],
     scores: [],
+    next_cursor: nil,
   ]
 end
 
@@ -5585,7 +5587,8 @@ defmodule Mcpd.ExperimentScoreRequest do
   @type t :: %__MODULE__{
           scorers: [String.t()],
           dry_run: boolean(),
-          config: Mcpd.ScorerConfig.t() | nil
+          config: Mcpd.ScorerConfig.t() | nil,
+          cursor: String.t() | nil
         }
 
   @enforce_keys [:scorers]
@@ -5593,6 +5596,7 @@ defmodule Mcpd.ExperimentScoreRequest do
     scorers: [],
     dry_run: false,
     config: nil,
+    cursor: nil,
   ]
 end
 
@@ -5638,7 +5642,8 @@ defmodule Mcpd.ScorerSummary do
           mean: float(),
           min: float(),
           max: float(),
-          direction: Mcpd.ScoreDirection.t()
+          direction: Mcpd.ScoreDirection.t(),
+          missing: non_neg_integer()
         }
 
   @enforce_keys [:scorer_id, :n, :mean, :min, :max, :direction]
@@ -5649,6 +5654,7 @@ defmodule Mcpd.ScorerSummary do
     min: nil,
     max: nil,
     direction: nil,
+    missing: 0,
   ]
 end
 
@@ -5662,7 +5668,10 @@ defmodule Mcpd.ExperimentResults do
           items: [Mcpd.ExperimentItemResult.t()],
           scorers: [Mcpd.ScorerSummary.t()],
           runs: non_neg_integer(),
-          failed: non_neg_integer()
+          failed: non_neg_integer(),
+          dataset_version: non_neg_integer() | nil,
+          pass_marks: Mcpd.PassMarks.t() | nil,
+          verdict: Mcpd.ExperimentVerdict.t() | nil
         }
 
   @enforce_keys [:experiment_id, :items, :scorers, :runs, :failed]
@@ -5672,6 +5681,9 @@ defmodule Mcpd.ExperimentResults do
     scorers: [],
     runs: nil,
     failed: nil,
+    dataset_version: nil,
+    pass_marks: nil,
+    verdict: nil,
   ]
 end
 
@@ -6113,6 +6125,79 @@ defmodule Mcpd.DatasetDiff do
     changed: [],
     unchanged: nil,
     to: nil,
+  ]
+end
+
+defmodule Mcpd.ExperimentVerdictRequest do
+  @moduledoc """
+  What to hold an experiment to.
+  """
+
+  @type t :: %__MODULE__{
+          pass_marks: Mcpd.PassMarks.t() | nil
+        }
+
+  defstruct [
+    pass_marks: nil,
+  ]
+end
+
+defmodule Mcpd.UpdateExperimentRequest do
+  @moduledoc """
+  A change to an experiment. Absent fields keep their value.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t() | nil,
+          baseline_id: String.t() | nil,
+          metadata: term() | nil,
+          pass_marks: Mcpd.PassMarks.t() | nil,
+          status: Mcpd.ExperimentStatus.t() | nil
+        }
+
+  defstruct [
+    name: nil,
+    baseline_id: nil,
+    metadata: nil,
+    pass_marks: nil,
+    status: nil,
+  ]
+end
+
+defmodule Mcpd.RunExperimentRequest do
+  @moduledoc """
+  Run every case of a dataset through a workflow definition.
+  """
+
+  @type t :: %__MODULE__{
+          dataset_id: String.t(),
+          definition_id: String.t(),
+          scorers: [String.t()],
+          project: String.t() | nil,
+          name: String.t() | nil,
+          dataset_version: non_neg_integer() | nil,
+          definition_version: non_neg_integer() | nil,
+          config: Mcpd.ScorerConfig.t() | nil,
+          pass_marks: Mcpd.PassMarks.t() | nil,
+          baseline_id: String.t() | nil,
+          concurrency: non_neg_integer() | nil,
+          metadata: term() | nil
+        }
+
+  @enforce_keys [:dataset_id, :definition_id, :scorers]
+  defstruct [
+    dataset_id: nil,
+    definition_id: nil,
+    scorers: [],
+    project: nil,
+    name: nil,
+    dataset_version: nil,
+    definition_version: nil,
+    config: nil,
+    pass_marks: nil,
+    baseline_id: nil,
+    concurrency: nil,
+    metadata: nil,
   ]
 end
 

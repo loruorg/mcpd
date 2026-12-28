@@ -4,7 +4,7 @@ use super::be;
 use super::convert::{dec, enc, from_nanos, json_in, json_out, to_nanos};
 use super::queries::owner_of;
 use crate::cases::{change_row, changes_for, emptied, empty_version, Reach};
-use crate::{correlation_of, DocKind, Error, Result};
+use crate::{correlation_of, CaseState, DocKind, Error, ExperimentCase, Result};
 use mcpd_core::{Dataset, DatasetItem, DatasetItemChange, DatasetItemChangeKind, Experiment};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
@@ -466,18 +466,30 @@ pub(super) fn put_experiment_sync(conn: &Connection, e: &Experiment) -> Result<(
 }
 
 pub(super) fn list_experiments_sync(conn: &Connection, project: &str) -> Result<Vec<Experiment>> {
+    experiments_sync(conn, "project = ?1", &[&project])
+}
+
+pub(super) fn running_experiments_sync(conn: &Connection) -> Result<Vec<Experiment>> {
+    experiments_sync(conn, "status = 'running' AND workflow IS NOT NULL", &[])
+}
+
+fn experiments_sync(
+    conn: &Connection,
+    filter: &str,
+    binds: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<Experiment>> {
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT experiment_id, name, dataset_id, status, started_at, finished_at,
                     item_count, summary, baseline_id, cost_json, error, metadata,
                     project, environment, dataset_version, scorers, config, pass_marks,
                     verdict, workflow
-             FROM experiments WHERE project = ?1
-             ORDER BY COALESCE(started_at, 0) DESC, experiment_id",
-        )
+             FROM experiments WHERE {filter}
+             ORDER BY COALESCE(started_at, 0) DESC, experiment_id"
+        ))
         .map_err(be)?;
     let rows = stmt
-        .query_map([project], |r| {
+        .query_map(binds, |r| {
             Ok(Experiment {
                 experiment_id: r.get(0)?,
                 name: r.get(1)?,
@@ -507,10 +519,69 @@ pub(super) fn list_experiments_sync(conn: &Connection, project: &str) -> Result<
     Ok(rows)
 }
 
-pub(super) fn delete_experiment_sync(conn: &Connection, project: &str, id: &str) -> Result<bool> {
-    conn.execute("DELETE FROM experiments WHERE experiment_id = ?1 AND project = ?2", [id, project])
-        .map(|n| n > 0)
-        .map_err(be)
+pub(super) fn delete_experiment_sync(
+    conn: &mut Connection,
+    project: &str,
+    id: &str,
+) -> Result<bool> {
+    let tx = conn.transaction().map_err(be)?;
+    let mut gone = 0;
+    for table in ["experiment_cases", "experiments"] {
+        gone = tx
+            .execute(
+                &format!("DELETE FROM {table} WHERE experiment_id = ?1 AND project = ?2"),
+                [id, project],
+            )
+            .map_err(be)?;
+    }
+    tx.commit().map_err(be)?;
+    Ok(gone > 0)
+}
+
+pub(super) fn put_case_sync(conn: &Connection, project: &str, c: &ExperimentCase) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO experiment_cases
+         (project, experiment_id, item_id, turn, run_id, trace_id, state)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        rusqlite::params![
+            project,
+            c.experiment_id,
+            c.item_id,
+            c.turn,
+            c.run_id,
+            c.trace_id,
+            c.state.as_str()
+        ],
+    )
+    .map_err(be)?;
+    Ok(())
+}
+
+pub(super) fn list_cases_sync(
+    conn: &Connection,
+    project: &str,
+    experiment_id: &str,
+) -> Result<Vec<ExperimentCase>> {
+    let rows = conn
+        .prepare_cached(
+            "SELECT item_id, turn, run_id, trace_id, state FROM experiment_cases
+             WHERE project = ?1 AND experiment_id = ?2 ORDER BY item_id, turn",
+        )
+        .map_err(be)?
+        .query_map([project, experiment_id], |r| {
+            Ok(ExperimentCase {
+                experiment_id: experiment_id.to_owned(),
+                item_id: r.get(0)?,
+                turn: r.get(1)?,
+                run_id: r.get(2)?,
+                trace_id: r.get(3)?,
+                state: CaseState::read(&r.get::<_, String>(4)?),
+            })
+        })
+        .map_err(be)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(be)?;
+    Ok(rows)
 }
 
 pub(super) fn erase_project_records_sync(conn: &mut Connection, project: &str) -> Result<()> {
@@ -520,6 +591,7 @@ pub(super) fn erase_project_records_sync(conn: &mut Connection, project: &str) -
         format!("DELETE FROM dataset_item_changes WHERE {owned}"),
         format!("DELETE FROM dataset_items WHERE {owned}"),
         "DELETE FROM datasets WHERE project = ?1".to_owned(),
+        "DELETE FROM experiment_cases WHERE project = ?1".to_owned(),
         "DELETE FROM experiments WHERE project = ?1".to_owned(),
         "DELETE FROM document_labels WHERE project = ?1".to_owned(),
         "DELETE FROM documents WHERE project = ?1".to_owned(),

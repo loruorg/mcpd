@@ -125,7 +125,14 @@ from .model_call import (
     usage_from_anthropic,
     usage_from_openai,
 )
-from .experiment import DATASET_ITEM_ATTRIBUTE, ExperimentTarget
+from .cases import (
+    TOOL_MOCKED_ATTRIBUTE,
+    CurrentCase,
+    ExperimentNotPassed,
+    UndeclaredTool,
+    pass_marks,
+)
+from .experiment import DATASET_ITEM_ATTRIBUTE, DATASET_TURN_ATTRIBUTE, ExperimentTarget
 from .logs import (
     describe_error,
     encode_fields,
@@ -194,7 +201,13 @@ __all__ = [
     "STREAM_TEXT_BUDGET",
     # Experiments: the case attribute the daemon reads, and the target's shape (contract 5.2).
     "DATASET_ITEM_ATTRIBUTE",
+    "DATASET_TURN_ATTRIBUTE",
     "ExperimentTarget",
+    "CurrentCase",
+    "ExperimentNotPassed",
+    "TOOL_MOCKED_ATTRIBUTE",
+    "UndeclaredTool",
+    "pass_marks",
     # The run surface: the builder, the worker, and the client namespaces.
     "BranchBuilder",
     "DefinitionsApi",

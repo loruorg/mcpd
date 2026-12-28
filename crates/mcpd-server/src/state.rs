@@ -1231,6 +1231,9 @@ pub struct AppState {
     /// suffix, so a restarted replica is a new holder and two replicas never
     /// share a name. See [`crate::lease`].
     pub replica: String,
+    /// Set when this replica starts an experiment, so the loop that runs them
+    /// looks at its next pass rather than at its next idle look.
+    pub experiment_started: std::sync::atomic::AtomicBool,
     /// Secrets of keys the operator minted, each waiting for its one pickup.
     pub operator_pickups: crate::operator::Pickups,
 }
@@ -1328,6 +1331,7 @@ impl AppState {
             account_guards: crate::accounts::AccountGuards::default(),
             account_runtime,
             replica: crate::lease::replica_name(),
+            experiment_started: std::sync::atomic::AtomicBool::new(false),
             operator_pickups: crate::operator::Pickups::default(),
         }
     }

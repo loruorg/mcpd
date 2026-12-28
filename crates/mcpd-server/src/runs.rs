@@ -53,7 +53,7 @@ const DRAIN_BATCH: usize = 256;
 // ---------------------------------------------------------------- helpers ---
 
 /// The run store, or the 503 that says this daemon does not serve runs.
-fn runs(state: &AppState) -> ApiResult<Arc<dyn RunStore>> {
+pub(crate) fn runs(state: &AppState) -> ApiResult<Arc<dyn RunStore>> {
     state.runs.clone().ok_or_else(|| {
         ApiError::Unavailable(
             "this daemon is not serving runs; start it with --runs-data to turn the run \
@@ -94,6 +94,13 @@ pub(crate) fn select_project(
     }
 }
 
+/// Whether the caller may start runs in a project, for a door that starts them
+/// as part of something else and checks its own scope as well.
+pub(crate) fn may_start(state: &AppState, headers: &HeaderMap, project: &str) -> ApiResult<()> {
+    let grant = authorize(state, headers, Scope::Execute)?;
+    select_project(state, &grant, Some(project)).map(|_| ())
+}
+
 /// The 403 for a run another project owns. Worded without saying whether the
 /// run exists, for the same reason `authorize_project` is.
 fn reach(grant: &Grant, project: &str) -> ApiResult<()> {
@@ -105,7 +112,7 @@ fn reach(grant: &Grant, project: &str) -> ApiResult<()> {
 }
 
 /// Map a run store failure onto the HTTP answer the contract gives it.
-fn map_err(err: mcpd_runs::Error) -> ApiError {
+pub(crate) fn map_err(err: mcpd_runs::Error) -> ApiError {
     match err {
         mcpd_runs::Error::NotFound { kind, id } => {
             ApiError::NotFound(format!("{kind} {id} not found"))

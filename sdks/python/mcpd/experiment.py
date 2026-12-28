@@ -13,13 +13,26 @@ current, so the spans the target opens are children of the case's run.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import dataclasses
 import inspect
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Sequence, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Awaitable,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+)
 
 from ._generated import (
     Correlation,
@@ -27,26 +40,42 @@ from ._generated import (
     Experiment,
     ExperimentResults,
     ExperimentStatus,
+    PassMarks,
     ScorerConfig,
     SpanKind,
 )
+from .cases import CurrentCase
 from .transport import McpdError
 
 if TYPE_CHECKING:
     from .client import Mcpd
 
-__all__ = ["DATASET_ITEM_ATTRIBUTE", "ExperimentTarget"]
+__all__ = ["DATASET_ITEM_ATTRIBUTE", "DATASET_TURN_ATTRIBUTE", "ExperimentTarget"]
 
 #: The attribute the daemon reads to find the case a run answered.
 DATASET_ITEM_ATTRIBUTE = "mcpd.dataset_item_id"
 
+#: The attribute that says which turn of a multi-turn case a run answered, from 1.
+DATASET_TURN_ATTRIBUTE = "mcpd.dataset_turn"
+
 #: The most cases the daemon answers in one page.
 MAX_CASES = 5000
 
-#: The code under test: called with each case's input, and what it returns is the answer.
+#: The code under test: called with each case's input, and what it returns is
+#: the answer. For a case with `turns` it is called once per turn, in order.
 ExperimentTarget = Callable[[Any], Union[Any, Awaitable[Any]]]
 
 Config = Optional[Union[ScorerConfig, Dict[str, Any]]]
+
+
+@dataclasses.dataclass
+class Extras:
+    """What an experiment is created with besides its scorers."""
+
+    metadata: Any = None
+    dataset_version: Optional[int] = None
+    pass_marks: Optional[PassMarks] = None
+    baseline_id: Optional[str] = None
 
 
 @dataclasses.dataclass
@@ -57,7 +86,7 @@ class _Plan:
     scorers: List[str]
     config: Config
     concurrency: int
-    metadata: Any
+    extras: Extras
 
 
 def is_async_target(target: Any) -> bool:
@@ -70,7 +99,7 @@ def is_async_target(target: Any) -> bool:
 
 def plan(client: "Mcpd", dataset_id: str, target: ExperimentTarget, name: Optional[str],
          scorers: Optional[Sequence[str]], config: Config, concurrency: int,
-         metadata: Any) -> _Plan:
+         extras: Extras) -> _Plan:
     """The checks that refuse a run before its first request."""
     if not client.enabled:
         raise McpdError("run_experiment needs an enabled client: no run would reach the daemon "
@@ -83,7 +112,7 @@ def plan(client: "Mcpd", dataset_id: str, target: ExperimentTarget, name: Option
         raise TypeError(f"run_experiment target must be a function, got {type(target).__name__}")
     return _Plan(dataset_id=dataset_id, target=target, name=name or dataset_id,
                  scorers=list(scorers or []), config=config, concurrency=concurrency,
-                 metadata=metadata)
+                 extras=extras)
 
 
 def _now() -> datetime:
@@ -95,8 +124,17 @@ def _draft(client: "Mcpd", p: _Plan) -> Experiment:
         experiment_id="", name=p.name, dataset_id=p.dataset_id,
         status=ExperimentStatus.RUNNING, item_count=0,
         correlation=Correlation(project=client.project), started_at=_now(),
-        metadata=p.metadata,
+        metadata=p.extras.metadata, dataset_version=p.extras.dataset_version,
+        scorers=p.scorers or None, config=p.config, pass_marks=p.extras.pass_marks,
+        baseline_id=p.extras.baseline_id,
     )
+
+
+def _cases(client: "Mcpd", p: _Plan, experiment: Experiment) -> List[DatasetItem]:
+    """The cases of the version the daemon pinned, so what runs is what the
+    answers are marked against even if somebody edits the dataset meanwhile."""
+    return client.list_dataset_items(p.dataset_id, limit=MAX_CASES,
+                                     version=experiment.dataset_version)
 
 
 def _finish(client: "Mcpd", p: _Plan, experiment: Experiment, cases: int) -> ExperimentResults:
@@ -129,15 +167,38 @@ def _record_failure(client: "Mcpd", experiment: Optional[Experiment],
         client._instrumentation_failed("run_experiment could not record the failed status", exc)
 
 
-def _open_case(client: "Mcpd", experiment: Experiment, item: DatasetItem) -> Any:
-    return client._start(
+def _turns(experiment: Experiment, item: DatasetItem) -> List[Tuple[CurrentCase, Any]]:
+    """What to send for a case: its input, or each turn of its conversation."""
+    if item.turns is None:
+        return [(CurrentCase(item), item.input)]
+    thread_id = f"{experiment.experiment_id}:{item.item_id}"
+    return [(CurrentCase(item, turn=n, thread_id=thread_id), turn.input)
+            for n, turn in enumerate(item.turns, start=1)]
+
+
+@contextlib.contextmanager
+def _open_case(client: "Mcpd", experiment: Experiment, current: CurrentCase,
+               value: Any) -> Iterator[Any]:
+    """One root span around the target, with the case bound to its trace."""
+    attributes: Dict[str, Any] = {DATASET_ITEM_ATTRIBUTE: current.item.item_id}
+    if current.turn is not None:
+        attributes[DATASET_TURN_ATTRIBUTE] = current.turn
+    correlation = {} if current.thread_id is None else {"thread_id": current.thread_id}
+    span = client._start(
         name=experiment.name, kind=SpanKind.AGENT_RUN, root=True,
         # A sampled-out case would be a case with no answer.
         always_sample=True,
-        input=item.input,
-        attributes={DATASET_ITEM_ATTRIBUTE: item.item_id},
+        input=value,
+        attributes=attributes,
         experiment_id=experiment.experiment_id,
+        **correlation,
     )
+    client._cases[span.trace_id] = current
+    try:
+        with span:
+            yield span
+    finally:
+        client._cases.pop(span.trace_id, None)
 
 
 def _settle(result: Any) -> Any:
@@ -155,7 +216,7 @@ def run_sync(client: "Mcpd", p: _Plan) -> ExperimentResults:
     experiment: Optional[Experiment] = None
     try:
         experiment = client.create_experiment(_draft(client, p))
-        items = client.list_dataset_items(p.dataset_id, limit=MAX_CASES)
+        items = _cases(client, p, experiment)
         running = experiment
         lock = threading.Lock()
         position = [0]
@@ -172,12 +233,14 @@ def run_sync(client: "Mcpd", p: _Plan) -> ExperimentResults:
             # `concurrency` targets are in flight however long the dataset is.
             item = take()
             while item is not None:
-                span = _open_case(client, running, item)
                 try:
-                    with span:
-                        output = _settle(p.target(item.input))
-                        if output is not None:
-                            span.set_output(output)
+                    # A turn that fails ends the conversation: the turns after
+                    # it would answer a user who had been told nothing.
+                    for current, value in _turns(running, item):
+                        with _open_case(client, running, current, value) as span:
+                            output = _settle(p.target(value))
+                            if output is not None:
+                                span.set_output(output)
                 except Exception:  # noqa: BLE001 - recorded on the span; the next case runs
                     pass
                 item = take()
@@ -208,19 +271,18 @@ async def run_async(client: "Mcpd", p: _Plan) -> ExperimentResults:
     experiment: Optional[Experiment] = None
     try:
         experiment = await blocking(client.create_experiment, _draft(client, p))
-        items: List[DatasetItem] = await blocking(
-            lambda: client.list_dataset_items(p.dataset_id, limit=MAX_CASES))
+        items: List[DatasetItem] = await blocking(_cases, client, p, experiment)
         running = experiment
         position = 0
         target_is_async = is_async_target(p.target)
 
-        async def call(item: DatasetItem) -> Any:
+        async def call(value: Any) -> Any:
             if target_is_async:
-                return await p.target(item.input)
+                return await p.target(value)
             # A plain function goes to a thread, in a copy of this context so
             # the case's span is still the current one there.
             result = await loop.run_in_executor(
-                None, contextvars.copy_context().run, p.target, item.input)
+                None, contextvars.copy_context().run, p.target, value)
             if inspect.isawaitable(result):
                 result = await result
             return result
@@ -230,12 +292,12 @@ async def run_async(client: "Mcpd", p: _Plan) -> ExperimentResults:
             while position < len(items):
                 item = items[position]
                 position += 1
-                span = _open_case(client, running, item)
                 try:
-                    with span:
-                        output = await call(item)
-                        if output is not None:
-                            span.set_output(output)
+                    for current, value in _turns(running, item):
+                        with _open_case(client, running, current, value) as span:
+                            output = await call(value)
+                            if output is not None:
+                                span.set_output(output)
                 except Exception:  # noqa: BLE001 - recorded on the span; the next case runs
                     pass
 

@@ -99,7 +99,7 @@ pub fn direction_of(scorer_id: &str) -> ScoreDirection {
 /// `span_present` and `tool_succeeded` are the checks that catch an agent
 /// claiming work it never did, and a run they were never configured for must
 /// not be reported as having passed them.
-fn default_set() -> Vec<Builtin> {
+pub(crate) fn default_set() -> Vec<Builtin> {
     Builtin::ALL.iter().copied().filter(|b| !b.needs_config()).collect()
 }
 
@@ -331,17 +331,24 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
     // stored runs, not by watching them happen.
     let source = req.source.unwrap_or(ScoreSource::Offline);
 
-    let mut result = ScoreRunResult {
-        traces_scored: 0,
-        scores_written: 0,
-        skipped: Vec::new(),
-        scores: Vec::new(),
-    };
+    let mut result = nothing_scored();
     let pass = Pass { project: &project, config: &config, source, dry_run: req.dry_run, judge_by };
     for trace_id in trace_ids {
         score_trace(state, &pass, &chosen, &trace_id, &mut result).await?;
     }
     Ok(result)
+}
+
+/// A result to add runs to.
+#[must_use]
+pub fn nothing_scored() -> ScoreRunResult {
+    ScoreRunResult {
+        traces_scored: 0,
+        scores_written: 0,
+        next_cursor: None,
+        skipped: Vec::new(),
+        scores: Vec::new(),
+    }
 }
 
 /// What one scoring pass shares across the runs it reads.
@@ -571,7 +578,7 @@ fn judged_run_cap(state: &AppState, judged: usize) -> usize {
 /// A twentieth of the deadline, and never less than half a second. The rest
 /// of the request is one store write and one reply, so this is slack for a
 /// slow disk rather than a measurement.
-fn judged_deadline(state: &AppState, started: std::time::Instant) -> std::time::Instant {
+pub(crate) fn judged_deadline(state: &AppState, started: std::time::Instant) -> std::time::Instant {
     let deadline = std::time::Duration::from_secs(state.config.request_timeout_seconds.max(1));
     let margin = (deadline / 20).max(std::time::Duration::from_millis(500));
     started + deadline.saturating_sub(margin)

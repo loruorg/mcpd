@@ -2,7 +2,7 @@
 
 use super::{json_text, opt, parse_json, parse_ts, quote, ts_str, ClickHouseStore};
 use crate::cases::{change_row, changes_for, emptied, empty_version, Reach};
-use crate::{correlation_of, DocKind, Error, Result};
+use crate::{correlation_of, CaseState, DocKind, Error, ExperimentCase, Result};
 use mcpd_core::{
     Dataset, DatasetItem, DatasetItemChange, DatasetItemChangeKind, Experiment, ExperimentStatus,
 };
@@ -484,6 +484,14 @@ impl ClickHouseStore {
     }
 
     pub(super) async fn ch_list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
+        self.ch_experiments(&format!("project = {}", quote(project))).await
+    }
+
+    pub(super) async fn ch_running_experiments(&self) -> Result<Vec<Experiment>> {
+        self.ch_experiments("status = 'running' AND workflow != ''").await
+    }
+
+    async fn ch_experiments(&self, filter: &str) -> Result<Vec<Experiment>> {
         #[derive(Deserialize)]
         struct Row {
             experiment_id: String,
@@ -509,10 +517,9 @@ impl ClickHouseStore {
         }
         let rows: Vec<Row> = self
             .select(&format!(
-                "SELECT * FROM {} FINAL WHERE project = {}
+                "SELECT * FROM {} FINAL WHERE {filter}
                  ORDER BY started_at DESC NULLS LAST, experiment_id",
-                self.table("experiments"),
-                quote(project)
+                self.table("experiments")
             ))
             .await?;
         Ok(rows
@@ -546,12 +553,53 @@ impl ClickHouseStore {
         if !held.iter().any(|e| e.experiment_id == id) {
             return Ok(false);
         }
-        self.ch_delete(
-            "experiments",
-            &format!("project = {} AND experiment_id = {}", quote(project), quote(id)),
-        )
-        .await?;
+        let one = format!("project = {} AND experiment_id = {}", quote(project), quote(id));
+        self.ch_delete("experiment_cases", &one).await?;
+        self.ch_delete("experiments", &one).await?;
         Ok(true)
+    }
+
+    pub(super) async fn ch_put_case(&self, project: &str, c: &ExperimentCase) -> Result<()> {
+        let row = json!({
+            "project": project, "experiment_id": c.experiment_id, "item_id": c.item_id,
+            "turn": c.turn, "run_id": c.run_id, "trace_id": c.trace_id,
+            "state": c.state.as_str(), "updated_at": ts_str(OffsetDateTime::now_utc()),
+        });
+        self.ch_insert("experiment_cases", vec![row.to_string()]).await
+    }
+
+    pub(super) async fn ch_list_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>> {
+        #[derive(Deserialize)]
+        struct Row {
+            item_id: String,
+            turn: u32,
+            run_id: String,
+            trace_id: String,
+            state: String,
+        }
+        Ok(self
+            .select::<Row>(&format!(
+                "SELECT item_id, turn, run_id, trace_id, state FROM {} FINAL
+                 WHERE project = {} AND experiment_id = {} ORDER BY item_id, turn",
+                self.table("experiment_cases"),
+                quote(project),
+                quote(experiment_id)
+            ))
+            .await?
+            .into_iter()
+            .map(|r| ExperimentCase {
+                experiment_id: experiment_id.to_owned(),
+                item_id: r.item_id,
+                turn: r.turn,
+                run_id: r.run_id,
+                trace_id: r.trace_id,
+                state: CaseState::read(&r.state),
+            })
+            .collect())
     }
 
     pub(super) async fn ch_erase_project_records(&self, project: &str) -> Result<()> {
@@ -560,7 +608,8 @@ impl ClickHouseStore {
             format!("dataset_id IN (SELECT dataset_id FROM {} WHERE {of})", self.table("datasets"));
         self.ch_delete("dataset_item_changes", &owned).await?;
         self.ch_delete("dataset_items", &owned).await?;
-        for table in ["datasets", "experiments", "document_labels", "documents"] {
+        for table in ["datasets", "experiment_cases", "experiments", "document_labels", "documents"]
+        {
             self.ch_delete(table, &of).await?;
         }
         Ok(())
