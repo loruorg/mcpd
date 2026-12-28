@@ -6,8 +6,6 @@ The visual system for `mcpd`. Every value here is the one in
 `web/src/styles/panel.css`. The direction contract is the comment at the top of
 `web/src/layouts/Base.astro`.
 
----
-
 ## The idea
 
 **The unopinionated agent observatory.** The site shows the product working:
@@ -16,8 +14,7 @@ up, a workflow surviving a crash. It does not draw metaphors for the product.
 
 The look is calm, technical and quiet: neutral surfaces with a faint green
 cast, few edges, one brand green, and signal colours that each name a
-kind of thing. It refuses the neon developer-tool page and the gradient SaaS
-page alike.
+kind of thing. No neon developer-tool page, no gradient SaaS page.
 
 ## Two themes, one token set
 
@@ -39,8 +36,7 @@ one with `light-dark()`. Both syntax themes are in `web/src/lib/shiki-theme.ts`.
 
 ## Surfaces
 
-The token names are older than this palette and are kept, because the
-operator interface and every page read them.
+Keep the token names. The operator interface and every page read them.
 
 | Token | Light | Dark | What it is |
 | --- | --- | --- | --- |
@@ -121,8 +117,9 @@ frame of a figure. A container inside a container has no edge.
 ## Motion
 
 Every page carries at least one motion graphic from the `MOTION` list in
-`tools/check-consistency.mjs`, except the price, policy, about and comparison
-pages. Each explains one product idea with a live piece of real UI:
+`tools/check-consistency.mjs`, except the price, policy, about, comparison and
+blog pages, the 404 page and the interface. Each explains one product idea with a
+live piece of real UI:
 
 | Graphic | Idea |
 | --- | --- |
@@ -135,25 +132,26 @@ pages. Each explains one product idea with a live piece of real UI:
 | `SignalFlow` | Six signals land on one run's timeline, keyed by one trace id. |
 | `PipelineDiagram` | A payload rides the ingest pipeline; its credential is redacted before storage, then it is priced and stored. |
 | `SamplingGate` | Trace ids hash to a number; every service makes the same keep or drop decision. |
+| `PromptLabels` | A label moves between stored versions of a prompt, and the version a fetch returns follows it: a release, then a roll back. |
 | `SearchDemo` | A query is typed and runs come back with the matching line of the prompt or answer. |
 | `LeaseProtocol` | The worker protocol as a sequence diagram, each message sent in turn. |
 | `TerminalCast` | A recorded terminal session, revealed line by line. |
 
-Rules, all of them enforced by structure rather than discipline:
+Rules:
 
-- **The markup is the finished state.** A figure that never plays (no
+- The markup is the finished state. A figure that never plays (no
   JavaScript, reduced motion, print) is complete and readable. Playing only
   replays how it got there.
-- **One scheduler.** Figures run on `animate()` in `web/src/lib/motion.ts`,
+- One scheduler. Figures run on `animate()` in `web/src/lib/motion.ts`,
   which plays a figure only while it is on screen and the tab is visible, sets
   `data-playing` (CSS animations inside a figure pause without it), and does
   nothing under `prefers-reduced-motion`.
-- **Compositor first.** Bars grow with `transform: scaleX`, playheads move with
+- Compositor first. Bars grow with `transform: scaleX`, playheads move with
   `translateX`, rows appear with `opacity`. No layout is animated in a loop.
-- **Computed, not drawn.** A figure derives its frames from the data it
+- Computed from data. A figure derives its frames from the data it
   shows: the waterfall from span timings, the monitor's state from its
   readings, the sampling decision from the hash.
-- **No heavy dependencies.** SVG, CSS and a few lines of script.
+- No heavy dependencies. SVG, CSS and a few lines of script.
 
 ## Layout
 
@@ -166,6 +164,5 @@ is translucent over the page and sticky.
 
 No gradient text, no glow, no icon in a tinted tile, no pill badges for
 metadata, no kicker above a heading, no numbered headings, no background grid,
-no stock or borrowed logos, no hover
-lift, no emoji, no hard-coded colour outside the token block, and no invented
-numbers in copy.
+no stock or borrowed logos, no hover lift, no emoji, no hard-coded colour outside
+the token block, and no invented numbers in copy.
