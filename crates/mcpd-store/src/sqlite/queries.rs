@@ -612,7 +612,11 @@ type RootRow = (
 /// each other hold spans of the same trace. Folding them into one row once let
 /// the project that wrote the earliest span own the whole trace, and let it
 /// read the other project's logs, scores and feedback through it.
-fn recompute_trace(tx: &rusqlite::Transaction<'_>, project: &str, trace_id: &str) -> Result<()> {
+pub(super) fn recompute_trace(
+    tx: &rusqlite::Transaction<'_>,
+    project: &str,
+    trace_id: &str,
+) -> Result<()> {
     let row: Option<Totals> = tx
         .query_row(
             &format!("SELECT {TRACE_TOTALS} FROM spans WHERE project = ?1 AND trace_id = ?2"),

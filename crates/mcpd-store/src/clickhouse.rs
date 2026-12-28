@@ -15,11 +15,11 @@ use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
     unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
     AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, DocKind,
-    DocumentLabel, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include, LogQuery,
-    MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal, Result, RetentionOutcome,
-    RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store,
-    StoreCapabilities, StoredDocument, StoredNote, StoredTheme, TextSearch, ThemeLineage,
-    ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
+    DocumentLabel, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include, Judgement,
+    LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal, Result,
+    RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery,
+    SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote, StoredTheme, TextSearch,
+    ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
 };
 use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, AuditResult, Correlation, Cost, CostBreakdown,
@@ -1456,6 +1456,14 @@ impl Store for ClickHouseStore {
         ))
         .await?;
         Ok(removed)
+    }
+
+    /// The trace projection here holds no summary of either signal, so there is
+    /// nothing to refresh. The delete is waited for: a caller that replaces one
+    /// record with another under the same id must not lose the new one to it.
+    async fn delete_judgement(&self, project: &str, kind: Judgement, id: &str) -> Result<bool> {
+        let one = format!("project = {} AND {} = {}", quote(project), kind.id_column(), quote(id));
+        Ok(self.count_then_delete_now(kind.table(), &one).await? > 0)
     }
 
     async fn erase_subject(&self, project: &str, user_id: &str) -> Result<ErasureOutcome> {

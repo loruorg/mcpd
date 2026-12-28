@@ -440,10 +440,13 @@ const (
 	FeedbackKindTag FeedbackKind = "tag"
 	// Free prose, with no score attached.
 	FeedbackKindComment FeedbackKind = "comment"
+	// One of the project's own annotation fields. `value` is `{"field": name, "value":
+	// answer}`, checked against the field.
+	FeedbackKindAnnotation FeedbackKind = "annotation"
 )
 
 // AllFeedbackKinds lists every FeedbackKind value, in declaration order.
-var AllFeedbackKinds = []FeedbackKind{FeedbackKindThumbs, FeedbackKindRating, FeedbackKindCorrection, FeedbackKindTag, FeedbackKindComment}
+var AllFeedbackKinds = []FeedbackKind{FeedbackKindThumbs, FeedbackKindRating, FeedbackKindCorrection, FeedbackKindTag, FeedbackKindComment, FeedbackKindAnnotation}
 
 // String returns the wire representation.
 func (v FeedbackKind) String() string { return string(v) }
@@ -1851,6 +1854,36 @@ func (v ScorerScope) String() string { return string(v) }
 // Valid reports whether v is a value this version of the spec defines.
 func (v ScorerScope) Valid() bool {
 	for _, c := range AllScorerScopes {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
+// What a reviewer fills an annotation field with.
+type AnnotationFieldKind string
+
+const (
+	// Free text.
+	AnnotationFieldKindText AnnotationFieldKind = "text"
+	// A number, between `min` and `max` when they are set.
+	AnnotationFieldKindNumber AnnotationFieldKind = "number"
+	// Yes or no.
+	AnnotationFieldKindBoolean AnnotationFieldKind = "boolean"
+	// One of the `options`.
+	AnnotationFieldKindChoice AnnotationFieldKind = "choice"
+)
+
+// AllAnnotationFieldKinds lists every AnnotationFieldKind value, in declaration order.
+var AllAnnotationFieldKinds = []AnnotationFieldKind{AnnotationFieldKindText, AnnotationFieldKindNumber, AnnotationFieldKindBoolean, AnnotationFieldKindChoice}
+
+// String returns the wire representation.
+func (v AnnotationFieldKind) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v AnnotationFieldKind) Valid() bool {
+	for _, c := range AllAnnotationFieldKinds {
 		if c == v {
 			return true
 		}
@@ -4481,6 +4514,9 @@ type UpdateReviewItemRequest struct {
 	Assignee *string `json:"assignee,omitempty"`
 	// What the reviewer found.
 	Note *string `json:"note,omitempty"`
+	// Answers to the project's annotation fields, by field name. A field left out keeps
+	// its answer, and `null` clears one.
+	Annotations json.RawMessage `json:"annotations,omitempty"`
 }
 
 // The review queue, newest first.
@@ -4921,6 +4957,55 @@ func NewThreadScoreRequest() ThreadScoreRequest {
 	}
 }
 
+// One question a project asks its reviewers.
+type AnnotationField struct {
+	// Its name: lower-case letters, digits, `-` and `_`, up to 64.
+	Name string `json:"name"`
+	// What it is filled with.
+	Kind AnnotationFieldKind `json:"kind"`
+	// What to look at when filling it in.
+	Description *string `json:"description,omitempty"`
+	// For `choice`: the answers to choose from, up to 100.
+	Options []string `json:"options"`
+	// For `number`: the lowest answer.
+	Min *float64 `json:"min,omitempty"`
+	// For `number`: the highest answer.
+	Max *float64 `json:"max,omitempty"`
+	// Whether a review cannot be finished without it.
+	Required bool `json:"required"`
+}
+
+// NewAnnotationField returns a AnnotationField with every spec-declared default applied.
+func NewAnnotationField() AnnotationField {
+	return AnnotationField{
+		Required: false,
+	}
+}
+
+// A project's annotation fields, in the order a reviewer sees them.
+type AnnotationFields struct {
+	// Which project.
+	Project string `json:"project"`
+	// How many times they have been changed. 0 before the first change.
+	Version uint32 `json:"version"`
+	// The fields.
+	Fields []AnnotationField `json:"fields"`
+	// Which key or account changed them last.
+	UpdatedBy *string `json:"updated_by,omitempty"`
+	// When they were last changed.
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// A project's annotation fields, whole. A field left out is removed, and the answers
+// already given to it stay.
+type UpdateAnnotationFieldsRequest struct {
+	// The fields, up to 50.
+	Fields []AnnotationField `json:"fields"`
+	// The version you read. The change is refused with 409 when somebody has changed them
+	// since. Absent, it replaces whatever is there.
+	Version *uint32 `json:"version,omitempty"`
+}
+
 // One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback
 // all hang off a span or a trace.
 // Stored in the spans table.
@@ -5185,7 +5270,7 @@ type Feedback struct {
 	TraceID *string `json:"trace_id,omitempty"`
 	// The span being judged.
 	SpanID *string `json:"span_id,omitempty"`
-	// Thumbs, rating, correction, tag or comment.
+	// Thumbs, rating, correction, tag, comment or annotation.
 	Kind FeedbackKind `json:"kind"`
 	// The judgement. Its shape follows `kind`.
 	Value json.RawMessage `json:"value"`
@@ -5885,6 +5970,8 @@ type ReviewItem struct {
 	Assignee *string `json:"assignee,omitempty"`
 	// Why it is queued, or what the reviewer found.
 	Note *string `json:"note,omitempty"`
+	// The answers to the project's annotation fields, by field name.
+	Annotations json.RawMessage `json:"annotations,omitempty"`
 	// Which key or account made the latest change.
 	UpdatedBy *string `json:"updated_by,omitempty"`
 	// When it was queued.

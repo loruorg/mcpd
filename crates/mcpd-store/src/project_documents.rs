@@ -38,11 +38,13 @@ pub enum ProjectDocumentKind {
     ModelSettings,
     /// A saved dashboard.
     Dashboard,
+    /// The questions a project asks its reviewers.
+    AnnotationFields,
 }
 
 impl ProjectDocumentKind {
     /// Every kind, in the order they are declared.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Monitor,
         Self::Slo,
         Self::MonitorState,
@@ -50,6 +52,7 @@ impl ProjectDocumentKind {
         Self::Destination,
         Self::ModelSettings,
         Self::Dashboard,
+        Self::AnnotationFields,
     ];
 
     /// The value stored in the `kind` column.
@@ -63,6 +66,7 @@ impl ProjectDocumentKind {
             Self::Destination => "destination",
             Self::ModelSettings => "model_settings",
             Self::Dashboard => "dashboard",
+            Self::AnnotationFields => "annotation_fields",
         }
     }
 }

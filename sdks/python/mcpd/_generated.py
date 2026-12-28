@@ -225,6 +225,8 @@ class FeedbackKind(str, Enum):
     """A label chosen from a set. `value` is the label."""
     COMMENT = "comment"
     """Free prose, with no score attached."""
+    ANNOTATION = "annotation"
+    """One of the project's own annotation fields. `value` is `{"field": name, "value": answer}`, checked against the field."""
 
 class EntityKind(str, Enum):
     """The named thing a span belongs to. Bounded and low-cardinality, so it is safe as a metric label."""
@@ -733,6 +735,18 @@ class ScorerScope(str, Enum):
     """One run."""
     THREAD = "thread"
     """A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."""
+
+class AnnotationFieldKind(str, Enum):
+    """What a reviewer fills an annotation field with."""
+
+    TEXT = "text"
+    """Free text."""
+    NUMBER = "number"
+    """A number, between `min` and `max` when they are set."""
+    BOOLEAN = "boolean"
+    """Yes or no."""
+    CHOICE = "choice"
+    """One of the `options`."""
 
 @dataclass(**_SLOTS)
 class InputTokenDetails:
@@ -3197,6 +3211,8 @@ class UpdateReviewItemRequest:
     """The new assignee. An empty string unassigns it."""
     note: str | None = None
     """What the reviewer found."""
+    annotations: Any | None = None
+    """Answers to the project's annotation fields, by field name. A field left out keeps its answer, and `null` clears one."""
 
 @dataclass(**_SLOTS)
 class ReviewQueueResponse:
@@ -3649,6 +3665,52 @@ class ThreadScoreRequest:
     """Settings for them. `expected` is what the conversation should have ended with."""
 
 @dataclass(**_SLOTS)
+class AnnotationField:
+    """One question a project asks its reviewers.
+    """
+
+    name: str
+    """Its name: lower-case letters, digits, `-` and `_`, up to 64."""
+    kind: AnnotationFieldKind
+    """What it is filled with."""
+    options: list[str] = field(default_factory=list)
+    """For `choice`: the answers to choose from, up to 100."""
+    required: bool = False
+    """Whether a review cannot be finished without it."""
+    description: str | None = None
+    """What to look at when filling it in."""
+    min: float | None = None
+    """For `number`: the lowest answer."""
+    max: float | None = None
+    """For `number`: the highest answer."""
+
+@dataclass(**_SLOTS)
+class AnnotationFields:
+    """A project's annotation fields, in the order a reviewer sees them.
+    """
+
+    project: str
+    """Which project."""
+    version: int
+    """How many times they have been changed. 0 before the first change."""
+    fields: list[AnnotationField] = field(default_factory=list)
+    """The fields."""
+    updated_by: str | None = None
+    """Which key or account changed them last."""
+    updated_at: datetime | None = None
+    """When they were last changed."""
+
+@dataclass(**_SLOTS)
+class UpdateAnnotationFieldsRequest:
+    """A project's annotation fields, whole. A field left out is removed, and the answers already given to it stay.
+    """
+
+    fields: list[AnnotationField] = field(default_factory=list)
+    """The fields, up to 50."""
+    version: int | None = None
+    """The version you read. The change is refused with 409 when somebody has changed them since. Absent, it replaces whatever is there."""
+
+@dataclass(**_SLOTS)
 class Span:
     """One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.
 
@@ -3888,7 +3950,7 @@ class Feedback:
     feedback_id: str
     """Unique id."""
     kind: FeedbackKind
-    """Thumbs, rating, correction, tag or comment."""
+    """Thumbs, rating, correction, tag, comment or annotation."""
     value: Any
     """The judgement. Its shape follows `kind`."""
     timestamp: datetime
@@ -4489,6 +4551,8 @@ class ReviewItem:
     """Who should review it."""
     note: str | None = None
     """Why it is queued, or what the reviewer found."""
+    annotations: Any | None = None
+    """The answers to the project's annotation fields, by field name."""
     updated_by: str | None = None
     """Which key or account made the latest change."""
 

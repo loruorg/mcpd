@@ -235,6 +235,14 @@ impl Store for Bare {
     ) -> mcpd_store::Result<Vec<mcpd_store::ExperimentCase>> {
         self.0.list_experiment_cases(project, experiment_id).await
     }
+    async fn delete_judgement(
+        &self,
+        project: &str,
+        kind: mcpd_store::Judgement,
+        id: &str,
+    ) -> mcpd_store::Result<bool> {
+        self.0.delete_judgement(project, kind, id).await
+    }
     async fn delete_experiment(
         &self,
         project: &str,

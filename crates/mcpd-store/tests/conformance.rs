@@ -40,12 +40,12 @@ use std::collections::BTreeMap;
 
 use mcpd_core::{
     Correlation, Cost, EntityKind, Feedback, FeedbackKind, LogLevel, LogRecord, MetricKind,
-    MetricPoint, Span, SpanKind, SpanStatus, TokenUsage, Trace,
+    MetricPoint, Score, ScoreSource, Span, SpanKind, SpanStatus, TokenUsage, Trace,
 };
 use mcpd_store::{
     Batch, ClickHouseConfig, ClickHouseStore, Delta, DeltaQuery, DeltaSignal, Discovered,
-    DiscoveryQuery, Facet, Include, LogQuery, PolledSignal, PostgresConfig, PostgresStore,
-    RetentionPolicy, SqliteStore, Store, TraceQuery,
+    DiscoveryQuery, Facet, Include, Judgement, LogQuery, PolledSignal, PostgresConfig,
+    PostgresStore, RetentionPolicy, SqliteStore, Store, TraceQuery,
 };
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
@@ -2864,6 +2864,79 @@ async fn observe_feedback_list(store: &dyn Store, project: String) -> Answers {
     a
 }
 
+/// Deleting one score or one piece of feedback takes it out of the lists and out
+/// of the run's own summary, and never reaches another project's.
+async fn observe_judgement_deletion(store: &dyn Store, project: String) -> Answers {
+    let mut a = Answers::new();
+    let run = trace_id(&project, "judged");
+    let id = |name: &str| format!("{project}-{name}");
+    let score = |name: &str, value: f64| Score {
+        score_id: id(name),
+        trace_id: Some(run.clone()),
+        scorer_id: "relevance".into(),
+        value,
+        span_id: None,
+        scorer_version: None,
+        source: ScoreSource::Offline,
+        min: Some(0.0),
+        max: Some(1.0),
+        label: None,
+        reason: None,
+        score_trace_id: None,
+        cost: None,
+        metadata: None,
+        timestamp: OffsetDateTime::now_utc(),
+        correlation: only_project(&project),
+    };
+    let thumbs = Feedback {
+        feedback_id: id("thumbs"),
+        trace_id: Some(run.clone()),
+        kind: FeedbackKind::Thumbs,
+        value: json!("up"),
+        timestamp: OffsetDateTime::now_utc(),
+        span_id: None,
+        comment: None,
+        author_id: None,
+        author_kind: None,
+        metadata: None,
+        correlation: only_project(&project),
+    };
+    let batch = Batch {
+        spans: vec![root(&project, "judged", OffsetDateTime::now_utc(), only_project(&project))],
+        scores: vec![score("low", 0.2), score("high", 0.8)],
+        feedback: vec![thumbs],
+        ..Batch::default()
+    };
+    store.ingest(batch).await.expect("the judged run must ingest");
+    let said = || async {
+        let include = Include { scores: true, feedback: true, ..Include::default() };
+        let d = store.get_trace(&project, &run, &include).await.expect("read the run");
+        let mut scores: Vec<f64> = d.scores.unwrap_or_default().iter().map(|s| s.value).collect();
+        scores.sort_by(f64::total_cmp);
+        let feedback = d.feedback.unwrap_or_default().len();
+        (scores, feedback, d.trace.score_summary, d.trace.feedback_summary)
+    };
+    let summary =
+        |v: Option<serde_json::Value>| v.filter(|v| v.as_object().is_some_and(|o| !o.is_empty()));
+    for (what, kind, name) in [
+        ("deleting one score", Judgement::Score, "low"),
+        ("deleting the last score", Judgement::Score, "high"),
+        ("deleting feedback", Judgement::Feedback, "thumbs"),
+    ] {
+        let elsewhere = store.delete_judgement("somebody-else", kind, &id(name)).await;
+        let done = store.delete_judgement(&project, kind, &id(name)).await;
+        let again = store.delete_judgement(&project, kind, &id(name)).await;
+        let (scores, feedback, ..) = said().await;
+        a.insert(what, format!("{elsewhere:?} {done:?} {again:?} {scores:?} {feedback}"));
+    }
+    let (_, _, scores, feedback) = said().await;
+    a.insert(
+        "a run whose judgements are deleted has no summary of them",
+        format!("{:?} {:?}", summary(scores), summary(feedback)),
+    );
+    a
+}
+
 async fn observe_metric_points(store: &dyn Store, project: String) -> Answers {
     let mut a = Answers::new();
     let now = OffsetDateTime::now_utc();
@@ -3350,6 +3423,9 @@ async fn every_backend_gives_the_documented_answer_to_the_same_question() {
         answers.extend(observe_retention(store.as_ref(), unique(&format!("ret-{name}"))).await);
         answers.extend(observe_metric_points(store.as_ref(), unique(&format!("mp-{name}"))).await);
         answers.extend(observe_feedback_list(store.as_ref(), unique(&format!("fb-{name}"))).await);
+        answers.extend(
+            observe_judgement_deletion(store.as_ref(), unique(&format!("jd-{name}"))).await,
+        );
         answers.extend(observe_token_sort(store.as_ref(), unique(&format!("tok-{name}"))).await);
         answers.extend(observe_deliveries(store.as_ref(), unique(&format!("dl-{name}"))).await);
         answers.extend(

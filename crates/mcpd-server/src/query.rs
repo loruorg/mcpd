@@ -402,6 +402,42 @@ async fn record(
     }
 }
 
+/// The query of a route that takes a project and nothing else.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct ProjectOnly {
+    pub(crate) project: Option<String>,
+}
+
+impl ProjectOnly {
+    /// The project a read means: the one named, else the one an account's key
+    /// is pinned to, else the daemon's default.
+    pub(crate) fn named(&self, state: &AppState, headers: &HeaderMap) -> String {
+        match self.project.as_deref().filter(|p| !p.is_empty()) {
+            Some(p) => p.to_owned(),
+            None => crate::auth::pinned_project(state, headers)
+                .unwrap_or_else(|| state.config.default_project.clone()),
+        }
+    }
+
+    /// The key's decision and the project it is about, for an audit row: a
+    /// refusal is filed under the project that was asked for.
+    pub(crate) fn decide(
+        &self,
+        state: &AppState,
+        granted: ApiResult<Grant>,
+        headers: &HeaderMap,
+    ) -> (ApiResult<Grant>, String) {
+        let chosen = granted.and_then(|grant| {
+            crate::runs::select_project(state, &grant, self.project.as_deref())
+                .map(|project| (grant, project))
+        });
+        match chosen {
+            Ok((grant, project)) => (Ok(grant), project),
+            Err(e) => (Err(e), self.named(state, headers)),
+        }
+    }
+}
+
 /// Wrap an authorisation decision in an audit row, whichever way it went.
 ///
 /// A refused attempt is exactly the row an audit log exists for, so it is
@@ -1170,9 +1206,6 @@ pub async fn create_feedback(
     Json(mut feedback): Json<Feedback>,
 ) -> ApiResult<Json<Feedback>> {
     authorize_project(&state, &headers, Scope::Write, &feedback.correlation.project)?;
-    if let Some(refusal) = crate::ingest::charge_one(&state, &feedback.correlation.project) {
-        return Err(ApiError::TooManyRequests(refusal));
-    }
     if feedback.trace_id.is_none() && feedback.span_id.is_none() {
         return Err(ApiError::BadRequest(
             "feedback must name the trace_id or span_id it is about".to_owned(),
@@ -1181,24 +1214,8 @@ pub async fn create_feedback(
     if feedback.feedback_id.is_empty() {
         feedback.feedback_id = mcpd_core::ids::new_trace_id();
     }
-    // Same reason, and it mattered more here: the intake hashes `author_id` and
-    // redacts `comment`, and this handler did neither. A person's name and
-    // whatever they typed were stored raw, against the guarantee on the privacy
-    // page that redaction covers all five signals.
-    let named_trace = feedback.trace_id.clone().unwrap_or_default();
-    let mut batch = Batch { feedback: vec![feedback], ..Batch::default() };
-    Intake::new(&state.redactor, &state.price_book, &state.config.sampling)
-        .with_projects(&state.project_policies)
-        .prepare(&mut batch);
-    // Same as the score door above, and for the same reason.
-    let Some(feedback) = batch.feedback.first().cloned() else {
-        return Err(ApiError::SampledOut(format!(
-            "the trace {named_trace} is not recorded here, because sampling discarded it, so feedback naming it has nothing to attach to"
-        )));
-    };
-    state.store.ingest(batch).await?;
-    crate::billing::count(&state, &feedback.correlation.project, 1);
-    Ok(Json(feedback))
+    crate::annotations::check_feedback(&state, &feedback).await?;
+    crate::judgements::record_feedback(&state, feedback).await.map(Json)
 }
 
 /// `GET /v1/api/feedback`
@@ -1234,7 +1251,7 @@ pub async fn list_feedback(
             let kind = parse_enum::<mcpd_core::FeedbackKind>(
                 &p,
                 "kind",
-                "thumbs, rating, correction, tag, comment",
+                "thumbs, rating, correction, tag, comment, annotation",
             )?;
             Ok(mcpd_store::FeedbackQuery {
                 project: project.clone(),

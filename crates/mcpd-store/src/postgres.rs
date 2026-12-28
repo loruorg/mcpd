@@ -22,11 +22,11 @@ use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
     unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
     AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, DocKind,
-    DocumentLabel, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include, LogQuery,
-    MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal, Result, RetentionOutcome,
-    RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store,
-    StoreCapabilities, StoredDocument, StoredNote, StoredTheme, TextSearch, ThemeLineage,
-    ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
+    DocumentLabel, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include, Judgement,
+    LogQuery, MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal, Result,
+    RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery,
+    SpanSort, Store, StoreCapabilities, StoredDocument, StoredNote, StoredTheme, TextSearch,
+    ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
 };
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime};
 use mcpd_core::{
@@ -2276,6 +2276,43 @@ impl Store for PostgresStore {
         .map_err(be)?;
         tx.commit().await.map_err(be)?;
         Ok(u32::try_from(removed).unwrap_or(u32::MAX))
+    }
+
+    async fn delete_judgement(&self, project: &str, kind: Judgement, id: &str) -> Result<bool> {
+        let mut conn = self.conn().await?;
+        let tx = conn.transaction().await.map_err(be)?;
+        let gone = tx
+            .query_opt(
+                &format!(
+                    "DELETE FROM {} WHERE project = $1 AND {} = $2 RETURNING trace_id",
+                    kind.table(),
+                    kind.id_column()
+                ),
+                &[&project, &id],
+            )
+            .await
+            .map_err(be)?;
+        if let Some(trace_id) = gone.as_ref().and_then(|r| r.get::<_, Option<String>>(0)) {
+            // Emptied first: the refresh writes nothing for a run that has
+            // none left, which is what keeps it cheap for the many that never
+            // had any.
+            let empty = match kind {
+                Judgement::Score => "score_summary = NULL, min_score = NULL",
+                Judgement::Feedback => "feedback_summary = NULL",
+            };
+            tx.execute(
+                &format!("UPDATE traces SET {empty} WHERE project = $1 AND trace_id = $2"),
+                &[&project, &trace_id],
+            )
+            .await
+            .map_err(be)?;
+            match kind {
+                Judgement::Score => Self::recompute_scores(&tx, project, &trace_id).await?,
+                Judgement::Feedback => Self::recompute_feedback(&tx, project, &trace_id).await?,
+            }
+        }
+        tx.commit().await.map_err(be)?;
+        Ok(gone.is_some())
     }
 
     async fn erase_subject(&self, project: &str, user_id: &str) -> Result<ErasureOutcome> {

@@ -58,6 +58,15 @@ rather than every commit.
   when you create one, `expires_at` and `last_used_at` when you list them.
 - **`mcpd healthcheck`**, which the container image uses for its health check.
 - **An install script** for Linux and macOS at <https://mcpd.sh/install.sh>.
+- **Annotation fields.** A project sets the questions its reviewers answer:
+  text, a number, yes or no, or a choice (`/v1/api/annotation-fields`). The
+  Review screen asks them, and the answers of a finished review are stored on
+  the run as feedback of the new kind `annotation`, which the feedback route and
+  ingest check against the fields. Wire contract: two endpoints, `annotations`
+  on `ReviewItem`, and a value of `FeedbackKind`.
+- **Delete one score or one piece of feedback.** `DELETE /v1/api/scores/{id}`
+  and `DELETE /v1/api/feedback/{id}` leave the run and are audited. The run
+  panel has a delete link beside each.
 - **Judge rubrics for steps, tools and conversations.** Eight more judged
   scorers: `summarization`, `prompt_alignment`, `noise_sensitivity`,
   `tool_choice`, `trajectory_quality`, `conversation_completeness`,

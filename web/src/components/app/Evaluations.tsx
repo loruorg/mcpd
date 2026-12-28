@@ -14,6 +14,8 @@ import { ScorerDefinitions } from './evaluations/Definitions'
 import { LiveRules } from './evaluations/LiveRules'
 import { ScoreNow } from './evaluations/ScoreNow'
 import { Disconnected } from './Explorer'
+import { Remove, useAction } from './datasets/form'
+import { deleteScore } from './Judgements'
 import { useConnection } from './shell'
 import { Empty, Failure, fixed, message, more, Section, Toolbar, when } from './screen-kit'
 import type { ScreenProps } from './screen-kit'
@@ -27,6 +29,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
   const [scorerFilter, setScorerFilter] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
+  const deleting = useAction()
 
   useEffect(() => {
     if (conn.state !== 'connected') return
@@ -159,6 +162,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
         </Section>
 
         <Section title="Recent scores">
+          {deleting.failure}
           {scores && scores.length > 0 && (
             <div className="panel overflow-x-auto">
               <table className="w-full text-left text-[0.8125rem]">
@@ -170,6 +174,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
                     <th className="px-3 py-2">Source</th>
                     <th className="px-3 py-2">Reason</th>
                     <th className="px-3 py-2">Run</th>
+                    <th className="px-3 py-2" />
                   </tr>
                 </thead>
                 <tbody>
@@ -208,6 +213,18 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
                             </button>
                           </>
                         )}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <Remove
+                          label="delete"
+                          confirm="Delete this score?"
+                          onConfirm={() =>
+                            deleting.run(async () => {
+                              await deleteScore(project, s.score_id, { endpoint })
+                              setNonce((n) => n + 1)
+                            })
+                          }
+                        />
                       </td>
                     </tr>
                   ))}

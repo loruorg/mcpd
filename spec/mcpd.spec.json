@@ -371,6 +371,10 @@
         {
           "name": "comment",
           "doc": "Free prose, with no score attached."
+        },
+        {
+          "name": "annotation",
+          "doc": "One of the project's own annotation fields. `value` is `{\"field\": name, \"value\": answer}`, checked against the field."
         }
       ]
     },
@@ -1261,6 +1265,27 @@
         {
           "name": "thread",
           "doc": "A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."
+        }
+      ]
+    },
+    "AnnotationFieldKind": {
+      "doc": "What a reviewer fills an annotation field with.",
+      "values": [
+        {
+          "name": "text",
+          "doc": "Free text."
+        },
+        {
+          "name": "number",
+          "doc": "A number, between `min` and `max` when they are set."
+        },
+        {
+          "name": "boolean",
+          "doc": "Yes or no."
+        },
+        {
+          "name": "choice",
+          "doc": "One of the `options`."
         }
       ]
     }
@@ -5876,6 +5901,11 @@
           "name": "note",
           "type": "string?",
           "doc": "What the reviewer found."
+        },
+        {
+          "name": "annotations",
+          "type": "json?",
+          "doc": "Answers to the project's annotation fields, by field name. A field left out keeps its answer, and `null` clears one."
         }
       ]
     },
@@ -6707,6 +6737,92 @@
           "default": false
         }
       ]
+    },
+    "AnnotationField": {
+      "doc": "One question a project asks its reviewers.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "Its name: lower-case letters, digits, `-` and `_`, up to 64."
+        },
+        {
+          "name": "kind",
+          "type": "AnnotationFieldKind",
+          "doc": "What it is filled with."
+        },
+        {
+          "name": "description",
+          "type": "string?",
+          "doc": "What to look at when filling it in."
+        },
+        {
+          "name": "options",
+          "type": "string[]",
+          "doc": "For `choice`: the answers to choose from, up to 100."
+        },
+        {
+          "name": "min",
+          "type": "f64?",
+          "doc": "For `number`: the lowest answer."
+        },
+        {
+          "name": "max",
+          "type": "f64?",
+          "doc": "For `number`: the highest answer."
+        },
+        {
+          "name": "required",
+          "type": "bool",
+          "doc": "Whether a review cannot be finished without it.",
+          "default": false
+        }
+      ]
+    },
+    "AnnotationFields": {
+      "doc": "A project's annotation fields, in the order a reviewer sees them.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "Which project."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "How many times they have been changed. 0 before the first change."
+        },
+        {
+          "name": "fields",
+          "type": "AnnotationField[]",
+          "doc": "The fields."
+        },
+        {
+          "name": "updated_by",
+          "type": "string?",
+          "doc": "Which key or account changed them last."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp?",
+          "doc": "When they were last changed."
+        }
+      ]
+    },
+    "UpdateAnnotationFieldsRequest": {
+      "doc": "A project's annotation fields, whole. A field left out is removed, and the answers already given to it stay.",
+      "fields": [
+        {
+          "name": "fields",
+          "type": "AnnotationField[]",
+          "doc": "The fields, up to 50."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "The version you read. The change is refused with 409 when somebody has changed them since. Absent, it replaces whatever is there."
+        }
+      ]
     }
   },
   "entities": {
@@ -7344,7 +7460,7 @@
         {
           "name": "kind",
           "type": "FeedbackKind",
-          "doc": "Thumbs, rating, correction, tag or comment."
+          "doc": "Thumbs, rating, correction, tag, comment or annotation."
         },
         {
           "name": "value",
@@ -8632,6 +8748,11 @@
           "doc": "Why it is queued, or what the reviewer found."
         },
         {
+          "name": "annotations",
+          "type": "json?",
+          "doc": "The answers to the project's annotation fields, by field name."
+        },
+        {
           "name": "updated_by",
           "type": "string?",
           "doc": "Which key or account made the latest change."
@@ -9602,6 +9723,37 @@
       "auth": "write"
     },
     {
+      "id": "delete_score",
+      "tag": "Evaluation",
+      "method": "DELETE",
+      "path": "/v1/api/scores/{score_id}",
+      "summary": "Delete one score",
+      "doc": "Deletes the score. The run it was about and the judge's own call stay. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "score_id",
+          "type": "string",
+          "doc": "The score."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No score with that id in the project."
+        }
+      },
+      "auth": "write"
+    },
+    {
       "id": "create_feedback",
       "tag": "Evaluation",
       "method": "POST",
@@ -9677,6 +9829,37 @@
       "auth": "read"
     },
     {
+      "id": "delete_feedback",
+      "tag": "Evaluation",
+      "method": "DELETE",
+      "path": "/v1/api/feedback/{feedback_id}",
+      "summary": "Delete one piece of feedback",
+      "doc": "Deletes one person's judgement. The run it was about stays. Recorded in the audit log.",
+      "params": [
+        {
+          "name": "feedback_id",
+          "type": "string",
+          "doc": "The feedback."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No feedback with that id in the project."
+        }
+      },
+      "auth": "write"
+    },
+    {
       "id": "list_review_items",
       "tag": "Evaluation",
       "method": "GET",
@@ -9744,7 +9927,7 @@
       "method": "PATCH",
       "path": "/v1/api/review-queue/{review_id}",
       "summary": "Review, assign or dismiss an item",
-      "doc": "Changes an item's status, assignee or note. Each change is a new version of the item, so its history is kept.",
+      "doc": "Changes an item's status, assignee, note or annotations. Each change is a new version of the item, so its history is kept. While an item is `reviewed`, each of its annotations is also a feedback record of kind `annotation` on the run.",
       "params": [
         {
           "name": "review_id",
@@ -9768,6 +9951,58 @@
       "responses": {
         "404": {
           "doc": "No review item with that id in the project."
+        },
+        "400": {
+          "doc": "An annotation names no field of the project or does not fit it, or the review is finished without a required one."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "get_annotation_fields",
+      "tag": "Evaluation",
+      "method": "GET",
+      "path": "/v1/api/annotation-fields",
+      "summary": "Read a project's annotation fields",
+      "doc": "The questions the project asks its reviewers. An empty list when it has set none.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "AnnotationFields"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "update_annotation_fields",
+      "tag": "Evaluation",
+      "method": "PUT",
+      "path": "/v1/api/annotation-fields",
+      "summary": "Set a project's annotation fields",
+      "doc": "Replaces the whole list. Answers already given are not checked again.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "UpdateAnnotationFieldsRequest"
+      },
+      "response": {
+        "type": "AnnotationFields"
+      },
+      "responses": {
+        "400": {
+          "doc": "A field is not valid. The message names it."
+        },
+        "409": {
+          "doc": "Somebody changed the fields after the version you sent."
         }
       },
       "auth": "write"

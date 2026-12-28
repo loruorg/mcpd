@@ -1681,6 +1681,8 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/experiments/workflow.rs',
     'crates/mcpd-server/src/datasets/mod.rs',
     'crates/mcpd-server/src/curation.rs',
+    'crates/mcpd-server/src/annotations.rs',
+    'crates/mcpd-server/src/judgements.rs',
     'crates/mcpd-server/src/conversations.rs',
     'crates/mcpd-server/src/operator.rs',
     'crates/mcpd-server/src/mcp/http.rs',

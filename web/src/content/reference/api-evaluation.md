@@ -50,6 +50,36 @@ Records a machine evaluation against a span or a trace. Supply `min` and `max`: 
 
 ---
 
+## Delete one score
+
+<div class="endpoint"><span class="method method--delete">DELETE</span><code>/v1/api/scores/{score_id}</code></div>
+
+Deletes the score. The run it was about and the judge's own call stay. Recorded in the audit log.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `score_id` | `string` | The score. |
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Response:** `DeleteResult`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No score with that id in the project. |
+
+**Authentication:** an API key with `write` scope.
+
+---
+
 ## Attach human feedback
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/feedback</code></div>
@@ -87,6 +117,36 @@ A project's human judgements, newest first, filtered by run, step, kind, author 
 **Response:** `FeedbackListResponse`
 
 **Authentication:** an API key with `read` scope.
+
+---
+
+## Delete one piece of feedback
+
+<div class="endpoint"><span class="method method--delete">DELETE</span><code>/v1/api/feedback/{feedback_id}</code></div>
+
+Deletes one person's judgement. The run it was about stays. Recorded in the audit log.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `feedback_id` | `string` | The feedback. |
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Response:** `DeleteResult`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No feedback with that id in the project. |
+
+**Authentication:** an API key with `write` scope.
 
 ---
 
@@ -141,7 +201,7 @@ Puts a run, or one step of it, in the review queue as `pending`. The run must ex
 
 <div class="endpoint"><span class="method method--patch">PATCH</span><code>/v1/api/review-queue/{review_id}</code></div>
 
-Changes an item's status, assignee or note. Each change is a new version of the item, so its history is kept.
+Changes an item's status, assignee, note or annotations. Each change is a new version of the item, so its history is kept. While an item is `reviewed`, each of its annotations is also a feedback record of kind `annotation` on the run.
 
 **Path parameters**
 
@@ -163,7 +223,53 @@ Changes an item's status, assignee or note. Each change is a new version of the 
 
 | Status | Body | When |
 | --- | --- | --- |
+| `400` | · | An annotation names no field of the project or does not fit it, or the review is finished without a required one. |
 | `404` | · | No review item with that id in the project. |
+
+**Authentication:** an API key with `write` scope.
+
+---
+
+## Read a project's annotation fields
+
+<div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/annotation-fields</code></div>
+
+The questions the project asks its reviewers. An empty list when it has set none.
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Response:** `AnnotationFields`
+
+**Authentication:** an API key with `read` scope.
+
+---
+
+## Set a project's annotation fields
+
+<div class="endpoint"><span class="method method--put">PUT</span><code>/v1/api/annotation-fields</code></div>
+
+Replaces the whole list. Answers already given are not checked again.
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Request body:** `UpdateAnnotationFieldsRequest`
+
+**Response:** `AnnotationFields`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `400` | · | A field is not valid. The message names it. |
+| `409` | · | Somebody changed the fields after the version you sent. |
 
 **Authentication:** an API key with `write` scope.
 

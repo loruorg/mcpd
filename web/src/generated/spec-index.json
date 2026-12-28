@@ -2,10 +2,10 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 53,
-    "types": 185,
+    "enums": 54,
+    "types": 188,
     "entities": 23,
-    "endpoints": 180,
+    "endpoints": 184,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -316,6 +316,13 @@
       "summary": "Attach a score"
     },
     {
+      "id": "delete_score",
+      "tag": "Evaluation",
+      "method": "DELETE",
+      "path": "/v1/api/scores/{score_id}",
+      "summary": "Delete one score"
+    },
+    {
       "id": "create_feedback",
       "tag": "Evaluation",
       "method": "POST",
@@ -328,6 +335,13 @@
       "method": "GET",
       "path": "/v1/api/feedback",
       "summary": "List human feedback"
+    },
+    {
+      "id": "delete_feedback",
+      "tag": "Evaluation",
+      "method": "DELETE",
+      "path": "/v1/api/feedback/{feedback_id}",
+      "summary": "Delete one piece of feedback"
     },
     {
       "id": "list_review_items",
@@ -349,6 +363,20 @@
       "method": "PATCH",
       "path": "/v1/api/review-queue/{review_id}",
       "summary": "Review, assign or dismiss an item"
+    },
+    {
+      "id": "get_annotation_fields",
+      "tag": "Evaluation",
+      "method": "GET",
+      "path": "/v1/api/annotation-fields",
+      "summary": "Read a project's annotation fields"
+    },
+    {
+      "id": "update_annotation_fields",
+      "tag": "Evaluation",
+      "method": "PUT",
+      "path": "/v1/api/annotation-fields",
+      "summary": "Set a project's annotation fields"
     },
     {
       "id": "analytics_summary",

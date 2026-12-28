@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 ---
 
@@ -156,6 +157,40 @@ import SignalFlow from '@/components/SignalFlow.astro'
     panel.
   </p>
 
+  <h3>Annotation fields</h3>
+  <p>
+    A project sets the questions its reviewers answer, on the Review screen or
+    with <code>PUT /v1/api/annotation-fields</code>. A field is
+    <code>text</code>, a <code>number</code> with an optional
+    <code>min</code> and <code>max</code>, a <code>boolean</code>, or a
+    <code>choice</code> of <code>options</code>. A project has up to 50.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="ask reviewers for a tone and a mark"
+    command={`curl -X PUT 'localhost:4317/v1/api/annotation-fields?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"fields": [
+        {"name": "tone", "kind": "choice", "options": ["warm", "curt"], "required": true},
+        {"name": "quality", "kind": "number", "min": 1, "max": 5}]}'`}
+  />
+
+  <p>
+    Send answers in <code>annotations</code> on the review item, such as
+    <code>{'{"tone": "curt", "quality": 2}'}</code>. An answer that does not fit
+    its field is refused with a 400 that says what the field takes, and a review
+    cannot be marked <code>reviewed</code> while a <code>required</code> field
+    has none. The answers of a finished review are stored on the run as feedback
+    of kind <code>annotation</code>. Change an answer and its feedback changes.
+    Reopen or dismiss the review and its feedback is deleted.
+  </p>
+  <p>
+    The request replaces the whole list. Send the <code>version</code> you read
+    to have the change refused with a 409 when somebody changed the fields
+    first. A field you remove keeps the answers it already has.
+  </p>
+
   <h2>Human feedback</h2>
   <p>
     Feedback is written from your own product. Call it from the control the
@@ -174,6 +209,7 @@ import SignalFlow from '@/components/SignalFlow.astro'
       <tr><td><code>correction</code></td><td>The right answer, as text.</td></tr>
       <tr><td><code>tag</code></td><td>A label chosen from a set.</td></tr>
       <tr><td><code>comment</code></td><td>Free prose, with no score attached.</td></tr>
+      <tr><td><code>annotation</code></td><td>An answer to one of the project's annotation fields: <code>{'{"field": "tone", "value": "curt"}'}</code>. Refused when it does not fit the field.</td></tr>
     </tbody>
   </table>
 
@@ -366,24 +402,29 @@ mcpd.feedback({
     <code>live</code>, <code>offline</code>, <code>experiment</code> or
     <code>manual</code>, which is how you read back the judge's own scores
     without the ones a person typed.
-    <code>GET /v1/api/feedback</code> takes a <code>trace_id</code> and returns
-    the judgements on that run. Always name the run: with no
-    <code>trace_id</code> the endpoint refuses with a 400 naming the parameter,
-    rather than an empty list that would read as though nobody had judged
-    anything.
+    <code>GET /v1/api/feedback</code> lists a project's feedback the same way,
+    filtered by <code>trace_id</code>, <code>span_id</code>, <code>kind</code>,
+    <code>author_kind</code> and a time window.
   </p>
   <p>
-    The score list takes no <code>order</code>: it is newest first, and its
-    cursor compares one way only. The run and span lists do take one, so it is
-    refused here by name rather than accepted and dropped. The same applies to
-    the <code>kind</code>, <code>from</code>, <code>to</code> and
-    <code>cursor</code> filters that several SDK clients will let you set on a
-    feedback query: all four are refused by name.
+    Neither list takes an <code>order</code>: both are newest first, and their
+    cursors compare one way only. The run and span lists do take one, so it is
+    refused here by name.
   </p>
   <p>
     To read a run and everything attached to it at once, ask for the extras by
     name: <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>,
     or <code>include=all</code> for the logs as well.
+  </p>
+
+  <h2>Deleting one</h2>
+  <p>
+    <code>DELETE /v1/api/scores/{'{score_id}'}</code> and
+    <code>DELETE /v1/api/feedback/{'{feedback_id}'}</code> delete one record and
+    leave the run. The run's means and counts are worked out again without it.
+    Both take the <code>write</code> scope and are in the audit log as
+    <code>delete_score</code> and <code>delete_feedback</code>. The run panel
+    has a delete link beside each score and each piece of feedback.
   </p>
 
   <h2>What the trace list carries</h2>

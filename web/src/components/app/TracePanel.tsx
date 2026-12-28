@@ -494,6 +494,8 @@ export function TracePanel({
           query={query}
           payloadOnly={!!(open && search?.payloadOnly.has(open.span_id))}
           t0={ext.t0}
+          project={project}
+          options={{ endpoint, apiKey }}
           className="@[68rem]/panel:border-l @[68rem]/panel:border-t-0"
         />
       </div>
