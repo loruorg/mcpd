@@ -1821,7 +1821,7 @@ function checkEndpointScopes() {
     // which is the safe direction: spell the call out, or teach this check.
     // `reach` is the read door of the lists that cover several projects: it
     // authorises Scope::Read against each one.
-    const reaches = /\breach\(/.test(found.body) ? ['read'] : []
+    const reaches = /[^.\w:]reach\(&state/.test(found.body) ? ['read'] : []
     const named = [...found.body.matchAll(/authorize(?:_project)?\([^;]*?Scope::(\w+)/gs)].map(
       (m) => m[1].toLowerCase(),
     )
