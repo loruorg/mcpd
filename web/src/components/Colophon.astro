@@ -129,7 +129,7 @@ const year = new Date().getUTCFullYear()
         >{s('colophon.contributing')}</a
       >
       {/* English only, like the blog. */}
-      {[['/pricing', s('rail.pricing')], ['/terms', s('colophon.terms')], ['/privacy', s('colophon.privacy')]].map(([path, label]) => (
+      {[['/pricing', s('rail.pricing')], ['/compare', s('colophon.compare')], ['/about', s('colophon.about')], ['/terms', s('colophon.terms')], ['/privacy', s('colophon.privacy')]].map(([path, label]) => (
         <a
           href={path}
           hreflang={locale === DEFAULT_LOCALE ? undefined : 'en'}

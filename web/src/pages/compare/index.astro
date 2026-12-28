@@ -1,0 +1,58 @@
+---
+/** Every product in `lib/compare` in one table, with a page for each. */
+import Base from '@/layouts/Base.astro'
+import { SITE } from '@/lib/site'
+import { CHECKED, OURS, RIVALS } from '@/lib/compare'
+
+const month = new Date(`${CHECKED}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const title = 'LLM observability tools compared'
+const description = `Price, licence, self-hosting and single sign-on of mcpd and ${RIVALS.length} other LLM observability tools, as of ${month}.`
+const rows = [{ name: 'mcpd', href: null as string | null, ...OURS }, ...RIVALS.map((r) => ({ ...r, href: `/compare/${r.slug}` }))]
+const schema = [
+  JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: title,
+    itemListElement: RIVALS.map((r, i) => ({ '@type': 'ListItem', position: i + 1, name: `mcpd vs ${r.name}`, url: `${SITE.url}/compare/${r.slug}` })),
+  }),
+]
+---
+
+<Base title={title} description={description} updated={CHECKED} schema={schema}>
+  <div class="mx-auto max-w-[86rem] px-5 py-14 sm:px-8 lg:py-20">
+    <h1 class="display max-w-[24ch] text-[clamp(2rem,4vw,3rem)]">{title}</h1>
+    <p class="mt-5 max-w-[62ch] text-[1.0625rem] leading-relaxed text-ink-2">
+      Each product counts something else, so the table shows its unit beside its price. Every name opens a page that says
+      when to choose the other one.
+    </p>
+    <div class="scroll-x mt-12">
+      <table class="w-full min-w-[62rem] text-left text-[0.9375rem]">
+        <caption class="sr-only">{title}, as of {month}</caption>
+        <thead>
+          <tr class="align-bottom">
+            {['Product', 'Free', 'First paid plan', 'What is counted', 'Single sign-on', 'Licence'].map((h, i) => (
+              <th scope="col" class:list={['py-3 pr-6 font-normal text-ink-3', i === 0 && 'pl-3']}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr class="align-top odd:bg-panel-1">
+              <th scope="row" class="whitespace-nowrap py-3 pl-3 pr-6 font-semibold text-ink">
+                {r.href ? <a class="underline" href={r.href}>{r.name}</a> : r.name}
+              </th>
+              <td class="py-3 pr-6 text-ink-2">{r.free}</td>
+              <td class="py-3 pr-6 text-ink-2">{r.paid}</td>
+              <td class="py-3 pr-6 text-ink-2">{r.unit}</td>
+              <td class="py-3 pr-6 text-ink-2">{r.sso}</td>
+              <td class="py-3 pr-3 text-ink-2">{r.licence}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-4 max-w-[70ch] text-[0.8125rem] leading-relaxed text-ink-3">
+      Prices are in US dollars, from each vendor’s page on {CHECKED}. The links are on the page of each product.
+    </p>
+  </div>
+</Base>

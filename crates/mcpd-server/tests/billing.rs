@@ -357,7 +357,7 @@ async fn each_plan_opens_what_it_sells_and_refuses_the_rest_by_name() {
 async fn retention_follows_the_plan() {
     let d = Daemon::start(true).await;
     let path = format!("/v1/api/orgs/{}", d.org);
-    assert_eq!(d.call("GET", &path, None).await.1["retention_days"], 14);
+    assert_eq!(d.call("GET", &path, None).await.1["retention_days"], 30);
     let (s, _) = d.call("PATCH", &path, Some(json!({ "retention_days": 60 }))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     d.on_plan("pro", "active").await;
@@ -365,7 +365,7 @@ async fn retention_follows_the_plan() {
     let (s, v) = d.call("PATCH", &path, Some(json!({ "retention_days": 60 }))).await;
     assert_eq!((s, &v["retention_days"]), (StatusCode::OK, &json!(60)));
     d.on_plan("pro", "canceled").await;
-    assert_eq!(d.call("GET", &path, None).await.1["retention_days"], 14);
+    assert_eq!(d.call("GET", &path, None).await.1["retention_days"], 30);
 }
 
 #[tokio::test]

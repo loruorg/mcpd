@@ -1,5 +1,5 @@
 # Cut a release from a tag: the binaries, the container image, the Helm chart,
-# the checksums and the Go module tag.
+# the checksums, the six SDK packages and the Go module tag.
 #
 # Why this exists: the whole claim mcpd makes is that deploying it is one
 # binary and one command. That claim is only true if someone can download a
@@ -37,11 +37,14 @@
 #   later want detached GPG or cosign signatures too, that is the point at
 #   which a key and a secret become necessary.
 #
-#   SDK registries: nothing here publishes to npm, PyPI, crates.io, Maven
-#   Central or Hex. Each needs an account on that registry and a token in this
-#   repository's secrets, and this repository has neither. Adding those steps
-#   means creating the accounts first. The Go SDK needs no registry: the
-#   module proxy serves it from the sdks/go/vX.Y.Z tag this workflow pushes.
+#   SDK registries: npm, PyPI and crates.io trust this workflow by its OIDC
+#   identity, so there is no token to hold. Each names loruorg/mcpd,
+#   release.yml and the environment `release`. Hex and Maven Central need
+#   three secrets, which live in that environment and nowhere else:
+#   HEX_API_KEY, MAVEN_CENTRAL_TOKEN (the portal's base64 user token) and
+#   MAVEN_SIGNING_KEY (an armoured private key). Only a `v*` tag can use the
+#   environment. The Go SDK needs no registry: the module proxy serves it from
+#   the sdks/go/vX.Y.Z tag this workflow pushes.
 # ---------------------------------------------------------------------------
 name: release
 
@@ -398,12 +401,158 @@ jobs:
           fi
           echo "The image and the chart for ${VERSION} pull without a login." >> "$GITHUB_STEP_SUMMARY"
 
+  # The SDK packages. A registry never takes a version back, so these run only
+  # when the binaries and the image are good, and each job leaves alone a
+  # version its registry already has. That makes "re-run failed jobs" safe. A
+  # pre-release tag publishes no package.
+  npm:
+    name: npm
+    needs: [tag, binaries, image, chart, public]
+    if: needs.tag.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          registry-url: https://registry.npmjs.org
+      - name: publish
+        working-directory: sdks/typescript
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          if npm view "mcpd-sdk@${VERSION}" version 2>/dev/null | grep -qx "$VERSION"; then
+            echo "npm already has ${VERSION}"
+            exit 0
+          fi
+          npm ci --no-audit --no-fund
+          npm run build
+          npm publish --access public --provenance
+
+  pypi:
+    name: PyPI
+    needs: [tag, binaries, image, chart, public]
+    if: needs.tag.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: build
+        working-directory: sdks/python
+        run: pipx run build --outdir ../../dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true
+
+  crates:
+    name: crates.io
+    needs: [tag, binaries, image, chart, public]
+    if: needs.tag.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master, 2026-10-09
+        with:
+          toolchain: 1.100.1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      # mcpd-core first: the SDK depends on it, and cargo waits for the index
+      # to show it.
+      - name: publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          for crate in mcpd-core mcpd-sdk; do
+            if curl -sf "https://index.crates.io/mc/pd/${crate}" | grep -q "\"vers\":\"${VERSION}\""; then
+              echo "crates.io already has ${crate} ${VERSION}"
+            else
+              cargo publish --locked -p "$crate"
+            fi
+          done
+
+  hex:
+    name: Hex
+    needs: [tag, binaries, image, chart, public]
+    if: needs.tag.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with: { otp-version: '27', elixir-version: '1.18' }
+      - name: publish
+        working-directory: sdks/elixir
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          if curl -sf -o /dev/null "https://hex.pm/api/packages/mcpd/releases/${VERSION}"; then
+            echo "Hex already has ${VERSION}"
+            exit 0
+          fi
+          mix hex.publish package --yes
+
+  maven:
+    name: Maven Central
+    needs: [tag, binaries, image, chart, public]
+    if: needs.tag.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with: { gradle-version: '9.7.0' }
+      - name: publish
+        env:
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.MAVEN_SIGNING_KEY }}
+          MAVEN_CENTRAL_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: bash tools/publish-maven.sh "$VERSION"
+
   publish:
     name: publish the release
     # The image and the chart are dependencies on purpose. A release whose
     # notes name a container tag or a chart that was never pushed, or that
-    # nobody but this workflow can pull, sends people to an error.
-    needs: [tag, binaries, image, chart, public]
+    # nobody but this workflow can pull, sends people to an error. The same
+    # goes for the packages, which a pre-release skips.
+    needs: [tag, binaries, image, chart, public, npm, pypi, crates, hex, maven]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.public.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -482,11 +631,19 @@ jobs:
 
                 helm install mcpd oci://${{ needs.tag.outputs.charts }}/mcpd --version ${{ needs.tag.outputs.version }}
 
-            Or take the archive for your machine below, unpack it, and run
-            `./mcpd serve`.
+            Binary, for Linux and macOS:
 
-            The Go SDK is tagged as `sdks/go/v${{ needs.tag.outputs.version }}`.
-            The other SDKs are not published to their registries yet.
+                curl -fsSL https://mcpd.sh/install.sh | sh
+
+            SDKs:
+
+                npm install mcpd-sdk
+                pip install mcpd-sdk
+                cargo add mcpd-sdk
+                go get github.com/loruorg/mcpd/sdks/go
+
+            Kotlin is `sh.mcpd:mcpd-kotlin` on Maven Central, Elixir is `mcpd`
+            on Hex.
 
             ## Check what you downloaded
 
