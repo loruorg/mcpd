@@ -14,16 +14,15 @@
 # two settings below are not files and have to be set in the web interface.
 #   1. Settings > General > "Allow auto-merge".
 #   2. A branch protection rule on main with the ci.yml jobs required.
-#      Auto-merge waits for required checks. With no required checks it merges
-#      at once, which is the opposite of what this is for.
+#      Auto-merge waits for required checks, and with none it would merge at
+#      once, so the first step stops when main requires none.
 name: dependabot-automerge
 
-# pull_request_target runs in the context of the base repository, which is what
-# gives this workflow a token that can merge. That makes it privileged, so it
-# never checks out the branch and never runs a line of code from the pull
-# request. It reads metadata and calls the merge API, nothing else.
+# Dependabot's branches live in this repository, so `pull_request` with the
+# permissions below gets a token that can merge. It never checks out the branch
+# and never runs a line of code from the pull request.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions: {}
@@ -40,8 +39,18 @@ jobs:
       # The merge itself, once the required checks pass.
       contents: write
     steps:
+      - name: main has required checks
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          required="$(gh api "repos/${GITHUB_REPOSITORY}/rules/branches/main" --jq '[.[] | select(.type == "required_status_checks")] | length')"
+          echo "required=${required}" >> "$GITHUB_OUTPUT"
+
       - name: read the update metadata
         id: metadata
+        if: steps.guard.outputs.required != '0'
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
