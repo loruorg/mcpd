@@ -5,17 +5,15 @@ import Command from '@/components/Command.astro'
 import PipelineDiagram from '@/components/PipelineDiagram.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
-
-const exporterEnv = `# ベース URL。/v1/traces はエクスポーターが自分で足します。
+const exporterEnv = `# The base URL. Your exporter appends /v1/traces itself.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
-# http/protobuf、http/json、grpc のどれもこの 1 つのポートで使えます。
+# http/protobuf, http/json and grpc all work on this one port.
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 
-# 任意。ペイロードが大きいなら gzip で送ります。
+# Optional. Send gzip if your payloads are large.
 export OTEL_EXPORTER_OTLP_COMPRESSION=gzip
 
-# mcpd を --ingest-key 付きで動かしているときだけ。
+# Only when mcpd runs with --ingest-key.
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`
 
 const rawPost = `curl -X POST http://localhost:4317/v1/traces \\
@@ -47,15 +45,15 @@ const rawPost = `curl -X POST http://localhost:4317/v1/traces \\
 
 # {"partialSuccess":{"rejectedSpans":0,"errorMessage":""}}`
 
-const grpcEnv = `# 同じポートで gRPC。パスは不要です。サービス名はエクスポーターが自分で付けます。
+const grpcEnv = `# gRPC on the same port. No path: the exporter names the service itself.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 export OTEL_EXPORTER_OTLP_COMPRESSION=gzip
 
-# mcpd を --ingest-key 付きで動かしているときだけ。gRPC のメタデータのキーは小文字です。
+# Only when mcpd runs with --ingest-key. gRPC metadata keys are lowercase.
 export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer YOUR_INGEST_KEY"`
 
-const collectorYaml = `# すべてを gRPC で mcpd に転送する OpenTelemetry Collector。
+const collectorYaml = `# An OpenTelemetry Collector that forwards everything to mcpd over gRPC.
 receivers:
   otlp:
     protocols: { grpc: {}, http: {} }
@@ -65,7 +63,7 @@ exporters:
     endpoint: mcpd.internal:4317
     compression: gzip
     tls:
-      insecure: true # mcpd は平文で提供します。TLS は手前で終端してください
+      insecure: true # mcpd serves cleartext; terminate TLS in front of it
     headers:
       authorization: Bearer \${env:MCPD_INGEST_KEY}
 
@@ -75,11 +73,11 @@ service:
     logs: { receivers: [otlp], exporters: [otlp] }
     metrics: { receivers: [otlp], exporters: [otlp] }`
 
-const zipkinEnv = `# Zipkin の形式でエクスポートする OpenTelemetry SDK。
+const zipkinEnv = `# An OpenTelemetry SDK, exporting in Zipkin's format.
 export OTEL_TRACES_EXPORTER=zipkin
 export OTEL_EXPORTER_ZIPKIN_ENDPOINT=http://localhost:4317/api/v2/spans
 
-# Zipkin のレポーターも同じ URL をエンドポイントに取ります。たとえば
+# A Zipkin reporter takes the same URL as its endpoint, for example
 #   URLConnectionSender.create("http://localhost:4317/api/v2/spans")`
 
 const zipkinPost = `curl -X POST http://localhost:4317/api/v2/spans \\
@@ -97,26 +95,23 @@ const zipkinPost = `curl -X POST http://localhost:4317/api/v2/spans \\
 
 # HTTP 202 {"accepted":1,"rejected":0,"duplicate":0}`
 
-const jaegerEnv = `# Thrift を HTTP で送る Jaeger クライアントライブラリ。
+const jaegerEnv = `# A Jaeger client library, sending Thrift over HTTP.
 export JAEGER_ENDPOINT=http://localhost:4317/api/traces
 
-# jaeger-agent など、Jaeger の gRPC コレクター API を話すもの。
+# Anything that speaks Jaeger's gRPC collector API, such as jaeger-agent.
 jaeger-agent --reporter.grpc.host-port=localhost:4317`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="OpenTelemetry"
-  description="mcpd は HTTP と gRPC の OTLP、Zipkin v2、Jaeger を 1 つのポートで受け取り、OpenTelemetry の gen_ai.* と OpenInference の llm.* の両方のセマンティック規約を読みます。mcpd 固有のコードは要りません。"
-  lede="エージェントがすでに OpenTelemetry、Zipkin、Jaeger のいずれかを出しているなら、mcpd はエンドポイントの変更だけです。このページで経路をすべて説明します。エンドポイント、エンコーディング、そして mcpd が読む属性のすべてです。"
+  description="1 つのポートで、HTTP か gRPC の OpenTelemetry、Zipkin v2、Jaeger を mcpd に送れます。mcpd は gen_ai.* と OpenInference の llm.* の規約を読み取ります。"
+  lede="エージェントがすでに OpenTelemetry、Zipkin、Jaeger を出力しているなら、エンドポイントを mcpd に変えてください。"
   og="docs"
 >
   <h2>エンドポイント</h2>
-  <p>
-    mcpd は HTTP と gRPC の OTLP、Zipkin、Jaeger を、クエリ API やインターフェースと同じポートで提供します。
-    手前に立てるコレクターも、2 つ目のコンテナも、受信専用の別ポートもありません。
-    このポートは HTTP/1.1 と平文の HTTP/2 を並べて受け付け、gRPC の呼び出しは HTTP/2 のリクエストなので、
-    1 つのアドレスで下のすべてのプロトコルを提供します。
-  </p>
+  <p>mcpd は、HTTP と gRPC の OTLP、Zipkin、Jaeger を、クエリ API やインターフェースと同じポートで受け付けます。ポートは HTTP/1.1 と平文の HTTP/2 に対応するので、下のすべてのプロトコルを 1 つのアドレスで使えます。</p>
 
   <div class="scroll-x">
     <table>
@@ -124,7 +119,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr>
           <th>エンドポイント</th>
           <th>受け取るもの</th>
-          <th>返すもの</th>
+          <th>応答</th>
         </tr>
       </thead>
       <tbody>
@@ -160,13 +155,13 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>POST /api/v2/spans</code></td>
-          <td>Zipkin v2 のスパン、JSON または proto3</td>
-          <td><code>accepted</code> と <code>rejected</code> を持つ <code>202</code></td>
+          <td>Zipkin v2 のスパン。JSON か proto3</td>
+          <td><code>202</code>。<code>accepted</code> と <code>rejected</code> を含む</td>
         </tr>
         <tr>
           <td><code>POST /api/traces</code></td>
           <td>Thrift バイナリの Jaeger バッチ</td>
-          <td><code>accepted</code> と <code>rejected</code> を持つ <code>202</code></td>
+          <td><code>202</code>。<code>accepted</code> と <code>rejected</code> を含む</td>
         </tr>
         <tr>
           <td>gRPC <code>jaeger.api_v2.CollectorService/PostSpans</code></td>
@@ -178,17 +173,11 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   </div>
 
   <p>
-    成功した OTLP のエクスポートはいずれも、OTLP 自身の <code>partialSuccess</code> の形で答えます。
-    何かが拒否されたときは、その件数と理由を持ちます。
-    コレクターが何かを落としたことを送信側に伝える方法がこれであり、エクスポーターはこれを読みます。
-    答えはエクスポートが届いたときのエンコーディングで返ります。protobuf には protobuf、JSON には JSON です。
+    成功した OTLP のエクスポートには、届いたときと同じエンコーディングで、OTLP の <code>partialSuccess</code> を返します。拒否したものがあれば件数と理由が入り、エクスポーターがそれを読みます。
   </p>
 
-  <h2>エクスポーターの設定</h2>
-  <p>
-    必要なのは環境変数 2 つだけです。エージェントを動かすプロセスの環境に設定してください。
-    ほかに変えるものはありません。
-  </p>
+  <h2>エクスポーターを mcpd に向ける</h2>
+  <p>エージェントを動かすプロセスの環境変数を 2 つ設定します。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -197,52 +186,29 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   />
 
   <p>
-    何も届かない原因を追う前に、知っておく価値のある点が 2 つあります。まず、
-    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> はベース URL であり、
-    エクスポーターがそこにシグナルごとのパスを足します。パスまで含めた完全な URL を
-    与えたい場合は、代わりに <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code> を設定してください。
-    次に、OpenTelemetry では慣例としてポート 4317 が gRPC、4318 が HTTP です。
-    mcpd はすべてを 1 つのポートで提供するため、その両方を 4317 で提供します。
-    <code>grpc</code> に設定したエクスポーターは既定のポートで mcpd に届きます。
-    既定のポートのままの HTTP エクスポーターは 4318 に送るので、ポートは明示してください。
+    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> はベース URL で、エクスポーターがシグナルのパスを付け加えます。パスまで含む完全な URL を指定するには、代わりに <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code> を設定します。mcpd は HTTP も gRPC も 4317 で受け付けます。HTTP のエクスポーターは、ポートを書かないと 4318 に送るので、必ず指定してください。
   </p>
+
+  <p>ホスト版では、エンドポイントは <code>https://api.mcpd.sh</code> で、ヘッダーにはアプリで得た ingest キーを入れます。</p>
 
   <h2>gRPC の OTLP</h2>
   <p>
-    OTLP の 3 つのコレクターサービスを同じポートで提供します。
-    <code>opentelemetry.proto.collector.trace.v1.TraceService</code>、
-    <code>logs.v1.LogsService</code>、<code>metrics.v1.MetricsService</code> です。
-    エクスポーターのプロトコルを <code>grpc</code> にし、エンドポイントはそのままにしてください。
+    OTLP の 3 つのコレクターサービス <code>opentelemetry.proto.collector.trace.v1.TraceService</code>、<code>logs.v1.LogsService</code>、<code>metrics.v1.MetricsService</code> を、同じポートで提供します。エクスポーターのプロトコルを <code>grpc</code> にし、エンドポイントはそのままにします。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="grpc エクスポーター"
+    title="gRPC のエクスポーター"
     samples={[{ lang: 'curl', label: '環境変数', shiki: 'bash', code: grpcEnv }]}
   />
 
   <p>
-    gRPC の呼び出しは、対応する HTTP の入り口とまったく同じ経路を通ります。同じキーの確認、
-    アカウントのキーに対する同じプロジェクト、同じ上限、サンプリング、秘匿化、コスト計算、
-    そして再送されたエクスポートの同じ認識です。キーは呼び出しのメタデータに
-    <code>authorization: Bearer</code> として、または <code>x-mcpd-key</code> として入れます。
-    拒否された呼び出しは、エクスポーターが対処できる gRPC ステータスで終わります。
-    キーがない、または不明なら <code>UNAUTHENTICATED</code>、
-    取り込みのスコープを持たないキーなら <code>PERMISSION_DENIED</code>、
-    デコードできないメッセージなら <code>INVALID_ARGUMENT</code>、
-    上限を超えたら <code>RESOURCE_EXHAUSTED</code>、
-    ストアが書き込みを受けられないときは <code>UNAVAILABLE</code> で、これはエクスポーターが再試行します。
-    mcpd が提供しないメソッドは <code>UNIMPLEMENTED</code> を返します。
+    gRPC の呼び出しは、対応する HTTP のリクエストと同じように扱います。キーの確認、プロジェクト、上限、サンプリング、マスキング、コスト計算、再送の認識は、すべて同じです。キーは呼び出しのメタデータに、<code>authorization: Bearer</code> か <code>x-mcpd-key</code> で入れます。拒否した呼び出しは、エクスポーターが対応できる gRPC のステータスで終わります。キーがないか不明なら <code>UNAUTHENTICATED</code>、ingest スコープのないキーなら <code>PERMISSION_DENIED</code>、解読できないメッセージなら <code>INVALID_ARGUMENT</code>、上限を超えたら <code>RESOURCE_EXHAUSTED</code>、ストアに書けなければ <code>UNAVAILABLE</code> で、最後のものはエクスポーターがリトライします。mcpd が提供しないメソッドには <code>UNIMPLEMENTED</code> を返します。
   </p>
   <p>
-    メッセージは gzip で圧縮してもかまいません（<code>grpc-encoding: gzip</code>）。
-    リスナーは平文の HTTP/2 を話します。gRPC を TLS で提供するには、プロキシで TLS を終端し、
-    HTTP/2 で mcpd に転送してください。gRPC は HTTP/1.1 の上では動かないので、
-    プロキシはデーモンまでの区間でも HTTP/2 を保つ必要があります。
+    メッセージは gzip で圧縮できます（<code>grpc-encoding: gzip</code>）。待ち受けは平文の HTTP/2 です。TLS で gRPC を提供するには、プロキシで TLS を終端し、HTTP/2 のまま mcpd に転送してください。gRPC は HTTP/1.1 では動かないので、プロキシからデーモンまでの区間も HTTP/2 でなければなりません。
   </p>
-  <p>
-    OpenTelemetry Collector は、その OTLP エクスポーターで mcpd に転送します。
-  </p>
+  <p>OpenTelemetry Collector は、OTLP エクスポーターで mcpd に転送します。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -250,58 +216,33 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
     samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: collectorYaml }]}
   />
 
-  <h2>すべてのシグナルで 2 つのエンコーディング</h2>
+  <h2>エンコーディング</h2>
   <p>
-    <code>/v1/traces</code>、<code>/v1/logs</code>、<code>/v1/metrics</code> は
-    <code>content-type</code> ヘッダーを読み、どちらのエンコーディングも受け取ります。
-    <code>protobuf</code> を含むなら OTLP/protobuf、それ以外なら OTLP/JSON です。
-    protobuf は OpenTelemetry の既定なので、手を加えていない SDK を mcpd に向けるだけで
-    3 つのシグナルすべてを送り、設定を一切せずに届きます。同じエクスポートは、
-    どちらのエンコーディングでも同じレコードを保存します。再送を認識するための ID まで同じです。
-  </p>
-  <p>
-    <code>content-type</code> がまったく送られてこない場合、mcpd は
-    <code>application/json</code> と見なします。
+    <code>/v1/traces</code>、<code>/v1/logs</code>、<code>/v1/metrics</code> は <code>content-type</code> ヘッダーを見ます。<code>protobuf</code> を含めば OTLP/protobuf、それ以外とヘッダーがない場合は OTLP/JSON です。OpenTelemetry の既定は protobuf なので、SDK は変更なしで使えます。どちらのエンコーディングでも、保存する記録は同じです。
   </p>
 
   <h2>圧縮とサイズ</h2>
   <p>
-    リクエストの本文は <code>content-encoding: gzip</code> でも、<code>identity</code> でも、
-    エンコーディングのヘッダーなしでも届いてかまいません。それ以外は名前を挙げて拒否されます。
-    <code>content-encoding "br" is not supported; use gzip or send the
-    body uncompressed</code> のように返ります。レスポンスはコンテントネゴシエーションで
-    圧縮されるので、遅い回線越しに大きなトレースを読み出す場合も圧縮されます。
+    リクエストの本文は、<code>content-encoding: gzip</code>、<code>identity</code>、またはエンコーディングのヘッダーなしで送れます。ほかのものは名前を示して拒否します。<code>content-encoding "br" is not supported; use gzip or send the body uncompressed</code>。応答はコンテンツネゴシエーションで圧縮するので、遅い回線で大きなトレースを読むときも圧縮されます。
   </p>
   <p>
-    1 つのリクエストに 2 つの上限がかかります。本文の上限は 32 MiB で、届いたものを測るので、
-    gzip をかければその分の余地が生まれます。バッチの上限はシグナル 10,000 件で、
-    どの取り込み口でもデコード後に数えます。<code>/v1/traces</code>、<code>/api/v2/spans</code>、
-    <code>/api/traces</code> とそれらの gRPC サービスではスパン、
-    <code>/v1/logs</code> ではレコード、<code>/v1/metrics</code> ではデータポイント、
-    <code>/v1/ingest</code> ではリクエストに入っているものすべてです。gzip の本文やメッセージは、
-    展開した後にも本文の上限がかかります。これを超えるバッチは
-    両方の数値を挙げて <code>413 payload_too_large</code> で拒否されます。どちらの上限も設定項目で、
-    <code>--max-body-bytes</code> と <code>--max-batch-signals</code> として
-    <a href={urlFor('/docs/configuration', locale)} class="link">設定</a>で説明しています。
+    1 つのリクエストには 2 つの上限があります。本文の上限は 32 MiB で、届いた時点の大きさで測るので、gzip を使えばより多く送れます。バッチの上限は 10,000 シグナルで、どの取り込み口でも復号した後に数えます。<code>/v1/traces</code>、<code>/api/v2/spans</code>、<code>/api/traces</code> と対応する gRPC サービスではスパン、<code>/v1/logs</code> では記録、<code>/v1/metrics</code> ではデータ点、<code>/v1/ingest</code> ではリクエストのすべてです。gzip の本文やメッセージは、展開した後の大きさも本文の上限を超えられません。大きすぎるバッチは、両方の数を示して <code>413 payload_too_large</code> で拒否します。上限は <code>--max-body-bytes</code> と <code>--max-batch-signals</code> で変えられます。<a href={urlFor('/docs/configuration', code)} class="link">設定</a>を参照してください。
   </p>
 
   <h2>Zipkin</h2>
   <p>
-    <code>POST /api/v2/spans</code> は Zipkin の v2 スパンのエンドポイントです。スパンの JSON 配列、
-    または <code>content-type</code> が <code>protobuf</code> を含むときは proto3 の
-    <code>ListOfSpans</code> を、gzip エンコードの有無を問わず受け取り、<code>202</code> で答えます。
-    Zipkin のレポーターや、OpenTelemetry SDK の Zipkin エクスポーターをここに向けてください。
+    <code>POST /api/v2/spans</code> は Zipkin v2 のスパンのエンドポイントです。スパンの JSON 配列か、<code>content-type</code> に <code>protobuf</code> を含む場合は proto3 の <code>ListOfSpans</code> を、gzip の有無にかかわらず受け取り、<code>202</code> を返します。Zipkin のレポーターか、OpenTelemetry SDK の Zipkin エクスポーターを向けてください。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="zipkin エクスポーター"
+    title="Zipkin のエクスポーター"
     samples={[{ lang: 'curl', label: '環境変数', shiki: 'bash', code: zipkinEnv }]}
   />
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="生の Zipkin JSON"
+    title="Zipkin JSON をそのまま送る"
     samples={[{ lang: 'curl', label: 'シェル', shiki: 'bash', code: zipkinPost }]}
   />
 
@@ -310,37 +251,41 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <thead>
         <tr>
           <th>Zipkin のフィールド</th>
-          <th>変換先</th>
+          <th>対応するもの</th>
         </tr>
       </thead>
       <tbody>
-        <tr><td><code>localEndpoint.serviceName</code></td><td>サービス、リソースの <code>service.name</code></td></tr>
-        <tr><td><code>tags</code></td><td>スパンの属性。そのため <code>gen_ai.*</code> と <code>llm.*</code> のタグは OTLP と同じように読まれます</td></tr>
-        <tr><td><code>kind</code></td><td>小文字にした <code>span.kind</code> 属性</td></tr>
-        <tr><td><code>annotations</code></td><td>スパンのイベント。それぞれ値で名前が付きます</td></tr>
-        <tr><td><code>remoteEndpoint</code></td><td><code>peer.service</code>、<code>network.peer.address</code>、<code>network.peer.port</code></td></tr>
-        <tr><td><code>error</code> タグ、または <code>otel.status_code</code></td><td>ステータス。タグの値がメッセージになります</td></tr>
-        <tr><td><code>timestamp</code>、<code>duration</code></td><td>開始と終了。duration のないスパンは終了していません</td></tr>
-        <tr><td><code>debug</code></td><td>サンプリングのビット。サンプラーはそのトレースを残します</td></tr>
+        <tr>
+          <td><code>localEndpoint.serviceName</code></td>
+          <td>サービス。リソースの <code>service.name</code></td>
+        </tr>
+        <tr>
+          <td><code>tags</code></td>
+          <td>スパンの属性。<code>gen_ai.*</code> と <code>llm.*</code> のタグは OTLP と同じように読みます</td>
+        </tr>
+        <tr><td><code>kind</code></td><td><code>span.kind</code> 属性。小文字</td></tr>
+        <tr><td><code>annotations</code></td><td>スパンイベント。それぞれの値が名前になります</td></tr>
+        <tr>
+          <td><code>remoteEndpoint</code></td>
+          <td><code>peer.service</code>、<code>network.peer.address</code>、<code>network.peer.port</code></td>
+        </tr>
+        <tr>
+          <td><code>error</code> タグ、または <code>otel.status_code</code></td>
+          <td>ステータス。タグの値がメッセージになります</td>
+        </tr>
+        <tr><td><code>timestamp</code>、<code>duration</code></td><td>開始と終了。所要時間のないスパンは終わっていません</td></tr>
+        <tr><td><code>debug</code></td><td>sampled ビット。サンプラーはトレースを残します</td></tr>
         <tr><td><code>parentId</code></td><td>親</td></tr>
         <tr><td><code>shared</code></td><td>サーバー側の半分。クライアント側の半分と並べて残します</td></tr>
       </tbody>
     </table>
   </div>
 
-  <p>
-    64 ビットのトレース ID は先頭をゼロで埋めて 128 ビットにします。これは OpenTelemetry が
-    同じトレースに与える ID です。共有されたサーバー側のスパンはクライアントのスパン ID を再利用します。
-    mcpd はスパンを ID で識別するので、サーバー側の半分は共有された ID から導いた ID で保存し、
-    それを親にします。両方の半分が残ります。再送されたスパンは同じ行に入ります。
-  </p>
+  <p>64 ビットのトレース ID は、先頭をゼロで埋めて 128 ビットにします。OpenTelemetry が同じトレースに付ける ID と同じです。共有されたサーバーのスパンは、クライアントのスパン ID を使い回します。mcpd はスパンを ID で区別するので、サーバー側の半分は、共有 ID から作った ID で、元のスパンを親として保存し、両方を残します。再送されたスパンは同じ行に入ります。</p>
 
   <h2>Jaeger</h2>
   <p>
-    Jaeger のコレクターの入り口を 2 つ提供します。1 つは <code>POST /api/traces</code> で、
-    Thrift のバイナリプロトコル（<code>application/x-thrift</code>）の <code>jaeger.Batch</code> を
-    1 つ受け取り、<code>202</code> で答えます。もう 1 つは gRPC サービスの
-    <code>jaeger.api_v2.CollectorService/PostSpans</code> です。どちらもスパンを同じように対応付けます。
+    mcpd は Jaeger のコレクターのエンドポイントを 2 つ提供します。<code>POST /api/traces</code> は、Thrift のバイナリプロトコル（<code>application/x-thrift</code>）の <code>jaeger.Batch</code> を 1 つ受け取り、<code>202</code> を返します。もう 1 つは gRPC サービスの <code>jaeger.api_v2.CollectorService/PostSpans</code> です。スパンの対応付けはどちらも同じです。
   </p>
 
   <CodeSwitcher
@@ -354,59 +299,41 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <thead>
         <tr>
           <th>Jaeger のフィールド</th>
-          <th>変換先</th>
+          <th>対応するもの</th>
         </tr>
       </thead>
       <tbody>
-        <tr><td>プロセスの <code>serviceName</code></td><td>サービス、リソースの <code>service.name</code></td></tr>
-        <tr><td>プロセスのタグ</td><td>リソースの属性</td></tr>
-        <tr><td>スパンのタグ</td><td>スパンの属性。型は Jaeger が付けたとおり</td></tr>
-        <tr><td>ログ</td><td>スパンのイベント。<code>event</code> フィールドで名前が付きます</td></tr>
-        <tr><td><code>parentSpanId</code>、または同じトレース内の最初の <code>CHILD_OF</code></td><td>親</td></tr>
-        <tr><td>それ以外のすべての参照</td><td>種類が <code>child_of</code> または <code>follows_from</code> のスパンリンク</td></tr>
+        <tr><td>process の <code>serviceName</code></td><td>サービス。リソースの <code>service.name</code></td></tr>
+        <tr><td>process のタグ</td><td>リソースの属性</td></tr>
+        <tr><td>スパンのタグ</td><td>スパンの属性。型は Jaeger のまま</td></tr>
+        <tr><td>logs</td><td>スパンイベント。<code>event</code> フィールドが名前になります</td></tr>
+        <tr><td><code>parentSpanId</code>、または同じトレースの最初の <code>CHILD_OF</code></td><td>親</td></tr>
+        <tr><td>ほかのすべての参照</td><td>スパンのリンク。種別は <code>child_of</code> か <code>follows_from</code></td></tr>
         <tr><td><code>error</code> タグ、または <code>otel.status_code</code></td><td>ステータス</td></tr>
-        <tr><td>sampled または debug のフラグ</td><td>サンプリングのビット</td></tr>
+        <tr><td>sampled または debug のフラグ</td><td>sampled ビット</td></tr>
       </tbody>
     </table>
   </div>
 
-  <h2>スパンリンク</h2>
+  <h2>スパンのリンク</h2>
   <p>
-    リンクは、あるスパンが、同じトレースまたは別のトレースの別のスパンと、子ではない形で関係していることを示します。
-    mcpd はすべての入り口からリンクを残します。どちらのエンコーディング、どちらのトランスポートでも
-    OTLP のスパンの <code>links</code>、ネイティブのスパンの <code>links</code>、そして Jaeger のスパンの
-    親ではない参照です。リンクの種類は <code>mcpd.link.kind</code> 属性から、または
-    Jaeger の参照の変換先である <code>opentracing.ref_type</code> から取ります。
-    すべてのリンクはスパンと一緒に保存され、トレースと一緒に返ります。
+    リンクは、あるスパンが、同じトレースや別のトレースの別のスパンに関係することを、子としてではなく示します。mcpd は、OTLP のスパンとネイティブのスパンの <code>links</code> と、Jaeger のスパンの親以外の参照を残します。リンクの種別は <code>mcpd.link.kind</code> 属性か、Jaeger の参照が変換された <code>opentracing.ref_type</code> から取ります。リンクはすべてスパンと一緒に保存し、トレースと一緒に返します。
   </p>
 
-  <h2>届いてから保存されるまでに起きること</h2>
-  <p>
-    OTLP のスパン、Zipkin や Jaeger のスパン、ネイティブのスパンは同じ経路を通ります。
-    パイプラインを共有している目的がそれです。下の順序が、入り口の間でずれることはありません。
-  </p>
+  <h2>取り込みのパイプライン</h2>
+  <p>OTLP のスパンも、Zipkin や Jaeger のスパンも、ネイティブのスパンも、同じ経路を通ります。</p>
 
   <PipelineDiagram class="not-prose my-8" />
 
   <p>
-    OTLP のスパンにそもそもコストの数値が付くのは、取り込み時に値付けするからです。mcpd は
-    届いたその時点で、このサーバーが動いている価格表を使って値を付けます。そのため後から料金を
-    変えても、先月のコストが黙って書き換わることはありません。
-    <a href={urlFor('/docs/cost', locale)} class="link">コスト集計</a>を参照してください。
+    mcpd はスパンが届いたときに価格表で値を付けるので、OTLP のスパンにもコストが付きます。<a href={urlFor('/docs/cost', code)} class="link">コスト集計</a>を参照してください。
   </p>
 
-  <h2>両方のセマンティック規約</h2>
+  <h2>mcpd が読む属性</h2>
   <p>
-    AI のスパンには、競合する 2 組の属性名が使われています。OpenTelemetry 自身の
-    <code>gen_ai.*</code> と、OpenInference の <code>llm.*</code> および
-    <code>openinference.span.kind</code> です。mcpd はその両方を読み、さらに自身の
-    <code>mcpd.*</code> も読みます。名前を付け替える必要はありません。
+    AI のスパンには 2 組の属性名が使われています。OpenTelemetry の <code>gen_ai.*</code> と、OpenInference の <code>llm.*</code> および <code>openinference.span.kind</code> です。mcpd はどちらも、自身の <code>mcpd.*</code> も読むので、名前を変える必要はありません。
   </p>
-  <p>
-    下の各行は順に読まれ、最初に一致したものが採られます。どの行にも挙がっていない属性も残ります。
-    平坦化した属性のマップ全体がスパンに保存されるので、対応付けられなかったことで
-    送ったものが失われることはありません。
-  </p>
+  <p>各行では、最初に一致したものを使います。どの行にもない属性も、スパンの属性として保存します。</p>
 
   <h3>モデル、ペイロード、使用量</h3>
   <div class="scroll-x">
@@ -414,49 +341,49 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <thead>
         <tr>
           <th>mcpd のフィールド</th>
-          <th>読む元、この順で</th>
+          <th>読み取り元（優先順）</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>model</code></td>
-          <td><code>gen_ai.request.model</code>, <code>gen_ai.response.model</code>, <code>llm.model_name</code>, <code>mcpd.model</code></td>
+          <td><code>gen_ai.request.model</code>、<code>gen_ai.response.model</code>、<code>llm.model_name</code>、<code>mcpd.model</code></td>
         </tr>
         <tr>
           <td><code>provider</code></td>
-          <td><code>gen_ai.system</code>, <code>llm.provider</code>, <code>mcpd.provider</code></td>
+          <td><code>gen_ai.system</code>、<code>llm.provider</code>、<code>mcpd.provider</code></td>
         </tr>
         <tr>
           <td><code>input</code></td>
-          <td><code>input.value</code>, <code>gen_ai.prompt</code>, <code>mcpd.input</code></td>
+          <td><code>input.value</code>、<code>gen_ai.prompt</code>、<code>mcpd.input</code></td>
         </tr>
         <tr>
           <td><code>output</code></td>
-          <td><code>output.value</code>, <code>gen_ai.completion</code>, <code>mcpd.output</code></td>
+          <td><code>output.value</code>、<code>gen_ai.completion</code>、<code>mcpd.output</code></td>
         </tr>
         <tr>
           <td><code>entity_name</code></td>
-          <td><code>gen_ai.agent.name</code>, <code>mcpd.entity.name</code></td>
+          <td><code>gen_ai.agent.name</code>、<code>mcpd.entity.name</code></td>
         </tr>
         <tr>
           <td><code>usage.input_tokens</code></td>
-          <td><code>gen_ai.usage.input_tokens</code>, <code>gen_ai.usage.prompt_tokens</code>, <code>llm.token_count.prompt</code>, <code>mcpd.usage.input_tokens</code></td>
+          <td><code>gen_ai.usage.input_tokens</code>、<code>gen_ai.usage.prompt_tokens</code>、<code>llm.token_count.prompt</code>、<code>mcpd.usage.input_tokens</code></td>
         </tr>
         <tr>
           <td><code>usage.output_tokens</code></td>
-          <td><code>gen_ai.usage.output_tokens</code>, <code>gen_ai.usage.completion_tokens</code>, <code>llm.token_count.completion</code>, <code>mcpd.usage.output_tokens</code></td>
+          <td><code>gen_ai.usage.output_tokens</code>、<code>gen_ai.usage.completion_tokens</code>、<code>llm.token_count.completion</code>、<code>mcpd.usage.output_tokens</code></td>
         </tr>
         <tr>
           <td><code>usage.total_tokens</code></td>
-          <td><code>llm.token_count.total</code>, <code>gen_ai.usage.total_tokens</code></td>
+          <td><code>llm.token_count.total</code>、<code>gen_ai.usage.total_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.cache_read</code></td>
-          <td><code>gen_ai.usage.cache_read_input_tokens</code>, <code>llm.token_count.prompt_details.cache_read</code>, <code>mcpd.usage.cache_read_tokens</code></td>
+          <td><code>gen_ai.usage.cache_read_input_tokens</code>、<code>llm.token_count.prompt_details.cache_read</code>、<code>mcpd.usage.cache_read_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.cache_write</code></td>
-          <td><code>gen_ai.usage.cache_creation_input_tokens</code>, <code>llm.token_count.prompt_details.cache_write</code>, <code>mcpd.usage.cache_write_tokens</code></td>
+          <td><code>gen_ai.usage.cache_creation_input_tokens</code>、<code>llm.token_count.prompt_details.cache_write</code>、<code>mcpd.usage.cache_write_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.audio</code></td>
@@ -464,7 +391,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>output_details.reasoning</code></td>
-          <td><code>llm.token_count.completion_details.reasoning</code>, <code>gen_ai.usage.reasoning_tokens</code></td>
+          <td><code>llm.token_count.completion_details.reasoning</code>、<code>gen_ai.usage.reasoning_tokens</code></td>
         </tr>
         <tr>
           <td><code>output_details.audio</code></td>
@@ -474,30 +401,22 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
     </table>
   </div>
 
-  <p>
-    3 つのトークン数のいずれも持たないスパンには、ゼロで埋めた使用量オブジェクトではなく、
-    使用量オブジェクトそのものが付きません。入力トークンがゼロであることと、
-    入力トークンが分からないことは別の事実であり、後者のつもりで前者を使って組んだコストの集計は、
-    誰も気づかない形で間違っています。
-  </p>
+  <p>3 つのトークン数がどれもないスパンには、使用量のオブジェクトを付けません。不明はゼロではないからです。</p>
 
   <h3>相関</h3>
-  <p>
-    あるユーザーの実行や、あるセッションの実行を問い合わせられるのは、相関のフィールドがあるからです。
-    まずスパンの属性を読み、次にリソースの属性を読みます。
-  </p>
+  <p>1 人のユーザーや 1 つのセッションの実行を求めるときに使うフィールドです。スパンの属性を先に、次にリソースの属性を読みます。</p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
           <th>mcpd のフィールド</th>
-          <th>読む元、この順で</th>
+          <th>読み取り元（優先順）</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>project</code></td>
-          <td>スパンの <code>mcpd.project</code>、次にリソースのもの、次にデーモンの <code>--project</code></td>
+          <td>スパンの <code>mcpd.project</code>、次にリソースのもの、最後にデーモンの <code>--project</code></td>
         </tr>
         <tr>
           <td><code>environment</code></td>
@@ -513,31 +432,31 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>session_id</code></td>
-          <td><code>gen_ai.conversation.id</code>, <code>session.id</code>, <code>mcpd.session_id</code></td>
+          <td><code>gen_ai.conversation.id</code>、<code>session.id</code>、<code>mcpd.session_id</code></td>
         </tr>
         <tr>
           <td><code>thread_id</code></td>
-          <td><code>mcpd.thread_id</code>, <code>thread.id</code></td>
+          <td><code>mcpd.thread_id</code>、<code>thread.id</code></td>
         </tr>
         <tr>
           <td><code>user_id</code></td>
-          <td><code>user.id</code>, <code>enduser.id</code>, <code>mcpd.user_id</code></td>
+          <td><code>user.id</code>、<code>enduser.id</code>、<code>mcpd.user_id</code></td>
         </tr>
         <tr>
           <td><code>request_id</code></td>
-          <td><code>mcpd.request_id</code>, <code>http.request.id</code></td>
+          <td><code>mcpd.request_id</code>、<code>http.request.id</code></td>
         </tr>
         <tr>
           <td><code>release</code></td>
           <td><code>mcpd.release</code>、リソースの <code>service.version</code></td>
         </tr>
         <tr>
-          <td><code>run_id</code>, <code>resource_id</code>, <code>experiment_id</code></td>
-          <td><code>mcpd.run_id</code>, <code>mcpd.resource_id</code>, <code>mcpd.experiment_id</code></td>
+          <td><code>run_id</code>、<code>resource_id</code>、<code>experiment_id</code></td>
+          <td><code>mcpd.run_id</code>、<code>mcpd.resource_id</code>、<code>mcpd.experiment_id</code></td>
         </tr>
         <tr>
           <td><code>tags</code></td>
-          <td><code>mcpd.tags</code>、文字列の配列として</td>
+          <td><code>mcpd.tags</code>。文字列の配列</td>
         </tr>
       </tbody>
     </table>
@@ -545,31 +464,19 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
 
   <h3>ステータスとエラー</h3>
   <p>
-    OTLP のステータスコード <code>1</code> は <code>ok</code> に、<code>2</code> は
-    <code>error</code> になります。ステータスが未設定でも終了時刻があるスパンは
-    <code>ok</code> として記録されます。文句を言わずに終わったスパンは、実際に問題なく終わったからです。
-    ステータスが未設定で終了時刻もない場合は <code>unset</code> のままです。
-    そのスパンはまだ動いており、mcpd は結末を勝手に決めずにそのまま保存します。
+    OTLP のステータスコード <code>1</code> は <code>ok</code>、<code>2</code> は <code>error</code> になります。ステータスがなく終了時刻があれば <code>ok</code> と記録します。終了時刻もなければ、スパンはまだ動いているので <code>unset</code> のままです。
   </p>
   <p>
-    エラーのスパンでは、メッセージは <code>status.message</code>、次に
-    <code>exception.message</code> から取られ、どちらもなければ文字列
-    <code>unspecified error</code> がそのまま使われます。エラーの種類は
-    <code>exception.type</code> から、スタックは <code>exception.stacktrace</code> から取られます。
-    エラーのスパンは必ずメッセージを持ちます。本文のない「何かが失敗した」では、手の打ちようがないからです。
+    エラーのスパンのメッセージは <code>status.message</code>、次に <code>exception.message</code> から取り、どちらもなければ <code>unspecified error</code> という決まった文字列になります。エラーの種類は <code>exception.type</code>、スタックは <code>exception.stacktrace</code> から取ります。
   </p>
 
   <h3>スパンの種別</h3>
-  <p>
-    種別は、ウォーターフォールでスパンがどう描かれるかを決めます。mcpd は具体的なものから順に推論し、
-    最後は常に安全な <code>generic</code> に落とします。スパンに誤った種別を付けるのは、
-    種別を付けないことより悪いことです。
-  </p>
+  <p>種別は、ウォーターフォールでのスパンの描き方を決めます。mcpd は次のうち最初に当てはまるものを使い、なければ <code>generic</code> と記録します。</p>
   <ol>
-    <li><code>mcpd.span.kind</code>。mcpd が知っている種別を指している場合。</li>
+    <li><code>mcpd.span.kind</code>。mcpd が知る種別の場合。</li>
     <li><code>openinference.span.kind</code>。</li>
     <li><code>gen_ai.operation.name</code>。</li>
-    <li>ある種別のスパンだけが持つ属性の有無。</li>
+    <li>1 種類のスパンだけが持つ属性の有無。</li>
   </ol>
 
   <div class="scroll-x">
@@ -597,137 +504,79 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr><td><code>gen_ai.operation.name=execute_tool</code></td><td><code>tool_call</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
-        <tr><td><code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> のいずれかがある</td><td><code>model_generation</code></td></tr>
+        <tr>
+          <td><code>gen_ai.system</code>、<code>llm.model_name</code>、<code>llm.provider</code> のどれかがある</td>
+          <td><code>model_generation</code></td>
+        </tr>
         <tr><td><code>mcp.tool.name</code> がある</td><td><code>mcp_tool_call</code></td></tr>
-        <tr><td><code>http.request.method</code> または <code>http.method</code> がある</td><td><code>http_request</code></td></tr>
+        <tr>
+          <td><code>http.request.method</code> か <code>http.method</code> がある</td>
+          <td><code>http_request</code></td>
+        </tr>
         <tr><td>それ以外</td><td><code>generic</code></td></tr>
       </tbody>
     </table>
   </div>
 
-  <p>
-    <code>openinference.span.kind</code> や <code>gen_ai.operation.name</code> に
-    mcpd の知らない種別が入っていても、拒否はされず <code>generic</code> に落ちます。
-    種別の一覧は<a href={urlFor('/docs/reference/data-model', locale)} class="link">データモデル</a>にあります。
-  </p>
+  <p>すべての種別は<a href="/docs/reference/data-model" class="link">データモデル</a>にあります。</p>
 
   <h2>ログとメトリクス</h2>
   <p>
-    ログのレコードは、仕様が定めるとおり深刻度の番号で対応付けられます。1 から 4 は trace、
-    5 から 8 は debug、9 から 12 は info、13 から 16 は warn、17 から 20 は error、
-    それより上はすべて fatal です。深刻度の番号がない場合、そのレコードは info として扱われます。
-    メッセージは <code>body.stringValue</code> から、ロガー名はスコープ名から取られ、
-    <code>traceId</code> と <code>spanId</code> は妥当であれば保持されます。
-    ログの行を、それを出したスパンの隣に置いているのがこれです。
+    ログの記録は、仕様のとおり重大度の番号で対応付けます。1 から 4 は trace、5 から 8 は debug、9 から 12 は info、13 から 16 は warn、17 から 20 は error、それより上は fatal です。番号がない記録は info として扱います。メッセージは <code>body.stringValue</code>、ロガー名は scope の名前から取ります。<code>traceId</code> と <code>spanId</code> は有効なら残すので、ログの行は、それを出したスパンの横に表示されます。
   </p>
+  <p>メトリクスでは、sum はカウンターに、gauge はゲージになります。データ点の属性は、そのままのキーでラベルになります。ヒストグラムは、合計、件数、バケットの境界、バケットごとの件数、temporality とともに記録します。exemplar も残すので、グラフの急増から、その元の実行を開けます。</p>
   <p>
-    メトリクスでは、sum はカウンターに、gauge はゲージになります。データポイントの
-    属性は、そのままのキーでラベルになります。ヒストグラムは、合計、件数、バケットの
-    境界、バケットごとの件数、テンポラリティとともに記録されます。エグゼンプラーは
-    保持されます。チャート上のスパイクから、それを起こした実行を開けるのはこれの
-    おかげです。
-  </p>
-  <p>
-    <code>GET /v1/api/metrics/histogram</code> はヒストグラムを分布として読み返し
-    ます。窓の中のすべてのポイントのバケットを足し合わせ、<code>group_by</code> の
-    組み合わせごとに 1 つの分布にし、p50、p90、p95、p99 は順位が落ちるバケットの中で
-    補間します。累積のストリームは窓の中での増加分だけを数え、件数が減った
-    ストリーム、つまり再起動したものは、最後のポイントから数えます。mcpd 自身が導出
-    する所要時間のように 1 つずつ記録されたポイントは、正確な分位数を返し、
-    OpenTelemetry の既定の境界に配置されます。<code>GET /v1/api/metrics/points</code>
-    は保存されたポイントそのものを、新しい順に、ラベルとバケットとともに並べます。
+    <code>GET /v1/api/metrics/histogram</code> は、ヒストグラムを分布として返します。期間内のすべての点のバケットを足し合わせ、<code>group_by</code> の組み合わせごとに 1 つの分布を作り、p50、p90、p95、p99 を、順位が入るバケットの中で補間します。累積の系列は期間内の増加分だけを数え、件数が減った系列、つまり再起動したものは、最後の点から数えます。mcpd が計算する所要時間のように 1 つずつ記録した点からは、正確な分位数が得られ、OpenTelemetry の既定の境界に割り当てます。<code>GET /v1/api/metrics/points</code> は、保存された点そのものを、ラベルとバケットとともに新しい順で返します。
   </p>
 
   <Command
     class="not-prose my-6"
-    title="直近 1 時間のモデルごとのレイテンシ分布"
+    title="直近 1 時間のモデル別レイテンシーの分布"
     command="curl 'localhost:4317/v1/api/metrics/histogram?name=gen_ai.client.operation.duration&group_by=model'"
   />
 
-  <h2>id と W3C traceparent</h2>
+  <h2>ID と traceparent</h2>
+  <p>mcpd は OpenTelemetry の識別子の形式を使います。トレース ID は 128 ビットで小文字の 16 進数 32 文字、スパン ID は 64 ビットで 16 文字です。すべてゼロの ID は「トレースなし」を意味し、拒否します。</p>
+  <p>OTLP/JSON の仕様では ID は 16 進数ですが、base64 で出す SDK もあります。mcpd はどちらも受け付け、16 進数で保存します。ID がない、長さが違う、またはすべてゼロのスパンは飛ばし、バッチの残りは書き込みます。</p>
   <p>
-    mcpd は OpenTelemetry の識別子の形をそのまま使います。トレース id は 128 ビットで
-    小文字の 16 進 32 文字、スパン id は 64 ビットで 16 文字です。変換層が要らないのは、
-    ワイヤ上の形式を同一に保っているからです。すべてゼロの id は「トレースなし」を意味するものとして予約されており、
-    mcpd が自分で生成する id も含め、どこに現れても拒否されます。
+    タイムスタンプは Unix エポックからのナノ秒です。2<sup>53</sup> を超えるので、OTLP/JSON は文字列で送り、mcpd も文字列として読み、精度を失いません。<code>endTimeUnixNano</code> が <code>0</code> か、ない場合、スパンは終わっていません。
   </p>
   <p>
-    OTLP/JSON は id のフィールドに 16 進を定めていますが、base64 を出す SDK がいくつかあります。
-    mcpd は両方を受け取り、16 進で保存します。id が欠けている、長さが違う、
-    あるいはすべてゼロであるスパンは飛ばされ、バッチの残りはそのまま書き込まれます。
-    1 つの不正なスパンのために 1 万件の正しいスパンを拒否するコレクターは、人が止めるコレクターだからです。
+    <code>traceparent</code> ヘッダーは <code>version-traceid-parentid-flags</code> の形です。mcpd は仕様に従って解析します。バージョン <code>ff</code> は拒否し、バージョン <code>00</code> のフィールドはちょうど 4 つ、それより新しいバージョンは増えてもよく、ID は有効でなければならず、flags のバイトのビット 0 が sampled フラグです。ヘッダーの形が不正なら、リクエストは拒否せず、新しいトレースを始めます。
   </p>
   <p>
-    タイムスタンプは Unix エポックからのナノ秒です。2<sup>53</sup> を超えるため、
-    OTLP/JSON はこれを文字列として送り、mcpd も文字列として解釈します。浮動小数点として読むと
-    精度が落ち、実際には同時に始まったスパンがマイクロ秒ずれて始まったように見える形で表面化します。
-    <code>endTimeUnixNano</code> が <code>0</code> または無い場合、そのスパンは終わっていません。
-  </p>
-  <p>
-    <code>traceparent</code> ヘッダーは <code>version-traceid-parentid-flags</code> です。
-    mcpd は仕様が定める規則で解釈します。バージョン <code>ff</code> は拒否、バージョン
-    <code>00</code> はちょうど 4 つのフィールドを持たなければならず、以降のバージョンは
-    それより多くを持ってもよく、id は妥当性を満たさなければならず、フラグのバイトのビット 0 が
-    サンプリング済みフラグです。ヘッダーの形が壊れていることは、リクエストを拒否する理由には決してなりません。
-    mcpd は代わりに新しいトレースを始めます。
-  </p>
-  <p>
-    これが効いてくる場面はこうです。mcpd の SDK は届いた <code>traceparent</code> を読み、
-    外向きの呼び出しにも付けるので、トレースはサービスの境界を越えて残ります。OTLP の
-    エンドポイントは id をペイロードから取ります。エクスポーターがすでにスパンに入れているからです。
-    mcpd で計装していないサービスからトレースが始まる場合は、その <code>traceparent</code> を
-    渡してください。両側が 1 つのトレース id の下に収まります。
+    mcpd の SDK は、受信した <code>traceparent</code> を読み、外への呼び出しに付けるので、トレースはサービスの境界を越えます。OTLP のエンドポイントは、エクスポーターがペイロードに入れた ID を使います。mcpd で計装していないサービスからトレースが始まる場合は、その <code>traceparent</code> を渡せば、両方が 1 つのトレース ID にまとまります。
   </p>
 
-  <h2>リクエストを丸ごと 1 つ</h2>
-  <p>
-    ここまでのどれにも SDK は要りません。これはターミナルにそのまま貼り付けられる、完全で妥当なエクスポートです。
-  </p>
+  <h2>リクエストの全体</h2>
+  <p>このエクスポートは、そのままターミナルに貼り付けて実行できます。SDK は要りません。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="生の OTLP/JSON"
+    title="OTLP/JSON をそのまま送る"
     samples={[{ lang: 'curl', label: 'シェル', shiki: 'bash', code: rawPost }]}
   />
 
-  <h2>OTLP が運べないもの</h2>
-  <p>
-    OTLP はスパン、ログ、メトリクスの形を持っています。機械のスコア、人の低評価、
-    観点ノートの形は持たず、最近のプロバイダーが課金の根拠にするトークンの
-    内訳を表す語彙もありません。
-    それらを送る方法は 2 つあります。
-  </p>
+  <h2>スコアとフィードバックを送る</h2>
+  <p>OTLP が運ぶのはスパン、ログ、メトリクスです。スコア、人のフィードバック、観点ノートを表す形はないので、次の方法で送ってください。</p>
   <ul>
+    <li><code>POST /v1/ingest</code>。mcpd のネイティブなバッチのエンドポイントで、データモデル全体を 1 つのリクエストで運べます。</li>
     <li>
-      <code>POST /v1/ingest</code>。mcpd のネイティブなバッチ用エンドポイントで、
-      データモデル全体を 1 つのリクエストで運びます。
-    </li>
-    <li>
-      <code>POST /v1/api/scores</code> と <code>POST /v1/api/feedback</code>。
-      すでに OTLP で送ったトレースに紐づけます。
+      <code>POST /v1/api/scores</code> と <code>POST /v1/api/feedback</code>。OTLP で送ったトレースに付けられます。
     </li>
   </ul>
   <p>
-    両方を混ぜて使うのは普通のことであり、想定どおりです。すでに動かしている OpenTelemetry の
-    SDK でスパンを送り、評価のジョブからスコアを投げてください。両者はトレース id で結びつきます。
-    <a href={urlFor('/docs/evaluation', locale)} class="link">スコアとフィードバック</a>と
-    <a href={urlFor('/docs/reference/api', locale)} class="link">HTTP API</a> を参照してください。
+    スパンは今の OpenTelemetry SDK で送り、スコアは評価のジョブから送る、という使い方ができます。両者はトレース ID で結び付きます。<a href={urlFor('/docs/evaluation', code)} class="link">スコアとフィードバック</a>と <a href="/docs/reference/api" class="link">HTTP API</a> を参照してください。
   </p>
 
-  <h2>ポートを外に出す前に</h2>
+  <h2>キーを設定する</h2>
   <p>
-    <code>--ingest-key</code> を設定していなければ、4317 に届く相手は誰でも書き込めます。
-    <code>--read-key</code> がなければ、保存されたプロンプトをすべて読めます。mcpd は、
-    どちらかを開けたままループバック以外のアドレスにバインドしたとき、起動時に警告を記録します。
-    <a href={urlFor('/docs/configuration', locale)} class="link">設定</a>でこれらを指定し、
-    キーは <code>Authorization: Bearer</code> として送ってください。上の
-    <code>OTEL_EXPORTER_OTLP_HEADERS</code> がしているのがそれです。このページのどの入り口も、
-    gRPC のメタデータを含め、同じようにキーを読みます。
+    <code>--ingest-key</code> がなければ、4317 に届く人は誰でも書き込め、<code>--read-key</code> がなければ、保存されたすべてのプロンプトを誰でも読めます。どちらかを開いたままループバック以外のアドレスで待ち受けると、mcpd は起動時に警告をログに出します。両方を設定し、上の <code>OTEL_EXPORTER_OTLP_HEADERS</code> のように <code>Authorization: Bearer</code> でキーを送ってください。gRPC のメタデータでも同じキーを使います。<a href={urlFor('/docs/configuration', code)} class="link">設定</a>を参照してください。
   </p>
 
   <Command
     class="my-6"
-    label="キーを設定して起動"
+    label="キーを付けて動かす"
     command="mcpd --ingest-key $INGEST_KEY --read-key $READ_KEY"
   />
 </Doc>
