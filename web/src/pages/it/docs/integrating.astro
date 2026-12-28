@@ -67,7 +67,7 @@ const link = (route: string) => urlFor(route, loc)
     title="c’è o no"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
-      { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",…}', tone: 'ok' },
+      { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
       { out: '# readyz tocca lo storage: un 503 qui vuol dire che il daemon è' },

@@ -199,7 +199,7 @@ volumes:
     lines={[
       { cmd: 'curl -s localhost:4317/healthz' },
       {
-        out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0","uptime_seconds":8,"storage":"sqlite"}',
+        out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0","uptime_seconds":8,"storage":"sqlite"}',
         tone: 'ok',
       },
       { cmd: 'curl -s -o /dev/null -w "%{http_code}\\n" localhost:4317/readyz' },

@@ -13,7 +13,7 @@
 # ingest key upstream.
 
 x-daemon: &daemon
-  image: ghcr.io/loruorg/mcpd:0.1.0
+  image: ghcr.io/loruorg/mcpd:0.2.0
   restart: unless-stopped
   depends_on:
     - postgres
@@ -51,7 +51,7 @@ services:
       - "127.0.0.1:4319:4317"
 
   relay:
-    image: ghcr.io/loruorg/mcpd:0.1.0
+    image: ghcr.io/loruorg/mcpd:0.2.0
     command: ["relay"]
     restart: unless-stopped
     ports:

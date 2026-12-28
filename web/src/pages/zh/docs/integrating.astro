@@ -64,7 +64,7 @@ const linkTo = (route: string) => urlFor(route, code)
     title="它在不在"
     lines={[
       { cmd: 'curl -s "$MCPD/healthz"' },
-      { out: '{"status":"ok","version":"0.1.0","spec_version":"1.0.0",…}', tone: 'ok' },
+      { out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
       { out: '# readyz 会访问存储，所以这里返回 503 表示守护进程是活的，' },
