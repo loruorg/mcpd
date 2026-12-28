@@ -5,9 +5,6 @@ import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
 const scoped = `ctx, span := m.Start(ctx, "retrieve_docs", mcpd.WithSpanKind(mcpd.SpanKindRetrieval))
 defer span.End()
 
@@ -76,28 +73,23 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     }
     return Response{Body: answer}, nil
 }`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Go"
-  description="面向 Go 的 mcpd SDK：全程用 context.Context，只用标准库，接入调用不返回错误，在一个 nil 客户端上调用也是安全的。"
-  lede="由 context.Context 携带活动的 span，和其他每一个 Go 库的做法一样。没有第三方依赖，也没有哪个记录调用会失败。"
+  description="mcpd 的 Go SDK：始终使用 context.Context，只依赖标准库，埋点不返回错误，在 nil 客户端上调用也安全。"
+  lede="从 Go 记录 span、日志、指标、评分和反馈。活动 span 通过 context.Context 传递，模块没有第三方依赖。"
   og="docs"
 >
   <h2>安装</h2>
-  <p>
-    Go 1.21 及以上。没有第三方依赖：传输层用的是标准库里的 <code>net/http</code>
-    和 <code>compress/gzip</code>，所以加上 mcpd 不会往你的模块图里再添别的东西。
-  </p>
+  <p>需要 Go 1.21 或更新版本。传输使用标准库中的 <code>net/http</code> 和 <code>compress/gzip</code>。</p>
 
   <Command command="go get github.com/loruorg/mcpd/sdks/go" />
 
-  <h2>构造客户端</h2>
-  <p>
-    一个进程一个客户端。每一项设置都有一个选项和一个环境变量，所以同一份代码不用
-    改一个字，就能在开发环境和生产环境里跑。完全不带选项的
-    <code>mcpd.New()</code> 对着一个本地的守护进程就能用。
-  </p>
+  <h2>创建客户端</h2>
+  <p>每个进程创建一个客户端。每项设置都有一个选项和一个环境变量。不带选项的 <code>mcpd.New()</code> 连接本地的守护进程。</p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="init" title="连接" />
 
@@ -112,7 +104,11 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
       <tr><td><code>WithAPIKey</code></td><td><code>MCPD_API_KEY</code></td><td>无</td></tr>
       <tr><td><code>WithProject</code></td><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
       <tr><td><code>WithEnvironment</code></td><td><code>MCPD_ENVIRONMENT</code></td><td>无</td></tr>
-      <tr><td><code>WithService</code></td><td><code>MCPD_SERVICE_NAME</code>、<code>MCPD_SERVICE_VERSION</code></td><td>无</td></tr>
+      <tr>
+        <td><code>WithService</code></td>
+        <td><code>MCPD_SERVICE_NAME</code>、<code>MCPD_SERVICE_VERSION</code></td>
+        <td>无</td>
+      </tr>
       <tr><td><code>WithSampleRate</code></td><td><code>MCPD_SAMPLE</code></td><td><code>1.0</code></td></tr>
       <tr><td><code>WithBatchSize</code></td><td><code>MCPD_BATCH_SIZE</code></td><td><code>128</code></td></tr>
       <tr><td><code>WithFlushInterval</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td><code>2s</code></td></tr>
@@ -124,57 +120,30 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     </tbody>
   </table>
 
+  <p><code>WithEnabled(false)</code> 关闭记录，但仍返回有效的 span 和 id，所以可以在测试中关闭 mcpd。读取方法继续有效。</p>
+
   <p>
-    <code>WithEnabled(false)</code> 把记录变成空操作，但仍然返回合法的 span 和
-    id，所以一个测试不用改任何调用处就能把 mcpd 关掉。读取方法照常工作，因为
-    关掉接入，不应该悄悄把一次查询变成一个空答案。
+    <code>WithCapturePayloads(false)</code> 让提示词和回答留在进程内：span 仍带有时间、状态、用量、模型、模型参数、关联字段和错误，<code>input</code> 和 <code>output</code> 在进入队列之前就会丢弃。单个 span 可以用 <code>WithSpanCapturePayloads</code> 覆盖这个设置。
   </p>
 
   <p>
-    <code>WithCapturePayloads(false)</code> 把提示词和补全留在进程里：span 照样
-    带着它的时间、状态、用量、模型、模型参数、关联信息和错误，而 <code>input</code> 和
-    <code>output</code> 在进入队列之前就被丢掉。单个 span 可以用
-    <code>WithSpanCapturePayloads</code> 说自己不一样，两个方向都可以。
+    <code>WithSink</code> 更换批次的去处。<code>RecordingSink</code> 把批次保存在内存中供测试使用，<code>ConsoleSink</code> 为每个信号写一行 JSON。失败的 sink 计入 <code>Stats()</code>。<code>Record</code> 把一个已经结束的 span 连同 id 和时间原样放入队列；格式错误的会被拒绝并计数。<code>WithExternalParent</code> 带上来自另一个追踪系统的父级，仅用于关联。
   </p>
 
   <p>
-    <code>WithSink</code> 换掉批次去的地方。<code>RecordingSink</code> 把它们留在
-    内存里，于是一个测试不需要服务器就能断言接入代码记下了什么；
-    <code>ConsoleSink</code> 则每个信号写一行 JSON。失败的 sink 会计入
-    <code>Stats()</code>，绝不会传到记录这些信号的那段代码里。
-    <code>Record</code> 把一个已经结束的 span 排进队列，连同 id 和时间，按给的
-    样子来；格式不对的会被拒绝并计数，绝不作为一个错误返回。
-    <code>WithExternalParent</code> 携带的是来自另一套 tracing 系统的父级，
-    只用于关联。
+    对你自己的单元测试，<code>mcpdtest.New</code> 接受与 <code>mcpd.New</code> 相同的选项，并返回一个记录器，它的 <code>Client</code> 字段是一个记录到内存的 <code>*mcpd.Client</code>。在代码接受客户端的地方传入它，然后读回记录的内容：<code>Spans</code> 按名称或类型，<code>Span(name)</code> 用于必须存在的那个 span（<code>MustSpan(t, name)</code> 会替你让测试失败），<code>Trees</code> 以树的形式给出每次运行，还有 <code>Logs</code>、<code>Metrics</code>、<code>Scores</code>、<code>RecordedFeedback</code> 和 <code>Reset</code>。每个读取方法都会先发送队列。其中的内容与发往守护进程时一样，经过采样、载荷采集和 <code>WithRedact</code>；即使测试时设置了 <code>MCPD_ENABLED=false</code>，它仍然启用。
   </p>
 
-  <p>
-    在你自己的单元测试里，<code>mcpdtest.New</code> 接受 <code>mcpd.New</code>
-    接受的那些选项，返回一个记录器，它的 <code>Client</code> 字段是一个记录到
-    内存里的 <code>*mcpd.Client</code>。把这个客户端传给你的代码里任何接收客户端的
-    地方，然后把它记下的东西读回来：<code>Spans</code> 按名称或类型读，
-    <code>Span(name)</code> 读那个必须存在的 span（<code>MustSpan(t, name)</code>
-    会替你让测试失败），<code>Trees</code> 把每次运行读成一棵树，还有
-    <code>Logs</code>、<code>Metrics</code>、<code>Scores</code>、
-    <code>RecordedFeedback</code> 和 <code>Reset</code>。每个访问方法都会先刷出。
-    它持有的内容，像发往守护进程时一样经过了采样、载荷采集和
-    <code>WithRedact</code>；测试运行时设置了 <code>MCPD_ENABLED=false</code>，它也
-    照样开着。
-  </p>
-
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="testing" title="一个单元测试" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="testing" title="单元测试" />
 
   <h2>记录一次运行</h2>
   <p>
-    <code>Start</code> 返回一个新的 context 和一个 span，
-    <code>defer span.End()</code> 把它关掉。这一对就是 Go 里带作用域的那种写法：
-    defer 在提前返回时会跑，在 panic 时也会跑，所以一个 span 不会因为某条你没
-    想到的控制流而一直开着。
+    <code>Start</code> 返回新的 context 和一个 span，<code>defer span.End()</code> 会关闭它，提前返回或 panic 时也是如此。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="带作用域的写法"
+    title="作用域形式"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: scoped }]}
   />
 
@@ -182,10 +151,7 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 
   <h2>上下文</h2>
   <p>
-    <code>Start</code> 在 context 里那个 span 下面开一个子 span，里面没有时就开
-    一个根。<code>Trace</code> 永远开一个根；当你没有用 context 携带某个 span
-    时，<code>span.Child(ctx, name)</code> 在那个指定的 span 下面开一个子 span。
-    这里没有发明第二套传播机制：父级就在你本来就在传的那个 <code>ctx</code> 里。
+    <code>Start</code> 在 context 中的 span 下创建子 span，没有时则创建根 span。<code>Trace</code> 始终开始一个根 span，<code>span.Child(ctx, name)</code> 在指定的 span 下开始子 span。
   </p>
 
   <CodeSwitcher
@@ -195,175 +161,93 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   />
 
   <p>
-    跨过服务边界时，<code>Inject</code> 把一个 W3C <code>traceparent</code> 写到
-    出去的请求头上，<code>Extract</code> 则从进来的请求头里读一个出来放进
-    context。请求头里没有它时原样返回，所以一个读不出来的头只会开一条新的
-    trace，而不会让携带它的那个请求失败。上游的采样决定会被继承，于是一条 trace
-    的两半是一致的。
+    跨越服务边界时，<code>Inject</code> 把 W3C <code>traceparent</code> 写入出站请求头，<code>Extract</code> 从入站请求头读入 context。没有可读的头时，会开始一条新的追踪。上游的采样决定会被继承。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="跨过服务边界"
+    title="跨越服务边界"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: propagation }]}
   />
 
   <h2>模型、用量与错误</h2>
   <p>
-    mcpd 在摄取时就是按 token 数定价的，所以 trace 上的成本就是你被计费的那个
-    成本。<code>RecordError</code> 收的是一个 <code>error</code>，而不是一个
-    字符串，正是这一点保证了记下来的失败一定带着一条消息。之后 <code>End</code>
-    记的状态就是 <code>error</code>，而不是 <code>ok</code>。
+    mcpd 在摄取时根据 token 数定价，所以请报告提供商返回的数字。<code>RecordError</code> 接受 <code>error</code>，所以记录的失败始终带有消息。之后 <code>End</code> 会把状态记录为 <code>error</code>。
   </p>
   <p>
-    <code>SetModelParameters</code> 记录这次调用所用的设置：
-    <code>Temperature</code>、<code>TopP</code>、<code>TopK</code>、
-    <code>MaxTokens</code>、<code>Seed</code>、<code>StopSequences</code> 和
-    <code>HasResponseFormat</code>。它们是设置而不是载荷，所以在
-    <code>WithCapturePayloads(false)</code> 下也会保留，而这正是要紧的情况：想重现
-    这次运行的人必须对上它们。为 nil 的字段表示没有，指向零的指针是一个值，所以
-    为零的 <code>Seed</code> 也是一个种子。<code>HasResponseFormat</code> 背后的
-    schema 不会被记录，只记录当时是否有一个在生效。
+    <code>SetModelParameters</code> 记录这次调用使用的设置：<code>Temperature</code>、<code>TopP</code>、<code>TopK</code>、<code>MaxTokens</code>、<code>Seed</code>、<code>StopSequences</code> 和 <code>HasResponseFormat</code>。关闭载荷采集时它们仍保留在 span 上，所以别人可以重现这次运行。<code>HasResponseFormat</code> 只记录是否使用了 schema，不记录 schema 本身。为 nil 的字段不会出现，而指向零的指针是一个值。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="一个 span 带着什么"
+    title="span 带有什么"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: payload }]}
   />
 
   <p>
-    span 其余的方法是 <code>SetInput</code>、<code>SetOutput</code>、
-    <code>SetMetadata</code>、<code>SetAttributes</code>、<code>SetTags</code>、
-    <code>SetStatus</code>、<code>SetSession</code>、<code>SetThread</code>、
-    <code>SetUser</code>、<code>Event</code> 和 <code>EndWithStatus</code>。
-    同样这些字段，也可以在 span 开始时通过那些 <code>With...</code> 选项设置。
+    span 的其他方法有 <code>SetInput</code>、<code>SetOutput</code>、<code>SetMetadata</code>、<code>SetAttributes</code>、<code>SetTags</code>、<code>SetStatus</code>、<code>SetSession</code>、<code>SetThread</code>、<code>SetUser</code>、<code>Event</code> 和 <code>EndWithStatus</code>。同样的字段可以在 span 开始时用 <code>With...</code> 选项设置。
   </p>
 
   <h3>流式调用</h3>
   <p>
-    把 span 和供应商的流交给 <code>mcpd.RecordStream</code>，然后改读它返回的流。
-    它和官方 OpenAI、Anthropic Go SDK 返回的 <code>ssestream.Stream</code> 有同样的
-    <code>Next</code>、<code>Current</code>、<code>Err</code> 和
-    <code>Close</code> 方法，接受 OpenAI 的 chat-completion 分片和 Anthropic 的
-    message 事件，每一个分片都原样通过。第一个带文本或工具调用的分片标记首个
-    token 的时间。当 <code>Next</code> 返回 false，或者你在结束之前调用
-    <code>Close</code> 时，span 会得到 <code>RecordResponse</code> 对同一次
-    非流式调用会记录的内容，以文本作为输出，然后结束。来自流的错误会标记到 span
-    上，并通过 <code>Err</code> 原样交给你。保留的文本上限是 32,768 个字符，达到
-    上限时会设置 <code>mcpd.stream.truncated</code>。
+    把 span 和提供商的流传给 <code>mcpd.RecordStream</code>，并改为读取它返回的流。它具有与 OpenAI 和 Anthropic 官方 Go SDK 返回的 <code>ssestream.Stream</code> 相同的 <code>Next</code>、<code>Current</code>、<code>Err</code> 和 <code>Close</code> 方法，接受 OpenAI chat-completion 分块和 Anthropic message 事件，每个分块都会原样传出。第一个带有文本或工具调用的分块标记首个 token 的时间。<code>Next</code> 返回 false，或你在结束前调用 <code>Close</code> 时，span 会得到同一次调用在非流式情况下 <code>RecordResponse</code> 会记录的内容，以文本作为输出，然后结束。流中的错误会标记在 span 上，并通过 <code>Err</code> 原样传给你。保留的文本上限为 32,768 个字符，达到上限时会设置 <code>mcpd.stream.truncated</code>。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="stream" title="一次流式调用" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="stream" title="流式调用" />
 
-  <h2>持久化运行</h2>
+  <h2>持久运行</h2>
   <p>
-    同一个客户端也服务守护进程的持久化运行。<code>NewWorkflow</code> 构建定义并
-    持有那些步骤主体；一个 <code>Worker</code> 注册它，用长轮询要租约，并在一个
-    goroutine 上逐份服务，而 <code>StartRun</code>、<code>WatchRun</code>、
-    <code>PublishEvent</code> 以及其余的方法与运行接口一一对应。步骤主体返回
-    <code>mcpd.Retryable(err, wait)</code>，表示要在这个步骤的预算内重试；而从
-    处理函数的 <code>ctx</code> 开出来的 span，会落在这次运行的 trace 里它自己
-    那个步骤下面。这样一个 span 花掉的，就是这个步骤的用量：这些计数在 span
-    结束时累加，看到的最后一个模型胜出，而 <code>SetUsage</code> 会覆盖它设置
-    的那些字段。这个 worker 可以从内部观察，用的是 <code>WorkerOnLease</code>、
-    <code>WorkerOnStepStart</code>、<code>WorkerOnStepEnd</code>、
-    <code>WorkerOnConflict</code> 和 <code>worker.Stats()</code>。
+    <code>NewWorkflow</code> 构建定义并保存步骤主体。<code>Worker</code> 注册定义，用长轮询获取租约，并在 goroutine 中逐个处理。<code>StartRun</code>、<code>WatchRun</code>、<code>PublishEvent</code> 等方法调用运行相关的端点。主体返回 <code>mcpd.Retryable(err, wait)</code> 时，会在步骤的重试预算内重试；从处理函数的 <code>ctx</code> 开始的 span 会位于运行追踪中自己的步骤之下。这些 span 的用量会加到步骤的用量中，<code>SetUsage</code> 覆盖它所设置的字段。<code>WorkerOnLease</code>、<code>WorkerOnStepStart</code>、<code>WorkerOnStepEnd</code>、<code>WorkerOnConflict</code> 和 <code>worker.Stats()</code> 报告 worker 在做什么。
   </p>
-  <CodeSwitcher class="not-prose my-6" only={['go']} example="workflow" region="workflow" title="一个工作流" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} example="workflow" region="workflow" title="工作流" />
   <p>
-    每种构造做什么、租约协议和运行 API，在
-    <a href={linkTo('/docs/workflows')} class="link">工作流</a>、
-    <a href={linkTo('/docs/workers')} class="link">Worker</a> 和
-    <a href={linkTo('/docs/runs')} class="link">运行</a>这几页上。
+    各种构造、租约协议和运行 API 见<a href={urlFor('/docs/workflows', code)} class="link">工作流</a>、<a href={urlFor('/docs/workers', code)} class="link">Worker</a> 和<a href={urlFor('/docs/runs', code)} class="link">运行</a>。
   </p>
 
   <h2>评分与反馈</h2>
-  <p>
-    <code>Score</code> 把 <code>min</code> 和 <code>max</code> 当作普通的位置
-    参数收下，所以量程漏不掉。一个光秃秃的 0.86，在你知道它所在的范围之前没有
-    任何意义。反馈是人的判断，和评分分开存放，因为这两者回答的是不同的问题，
-    绝不能被平均到一起。
-  </p>
+  <p><code>min</code> 和 <code>max</code> 是必填的，因为没有范围的评分无法与其他评分比较。反馈是人的判断，与评分分开存储。</p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="score" title="评分与反馈" />
 
   <p>
-    传 <code>mcpd.TraceTarget(id)</code> 或
-    <code>mcpd.SpanTarget(id, spanID)</code> 来指明被评判的是什么，或者传一个
-    空的 <code>mcpd.Target&#123;&#125;</code>，用 context 里的那个 span。
+    传入 <code>mcpd.TraceTarget(id)</code> 或 <code>mcpd.SpanTarget(id, spanID)</code> 来指明评判的对象，或传入空的 <code>mcpd.Target&#123;&#125;</code> 来使用 context 中的 span。
   </p>
 
-  <h2>五种信号，一套 id</h2>
+  <h2>共用的追踪 id</h2>
   <p>
-    <code>Log</code>、<code>Metric</code>、<code>Score</code> 和
-    <code>Feedback</code> 都收下这个 context，所以五种信号带的是同样的 trace id
-    和 span id。正是这一点，让图上的一个尖峰能打开引起它的那次运行。
+    <code>Log</code>、<code>Metric</code>、<code>Score</code> 和 <code>Feedback</code> 都接受 context，所以它们与 span 带有相同的追踪 id 和 span id，你可以打开图表尖峰背后的运行。
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>刷出与关闭</h2>
+  <h2>发送与关闭</h2>
   <p>
-    <code>Start</code> 和 <code>End</code> 往内存里的一个队列追加一条然后返回；
-    一个后台 goroutine 负责攒批和发送。<code>Flush(ctx)</code> 把排着队的东西
-    发出去，不停下任何东西。<code>Shutdown(ctx)</code> 先刷出，再停掉 worker，
-    而且是幂等的，这也是为什么在 <code>New</code> 旁边写一句
-    <code>defer m.Shutdown(ctx)</code> 是个好习惯。
+    队列由后台 goroutine 发送。<code>Flush(ctx)</code> 发送等待中的内容。<code>Shutdown(ctx)</code> 先发送再停止 worker，重复调用也没有问题，所以请把 <code>defer m.Shutdown(ctx)</code> 写在 <code>New</code> 旁边。
   </p>
-  <p>
-    在一个 serverless 函数里，处理函数一返回，运行时就把进程冻住，worker
-    goroutine 再也不会跑，于是还排在队列里的那个批次就丢了。请在返回之前刷出。
-  </p>
+  <p>在 serverless 函数中，请在处理函数返回之前发送。之后运行时会冻结进程，仍在队列中的批次就会丢失。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="一个 serverless 处理函数"
+    title="serverless 处理函数"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: serverless }]}
   />
 
-  <h2>你可以依赖的东西</h2>
+  <h2>保证</h2>
   <ul>
-    <li>
-      任何记录东西的方法都不返回错误，也不 panic，在一个 nil 客户端上调用也是
-      如此。一次失败的导出，每个刷出间隔最多记一条日志，然后丢掉。可观测性绝不
-      能把它观测的那个东西搞垮。
-    </li>
-    <li>
-      记录不阻塞，所以你的智能体的延迟，从不取决于 mcpd 快不快，或者活没活着。
-    </li>
-    <li>
-      内存有上限。队列最多放 <code>WithMaxQueue</code> 个信号；超过之后最旧的
-      会被丢弃并计数，在 <code>Stats()</code> 里看得到，旁边还有导出了多少、
-      放弃了多少，以及 <code>Record</code> 拒了多少。一个没有上限的缓冲区，会把
-      一次网络故障变成一次内存耗尽被杀。
-    </li>
-    <li>
-      采样决定只在根上做一次，做法是对 trace id 取哈希，然后由每个子级继承。
-      因此一个集群里的每个进程，对同一条 trace 都会做出同样的决定。
-    </li>
-    <li>
-      没结束的 span 一样会导出。长时间运行的 span 在开始时就发出去，在结束时
-      更新，所以一次跑到半路崩掉的运行是看得见的。在下一次刷出之前就结束的
-      span 只发一次，发的是它结束后的样子。
-    </li>
-    <li>
-      编码不了的值会被丢弃并记进日志，而不是让你的调用失败，因为一个载荷里的
-      序列化错误，绝不能冒出来变成你的智能体里的一次失败。
-    </li>
+    <li>任何记录方法都不会返回错误或 panic，在 nil 客户端上也是如此。失败的导出每个发送间隔最多写一次日志，然后丢弃。</li>
+    <li>记录不会阻塞。网络工作由后台 worker 完成，所以智能体的延迟与 mcpd 无关。</li>
+    <li>内存有上限。队列最多保存 <code>WithMaxQueue</code> 个信号，超出时丢弃最旧的，并计入 <code>Stats()</code>。</li>
+    <li>采样决定在根 span 处通过对追踪 id 做哈希做出一次，所以每个进程对同一条追踪都做出相同的决定。</li>
+    <li>长时间运行的 span 在开始时发送，在结束时更新，所以崩溃的运行也能看到。在下一次发送之前就结束的 span 只发送一次。</li>
+    <li>无法编码的值会被丢弃并写入日志。</li>
   </ul>
 
-  <h2>把它读回来</h2>
-  <p>
-    读取方法对应 HTTP API，返回由规范生成的类型。它们是唯一一组会返回错误的
-    方法，因为调用方正等着一个答案。
-  </p>
+  <h2>读取数据</h2>
+  <p>读取方法调用 HTTP API 并返回生成的类型。只有这些方法会返回错误。</p>
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="query" title="检索与分析" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="query" title="搜索与分析" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">查找一次运行</a>把过滤条件
-    讲全了。<a href={linkTo('/docs/reference/data-model')} class="link">数据模型</a>
-    列出了这些类型带的每一个字段。
+    所有过滤器见<a href={urlFor('/docs/searching', code)} class="link">查找运行</a>。这些类型的所有字段见<a href="/docs/reference/data-model" class="link">数据模型</a>。
   </p>
 </Doc>

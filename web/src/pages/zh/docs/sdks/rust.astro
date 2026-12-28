@@ -5,9 +5,6 @@ import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
 const guard = `let run = mcpd.trace("support agent");
 {
     let step = run.child_of("retrieve", SpanKind::Retrieval);
@@ -74,37 +71,33 @@ async fn main() {
         eprintln!("mcpd could not export: {e}");
     }
 }`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Rust"
-  description="面向 Rust 的 mcpd SDK：一个在 drop 时结束的 RAII span 守卫、用 tokio task-local 承载上下文，以及不返回错误、也不会 panic 的接入代码。"
-  lede="span 是一个守卫，被 drop 时就结束，所以一次提前返回或者一个错误，都不会让它一直开着。上下文走的是一个 tokio task-local。"
+  description="mcpd 的 Rust SDK：在 drop 时结束的 RAII span guard，用 tokio task-local 传播上下文，埋点不返回错误，也不会 panic。"
+  lede="从 Rust 记录 span、日志、指标、评分和反馈。span 是一个 guard，被 drop 时结束；上下文通过 tokio task-local 传递。"
   og="docs"
 >
   <h2>安装</h2>
-  <p>
-    SDK 在一个后台 tokio 任务上做导出，所以它期望能找到一个运行时。没有运行时
-    它也能跑，只是在你调 <code>flush()</code> 之前什么都不会发出去；这对一个
-    同步的小工具是对的行为，但不是一个长期运行的服务想要的。
-  </p>
+  <p>SDK 在后台 tokio 任务中导出。没有运行时的话，在你调用 <code>flush()</code> 之前不会发送任何内容。</p>
 
   <Command
     command="cargo add mcpd-sdk"
     primaryLabel="SDK"
-    secondary={[{ label: '一个运行时，如果这个 crate 还没有', command: 'cargo add tokio --features macros,rt-multi-thread' }]}
+    secondary={[{ label: '运行时（crate 中没有时）', command: 'cargo add tokio --features macros,rt-multi-thread' }]}
   />
 
-  <h2>构造客户端</h2>
+  <h2>创建客户端</h2>
   <p>
-    一个进程一个客户端。<code>Mcpd::new()</code> 读环境变量，什么都不设置时就和
-    本地的 mcpd 通信。构造永远不会失败：mcpd 用不了的配置会把客户端禁用掉，并把
-    原因记进日志，因为一次可观测性调用，不该是一个程序还得去处理它的错误的东西。
+    每个进程创建一个客户端。<code>Mcpd::new()</code> 读取环境变量，没有设置时连接本地的 mcpd。创建永远不会失败：如果 mcpd 无法使用某个配置，它会禁用客户端并在日志中说明原因。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="init" title="连接" />
 
-  <p>在 <code>Config::from_env()</code> 之后由构建器设置的任何东西，都优先于环境变量。</p>
+  <p>在 <code>Config::from_env()</code> 之后在构建器上设置的值优先于环境变量。</p>
 
   <table>
     <thead>
@@ -129,24 +122,17 @@ async fn main() {
   </table>
 
   <p>
-    解析不了的设置会被跳过，同时记一条警告，然后用默认值，因为一次部署的环境
-    变量里打错一个字，不该把程序停下来。<code>enabled = false</code> 让每次调用
-    都变成空操作，但仍然返回合法的对象；id 依然是良构的，
-    <code>traceparent</code> 依然照常传播，所以一个测试不用碰被测代码，就能把
-    mcpd 关掉。
+    无法解析的设置会跳过并给出警告，改用默认值。<code>enabled = false</code> 使每个调用什么都不做，但仍返回有效的对象和格式正确的 id，<code>traceparent</code> 也仍会传播。
   </p>
 
   <h2>记录一次运行</h2>
   <p>
-    <code>Span</code> 是一个 RAII 守卫。它在被 drop 时结束，这就是 Rust 里带
-    作用域的那种写法：一个代码块、一个作用域，或者函数的末尾。自己调
-    <code>end()</code> 做的是同一件事；守卫在那里，是为了让一次提前返回或者
-    一次 panic，不会留下一个开着、没结束的 span。
+    <code>Span</code> 是一个 RAII guard。它在被 drop 时结束，提前返回或 panic 时也是如此。你也可以自己调用 <code>end()</code>。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="span 是一个守卫"
+    title="span 是一个 guard"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: guard }]}
   />
 
@@ -154,161 +140,83 @@ async fn main() {
 
   <h2>上下文</h2>
   <p>
-    在一个进程内部，上下文走的是一个 tokio task-local。拿着一个 span 并不会让它
-    成为当前的那个：<code>Span::scope</code> 为一个 future 设置这个 task-local，
-    <code>Span::sync_scope</code> 为一个闭包做同样的事。在它们两个里面，
-    <code>Mcpd::span</code> 会挂到正在进行的那次运行上，所以往下好几层的一个
-    辅助函数，不用谁把父级递给它，也能正确地嵌套。当你手上已经拿着父级时，
-    <code>Span::child_of</code> 就是那个显式的写法。
+    在进程内，上下文通过 tokio task-local 传递。持有 span 并不会使它成为当前 span：<code>Span::scope</code> 为 future 设置 task-local，<code>Span::sync_scope</code> 为闭包设置。在两者之内，<code>Mcpd::span</code> 会附加到正在进行的运行。如果你持有父级，也可以使用 <code>Span::child_of</code>。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="那个 task-local"
+    title="task-local"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: taskLocal }]}
   />
 
-  <p>
-    在进程之间，上下文走 W3C <code>traceparent</code> 请求头。采样标志跟着它一起
-    走，所以一条 trace 的两半，对这条 trace 是不是被留下这件事看法一致。
-  </p>
+  <p>进程之间的上下文通过 W3C <code>traceparent</code> 头传递，其中带有采样标志。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="跨过服务边界"
+    title="跨越服务边界"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: propagation }]}
   />
 
   <h2>模型、用量与错误</h2>
+  <p>mcpd 在摄取时根据 token 数定价，所以请报告提供商返回的数字。记录错误需要消息，并会把 span 的状态设为 <code>error</code>。</p>
   <p>
-    mcpd 在摄取时就是按 token 数定价的，所以 trace 上的成本就是你被计费的那个
-    成本。记录一个错误的同时会把这个 span 的状态设成 <code>error</code>，所以
-    这两者不可能对不上；而那条消息是一个必填参数，不是一个可选项。
-  </p>
-  <p>
-    <code>set_model_parameters</code> 记录这次调用所用的设置：
-    <code>temperature</code>、<code>top_p</code>、<code>top_k</code>、
-    <code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code> 和
-    <code>has_response_format</code>。它们是设置而不是载荷，所以在 <code>with_capture_payloads(false)</code> 下也会保留，而这正是
-    要紧的情况：想重现这次运行的人必须对上它们。<code>None</code> 表示没有，<code>Some(0)</code> 是一个值，所以
-    零种子也是一个种子。<code>has_response_format</code>
-    背后的 schema 不会被记录，只记录当时是否有一个在生效。
+    <code>set_model_parameters</code> 记录这次调用使用的设置：<code>temperature</code>、<code>top_p</code>、<code>top_k</code>、<code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code> 和 <code>has_response_format</code>。关闭载荷采集时它们仍保留在 span 上，所以别人可以重现这次运行。<code>has_response_format</code> 只记录是否使用了 schema，不记录 schema 本身。没有给出的字段不会出现，而零会保留：<code>Some(0)</code> 也是一个种子值。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="一个 span 带着什么"
+    title="span 带有什么"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: payload }]}
   />
 
   <p>
-    其余的设置方法是 <code>set_input</code>、<code>set_output</code>、
-    <code>set_attributes</code>、<code>set_metadata</code>、
-    <code>set_tags</code>、<code>set_entity</code>、<code>set_session</code>、
-    <code>set_user</code>、<code>set_status</code> 和
-    <code>set_error_detail</code>。它们都收 <code>&amp;self</code>，所以一个
-    span 在任何借到它的地方都能往里填东西。
+    其他设置方法有 <code>set_input</code>、<code>set_output</code>、<code>set_attributes</code>、<code>set_metadata</code>、<code>set_tags</code>、<code>set_entity</code>、<code>set_session</code>、<code>set_user</code>、<code>set_status</code> 和 <code>set_error_detail</code>。它们都接受 <code>&amp;self</code>，所以在任何借用了 span 的地方都可以填写它。
   </p>
 
   <h3>流式调用</h3>
   <p>
-    把供应商的流交给 <code>span.record_stream</code>，然后改读它返回的流。它的
-    条目是 <code>Result</code>，分片可以是 OpenAI 的 chat-completion 分片或
-    Anthropic 的 message 事件，每个都是一个 <code>serde_json::Value</code>，或者
-    任何能序列化成它的类型。每个条目都原样通过。第一个带文本或工具调用的分片
-    标记首个 token 的时间。这个包装拥有 span：当流结束、产出一个
-    <code>Err</code>，或者被提前 drop 时，span 会得到
-    <code>record_response</code> 对同一次非流式调用会记录的内容，以文本作为
-    输出，然后结束。一个 <code>Err</code> 会用它的 <code>Display</code> 文本
-    标记 span，并照样交给你。保留的文本上限是 32,768 个字符，达到上限时会设置
-    <code>mcpd.stream.truncated</code>。
+    把提供商的流传给 <code>span.record_stream</code>，并改为读取它返回的流。它的条目是 <code>Result</code>，分块可以是 OpenAI chat-completion 分块或 Anthropic message 事件，形式为 <code>serde_json::Value</code> 或任何可以序列化为它的类型。每个条目都会原样传出。第一个带有文本或工具调用的分块标记首个 token 的时间。包装对象拥有 span：流结束、产生 <code>Err</code> 或提前被 drop 时，span 会得到同一次调用在非流式情况下 <code>record_response</code> 会记录的内容，以文本作为输出，然后结束。<code>Err</code> 会以其 <code>Display</code> 文本标记在 span 上，并仍会传给你。保留的文本上限为 32,768 个字符，达到上限时会设置 <code>mcpd.stream.truncated</code>。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['rust']} region="stream" title="一次流式调用" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} region="stream" title="流式调用" />
 
-  <h2>载荷、sink 与已经结束的 span</h2>
+  <h2>载荷、sink 与已结束的 span</h2>
   <p>
-    <code>Config::with_capture_payloads(false)</code> 把提示词和补全留在进程里：
-    span 照样带着它的时间、状态、用量、模型、模型参数、关联信息和错误，而
-    <code>input</code> 和 <code>output</code> 在进入队列之前就被丢掉。单个 span
-    可以用 <code>span.capture_payloads(..)</code> 为自己覆盖客户端的设置，两个
-    方向都可以。
+    <code>Config::with_capture_payloads(false)</code> 让提示词和回答留在进程内：span 仍带有时间、状态、用量、模型、模型参数、关联字段和错误，<code>input</code> 和 <code>output</code> 在进入队列之前就会丢弃。单个 span 可以用 <code>span.capture_payloads(..)</code> 覆盖客户端的设置，开启或关闭都可以。
   </p>
   <p>
-    导出器把每个批次交给客户端的 sink。默认是 HTTP 传输层；
-    <code>Config::with_sink</code> 收下一个 <code>RecordingSink</code>，它把
-    批次留在内存里，于是一个测试不需要服务器就能断言记下了什么；或者收下一个
-    <code>ConsoleSink</code>，它把每个信号打印成一行 JSON。失败的 sink 算一次
-    失败的导出，每个间隔上报一次，绝不抛出。<code>mcpd.stats()</code> 会回答
-    <code>queued</code>、<code>dropped</code>、<code>capacity</code>、
-    <code>exported</code>、<code>failed</code> 和 <code>rejected</code>。
+    导出器把每个批次交给客户端的 sink。默认为 HTTP 传输；<code>Config::with_sink</code> 接受 <code>RecordingSink</code>，它把批次保存在内存中，所以测试不需要服务器就能断言记录的内容；也接受 <code>ConsoleSink</code>，它为每个信号打印一行 JSON。失败的 sink 算作一次失败的导出，每个间隔报告一次，绝不会抛出。<code>mcpd.stats()</code> 返回 <code>queued</code>、<code>dropped</code>、<code>capacity</code>、<code>exported</code>、<code>failed</code> 和 <code>rejected</code>。
   </p>
   <p>
-    <code>mcpd_sdk::testing::TestClient</code> 包着一个记录到内存里的客户端。把
-    <code>test.client()</code> 传给你的代码里任何接收 <code>&amp;Mcpd</code>
-    的地方，然后把它记下的东西读回来：<code>spans(name, kind)</code>、读那个
-    必须存在的 span 的 <code>span(name)</code>、把每次运行读成一棵树的
-    <code>trees()</code>，还有 <code>logs()</code>、<code>metrics()</code>、
-    <code>scores()</code>、<code>recorded_feedback()</code> 和
-    <code>reset()</code>。每个访问方法都会先刷出。它持有的内容，像发往守护进程时
-    一样经过了采样、载荷采集和 <code>redact</code>；测试运行时设置了
-    <code>MCPD_ENABLED=false</code>，<code>TestClient::new()</code> 也照样开着。
+    <code>mcpd_sdk::testing::TestClient</code> 包装一个记录到内存的客户端。在代码接受 <code>&amp;Mcpd</code> 的地方传入 <code>test.client()</code>，然后读回记录的内容：<code>spans(name, kind)</code>、用于必须存在的那个 span 的 <code>span(name)</code>、以树的形式给出每次运行的 <code>trees()</code>，还有 <code>logs()</code>、<code>metrics()</code>、<code>scores()</code>、<code>recorded_feedback()</code> 和 <code>reset()</code>。每个读取方法都会先发送队列。其中的内容与发往守护进程时一样，经过采样、载荷采集和 <code>redact</code>；即使测试时设置了 <code>MCPD_ENABLED=false</code>，<code>TestClient::new()</code> 仍然启用。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['rust']} region="testing" title="一个单元测试" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} region="testing" title="单元测试" />
   <p>
-    <code>mcpd.record(span)</code> 把一个已经结束的 span 排进队列，连同 id、
-    父级、开始和结束时间，按一个适配器或者一次导入手上的样子来：绝不重新指定
-    父级、重新计时或者重新采样。格式不对的记录会被丢弃，并计入
-    <code>rejected</code>。<code>span.set_external_parent</code> 携带的是一个
-    来自非 mcpd 的 tracing 系统的父级，只用于关联。
+    <code>mcpd.record(span)</code> 把一个已经结束的 span 连同其 id、父级、开始和结束时间放入队列，用于适配器或导入。格式错误的记录会被丢弃，并计为 <code>rejected</code>。<code>span.set_external_parent</code> 带上来自非 mcpd 追踪系统的父级，仅用于关联。
   </p>
 
-  <h2>持久化运行</h2>
+  <h2>持久运行</h2>
   <p>
-    同一个客户端也服务守护进程的持久化运行。<code>Workflow::new</code> 构建定义，
-    并把那些步骤主体作为异步闭包持有；一个 <code>Worker</code> 注册它，用长轮询
-    要租约，并在一个任务上逐份服务，而 <code>start_run</code>、
-    <code>watch_run</code>、<code>publish_event</code> 以及其余的方法与运行接口
-    一一对应。步骤主体返回 <code>StepFailure::retryable</code>，表示要在这个
-    步骤的预算内重试，并通过 <code>StepContext</code> 把 span 记在自己这个步骤
-    下面。这样开出来的每一个 span，以及嵌套在其中任何一个下面的每一个 span，
-    结束时都会把自己的用量加到这个步骤上，所以守护进程按 trace 显示出来的东西
-    定价，步骤主体不用手工去加 token；<code>set_usage</code> 是那个显式的覆盖。
-    构建器上的 <code>on_lease</code>、<code>on_step_start</code>、
-    <code>on_step_end</code> 和 <code>on_conflict</code> 这几个钩子，加上
-    <code>worker.stats()</code>，让这个 worker 从内部也是可观测的。
+    <code>Workflow::new</code> 构建定义，并以异步闭包保存步骤主体。<code>Worker</code> 注册定义，用长轮询获取租约，并在任务中逐个处理。<code>start_run</code>、<code>watch_run</code>、<code>publish_event</code> 等方法调用运行相关的端点。主体返回 <code>StepFailure::retryable</code> 时，会在步骤的重试预算内重试；它通过 <code>StepContext</code> 在自己的步骤下记录 span。这些 span 的用量会加到步骤的用量中，<code>set_usage</code> 可以覆盖它。构建器的 <code>on_lease</code>、<code>on_step_start</code>、<code>on_step_end</code> 和 <code>on_conflict</code> 钩子，以及 <code>worker.stats()</code>，报告 worker 在做什么。
   </p>
-  <CodeSwitcher class="not-prose my-6" only={['rust']} example="workflow" region="workflow" title="一个工作流" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} example="workflow" region="workflow" title="工作流" />
   <p>
-    每种构造做什么、租约协议和运行 API，在
-    <a href={linkTo('/docs/workflows')} class="link">工作流</a>、
-    <a href={linkTo('/docs/workers')} class="link">Worker</a> 和
-    <a href={linkTo('/docs/runs')} class="link">运行</a>这几页上。
+    各种构造、租约协议和运行 API 见<a href={urlFor('/docs/workflows', code)} class="link">工作流</a>、<a href={urlFor('/docs/workers', code)} class="link">Worker</a> 和<a href={urlFor('/docs/runs', code)} class="link">运行</a>。
   </p>
 
   <h2>评分与反馈</h2>
   <p>
-    <code>Scale</code> 是一个必填参数，不是一个可选项。一个没有声明范围的裸
-    0.9 没法和任何东西比较，而等到有人在看图的时候，再问它当初是什么意思已经
-    太晚了。常用的是 <code>Scale::UNIT</code>，也就是 0.0 到 1.0。反馈是人的
-    判断，和评分分开放，因为这两者回答的是不同的问题，绝不能被平均到一起。
+    <code>Scale</code> 是必填的，因为没有范围的评分无法与其他评分比较。通常使用 <code>Scale::UNIT</code>，即 0.0 到 1.0。反馈是人的判断，与评分分开存储。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="score" title="评分与反馈" />
 
-  <h2>刷出与关闭</h2>
+  <h2>发送与关闭</h2>
   <p>
-    记录就是往内存里的一个队列追加一条然后返回。<code>flush()</code> 把排着队的
-    东西发出去；<code>shutdown()</code> 先刷出，再停掉 worker，而且调两次也是
-    安全的。两者都可以 await，也都会返回最后一次导出失败，这样你可以把它记进
-    日志。
+    <code>flush()</code> 发送队列中的内容。<code>shutdown()</code> 先发送再停止 worker，重复调用也没有问题。两者都可以 await，并都会返回最近一次导出失败，供你写入日志。
   </p>
-  <p>
-    一个短命的进程必须调它们其中一个。一个没有关闭就退出的二进制，退出时 span
-    还留在内存里；而在一个 serverless 函数里，处理函数一返回，运行时就把进程
-    冻住，于是那个后台任务再也轮不上了。
-  </p>
+  <p>在短时进程退出之前，以及 serverless 处理函数返回之前，请调用其中一个。否则仍在内存中的 span 会丢失。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -316,20 +224,14 @@ async fn main() {
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: shutdown }]}
   />
 
-  <p>
-    因为一次刷出失败而丢掉的信号不会重新排队。传输层已经重试过了，而一个失败时
-    自己往回填的队列，正是一次故障变成一次内存耗尽被杀的路子。
-  </p>
+  <p>因发送失败而丢失的信号不会重新入队，因为传输层已经重试过。</p>
 
-  <h2>你可以依赖的东西</h2>
-  <p>
-    在守护进程停着的情况下，这个示例照样跑完，把它做不到的事情打印出来，然后以
-    0 退出。
-  </p>
+  <h2>保证</h2>
+  <p>守护进程停止时，示例仍会运行到结束，打印它没能完成的事，并以零退出。</p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="没有守护进程在跑的时候"
+    title="没有守护进程运行时"
     lines={[
       { cmd: 'cargo run -p mcpd-sdk --example quickstart' },
       { out: '    Finished `dev` profile [unoptimized + debuginfo]' },
@@ -342,44 +244,21 @@ async fn main() {
   />
 
   <ul>
-    <li>
-      没有哪个接入调用会返回错误，或者 panic。一个不可达的 mcpd、一次序列化
-      失败，或者一个满了的队列，都会通过 <code>tracing</code> 每个刷出间隔最多
-      记一条日志，然后被吞掉。可观测性绝不能把它观测的那个东西搞垮。
-    </li>
-    <li>
-      记录从不阻塞。导出发生在一个后台 tokio 任务上，所以你的智能体的延迟，不
-      取决于 mcpd 快不快，或者活没活着。
-    </li>
-    <li>
-      队列的上限是 <code>max_queue</code>。队列满时最旧的信号会被扔掉，
-      <code>mcpd.stats().dropped</code> 记下它们的数量。丢掉最旧的，是一个比
-      内存耗尽被杀小得多的失败。
-    </li>
-    <li>
-      采样率低于 1.0 时，采样是按 trace id 确定的，而不是随机的，所以一个集群
-      里的每个进程，对同一条 trace 都会做出同样的决定，一条跨过服务边界的
-      trace 也绝不会只记了一半。
-    </li>
-    <li>
-      一个 span 在开始时就导出，在结束时更新，所以一次跑到半路崩掉的运行仍然
-      读得出来。
-    </li>
+    <li>埋点调用从不返回错误，也不会 panic。失败通过 <code>tracing</code> 写入日志，每个发送间隔最多一次。</li>
+    <li>记录不会阻塞。网络工作由后台 worker 完成，所以智能体的延迟与 mcpd 无关。</li>
+    <li>队列上限为 <code>max_queue</code>。满时丢弃最旧的信号，并由 <code>mcpd.stats().dropped</code> 计数。</li>
+    <li>低于 1.0 的采样由追踪 id 确定，所以每个进程对同一条追踪都做出相同的决定。</li>
+    <li>span 在开始时导出，在结束时更新，所以崩溃的运行仍然可见。</li>
   </ul>
 
-  <h2>把它读回来</h2>
+  <h2>读取数据</h2>
   <p>
-    读也是同一个客户端。每个方法对应一个 HTTP 端点，返回生成出来的类型；这些
-    类型经由 <code>mcpd-core</code> 从规范来，并以 <code>mcpd_sdk::model</code>
-    重新导出。读取返回一个 <code>Result</code>，因为一次你等着结果、却答不上来
-    的查询是个消息。
+    每个读取方法调用一个 HTTP 端点，并返回生成的类型，这些类型以 <code>mcpd_sdk::model</code> 重新导出。读取返回 <code>Result</code>。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['rust']} region="query" title="检索与分析" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} region="query" title="搜索与分析" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">查找一次运行</a>把过滤条件
-    讲全了。<a href={linkTo('/docs/reference/data-model')} class="link">数据模型</a>
-    列出了这些类型带的每一个字段。
+    所有过滤器见<a href={urlFor('/docs/searching', code)} class="link">查找运行</a>。这些类型的所有字段见<a href="/docs/reference/data-model" class="link">数据模型</a>。
   </p>
 </Doc>
