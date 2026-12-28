@@ -43,7 +43,7 @@ const url = (route: string) =>
       <code>/v1/api/runs</code>, <code>/v1/api/events</code> ve
       <code>/v1/api/steps</code> altındaki çalıştırma yüzeyi: tanımlar,
       çalıştırmalar, bir beklemeyi yanıtlayan olaylar ve bir worker'ın konuştuğu
-      protokol. Bakınız
+      protokol. Bkz.
       <a href={url('/docs/workflows')} class="link">İş akışları</a>.
     </li>
     <li><code>/</code> adresindeki operatör arayüzü, ikili dosyanın içine gömülü.</li>
@@ -55,7 +55,7 @@ const url = (route: string) =>
   <ul>
     <li>
       Kodunuz modeli mcpd'den önce nasıl çağırıyorsa sonra da öyle çağırır. Daemon
-      yalnızca modelin yargıç olduğu puanlayıcı gibi isteğe bağlı özellikler için model
+      yalnızca judge kullanan puanlayıcı gibi isteğe bağlı özellikler için model
       çağırır. Bunlar varsayılan olarak kapalıdır, saklanan trace'ler üzerinde çalışır
       ve sizin verdiğiniz uç noktayı, modeli ve anahtarı kullanır. Bkz. <a
       href={url('/docs/testing')} class="link">Regresyon testi</a>.
@@ -67,7 +67,7 @@ const url = (route: string) =>
     <li>
       Telemetri göndermez ve lisans denetlemez. Dışarı giden tek trafik sizin
       yapılandırdığınızdır: bir <code>--forward-endpoint</code>, bir izleyicinin
-      webhook'u ya da bir yargıç modeli.
+      webhook'u ya da bir judge modeli.
     </li>
   </ul>
 
@@ -79,7 +79,7 @@ const url = (route: string) =>
     modelin bitmiş bir çalıştırma hakkında yazdığı tek cümledir.
   </p>
   <p>
-    Her sinyal, ait olduğu trace'in ve span'in kimliğini taşır. Bu yüzden tek bir sorgu,
+    Her sinyal, ait olduğu trace ve span id'lerini taşır. Bu yüzden tek bir sorgu,
     müşterinin şikâyet ettiği çalıştırmada modelin ne dediğini ve bunun kaça mal
     olduğunu yanıtlar.
   </p>
