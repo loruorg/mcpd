@@ -74,7 +74,7 @@ export function span(seconds: number): string {
 function measured(m: Monitor): string {
   const of = SOURCE[m.query_source ?? 'traces']
   const { agg, field, label } = m.measure ?? { agg: 'count' as const }
-  return label || (field ? `${agg} of ${field}, ${of}` : `${agg} of ${of}`)
+  return label || (field ? `${agg} ${field} of ${of}` : `${agg} of ${of}`)
 }
 
 /** A monitor's condition as one sentence. */

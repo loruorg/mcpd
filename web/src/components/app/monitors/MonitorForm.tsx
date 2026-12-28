@@ -267,7 +267,7 @@ export default function MonitorForm({
           </>
         )}
       </div>
-      {watch === 'measure' && (
+      {watch === 'measure' && (agg === 'share' || from?.measure?.filter != null) && (
         <Area
           label={agg === 'share' ? 'The share that matches' : 'Count only'}
           hint={agg === 'share' ? 'JSON. The number is how much of the rest this matches.' : 'Optional JSON.'}
