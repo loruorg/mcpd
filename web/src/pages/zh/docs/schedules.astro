@@ -1,0 +1,101 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import ScheduleOutage from '@/components/ScheduleOutage.astro'
+import { exampleLanguages } from '@/lib/snippets'
+import { localeOf, urlFor } from '@/lib/i18n'
+
+const langs = exampleLanguages('workflow')
+
+const code = localeOf(Astro.url.pathname)
+---
+
+<Doc
+  title="定时计划"
+  description="按 cron 表达式或在指定时间启动运行：时区与时钟调整、重叠的运行、错过的触发，以及每次触发的历史。"
+  lede="按 cron 表达式或在某个时间启动工作流的运行。计时由守护进程完成，所以不需要其他程序一直运行。"
+  og="docs"
+>
+  <h2>创建定时计划</h2>
+  <p>定时计划的名称由你选择。用同一名称再次存储会替换它，所以部署时可以每次都存储同一个计划。</p>
+
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="schedule" only={langs} title="每个工作日九点" />
+
+  <p>
+    界面中的<a href="/app?screen=workflows&view=schedules" class="link">Schedules 视图</a>用表单完成同样的事，并显示接下来的五次触发时间和每次触发的结果。API 是 <code>PUT /v1/api/schedules/{'{id}'}</code>，它需要带有 <code>execute</code> 作用域的密钥，因为定时计划会启动运行。
+  </p>
+  <p>
+    存储定时计划时会检查定义和输入。输入是一个模板，可以读取 <code>{'${fire_time}'}</code>（该运行对应的时间）和 <code>{'${schedule_id}'}</code>。没有指定 <code>version</code> 时，每次触发都运行已存储的最高版本，所以定时计划会跟随你的部署。如果定义已不存在，或较新的版本拒绝这个输入，这次触发会记录为 <code>failed</code>，下一次照常尝试。
+  </p>
+
+  <h2>触发时间</h2>
+  <p>
+    <code>cron</code> 有五个字段：分钟、小时、日、月和星期。字段可以是列表、范围、<code>*/15</code> 这样的步长，也可以是 <code>mon-fri</code> 和 <code>jan</code> 这样的名称。也支持 <code>@hourly</code>、<code>@daily</code>、<code>@weekly</code>、<code>@monthly</code> 和 <code>@yearly</code>。日和星期两个字段都有限制时，符合任意一个即匹配。指定了永远不会出现的日期（例如 2 月 30 日）的表达式会被拒绝。
+  </p>
+  <p>
+    <code>run_at</code> 代替 <code>cron</code>，只触发一次。<code>end_at</code> 是允许触发的最后时刻。没有后续触发的定时计划状态为 <code>finished</code>，它和它的历史会一直保留，直到你删除它。
+  </p>
+  <p>
+    <code>timezone</code> 是 IANA 名称，例如 <code>Europe/Rome</code>，默认为 UTC。时区数据库包含在二进制文件中，所以最小化镜像不需要时区文件。时钟调整时：
+  </p>
+  <ul>
+    <li>被时钟跳过的时间，在时钟跳到的那一刻触发。如果当晚时钟从两点跳到三点，两点半的触发会在三点执行。</li>
+    <li>被时钟重复的时间只在第一次触发。如果小时字段是 <code>*</code>，则两次都触发，所以每小时一次的计划在 25 小时的一天里每个小时都会运行。</li>
+  </ul>
+
+  <h2>重叠的运行</h2>
+  <p><code>overlap</code> 说明当同一计划的某次运行还没有结束时，新的触发怎么处理。</p>
+  <table>
+    <thead>
+      <tr><th>值</th><th>触发时的行为</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>skip</code></td><td>不启动任何运行，记录为 <code>skipped</code>。默认值。</td></tr>
+      <tr><td><code>cancel_previous</code></td><td>取消正在进行的运行，然后启动。</td></tr>
+      <tr><td><code>allow</code></td><td>与它们并行启动。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>错过的触发</h2>
+  <p>
+    比预定时间晚 60 秒以上才处理的触发算作错过。<code>missed</code> 说明中断之后怎么处理。默认的 <code>run_once</code> 为最近一次错过的触发启动一次运行。<code>skip</code> 不启动任何运行。无论哪种方式，历史中都会有一行，记录没有启动运行的第一个和最后一个触发时间。
+  </p>
+
+  <ScheduleOutage class="not-prose my-8" />
+
+  <p>
+    每次触发都在启动运行的同一个数据库事务中被领取，幂等键为 <code>schedule_id:fire_time</code>。所以共用一个 Postgres 运行存储的多个副本对一次触发只启动一次运行，重启的守护进程也不会漏掉触发。
+  </p>
+  <p>用相同的时间设置再次存储定时计划，会保留它正在等待的触发。所以中断后的部署不会跳过错过的触发，已经触发过的一次性计划也不会再次触发。</p>
+
+  <h2>暂停、启动和删除</h2>
+
+  <Command
+    class="not-prose my-6"
+    label="暂停一个定时计划"
+    command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
+  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  />
+
+  <p>
+    暂停的定时计划不会触发，再次存储它也仍然是暂停状态。<code>/resume</code> 让它从该时刻之后的下一个触发时间开始：暂停期间经过的时间不算错过的触发。<code>/run</code> 立即启动一次运行，不受 <code>overlap</code> 影响，暂停时也可以使用，并且不改变下一次触发。<code>DELETE</code> 会删除定时计划及其历史，它启动过的运行会保留。
+  </p>
+
+  <h2>定时计划的历史</h2>
+  <p>
+    <code>GET /v1/api/schedules/{'{id}'}/fires</code> 返回历史，最新的在前：每次触发对应的时间，状态是 <code>started</code>、<code>skipped</code>、<code>missed</code> 还是 <code>failed</code>，它启动的运行，以及没有启动时的原因。历史保留 90 天；如果项目的保留期更短，则以保留期为准。由定时计划启动的运行带有它的 <code>schedule_id</code>。
+  </p>
+  <p>
+    如果定时计划的 <code>correlation</code> 指定了 <code>user_id</code>，它就是关于这个人的数据。<a href={urlFor('/docs/privacy', code)} class="link">擦除此人的数据</a>时会删除它，响应会在 <code>schedules_erased</code> 中计数。对定时计划的每次调用都会记入审计日志。
+  </p>
+
+  <h2>下一步</h2>
+  <ul>
+    <li>定义中可以写什么：<a href={urlFor('/docs/workflows', code)} class="link">工作流</a>。</li>
+    <li>跟踪定时计划启动的运行：<a href={urlFor('/docs/runs', code)} class="link">运行</a>。</li>
+    <li>
+      由规范生成的所有定时计划端点：<a href="/docs/reference/api#schedules" class="link">HTTP API，Schedules</a>。
+    </li>
+  </ul>
+</Doc>
