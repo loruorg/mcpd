@@ -150,7 +150,8 @@ site: ## Typecheck and build the documentation site
 	# `tsrs` first. `LanguageId` already requires every language to appear in
 	# both snippet maps, but nothing ran the typechecker, so adding a sixth SDK
 	# surfaced as a crash halfway through the build instead of a type error.
-	cd web && npx tsrs --noEmit -p tsconfig.json
+	cd web && npx astro sync && npx tsrs --noEmit -p tsconfig.json
+	cd web && $(NODE) --test tests/project.test.ts
 	$(MAKE) blog-check
 	cd web && $(NPM) run build
 

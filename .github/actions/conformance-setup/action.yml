@@ -92,7 +92,7 @@ runs:
           -opt-in=kotlinx.serialization.ExperimentalSerializationApi \
           -cp "$(ls /tmp/kdeps/*.jar | paste -sd:)" \
           -d /tmp/ktbuild \
-          sdks/kotlin/src/main/kotlin/dev/mcpd/*.kt
+          sdks/kotlin/src/main/kotlin/sh/mcpd/*.kt
 
     - name: compile the Elixir SDK
       shell: bash

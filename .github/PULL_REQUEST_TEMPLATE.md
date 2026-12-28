@@ -67,5 +67,5 @@ Contributions are licensed under Apache-2.0, the licence this repository ships
 under. [CONTRIBUTING.md][contributing] has the rest, and `AGENTS.md` is the
 contract the code is held to.
 
-[cla]: https://github.com/mcpd/mcpd/blob/main/CONTRIBUTOR_LICENSE_AGREEMENT.md
-[contributing]: https://github.com/mcpd/mcpd/blob/main/CONTRIBUTING.md
+[cla]: https://github.com/loruorg/mcpd/blob/main/CONTRIBUTOR_LICENSE_AGREEMENT.md
+[contributing]: https://github.com/loruorg/mcpd/blob/main/CONTRIBUTING.md

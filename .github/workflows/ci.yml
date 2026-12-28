@@ -86,7 +86,9 @@ jobs:
   # a field name that does not match the wire.
   sdks:
     name: sdk (${{ matrix.lang }}${{ matrix.lang == 'python' && format(' {0}', matrix.python) || '' }})
-    runs-on: ubuntu-latest
+    # Python 3.9 is not built for the newer image that ubuntu-latest names, so
+    # that one entry stays on the last image that has it.
+    runs-on: ${{ matrix.python == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     needs: rust
     timeout-minutes: 45
     strategy:
@@ -259,6 +261,10 @@ jobs:
         with: { python-version: '3.13' }
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with: { go-version: '1.27' }
+      # The example depends on the SDK by path, and the package exports `dist`,
+      # which is build output, so the SDK is built before the example can
+      # resolve it.
+      - run: cd sdks/typescript && npm ci --no-audit --no-fund && npm run build
       - run: cd examples/typescript && npm ci --no-audit --no-fund && npx tsrs --noEmit
       - run: python -m py_compile examples/python/quickstart.py examples/python/experiment.py
       - run: cargo build --example quickstart -p mcpd-sdk || cargo check -p mcpd-sdk

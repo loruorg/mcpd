@@ -38,7 +38,7 @@ jobs:
     name: scorecard analysis
     # A fork's score would be a score of the fork, published under this
     # workflow's name. Skip it.
-    if: github.repository == 'mcpd/mcpd'
+    if: github.repository == 'loruorg/mcpd'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

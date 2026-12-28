@@ -436,7 +436,7 @@ jobs:
       # The Go module lives in sdks/go, and the Go toolchain finds a version of
       # a module in a subdirectory only by a tag carrying that prefix. The `v*`
       # tag that started this workflow is not one, so without this step
-      # `go get github.com/mcpd/mcpd/sdks/go@vX.Y.Z` finds nothing.
+      # `go get github.com/loruorg/mcpd/sdks/go@vX.Y.Z` finds nothing.
       #
       # Made through the API, on the commit this release is built from. A
       # re-run finds the tag already there and accepts it only if it points at

@@ -11,11 +11,11 @@ contact_links:
     about: The quickstart, the data model, every flag, and the API reference.
 
   - name: How to ask a question
-    url: https://github.com/mcpd/mcpd/blob/main/SUPPORT.md
+    url: https://github.com/loruorg/mcpd/blob/main/SUPPORT.md
     about: >-
       There is no separate forum. Open an issue, say in the title that it is a
       question, and the answer stays where the next person will find it.
 
   - name: Report a security vulnerability
-    url: https://github.com/mcpd/mcpd/security/policy
+    url: https://github.com/loruorg/mcpd/security/policy
     about: Email hi@mcpd.sh. Never open a public issue for a vulnerability.

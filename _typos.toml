@@ -1,0 +1,73 @@
+# What `typos` leaves alone, and why. CI and a local `typos` read this file.
+# Each entry was checked against the tree: a real identifier or a real term.
+
+[files]
+# Lock files are machine-written dependency names, not prose. A new
+# dependency should never be able to fail the spell check.
+# THIRD_PARTY.md is generated from those same lock files, so it is
+# excluded for the same reason: crate and package names such as
+# flate2 and writeable read as typos and are not.
+# Blog posts are committed by an outside writer and are live before
+# this runs, so a finding here could only fail main after the fact.
+# The dictionary is English, so the eight translations and the table of
+# translated labels are left out: it reads French "configuration" beside
+# "exemple" as a misspelling.
+extend-exclude = [
+  "Cargo.lock", "**/package-lock.json", "THIRD_PARTY.md", "web/src/content/blog/",
+  "web/src/pages/es/", "web/src/pages/fr/", "web/src/pages/it/", "web/src/pages/ja/",
+  "web/src/pages/ko/", "web/src/pages/pt/", "web/src/pages/tr/", "web/src/pages/zh/",
+  "web/src/lib/ui-strings.ts", "web/src/lib/docs-strings.ts",
+]
+
+[default]
+# Trace and span ids are lower-case hex. The span id from the W3C
+# Trace Context examples, 00f067aa0ba902b7, appears across the Rust
+# crates, all five SDKs and the documentation, and the dictionary
+# reads the two letters before 902b7 in it as a misspelling of
+# "by". Mask long hex runs instead of allowing that pair as a word,
+# which would hide a real typo in prose.
+extend-ignore-re = ["\\b[0-9a-f]{16,}\\b"]
+
+[default.extend-words]
+# The project's own vocabulary. Listed so a future dictionary
+# release cannot decide one of these is a mistake.
+mcpd = "mcpd"
+OTLP = "OTLP"
+ClickHouse = "ClickHouse"
+Astro = "Astro"
+annunciator = "annunciator"
+traceparent = "traceparent"
+tracestate = "tracestate"
+
+# Identifiers, checked one by one against the code that uses them.
+als = "als"          # AsyncLocalStorage, sdks/typescript/src/context.ts
+dout = "dout"        # output details, crates/mcpd-core/src/cost.rs
+thr = "thr"          # thread_id column alias, ClickHouse queries
+expres = "expres"    # experiment result key prefix, internal notes
+abd = "abd"          # a deliberate near-miss in a constant_time_eq test
+Ded = "Ded"          # the tail of "ANDed", how search terms combine
+BRIN = "BRIN"        # a Postgres index type
+unparseable = "unparseable"  # British spelling, crates/mcpd-server
+clen = "clen"        # content length, benches/bench.rs
+adrain = "adrain"    # async drain, sdks/python/tests/test_stream.py
+dbe = "dbe"          # the database error mapper, crates/mcpd-runs/src/sqlite.rs
+Ot = "Ot"            # the OpenTelemetry mapping module, crates/mcpd-server/src/forward
+ot = "ot"
+flate = "flate"      # the crate flate2
+writeable = "writeable"  # a crate name
+Hel = "Hel"          # "Hello" split across two stream chunks, in the SDK tests
+fo = "fo"            # a chunk or key cut short on purpose, in tests
+ba = "ba"            # base64 and byte fixtures, in tests
+caf = "caf"          # "café" cut inside its last character, in tests
+childs = "childs"    # one test identifier
+ellipsises = "ellipsises"  # the verb
+
+# Misspelled on purpose: each one is input that a check must refuse and name.
+wehn = "wehn"
+statuss = "statuss"
+Statuss = "Statuss"
+inpt = "inpt"
+sesion = "sesion"
+chekout = "chekout"
+relevence = "relevence"
+thm = "thm"

@@ -19,7 +19,8 @@
 # including this one.
 #
 # Build modes. JavaScript, TypeScript, Python and workflow files are read
-# directly; so is Go, which CodeQL can extract without a build. Kotlin is not:
+# directly. Go is built by CodeQL itself, because it has no buildless mode for
+# Go: `none` ends the job with a configuration error. Kotlin is built here:
 # CodeQL's documentation says that with `build-mode: none` any Kotlin in the
 # repository is skipped with a warning, because Kotlin extraction hooks the
 # compiler. So java-kotlin runs in `manual` mode and the job compiles the SDK
@@ -64,7 +65,7 @@ jobs:
           - language: actions
             build-mode: none
           - language: go
-            build-mode: none
+            build-mode: autobuild
           - language: python
             build-mode: none
           - language: java-kotlin

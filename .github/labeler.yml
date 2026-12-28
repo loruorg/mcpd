@@ -142,7 +142,7 @@
           - "sdks/typescript/src/generated.ts"
           - "sdks/python/mcpd/_generated.py"
           - "sdks/go/generated.go"
-          - "sdks/kotlin/src/main/kotlin/dev/mcpd/Generated.kt"
+          - "sdks/kotlin/src/main/kotlin/sh/mcpd/Generated.kt"
           - "sdks/elixir/lib/mcpd/generated.ex"
           - "web/src/generated/types.ts"
           - "web/src/content/reference/*.md"

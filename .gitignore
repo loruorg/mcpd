@@ -60,3 +60,6 @@ Thumbs.db
 
 # Agent worktrees
 .claude/worktrees/
+
+# `go build` in the example directory names its output after the directory.
+/examples/go/go

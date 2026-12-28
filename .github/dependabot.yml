@@ -5,7 +5,7 @@
 #   working tree through a `file:` path and a `replace` directive, so no
 #   published version exists for anything to bump.
 #
-#   deploy/docker/docker-compose.yml pins ghcr.io/mcpd/mcpd, the image this
+#   deploy/docker/docker-compose.yml pins ghcr.io/loruorg/mcpd, the image this
 #   project publishes. That version follows a release, not an update run.
 #
 #   examples/kotlin builds against the published Kotlin SDK and pins the Gradle

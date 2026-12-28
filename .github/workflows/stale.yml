@@ -23,7 +23,7 @@ jobs:
     name: mark and close stale threads
     # Never run on a fork. A fork's tracker is its own, and closing issues
     # there on this repository's schedule would be rude and wrong.
-    if: github.repository == 'mcpd/mcpd'
+    if: github.repository == 'loruorg/mcpd'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -100,11 +100,11 @@ body:
         Pick the OpenTelemetry option for any instrumentation that is not one
         of ours, including a framework that exports OTLP on your behalf.
       options:
-        - "TypeScript (@mcpd/sdk)"
+        - "TypeScript (mcpd-sdk)"
         - "Python (mcpd)"
         - "Rust (mcpd-sdk)"
-        - "Go (github.com/mcpd/mcpd/sdks/go)"
-        - "Kotlin (dev.mcpd:mcpd-kotlin)"
+        - "Go (github.com/loruorg/mcpd/sdks/go)"
+        - "Kotlin (sh.mcpd:mcpd-kotlin)"
         - "Elixir (:mcpd)"
         - "An OpenTelemetry SDK, not one of ours"
         - "None: raw HTTP, or no SDK is involved"
@@ -119,14 +119,14 @@ body:
         Name the library and the runtime version. If you chose the
         OpenTelemetry option above, say which package and which semantic
         convention it emits, `gen_ai.*` or OpenInference `llm.*`.
-      placeholder: "@mcpd/sdk 0.1.0 on Node 22.11.0"
+      placeholder: "mcpd-sdk 0.1.0 on Node 22.11.0"
 
   - type: dropdown
     id: install
     attributes:
       label: How mcpd is running
       options:
-        - "Container image (ghcr.io/mcpd/mcpd)"
+        - "Container image (ghcr.io/loruorg/mcpd)"
         - "Docker Compose (deploy/docker)"
         - "Kubernetes, from the Helm chart"
         - "Kubernetes, from the manifests in deploy/k8s"
