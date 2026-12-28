@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
 
       - name: initialise CodeQL
-        uses: github/codeql-action/init@6f5948dfacef28e207b48d0905cf90c03365536d # v3.37.9
+        uses: github/codeql-action/init@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
         with:
           languages: ${{ matrix.language }}
           # `none` reads the sources directly, with no dependency install
@@ -93,24 +93,24 @@ jobs:
       # it that way. It is left out because it is one caller of the SDK, not
       # code that runs in anyone's process, and the analysis is of the SDK.
       # No Gradle wrapper is tracked, hence the version chosen here. It is the
-      # one ci.yml uses: 9.7.0, the newest Gradle the Kotlin 2.4.20 plugin in
+      # one ci.yml uses: 9.8.1, the newest Gradle the Kotlin 2.5.0 plugin in
       # sdks/kotlin/build.gradle.kts lists as fully supported.
       - name: JDK and Gradle for the Kotlin SDK
         if: matrix.build-mode == 'manual'
-        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
       - if: matrix.build-mode == 'manual'
-        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          gradle-version: '9.7.0'
+          gradle-version: '9.8.1'
       - name: compile the Kotlin SDK
         if: matrix.build-mode == 'manual'
         working-directory: sdks/kotlin
         run: gradle compileKotlin --no-daemon
 
       - name: analyse
-        uses: github/codeql-action/analyze@6f5948dfacef28e207b48d0905cf90c03365536d # v3.37.9
+        uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
         with:
           category: /language:${{ matrix.language }}
