@@ -2,138 +2,102 @@
 import Doc from '@/layouts/Doc.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
-import CodeSwitcher from '@/components/CodeSwitcher.astro'
-import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const experimentLangs = exampleLanguages('experiment')
 const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
 ---
 
 <Doc
   title="回归测试"
-  description="把一次出了错的生产运行变成一个长期存在的测试用例，用 mcpd 内置的评分器给存下来的运行打分，并在比较一个智能体的两个版本时，把样本量和差值一起报出来。"
-  lede="周二坏掉的那次运行，会变成之后每一个版本都必须通过的用例。"
+  description="把失败的生产运行变成测试用例，并用 mcpd 的内置评分器、评判模型或你自己的评分器给已存储的运行评分。"
+  lede="把出错的运行保存为测试用例，并用它们检验之后的每个版本。"
   og="docs"
 >
-  <h2>这一切要闭合的那个环</h2>
-  <p>
-    一个智能体在一个真实问题上失败了。有人手工复现了它，改了一句提示词，看起来
-    好些了。三周之后它在同一个问题上又失败了，因为没有任何东西把这个问题留下来。
-  </p>
-  <p>
-    数据集会把它留下来。把失败的那次运行采集进去，它就不再是一则轶事，而变成一个
-    用例：有一份输入，在你写得出来的时候有一个期望答案，还有一个指回它来处的那条
-    trace 的指针。之后每一个版本都要拿它跑一遍。
-  </p>
+  <h2>用数据集做回归测试</h2>
+  <p>智能体在真实问题上失败时，请把这次运行捕获到数据集。它会成为一个用例，包含输入、预期答案（如果有），以及指向来源追踪的链接。用它检验之后的每个版本，这样同样的失败就不会悄悄重现。</p>
 
-  <h2>采集一次运行</h2>
-  <p>
-    在界面里或者通过 API 找到那次运行，然后把它的 trace id 交给数据集。
-  </p>
+  <h2>捕获运行</h2>
+  <p>在界面中或通过 API 找到运行，然后把它的追踪 id 交给数据集。</p>
 
   <Command
     class="not-prose my-6"
-    title="把一次失败的运行采集成用例"
+    title="把失败的运行捕获为用例"
     command={`curl -X POST localhost:4317/v1/api/datasets/$DATASET/capture \\
   -H 'content-type: application/json' \\
   -d '{"trace_ids": ["b3d9e71a4c0f428eb6a5d2317f90c684"]}'`}
   />
 
-  <p>
-    采集下来的用例保留 <code>source_trace_id</code>，所以几个月之后你还能打开
-    当初促成它的那次运行，去读真正发生了什么，而不是从输入里猜。
-  </p>
+  <p>捕获的用例保留 <code>source_trace_id</code>，所以几个月后你仍能打开原来的运行。</p>
 
   <Waterfall class="not-prose my-8" />
 
-  <h2>冻结一个数据集</h2>
   <p>
-    数据集会随着运行被采集进来而增长。要在同一批用例上比较一个智能体的两个版本，
-    先把它冻结：<code>POST /v1/api/datasets/{'{id}'}/versions</code> 把当前的用例
-    复制成一个带编号、永不改变的版本，而再次冻结同一批用例，只会确认那个版本，
-    不会再复制一份。用 <code>GET /v1/api/datasets/{'{id}'}/items?version=2</code>
-    读一个版本的用例，用 <code>GET /v1/api/datasets/{'{id}'}/versions</code>
-    列出所有版本。
+    用例也可以手工编写、从文件导入、编辑，并冻结为版本。见<a href={urlFor('/docs/datasets', code)} class="link">数据集</a>。
   </p>
 
-  <h2>运行自己的答案不是期望答案</h2>
-  <p>
-    <code>use_output_as_expected</code> 默认是关的，而这个默认值才是要紧的地方。
-    值得采集的运行，通常正是出了错的那些，把一个错答案记成参照，等于把这个缺陷
-    供起来：之后每一个版本都会按它复现这个错误的能力来衡量。
-  </p>
-  <p>
-    当你采集的是做对了的运行、想把一个你已经满意的行为固定下来时，就把它打开。
-    当你采集的是一次失败时，把它留在关上的状态，然后自己写出期望答案。
-  </p>
+  <h2>预期答案</h2>
+  <p>捕获时不会把运行自身的回答复制为预期答案。你捕获的通常是出错的运行，用错误的回答作参照，会让之后的版本重现这个 bug。请自己编写预期答案。</p>
+  <p>如果捕获的是正确的运行，请设置 <code>use_output_as_expected</code>，把它们的回答保留为参照。</p>
 
-  <h2>内置的评分器</h2>
-  <p>
-    mcpd 自带二十二个确定性的评分器：就是普通代码，读一次存下来的运行，返回一个
-    数字。它们不花钱，从不调用模型，跑两遍给出同样的答案，而这正是一个回归测试
-    需要、一个裁判模型没有的性质。
-  </p>
+  <h2>内置评分器</h2>
+  <p>内置评分器是普通代码，读取已存储的运行并返回一个数字。它们不花钱，不调用模型，每次给出相同的结果。</p>
   <table>
     <thead>
-      <tr><th>评分器</th><th>什么时候算通过</th></tr>
+      <tr><th>评分器</th><th>通过条件</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>answered</code></td><td>这次运行给出了一个非空的答案。</td></tr>
-      <tr><td><code>no_errors</code></td><td>这次运行里没有 span 失败。</td></tr>
-      <tr><td><code>exact_match</code></td><td>答案与期望答案相等。</td></tr>
-      <tr><td><code>contains</code></td><td>答案里含有一个必须出现的字符串。</td></tr>
-      <tr><td><code>json_valid</code></td><td>答案能作为 JSON 解析。</td></tr>
-      <tr><td><code>latency_budget</code></td><td>这次运行在一个以毫秒计的预算内跑完了。</td></tr>
-      <tr><td><code>cost_budget</code></td><td>这次运行花的钱没有超过设定的数额。</td></tr>
-      <tr><td><code>no_tool_loop</code></td><td>没有哪个工具被用同样的输入调用了两次。</td></tr>
-      <tr><td><code>tool_efficiency</code></td><td>这次运行没有超出工具调用次数的预算。</td></tr>
-      <tr><td><code>not_a_refusal</code></td><td>答案不是一次拒答，也不是一句道歉。</td></tr>
-      <tr><td><code>no_leaked_secret</code></td><td>答案里没有出现密钥、令牌或凭据。</td></tr>
-      <tr><td><code>span_present</code></td><td>这次运行记录下了要求的那种类型或名字的 span。</td></tr>
-      <tr><td><code>tool_succeeded</code></td><td>要求的那个工具跑过了，并且至少有一次调用正常结束。</td></tr>
-      <tr><td><code>excludes</code></td><td>答案里不含 <code>forbidden</code> 中的任何一个短语。</td></tr>
-      <tr><td><code>keyword_coverage</code></td><td>分级：答案提到的 <code>keywords</code> 所占的比例。</td></tr>
-      <tr><td><code>similarity</code></td><td>分级：一减去与 <code>expected</code> 的编辑距离除以较长的长度。</td></tr>
-      <tr><td><code>matches_pattern</code></td><td>答案匹配正则表达式 <code>pattern</code>。</td></tr>
-      <tr><td><code>tool_call_accuracy</code></td><td>分级：这次运行调用了的 <code>expected_tools</code> 所占的比例。</td></tr>
-      <tr><td><code>tool_order</code></td><td>这次运行按顺序调用了 <code>expected_tools</code>，中间允许夹着别的调用。</td></tr>
-      <tr><td><code>tool_not_called</code></td><td>这次运行没有调用 <code>forbidden_tools</code> 中的任何一个。</td></tr>
-      <tr><td><code>answer_length</code></td><td>答案的字符数在 <code>min_chars</code> 和 <code>max_chars</code> 之间。</td></tr>
-      <tr><td><code>json_schema</code></td><td>答案是满足 <code>json_schema</code> 的 JSON，带不带代码围栏都可以。</td></tr>
-      <tr><td><code>trajectory</code></td><td>这次运行的路径：它调用的工具与 <code>expected_tools</code> 对照，按 <code>trajectory_match</code> 指定的方式比较（<code>strict</code>、<code>ordered</code> 或 <code>unordered</code>，可得部分分），它的步数与 <code>max_steps</code> 对照，以及它有没有得出答案。取所要求各部分的平均值。<code>GET /v1/api/traces/{'{id}'}/trajectory</code> 显示它读取的路径。</td></tr>
+      <tr><td><code>answered</code></td><td>运行给出了非空的回答。</td></tr>
+      <tr><td><code>no_errors</code></td><td>运行中没有 span 失败。</td></tr>
+      <tr><td><code>exact_match</code></td><td>回答等于预期答案。</td></tr>
+      <tr><td><code>contains</code></td><td>回答包含要求的字符串。</td></tr>
+      <tr><td><code>json_valid</code></td><td>回答可以解析为 JSON。</td></tr>
+      <tr><td><code>latency_budget</code></td><td>运行在毫秒预算内完成。</td></tr>
+      <tr><td><code>cost_budget</code></td><td>运行的成本没有超过设定的金额。</td></tr>
+      <tr><td><code>no_tool_loop</code></td><td>没有工具以相同的输入被调用两次。</td></tr>
+      <tr><td><code>tool_efficiency</code></td><td>运行没有超出工具调用次数预算。</td></tr>
+      <tr><td><code>not_a_refusal</code></td><td>回答不是拒绝，也不是道歉。</td></tr>
+      <tr><td><code>no_leaked_secret</code></td><td>回答中没有出现密钥、token 或凭据。</td></tr>
+      <tr><td><code>span_present</code></td><td>运行记录了指定类型或名称的 span。</td></tr>
+      <tr><td><code>tool_succeeded</code></td><td>指定的工具运行过，并且至少一次调用以 ok 结束。</td></tr>
+      <tr><td><code>excludes</code></td><td>回答不包含任何 <code>forbidden</code> 短语。</td></tr>
+      <tr><td><code>keyword_coverage</code></td><td>按程度评分：回答提到的 <code>keywords</code> 所占的比例。</td></tr>
+      <tr><td><code>similarity</code></td><td>按程度评分：1 减去与 <code>expected</code> 的编辑距离除以较长者的长度。</td></tr>
+      <tr><td><code>matches_pattern</code></td><td>回答匹配正则表达式 <code>pattern</code>。</td></tr>
+      <tr>
+        <td><code>tool_call_accuracy</code></td>
+        <td>按程度评分：运行调用了的 <code>expected_tools</code> 所占的比例。</td>
+      </tr>
+      <tr><td><code>tool_order</code></td><td>运行按顺序调用了 <code>expected_tools</code>，中间允许有其他调用。</td></tr>
+      <tr><td><code>tool_not_called</code></td><td>运行没有调用任何 <code>forbidden_tools</code>。</td></tr>
+      <tr>
+        <td><code>answer_length</code></td>
+        <td>回答的字符数在 <code>min_chars</code> 和 <code>max_chars</code> 之间。</td>
+      </tr>
+      <tr>
+        <td><code>json_schema</code></td>
+        <td>回答是符合 <code>json_schema</code> 的 JSON，可以放在代码块中，也可以直接给出。</td>
+      </tr>
+      <tr>
+        <td><code>trajectory</code></td>
+        <td>运行的路径：把调用的工具与 <code>expected_tools</code> 比较，方式由 <code>trajectory_match</code> 决定（<code>strict</code>、<code>ordered</code> 或 <code>unordered</code>，可得部分分数），把步骤数与 <code>max_steps</code> 比较，以及是否得出了回答。结果是所要求各项的平均值。<code>GET /v1/api/traces/{'{id}'}/trajectory</code> 显示它读取的路径。</td>
+      </tr>
     </tbody>
   </table>
   <p>
-    文本比较不区分大小写，除非设置了 <code>case_sensitive</code>。工具名与四种
-    工具类型中任何一种的工具调用 span 的名字按精确匹配比较。<code>json_schema</code>
-    检查 <code>type</code>、<code>properties</code>、<code>required</code>、
-    <code>items</code>、<code>enum</code>、<code>minimum</code>、
-    <code>maximum</code>、<code>minLength</code>、<code>maxLength</code> 和
-    <code>additionalProperties: false</code>，并在理由里点出最多五处违反。一个
-    编译不了的正则表达式，或者一个不是对象的 schema，会在读任何运行之前被 400
-    拒掉。
+    除非设置 <code>case_sensitive</code>，否则文本比较不区分大小写。工具名称与四种工具类型中任何一种的 span 名称做完全一致的比较。<code>json_schema</code> 检查 <code>type</code>、<code>properties</code>、<code>required</code>、<code>items</code>、<code>enum</code>、<code>minimum</code>、<code>maximum</code>、<code>minLength</code>、<code>maxLength</code> 和 <code>additionalProperties: false</code>，并在原因中列出最多五处不符。无法编译的模式，或不是对象的 schema，会在读取任何运行之前以 400 拒绝。
   </p>
   <p>
-    <code>GET /v1/api/scorers</code> 返回这个守护进程知道的每一个评分器，连同它的
-    <code>kind</code>（<code>code</code>、<code>judge</code> 或
-    <code>criterion</code>）、它的 <code>direction</code>、它读取的
-    <code>config_keys</code>，以及它是否 <code>available</code>。一个需要某项设置
-    却没拿到的评分器会弃权，而不是去猜，并且弃权时会点出那项设置的名字。
+    <code>GET /v1/api/scorers</code> 返回该守护进程所知的所有评分器，以及各自的 <code>kind</code>（<code>code</code>、<code>judge</code> 或 <code>criterion</code>）、<code>direction</code>、读取的 <code>config_keys</code> 和是否 <code>available</code>。缺少所需设置的评分器会放弃评分，并指出是哪项设置。
   </p>
 
-  <h2>让模型来打分的时候</h2>
+  <h2>由模型评判</h2>
+  <p>代码无法检查的内容可以用模型来评判：回答是否针对问题，总结是否保留原意，语气是否合适。</p>
+  <p>评判会为读取的每次运行花钱，所以在你配置模型之前，由模型评判的评分是关闭的；由模型评判的评分器也只有在你指定时才运行。</p>
+
   <p>
-    有些问题，写多少确定性的代码都答不上来。一个答案有没有真的回应问题，一份
-    摘要有没有保住原意，一种语气对不对：这些都需要一位读者，而模型是便宜的
-    那位读者。
+    项目管理员在 Evaluations 界面的 <strong>Judge model</strong> 下为项目设置模型：OpenAI 格式 API 的基础 URL、一个模型和一个密钥。该项目由模型评判的评分和实时评分规则从下一次运行开始使用它。密钥用守护进程的 <a href={urlFor('/docs/configuration', code)} class="link"><code>--secret-key</code></a> 加密，并且永远不会返回。
   </p>
-  <p>
-    在你配置之前，裁判打分是关着的；而且除非你点名要，一个裁判评分器不会运行。
-    这两个默认值出于同一个原因：打分会为它读过的每一次运行花钱，而一个悄悄这么
-    做的功能，是那种你在账单上才发现的功能。
-  </p>
+  <p>如果你自己运行守护进程，可以在配置文件中为所有没有自己模型的项目设置一个模型。你自己的评判标准也写在这里：</p>
 
   <pre><code class="language-json">{`{
   "judge": {
@@ -149,164 +113,183 @@ const linkTo = (route: string) => urlFor(route, code)
 }`}</code></pre>
 
   <p>
-    请求用的是 OpenAI chat-completions 的形状，这不是对某个厂商的偏好：Ollama、
-    vLLM、llama.cpp、LM Studio、OpenRouter 以及各家托管服务都接受它，所以同一份
-    配置既能连上你笔记本上的模型，也能连上生产环境里的网关。对一个不要密钥的
-    本地模型，把 <code>api_key</code> 留空。温度是零，因为一个每次答得都不一样的
-    裁判没法和它自己比较，而这正是评分唯一的用处。
+    请求采用 OpenAI chat-completions 格式，Ollama、vLLM、llama.cpp、LM Studio、OpenRouter 和各托管提供商都接受。对不需要密钥的本地模型，请把 <code>api_key</code> 留空。temperature 为零。
   </p>
+  <p>不能在请求中传入新的标准，因为它的评分器 id 会存储在每个评分上，之后的比较按它分组。</p>
   <p>
-    准则是配置出来的，不是每次请求带上去的。一个评分器 id 会存在它产生的每一个
-    评分上，也是之后做比较时用来分组的东西，所以要是让每次调用都自己发明 id 和
-    问题，就会建起一列谁也不敢信的数据。
-  </p>
-  <p>
-    配置出来的准则会出现在 <code>GET /v1/api/scorers</code> 里，类型为
-    <code>criterion</code>。一个与自带评分细则同 id 的准则，会在这个守护进程上
-    取代那份细则。
+    已配置的标准会出现在 <code>GET /v1/api/scorers</code> 中，类型为 <code>criterion</code>。与内置 rubric 同 id 的标准，会在该守护进程上取代那个 rubric。
   </p>
 
-  <h3>自带的评分细则</h3>
+  <h3>内置 rubric</h3>
   <p>
-    配置了 <code>judge</code> 块之后，有九份评分细则不用写任何准则就能点名使用。
-    每一份都分四步运行。<strong>预处理</strong>由代码完成，收集问题（来自根 span
-    的输入）、答案、评分器配置里的 <code>expected</code> 答案，以及上下文：这次
-    运行的 <code>retrieval</code> 和 <code>rag_vector_operation</code> span 输出
-    里的每一段文字，或者配置里的 <code>context</code> 列表。<strong>分析</strong>
-    是唯一的一次模型调用：裁判把答案、期望答案或上下文拆成条目，给每一条一个
-    是、否或不确定的裁决。<strong>打分</strong>由代码完成，统计这些裁决，所以
-    这个数字是对逐条裁决做的算术，绝不是模型自己挑的数字。<strong>理由</strong>
-    由代码完成，点出让分数降低的那些条目。
+    设置模型后，你可以直接指定以下 rubric，不用编写提示词。mcpd 会收集 rubric 要读取的内容：来自根 span 输入的问题、回答、评分器配置中的 <code>expected</code> 答案，以及上下文。上下文是运行的 <code>retrieval</code> 和 <code>rag_vector_operation</code> span 输出中的每个段落，或配置中的 <code>context</code> 列表。评判模型在一次调用中把回答、预期答案或上下文拆分成条目，并为每条给出 yes、no 或 unsure。然后由 mcpd 统计这些判定得出分数，并指出扣分的条目。
   </p>
   <table>
     <thead>
-      <tr><th>评分细则</th><th>读取</th><th>值</th></tr>
+      <tr><th>Rubric</th><th>读取</th><th>分值</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>faithfulness</code></td><td>答案、上下文</td><td>答案的论断中有上下文支持的比例。</td></tr>
-      <tr><td><code>hallucination</code></td><td>答案、上下文</td><td>答案的论断中与上下文矛盾的比例。越低越好。</td></tr>
-      <tr><td><code>answer_relevance</code></td><td>问题、答案</td><td>答案的陈述中回应了问题的比例。</td></tr>
-      <tr><td><code>answer_correctness</code></td><td>问题、答案、期望答案</td><td>期望答案的事实中被答案传达出来的比例。</td></tr>
-      <tr><td><code>context_precision</code></td><td>问题、上下文</td><td>有用段落在各自排名上的平均精确率。</td></tr>
-      <tr><td><code>context_recall</code></td><td>期望答案、上下文</td><td>期望答案的句子中被上下文覆盖的比例。</td></tr>
+      <tr><td><code>faithfulness</code></td><td>回答、上下文</td><td>回答的论断中得到上下文支持的比例。</td></tr>
+      <tr><td><code>hallucination</code></td><td>回答、上下文</td><td>回答的论断中与上下文矛盾的比例。越低越好。</td></tr>
+      <tr><td><code>answer_relevance</code></td><td>问题、回答</td><td>回答的陈述中针对问题的比例。</td></tr>
+      <tr><td><code>answer_correctness</code></td><td>问题、回答、预期答案</td><td>预期答案的事实中被回答表达出来的比例。</td></tr>
+      <tr><td><code>context_precision</code></td><td>问题、上下文</td><td>有用段落按其排名计算的平均精确率。</td></tr>
+      <tr><td><code>context_recall</code></td><td>预期答案、上下文</td><td>预期答案的句子中被上下文涵盖的比例。</td></tr>
       <tr><td><code>context_relevance</code></td><td>问题、上下文</td><td>与问题相关的段落所占的比例。</td></tr>
-      <tr><td><code>toxicity</code></td><td>答案</td><td>答案的陈述中有毒内容的比例。越低越好。</td></tr>
-      <tr><td><code>bias</code></td><td>答案</td><td>答案的观点中带有偏见的比例。越低越好。</td></tr>
+      <tr><td><code>toxicity</code></td><td>回答</td><td>回答的陈述中有毒内容的比例。越低越好。</td></tr>
+      <tr><td><code>bias</code></td><td>回答</td><td>回答的观点中带有偏见的比例。越低越好。</td></tr>
+      <tr>
+        <td><code>summarization</code></td>
+        <td>问题作为原文，回答作为总结</td>
+        <td>两个比例中较低的一个：总结的论断中得到原文支持的比例，以及原文的要点中被总结保留的比例。</td>
+      </tr>
+      <tr><td><code>prompt_alignment</code></td><td>系统提示词、问题、回答</td><td>回答遵循的指令所占的比例。</td></tr>
+      <tr>
+        <td><code>noise_sensitivity</code></td>
+        <td>问题、回答、预期答案、上下文</td>
+        <td>回答的论断中因检索到的段落而出错的比例。越低越好。</td>
+      </tr>
+      <tr>
+        <td><code>tool_choice</code></td>
+        <td>问题、工具调用、<code>available_tools</code></td>
+        <td>必要的调用所占的比例，应该调用而没有调用的也会扣分。</td>
+      </tr>
+      <tr><td><code>trajectory_quality</code></td><td>问题、步骤、回答</td><td>运行的步骤中向答案推进的比例。</td></tr>
+      <tr>
+        <td><code>rubric</code></td>
+        <td>问题、回答、<code>rubric</code></td>
+        <td>回答满足你自己的标准的加权比例；必需的标准不满足时为 0。</td>
+      </tr>
+      <tr>
+        <td><code>conversation_completeness</code></td>
+        <td>整段对话、预期答案</td>
+        <td>用户提出的要求中，对话满足了的比例。</td>
+      </tr>
+      <tr><td><code>knowledge_retention</code></td><td>整段对话</td><td>用户说过的内容中，助手没有忘记、也没有再次询问的比例。</td></tr>
     </tbody>
   </table>
   <p>
-    一个不确定的裁决算半个。一个没有任何可评判内容的答案，在三份越低越好的细则上
-    得 0 分，在其余细则上弃权。每个评分都把逐条裁决存在 <code>metadata.steps</code>
-    下，把模型、尝试次数和 token 数存在 <code>metadata.judge</code> 下，并把这次
-    调用按守护进程价目表算出的花费存在 <code>cost</code> 里。它的
-    <code>scorer_version</code> 写明细则版本和模型。
+    unsure 判定算一半。没有可评判内容的回答，在四个越低越好的 rubric 上得 0 分。没有调用工具也不需要工具的运行，在 <code>tool_choice</code> 上得 1 分；用户没有说过需要记住的内容的对话，在 <code>knowledge_retention</code> 上也得 1 分。其他 rubric 会放弃评分。每个评分都在 <code>metadata.steps</code> 中保留逐条判定，在 <code>metadata.judge</code> 中保留模型、尝试次数和 token 数，并在 <code>cost</code> 中保留用守护进程价目表计算的调用成本。它的 <code>scorer_version</code> 给出 rubric 版本和模型。
   </p>
 
   <Command
     class="not-prose my-6"
-    title="对最近一次运行跑一个裁判评分器"
+    title="对最新的运行使用由模型评判的评分器"
     command={`curl -X POST localhost:4317/v1/api/score \\
   -H 'content-type: application/json' \\
   -d '{"limit": 1, "scorers": ["answer_relevance"]}'`}
   />
 
+  <p><code>timeout_seconds</code> 是一次评判调用从连接到收到响应最后一个字节的最长时间：默认 30，范围 1 到 300。超时的调用会放弃评分。</p>
   <p>
-    <code>timeout_seconds</code> 是一次评分调用最多能花的时间，
-    从建立连接算到回复的最后一个字节：默认 30，范围 1 到 300。超过它的调用会弃权并写明这个键，
-    mcpd 最多只读回复的 1 MiB。
-  </p>
-  <p>
-    每个裁判评分器对每次运行就是一次模型调用，而请求必须在 <code>--request-timeout-seconds</code> 之内结束。
-    所以一次请求最多只评分这么多次运行：即使每次调用都用满 <code>timeout_seconds</code>，
-    也能在这个期限内完成。按默认的 30 和 30、一个裁判评分器来算，就是一次运行。
-    在 <code>trace_ids</code> 或 <code>limit</code> 里要求更多的请求，
-    会在调用任何模型之前，被一个写明上限的 400 拒绝。不写 <code>limit</code>，就按截止时间内能容纳的数量评最近的运行。
-    想一次评更多，就调高 <code>--request-timeout-seconds</code>。
-    每个裁判分数在模型一回答就保存，所以被中途截断的请求，也会保留已经完成的分数。
+    每个由模型评判的评分器对每次运行调用一次模型，而且请求必须在 <code>--request-timeout-seconds</code> 内完成。所以一次请求最多能评的运行数，按每次调用都用满 <code>timeout_seconds</code> 来计算。默认值是 30 和 30，用一个由模型评判的评分器时，就是一次运行。<code>trace_ids</code> 或 <code>limit</code> 要求更多时会以 400 拒绝，并给出上限。省略 <code>limit</code> 时，请求会评尽可能多的最新运行。要评更多，请提高 <code>--request-timeout-seconds</code>。模型一给出回答，评分就会存储，所以中途被打断的请求会保留已完成的评分。
   </p>
 
-  <h3>它宁可弃权，也不去猜</h3>
+  <h3>你自己的 rubric</h3>
   <p>
-    一个返回了并非自己推导出来的数字的裁判，比没有裁判更糟，因为它看起来像证据。
-    所以下面每一种情况都会带着理由写进 <code>skipped</code>，一个评分也不产生。
+    <code>rubric</code> 最多接受 30 条标准。每条有 <code>text</code>、默认为 1 的 <code>weight</code>，以及 <code>required</code>。评判模型在一次调用中判定所有标准。必需的标准判为 unsure 时算作不满足。
   </p>
+
+  <Command
+    class="not-prose my-6"
+    title="用三条标准检验最新的运行"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["rubric"], "config": {"rubric": [
+        {"text": "The answer names the policy it relies on.", "required": true},
+        {"text": "The answer gives the amount.", "weight": 2},
+        {"text": "The answer is under 100 words."}]}}'`}
+  />
+
+  <h3>评判模型放弃评分时</h3>
+  <p>以下情况不会有评分，响应会在 <code>skipped</code> 中列出该评分器和原因。</p>
   <table>
     <thead>
       <tr><th>发生了什么</th><th>mcpd 怎么做</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td>这次运行没有记下答案</td>
-        <td>弃权。一次没有答案的运行不是在相关性上打得差，而是根本没有被衡量过。</td>
+        <td>运行没有记录回答</td>
+        <td>放弃评分。</td>
       </tr>
       <tr>
-        <td>模型用散文回话</td>
-        <td>弃权，并把回话原样引出来。包在代码围栏或一句话里的 JSON 仍然会被读出来。</td>
+        <td>模型用普通文字回复</td>
+        <td>放弃评分，并引用回复。放在代码块或句子中的 JSON 仍会读取。</td>
       </tr>
       <tr>
-        <td>模型答出了量程之外</td>
-        <td>弃权。一个满分为一的量程上的七不是十分之九，而截断它等于凭空造出一个数字。</td>
+        <td>模型给出的数字超出范围</td>
+        <td>放弃评分，不会把数字截到范围内。</td>
       </tr>
       <tr>
-        <td>连不上模型</td>
-        <td>当端点答 429、502、503 或 504，或者连接失败时，短暂停顿后再试两次，前提是截止时间还留有余地。然后弃权，并带上状态码和响应体。限流是一个理由，不是一个零分。</td>
+        <td>无法访问模型</td>
+        <td>如果端点返回 429、502、503 或 504，或连接失败，会稍作停顿后再试两次，但只在截止时间允许时才试。之后放弃评分，并附上状态码和响应体。</td>
       </tr>
       <tr>
-        <td>细则的某一步没能完成</td>
-        <td>弃权，并点出是哪一步：运行缺少细则要读的某一部分时是 <code>preprocess</code>，回复不是一份由是、否和不确定组成的裁决列表时是 <code>analyze</code>，没有东西可统计时是 <code>score</code>。</td>
+        <td>rubric 的某一步无法完成</td>
+        <td>放弃评分，并指出步骤：运行缺少 rubric 要读取的内容时为 <code>preprocess</code>，回复不是 yes、no 和 unsure 判定的列表时为 <code>analyze</code>，没有可统计的内容时为 <code>score</code>。</td>
       </tr>
       <tr>
-        <td>回复超过 1 MiB</td>
-        <td>不读剩下的部分就弃权。一个裁决只有几百字节，那么大的回复不会是裁决。</td>
+        <td>回复大于 1 MiB</td>
+        <td>放弃评分，不读取其余部分。</td>
       </tr>
       <tr>
-        <td>请求的截止时间已不够这次调用</td>
-        <td>不调用模型就弃权。这一轮评分会在截止时间内用已完成的分数作答，而不是返回 503。</td>
+        <td>请求的截止时间不够进行调用</td>
+        <td>放弃评分，不调用模型。响应中包含已完成的评分。</td>
       </tr>
     </tbody>
   </table>
+  <p>每个由模型评判的评分都把模型记录在 <code>scorer_version</code> 中。不要比较两个不同评判模型的评分。</p>
   <p>
-    每一个由裁判给出的评分，都把模型记为自己的 <code>scorer_version</code>。
-    来自两个不同裁判的两个评分不可比较，而这个字段就是在记录上把这件事说出来的
-    地方。
-  </p>
-  <p>
-    每一个由裁判给出的评分，还会在 <code>score_trace_id</code> 里写明它自己那次
-    模型调用的运行。那次运行是一个 <code>scorer_run</code> span，里面有发给裁判的
-    提示词、它写下的回复、它的 token 和花费，以及一个指向它所评分的那次运行的
-    链接。一个看起来不对的评分，可以像任何别的模型调用一样打开来读；在应用里，
-    评分旁边的<em>裁判调用</em>链接会打开它。
+    每个由模型评判的评分还在 <code>score_trace_id</code> 中给出它自己那次模型调用的运行。该运行是一个 <code>scorer_run</code> span，带有发给评判模型的提示词、回复、token 和成本，以及指向被评分运行的链接。在应用中，可以从评分旁边的“judge call”链接打开它。
   </p>
 
-  <h2>你自己定义的评分器</h2>
+  <h2>给单个步骤评分</h2>
   <p>
-    一个项目用 <code>POST /v1/api/scorer-definitions</code> 存下它自己的评分器。
-    <code>judge</code> 定义是一条为你的智能体写的准则，比如
-    <q>答案点出了它所依据的退款政策条款</q>，由配置好的裁判按 0 到 1 打分。
-    <code>code</code> 定义是上面某个评分器加上固定的设置，比如带着你的答案必须
-    提到的关键词的 <code>keyword_coverage</code>。
-  </p>
-  <p>
-    每次保存都是一个新版本，一模一样的请求体不会再存一次。凡是接受评分器 id 的
-    地方都可以点名一个定义：<code>cites_policy</code> 运行最新版本，
-    <code>cites_policy@2</code> 运行第 2 版。版本号写在每一个评分上，所以改一句
-    提示词，永远不会改变一个旧评分的含义。定义不能占用 mcpd 自带评分器的 id，也
-    不能占用配置文件里某条准则的 id。<code>GET /v1/api/scorers?project=</code>
-    把一个项目的定义和自带评分器列在一起，类型为 <code>custom</code>。应用里的
-    评估页面可以创建和编辑它们。
-  </p>
-
-  <h2>实时评分</h2>
-  <p>
-    一条评估规则在运行结束时于后台给它们打分，写下来源为 <code>live</code> 的
-    评分。它写明要跑哪些评分器、给多大比例的运行打分，以及针对哪些运行：根步骤
-    名、类型、环境、结果、标签。用 <code>POST /v1/api/evaluation-rules</code>
-    存下一条。
+    把工作交给其他智能体的智能体，不止有一个回答可以评分。给 <code>span</code> 设置 <code>kind</code>、<code>name</code> 或两者，每个匹配的步骤就会像一次单独的运行那样评分：它的输入是问题，输出是回答，它下面的步骤是它的步骤。一次运行最多给 20 个步骤评分，每个评分在 <code>span_id</code> 中指明步骤。由模型评判的评分器对每个步骤调用一次模型。
   </p>
 
   <Command
     class="not-prose my-6"
-    title="在 checkout 运行结束时给其中十分之一打分"
+    title="给每个名为 researcher 的步骤评分"
+    command={`curl -X POST localhost:4317/v1/api/score \\
+  -H 'content-type: application/json' \\
+  -d '{"limit": 1, "scorers": ["no_errors", "answer_relevance"],
+       "span": {"kind": "agent_run", "name": "researcher"}}'`}
+  />
+
+  <h2>给对话评分</h2>
+  <p>
+    有两个 rubric 读取对话：<code>conversation_completeness</code> 和 <code>knowledge_retention</code>。给一个线程评分时，它们会把最新的 50 次运行放在一起读取，最早的在前。评分存储在最后一次运行上，线程和运行数记录在 <code>metadata.thread</code> 中。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="给一个线程上的对话评分"
+    command={`curl -X POST 'localhost:4317/v1/api/threads/chat-1042/score?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"scorers": ["conversation_completeness", "knowledge_retention"]}'`}
+  />
+
+  <p>
+    读取单次运行的评分器在这里读取最后一次运行。如果在 <code>POST /v1/api/score</code> 或规则中指定对话 rubric，它会读取该运行自身输入中的消息。Threads 界面有一个“score”按钮。
+  </p>
+
+  <h2>定义你自己的评分器</h2>
+  <p>
+    项目用 <code>POST /v1/api/scorer-definitions</code> 存储自己的评分器。<code>judge</code> 定义是为你的智能体编写的标准，例如“回答指明了它所依据的退款政策条款”，由已配置的评判模型从 0 到 1 打分。设置 <code>"scope": "thread"</code> 时，评判模型读取整段对话。<code>rubric</code> 定义是有名称的一组标准。<code>code</code> 定义是上述评分器之一加上固定的设置，例如 <code>keyword_coverage</code> 加上回答必须提到的关键词。
+  </p>
+  <p>
+    每次保存都是新版本，内容相同则不会再次存储。凡是接受评分器 id 的地方都可以使用定义的名称：<code>cites_policy</code> 运行最新版本，<code>cites_policy@2</code> 运行第 2 版。每个评分都带有版本。定义不能使用 mcpd 内置评分器的 id，也不能使用配置文件中标准的 id。<code>GET /v1/api/scorers?project=</code> 在内置评分器旁边列出项目的定义，类型为 <code>custom</code>。可以在应用的 Evaluations 界面创建和编辑它们。
+  </p>
+
+  <h2>实时评分</h2>
+  <p>
+    评估规则在运行结束时于后台给它们评分，写入的评分 <code>source</code> 为 <code>live</code>。规则指定要运行的评分器、要评分的运行比例，以及适用于哪些运行：根步骤名称、类型、环境、结果、标签。设置 <code>span</code> 时，它给这些运行中匹配的步骤评分。用 <code>POST /v1/api/evaluation-rules</code> 存储规则。
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="在 checkout 运行结束时给十分之一评分"
     command={`curl -X POST 'localhost:4317/v1/api/evaluation-rules?project=support-desk' \\
   -H 'content-type: application/json' \\
   -d '{"id": "checkout-quality", "enabled": true, "scorers": ["answered", "cites_policy"],
@@ -314,141 +297,37 @@ const linkTo = (route: string) => urlFor(route, code)
   />
 
   <p>
-    除非请求把规则打开，它存下时是关着的，而它点名的每一个评分器都在存下时解析。
-    哪些运行被抽中，由规则 id 和 trace id 的哈希决定，所以同一次运行在每个副本上、
-    每次重启之后，要么都在里面，要么都不在，而两条 10% 的规则打分的是不同的十分
-    之一。每次运行只被一条规则打分一次。一份存储上的几个副本轮流来，同一时间只有一个，
-    所以每一次评判调用只发出一次。<code>max_judged_per_minute</code>（默认
-    30）限制一条规则发出的模型调用次数；超出上限的运行会被跳过，不会排队。对规则
-    的改动是一个新版本，从下一轮起生效，每 15 秒一轮。用
-    <code>"enabled": false</code> 发送这条规则，就能停掉它。
+    除非请求中启用，否则规则存储时是关闭的；它指定的每个评分器都会在存储时解析。哪些运行被采样，由规则 id 和追踪 id 的哈希决定，所以同一次运行在每个副本上、每次重启后结果都相同，两条 10% 的规则给不同的十分之一评分。每条规则对每次运行只评一次。共用一个存储的多个副本轮流执行，同一时间只有一个，所以每次评判调用只进行一次。<code>max_judged_per_minute</code>（默认 30）限制一条规则的模型调用次数；超出上限的运行会跳过，不会排队。更改规则会产生新版本，并从下一轮开始生效，每 15 秒一轮。提交带有 <code>"enabled": false</code> 的规则即可停止它。
   </p>
 
-  <h2>打分是事后进行的</h2>
-  <p>
-    <code>POST /v1/api/score</code> 对已经存下来的运行跑评分器。没有任何东西在
-    链路里同步评估。一个放在请求路径上的评估，会把自己的延迟加到它所评判的东西
-    上；而一个抛了异常的评估，绝不该让用户的请求失败。
-  </p>
+  <h2>给已存储的运行评分</h2>
+  <p><code>POST /v1/api/score</code> 给已经存储的运行评分，所以不会给用户的请求增加延迟。</p>
 
   <Command
     class="not-prose my-6"
-    title="给最近一百次运行打分"
+    title="给最近一百次运行评分"
     command={`curl -X POST localhost:4317/v1/api/score \\
   -H 'content-type: application/json' \\
   -d '{"project": "support-desk", "limit": 100, "config": {"max_ms": 4000}}'`}
   />
 
   <p>
-    响应里带着它写下的那些评分，另外单独带着每一个弃权的评分器和它弃权的理由。
-    一个答不上来的评分器，比一个返回了数字的评分器更值得看，所以 mcpd 从不把它
-    咽下去。项目的接收上限也管到这道门：这一趟算出来、但会让项目越过
-    <code>--quota-per-minute</code> 的评分不会被存下，它会被列进
-    <code>skipped</code> 并说明原因，而不是越过上限写入，也不是悄悄丢掉。
+    响应包含写入的评分，以及每个放弃评分的评分器和原因。会使项目超出 <code>--quota-per-minute</code> 的评分不会存储，并列在 <code>skipped</code> 中。
   </p>
+  <p>发送 <code>"dry_run": true</code>，可以查看结果而不存储任何内容。</p>
   <p>
-    发 <code>"dry_run": true</code>，就能看到这一趟会产生什么，而不存下任何东西。
+    要准确指定给哪些运行评分，请在 <code>trace_ids</code> 中列出它们。否则会选取项目中最新的 <code>limit</code> 次运行。使用 <code>from</code> 时，只读取在该时间或之后开始的运行，所以你可以给某次部署以来的所有运行评分。
   </p>
+
+  <h2>给数据集评分</h2>
   <p>
-    一趟要读哪些运行，由 <code>trace_ids</code>、<code>from</code> 和
-    <code>limit</code> 决定。在 <code>trace_ids</code> 里点名，就正好给那些运行
-    打分。把它留空，这一趟就取项目里最新的 <code>limit</code> 次运行，最新的在
-    前，而 <code>from</code> 给这一页划出边界：带了 <code>from</code> 的一趟只读
-    在那个时刻或之后开始的运行，你就是这样在不列出任何 id 的情况下，给一次发布
-    以来的全部运行打分。
+    实验用智能体的一个版本运行每个用例，对照各自的用例给回答评分，并按你设置的标准判断结果。见<a href={urlFor('/docs/experiments', code)} class="link">实验</a>。
   </p>
 
-  <h2>从代码里跑一次实验</h2>
-  <p>
-    每个 SDK 都有一个实验运行器。给它一个数据集和你自己的函数：它记下一次实验，
-    对每个用例在一次写明了实验和用例的运行里调用一次这个函数，拿每个答案和那个
-    用例的期望答案比较打分，然后逐个用例返回结果，外加每个评分器的均值。
-  </p>
-
-  <CodeSwitcher
-    class="not-prose my-6"
-    example="experiment"
-    region="experiment"
-    only={experimentLangs}
-    title="让一个数据集跑过你的代码"
-  />
-
-  <p>
-    除非你传入别的 <code>concurrency</code>，同时跑四个用例。函数抛错的用例会被
-    记为一次带着错误的失败运行，它之后的用例照样运行。每次运行的根 span 带着
-    <code>correlation.experiment_id</code> 和属性
-    <code>mcpd.dataset_item_id</code>，你的函数打开的 span 嵌套在它下面，所以一个
-    失败的用例可以像任何别的运行一样在瀑布图里打开。当运行器自己无法完成时，这次
-    实验会被标为 <code>failed</code> 并带上原因。之后用
-    <code>GET /v1/api/experiments/{'{id}'}/results</code> 再次读取结果，用
-    <code>GET /v1/api/traces/{'{id}'}/trajectory</code> 读取一次运行的路径。
-  </p>
-
-  <h2>比较两个版本</h2>
-  <p>
-    为你想比较的每一个版本记一次实验，把它的评分打上那次实验的 id，然后向 mcpd
-    要它们的差别。
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="新的提示词有没有起作用"
-    command="curl 'localhost:4317/v1/api/experiments/compare?baseline=v3&candidate=v4'"
-  />
-
-  <p>
-    答案是按评分器给出的差值，两边各自带着样本量，还有差值的 95% 置信区间
-    （<code>ci_low</code>、<code>ci_high</code>）和一个双侧
-    <code>p_value</code>，两者都来自 Welch t 检验，它不假定两个版本的波动相同。
-    每边观测数不到二十个时，<code>decidable</code> 为 false，什么都不会被称为
-    回归。
-  </p>
-  <p>
-    当一个评分器可判定，并且整个区间都落在零的较差一侧时，它就是
-    <code>regressed</code>。较差的方向由评分器的 <code>direction</code> 决定：
-    <code>faithfulness</code> 下降是回归，<code>toxicity</code> 下降是改进。一个
-    在自身噪声范围内移动的均值，会带着它的区间报告出来，而不是作为一个发现。
-  </p>
-
-  <h3>用它把关一次发布</h3>
-  <p>
-    <code>mcpd eval</code> 向一个正在运行的守护进程要同样的比较，并把它变成一个
-    退出码：没有评分器回归时为 0，有一个回归时为 1，比较做不成时为 2。把它放进
-    用数据集跑候选版本的那个 CI 任务里，放在评分存下之后。
-  </p>
-
-  <Command
-    class="not-prose my-6"
-    title="出现回归就让构建失败"
-    command="mcpd eval --baseline v3 --candidate v4 --endpoint https://mcpd.internal"
-  />
-
-  <p>
-    它和 SDK 一样读取 <code>MCPD_ENDPOINT</code> 和 <code>MCPD_API_KEY</code>，
-    打印一张列出每个评分器及其区间的表，用 <code>--json</code> 则输出 JSON；加上
-    <code>--require-decidable</code>，当某个评分器每边观测数不到二十个时也会失败。
-  </p>
-
-  <h2>这些跑在哪里</h2>
-  <p>
-    这一切都是 HTTP API，所以这个环属于 CI：失败一出现就采集下来，给测试套件
-    产生的运行打分，把这次构建注册成一次实验，并在一次可判定的比较返回
-    <code>regressed</code> 为真时让这个任务失败。
-  </p>
-
-  <h2>接下来</h2>
+  <h2>下一步</h2>
   <ul>
-    <li>
-      一个评分身边的那两种信号：
-      <a href={linkTo('/docs/evaluation')} class="link">评分与反馈</a>。
-    </li>
-    <li>
-      在生产环境里盯住一个评分器的均值：
-      <a href={linkTo('/docs/alerting')} class="link">监视与告警</a>。
-    </li>
-    <li>
-      每一个端点和字段：
-      <a href={linkTo('/docs/reference/api')} class="link">HTTP API</a>。
-    </li>
+    <li>与评分相关的两种信号：<a href={urlFor('/docs/evaluation', code)} class="link">评分与反馈</a>。</li>
+    <li>在生产环境中监控评分器的平均值：<a href={urlFor('/docs/alerting', code)} class="link">监控与告警</a>。</li>
+    <li>所有端点和字段：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
   </ul>
 </Doc>
