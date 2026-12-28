@@ -37,14 +37,14 @@
 #   later want detached GPG or cosign signatures too, that is the point at
 #   which a key and a secret become necessary.
 #
-#   SDK registries: npm, PyPI and crates.io trust this workflow by its OIDC
-#   identity, so there is no token to hold. Each names loruorg/mcpd,
-#   release.yml and the environment `release`. Hex and Maven Central need
-#   three secrets, which live in that environment and nowhere else:
-#   HEX_API_KEY, MAVEN_CENTRAL_TOKEN (the portal's base64 user token) and
-#   MAVEN_SIGNING_KEY (an armoured private key). Only a `v*` tag can use the
-#   environment. The Go SDK needs no registry: the module proxy serves it from
-#   the sdks/go/vX.Y.Z tag this workflow pushes.
+#   SDK registries: npm, PyPI, crates.io and Hex trust this workflow by its
+#   OIDC identity, so there is no token to hold. Each names loruorg/mcpd,
+#   release.yml and the environment `release`. Maven Central needs two secrets,
+#   which live in that environment and nowhere else: MAVEN_CENTRAL_TOKEN (the
+#   portal's base64 user token) and MAVEN_SIGNING_KEY (an armoured private
+#   key). Only a `v*` tag can use the environment. The Go SDK needs no
+#   registry: the module proxy serves it from the sdks/go/vX.Y.Z tag this
+#   workflow pushes.
 # ---------------------------------------------------------------------------
 name: release
 
@@ -502,6 +502,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -511,7 +512,6 @@ jobs:
       - name: publish
         working-directory: sdks/elixir
         env:
-          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
           VERSION: ${{ needs.tag.outputs.version }}
         run: |
           set -euo pipefail
@@ -606,7 +606,12 @@ jobs:
             fi
             echo "${ref} already points at ${SHA}"
           else
-            gh api --method POST "repos/${REPOSITORY}/git/refs" -f "ref=refs/${ref}" -f "sha=${SHA}" > /dev/null
+            # GitHub refuses this token a tag on a commit whose workflow files
+            # differ from main's, which happens when main moved during the run.
+            if ! gh api --method POST "repos/${REPOSITORY}/git/refs" -f "ref=refs/${ref}" -f "sha=${SHA}" > /dev/null; then
+              echo "::error::Push the tag yourself, then re-run this job: git push origin ${SHA}:refs/${ref}"
+              exit 1
+            fi
             echo "created ${ref} at ${SHA}"
           fi
 
