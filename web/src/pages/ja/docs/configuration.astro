@@ -5,10 +5,6 @@ import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-/* 英語のルートを、この言語で組み直します。 */
-const code = localeOf(Astro.url.pathname)
-const to = (route: string) => urlFor(route, code)
-
 const composeEnv = `services:
   mcpd:
     image: ghcr.io/loruorg/mcpd
@@ -27,34 +23,30 @@ const composeEnv = `services:
 
 volumes:
   mcpd-data:`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="設定"
-  description="mcpd のすべてのフラグと環境変数、そして既定値。待ち受けアドレス、データパス、プロジェクト、保持期間、取り込みキーと読み取りキー、サンプリング、秘匿化、許可オリジン、リクエスト期限、ログ。"
-  lede="設定はどれもフラグ 1 つで表され、どのフラグにも同じ意味の環境変数があります。コマンドラインに収まらないほど構造化された少数の設定は、1 つの JSON ファイルに置きます。このページはそのすべてです。"
+  description="mcpd のすべてのフラグと環境変数、その既定値の一覧です。待ち受けアドレス、データのパス、プロジェクト、保持期間、キー、サンプリング、マスキング、オリジン、リクエストの期限、ログを扱います。"
+  lede="すべてのフラグと環境変数、設定ファイルのすべてのキーです。"
   og="docs"
 >
-  <h2>同じことを指定する 2 つの方法</h2>
+  <h2>既定値と優先順位</h2>
   <p>
-    引数を何も付けずに mcpd を実行しても動きます。<code>0.0.0.0:4317</code> で
-    待ち受け、データを <code>./mcpd.db</code> に置き、機密値を秘匿化し、
-    すべてのトレースを無期限に保存します。以下の設定は、いずれもその判断の
-    どれか 1 つを変えるものです。
+    引数がなければ、mcpd は <code>0.0.0.0:4317</code> で待ち受け、データを <code>./mcpd.db</code> に置き、秘密をマスキングし、すべてのトレースを無期限に保存します。
   </p>
-  <p>
-    フラグは常に対応する環境変数より優先されます。どちらもグローバルなので、
-    サブコマンドの前でも後ろでも受け付けます。
-  </p>
+  <p>どのフラグにも同じ意味の環境変数があり、両方あればフラグが優先します。フラグはサブコマンドの前にも後にも書けます。</p>
 
-  <h2>リファレンス</h2>
+  <h2>フラグと環境変数</h2>
 
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
           <th>フラグ</th>
-          <th>環境変数</th>
+          <th>変数</th>
           <th>既定値</th>
         </tr>
       </thead>
@@ -77,42 +69,42 @@ volumes:
         <tr>
           <td><code>--retention-days</code></td>
           <td><code>MCPD_RETENTION_DAYS</code></td>
-          <td>未設定：すべて保持</td>
+          <td>未設定：すべて残す</td>
         </tr>
         <tr>
           <td><code>--ingest-key</code></td>
           <td><code>MCPD_INGEST_KEYS</code></td>
-          <td>なし：取り込みは開放</td>
+          <td>なし：取り込みは開いている</td>
         </tr>
         <tr>
           <td><code>--read-key</code></td>
           <td><code>MCPD_READ_KEYS</code></td>
-          <td>なし：読み取りは開放</td>
+          <td>なし：読み取りは開いている</td>
         </tr>
         <tr>
           <td><code>--write-key</code></td>
           <td><code>MCPD_WRITE_KEYS</code></td>
-          <td>なし：取り込みキーを受け付ける</td>
+          <td>なし：ingest キーを受け付ける</td>
         </tr>
         <tr>
           <td><code>--admin-key</code></td>
           <td><code>MCPD_ADMIN_KEYS</code></td>
-          <td>なし：読み取りキーを受け付ける</td>
+          <td>なし：read キーを受け付ける</td>
         </tr>
         <tr>
           <td><code>--execute-key</code></td>
           <td><code>MCPD_EXECUTE_KEYS</code></td>
-          <td>なし：書き込みキーを受け付ける</td>
+          <td>なし：write キーを受け付ける</td>
         </tr>
         <tr>
           <td><code>--worker-key</code></td>
           <td><code>MCPD_WORKER_KEYS</code></td>
-          <td>なし：書き込みキーを受け付ける</td>
+          <td>なし：write キーを受け付ける</td>
         </tr>
         <tr>
           <td><code>--runs-data</code></td>
           <td><code>MCPD_RUNS_DATA</code></td>
-          <td><code>--data</code> のパスの拡張子の前に <code>.runs</code> を挟んだもの</td>
+          <td><code>--data</code> のパスの拡張子の前に <code>.runs</code> を入れたもの</td>
         </tr>
         <tr>
           <td><code>--trusted-identity-header</code></td>
@@ -122,12 +114,12 @@ volumes:
         <tr>
           <td><code>--trusted-proxy-cidr</code></td>
           <td><code>MCPD_TRUSTED_PROXY_CIDRS</code></td>
-          <td>なし：そのヘッダーを設定できるアドレスはない</td>
+          <td>なし：どのアドレスもそのヘッダーを設定できない</td>
         </tr>
         <tr>
           <td><code>--client-ip-header</code></td>
           <td><code>MCPD_CLIENT_IP_HEADER</code></td>
-          <td>なし：接続元のアドレスがクライアント</td>
+          <td>なし：接続元のアドレスをクライアントとする</td>
         </tr>
         <tr>
           <td><code>--signup</code></td>
@@ -137,7 +129,7 @@ volumes:
         <tr>
           <td><code>--accounts-data</code></td>
           <td><code>MCPD_ACCOUNTS_DATA</code></td>
-          <td><code>--data</code> のパスの拡張子の前に <code>.accounts</code> を挟んだもの</td>
+          <td><code>--data</code> のパスの拡張子の前に <code>.accounts</code> を入れたもの</td>
         </tr>
         <tr>
           <td><code>--accounts</code></td>
@@ -152,7 +144,7 @@ volumes:
         <tr>
           <td><code>--smtp-host</code></td>
           <td><code>MCPD_SMTP_HOST</code></td>
-          <td>なし：リンクはログに出る</td>
+          <td>なし：リンクはログに出す</td>
         </tr>
         <tr>
           <td><code>--smtp-port</code></td>
@@ -172,7 +164,7 @@ volumes:
         <tr>
           <td><code>--smtp-from</code></td>
           <td><code>MCPD_SMTP_FROM</code></td>
-          <td>なし。<code>--smtp-host</code> と併せて必須</td>
+          <td>なし。<code>--smtp-host</code> を使うときは必須</td>
         </tr>
         <tr>
           <td><code>--smtp-tls</code></td>
@@ -180,9 +172,39 @@ volumes:
           <td><code>starttls</code></td>
         </tr>
         <tr>
+          <td><code>--mail-http-url</code></td>
+          <td><code>MCPD_MAIL_HTTP_URL</code></td>
+          <td>なし：メールは SMTP で送るか、ログに出す</td>
+        </tr>
+        <tr>
+          <td><code>--mail-http-token</code></td>
+          <td><code>MCPD_MAIL_HTTP_TOKEN</code></td>
+          <td>なし</td>
+        </tr>
+        <tr>
+          <td><code>--operator-account</code></td>
+          <td><code>MCPD_OPERATOR_ACCOUNT</code></td>
+          <td>なし：operator トークンなし</td>
+        </tr>
+        <tr>
+          <td><code>--operator-token-sha256</code></td>
+          <td><code>MCPD_OPERATOR_TOKEN_SHA256</code></td>
+          <td>なし</td>
+        </tr>
+        <tr>
+          <td><code>--stripe-secret-key</code></td>
+          <td><code>MCPD_STRIPE_SECRET_KEY</code></td>
+          <td>なし：料金プランなし。設定するのは mcpd.sh だけ</td>
+        </tr>
+        <tr>
+          <td><code>--stripe-webhook-secret</code></td>
+          <td><code>MCPD_STRIPE_WEBHOOK_SECRET</code></td>
+          <td>なし</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
-          <td>オフ：サインアップで確認リンクをメールする</td>
+          <td>オフ：登録時に確認のリンクをメールで送る</td>
         </tr>
         <tr>
           <td><code>--org-quota-per-minute</code></td>
@@ -197,7 +219,7 @@ volumes:
         <tr>
           <td><code>--sample</code></td>
           <td><code>MCPD_SAMPLE</code></td>
-          <td>未設定：すべてのトレースを保持</td>
+          <td>未設定：すべてのトレースを残す</td>
         </tr>
         <tr>
           <td><code>--quota-per-minute</code></td>
@@ -207,17 +229,22 @@ volumes:
         <tr>
           <td><code>--no-redact</code></td>
           <td><code>MCPD_NO_REDACT</code></td>
-          <td>オフ：秘匿化は有効</td>
+          <td>オフ：マスキングは有効</td>
         </tr>
         <tr>
           <td><code>--redact-key</code></td>
           <td><code>MCPD_REDACT_KEY</code></td>
-          <td>組み込みのキー。公開されています</td>
+          <td>組み込みのキー（公開されている）</td>
+        </tr>
+        <tr>
+          <td><code>--secret-key</code></td>
+          <td><code>MCPD_SECRET_KEY</code></td>
+          <td>なし：プロジェクトは秘密を保存できない</td>
         </tr>
         <tr>
           <td><code>--redact-key-contains</code></td>
           <td><code>MCPD_REDACT_KEY_CONTAINS</code></td>
-          <td>なし：組み込みルールのみ</td>
+          <td>なし：組み込みの規則だけ</td>
         </tr>
         <tr>
           <td><code>--redact-max-string</code></td>
@@ -232,7 +259,7 @@ volumes:
         <tr>
           <td><code>--cors-origin</code></td>
           <td><code>MCPD_CORS_ORIGINS</code></td>
-          <td>なし：同一オリジンのみ</td>
+          <td>なし：同一オリジンだけ</td>
         </tr>
         <tr>
           <td><code>--request-timeout-seconds</code></td>
@@ -242,17 +269,12 @@ volumes:
         <tr>
           <td><code>--max-body-bytes</code></td>
           <td><code>MCPD_MAX_BODY_BYTES</code></td>
-          <td><code>33554432</code>、つまり 32 MiB</td>
+          <td><code>33554432</code>（32 MiB）</td>
         </tr>
         <tr>
           <td><code>--max-batch-signals</code></td>
           <td><code>MCPD_MAX_BATCH_SIGNALS</code></td>
           <td><code>10000</code></td>
-        </tr>
-        <tr>
-          <td><code>--price-book</code></td>
-          <td><code>MCPD_PRICE_BOOK</code></td>
-          <td>オフ：組み込みの価格表を使う</td>
         </tr>
         <tr>
           <td><code>--log-format</code></td>
@@ -262,7 +284,7 @@ volumes:
         <tr>
           <td><code>--clickhouse-url</code></td>
           <td><code>MCPD_CLICKHOUSE_URL</code></td>
-          <td>オフ：組み込みファイルを使う</td>
+          <td>オフ：組み込みのファイルを使う</td>
         </tr>
         <tr>
           <td><code>--clickhouse-database</code></td>
@@ -282,7 +304,7 @@ volumes:
         <tr>
           <td><code>--postgres-url</code></td>
           <td><code>MCPD_POSTGRES_URL</code></td>
-          <td>オフ：組み込みファイルを使う</td>
+          <td>オフ：組み込みのファイルを使う</td>
         </tr>
         <tr>
           <td><code>--config-file</code></td>
@@ -307,17 +329,17 @@ volumes:
         <tr>
           <td><code>--forward-protocol</code></td>
           <td><code>MCPD_FORWARD_PROTOCOL</code></td>
-          <td>ベンダー自身の既定</td>
+          <td>ベンダーごとのプロトコル</td>
         </tr>
         <tr>
           <td><code>--spool-dir</code></td>
           <td><code>MCPD_SPOOL_DIR</code></td>
-          <td><code>--data</code> の隣の <code>.spool</code> ディレクトリー</td>
+          <td><code>--data</code> の隣の <code>.spool</code> ディレクトリ</td>
         </tr>
         <tr>
           <td><code>--spool-max-bytes</code></td>
           <td><code>MCPD_SPOOL_MAX_BYTES</code></td>
-          <td>送信先ごとに <code>268435456</code>、リレーは <code>1073741824</code></td>
+          <td>送り先ごとに <code>268435456</code>、リレーは <code>1073741824</code></td>
         </tr>
         <tr>
           <td><code>--upstream</code></td>
@@ -327,7 +349,7 @@ volumes:
         <tr>
           <td><code>--upstream-key</code></td>
           <td><code>MCPD_UPSTREAM_KEY</code></td>
-          <td>未設定：各送信元のキーをそのまま渡す</td>
+          <td>未設定：送信側のキーをそのまま渡す</td>
         </tr>
         <tr>
           <td>なし</td>
@@ -339,64 +361,30 @@ volumes:
   </div>
 
   <h3>--listen</h3>
-  <p>
-    バインドするアドレスです。OTLP エンドポイント、ネイティブの取り込み
-    エンドポイント、クエリ API、プローブ、メトリクス、インターフェースを
-    1 つのポートで提供するので、mcpd が持つアドレスはこれ 1 つだけです。
-  </p>
-  <p>
-    ループバックアドレスにバインドするのが静かな選択です。mcpd が取り込みの
-    開放を警告するのは、バインドしたアドレスがループバックでないときだけです。
-    キーを何も設定せずに <code>0.0.0.0</code> で動かすと、起動時に取り込みに
-    ついてと読み取りについて、二度警告します。
-  </p>
+  <p>待ち受けるアドレスです。1 つのポートで、OTLP のエンドポイント、ネイティブの取り込み、クエリ API、プローブ、メトリクス、インターフェースを提供します。</p>
+  <p>ループバック以外のアドレスでは、キーのない面ごとに、mcpd が起動時に警告します。</p>
 
   <h3>--data</h3>
   <p>
-    SQLite ファイルのパスです。親ディレクトリが無ければ作成します。
-    <code>:memory:</code> を渡すと何も残さないストアになります。デモやテスト
-    には適していますが、明日も見返したいものには向きません。
+    SQLite ファイルのパスです。親ディレクトリは mcpd が作ります。<code>:memory:</code> を渡すとディスクに何も残さないので、デモやテストに使えます。
   </p>
 
   <h3>--project</h3>
   <p>
-    送信側がプロジェクトを名指ししなかったとき、シグナルが入るプロジェクト
-    です。プロジェクトはテナントの境界であり、どのクエリも 1 つのプロジェクト
-    に閉じます。保持期間の削除処理は、このプロジェクトと <code>projects</code>
-    ブロックにあるすべてのプロジェクトに対して動きます。どちらにも現れない
-    プロジェクトは一度も削除されません。送信側が自分でプロジェクト名を決めて
-    いる場合は、ここが効いてきます。
+    送信側がプロジェクトを指定しなかったシグナルを保存するプロジェクトです。クエリは必ず 1 つのプロジェクトを対象とします。保持期間の処理は、このプロジェクトと <code>projects</code> ブロックのすべてのプロジェクトに及びます。どちらにもないプロジェクトは削除の対象にならないので、送信側が自分で名前を付ける場合は確認してください。
   </p>
 
   <h3>--retention-days</h3>
+  <p>この日数より古いシグナルを削除します。設定しなければ、すべて残します。</p>
   <p>
-    この日数より古いシグナルを削除します。未設定ならすべて残ります。ノート PC
-    ではそれが正しい既定ですが、それ以外の場所では意識して決める価値のある
-    設定です。
+    期間は 1 日から 36500 日で、プロジェクトの <code>retention_days</code> も同じです。ゼロはすべてのシグナルを消してしまうので、起動時に拒否します。すべて残すには、設定を省いてください。
   </p>
   <p>
-    期間は 1 から 36500 日までで、プロジェクトの <code>retention_days</code> も同じです。
-    0 は保持期間なしとは読まれず、起動時に拒否されます。0 は切り捨ての基準を現在にし、
-    最初の削除処理は起動時に走るので、そのプロジェクトのシグナルをすべて消してしまうからです。
-    すべて残すには、この設定を書かないでください。
-  </p>
-  <p>
-    削除処理はクエリ時ではなく 1 時間ごとのタイマーで動くので、大きな削除が
-    利用者のリクエストの中に入り込むことはありません。スパン、トレース、
-    ログ、メトリクスは mcpd が受け取った時刻で切られ、スコア、フィードバック、
-    観点ノートはそれぞれ自身のタイムスタンプで切られます。行を削除してもファイルは
-    小さくなりません。<a href={to('/docs/operations')} class="link">運用</a>
-    を参照してください。
+    処理は 1 時間ごとに動きます。実行とそのステップは開始時刻で、ほかはそれぞれのタイムスタンプで判断します。シグナルごとに期間を変えるには<a href="#retention-for-each-signal" class="link">シグナルごとの保持期間</a>を参照してください。行を削除してもファイルは小さくなりません。<a href={urlFor('/docs/operations', code)} class="link">運用</a>を参照してください。
   </p>
 
   <h3>--ingest-key、--read-key、--write-key、--admin-key、--execute-key、--worker-key</h3>
-  <p>
-    スコープが 6 つあるのは、それぞれ抱えるリスクが本当に違うからです。どの
-    エンドポイントも必要なスコープを <code>spec/mcpd.spec.json</code> で
-    宣言し、ハンドラー側にも同じ印が付いていて、<code>make check</code> が
-    両者を突き合わせます。ここに書かれたスコープは、動いているサーバーが
-    実際に強制するスコープです。
-  </p>
+  <p>スコープは 6 つあり、どのエンドポイントもそのうちの 1 つを必要とします。</p>
 
   <div class="scroll-x">
     <table>
@@ -404,7 +392,7 @@ volumes:
         <tr>
           <th>スコープ</th>
           <th>設定するフラグ</th>
-          <th>開くもの</th>
+          <th>使えるようになるもの</th>
         </tr>
       </thead>
       <tbody>
@@ -421,20 +409,17 @@ volumes:
         <tr>
           <td><code>write</code></td>
           <td><code>--write-key</code></td>
-          <td>
-            スコア、フィードバック、データセット、実験、確認応答、そして実行を
-            データセットに取り込む操作。
-          </td>
+          <td>スコア、フィードバック、データセット、実験、アラートの確認、実行のデータセットへの取り込み。</td>
         </tr>
         <tr>
           <td><code>admin</code></td>
           <td><code>--admin-key</code></td>
-          <td>トレースの削除、監査ログの読み取り、および下の 2 つのスコープが開くものすべて。</td>
+          <td>トレースの削除、監査ログの読み取りと、下の 2 つのスコープでできることすべて。</td>
         </tr>
         <tr>
           <td><code>execute</code></td>
           <td><code>--execute-key</code></td>
-          <td>実行の開始、取り消し、シグナル送信、および実行へのイベント発行。</td>
+          <td>実行の開始、キャンセル、シグナルの送信と、実行へのイベントの発行。</td>
         </tr>
         <tr>
           <td><code>worker</code></td>
@@ -446,396 +431,181 @@ volumes:
   </div>
 
   <p>
-    もっとも重要な分割は、<code>ingest</code> とそれ以外の分割です。取り込み
-    キーはスパンを出すすべてのプロセスに置かれます。その中には、あなたが
-    書いていないコードを動かしているプロセスも含まれます。その集団に、
-    保存済みのプロンプトをすべて読み返せる資格情報まで渡すのは間違いです。
-    mcpd はその間違いを犯しにくくしてあり、取り込みキーをクエリ API に
-    出せば拒否されます。
+    エージェントには <code>ingest</code> キーだけを渡してください。自分で書いていないコードが動くものも含め、スパンを出すすべてのプロセスにあるキーで、クエリ API はこれを拒否します。
+  </p>
+  <p><code>write</code> を <code>ingest</code> と分けているのは、実行をデータセットに取り込むと、その入力と出力を読むためです。</p>
+  <p>
+    <code>admin</code> を <code>read</code> と分けているのは、削除ができるためです。<code>--admin-key</code> を設定するまでは read キーでも削除でき、mcpd は起動時にそれを知らせます。
   </p>
   <p>
-    <code>write</code> を <code>ingest</code> から分けているのも、規模は
-    小さいながら同じ理由です。実行をデータセットに取り込む操作は、その実行の
-    入力と出力を読みます。書き込みの姿をした読み取りなので、フリート全体が
-    持ち歩くキーに載せるべきものではありません。
+    <code>execute</code> と <code>worker</code> は、実行の API のスコープです。実行の開始には費用がかかります。worker キーはステップの本体を動かすプロセスにあるので、使えるのはリースのプロトコルだけで、保存されたプロンプトを読むものは使えません。2 つのフラグを設定するまではどちらも write キーを受け付け、admin キーは常に受け付けます。
   </p>
   <p>
-    <code>admin</code> を <code>read</code> から分けているのは、実行を削除する
-    ことが実行を読むことではないからです。<code>--admin-key</code> を設定する
-    までは、読み取りキーは読み取りだけでなく削除もでき、mcpd は起動時に
-    そのことを伝えます。
-  </p>
-  <p>
-    <code>execute</code> と <code>worker</code> は実行まわりの 2 つのスコープ
-    です。実行を開始すると誰かのワーカーが働き、費用が発生します。トレースに
-    注釈を付けることではそうならないので、これは <code>write</code> では
-    ありません。ワーカーキーはステップの本体を動かすプロセスに置かれ、それは
-    たいていプロバイダーの資格情報を持つプロセスでもあります。だからこの
-    スコープが開くのはリース処理だけで、保存済みのプロンプトを読むものは
-    何も開きません。2 つのフラグを設定するまでは、どちらも書き込みキーを
-    受け付け、管理キーは常に受け付けられます。
-  </p>
-  <p>
-    <code>--write-key</code> も設定していなければ、書き込みキーは取り込み
-    キーです。そのため、スパンを出すすべてのコンテナーにあるキーで実行の開始と
-    ステップの取得もでき、取得したステップはレンダリング済みの入力を運びます。
-    取り込みキーと読み取りキーだけで構成したデプロイは、この形になります。
-    mcpd は起動時の警告と <code>mcpd doctor</code> でそのことを伝え、
-    <code>mcpd config</code> は両方の行に <code>key required (ingest keys)</code>
-    と表示します。これを閉じるには <code>--execute-key</code> と
-    <code>--worker-key</code> を設定してください。
+    <code>--write-key</code> もなければ write キーは ingest キーと同じなので、どのエージェントのキーでも、実行の開始とステップの取得ができてしまいます。mcpd は起動時と <code>mcpd doctor</code> で警告し、<code>mcpd config</code> も両方の行に <code>key required (ingest keys)</code> と表示します。<code>--execute-key</code> と <code>--worker-key</code> を設定すれば閉じられます。
   </p>
 
-  <h4>無停止でのアップグレード</h4>
+  <h4>キーを替える</h4>
+  <p>6 つのフラグはどれも、繰り返して複数のキーを指定できます。止めずに替えるには、新しいキーを追加し、送信側を移してから、古いキーを外します。環境変数にはカンマ区切りのリストを渡します。</p>
   <p>
-    <code>--write-key</code> が未設定なら取り込みキーを受け付け、
-    <code>--admin-key</code> が未設定なら読み取りキーを受け付けます。この
-    2 つのスコープが存在する前に構成されたデプロイは、そのため以前と
-    まったく同じ範囲を保ち、アップグレードで壊れるものはありません。
-    2 つのフラグを設定すれば、より狭い権限に切り替わります。どちらの状態に
-    いるかは <code>mcpd config</code> が教えてくれます。そのスコープが自前の
-    キーを持つときは <code>key required</code> と表示し、他から継承している
-    ときは <code>key required (ingest keys)</code> または
-    <code>key required (read keys)</code> と表示します。
+    呼び出し側は、キーを <code>Authorization: Bearer KEY</code> か <code>X-Mcpd-Key: KEY</code> で送ります。比較は定数時間で行います。
+  </p>
+  <p>mcpd が知らないキーは <code>401</code>、知っているキーでも、そのスコープがエンドポイントに届かなければ <code>403</code> です。</p>
+  <p>
+    本物のキーと並んだ空の項目は無視するので、末尾のカンマは影響しません。設定されているのにキーが 1 つもないリスト、たとえば <code>MCPD_EXECUTE_KEYS=</code> や Kubernetes Secret の空の値では、フラグと変数の名前を示して起動時に停止します。スコープを未設定にするには、変数そのものを省いてください。
   </p>
   <p>
-    6 つのフラグはいずれも繰り返し指定でき、複数のキーを持てます。これが
-    無停止でのキーの入れ替え方です。環境変数はカンマ区切りのリストを取ります。
-    呼び出し側はキーを <code>Authorization: Bearer KEY</code> または
-    <code>X-Mcpd-Key: KEY</code> として提示し、比較は定数時間なので、長さも
-    最初に食い違った位置も外からは分かりません。
+    <code>deploy/</code> のサンプルファイルの仮の値のままのキー、つまり大文字と小文字を問わず <code>REPLACE_WITH</code> か <code>replace-me</code> で始まる値でも、デーモンは停止します。<code>--redact-key</code> も同じです。キーはそれぞれ <code>openssl rand -hex 32</code> で生成してください。
   </p>
+  <p>キーを 1 つも設定しなければ、すべてのスコープが開いています。</p>
   <p>
-    mcpd が知らないキーは <code>401</code> です。mcpd が知っているキーを、
-    そのスコープが及ばないエンドポイントで使えば <code>403</code> です。
-    この 2 つを区別する価値はあります。401 が返ると、まったく正しいキーの
-    中に打ち間違いを探し始めてしまうからです。
-  </p>
-  <p>
-    本物のキーの隣にある空のエントリーは、何かがリストを読む前に捨てられる
-    ので、末尾のカンマは何も足しません。<code>MCPD_EXECUTE_KEYS=</code> や
-    Kubernetes の Secret の空の値のように、設定されているのにキーを 1 つも
-    含まないリストは、デーモンの起動を止め、拒否のメッセージはフラグと変数を
-    示します。スコープを未設定にしたいなら、変数そのものを置かないでください。
-    空のキーヘッダーを送るリクエストは、キーを提示していない扱いです。
-  </p>
-  <p>
-    <code>deploy/</code> の例のファイルに残っているプレースホルダー、つまり
-    大文字小文字を問わず <code>REPLACE_WITH</code> か <code>replace-me</code>
-    で始まる値は、デーモンの起動を止めます。拒否のメッセージはフラグか
-    プロジェクトのリストを示し、値そのものは示しません。
-    <code>--redact-key</code> も同じです。キーはそれぞれ
-    <code>openssl rand -hex 32</code> で生成してください。
-  </p>
-  <p>
-    キーを 1 つも設定しなければ、すべてのスコープが開いています。これは
-    意図した挙動です。最初の 1 回にまで資格情報を要求すべきではないからで、
-    起動時の警告がある理由もそこにあります。
-  </p>
-  <p>
-    <code>/healthz</code>、<code>/readyz</code>、<code>/metrics</code>、そして
-    インターフェース自体は、キー無しで提供されます。それが問題になるなら、
-    自分の ingress の後ろに置いてください。
+    <code>/healthz</code>、<code>/readyz</code>、<code>/metrics</code> とインターフェース自体は、キーなしで提供します。制限するには、自分の ingress の後ろに置いてください。
   </p>
 
   <h4>監査ログ</h4>
   <p>
-    ペイロードを返すハンドラーは、誰が何を読んだかを記録します。対象は
-    <code>{`GET /v1/api/traces/{id}`}</code>、スパンとログの検索、
-    フィードバック、データセットの項目、取り込み、トレースの観点ノート、
-    テーマとその例、削除と消去です。11 の操作はすべて
-    <a href={to('/docs/security')} class="link">セキュリティ</a>に挙げて
-    あります。<code>400</code> で応答したリクエストは何も読んでいないので、
-    行を残しません。各行には時刻、
-    操作したキーの短いダイジェスト、操作、プロジェクト、リソース、そして
-    認可が許可したかどうかが入ります。キー自体が書き残されることはありません。
+    mcpd は、保存されたペイロードの読み取りと削除をすべて記録します。操作の一覧は<a href={urlFor('/docs/security', code)} class="link">セキュリティ</a>にあります。各行には、時刻、キーの短いダイジェスト、操作、プロジェクト、リソース、許可したかどうかが入ります。<code>400</code> を返したリクエストは記録しません。
   </p>
   <p>
-    ログは <code>GET /v1/api/audit</code> で読みます。管理スコープが必要です。
-    このログは <code>--retention-days</code> では削除されません。説明対象の
-    データと同じ日程で自分自身を消してしまうログでは、すでに消えたデータを
-    誰が読んだのかを答えられないからです。行の書き込みに失敗しても、その行が
-    説明する読み取りが失敗することはありません。書けなかった行はログに出て、
-    <code>/metrics</code> の <code>mcpd_audit_write_failures_total</code> に
-    数えられます。アラートを付ける価値があります。
+    ログは <code>GET /v1/api/audit</code> で読め、admin スコープが必要です。<code>--retention-days</code> は監査ログを整理しません。行を書けなくても読み取りは失敗しないので、<code>/metrics</code> の <code>mcpd_audit_write_failures_total</code> にアラートを設定してください。
   </p>
 
   <h3>--sample</h3>
   <p>
-    0.0 から 1.0 までの割合です。この範囲を外れた値は、黙って丸めるのでは
-    なく起動エラーになります。<code>--sample must be between 0.0 and 1.0, got
-    2</code> のように出ます。
+    0.0 から 1.0 までの割合です。範囲外の値は起動時のエラーになります。<code>--sample must be between 0.0 and 1.0, got 2</code>。
   </p>
   <p>
-    判定はトレース id のハッシュで行うので、ロードバランサーの後ろに並んだ
-    mcpd 群は、互いに通信しなくても同じトレースを残し、同じトレースを捨てます。
-    判定はトレースごとに一度だけ行われ、バッチ内のそのトレースのすべての
-    スパンに引き継がれます。半分だけ記録されたトレースは、観測対象の
-    システムの不具合のように見えてしまうからです。
+    トレース ID のハッシュで決めるので、ロードバランサーの後ろのどのインスタンスも同じトレースを残します。対象はトレースのすべてのスパンです。ヘッドとテールの判断は<a href={urlFor('/docs/sampling', code)} class="link">サンプリング</a>で説明しています。
   </p>
+
+  <h3>--secret-key</h3>
+
   <p>
-    ハッシュはトレース id の末尾のバイトを読みます。先頭のバイトを
-    タイムスタンプから導く実装があり、そちらを見るサンプラーは時刻と相関して
-    しまい、まるごと数時間分を静かに捨てることになります。
+    プロジェクトがデーモンに保存する秘密を暗号化します。Slack の webhook の URL、PagerDuty のルーティングキー、webhook の署名のシークレット、モデルの API キーです。AES-256-GCM で保存するので、データベースのコピーから使えるものは得られず、API が返すこともありません。<code>openssl rand -hex 32</code> の出力のように、32 文字以上にしてください。キーがなくてもデーモンはふだんどおり動きますが、秘密の保存は拒否します。
   </p>
+
   <p>
-    mcpd は、トレースが始まる時点でヘッド側の判定を下します。ヘッド側と
-    テール側の判定は
-    <a href={to('/docs/sampling')} class="link">サンプリング</a>で扱います。
+    キーを替えるには、両方を <code>--secret-key new,old</code> のように渡します。新しい秘密は 1 つ目で暗号化し、読み取りでは両方を試します。すべての秘密を保存し直したら、古いキーを外してください。デーモンが持っていないキーで保存した秘密は復元できません。
   </p>
 
   <h3>--no-redact、--redact-key、--redact-key-contains、--redact-max-string</h3>
-  <p>
-    秘匿化は既定で有効で、何かが書き込まれる前に走ります。そのため、
-    そもそも保存されるべきでなかった値は一度も保存されません。後から削除
-    するのは同じ保証ではありません。組み込みのルールセットは 3 つあり、
-    いずれもキー名の小文字化した部分文字列で照合します。
-  </p>
+  <p>マスキングは既定で有効で、何かを書く前に動きます。キー名の小文字の部分文字列で照合する 3 組の規則が組み込まれています。</p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
-          <th>ルール</th>
-          <th>キーが含むとき</th>
-          <th>保存される内容</th>
+          <th>規則</th>
+          <th>キーに含まれると適用されるもの</th>
+          <th>保存されるもの</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>マスク</td>
-          <td>
-            <code>api_key</code>, <code>apikey</code>, <code>api-key</code>,
-            <code>secret</code>, <code>password</code>, <code>passwd</code>,
-            <code>access_token</code>, <code>refresh_token</code>,
-            <code>id_token</code>, <code>bearer</code>,
-            <code>authorization</code>, <code>auth_token</code>,
-            <code>private_key</code>, <code>client_secret</code>,
-            <code>session_token</code>, <code>credential</code>,
-            <code>signature</code>, <code>x-api-key</code>
-          </td>
+          <td>隠す</td>
+          <td><code>api_key</code>、<code>apikey</code>、<code>api-key</code>、<code>secret</code>、<code>password</code>、<code>passwd</code>、<code>access_token</code>、<code>refresh_token</code>、<code>id_token</code>、<code>bearer</code>、<code>authorization</code>、<code>auth_token</code>、<code>private_key</code>、<code>client_secret</code>、<code>session_token</code>、<code>credential</code>、<code>signature</code>、<code>x-api-key</code></td>
           <td><code>[redacted]</code></td>
         </tr>
         <tr>
-          <td>部分マスク</td>
-          <td>
-            <code>email</code>, <code>phone</code>, <code>ssn</code>,
-            <code>credit_card</code>, <code>card_number</code>,
-            <code>iban</code>
-          </td>
-          <td>
-            先頭 2 文字と末尾 2 文字だけ、<code>ab…yz</code> の形。6 文字以下の
-            値は大半を漏らすことになるので、全体をマスクします
-          </td>
+          <td>一部を隠す</td>
+          <td><code>email</code>、<code>phone</code>、<code>ssn</code>、<code>credit_card</code>、<code>card_number</code>、<code>iban</code></td>
+          <td>最初の 2 文字と最後の 2 文字、<code>ab…yz</code>。6 文字以下の値は、大部分が見えてしまわないように、すべて隠します</td>
         </tr>
         <tr>
           <td>ハッシュ</td>
-          <td><code>user_id</code>, <code>userid</code></td>
-          <td>
-            <code>sha256:</code> と鍵付きダイジェストの 12 バイト。利用者を
-            保存せずに、利用者ごとの集計は続けられます
-          </td>
+          <td><code>user_id</code>、<code>userid</code></td>
+          <td><code>sha256:</code> とキー付きダイジェストの 12 バイト。ユーザーを保存しなくても、ユーザーごとにまとめられます</td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    照合したキーがオブジェクトや配列を持っていれば、その下にあるものもすべて
-    秘匿化されます。<code>{'{'}"credentials": {'{'}"token": "..."{'}'}{'}'}</code>
-    が入れ子の名前だけをたよりにすり抜けることはありません。128 KiB を超える
-    単一の文字列は、バイト数を書いた印とともに切り詰められます。暴走した
-    プロンプトがディスクに与える影響は、これで頭打ちになります。
+    一致したキーがオブジェクトや配列を持つ場合は、<code>{'{'}"credentials": {'{'}"token": "..."{'}'}{'}'}</code> のように、その下もすべてマスキングします。128 KiB を超える文字列は切り、バイト数を示す印を付けます。
   </p>
   <p>
-    <code>--redact-key</code> はハッシュルールの鍵です。1 つの鍵のもとでは
-    同じ入力は同じハッシュになり、それが集計を成り立たせています。鍵を
-    入れ替えれば、その結び付きは意図的に切れます。ハッシュを使うデプロイ
-    では必ず設定してください。組み込みの既定値はソースにあるので、鍵無しの
-    ダイジェストは推測できます。
+    <code>--redact-key</code> はハッシュの規則に使うキーです。組み込みの既定値はソースにあり、それで作ったダイジェストは推測できるので、ハッシュを使うデプロイでは必ず設定してください。同じキーなら同じ入力は同じハッシュになるので、キーを替えると、古い行とまとめられなくなります。
   </p>
   <p>
-    <code>--redact-key-contains</code> は、組み込みの 3 つに加えて自分の
-    マスクルールを足します。組み込みのルールは資格情報が普通どの名前で
-    保存されるかは知っていますが、自社のツールが顧客の口座番号を入れている
-    フィールド名までは知りません。値の照合は組み込みルールと同じで、キーの
-    小文字化した部分文字列として扱います。そのため
-    <code>--redact-key-contains ticket</code> は <code>ticket_id</code> も
-    <code>supportTicket</code> も同じようにマスクし、照合したキーの下に
-    入れ子になったものも一緒にマスクします。複数指定するにはフラグを
-    繰り返すか、<code>MCPD_REDACT_KEY_CONTAINS</code> にカンマ区切りの
-    リストを設定します。
+    <code>--redact-key-contains</code> は、自分のツールが使うフィールド名を隠す規則を加えます。値はキー名の小文字の部分文字列で、<code>--redact-key-contains ticket</code> なら <code>ticket_id</code> と <code>supportTicket</code>、その下のすべてを隠します。複数あればフラグを繰り返すか、<code>MCPD_REDACT_KEY_CONTAINS</code> にカンマ区切りのリストを設定してください。
   </p>
+  <p><code>--redact-max-string</code> は、長さの上限を組み込みの 128 KiB より小さくします。</p>
   <p>
-    <code>--redact-max-string</code> は、組み込みの 128 KiB という長さの
-    上限を下げます。上限を超えた文字列は、保存される前にそこで切られ、
-    何バイト落としたかを書いた印が付きます。
-  </p>
-  <p>
-    <code>--no-redact</code> は長さの上限も含めて、この処理全体を止めます。
-    環境変数としては <code>MCPD_NO_REDACT=true</code> です。上流ですでに
-    秘匿化している場合にだけ意味があり、上の 2 つの追加設定をこれと
-    並べて指定するとデーモンは起動を拒否します。適用する先が何も残らない
-    からです。
+    <code>--no-redact</code> は、長さの上限も含めて、これらをすべて無効にします。環境変数では <code>MCPD_NO_REDACT=true</code> です。上流ですでにマスキングしている場合にだけ使ってください。上の 2 つの追加設定のどちらかと一緒に指定すると、デーモンは起動を拒否します。
   </p>
 
   <h3>--runs-data</h3>
   <p>
-    実行ストアの置き場所です。定義、ステップ試行の記録、すべての期限と
-    すべての待ちが入ります。ファイルパスを渡すと、シグナルのストアが何で
-    あっても、組み込みの SQLite ファイルに置きます。既定では <code>--data</code> のパスの拡張子の前に <code>.runs</code> を
-    挟んだもので、既定値なら <code>./mcpd.runs.db</code>、<code>--data</code>
-    が <code>:memory:</code> ならこちらも <code>:memory:</code> です。
-    <code>--runs-data off</code> にすると実行はまったく提供されません。実行
-    まわりのエンドポイントはすべてこのフラグを名指しした <code>503</code> を
-    返し、デーモンのそれ以外は変わりません。
+    実行のストアの場所です。定義、ステップの試行のジャーナル、すべての期限と待ち受けが入ります。ファイルのパスを渡すと、シグナルのストアの種類に関係なく、組み込みの SQLite ファイルに置きます。既定は <code>--data</code> のパスの拡張子の前に <code>.runs</code> を入れたもので、<code>--data</code> も既定なら <code>./mcpd.runs.db</code>、<code>--data</code> が <code>:memory:</code> なら同じく <code>:memory:</code> です。<code>--runs-data off</code> にすると実行を一切扱いません。実行のエンドポイントはすべて、このフラグの名前を示して <code>503</code> を返し、デーモンのほかの部分は変わりません。
   </p>
   <p>
-    Postgres の接続文字列を渡すと、実行は Postgres に置かれます。たとえば
-    <code>--runs-data postgres://mcpd:secret@db:5432/mcpd</code> です。文字列は
-    <code>postgres://</code> か <code>postgresql://</code> で始まり、TLS の設定は
-    <code>--postgres-url</code> と同じように読みます。<code>--postgres-url</code>
-    と同じデータベースを指してもかまいません。実行のテーブルには専用の名前が
-    あり、スキーマは起動時にアドバイザリーロックのもとで作られます。複数の
-    レプリカで 1 つの実行ストアを共有できます。実行ストアのトランザクションは
-    すべて <code>SERIALIZABLE</code> なので、2 つのレプリカが同時に取得、完了、
-    期限の発火を行っても、1 つのデーモンが順に行ったのと同じ結果になり、
-    並行するトランザクションに負けたものはやり直されます。
-    <code>mcpd config</code> はこの行を、パスワードを除いたサーバーとともに
-    <code>postgres at</code> と表示します。
+    Postgres の接続文字列を渡すと、実行を Postgres に置きます。<code>--runs-data postgres://mcpd:secret@db:5432/mcpd</code> のように、<code>postgres://</code> か <code>postgresql://</code> で始めます。TLS の設定は <code>--postgres-url</code> と同じように読みます。実行のテーブルは名前が別なので、<code>--postgres-url</code> と同じデータベースでもかまいません。スキーマは起動時に advisory lock を取って作り、複数のレプリカが 1 つの実行ストアを共有できます。トランザクションはすべて <code>SERIALIZABLE</code> です。<code>mcpd config</code> では、パスワードを除いて <code>postgres at</code> とサーバーが表示されます。
   </p>
   <p>
-    このストアの時間設定は、設定ファイルの <code>runs</code> の下にミリ秒
-    単位の整数で置きます。<code>lease_ttl_ms</code>、
-    <code>reclaim_window_ms</code>、<code>stall_window_ms</code>、
-    <code>idempotency_window_ms</code>、<code>park_ttl_ms</code>、
-    <code>max_depth</code> です。既定値である 30 秒のリースと 30 秒の再取得
-    枠は、1 台のマシンで 1 つのデーモンを動かす場合に適した値で、ワーカーが
-    登録時に読み返す値でもあります。
+    ストアの時間の設定は、設定ファイルの <code>runs</code> にミリ秒の整数で書きます。<code>lease_ttl_ms</code>、<code>reclaim_window_ms</code>、<code>stall_window_ms</code>、<code>idempotency_window_ms</code>、<code>park_ttl_ms</code>、<code>max_depth</code> です。リース 30 秒、回収の猶予 30 秒という既定値は、1 台のマシンで 1 つのデーモンを動かす場合に合っています。
   </p>
   <p>
-    同じブロックに <code>max_step_repeats</code> もあります。これは時間では
-    なく回数です。1 つのステップキーが、まったく同じレンダリング済みの入力で
-    何回失敗したら、実行を繰り返しとして終わらせるかを決めます。既定は 16 で、
-    ゼロで無効になります。これがあるのは、再試行の予算を使わない再試行の経路が
-    2 つあり、<code>retry.max_attempts</code> ではそれを抑えられないからです。
-    <a href={to('/docs/runs')} class="link">実行</a>を参照してください。
+    同じブロックに <code>max_step_repeats</code> もあります。1 つのステップキーが、同じ入力のまま何回失敗したら、繰り返しとして実行を終わらせるかです。既定は 16 で、ゼロにすると無効になります。<code>retry.max_attempts</code> は、すべてのリトライを対象とするわけではありません。<a href={urlFor('/docs/runs', code)} class="link">実行</a>を参照してください。
   </p>
 
   <h3>--cors-origin</h3>
+  <p>別のサイトからクエリ API を呼べる、ブラウザーのオリジンです。設定がなければ、別のオリジンのページが応答を読むことをブラウザーが許さないので、訪れた Web ページが手元のデーモンを読むことはできません。付属のインターフェースはデーモンと同じオリジンから配信するので、このフラグは要りません。</p>
   <p>
-    どのブラウザーオリジンが、別のサイトからクエリ API を呼べるかを決めます。
-    何も設定しなければ、クロスオリジンのリクエストには
-    <code>access-control-allow-origin</code> ヘッダーが付かず、ブラウザーは
-    レスポンスをページに渡しません。これが既定であり、読み取り API が開放
-    されたままのノート PC 上のデーモンが、同じブラウザーで開いている
-    どのウェブページからも読めてしまう事態を防いでいます。同梱の
-    インターフェースはデーモン自身のオリジンから配信されるので、このフラグ
-    は必要ありません。
+    CDN や社内ポータルなど、別の場所からインターフェースを配信するなら、そのオリジンをスキームとホストで <code>--cors-origin https://console.example</code> のように指定します。複数あれば繰り返すか、<code>MCPD_CORS_ORIGINS</code> にカンマ区切りのリストを設定します。<code>console.example</code> や末尾にスラッシュのあるものなど、オリジンでない値では起動を拒否します。<code>--cors-origin '*'</code> はすべてのオリジンを許可します。
   </p>
   <p>
-    このフラグがあるのは、インターフェースを別の場所、CDN や社内ポータルから
-    配信する場合のためです。そのオリジンをスキームとホストの形で指定します。
-    たとえば <code>--cors-origin https://console.example</code> です。複数
-    指定するにはフラグを繰り返すか、<code>MCPD_CORS_ORIGINS</code> に
-    カンマ区切りのリストを設定します。オリジンになっていない値、たとえば
-    <code>console.example</code> や末尾にスラッシュが付いたものは、フラグ名を
-    示して起動を拒否します。接続できないインターフェースと理由の分からない
-    状態を残すよりましだからです。<code>--cors-origin '*'</code> はすべての
-    オリジンを許可します。以前のビルドは何も尋ねずにこう振る舞っていました。
-  </p>
-  <p>
-    <code>/healthz</code>、<code>/readyz</code>、<code>/metrics</code> はこの
-    フラグの管轄外です。保存データを何も含まず、インターフェースは他の何より
-    先に <code>/healthz</code> を叩くので、どのオリジンからも読める
-    ままにしてあります。
+    <code>/healthz</code>、<code>/readyz</code>、<code>/metrics</code> は、どのオリジンからも読めます。保存されたデータは含みません。
   </p>
 
   <h3>--request-timeout-seconds</h3>
   <p>
-    デーモンが応答するまでに、リクエストがボディの読み取りを含めてかけて
-    よい最長時間です。期限を過ぎたハンドラーには、本文に <code>timeout</code>
-    とこのフラグ名を載せた <code>503</code> が返ります。既定は 30 秒で、
-    大きなバッチを読んで保存するには十分に長く、接続は受け付けるのに応答を
-    返さないストレージバックエンドを、待ち続けずに報告できる程度には短い
-    値です。無効にはできません。本当に長い時間が要る操作があるなら、値を
-    上げてください。
+    本文の読み取りも含めて、1 つのリクエストにかけられる最長の時間です。期限を過ぎると、本文に <code>timeout</code> とこのフラグの名前を入れて <code>503</code> を返します。既定は 30 秒です。無効にはできないので、もっと時間がかかる操作があれば延ばしてください。
   </p>
 
   <h3>--max-body-bytes と --max-batch-signals</h3>
   <p>
-    1 つのリクエストに対する 2 つの上限です。<code>--max-body-bytes</code> は
-    デーモンが読むボディの最大サイズで、既定は 32 MiB です。デコードされる
-    前の段階で、1 つのリクエストがどれだけメモリーを使えるかを決めます。
-    これを超えるボディは、両方の数値を示した <code>413</code> で拒否され、
-    圧縮されたものは展開後に同じ数値で判定されます。1000 倍に膨れるボディは、
-    展開されるのではなく拒否されます。
+    <code>--max-body-bytes</code> は、デーモンが読む本文の最大の大きさで、既定は 32 MiB です。超えると、両方の数を示して <code>413</code> で拒否します。圧縮された本文は、展開した後にも同じ上限を適用します。
   </p>
   <p>
-    <code>--max-batch-signals</code> は、デコード後に 1 つのリクエストが
-    運べるシグナルの数で、既定は 10,000 です。リクエスト全体をまたいで
-    数えるので、バッチの配列も NDJSON のストリームも、単一のバッチと同じ
-    数で判定されます。これを超えたリクエストでは何も保存されません。拒否は
-    最初の書き込みより前に起き、半分書いた後ではありません。
+    <code>--max-batch-signals</code> は、復号した後の 1 つのリクエストに入れられるシグナルの数で、既定は 10,000 です。リクエスト全体で数えるので、バッチの配列も NDJSON も、1 つのバッチと同じ数までです。超えると何も保存しません。
   </p>
   <p>
-    どちらも設定ファイルのキー <code>max_body_bytes</code> と
-    <code>max_batch_signals</code> でもあり、両方に書かれていればフラグが
-    勝ちます。どちらも無効にはできず、ゼロは「上限なし」と読むのではなく
-    起動時に拒否します。ボディの上限がゼロならすべてのリクエストが拒否され、
-    寛大に見えるほうの解釈が取り込みを止めてしまうからです。
+    どちらも設定ファイルの <code>max_body_bytes</code> と <code>max_batch_signals</code> でも設定でき、両方あればフラグが優先します。どちらも無効にはできず、ゼロは起動時に拒否します。
   </p>
 
   <h3>--price-book</h3>
   <p>
-    組み込みの価格表の代わりに、モデル呼び出しの値付けに使う JSON の価格表
-    です。<code>"extends": "builtin"</code> を付けると組み込みの価格表の上に
-    重なり、違う単価だけを書けば足ります。設定ファイルのキー
-    <code>price_book</code> でもあり、両方に書かれていればフラグが勝ちます。
-    負の単価、順序の乱れたティア、ISO 4217 のコードでない通貨を持つ価格表は、
-    その項目を挙げてデーモンの起動を止めます。
-    <code>mcpd prices refresh</code> は公開のモデルカタログから価格表を書き
-    出します。<a href={to('/docs/cost')} class="link">コスト</a>を参照して
-    ください。
+    組み込みの価格表の代わりに、モデル呼び出しのコスト計算に使う JSON の価格表です。<code>"extends": "builtin"</code> とすると組み込みの価格表に重ねるので、異なる単価だけで足ります。設定ファイルの <code>price_book</code> キーでも設定でき、両方あればフラグが優先します。負の単価、順序の誤った段階、ISO 4217 のコードでない通貨があると、その項目を示して起動時に停止します。<code>mcpd prices refresh</code> は、公開のモデルカタログから価格表を書き出します。<a href={urlFor('/docs/cost', code)} class="link">コスト</a>を参照してください。
   </p>
 
   <h3>--log-format と MCPD_LOG</h3>
   <p>
-    端末には <code>text</code>、ログ基盤には <code>json</code> です。
-    <code>MCPD_LOG</code> は <code>tracing</code> のフィルター文字列を取り、
-    対応するフラグはありません。デプロイの決定というより、デバッグのための
-    つまみだからです。リクエストごとの詳細を見たいときは
-    <code>mcpd_server=debug</code> に設定します。
+    ターミナルなら <code>text</code>、ログのパイプラインなら <code>json</code> です。<code>MCPD_LOG</code> は <code>tracing</code> のフィルター文字列を受け取り、対応するフラグはありません。<code>mcpd_server=debug</code> にすると、リクエストごとの詳細が見られます。
   </p>
 
-  <h2>2 つのリクエスト上限が効く場所</h2>
-  <p>
-    ボディの上限は、クエリ API も含めてボディを読むすべてのルートに効きます。
-    シグナルの上限は取り込みの入口に効き、それぞれの入口で数えるものは次の
-    とおりです。
-  </p>
+  <h2>エンドポイントごとのリクエストの上限</h2>
+  <p>本文の上限は、クエリ API も含めて、本文を読むすべてのルートに適用します。シグナルの上限は取り込みのエンドポイントに適用し、それぞれ次のものを数えます。</p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
-          <th>入口</th>
-          <th>シグナル上限が数えるもの</th>
+          <th>エンドポイント</th>
+          <th>シグナルの上限で数えるもの</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>POST /v1/ingest</code></td>
-          <td>リクエストに入っているスパン、ログ、メトリクス、スコア、フィードバック、観点ノートのすべてを合計した数。単一のバッチで届いたか、バッチの配列で届いたか、NDJSON の行の並びで届いたかは問いません</td>
+          <td>リクエスト全体のスパン、ログ、メトリクス、スコア、フィードバック、観点ノートの合計。1 つのバッチでも、バッチの配列でも、NDJSON の行でも同じです</td>
         </tr>
         <tr>
           <td><code>POST /v1/traces</code></td>
-          <td>送信側が送ったスパンの数。変換される前に数えるので、送信側が対処できる数になります</td>
+          <td>送信側が送ったスパン。変換する前に数えるので、送信側が調整できる数です</td>
         </tr>
         <tr>
           <td><code>POST /v1/logs</code></td>
-          <td>エクスポートに入っているログレコードの数</td>
+          <td>エクスポートの中のログの記録</td>
         </tr>
         <tr>
           <td><code>POST /v1/metrics</code></td>
-          <td>エクスポートに入っているすべてのメトリクスにわたるデータポイントの数</td>
+          <td>エクスポートの中のすべてのメトリクスのデータ点</td>
         </tr>
       </tbody>
     </table>
@@ -847,44 +617,47 @@ volumes:
       <thead>
         <tr>
           <th>コマンド</th>
-          <th>動作</th>
+          <th>働き</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>mcpd serve</code></td>
-          <td>デーモンを動かします。サブコマンドを何も付けないときもこれになります</td>
+          <td>デーモンを動かします。サブコマンドがない場合も同じです</td>
         </tr>
         <tr>
           <td><code>mcpd demo</code></td>
-          <td>現実的なサンプルの実行をストアに書き込んでから提供を始めます。最初にインターフェースを開いたときに中身があります</td>
+          <td>本物に近いサンプルの実行をストアに書いてから起動します。初めてインターフェースを開いたときから内容があります</td>
         </tr>
         <tr>
           <td><code>mcpd config</code></td>
-          <td>この呼び出しで使われる設定を表示して終了します</td>
+          <td>この呼び出しで使う設定を表示して終了します</td>
         </tr>
         <tr>
           <td><code>mcpd mcp</code></td>
-          <td>Model Context Protocol を stdio で提供します。エージェントが動いているデーモンから自分のトレースを読めます</td>
+          <td>Model Context Protocol を stdio で提供し、エージェントが動いているデーモンから自分のトレースを読めるようにします</td>
+        </tr>
+        <tr>
+          <td><code>mcpd api</code></td>
+          <td>動いているデーモンの任意のエンドポイントを ID で呼びます。<a href={`${urlFor('/docs/integrating', code)}#the-api-from-a-shell`} class="link">導入</a>を参照</td>
+        </tr>
+        <tr>
+          <td><code>mcpd import</code></td>
+          <td>Langfuse や LangSmith のトレース、スコア、フィードバックを、動いているデーモンにコピーします。<a href={`${urlFor('/docs/integrating', code)}#import`} class="link">導入</a>を参照</td>
         </tr>
         <tr>
           <td><code>mcpd doctor</code></td>
-          <td>このデプロイを採点し、設定の誤りを報告します。障害があれば終了コード 2 で終わるので、デプロイの門番にできます。<a href={to('/docs/operations')} class="link">運用</a>を参照してください</td>
+          <td>このデプロイを検査し、設定の誤りを報告します。障害があると 2 で終わるので、デプロイの判定に使えます。<a href={urlFor('/docs/operations', code)} class="link">運用</a>を参照</td>
         </tr>
         <tr>
           <td><code>mcpd relay</code></td>
-          <td>エッジのコレクターとして動きます。取り込みリクエストをすべて受け付けてスプールに書き、<code>--upstream</code> が示すデーモンへ順に送ります。ストアは開きません。<a href={to('/docs/relay')} class="link">リレーとリージョン</a>を参照してください</td>
+          <td>エッジのコレクターとして動きます。取り込みリクエストをすべて受け付けてスプールに置き、<code>--upstream</code> のデーモンへ順番に送ります。ストアは開きません。<a href={urlFor('/docs/relay', code)} class="link">リレーとリージョン</a>を参照</td>
         </tr>
       </tbody>
     </table>
   </div>
 
-  <p>
-    <code>mcpd config</code> は、これからコンテナと始める言い争いのために
-    あります。フラグ、環境変数、既定値はすべて一か所に落ち着きます。この
-    コマンドは、サーバーを起動せずデータファイルにも触れずに、その一か所を
-    表示します。
-  </p>
+  <p><code>mcpd config</code> は、フラグ、環境変数、既定値から決まった設定を表示します。サーバーは起動せず、データファイルにも触れません。</p>
 
   <TerminalCast
     class="not-prose my-8"
@@ -911,6 +684,7 @@ volumes:
       { out: 'quota           unlimited' },
       { out: 'redaction       on', tone: 'ok' },
       { out: 'redact key      built in, which is public; set --redact-key', tone: 'warn' },
+      { out: 'saved secrets   refused: no --secret-key', tone: 'warn' },
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
@@ -926,23 +700,11 @@ volumes:
   />
 
   <p>
-    何かをデプロイする前に、認証の 6 行を読んでください。<code>open</code> は
-    そのポートに届く相手なら誰にでも開いている、という意味です。括弧付きの
-    行は、そのスコープがどの広いリストを継承しているかを示します。古い
-    リリースからアップグレードしたデプロイは、この状態から始まります。
-    すべてのフラグと設定ファイルのすべてのキーにここで 1 行があり、書かれた値では
-    なくデーモンが実際に使う値が表示されます。下限を下回る間隔は、引き上げた値で、
-    元の数値とともに表示されます。秘密は何も表示されません。キーは数だけを示して
-    一覧にはせず、パスワードは <code>set</code> か <code>unset</code> と表示し、
-    転送のヘッダーは名前だけを表示し、URL や接続文字列は資格情報を除いて表示します。
+    デプロイの前に、auth の 6 行を読んでください。<code>open</code> は、ポートに届くすべての人に開いているという意味です。括弧の中は、そのスコープが受け継ぐ、より広いリストの名前です。すべてのフラグと設定ファイルのキーに 1 行ずつあり、デーモンが実際に使う値を示します。下限より小さい間隔は、引き上げた値と元の数を表示します。秘密は表示しません。キーは数だけ、パスワードは <code>set</code> か <code>unset</code>、転送のヘッダーは名前だけ、URL と接続文字列は資格情報を除いて表示します。
   </p>
 
-  <h2>設定済みのデプロイ</h2>
-  <p>
-    ここに mcpd 固有のものはありません。変数はただの環境変数なので、Compose
-    でも Kubernetes のマニフェストでも systemd のユニットでも同じように
-    働きます。
-  </p>
+  <h2>デプロイの例</h2>
+  <p>同じ変数を、Compose でも、Kubernetes のマニフェストでも、systemd のユニットでも使えます。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -950,26 +712,20 @@ volumes:
     samples={[{ lang: 'curl', label: 'docker-compose.yml', shiki: 'yaml', code: composeEnv }]}
   />
 
-  <p>
-    同じ設定をフラグで書くと、シェルやユニットファイル向けにはこうなります。
-  </p>
+  <p>同じ設定をフラグで書いたものです。シェルやユニットファイルで使えます。</p>
 
   <Command
     class="my-6"
     command="mcpd --listen 0.0.0.0:4317 --data /data/mcpd.db --retention-days 30 --ingest-key $KEY --log-format json"
   />
 
-  <h2>SDK が読む変数</h2>
-  <p>
-    これらの変数を読むのはデーモンではなく、あなたのエージェントのプロセス
-    です。ここに載せているのは、2 つの組が名前を共有していて、エージェントと
-    mcpd を同居させたコンテナは 1 つの環境で設定されるからです。
-  </p>
+  <h2>SDK の変数</h2>
+  <p>これらの変数を読むのは、デーモンではなく、エージェントのプロセスです。</p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
-          <th>環境変数</th>
+          <th>変数</th>
           <th>既定値</th>
         </tr>
       </thead>
@@ -988,63 +744,24 @@ volumes:
     </table>
   </div>
   <p>
-    <code>MCPD_PROJECT</code> と <code>MCPD_SAMPLE</code> は両側で同じ意味を
-    持ちます。たいていはそれが望みどおりで、一度設定すればエージェントと
-    デーモンのプロジェクトが揃います。考えどころはサンプリングです。SDK は
-    送信する前にトレースを捨てるので、ネットワークが節約できます。デーモンは
-    保存する前に捨てるので、こちらは自分の管理下にない送信元にも割合を強制
-    できる唯一の場所です。割合はどちらか一方で設定してください。両方で
-    設定すると、すでに絞られた流れをさらに絞ることになります。
+    <code>MCPD_PROJECT</code> と <code>MCPD_SAMPLE</code> の意味は、SDK でもデーモンでも同じです。サンプリングの割合は 1 か所だけで設定してください。両方で設定すると、すでに間引いたものをもう一度間引くことになります。SDK は送る前に捨てるので帯域を節約でき、デーモンは保存の前に捨てるので、自分で管理できない送信側にも効きます。
   </p>
   <p>
-    <code>MCPD_ENABLED=false</code> にすると、SDK の呼び出しはすべて何もせず、
-    それでも正しいオブジェクトを返します。コードを変えずにテストで mcpd を
-    切れます。<code>MCPD_CAPTURE_PAYLOADS=false</code> は、プロンプトと
-    出力をプロセスの中に留めます。スパンは時間、使用量、モデル、エラーを
-    伴って届きますが、<code>input</code> と <code>output</code> はキューに
-    入る前に落とされるので、ネットワークには出ません。デーモン側の
-    秘匿化は同じ線の反対側の端であり、そもそもバイトを送ってはいけない
-    チームにとっては誤った端です。言語ごとの詳細は各
-    <a href={to('/docs/sdks/typescript')} class="link">SDK のページ</a>に
-    あります。
+    <code>MCPD_ENABLED=false</code> にすると、SDK の呼び出しはすべて何もせずに有効なオブジェクトを返すので、テストで mcpd を無効にできます。<code>MCPD_CAPTURE_PAYLOADS=false</code> にすると、プロンプトと回答はプロセスの外に出ません。スパンは時刻、使用量、モデル、エラーを持って届き、<code>input</code> と <code>output</code> はありません。言語ごとの詳細は各 <a href={urlFor('/docs/sdks/typescript', code)} class="link">SDK のページ</a>にあります。
   </p>
 
   <h3>--config-file</h3>
   <p>
-    コマンドラインに収まらない設定を持つ JSON ファイルです。キーは 11 個です。
-    <code>monitors</code>、<code>slos</code>、
-    <code>monitor_interval_seconds</code>、<code>forward</code>、
-    <code>judge</code>、<code>projects</code>、<code>runs</code>、
-    <code>max_body_bytes</code>、<code>max_batch_signals</code>、
-    <code>derived_metrics</code>、<code>aspects</code>。どれも省略できます。
-    YAML でも TOML でもなく JSON なのは、mcpd が他のすべてで既に JSON を
-    解析しているからで、依存も新しい文法も増えません。Kubernetes の
-    ConfigMap としてそのままマウントできます。
+    コマンドラインに収まらない設定のための JSON ファイルです。キーは <code>monitors</code>、<code>slos</code>、<code>monitor_interval_seconds</code>、<code>forward</code>、<code>judge</code>、<code>projects</code>、<code>runs</code>、<code>max_body_bytes</code>、<code>max_batch_signals</code>、<code>derived_metrics</code>、<code>aspects</code>、<code>accounts</code>、<code>price_book</code> で、どれも省略できます。Kubernetes の ConfigMap としてマウントすることもできます。
   </p>
   <p>
-    <code>max_body_bytes</code> と <code>max_batch_signals</code> は
-    コマンドラインだけでなくここにもあります。フリートが、一緒にデプロイ
-    するモニターのそばにこれらを置いておけるようにするためです。両方に
-    書かれていればフラグが勝ちます。共有ファイルを全員のために書き換え
-    なくても、1 つのインスタンスだけ別の上限にできます。
+    ファイルの <code>max_body_bytes</code> と <code>max_batch_signals</code> よりフラグが優先するので、共有のファイルを変えずに、1 つのインスタンスだけ上限を変えられます。
   </p>
-  <p>
-    <code>monitor_interval_seconds</code> は、モニターと目標を評価する間隔です。
-    既定は 60 で、5 未満の値は 5 に引き上げられます。
-  </p>
-  <p>
-    知らないキーは無視されるのではなく起動を失敗させます。打ち間違いのせいで
-    何も監視していない状態が静かに続くのが、起こりうる最悪の結果だからです。
-  </p>
+  <p><code>monitor_interval_seconds</code> は、モニターと目標を評価する間隔です。既定は 60 で、5 より小さい値は 5 に引き上げます。</p>
+  <p>不明なキーがあると起動に失敗するので、打ち間違いで設定が効かないままになることはありません。</p>
 
   <p>
-    バックグラウンドのタイマーが扱えない値も、同じく起動を失敗させます。0 以上 1 未満でない <code>objective</code>、
-    1 から 365 の外にある目標の <code>window_days</code>、
-    86400 を超える <code>monitor_interval_seconds</code>、
-    1 から 31536000 の外にある <code>aspects.window_seconds</code>、
-    604800 を超える <code>aspects.interval_seconds</code>、
-    1 から 300 の外にある <code>judge.timeout_seconds</code> です。
-    どの拒否も、キーと範囲を示します。
+    バックグラウンドのタイマーが使えない値でも同じです。0 以上 1 未満でない <code>objective</code>、1 から 365 の範囲にない目標の <code>window_days</code>、86400 を超える <code>monitor_interval_seconds</code>、1 から 31536000 の範囲にない <code>aspects.window_seconds</code>、604800 を超える <code>aspects.interval_seconds</code>、1 から 300 の範囲にない <code>judge.timeout_seconds</code> です。どの場合も、キーと範囲を示します。
   </p>
 
   <pre><code class="language-json">{`{
@@ -1080,20 +797,11 @@ volumes:
 }`}</code></pre>
 
   <p>
-    <code>forward</code> は、送信先 1 つをオブジェクトで、複数を配列で受け取り
-    ます。その中の文字列はどれも <code>$&#123;ENV_NAME&#125;</code> と書けて、
-    起動時に環境変数から読まれます。設定されていない変数があると起動は拒否
-    され、その変数の名前が示されます。すべてのフィールドは
-    <a href={to('/docs/forwarding')} class="link">転送</a>のページにあります。
+    <code>forward</code> には、送り先を 1 つのオブジェクトか、複数なら配列で書きます。中の文字列はどれも <code>$&#123;ENV_NAME&#125;</code> と書け、起動時に環境変数から読みます。変数がなければ、その名前を示して起動を拒否します。すべてのフィールドは<a href={urlFor('/docs/forwarding', code)} class="link">転送</a>にあります。
   </p>
 
-  <h3>プロジェクトと、そこに届くキー</h3>
-  <p>
-    プロジェクトはテナントの境界です。それを飾りではなく本物にしているのが、
-    プロジェクトの下にキーを並べる仕組みです。プロジェクトのブロックにある
-    キーはそのプロジェクトにだけ届き、他には届きません。だから 1 つの
-    デーモンで複数のチームを受け持っても、互いのプロンプトは読めません。
-  </p>
+  <h3>プロジェクトとそのキー</h3>
+  <p>プロジェクトのブロックに書いたキーは、そのプロジェクトだけに届きます。1 つのデーモンを、互いのプロンプトを読めない複数のチームで使えます。</p>
 
   <pre><code class="language-json">{`{
   "projects": {
@@ -1113,61 +821,36 @@ volumes:
 }`}</code></pre>
 
   <p>
-    6 つのリストはすべてプロジェクトごとに存在し、<code>ingest_keys</code>、
-    <code>read_keys</code>、<code>write_keys</code>、<code>admin_keys</code>、
-    <code>execute_keys</code>、<code>worker_keys</code> という名前で、継承の仕方も同じです。
-    <code>write_keys</code> を持たないプロジェクトは自分の取り込みキーを
-    受け付け、<code>admin_keys</code> を持たないプロジェクトは自分の読み取り
-    キーを受け付けます。<code>execute_keys</code> と <code>worker_keys</code> は、
-    設定されていなければプロジェクトの書き込みキーを受け付けます。上の
-    <code>support</code> ブロックはどちらも設定して
-    いないので、2 つのスコープが存在する前とまったく同じに振る舞います。
+    6 つのリストは、<code>ingest_keys</code>、<code>read_keys</code>、<code>write_keys</code>、<code>admin_keys</code>、<code>execute_keys</code>、<code>worker_keys</code> として、プロジェクトごとに設定できます。フォールバックも同じです。<code>write_keys</code> のないプロジェクトは自分の ingest キーを、<code>admin_keys</code> のないプロジェクトは自分の read キーを受け付け、<code>execute_keys</code> と <code>worker_keys</code> がなければプロジェクトの write キーを受け付けます。
   </p>
+  <p>最上位の 6 つのフラグで設定したキーは、すべてのプロジェクトに届きます。</p>
+  <p><code>retention_days</code> と <code>sample</code> をプロジェクトで設定しなければ、全体のフラグの値を使います。</p>
+  <h3 id="retention-for-each-signal">シグナルごとの保持期間</h3>
   <p>
-    トップレベルの 6 つのフラグで設定したキーは、すべてのプロジェクトに
-    届きます。これがシングルテナントでの使い方で、こちらは簡単なままです。
-    このブロックを一度も開かなければ、ここにあるものには出会いません。
+    <code>retention</code> は、シグナルごとに日数を決めます。ファイルの最上位に書くとすべてのプロジェクトに、プロジェクトの下に書くとそのプロジェクトに適用します。
   </p>
+
+  <pre><code class="language-json">{`{
+  "retention": { "traces": 30, "logs": 7 },
+  "projects": {
+    "support": {
+      "retention": { "scores": 365, "feedback": 365 }
+    }
+  }
+}`}</code></pre>
+
   <p>
-    <code>retention_days</code> と <code>sample</code> は、プロジェクトが
-    設定していなければグローバルのフラグに戻ります。どちらもプロジェクト
-    ごとにあるのは、キーと同じ理由です。あるチームの 90 日という要件が
-    他の全員のデータまで残させるべきではありませんし、あるチームの
-    トラフィックが別のチームのサンプリング率を決めるべきでもありません。
-  </p>
-  <p>
-    <code>tail_sampling</code> は、プロジェクトの終わった実行を、その中で起きた
-    ことによって残し、残りを削除します。通常の実行を残す割合である
-    <code>rate</code> を受け取り、<code>keep_errors</code>（既定でオン）、
-    <code>keep_slower_than_ms</code>、<code>keep_cost_above</code>、
-    <code>keep_score_below</code>、<code>keep_feedback</code>（既定でオン）の
-    いずれかに当てはまる実行はすべて残します。実行は終わってから
-    <code>decide_after_seconds</code>（既定は 120）後に判断されるので、ライブ
-    採点のスコアはそれまでに届いています。<code>mcpd config</code> は各規則を
-    <code>tail sampling</code> の行に表示します。
-    <a href={to('/docs/sampling')}>サンプリング</a>を参照してください。
-  </p>
-  <p>
-    1 つのバッチが複数のプロジェクトを名指しすることもあります。範囲を
-    絞った取り込みキーは、届く範囲のシグナルを書き、残りを拒否します。
-    拒否は黙って捨てるのではなくレスポンスで報告されるので、間違った
-    プロジェクトに向いたフリートは、すでに読んでいる返信から分かります。
-  </p>
-  <p>
-    キーが届かないプロジェクトへの読み取りリクエストは、そのプロジェクトが
-    存在するかどうかを明かさずに拒否されます。共有デーモンでは、
-    プロジェクト名がチーム名や顧客名であることが多いからです。
+    名前は <code>traces</code>、<code>logs</code>、<code>metrics</code>、<code>scores</code>、<code>feedback</code> です。<code>traces</code> は、実行、そのステップ、観点ノート、元になった永続実行を対象とします。シグナルごとに、プロジェクトの <code>retention</code>、プロジェクトの <code>retention_days</code>、最上位の <code>retention</code>、<code>--retention-days</code> のうち、最初に設定されているものを使います。どれにもないシグナルは残します。組織のプロジェクトは組織の期間を使い、最上位の <code>retention</code> がそのシグナルを残す最長の期間になります。結果は <code>mcpd config</code> に出ます。
   </p>
 
   <p>
-    モニターとサービスレベル目標は
-    <a href={to('/docs/alerting')} class="link">モニターとアラート</a>で
-    扱います。目標は <code>monitors</code> の隣の <code>slos</code> 配列に
-    書き、同じタイマーで評価されます。<code>judge</code> ブロックはモデルに
-    よる採点を有効にするもので、
-    <a href={to('/docs/testing')} class="link">回帰テスト</a>で扱います。
-    設定するまでは無効で、ジャッジを使うスコアラーはリクエストが名指し
-    しない限り動きません。採点は読んだ実行ごとに費用を使うからです。
+    <code>tail_sampling</code> は、終わった実行を、その中で起きたことによって残し、ほかを削除します。<code>rate</code> は、ふつうの実行を残す割合です。<code>keep_errors</code>（既定で有効）、<code>keep_slower_than_ms</code>、<code>keep_cost_above</code>、<code>keep_score_below</code>、<code>keep_feedback</code>（既定で有効）のどれかに当てはまる実行は、すべて残します。判断するのは、実行の終了から <code>decide_after_seconds</code> 秒後です。既定は 120 で、ライブのスコアが届くのを待つためです。<code>mcpd config</code> の <code>tail sampling</code> の行に、各規則が出ます。<a href={urlFor('/docs/sampling', code)} class="link">サンプリング</a>を参照してください。
+  </p>
+  <p>1 つのバッチに複数のプロジェクトを含められます。キーが届くプロジェクトのシグナルは保存し、残りは拒否したものとして応答に示します。</p>
+  <p>キーが届かないプロジェクトへの読み取りは、そのプロジェクトが存在するかどうかを示さずに拒否します。</p>
+
+  <p>
+    モニターとサービスレベル目標は<a href={urlFor('/docs/alerting', code)} class="link">モニターとアラート</a>で説明しています。目標は <code>monitors</code> と並ぶ <code>slos</code> の配列に書き、同じタイマーで評価します。ここのモニターには、Monitors 画面のフォームと同じ設定を書けます。<code>id</code>、<code>name</code>、<code>project</code>、<code>watch</code>、<code>scorer_id</code>、<code>metric</code>、<code>aggregation</code>、<code>query_source</code>、<code>measure</code>、<code>compare</code>、<code>threshold</code>、<code>recovery_threshold</code>、<code>window_seconds</code>、<code>min_samples</code>、<code>z_bound</code>、<code>filter</code>、<code>group_by</code>、<code>destinations</code>、<code>webhook</code>、<code>enabled</code> です。<code>judge</code> ブロックはモデルによる採点を有効にするもので、<a href={urlFor('/docs/testing', code)} class="link">回帰テスト</a>で説明しています。設定するまでは無効です。採点は読む実行ごとに費用がかかるので、モデルで判定するスコアラーは、リクエストで指定したときだけ動きます。
   </p>
 
   <pre><code class="language-json">{`{
@@ -1183,11 +866,9 @@ volumes:
 
   <h3>derived_metrics</h3>
   <p>
-    デーモンが保存した span から導き出すメトリクスです。ブロックがなければ両方とも有効です。<code>durations</code> は、終了したエージェント、ツール、ワークフロー、モデル生成、プロセッサーの span ごとに所要時間の点を 1 つ書きます。<code>tokens</code> は、使用量を報告したモデル生成の span ごとに最大 13 個のトークンカウンターを書きます。どちらかを <code>false</code> にするとその書き込みが止まり、省いたフィールドは有効のままなので、<code>{'{'}"tokens": false{'}'}</code> では所要時間が残ります。これに対応するフラグはありません。
+    保存したスパンから、デーモンがどのメトリクスを計算するかです。ブロックがなければ、両方とも有効です。<code>durations</code> は、終わったエージェント、ツール、ワークフロー、モデル生成、プロセッサーの各スパンについて所要時間の点を 1 つ書き、最初のトークンを記録したストリーミングのモデル生成には <code>mcpd.model.time_to_first_token</code> の点も 1 つ書きます。<code>tokens</code> は、使用量を報告したモデル生成のスパンごとに、プロバイダーが報告した項目だけ、最大 13 個のトークンのカウンターを書きます。<code>false</code> にすると書かなくなり、省いたフィールドは有効のままなので、<code>{'{'}"tokens": false{'}'}</code> でも所要時間は書きます。対応するフラグはありません。
   </p>
-  <p>
-    導出した点はプロジェクトごとの上限の後に加えられるので、送り手が送ったシグナルを削ることはなく、取り込みの応答が返す <code>accepted</code> の数にも含まれません。
-  </p>
+  <p>計算で作った点は、プロジェクトの上限にも、取り込みの応答の <code>accepted</code> にも数えません。</p>
 
   <pre><code class="language-json">{`{
   "derived_metrics": { "durations": true, "tokens": false }
@@ -1195,7 +876,7 @@ volumes:
 
   <h3>aspects</h3>
   <p>
-    デーモンが観点ノートをテーマにまとめるかどうかと、その範囲です。ブロックがなければ無効で、誰も設定していないデーモンは分析のタイマーを始めず、分析のテーブルにも何も書きません。<code>enabled</code> でパスが有効になり、モデルも資格情報も要りません。<code>outcome</code> 観点は、すでに持っている事実からデーモン自身が書くからです。<code>interval_seconds</code> はパスの間隔で、既定値は 300、30 未満の値は 30 に引き上げられます。<code>window_seconds</code> は 1 回のパスがノートをさかのぼって読む範囲で、既定値は 86400 です。<code>disabled</code> にはどのパスもまとめない観点を名前で並べます。すでに記録されたノートは読めるままです。分析のテーブルを持たないストレージのバックエンドは、起動時に警告をログに書き、何もまとめません。<a href={to('/docs/themes')} class="link">テーマとスナップショット</a>を参照してください。
+    観点ノートをテーマにまとめるかどうかと、その方法です。ブロックがなければ無効です。<code>enabled</code> で有効になります。<code>outcome</code> の観点はデーモンが書くので、モデルも資格情報も要りません。<code>interval_seconds</code> は処理の間隔で、既定は 300、30 より小さい値は 30 に引き上げます。<code>window_seconds</code> は、1 回の処理でさかのぼって読む期間で、既定は 86400 です。<code>disabled</code> には、まとめない観点を書きます。すでに記録されたノートは読めます。分析用のテーブルを持たないストレージバックエンドでは、起動時に警告をログに出し、何もまとめません。<a href={urlFor('/docs/themes', code)} class="link">テーマとスナップショット</a>を参照してください。
   </p>
 
   <pre><code class="language-json">{`{
@@ -1209,190 +890,95 @@ volumes:
 
   <h3>--forward-endpoint</h3>
   <p>
-    mcpd が保存したものを、別のエンドポイントに複製します。ベース URL を
-    渡してください。<code>/v1/traces</code>、<code>/v1/logs</code>、
-    <code>/v1/metrics</code> は自動で付きます。ローカルへの書き込みが常に先
-    なので、宛先が落ちていても損はありません。
+    mcpd が保存したものを、別のエンドポイントへコピーします。ベース URL を渡すと、<code>/v1/traces</code>、<code>/v1/logs</code>、<code>/v1/metrics</code> を付け加えます。必ずローカルへの書き込みが先です。
   </p>
   <p>
-    フラグで与えた送信先は設定ファイルの <code>forward</code> ブロックを
-    置き換えるので、共有の ConfigMap を編集せずに 1 つのインスタンスだけ
-    別の宛先に向けられます。複数の送信先を同時に使うなら、ファイルに書いて
-    ください。<a href={to('/docs/forwarding')} class="link">転送</a>を
-    参照してください。
+    フラグで指定した送り先は、設定ファイルの <code>forward</code> ブロックを置き換えるので、共有の ConfigMap を編集せずに、1 つのインスタンスだけ送り先を変えられます。複数の送り先はファイルに書きます。<a href={urlFor('/docs/forwarding', code)} class="link">転送</a>を参照してください。
   </p>
 
   <h3>--forward-header</h3>
   <p>
-    転送するバッチごとに送るヘッダーで、<code>Name: value</code> の形で
-    書きます。複数指定するにはフラグを繰り返します。環境変数はカンマ区切りの
-    リストを取ります。
+    転送するすべてのバッチに付けるヘッダーで、<code>Name: value</code> と書きます。複数あればフラグを繰り返します。環境変数にはカンマ区切りのリストを渡します。
   </p>
   <p>
-    コロンのない値は捨てられるのではなく、正しい書き方を示して起動時に拒否されます。
-    OpenTelemetry 流の <code>key=value</code> のヘッダーは、
-    ここでは <code>key: value</code> と書きます。
+    コロンのない値は起動時に拒否します。OpenTelemetry 形式の <code>key=value</code> のヘッダーは、ここでは <code>key: value</code> と書きます。
   </p>
 
   <h3>--forward-vendor と --forward-protocol</h3>
   <p>
-    <code>--forward-vendor</code> は、<code>langfuse</code>、
-    <code>datadog</code>、<code>honeycomb</code> などのベンダーのプリセットを
-    選び、そのエンドポイントと属性の規約を使います。資格情報は
-    <code>--forward-header</code> に書きます。既定のエンドポイントを持つ
-    ベンダーなら、<code>--forward-endpoint</code> は省けます。
-    <code>--forward-protocol</code> は <code>json</code>、<code>protobuf</code>、
-    <code>grpc</code> のどれかで、既定はベンダー自身のものです。すべての
-    ベンダーは<a href={to('/docs/forwarding')} class="link">転送</a>のページに
-    並んでいます。
+    <code>--forward-vendor</code> は、<code>langfuse</code>、<code>datadog</code>、<code>honeycomb</code> などのベンダーのプリセットを選び、そのエンドポイントと属性の規約を使います。資格情報は <code>--forward-header</code> に書きます。既定のエンドポイントがあるベンダーなら <code>--forward-endpoint</code> は省けます。<code>--forward-protocol</code> は <code>json</code>、<code>protobuf</code>、<code>grpc</code> のどれかで、既定はベンダーごとのプロトコルです。ベンダーの一覧は<a href={urlFor('/docs/forwarding', code)} class="link">転送</a>にあります。
   </p>
 
   <h3>--spool-dir と --spool-max-bytes</h3>
   <p>
-    転送と <code>mcpd relay</code> がスプールを置く場所で、送信先ごとに
-    1 つのディレクトリーを使います。既定は <code>--data</code> の隣の
-    <code>.spool</code> ディレクトリー、たとえば <code>/data/mcpd.spool</code>
-    で、<code>--data</code> が <code>:memory:</code> のときはメモリーです。
-    値に <code>memory</code> を渡すと、意図してスプールをメモリーに置きます。
+    転送と <code>mcpd relay</code> がスプールを置く場所で、送り先ごとに 1 つのディレクトリを使います。既定は <code>--data</code> の隣の <code>.spool</code> で、たとえば <code>/data/mcpd.spool</code> です。<code>--data</code> が <code>:memory:</code> ならメモリに置きます。値を <code>memory</code> にすると、常にメモリに置きます。
   </p>
   <p>
-    <code>--spool-max-bytes</code> は 1 つのスプールが持てる最大量です。
-    設定しなければ、転送の送信先ごとに 268435456（256 MiB）、リレーは
-    1073741824（1 GiB）です。設定ファイルで送信先ごとに書いた
-    <code>spool_max_bytes</code> は、こちらより優先されます。
+    <code>--spool-max-bytes</code> は 1 つのスプールの上限です。設定しなければ、転送の送り先ごとに 268435456（256 MiB）、リレーは 1073741824（1 GiB）です。設定ファイルにある送り先の <code>spool_max_bytes</code> が優先します。
   </p>
 
   <h3>--upstream と --upstream-key</h3>
   <p>
-    <code>mcpd relay</code> の送り先のデーモンで、優先する順に並べます。
-    フラグを繰り返すか、<code>MCPD_UPSTREAMS</code> にカンマ区切りのリストを
-    渡してください。各リクエストは、失敗の後の待機中でない最初の上流が
-    受け取ります。
+    <code>mcpd relay</code> の送り先のデーモンを、優先順に指定します。フラグを繰り返すか、<code>MCPD_UPSTREAMS</code> にカンマ区切りのリストを渡します。リクエストは、失敗の後の休止中でない最初の上流に送ります。
   </p>
   <p>
-    <code>--upstream-key</code> は、リレーが上流に Bearer トークンとして提示
-    するキーです。未設定なら、各送信元自身のキーがリクエストとともに保たれ、
-    そのまま渡されます。<a href={to('/docs/relay')} class="link">リレーとリージョン</a>を参照してください。
+    <code>--upstream-key</code> は、リレーが Bearer トークンとして上流に提示するキーです。設定しなければ、送信側のキーをリクエストと一緒に保存し、そのまま渡します。<a href={urlFor('/docs/relay', code)} class="link">リレーとリージョン</a>を参照してください。
   </p>
 
   <h3>--clickhouse-url</h3>
   <p>
-    ClickHouse サーバーの HTTP エンドポイントです。たとえば
-    <code>http://clickhouse:8123</code> です。これを設定するとストアが
-    組み込みファイルから ClickHouse に切り替わり、<code>--data</code> は
-    読まれなくなります。スキーマは起動時に作られます。
+    ClickHouse サーバーの HTTP エンドポイントで、<code>http://clickhouse:8123</code> のように書きます。設定すると、ストアは組み込みのファイルから ClickHouse に切り替わり、<code>--data</code> は読まなくなります。スキーマは起動時に作ります。
   </p>
   <p>
-    組み込みストアにある「書き込み手は 1 つ」「レプリカは 1 台」という制限を
-    外すのがこの設定です。保持期間が本番トラフィックの数か月分で測られる
-    ようになってから選んでください。それより早くは要りません。どちらを取るかは
-    <a href={to('/docs/operations')} class="link">運用</a>で扱います。
+    本番のトラフィックを何か月も残し、複数のレプリカが必要なときに使ってください。ストアの比較は<a href={urlFor('/docs/operations', code)} class="link">運用</a>にあります。
   </p>
 
   <h3>--clickhouse-database、--clickhouse-user、--clickhouse-password</h3>
-  <p>
-    テーブルを作るデータベースと、そこに届くための資格情報です。パスワードの
-    無いユーザーはパスワード無しで送られます。プライベートなネットワーク上の
-    コンテナには適していますが、それ以外の場所では適していません。
-  </p>
+  <p>テーブルを作るデータベースと、接続に使う資格情報です。パスワードのないユーザーはパスワードなしで送るので、安全なのは閉じたネットワークだけです。</p>
 
   <h3>--postgres-url</h3>
   <p>
-    Postgres の接続文字列です。たとえば
-    <code>postgres://mcpd:secret@db:5432/mcpd</code> です。これを設定すると
-    ストアが組み込みファイルから Postgres に切り替わり、<code>--data</code>
-    は読まれなくなります。スキーマは起動時に作られます。
+    Postgres の接続文字列で、<code>postgres://mcpd:secret@db:5432/mcpd</code> のように書きます。設定すると、ストアは組み込みのファイルから Postgres に切り替わり、<code>--data</code> は読まなくなります。スキーマは起動時に作ります。
   </p>
   <p>
-    これが中間の選択肢です。ClickHouse と同じく「書き込み手は 1 つ」
-    「レプリカは 1 台」という制限を外しますが、まだ持っていないデータベース
-    を新たに運用する必要はありません。これと <code>--clickhouse-url</code> を
-    両方指定すると、どちらかが選ばれるのではなく起動が失敗します。
+    Postgres にすると、書き込みが 1 つ、レプリカが 1 つという組み込みのストアの制約がなくなります。これと <code>--clickhouse-url</code> の両方を設定すると、起動に失敗します。
   </p>
-  <p>
-    マイグレーションはアドバイザリーロックを取るので、複数のレプリカが同時に
-    起動しても安全です。適用するものが無い起動では、スキーマには一切
-    触れません。
-  </p>
+  <p>マイグレーションは advisory lock を取るので、複数のレプリカを同時に起動できます。</p>
 
   <p>
-    TLS を使うには、接続文字列に <code>sslmode=require</code> を加えてください。mcpd は接続を暗号化し、サーバーの証明書を必ず検証します。
-    公開の認証局と照合し、<code>sslrootcert=/path/to/ca.pem</code> を指定すればそのファイルの認証局と照合します。独自の認証局を持つマネージドサービスにはこれが必要です。
-    <code>verify-ca</code> と <code>verify-full</code> は <code>require</code> として扱います。既定の <code>prefer</code> と <code>disable</code> では、接続は暗号化されません。
+    TLS を使うには、接続文字列に <code>sslmode=require</code> を加えます。mcpd は接続を暗号化し、サーバーの証明書を必ず検証します。照合に使うのは公開の認証局か、<code>sslrootcert=/path/to/ca.pem</code> の認証局です。後者は、独自の認証局を使うマネージドサービスで必要になります。<code>verify-ca</code> と <code>verify-full</code> は <code>require</code> として扱います。既定の <code>prefer</code> と <code>disable</code> では、接続を暗号化しません。
   </p>
 
-  <h2>どのキーかだけでなく、誰が操作したかの記録</h2>
-  <p>
-    監査ログは、操作したキーのダイジェストを記録します。これは「ある管理
-    キーがこの実行を削除した」に答えます。「どの人が」については、mcpd は
-    すでに手前に立っている ingress から身元を受け取ります。
-  </p>
-  <p>
-    プロキシが設定するヘッダーと、それを設定してよいアドレスを渡してください。
-  </p>
+  <h2>キーの背後にいる人を記録する</h2>
+  <p>監査ログに残るのは、操作したキーのダイジェストです。人も記録するには、mcpd の前にある ingress から ID を受け取ります。</p>
+  <p>プロキシが設定するヘッダーと、それを設定してよいアドレスを指定してください。</p>
 
   <Command
     class="not-prose my-6"
-    title="信頼する ingress から身元を受け取る"
+    title="信頼する ingress から ID を受け取る"
     command={`mcpd serve \\
   --trusted-identity-header x-forwarded-user \\
   --trusted-proxy-cidr 10.42.0.0/16`}
   />
 
-  <p>
-    両方が必要で、この仕組みが安全である理由はアドレスのリストにあります。
-    ヘッダーは、そのポートにソケットを開ける相手なら誰でも送れる文字列です。
-    だから mcpd は、あなたが名指ししたアドレスからしかそれを読みません。
-    それ以外から来たリクエストは普通に処理され、その監査行には推測した
-    主体ではなく、何も入りません。値には長さの上限が
-    あり、制御文字も除かれます。プロキシが攻撃者でなくても、ヘッダーは
-    攻撃者の影響を受けうるからです。
-  </p>
-  <p>
-    どちらのフラグも設定しなければ何も変わらず、主体は一度も記録されません。
-    それが既定です。
-  </p>
+  <p>両方が必要です。ヘッダーはポートに届く人なら誰でも送れるので、mcpd は指定したアドレスからのものだけを読みます。ほかからのリクエストはふつうに処理し、監査の行に主体は入りません。値は長さを制限し、制御文字を取り除きます。</p>
+  <p>どちらのフラグもなければ、主体は記録しません。</p>
 
-
-  <h2 id="signup">オープンなサインアップ</h2>
+  <h2 id="signup">公開の登録</h2>
   <p>
-    <code>--signup</code> を付けると、誰でもインターフェースから、または
-    <code>POST /v1/api/account/signup</code> でアカウントを作れます。ホスト版の
-    mcpd はこの形で動いています。サインアップは、アドレスが使われていても
-    いなくても同じ答えを返し、リンクをメールで送ります。リンクを開くとアドレスが
-    確認され、ログインします。各アカウントは自分専用の組織と、ランダムな名前の
-    プロジェクトを 1 つ得て、自分の API キーを作ります。キーごとにスコープは 1 つ
-    です。セッションは、アカウントが属する組織の各プロジェクトで、アカウントの
-    ロールが許すことができます。キーは、その 1 つのプロジェクトで、スコープが示す
-    ことができます。どちらも、アカウントが属していない組織のプロジェクトには
-    届きません。アカウントのキーが送ったスパンは、スパンがどのプロジェクトを
-    指定していても、そのキーのプロジェクトに保存されます。
-    <a href={to('/docs/accounts')}>アカウントと組織</a>を参照してください。
+    <code>--signup</code> を付けると、ホスト版と同じく、インターフェースか <code>POST /v1/api/account/signup</code> で誰でもアカウントを作れます。アドレスが使用中かどうかに関係なく同じ応答を返し、リンクをメールで送ります。リンクを開くとアドレスが確認され、ログインします。各アカウントには、プロジェクトが 1 つ入った専用の組織ができ、1 つにつき 1 つのスコープを持つ API キーを自分で作れます。セッションは、所属する組織の各プロジェクトでロールが許すことを、キーは、1 つのプロジェクトでそのスコープが許すことを行えます。アカウントのキーで送ったスパンは、どのプロジェクトを指定していても、そのキーのプロジェクトに保存します。<a href={urlFor('/docs/accounts', code)} class="link">アカウントと組織</a>を参照してください。
   </p>
   <p>
-    これを有効にすると、すべての人に対して 1 つの規則が変わります。キーのない
-    リクエストは、キーを 1 つも設定していない場合でも拒否されます。開いたままなのは
-    <code>/healthz</code>、<code>/readyz</code>、<code>/metrics</code>、
-    サインアップ、ログインだけです。設定したキーは今までの範囲を保ち、最初に
-    試されます。
+    有効にすると、キーを 1 つも設定していなくても、キーのないリクエストを拒否します。開いたままなのは、<code>/healthz</code>、<code>/readyz</code>、<code>/metrics</code>、登録、ログインだけです。設定したキーは届く範囲が変わらず、先に確認します。
   </p>
   <p>
-    アカウントは、シグナルを何に保存していても、<code>--accounts-data</code> で
-    指定する自分の SQLite ファイルに入ります。このファイルが持つのは argon2id の
-    パスワードハッシュと、トークンとキーの SHA-256 ダイジェストで、秘密そのものは
-    持ちません。ボリュームの残りと一緒にバックアップしてください。
+    アカウントは、シグナルのストアの種類に関係なく、<code>--accounts-data</code> で指定する専用の SQLite ファイルに入ります。ファイルにあるのは argon2id のパスワードハッシュと、トークンとキーの SHA-256 ダイジェストだけで、秘密そのものはありません。ボリュームのほかの内容と一緒にバックアップしてください。
   </p>
-  <p>
-    クライアントのアドレスごとに、サインアップは 1 時間に 5 回、ログインは 15 分に
-    20 回までです。失敗したログインは、メールアドレスごとに 15 分に 10 回までです。
-    プロキシの後ろでは、すべての接続がプロキシから来ます。そこで、プロキシが
-    クライアントのアドレスを入れるヘッダーと、プロキシの接続元アドレスを指定して
-    ください。
-  </p>
+  <p>クライアントのアドレスごとに、登録は 1 時間に 5 回、ログインの試行は 15 分に 20 回までです。メールアドレスごとのログインの失敗は、15 分に 10 回までです。プロキシの後ろでは、すべての接続がプロキシから来るので、クライアントのアドレスが入るヘッダーと、プロキシの接続元のアドレスを指定してください。</p>
 
   <Command
     class="not-prose my-6"
-    title="Cloudflare とプライベートネットワーク上のプロキシの後ろでサインアップを開く"
+    title="Cloudflare と閉じたネットワークのプロキシの後ろで登録を公開する"
     command={`mcpd serve --signup \\
   --client-ip-header cf-connecting-ip \\
   --trusted-proxy-cidr 172.16.0.0/12 \\
@@ -1400,56 +986,32 @@ volumes:
   />
 
   <p>
-    ヘッダーは、<code>--trusted-proxy-cidr</code> にあるアドレスからしか読みません。
-    ヘッダーを設定しなかった信頼済みのプロキシからは、
-    <code>X-Forwarded-For</code> の最初のアドレスを使います。それ以外のアドレス
-    からは、ヘッダーに何が書かれていても、接続元のアドレスがクライアントです。
-    デーモンに届くのが自分のプロキシだけであることを確かめてください。信頼する範囲の
-    内側から届くクライアントは、好きなアドレスを名乗れます。インターフェースを
-    デーモンとは別のオリジンから配信するときは <code>--cors-origin</code> が必要
-    です。
+    このヘッダーを読むのは、<code>--trusted-proxy-cidr</code> のアドレスからの場合だけです。信頼するプロキシがヘッダーを設定していなければ、<code>X-Forwarded-For</code> の最初のアドレスを使います。ほかのアドレスからの場合は、ヘッダーの内容に関係なく、接続元のアドレスをクライアントとします。デーモンにはプロキシだけが届くようにしてください。信頼する範囲の中から直接届くクライアントは、アドレスを自由に名乗れてしまいます。インターフェースをデーモンと別のオリジンから配信する場合は <code>--cors-origin</code> が必要です。
   </p>
 
 
-  <h2 id="accounts">サインアップなしのアカウント</h2>
+  <h2 id="accounts">登録なしのアカウント</h2>
   <p>
-    <code>--accounts</code> を付けると、同じアカウント、組織、ロール、シングル
-    サインオン、SCIM が、公開のサインアップなしで有効になります。自分のクラスターでの
-    デプロイ向けです。人は招待、シングルサインオン、SCIM のいずれかで加わり、
-    設定したキーもその横で動き続けます。<code>--signup</code> と同じく、資格情報の
-    ないリクエストは拒否されます。
+    <code>--accounts</code> は、公開の登録なしで、同じアカウント、組織、ロール、シングルサインオン、SCIM を有効にします。自分のクラスターでのデプロイ向けです。参加の方法は招待、シングルサインオン、SCIM で、設定したキーもそのまま使えます。<code>--signup</code> と同じく、資格情報のないリクエストは拒否します。
   </p>
   <p>
-    メールは <code>--smtp-host</code> を通り、<code>--smtp-from</code>、
-    <code>--smtp-port</code>、<code>--smtp-user</code>、
-    <code>--smtp-password</code>、<code>--smtp-tls</code> を使います。SMTP
-    サーバーがなければ、リンクは info レベルでログに書かれます。例外は公開アドレスで
-    <code>--signup</code> を使う場合で、そのときはサインアップ、パスワードの
-    リセット、アドレスの変更、招待が 503 を返し、デーモンは起動時に警告します。
-    リンクとシングルサインオンのリダイレクトは <code>--public-url</code> から
-    始まります。
+    メールは <code>--smtp-host</code> から送り、<code>--smtp-from</code>、<code>--smtp-port</code>、<code>--smtp-user</code>、<code>--smtp-password</code>、<code>--smtp-tls</code> で設定します。SMTP サーバーがなければ、リンクを info レベルでログに出します。ただし、公開アドレスで <code>--signup</code> を使っている場合は、登録、パスワードの再設定、アドレスの変更、招待が 503 を返し、デーモンは起動時に警告します。リンクとシングルサインオンのリダイレクトは <code>--public-url</code> で始まります。
   </p>
   <p>
-    <code>--org-quota-per-minute</code> は、組織がそのプロジェクト全体で共有する
-    1 分あたりのシグナルの上限で、組織が自分に設定できる最大値でもあります。
-    <code>--org-retention-days</code> は、組織のプロジェクトがデータを保持する
-    期間で、組織が選べる最長の期間でもあります。
+    <code>--org-quota-per-minute</code> は、組織のプロジェクトが共有する 1 分あたりのシグナル数の上限で、組織が自分で設定できる最大値でもあります。<code>--org-retention-days</code> は、プロジェクトがデータを残す期間で、組織が選べる最長の期間でもあります。
   </p>
   <p>
-    設定ファイルの <code>accounts</code> ブロックは
-    <code>allow_org_creation</code>、<code>allow_private_issuers</code>、
-    <code>orgs</code> を持ちます。<code>orgs</code> の各項目は、組織を
-    <code>slug</code> で宣言し、<code>name</code>、メールで指定する
-    <code>owners</code>、組織が所有する既存の <code>projects</code>、
-    <code>quota_per_minute</code>、<code>retention_days</code>、
-    <code>group_roles</code>、<code>scim_token_env</code>、
-    <code>sso</code> を持ちます。<code>sso</code> ブロックは
-    <code>provider</code>（<code>oidc</code> か <code>github</code>）、
-    <code>issuer</code>、<code>client_id</code>、<code>client_secret_env</code>、
-    <code>domains</code>、<code>enforce</code>、<code>default_role</code>、
-    <code>groups_claim</code> を受け取ります。秘密は、ファイルが名指しする環境変数
-    から読み、ファイルからは決して読みません。
+    設定ファイルの <code>accounts</code> ブロックには <code>allow_org_creation</code>、<code>allow_private_issuers</code>、<code>orgs</code> があります。<code>orgs</code> の各項目は <code>slug</code> で組織を宣言し、<code>name</code>、メールアドレスでの <code>owners</code>、所有する既存の <code>projects</code>、<code>quota_per_minute</code>、<code>retention_days</code>、<code>group_roles</code>、<code>scim_token_env</code>、<code>sso</code> を持てます。<code>sso</code> ブロックには <code>provider</code>（<code>oidc</code> か <code>github</code>）、<code>issuer</code>、<code>client_id</code>、<code>client_secret_env</code>、<code>domains</code>、<code>enforce</code>、<code>default_role</code>、<code>groups_claim</code> を書きます。秘密は、ファイルに書いた名前の環境変数から読み、ファイルそのものには書きません。
   </p>
+  <h3 id="operator">operator トークン</h3>
+  <p>
+    <code>--operator-account</code> と <code>--operator-token-sha256</code> は、エージェントが製品をセットアップするための Bearer トークンを、ID で指定した 1 つのアカウントに与えます。このトークンで使えるのは、<code>/mcp/admin</code> の MCP サーバーと <code>GET /v1/admin/keys/{'{key_id}'}/secret</code> です。前者のツールは、そのアカウントのプロジェクトの一覧、作成、名前の変更、削除と、キーの発行ができます。後者は、発行したキーのシークレットを、30 分以内に 1 回だけシェルのパイプラインに渡します。ツールの応答にシークレットが入ることはありません。トークンが届くのは、アカウントのロールが届く範囲だけです。設定するのは SHA-256 だけです。
+  </p>
+  <pre><code>openssl rand -hex 32 &gt; operator.token
+MCPD_OPERATOR_ACCOUNT=acct_0123456789abcdef01234567 \
+MCPD_OPERATOR_TOKEN_SHA256=$(tr -d '\n' &lt; operator.token | sha256sum | cut -d' ' -f1) \
+mcpd --signup</code></pre>
+  <p>両方が必要で、アカウントも有効でなければなりません。呼び出しはすべて、アカウントの組織の監査ログに <code>operator_*</code> として残ります。</p>
 
   <Command
     class="not-prose my-6"
@@ -1481,107 +1043,43 @@ volumes:
   }
 }`}</code></pre>
 
-  <h2>デーモン全体を 1 つのプロジェクトが使い切らないための上限</h2>
+  <h2>クォータ</h2>
   <p>
-    mcpd にあふれるほど送るプロジェクトは、同じデーモンの他のすべての
-    プロジェクトに損をさせます。ディスクは埋まり、保持期間の処理は追いつかず、
-    何も悪いことをしていないチームが実行を失います。
-    <code>--quota-per-minute</code> は、それを止める上限です。
+    <code>--quota-per-minute</code> は、1 つのプロジェクトが 1 分間に保存できるシグナルの数を制限します。忙しいプロジェクトが、ほかのプロジェクトの分までディスクを埋めることはありません。
   </p>
 
   <Command
     class="not-prose my-6"
-    title="すべてのプロジェクトに上限を置き、1 つにはより大きな上限を置く"
+    title="すべてのプロジェクトに上限を設定する"
     command="mcpd serve --quota-per-minute 10000"
   />
 
   <p>
-    未設定なら上限はありません。一度も設定しないデプロイは、クォータが存在
-    する前とまったく同じに振る舞います。設定すると、3 つのものを覆います。
-    <code>projects</code> ブロックにあって自分の
-    <code>quota_per_minute</code> を持たないすべてのプロジェクト、
-    <code>--project</code> が名指しするプロジェクト、そして
-    <strong>設定に一度も現れないすべてのプロジェクト</strong>です。
+    設定しなければ上限はありません。設定すると、<code>projects</code> ブロックで自分の <code>quota_per_minute</code> を持たないすべてのプロジェクト、<code>--project</code> のプロジェクト、設定に書かれていないすべてのプロジェクトに適用します。
   </p>
   <p>
-    最後の 1 つが、これを提案ではなく上限にしている部分です。プロジェクト名は
-    リクエストのボディの中で届くので、どの設定ファイルにも無い名前を選ぶ
-    送信元は、以前はどこにも課金されず、際限なく保存できました。文字列を
-    思い付くだけで抜けられる制限は、制限ではありません。
-  </p>
-  <p>
-    列挙されていないプロジェクトは、それぞれ 1 つずつではなく、全体で 1 つの
-    カウンターを共有します。名前ごとにカウンターを作れば、送信元が名前を
-    思い付くだけで割り当てを増やせてしまい、同じ穴が形を変えて残ります。
-    共有するということは、1000 個の作り出された名前に分散した洪水も合計では
-    この数に収まるということであり、自分の枠に値するプロジェクトは
-    <code>projects</code> に書くべきだということでもあります。そこに書けば
-    自分の枠がもらえます。
+    書かれていないプロジェクトは、すべてで 1 つのカウンターを共有するので、送信側がプロジェクト名を作って上限を逃れることはできません。専用の枠を与えるには、<code>projects</code> に名前を書いてください。
   </p>
 
-  <h3>上限が実際に抑えるもの</h3>
-  <p>
-    カウンターは 2 つの窓に重みを付ける方式です。この 1 分の数に、直前の 1 分の
-    数を、いま終わる窓がその 1 分をどれだけ覆っているかで重み付けして足します。
-    持続的な流量を上限に抑えつつ、その上に上限 1 つ分までのバーストを許します。
-    キューをまとめて吐き出す SDK は 1 つのバーストとして届くので、それを拒む
-    カウンターは普通のトラフィックまで拒んでしまうからです。
-  </p>
-  <p>
-    この 2 つを合わせると、隠さずに書いておくべき算術上の帰結があります。
-    1 つのプロジェクトは、60 秒の区間の中で上限の<strong>二倍</strong>弱まで
-    保存できます。ある窓のいちばん最後で上限いっぱい、次の窓のいちばん最後で
-    また上限いっぱい、というかたちです。これは近似の副作用ではありません。
-    上限を一度に使い切れて、その後も毎分上限を使えるどんなリミッターでも、
-    境界をまたぐときにはこれが起こります。取り除く唯一の方法はバーストを
-    拒むことです。
-  </p>
-  <p>
-    窓は 1 分で、変更はできません。フラグ名が単位を含んでいるので、「毎分」の
-    意味を変える 2 つ目の設定があると、最初の数字が読めなくなります。
-  </p>
+  <h3>上限の数え方</h3>
+  <p>mcpd は、今の 1 分のシグナルに、その前の 1 分のシグナルを、直近 60 秒にまだ含まれる割合で重み付けして加えます。持続的な速さは上限に収まり、一時的には上限 1 回分までの集中を許します。いっぱいになったキューを SDK が送り出すと、一度にまとまって届くためです。</p>
+  <p>そのため、1 つのプロジェクトは、ある 60 秒の間に上限のほぼ <strong>2 倍</strong>を保存できます。ある期間の終わりに上限いっぱい、次の期間の終わりにもう一度です。期間は 1 分で、変えられません。</p>
 
-  <h3>超過分の扱い</h3>
-  <p>
-    上限を超えたシグナルは拒否され、報告されます。黙って捨てられることは
-    ありません。バッチが丸ごと拒否されるわけでもありません。mcpd は収まる
-    分を保存し、収まらなかった分を伝えます。
-  </p>
+  <h3>上限を超えたシグナル</h3>
+  <p>mcpd は収まる分を保存し、残りを拒否したものとして報告します。</p>
   <ul>
-    <li>
-      スパンはトレース単位で扱います。半分だけの実行は、誰も保存しなかった
-      親を持つスパンを含むことになり、欠けた実行ではなく壊れた実行に見えます。
-      残りの枠に収まらないトレースは飛ばして次のトレースを試すので、大きな
-      実行が 1 つあるだけで、残りの枠が何も保存しないまま使われることは
-      ありません。
-    </li>
-    <li>
-      ログ、メトリクス、スコア、フィードバックはそれぞれ独立しているので、
-      残った枠を到着順に埋めます。
-    </li>
-    <li>
-      課金されるのは保存されたものだけです。切り詰めはトレースを丸ごと残す
-      ので、許された数より少ないシグナルしか保存しないことがあり、その差は
-      返されます。そうしなければ、実行が残りの枠より大きいプロジェクトは、
-      何も保存しないまま枠をゼロまで使い果たしてしまいます。
-    </li>
-    <li>
-      同じリクエストに入っている他のプロジェクトは影響を受けません。上限を
-      超えた 1 つのプロジェクトのせいで、隣で送られた別のプロジェクトの
-      シグナルが失われることはありません。
-    </li>
+    <li>スパンはトレース単位で扱います。残りの枠に入らない大きなトレースは飛ばし、次を試します。</li>
+    <li>ログ、メトリクス、スコア、フィードバックは、届いた順に残りの枠を埋めます。</li>
+    <li>枠を消費するのは、保存したものだけです。</li>
+    <li>同じリクエストのほかのプロジェクトには影響しません。</li>
   </ul>
   <p>
-    レスポンスには、その数が <code>rejected</code> に入り、プロジェクト名と
-    その上限を書いた行が <code>errors</code> に入ります。設定に一度も現れて
-    いないプロジェクトには別の文が返ります。<code>analytics-v2</code> という
-    プロジェクトが上限を超えたと言われると、存在しない設定を探しに行って
-    しまいますが、正しい答えはそのプロジェクトを追加することだからです。
+    応答の <code>rejected</code> に件数が、<code>errors</code> にプロジェクトと上限を示す行が入ります。設定に書かれていないプロジェクトなら、そのことも示します。
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="誰も設定していないプロジェクトへの 8 件のシグナル、共有の上限は 5"
+    title="設定にないプロジェクトへの 8 個のシグナル。共有の上限は 5"
     lines={[
       { cmd: 'curl -sX POST "$MCPD/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
       { out: '{' },
@@ -1605,44 +1103,19 @@ volumes:
   />
 
   <p>
-    拒否は <code>mcpd_signals_rejected_total</code> だけでなく
-    <code>mcpd_signals_over_quota_total</code> にも数えられるので、上限で
-    絞られているフリートと、不正なデータを送っているフリートを見分けられます。
-    <a href={to('/docs/operations')} class="link">運用</a>を参照してください。
+    拒否したシグナルは、<code>mcpd_signals_rejected_total</code> に加えて <code>mcpd_signals_over_quota_total</code> にも数えます。<a href={urlFor('/docs/operations', code)} class="link">運用</a>を参照してください。
   </p>
 
-  <h3>設定するときに確認する 2 点</h3>
+  <h3>対象のエンドポイント</h3>
   <p>
-    上限は、シグナルを保存するすべての入口を覆います。バッチの入口である
-    <code>/v1/ingest</code>、<code>/v1/traces</code>、<code>/v1/logs</code>、
-    <code>/v1/metrics</code> と、単一レコードの入口である
-    <code>POST /v1/api/scores</code>、<code>POST /v1/api/feedback</code> です。
-    上限を超えたプロジェクトに対する答え方は、この 2 種類で意図的に違います。
-    バッチの入口は収まる分を保存し、残りを理由付きで <code>rejected</code>
-    として報告します。バッチは複数のプロジェクトを名指しできるので、
-    リクエスト全体を拒むと上限内のプロジェクトまで巻き添えになるからです。
-    単一レコードの入口には部分的な答えがないので、<code>429</code> と、
-    そのプロジェクトのカウンターが次のシグナルを受け入れるまでの秒数を載せた
-    <code>Retry-After</code> ヘッダーで拒否します。この数はカウンター自身が
-    出すので、これに従うクライアントは、固定の待ち時間が明けたときではなく
-    空きができたときに戻ってきます。
+    バッチのエンドポイント <code>/v1/ingest</code>、<code>/v1/traces</code>、<code>/v1/logs</code>、<code>/v1/metrics</code> は、収まる分を保存し、残りを理由付きで <code>rejected</code> として報告します。1 件ずつのエンドポイント <code>POST /v1/api/scores</code> と <code>POST /v1/api/feedback</code> は <code>429</code> で拒否し、次のシグナルを受け付けるまでの秒数を <code>Retry-After</code> ヘッダーで示します。
   </p>
   <p>
-    保存済みの実行にスコアラーをかける <code>POST /v1/api/score</code> も上限に数えます。上限を超えるスコアは保存せず、<code>skipped</code> に載せます。
+    保存された実行を採点する <code>POST /v1/api/score</code> も対象です。上限を超えるスコアは保存せず、<code>skipped</code> に示します。
   </p>
   <p>
-    上限が <code>--max-batch-signals</code>、既定では 10,000 より小さいと、
-    正当な 1 つのバッチだけで 1 分ぶんの枠を超えることがあり、どれほど行儀の
-    よい送信元でも切り詰められます。<code>mcpd doctor</code> はこれを
-    <code>limits</code> として採点し、当てはまるプロジェクトを名指しします。
-    プロジェクトごとに上限が設定されていて、その横にトップレベルの上限が
-    設定されていない場合も警告します。それは、列挙されていないすべての
-    プロジェクトを無制限のままにする設定だからです。
+    上限が <code>--max-batch-signals</code>（既定は 10,000）より小さいと、正当なバッチ 1 つで 1 分の枠を超えることがあります。<code>mcpd doctor</code> は、これを <code>limits</code> でプロジェクト名とともに報告します。プロジェクトごとの上限だけがあり、最上位の上限がない場合も警告します。書かれていないプロジェクトがすべて無制限になるためです。
   </p>
-  <p>
-    <code>mcpd config</code> は上限のかかったプロジェクトを名前で表示するので、
-    設定が何を覆っているかを推測せずに読み返せます。表示されるのは名前付きの
-    上限だけなので、共有の上限はフラグ自体で確認してください。
-  </p>
+  <p><code>mcpd config</code> は、制限のあるプロジェクトを名前で表示します。共有の上限は表示しないので、フラグの値で確認してください。</p>
 
 </Doc>

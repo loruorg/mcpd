@@ -5,20 +5,18 @@ import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
 const scoped = `ctx, span := m.Start(ctx, "retrieve_docs", mcpd.WithSpanKind(mcpd.SpanKindRetrieval))
 defer span.End()
 
-// ここから下でこの ctx を受け取るものは、すべてこのスパンの子になる。End は
-// 冪等なので、defer と明示的な呼び出しが所要時間で食い違うことはない。`
+// Everything that takes this ctx from here down becomes a child of the span,
+// and End is idempotent, so a defer and an explicit call cannot disagree about
+// the duration.`
 
 const nesting = `func handle(ctx context.Context, m *mcpd.Client, q string) string {
     ctx, run := m.Start(ctx, "support_agent", mcpd.WithSpanKind(mcpd.SpanKindAgentRun))
     defer run.End()
 
-    // draft に渡すのはスパンではなく ctx。仕組みはそれだけ。
+    // draft is handed the ctx, not the span. That is the whole mechanism.
     return draft(ctx, m, q)
 }
 
@@ -28,11 +26,11 @@ func draft(ctx context.Context, m *mcpd.Client, q string) string {
     return "..."
 }`
 
-const propagation = `// 送信側: アクティブなトレースコンテキストをリクエストに書く。
+const propagation = `// Outbound: write the active trace context onto the request.
 req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 mcpd.Inject(ctx, req.Header)
 
-// 受信側: それを読み返して同じトレースを続ける。
+// Inbound: read it back and continue the same trace.
 func handler(w http.ResponseWriter, r *http.Request) {
     ctx, span := m.Start(mcpd.Extract(r.Context(), r.Header), "handle_request")
     defer span.End()
@@ -41,22 +39,21 @@ func handler(w http.ResponseWriter, r *http.Request) {
 const payload = `span.SetModel("gpt-4o-mini", "openai")
 span.SetTokens(812, 96)
 
-// モデルをどう呼び出したか。ペイロードではなく設定なので、取り込みを切っても残る。
+// How the model was called. Settings, not payload: kept with capture off.
 span.SetModelParameters(mcpd.ModelParameters{
     Temperature: ptr(0.0),
     Seed:        ptr(int64(0)),
     MaxTokens:   ptr(uint64(1024)),
 })
 
-// あるいは内訳ごと。キャッシュされたプロンプトは、そのまま
-// キャッシュされたプロンプトとして値付けされる。
+// Or the full breakdown, so a cached prompt is priced as a cached prompt.
 span.SetUsage(mcpd.TokenUsage{
     InputTokens:  ptr(uint64(812)),
     OutputTokens: ptr(uint64(96)),
     InputDetails: &mcpd.InputTokenDetails{CacheRead: ptr(uint64(640))},
 })
 
-// RecordError は error を取るので、記録された失敗には必ずメッセージが付く。
+// RecordError takes an error, so a recorded failure always has a message.
 span.RecordError(err,
     mcpd.ErrorKind("SMTPTemporaryFailure"),
     mcpd.ErrorRetryable(true),
@@ -69,41 +66,38 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     run.SetOutput(answer)
     run.End()
 
-    // この時点でバッチはまだメモリの中。ハンドラーが戻った瞬間にランタイムが
-    // このプロセスを凍結し、ワーカーのゴルーチンは二度と動かない。
+    // The batch is still in memory here. The runtime freezes this process the
+    // moment the handler returns, and the worker goroutine never runs again.
     if err := m.Flush(ctx); err != nil {
         log.Printf("mcpd flush: %v", err)
     }
     return Response{Body: answer}, nil
 }`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Go"
-  description="Go 向けの mcpd SDK。context.Context を一貫して使い、標準ライブラリだけで動きます。計装はエラーを返さず、nil のクライアントに対して呼んでも安全です。"
-  lede="アクティブなスパンは、ほかの Go ライブラリと同じく context.Context が運びます。サードパーティ依存はなく、記録の呼び出しが失敗することもありません。"
+  description="Go 用の mcpd SDK です。文脈は一貫して context.Context で伝わり、標準ライブラリだけを使います。計装はエラーを返さず、nil のクライアントでも安全に呼べます。"
+  lede="Go から、スパン、ログ、メトリクス、スコア、フィードバックを記録します。アクティブなスパンは context.Context で伝わり、モジュールに外部の依存はありません。"
   og="docs"
 >
   <h2>インストール</h2>
   <p>
-    Go 1.21 以降で動きます。サードパーティ依存はありません。トランスポートは
-    標準ライブラリの <code>net/http</code> と <code>compress/gzip</code> なので、
-    mcpd を足してもモジュールグラフにはほかに何も増えません。
+    Go 1.21 以降が必要です。トランスポートは標準ライブラリの <code>net/http</code> と <code>compress/gzip</code> を使います。
   </p>
 
   <Command command="go get github.com/loruorg/mcpd/sdks/go" />
 
-  <h2>クライアントの構築</h2>
+  <h2>クライアントを作る</h2>
   <p>
-    クライアントは 1 プロセスに 1 つです。どの設定にもオプションと環境変数が
-    あるので、同じコードを書き換えずに開発環境でも本番環境でも動かせます。
-    オプションを何も渡さない <code>mcpd.New()</code> は、ローカルのデーモンに
-    対して動きます。
+    クライアントはプロセスごとに 1 つ作ります。どの設定にもオプションと環境変数があります。オプションなしの <code>mcpd.New()</code> は、ローカルのデーモンと通信します。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="init" title="接続" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="init" title="接続する" />
 
-  <p>コードが環境変数より優先され、環境変数が既定値より優先されます。</p>
+  <p>コードが環境変数より、環境変数が既定値より優先します。</p>
 
   <table>
     <thead>
@@ -114,7 +108,11 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
       <tr><td><code>WithAPIKey</code></td><td><code>MCPD_API_KEY</code></td><td>なし</td></tr>
       <tr><td><code>WithProject</code></td><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
       <tr><td><code>WithEnvironment</code></td><td><code>MCPD_ENVIRONMENT</code></td><td>なし</td></tr>
-      <tr><td><code>WithService</code></td><td><code>MCPD_SERVICE_NAME</code>, <code>MCPD_SERVICE_VERSION</code></td><td>なし</td></tr>
+      <tr>
+        <td><code>WithService</code></td>
+        <td><code>MCPD_SERVICE_NAME</code>、<code>MCPD_SERVICE_VERSION</code></td>
+        <td>なし</td>
+      </tr>
       <tr><td><code>WithSampleRate</code></td><td><code>MCPD_SAMPLE</code></td><td><code>1.0</code></td></tr>
       <tr><td><code>WithBatchSize</code></td><td><code>MCPD_BATCH_SIZE</code></td><td><code>128</code></td></tr>
       <tr><td><code>WithFlushInterval</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td><code>2s</code></td></tr>
@@ -127,74 +125,39 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   </table>
 
   <p>
-    <code>WithEnabled(false)</code> にすると、記録は何もしなくなりますが、返る
-    スパンと id は有効なままです。呼び出し箇所を変えずに、テストのあいだ mcpd を
-    止められます。読み出しのメソッドはそのまま動きます。計装を止めたことで、
-    クエリの答えが黙って空になってはいけないからです。
+    <code>WithEnabled(false)</code> は記録を止めますが、有効なスパンと ID は返すので、テストで mcpd を無効にできます。読み取りのメソッドは引き続き使えます。
   </p>
 
   <p>
-    <code>WithCapturePayloads(false)</code> にすると、プロンプトと補完は
-    プロセスの中に留まります。スパンは所要時間、ステータス、使用量、モデル、
-    モデルパラメーター、相関、エラーを持ったままで、<code>input</code> と <code>output</code> は
-    キューに入る前に捨てられます。個々のスパンは
-    <code>WithSpanCapturePayloads</code> で別の扱いにでき、有効にも無効にも
-    できます。
+    <code>WithCapturePayloads(false)</code> にすると、プロンプトと回答はプロセスの外に出ません。スパンは時刻、ステータス、使用量、モデル、モデルのパラメーター、相関、エラーを持ち、<code>input</code> と <code>output</code> はキューに入る前に捨てます。スパンごとに <code>WithSpanCapturePayloads</code> で上書きできます。
   </p>
 
   <p>
-    <code>WithSink</code> は、バッチの行き先を差し替えます。
-    <code>RecordingSink</code> はバッチをメモリに保持するので、テストはサーバー
-    なしで計装が記録した内容を検証できます。<code>ConsoleSink</code> は、
-    シグナル 1 件につき JSON を 1 行書きます。失敗したシンクは
-    <code>Stats()</code> に数えられ、シグナルを記録したコードまで届くことは
-    ありません。<code>Record</code> は、すでに終了したスパンを id と時刻ごと、
-    渡されたままキューに入れます。形式の壊れたものは受け付けられずに数えられ、
-    エラーとして返ることはありません。<code>WithExternalParent</code> は、別の
-    トレーシングシステムの親を相関のためだけに運びます。
+    <code>WithSink</code> は、バッチの行き先を変えます。<code>RecordingSink</code> はテストのためにバッチをメモリに残し、<code>ConsoleSink</code> はシグナルごとに JSON を 1 行書きます。シンクの失敗は <code>Stats()</code> に数えます。<code>Record</code> は、すでに終わったスパンを、ID も時刻も渡されたままキューに入れます。形の不正なものは拒否して数えます。<code>WithExternalParent</code> は別のトレーシングシステムの親を持ちます。使うのは相関のためだけです。
   </p>
 
   <p>
-    自分のユニットテストには <code>mcpdtest.New</code> を使います。これは
-    <code>mcpd.New</code> と同じオプションを受け取り、レコーダーを返します。その
-    <code>Client</code> フィールドは、メモリに記録する <code>*mcpd.Client</code>
-    です。あなたのコードがクライアントを受け取る場所にそのクライアントを渡し、
-    記録された内容を読み返してください。名前や種別で引く <code>Spans</code>、
-    必ず存在するはずの 1 つのスパンを引く <code>Span(name)</code>
-    （<code>MustSpan(t, name)</code> はテストを失敗させるところまで行います）、
-    実行ごとのツリーを返す <code>Trees</code>、そして <code>Logs</code>、
-    <code>Metrics</code>、<code>Scores</code>、<code>RecordedFeedback</code>、
-    <code>Reset</code> です。どのアクセサーも先にフラッシュします。保持される内容は、
-    デーモンへ向かうときと同じようにサンプリング、ペイロードの取り込み、
-    <code>WithRedact</code> を通っており、テストの実行に
-    <code>MCPD_ENABLED=false</code> が設定されていても有効なままです。
+    自分の単体テストには <code>mcpdtest.New</code> を使います。<code>mcpd.New</code> と同じオプションを受け取り、メモリに記録する <code>*mcpd.Client</code> を <code>Client</code> フィールドに持つレコーダーを返します。コードがクライアントを受け取るところに渡し、記録された内容を読み返します。<code>Spans</code> は名前か種別で、<code>Span(name)</code> は必ずあるはずの 1 つのスパンを（<code>MustSpan(t, name)</code> ならテストを失敗させます）、<code>Trees</code> は各実行を木として返します。ほかに <code>Logs</code>、<code>Metrics</code>、<code>Scores</code>、<code>RecordedFeedback</code>、<code>Reset</code> があります。どれも先に flush します。内容は、デーモンに送るときと同じく、サンプリング、ペイロードの記録、<code>WithRedact</code> を通ります。テストで <code>MCPD_ENABLED=false</code> を設定していても有効です。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="testing" title="ユニットテスト" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="testing" title="単体テスト" />
 
-  <h2>実行の記録</h2>
+  <h2>実行を記録する</h2>
   <p>
-    <code>Start</code> は新しいコンテキストとスパンを返し、
-    <code>defer span.End()</code> がそれを閉じます。この組み合わせが、Go での
-    スコープ付きの書き方です。defer は途中の return でもパニックでも実行されるので、
-    思いつかなかった制御フローのせいでスパンが開いたままになることはありません。
+    <code>Start</code> は新しい context とスパンを返し、<code>defer span.End()</code> で閉じます。早期の return やパニックでも閉じます。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="スコープ付きの書き方"
+    title="スコープを使う形"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: scoped }]}
   />
 
-  <CodeSwitcher class="not-prose my-6" only={['go']} region="trace" title="実行の記録" />
+  <CodeSwitcher class="not-prose my-6" only={['go']} region="trace" title="実行を記録する" />
 
   <h2>コンテキスト</h2>
   <p>
-    <code>Start</code> は、コンテキストに入っているスパンの子を作り、何も入って
-    いなければルートを作ります。<code>Trace</code> は必ずルートを開始し、
-    <code>span.Child(ctx, name)</code> は、コンテキストで持ち回っていない特定の
-    スパンの子を開始します。ここで 2 つ目の伝播の仕組みを作ってはいません。親は、
-    もともと渡していた <code>ctx</code> の中にあります。
+    <code>Start</code> は context にあるスパンの子を、なければルートを作ります。<code>Trace</code> は常にルートを、<code>span.Child(ctx, name)</code> は特定のスパンの子を始めます。
   </p>
 
   <CodeSwitcher
@@ -204,38 +167,21 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   />
 
   <p>
-    サービスの境界をまたぐときは、<code>Inject</code> が送信するヘッダーに W3C の
-    <code>traceparent</code> を書き、<code>Extract</code> が受信したヘッダーから
-    それを読んでコンテキストに入れます。<code>traceparent</code> のないヘッダーは
-    そのまま返るので、読めないヘッダーは、それを運んできたリクエストを失敗させる
-    のではなく、新しいトレースを始めます。上流のサンプリングの判断は引き継がれる
-    ので、トレースの前半と後半が食い違うことはありません。
+    サービスの境界を越えるときは、<code>Inject</code> が W3C の <code>traceparent</code> を送信するヘッダーに書き、<code>Extract</code> が受信したヘッダーから context に読み込みます。読めるヘッダーがなければ、新しいトレースを始めます。上流のサンプリングの判断は引き継ぎます。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="サービス境界をまたぐ"
+    title="サービスの境界を越える"
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: propagation }]}
   />
 
   <h2>モデル、使用量、エラー</h2>
   <p>
-    mcpd は取り込み時にトークン数から料金を計算するので、トレースに出るコストは
-    実際に請求されたコストになります。<code>RecordError</code> は文字列ではなく
-    <code>error</code> を受け取ります。記録された失敗に必ずメッセージが付くのは、
-    これによります。そのあと <code>End</code> は、ステータスとして
-    <code>ok</code> ではなく <code>error</code> を記録します。
+    mcpd は取り込み時にトークン数から値を付けるので、プロバイダーが返した数をそのまま報告してください。<code>RecordError</code> は <code>error</code> を受け取るので、記録した失敗には必ずメッセージがあります。その後の <code>End</code> は、ステータスを <code>error</code> と記録します。
   </p>
   <p>
-    <code>SetModelParameters</code> は、呼び出しに使った設定を記録します。
-    <code>Temperature</code>、<code>TopP</code>、<code>TopK</code>、
-    <code>MaxTokens</code>、<code>Seed</code>、<code>StopSequences</code>、
-    <code>HasResponseFormat</code> です。これらはペイロードではなく設定なので、
-    <code>WithCapturePayloads(false)</code> でも残ります。そして大事なのはまさに
-    その場合です。実行を再現する人が合わせなければならないのは、これらの値だから
-    です。nil のフィールドは存在せず、ゼロへのポインターは値なので、ゼロの
-    <code>Seed</code> もシードです。<code>HasResponseFormat</code> の背後にある
-    スキーマは記録されず、それが有効だったかどうかだけが記録されます。
+    <code>SetModelParameters</code> は、呼び出しに使った設定 <code>Temperature</code>、<code>TopP</code>、<code>TopK</code>、<code>MaxTokens</code>、<code>Seed</code>、<code>StopSequences</code>、<code>HasResponseFormat</code> を記録します。ペイロードの記録をオフにしてもスパンに残るので、ほかの人が実行を再現できます。<code>HasResponseFormat</code> が記録するのはスキーマを使ったかどうかだけで、スキーマそのものは記録しません。nil のフィールドは記録されず、ゼロへのポインターは値として扱います。
   </p>
 
   <CodeSwitcher
@@ -245,98 +191,48 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   />
 
   <p>
-    そのほかのスパンのメソッドは <code>SetInput</code>、
-    <code>SetOutput</code>、<code>SetMetadata</code>、
-    <code>SetAttributes</code>、<code>SetTags</code>、<code>SetStatus</code>、
-    <code>SetSession</code>、<code>SetThread</code>、<code>SetUser</code>、
-    <code>Event</code>、<code>EndWithStatus</code> です。同じフィールドは、
-    <code>With...</code> オプションでスパンの開始時にも設定できます。
+    スパンのほかのメソッドは <code>SetInput</code>、<code>SetOutput</code>、<code>SetMetadata</code>、<code>SetAttributes</code>、<code>SetTags</code>、<code>SetStatus</code>、<code>SetSession</code>、<code>SetThread</code>、<code>SetUser</code>、<code>Event</code>、<code>EndWithStatus</code> です。同じフィールドは、スパンの開始時に <code>With...</code> オプションでも設定できます。
   </p>
 
   <h3>ストリーミングの呼び出し</h3>
   <p>
-    スパンとプロバイダーのストリームを <code>mcpd.RecordStream</code> に渡し、
-    代わりに返ってきたストリームを読んでください。公式の OpenAI と Anthropic の
-    Go SDK が返す <code>ssestream.Stream</code> と同じ <code>Next</code>、
-    <code>Current</code>、<code>Err</code>、<code>Close</code> のメソッドを持ち、
-    OpenAI の chat completion のチャンクと Anthropic の message イベントを受け取り、
-    すべてのチャンクはそのまま通ります。テキストかツール呼び出しを持つ最初の
-    チャンクが、最初のトークンまでの時間を記録します。<code>Next</code> が false を
-    返したとき、または終わりの前に <code>Close</code> を呼んだときに、スパンは、
-    同じ呼び出しをストリーミングなしで行った場合に <code>RecordResponse</code> が
-    記録する内容と、出力としてのテキストを受け取り、終了します。ストリームからの
-    エラーはスパンに記録され、<code>Err</code> を通してそのままあなたに届きます。
-    保持するテキストは 32,768 文字までで、上限に達したときは
-    <code>mcpd.stream.truncated</code> が設定されます。
+    スパンとプロバイダーのストリームを <code>mcpd.RecordStream</code> に渡し、返されたストリームを代わりに読みます。OpenAI と Anthropic の公式 Go SDK が返す <code>ssestream.Stream</code> と同じ <code>Next</code>、<code>Current</code>、<code>Err</code>、<code>Close</code> のメソッドを持ちます。OpenAI の chat-completion のチャンクと Anthropic の message イベントに対応し、チャンクはすべてそのまま流れます。文章かツール呼び出しを含む最初のチャンクで、最初のトークンまでの時間を記録します。<code>Next</code> が false を返すか、終わる前に <code>Close</code> を呼ぶと、同じ呼び出しをストリーミングなしで行ったときに <code>RecordResponse</code> が記録する内容と、出力としての文章がスパンに入り、スパンは終了します。ストリームのエラーはスパンに記録し、<code>Err</code> を通してそのまま届きます。残す文章は 32,768 文字までで、上限に達すると <code>mcpd.stream.truncated</code> が付きます。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="stream" title="ストリーミングの呼び出し" />
 
   <h2>永続実行</h2>
   <p>
-    同じクライアントがデーモンの永続実行も扱います。<code>NewWorkflow</code> が
-    定義を組み立ててステップの本体を保持し、<code>Worker</code> がそれを登録し、
-    リースをロングポーリングで受け取って 1 件ずつゴルーチンの上で処理します。
-    <code>StartRun</code>、<code>WatchRun</code>、<code>PublishEvent</code> なども、
-    実行の API を 1 対 1 で写しています。本体が
-    <code>mcpd.Retryable(err, wait)</code> を返すと、ステップの予算の範囲でリトライ
-    されます。ハンドラーの <code>ctx</code> から開始したスパンは、実行のトレースの
-    中で自分のステップの下に入ります。そうしたスパンが使った分が、そのステップの
-    使用量です。カウントは各スパンの終了時に合計され、最後に見えたモデルが採用され、
-    <code>SetUsage</code> は設定したフィールドだけを上書きします。ワーカーの中の
-    様子は、<code>WorkerOnLease</code>、<code>WorkerOnStepStart</code>、
-    <code>WorkerOnStepEnd</code>、<code>WorkerOnConflict</code>、
-    <code>worker.Stats()</code> から見られます。
+    <code>NewWorkflow</code> は定義を組み立て、ステップの本体を保持します。<code>Worker</code> は定義を登録し、ロングポーリングでリースを取得し、それぞれを goroutine で処理します。<code>StartRun</code>、<code>WatchRun</code>、<code>PublishEvent</code> などは実行のエンドポイントを呼びます。本体が <code>mcpd.Retryable(err, wait)</code> を返すと、ステップの上限の範囲でリトライします。ハンドラーの <code>ctx</code> から始めたスパンは、実行のトレースの中で自分のステップの下に入ります。そのスパンの使用量はステップに加算され、<code>SetUsage</code> は設定したフィールドを上書きします。<code>WorkerOnLease</code>、<code>WorkerOnStepStart</code>、<code>WorkerOnStepEnd</code>、<code>WorkerOnConflict</code> と <code>worker.Stats()</code> が、ワーカーの動きを知らせます。
   </p>
   <CodeSwitcher class="not-prose my-6" only={['go']} example="workflow" region="workflow" title="ワークフロー" />
   <p>
-    それぞれの構成要素の働き、リースのプロトコル、実行の API は
-    <a href={linkTo('/docs/workflows')} class="link">ワークフロー</a>、
-    <a href={linkTo('/docs/workers')} class="link">ワーカー</a>、
-    <a href={linkTo('/docs/runs')} class="link">実行</a>のページにあります。
+    構文、リースのプロトコル、実行の API は、<a href={urlFor('/docs/workflows', code)} class="link">ワークフロー</a>、<a href={urlFor('/docs/workers', code)} class="link">ワーカー</a>、<a href={urlFor('/docs/runs', code)} class="link">実行</a>で説明しています。
   </p>
 
   <h2>スコアとフィードバック</h2>
   <p>
-    <code>Score</code> は <code>min</code> と <code>max</code> を普通の位置引数
-    として取るので、スケールを省くことはできません。0.86 という数値だけでは、
-    どの範囲の上にあるのかが分からないかぎり何の意味もありません。フィードバックは
-    人の判断であり、スコアとは別に保たれます。2 つは別の問いに答えるものなので、
-    まとめて平均してはいけません。
+    尺度のないスコアはほかと比べられないので、<code>min</code> と <code>max</code> は必須です。フィードバックは人の評価で、スコアとは別に保存します。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="score" title="スコアとフィードバック" />
 
   <p>
-    判断の対象を指すには <code>mcpd.TraceTarget(id)</code> か <code>mcpd.SpanTarget(id, spanID)</code>
-    を渡します。空の <code>mcpd.Target&#123;&#125;</code> を渡すと、コンテキストに
-    入っているスパンが使われます。
+    評価の対象は <code>mcpd.TraceTarget(id)</code> か <code>mcpd.SpanTarget(id, spanID)</code> で指定します。空の <code>mcpd.Target&#123;&#125;</code> なら、context にあるスパンを使います。
   </p>
 
-  <h2>5 つのシグナル、1 組の id</h2>
+  <h2>共通のトレース ID</h2>
   <p>
-    <code>Log</code>、<code>Metric</code>、<code>Score</code>、
-    <code>Feedback</code> はどれもコンテキストを取るので、5 つのシグナルはすべて
-    同じトレース id とスパン id を持ちます。だからこそ、チャート上のスパイクから、
-    それを起こした実行を開けます。
+    <code>Log</code>、<code>Metric</code>、<code>Score</code>、<code>Feedback</code> はどれも context を受け取るので、スパンと同じトレース ID とスパン ID を持ち、グラフの急増から元の実行を開けます。
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>フラッシュとシャットダウン</h2>
+  <h2>送信と終了</h2>
   <p>
-    <code>Start</code> と <code>End</code> はメモリ上のキューに追加して戻るだけで、
-    バッチにまとめて送るのはバックグラウンドのゴルーチンです。
-    <code>Flush(ctx)</code> は、何も止めずにキューにあるものを送ります。
-    <code>Shutdown(ctx)</code> はフラッシュしてワーカーを止め、何度呼んでも結果は
-    同じです。<code>New</code> のすぐ隣に <code>defer m.Shutdown(ctx)</code> を
-    書くのが良い習慣なのは、そのためです。
+    キューはバックグラウンドの goroutine が送ります。<code>Flush(ctx)</code> は待っているものを送ります。<code>Shutdown(ctx)</code> は送ってからワーカーを止め、2 回呼んでも問題ないので、<code>New</code> の隣に <code>defer m.Shutdown(ctx)</code> を書いてください。
   </p>
-  <p>
-    サーバーレス関数では、ハンドラーが戻った瞬間にランタイムがプロセスを凍結し、
-    ワーカーのゴルーチンは二度と動かないので、キューに残っていたバッチは失われます。
-    戻る前にフラッシュしてください。
-  </p>
+  <p>サーバーレス関数では、ハンドラーが戻る前に flush してください。その後ランタイムがプロセスを凍結するので、キューに残ったバッチは失われます。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -344,55 +240,24 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: serverless }]}
   />
 
-  <h2>保証されること</h2>
+  <h2>保証すること</h2>
   <ul>
+    <li>記録するメソッドがエラーを返すことも、パニックを起こすこともありません。nil のクライアントでも同じです。失敗した送信は、送信の間隔につき 1 回までログに出して捨てます。</li>
+    <li>記録はブロックしません。通信はバックグラウンドのワーカーが行うので、エージェントのレイテンシーは mcpd に左右されません。</li>
     <li>
-      何かを記録するメソッドは、エラーを返すこともパニックすることもありません。
-      nil のクライアントに対して呼んだ場合も同じです。エクスポートの失敗は、
-      フラッシュ間隔ごとに多くても 1 回ログに出て、捨てられます。可観測性が、
-      観測している相手を落としてはいけません。
+      メモリには上限があります。キューに入るのは <code>WithMaxQueue</code> 個までで、超えると最も古いものを捨て、<code>Stats()</code> に数えます。
     </li>
-    <li>
-      記録はブロックしないので、エージェントのレイテンシが、mcpd の速さや、
-      mcpd が動いているかどうかに左右されることはありません。
-    </li>
-    <li>
-      メモリには上限があります。キューが保持するシグナルは
-      <code>WithMaxQueue</code> 件で、それを超えると古いものから捨てられ、
-      数えられます。その数は、エクスポートできた数、あきらめた数、
-      <code>Record</code> が受け付けなかった数とともに <code>Stats()</code> で
-      見られます。上限のないバッファは、ネットワーク障害をメモリ不足による強制
-      終了に変えてしまいます。
-    </li>
-    <li>
-      サンプリングの判断は、ルートでトレース id のハッシュから一度だけ行われ、
-      すべての子に引き継がれます。そのため、いくつのプロセスが動いていても、
-      同じトレースについてはどれも同じ判断をします。
-    </li>
-    <li>
-      終わっていないスパンもエクスポートされます。長く動くスパンは開始時に出て
-      いき、終了時に更新されるので、途中でクラッシュした実行も見えます。次の
-      フラッシュより前に終わったスパンは、完了した状態で 1 回だけ送られます。
-    </li>
-    <li>
-      エンコードできない値は、呼び出しを失敗させるのではなく、捨ててログに出します。
-      ペイロードのシリアライズの失敗が、エージェントの失敗として表に出てはいけない
-      からです。
-    </li>
+    <li>サンプリングはルートで、トレース ID のハッシュから 1 回だけ判断するので、どのプロセスも同じトレースについて同じ判断をします。</li>
+    <li>長く動くスパンは開始時に送り、終了時に更新するので、クラッシュした実行も見えます。次の送信までに終わったスパンは 1 回だけ送ります。</li>
+    <li>エンコードできない値は捨て、ログに出します。</li>
   </ul>
 
-  <h2>読み出し</h2>
-  <p>
-    読み出しのメソッドは HTTP API を写したもので、生成された型を返します。
-    エラーを返すのはこれらのメソッドだけです。呼び出し側が答えを待っているから
-    です。
-  </p>
+  <h2>データを読む</h2>
+  <p>読み取りのメソッドは HTTP API を呼び、生成された型を返します。エラーを返すのはこれらのメソッドだけです。</p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="query" title="検索と分析" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">実行を探す</a>に、フィルターの
-    全体があります。<a href={linkTo('/docs/reference/data-model')} class="link">データモデル</a>
-    には、これらの型が持つすべてのフィールドが並んでいます。
+    すべてのフィルターは<a href={urlFor('/docs/searching', code)} class="link">実行を探す</a>に、これらの型のすべてのフィールドは<a href="/docs/reference/data-model" class="link">データモデル</a>にあります。
   </p>
 </Doc>

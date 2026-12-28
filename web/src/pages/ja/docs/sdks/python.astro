@@ -5,11 +5,8 @@ import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
-const scoped = `# 同期も非同期も同じオブジェクト。どちらも抜けるときにスパンを終了し、
-# ブロックが例外を出していればそれを記録する。
+const scoped = `# Sync and async are the same object. Both end the span on the way out and
+# record the exception if the block raised.
 with mcpd.trace("nightly_summariser") as run:
     with mcpd.span("fetch", kind=SpanKind.TOOL_CALL) as step:
         step.set_output({"documents": 42})
@@ -20,8 +17,8 @@ async with mcpd.trace("agent") as run:
     await mcpd.aflush()`
 
 const nesting = `def draft(question: str) -> str:
-    # 何も渡していない。それでもスパンは実行の下に入る。アクティブなスパンは
-    # contextvars.ContextVar で、この呼び出しがブロックの中にあるから。
+    # Nothing was passed in. The span still lands under the run, because the
+    # active span is a contextvars.ContextVar and this call is inside the block.
     with mcpd.span("draft", kind=SpanKind.MODEL_GENERATION) as generation:
         generation.set_input(question)
         return "..."
@@ -30,23 +27,23 @@ const nesting = `def draft(question: str) -> str:
 with mcpd.trace("support_agent") as run:
     run.set_output(draft("where is my order?"))`
 
-const propagation = `# 送信側: アクティブなスパンを次のサービスに渡す。
+const propagation = `# Outbound: hand the active span to the next service.
 requests.post(url, headers={"traceparent": mcpd.traceparent()}, json=payload)
 
-# 受信側: 新しいトレースを始めず、そのトレースを続ける。
+# Inbound: continue that trace rather than starting a new one.
 with mcpd.trace("handler", traceparent=request.headers.get("traceparent")) as run:
     ...`
 
 const payload = `generation.set_model("gpt-4o-mini", provider="openai")
 generation.set_usage(input_tokens=812, output_tokens=96, cache_read=128)
 
-# モデルをどう呼び出したか。ペイロードではなく設定なので、取り込みを切っても残る。
+# How the model was called. Settings, not payload: kept with capture off.
 generation.set_model_parameters(temperature=0, seed=0, max_tokens=1024)
 
-# 自分で捕まえて、自分で扱いを決めた失敗。
+# A failure you caught and decided about yourself.
 generation.set_error("the provider timed out", kind="TimeoutError", retryable=True)
 
-# スパンの中の一点。それ自体は長さを持たない。
+# A point in time inside the span, with no duration of its own.
 generation.event("first_token")`
 
 const sinks = `from mcpd import Mcpd, RecordingSink
@@ -65,48 +62,39 @@ const serverless = `def handler(event, context):
         answer = agent(event["body"])
         run.set_output(answer)
 
-    # この時点でバッチはまだメモリの中。ハンドラーが戻った瞬間にランタイムが
-    # このプロセスを凍結し、ワーカースレッドは二度と動かない。
+    # The batch is still in memory here. The runtime freezes this process the
+    # moment the handler returns, and the worker thread never runs again.
     mcpd.flush()
     return {"statusCode": 200, "body": answer}`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Python"
-  description="Python 向けの mcpd SDK。同期と非同期のコンテキストマネージャー、contextvars による伝播、必須の依存はゼロ、そして例外を投げない計装。"
-  lede="同期のコードにも非同期のコードにも使えるコンテキストマネージャー、contextvars で持つアクティブなスパン、そして必須の依存は 1 つもありません。"
+  description="Python 用の mcpd SDK です。同期と非同期のコンテキストマネージャーを備え、文脈は contextvars で伝わります。必須の依存はなく、計装が例外を出すことはありません。"
+  lede="同期と非同期の Python から、スパン、ログ、メトリクス、スコア、フィードバックを記録します。パッケージに必須の依存はありません。"
   og="docs"
 >
   <h2>インストール</h2>
-  <p>
-    Python 3.9 以降で動きます。必須の依存は、意図的に 1 つもありません。
-    エクスポーターは標準ライブラリの <code>urllib</code> と <code>gzip</code> だけで
-    動くので、mcpd を入れてもロックファイルには何も増えず、エージェントがすでに
-    依存しているものと衝突することもありません。
-  </p>
+  <p>Python 3.9 以降が必要です。エクスポーターが使うのは、標準ライブラリの <code>urllib</code> と <code>gzip</code> だけです。</p>
 
   <Command
     command="pip install mcpd-sdk"
-    primaryLabel="標準ライブラリだけ"
-    secondary={[{ label: 'httpx エクストラ付き', command: 'pip install "mcpd-sdk[httpx]"' }]}
+    primaryLabel="標準ライブラリのみ"
+    secondary={[{ label: 'httpx の extra 付き', command: 'pip install "mcpd-sdk[httpx]"' }]}
   />
 
+  <p><code>httpx</code> の extra を入れると、接続を再利用します。</p>
+
+  <h2>クライアントを作る</h2>
   <p>
-    <code>httpx</code> エクストラが足すのは、コネクションの再利用だけです。
-    なくても SDK の動きは変わりません。
+    クライアントはプロセスごとに 1 つ作ります。どの引数も環境変数から読めます。引数なしの <code>Mcpd()</code> は、<code>http://localhost:4317</code> のデーモンと通信します。
   </p>
 
-  <h2>クライアントの構築</h2>
-  <p>
-    クライアントは 1 プロセスに 1 つです。どの引数も環境変数から読めるので、
-    同じコードを書き換えずに開発環境でも本番環境でも動かせます。引数なしの
-    <code>Mcpd()</code> は <code>http://localhost:4317</code> のデーモンに接続
-    します。
-  </p>
+  <CodeSwitcher class="not-prose my-6" only={['python']} region="init" title="接続する" />
 
-  <CodeSwitcher class="not-prose my-6" only={['python']} region="init" title="接続" />
-
-  <p>コードが環境変数より優先され、環境変数が既定値より優先されます。</p>
+  <p>コードが環境変数より、環境変数が既定値より優先します。</p>
 
   <table>
     <thead>
@@ -124,39 +112,33 @@ const serverless = `def handler(event, context):
       <tr><td><code>capture_payloads</code></td><td><code>MCPD_CAPTURE_PAYLOADS</code></td><td><code>true</code></td></tr>
       <tr><td><code>log_level</code></td><td><code>MCPD_LOG_LEVEL</code></td><td><code>debug</code></td></tr>
       <tr><td><code>batch_size</code></td><td><code>MCPD_BATCH_SIZE</code></td><td><code>128</code></td></tr>
-      <tr><td><code>flush_interval</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td><code>2.0</code> 秒</td></tr>
+      <tr>
+        <td><code>flush_interval</code></td>
+        <td><code>MCPD_FLUSH_INTERVAL_MS</code></td>
+        <td><code>2.0</code> 秒</td>
+      </tr>
       <tr><td><code>max_queue</code></td><td><code>MCPD_MAX_QUEUE</code></td><td><code>8192</code></td></tr>
-      <tr><td><code>timeout</code></td><td><code>MCPD_TIMEOUT_MS</code></td><td><code>10.0</code> 秒</td></tr>
+      <tr>
+        <td><code>timeout</code></td>
+        <td><code>MCPD_TIMEOUT_MS</code></td>
+        <td><code>10.0</code> 秒</td>
+      </tr>
     </tbody>
   </table>
 
   <p>
-    <code>enabled=False</code> にすると、記録の呼び出しはすべて何もしなくなり
-    ますが、返るオブジェクトは有効なままです。テスト対象のコードを変えずに、
-    テストのあいだ mcpd を止められます。<code>capture_payloads=False</code> に
-    すると、プロンプトと補完はプロセスの中に留まります。スパンは所要時間、
-    ステータス、使用量、モデル、モデルパラメーター、相関、エラーとともに記録され、
-    <code>input</code> と <code>output</code> はキューに入る前に捨てられます。
-    個々のスパンは開始時のフィールドに <code>capture_payloads=True</code> を
-    書けば別の扱いにでき、逆も同じです。
+    <code>enabled=False</code> にすると、記録の呼び出しは何もせずに有効なオブジェクトを返すので、テストで mcpd を無効にできます。<code>capture_payloads=False</code> にすると、プロンプトと回答はプロセスの外に出ません。スパンは時刻、ステータス、使用量、モデル、モデルのパラメーター、相関、エラーとともに記録し、<code>input</code> と <code>output</code> はキューに入る前に捨てます。スパンごとに、開始時の <code>capture_payloads=True</code> で上書きできます。
   </p>
 
-  <h2>実行の記録</h2>
+  <h2>実行を記録する</h2>
   <p>
-    <code>mcpd.trace(name)</code> は実行を開始し、<code>mcpd.span(name)</code> は
-    そのときアクティブなものの下にステップを開始します。どちらもコンテキスト
-    マネージャーです。ブロックを抜けるときにスパンを終了し、例外が出ていれば
-    それを記録したうえで、例外はそのまま通します。観測されることで、あなた自身の
-    エラー処理が変わることはありません。
+    <code>mcpd.trace(name)</code> は実行を、<code>mcpd.span(name)</code> はアクティブなものの下にステップを始めます。どちらもコンテキストマネージャーです。ブロックを抜けるとスパンを閉じ、例外が出ていれば記録し、例外はそのまま通します。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['python']} region="trace" title="実行の記録" />
+  <CodeSwitcher class="not-prose my-6" only={['python']} region="trace" title="実行を記録する" />
 
   <p>
-    <code>with</code> ブロックを使わない場合は、<code>run.end()</code> を自分で
-    呼んでください。どちらの書き方でもスパンは開始時にエクスポートされるので、
-    終わらなかったスパンは、終わらなかったスパンとして見えます。たいていは
-    それが探しているものです。
+    <code>with</code> ブロックを使わない場合は、自分で <code>run.end()</code> を呼んでください。どちらの場合もスパンは開始時に送るので、終わらなかったスパンも見えます。
   </p>
 
   <CodeSwitcher
@@ -167,10 +149,7 @@ const serverless = `def handler(event, context):
 
   <h2>コンテキスト</h2>
   <p>
-    アクティブなスパンは <code>contextvars.ContextVar</code> です。
-    <code>await</code> をまたいでタスクの中まで付いていき、スレッドをまたいで
-    漏れることはありません。3 フレーム下のヘルパー関数でも、呼び出し側が引数を
-    引き回さずに、正しい親の子を開けます。
+    アクティブなスパンは <code>contextvars.ContextVar</code> です。<code>await</code> に付いてタスクに入り、スレッドの間で漏れることもないので、何段も下のヘルパーでも、正しい親の子を開けます。
   </p>
 
   <CodeSwitcher
@@ -179,42 +158,26 @@ const serverless = `def handler(event, context):
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: nesting }]}
   />
 
-  <p>出てくるのは、所要時間とペイロードの付いたツリーです。</p>
+  <p>結果は、時刻とペイロードの付いた木になります。</p>
 
   <Waterfall class="not-prose my-8" />
 
   <p>
-    サービスの間では、コンテキストは W3C の <code>traceparent</code> ヘッダーで
-    運ばれます。形式の壊れたヘッダーは、それを運んできたリクエストを失敗させる
-    のではなく、新しいトレースを始めます。受け取った側は、サンプリングしないと
-    いう判断にも従います。あるサービスは残し、別のサービスは捨てるようなものは、
-    トレースとは呼べないからです。
+    サービスの間では、コンテキストは W3C の <code>traceparent</code> ヘッダーで伝わります。形の不正なヘッダーなら新しいトレースを始め、サンプリングしないという受信側の指定には従います。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="サービス境界をまたぐ"
+    title="サービスの境界を越える"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: propagation }]}
   />
 
   <h2>モデル、使用量、エラー</h2>
   <p>
-    mcpd は取り込み時にトークン数から料金を計算するので、トレースに出るコストは
-    実際に請求されたコストになります。プロバイダーが返した値をそのまま報告して
-    ください。<code>set_error</code> は文字列でも例外でも受け取り、同時に
-    <code>status</code> を <code>error</code> にし、メッセージを必ず埋めます。
-    「何かが失敗した」では、打つ手が決まりません。
+    mcpd は取り込み時にトークン数から値を付けるので、プロバイダーが返した数をそのまま報告してください。<code>set_error</code> は文字列か例外を受け取り、<code>status</code> を <code>error</code> にし、必ずメッセージを記録します。
   </p>
   <p>
-    <code>set_model_parameters</code> は、呼び出しに使った設定を記録します。
-    <code>temperature</code>、<code>top_p</code>、<code>top_k</code>、
-    <code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code>、
-    <code>has_response_format</code> です。これらはペイロードではなく設定なので、
-    <code>capture_payloads=False</code> でも残ります。そして大事なのはまさにその
-    場合です。実行を再現する人が合わせなければならないのは、これらの値だから
-    です。省いた引数は存在せず、渡した引数は値が何であれ保たれるので、
-    <code>seed=0</code> もシードです。<code>has_response_format</code> の背後に
-    あるスキーマは記録されず、それが有効だったかどうかだけが記録されます。
+    <code>set_model_parameters</code> は、呼び出しに使った設定 <code>temperature</code>、<code>top_p</code>、<code>top_k</code>、<code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code>、<code>has_response_format</code> を記録します。ペイロードの記録をオフにしてもスパンに残るので、ほかの人が実行を再現できます。<code>has_response_format</code> が記録するのはスキーマを使ったかどうかだけで、スキーマそのものは記録しません。省いたフィールドは記録されず、ゼロは残ります。<code>seed=0</code> も 1 つのシード値です。
   </p>
 
   <CodeSwitcher
@@ -224,135 +187,60 @@ const serverless = `def handler(event, context):
   />
 
   <p>
-    ほかのセッターは <code>set_input</code>、<code>set_output</code>、
-    <code>set_metadata</code>、<code>set_attributes</code>、
-    <code>set_tags</code>、<code>set_entity</code>、<code>set_cost</code>、
-    <code>set_status</code>、<code>add_link</code> です。どれもスパンを返し、
-    どれもスパンの開始時にキーワード引数として渡せます。
-    <code>external_parent_span_id=</code> は mcpd 以外のトレーシングシステムの
-    親を指しますが、相関のために運ばれるだけで、親子関係には使われません。
+    ほかの設定メソッドは <code>set_input</code>、<code>set_output</code>、<code>set_metadata</code>、<code>set_attributes</code>、<code>set_tags</code>、<code>set_entity</code>、<code>set_cost</code>、<code>set_status</code>、<code>add_link</code> です。どれもスパンを返し、スパンの開始時にキーワード引数で渡すこともできます。<code>external_parent_span_id=</code> には mcpd 以外のトレーシングシステムの親を指定します。相関のためだけに持ち、親子関係には使いません。
   </p>
 
   <h3>ストリーミングの呼び出し</h3>
   <p>
-    プロバイダーのストリームを <code>span.record_stream</code> に渡し、代わりに
-    ラッパーを読んでください。イテレーターにはジェネレーターが、非同期
-    イテレーターには非同期ジェネレーターが返ります。OpenAI の chat completion の
-    チャンクと Anthropic の message イベントを、dict としてもプロバイダー SDK 自身の
-    オブジェクトとしても受け取り、すべてのチャンクはそのまま通ります。テキストか
-    ツール呼び出しを持つ最初のチャンクが、最初のトークンまでの時間を記録します。
-    ストリームが終わったとき、例外を投げたとき、<code>break</code> で抜けたときに、
-    スパンは、同じ呼び出しをストリーミングなしで行った場合に
-    <code>record_response</code> が記録する内容と、出力としてのテキストを受け取り、
-    終了します。ストリームからのエラーはスパンに記録され、そのままあなたに届きます。
-    保持するテキストは 32,768 文字までで、上限に達したときは
-    <code>mcpd.stream.truncated</code> が設定されます。
+    プロバイダーのストリームを <code>span.record_stream</code> に渡し、返されたラッパーを代わりに読みます。イテレーターにはジェネレーター、非同期イテレーターには非同期ジェネレーターが返ります。OpenAI の chat-completion のチャンクと Anthropic の message イベントを、dict でもプロバイダーの SDK のオブジェクトでも受け取り、チャンクはすべてそのまま流れます。文章かツール呼び出しを含む最初のチャンクで、最初のトークンまでの時間を記録します。ストリームが終わるか、例外を出すか、<code>break</code> で抜けると、同じ呼び出しをストリーミングなしで行ったときに <code>record_response</code> が記録する内容と、出力としての文章がスパンに入り、スパンは終了します。ストリームのエラーはスパンに記録し、そのまま届きます。残す文章は 32,768 文字までで、上限に達すると <code>mcpd.stream.truncated</code> が付きます。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="stream" title="ストリーミングの呼び出し" />
 
-  <h2>ペイロード、シンク、完了済みスパン</h2>
+  <h2>ペイロード、シンク、終了済みのスパン</h2>
   <p>
-    シンクは、吐き出されたバッチの行き先です。既定は HTTP トランスポート
-    です。<code>RecordingSink</code> はすべてのバッチをメモリに保持するので、
-    テストはサーバーなしで計装が記録した内容を検証できます。
-    <code>ConsoleSink</code> は、シグナル 1 件につき JSON を 1 行、標準エラー
-    出力に書きます。例外を投げるシンクはバッチの失敗として数えられ、報告される
-    だけで、あなたのコードに例外が出ることはありません。<code>stats()</code> は、
-    クライアントが作られてから何をしたかを返します。
+    シンクは、キューから取り出したバッチの行き先です。既定は HTTP のトランスポートです。<code>RecordingSink</code> はバッチをすべてメモリに残すので、計装が何を記録したかを、サーバーなしのテストで検証できます。<code>ConsoleSink</code> は、シグナルごとに JSON を 1 行 stderr に表示します。シンクが例外を出しても、失敗したバッチとして数えて知らせるだけで、自分のコードに例外は出ません。<code>stats()</code> は、クライアントを作ってから行ったことを返します。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="記録内容の検証"
+    title="記録されたものを検証する"
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: sinks }]}
   />
 
   <p>
-    <code>mcpd.testing</code> の <code>TestClient</code> は、メモリに記録する
-    <code>Mcpd</code> です。あなたのコードがクライアントを受け取る場所に渡し、
-    記録された内容を読み返してください。名前や種別で引く <code>spans()</code>、
-    必ず存在するはずの 1 つのスパンを引く <code>recorded_span(name)</code>、
-    実行ごとのツリーを返す <code>trees()</code>、そして <code>logs()</code>、
-    <code>metrics()</code>、<code>scores()</code>、
-    <code>recorded_feedback()</code>、<code>reset()</code> です。どのアクセサーも
-    先にフラッシュします。保持される内容は、デーモンへ向かうときと同じように
-    サンプリング、ペイロードの取り込み、<code>redact</code> を通っており、テストの
-    実行に <code>MCPD_ENABLED=false</code> が設定されていても有効なままです。
-    <code>recorded_span</code> は <code>AssertionError</code> を投げるので、
-    スパンが無ければ、実際に見えた名前を添えてテストが失敗します。
+    <code>mcpd.testing</code> の <code>TestClient</code> は、メモリに記録する <code>Mcpd</code> です。コードがクライアントを受け取るところに渡し、記録された内容を読み返します。<code>spans()</code> は名前か種別で、<code>recorded_span(name)</code> は必ずあるはずの 1 つのスパンを、<code>trees()</code> は各実行を木として返します。ほかに <code>logs()</code>、<code>metrics()</code>、<code>scores()</code>、<code>recorded_feedback()</code>、<code>reset()</code> があります。どれも先に flush します。内容は、デーモンに送るときと同じく、サンプリング、ペイロードの記録、<code>redact</code> を通ります。テストで <code>MCPD_ENABLED=false</code> を設定していても有効です。<code>recorded_span</code> は <code>AssertionError</code> を出すので、スパンがなければ、見つかった名前を示してテストが失敗します。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['python']} region="testing" title="ユニットテスト" />
+  <CodeSwitcher class="not-prose my-6" only={['python']} region="testing" title="単体テスト" />
 
   <p>
-    <code>mcpd.record(span)</code> は、すでに終了した <code>SpanRecord</code> を、
-    手元にある id、親、時刻のままキューに入れます。別のトレーシングシステムの
-    アダプターや一括インポートが持っているのが、これです。親を付け替えたり、
-    時刻を打ち直したり、サンプリングをやり直したりはしません。形式の壊れた
-    レコードは捨てられ、<code>stats().rejected</code> に数えられます。例外は
-    投げません。
+    <code>mcpd.record(span)</code> は、すでに終わった <code>SpanRecord</code> を、手元の ID、親、時刻のままキューに入れます。アダプターやインポートに使います。形の不正な記録は捨て、<code>stats().rejected</code> に数えます。
   </p>
 
   <h2>永続実行</h2>
   <p>
-    同じクライアントがデーモンの永続実行も扱います。<code>workflow()</code> が
-    定義を組み立て、ステップの本体を呼び出しとして、あるいはデコレーターとして
-    保持します。<code>Worker</code> がそれを登録し、スレッドプール上でリースを
-    ロングポーリングして 1 件ずつ処理します。<code>mcpd.runs</code>、
-    <code>mcpd.events</code>、<code>mcpd.definitions</code> は実行の API を
-    1 対 1 で写しています。本体は <code>class_="retryable"</code> を付けた
-    <code>StepFailure</code> を投げるとステップの予算の範囲でリトライされ、
-    <code>StepContext</code> を通して自分のステップの下にスパンを記録します。
-    それらのスパンが使った分が、そのステップの使用量です。トークンは各スパンの
-    終了時に合計され、最後に見えたモデルが採用されるので、デーモンはトレースに
-    出ているとおりにステップの料金を計算します。<code>ctx.set_usage</code> は
-    それをフィールドごとに上書きします。<code>Worker</code> は
-    <code>on_error</code> のほかに 4 つのフック（<code>on_lease</code>、
-    <code>on_step_start</code>、<code>on_step_end</code>、
-    <code>on_conflict</code>）を取り、<code>worker.stats()</code> は取得した
-    リース数、実行中の本体数、完了数、クラス別の失敗数、理由別の競合数、処理
-    できなかったリース数を数えます。
+    <code>workflow()</code> は定義を組み立て、ステップの本体を、呼び出しかデコレーターの形で保持します。<code>Worker</code> は定義を登録し、スレッドプールの上でロングポーリングしてリースを取得し、1 つずつ処理します。<code>mcpd.runs</code>、<code>mcpd.events</code>、<code>mcpd.definitions</code> は実行のエンドポイントを呼びます。本体が <code>class_="retryable"</code> の <code>StepFailure</code> を出すと、ステップの上限の範囲でリトライします。スパンは <code>StepContext</code> を通して自分のステップの下に記録します。そのスパンの使用量はステップに加算され、<code>ctx.set_usage</code> でフィールドごとに上書きできます。<code>on_lease</code>、<code>on_step_start</code>、<code>on_step_end</code>、<code>on_conflict</code>、<code>on_error</code> のフックはワーカーの動きを知らせ、<code>worker.stats()</code> は取得したリース、実行中の本体、完了、種類ごとの失敗、理由ごとの競合、処理できないリースを数えます。
   </p>
   <CodeSwitcher class="not-prose my-6" only={['python']} example="workflow" region="workflow" title="ワークフロー" />
   <p>
-    それぞれの構成要素の働き、リースのプロトコル、実行の API は
-    <a href={linkTo('/docs/workflows')} class="link">ワークフロー</a>、
-    <a href={linkTo('/docs/workers')} class="link">ワーカー</a>、
-    <a href={linkTo('/docs/runs')} class="link">実行</a>のページにあります。
+    構文、リースのプロトコル、実行の API は、<a href={urlFor('/docs/workflows', code)} class="link">ワークフロー</a>、<a href={urlFor('/docs/workers', code)} class="link">ワーカー</a>、<a href={urlFor('/docs/runs', code)} class="link">実行</a>で説明しています。
   </p>
 
   <h2>スコアとフィードバック</h2>
   <p>
-    <code>min</code> と <code>max</code> はキーワード専用で、既定はあり
-    ません。スケールの宣言がない裸の数値は何とも比べられないので、あとから
-    推測するのではなく、呼び出し側でスケールを書かせます。フィードバックは人の
-    判断であり、スコアとは別に保たれます。2 つは別の問いに答えるものなので、
-    まとめて平均してはいけません。
+    尺度のないスコアはほかと比べられないので、<code>min</code> と <code>max</code> は必須です。フィードバックは人の評価で、スコアとは別に保存します。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="score" title="スコアとフィードバック" />
 
-  <p>
-    どちらもトレースを指定しなければ、アクティブなスパンのトレースに付きます。
-    ログとメトリクスも同じなので、チャート上のスパイクから、それを起こした実行を
-    開けます。
-  </p>
+  <p>どちらも、トレースを指定しなければアクティブなスパンのトレースに付きます。ログとメトリクスも同じです。</p>
 
-  <h2>フラッシュとシャットダウン</h2>
+  <h2>送信と終了</h2>
   <p>
-    記録はメモリ上のキューに追加して戻るだけで、HTTP はデーモンスレッドが担い
-    ます。<code>flush()</code> は待っているものを送り、タイムアウトまでに送れ
-    なければ <code>False</code> を返します。<code>shutdown()</code> はフラッシュ
-    してワーカーを止め、トランスポートを解放します。どちらも何度呼んでも結果は
-    同じです。イベントループの中では <code>aflush()</code> と
-    <code>ashutdown()</code> を呼びます。同じ処理を、ループを止めずに行います。
+    キューはデーモンスレッドが送ります。<code>flush()</code> は待っているものを送り、時間内に終わらなければ <code>False</code> を返します。<code>shutdown()</code> は送信してからワーカーを止め、トランスポートを解放します。どちらも 2 回呼んで問題ありません。イベントループの中では、ループをブロックしない <code>aflush()</code> と <code>ashutdown()</code> を呼んでください。
   </p>
-  <p>
-    サーバーレス関数では、これがどこよりも重要になります。ハンドラーが戻った
-    瞬間にランタイムがプロセスを凍結し、ワーカースレッドは二度と動かないので、
-    キューに残っていたバッチは失われます。
-  </p>
+  <p>サーバーレス関数では、ハンドラーが戻る前に flush してください。その後ランタイムがプロセスを凍結するので、キューに残ったバッチは失われます。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -361,60 +249,29 @@ const serverless = `def handler(event, context):
   />
 
   <p>
-    クライアントは <code>atexit</code> フックも登録するので、シャットダウンを
-    忘れた普通のスクリプトでも最後のバッチは届きます。このフックは
-    <code>os._exit()</code> や致命的なシグナルでは動かないので、安全網であって
-    代わりにはなりません。
+    クライアントは <code>atexit</code> フックも登録し、ふつうのスクリプトの最後のバッチを送ります。<code>os._exit()</code> や致命的なシグナルでは動かないので、<code>shutdown()</code> は必ず呼んでください。
   </p>
 
-  <h2>保証されること</h2>
+  <h2>保証すること</h2>
   <ul>
+    <li>計装が例外を出すことはありません。失敗は一定の間隔につき 1 回までログに出します。読み取りの呼び出しは例外を出します。</li>
+    <li>記録はブロックしません。通信はバックグラウンドのワーカーが行うので、エージェントのレイテンシーは mcpd に左右されません。</li>
     <li>
-      計装は例外を投げません。記録の呼び出しはすべて保護されており、失敗は
-      1 間隔につき多くても 1 回ログに出て、そのまま飲み込まれます。可観測性が、
-      観測している相手を落としてはいけません。例外は読み出しの呼び出しだけで、
-      こちらは例外を投げます。待っているクエリは、話が別だからです。
+      メモリには上限があります。キューに入るのは <code>max_queue</code> 個、既定では 8192 個までです。いっぱいになると古いものから捨て、<code>mcpd.dropped</code> に数え、一定の間隔につき 1 回警告をログに出します。
     </li>
-    <li>
-      記録はブロックしません。エージェントのレイテンシが、mcpd の速さや、mcpd が
-      動いているかどうかに左右されることはありません。
-    </li>
-    <li>
-      メモリには上限があります。保持するシグナルは <code>max_queue</code> 件、
-      既定は 8192 件です。いっぱいになると古いものから捨てられ、
-      <code>mcpd.dropped</code> がその数を数え、1 間隔につき 1 回警告をログに
-      出します。上限のないバッファは、ネットワーク障害をメモリ不足による強制
-      終了に変えてしまいます。
-    </li>
-    <li>
-      サンプリングの判断はルートでトレース id から一度だけ行われ、すべての子に
-      引き継がれます。受け取った <code>traceparent</code> が常に優先されます。
-    </li>
-    <li>
-      スパンは開始時にエクスポートされ、終了時に更新されるので、途中でクラッシュ
-      した実行も見えます。
-    </li>
-    <li>
-      タイムスタンプは <code>time.time_ns()</code> から取り、9 桁の UTC として
-      送ります。ローカル時刻では、分散トレースは読めなくなります。
-    </li>
+    <li>サンプリングはルートで、トレース ID から 1 回だけ判断し、すべての子が引き継ぎます。受信した <code>traceparent</code> が常に優先します。</li>
+    <li>スパンは開始時に送り、終了時に更新するので、クラッシュした実行も見えます。</li>
+    <li>タイムスタンプは <code>time.time_ns()</code> から取り、小数 9 桁の UTC で送ります。</li>
   </ul>
 
-  <h2>読み出し</h2>
+  <h2>データを読む</h2>
   <p>
-    読み出しのメソッドは HTTP API を写したもので、生成された型を返します。
-    同期的に動き、失敗すると <code>McpdError</code> を投げます。
-    <code>from_</code> と <code>to</code> は <code>datetime</code> のほか、
-    <code>-15m</code>、<code>-1h</code>、<code>-7d</code> のような短縮形も
-    受け取ります。非同期のコードでは、<code>asyncio.to_thread</code> でループの
-    外に出して呼んでください。
+    読み取りのメソッドは HTTP API に対応し、生成された型を返します。同期で動き、失敗すると <code>McpdError</code> を出します。<code>from_</code> と <code>to</code> には、<code>datetime</code> か、<code>-15m</code>、<code>-1h</code>、<code>-7d</code> のような短縮形を渡せます。非同期のコードでは、<code>asyncio.to_thread</code> でループの外で動かしてください。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['python']} region="query" title="検索と分析" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">実行を探す</a>に、フィルターの
-    全体があります。<a href={linkTo('/docs/reference/data-model')} class="link">データモデル</a>
-    には、これらの型が持つすべてのフィールドが並んでいます。
+    すべてのフィルターは<a href={urlFor('/docs/searching', code)} class="link">実行を探す</a>に、これらの型のすべてのフィールドは<a href="/docs/reference/data-model" class="link">データモデル</a>にあります。
   </p>
 </Doc>

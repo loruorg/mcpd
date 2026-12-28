@@ -5,19 +5,16 @@ import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const code = localeOf(Astro.url.pathname)
-const linkTo = (route: string) => urlFor(route, code)
-
 const guard = `let run = mcpd.trace("support agent");
 {
     let step = run.child_of("retrieve", SpanKind::Retrieval);
     step.set_input("order 5512");
-    // このステップが何をするにせよ、スパンは閉じ括弧で終了する。途中の return
-    // でも、? でも、パニックでも終了する。
+    // Whatever this step does. The span ends at the closing brace, and it ends
+    // on an early return, on a ? and on a panic as well.
 }
 run.end();`
 
-const taskLocal = `// スパンを開いても、それがカレントにはならない。カレントにするのは scope()。
+const taskLocal = `// Opening a span does not make it current. scope() does.
 let run = mcpd.trace("support agent");
 run.scope(async {
     lookup(&mcpd).await;
@@ -26,17 +23,17 @@ run.scope(async {
 run.end();
 
 async fn lookup(mcpd: &Mcpd) {
-    // この関数に親は渡していない。それでも実行の下に入れ子になる。task-local が
-    // 親を運んでいるから。
+    // No parent was threaded into this function, and this still nests under
+    // the run, because the task-local carries it.
     let step = mcpd.span("lookup_order", SpanKind::ToolCall);
     step.set_output(serde_json::json!({ "status": "shipped" }));
 }`
 
-const propagation = `// 送信側: ヘッダーをリクエストに付ける。
+const propagation = `// Outbound: put the header on the request.
 let header = span.traceparent();
 
-// 受信側: 新しいトレースを始めず、呼び出し側のトレースを続ける。ヘッダーがない、
-// または形式が壊れている場合は、失敗させずに新しいトレースを始める。
+// Inbound: continue the caller's trace instead of starting a new one. An
+// absent or malformed header starts a fresh trace rather than failing.
 let run = mcpd.trace_from("charge card", inbound_header, SpanKind::AgentRun);`
 
 const payload = `generation.set_model("claude-sonnet-4", "anthropic");
@@ -45,10 +42,10 @@ generation.set_usage(TokenUsage {
     output_tokens: Some(96),
     ..TokenUsage::default()
 });
-// あるいは、内訳が要らないときは:
+// Or, when the breakdown does not matter:
 generation.set_tokens(412, 96);
 
-// モデルをどう呼び出したか。ペイロードではなく設定なので、取り込みを切っても残る。
+// How the model was called. Settings, not payload: kept with capture off.
 generation.set_model_parameters(ModelParameters {
     temperature: Some(0.0),
     seed: Some(0),
@@ -56,58 +53,51 @@ generation.set_model_parameters(ModelParameters {
     ..ModelParameters::default()
 });
 
-// メッセージは必須。「何かが失敗した」では手の打ちようがない。
+// A message is required. "Something failed" is not actionable.
 tool.set_error("sms gateway timed out after 5s");
 
-// あるいは、すでに持っているエラーを記録する。メッセージと種類はそこから読む。
+// Or record the error you are already holding, which reads its message and kind.
 tool.record_error(&err);`
 
 const shutdown = `#[tokio::main]
 async fn main() {
     let mcpd = Mcpd::new();
 
-    // ... 実行の中身 ...
+    // ... the run ...
 
-    // これを無視するのは妥当な既定の振る舞い。可観測性の失敗は、アプリケーション
-    // の失敗ではない。ログに出すなら 1 行で済む。
+    // Ignoring this is a reasonable default: an observability failure is not
+    // an application failure. Logging it costs one line.
     if let Err(e) = mcpd.shutdown().await {
         eprintln!("mcpd could not export: {e}");
     }
 }`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="Rust"
-  description="Rust 向けの mcpd SDK。ドロップ時に終了する RAII のスパンガード、コンテキストを運ぶ tokio の task-local、そしてエラーを返さずパニックもしない計装。"
-  lede="スパンはドロップされたときに終了するガードなので、途中の return やエラーで開いたままになることはありません。コンテキストは tokio の task-local が運びます。"
+  description="Rust 用の mcpd SDK です。スパンは drop で終わる RAII ガードで、文脈は tokio のタスクローカルで伝わります。計装がエラーを返すことも、パニックを起こすこともありません。"
+  lede="Rust から、スパン、ログ、メトリクス、スコア、フィードバックを記録します。スパンは drop されると終わるガードで、コンテキストは tokio のタスクローカルで伝わります。"
   og="docs"
 >
   <h2>インストール</h2>
-  <p>
-    SDK はバックグラウンドの tokio タスクでエクスポートするので、ランタイムが
-    あることを前提にしています。ランタイムがなくても動きますが、その場合は
-    <code>flush()</code> を呼ぶまで何も送られません。同期的なツールにはこれが
-    正しい動きですが、長く動き続けるサービスが求めるものではありません。
-  </p>
+  <p>SDK はバックグラウンドの tokio タスクで送信します。ランタイムがなければ、<code>flush()</code> を呼ぶまで何も送りません。</p>
 
   <Command
     command="cargo add mcpd-sdk"
     primaryLabel="SDK"
-    secondary={[{ label: 'クレートにランタイムがない場合', command: 'cargo add tokio --features macros,rt-multi-thread' }]}
+    secondary={[{ label: 'ランタイム（クレートにない場合）', command: 'cargo add tokio --features macros,rt-multi-thread' }]}
   />
 
-  <h2>クライアントの構築</h2>
+  <h2>クライアントを作る</h2>
   <p>
-    クライアントは 1 プロセスに 1 つです。<code>Mcpd::new()</code> は環境変数を
-    読み、何も設定しなくてもローカルの mcpd に接続します。構築が失敗することは
-    ありません。mcpd が使えない設定はクライアントを無効にし、その理由をログに
-    出します。可観測性の呼び出しは、プログラムがエラー処理を強いられるもので
-    あってはならないからです。
+    クライアントはプロセスごとに 1 つ作ります。<code>Mcpd::new()</code> は環境変数を読み、何も設定がなければローカルの mcpd と通信します。生成が失敗することはありません。使えない設定があれば、クライアントを無効にし、理由をログに出します。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['rust']} region="init" title="接続" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} region="init" title="接続する" />
 
-  <p><code>Config::from_env()</code> のあとにビルダーで設定したものが、環境変数より優先されます。</p>
+  <p><code>Config::from_env()</code> の後にビルダーで設定したものは、環境変数より優先します。</p>
 
   <table>
     <thead>
@@ -132,20 +122,12 @@ async fn main() {
   </table>
 
   <p>
-    解釈できない設定は警告とともに読み飛ばされ、既定値が使われます。デプロイ先の
-    環境変数のタイプミスで、プログラムが止まってはいけないからです。
-    <code>enabled = false</code> にすると、どの呼び出しも何もしなくなりますが、
-    返るオブジェクトは有効なままです。id の形は正しく、<code>traceparent</code> の
-    伝播も続くので、テスト対象のコードに触れずに mcpd を止められます。
+    解析できない設定は、警告を出して飛ばし、既定値を使います。<code>enabled = false</code> にすると、どの呼び出しも何もせずに、正しい形の ID を持つ有効なオブジェクトを返します。<code>traceparent</code> の伝播は続きます。
   </p>
 
-  <h2>実行の記録</h2>
+  <h2>実行を記録する</h2>
   <p>
-    <code>Span</code> は RAII のガードです。ドロップされた時点で終了します。これが
-    Rust でのスコープ付きの書き方で、ブロック、スコープ、関数の終わりが区切りに
-    なります。<code>end()</code> を自分で呼んでも同じです。ガードになっているのは、
-    途中の return やパニックでスパンが開いたまま、終わらないまま残らないように
-    するためです。
+    <code>Span</code> は RAII ガードです。drop されると終わり、早期の return やパニックでも同じです。自分で <code>end()</code> を呼ぶこともできます。
   </p>
 
   <CodeSwitcher
@@ -154,54 +136,33 @@ async fn main() {
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: guard }]}
   />
 
-  <CodeSwitcher class="not-prose my-6" only={['rust']} region="trace" title="実行の記録" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} region="trace" title="実行を記録する" />
 
   <h2>コンテキスト</h2>
   <p>
-    プロセスの中では、コンテキストは tokio の task-local で運ばれます。スパンを
-    持っているだけでは、それがカレントにはなりません。<code>Span::scope</code> は
-    future に対して、<code>Span::sync_scope</code> はクロージャに対して
-    task-local を設定します。どちらの中でも <code>Mcpd::span</code> は進行中の
-    実行につながるので、何層か下のヘルパー関数でも、親を渡されずに正しく入れ子に
-    なります。親をすでに持っている場合は、<code>Span::child_of</code> が明示的な
-    書き方です。
+    プロセスの中では、コンテキストは tokio のタスクローカルで伝わります。スパンを持っているだけでは現在のスパンにはなりません。<code>Span::scope</code> は future に、<code>Span::sync_scope</code> はクロージャーにタスクローカルを設定します。その中では、<code>Mcpd::span</code> が進行中の実行に付きます。親を持っているなら、代わりに <code>Span::child_of</code> を使えます。
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="task-local"
+    title="タスクローカル"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: taskLocal }]}
   />
 
-  <p>
-    プロセスの間では、コンテキストは W3C の <code>traceparent</code> ヘッダーで
-    運ばれます。サンプリングのフラグも一緒に運ばれるので、そのトレースを残すか
-    どうかについて、トレースの前半と後半が食い違うことはありません。
-  </p>
+  <p>プロセスの間では、コンテキストは W3C の <code>traceparent</code> ヘッダーで、サンプリングのフラグとともに伝わります。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="サービス境界をまたぐ"
+    title="サービスの境界を越える"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: propagation }]}
   />
 
   <h2>モデル、使用量、エラー</h2>
   <p>
-    mcpd は取り込み時にトークン数から料金を計算するので、トレースに出るコストは
-    実際に請求されたコストになります。エラーを記録すると、同時にスパンのステータスも
-    <code>error</code> になるので、この 2 つが食い違うことはありません。メッセージは
-    省略できる引数ではなく、必須の引数です。
+    mcpd は取り込み時にトークン数から値を付けるので、プロバイダーが返した数をそのまま報告してください。エラーの記録にはメッセージが必要で、スパンのステータスは <code>error</code> になります。
   </p>
   <p>
-    <code>set_model_parameters</code> は、呼び出しに使った設定を記録します。
-    <code>temperature</code>、<code>top_p</code>、<code>top_k</code>、
-    <code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code>、
-    <code>has_response_format</code> です。これらはペイロードではなく設定なので、
-    <code>with_capture_payloads(false)</code> でも残ります。そして大事なのはまさに
-    その場合です。実行を再現する人が合わせなければならないのは、これらの値だから
-    です。<code>None</code> は存在せず、<code>Some(0)</code> は値なので、ゼロの
-    シードもシードです。<code>has_response_format</code> の背後にあるスキーマは
-    記録されず、それが有効だったかどうかだけが記録されます。
+    <code>set_model_parameters</code> は、呼び出しに使った設定 <code>temperature</code>、<code>top_p</code>、<code>top_k</code>、<code>max_tokens</code>、<code>seed</code>、<code>stop_sequences</code>、<code>has_response_format</code> を記録します。ペイロードの記録をオフにしてもスパンに残るので、ほかの人が実行を再現できます。<code>has_response_format</code> が記録するのはスキーマを使ったかどうかだけで、スキーマそのものは記録しません。省いたフィールドは記録されず、ゼロは残ります。<code>Some(0)</code> も 1 つのシード値です。
   </p>
 
   <CodeSwitcher
@@ -211,148 +172,68 @@ async fn main() {
   />
 
   <p>
-    そのほかのセッターは <code>set_input</code>、<code>set_output</code>、
-    <code>set_attributes</code>、<code>set_metadata</code>、
-    <code>set_tags</code>、<code>set_entity</code>、<code>set_session</code>、
-    <code>set_user</code>、<code>set_status</code>、
-    <code>set_error_detail</code> です。どれも <code>&amp;self</code> を取るので、
-    スパンは借用できる場所ならどこからでも埋められます。
+    ほかの設定メソッドは <code>set_input</code>、<code>set_output</code>、<code>set_attributes</code>、<code>set_metadata</code>、<code>set_tags</code>、<code>set_entity</code>、<code>set_session</code>、<code>set_user</code>、<code>set_status</code>、<code>set_error_detail</code> です。どれも <code>&amp;self</code> を取るので、スパンを借用しているところならどこからでも書き込めます。
   </p>
 
   <h3>ストリーミングの呼び出し</h3>
   <p>
-    プロバイダーのストリームを <code>span.record_stream</code> に渡し、代わりに
-    返ってきたストリームを読んでください。その要素は <code>Result</code> で、
-    チャンクは OpenAI の chat completion のチャンクか Anthropic の message
-    イベントです。どれも <code>serde_json::Value</code> か、それにシリアライズ
-    できる任意の型です。すべての要素はそのまま通ります。テキストかツール呼び出しを
-    持つ最初のチャンクが、最初のトークンまでの時間を記録します。ラッパーがスパンを
-    所有します。ストリームが終わったとき、<code>Err</code> を返したとき、途中で
-    drop されたときに、スパンは、同じ呼び出しをストリーミングなしで行った場合に
-    <code>record_response</code> が記録する内容と、出力としてのテキストを受け取り、
-    終了します。<code>Err</code> はその <code>Display</code> のテキストでスパンに
-    記録され、それでもあなたに届きます。保持するテキストは 32,768 文字までで、
-    上限に達したときは <code>mcpd.stream.truncated</code> が設定されます。
+    プロバイダーのストリームを <code>span.record_stream</code> に渡し、返されたストリームを代わりに読みます。項目は <code>Result</code> で、チャンクは OpenAI の chat-completion のチャンクか Anthropic の message イベントです。<code>serde_json::Value</code> でも、それにシリアライズできる型でもかまいません。項目はすべてそのまま流れます。文章かツール呼び出しを含む最初のチャンクで、最初のトークンまでの時間を記録します。スパンはラッパーが所有します。ストリームが終わるか、<code>Err</code> を返すか、途中で drop されると、同じ呼び出しをストリーミングなしで行ったときに <code>record_response</code> が記録する内容と、出力としての文章がスパンに入り、スパンは終了します。<code>Err</code> は <code>Display</code> の文字列でスパンに記録し、そのまま届きます。残す文章は 32,768 文字までで、上限に達すると <code>mcpd.stream.truncated</code> が付きます。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="stream" title="ストリーミングの呼び出し" />
 
-  <h2>ペイロード、シンク、完了済みスパン</h2>
+  <h2>ペイロード、シンク、終了済みのスパン</h2>
   <p>
-    <code>Config::with_capture_payloads(false)</code> にすると、プロンプトと補完
-    はプロセスの中に留まります。スパンは所要時間、ステータス、使用量、モデル、
-    モデルパラメーター、相関、エラーを持ったままで、<code>input</code> と
-    <code>output</code> はキューに入る前に捨てられます。個々のスパンは
-    <code>span.capture_payloads(..)</code> でクライアントの設定を上書きでき、
-    有効にも無効にもできます。
+    <code>Config::with_capture_payloads(false)</code> にすると、プロンプトと回答はプロセスの外に出ません。スパンは時刻、ステータス、使用量、モデル、モデルのパラメーター、相関、エラーを持ち、<code>input</code> と <code>output</code> はキューに入る前に捨てます。スパンごとに <code>span.capture_payloads(..)</code> で、有効にも無効にも上書きできます。
   </p>
   <p>
-    エクスポーターは、すべてのバッチをクライアントのシンクに渡します。既定は
-    HTTP トランスポートです。<code>Config::with_sink</code> には
-    <code>RecordingSink</code> を渡せます。これはバッチをメモリに保持するので、
-    テストはサーバーなしで記録された内容を検証できます。<code>ConsoleSink</code> を
-    渡せば、シグナル 1 件につき JSON が 1 行出力されます。失敗したシンクは
-    エクスポートの失敗として 1 間隔につき 1 回報告されるだけで、例外にはなりません。
-    <code>mcpd.stats()</code> は <code>queued</code>、<code>dropped</code>、
-    <code>capacity</code>、<code>exported</code>、<code>failed</code>、
-    <code>rejected</code> を返します。
+    エクスポーターは、すべてのバッチをクライアントのシンクに渡します。既定は HTTP のトランスポートです。<code>Config::with_sink</code> には、バッチをメモリに残し、サーバーなしのテストで記録を検証できる <code>RecordingSink</code> か、シグナルごとに JSON を 1 行表示する <code>ConsoleSink</code> を渡せます。シンクが失敗しても、送信の失敗として一定の間隔につき 1 回知らせるだけです。<code>mcpd.stats()</code> は <code>queued</code>、<code>dropped</code>、<code>capacity</code>、<code>exported</code>、<code>failed</code>、<code>rejected</code> を返します。
   </p>
   <p>
-    <code>mcpd_sdk::testing::TestClient</code> は、メモリに記録するクライアントを
-    包みます。あなたのコードが <code>&amp;Mcpd</code> を受け取る場所に
-    <code>test.client()</code> を渡し、記録された内容を読み返してください。
-    <code>spans(name, kind)</code>、必ず存在するはずの 1 つのスパンを引く
-    <code>span(name)</code>、実行ごとのツリーを返す <code>trees()</code>、そして
-    <code>logs()</code>、<code>metrics()</code>、<code>scores()</code>、
-    <code>recorded_feedback()</code>、<code>reset()</code> です。どのアクセサーも
-    先にフラッシュします。保持される内容は、デーモンへ向かうときと同じように
-    サンプリング、ペイロードの取り込み、<code>redact</code> を通っており、
-    <code>TestClient::new()</code> は、テストの実行に
-    <code>MCPD_ENABLED=false</code> が設定されていても有効なままです。
+    <code>mcpd_sdk::testing::TestClient</code> は、メモリに記録するクライアントを包みます。コードが <code>&amp;Mcpd</code> を受け取るところに <code>test.client()</code> を渡し、記録された内容を読み返します。<code>spans(name, kind)</code>、必ずあるはずの 1 つのスパンを返す <code>span(name)</code>、各実行を木として返す <code>trees()</code>、<code>logs()</code>、<code>metrics()</code>、<code>scores()</code>、<code>recorded_feedback()</code>、<code>reset()</code> があります。どれも先に flush します。内容は、デーモンに送るときと同じく、サンプリング、ペイロードの記録、<code>redact</code> を通ります。テストで <code>MCPD_ENABLED=false</code> を設定していても、<code>TestClient::new()</code> は有効です。
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['rust']} region="testing" title="ユニットテスト" />
+  <CodeSwitcher class="not-prose my-6" only={['rust']} region="testing" title="単体テスト" />
   <p>
-    <code>mcpd.record(span)</code> は、すでに終了したスパンを、id、親、開始時刻、
-    終了時刻ごと、アダプターやインポートが持っているままキューに入れます。親を
-    付け替えたり、時刻を打ち直したり、サンプリングをやり直したりはしません。形式の
-    壊れたレコードは捨てられ、<code>rejected</code> に数えられます。
-    <code>span.set_external_parent</code> は、mcpd 以外のトレーシングシステムの
-    親を、相関のためだけに運びます。
+    <code>mcpd.record(span)</code> は、すでに終わったスパンを、ID、親、開始、終了のままキューに入れます。アダプターやインポートに使います。形の不正な記録は捨て、<code>rejected</code> に数えます。<code>span.set_external_parent</code> には mcpd 以外のトレーシングシステムの親を入れます。使うのは相関のためだけです。
   </p>
 
   <h2>永続実行</h2>
   <p>
-    同じクライアントがデーモンの永続実行も扱います。<code>Workflow::new</code> が
-    定義を組み立て、ステップの本体を非同期クロージャとして保持します。
-    <code>Worker</code> がそれを登録し、リースをロングポーリングで受け取って
-    1 件ずつタスクの上で処理します。<code>start_run</code>、
-    <code>watch_run</code>、<code>publish_event</code> なども、実行の API を
-    1 対 1 で写しています。本体が <code>StepFailure::retryable</code> を返すと
-    ステップの予算の範囲でリトライされ、<code>StepContext</code> を通して自分の
-    ステップの下にスパンを記録します。そうして開いたスパンと、その下に入れ子に
-    なったすべてのスパンは、終了時に使用量をステップに足し込みます。デーモンは
-    トレースに出ているとおりに料金を計算し、本体がトークンを手で合計する必要は
-    ありません。<code>set_usage</code> は、それを明示的に上書きします。ビルダーの
-    <code>on_lease</code>、<code>on_step_start</code>、<code>on_step_end</code>、
-    <code>on_conflict</code> の各フックと <code>worker.stats()</code> によって、
-    ワーカーの中の様子が見えます。
+    <code>Workflow::new</code> は定義を組み立て、ステップの本体を非同期クロージャーとして保持します。<code>Worker</code> は定義を登録し、ロングポーリングでリースを取得し、それぞれをタスクで処理します。<code>start_run</code>、<code>watch_run</code>、<code>publish_event</code> などは実行のエンドポイントを呼びます。本体が <code>StepFailure::retryable</code> を返すと、ステップの上限の範囲でリトライします。スパンは <code>StepContext</code> を通して自分のステップの下に記録します。そのスパンの使用量はステップに加算され、<code>set_usage</code> で上書きできます。ビルダーの <code>on_lease</code>、<code>on_step_start</code>、<code>on_step_end</code>、<code>on_conflict</code> のフックと <code>worker.stats()</code> が、ワーカーの動きを知らせます。
   </p>
   <CodeSwitcher class="not-prose my-6" only={['rust']} example="workflow" region="workflow" title="ワークフロー" />
   <p>
-    それぞれの構成要素の働き、リースのプロトコル、実行の API は
-    <a href={linkTo('/docs/workflows')} class="link">ワークフロー</a>、
-    <a href={linkTo('/docs/workers')} class="link">ワーカー</a>、
-    <a href={linkTo('/docs/runs')} class="link">実行</a>のページにあります。
+    構文、リースのプロトコル、実行の API は、<a href={urlFor('/docs/workflows', code)} class="link">ワークフロー</a>、<a href={urlFor('/docs/workers', code)} class="link">ワーカー</a>、<a href={urlFor('/docs/runs', code)} class="link">実行</a>で説明しています。
   </p>
 
   <h2>スコアとフィードバック</h2>
   <p>
-    <code>Scale</code> は省略できる引数ではなく、必須の引数です。範囲の宣言がない
-    0.9 という数値は何とも比べられませんし、誰かがチャートを見ている時点では、
-    それが何を意味していたのかを聞くには遅すぎます。よく使うのは
-    <code>Scale::UNIT</code>、0.0 から 1.0 です。フィードバックは人の判断であり、
-    スコアとは別に保たれます。2 つは別の問いに答えるものなので、まとめて平均しては
-    いけません。
+    尺度のないスコアはほかと比べられないので、<code>Scale</code> は必須です。ふつうは 0.0 から 1.0 の <code>Scale::UNIT</code> を使います。フィードバックは人の評価で、スコアとは別に保存します。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="score" title="スコアとフィードバック" />
 
-  <h2>フラッシュとシャットダウン</h2>
+  <h2>送信と終了</h2>
   <p>
-    記録はメモリ上のキューに追加して戻ります。<code>flush()</code> はキューにある
-    ものを送り、<code>shutdown()</code> はフラッシュしてワーカーを止めます。2 回
-    呼んでも問題ありません。どちらも await でき、最後のエクスポートの失敗を返すので、
-    ログに出せます。
+    <code>flush()</code> はキューの内容を送ります。<code>shutdown()</code> は送ってからワーカーを止め、2 回呼んでも問題ありません。どちらも await でき、最後の送信の失敗を返すので、ログに出せます。
   </p>
-  <p>
-    短命なプロセスでは、どちらかを必ず呼んでください。シャットダウンせずに終了した
-    バイナリは、スパンをメモリに残したまま終わります。サーバーレス関数では、
-    ハンドラーが戻った瞬間にランタイムがプロセスを凍結するので、バックグラウンドの
-    タスクに次の順番は回ってきません。
-  </p>
+  <p>短命なプロセスが終わる前と、サーバーレスのハンドラーが戻る前に、どちらかを呼んでください。呼ばないと、メモリに残ったスパンは失われます。</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="シャットダウン"
+    title="終了する"
     samples={[{ lang: 'rust', label: 'Rust', shiki: 'rust', code: shutdown }]}
   />
 
-  <p>
-    フラッシュの失敗で失われたシグナルが、キューに戻されることはありません。
-    トランスポートはすでにリトライしており、失敗のたびに自分でキューを埋め直す作りは、
-    障害をメモリ不足による強制終了に変えてしまいます。
-  </p>
+  <p>トランスポートがすでにリトライしているので、失敗した flush で失われたシグナルをもう一度キューに入れることはありません。</p>
 
-  <h2>保証されること</h2>
-  <p>
-    デーモンを止めた状態でも、この例は最後まで走り、できなかったことを出力して、
-    終了コード 0 で終わります。
-  </p>
+  <h2>保証すること</h2>
+  <p>デーモンが止まっていても、例は最後まで動き、できなかったことを表示して 0 で終わります。</p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="デーモンが動いていない場合"
+    title="デーモンが動いていないとき"
     lines={[
       { cmd: 'cargo run -p mcpd-sdk --example quickstart' },
       { out: '    Finished `dev` profile [unoptimized + debuginfo]' },
@@ -366,46 +247,24 @@ async fn main() {
 
   <ul>
     <li>
-      計装の呼び出しは、エラーを返すこともパニックすることもありません。mcpd に
-      到達できない、シリアライズに失敗した、キューがいっぱいだといったことは、
-      <code>tracing</code> を通してフラッシュ間隔ごとに多くても 1 回ログに出て、
-      飲み込まれます。可観測性が、観測している相手を落としてはいけません。
+      計装の呼び出しがエラーを返すことも、パニックを起こすこともありません。失敗は <code>tracing</code> を通して、送信の間隔につき 1 回までログに出します。
     </li>
+    <li>記録はブロックしません。通信はバックグラウンドのワーカーが行うので、エージェントのレイテンシーは mcpd に左右されません。</li>
     <li>
-      記録がブロックすることはありません。エクスポートはバックグラウンドの tokio
-      タスクで行われるので、エージェントのレイテンシが、mcpd の速さや、mcpd が
-      動いているかどうかに左右されることはありません。
+      キューの上限は <code>max_queue</code> です。いっぱいになると最も古いシグナルを捨て、<code>mcpd.stats().dropped</code> に数えます。
     </li>
-    <li>
-      キューの上限は <code>max_queue</code> です。いっぱいになると古いシグナルから
-      捨てられ、<code>mcpd.stats().dropped</code> がその数を数えます。古いものを
-      捨てるほうが、メモリ不足による強制終了よりは小さな失敗です。
-    </li>
-    <li>
-      1.0 未満のサンプリングは、乱数ではなくトレース id から決まります。そのため、
-      いくつのプロセスが動いていても、同じトレースについてはどれも同じ判断をし、
-      サービスの境界をまたぐトレースが半分だけ記録されることはありません。
-    </li>
-    <li>
-      スパンは開始時にエクスポートされ、終了時に更新されるので、途中でクラッシュ
-      した実行も読めます。
-    </li>
+    <li>1.0 未満のサンプリングはトレース ID から決まるので、どのプロセスも同じトレースについて同じ判断をします。</li>
+    <li>スパンは開始時に送り、終了時に更新するので、クラッシュした実行も見えます。</li>
   </ul>
 
-  <h2>読み出し</h2>
+  <h2>データを読む</h2>
   <p>
-    読み出しも同じクライアントで行います。各メソッドは HTTP エンドポイント 1 つに
-    対応し、生成された型を返します。その型は仕様から <code>mcpd-core</code> を経て
-    作られ、<code>mcpd_sdk::model</code> として再エクスポートされています。
-    読み出しは <code>Result</code> を返します。await して答えの得られないクエリは、
-    知らせるべきことだからです。
+    読み取りのメソッドは、それぞれ HTTP のエンドポイントを 1 つ呼び、<code>mcpd_sdk::model</code> として再エクスポートされた、生成された型を返します。戻り値は <code>Result</code> です。
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['rust']} region="query" title="検索と分析" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">実行を探す</a>に、フィルターの
-    全体があります。<a href={linkTo('/docs/reference/data-model')} class="link">データモデル</a>
-    には、これらの型が持つすべてのフィールドが並んでいます。
+    すべてのフィルターは<a href={urlFor('/docs/searching', code)} class="link">実行を探す</a>に、これらの型のすべてのフィールドは<a href="/docs/reference/data-model" class="link">データモデル</a>にあります。
   </p>
 </Doc>
