@@ -5,8 +5,6 @@ import Command from '@/components/Command.astro'
 import PipelineDiagram from '@/components/PipelineDiagram.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
-
 const exporterEnv = `# The base URL. Your exporter appends /v1/traces itself.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
 # http/protobuf, http/json and grpc all work on this one port.
@@ -102,22 +100,18 @@ export JAEGER_ENDPOINT=http://localhost:4317/api/traces
 
 # Anything that speaks Jaeger's gRPC collector API, such as jaeger-agent.
 jaeger-agent --reporter.grpc.host-port=localhost:4317`
+
+const code = localeOf(Astro.url.pathname)
 ---
 
 <Doc
   title="OpenTelemetry"
-  description="mcpd는 한 포트에서 HTTP와 gRPC를 통한 OTLP, Zipkin v2, Jaeger를 받고, OpenTelemetry의 gen_ai.* 규약과 OpenInference의 llm.* 규약을 모두 읽습니다. mcpd 전용 코드는 필요 없습니다."
-  lede="에이전트가 이미 OpenTelemetry, Zipkin, Jaeger를 내보내고 있다면, mcpd는 엔드포인트를 바꾸는 일입니다. 이 페이지는 경로 전체입니다. 엔드포인트, 인코딩, 그리고 mcpd가 읽는 모든 속성입니다."
+  description="포트 하나로 HTTP나 gRPC의 OpenTelemetry, Zipkin v2, Jaeger를 mcpd에 보냅니다. mcpd는 gen_ai.*와 OpenInference의 llm.* 규약을 읽습니다."
+  lede="에이전트가 이미 OpenTelemetry, Zipkin, Jaeger를 내보낸다면 엔드포인트를 mcpd로 바꾸십시오."
   og="docs"
 >
   <h2>엔드포인트</h2>
-  <p>
-    mcpd는 질의 API와 인터페이스를 내주는 바로 그 포트에서 HTTP와 gRPC를 통한
-    OTLP, Zipkin, Jaeger도 내줍니다. 앞에 세워 둘 컬렉터도, 두 번째 컨테이너도,
-    따로 쓰는 수신 포트도 없습니다. 이 포트는 HTTP/1.1과 평문 HTTP/2를 나란히
-    받고, gRPC 호출은 HTTP/2 요청이므로, 주소 하나가 아래의 모든 프로토콜을
-    내줍니다.
-  </p>
+  <p>mcpd는 HTTP와 gRPC의 OTLP, Zipkin, Jaeger를 쿼리 API 및 인터페이스와 같은 포트에서 받습니다. 포트는 HTTP/1.1과 평문 HTTP/2를 받으므로 아래의 모든 프로토콜에 주소 하나면 됩니다.</p>
 
   <div class="scroll-x">
     <table>
@@ -125,7 +119,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr>
           <th>엔드포인트</th>
           <th>받는 것</th>
-          <th>답하는 것</th>
+          <th>응답</th>
         </tr>
       </thead>
       <tbody>
@@ -162,12 +156,12 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr>
           <td><code>POST /api/v2/spans</code></td>
           <td>Zipkin v2 스팬, JSON 또는 proto3</td>
-          <td><code>accepted</code>와 <code>rejected</code>를 담은 <code>202</code></td>
+          <td><code>202</code>와 <code>accepted</code>, <code>rejected</code></td>
         </tr>
         <tr>
           <td><code>POST /api/traces</code></td>
-          <td>Thrift 바이너리로 된 Jaeger 배치</td>
-          <td><code>accepted</code>와 <code>rejected</code>를 담은 <code>202</code></td>
+          <td>Thrift 바이너리의 Jaeger 배치</td>
+          <td><code>202</code>와 <code>accepted</code>, <code>rejected</code></td>
         </tr>
         <tr>
           <td>gRPC <code>jaeger.api_v2.CollectorService/PostSpans</code></td>
@@ -179,18 +173,11 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   </div>
 
   <p>
-    성공한 OTLP 내보내기는 모두 OTLP 자신의 <code>partialSuccess</code> 모양으로
-    답합니다. 무언가가 거절되었으면 그 개수와 이유를 싣습니다. 컬렉터가 무언가를
-    버렸다고 보낸 쪽에 알리는 방식이 그것이고, 익스포터는 그 값을 읽습니다. 답은
-    내보내기가 도착한 인코딩으로 옵니다. protobuf에는 protobuf로, JSON에는
-    JSON으로 답합니다.
+    성공한 모든 OTLP 내보내기에는 OTLP의 <code>partialSuccess</code> 형태로, 도착한 것과 같은 인코딩으로 답합니다. 거부된 것이 있으면 개수와 이유가 담기고 익스포터가 이를 읽습니다.
   </p>
 
-  <h2>익스포터를 이쪽으로 향하게 하기</h2>
-  <p>
-    변수 두 개면 됩니다. 에이전트를 돌리는 프로세스의 환경에 두십시오. 그 밖에
-    바뀌는 것은 없습니다.
-  </p>
+  <h2>익스포터를 mcpd로 향하게 하기</h2>
+  <p>에이전트를 실행하는 프로세스의 환경에 변수 두 개를 설정하십시오.</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -199,52 +186,29 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   />
 
   <p>
-    아무것도 오지 않는 이유를 디버깅하기 전에 알아 둘 것이 둘 있습니다. 첫째,
-    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>는 기준 URL이고 익스포터가 거기에
-    시그널 경로를 덧붙입니다. 경로까지 포함해 전체 URL을 주고 싶다면
-    <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code>를 대신 쓰십시오. 둘째,
-    OpenTelemetry에서 4317번 포트는 관례상 gRPC 포트이고 4318번이 HTTP
-    포트입니다. mcpd는 모든 것을 한 포트에서 내주기 때문에 4317에서 둘 다
-    받습니다. <code>grpc</code>로 설정한 익스포터는 기본 포트에서 mcpd를 찾고,
-    기본 포트를 그대로 둔 HTTP 익스포터는 4318로 보내므로 포트를 명시하십시오.
+    <code>OTEL_EXPORTER_OTLP_ENDPOINT</code>는 기본 URL이며 익스포터가 신호별 경로를 덧붙입니다. 경로까지 포함한 전체 URL을 주려면 대신 <code>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</code>를 설정하십시오. mcpd는 HTTP와 gRPC를 모두 4317에서 제공합니다. HTTP 익스포터는 포트를 적지 않으면 4318로 보내므로 반드시 적으십시오.
   </p>
 
-  <h2>gRPC를 통한 OTLP</h2>
+  <p>호스팅 버전에서는 엔드포인트가 <code>https://api.mcpd.sh</code>이고 헤더에 앱에서 받은 ingest 키를 넣습니다.</p>
+
+  <h2>gRPC로 보내는 OTLP</h2>
   <p>
-    OTLP 컬렉터 서비스 셋이 같은 포트에서 제공됩니다.
-    <code>opentelemetry.proto.collector.trace.v1.TraceService</code>,
-    <code>logs.v1.LogsService</code>, <code>metrics.v1.MetricsService</code>입니다.
-    익스포터의 프로토콜을 <code>grpc</code>로 정하고 엔드포인트는 그대로 두십시오.
+    OTLP 컬렉터 서비스 세 개 <code>opentelemetry.proto.collector.trace.v1.TraceService</code>, <code>logs.v1.LogsService</code>, <code>metrics.v1.MetricsService</code>를 같은 포트에서 제공합니다. 익스포터의 프로토콜을 <code>grpc</code>로 바꾸고 엔드포인트는 그대로 두십시오.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="grpc 익스포터"
+    title="gRPC 익스포터"
     samples={[{ lang: 'curl', label: '환경 변수', shiki: 'bash', code: grpcEnv }]}
   />
 
   <p>
-    gRPC 호출은 짝이 되는 HTTP 문과 똑같은 길을 갑니다. 같은 키 검사, 계정 키에
-    대한 같은 프로젝트, 같은 상한, 샘플링, 가림 처리, 비용 산정, 그리고 다시 보낸
-    내보내기를 알아보는 방식도 같습니다. 키는 호출의 메타데이터에
-    <code>authorization: Bearer</code>로, 또는 <code>x-mcpd-key</code>로 넣습니다.
-    거절된 호출은 익스포터가 그에 따라 움직이는 gRPC 상태로 끝납니다. 키가 없거나
-    알 수 없으면 <code>UNAUTHENTICATED</code>, 수집 범위가 없는 키는
-    <code>PERMISSION_DENIED</code>, 디코딩되지 않는 메시지는
-    <code>INVALID_ARGUMENT</code>, 한계를 넘으면 <code>RESOURCE_EXHAUSTED</code>,
-    저장소가 쓰기를 받지 못하면 <code>UNAVAILABLE</code>이며, 익스포터는 이것을
-    다시 시도합니다. mcpd가 제공하지 않는 메서드는 <code>UNIMPLEMENTED</code>로
-    답합니다.
+    gRPC 호출은 대응하는 HTTP 요청과 똑같이 처리됩니다. 키 확인, 프로젝트, 한도, 샘플링, 마스킹, 비용 계산이 같고, 다시 보낸 내보내기도 똑같이 알아봅니다. 키는 호출의 메타데이터에 <code>authorization: Bearer</code>나 <code>x-mcpd-key</code>로 넣습니다. 거부된 호출은 익스포터가 대응할 수 있는 gRPC 상태로 끝납니다. 키가 없거나 알 수 없으면 <code>UNAUTHENTICATED</code>, ingest 스코프가 없는 키면 <code>PERMISSION_DENIED</code>, 해석할 수 없는 메시지면 <code>INVALID_ARGUMENT</code>, 한도를 넘으면 <code>RESOURCE_EXHAUSTED</code>, 저장소가 쓰기를 받지 못하면 <code>UNAVAILABLE</code>이며, 마지막은 익스포터가 재시도합니다. mcpd가 제공하지 않는 메서드에는 <code>UNIMPLEMENTED</code>로 답합니다.
   </p>
   <p>
-    메시지는 gzip으로 압축될 수 있습니다(<code>grpc-encoding: gzip</code>). 리스너는
-    평문 HTTP/2를 씁니다. TLS 위에서 gRPC를 제공하려면 프록시에서 TLS를 종료하고
-    HTTP/2로 mcpd에 넘기십시오. gRPC는 HTTP/1.1 위에서 돌지 않으므로, 프록시는
-    데몬까지의 구간에서도 HTTP/2를 유지해야 합니다.
+    메시지는 gzip으로 압축할 수 있습니다(<code>grpc-encoding: gzip</code>). 수신 포트는 평문 HTTP/2입니다. TLS로 gRPC를 제공하려면 프록시에서 TLS를 종료하고 HTTP/2를 mcpd로 전달하십시오. gRPC는 HTTP/1.1에서 동작하지 않으므로 프록시에서 데몬까지도 HTTP/2를 유지해야 합니다.
   </p>
-  <p>
-    OpenTelemetry Collector는 자신의 OTLP 익스포터로 mcpd에 넘깁니다.
-  </p>
+  <p>OpenTelemetry Collector는 OTLP 익스포터로 mcpd에 전달합니다.</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -252,65 +216,34 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
     samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: collectorYaml }]}
   />
 
-  <h2>모든 시그널은 두 인코딩 모두</h2>
+  <h2>인코딩</h2>
   <p>
-    <code>/v1/traces</code>, <code>/v1/logs</code>, <code>/v1/metrics</code>는
-    <code>content-type</code> 헤더를 읽고 두 인코딩을 모두 받습니다.
-    <code>protobuf</code>가 들어 있으면 OTLP/protobuf이고, 그렇지 않으면
-    OTLP/JSON입니다. protobuf가 OpenTelemetry의 기본값이므로, 손대지 않은 SDK를
-    mcpd로 향하게 하면 세 시그널을 모두 보내고 아무 설정 없이도 도착합니다. 같은
-    내보내기는 어느 인코딩으로 오든 같은 레코드를 저장하며, 다시 보낸 것을
-    알아보는 id까지 같습니다.
-  </p>
-
-  <p>
-    <code>content-type</code>이 아예 오지 않으면 mcpd는
-    <code>application/json</code>으로 가정합니다.
+    <code>/v1/traces</code>, <code>/v1/logs</code>, <code>/v1/metrics</code>는 <code>content-type</code> 헤더를 읽습니다. <code>protobuf</code>가 들어 있으면 OTLP/protobuf이고, 그 밖의 경우와 헤더가 없는 경우는 OTLP/JSON입니다. Protobuf가 OpenTelemetry의 기본값이므로 SDK를 고치지 않고 쓸 수 있습니다. 두 인코딩 모두 같은 기록을 저장합니다.
   </p>
 
   <h2>압축과 크기</h2>
   <p>
-    요청 본문은 <code>content-encoding: gzip</code>으로 오거나,
-    <code>identity</code>로 오거나, 인코딩 헤더 없이 올 수 있습니다. 그 밖의 것은
-    이름을 짚어 거절합니다.
-    <code>content-encoding "br" is not supported; use gzip or send the
-    body uncompressed</code>입니다. 응답은 콘텐츠 협상으로 압축되므로,
-    느린 회선으로 큰 트레이스를 되읽을 때도 압축됩니다.
+    요청 본문은 <code>content-encoding: gzip</code>이나 <code>identity</code>로, 또는 인코딩 헤더 없이 보낼 수 있습니다. 다른 것은 이름을 밝히며 거부합니다. <code>content-encoding "br" is not supported; use gzip or send the body uncompressed</code>. 응답은 콘텐츠 협상에 따라 압축되므로, 느린 연결로 큰 트레이스를 읽을 때도 압축됩니다.
   </p>
   <p>
-    한 요청에 한계 두 개가 걸립니다. 본문 한계는 32 MiB이고 도착한 것을 기준으로
-    재므로, gzip이 여유를 만들어 줍니다. 배치 한계는 시그널 10,000개이며 모든 수집
-    문에서 디코딩한 뒤에 셉니다. <code>/v1/traces</code>,
-    <code>/api/v2/spans</code>, <code>/api/traces</code>와 그 gRPC 서비스의 스팬,
-    <code>/v1/logs</code>의 레코드, <code>/v1/metrics</code>의 데이터 포인트,
-    그리고 <code>/v1/ingest</code>의 요청에 들어 있는 전부입니다. gzip 본문이나
-    메시지는 풀린 뒤에도 본문 한계를 적용받습니다. 더 큰 배치는 두
-    숫자를 함께 짚으며 <code>413 payload_too_large</code>로 거절됩니다. 두 한계 다
-    설정 항목입니다. <code>--max-body-bytes</code>와
-    <code>--max-batch-signals</code>이며
-    <a href={urlFor('/docs/configuration', locale)} class="link">설정</a>에
-    적혀 있습니다.
+    요청 하나에는 두 가지 한도가 있습니다. 본문 한도는 32 MiB이고 도착한 크기로 재므로 gzip을 쓰면 더 보낼 수 있습니다. 배치 한도는 신호 10,000개이며 모든 수집 경로에서 디코딩한 뒤에 셉니다. <code>/v1/traces</code>, <code>/api/v2/spans</code>, <code>/api/traces</code>와 그 gRPC 서비스에서는 스팬을, <code>/v1/logs</code>에서는 기록을, <code>/v1/metrics</code>에서는 데이터 포인트를, <code>/v1/ingest</code>에서는 요청의 모든 것을 셉니다. gzip 본문이나 메시지는 압축을 푼 뒤에도 본문 한도를 지켜야 합니다. 더 큰 배치는 두 숫자를 밝히며 <code>413 payload_too_large</code>로 거부됩니다. 두 한도는 <code>--max-body-bytes</code>와 <code>--max-batch-signals</code>로 바꿀 수 있으며 <a href={urlFor('/docs/configuration', code)} class="link">설정</a>에서 설명합니다.
   </p>
 
   <h2>Zipkin</h2>
   <p>
-    <code>POST /api/v2/spans</code>는 Zipkin의 v2 스팬 엔드포인트입니다. 스팬의
-    JSON 배열을 받거나, <code>content-type</code>에 <code>protobuf</code>가 들어
-    있으면 proto3 <code>ListOfSpans</code>를 받습니다. gzip 인코딩이든 아니든
-    받고, <code>202</code>로 답합니다. Zipkin 리포터나 OpenTelemetry SDK의 Zipkin
-    익스포터를 이쪽으로 향하게 하십시오.
+    <code>POST /api/v2/spans</code>는 Zipkin v2의 스팬 엔드포인트입니다. 스팬의 JSON 배열을, <code>content-type</code>에 <code>protobuf</code>가 있으면 proto3 <code>ListOfSpans</code>를 받으며, gzip 여부와 관계없이 <code>202</code>로 답합니다. Zipkin 리포터나 OpenTelemetry SDK의 Zipkin 익스포터가 이곳을 가리키게 하십시오.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="zipkin 익스포터"
+    title="Zipkin 익스포터"
     samples={[{ lang: 'curl', label: '환경 변수', shiki: 'bash', code: zipkinEnv }]}
   />
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="Zipkin JSON 원본"
-    samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: zipkinPost }]}
+    title="Zipkin JSON 직접 보내기"
+    samples={[{ lang: 'curl', label: '셸', shiki: 'bash', code: zipkinPost }]}
   />
 
   <div class="scroll-x">
@@ -323,34 +256,36 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       </thead>
       <tbody>
         <tr><td><code>localEndpoint.serviceName</code></td><td>서비스, 리소스 <code>service.name</code></td></tr>
-        <tr><td><code>tags</code></td><td>스팬 속성. 그래서 <code>gen_ai.*</code>와 <code>llm.*</code> 태그는 OTLP에서처럼 읽힙니다</td></tr>
-        <tr><td><code>kind</code></td><td>소문자로 된 <code>span.kind</code> 속성</td></tr>
-        <tr><td><code>annotations</code></td><td>스팬 이벤트. 각각 그 값으로 이름이 붙습니다</td></tr>
-        <tr><td><code>remoteEndpoint</code></td><td><code>peer.service</code>, <code>network.peer.address</code>, <code>network.peer.port</code></td></tr>
-        <tr><td><code>error</code> 태그, 또는 <code>otel.status_code</code></td><td>상태. 태그의 값이 메시지가 됩니다</td></tr>
-        <tr><td><code>timestamp</code>, <code>duration</code></td><td>시작과 끝. duration이 없는 스팬은 끝나지 않은 것입니다</td></tr>
-        <tr><td><code>debug</code></td><td>샘플링 비트. 그래서 샘플러가 트레이스를 남깁니다</td></tr>
+        <tr>
+          <td><code>tags</code></td>
+          <td>스팬 속성. <code>gen_ai.*</code>와 <code>llm.*</code> 태그는 OTLP에서처럼 읽습니다</td>
+        </tr>
+        <tr><td><code>kind</code></td><td><code>span.kind</code> 속성, 소문자</td></tr>
+        <tr><td><code>annotations</code></td><td>스팬 이벤트. 각각 그 값이 이름이 됩니다</td></tr>
+        <tr>
+          <td><code>remoteEndpoint</code></td>
+          <td><code>peer.service</code>, <code>network.peer.address</code>, <code>network.peer.port</code></td>
+        </tr>
+        <tr>
+          <td><code>error</code> 태그 또는 <code>otel.status_code</code></td>
+          <td>상태. 태그의 값이 메시지가 됩니다</td>
+        </tr>
+        <tr>
+          <td><code>timestamp</code>, <code>duration</code></td>
+          <td>시작과 종료. 소요 시간이 없는 스팬은 끝나지 않은 것입니다</td>
+        </tr>
+        <tr><td><code>debug</code></td><td>sampled 비트. 샘플러가 트레이스를 남깁니다</td></tr>
         <tr><td><code>parentId</code></td><td>부모</td></tr>
-        <tr><td><code>shared</code></td><td>서버 쪽 절반. 클라이언트 쪽 절반 곁에 남습니다</td></tr>
+        <tr><td><code>shared</code></td><td>서버 쪽 절반. 클라이언트 쪽 절반과 나란히 보관합니다</td></tr>
       </tbody>
     </table>
   </div>
 
-  <p>
-    64비트 트레이스 id는 앞에 0을 채워 128비트로 만듭니다. OpenTelemetry가 같은
-    트레이스에 주는 id가 그것입니다. 공유된 서버 스팬은 클라이언트의 스팬 id를
-    다시 씁니다. mcpd는 스팬을 id로 구분하므로, 서버 쪽 절반은 공유된 id에서
-    파생한 id로 저장되고 그 id를 부모로 삼으며, 두 절반이 모두 남습니다. 다시 보낸
-    스팬은 같은 행에 들어갑니다.
-  </p>
+  <p>64비트 트레이스 ID는 앞을 0으로 채워 128비트로 만들며, OpenTelemetry가 같은 트레이스에 주는 ID와 같습니다. 공유된 서버 스팬은 클라이언트의 스팬 ID를 다시 씁니다. mcpd는 스팬을 ID로 구별하므로, 서버 쪽 절반은 공유 ID에서 만든 ID로 원래 스팬을 부모로 하여 저장하고 양쪽을 모두 보관합니다. 다시 보낸 스팬은 같은 행에 들어갑니다.</p>
 
   <h2>Jaeger</h2>
   <p>
-    Jaeger 컬렉터 문 두 개가 제공됩니다. Thrift 바이너리 프로토콜
-    (<code>application/x-thrift</code>)로 된 <code>jaeger.Batch</code> 하나를 받고
-    <code>202</code>로 답하는 <code>POST /api/traces</code>, 그리고 gRPC 서비스
-    <code>jaeger.api_v2.CollectorService/PostSpans</code>입니다. 둘 다 스팬을 같은
-    방식으로 매핑합니다.
+    mcpd는 Jaeger 컬렉터 엔드포인트 두 개를 제공합니다. <code>POST /api/traces</code>는 Thrift 바이너리 프로토콜(<code>application/x-thrift</code>)의 <code>jaeger.Batch</code> 하나를 받고 <code>202</code>로 답하며, 다른 하나는 gRPC 서비스 <code>jaeger.api_v2.CollectorService/PostSpans</code>입니다. 스팬을 변환하는 방식은 둘이 같습니다.
   </p>
 
   <CodeSwitcher
@@ -368,58 +303,37 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
       </thead>
       <tbody>
-        <tr><td>프로세스 <code>serviceName</code></td><td>서비스, 리소스 <code>service.name</code></td></tr>
-        <tr><td>프로세스 태그</td><td>리소스 속성</td></tr>
-        <tr><td>스팬 태그</td><td>스팬 속성. Jaeger가 정한 타입 그대로입니다</td></tr>
-        <tr><td>로그</td><td>스팬 이벤트. <code>event</code> 필드로 이름이 붙습니다</td></tr>
-        <tr><td><code>parentSpanId</code>, 또는 같은 트레이스 안의 첫 <code>CHILD_OF</code></td><td>부모</td></tr>
-        <tr><td>그 밖의 모든 참조</td><td><code>child_of</code> 또는 <code>follows_from</code> 종류의 스팬 링크</td></tr>
-        <tr><td><code>error</code> 태그, 또는 <code>otel.status_code</code></td><td>상태</td></tr>
-        <tr><td>sampled 또는 debug 플래그</td><td>샘플링 비트</td></tr>
+        <tr><td>process의 <code>serviceName</code></td><td>서비스, 리소스 <code>service.name</code></td></tr>
+        <tr><td>process 태그</td><td>리소스 속성</td></tr>
+        <tr><td>스팬 태그</td><td>스팬 속성. 타입은 Jaeger의 것 그대로</td></tr>
+        <tr><td>logs</td><td>스팬 이벤트. <code>event</code> 필드가 이름이 됩니다</td></tr>
+        <tr><td><code>parentSpanId</code>, 또는 같은 트레이스의 첫 <code>CHILD_OF</code></td><td>부모</td></tr>
+        <tr><td>그 밖의 모든 참조</td><td>스팬 링크. 종류는 <code>child_of</code> 또는 <code>follows_from</code></td></tr>
+        <tr><td><code>error</code> 태그 또는 <code>otel.status_code</code></td><td>상태</td></tr>
+        <tr><td>sampled 또는 debug 플래그</td><td>sampled 비트</td></tr>
       </tbody>
     </table>
   </div>
 
   <h2>스팬 링크</h2>
   <p>
-    링크는 한 스팬이 이 트레이스나 다른 트레이스의 다른 스팬과, 그 자식이 아니면서
-    관련되어 있다는 것을 말합니다. mcpd는 모든 문에서 링크를 남깁니다. 어느
-    인코딩이든 어느 전송이든 OTLP 스팬의 <code>links</code>, 네이티브 스팬의
-    <code>links</code>, 그리고 Jaeger 스팬의 참조 중 부모가 아닌 것입니다. 링크의
-    종류는 <code>mcpd.link.kind</code> 속성에서, 또는 Jaeger 참조가 바뀌어 되는
-    <code>opentracing.ref_type</code>에서 옵니다. 모든 링크는 스팬과 함께 저장되고
-    트레이스와 함께 돌아옵니다.
+    링크는 한 스팬이 같은 트레이스나 다른 트레이스의 다른 스팬과, 자식은 아니지만 관련이 있음을 나타냅니다. mcpd는 OTLP 스팬과 네이티브 스팬의 <code>links</code>, 그리고 Jaeger 스팬의 참조 중 부모가 아닌 것을 보관합니다. 링크의 종류는 <code>mcpd.link.kind</code> 속성이나, Jaeger 참조가 변환된 <code>opentracing.ref_type</code>에서 가져옵니다. 모든 링크는 스팬과 함께 저장되고 트레이스와 함께 돌아옵니다.
   </p>
 
-  <h2>도착한 뒤 저장되기까지</h2>
-  <p>
-    OTLP 스팬, Zipkin이나 Jaeger 스팬, 네이티브 스팬은 같은 길을 갑니다.
-    파이프라인을 공유하는 이유가 그것입니다. 아래의 순서가 문 사이에서 어긋날 수
-    없습니다.
-  </p>
+  <h2>수집 파이프라인</h2>
+  <p>OTLP 스팬, Zipkin이나 Jaeger 스팬, 네이티브 스팬 모두 같은 경로를 거칩니다.</p>
 
   <PipelineDiagram class="not-prose my-8" />
 
   <p>
-    OTLP 스팬이 비용 수치를 갖게 되는 것은 수집 시점에 값을 매기기 때문입니다.
-    mcpd는 스팬이 도착한 그 순간, 이 서버가 돌고 있는 가격표로 값을 매깁니다.
-    그래서 나중에 요율을 바꾸어도 지난달의 비용이 조용히 다시 쓰이는 일은 없습니다.
-    <a href={urlFor('/docs/cost', locale)} class="link">비용 산정</a>을 보십시오.
+    mcpd는 스팬이 도착할 때 자체 가격표로 가격을 매기므로 OTLP 스팬에도 비용이 붙습니다. <a href={urlFor('/docs/cost', code)} class="link">비용 집계</a>를 참고하십시오.
   </p>
 
-  <h2>두 시맨틱 규약 모두</h2>
+  <h2>mcpd가 읽는 속성</h2>
   <p>
-    AI 스팬을 위한 속성 이름은 서로 겨루는 두 벌이 쓰이고 있습니다.
-    OpenTelemetry 자신의 <code>gen_ai.*</code>와, OpenInference의
-    <code>llm.*</code> 및 <code>openinference.span.kind</code>입니다. mcpd는 둘 다
-    읽고, 그 위에 자기 <code>mcpd.*</code> 이름도 읽습니다. 이름을 바꿔 줄 것은
-    없습니다.
+    AI 스팬에는 두 가지 속성 이름 체계가 쓰입니다. OpenTelemetry의 <code>gen_ai.*</code>, 그리고 OpenInference의 <code>llm.*</code>와 <code>openinference.span.kind</code>입니다. mcpd는 둘 다 읽고 자체 <code>mcpd.*</code> 이름도 읽으므로 이름을 바꿀 필요가 없습니다.
   </p>
-  <p>
-    아래의 각 행은 순서대로 읽히고, 먼저 맞는 것이 이깁니다. 어느 행도 이름 짓지
-    않은 속성도 그대로 보관됩니다. 평탄화된 속성 맵 전체가 스팬에 저장되므로,
-    보낸 것이 매핑되지 않았다는 이유로 사라지는 일은 없습니다.
-  </p>
+  <p>각 행에서는 처음 일치하는 것을 씁니다. 어느 행에도 없는 속성도 스팬의 속성 맵에 저장됩니다.</p>
 
   <h3>모델, 페이로드, 사용량</h3>
   <div class="scroll-x">
@@ -427,7 +341,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
       <thead>
         <tr>
           <th>mcpd 필드</th>
-          <th>읽는 곳, 순서대로</th>
+          <th>읽는 곳(순서대로)</th>
         </tr>
       </thead>
       <tbody>
@@ -487,30 +401,22 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
     </table>
   </div>
 
-  <p>
-    토큰 개수 셋 중 어느 것도 없는 스팬은 0으로 채운 사용량 객체 대신 아예
-    사용량 객체를 싣지 않습니다. 입력 토큰이 0이라는 사실과 입력 토큰을 모른다는
-    사실은 서로 다르고, 두 번째를 뜻하는데 첫 번째로 만든 비용 보고서는 아무도
-    알아채지 못하는 방식으로 틀립니다.
-  </p>
+  <p>세 토큰 수가 모두 없는 스팬에는 사용량 객체가 없습니다. 알 수 없는 것은 0이 아니기 때문입니다.</p>
 
   <h3>상관 정보</h3>
-  <p>
-    상관 필드는 한 사용자의 실행이나 한 세션의 실행을 물어볼 수 있게 해 주는
-    것입니다. 스팬 속성을 먼저 읽고, 그다음 리소스 속성을 읽습니다.
-  </p>
+  <p>한 사용자나 한 세션의 실행을 찾을 때 쓰는 필드입니다. 스팬 속성을 먼저, 그다음 리소스 속성을 읽습니다.</p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
           <th>mcpd 필드</th>
-          <th>읽는 곳, 순서대로</th>
+          <th>읽는 곳(순서대로)</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>project</code></td>
-          <td>스팬의 <code>mcpd.project</code>, 그다음 리소스의 같은 값, 그다음 데몬의 <code>--project</code></td>
+          <td>스팬의 <code>mcpd.project</code>, 그다음 리소스의 것, 그다음 데몬의 <code>--project</code></td>
         </tr>
         <tr>
           <td><code>environment</code></td>
@@ -550,7 +456,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>tags</code></td>
-          <td><code>mcpd.tags</code>, 문자열 배열로</td>
+          <td><code>mcpd.tags</code>, 문자열 배열</td>
         </tr>
       </tbody>
     </table>
@@ -558,33 +464,19 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
 
   <h3>상태와 오류</h3>
   <p>
-    OTLP 상태 코드 <code>1</code>은 <code>ok</code>가 되고 <code>2</code>는
-    <code>error</code>가 됩니다. 상태가 설정되지 않았는데 종료 시각이 있으면
-    <code>ok</code>로 기록합니다. 불평 없이 끝난 스팬은 실제로 잘 끝난 것이기
-    때문입니다. 상태가 설정되지 않았고 종료 시각도 없으면 <code>unset</code>으로
-    남습니다. 그 스팬은 아직 돌고 있고, mcpd는 결과를 지어내는 대신 그대로
-    저장합니다.
+    OTLP 상태 코드 <code>1</code>은 <code>ok</code>, <code>2</code>는 <code>error</code>가 됩니다. 상태가 없고 종료 시각이 있으면 <code>ok</code>로 기록합니다. 종료 시각도 없으면 스팬이 아직 실행 중이므로 <code>unset</code>으로 남습니다.
   </p>
   <p>
-    오류 스팬에서 메시지는 <code>status.message</code>, 그다음
-    <code>exception.message</code>에서 오고, 둘 다 없으면 문자열 그대로
-    <code>unspecified error</code>가 됩니다. 오류 종류는
-    <code>exception.type</code>에서, 스택은 <code>exception.stacktrace</code>에서
-    옵니다. 오류 스팬은 언제나 메시지를 싣습니다. 글 없이 무언가 실패했다는 말은
-    손쓸 수 있는 것이 아니기 때문입니다.
+    오류 스팬의 메시지는 <code>status.message</code>, 그다음 <code>exception.message</code>에서 가져오고, 둘 다 없으면 고정 문자열 <code>unspecified error</code>가 됩니다. 오류 종류는 <code>exception.type</code>, 스택은 <code>exception.stacktrace</code>에서 가져옵니다.
   </p>
 
   <h3>스팬 종류</h3>
-  <p>
-    종류는 그 스팬이 워터폴에 어떻게 그려질지를 정합니다. mcpd는 구체적인 것부터
-    차례로 추론하고, 언제나 안전한 <code>generic</code>으로 물러납니다. 스팬에
-    잘못된 이름표를 붙이는 것은 이름표를 붙이지 않는 것보다 나쁩니다.
-  </p>
+  <p>종류는 워터폴에서 스팬을 어떻게 그릴지 정합니다. mcpd는 다음 중 처음 해당하는 것을 쓰고, 없으면 <code>generic</code>으로 기록합니다.</p>
   <ol>
-    <li><code>mcpd.span.kind</code>가 mcpd가 아는 종류를 가리킬 때, 그 값.</li>
+    <li><code>mcpd.span.kind</code>, mcpd가 아는 종류일 때.</li>
     <li><code>openinference.span.kind</code>.</li>
     <li><code>gen_ai.operation.name</code>.</li>
-    <li>한 종류의 스팬만 싣는 속성이 있는지 여부.</li>
+    <li>한 종류의 스팬에만 있는 속성의 존재.</li>
   </ol>
 
   <div class="scroll-x">
@@ -612,144 +504,79 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr><td><code>gen_ai.operation.name=execute_tool</code></td><td><code>tool_call</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
-        <tr><td><code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> 중 하나라도 있음</td><td><code>model_generation</code></td></tr>
-        <tr><td><code>mcp.tool.name</code> 있음</td><td><code>mcp_tool_call</code></td></tr>
-        <tr><td><code>http.request.method</code> 또는 <code>http.method</code> 있음</td><td><code>http_request</code></td></tr>
-        <tr><td>그 밖의 모든 것</td><td><code>generic</code></td></tr>
+        <tr>
+          <td><code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> 중 하나가 있음</td>
+          <td><code>model_generation</code></td>
+        </tr>
+        <tr><td><code>mcp.tool.name</code>이 있음</td><td><code>mcp_tool_call</code></td></tr>
+        <tr>
+          <td><code>http.request.method</code>나 <code>http.method</code>가 있음</td>
+          <td><code>http_request</code></td>
+        </tr>
+        <tr><td>그 밖의 모든 경우</td><td><code>generic</code></td></tr>
       </tbody>
     </table>
   </div>
 
-  <p>
-    <code>openinference.span.kind</code>나 <code>gen_ai.operation.name</code>
-    아래에서 mcpd가 알아보지 못하는 스팬 종류는 거절되지 않고
-    <code>generic</code>으로 내려갑니다. 종류의 전체 목록은
-    <a href={urlFor('/docs/reference/data-model', locale)} class="link">데이터 모델</a>에
-    있습니다.
-  </p>
+  <p>종류의 전체 목록은 <a href="/docs/reference/data-model" class="link">데이터 모델</a>에 있습니다.</p>
 
   <h2>로그와 메트릭</h2>
   <p>
-    로그 레코드는 명세가 정한 대로 심각도 번호로 매핑됩니다. 1에서 4는 trace,
-    5에서 8은 debug, 9에서 12는 info, 13에서 16은 warn, 17에서 20은 error이고, 그
-    위는 모두 fatal입니다. 심각도 번호가 없으면 레코드는 info로 다룹니다. 메시지는
-    <code>body.stringValue</code>에서, 로거 이름은 스코프 이름에서 오고,
-    <code>traceId</code>와 <code>spanId</code>는 유효할 때 그대로 보관됩니다. 로그
-    한 줄을 그것을 낸 스팬 옆에 놓아 주는 것이 바로 이것입니다.
+    로그 기록은 명세대로 심각도 번호에 따라 변환합니다. 1에서 4는 trace, 5에서 8은 debug, 9에서 12는 info, 13에서 16은 warn, 17에서 20은 error, 그 위는 fatal입니다. 심각도 번호가 없는 기록은 info로 봅니다. 메시지는 <code>body.stringValue</code>에서, 로거 이름은 scope 이름에서 가져옵니다. <code>traceId</code>와 <code>spanId</code>는 유효하면 유지하므로 로그 줄이 그것을 내보낸 스팬 옆에 나타납니다.
   </p>
+  <p>메트릭에서 sum은 카운터가 되고 gauge는 게이지가 됩니다. 데이터 포인트의 속성은 일반 키로 레이블이 됩니다. 히스토그램은 합계, 개수, 버킷 경계, 버킷별 개수, temporality와 함께 기록합니다. exemplar도 보관하므로 차트의 급증 뒤에 있는 실행을 열 수 있습니다.</p>
   <p>
-    메트릭에서는 합이 카운터가 되고 게이지는 게이지가 됩니다. 데이터 포인트의
-    속성은 평범한 키로 그 포인트의 라벨이 됩니다. 히스토그램은 합, 개수, 버킷 경계,
-    버킷별 개수, 시간성과 함께 기록합니다. exemplar는 보관하며, 차트 위의 급등에서
-    그것을 일으킨 실행을 열 수 있게 해 주는 것이 이것입니다.
-  </p>
-  <p>
-    <code>GET /v1/api/metrics/histogram</code>은 히스토그램을 분포로 다시 읽습니다.
-    구간 안 모든 포인트의 버킷을 더하고, <code>group_by</code> 조합마다 분포 하나를
-    만들며, 순위가 떨어지는 버킷 안에서 보간한 p50, p90, p95, p99를 줍니다. 누적
-    스트림은 구간 동안 늘어난 만큼만 세고, 개수가 줄어든 스트림, 즉 재시작한 스트림은
-    마지막 포인트부터 셉니다. mcpd가 직접 도출하는 지속 시간처럼 값을 하나씩 기록한
-    포인트는 정확한 분위수를 주며, OpenTelemetry의 기본 경계에 배치됩니다.
-    <code>GET /v1/api/metrics/points</code>는 저장된 포인트 자체를 라벨과 버킷과 함께
-    최신순으로 나열합니다.
+    <code>GET /v1/api/metrics/histogram</code>은 히스토그램을 분포로 돌려줍니다. 기간 안의 모든 포인트의 버킷을 더해 <code>group_by</code> 조합마다 분포 하나를 만들고, p50, p90, p95, p99는 순위가 들어가는 버킷 안에서 보간합니다. 누적 스트림은 기간 안의 증가분만 세고, 개수가 줄어든 스트림, 즉 다시 시작한 스트림은 마지막 포인트부터 셉니다. mcpd가 계산하는 소요 시간처럼 값 하나씩 기록된 포인트는 정확한 분위수를 내며, OpenTelemetry의 기본 경계에 배치됩니다. <code>GET /v1/api/metrics/points</code>는 저장된 포인트 자체를 레이블, 버킷과 함께 최신순으로 나열합니다.
   </p>
 
   <Command
     class="not-prose my-6"
-    title="지난 한 시간 동안 모델별 지연 시간 분포"
+    title="최근 1시간의 모델별 지연 시간 분포"
     command="curl 'localhost:4317/v1/api/metrics/histogram?name=gen_ai.client.operation.duration&group_by=model'"
   />
 
-  <h2>id, 그리고 W3C traceparent</h2>
+  <h2>ID와 traceparent</h2>
+  <p>mcpd는 OpenTelemetry의 식별자 형식을 씁니다. 트레이스 ID는 128비트로 소문자 16진수 32자, 스팬 ID는 64비트로 16자입니다. 모두 0인 ID는 "트레이스 없음"을 뜻하며 거부됩니다.</p>
+  <p>OTLP/JSON의 ID 필드는 명세상 16진수이지만 base64로 내보내는 SDK도 있습니다. mcpd는 둘 다 받아 16진수로 저장합니다. ID가 없거나, 길이가 틀리거나, 모두 0인 스팬은 건너뛰고 배치의 나머지는 씁니다.</p>
   <p>
-    mcpd는 OpenTelemetry의 식별자 모양을 그대로 씁니다. 트레이스 id는 128비트로
-    소문자 16진수 32자, 스팬 id는 64비트로 16자입니다. 전송 형식을 똑같이 두는
-    것이 변환 계층을 없애 줍니다. 모두 0인 id는 트레이스가 없음을 뜻하도록
-    예약되어 있어, mcpd가 스스로 만드는 id를 포함해 어디에 나타나든 거절됩니다.
+    타임스탬프는 Unix 에포크 이후의 나노초입니다. 2<sup>53</sup>을 넘으므로 OTLP/JSON은 문자열로 보내고 mcpd도 문자열로 해석해 정밀도를 잃지 않습니다. <code>endTimeUnixNano</code>가 <code>0</code>이거나 없으면 스팬이 끝나지 않은 것입니다.
   </p>
   <p>
-    OTLP/JSON은 id 필드에 16진수를 규정하지만, 몇몇 SDK는 base64를 내보냅니다.
-    mcpd는 둘 다 받아서 16진수로 저장합니다. id가 없거나 길이가 틀리거나 모두
-    0인 스팬은 건너뛰고 배치의 나머지는 그대로 씁니다. 나쁜 스팬 하나 때문에
-    멀쩡한 스팬 만 개를 거절하는 컬렉터는 사람들이 꺼 버리는 컬렉터이기
-    때문입니다.
+    <code>traceparent</code> 헤더는 <code>version-traceid-parentid-flags</code> 형식입니다. mcpd는 명세에 따라 해석합니다. 버전 <code>ff</code>는 거부하고, 버전 <code>00</code>은 필드가 정확히 네 개여야 하며, 이후 버전은 더 많아도 됩니다. ID는 유효해야 하고, flags 바이트의 0번 비트가 sampled 플래그입니다. 헤더 형식이 잘못되면 요청을 거부하지 않고 새 트레이스를 시작합니다.
   </p>
   <p>
-    타임스탬프는 Unix epoch 이후의 나노초입니다. 2<sup>53</sup>을 넘으므로
-    OTLP/JSON은 문자열로 보내고, mcpd도 문자열로 파싱합니다. 이것을 부동소수점으로
-    읽으면 정밀도를 잃고, 그것은 실제로는 그렇지 않은데도 몇 마이크로초 차이로
-    시작한 것처럼 보이는 스팬으로 드러납니다. <code>endTimeUnixNano</code>가
-    <code>0</code>이거나 없으면 그 스팬은 아직 끝나지 않은 것입니다.
-  </p>
-  <p>
-    <code>traceparent</code> 헤더는
-    <code>version-traceid-parentid-flags</code>입니다. mcpd는 명세가 정한 규칙대로
-    파싱합니다. 버전 <code>ff</code>는 거절하고, 버전 <code>00</code>은 정확히 네
-    필드여야 하며, 이후 버전은 더 실어도 되고, id는 검증을 통과해야 하고, 플래그
-    바이트의 0번 비트가 샘플링 플래그입니다. 형식이 틀린 헤더는 결코 요청을 거절할
-    이유가 되지 않습니다. mcpd는 대신 새 트레이스를 시작합니다.
-  </p>
-  <p>
-    이것이 중요해지는 곳은 이렇습니다. mcpd SDK들은 들어오는
-    <code>traceparent</code>를 읽고 나가는 호출에 하나를 실어 보내므로, 트레이스가
-    서비스 경계를 넘어 살아남습니다. OTLP 엔드포인트는 id를 페이로드에서
-    가져옵니다. 익스포터가 이미 스팬에 넣어 두었기 때문입니다. mcpd로 계측하지 않는
-    서비스에서 트레이스가 시작된다면 그 <code>traceparent</code>를 함께 넘기십시오.
-    그러면 양쪽이 하나의 트레이스 id 아래에 놓입니다.
+    mcpd SDK는 들어온 <code>traceparent</code>를 읽고 나가는 호출에 붙이므로 트레이스가 서비스 경계를 넘습니다. OTLP 엔드포인트는 익스포터가 이미 페이로드에 넣어 둔 ID를 씁니다. mcpd로 계측하지 않는 서비스에서 트레이스가 시작된다면 그 <code>traceparent</code>를 넘겨 주십시오. 양쪽이 트레이스 ID 하나로 모입니다.
   </p>
 
-  <h2>요청 하나, 통째로</h2>
-  <p>
-    위의 어느 것에도 SDK는 필요 없습니다. 아래는 터미널에 그대로 붙여 넣을 수 있는
-    완전하고 유효한 내보내기입니다.
-  </p>
+  <h2>완전한 요청</h2>
+  <p>이 내보내기는 터미널에 그대로 붙여 넣을 수 있습니다. SDK가 필요 없습니다.</p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="OTLP/JSON 원본"
-    samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: rawPost }]}
+    title="OTLP/JSON 직접 보내기"
+    samples={[{ lang: 'curl', label: '셸', shiki: 'bash', code: rawPost }]}
   />
 
-  <h2>OTLP가 실을 수 없는 것</h2>
-  <p>
-    OTLP에는 스팬과 로그와 메트릭을 위한 모양이 있습니다. 기계가 낸 점수, 사람이
-    누른 부정 평가, 관점 노트를 위한 모양은 없고, 요즘 공급자가 청구하는
-    토큰 세부 항목을 위한 어휘도 없습니다. 그런 것을 보내는 길은 둘입니다.
-  </p>
+  <h2>점수와 피드백 보내기</h2>
+  <p>OTLP는 스팬, 로그, 메트릭을 전달합니다. 점수, 사람의 피드백, 관점 노트를 나타내는 형식은 없습니다. 이것들은 다음으로 보내십시오.</p>
   <ul>
+    <li><code>POST /v1/ingest</code>. mcpd의 네이티브 배치 엔드포인트이며 요청 하나로 데이터 모델 전체를 전달합니다.</li>
     <li>
-      <code>POST /v1/ingest</code>. mcpd의 네이티브 배치 엔드포인트이며, 요청
-      하나에 데이터 모델 전체를 싣습니다.
-    </li>
-    <li>
-      <code>POST /v1/api/scores</code>와 <code>POST /v1/api/feedback</code>. 이미
-      OTLP로 보내 둔 트레이스에 붙습니다.
+      <code>POST /v1/api/scores</code>와 <code>POST /v1/api/feedback</code>. 이미 OTLP로 보낸 트레이스에 붙습니다.
     </li>
   </ul>
   <p>
-    둘을 섞어 쓰는 것은 흔한 일이고 그러라고 있는 것입니다. 이미 돌리고 있는
-    OpenTelemetry SDK로 스팬을 내보내고, 평가 잡에서 점수를 올리십시오. 둘은
-    트레이스 id에서 만납니다.
-    <a href={urlFor('/docs/evaluation', locale)} class="link">점수와 피드백</a>과
-    <a href={urlFor('/docs/reference/api', locale)} class="link">HTTP API</a>를
-    보십시오.
+    스팬은 지금 쓰는 OpenTelemetry SDK로 내보내고 점수는 평가 작업에서 보낼 수 있습니다. 둘은 트레이스 ID로 이어집니다. <a href={urlFor('/docs/evaluation', code)} class="link">점수와 피드백</a>과 <a href="/docs/reference/api" class="link">HTTP API</a>를 참고하십시오.
   </p>
 
-  <h2>포트를 열기 전에</h2>
+  <h2>키 설정하기</h2>
   <p>
-    <code>--ingest-key</code>를 두지 않으면 4317에 닿을 수 있는 누구든 거기에 쓸 수
-    있고, <code>--read-key</code>가 없으면 저장된 모든 프롬프트를 읽을 수 있습니다.
-    mcpd는 둘 중 하나라도 열린 채로 루프백이 아닌 주소에 바인드하면 시작할 때 경고를
-    남깁니다.
-    <a href={urlFor('/docs/configuration', locale)} class="link">설정</a>으로 키를
-    두고, <code>Authorization: Bearer</code>로 보내십시오. 위의
-    <code>OTEL_EXPORTER_OTLP_HEADERS</code>가 하는 일이 그것입니다. 이 페이지의
-    모든 문은 gRPC 메타데이터를 포함해 같은 방식으로 키를 읽습니다.
+    <code>--ingest-key</code>가 없으면 4317에 닿는 누구나 쓸 수 있고, <code>--read-key</code>가 없으면 누구나 저장된 모든 프롬프트를 읽을 수 있습니다. 둘 중 하나라도 열어 둔 채 루프백이 아닌 주소에 바인딩하면 mcpd가 시작할 때 경고를 로그에 남깁니다. 둘 다 설정한 뒤 위의 <code>OTEL_EXPORTER_OTLP_HEADERS</code>처럼 <code>Authorization: Bearer</code>로 키를 보내십시오. gRPC 메타데이터에도 같은 키를 씁니다. <a href={urlFor('/docs/configuration', code)} class="link">설정</a>을 참고하십시오.
   </p>
 
   <Command
     class="my-6"
-    label="키와 함께 실행하기"
+    label="키를 설정해 실행하기"
     command="mcpd --ingest-key $INGEST_KEY --read-key $READ_KEY"
   />
 </Doc>
