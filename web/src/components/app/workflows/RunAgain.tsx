@@ -4,18 +4,15 @@
  * that must not run twice would, it says which, and the reader confirms.
  */
 
-import { useEffect, useMemo, useState } from 'react'
-import type { Definition, Run } from '@/generated/types'
-import { ago, DaemonError } from '@/lib/api'
+import { useMemo, useState } from 'react'
+import type { Run } from '@/generated/types'
+import { DaemonError } from '@/lib/api'
+import { stepsOf } from '@/lib/workflow-graph'
 import { message } from '../screen-kit'
 import { runsApi } from './calls'
 import { inputSchemaOf, useDefinitions } from './DefinitionPicker'
-import { Action, Problem, STATUS_TONE, words } from './parts'
+import { Action, Problem } from './parts'
 import { Labelled, SchemaForm, useJsonForm } from './SchemaForm'
-
-/** The ids of a definition's top-level steps, in order. */
-const stepIds = (d: Definition | undefined): string[] =>
-  ((d?.body as { steps?: { id: string }[] } | undefined)?.steps ?? []).map((s) => s.id)
 
 export function RunAgain({
   run,
@@ -37,7 +34,9 @@ export function RunAgain({
   const [version, setVersion] = useState(run.definition_version)
   const held = versions.find((d) => d.version === run.definition_version)
   // The first step has nothing before it, so starting there is starting over.
-  const later = stepIds(held).slice(1, run.cursor.index + 1)
+  const later = stepsOf(held?.body)
+    .slice(1, run.cursor.index + 1)
+    .map((s) => s.id)
   const [picked, setPicked] = useState<string | null>(null)
   const failedAt = run.status === 'succeeded' ? undefined : later[run.cursor.index - 1]
   const from = picked ?? failedAt ?? ''
@@ -138,43 +137,5 @@ export function RunAgain({
         <Action onClick={onClose}>Close</Action>
       </div>
     </form>
-  )
-}
-
-/** The runs started again from this one. */
-export function Reruns({ run, endpoint, onOpenRun }: { run: Run; endpoint: string; onOpenRun: (id: string) => void }) {
-  const [runs, setRuns] = useState<Run[]>([])
-  useEffect(() => {
-    const ac = new AbortController()
-    runsApi
-      .list({ project: run.project, rerun_of: run.run_id }, { endpoint, signal: ac.signal })
-      .then((page) => setRuns(page.runs))
-      // The run itself is on screen and says what went wrong with the daemon.
-      .catch(() => {})
-    return () => ac.abort()
-  }, [run.project, run.run_id, endpoint])
-  if (runs.length === 0) return null
-  return (
-    <section className="mt-5">
-      <p className="legend text-ink-3">Run again</p>
-      <ol className="mt-2 divide-y divide-scribe-2" aria-label="Runs started again from this one">
-        {runs.map((r) => (
-          <li key={r.run_id}>
-            <button
-              type="button"
-              onClick={() => onOpenRun(r.run_id)}
-              className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 py-1.5 text-left"
-            >
-              <span className="data truncate text-[0.8125rem] text-ink">
-                {r.run_id}
-                <span className="ml-2 text-ink-3">{r.rerun_from ? `from ${r.rerun_from}` : 'from the first step'}</span>
-              </span>
-              <span className={`data text-[0.75rem] ${STATUS_TONE[r.status] ?? 'text-ink-2'}`}>{words(r.status)}</span>
-              <span className="data text-[0.75rem] text-ink-3">{ago(r.created_at)}</span>
-            </button>
-          </li>
-        ))}
-      </ol>
-    </section>
   )
 }

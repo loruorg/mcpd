@@ -44,6 +44,7 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 
+mod listing;
 mod rerun;
 mod schedules;
 mod waits;
@@ -2764,20 +2765,24 @@ fn awaiting_retry(tx: &Connection, run: &Run, graph: &Graph, step_key: &str) -> 
 /// row locks as long, and any concurrent write it overlaps is run again.
 const RETENTION_BATCH: usize = 200;
 
-/// The `user_id` a run's correlation carries, as SQL. Guarded so a column that
-/// is somehow not JSON reads as no subject rather than failing the statement,
-/// because a statement that fails is an erasure that does not happen.
+/// One text field of a run's correlation, as SQL. Guarded so a column that is
+/// somehow not JSON reads as absent rather than failing the statement, because
+/// a statement that fails is an erasure that does not happen.
+///
+/// The schema files index `runs` on this very text for the fields a list
+/// filters by. An index on an expression answers only the same expression, so
+/// a change here is a change there.
 ///
 /// Postgres has no guard that is both cheap and present on every supported
 /// version, so its schema defines a function that answers NULL for a column
-/// that does not parse. It matches only a string `user_id`, which is what a
-/// comparison with the text the caller sent can match in SQLite as well.
-fn correlation_user(dialect: Dialect) -> &'static str {
+/// that does not parse. It matches only a string, which is what a comparison
+/// with the text the caller sent can match in SQLite as well.
+fn correlation_field(dialect: Dialect, column: &'static str, field: &'static str) -> String {
     match dialect {
         Dialect::Sqlite => {
-            "CASE WHEN json_valid(correlation) THEN json_extract(correlation, '$.user_id') END"
+            format!("CASE WHEN json_valid({column}) THEN json_extract({column}, '$.{field}') END")
         }
-        Dialect::Postgres => "mcpd_runs_user_id(correlation)",
+        Dialect::Postgres => format!("mcpd_runs_correlation({column}, '{field}')"),
     }
 }
 
@@ -2997,58 +3002,7 @@ impl<B: Backend> RunStore for Engine<B> {
         limit: usize,
         cursor: Option<String>,
     ) -> Result<RunPage> {
-        self.with_write(move |conn| {
-            let (after_at, after_id) = match &cursor {
-                Some(c) => {
-                    let bad =
-                        || Error::Invalid(format!("cursor \"{c}\" is not one this store issued"));
-                    let (at_text, id) = c.split_once(':').ok_or_else(bad)?;
-                    let at_ns: i64 = at_text.parse().map_err(|_| bad())?;
-                    (Some(at_ns), Some(id.to_string()))
-                }
-                None => (None, None),
-            };
-            let limit = limit.max(1);
-            let mut stmt = conn
-                .prepare(&format!(
-                    "SELECT {RUN_COLUMNS} FROM runs
-                      WHERE project = ?1
-                        AND (CAST(?2 AS TEXT) IS NULL OR status = ?2)
-                        AND (CAST(?3 AS TEXT) IS NULL OR definition_id = ?3)
-                        AND (CAST(?7 AS TEXT) IS NULL OR rerun_of = ?7)
-                        AND (CAST(?4 AS BIGINT) IS NULL OR updated_at < ?4
-                             OR (updated_at = ?4 AND run_id < ?5))
-                      ORDER BY updated_at DESC, run_id DESC
-                      LIMIT ?6"
-                ))
-                .map_err(be)?;
-            let rows = stmt
-                .query_map(
-                    params![
-                        filter.project,
-                        filter.status.map(RunStatus::as_str),
-                        filter.definition_id,
-                        after_at,
-                        after_id,
-                        (limit + 1) as i64,
-                        filter.rerun_of
-                    ],
-                    row_to_run,
-                )
-                .map_err(be)?;
-            let mut runs = Vec::new();
-            for row in rows {
-                runs.push(row.map_err(be)?);
-            }
-            let next_cursor = if runs.len() > limit {
-                runs.truncate(limit);
-                runs.last().map(|r| format!("{}:{}", ns(r.updated_at), r.run_id))
-            } else {
-                None
-            };
-            Ok(RunPage { runs, next_cursor })
-        })
-        .await
+        self.with_write(move |conn| listing::list(conn, &filter, limit, cursor.as_deref())).await
     }
 
     async fn claim(
@@ -3899,7 +3853,7 @@ impl<B: Backend> RunStore for Engine<B> {
         let (schedule_project, schedule_user) = (project.clone(), user_id.clone());
         let trees: Vec<(String, i64)> = self
             .with_write(move |conn| {
-                let user = correlation_user(conn.dialect());
+                let user = correlation_field(conn.dialect(), "correlation", "user_id");
                 let mut stmt = conn
                     .prepare(&format!(
                         "SELECT root_run_id, COUNT(*) FROM runs

@@ -17436,7 +17436,7 @@
           "Runs"
         ],
         "summary": "List runs",
-        "description": "Runs in the project, newest first.",
+        "description": "Runs in the project, the one that moved last first. Filters combine: a run is listed when every one of them holds.",
         "parameters": [
           {
             "name": "project",
@@ -17461,6 +17461,71 @@
             "in": "query",
             "required": false,
             "description": "Only runs of this definition.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs whose correlation names this end user. The run store keeps the id as it was sent, so pass the plain id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs whose correlation names this session.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs whose correlation names this resource.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only runs that started at this instant or later.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only runs that started before this instant.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "parent_run_id",
+            "in": "query",
+            "required": false,
+            "description": "Only the child runs of this run.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "schedule_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs this schedule started.",
             "schema": {
               "type": "string"
             }

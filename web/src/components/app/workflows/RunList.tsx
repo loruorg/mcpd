@@ -6,18 +6,56 @@ import { ago } from '@/lib/api'
 import { message } from '../screen-kit'
 import { runsApi } from './calls'
 import { Problem, STATUS_TONE, words } from './parts'
+import { Labelled } from './SchemaForm'
 
 const PAGE = 50
+const MORE_ID = 'mcpd-run-filters'
 const STATUSES = ['running', 'succeeded', 'failed', 'timed_out', 'cancelled'] as const
 
+/** What the list is narrowed to. An empty string narrows nothing. */
 export interface RunFilters {
   status: string
   definition: string
+  user: string
+  session: string
+  resource: string
+  /** How long ago it started at most, as the daemon reads it: `-1h`, `-7d`. */
+  since: string
+  parent: string
+  schedule: string
 }
 
-export const NO_FILTERS: RunFilters = { status: '', definition: '' }
+export const NO_FILTERS: RunFilters = {
+  status: '',
+  definition: '',
+  user: '',
+  session: '',
+  resource: '',
+  since: '',
+  parent: '',
+  schedule: '',
+}
+
+const SINCE = [
+  { value: '', label: 'any time' },
+  { value: '-1h', label: 'the last hour' },
+  { value: '-1d', label: 'the last day' },
+  { value: '-7d', label: 'the last 7 days' },
+  { value: '-30d', label: 'the last 30 days' },
+]
+
+const MORE = [
+  { key: 'user', label: 'User' },
+  { key: 'session', label: 'Session' },
+  { key: 'resource', label: 'Resource' },
+  { key: 'parent', label: 'Parent run' },
+  { key: 'schedule', label: 'Schedule' },
+] as const
+
+const narrowed = (f: RunFilters) => MORE.some((m) => f[m.key]) || f.since !== ''
 
 export function RunFilterBar({ value, onChange }: { value: RunFilters; onChange: (f: RunFilters) => void }) {
+  const [open, setOpen] = useState(false)
   return (
     <>
       <input
@@ -41,6 +79,54 @@ export function RunFilterBar({ value, onChange }: { value: RunFilters; onChange:
           </option>
         ))}
       </select>
+      <button
+        type="button"
+        aria-expanded={open || narrowed(value)}
+        aria-controls={MORE_ID}
+        onClick={() => {
+          // Closing it clears it: a list is never narrowed by what is not on screen.
+          if (open || narrowed(value)) onChange({ ...NO_FILTERS, status: value.status, definition: value.definition })
+          setOpen(!(open || narrowed(value)))
+        }}
+        className="text-[0.8125rem] text-ink-2 hover:text-ink"
+      >
+        {open || narrowed(value) ? 'Fewer filters' : 'More filters'}
+      </button>
+      {(open || narrowed(value)) && (
+        <div id={MORE_ID} className="order-last grid basis-full grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+          <Labelled label="Started in">
+            {(id) => (
+              <select
+                id={id}
+                value={value.since}
+                onChange={(e) => onChange({ ...value, since: e.target.value })}
+                className="field w-full"
+              >
+                {SINCE.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Labelled>
+          {MORE.map((m) => (
+            <Labelled key={m.key} label={m.label}>
+              {(id) => (
+                <input
+                  id={id}
+                  value={value[m.key]}
+                  onChange={(e) => onChange({ ...value, [m.key]: e.target.value })}
+                  placeholder="any"
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="field data w-full pr-2.5"
+                />
+              )}
+            </Labelled>
+          ))}
+        </div>
+      )}
     </>
   )
 }
@@ -55,6 +141,12 @@ export function useRunList(endpoint: string, project: string, filters: RunFilter
       project,
       status: filters.status || undefined,
       definition_id: filters.definition.trim() || undefined,
+      user_id: filters.user.trim() || undefined,
+      session_id: filters.session.trim() || undefined,
+      resource_id: filters.resource.trim() || undefined,
+      from: filters.since || undefined,
+      parent_run_id: filters.parent.trim() || undefined,
+      schedule_id: filters.schedule.trim() || undefined,
       limit: PAGE,
     }),
     [project, filters],
@@ -142,12 +234,12 @@ export function RunList({
                   onClick={() => onOpen(on ? undefined : r.run_id)}
                   aria-expanded={on}
                   aria-controls={controls}
-                  className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 px-4 py-3 text-left transition-colors sm:grid-cols-[minmax(9rem,14rem)_minmax(0,1fr)_auto_auto] ${
+                  className={`grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-4 gap-y-1 px-4 py-3 text-left transition-colors sm:grid-cols-[minmax(9rem,14rem)_minmax(0,1fr)_auto_auto] ${
                     on ? 'bg-panel-2' : 'hover:bg-panel-2'
                   }`}
                 >
                   <span className="data truncate text-[0.8125rem] text-ink">{r.definition_id}</span>
-                  <span className="data truncate text-[0.75rem] text-ink-3">
+                  <span className="data order-last col-span-3 truncate text-[0.75rem] text-ink-3 sm:order-none sm:col-span-1">
                     {r.run_id} · v{r.definition_version} · {words(r.cursor.construct)}
                     {r.cursor.step_key ? ` ${r.cursor.step_key}` : ''}
                   </span>

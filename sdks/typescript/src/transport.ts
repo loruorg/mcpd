@@ -496,6 +496,9 @@ export class Transport {
   }
 }
 
+/** An instant as the wire writes it. */
+export const iso = (at: Date | string): string => (typeof at === 'string' ? at : at.toISOString())
+
 /** Render query parameters, converting keys and dropping empty values. */
 export function encodeQuery(query: Record<string, QueryValue> | undefined): string {
   if (!query) return ''

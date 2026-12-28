@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 
 /** Running a run again, against a scripted daemon (contract section 7.4). */
 class RerunTest {
@@ -28,7 +29,7 @@ class RerunTest {
                 mcpd.rerunRun("run-1", "draft", mapOf("n" to 2), 3, repeatAtMostOnce = true, idempotencyKey = "click-1")
             }
             runCatching { mcpd.rerunRun("run-1") }
-            runCatching { mcpd.listRuns(rerunOf = "run-1") }
+            runCatching { mcpd.listRuns(userId = "u-1", from = Instant.parse("2027-01-01T00:00:00Z"), rerunOf = "run-1") }
             assertEquals("POST /v1/api/runs/run-1/rerun", server.requests[0].let { "${it.method} ${it.path}" })
             assertEquals(
                 Json.parseToJsonElement(
@@ -38,7 +39,7 @@ class RerunTest {
                 Json.parseToJsonElement(server.requests[0].body),
             )
             assertEquals("{}", server.requests[1].body)
-            assertEquals("/v1/api/runs?project=test&rerun_of=run-1", server.requests[2].path)
+            assertEquals("/v1/api/runs?project=test&user_id=u-1&from=2027-01-01T00%3A00%3A00Z&rerun_of=run-1", server.requests[2].path)
         }
     }
 

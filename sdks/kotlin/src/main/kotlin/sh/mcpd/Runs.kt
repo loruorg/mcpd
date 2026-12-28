@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Instant
 
 /*
  * The run surface of the daemon, as a client: definitions, runs, events, and
@@ -106,10 +107,21 @@ suspend fun Mcpd.startRun(
 suspend fun Mcpd.getRun(runId: String): RunDetail =
     transport.getJson("/v1/api/runs/$runId", emptyList(), RunDetail.serializer())
 
-/** Runs in the project, most recently updated first. */
+/**
+ * Runs in the project, most recently updated first. A run is listed when every
+ * filter holds. [userId], [sessionId] and [resourceId] are matched with the
+ * run's correlation; [from] and [to] bound when it started.
+ */
 suspend fun Mcpd.listRuns(
     status: RunStatus? = null,
     definitionId: String? = null,
+    userId: String? = null,
+    sessionId: String? = null,
+    resourceId: String? = null,
+    from: Instant? = null,
+    to: Instant? = null,
+    parentRunId: String? = null,
+    scheduleId: String? = null,
     rerunOf: String? = null,
     limit: Int? = null,
     cursor: String? = null,
@@ -118,7 +130,10 @@ suspend fun Mcpd.listRuns(
     "/v1/api/runs",
     listOf(
         "project" to project, "status" to status?.wire, "definition_id" to definitionId,
-        "rerun_of" to rerunOf, "limit" to limit?.toString(), "cursor" to cursor,
+        "user_id" to userId, "session_id" to sessionId, "resource_id" to resourceId,
+        "from" to from?.toString(), "to" to to?.toString(),
+        "parent_run_id" to parentRunId, "schedule_id" to scheduleId, "rerun_of" to rerunOf,
+        "limit" to limit?.toString(), "cursor" to cursor,
     ),
     RunListResponse.serializer(),
 )

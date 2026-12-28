@@ -33,6 +33,12 @@ export interface RunQuery {
   project: string
   status?: string
   definition_id?: string
+  user_id?: string
+  session_id?: string
+  resource_id?: string
+  from?: string
+  parent_run_id?: string
+  schedule_id?: string
   rerun_of?: string
   limit?: number
   cursor?: string
@@ -57,6 +63,8 @@ export const definitionsApi = {
   /** Every version of every definition, the highest version first within an id. */
   list: (project: string, o?: ClientOptions) =>
     request<Definition[]>(`/v1/api/definitions${qs({ project })}`, o),
+  get: (project: string, id: string, version: number, o?: ClientOptions) =>
+    request<Definition>(`/v1/api/definitions/${seg(id)}${qs({ project, version })}`, o),
 }
 
 const schedulePath = (project: string, id: string, call = '') => `/v1/api/schedules/${seg(id)}${call}${qs({ project })}`

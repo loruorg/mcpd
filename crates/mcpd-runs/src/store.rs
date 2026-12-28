@@ -250,6 +250,20 @@ pub struct RunFilter {
     pub definition_id: Option<String>,
     /// Only runs started again from this one.
     pub rerun_of: Option<RunId>,
+    /// Only the child runs of this one.
+    pub parent_run_id: Option<RunId>,
+    /// Only runs this schedule started.
+    pub schedule_id: Option<String>,
+    /// Only runs whose correlation names this end user.
+    pub user_id: Option<String>,
+    /// Only runs whose correlation names this session.
+    pub session_id: Option<String>,
+    /// Only runs whose correlation names this resource.
+    pub resource_id: Option<String>,
+    /// Only runs that started at this instant or later.
+    pub from: Option<OffsetDateTime>,
+    /// Only runs that started before this instant.
+    pub to: Option<OffsetDateTime>,
 }
 
 /// One page of runs, most recently updated first.

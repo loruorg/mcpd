@@ -1,6 +1,6 @@
 /**
  * The workflows screen: the durable runs the daemon holds, what they are
- * waiting for, and the schedules that start them.
+ * waiting for, the schedules that start them, and the definitions they walk.
  *
  * A run is a row the daemon walks, so this screen is the row drawn: where the
  * cursor is, what each attempt answered, who served it, what the run waits
@@ -8,16 +8,18 @@
  * inferred. A status is the daemon's word for it, an absent cost is shown as
  * absent, and a start, an answer or a cancel is a request the daemon decides.
  *
- * The view and the open run live in the address, so a reload or a shared link
- * opens on both.
+ * The view and what is open in it live in the address, so a reload or a shared
+ * link opens on both.
  */
 
 import { useCallback, useEffect, useState } from 'react'
 import type { Run } from '@/generated/types'
 import { Disconnected } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
+import { Definitions } from './workflows/Definitions'
 import { Inbox } from './workflows/Inbox'
 import { NO_FILTERS, RunFilterBar, RunList, useRunList } from './workflows/RunList'
+import type { RunFilters } from './workflows/RunList'
 import { RunInspector } from './workflows/RunInspector'
 import { Schedules } from './workflows/Schedules'
 import { StartRun } from './workflows/StartRun'
@@ -31,12 +33,14 @@ const VIEWS = [
   { id: 'runs', label: 'Runs' },
   { id: 'waiting', label: 'Waiting' },
   { id: 'schedules', label: 'Schedules' },
+  { id: 'definitions', label: 'Definitions' },
 ] as const
 type View = (typeof VIEWS)[number]['id']
 
-function viewInUrl(): View {
-  const v = new URLSearchParams(location.search).get('view')
-  return VIEWS.find((x) => x.id === v)?.id ?? 'runs'
+function placeInUrl(): { view: View; definition?: string } {
+  const p = new URLSearchParams(location.search)
+  const view = VIEWS.find((x) => x.id === p.get('view'))?.id ?? 'runs'
+  return { view, definition: p.get('definition') ?? undefined }
 }
 
 export default function Workflows({
@@ -58,35 +62,50 @@ export default function Workflows({
   onRun: (runId: string | undefined) => void
 }) {
   const { conn, projects, retry } = useConnection(endpoint, onEndpoint)
-  const [view, setView] = useState<View>(viewInUrl)
+  const [{ view, definition }, setPlace] = useState(placeInUrl)
   const [filters, setFilters] = useState(NO_FILTERS)
-  const [starting, setStarting] = useState(false)
+  // The definition a start form opens on, `''` for none in particular.
+  const [starting, setStarting] = useState<string | null>(null)
 
   const connected = conn.state === 'connected'
   const list = useRunList(endpoint, project, filters, connected && view === 'runs')
 
   useEffect(() => {
-    const onPop = () => setView(viewInUrl())
+    const onPop = () => setPlace(placeInUrl())
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  const show = useCallback((next: View) => {
-    setView(next)
+  const show = useCallback((next: View, opened?: string) => {
+    setPlace({ view: next, definition: opened })
     const p = new URLSearchParams(location.search)
     if (next === 'runs') p.delete('view')
     else p.set('view', next)
+    if (opened) p.set('definition', opened)
+    else p.delete('definition')
     history.pushState(history.state, '', `${location.pathname}?${p}`)
   }, [])
 
   const openRun = useCallback(
     (runId: string | undefined) => {
-      setStarting(false)
+      setStarting(null)
       onRun(runId)
       if (runId) show('runs')
     },
     [onRun, show],
   )
+
+  const startRun = (id: string) => {
+    onRun(undefined)
+    setStarting(id)
+    show('runs')
+  }
+
+  const listRuns = (narrowed: Partial<RunFilters>) => {
+    setFilters({ ...NO_FILTERS, ...narrowed })
+    openRun(undefined)
+    show('runs')
+  }
 
   if (conn.state !== 'connected') {
     return <Disconnected conn={conn} endpoint={endpoint} onEndpoint={onEndpoint} onRetry={retry} />
@@ -123,10 +142,7 @@ export default function Workflows({
             <RunFilterBar value={filters} onChange={setFilters} />
             <span className="ml-auto">
               <Action
-                onClick={() => {
-                  onRun(undefined)
-                  setStarting(true)
-                }}
+                onClick={() => startRun(filters.definition.trim())}
               >
                 Start a run
               </Action>
@@ -136,7 +152,24 @@ export default function Workflows({
       </div>
 
       {view === 'waiting' && <Inbox endpoint={endpoint} project={project} onOpenRun={openRun} />}
-      {view === 'schedules' && <Schedules endpoint={endpoint} project={project} onOpenRun={openRun} />}
+      {view === 'schedules' && (
+        <Schedules
+          endpoint={endpoint}
+          project={project}
+          onOpenRun={openRun}
+          onRuns={(schedule) => listRuns({ schedule })}
+        />
+      )}
+      {view === 'definitions' && (
+        <Definitions
+          endpoint={endpoint}
+          project={project}
+          open={definition}
+          onOpen={(id) => show('definitions', id)}
+          onStart={startRun}
+          onRuns={(id) => listRuns({ definition: id })}
+        />
+      )}
 
       {view === 'runs' && (
         <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto] 2xl:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] 2xl:grid-rows-1">
@@ -148,12 +181,12 @@ export default function Workflows({
             aria-label="Run detail"
             className="min-h-0 overflow-y-auto border-t border-scribe-2 p-5 2xl:border-l 2xl:border-t-0"
           >
-            {starting ? (
+            {starting !== null ? (
               <StartRun
                 endpoint={endpoint}
                 project={project}
-                initialDefinition={filters.definition.trim() || undefined}
-                onClose={() => setStarting(false)}
+                initialDefinition={starting || undefined}
+                onClose={() => setStarting(null)}
                 onStarted={(started) => {
                   openRun(started.run_id)
                   void list.load()

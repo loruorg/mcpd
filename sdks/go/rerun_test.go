@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestARerunSendsWhatItWasGivenAndNothingElse(t *testing.T) {
@@ -34,10 +35,15 @@ func TestARerunSendsWhatItWasGivenAndNothingElse(t *testing.T) {
 	if run.RerunOf == nil || *run.RerunOf != "run-1" || run.RerunFrom == nil || *run.RerunFrom != "draft" {
 		t.Fatalf("run: %+v", run)
 	}
-	if _, err := h.client.ListRuns(ctx, RunQuery{RerunOf: "run-1"}); err != nil {
+	if _, err := h.client.ListRuns(ctx, RunQuery{
+		UserID: "u-1", SessionID: "s-1", ResourceID: "acme", ParentRunID: "run-0", ScheduleID: "nightly",
+		From: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), RerunOf: "run-1",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if query := h.daemon.call(2).query; query != "project=test&rerun_of=run-1" {
+	want := "from=2027-01-01T00%3A00%3A00Z&parent_run_id=run-0&project=test&rerun_of=run-1" +
+		"&resource_id=acme&schedule_id=nightly&session_id=s-1&user_id=u-1"
+	if query := h.daemon.call(2).query; query != want {
 		t.Fatalf("query: %s", query)
 	}
 }
