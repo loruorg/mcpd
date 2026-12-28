@@ -21,7 +21,7 @@ const code = localeOf(Astro.url.pathname)
     データセットは Datasets 画面か <code>POST /v1/api/datasets</code> で作ります。ケースは、1 件ずつ、ファイルから、または保存された実行から追加します。
   </p>
   <p>
-    ケースには、会話のための <code>turns</code>、本物のツールを動かさないための <code>tool_mocks</code>、ケース専用の <code>scorers</code> も持たせられます。それぞれの働きは<a href="/docs/experiments" class="link">実験</a>にあります。
+    ケースには、会話のための <code>turns</code>、本物のツールを動かさないための <code>tool_mocks</code>、ケース専用の <code>scorers</code> も持たせられます。それぞれの働きは<a href={urlFor('/docs/experiments', code)} class="link">実験</a>にあります。
   </p>
 
   <Waterfall class="not-prose my-8" />
@@ -94,7 +94,7 @@ const code = localeOf(Astro.url.pathname)
 
   <h2>次に</h2>
   <ul>
-    <li>すべてのケースを動かして結果を評価する：<a href="/docs/experiments" class="link">実験</a>。</li>
+    <li>すべてのケースを動かして結果を評価する：<a href={urlFor('/docs/experiments', code)} class="link">実験</a>。</li>
     <li>すべてのエンドポイントとフィールド：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
   </ul>
 </Doc>
