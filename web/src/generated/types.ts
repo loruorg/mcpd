@@ -6105,6 +6105,97 @@ export interface PromptVersionsResponse {
 }
 
 /**
+ * Which version of a prompt to try, and on what.
+ */
+export interface RunPromptRequest {
+  /**
+   * Try the version this label points at.
+   */
+  label?: string
+  /**
+   * Try this version. Not with `label`. The newest when neither is given.
+   */
+  version?: number
+  /**
+   * An object with a value for each variable the prompt names. A value that is not text
+   * is written as JSON.
+   */
+  variables?: unknown
+  /**
+   * Take the variables from a case of this dataset: each field of its input, or the
+   * whole input as `input` when it is not an object. A value in `variables` replaces the
+   * case's.
+   */
+  dataset_id?: string
+  /**
+   * Which case. Given with `dataset_id`.
+   */
+  item_id?: string
+  /**
+   * Model settings for this call, over the ones stored with the prompt: an object such
+   * as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's
+   * model at the same endpoint.
+   */
+  config?: unknown
+}
+
+/**
+ * One call of the playground: what was sent, what came back and what it cost.
+ */
+export interface PromptRun {
+  /**
+   * The prompt.
+   */
+  name: string
+  /**
+   * The version that ran.
+   */
+  version: number
+  /**
+   * The model that was asked.
+   */
+  model: string
+  /**
+   * What was sent, with every variable and part in place.
+   */
+  messages: unknown
+  /**
+   * The text of the answer. Absent when the call failed or the model answered with tool
+   * calls only.
+   */
+  output?: string
+  /**
+   * The whole answer, tool calls included.
+   */
+  message?: unknown
+  /**
+   * Why the model stopped.
+   */
+  finish_reason?: string
+  /**
+   * The tokens it used, when the endpoint said.
+   */
+  usage?: TokenUsage
+  /**
+   * What it cost, when the price book knows the model.
+   */
+  cost?: Cost
+  /**
+   * How long the answer took.
+   */
+  latency_ms: number
+  /**
+   * Why there was no answer.
+   */
+  error?: string
+  /**
+   * The run it was recorded as. Absent when the project's sampling or its limit kept it
+   * from being stored.
+   */
+  trace_id?: string
+}
+
+/**
  * A new version of a scorer definition. A body identical to the latest version is not
  * stored again.
  */

@@ -3465,6 +3465,54 @@ class PromptVersionsResponse:
     """Its versions, newest first, each with the labels that point at it."""
 
 @dataclass(**_SLOTS)
+class RunPromptRequest:
+    """Which version of a prompt to try, and on what.
+    """
+
+    label: str | None = None
+    """Try the version this label points at."""
+    version: int | None = None
+    """Try this version. Not with `label`. The newest when neither is given."""
+    variables: Any | None = None
+    """An object with a value for each variable the prompt names. A value that is not text is written as JSON."""
+    dataset_id: str | None = None
+    """Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's."""
+    item_id: str | None = None
+    """Which case. Given with `dataset_id`."""
+    config: Any | None = None
+    """Model settings for this call, over the ones stored with the prompt: an object such as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint."""
+
+@dataclass(**_SLOTS)
+class PromptRun:
+    """One call of the playground: what was sent, what came back and what it cost.
+    """
+
+    name: str
+    """The prompt."""
+    version: int
+    """The version that ran."""
+    model: str
+    """The model that was asked."""
+    messages: Any
+    """What was sent, with every variable and part in place."""
+    latency_ms: int
+    """How long the answer took."""
+    output: str | None = None
+    """The text of the answer. Absent when the call failed or the model answered with tool calls only."""
+    message: Any | None = None
+    """The whole answer, tool calls included."""
+    finish_reason: str | None = None
+    """Why the model stopped."""
+    usage: TokenUsage | None = None
+    """The tokens it used, when the endpoint said."""
+    cost: Cost | None = None
+    """What it cost, when the price book knows the model."""
+    error: str | None = None
+    """Why there was no answer."""
+    trace_id: str | None = None
+    """The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored."""
+
+@dataclass(**_SLOTS)
 class CreateScorerDefinitionRequest:
     """A new version of a scorer definition. A body identical to the latest version is not stored again.
     """

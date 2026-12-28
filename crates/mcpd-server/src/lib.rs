@@ -262,6 +262,7 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/prompts", post(prompts::create_prompt))
         .route("/v1/api/prompts/{name}", get(prompts::get_prompt))
         .route("/v1/api/prompts/{name}/versions", get(prompts::list_prompt_versions))
+        .route("/v1/api/prompts/{name}/run", post(prompts::playground::run_prompt))
         .route("/v1/api/prompts/{name}/labels/{label}", put(prompts::set_prompt_label))
         .route("/v1/api/prompts/{name}/labels/{label}", delete(prompts::delete_prompt_label))
         .route("/v1/api/monitors", get(monitor::api::list_monitors))

@@ -387,7 +387,7 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>admin</code> scope.
   </p>
   <p>
-    Sixty-nine actions are recorded. Twenty-six are reads and deletions of data:
+    Seventy actions are recorded. Twenty-six are reads and deletions of data:
     <code>get_trace</code>, <code>get_trajectory</code>,
     <code>list_traces</code> and <code>list_threads</code> when they are asked
     for previews, <code>list_spans</code>,
@@ -415,11 +415,12 @@ import TerminalCast from '@/components/TerminalCast.astro'
     project that owns the run.
   </p>
   <p>
-    Seven are changes to where a project's data is sent, and calls that send
+    Eight are changes to where a project's data is sent, and calls that send
     some: <code>create_destination</code>, <code>update_destination</code>,
     <code>delete_destination</code>, <code>test_destination</code>,
-    <code>put_model_settings</code>, <code>delete_model_settings</code> and
-    <code>test_model_settings</code>. They take the <code>admin</code> scope.
+    <code>put_model_settings</code>, <code>delete_model_settings</code>,
+    <code>test_model_settings</code> and <code>run_prompt</code>. All but the last
+    take the <code>admin</code> scope.
   </p>
   <p>
     Another twenty-four are changes to who can reach what, on a daemon with

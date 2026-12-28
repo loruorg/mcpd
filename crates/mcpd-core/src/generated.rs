@@ -7094,6 +7094,85 @@ pub struct PromptVersionsResponse {
     pub versions: Vec<Prompt>,
 }
 
+/// Which version of a prompt to try, and on what.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunPromptRequest {
+    /// Try the version this label points at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Try this version. Not with `label`. The newest when neither is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    /// An object with a value for each variable the prompt names. A value that is not text
+    /// is written as JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variables: Option<serde_json::Value>,
+    /// Take the variables from a case of this dataset: each field of its input, or the
+    /// whole input as `input` when it is not an object. A value in `variables` replaces the
+    /// case's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset_id: Option<String>,
+    /// Which case. Given with `dataset_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<String>,
+    /// Model settings for this call, over the ones stored with the prompt: an object such
+    /// as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's
+    /// model at the same endpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<serde_json::Value>,
+}
+
+impl Default for RunPromptRequest {
+    fn default() -> Self {
+        Self {
+            label: None,
+            version: None,
+            variables: None,
+            dataset_id: None,
+            item_id: None,
+            config: None,
+        }
+    }
+}
+
+/// One call of the playground: what was sent, what came back and what it cost.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptRun {
+    /// The prompt.
+    pub name: String,
+    /// The version that ran.
+    pub version: u32,
+    /// The model that was asked.
+    pub model: String,
+    /// What was sent, with every variable and part in place.
+    pub messages: serde_json::Value,
+    /// The text of the answer. Absent when the call failed or the model answered with tool
+    /// calls only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    /// The whole answer, tool calls included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<serde_json::Value>,
+    /// Why the model stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    /// The tokens it used, when the endpoint said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<TokenUsage>,
+    /// What it cost, when the price book knows the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Cost>,
+    /// How long the answer took.
+    pub latency_ms: u64,
+    /// Why there was no answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The run it was recorded as. Absent when the project's sampling or its limit kept it
+    /// from being stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+}
+
 /// A new version of a scorer definition. A body identical to the latest version is not
 /// stored again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

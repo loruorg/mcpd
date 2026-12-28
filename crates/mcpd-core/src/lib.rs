@@ -22,6 +22,7 @@ pub mod metrics;
 pub mod otlp;
 pub mod preview;
 pub mod price_catalogue;
+pub mod prompt;
 pub mod redact;
 pub mod sampling;
 pub mod scoring;

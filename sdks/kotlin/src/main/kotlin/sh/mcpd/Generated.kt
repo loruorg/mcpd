@@ -5484,6 +5484,71 @@ data class PromptVersionsResponse(
 ) {
 }
 
+/** Which version of a prompt to try, and on what. */
+@Serializable
+data class RunPromptRequest(
+    /** Try the version this label points at. */
+    @SerialName("label") val label: String? = null,
+    /** Try this version. Not with `label`. The newest when neither is given. */
+    @SerialName("version") val version: Int? = null,
+    /**
+     * An object with a value for each variable the prompt names. A value that is not
+     * text is written as JSON.
+     */
+    @SerialName("variables") val variables: JsonElement? = null,
+    /**
+     * Take the variables from a case of this dataset: each field of its input, or the
+     * whole input as `input` when it is not an object. A value in `variables` replaces
+     * the case's.
+     */
+    @SerialName("dataset_id") val datasetId: String? = null,
+    /** Which case. Given with `dataset_id`. */
+    @SerialName("item_id") val itemId: String? = null,
+    /**
+     * Model settings for this call, over the ones stored with the prompt: an object
+     * such as `{"temperature": 0.2}`. `model` here or in the prompt replaces the
+     * project's model at the same endpoint.
+     */
+    @SerialName("config") val config: JsonElement? = null
+) {
+}
+
+/** One call of the playground: what was sent, what came back and what it cost. */
+@Serializable
+data class PromptRun(
+    /** The prompt. */
+    @SerialName("name") val name: String,
+    /** The version that ran. */
+    @SerialName("version") val version: Int,
+    /** The model that was asked. */
+    @SerialName("model") val model: String,
+    /** What was sent, with every variable and part in place. */
+    @SerialName("messages") val messages: JsonElement,
+    /** How long the answer took. */
+    @SerialName("latency_ms") val latencyMs: Long,
+    /**
+     * The text of the answer. Absent when the call failed or the model answered with
+     * tool calls only.
+     */
+    @SerialName("output") val output: String? = null,
+    /** The whole answer, tool calls included. */
+    @SerialName("message") val message: JsonElement? = null,
+    /** Why the model stopped. */
+    @SerialName("finish_reason") val finishReason: String? = null,
+    /** The tokens it used, when the endpoint said. */
+    @SerialName("usage") val usage: TokenUsage? = null,
+    /** What it cost, when the price book knows the model. */
+    @SerialName("cost") val cost: Cost? = null,
+    /** Why there was no answer. */
+    @SerialName("error") val error: String? = null,
+    /**
+     * The run it was recorded as. Absent when the project's sampling or its limit kept
+     * it from being stored.
+     */
+    @SerialName("trace_id") val traceId: String? = null
+) {
+}
+
 /**
  * A new version of a scorer definition. A body identical to the latest version is
  * not stored again.

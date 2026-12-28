@@ -6798,6 +6798,99 @@
           "versions"
         ]
       },
+      "RunPromptRequest": {
+        "type": "object",
+        "description": "Which version of a prompt to try, and on what.",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Try the version this label points at."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Try this version. Not with `label`. The newest when neither is given."
+          },
+          "variables": {
+            "description": "An object with a value for each variable the prompt names. A value that is not text is written as JSON."
+          },
+          "dataset_id": {
+            "type": "string",
+            "description": "Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Which case. Given with `dataset_id`."
+          },
+          "config": {
+            "description": "Model settings for this call, over the ones stored with the prompt: an object such as `{\"temperature\": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint."
+          }
+        }
+      },
+      "PromptRun": {
+        "type": "object",
+        "description": "One call of the playground: what was sent, what came back and what it cost.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The prompt."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version that ran."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model that was asked."
+          },
+          "messages": {
+            "description": "What was sent, with every variable and part in place."
+          },
+          "output": {
+            "type": "string",
+            "description": "The text of the answer. Absent when the call failed or the model answered with tool calls only."
+          },
+          "message": {
+            "description": "The whole answer, tool calls included."
+          },
+          "finish_reason": {
+            "type": "string",
+            "description": "Why the model stopped."
+          },
+          "usage": {
+            "$ref": "#/components/schemas/TokenUsage",
+            "description": "The tokens it used, when the endpoint said."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/Cost",
+            "description": "What it cost, when the price book knows the model."
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "How long the answer took."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why there was no answer."
+          },
+          "trace_id": {
+            "type": "string",
+            "description": "The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored."
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "model",
+          "messages",
+          "latency_ms"
+        ]
+      },
       "CreateScorerDefinitionRequest": {
         "type": "object",
         "description": "A new version of a scorer definition. A body identical to the latest version is not stored again.",
@@ -15636,6 +15729,78 @@
           },
           "404": {
             "description": "No prompt with that name in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/prompts/{name}/run": {
+      "post": {
+        "operationId": "run_prompt",
+        "tags": [
+          "Prompts"
+        ],
+        "summary": "Try a prompt version",
+        "description": "Renders a stored version with the variables you give, or with a case of a dataset, sends it to the project's model and returns the answer, its tokens, its cost and how long it took. The call is recorded as a run tagged `playground`, with the prompt and its version on it. The project needs a model in its model settings; on a daemon without accounts, the `judge` model in the configuration file also serves. A model that fails to answer is a 200 with `error` set, because the call was made and recorded.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The prompt's name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunPromptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The prompt names a variable that was given no value, and `message` lists every one."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No such prompt, version, label, dataset or case in the project."
+          },
+          "409": {
+            "description": "The project has no model, or a part of the prompt cannot be put in."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

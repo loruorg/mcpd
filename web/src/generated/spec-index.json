@@ -3,9 +3,9 @@
   "apiVersion": "v1",
   "counts": {
     "enums": 61,
-    "types": 202,
+    "types": 204,
     "entities": 23,
-    "endpoints": 201,
+    "endpoints": 202,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -664,6 +664,13 @@
       "method": "GET",
       "path": "/v1/api/prompts/{name}/versions",
       "summary": "List a prompt's versions"
+    },
+    {
+      "id": "run_prompt",
+      "tag": "Prompts",
+      "method": "POST",
+      "path": "/v1/api/prompts/{name}/run",
+      "summary": "Try a prompt version"
     },
     {
       "id": "set_prompt_label",

@@ -4928,6 +4928,57 @@ type PromptVersionsResponse struct {
 	Versions []Prompt `json:"versions"`
 }
 
+// Which version of a prompt to try, and on what.
+type RunPromptRequest struct {
+	// Try the version this label points at.
+	Label *string `json:"label,omitempty"`
+	// Try this version. Not with `label`. The newest when neither is given.
+	Version *uint32 `json:"version,omitempty"`
+	// An object with a value for each variable the prompt names. A value that is not text
+	// is written as JSON.
+	Variables json.RawMessage `json:"variables,omitempty"`
+	// Take the variables from a case of this dataset: each field of its input, or the
+	// whole input as `input` when it is not an object. A value in `variables` replaces the
+	// case's.
+	DatasetID *string `json:"dataset_id,omitempty"`
+	// Which case. Given with `dataset_id`.
+	ItemID *string `json:"item_id,omitempty"`
+	// Model settings for this call, over the ones stored with the prompt: an object such
+	// as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's
+	// model at the same endpoint.
+	Config json.RawMessage `json:"config,omitempty"`
+}
+
+// One call of the playground: what was sent, what came back and what it cost.
+type PromptRun struct {
+	// The prompt.
+	Name string `json:"name"`
+	// The version that ran.
+	Version uint32 `json:"version"`
+	// The model that was asked.
+	Model string `json:"model"`
+	// What was sent, with every variable and part in place.
+	Messages json.RawMessage `json:"messages"`
+	// The text of the answer. Absent when the call failed or the model answered with tool
+	// calls only.
+	Output *string `json:"output,omitempty"`
+	// The whole answer, tool calls included.
+	Message json.RawMessage `json:"message,omitempty"`
+	// Why the model stopped.
+	FinishReason *string `json:"finish_reason,omitempty"`
+	// The tokens it used, when the endpoint said.
+	Usage *TokenUsage `json:"usage,omitempty"`
+	// What it cost, when the price book knows the model.
+	Cost *Cost `json:"cost,omitempty"`
+	// How long the answer took.
+	LatencyMs uint64 `json:"latency_ms"`
+	// Why there was no answer.
+	Error *string `json:"error,omitempty"`
+	// The run it was recorded as. Absent when the project's sampling or its limit kept it
+	// from being stored.
+	TraceID *string `json:"trace_id,omitempty"`
+}
+
 // A new version of a scorer definition. A body identical to the latest version is not
 // stored again.
 type CreateScorerDefinitionRequest struct {

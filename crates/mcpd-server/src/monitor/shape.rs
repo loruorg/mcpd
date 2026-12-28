@@ -977,7 +977,7 @@ mod divergence_tests {
     #[test]
     fn the_default_bound_is_the_published_one() {
         assert!(
-            (default_z_bound() - 3.5).abs() < f64::EPSILON,
+            (DEFAULT_Z_BOUND - 3.5).abs() < f64::EPSILON,
             "3.5 is the value the modified z-score is published with; changing it \
              is a decision, not a tidy-up"
         );

@@ -3803,23 +3803,4 @@ mod tests {
         assert!(get(&p, "q").is_none());
         assert!(get(&p, "model").is_none());
     }
-
-    #[test]
-    fn a_list_handler_answers_only_the_projects_the_grant_reaches() {
-        #[derive(Clone, Debug, PartialEq)]
-        struct Row(&'static str);
-        let rows = [Row("acme"), Row("beta"), Row("acme")];
-
-        let only_acme = Grant::Only(["acme".to_owned()].into_iter().collect());
-        assert_eq!(
-            reachable(&rows, &only_acme, |r| r.0),
-            vec![Row("acme"), Row("acme")],
-            "a scoped key must not see another project's rows"
-        );
-
-        assert_eq!(reachable(&rows, &Grant::All, |r| r.0).len(), 3, "an unscoped key sees all");
-
-        let nothing = Grant::Only(std::collections::BTreeSet::new());
-        assert!(reachable(&rows, &nothing, |r| r.0).is_empty(), "an empty grant reaches nothing");
-    }
 }

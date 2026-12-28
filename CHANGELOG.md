@@ -20,6 +20,11 @@ rather than every commit.
 
 ### Added
 
+- **Try a prompt before you release it.** On the Prompts screen, run a stored
+  version on values you type or on cases of a dataset, and compare two versions
+  side by side with their answers, tokens, cost and time. The calls use the
+  project's own model and are recorded as runs tagged `playground`. Wire
+  contract: `POST /v1/api/prompts/{name}/run`.
 - **Monitors and objectives in the product.** Create, change and delete them on
   the Monitors screen or over the API; the ones in the configuration file stay
   and are read only there. A monitor can filter what it counts, alert for each

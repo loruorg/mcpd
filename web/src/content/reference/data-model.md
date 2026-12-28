@@ -2684,6 +2684,38 @@ Every version of one prompt, newest first.
 | `name` | `string` <span class="req">required</span> | The prompt's name. |
 | `versions` | [`Prompt`](#prompt)[] <span class="req">required</span> | Its versions, newest first, each with the labels that point at it. |
 
+### RunPromptRequest
+
+Which version of a prompt to try, and on what.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `label` | `string` | Try the version this label points at. |
+| `version` | `u32` | Try this version. Not with `label`. The newest when neither is given. |
+| `variables` | `json` | An object with a value for each variable the prompt names. A value that is not text is written as JSON. |
+| `dataset_id` | `string` | Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's. |
+| `item_id` | `string` | Which case. Given with `dataset_id`. |
+| `config` | `json` | Model settings for this call, over the ones stored with the prompt: an object such as `{"temperature": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint. |
+
+### PromptRun
+
+One call of the playground: what was sent, what came back and what it cost.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | The prompt. |
+| `version` | `u32` <span class="req">required</span> | The version that ran. |
+| `model` | `string` <span class="req">required</span> | The model that was asked. |
+| `messages` | `json` <span class="req">required</span> | What was sent, with every variable and part in place. |
+| `output` | `string` | The text of the answer. Absent when the call failed or the model answered with tool calls only. |
+| `message` | `json` | The whole answer, tool calls included. |
+| `finish_reason` | `string` | Why the model stopped. |
+| `usage` | [`TokenUsage`](#tokenusage) | The tokens it used, when the endpoint said. |
+| `cost` | [`Cost`](#cost) | What it cost, when the price book knows the model. |
+| `latency_ms` | `u64` <span class="req">required</span> | How long the answer took. |
+| `error` | `string` | Why there was no answer. |
+| `trace_id` | `string` | The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored. |
+
 ### CreateScorerDefinitionRequest
 
 A new version of a scorer definition. A body identical to the latest version is not stored again.

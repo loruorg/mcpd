@@ -6442,6 +6442,67 @@ defmodule Mcpd.PromptVersionsResponse do
   ]
 end
 
+defmodule Mcpd.RunPromptRequest do
+  @moduledoc """
+  Which version of a prompt to try, and on what.
+  """
+
+  @type t :: %__MODULE__{
+          label: String.t() | nil,
+          version: non_neg_integer() | nil,
+          variables: term() | nil,
+          dataset_id: String.t() | nil,
+          item_id: String.t() | nil,
+          config: term() | nil
+        }
+
+  defstruct [
+    label: nil,
+    version: nil,
+    variables: nil,
+    dataset_id: nil,
+    item_id: nil,
+    config: nil,
+  ]
+end
+
+defmodule Mcpd.PromptRun do
+  @moduledoc """
+  One call of the playground: what was sent, what came back and what it cost.
+  """
+
+  @type t :: %__MODULE__{
+          name: String.t(),
+          version: non_neg_integer(),
+          model: String.t(),
+          messages: term(),
+          latency_ms: non_neg_integer(),
+          output: String.t() | nil,
+          message: term() | nil,
+          finish_reason: String.t() | nil,
+          usage: Mcpd.TokenUsage.t() | nil,
+          cost: Mcpd.Cost.t() | nil,
+          error: String.t() | nil,
+          trace_id: String.t() | nil
+        }
+
+  @enforce_keys [:name, :version, :model, :messages, :latency_ms]
+  defstruct [
+    name: nil,
+    version: nil,
+    model: nil,
+    messages: nil,
+    latency_ms: nil,
+    output: nil,
+    message: nil,
+    finish_reason: nil,
+    usage: nil,
+    cost: nil,
+    error: nil,
+    trace_id: nil,
+  ]
+end
+
 defmodule Mcpd.CreateScorerDefinitionRequest do
   @moduledoc """
   A new version of a scorer definition. A body identical to the latest version is not stored again.

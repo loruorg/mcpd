@@ -1674,6 +1674,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/sso.rs',
     'crates/mcpd-server/src/scim.rs',
     'crates/mcpd-server/src/prompts.rs',
+    'crates/mcpd-server/src/prompts/playground.rs',
     'crates/mcpd-server/src/definitions.rs',
     'crates/mcpd-server/src/experiments/mod.rs',
     'crates/mcpd-server/src/experiments/results.rs',

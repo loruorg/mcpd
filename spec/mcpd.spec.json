@@ -6398,6 +6398,106 @@
         }
       ]
     },
+    "RunPromptRequest": {
+      "doc": "Which version of a prompt to try, and on what.",
+      "fields": [
+        {
+          "name": "label",
+          "type": "string?",
+          "doc": "Try the version this label points at."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "Try this version. Not with `label`. The newest when neither is given."
+        },
+        {
+          "name": "variables",
+          "type": "json?",
+          "doc": "An object with a value for each variable the prompt names. A value that is not text is written as JSON."
+        },
+        {
+          "name": "dataset_id",
+          "type": "string?",
+          "doc": "Take the variables from a case of this dataset: each field of its input, or the whole input as `input` when it is not an object. A value in `variables` replaces the case's."
+        },
+        {
+          "name": "item_id",
+          "type": "string?",
+          "doc": "Which case. Given with `dataset_id`."
+        },
+        {
+          "name": "config",
+          "type": "json?",
+          "doc": "Model settings for this call, over the ones stored with the prompt: an object such as `{\"temperature\": 0.2}`. `model` here or in the prompt replaces the project's model at the same endpoint."
+        }
+      ]
+    },
+    "PromptRun": {
+      "doc": "One call of the playground: what was sent, what came back and what it cost.",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The prompt."
+        },
+        {
+          "name": "version",
+          "type": "u32",
+          "doc": "The version that ran."
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "doc": "The model that was asked."
+        },
+        {
+          "name": "messages",
+          "type": "json",
+          "doc": "What was sent, with every variable and part in place."
+        },
+        {
+          "name": "output",
+          "type": "string?",
+          "doc": "The text of the answer. Absent when the call failed or the model answered with tool calls only."
+        },
+        {
+          "name": "message",
+          "type": "json?",
+          "doc": "The whole answer, tool calls included."
+        },
+        {
+          "name": "finish_reason",
+          "type": "string?",
+          "doc": "Why the model stopped."
+        },
+        {
+          "name": "usage",
+          "type": "TokenUsage?",
+          "doc": "The tokens it used, when the endpoint said."
+        },
+        {
+          "name": "cost",
+          "type": "Cost?",
+          "doc": "What it cost, when the price book knows the model."
+        },
+        {
+          "name": "latency_ms",
+          "type": "u64",
+          "doc": "How long the answer took."
+        },
+        {
+          "name": "error",
+          "type": "string?",
+          "doc": "Why there was no answer."
+        },
+        {
+          "name": "trace_id",
+          "type": "string?",
+          "doc": "The run it was recorded as. Absent when the project's sampling or its limit kept it from being stored."
+        }
+      ]
+    },
     "CreateScorerDefinitionRequest": {
       "doc": "A new version of a scorer definition. A body identical to the latest version is not stored again.",
       "fields": [
@@ -12216,6 +12316,46 @@
         }
       },
       "auth": "read"
+    },
+    {
+      "id": "run_prompt",
+      "tag": "Prompts",
+      "method": "POST",
+      "path": "/v1/api/prompts/{name}/run",
+      "summary": "Try a prompt version",
+      "doc": "Renders a stored version with the variables you give, or with a case of a dataset, sends it to the project's model and returns the answer, its tokens, its cost and how long it took. The call is recorded as a run tagged `playground`, with the prompt and its version on it. The project needs a model in its model settings; on a daemon without accounts, the `judge` model in the configuration file also serves. A model that fails to answer is a 200 with `error` set, because the call was made and recorded.",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "doc": "The prompt's name."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "RunPromptRequest"
+      },
+      "response": {
+        "type": "PromptRun"
+      },
+      "responses": {
+        "400": {
+          "doc": "The prompt names a variable that was given no value, and `message` lists every one."
+        },
+        "404": {
+          "doc": "No such prompt, version, label, dataset or case in the project."
+        },
+        "409": {
+          "doc": "The project has no model, or a part of the prompt cannot be put in."
+        }
+      },
+      "auth": "write"
     },
     {
       "id": "set_prompt_label",

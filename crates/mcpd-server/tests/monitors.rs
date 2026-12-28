@@ -202,14 +202,7 @@ async fn a_member_creates_changes_and_deletes_a_monitor_and_no_one_else_does() {
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            ok(
-                &app,
-                "GET",
-                "/v1/api/monitors",
-                &key.replace("write", "read"),
-                Value::Null
-            )
-            .await,
+            ok(&app, "GET", "/v1/api/monitors", &key.replace("write", "read"), Value::Null).await,
             json!([])
         );
     }
