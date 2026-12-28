@@ -1,47 +1,44 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
-const locale = localeOf(Astro.url.pathname)
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
+const code = localeOf(Astro.url.pathname)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 ---
 
 <Doc
   title="Puanlar ve geri bildirim"
-  description="mcpd makine değerlendirmesini ve insan yargısını nasıl kaydeder, ikisini neden ayrı saklar ve bir puanlayıcının düşük puan verdiği çalıştırmaları hangi sorgu bulur."
-  lede="Puan, bir makinenin ne düşündüğüdür. Geri bildirim, bir insanın ne düşündüğüdür. mcpd bunları iki ayrı sinyal olarak tutar ve asla ikisinin ortalamasını almaz."
+  description="mcpd'de çalıştırmalara makine puanları ve insan geri bildirimi kaydedin, çalıştırmaları ekipçe gözden geçirin ve bir puanlayıcının düşük puan verdiklerini bulun."
+  lede="Puan, bir makinenin bir çalıştırma hakkındaki yargısıdır. Geri bildirim bir insanınkidir. mcpd ikisini ayrı saklar ve hiçbir zaman birlikte ortalamaz."
   og="docs"
 >
-  <h2>Tek bir sayı değil, iki sinyal</h2>
+  <h2>Puanlar ve geri bildirim</h2>
   <p>
-    <strong>Puan</strong> bir makine değerlendirmesidir: bir yargıç model, bir
-    düzenli ifade, bir birim testi, bir çalıştırma hakkında sayı üretebilen her
-    şey. <strong>Geri bildirim</strong> kaydı ise bir insanın yargısıdır:
-    ürününüzdeki bir başparmak aşağı, bir gözden geçirenin puanı, düzeltilmiş
-    bir yanıt.
+    <strong>Puan</strong> bir makine değerlendirmesidir: bir judge modeli, bir düzenli
+    ifade, bir birim testi, bir çalıştırma hakkında sayı üretebilen her şey.
+    <strong>Geri bildirim</strong> bir insanın yargısıdır: ürününüzde beğenmeme düğmesi,
+    bir gözden geçirenin verdiği not, düzeltilmiş bir yanıt.
   </p>
   <p>
-    İkisi de bir <code>trace_id</code> ya da bir <code>span_id</code> üzerine
-    iliştirilir, ikisi de kendi başına birer sinyal olarak gelir ve ikisi de
-    kendi tablosunda saklanır. Asla birleştirilmezler. Konuyla ilgililik için
-    0.9 veren bir yargıç da başparmağı aşağı çeviren bir müşteri de doğru
-    söyler; aralarındaki uyuşmazlık, o çalıştırmadaki en işe yarar şeydir.
-    Ortalama tam olarak bunu siler ve elinizde kimsenin bir şey yapamayacağı bir
-    sayı bırakır.
+    İkisi de bir <code>trace_id</code> ya da <code>span_id</code> değerine bağlanır ve
+    kendi tablolarında saklanır. Bir judge ilgililik için 0.9 verir ve müşteri beğenmeme
+    düğmesine basarsa ikisini de görürsünüz.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
-  <h2>Puan kendi ölçeğini bildirir</h2>
+  <h2>Puan alanları</h2>
   <p>
-    <code>min</code> ve <code>max</code> puanın parçasıdır. Onlar olmadan değer
-    yorumlanamaz: 0.86 sayısı 0 ile 1 arası bir ölçekte iyi bir sonuç, 0 ile 5
-    arası bir ölçekte kötü bir sonuç ya da küçüğün daha iyi olduğu bir uzaklık
-    olabilir. Altı ay sonra, aynı projede iki puanlayıcı varken, kimse hangisi
-    olduğunu ayırt edemez. Spesifikasyon bunları 0 ve 1 olarak varsayar ve
-    her SDK bunları çağrı yerinde ister, böylece varsayılan yanlışlıkla kabul
-    edilmez.
+    Her puanla birlikte <code>min</code> ve <code>max</code> gönderin. Ölçek olmadan
+    kimse 0.86'nın iyi olup olmadığını söyleyemez: 0 ile 1 arasında, 0 ile 5 arasında ya
+    da düşüğün daha iyi olduğu bir uzaklık olabilir. Tanımda varsayılanları 0 ve 1'dir;
+    her SDK bunları çağrıda ister.
   </p>
 
   <table>
@@ -51,11 +48,10 @@ const locale = localeOf(Astro.url.pathname)
     <tbody>
       <tr>
         <td><code>scorer_id</code></td>
-        <td>Bunu hangi puanlayıcının ürettiği, örneğin <code>answer_relevance</code>. Zorunludur.</td>
+        <td>Bunu hangi puanlayıcının ürettiği; örneğin <code>answer_relevance</code>. Zorunludur.</td>
       </tr>
       <tr>
-        <td><code>scorer_version</code></td>
-        <td>Bir puan yalnızca aynı sürümden gelen başka bir puanla karşılaştırılır. Bir yargıcın istemini değiştirdiğinizde eskisinin devamı değil, yeni bir puanlayıcı elde edersiniz.</td>
+        <td><code>scorer_version</code></td> <td>Puanlar yalnızca aynı sürüm içinde karşılaştırılır. Bir judge'ın istemini değiştirdiğinizde sürümü de değiştirin.</td>
       </tr>
       <tr>
         <td><code>value</code></td>
@@ -63,23 +59,21 @@ const locale = localeOf(Astro.url.pathname)
       </tr>
       <tr>
         <td><code>min</code>, <code>max</code></td>
-        <td>Sayının üzerinde durduğu, bildirilmiş ölçek.</td>
+        <td>Sayının üzerinde durduğu, bildirilen ölçek.</td>
       </tr>
       <tr>
         <td><code>label</code></td>
-        <td>Puanlayıcı sayının yanında bir tane üretiyorsa, kategorik sonuç.</td>
+        <td>Puanlayıcı sayının yanında bir kategori de üretiyorsa o sonuç.</td>
       </tr>
       <tr>
-        <td><code>reason</code></td>
-        <td>Gerekçe. Bir yargıç model için bu onun açıklamasıdır ve puanı sihir olmaktan çıkarıp tartışılabilir kılan şey budur.</td>
+        <td><code>reason</code></td> <td>Neden. Bir judge modeli için açıklaması.</td>
       </tr>
       <tr>
         <td><code>source</code></td>
-        <td>Canlı, çevrimdışı, deney ya da elle.</td>
+        <td>Live, offline, experiment ya da manual.</td>
       </tr>
       <tr>
-        <td><code>score_trace_id</code></td>
-        <td>Puanlama çalıştırmasının kendi trace'i, böylece şüpheli bir puan da başka her çalıştırma gibi açılıp okunabilir.</td>
+        <td><code>score_trace_id</code></td> <td>Puanı veren çalıştırmanın kendi trace'i; şüpheli bir puanı açıp nasıl verildiğini okuyabilirsiniz.</td>
       </tr>
       <tr>
         <td><code>cost</code></td>
@@ -88,30 +82,26 @@ const locale = localeOf(Astro.url.pathname)
     </tbody>
   </table>
 
-  <h2>Bir puan kaydetmek</h2>
+  <h2>Puan kaydetme</h2>
   <p>
-    SDK yardımcısı bir puanı tıpkı bir span'i sıraya koyduğu gibi sıraya koyar,
-    yani çağrı bloklamaz ve hata fırlatamaz. <code>traceId</code> verilmezse
-    etkin span'in trace'ine iliştirilir.
+    SDK yardımcısı bir puanı span gibi kuyruğa alır; çağrı bekletmez ve istisna
+    fırlatamaz. <code>traceId</code> verilmezse etkin span'in trace'ine bağlanır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="score" title="puan ve geri bildirim" />
 
   <p>
-    HTTP üzerinden bu, gövdesinde bir <code>Score</code> taşıyan
-    <code>POST /v1/api/scores</code> isteğidir. Bir puan, hakkında olduğu
-    <code>trace_id</code> ya da <code>span_id</code> değerini adlandırmak
-    zorundadır; hiçbir şeye iliştirilmemiş bir puan, asla bulunamayacağı bir
-    yere yazılmak yerine 400 ile geri çevrilir. <code>score_id</code> alanını
-    boş dize olarak gönderin, sunucu bir tane üretir.
+    HTTP üzerinden <code>POST /v1/api/scores</code> adresine bir <code>Score</code>
+    gönderin. İlgili olduğu <code>trace_id</code> ya da <code>span_id</code> değerini
+    belirtmelidir, yoksa 400 ile reddedilir. <code>score_id</code> değerini boş dize
+    olarak gönderirseniz sunucu bir tane üretir.
   </p>
 
-  <h2>Bir puanın nereden geldiği</h2>
+  <h2>Puanların kaynağı</h2>
   <p>
-    <code>source</code> alanı <code>scorer_id</code> alanından ayrıdır, çünkü
-    aynı puanlayıcı birden çok bağlamda çalışır ve bu bağlamlar
-    karşılaştırılabilir değildir. Geçen haftanın trafiğini bugünün yargıcıyla
-    yeniden puanlamak, kalitenin arttığının kanıtı olmaz.
+    <code>source</code>, puanlayıcının hangi bağlamda çalıştığını söyler. Puanları
+    yalnızca aynı kaynak içinde karşılaştırın: geçen haftanın trafiğini bugünkü judge
+    ile yeniden puanlamak kalitenin arttığını göstermez.
   </p>
 
   <table>
@@ -119,57 +109,83 @@ const locale = localeOf(Astro.url.pathname)
       <tr><th>Kaynak</th><th>Anlamı</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>live</code></td><td>Çevrimiçi üretildi, izlenen çalıştırma sürerken.</td></tr>
-      <tr><td><code>offline</code></td><td>Daha sonra, saklanmış trace'ler puanlanarak üretildi.</td></tr>
-      <tr><td><code>experiment</code></td><td>Bir veri kümesine karşı yürütülen bir deneyle üretildi.</td></tr>
-      <tr><td><code>manual</code></td><td>API ya da arayüz üzerinden bir kişi tarafından girildi.</td></tr>
+      <tr><td><code>live</code></td><td>İzlenen çalıştırma sürerken, çevrimiçi üretildi.</td></tr>
+      <tr><td><code>offline</code></td><td>Sonradan, saklanan trace'ler puanlanarak üretildi.</td></tr>
+      <tr><td><code>experiment</code></td><td>Bir veri kümesiyle yapılan deneyde üretildi.</td></tr>
+      <tr><td><code>manual</code></td><td>Bir kişi tarafından API ya da arayüzle girildi.</td></tr>
     </tbody>
   </table>
 
   <p>
-    Bir SDK üzerinden yazılan puan varsayılan olarak <code>live</code> olur.
-    Diğer üçü için değeri kendiniz verin.
+    Bir SDK ile yazılan puanın varsayılanı <code>live</code> olur. Diğer üçü için
+    kendiniz ayarlayın.
   </p>
 
-  <h2>Puanlama para harcar, o yüzden kaydedilir</h2>
+  <h2>Puanlamanın maliyeti</h2>
   <p>
-    Yargıçlı bir değerlendirme genellikle bir model çağrısı daha demektir. Her
-    üretim çalıştırmasını büyük bir yargıçla puanlamak, trafiğe hizmet
-    etmekten daha pahalıya gelebilir ve bu, insanların geç fark ettiği bir
-    faturadır. Bu yüzden bir <code>Score</code> kaydı, bir span'inkiyle aynı
-    biçimde bir <code>cost</code> taşır: para birimi, girdi ve çıktı ayrımı ve
-    rakamı üreten fiyat kitabı. Puanı HTTP API'si ya da yerel bir alım
-    yığınıyla yazarken bu alanı doldurun.
+    Judge ile verilen bir puan genellikle bir model çağrısı daha demektir ve her üretim
+    çalıştırmasını büyük bir modelle puanlamak, trafiği karşılamaktan pahalı olabilir.
+    Bu yüzden bir <code>Score</code>, span'inkiyle aynı biçimde bir <code>cost</code>
+    taşır: para birimi, girdi ve çıktı ayrımı ve tutarı üreten fiyat listesi. Puanı HTTP
+    API'siyle ya da yerel bir toplu alım isteğiyle yazarken ayarlayın.
   </p>
   <p>
-    <code>score_trace_id</code> aynı fikrin diğer yarısıdır. Puanlama
-    çalıştırmasının kendisini izleyin, kimliği de puanın üzerine gelsin;
-    böylece her şeye düşük puan vermeye başlayan bir yargıç açılabilir,
-    okunabilir ve bozuk olduğu gösterilebilir. Daemon'un kendi yargıcı bunu
-    ürettiği her puan için yapar.
+    Puanlama çalıştırmasını izliyorsanız id'sini <code>score_trace_id</code> alanına
+    koyun. Bir judge her şeye düşük not vermeye başladığında çalıştırmalarını açıp
+    nedenini görebilirsiniz. Daemon'ın kendi judge'ı bunu ürettiği her puan için yapar.
   </p>
 
   <h2>İnceleme kuyruğu</h2>
   <p>
-    Bir insanın bakması gereken çalıştırmalar inceleme kuyruğuna girer:
-    trace kimliğiyle <code>POST /v1/api/review-queue</code>; isteğe bağlı
-    olarak adım, buna yol açan geri bildirim, bir atanan kişi ve bir not da
-    verilir. Bir öğe <code>pending</code> olarak başlar;
-    <code>PATCH /v1/api/review-queue/{'{id}'}</code> onu atar ya da inceleyenin
-    bulduklarıyla birlikte <code>reviewed</code> veya <code>dismissed</code>
-    olarak işaretler. Her değişiklik öğenin yeni bir sürümüdür, böylece kimin
-    neye ne zaman karar verdiği saklanır. <code>GET /v1/api/review-queue</code>
-    duruma ve atanan kişiye göre filtreler ve hâlâ bekleyenleri sayar.
-    Uygulamadaki İnceleme ekranı kuyruğu bununla işler ve bir çalıştırma,
-    çalıştırma panelinden kuyruğa eklenebilir.
+    Bir kişinin bakması gereken çalıştırmalar inceleme kuyruğuna girer: trace id ile,
+    isteğe bağlı olarak adım, buna yol açan geri bildirim, bir sorumlu ve bir notla
+    <code>POST /v1/api/review-queue</code>. Öğe <code>pending</code> olarak başlar;
+    <code>PATCH /v1/api/review-queue/{'{id}'}</code> onu birine atar ya da gözden
+    geçirenin bulduklarıyla <code>reviewed</code> veya <code>dismissed</code> olarak
+    işaretler. Her değişiklik öğenin yeni bir sürümüdür; kimin neye ne zaman karar
+    verdiği saklanır. <code>GET /v1/api/review-queue</code> duruma ve sorumluya göre
+    süzer, hâlâ bekleyenleri sayar. Uygulamadaki Review ekranı kuyruğu işler; bir
+    çalıştırma, çalıştırma panelinden de kuyruğa eklenebilir.
+  </p>
+
+  <h3>Açıklama alanları</h3>
+  <p>
+    Bir proje, gözden geçirenlerinin yanıtladığı soruları Review ekranında ya da
+    <code>PUT /v1/api/annotation-fields</code> ile belirler. Bir alan <code>text</code>,
+    isteğe bağlı <code>min</code> ve <code>max</code> ile <code>number</code>,
+    <code>boolean</code> ya da <code>options</code> arasından bir <code>choice</code>
+    olur. Bir projenin en çok 50 alanı olabilir.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    title="gözden geçirenlerden ton ve not istemek"
+    command={`curl -X PUT 'localhost:4317/v1/api/annotation-fields?project=support-desk' \\
+  -H 'content-type: application/json' \\
+  -d '{"fields": [
+        {"name": "tone", "kind": "choice", "options": ["warm", "curt"], "required": true},
+        {"name": "quality", "kind": "number", "min": 1, "max": 5}]}'`}
+  />
+
+  <p>
+    Yanıtları inceleme öğesinde <code>annotations</code> içinde gönderin; örneğin
+    <code>{'{"tone": "curt", "quality": 2}'}</code>. Alanına uymayan bir yanıt, alanın
+    ne aldığını söyleyen bir 400 ile reddedilir ve bir <code>required</code> alan boşken
+    inceleme <code>reviewed</code> olarak işaretlenemez. Bitmiş bir incelemenin
+    yanıtları, çalıştırmada <code>annotation</code> türünde geri bildirim olarak
+    saklanır. Bir yanıtı değiştirirseniz geri bildirimi de değişir. İncelemeyi yeniden
+    açar ya da geri çevirirseniz geri bildirimi silinir.
+  </p>
+  <p>
+    İstek bütün listeyi değiştirir. Alanları önce başkası değiştirdiyse isteğin 409 ile
+    reddedilmesi için okuduğunuz <code>version</code> değerini gönderin. Kaldırdığınız
+    bir alan, elindeki yanıtları korur.
   </p>
 
   <h2>İnsan geri bildirimi</h2>
   <p>
-    Geri bildirim kendi ürününüzden yazılır. Kişinin gerçekten bastığı denetimin
-    içinden çağırın, yargı da tepki verdikleri yanıtı üreten tam o trace'in
-    üzerine düşsün. <code>kind</code> alanı <code>value</code> alanının
-    biçimini belirler.
+    Geri bildirimi, kişinin ürününüzde bastığı denetimden, tepki verdiği yanıtın trace
+    id'siyle gönderin. <code>value</code> alanının biçimini <code>kind</code> belirler.
   </p>
 
   <table>
@@ -178,22 +194,23 @@ const locale = localeOf(Astro.url.pathname)
     </thead>
     <tbody>
       <tr><td><code>thumbs</code></td><td><code>up</code> ya da <code>down</code>.</td></tr>
-      <tr><td><code>rating</code></td><td>Üretenin bildirdiği bir ölçek üzerinde bir sayı.</td></tr>
-      <tr><td><code>correction</code></td><td>Doğru yanıt, metin olarak.</td></tr>
-      <tr><td><code>tag</code></td><td>Bir kümeden seçilmiş bir etiket.</td></tr>
-      <tr><td><code>comment</code></td><td>Puan iliştirilmemiş serbest metin.</td></tr>
+      <tr><td><code>rating</code></td><td>Üretenin bildirdiği bir ölçekte bir sayı.</td></tr>
+      <tr><td><code>correction</code></td><td>Metin olarak doğru yanıt.</td></tr>
+      <tr><td><code>tag</code></td><td>Bir kümeden seçilen etiket.</td></tr>
+      <tr><td><code>comment</code></td><td>Puansız serbest metin.</td></tr>
+      <tr><td><code>annotation</code></td><td>Projenin açıklama alanlarından birine yanıt: <code>{'{"field": "tone", "value": "curt"}'}</code>. Alana uymuyorsa reddedilir.</td></tr>
     </tbody>
   </table>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="ürününüzden gelen bir başparmak aşağı"
+    title="ürününüzden bir beğenmeme"
     samples={[
       {
         lang: 'typescript',
         label: 'TypeScript',
         shiki: 'typescript',
-        code: `// traceId yok: etkin span'in trace'ine iliştirilir.
+        code: `// No traceId: it attaches to the active span's trace.
 mcpd.feedback({
   kind: 'thumbs',
   value: 'down',
@@ -222,26 +239,19 @@ mcpd.feedback({
   />
 
   <p>
-    Maskeleme anahtar adlarına bakarak eşleşir ve bir yargıya iliştirdiğiniz
-    <code>metadata</code> üzerinde de çalışır. <code>author_id</code>
-    gönderdiğiniz gibi saklanır, o yüzden e-posta adresi yerine takma bir kimlik
-    gönderin. Bakınız
-    <a href={urlFor('/docs/privacy', locale)} class="link">Maskeleme ve saklama</a>.
+    Maskeleme anahtar adlarına göre eşleşir ve bir yargıya eklediğiniz
+    <code>metadata</code> üzerinde çalışır. <code>author_id</code> gönderdiğiniz gibi
+    saklanır; e-posta adresi yerine takma bir id gönderin. Bkz. <a
+    href={url('/docs/privacy')} class="link">Maskeleme ve saklama</a>.
   </p>
 
-  <h2>Çalıştırmanın söylediğini değil, yaptığını puanlamak</h2>
+  <h2>Çalıştırmanın ne yaptığını denetleme</h2>
   <p>
-    Çoğu puanlayıcı bir çalıştırmanın yanıtını okur. <em>Bütün testleri
-    çalıştırdım ve hiç regresyon yoktu</em> diye bitiren bir ajan hepsini
-    karşılar, bir yargıç modeli de karşılar, çünkü cümle düzgün kurulmuştur ve
-    doğru şeyi söyler. Cümle, ajanın kendi işine dair anlatımıdır ve anlatım
-    kanıt değildir. Test komutu hiç çalışmadıysa, yanıtı okuyan hiçbir
-    puanlayıcı bunu size söyleyemez.
+    Çoğu puanlayıcı bir çalıştırmanın yanıtını okur. <em>I ran all the tests and there
+    were no regressions</em> diye bitiren bir ajan, test komutu hiç çalışmamış olsa bile
+    onlardan geçer, bir judge modelinden de geçer.
   </p>
-  <p>
-    İki yerleşik puanlayıcı bunun yerine trace'i okur. Yanıtı tamamen yok
-    sayarlar ve çalıştırmanın ne kaydettiğine bakarlar.
-  </p>
+  <p>İki yerleşik puanlayıcı yanıtı yok sayar ve trace'in kaydettiğini okur.</p>
 
   <table>
     <thead>
@@ -250,22 +260,20 @@ mcpd.feedback({
     <tbody>
       <tr>
         <td><code>span_present</code></td>
-        <td>Çalıştırma, istenen türde ya da adda en az bir span kaydetti.</td>
-        <td><code>span_kind</code>, <code>span_name</code> ya da ikisi birlikte. İkisi de verilirse ikisi de sağlanmalıdır.</td>
+        <td>Çalıştırma, istenen türde ya da adda en az bir span kaydettiyse.</td>
+        <td><code>span_kind</code>, <code>span_name</code> ya da ikisi birden. İkisini de ayarlarsanız ikisi de sağlanmalıdır.</td>
       </tr>
       <tr>
         <td><code>tool_succeeded</code></td>
-        <td>O adda bir araç span'i çalıştı ve en az bir çağrısı <code>ok</code> ile bitti.</td>
+        <td>Bu adda bir araç span'i çalıştıysa ve en az bir çağrısı <code>ok</code> ile bittiyse.</td>
         <td><code>tool_name</code>.</td>
       </tr>
     </tbody>
   </table>
 
   <p>
-    İkisi de yapılandırma ister, bu yüzden hiçbiri varsayılan kümede çalışmaz.
-    Neye bakacağı söylenmediği için geçen bir puanlayıcı, her çalıştırmayı
-    kimsenin denetlemediği bir işi yapmış gibi bildirirdi; bu da yakalamak için
-    var olduğu hatanın ta kendisidir. Onları adlandırın ve ayarlarını verin:
+    İkisi de yapılandırma ister, bu yüzden varsayılan kümede çalışmazlar. Adlarını verin
+    ve ayarlarını yazın:
   </p>
 
   <pre><code class="language-json">{`{
@@ -279,24 +287,18 @@ mcpd.feedback({
 }`}</code></pre>
 
   <p>
-    <code>span_name</code> ve <code>tool_name</code> birebir karşılaştırılır ve
-    <code>case_sensitive</code> bunları gevşetmez. Bir span adı, düz metin değil,
-    kodunuzun seçtiği bir tanımlayıcıdır; gevşek bir karşılaştırma,
-    <code>run_tests</code> hakkındaki bir doğrulamayı tam da denetimin yazıldığı
-    çalıştırmada <code>run_tests_dry</code> ile karşılatırdı.
-    <code>tool_succeeded</code> dört araç span türünün hepsini kabul eder:
-    <code>tool_call</code>, <code>client_tool_call</code>,
-    <code>provider_tool_call</code> ve <code>mcp_tool_call</code>. Çünkü bir
-    çalıştırmanın hangisini kaydettiği aracın nerede durduğunu söyler, çalışıp
-    çalışmadığını değil.
+    <code>span_name</code> ve <code>tool_name</code> birebir karşılaştırılır,
+    <code>case_sensitive</code> bunu gevşetmez; <code>run_tests_dry</code>,
+    <code>run_tests</code> denetimini karşılamaz. <code>tool_succeeded</code> dört araç
+    span türünün hepsini kabul eder: <code>tool_call</code>,
+    <code>client_tool_call</code>, <code>provider_tool_call</code> ve
+    <code>mcp_tool_call</code>.
   </p>
 
-  <h3>Sıfır almanın iki yolu ve bunlar farklı hatalar</h3>
+  <h3>Sıfır puanı okuma</h3>
   <p>
-    Hiç çalışmayan bir araç da çalışıp başarısız olan bir araç da sıfırdır ve
-    onları düzeltmek birbirine zıt işlerdir: biri ajanın atladığı bir adım,
-    diğeri bozulan bir adımdır. <code>reason</code> bunları ayırır ve kaydedilen
-    hatayı taşır, böylece puan, çalıştırmayı açmadan işe yarar.
+    Hiç çalışmamış bir araç da çalışıp başarısız olan bir araç da sıfır alır. Hangisi
+    olduğunu <code>reason</code> söyler ve kaydedilen hatayı taşır.
   </p>
 
   <table>
@@ -320,115 +322,119 @@ mcpd.feedback({
   </table>
 
   <p>
-    <code>span_present</code> kendi sıfırı için aynısını yapar: neye baktığını,
-    ardından çalıştırmanın gerçekte ne tuttuğunu adlandırır. Çünkü yanlış bir ad
-    ile eksik enstrümantasyon, çıplak bir <em>bulunamadı</em> mesajında ayırt
-    edilemez ve düzeltme olarak hiçbir ortak yanları yoktur.
+    <code>span_present</code> ne aradığını ve çalıştırmada ne olduğunu söyler; yanlış
+    bir adı eksik ölçümlemeden ayırabilirsiniz.
   </p>
 
-  <h3>Bu puanlayıcılar neyi kanıtlar, neyi kanıtlamaz</h3>
+  <h3>Bu puanlayıcıların sınırları</h3>
   <p>
-    Bir eylemin <strong>kaydedildiğini</strong> kanıtlarlar. Doğru olduğunu
-    kanıtlamazlar. <code>ok</code> ile biten bir <code>run_tests</code> span'i,
-    aracın hata fırlatmadan döndüğünü söyler; doğru test takımını
-    çalıştırdığını, takımın tamamını çalıştırdığını ya da sonucu bir şeyin
-    okuduğunu söylemez. Yeşil bir <code>tool_succeeded</code> değerini kodun
-    çalıştığının kanıtı saymak, cümleye güvenmekle aynı hatadır, yalnızca bir
-    adım ileride.
+    Bir eylemin kaydedildiğini gösterirler. <code>ok</code> ile biten bir
+    <code>run_tests</code> span'i, aracın hatasız döndüğünü söyler. Doğru test takımını
+    çalıştırdığını ya da sonucu birinin okuduğunu söylemez.
   </p>
   <p>
-    Dünyayı değil, trace'i de ölçerler. Bir span, süreciniz onu kaydettiği için
-    vardır. Hiç enstrümante etmediğiniz bir adımın içinde yapılan iş burada
-    görünmez ve hiç yapılmamış bir iş gibi okunur; bu puanlayıcıların aslında
-    hata olmayan bir hatayı bildirmesinin tek yolu budur. Biri sıfır verdiğinde,
-    ajanın yalan söylediği sonucuna varmadan önce enstrümantasyonu denetleyin.
+    Ölçümlemediğiniz bir adımın içindeki iş, hiç yapılmamış iş gibi görünür. Bunlardan
+    biri sıfır verdiğinde önce ölçümlemeyi denetleyin.
   </p>
   <p>
-    İkisi de yük yakalama kapalıyken de geçerlidir. Hiçbiri bir girdi, çıktı ya
-    da tamamlama okumaz: span türünü, span adını ve span durumunu okurlar;
-    daemon bunları yakalama ayarlarınız ne olursa olsun tutar.
+    İkisi de payload yakalama kapalıyken çalışır, çünkü yalnızca span'lerin türünü,
+    adını ve durumunu okurlar.
   </p>
 
-  <h2>Kötü yanıtları bulan sorgu</h2>
+  <h2>Düşük puanlı çalıştırmaları bulma</h2>
   <p>
-    Puanlar bunun içindir. <code>has_score</code> bir puanlayıcıyı adlandırır,
-    <code>score_below</code> da eşiği koyar; trace listesi de o puanlayıcının
-    eşiğin altına düşürdüğü çalıştırmaları döndürür. Karşılaştırma katıdır, yani
-    <code>score_below=0.5</code> tam olarak 0.5 alan bir çalıştırmayı dışarıda
-    bırakır.
+    <code>has_score</code> bir puanlayıcıyı, <code>score_below</code> sınırı belirtir;
+    trace listesi bu sınırın altındaki çalıştırmaları döner. Karşılaştırma kesindir:
+    <code>score_below=0.5</code>, tam 0.5 alan bir çalıştırmayı dışarıda bırakır.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" region="query" title="kötü puan alan çalıştırmaları bulma" />
+  <CodeSwitcher class="not-prose my-6" region="query" title="düşük puan alan çalıştırmaları bulmak" />
 
   <p>
-    <code>score_below</code> yalnızca yanında <code>has_score</code> varken bir
-    anlam taşır: puanlayıcısı adlandırılmamış bir eşik, hiçbir şeyin eşiğidir.
-    İkisi de <code>GET /v1/api/traces</code> parametresidir, dolayısıyla
-    oradaki diğer bütün filtrelerle birleşirler. Tek bir modelden gelen, üretim
-    ortamındaki, son bir gün içindeki kötü yanıtlar tek bir istektir.
+    <code>score_below</code> değerini <code>has_score</code> ile birlikte kullanın.
+    İkisi de <code>GET /v1/api/traces</code> parametresidir ve oradaki diğer bütün
+    süzgeçlerle birleşir: bir modelin son bir günde üretimde verdiği kötü yanıtlar tek
+    bir istektir.
   </p>
 
-  <h2>Geri okumak</h2>
+  <h2>Puanları ve geri bildirimi listeleme</h2>
   <p>
-    <code>GET /v1/api/scores</code> makine değerlendirmelerini listeler;
-    <code>scorer_id</code>, <code>source</code>, <code>trace_id</code>,
-    <code>experiment_id</code>, <code>min_value</code>, <code>max_value</code>
-    alanlarına ve bir zaman aralığına göre filtreli, imleçle sayfalanır.
-    <code>source</code> değeri <code>live</code>, <code>offline</code>,
-    <code>experiment</code> ya da <code>manual</code> olur; yargıcın kendi
-    puanlarını bir kişinin yazdıklarından ayrı okumanın yolu budur.
-    <code>GET /v1/api/feedback</code> bir <code>trace_id</code> alır ve o
-    çalıştırmaya verilen yargıları döndürür. Çalıştırmayı her zaman adlandırın:
-    <code>trace_id</code> olmadan endpoint, sanki kimse hiçbir şeyi
-    yargılamamış gibi okunacak boş bir liste yerine, parametreyi adlandıran bir
-    400 ile geri çevirir.
+    <code>GET /v1/api/scores</code> puanları <code>scorer_id</code>,
+    <code>source</code>, <code>trace_id</code>, <code>experiment_id</code>,
+    <code>min_value</code>, <code>max_value</code> ve bir zaman penceresine göre
+    süzerek, imleçli sayfalamayla listeler. <code>GET /v1/api/feedback</code> bir
+    projenin geri bildirimini aynı biçimde <code>trace_id</code>, <code>span_id</code>,
+    <code>kind</code>, <code>author_kind</code> ve bir zaman penceresine göre süzerek
+    listeler.
   </p>
+  <p>İki liste de en yeniden başlar ve <code>order</code> parametresini reddeder.</p>
   <p>
-    Puan listesi <code>order</code> almaz: en yeniden başlar ve imleci tek yönde
-    karşılaştırır. Çalıştırma ve span listeleri alır, bu yüzden burada sessizce
-    kabul edilip atılmak yerine adıyla geri çevrilir. Aynısı, birkaç SDK
-    istemcisinin bir geri bildirim sorgusunda ayarlamanıza izin verdiği
-    <code>kind</code>, <code>from</code>, <code>to</code> ve
-    <code>cursor</code> filtreleri için de geçerlidir: dördü de adıyla geri
-    çevrilir.
-  </p>
-  <p>
-    Bir çalıştırmayı ve ona iliştirilmiş her şeyi tek seferde okumak için
-    ekleri adıyla isteyin:
-    <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code>,
-    loglar da dahil olsun isterseniz <code>include=all</code>.
+    Bir çalıştırmayı ona bağlı her şeyle okumak için ekleri adlarıyla isteyin:
+    <code>GET /v1/api/traces/{'{trace_id}'}?include=scores,feedback</code> ya da loglar
+    için de <code>include=all</code>.
   </p>
 
-  <h2>Trace listesi ne taşır</h2>
+  <h2>Bir puanı ya da geri bildirimi silme</h2>
   <p>
-    Saklanan her trace iki özet taşır, böylece listenin birleştirmeye ihtiyacı
-    olmaz. Biri <em>puanlayıcı başına</em> ortalama değerdir:
-    <code>answer_relevance</code> içinde bir ortalama,
-    <code>groundedness</code> içinde ayrı bir ortalama. Diğeri <em>tür
-    başına</em> geri bildirim sayısıdır: üç başparmak, bir düzeltme. Ortalama
-    değil sayım, çünkü bir başparmak yukarı ile bir düzeltmenin ortalaması bir
-    nicelik değildir.
-  </p>
-  <p>
-    mcpd her puanı bilerek ayrı tutar. Bir yargıç modeli, bir
-    düzenli ifadeyi ve bir müşterinin başparmak aşağısını birleştiren tek bir
-    rakam, birimi olmayan ve tartışılamayan bir sayı olurdu. mcpd size parçaları
-    gösterir, kararı size bırakır.
+    <code>DELETE /v1/api/scores/{'{score_id}'}</code> ve
+    <code>DELETE /v1/api/feedback/{'{feedback_id}'}</code> tek bir kaydı siler,
+    çalıştırmayı bırakır. Çalıştırmanın ortalamaları ve sayıları onsuz yeniden
+    hesaplanır. İkisi de <code>write</code> kapsamını ister ve denetim günlüğünde
+    <code>delete_score</code> ve <code>delete_feedback</code> olarak yer alır.
+    Çalıştırma panelinde her puanın ve her geri bildirimin yanında bir silme bağlantısı
+    vardır.
   </p>
 
-  <h2>Sırada</h2>
+  <h2>Eğilimler ve kırılımlar</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code>, bir penceredeki bütün puanlar ya da geri
+    bildirimler üzerinde hesap yapar. Aşağıdaki, her puanlayıcının son haftada, birkaç
+    saatte bir noktayla, önceki haftaya göre nasıl değiştiğini sorar:
+  </p>
+  <pre><code class="language-json">{`{
+  "source": "scores",
+  "from": "-7d",
+  "measures": [{ "agg": "mean", "field": "value" }, { "agg": "count" }],
+  "group_by": ["scorer_id"],
+  "bucket": "auto",
+  "compare_previous": true
+}`}</code></pre>
+  <p>
+    İnsanların söyledikleri üzerinde çalışmak için <code>source</code> değerini
+    <code>feedback</code> yapın. <code>rating</code>, sayı olduğunda değerin kendisidir;
+    <code>{'{'}"agg": "mean", "field": "rating"{'}'}</code> notların ortalamasını alır,
+    beğenileri atlar.
+    <code>{'{'}"agg": "count_distinct", "field": "author_id"{'}'}</code> kişileri sayar.
+    <code>kind</code> ve <code>value</code> ile gruplamak her yanıtı kaç kişinin
+    verdiğini sayar.
+  </p>
+  <p>
+    Evaluations ekranı bunları seçtiğiniz pencere için çizer: her puanlayıcı için bir
+    grafik, insanların neyi ne sıklıkla verdiği ve en yeni geri bildirim ile ilgili
+    olduğu çalıştırma.
+  </p>
+
+  <h2>Trace listesinde puanlar</h2>
+  <p>
+    Saklanan her trace, <em>puanlayıcı başına</em> ortalama değeri ve <em>tür
+    başına</em> geri bildirim sayısını tutar: <code>answer_relevance</code> için bir
+    ortalama, <code>groundedness</code> için ayrı bir ortalama ve örneğin üç beğeni ile
+    bir düzeltme. mcpd puanlayıcıları hiçbir zaman tek bir sayıda birleştirmez.
+  </p>
+
+  <h2>Sonraki adımlar</h2>
   <ul>
     <li>
-      Filtreleyebileceğiniz her şey:
-      <a href={urlFor('/docs/searching', locale)} class="link">Çalıştırma bulma</a>.
+      Süzebileceğiniz diğer her şey: <a href={url('/docs/searching')}
+      class="link">Çalıştırma bulma</a>.
     </li>
     <li>
-      Bir maliyet rakamının nelerden oluştuğu:
-      <a href={urlFor('/docs/cost', locale)} class="link">Maliyet muhasebesi</a>.
+      Bir maliyet tutarının nelerden oluştuğu: <a href={url('/docs/cost')}
+      class="link">Maliyet muhasebesi</a>.
     </li>
     <li>
-      Bir yazar kimliği saklanmadan önce ne olur:
-      <a href={urlFor('/docs/privacy', locale)} class="link">Maskeleme ve saklama</a>.
+      Saklanmadan önce verilere ne olduğu: <a href={url('/docs/privacy')}
+      class="link">Maskeleme ve saklama</a>.
     </li>
   </ul>
 </Doc>

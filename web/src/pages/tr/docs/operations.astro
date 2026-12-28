@@ -3,10 +3,13 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
 const code = localeOf(Astro.url.pathname)
-const href = (route: string) => urlFor(route, code)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
 const probeYaml = `livenessProbe:
   httpGet: { path: /healthz, port: 4317 }
@@ -15,7 +18,7 @@ readinessProbe:
   httpGet: { path: /readyz, port: 4317 }
   periodSeconds: 5
 
-# SIGTERM karşılanır, yoldaki alımın bitmesi için süre tanıyın.
+# SIGTERM işlenir; süren alımın bitmesi için zaman tanıyın.
 terminationGracePeriodSeconds: 45`
 
 const scrape = `scrape_configs:
@@ -26,74 +29,64 @@ const scrape = `scrape_configs:
 
 <Doc
   title="İşletme"
-  description="mcpd'yi üretimde işletmek: canlılık ve hazırlık yoklamaları, dışa verdiği Prometheus metrikleri, düzgün kapanış, SQLite dosyasının yedeklenmesi, yükseltmeler ve tek bir örneğin nerede yetmediği."
-  lede="mcpd, tek bir dosyayı tutan tek bir süreçtir. Bu, onu işletmenin çoğunu kısaltır ve önemli olan birkaç şeyi tam olarak bilmeye değer kılar."
+  description="mcpd'yi üretimde işletmek: yoklamalar, Prometheus metrikleri, kapatma, yedekleme ve geri yükleme, yükseltme, boyutlandırma, Postgres ve ClickHouse, doctor komutu."
+  lede="Kendi çalıştırdığınız bir daemon için yoklamalar, metrikler, yedekler, yükseltmeler ve boyutlandırma."
   og="docs"
 >
-  <h2>Portta ne var</h2>
+  <h2>Porttaki yollar</h2>
   <p>
-    Tek bir adres her şeyi sunar: <code>/v1/traces</code>,
-    <code>/v1/logs</code> ve <code>/v1/metrics</code> üzerinde OTLP alımı,
-    <code>/v1/ingest</code> üzerinde yerel alım, <code>/v1/api</code> altında
-    sorgu API'si, <code>/</code> üzerinde operatör arayüzü ve aşağıdaki üç
-    işletim ucu. Yapılandırılacak bir yan araç ya da ters proxy yoktur; bu da
-    kurulumun neden tek satıra sığdığının büyük kısmıdır.
+    Tek adres; <code>/v1/traces</code>, <code>/v1/logs</code> ve
+    <code>/v1/metrics</code> üzerinde OTLP alımını, <code>/v1/ingest</code> üzerinde
+    yerel alımı, <code>/v1/api</code> altında sorgu API'sini, <code>/</code> üzerinde
+    operatör arayüzünü ve aşağıdaki üç işletim uç noktasını sunar.
   </p>
   <p>
-    Arayüz ikili dosyanın içine derlenmiştir, yani ne statik dosya sunucusu ne de
-    ikinci bir birim bağlaması vardır. Alım, büyük gövde sınırını taşır ve CORS
-    taşımaz. Sorgu API'si CORS taşır, böylece başka bir kökenden sunulan bir
-    arayüz onu okuyabilir.
+    Büyük gövde sınırı alım içindir. Başka bir kaynaktaki arayüzün sorgu API'sini
+    okumasına izin vermek için o kaynağı <code>--cors-origin</code> ile belirtin.
   </p>
 
-  <h2>/healthz ile /readyz aynı soru değildir</h2>
+  <h2>Sağlık yoklamaları</h2>
   <p>
-    Ayrıdırlar, çünkü farklı sonuçlara yanıt verirler; ikisini de aynı işleyiciye
-    bağlamak yeniden başlatma döngüsü kurmanın yaygın bir yoludur.
+    Liveness için <code>/healthz</code>, readiness için <code>/readyz</code> kullanın.
+    Depolamaya bağlı bir liveness yoklaması süreci sürekli yeniden başlatabilir.
   </p>
   <div class="scroll-x">
     <table>
       <thead>
         <tr>
-          <th>Uç</th>
-          <th>Depoya dokunur mu</th>
-          <th>Yanıtladığı</th>
+          <th>Uç nokta</th>
+          <th>Depolamaya dokunur mu</th>
+          <th>Yanıtı</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td><code>GET /healthz</code></td>
           <td>Hayır</td>
-          <td>Süreç hizmet verdiği sürece her zaman <code>200</code></td>
+          <td>Süreç hizmet verdiği sürece hep <code>200</code></td>
         </tr>
         <tr>
           <td><code>GET /readyz</code></td>
-          <td>Evet, her depoda bir okuma</td>
+          <td>Evet, her depodan bir okuma</td>
           <td>Sinyal deposu ve çalıştırma deposu yanıt verdiğinde <code>200</code>, biri vermediğinde <code>503</code></td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    <code>/healthz</code> canlılıktır. Depoya bilerek hiç dokunmaz: yavaş ya da
-    kilitli bir veritabanı sürecin öldürülüp yeniden başlatılmasına yol
-    açmamalıdır, çünkü yeniden başlatmak diski onarmaz ve başlatma döngüsü size
-    yolda olan yığınları da kaybettirir.
+    <code>/healthz</code> depolamaya hiç dokunmaz; yavaş ya da kilitli bir veritabanı,
+    sürecin üzerindeki isteklerle birlikte öldürülmesine yol açmaz.
   </p>
   <p>
-    <code>/readyz</code> hazırlıktır. Bir okuyucu bağlantısı üzerinde tek bir
-    önemsiz sorgu çalıştırır, böylece hizmet veremeyen bir örneğe trafik
-    gönderilmesi durur. Depo erişilemez durumdayken <code>503</code> yanıtı
-    verir: <code>status</code> alanı <code>degraded</code> olur ve
-    <code>detail</code> hatayı adlandırır. Çıplak bir durum kodu sizi
-    körlemesine araştırmaya gönderirdi.
+    <code>/readyz</code> basit bir sorgu çalıştırır; hizmet veremeyen bir örneğe trafik
+    gelmez. Depolamaya erişilemediğinde <code>503</code> döner; <code>status</code>
+    değeri <code>degraded</code> olur ve <code>detail</code> hatayı söyler.
   </p>
   <p>
     İki gövde de aynı alanları taşır: <code>status</code>, <code>version</code>,
-    <code>spec_version</code>, <code>uptime_seconds</code>,
-    <code>storage</code> ve bir sorun varsa <code>detail</code>.
-    <code>spec_version</code>, bu sürümün uyguladığı veri modeli sürümüdür; bir
-    istemcinin anlamadığı bir sunucuyla konuşmayı reddedebilmesinin yolu budur.
+    <code>spec_version</code>, <code>uptime_seconds</code>, <code>storage</code> ve bir
+    sorun varsa <code>detail</code>. <code>spec_version</code>, bu derlemenin uyguladığı
+    veri modeli sürümüdür.
   </p>
 
   <TerminalCast
@@ -114,28 +107,26 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    İki yoklama da anahtar istemez, <code>/metrics</code> de istemez. Ağınızda bu
-    kabul edilebilir değilse, girişinizde kısıtlayın.
+    İki yoklama da anahtar istemez, <code>/metrics</code> de istemez. Onları kısıtlamak
+    için ingress'inizi kullanın.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
     title="kubernetes"
-    samples={[{ lang: 'curl', label: 'Pod spec', shiki: 'yaml', code: probeYaml }]}
+    samples={[{ lang: 'curl', label: 'Pod tanımı', shiki: 'yaml', code: probeYaml }]}
   />
 
   <h2>Metrikler</h2>
   <p>
-    mcpd kendi sayaçlarını <code>/metrics</code> üzerinde Prometheus metin
-    biçiminde dışa verir. Bir özellik bayrağının arkasında değillerdir:
-    gözlenemeyen bir gözlemlenebilirlik aracı yüktür.
+    mcpd kendi sayaçlarını <code>/metrics</code> adresinde Prometheus metin biçiminde
+    dışa aktarır.
   </p>
   <p>
-    İletme kendi metriklerini ekler; hedef başına bir seri, listesi
-    <a href={href('/docs/forwarding')} class="link">İletme</a> sayfasındadır.
-    Bir aktarıcı farklı bir küme sunar; listesi
-    <a href={href('/docs/relay')} class="link">Aktarıcı ve bölgeler</a>
-    sayfasındadır.
+    İletme, hedef başına bir seri olmak üzere kendi metriklerini ekler; bunlar <a
+    href={url('/docs/forwarding')} class="link">İletme</a> sayfasındadır. Bir aktarıcı
+    farklı bir küme sunar; o da <a href={url('/docs/relay')} class="link">Aktarıcı ve
+    bölgeler</a> sayfasındadır.
   </p>
   <div class="scroll-x">
     <table>
@@ -149,128 +140,112 @@ const scrape = `scrape_configs:
       <tbody>
         <tr>
           <td><code>mcpd_signals_accepted_total</code></td>
-          <td>sayaç</td>
+          <td>counter</td>
           <td>Depoya yazılan sinyaller</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_rejected_total</code></td>
-          <td>sayaç</td>
-          <td>Reddedilen, gerekçesi gönderene döndürülen sinyaller</td>
+          <td>counter</td>
+          <td>Gönderene nedeni bildirilerek reddedilen sinyaller</td>
         </tr>
         <tr>
           <td><code>mcpd_batches_duplicate_total</code></td>
-          <td>sayaç</td>
-          <td>Tekrar olarak tanınıp atlanan yığınlar</td>
+          <td>counter</td>
+          <td>Yineleme olduğu anlaşılıp atlanan toplu istekler</td>
         </tr>
         <tr>
           <td><code>mcpd_traces_sampled_out_total</code></td>
-          <td>sayaç</td>
+          <td>counter</td>
           <td>Örnekleme politikasının attığı trace'ler</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_over_quota_total</code></td>
-          <td>sayaç</td>
-          <td>Bir projenin dakikalık tavanını aştığı için reddedilen sinyaller</td>
+          <td>counter</td>
+          <td>Bir projenin dakikalık sınırını aştığı için reddedilen sinyaller</td>
         </tr>
         <tr>
           <td><code>mcpd_signals_unbounded_total</code></td>
-          <td>sayaç</td>
+          <td>counter</td>
           <td>
-            Hiçbir tavanın kapsamadığı bir proje için tavan adımına ulaşan
-            sinyaller
+            Hiçbir sınırın kapsamadığı bir proje için sınır adımına ulaşan sinyaller
           </td>
         </tr>
         <tr>
           <td><code>mcpd_ingest_requests_total</code></td>
-          <td>sayaç</td>
+          <td>counter</td>
           <td>İşlenen alım istekleri</td>
         </tr>
         <tr>
           <td><code>mcpd_query_requests_total</code></td>
-          <td>sayaç</td>
+          <td>counter</td>
           <td>İşlenen sorgu istekleri</td>
         </tr>
         <tr>
           <td><code>mcpd_request_errors_total</code></td>
-          <td>sayaç</td>
+          <td>counter</td>
           <td>Sunucu hatasıyla başarısız olan istekler</td>
         </tr>
         <tr>
           <td><code>mcpd_audit_write_failures_total</code></td>
-          <td>sayaç</td>
+          <td>counter</td>
           <td>
-            Yazılamayan denetim satırları; anlattıkları istek yine de başarılı
-            oldu
+            Yazılamayan denetim satırları; anlattıkları istek yine de başarılı oldu
           </td>
         </tr>
         <tr>
           <td><code>mcpd_uptime_seconds</code></td>
-          <td>ölçer</td>
-          <td>Bu süreç başladığından beri geçen saniye</td>
+          <td>gauge</td>
+          <td>Bu sürecin başlamasından bu yana geçen saniye</td>
         </tr>
         <tr>
           <td><code>mcpd_model_input_tokens_total</code>, <code>mcpd_model_output_tokens_total</code></td>
-          <td>sayaç</td>
+          <td>counter</td>
           <td>
-            Saklanan span'lerdeki token'lar, <code>provider</code> ve
-            <code>model</code> etiketleriyle. En çok 200 seri; bunu aşan
-            span'ler <code>other</code> altında sayılır
+            Saklanan span'lerdeki token'lar, <code>provider</code> ve <code>model</code>
+            etiketleriyle. En çok 200 seri; sonrasındaki span'ler <code>other</code>
+            altında sayılır
           </td>
         </tr>
         <tr>
           <td><code>mcpd_model_cost_total</code></td>
-          <td>sayaç</td>
-          <td>Saklanan span'lerin fiyatlanmış maliyeti, sağlayıcıya, modele ve <code>currency</code> değerine göre</td>
+          <td>counter</td>
+          <td>Saklanan span'lerin hesaplanan maliyeti; sağlayıcı, model ve <code>currency</code> değerine göre</td>
         </tr>
       </tbody>
     </table>
   </div>
   <p>
-    Her sayaç süreç ömrü boyuncadır ve yeniden başlatmada sıfırlanır, bu yüzden
-    bir seviyeye değil bir hıza uyarı kurun. İzlemeye değer iki tane var.
-    <code>mcpd_signals_rejected_total</code>, gönderenlere hayır dendiği ve
-    büyük olasılıkla yanıtı okumadıkları anlamına gelir.
-    <code>mcpd_request_errors_total</code> ise tanımı gereği mcpd'nin kendi
-    kusurudur: bir 4xx çağıranındır ve orada hiç sayılmaz.
+    Yeniden başlatmada her sayaç sıfırlanır, bu yüzden uyarıyı bir orana kurun. mcpd'nin
+    gönderenlerden gelen veriyi reddettiğini gösteren
+    <code>mcpd_signals_rejected_total</code> ile mcpd'nin kendi hatalarını sayan ve
+    4xx'leri hiç saymayan <code>mcpd_request_errors_total</code> metriğini izleyin.
   </p>
   <p>
-    Yükselen bir <code>mcpd_traces_sampled_out_total</code> bir kusur değildir.
-    Biri neden çalıştırmasının eksik olduğunu sorduğunda arayüzdeki boşluğu
-    açıklayan sayı odur.
+    Artan bir <code>mcpd_traces_sampled_out_total</code> hata değildir. Bir
+    çalıştırmanın arayüzde neden olmadığını açıklar.
   </p>
   <p>
-    <code>mcpd_signals_over_quota_total</code>, bir sinyalin yerine ulaşmamasının
-    öbür nedeni için aynı biçimde bir sayıdır: proje dakikalık tavanına çarptı.
-    Bu retler <code>mcpd_signals_rejected_total</code> içinde de sayılır, bu
-    yüzden sınırlanan bir filoyu bozuk veri gönderen bir filodan ayırmak için
-    bunu izleyin. Tavanın neyi kapsadığı için
-    <a href={href('/docs/configuration')} class="link">Yapılandırma</a>
-    sayfasına bakın.
+    <code>mcpd_signals_over_quota_total</code>, bir proje dakikalık sınırına ulaştığı
+    için reddedilen sinyalleri sayar. Bunlar <code>mcpd_signals_rejected_total</code>
+    içinde de sayılır; sınırlanan bir ajan grubunu bozuk veri gönderen bir gruptan
+    ayırmak için bunu kullanın. Sınırın neyi kapsadığı için bkz. <a
+    href={url('/docs/configuration')} class="link">Yapılandırma</a>.
   </p>
   <p>
-    <code>mcpd_signals_unbounded_total</code> karşıt sayıdır: adlandırdıkları
-    projeyi hiçbir tavan kapsamadığı için saklanan sinyaller. Yalnızca
-    <code>projects</code> altında yazılmış tavanlar adlandırdıkları projeleri
-    sınırlar, yani başka bir ad veren gönderen onların yanından geçip gider. Bu
-    sinyaller reddedilmek yerine sayılır, çünkü kimsenin yazmadığı bir projeyi
-    reddetmek, yapılandırmasını değiştirmeden yükselten bir kurulumun verisini
-    düşürürdü. Sıfır olmaması, proje bazlı olanların yanına üst düzey bir
-    <code>--quota-per-minute</code> koymanız gerektiği anlamına gelir.
+    <code>mcpd_signals_unbounded_total</code>, belirttikleri projeyi hiçbir sınır
+    kapsamadığı için tutulan sinyalleri sayar. <code>projects</code> altındaki sınırlar
+    yalnızca o projeler için geçerlidir. Bu değer sıfır değilse en üst düzeyde de bir
+    <code>--quota-per-minute</code> ayarlayın.
   </p>
   <p>
-    Tavan, bir satırın girebileceği her kapıyı kapsar: dört alım ucu, tek
-    kayıtlık puan ve geri bildirim uçları ve puanları hesaplanıp saklanmadan önce
-    aynı sayaca yazılan <code>POST /v1/api/score</code>. Orada tavanın
-    altına sığmayan, tavanın ötesine yazılmak yerine yanıtın
-    <code>skipped</code> listesinde puan başına bildirilir.
+    Sınır; dört alım uç noktasını, tek kayıtlık puan ve geri bildirim uç noktalarını ve
+    sığmayan her puanı yanıtın <code>skipped</code> listesinde bildiren <code>POST
+    /v1/api/score</code> uç noktasını kapsar.
   </p>
   <p>
-    <code>mcpd_audit_write_failures_total</code>, yazılamayan denetim satırlarını
-    sayar. Her satırın anlattığı istek yine de başarılı oldu ve verisini yine de
-    döndürdü, ki mesele budur: bir denetim yazması, anlattığı okumayı hiçbir
-    zaman başarısız kılmaz. Sıfır olmaması bu yüzden, saklanmış yüklerin denetim
-    günlüğünün hesabını veremediği okumaların olduğu anlamına gelir; onu bir
-    erişilebilirlik sinyali değil bir bütünlük sinyali sayın.
+    <code>mcpd_audit_write_failures_total</code> yazılamayan denetim satırlarını sayar.
+    Anlattıkları istekler yine de verilerini döndürdü; değer sıfır değilse biri, denetim
+    günlüğünün göstermediği payload'lar okumuştur.
   </p>
 
   <CodeSwitcher
@@ -279,23 +254,20 @@ const scrape = `scrape_configs:
     samples={[{ lang: 'curl', label: 'prometheus.yml', shiki: 'yaml', code: scrape }]}
   />
 
-  <h2>Kapanış</h2>
+  <h2>Kapatma</h2>
   <p>
-    mcpd, <code>SIGTERM</code> ve <code>SIGINT</code> sinyallerini karşılar.
-    Her ikisinde de yeni bağlantı kabul etmeyi bırakır ve süreç çıkmadan önce
-    yolda olan isteklerin bitmesine izin verir.
+    <code>SIGTERM</code> ya da <code>SIGINT</code> gelince mcpd yeni bağlantı kabul
+    etmeyi bırakır ve süreç çıkmadan önce süren isteklerin bitmesini bekler.
   </p>
   <p>
-    Bunu bir orkestratör altında işler kılan, özellikle <code>SIGTERM</code>
-    sinyalinin karşılanmasıdır. Kubernetes <code>SIGTERM</code> gönderir ve
-    <code>SIGKILL</code> öncesinde tanıdığı ek süreyi bekler; yalnızca
-    <code>SIGINT</code> dinleyen bir konteyner durdurulmaz, öldürülür ve o sırada
-    işlemin ortasında olan yığın kaybolur.
+    Kubernetes <code>SIGTERM</code> gönderir ve <code>SIGKILL</code> göndermeden önce ek
+    süreyi bekler. Bu süreyi, varsayılanı 30 saniye olan istek zaman aşımından uzun
+    yapın.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="temiz bir duruş"
+    title="temiz bir kapanış"
     lines={[
       { out: 'mcpd 0.1.0 listening on http://0.0.0.0:4317' },
       { out: '  storage     sqlite at /data/mcpd.db' },
@@ -306,71 +278,61 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Hâlâ bir gönderenin kuyruğunda duran span'leri boşaltmak gönderenin işidir.
-    SDK'lar span'leri bellekte tutar ve bir worker üzerinde dışa verir; bu
-    yüzden süreç çıkmadan önce <code>shutdown()</code> çağırın, yoksa henüz
-    gitmemiş olan her şeyi kaybeder. Bu, daemon'un değil ajanın doğru yapması
-    gereken kapanıştır.
+    SDK'lar span'leri bellekte tutar ve bir worker ile dışa aktarır. Ajanınızın süreci
+    çıkmadan önce <code>shutdown()</code> çağırın; yoksa henüz göndermediği span'leri
+    kaybeder.
   </p>
 
   <h2>Yedekler</h2>
   <p>
-    Sinyaller <code>--data</code> yolundaki SQLite dosyasında, kalıcı çalıştırmalar ise
-    yanındaki ikinci dosyadadır, örneğin <code>mcpd.runs.db</code>. İkisini de
-    yedekleyin. WAL kipinde çalıştıkları için <code>-wal</code> ve <code>-shm</code>
-    dosyalarını da görürsünüz. Süreç çalışırken yalnızca <code>.db</code> dosyasını
-    kopyalamayın; kopyada hâlâ günlükte olan veriler eksik kalır.
+    Sinyaller <code>--data</code> yolundaki tek bir SQLite dosyasındadır; kalıcı
+    çalıştırmalar yanındaki ikinci bir dosyada, örneğin <code>mcpd.runs.db</code>
+    dosyasındadır. İkisini de yedekleyin. WAL kipinde çalıştıkları için
+    <code>-wal</code> ve <code>-shm</code> dosyaları da görürsünüz. Süreç çalışırken bir
+    <code>.db</code> dosyasını tek başına kopyalamayın, çünkü kopyada write-ahead log
+    içinde kalanlar olmaz.
   </p>
   <p>
-    Yedeği SQLite üzerinden alın; mcpd yazmayı sürdürürken tutarlı bir anlık
-    görüntü okur:
+    Yedeği SQLite üzerinden alın; mcpd yazmayı sürdürürken tutarlı bir anlık görüntü
+    okur:
   </p>
 
   <Command
     class="my-6"
-    label="sıcak yedek"
+    label="çalışırken yedek"
     command={`sqlite3 /data/mcpd.db ".backup '/backup/mcpd-$(date +%F).db'"`}
   />
 
   <p>
-    Önce süreci durdurup üç dosyayı da kopyalamak da eşit derecede geçerlidir ve
-    imajda bir <code>sqlite3</code> ikili dosyası gerektirmez. Yedekleri anlık
-    görüntü araçlarınızla zamanlayın; bu, onları daemon'un kritik yolunun
-    dışında tutar.
+    Süreci durdurup bütün dosyaları da kopyalayabilirsiniz; bunun için
+    <code>sqlite3</code> gerekmez.
   </p>
   <p>
-    Saklama satırları siler ama dosyayı küçültmez. SQLite boşalan sayfaları tutar
-    ve yeniden kullanır; yani disk kullanımı büyük bir silmeden sonra düşmek
-    yerine yatay seyreder. Yeri gerçekten geri almanız gerekiyorsa durdurulmuş
-    bir örnek üzerinde <code>VACUUM</code> çalıştırın.
+    Saklama süresi satırları siler ama dosyayı küçültmez. SQLite boşalan sayfaları tutar
+    ve yeniden kullanır. Alanı geri almak için durdurulmuş bir örnekte
+    <code>VACUUM</code> çalıştırın.
   </p>
 
   <h3>Geri yükleme</h3>
-  <p>
-    Bir yedeği geri koymak dört adımdır ve ileri yazma günlüğü yüzünden sıra
-    önemlidir.
-  </p>
+  <p>Geri yüklediğiniz her dosya için bu adımları sırayla yapın:</p>
   <ol>
+    <li>Daemon'ı durdurun.</li>
+    <li>Yedeği <code>--data</code> yolundaki dosyanın üzerine kopyalayın.</li>
     <li>
-      Daemon'u durdurun. Çalışan bir sürecin altında geri yükleme, aynı dosya
-      üzerinde ikinci bir yazıcı demektir.
-    </li>
-    <li>Yedeği <code>--data</code> konumundaki dosyanın üzerine kopyalayın.</li>
-    <li>
-      Yanındaki <code>-wal</code> ve <code>-shm</code> dosyalarını silin. Onlar
-      yerine geçtiğiniz veritabanına aittir ve yerinde bırakılırlarsa geri
-      yüklediğinize tekrar oynatılırlar.
+      Yanındaki <code>-wal</code> ve <code>-shm</code> dosyalarını silin. Bunlar
+      değiştirdiğiniz veritabanına aittir ve SQLite onları geri yüklediğiniz dosyaya
+      uygulardı.
     </li>
     <li>
-      Daemon'u başlatın ve geri yüklenen dosyayı okuduğunu doğrulayın:
-      <code>/readyz</code> 200 yanıtı verir ve proje üzerinde bir trace listesi
-      yedeğin tuttuğu çalıştırmaları döndürür.
+      Daemon'ı başlatın ve geri yüklenen dosyayı okuduğunu doğrulayın:
+      <code>/readyz</code> 200 döner ve projenin trace listesi yedekteki çalıştırmaları
+      verir.
     </li>
   </ol>
 
   <TerminalCast
     class="not-prose my-8"
-    title="geri yükleme, bir gösterim deposu üzerinde çalıştırıldı"
+    title="deneme deposunda geri yükleme"
     lines={[
       { cmd: 'kill $(cat mcpd.pid) && cp /backup/mcpd-2026-09-01.db /data/mcpd.db' },
       { cmd: 'rm -f /data/mcpd.db-wal /data/mcpd.db-shm' },
@@ -384,116 +346,85 @@ const scrape = `scrape_configs:
 
   <h2>Yükseltmeler</h2>
   <p>
-    Yedek alın, sonra ikili dosyayı ya da imaj etiketini değiştirip yeniden başlatın.
+    Yedek alın, ardından ikili dosyayı ya da imaj etiketini değiştirip yeniden başlatın.
     Şema başlangıçta uygulanır ve güncel bir dosyada hiçbir şeyi değiştirmez. Uygulanan
-    sürüm aynı dosyadaki <code>schema_version</code> tablosuna yazılır.
+    sürüm aynı dosyanın içindeki <code>schema_version</code> tablosuna yazılır.
   </p>
   <p>
-    Akılda tutulacak iki şey. Geriye değil ileriye alın: eski bir ikili dosyanın
-    daha yeni bir dosyayı okuyacağı vaat edilmez, bu yüzden önce yedeği alın. Ve
-    SDK sürümlerini sabitliyorsanız yükseltmeden sonra <code>/healthz</code>
-    üzerinden <code>spec_version</code> değerini denetleyin, çünkü bir istemcinin
-    karşılaştırdığı sayı odur.
+    Eski bir ikili dosyanın yeni bir dosyayı okuyacağı garanti edilmez; yedeğiniz yoksa
+    geri dönmeyin. SDK sürümlerini sabitliyorsanız yükseltmeden sonra
+    <code>/healthz</code> yanıtındaki <code>spec_version</code> değerini denetleyin.
   </p>
 
-  <h2>Tek bir örneği boyutlandırmak</h2>
-  <p>
-    Bir örneği kendi yüklerinizle boyutlandırın. Planlama için gereken bilgiler
-    şunlardır.
-  </p>
+  <h2>Boyutlandırma</h2>
   <ul>
     <li>
-      <strong>Tek yazıcı.</strong> SQLite deposu bir muteks arkasında tek bir
-      yazma bağlantısı ve dört okuma bağlantısı tutar. WAL kipi, bir pano
-      sorgusunun alımı hiç engellememesi demektir, ki asıl önemli olacak hata
-      buydu; ancak bütün yazmalar o tek bağlantı üzerinden sıraya girer.
+      SQLite deposunun bir yazma, dört okuma bağlantısı vardır. Bir pano sorgusu alımı
+      hiç engellemez, ama bütün yazmalar o tek bağlantıdan geçer.
+    </li>
+    <li>Dosya başına tek bir mcpd süreci, birimi olan tek bir kopya olarak çalıştırın.</li>
+    <li>
+      İstemler ve yanıtların her biri kilobaytlarca yer tutar; depolama, span sayısından
+      çok metin hacmiyle büyür. Kendi payload'larınızla ölçün.
     </li>
     <li>
-      <strong>Dosya başına tek örnek.</strong> Her dosyaya tek bir mcpd süreci
-      yönlendirin. Onu yatay ölçeklenen bir
-      hizmet olarak değil, bir birimi olan tek bir kopya olarak çalıştırın.
-    </li>
-    <li>
-      <strong>Yukarıdaki iki sınır da gömülü deponundur.</strong> İçine
-      derlenmiş olan ve aşağıda anlatılan ClickHouse üzerinde geçerliliklerini
-      yitirirler.
-    </li>
-    <li>
-      <strong>Payload'lar büyüktür.</strong> Prompt'lar ve tamamlamalar bayt değil
-      kilobayt ölçeğindedir ve mcpd'yi çalıştırmaya değer kılan da onlardır.
-      Depolama, span sayısıyla değil metin hacmiyle çok daha hızlı büyür; bu
-      yüzden saniyedeki span rakamıyla değil kendi yüklerinizle ölçün.
-    </li>
-    <li>
-      <strong>Saklama, yazdığınız projeleri kapsar.</strong> Saatlik tarama,
-      <code>projects</code> bloğundaki her projeden siler; her biri kendi
-      <code>retention_days</code> değerini ayarlamışsa ona, ayarlamamışsa genel
-      rakama göre. Buna <code>--project</code> ile adlandırılan proje de
-      eklenir. Bir gönderenin uydurduğu ve ikisinde de görünmeyen bir projenin
-      penceresi yoktur ve hiç budanmaz; saklamaya bir gizlilik denetimi olarak
-      güvenmeden önce bunu bilmeye değer.
+      Saklama süresi yalnızca adını verdiğiniz projeleri kapsar: <code>projects</code>
+      bloğundaki her proje (kendi <code>retention_days</code> değeri varsa onunla) ve
+      <code>--project</code> ile belirtilen proje. Yalnızca bir gönderenin adlandırdığı
+      proje hiç kısaltılmaz.
     </li>
   </ul>
   <p>
-    Hacim örneği aştığında, size maliyeti sırasına göre kollar şunlardır:
-    dosyayı sınırlayan <code>--retention-days</code>; girişi sınırlayan ve
-    deterministik olduğu için tutulan bir trace'i bütün tutan
-    <code>--sample</code>;
-    ve tek yazıcı ile tek kopyayı birlikte kaldıran ClickHouse'a geçmek. Bakınız
-    <a href={href('/docs/sampling')} class="link">Örnekleme</a> ve
-    <a href={href('/docs/privacy')} class="link">Maskeleme ve saklama</a>.
+    Veri örneğe sığmaz olduğunda dosyayı sınırlamak için <code>--retention-days</code>
+    değerini kısaltın, girişi sınırlamak için <code>--sample</code> değerini düşürün ya
+    da tek yazıcı ve tek kopya sınırını kaldıran Postgres veya ClickHouse'a geçin. Bkz.
+    <a href={url('/docs/sampling')} class="link">Örnekleme</a> ve <a
+    href={url('/docs/privacy')} class="link">Maskeleme ve saklama</a>.
   </p>
   <p>
-    Postgres veya ClickHouse üzerinde birkaç kopya, bir ya da birden çok
-    bölgede tek bir depoyu paylaşabilir; her bölgenin önünde bir aktarıcı
-    bulunur. <a href={href('/docs/relay')} class="link">Aktarıcı ve bölgeler</a>
-    bu topolojiyi ve onunla değişen ayarları anlatır.
+    Postgres ya da ClickHouse'ta birden çok kopya, tek bölgede ya da her birinin önünde
+    bir aktarıcı olan birkaç bölgede aynı depoyu paylaşabilir. Bu topolojiyi ve onunla
+    değişen ayarları <a href={url('/docs/relay')} class="link">Aktarıcı ve bölgeler</a>
+    anlatır.
   </p>
 
-  <h2>Zaten bir tane çalıştırıyorsanız Postgres</h2>
+  <h2>Postgres</h2>
   <p>
-    mcpd'yi bir Postgres bağlantı dizesine yönlendirin, gömülü dosya yerine orada
-    saklasın. Şema açılışta oluşturulur.
+    mcpd'ye bir Postgres bağlantı dizesi verin; gömülü dosya yerine oraya yazar. Şema
+    başlangıçta oluşturulur.
   </p>
 
   <Command
     class="my-6"
-    title="Postgres içine saklamak"
+    title="Postgres'e yazmak"
     command="mcpd serve --postgres-url postgres://mcpd:$PGPASSWORD@db:5432/mcpd"
   />
 
   <p>
-    Bu, ClickHouse'un kaldırdığı aynı iki sınırı kaldırır. Yazmalar artık tek bir
-    bağlantıdan geçmez, yani mcpd tek bir hizmetin arkasında birkaç kopya olarak
-    çalışır; üstelik bunu çoğu ekibin zaten işlettiği, yedeklediği ve izlediği
-    bir veritabanı üzerinde yapar.
+    Yazmalar artık tek bir bağlantıdan geçmez; mcpd tek bir servisin arkasında birden
+    çok kopya olarak çalışabilir.
   </p>
   <p>
-    Göç bir Postgres danışma kilidi alır ve şema zaten güncelse tümüyle atlanır.
-    Birkaç kopyanın aynı anda başlaması bu yüzden güvenlidir ve aşamalı bir
-    dağıtım, başka kopyaların yazdığı tablolar üzerinde dışlayıcı bir kilit
-    almaz.
+    Geçiş bir Postgres advisory lock'ı alır ve şema güncelse atlanır; böylece birden çok
+    kopya aynı anda başlayabilir ve kademeli bir dağıtım, diğer kopyaların yazdığı
+    tabloları kilitlemez.
   </p>
   <p>
-    Tam metin araması, GIN dizinli üretilmiş bir <code>tsvector</code> sütunu
-    kullanır, <code>simple</code> yapılandırmasıyla: küçük harfe çevirir ve sözcük
-    sınırlarından böler ama kök bulmaz; yani bir prompt'ta yazdığınız sözcüğü
-    birebir aramak beklediğiniz şeyi yapar.
+    Tam metin arama, <code>simple</code> yapılandırmasında GIN dizinli, üretilmiş bir
+    <code>tsvector</code> sütunu kullanır: küçük harfe çevirir ve sözcük sınırlarından
+    böler ama köklere indirgemez; arama yazdığınız token'ı aynen bulur.
   </p>
-  <p>
-    Saklama milyarlarca span ile ölçülüyorsa Postgres yerine ClickHouse'u seçin.
-    Bunun altında, zaten çalıştırdığınız veritabanı daha iyi yanıttır.
-  </p>
+  <p>Milyarlarca span saklıyorsanız Postgres yerine ClickHouse'u seçin.</p>
 
-  <h2>Dosya artık doğru biçim olmadığında ClickHouse</h2>
+  <h2>ClickHouse</h2>
   <p>
-    mcpd'yi bir ClickHouse HTTP ucuna yönlendirin, gömülü dosya yerine orada
-    saklasın. Şema açılışta oluşturulur, yani elle uygulanacak bir şey yoktur.
+    mcpd'yi bir ClickHouse HTTP uç noktasına yöneltin; gömülü dosya yerine oraya yazar.
+    Şema başlangıçta oluşturulur.
   </p>
 
   <Command
     class="my-6"
-    title="ClickHouse içine saklamak"
+    title="ClickHouse'a yazmak"
     command={`mcpd serve \\
   --clickhouse-url http://clickhouse:8123 \\
   --clickhouse-database mcpd \\
@@ -501,150 +432,125 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Yukarıdaki iki kısıt birlikte kalkar. Yazmalar artık tek bir bağlantıdan
-    geçmez, yani mcpd tek bir hizmetin arkasında birkaç kopya olarak çalışır ve
-    span'ler bu verinin gerçek biçimi için kurulmuş bir <code>MergeTree</code>
-    içine düşer: okumaktan çok daha fazla yazma ve bir zaman aralığını tarayan
-    sorgular.
+    mcpd tek bir servisin arkasında birden çok kopya olarak çalışabilir. Span'ler bir
+    <code>MergeTree</code> tablosuna gider; bu, okumadan çok yazmaya ve bir zaman
+    aralığını tarayan sorgulara uygundur.
   </p>
   <p>
-    Saklama, bir dizüstünün diskiyle değil aylarca üretim trafiğiyle
-    ölçüldüğünde onu seçin. Bundan küçük her şeyde gömülü dosya daha hızlı
-    çalışır, daha hızlı yedeklenir ve işletilecek bir şey eksiktir. Canınızı
-    yakana kadar dosyada kalın.
+    Aylarca üretim trafiği saklıyorsanız bunu seçin. Daha küçük her şey için gömülü
+    dosyayı çalıştırmak ve yedeklemek daha hızlıdır.
   </p>
   <p>
-    Trace'ler bir <code>ReplacingMergeTree</code> içindedir, çünkü bir trace
-    izdüşümü span'leri geldikçe yeniden hesaplanır ve doğru olan son yazmadır.
-    Sırasız gelen, yeniden denenen veya yerinde güncellenen span'ler bu yüzden
-    kopya biriktirmek yerine doğru yanıtta buluşur.
+    Trace'ler bir <code>ReplacingMergeTree</code> tablosudur. Bir trace'in izdüşümü
+    span'leri geldikçe yeniden hesaplanır ve doğru olan son yazmadır; geç gelen, yeniden
+    denenen ya da güncellenen span'ler yinelenen kayıt bırakmaz.
   </p>
   <p>
-    Burada bir güvence diğer iki arka uçtakinden zayıftır ve belgelemek zorunda
-    kalabileceğiniz güvence odur. ClickHouse üzerinde silme eşzamansız bir
-    mutasyondur, yani bir silme isteği kabul edilir ve sonrasında uygulanır.
-    SQLite ve Postgres, yanıtı veren işlemin içinde siler. Yanıt, ikisinden
-    hangisinin olduğunu <code>deletes_pending</code> içinde söyler. Bakınız
-    <a href={href('/docs/privacy')} class="link">Maskeleme ve saklama</a>.
+    ClickHouse'ta silme eşzamansızdır: silme isteği kabul edilir, sonra uygulanır.
+    SQLite ve Postgres yanıt vermeden önce siler. Hangisinin olduğunu yanıttaki
+    <code>deletes_pending</code> söyler. Bkz. <a href={url('/docs/privacy')}
+    class="link">Maskeleme ve saklama</a>.
   </p>
 
-  <h2>Bir kurulumu denetlemek</h2>
+  <h2>Bir kurulumu denetleme</h2>
   <p>
-    <code>mcpd doctor</code> yapılandırmayı ve depoyu okur, neyin yanlış olduğunu
-    bildirir ve her birini düzelten seçeneği adlandırır. Var olma nedeni, asıl
-    canınızı yakan hataların sessiz olmasıdır: hiçbir şey çökmez ve haftalar
-    sonra öğrenirsiniz.
+    <code>mcpd doctor</code> yapılandırmayı ve depoyu okur, neyin yanlış olduğunu ve her
+    birini düzelten seçeneği bildirir.
   </p>
 
   <Command
     class="my-6"
-    title="depo dışında hiçbir yere bağlanmadan bir kurulumu denetleyin"
+    title="depodan başka hiçbir şeye bağlanmadan bir kurulumu denetlemek"
     command="mcpd doctor --data /data/mcpd.db --offline"
     primaryLabel="Çevrimdışı"
     secondary={[
       { label: 'Yazmadan', command: 'mcpd doctor --data /data/mcpd.db --offline --read-only' },
-      { label: 'Daha uzun pencere', command: 'mcpd doctor --data /data/mcpd.db --window-days 30' },
+      { label: 'Daha uzun bir pencere', command: 'mcpd doctor --data /data/mcpd.db --window-days 30' },
     ]}
   />
 
   <p>
-    Üç seçenek komutun kendisine aittir. <code>--offline</code> depo dışında
-    hiçbir yere bağlanmaz, yani her iletme hedefi bağlanılmış değil atlanmış
-    olarak bildirilir; biriktirme alanı yine de okunur. <code>--read-only</code> hiçbir şey yazmaz, yani depolama
-    denetimi deponun yazılabildiğini değil okunabildiğini kanıtlar ve bunu
-    söyler. <code>--window-days</code>, etkinlik, saat ve fiyat kitabı
-    denetimlerinin kaç günlük geçmişi okuyacağıdır; aksini söylemezseniz yedi,
-    1 ile 36525 arasında. Aldığı diğer her şey daemon'un kendi yapılandırmasıdır,
-    yani başlatacağınız çağrıyı notlandırır.
+    <code>--offline</code> depodan başka hiçbir şeye bağlanmaz; iletme hedefleri atlanır
+    ama spool'ları yine okunur. <code>--read-only</code> hiçbir şey yazmaz; depolama
+    denetimi yalnızca okumayı kapsar. <code>--window-days</code>, etkinlik, saat ve
+    fiyat listesi denetimlerinin kaç günlük geçmişi okuduğudur: varsayılan yedi, en az
+    1, en çok 36525. Komut daemon'ın kendi seçeneklerini de alır; yani başlatacağınız
+    çağrıyı denetler.
   </p>
-  <p>
-    Şu sırayla on iki grup notlandırılır ve rapor her düzeyin sayısıyla biter:
-  </p>
+  <p>Şu grupları sırayla denetler ve sonunda her düzeyden kaç tane olduğunu yazar:</p>
 
   <div class="scroll-x">
     <table>
       <thead>
-        <tr><th>Grup</th><th>Neyi notlandırır</th></tr>
+        <tr><th>Grup</th><th>Neyi değerlendirir</th></tr>
       </thead>
       <tbody>
         <tr>
           <td><code>storage</code></td>
-          <td>Deponun bir ping'e yanıt verdiğini ve bir yoklama span'inin bir yazma, bir okuma ve bir silmeden sağ çıktığını</td>
+          <td>Depo bir ping'e yanıt veriyor mu ve bir deneme span'i yazılıp okunup silinebiliyor mu</td>
         </tr>
         <tr>
           <td><code>runs</code></td>
-          <td>Çalıştırma deposunun yanıt verdiğini, kaç tanım sürümü ve çalışan çalıştırma tuttuğunu ve çalıştırma yüzeyinin başkalarının erişebildiği bir adreste anahtar isteyip istemediğini. Yalnızca okur: doctor hiçbir zaman bir adım almaz veya bir son tarihi tetiklemez</td>
+          <td>Çalıştırma deposu yanıt veriyor mu, kaç tanım sürümü ve süren çalıştırma tutuyor, başkalarının erişebildiği bir adreste çalıştırma uç noktaları anahtar istiyor mu. Salt okunur: doctor hiçbir adımı üstlenmez ve hiçbir süreyi tetiklemez</td>
         </tr>
         <tr>
-          <td><code>keys</code></td>
-          <td>Her kapsamı, devralmaları açıkça gösterilerek; böylece hiç admin anahtarı ayarlanmadığı ve dolayısıyla her okuma anahtarının aynı zamanda sildiği durum belgelerde değil sayfada durur</td>
+          <td><code>keys</code></td> <td>Her kapsam ve devraldığı liste; örneğin yönetici anahtarı ayarlı değilse her okuma anahtarı silebilir</td>
         </tr>
         <tr>
           <td><code>identity</code></td>
-          <td>Denetim özne başlığını ve onu ayarlamasına izin verilen aralığın inanılacak kadar dar olup olmadığını</td>
+          <td>Denetim öznesi başlığı ve onu ayarlamasına izin verilen aralığın güvenilecek kadar dar olup olmadığı</td>
         </tr>
         <tr>
-          <td><code>projects</code></td>
-          <td>Yapılandırılmış projeleri, çalıştırma tutan projelere karşı. Hiç span almamış bir proje neredeyse her zaman bir addaki yazım hatasıdır</td>
+          <td><code>projects</code></td> <td>Yapılandırılmış projelerin, çalıştırması olan projelerle karşılaştırması. Hiç span almamış bir projenin adında genellikle yazım hatası vardır</td>
         </tr>
         <tr>
           <td><code>retention</code></td>
-          <td>Her projenin verisinin ne kadar geriye gittiğini ve onu silecek bir şey olup olmadığını</td>
+          <td>Her projenin verisi ne kadar geriye gidiyor ve onu bir gün silecek bir şey var mı</td>
         </tr>
         <tr>
           <td><code>limits</code></td>
-          <td>Proje bazlı alım tavanlarını ve örnekleme kesirlerini</td>
+          <td>Proje başına alım sınırları ve örnekleme oranları</td>
         </tr>
         <tr>
           <td><code>forwarding</code></td>
-          <td>Hedef başına bir bulgu: hedefin kendi protokolünde gönderilen, hiçbir şey taşımayan bir dışa aktarım (Helicone'a bağlanılmaz) ve biriktirme alanının girdileri, baytları, en eski girdisi ve teslim edilemeyen girdileri. Teslim edilemeyen girdi olduğunda, en eski girdi bir saatten eski olduğunda ya da bir hedef <code>enabled</code> değerini false yaptığında bir uyarı</td>
+          <td>Hedef başına bir bulgu: hedefin kendi protokolüyle gönderilen boş bir dışa aktarma (Helicone'a bağlanılmaz) ve spool'undaki öğeler, baytlar, en eski öğe ve dead letter'lar. Dead letter varsa, en eski öğe bir saatten eskiyse ya da hedef <code>enabled</code> değerini false yapıyorsa uyarı verir</td>
         </tr>
         <tr>
           <td><code>judge</code></td>
-          <td>Yargıç bloğunu, yalnızca yapılandırma olarak</td>
+          <td>judge bloğu, yalnızca yapılandırma olarak</td>
         </tr>
         <tr>
           <td><code>monitors</code></td>
-          <td>İzleyicileri ve hedefleri, bir de okudukları sinyalleri</td>
+          <td>İzleyiciler ve hizmet hedefleri ile okudukları sinyaller</td>
         </tr>
         <tr>
-          <td><code>clock</code></td>
-          <td>Her projenin geçmişinin iki ucundaki çalıştırmaları bu makinenin saatine karşı; çünkü saati geri kalan bir gönderen, saati doğru her çalıştırmanın altında sıralanır ve en yenilerin sayfasında hiç görünmezdi</td>
+          <td><code>clock</code></td> <td>Her projenin geçmişinin iki ucundaki çalıştırmaların bu makinenin saatiyle karşılaştırması. Saati geri kalmış bir gönderenin çalıştırmaları en yeniler arasında görünmez</td>
         </tr>
         <tr>
           <td><code>pricing</code></td>
-          <td>Son model span'lerini fiyat kitabına karşı; böylece hiçbir şeyin fiyatlandıramadığı bir model adlandırılır</td>
+          <td>Son model span'lerinin fiyat listesiyle karşılaştırması; böylece hiçbir şeyin fiyatlayamadığı bir model adıyla bildirilir</td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>
-    <code>identity</code> ve <code>limits</code> en son eklenen ikisidir ve ikisi
-    de aynı nedenle notlandırılmıyordu: hiçbiri çökmeye yol açmıyor. Öznesi
-    olmayan bir denetim günlüğü neyin yapıldığını kaydeder, hiçbir zaman kimin
-    yaptığını değil. 0.0 ile 1.0 dışındaki bir örnekleme kesri
-    <code>--sample</code> için reddedilir ama bir proje bloğunda hiç
-    denetlenmezdi, yani bir proje böyle bir kesir taşıyabilir ve daemon onunla
-    çalışırdı. Yanında üst düzey bir tavan olmadan proje bazlı ayarlanmış bir
-    tavan, kimsenin yazmadığı her projeyi hiç tavansız bırakır ve proje adını
-    gönderen seçer.
+    <code>identity</code>, bir denetim günlüğünde özne olmadığında, yani bir işi kimin
+    yaptığı hiç yazılmadığında uyarır. <code>limits</code>, 0.0 ile 1.0 arasında olmayan
+    bir proje <code>sample</code> değerini ve genel bir sınır olmadan proje başına
+    ayarlanan, diğer bütün projeleri sınırsız bırakan bir sınırı bildirir.
   </p>
 
-  <h3>Atlanmış, tamam değildir</h3>
+  <h3>Atlanan denetimler</h3>
   <p>
-    Çalıştırılmamış bir denetim <strong>atlandı</strong> der, hiçbir zaman tamam
-    demez. Komutun asıl anlamı bu ayrımdadır: yönlendirdiğiniz yapılandırmada
-    bulunmayan bir alt sistem sağlığı yerinde bir alt sistem değildir ve ikisini
-    aynı şekilde bildirmek, doctor'ı tam da yanlış dosya verildiğinde en kendinden
-    emin hâline getirirdi. Özet satırı atlanan denetimleri ayrıca sayar ve bunu
-    sözle söyler; böylece on dört bulgusunun ikisini doğrulamış bir çalıştırma
-    temiz bir sağlık raporu gibi okunamaz.
+    Çalışmayan bir denetim ok değil <strong>skipped</strong> der ve özet satırı bunları
+    ayrı sayar. Çok sayıda denetim atlandıysa komuta doğru yapılandırma dosyasını
+    verdiğinizden emin olun.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="yeni bir kuruluma karşı bir çalıştırma nasıl biter"
+    title="yeni bir kurulumda denetimin sonu"
     lines={[
       { cmd: 'mcpd doctor --data /data/mcpd.db | tail -4' },
       { out: '2 ok, 9 skipped, 2 warnings, 1 fault', tone: 'warn' },
@@ -654,77 +560,51 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <h3>Yoğun bir depo bozuk bir depo değildir</h3>
+  <h3>Depoda kilit çekişmesi</h3>
   <p>
-    Yazma kilidine ihtiyaç duyan tek denetim depolama yoklamasıdır. Altındaki her
-    şey okur ve okuyucular bir yazıcının arkasında sıraya girmez. O kilit için
-    yarışı kaybeden bir yoklama yazması <strong>atlandı</strong> olarak
-    bildirilir: üç kez denenir ve üçü de kilidi bekleyip vazgeçerse rapor,
-    yazmanın denetlenmediğini ve nedenini söyler.
+    Yazma kilidine ihtiyaç duyan tek denetim depolama yoklamasıdır. Üç kez dener. Kilit
+    her seferinde alımdaysa rapor <strong>skipped</strong> der ve nedenini yazar.
   </p>
   <p>
-    Bu önemlidir, çünkü gömülü depo tek bir yazıcı alır ve gerçek alım altındaki
-    bir kurulum o kilidi neredeyse sürekli tutar. Çekişmeyi bir kusur olarak
-    bildirmek, komutun tam da kurulum sağlıklı ve yoğunken bir dağıtımı
-    düşürmesine yol açıyordu. Yoklamanın yakalamak için var olduğu hatalar
-    kendilerini adlandırır ve hiçbiri "locked" demez: salt okunur bir bağlama,
-    dolu bir disk ve <code>INSERT</code> yetkisi olmayan bir rol hâlâ kusurdur,
-    bozuk bir kilit de öyledir; o "locking protocol" der ve gerçek hasardır.
+    Salt okunur bir bağlama, dolu bir disk, <code>INSERT</code> yetkisi olmayan bir rol
+    ve bozuk bir kilit yine hata olarak bildirilir.
   </p>
 
   <h3>Çıkış kodu</h3>
   <p>
-    Bir kusurda sıfırdan farklı kodla çıkar, yani bir dağıtımı durdurabilir.
-    Uyarı kusur değildir: sıfırla çıkar ve bir kişinin okumasını bekler. Bir
-    yapılandırma uyarı değil kusur sayılır ve bunu bir hatta bağlamadan önce
-    bilmeye değer: geri döngü olmayan bir adreste açık bir okuma kapsamı, ki
-    porta erişebilen herkese saklanmış her prompt'u verir. Aynı adreste açık bir
-    alım kapsamı uyarı olarak kalır, çünkü çöp satırları saklama temizler,
-    ifşayı ise geri alamazsınız. İnternetin tamamını içeren güvenilir bir kimlik
-    aralığı da aynı nedenle aynı şekilde notlandırılır: o zaman herhangi bir
-    adres başlığı ayarlayıp adlandırdığı kişi olarak kaydedilebilirdi.
+    Komut bir hatada sıfırdan farklı bir kodla çıkar; bir dağıtımı durdurmak için
+    kullanabilirsiniz. Bir uyarı sıfırla çıkar. Loopback olmayan bir adreste açık okuma
+    kapsamı hatadır, çünkü saklanan her istemi porta erişebilen herkese verir; bütün
+    interneti içeren bir güvenilir kimlik aralığı da öyledir. Aynı adreste açık bir alım
+    kapsamı uyarıdır.
   </p>
 
-  <h3>Komut olmadan çalışanlar</h3>
+  <h3>Başlangıçtaki denetimler</h3>
   <p>
-    <code>mcpd doctor</code> komutunu çalıştırmak için var olduğunu bilmeniz
-    gerekir ve bulduğu hataların hiçbiri kendini belli etmez; bu yüzden hata
-    taşıyan kurulum genellikle kimsenin komutu çalıştırmadığı kurulumdur.
-    Yalnızca yapılandırmayı okuyan gruplar bu nedenle her açılışta çalışır:
-    <code>keys</code>, <code>identity</code>, <code>limits</code> ve
-    <code>judge</code>. Ne depoya gidip gelmeleri ne de ağ gerekir, yani bir
-    açılış onlar için mikrosaniyeler öder. Diğer sekizi komutta kalır, çünkü
-    her biri depoyu okur ya da iletme hedeflerine bağlanır ve bir açılış
-    ikisini de beklememelidir.
+    <code>keys</code>, <code>identity</code>, <code>limits</code> ve <code>judge</code>
+    yalnızca yapılandırmayı okur, bu yüzden her başlangıçta da çalışır. Diğerleri depoya
+    ya da ağa ihtiyaç duyar ve yalnızca komutta çalışır.
   </p>
   <p>
-    Açılışta bulunan bir kusur daemon'u durdurur; bir uyarı loglanır ve daemon
-    devam eder. İkisini ayıran şey, yapılandırmanın çalışamayacak bir şey isteyip
-    istemediğidir: boş ya da başında veya sonunda boşluk olan bir anahtar
-    girdisi, internetin tamamını içeren güvenilir bir aralık, 0.0 ile 1.0
-    dışında bir proje <code>sample</code> değeri ya da hiçbir zaman yanıt
-    veremeyecek bir yargıç. Bunların her biri, açtığınız ama sessizce hiçbir şey
-    yapmayan bir özelliktir ve bu, başarısız olan bir özellikten kötüdür, çünkü
-    kimse onu aramaya gitmez. Kısa bir anahtar, iki projenin paylaştığı bir
-    anahtar, bir yığından küçük bir tavan: bunlar çalışır ve kastettiğiniz şey
-    olabilir, bu yüzden loglanır ve hiçbir zaman durdurmaz.
+    Başlangıçta bulunan bir hata daemon'ı durdurur. Bunlar çalışması mümkün olmayan
+    ayarlardır: boş ya da ucunda boşluk olan bir anahtar, bütün interneti içeren
+    güvenilir bir aralık, 0.0 ile 1.0 arasında olmayan bir proje <code>sample</code>
+    değeri ya da hiç yanıt veremeyecek bir judge. Kısa bir anahtar, iki projenin
+    paylaştığı bir anahtar ya da tek bir toplu istekten küçük bir sınır uyarı olarak
+    loga yazılır.
   </p>
   <p>
-    mcpd'nin geldiği açıklık bunun istisnasıdır. Geri döngü olmayan bir adreste
-    açık bir alım ya da okuma kapsamı, <code>mcpd doctor</code> için bir
-    dağıtımı durduran bir kusur, açılışta ise durdurmayan bir uyarıdır. Orada
-    reddetmek, hiç başlamayan bir ilk çalıştırma demek olurdu.
+    Loopback olmayan bir adreste açık alım ya da okuma kapsamı başlangıçta yalnızca
+    uyarıdır; böylece anahtarsız ilk çalıştırma yine başlar.
   </p>
   <p>
-    <code>mcpd config</code> ve <code>mcpd doctor</code>, bir açılışın
-    reddedeceği bir yapılandırmaya karşı da çalışır. Kötü bir yapılandırmayı
-    açıklamak için var olan iki komut bunlardır, bu yüzden ikisi de çalışmayan
-    komut olamaz.
+    <code>mcpd config</code> ve <code>mcpd doctor</code>, başlangıcın reddedeceği bir
+    yapılandırmayla da çalışır; sorunu bulmak için kullanabilirsiniz.
   </p>
 
   <TerminalCast
     class="not-prose my-8"
-    title="hiçbir zaman puan üretemeyecek bir yargıç"
+    title="hiç puan üretemeyecek bir judge"
     lines={[
       { cmd: 'mcpd --config-file /etc/mcpd/config.json' },
       { out: 'Error: the configuration cannot do what it says, so mcpd will', tone: 'warn' },
@@ -736,14 +616,11 @@ const scrape = `scrape_configs:
     ]}
   />
 
-  <h2>Erişilebilir olmadan önce denetlenecek ayarlar</h2>
+  <h2>Anahtarları ayarlama</h2>
   <p>
-    mcpd, geri döngü olmayan bir adrese bağlandığında, ona erişmemesi gereken
-    bir çağırana açık her yüzey için açılışta bir uyarı loglar ve her uyarı
-    ayarlanacak seçenekleri adlandırır. Başlamayı reddetmek yerine uyarır, çünkü
-    reddetmek sıfırdan ilk trace'e giden yolu koparırdı. Yine de gerçek bir açık
-    hakkında uyarıdır: açık bir okuma API'si, porta erişebilen herkese saklanmış
-    her prompt'u verir.
+    Açık bir okuma API'si, saklanan her istemi porta erişebilen herkese verir. mcpd
+    loopback olmayan bir adrese bağlandığında, başlangıçta her açık yüzey için
+    ayarlanacak seçeneklerle birlikte bir uyarı yazar. Hepsiyle başlayın:
   </p>
 
   <Command
@@ -752,10 +629,8 @@ const scrape = `scrape_configs:
   />
 
   <p>
-    Son üç anahtar olmadan ingest anahtarı ve read anahtarı da çalıştırma
-    yüzeyine erişir, read anahtarı da siler. Her anahtarın ve
-    ayarlayabileceğiniz diğer her şeyin tam ayrıntısı
-    <a href={href('/docs/configuration')} class="link">Yapılandırma</a>
-    sayfasındadır.
+    Son üç anahtar olmadan alım anahtarı ve okuma anahtarı çalıştırmalara da erişir,
+    okuma anahtarı silme de yapar. Bkz. <a href={url('/docs/configuration')}
+    class="link">Yapılandırma</a>.
   </p>
 </Doc>
