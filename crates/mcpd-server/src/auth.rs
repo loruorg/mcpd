@@ -624,6 +624,12 @@ mod tests {
             ) -> mcpd_store::Result<mcpd_store::Aggregates> {
                 unimplemented!()
             }
+            async fn list_threads(
+                &self,
+                _: &mcpd_store::ThreadQuery,
+            ) -> mcpd_store::Result<mcpd_store::Paged<mcpd_core::ThreadSummary>> {
+                unimplemented!()
+            }
             async fn enforce_retention(
                 &self,
                 _: &str,

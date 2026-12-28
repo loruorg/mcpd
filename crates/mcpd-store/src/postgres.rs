@@ -2951,6 +2951,13 @@ impl Store for PostgresStore {
         crate::sql::aggregate::run(self, q).await
     }
 
+    async fn list_threads(
+        &self,
+        q: &crate::ThreadQuery,
+    ) -> Result<Paged<mcpd_core::ThreadSummary>> {
+        crate::sql::threads::run(self, q).await
+    }
+
     async fn discover(&self, q: &DiscoveryQuery) -> Result<Vec<Discovered>> {
         if q.facet.needs_key() && q.key.as_deref().unwrap_or("").is_empty() {
             return Err(Error::InvalidQuery(

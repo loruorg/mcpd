@@ -2323,6 +2323,13 @@ impl Store for ClickHouseStore {
         crate::sql::aggregate::run(self, q).await
     }
 
+    async fn list_threads(
+        &self,
+        q: &crate::ThreadQuery,
+    ) -> Result<Paged<mcpd_core::ThreadSummary>> {
+        crate::sql::threads::run(self, q).await
+    }
+
     async fn discover(&self, q: &DiscoveryQuery) -> Result<Vec<Discovered>> {
         if q.facet.needs_key() && q.key.as_deref().unwrap_or("").is_empty() {
             return Err(Error::InvalidQuery(
@@ -4624,7 +4631,7 @@ mod tests {
     #[test]
     fn ordering_maps_every_sort_key() {
         assert!(order_by(TraceSort::Cost, Order::Desc).starts_with("total_cost DESC"));
-        assert!(order_by(TraceSort::Duration, Order::Asc).starts_with("duration_ns ASC"));
+        assert!(order_by(TraceSort::Duration, Order::Asc).starts_with("ifNull(duration_ns, 0) ASC"));
         assert!(order_by(TraceSort::SpanCount, Order::Desc).starts_with("span_count DESC"));
         assert!(order_by(TraceSort::StartTime, Order::Asc).starts_with("start_time ASC"));
         // An unscored run has a NULL here, and ClickHouse sorts a NULL last

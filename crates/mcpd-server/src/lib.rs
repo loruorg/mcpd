@@ -50,10 +50,12 @@ pub mod relay;
 pub mod runs;
 pub mod scim;
 pub mod sealed;
+pub mod search;
 pub mod spool;
 pub mod sso;
 pub mod state;
 pub mod tail;
+pub mod threads;
 pub mod totp;
 pub mod ui;
 
@@ -170,10 +172,13 @@ fn ingest_router() -> Router<Arc<AppState>> {
 fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
     let routes = Router::new()
         .route("/v1/api/traces", get(query::list_traces))
+        .route("/v1/api/traces/query", post(search::query_traces))
+        .route("/v1/api/threads", get(threads::list_threads))
         .route("/v1/api/traces/{trace_id}", get(query::get_trace))
         .route("/v1/api/traces/{trace_id}/trajectory", get(query::get_trajectory))
         .route("/v1/api/traces/{trace_id}", delete(query::delete_trace))
         .route("/v1/api/spans", get(query::list_spans))
+        .route("/v1/api/spans/query", post(search::query_spans))
         .route("/v1/api/logs", get(query::list_logs))
         .route("/v1/api/metrics", get(query::query_metrics))
         .route("/v1/api/metrics/histogram", get(query::metric_histogram))

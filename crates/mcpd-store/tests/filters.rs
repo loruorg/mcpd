@@ -222,6 +222,21 @@ fn over_steps() -> Vec<(Value, &'static str)> {
             f("total_tokens", "exists", json!(true)),
             "model_generation-a model_generation-b model_generation-d",
         ),
+        // The root alone names the resource, and the steps under it are found by it.
+        (
+            json!({ "and": [
+                { "in_trace": f("resource_id", "eq", json!("acme")) },
+                f("kind", "in", json!(["tool_call", "guardrail"]))
+            ] }),
+            "tool_call-a tool_call-b",
+        ),
+        (
+            json!({ "and": [
+            { "not": { "in_trace": f("metadata.tier", "exists", json!(true)) } },
+            f("is_root", "eq", json!(false))
+        ] }),
+            "guardrail-c mcp_tool_call-c",
+        ),
         (f("is_root", "eq", json!(true)), "agent_run-a agent_run-b agent_run-c agent_run-d"),
         (f("text", "eq", json!("mcp_tool_call-c")), "mcp_tool_call-c"),
         (
@@ -634,6 +649,117 @@ async fn every_aggregate_has_the_same_answer_on_every_backend() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Three threads over seven runs, listed with totals, sorted every way there is
+/// and walked a row at a time.
+#[tokio::test]
+async fn threads_are_listed_with_the_totals_of_their_runs() {
+    use mcpd_store::ThreadSort::{Cost, Errors, LastActive, Runs, Started, Tokens};
+    use mcpd_store::{ThreadQuery, ThreadSort};
+    for Backend { store, .. } in reach("filters_threads").await {
+        let p = unique("threads");
+        // (thread, hour, minutes long, cost, tokens in, failed, user)
+        let runs = [
+            ("a|b", 0, 1, 0.1, 10, false, "ann"),
+            ("a|b", 1, 1, 0.2, 20, true, "bob"),
+            ("a|b", 2, 1, 0.3, 30, false, "bob"),
+            ("quiet", 0, 1, 1.0, 5, false, "ann"),
+            ("long", 1, 90, 0.0, 100, false, "ann"),
+            ("long", 0, 1, 0.0, 100, false, "ann"),
+        ];
+        let mut spans = Vec::new();
+        for (i, (thread, at, minutes, price, tokens, failed, user)) in runs.iter().enumerate() {
+            let mut s = span(&p, &unique("t"), 1, None, SpanKind::AgentRun);
+            s.name = format!("run-{i}");
+            s.start_time = hour() + Duration::hours(*at);
+            s.end_time = Some(s.start_time + Duration::minutes(*minutes));
+            s.cost = cost(*price);
+            s.usage = usage(*tokens, 1);
+            s.status = if *failed { SpanStatus::Error } else { SpanStatus::Ok };
+            s.correlation.thread_id = Some((*thread).to_owned());
+            s.correlation.user_id = Some((*user).to_owned());
+            s.correlation.resource_id = Some(format!("org-{i}"));
+            spans.push(s);
+        }
+        // A run in no thread is in no row, and one with an empty id is in none.
+        spans.push(span(&p, &unique("t"), 1, None, SpanKind::AgentRun));
+        let mut blank = span(&p, &unique("t"), 1, None, SpanKind::AgentRun);
+        blank.correlation.thread_id = Some(String::new());
+        spans.push(blank);
+        store.ingest(Batch { spans, ..Batch::default() }).await.expect("ingest");
+
+        let b = store.name();
+        let q = ThreadQuery {
+            projects: Projects::one(&p),
+            filter: Filter::new(QuerySource::Traces),
+            from: None,
+            to: None,
+            min_runs: None,
+            sort: LastActive,
+            order: Order::Desc,
+            limit: 50,
+            cursor: None,
+        };
+        let all = store.list_threads(&q).await.expect("threads").items;
+        let t = all.iter().find(|t| t.thread_id == "a|b").expect("the thread");
+        assert_eq!(
+            (t.run_count, t.error_count, t.user_count, t.input_tokens, t.output_tokens),
+            (3, 1, 2, 60, 3),
+            "{b}"
+        );
+        assert_eq!(t.total_cost.map(|c| (c * 10.0).round()), Some(6.0), "{b}");
+        assert_eq!(
+            (t.started_at, t.last_active_at),
+            (hour(), hour() + Duration::minutes(121)),
+            "{b}"
+        );
+        assert_eq!(t.last_name.as_deref(), Some("run-2"), "{b}: the newest run names the thread");
+        assert_eq!(t.resource_id.as_deref(), Some("org-2"), "{b}");
+        assert_eq!(t.last_outcome, Some(mcpd_core::SpanOutcome::Succeeded), "{b}");
+        let unpriced = all.iter().find(|t| t.thread_id == "long").expect("the thread");
+        assert_eq!(unpriced.total_cost, None, "{b}: not priced is not free");
+
+        let orders: [(ThreadSort, [&str; 3]); 6] = [
+            (LastActive, ["long", "a|b", "quiet"]),
+            // Three equal starts, so the id decides.
+            (Started, ["quiet", "long", "a|b"]),
+            (Runs, ["a|b", "long", "quiet"]),
+            (Errors, ["a|b", "quiet", "long"]),
+            (Cost, ["quiet", "a|b", "long"]),
+            (Tokens, ["long", "a|b", "quiet"]),
+        ];
+        for (sort, want) in orders {
+            for (order, flip) in [(Order::Desc, false), (Order::Asc, true)] {
+                let mut q = ThreadQuery { sort, order, limit: 1, ..q.clone() };
+                let mut seen = Vec::new();
+                while seen.len() < 5 {
+                    let page = store.list_threads(&q).await.expect("a page");
+                    seen.extend(page.items.into_iter().map(|t| t.thread_id));
+                    match page.next_cursor {
+                        Some(c) => q.cursor = Some(c),
+                        None => break,
+                    }
+                }
+                let mut want = want.to_vec();
+                if flip {
+                    want.reverse();
+                }
+                assert_eq!(seen, want, "{b} {sort:?} {order:?}");
+            }
+        }
+
+        // The filters choose the runs, so the totals are of those runs.
+        let bob = parsed(QuerySource::Traces, &json!({ "field": "user_id", "value": "bob" }));
+        let some = store.list_threads(&ThreadQuery { filter: bob, ..q.clone() }).await.expect("ok");
+        assert_eq!((some.items.len(), some.items[0].run_count), (1, 2), "{b}");
+        let late = ThreadQuery { from: Some(hour() + Duration::hours(1)), ..q.clone() };
+        assert_eq!(store.list_threads(&late).await.expect("ok").items.len(), 2, "{b}");
+        let busy = ThreadQuery { min_runs: Some(3), ..q.clone() };
+        assert_eq!(store.list_threads(&busy).await.expect("ok").items.len(), 1, "{b}");
+        let other = ThreadQuery { projects: Projects::one(unique("nobody")), ..q };
+        assert_eq!(store.list_threads(&other).await.expect("ok").items.len(), 0, "{b}");
+    }
 }
 
 /// The metric endpoint splits and filters by a label whose name holds a dot, and

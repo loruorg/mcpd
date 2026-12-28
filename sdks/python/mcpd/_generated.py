@@ -1023,6 +1023,102 @@ class TraceListResponse:
     """The matching traces, in the requested order."""
 
 @dataclass(**_SLOTS)
+class TraceSearch:
+    """A list of runs, by a filter that combines conditions freely.
+    """
+
+    project: str | None = None
+    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    filter: Any | None = None
+    """Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."""
+    from_: str | None = None
+    """Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."""
+    to: str | None = None
+    """Only what started before this, in the same forms."""
+    preview: bool | None = None
+    """Fill each run's input and output previews. Recorded in the audit log."""
+    sort: str | None = None
+    """`start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`."""
+    order: str | None = None
+    """`desc`, which is the default, or `asc`."""
+    limit: int | None = None
+    """Page size, 1 to 500. 50 when left out."""
+    cursor: str | None = None
+    """The `next_cursor` of the page before. Send the same filter and sort with it."""
+
+@dataclass(**_SLOTS)
+class SpanSearch:
+    """A list of steps, by a filter that combines conditions freely.
+    """
+
+    project: str | None = None
+    """Which project to read. The key's own project, or the daemon's default, when left out."""
+    filter: Any | None = None
+    """Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."""
+    from_: str | None = None
+    """Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."""
+    to: str | None = None
+    """Only what started before this, in the same forms."""
+    sort: str | None = None
+    """`start_time`, which is the default, `duration`, `cost` or `time_to_first_token`."""
+    order: str | None = None
+    """`desc`, which is the default, or `asc`."""
+    limit: int | None = None
+    """Page size, 1 to 500. 50 when left out."""
+    cursor: str | None = None
+    """The `next_cursor` of the page before. Send the same filter and sort with it."""
+
+@dataclass(**_SLOTS)
+class ThreadSummary:
+    """One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.
+    """
+
+    project: str
+    """The project the runs are in."""
+    thread_id: str
+    """The thread."""
+    run_count: int
+    """How many runs."""
+    error_count: int
+    """How many of them failed."""
+    blocked_count: int
+    """How many guardrails tripped in them."""
+    started_at: datetime
+    """When the first run started."""
+    last_active_at: datetime
+    """When the last one ended, or started if it is still going."""
+    input_tokens: int
+    """Input tokens across the runs."""
+    output_tokens: int
+    """Output tokens across them."""
+    user_count: int
+    """How many different users."""
+    total_cost: float | None = None
+    """What they cost together, when any was priced."""
+    user_id: str | None = None
+    """The user of the newest run, hashed as it is stored."""
+    resource_id: str | None = None
+    """The resource of the newest run."""
+    last_trace_id: str | None = None
+    """The newest run."""
+    last_name: str | None = None
+    """Its name."""
+    last_outcome: SpanOutcome | None = None
+    """How it ended."""
+    last_input_preview: str | None = None
+    """The start of its input as plain text. Filled when `preview` is asked for."""
+
+@dataclass(**_SLOTS)
+class ThreadListResponse:
+    """A page of threads.
+    """
+
+    page: Page
+    """Where the next page is."""
+    threads: list[ThreadSummary] = field(default_factory=list)
+    """The threads on this page."""
+
+@dataclass(**_SLOTS)
 class TraceDetail:
     """One trace and everything attached to it.
     """

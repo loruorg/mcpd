@@ -1689,6 +1689,188 @@ export interface TraceListResponse {
 }
 
 /**
+ * A list of runs, by a filter that combines conditions freely.
+ */
+export interface TraceSearch {
+  /**
+   * Which project to read. The key's own project, or the daemon's default, when left
+   * out.
+   */
+  project?: string
+  /**
+   * Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
+   * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+   * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+   * `{"some_span": {...}}` asks that one step of the run matches the filter in it, which
+   * is over the fields of a span.
+   */
+  filter?: unknown
+  /**
+   * Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+   * as `-7d`.
+   */
+  from?: string
+  /**
+   * Only what started before this, in the same forms.
+   */
+  to?: string
+  /**
+   * Fill each run's input and output previews. Recorded in the audit log.
+   */
+  preview?: boolean
+  /**
+   * `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or
+   * `score`.
+   */
+  sort?: string
+  /**
+   * `desc`, which is the default, or `asc`.
+   */
+  order?: string
+  /**
+   * Page size, 1 to 500. 50 when left out.
+   */
+  limit?: number
+  /**
+   * The `next_cursor` of the page before. Send the same filter and sort with it.
+   */
+  cursor?: string
+}
+
+/**
+ * A list of steps, by a filter that combines conditions freely.
+ */
+export interface SpanSearch {
+  /**
+   * Which project to read. The key's own project, or the daemon's default, when left
+   * out.
+   */
+  project?: string
+  /**
+   * Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
+   * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+   * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+   * `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in
+   * it, which is over the fields of a trace.
+   */
+  filter?: unknown
+  /**
+   * Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+   * as `-7d`.
+   */
+  from?: string
+  /**
+   * Only what started before this, in the same forms.
+   */
+  to?: string
+  /**
+   * `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`.
+   */
+  sort?: string
+  /**
+   * `desc`, which is the default, or `asc`.
+   */
+  order?: string
+  /**
+   * Page size, 1 to 500. 50 when left out.
+   */
+  limit?: number
+  /**
+   * The `next_cursor` of the page before. Send the same filter and sort with it.
+   */
+  cursor?: string
+}
+
+/**
+ * One conversation thread: the runs that carry its `thread_id`, added up. Totals are
+ * of the runs the request asked about.
+ */
+export interface ThreadSummary {
+  /**
+   * The project the runs are in.
+   */
+  project: string
+  /**
+   * The thread.
+   */
+  thread_id: string
+  /**
+   * How many runs.
+   */
+  run_count: number
+  /**
+   * How many of them failed.
+   */
+  error_count: number
+  /**
+   * How many guardrails tripped in them.
+   */
+  blocked_count: number
+  /**
+   * When the first run started.
+   */
+  started_at: string
+  /**
+   * When the last one ended, or started if it is still going.
+   */
+  last_active_at: string
+  /**
+   * Input tokens across the runs.
+   */
+  input_tokens: number
+  /**
+   * Output tokens across them.
+   */
+  output_tokens: number
+  /**
+   * What they cost together, when any was priced.
+   */
+  total_cost?: number
+  /**
+   * How many different users.
+   */
+  user_count: number
+  /**
+   * The user of the newest run, hashed as it is stored.
+   */
+  user_id?: string
+  /**
+   * The resource of the newest run.
+   */
+  resource_id?: string
+  /**
+   * The newest run.
+   */
+  last_trace_id?: string
+  /**
+   * Its name.
+   */
+  last_name?: string
+  /**
+   * How it ended.
+   */
+  last_outcome?: SpanOutcome
+  /**
+   * The start of its input as plain text. Filled when `preview` is asked for.
+   */
+  last_input_preview?: string
+}
+
+/**
+ * A page of threads.
+ */
+export interface ThreadListResponse {
+  /**
+   * The threads on this page.
+   */
+  threads: ThreadSummary[]
+  /**
+   * Where the next page is.
+   */
+  page: Page
+}
+
+/**
  * One trace and everything attached to it.
  */
 export interface TraceDetail {

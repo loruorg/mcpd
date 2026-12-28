@@ -25,7 +25,7 @@ use mcpd_core::{
     AnalyticsSummary, AspectNote, AuditEvent, CostBreakdown, Dataset, DatasetItem,
     DatasetItemChange, EntityKind, ErasureResult, Experiment, Feedback, IngestResult, LogLevel,
     LogRecord, MetricPoint, MetricSeriesResponse, Score, ScoreSource, Span, SpanKind, SpanStatus,
-    Theme, ThemeSnapshot, Trace, TraceDetail,
+    Theme, ThemeSnapshot, ThreadSummary, Trace, TraceDetail,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,6 +36,7 @@ mod cases;
 mod sql;
 
 pub use sql::aggregate::{AggregateQuery, AggregateRow, Aggregates, Counted, Fold, Measure};
+pub use sql::threads::{ThreadQuery, ThreadSort};
 
 #[cfg(feature = "clickhouse")]
 pub mod clickhouse;
@@ -2043,6 +2044,13 @@ pub trait Store: ProjectDocuments + Deliveries + Send + Sync + 'static {
     /// [`Error::InvalidQuery`] when the window is empty, when nothing is
     /// measured, or when the query runs past the time one may take.
     async fn aggregate(&self, q: &AggregateQuery) -> Result<Aggregates>;
+
+    /// List threads, each with the totals of its runs.
+    ///
+    /// # Errors
+    /// [`Error::InvalidQuery`] for a cursor this store did not issue, or when
+    /// the query runs past the time one may take.
+    async fn list_threads(&self, q: &ThreadQuery) -> Result<Paged<ThreadSummary>>;
 
     /// Cost, broken down.
     ///

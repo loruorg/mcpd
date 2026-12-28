@@ -62,6 +62,58 @@ The trace list. Filter on status, kind, name, tags, session, thread, user, envir
 
 ---
 
+## Search runs with a combined filter
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/traces/query</code></div>
+
+The run list, with and, or and not over every field of a run, over any metadata key, and over the steps in it. Sort and page it as the plain list. A filter has a cost limit, and one that is too much is refused with its cost.
+
+**Request body:** `TraceSearch`
+
+**Response:** `TraceListResponse`
+
+**Authentication:** an API key with `read` scope.
+
+---
+
+## List conversation threads
+
+<div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/threads</code></div>
+
+Every thread with its totals: runs, failures, tokens, cost, users and when it was last active. The filters choose which runs count, and a thread is listed when it has at least one.
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project to read. |
+| `q` | `string` | · | Only runs whose names, inputs or outputs hold every one of these words. |
+| `thread_id` | `string` | · | Only this thread. |
+| `resource_id` | `string` | · | Only runs for this resource. |
+| `user_id` | `string` | · | Only runs for this end user, by the id you sent. |
+| `session_id` | `string` | · | Only runs in this session. |
+| `name` | `string` | · | Only runs with this name. |
+| `outcome` | `SpanOutcome` | · | Only runs that ended this way. |
+| `tags` | `string` | · | Only runs carrying all of these tags, comma separated. |
+| `environment` | `string` | · | Only runs in this environment. |
+| `service_name` | `string` | · | Only runs from this service. |
+| `release` | `string` | · | Only runs from this release. |
+| `metadata` | `string` | · | Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the run's metadata. |
+| `from` | `timestamp` | · | Only runs that started at or after this. |
+| `to` | `timestamp` | · | Only runs that started before this. |
+| `min_runs` | `u32` | · | Only threads with at least this many runs. |
+| `preview` | `bool` | `false` | Fill the start of each thread's newest input. Recorded in the audit log. |
+| `sort` | `string` | `last_active` | `last_active`, `started`, `runs`, `errors`, `cost` or `tokens`. |
+| `order` | `string` | `desc` | `asc` or `desc`. |
+| `limit` | `u32` | `50` | Page size, 1 to 200. |
+| `cursor` | `string` | · | Opaque cursor. |
+
+**Response:** `ThreadListResponse`
+
+**Authentication:** an API key with `read` scope.
+
+---
+
 ## Get one trace with every span
 
 <div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/traces/{trace_id}</code></div>

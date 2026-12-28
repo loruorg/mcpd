@@ -29,7 +29,7 @@ use crate::{
 use serde_json::Value;
 use time::OffsetDateTime;
 
-/// How deep `and`, `or`, `not` and `some_span` may nest.
+/// How deep `and`, `or`, `not`, `some_span` and `in_trace` may nest.
 pub const MAX_DEPTH: usize = 8;
 /// How many values one `in` or `not_in` may list.
 pub const MAX_VALUES: usize = 100;
@@ -406,6 +406,8 @@ pub enum Node {
     Not(Box<Node>),
     /// The run holds a step that matches this, a filter over spans.
     SomeSpan(Box<Node>),
+    /// The run a step belongs to matches this, a filter over traces.
+    InTrace(Box<Node>),
     /// One condition.
     Is(Condition),
 }
@@ -496,8 +498,8 @@ impl Filter {
                 "filter",
                 format!(
                     "this filter costs {cost} and the limit is {MAX_COST}. A plain field costs 1, \
-                     a metadata key, a `contains` or a tag 4, a text search 20, and `some_span` 10 \
-                     and twice what is in it. Remove conditions, or use `in` for a list of values"
+                     a metadata key, a `contains` or a tag 4, a text search 20, and `some_span` or \
+                     `in_trace` 10 and twice what is in it. Remove conditions, or use `in` for a list of values"
                 ),
             );
         }
@@ -533,7 +535,7 @@ impl Filter {
             match node {
                 Node::And(all) | Node::Or(all) => all.iter().map(of).sum(),
                 Node::Not(inner) => of(inner),
-                Node::SomeSpan(inner) => 10 + 2 * of(inner),
+                Node::SomeSpan(inner) | Node::InTrace(inner) => 10 + 2 * of(inner),
                 Node::Is(c) => {
                     let parsed = matches!(c.field.kind, Json | Tags);
                     match &c.test {
@@ -556,7 +558,9 @@ impl Filter {
         fn walk(node: &mut Node, hash: &dyn Fn(&str) -> String) {
             match node {
                 Node::And(all) | Node::Or(all) => all.iter_mut().for_each(|n| walk(n, hash)),
-                Node::Not(inner) | Node::SomeSpan(inner) => walk(inner, hash),
+                Node::Not(inner) | Node::SomeSpan(inner) | Node::InTrace(inner) => {
+                    walk(inner, hash);
+                }
                 Node::Is(c) if c.field.kind == Hashed => {
                     if let Test::Is(values) = &mut c.test {
                         values.iter_mut().for_each(|v| *v = hash(v));
@@ -577,7 +581,8 @@ fn node(
     depth: usize,
 ) -> Result<Node, FilterError> {
     const SHAPES: &str = "a filter is one of {\"field\", \"op\", \"value\"}, {\"and\": [...]}, \
-                          {\"or\": [...]}, {\"not\": {...}} and {\"some_span\": {...}}";
+                          {\"or\": [...]}, {\"not\": {...}}, {\"some_span\": {...}} over runs \
+                          and {\"in_trace\": {...}} over steps";
     if depth > MAX_DEPTH {
         return refuse(path, format!("a filter nests at most {MAX_DEPTH} deep"));
     }
@@ -607,7 +612,13 @@ fn node(
             let inner = node(QuerySource::Spans, &object["some_span"], now, &path, depth + 1)?;
             Ok(Node::SomeSpan(Box::new(inner)))
         }
+        ["in_trace"] if source == QuerySource::Spans => {
+            let path = format!("{path}.in_trace");
+            let inner = node(QuerySource::Traces, &object["in_trace"], now, &path, depth + 1)?;
+            Ok(Node::InTrace(Box::new(inner)))
+        }
         ["some_span"] => refuse(path, format!("{source} have no spans of their own to ask about")),
+        ["in_trace"] => refuse(path, "only a filter over spans can ask about the run they are in"),
         ["field"] | ["field", "op"] | ["field", "value"] | ["field", "op", "value"] => {
             let Some(field) = object["field"].as_str() else {
                 return refuse(&format!("{path}.field"), "this takes the name of a field");
@@ -908,6 +919,8 @@ mod tests {
             now(),
         );
         assert!(spans.is_err(), "a span has no spans of its own");
+        assert!(refusal(json!({ "in_trace": { "field": "name", "value": "a" } }))
+            .contains("over spans"));
     }
 
     #[test]

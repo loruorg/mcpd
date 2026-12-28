@@ -2020,6 +2020,132 @@ data class TraceListResponse(
 ) {
 }
 
+/** A list of runs, by a filter that combines conditions freely. */
+@Serializable
+data class TraceSearch(
+    /**
+     * Which project to read. The key's own project, or the daemon's default, when left
+     * out.
+     */
+    @SerialName("project") val project: String? = null,
+    /**
+     * Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
+     * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+     * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+     * `{"some_span": {...}}` asks that one step of the run matches the filter in it,
+     * which is over the fields of a span.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Only what started at or after this: an RFC 3339 timestamp, or relative to now,
+     * such as `-7d`.
+     */
+    @SerialName("from") val from: String? = null,
+    /** Only what started before this, in the same forms. */
+    @SerialName("to") val to: String? = null,
+    /** Fill each run's input and output previews. Recorded in the audit log. */
+    @SerialName("preview") val preview: Boolean? = null,
+    /**
+     * `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens`
+     * or `score`.
+     */
+    @SerialName("sort") val sort: String? = null,
+    /** `desc`, which is the default, or `asc`. */
+    @SerialName("order") val order: String? = null,
+    /** Page size, 1 to 500. 50 when left out. */
+    @SerialName("limit") val limit: Int? = null,
+    /** The `next_cursor` of the page before. Send the same filter and sort with it. */
+    @SerialName("cursor") val cursor: String? = null
+) {
+}
+
+/** A list of steps, by a filter that combines conditions freely. */
+@Serializable
+data class SpanSearch(
+    /**
+     * Which project to read. The key's own project, or the daemon's default, when left
+     * out.
+     */
+    @SerialName("project") val project: String? = null,
+    /**
+     * Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
+     * "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+     * Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+     * `{"in_trace": {...}}` asks that the run the step belongs to matches the filter
+     * in it, which is over the fields of a trace.
+     */
+    @SerialName("filter") val filter: JsonElement? = null,
+    /**
+     * Only what started at or after this: an RFC 3339 timestamp, or relative to now,
+     * such as `-7d`.
+     */
+    @SerialName("from") val from: String? = null,
+    /** Only what started before this, in the same forms. */
+    @SerialName("to") val to: String? = null,
+    /** `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`. */
+    @SerialName("sort") val sort: String? = null,
+    /** `desc`, which is the default, or `asc`. */
+    @SerialName("order") val order: String? = null,
+    /** Page size, 1 to 500. 50 when left out. */
+    @SerialName("limit") val limit: Int? = null,
+    /** The `next_cursor` of the page before. Send the same filter and sort with it. */
+    @SerialName("cursor") val cursor: String? = null
+) {
+}
+
+/**
+ * One conversation thread: the runs that carry its `thread_id`, added up. Totals
+ * are of the runs the request asked about.
+ */
+@Serializable
+data class ThreadSummary(
+    /** The project the runs are in. */
+    @SerialName("project") val project: String,
+    /** The thread. */
+    @SerialName("thread_id") val threadId: String,
+    /** How many runs. */
+    @SerialName("run_count") val runCount: Int,
+    /** How many of them failed. */
+    @SerialName("error_count") val errorCount: Int,
+    /** How many guardrails tripped in them. */
+    @SerialName("blocked_count") val blockedCount: Int,
+    /** When the first run started. */
+    @SerialName("started_at") val startedAt: Instant,
+    /** When the last one ended, or started if it is still going. */
+    @SerialName("last_active_at") val lastActiveAt: Instant,
+    /** Input tokens across the runs. */
+    @SerialName("input_tokens") val inputTokens: Long,
+    /** Output tokens across them. */
+    @SerialName("output_tokens") val outputTokens: Long,
+    /** How many different users. */
+    @SerialName("user_count") val userCount: Int,
+    /** What they cost together, when any was priced. */
+    @SerialName("total_cost") val totalCost: Double? = null,
+    /** The user of the newest run, hashed as it is stored. */
+    @SerialName("user_id") val userId: String? = null,
+    /** The resource of the newest run. */
+    @SerialName("resource_id") val resourceId: String? = null,
+    /** The newest run. */
+    @SerialName("last_trace_id") val lastTraceId: String? = null,
+    /** Its name. */
+    @SerialName("last_name") val lastName: String? = null,
+    /** How it ended. */
+    @SerialName("last_outcome") val lastOutcome: SpanOutcome? = null,
+    /** The start of its input as plain text. Filled when `preview` is asked for. */
+    @SerialName("last_input_preview") val lastInputPreview: String? = null
+) {
+}
+
+/** A page of threads. */
+@Serializable
+data class ThreadListResponse(
+    /** The threads on this page. */
+    @SerialName("threads") val threads: List<ThreadSummary>,
+    /** Where the next page is. */
+    @SerialName("page") val page: Page
+) {
+}
+
 /** One trace and everything attached to it. */
 @Serializable
 data class TraceDetail(

@@ -1170,6 +1170,13 @@ impl Store for SqliteStore {
         crate::sql::aggregate::run(self, q).await
     }
 
+    async fn list_threads(
+        &self,
+        q: &crate::ThreadQuery,
+    ) -> Result<Paged<mcpd_core::ThreadSummary>> {
+        crate::sql::threads::run(self, q).await
+    }
+
     async fn discover(&self, q: &DiscoveryQuery) -> Result<Vec<Discovered>> {
         let q = q.clone();
         self.with_read(move |conn| discover_sync(conn, &q)).await

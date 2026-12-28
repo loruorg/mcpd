@@ -327,17 +327,20 @@ export function FilterBar({
   onChange,
   endpoint,
   project,
+  only,
   children,
 }: {
   values: FilterValues
   onChange: (v: FilterValues) => void
   endpoint: string
   project: string
+  /** The dimensions this list takes, where it does not take them all. */
+  only?: readonly string[]
   /** The time range and anything else that belongs on this band. */
   children?: React.ReactNode
 }) {
   const on = onBar(values)
-  const off = FILTERS.filter((f) => !on.includes(f.id))
+  const off = FILTERS.filter((f) => !on.includes(f.id) && (!only || only.includes(f.id)))
 
   const set = (id: string, value: string) => onChange({ ...values, [id]: value })
   const remove = (id: string) => {

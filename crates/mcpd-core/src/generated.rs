@@ -3607,6 +3607,170 @@ pub struct TraceListResponse {
     pub page: Page,
 }
 
+/// A list of runs, by a filter that combines conditions freely.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TraceSearch {
+    /// Which project to read. The key's own project, or the daemon's default, when left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
+    /// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+    /// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+    /// `{"some_span": {...}}` asks that one step of the run matches the filter in it, which
+    /// is over the fields of a span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+    /// as `-7d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Only what started before this, in the same forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Fill each run's input and output previews. Recorded in the audit log.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<bool>,
+    /// `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or
+    /// `score`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+    /// `desc`, which is the default, or `asc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// Page size, 1 to 500. 50 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// The `next_cursor` of the page before. Send the same filter and sort with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+}
+
+impl Default for TraceSearch {
+    fn default() -> Self {
+        Self {
+            project: None,
+            filter: None,
+            from: None,
+            to: None,
+            preview: None,
+            sort: None,
+            order: None,
+            limit: None,
+            cursor: None,
+        }
+    }
+}
+
+/// A list of steps, by a filter that combines conditions freely.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpanSearch {
+    /// Which project to read. The key's own project, or the daemon's default, when left
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
+    /// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+    /// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+    /// `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in
+    /// it, which is over the fields of a trace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<serde_json::Value>,
+    /// Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+    /// as `-7d`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Only what started before this, in the same forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
+    /// `desc`, which is the default, or `asc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// Page size, 1 to 500. 50 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// The `next_cursor` of the page before. Send the same filter and sort with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+}
+
+impl Default for SpanSearch {
+    fn default() -> Self {
+        Self {
+            project: None,
+            filter: None,
+            from: None,
+            to: None,
+            sort: None,
+            order: None,
+            limit: None,
+            cursor: None,
+        }
+    }
+}
+
+/// One conversation thread: the runs that carry its `thread_id`, added up. Totals are
+/// of the runs the request asked about.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThreadSummary {
+    /// The project the runs are in.
+    pub project: String,
+    /// The thread.
+    pub thread_id: String,
+    /// How many runs.
+    pub run_count: u32,
+    /// How many of them failed.
+    pub error_count: u32,
+    /// How many guardrails tripped in them.
+    pub blocked_count: u32,
+    /// When the first run started.
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: time::OffsetDateTime,
+    /// When the last one ended, or started if it is still going.
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_active_at: time::OffsetDateTime,
+    /// Input tokens across the runs.
+    pub input_tokens: u64,
+    /// Output tokens across them.
+    pub output_tokens: u64,
+    /// What they cost together, when any was priced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_cost: Option<f64>,
+    /// How many different users.
+    pub user_count: u32,
+    /// The user of the newest run, hashed as it is stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    /// The resource of the newest run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_id: Option<String>,
+    /// The newest run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_trace_id: Option<String>,
+    /// Its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
+    /// How it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_outcome: Option<SpanOutcome>,
+    /// The start of its input as plain text. Filled when `preview` is asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_input_preview: Option<String>,
+}
+
+/// A page of threads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThreadListResponse {
+    /// The threads on this page.
+    #[serde(default)]
+    pub threads: Vec<ThreadSummary>,
+    /// Where the next page is.
+    pub page: Page,
+}
+
 /// One trace and everything attached to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TraceDetail {

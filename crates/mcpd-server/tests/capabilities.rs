@@ -146,6 +146,12 @@ impl Store for Bare {
     ) -> mcpd_store::Result<mcpd_store::Aggregates> {
         self.0.aggregate(q).await
     }
+    async fn list_threads(
+        &self,
+        q: &mcpd_store::ThreadQuery,
+    ) -> mcpd_store::Result<mcpd_store::Paged<mcpd_core::ThreadSummary>> {
+        self.0.list_threads(q).await
+    }
     async fn enforce_retention(
         &self,
         project: &str,

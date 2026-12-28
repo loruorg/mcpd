@@ -30,11 +30,15 @@ import type {
   RunEventPage,
   RunListResponse,
   Span,
+  SpanListResponse,
+  SpanSearch,
   StoreCapabilities,
+  ThreadListResponse,
   TokenUsage,
   Trace,
   TraceDetail,
   TraceListResponse,
+  TraceSearch,
 } from '@/generated/types'
 
 /**
@@ -311,6 +315,21 @@ export const api = {
 
   traces: (params: TraceQuery, o?: ClientOptions) =>
     request<TraceListResponse>(`/v1/api/traces${qs(params)}`, o),
+
+  /** The run list with a filter that combines conditions freely. */
+  searchTraces: (body: TraceSearch, o?: ClientOptions) =>
+    request<TraceListResponse>('/v1/api/traces/query', o, body),
+
+  /** The same over steps. */
+  searchSpans: (body: SpanSearch, o?: ClientOptions) => request<SpanListResponse>('/v1/api/spans/query', o, body),
+
+  threads: (
+    params: { project: string; from?: string; sort?: string; preview?: boolean; limit?: number; cursor?: string } & Record<
+      string,
+      string | number | boolean | undefined
+    >,
+    o?: ClientOptions,
+  ) => request<ThreadListResponse>(`/v1/api/threads${qs(params)}`, o),
 
   feedback: (
     params: { project: string; kind?: string; trace_id?: string; from?: string; limit?: number; cursor?: string },

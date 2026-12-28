@@ -30,13 +30,13 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 
 /// Raw query string, parsed leniently so one bad parameter names itself.
-type Params = HashMap<String, String>;
+pub(crate) type Params = HashMap<String, String>;
 
-fn get<'a>(p: &'a Params, key: &str) -> Option<&'a str> {
+pub(crate) fn get<'a>(p: &'a Params, key: &str) -> Option<&'a str> {
     p.get(key).map(String::as_str).filter(|s| !s.is_empty())
 }
 
-fn parse<T: std::str::FromStr>(p: &Params, key: &str) -> ApiResult<Option<T>> {
+pub(crate) fn parse<T: std::str::FromStr>(p: &Params, key: &str) -> ApiResult<Option<T>> {
     match get(p, key) {
         None => Ok(None),
         Some(raw) => raw.parse::<T>().map(Some).map_err(|_| ApiError::BadParam {
@@ -66,7 +66,7 @@ const RELATIVE_DAYS_MAX: i64 = 36_500;
 ///
 /// The shorthand exists because typing an ISO timestamp by hand to look at the
 /// last hour is friction nobody should pay.
-fn parse_time(p: &Params, key: &str) -> ApiResult<Option<OffsetDateTime>> {
+pub(crate) fn parse_time(p: &Params, key: &str) -> ApiResult<Option<OffsetDateTime>> {
     let Some(raw) = get(p, key) else { return Ok(None) };
     if let Some(rest) = raw.strip_prefix('-') {
         // Split on the last CHARACTER, not the last byte. `str::split_at` asserts a
@@ -135,7 +135,7 @@ fn parse_enum<T: std::str::FromStr>(p: &Params, key: &str, allowed: &str) -> Api
 /// The project a read means: the one named, else an account's own project,
 /// else the daemon's default. An account reaches one project, so a read that
 /// names none means that one; the grant is still checked afterwards.
-fn project(p: &Params, state: &AppState, headers: &HeaderMap) -> String {
+pub(crate) fn project(p: &Params, state: &AppState, headers: &HeaderMap) -> String {
     match get(p, "project") {
         Some(named) => named.to_owned(),
         None => crate::auth::pinned_project(state, headers)
@@ -143,14 +143,51 @@ fn project(p: &Params, state: &AppState, headers: &HeaderMap) -> String {
     }
 }
 
-fn order(p: &Params) -> Order {
+pub(crate) fn order(p: &Params) -> Order {
     match get(p, "order") {
         Some("asc") => Order::Asc,
         _ => Order::Desc,
     }
 }
 
-fn page_of<T>(paged: &Paged<T>) -> Page {
+/// The refusal for a sort key a list does not have.
+pub(crate) fn unsortable<T>(asked: &str, keys: &str) -> ApiResult<T> {
+    Err(ApiError::BadParam {
+        field: "sort".to_owned(),
+        message: format!("{asked:?} is not sortable; use {keys}"),
+    })
+}
+
+pub(crate) fn trace_sort(raw: Option<&str>) -> ApiResult<TraceSort> {
+    Ok(match raw {
+        Some("start_time") | None => TraceSort::StartTime,
+        Some("duration") => TraceSort::Duration,
+        Some("cost") => TraceSort::Cost,
+        Some("tokens") => TraceSort::Tokens,
+        Some("span_count") => TraceSort::SpanCount,
+        // The lowest score the run was given. A run nothing has scored yet
+        // ranks as a zero, so `order=asc` is "worst first" with the unscored
+        // runs at the front of it.
+        Some("score") => TraceSort::Score,
+        Some(other) => {
+            return unsortable(other, "start_time, duration, cost, span_count, tokens or score")
+        }
+    })
+}
+
+pub(crate) fn span_sort(raw: Option<&str>) -> ApiResult<SpanSort> {
+    Ok(match raw {
+        Some("start_time") | None => SpanSort::StartTime,
+        Some("duration") => SpanSort::Duration,
+        Some("cost") => SpanSort::Cost,
+        Some("time_to_first_token") => SpanSort::TimeToFirstToken,
+        Some(other) => {
+            return unsortable(other, "start_time, duration, cost or time_to_first_token")
+        }
+    })
+}
+
+pub(crate) fn page_of<T>(paged: &Paged<T>) -> Page {
     Page {
         next_cursor: paged.next_cursor.clone(),
         has_more: paged.next_cursor.is_some(),
@@ -338,7 +375,7 @@ const SPAN_EQUALS: &[&str] = &[
 ///
 /// Person identifiers are hashed here, as every filter's are before it reaches
 /// a store.
-fn simple_filter(
+pub(crate) fn simple_filter(
     p: &Params,
     state: &AppState,
     source: QuerySource,
@@ -386,7 +423,7 @@ fn is_metadata(key: &str) -> bool {
 /// Offenders are sorted before one is reported. A map has no order, so without
 /// that a request with two unknown parameters names a different one on each
 /// call and the same mistake produces two different error messages.
-fn only(p: &Params, endpoint: &str, accepted: &[&str]) -> ApiResult<()> {
+pub(crate) fn only(p: &Params, endpoint: &str, accepted: &[&str]) -> ApiResult<()> {
     let known = |k: &str| {
         accepted.contains(&k) || (k.starts_with("metadata.") && accepted.contains(&"metadata"))
     };
@@ -591,8 +628,13 @@ pub(crate) async fn audited_valid<T>(
 /// of [`audited_valid`] instead, like every other parameter. The test is the
 /// stores' own, and so is the refusal, word for word, so a caller sees the
 /// same `invalid_query` the searching page documents.
-fn page_cursor(p: &Params, decimal: bool) -> ApiResult<Option<String>> {
-    let Some(raw) = get(p, "cursor") else { return Ok(None) };
+pub(crate) fn page_cursor(p: &Params, decimal: bool) -> ApiResult<Option<String>> {
+    usable_cursor(get(p, "cursor"), decimal)
+}
+
+/// The same test, for a cursor that came in a request body.
+pub(crate) fn usable_cursor(raw: Option<&str>, decimal: bool) -> ApiResult<Option<String>> {
+    let Some(raw) = raw.filter(|c| !c.is_empty()) else { return Ok(None) };
     let text = hex::decode(raw).ok().and_then(|b| String::from_utf8(b).ok());
     let usable = text.as_deref().and_then(|t| t.split_once('|')).is_some_and(|(value, _)| {
         if decimal {
@@ -707,26 +749,7 @@ pub async fn list_traces(
         score_above: parse(&p, "score_above")?,
         has_feedback: parse(&p, "has_feedback")?,
         previews,
-        sort: match get(&p, "sort") {
-            Some("duration") => TraceSort::Duration,
-            Some("cost") => TraceSort::Cost,
-            Some("tokens") => TraceSort::Tokens,
-            Some("span_count") => TraceSort::SpanCount,
-            // The lowest score the run was given. A run nothing has scored yet
-            // ranks as a zero, so `order=asc` is "worst first" with the
-            // unscored runs at the front of it.
-            Some("score") => TraceSort::Score,
-            Some("start_time") | None => TraceSort::StartTime,
-            Some(other) => {
-                return Err(ApiError::BadParam {
-                    field: "sort".to_owned(),
-                    message: format!(
-                        "{other:?} is not sortable; use start_time, duration, cost, \
-                         span_count, tokens or score"
-                    ),
-                })
-            }
-        },
+        sort: trace_sort(get(&p, "sort"))?,
         order: order(&p),
         limit: parse::<u32>(&p, "limit")?.unwrap_or(50).clamp(1, 500),
         cursor: get(&p, "cursor").map(str::to_owned),
@@ -837,21 +860,7 @@ pub async fn list_spans(
             // door silently accepted and dropped all three, so a search
             // narrowed by session returned every span in the project.
             only(&p, "GET /v1/api/spans", SPAN_PARAMS)?;
-            let sort = match get(&p, "sort") {
-                Some("duration") => SpanSort::Duration,
-                Some("cost") => SpanSort::Cost,
-                Some("time_to_first_token") => SpanSort::TimeToFirstToken,
-                Some("start_time") | None => SpanSort::StartTime,
-                Some(other) => {
-                    return Err(ApiError::BadParam {
-                        field: "sort".to_owned(),
-                        message: format!(
-                            "{other:?} is not sortable; use start_time, duration, cost or \
-                             time_to_first_token"
-                        ),
-                    })
-                }
-            };
+            let sort = span_sort(get(&p, "sort"))?;
             let mut filter = simple_filter(&p, &state, QuerySource::Spans, SPAN_EQUALS)?;
             let now = OffsetDateTime::now_utc();
             let named = |field: &str, e: FilterError| ApiError::BadParam {

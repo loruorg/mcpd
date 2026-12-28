@@ -62,3 +62,17 @@ Search individual steps rather than whole runs. This is how you answer 'which to
 **Authentication:** an API key with `read` scope.
 
 ---
+
+## Search steps with a combined filter
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/spans/query</code></div>
+
+The step list, with and, or and not over every field of a step, over any metadata or attribute key, and over the run it belongs to. Recorded in the audit log as `list_spans`, because a step carries its input and output.
+
+**Request body:** `SpanSearch`
+
+**Response:** `SpanListResponse`
+
+**Authentication:** an API key with `read` scope.
+
+---

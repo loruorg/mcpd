@@ -2836,6 +2836,128 @@ defmodule Mcpd.TraceListResponse do
   ]
 end
 
+defmodule Mcpd.TraceSearch do
+  @moduledoc """
+  A list of runs, by a filter that combines conditions freely.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t() | nil,
+          filter: term() | nil,
+          from: String.t() | nil,
+          to: String.t() | nil,
+          preview: boolean() | nil,
+          sort: String.t() | nil,
+          order: String.t() | nil,
+          limit: non_neg_integer() | nil,
+          cursor: String.t() | nil
+        }
+
+  defstruct [
+    project: nil,
+    filter: nil,
+    from: nil,
+    to: nil,
+    preview: nil,
+    sort: nil,
+    order: nil,
+    limit: nil,
+    cursor: nil,
+  ]
+end
+
+defmodule Mcpd.SpanSearch do
+  @moduledoc """
+  A list of steps, by a filter that combines conditions freely.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t() | nil,
+          filter: term() | nil,
+          from: String.t() | nil,
+          to: String.t() | nil,
+          sort: String.t() | nil,
+          order: String.t() | nil,
+          limit: non_neg_integer() | nil,
+          cursor: String.t() | nil
+        }
+
+  defstruct [
+    project: nil,
+    filter: nil,
+    from: nil,
+    to: nil,
+    sort: nil,
+    order: nil,
+    limit: nil,
+    cursor: nil,
+  ]
+end
+
+defmodule Mcpd.ThreadSummary do
+  @moduledoc """
+  One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t(),
+          thread_id: String.t(),
+          run_count: non_neg_integer(),
+          error_count: non_neg_integer(),
+          blocked_count: non_neg_integer(),
+          started_at: DateTime.t(),
+          last_active_at: DateTime.t(),
+          input_tokens: non_neg_integer(),
+          output_tokens: non_neg_integer(),
+          user_count: non_neg_integer(),
+          total_cost: float() | nil,
+          user_id: String.t() | nil,
+          resource_id: String.t() | nil,
+          last_trace_id: String.t() | nil,
+          last_name: String.t() | nil,
+          last_outcome: Mcpd.SpanOutcome.t() | nil,
+          last_input_preview: String.t() | nil
+        }
+
+  @enforce_keys [:project, :thread_id, :run_count, :error_count, :blocked_count, :started_at, :last_active_at, :input_tokens, :output_tokens, :user_count]
+  defstruct [
+    project: nil,
+    thread_id: nil,
+    run_count: nil,
+    error_count: nil,
+    blocked_count: nil,
+    started_at: nil,
+    last_active_at: nil,
+    input_tokens: nil,
+    output_tokens: nil,
+    user_count: nil,
+    total_cost: nil,
+    user_id: nil,
+    resource_id: nil,
+    last_trace_id: nil,
+    last_name: nil,
+    last_outcome: nil,
+    last_input_preview: nil,
+  ]
+end
+
+defmodule Mcpd.ThreadListResponse do
+  @moduledoc """
+  A page of threads.
+  """
+
+  @type t :: %__MODULE__{
+          threads: [Mcpd.ThreadSummary.t()],
+          page: Mcpd.Page.t()
+        }
+
+  @enforce_keys [:threads, :page]
+  defstruct [
+    threads: [],
+    page: nil,
+  ]
+end
+
 defmodule Mcpd.TraceDetail do
   @moduledoc """
   One trace and everything attached to it.

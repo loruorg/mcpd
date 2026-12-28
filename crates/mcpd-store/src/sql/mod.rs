@@ -15,6 +15,7 @@ use crate::Result;
 
 pub(crate) mod aggregate;
 pub(crate) mod filter;
+pub(crate) mod threads;
 
 /// Which spelling to write.
 #[derive(Debug, Clone)]

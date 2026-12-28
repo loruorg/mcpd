@@ -2226,6 +2226,108 @@ type TraceListResponse struct {
 	Page Page `json:"page"`
 }
 
+// A list of runs, by a filter that combines conditions freely.
+type TraceSearch struct {
+	// Which project to read. The key's own project, or the daemon's default, when left
+	// out.
+	Project *string `json:"project,omitempty"`
+	// Only the runs this matches. A condition is `{"field": "outcome", "op": "eq",
+	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+	// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+	// `{"some_span": {...}}` asks that one step of the run matches the filter in it, which
+	// is over the fields of a span.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+	// as `-7d`.
+	From *string `json:"from,omitempty"`
+	// Only what started before this, in the same forms.
+	To *string `json:"to,omitempty"`
+	// Fill each run's input and output previews. Recorded in the audit log.
+	Preview *bool `json:"preview,omitempty"`
+	// `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or
+	// `score`.
+	Sort *string `json:"sort,omitempty"`
+	// `desc`, which is the default, or `asc`.
+	Order *string `json:"order,omitempty"`
+	// Page size, 1 to 500. 50 when left out.
+	Limit *uint32 `json:"limit,omitempty"`
+	// The `next_cursor` of the page before. Send the same filter and sort with it.
+	Cursor *string `json:"cursor,omitempty"`
+}
+
+// A list of steps, by a filter that combines conditions freely.
+type SpanSearch struct {
+	// Which project to read. The key's own project, or the daemon's default, when left
+	// out.
+	Project *string `json:"project,omitempty"`
+	// Only the steps this matches. A condition is `{"field": "outcome", "op": "eq",
+	// "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out.
+	// Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`.
+	// `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in
+	// it, which is over the fields of a trace.
+	Filter json.RawMessage `json:"filter,omitempty"`
+	// Only what started at or after this: an RFC 3339 timestamp, or relative to now, such
+	// as `-7d`.
+	From *string `json:"from,omitempty"`
+	// Only what started before this, in the same forms.
+	To *string `json:"to,omitempty"`
+	// `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`.
+	Sort *string `json:"sort,omitempty"`
+	// `desc`, which is the default, or `asc`.
+	Order *string `json:"order,omitempty"`
+	// Page size, 1 to 500. 50 when left out.
+	Limit *uint32 `json:"limit,omitempty"`
+	// The `next_cursor` of the page before. Send the same filter and sort with it.
+	Cursor *string `json:"cursor,omitempty"`
+}
+
+// One conversation thread: the runs that carry its `thread_id`, added up. Totals are
+// of the runs the request asked about.
+type ThreadSummary struct {
+	// The project the runs are in.
+	Project string `json:"project"`
+	// The thread.
+	ThreadID string `json:"thread_id"`
+	// How many runs.
+	RunCount uint32 `json:"run_count"`
+	// How many of them failed.
+	ErrorCount uint32 `json:"error_count"`
+	// How many guardrails tripped in them.
+	BlockedCount uint32 `json:"blocked_count"`
+	// When the first run started.
+	StartedAt time.Time `json:"started_at"`
+	// When the last one ended, or started if it is still going.
+	LastActiveAt time.Time `json:"last_active_at"`
+	// Input tokens across the runs.
+	InputTokens uint64 `json:"input_tokens"`
+	// Output tokens across them.
+	OutputTokens uint64 `json:"output_tokens"`
+	// What they cost together, when any was priced.
+	TotalCost *float64 `json:"total_cost,omitempty"`
+	// How many different users.
+	UserCount uint32 `json:"user_count"`
+	// The user of the newest run, hashed as it is stored.
+	UserID *string `json:"user_id,omitempty"`
+	// The resource of the newest run.
+	ResourceID *string `json:"resource_id,omitempty"`
+	// The newest run.
+	LastTraceID *string `json:"last_trace_id,omitempty"`
+	// Its name.
+	LastName *string `json:"last_name,omitempty"`
+	// How it ended.
+	LastOutcome *SpanOutcome `json:"last_outcome,omitempty"`
+	// The start of its input as plain text. Filled when `preview` is asked for.
+	LastInputPreview *string `json:"last_input_preview,omitempty"`
+}
+
+// A page of threads.
+type ThreadListResponse struct {
+	// The threads on this page.
+	Threads []ThreadSummary `json:"threads"`
+	// Where the next page is.
+	Page Page `json:"page"`
+}
+
 // One trace and everything attached to it.
 type TraceDetail struct {
 	// The trace projection.

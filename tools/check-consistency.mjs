@@ -1677,6 +1677,9 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/experiments.rs',
     'crates/mcpd-server/src/datasets/mod.rs',
     'crates/mcpd-server/src/curation.rs',
+    'crates/mcpd-server/src/analytics.rs',
+    'crates/mcpd-server/src/search.rs',
+    'crates/mcpd-server/src/threads.rs',
     'crates/mcpd-server/src/operator.rs',
   ]
   if (!exists(router)) {

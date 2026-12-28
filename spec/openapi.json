@@ -1484,6 +1484,210 @@
           "page"
         ]
       },
+      "TraceSearch": {
+        "type": "object",
+        "description": "A list of runs, by a filter that combines conditions freely.",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+          },
+          "filter": {
+            "description": "Only the runs this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"some_span\": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span."
+          },
+          "from": {
+            "type": "string",
+            "description": "Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."
+          },
+          "to": {
+            "type": "string",
+            "description": "Only what started before this, in the same forms."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Fill each run's input and output previews. Recorded in the audit log."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`."
+          },
+          "order": {
+            "type": "string",
+            "description": "`desc`, which is the default, or `asc`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Page size, 1 to 500. 50 when left out."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "The `next_cursor` of the page before. Send the same filter and sort with it."
+          }
+        }
+      },
+      "SpanSearch": {
+        "type": "object",
+        "description": "A list of steps, by a filter that combines conditions freely.",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Which project to read. The key's own project, or the daemon's default, when left out."
+          },
+          "filter": {
+            "description": "Only the steps this matches. A condition is `{\"field\": \"outcome\", \"op\": \"eq\", \"value\": \"failed\"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{\"and\": [...]}`, `{\"or\": [...]}` and `{\"not\": {...}}`. `{\"in_trace\": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace."
+          },
+          "from": {
+            "type": "string",
+            "description": "Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`."
+          },
+          "to": {
+            "type": "string",
+            "description": "Only what started before this, in the same forms."
+          },
+          "sort": {
+            "type": "string",
+            "description": "`start_time`, which is the default, `duration`, `cost` or `time_to_first_token`."
+          },
+          "order": {
+            "type": "string",
+            "description": "`desc`, which is the default, or `asc`."
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Page size, 1 to 500. 50 when left out."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "The `next_cursor` of the page before. Send the same filter and sort with it."
+          }
+        }
+      },
+      "ThreadSummary": {
+        "type": "object",
+        "description": "One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project the runs are in."
+          },
+          "thread_id": {
+            "type": "string",
+            "description": "The thread."
+          },
+          "run_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many runs."
+          },
+          "error_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many of them failed."
+          },
+          "blocked_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many guardrails tripped in them."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the first run started."
+          },
+          "last_active_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the last one ended, or started if it is still going."
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Input tokens across the runs."
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Output tokens across them."
+          },
+          "total_cost": {
+            "type": "number",
+            "format": "double",
+            "description": "What they cost together, when any was priced."
+          },
+          "user_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many different users."
+          },
+          "user_id": {
+            "type": "string",
+            "description": "The user of the newest run, hashed as it is stored."
+          },
+          "resource_id": {
+            "type": "string",
+            "description": "The resource of the newest run."
+          },
+          "last_trace_id": {
+            "type": "string",
+            "description": "The newest run."
+          },
+          "last_name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "last_outcome": {
+            "$ref": "#/components/schemas/SpanOutcome",
+            "description": "How it ended."
+          },
+          "last_input_preview": {
+            "type": "string",
+            "description": "The start of its input as plain text. Filled when `preview` is asked for."
+          }
+        },
+        "required": [
+          "project",
+          "thread_id",
+          "run_count",
+          "error_count",
+          "blocked_count",
+          "started_at",
+          "last_active_at",
+          "input_tokens",
+          "output_tokens",
+          "user_count"
+        ]
+      },
+      "ThreadListResponse": {
+        "type": "object",
+        "description": "A page of threads.",
+        "properties": {
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadSummary"
+            },
+            "description": "The threads on this page."
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page",
+            "description": "Where the next page is."
+          }
+        },
+        "required": [
+          "threads",
+          "page"
+        ]
+      },
       "TraceDetail": {
         "type": "object",
         "description": "One trace and everything attached to it.",
@@ -9850,6 +10054,289 @@
         ]
       }
     },
+    "/v1/api/traces/query": {
+      "post": {
+        "operationId": "query_traces",
+        "tags": [
+          "Traces"
+        ],
+        "summary": "Search runs with a combined filter",
+        "description": "The run list, with and, or and not over every field of a run, over any metadata key, and over the steps in it. Sort and page it as the plain list. A filter has a cost limit, and one that is too much is refused with its cost.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TraceSearch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TraceListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/threads": {
+      "get": {
+        "operationId": "list_threads",
+        "tags": [
+          "Traces"
+        ],
+        "summary": "List conversation threads",
+        "description": "Every thread with its totals: runs, failures, tokens, cost, users and when it was last active. The filters choose which runs count, and a thread is listed when it has at least one.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project to read.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Only runs whose names, inputs or outputs hold every one of these words.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "thread_id",
+            "in": "query",
+            "required": false,
+            "description": "Only this thread.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs for this resource.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs for this end user, by the id you sent.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "description": "Only runs in this session.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "Only runs with this name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "description": "Only runs that ended this way.",
+            "schema": {
+              "$ref": "#/components/schemas/SpanOutcome"
+            }
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "description": "Only runs carrying all of these tags, comma separated.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "description": "Only runs in this environment.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "service_name",
+            "in": "query",
+            "required": false,
+            "description": "Only runs from this service.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "release",
+            "in": "query",
+            "required": false,
+            "description": "Only runs from this release.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metadata",
+            "in": "query",
+            "required": false,
+            "description": "Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the run's metadata.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only runs that started at or after this.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only runs that started before this.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "min_runs",
+            "in": "query",
+            "required": false,
+            "description": "Only threads with at least this many runs.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "description": "Fill the start of each thread's newest input. Recorded in the audit log.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "`last_active`, `started`, `runs`, `errors`, `cost` or `tokens`.",
+            "schema": {
+              "type": "string",
+              "default": "last_active"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "`asc` or `desc`.",
+            "schema": {
+              "type": "string",
+              "default": "desc"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 200.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api/traces/{trace_id}": {
       "get": {
         "operationId": "get_trace",
@@ -10596,6 +11083,52 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpanListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/spans/query": {
+      "post": {
+        "operationId": "query_spans",
+        "tags": [
+          "Spans"
+        ],
+        "summary": "Search steps with a combined filter",
+        "description": "The step list, with and, or and not over every field of a step, over any metadata or attribute key, and over the run it belongs to. Recorded in the audit log as `list_spans`, because a step carries its input and output.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpanSearch"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",

@@ -843,6 +843,70 @@ A page of traces.
 | `traces` | [`Trace`](#trace)[] <span class="req">required</span> | The matching traces, in the requested order. |
 | `page` | [`Page`](#page) <span class="req">required</span> | Cursor and totals. |
 
+### TraceSearch
+
+A list of runs, by a filter that combines conditions freely.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `filter` | `json` | Only the runs this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"some_span": {...}}` asks that one step of the run matches the filter in it, which is over the fields of a span. |
+| `from` | `string` | Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`. |
+| `to` | `string` | Only what started before this, in the same forms. |
+| `preview` | `bool` | Fill each run's input and output previews. Recorded in the audit log. |
+| `sort` | `string` | `start_time`, which is the default, `duration`, `cost`, `span_count`, `tokens` or `score`. |
+| `order` | `string` | `desc`, which is the default, or `asc`. |
+| `limit` | `u32` | Page size, 1 to 500. 50 when left out. |
+| `cursor` | `string` | The `next_cursor` of the page before. Send the same filter and sort with it. |
+
+### SpanSearch
+
+A list of steps, by a filter that combines conditions freely.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project to read. The key's own project, or the daemon's default, when left out. |
+| `filter` | `json` | Only the steps this matches. A condition is `{"field": "outcome", "op": "eq", "value": "failed"}`, where `op` is a `FilterOp` and is `eq` when left out. Conditions combine as `{"and": [...]}`, `{"or": [...]}` and `{"not": {...}}`. `{"in_trace": {...}}` asks that the run the step belongs to matches the filter in it, which is over the fields of a trace. |
+| `from` | `string` | Only what started at or after this: an RFC 3339 timestamp, or relative to now, such as `-7d`. |
+| `to` | `string` | Only what started before this, in the same forms. |
+| `sort` | `string` | `start_time`, which is the default, `duration`, `cost` or `time_to_first_token`. |
+| `order` | `string` | `desc`, which is the default, or `asc`. |
+| `limit` | `u32` | Page size, 1 to 500. 50 when left out. |
+| `cursor` | `string` | The `next_cursor` of the page before. Send the same filter and sort with it. |
+
+### ThreadSummary
+
+One conversation thread: the runs that carry its `thread_id`, added up. Totals are of the runs the request asked about.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` <span class="req">required</span> | The project the runs are in. |
+| `thread_id` | `string` <span class="req">required</span> | The thread. |
+| `run_count` | `u32` <span class="req">required</span> | How many runs. |
+| `error_count` | `u32` <span class="req">required</span> | How many of them failed. |
+| `blocked_count` | `u32` <span class="req">required</span> | How many guardrails tripped in them. |
+| `started_at` | `timestamp` <span class="req">required</span> | When the first run started. |
+| `last_active_at` | `timestamp` <span class="req">required</span> | When the last one ended, or started if it is still going. |
+| `input_tokens` | `u64` <span class="req">required</span> | Input tokens across the runs. |
+| `output_tokens` | `u64` <span class="req">required</span> | Output tokens across them. |
+| `total_cost` | `f64` | What they cost together, when any was priced. |
+| `user_count` | `u32` <span class="req">required</span> | How many different users. |
+| `user_id` | `string` | The user of the newest run, hashed as it is stored. |
+| `resource_id` | `string` | The resource of the newest run. |
+| `last_trace_id` | `string` | The newest run. |
+| `last_name` | `string` | Its name. |
+| `last_outcome` | [`SpanOutcome`](#spanoutcome) | How it ended. |
+| `last_input_preview` | `string` | The start of its input as plain text. Filled when `preview` is asked for. |
+
+### ThreadListResponse
+
+A page of threads.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `threads` | [`ThreadSummary`](#threadsummary)[] <span class="req">required</span> | The threads on this page. |
+| `page` | [`Page`](#page) <span class="req">required</span> | Where the next page is. |
+
 ### TraceDetail
 
 One trace and everything attached to it.

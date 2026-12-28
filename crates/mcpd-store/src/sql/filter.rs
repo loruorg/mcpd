@@ -56,34 +56,50 @@ impl Sql {
             Node::SomeSpan(inner) => {
                 self.some_span(alias, projects, |sql| sql.node(inner, projects, "s"))
             }
+            Node::InTrace(inner) => self.same_trace("traces", "run", alias, projects, |sql| {
+                sql.node(inner, projects, "run")
+            }),
             Node::Is(c) => self.condition(c, projects, alias),
         }
     }
 
     /// The run `alias` holds a step that satisfies `inner`, over spans called
     /// `s`.
-    ///
-    /// ClickHouse has no correlated subquery, so there the matching runs are
-    /// listed and the row is looked up among them.
     fn some_span(
         &mut self,
         alias: &str,
         projects: &Projects,
         inner: impl FnOnce(&mut Self) -> String,
     ) -> String {
-        let from = self.from("spans", "s");
+        self.same_trace("spans", "s", alias, projects, inner)
+    }
+
+    /// `table`, called `other`, holds a row of the trace `alias` is in that
+    /// satisfies `inner`.
+    ///
+    /// ClickHouse has no correlated subquery, so there the matching traces are
+    /// listed and the row is looked up among them.
+    fn same_trace(
+        &mut self,
+        table: &str,
+        other: &str,
+        alias: &str,
+        projects: &Projects,
+        inner: impl FnOnce(&mut Self) -> String,
+    ) -> String {
+        let from = self.from(table, other);
         if matches!(self.flavour, Flavour::ClickHouse(_)) {
-            let scope = self.scope(projects, "s");
+            let scope = self.scope(projects, other);
             let inner = inner(self);
             format!(
                 "({alias}.project, {alias}.trace_id) IN \
-                 (SELECT s.project, s.trace_id FROM {from} WHERE {scope} AND {inner})"
+                 (SELECT {other}.project, {other}.trace_id FROM {from} WHERE {scope} AND {inner})"
             )
         } else {
             let inner = inner(self);
             format!(
-                "EXISTS (SELECT 1 FROM {from} WHERE s.project = {alias}.project \
-                 AND s.trace_id = {alias}.trace_id AND {inner})"
+                "EXISTS (SELECT 1 FROM {from} WHERE {other}.project = {alias}.project \
+                 AND {other}.trace_id = {alias}.trace_id AND {inner})"
             )
         }
     }
