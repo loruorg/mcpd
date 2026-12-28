@@ -1355,7 +1355,7 @@ async fn a_version_4_database_splits_a_shared_trace_id_by_project() {
     assert_eq!(again.trace.span_count, 1);
 }
 
-/// A database written by version 8, the schema 0.2.0 shipped with nothing
+/// A database written by version 8, the schema 0.1.0 shipped with nothing
 /// saved in place, keeps its prompts and gains the table for monitors and
 /// settings.
 #[tokio::test]

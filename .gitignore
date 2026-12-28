@@ -65,5 +65,4 @@ Thumbs.db
 /examples/go/go
 
 # Binaries that `go build` leaves beside its source.
-/examples/go/go
 /tests/e2e/probes/probes
