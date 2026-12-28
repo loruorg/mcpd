@@ -3112,6 +3112,9 @@ pub enum ScorerDefinitionKind {
     /// One of the daemon's code scorers, named in `builtin`, with the settings in `config`
     /// fixed. Free, and gives the same answer twice.
     Code,
+    /// The configured judge model marks the answer against each criterion in `rubric`. The
+    /// score is the weighted share that is met, and 0 when a required one is not.
+    Rubric,
 }
 
 impl ScorerDefinitionKind {
@@ -3120,11 +3123,12 @@ impl ScorerDefinitionKind {
         match self {
             Self::Judge => "judge",
             Self::Code => "code",
+            Self::Rubric => "rubric",
         }
     }
 
     /// Every variant, in declaration order.
-    pub const ALL: &'static [Self] = &[Self::Judge, Self::Code];
+    pub const ALL: &'static [Self] = &[Self::Judge, Self::Code, Self::Rubric];
 }
 
 impl std::str::FromStr for ScorerDefinitionKind {
@@ -3133,6 +3137,7 @@ impl std::str::FromStr for ScorerDefinitionKind {
         match s {
             "judge" => Ok(Self::Judge),
             "code" => Ok(Self::Code),
+            "rubric" => Ok(Self::Rubric),
             _ => Err(()),
         }
     }
@@ -3402,6 +3407,47 @@ impl std::str::FromStr for PassMarkKind {
 }
 
 impl std::fmt::Display for PassMarkKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a scorer reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScorerScope {
+    /// One run.
+    Run,
+    /// A whole conversation: the runs of one thread, oldest first. A run scored alone is
+    /// read as a conversation of one turn.
+    Thread,
+}
+
+impl ScorerScope {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Thread => "thread",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Run, Self::Thread];
+}
+
+impl std::str::FromStr for ScorerScope {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "run" => Ok(Self::Run),
+            "thread" => Ok(Self::Thread),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ScorerScope {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
@@ -4489,6 +4535,8 @@ pub struct ScorerInfo {
     pub kind: ScorerKind,
     /// Which way its value is better.
     pub direction: ScoreDirection,
+    /// Whether it reads one run or a whole conversation.
+    pub scope: ScorerScope,
     /// The `ScorerConfig` settings it reads. Empty when it needs none.
     #[serde(default)]
     pub config_keys: Vec<String>,
@@ -4577,6 +4625,13 @@ pub struct ScorerConfig {
     /// are used.
     #[serde(default)]
     pub context: Vec<String>,
+    /// What the answer is held to, for `rubric`.
+    #[serde(default)]
+    pub rubric: Vec<RubricCriterion>,
+    /// The tools the agent could have called, for `tool_choice`. When empty, the judge sees
+    /// only the tools the run called.
+    #[serde(default)]
+    pub available_tools: Vec<String>,
     /// Case sensitivity for text comparisons.
     #[serde(default = "scorer_config_default_case_sensitive")]
     pub case_sensitive: bool,
@@ -4609,6 +4664,8 @@ impl Default for ScorerConfig {
             max_chars: None,
             json_schema: None,
             context: Vec::new(),
+            rubric: Vec::new(),
+            available_tools: Vec::new(),
             case_sensitive: scorer_config_default_case_sensitive(),
         }
     }
@@ -4641,6 +4698,11 @@ pub struct ScoreRunRequest {
     /// Settings for the scorers that need them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<ScorerConfig>,
+    /// Score each step this matches, up to 20 a run, instead of the run. A step is read as
+    /// a run of its own: its input is the question, its output the answer, and the steps
+    /// under it are its steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<StepFilter>,
     /// What to record as the origin of these scores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<ScoreSource>,
@@ -4663,6 +4725,7 @@ impl Default for ScoreRunRequest {
             limit: None,
             scorers: Vec::new(),
             config: None,
+            span: None,
             source: None,
             dry_run: score_run_request_default_dry_run(),
         }
@@ -7189,6 +7252,13 @@ pub struct CreateScorerDefinitionRequest {
     /// For `judge`: the criterion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// For `rubric`: what the answer is held to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubric: Option<Vec<RubricCriterion>>,
+    /// For `judge`: whether the prompt is about one run or a whole conversation. Defaults
+    /// to `run`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ScorerScope>,
     /// For `code`: the code scorer to run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
@@ -7244,6 +7314,9 @@ pub struct CreateEvaluationRuleRequest {
     /// Settings for the code scorers that need them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<ScorerConfig>,
+    /// Score each step this matches instead of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<StepFilter>,
     /// The most judged scores per minute. Defaults to 30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_judged_per_minute: Option<u32>,
@@ -7354,6 +7427,12 @@ pub struct ExperimentItemResult {
     /// The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_id: Option<String>,
+    /// Which turn of the case the run answered, from 1, for a case with turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<u32>,
+    /// The conversation the run is part of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
     /// How the run ended.
     pub status: SpanStatus,
     /// How long the run took.
@@ -8011,6 +8090,73 @@ pub struct RunExperimentRequest {
     /// Anything to keep with it, such as a git revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<serde_json::Value>,
+}
+
+/// One thing a rubric asks of an answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RubricCriterion {
+    /// What has to be true, such as `The answer names the refund policy it relies on.`
+    pub text: String,
+    /// Whether the whole rubric scores 0 when this one is not met.
+    #[serde(default = "rubric_criterion_default_required")]
+    pub required: bool,
+    /// How much it counts next to the others.
+    #[serde(default = "rubric_criterion_default_weight")]
+    pub weight: f64,
+}
+
+/// Spec-declared default for [`RubricCriterion::required`].
+fn rubric_criterion_default_required() -> bool {
+    false
+}
+
+/// Spec-declared default for [`RubricCriterion::weight`].
+fn rubric_criterion_default_weight() -> f64 {
+    1.0
+}
+
+/// Which steps of a run to score, instead of the run as a whole. Name a kind, a name or
+/// both.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepFilter {
+    /// Only steps of this kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<SpanKind>,
+    /// Only steps with exactly this name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl Default for StepFilter {
+    fn default() -> Self {
+        Self { kind: None, name: None }
+    }
+}
+
+/// Which scorers to run over a conversation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThreadScoreRequest {
+    /// The scorers. Those that read a conversation get every run of the thread. Any other
+    /// reads the last run.
+    #[serde(default)]
+    pub scorers: Vec<String>,
+    /// Settings for them. `expected` is what the conversation should have ended with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ScorerConfig>,
+    /// Store nothing; report what would be stored.
+    #[serde(default = "thread_score_request_default_dry_run")]
+    pub dry_run: bool,
+}
+
+/// Spec-declared default for [`ThreadScoreRequest::dry_run`].
+fn thread_score_request_default_dry_run() -> bool {
+    false
+}
+
+impl Default for ThreadScoreRequest {
+    fn default() -> Self {
+        Self { scorers: Vec::new(), config: None, dry_run: thread_score_request_default_dry_run() }
+    }
 }
 
 /// The model a project's judged scorers and playground call. The API key is written and
@@ -9237,6 +9383,11 @@ pub struct ScorerDefinition {
     /// and output and asks for a value from 0 to 1 with a one-sentence reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// For a `rubric` definition: what the answer is held to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubric: Option<Vec<RubricCriterion>>,
+    /// Whether it reads one run or a whole conversation.
+    pub scope: ScorerScope,
     /// For a `code` definition: the code scorer it runs, such as `keyword_coverage`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
@@ -9301,6 +9452,9 @@ pub struct EvaluationRule {
     /// Settings for the code scorers that need them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<ScorerConfig>,
+    /// Score each step this matches instead of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<StepFilter>,
     /// The most judged scores the rule may produce in one minute, across the daemon. Each
     /// one is a model call, so this caps what the rule can spend. Runs over it are skipped,
     /// not queued.

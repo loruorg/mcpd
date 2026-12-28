@@ -661,6 +661,7 @@ How a stored scorer definition reaches its answer.
 | --- | --- |
 | `judge` | The configured judge model grades the run against the definition's `prompt`, in one call. |
 | `code` | One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice. |
+| `rubric` | The configured judge model marks the answer against each criterion in `rubric`. The score is the weighted share that is met, and 0 when a required one is not. |
 
 ### ReviewStatus
 
@@ -720,6 +721,15 @@ Which kind of pass mark a result is for.
 | --- | --- |
 | `gate` | Every score must be perfect. |
 | `threshold` | The mean must be inside the limits. |
+
+### ScorerScope
+
+What a scorer reads.
+
+| Value | Meaning |
+| --- | --- |
+| `run` | One run. |
+| `thread` | A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn. |
 
 ### ModelSettingsSource
 
@@ -1239,6 +1249,7 @@ One scorer mcpd can run, as described to a caller.
 | `needs_config` | `bool` <span class="req">required</span> | Whether it needs settings to mean anything. A scorer that needs an expected answer cannot run without one. |
 | `kind` | [`ScorerKind`](#scorerkind) <span class="req">required</span> | How the scorer reaches its answer. |
 | `direction` | [`ScoreDirection`](#scoredirection) <span class="req">required</span> | Which way its value is better. |
+| `scope` | [`ScorerScope`](#scorerscope) <span class="req">required</span> | Whether it reads one run or a whole conversation. |
 | `config_keys` | `string`[] <span class="req">required</span> | The `ScorerConfig` settings it reads. Empty when it needs none. |
 | `available` | `bool` <span class="req">required</span> | Whether this daemon can run it now. A judged scorer is unavailable until a `judge` block names an endpoint and a model. |
 
@@ -1267,6 +1278,8 @@ Settings shared by the scorers that need them. Every field is optional; a scorer
 | `max_chars` | `u32` | The longest acceptable answer in characters, for `answer_length`. |
 | `json_schema` | `json` | A JSON Schema the answer must satisfy, for `json_schema`. `type`, `properties`, `required`, `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength` and `additionalProperties: false` are checked. |
 | `context` | `string`[] <span class="req">required</span> | The passages the answer should rest on, for the judged scorers that read context. When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans are used. |
+| `rubric` | [`RubricCriterion`](#rubriccriterion)[] <span class="req">required</span> | What the answer is held to, for `rubric`. |
+| `available_tools` | `string`[] <span class="req">required</span> | The tools the agent could have called, for `tool_choice`. When empty, the judge sees only the tools the run called. |
 | `case_sensitive` | `bool` <span class="req">required</span> | Case sensitivity for text comparisons. |
 
 ### ScoreRunRequest
@@ -1283,6 +1296,7 @@ Scoring reads stored runs rather than running inline, so an evaluation can never
 | `limit` | `u32` | Most runs to score in one request, newest first, when `trace_ids` is empty. Unset, it is 100 for deterministic scorers, and for a pass with a judged scorer it is as many runs as fit in the request deadline. A judged pass that names more runs than fit, through `limit` or `trace_ids`, is refused with the cap. |
 | `scorers` | `string`[] <span class="req">required</span> | Which scorers to run, by id. Empty means every scorer that needs no configuration. |
 | `config` | [`ScorerConfig`](#scorerconfig) | Settings for the scorers that need them. |
+| `span` | [`StepFilter`](#stepfilter) | Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps. |
 | `source` | [`ScoreSource`](#scoresource) | What to record as the origin of these scores. |
 | `dry_run` | `bool` <span class="req">required</span> | Report what would happen and store nothing. |
 
@@ -2727,6 +2741,8 @@ A new version of a scorer definition. A body identical to the latest version is 
 | `description` | `string` <span class="req">required</span> | What it measures, in a sentence. |
 | `direction` | [`ScoreDirection`](#scoredirection) | Which way is better. Defaults to `higher_is_better`. |
 | `prompt` | `string` | For `judge`: the criterion. |
+| `rubric` | [`RubricCriterion`](#rubriccriterion)[] | For `rubric`: what the answer is held to. |
+| `scope` | [`ScorerScope`](#scorerscope) | For `judge`: whether the prompt is about one run or a whole conversation. Defaults to `run`. |
 | `builtin` | `string` | For `code`: the code scorer to run. |
 | `config` | [`ScorerConfig`](#scorerconfig) | For `code`: its settings. |
 | `note` | `string` | What changed. |
@@ -2756,6 +2772,7 @@ A new version of a live scoring rule. Posting the same body as the latest versio
 | `tags` | `string`[] | Only runs carrying all of these tags. |
 | `status` | [`SpanStatus`](#spanstatus) | Only runs with this outcome. |
 | `config` | [`ScorerConfig`](#scorerconfig) | Settings for the code scorers that need them. |
+| `span` | [`StepFilter`](#stepfilter) | Score each step this matches instead of the run. |
 | `max_judged_per_minute` | `u32` | The most judged scores per minute. Defaults to 30. |
 | `note` | `string` | What changed. |
 
@@ -2811,6 +2828,8 @@ One case of an experiment: the run that answered it and how each scorer marked i
 | --- | --- | --- |
 | `trace_id` | `string` <span class="req">required</span> | The run that answered the case. |
 | `item_id` | `string` | The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute. |
+| `turn` | `u32` | Which turn of the case the run answered, from 1, for a case with turns. |
+| `thread_id` | `string` | The conversation the run is part of. |
 | `status` | [`SpanStatus`](#spanstatus) <span class="req">required</span> | How the run ended. |
 | `duration_ns` | `u64` | How long the run took. |
 | `cost` | `f64` | What the run cost. |
@@ -3185,6 +3204,35 @@ Run every case of a dataset through a workflow definition.
 | `baseline_id` | `string` | The experiment to compare it against. |
 | `concurrency` | `u32` | How many cases run at once, 1 to 100. Default 4. |
 | `metadata` | `json` | Anything to keep with it, such as a git revision. |
+
+### RubricCriterion
+
+One thing a rubric asks of an answer.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `text` | `string` <span class="req">required</span> | What has to be true, such as `The answer names the refund policy it relies on.` |
+| `required` | `bool` <span class="req">required</span> | Whether the whole rubric scores 0 when this one is not met. |
+| `weight` | `f64` <span class="req">required</span> | How much it counts next to the others. |
+
+### StepFilter
+
+Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `kind` | [`SpanKind`](#spankind) | Only steps of this kind. |
+| `name` | `string` | Only steps with exactly this name. |
+
+### ThreadScoreRequest
+
+Which scorers to run over a conversation.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `scorers` | `string`[] <span class="req">required</span> | The scorers. Those that read a conversation get every run of the thread. Any other reads the last run. |
+| `config` | [`ScorerConfig`](#scorerconfig) | Settings for them. `expected` is what the conversation should have ended with. |
+| `dry_run` | `bool` <span class="req">required</span> | Store nothing; report what would be stored. |
 
 ### ModelSettings
 
@@ -3783,6 +3831,8 @@ Stored in the `documents` table.
 | `description` | `string` <span class="req">required</span> | What it measures, in a sentence. Shown in the scorer catalogue. |
 | `direction` | [`ScoreDirection`](#scoredirection) <span class="req">required</span> | Which way is better. Comparisons and live alerts read it. |
 | `prompt` | `string` | For a `judge` definition: the criterion the model grades against, such as `The answer cites the refund policy by section number.` The daemon adds the run's input and output and asks for a value from 0 to 1 with a one-sentence reason. |
+| `rubric` | [`RubricCriterion`](#rubriccriterion)[] | For a `rubric` definition: what the answer is held to. |
+| `scope` | [`ScorerScope`](#scorerscope) <span class="req">required</span> | Whether it reads one run or a whole conversation. |
 | `builtin` | `string` | For a `code` definition: the code scorer it runs, such as `keyword_coverage`. |
 | `config` | [`ScorerConfig`](#scorerconfig) | For a `code` definition: the settings the code scorer runs with. |
 | `note` | `string` | What changed in this version. |
@@ -3811,6 +3861,7 @@ Stored in the `documents` table.
 | `tags` | `string`[] <span class="req">required</span> | Only runs carrying all of these tags. |
 | `status` | [`SpanStatus`](#spanstatus) | Only runs with this outcome. |
 | `config` | [`ScorerConfig`](#scorerconfig) | Settings for the code scorers that need them. |
+| `span` | [`StepFilter`](#stepfilter) | Score each step this matches instead of the run. |
 | `max_judged_per_minute` | `u32` <span class="req">required</span> | The most judged scores the rule may produce in one minute, across the daemon. Each one is a model call, so this caps what the rule can spend. Runs over it are skipped, not queued. |
 | `note` | `string` | What changed in this version. |
 | `created_by` | `string` | Which key or account stored it. |

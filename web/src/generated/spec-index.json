@@ -2,10 +2,10 @@
   "specVersion": "1.0.0",
   "apiVersion": "v1",
   "counts": {
-    "enums": 61,
-    "types": 204,
+    "enums": 62,
+    "types": 207,
     "entities": 23,
-    "endpoints": 202,
+    "endpoints": 203,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -622,6 +622,13 @@
       "method": "POST",
       "path": "/v1/api/experiments/{experiment_id}/score",
       "summary": "Score an experiment's runs"
+    },
+    {
+      "id": "score_thread",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/threads/{thread_id}/score",
+      "summary": "Score a conversation"
     },
     {
       "id": "get_experiment_results",

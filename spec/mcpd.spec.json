@@ -1366,6 +1366,10 @@
         {
           "name": "code",
           "doc": "One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice."
+        },
+        {
+          "name": "rubric",
+          "doc": "The configured judge model marks the answer against each criterion in `rubric`. The score is the weighted share that is met, and 0 when a required one is not."
         }
       ]
     },
@@ -1464,6 +1468,19 @@
         {
           "name": "threshold",
           "doc": "The mean must be inside the limits."
+        }
+      ]
+    },
+    "ScorerScope": {
+      "doc": "What a scorer reads.",
+      "values": [
+        {
+          "name": "run",
+          "doc": "One run."
+        },
+        {
+          "name": "thread",
+          "doc": "A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."
         }
       ]
     },
@@ -2815,6 +2832,11 @@
           "doc": "Which way its value is better."
         },
         {
+          "name": "scope",
+          "type": "ScorerScope",
+          "doc": "Whether it reads one run or a whole conversation."
+        },
+        {
           "name": "config_keys",
           "type": "string[]",
           "doc": "The `ScorerConfig` settings it reads. Empty when it needs none."
@@ -2926,6 +2948,16 @@
           "doc": "The passages the answer should rest on, for the judged scorers that read context. When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans are used."
         },
         {
+          "name": "rubric",
+          "type": "RubricCriterion[]",
+          "doc": "What the answer is held to, for `rubric`."
+        },
+        {
+          "name": "available_tools",
+          "type": "string[]",
+          "doc": "The tools the agent could have called, for `tool_choice`. When empty, the judge sees only the tools the run called."
+        },
+        {
           "name": "case_sensitive",
           "type": "bool",
           "doc": "Case sensitivity for text comparisons.",
@@ -2965,6 +2997,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."
         },
         {
           "name": "source",
@@ -6527,6 +6564,16 @@
           "doc": "For `judge`: the criterion."
         },
         {
+          "name": "rubric",
+          "type": "RubricCriterion[]?",
+          "doc": "For `rubric`: what the answer is held to."
+        },
+        {
+          "name": "scope",
+          "type": "ScorerScope?",
+          "doc": "For `judge`: whether the prompt is about one run or a whole conversation. Defaults to `run`."
+        },
+        {
           "name": "builtin",
           "type": "string?",
           "doc": "For `code`: the code scorer to run."
@@ -6610,6 +6657,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the code scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches instead of the run."
         },
         {
           "name": "max_judged_per_minute",
@@ -6766,6 +6818,16 @@
           "name": "item_id",
           "type": "string?",
           "doc": "The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute."
+        },
+        {
+          "name": "turn",
+          "type": "u32?",
+          "doc": "Which turn of the case the run answered, from 1, for a case with turns."
+        },
+        {
+          "name": "thread_id",
+          "type": "string?",
+          "doc": "The conversation the run is part of."
         },
         {
           "name": "status",
@@ -7708,6 +7770,64 @@
           "name": "metadata",
           "type": "json?",
           "doc": "Anything to keep with it, such as a git revision."
+        }
+      ]
+    },
+    "RubricCriterion": {
+      "doc": "One thing a rubric asks of an answer.",
+      "fields": [
+        {
+          "name": "text",
+          "type": "string",
+          "doc": "What has to be true, such as `The answer names the refund policy it relies on.`"
+        },
+        {
+          "name": "required",
+          "type": "bool",
+          "doc": "Whether the whole rubric scores 0 when this one is not met.",
+          "default": false
+        },
+        {
+          "name": "weight",
+          "type": "f64",
+          "doc": "How much it counts next to the others.",
+          "default": 1
+        }
+      ]
+    },
+    "StepFilter": {
+      "doc": "Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "SpanKind?",
+          "doc": "Only steps of this kind."
+        },
+        {
+          "name": "name",
+          "type": "string?",
+          "doc": "Only steps with exactly this name."
+        }
+      ]
+    },
+    "ThreadScoreRequest": {
+      "doc": "Which scorers to run over a conversation.",
+      "fields": [
+        {
+          "name": "scorers",
+          "type": "string[]",
+          "doc": "The scorers. Those that read a conversation get every run of the thread. Any other reads the last run."
+        },
+        {
+          "name": "config",
+          "type": "ScorerConfig?",
+          "doc": "Settings for them. `expected` is what the conversation should have ended with."
+        },
+        {
+          "name": "dry_run",
+          "type": "bool",
+          "doc": "Store nothing; report what would be stored.",
+          "default": false
         }
       ]
     },
@@ -9574,6 +9694,16 @@
           "doc": "For a `judge` definition: the criterion the model grades against, such as `The answer cites the refund policy by section number.` The daemon adds the run's input and output and asks for a value from 0 to 1 with a one-sentence reason."
         },
         {
+          "name": "rubric",
+          "type": "RubricCriterion[]?",
+          "doc": "For a `rubric` definition: what the answer is held to."
+        },
+        {
+          "name": "scope",
+          "type": "ScorerScope",
+          "doc": "Whether it reads one run or a whole conversation."
+        },
+        {
           "name": "builtin",
           "type": "string?",
           "doc": "For a `code` definition: the code scorer it runs, such as `keyword_coverage`."
@@ -9668,6 +9798,11 @@
           "name": "config",
           "type": "ScorerConfig?",
           "doc": "Settings for the code scorers that need them."
+        },
+        {
+          "name": "span",
+          "type": "StepFilter?",
+          "doc": "Score each step this matches instead of the run."
         },
         {
           "name": "max_judged_per_minute",
@@ -12122,6 +12257,40 @@
       "responses": {
         "404": {
           "doc": "No experiment with that id in the project."
+        }
+      },
+      "auth": "write"
+    },
+    {
+      "id": "score_thread",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/threads/{thread_id}/score",
+      "summary": "Score a conversation",
+      "doc": "Runs scorers over the runs of one thread, read together as a transcript: what the user said and what was answered, turn by turn, oldest first. The newest 50 runs are read. Each score is stored on the last run, with the thread id and how many runs were read in its metadata.",
+      "params": [
+        {
+          "name": "thread_id",
+          "type": "string",
+          "doc": "Which conversation."
+        }
+      ],
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project it is in. Required only when the key reaches several."
+        }
+      ],
+      "request": {
+        "type": "ThreadScoreRequest"
+      },
+      "response": {
+        "type": "ScoreRunResult"
+      },
+      "responses": {
+        "404": {
+          "doc": "No run on that thread."
         }
       },
       "auth": "write"

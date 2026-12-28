@@ -23,6 +23,7 @@ pub mod analytics;
 pub mod aspects;
 pub mod auth;
 pub mod billing;
+pub mod conversations;
 pub mod curation;
 pub mod datasets;
 pub mod definitions;
@@ -246,6 +247,7 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/review-queue/{id}", patch(curation::update_review_item))
         .route("/v1/api/experiments", get(experiments::list_experiments))
         .route("/v1/api/experiments", post(experiments::create_experiment))
+        .route("/v1/api/threads/{id}/score", post(conversations::score_thread))
         .route("/v1/api/experiments/run", post(experiments::workflow::run_experiment))
         .route("/v1/api/experiments/{id}", patch(experiments::update_experiment))
         .route("/v1/api/experiments/{id}", delete(experiments::delete_experiment))

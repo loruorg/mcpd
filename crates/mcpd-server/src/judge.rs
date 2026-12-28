@@ -26,8 +26,10 @@
 use crate::model::{complete, truncate, CallError, Model, Reply, REPLY_BYTES_MAX};
 use crate::state::AppState;
 use mcpd_core::judged::{Judged, StepDecline};
-use mcpd_core::scoring::{judge_request, ScorerConfig, Target};
-use mcpd_core::{Correlation, Score, ScoreSource, Span, SpanKind, SpanLink, SpanStatus};
+use mcpd_core::scoring::{judge_request, judge_thread_request, ScorerConfig, Target};
+use mcpd_core::{
+    Correlation, Score, ScoreSource, ScorerScope, Span, SpanKind, SpanLink, SpanStatus,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use time::OffsetDateTime;
@@ -102,11 +104,6 @@ impl Graded {
             usage: self.call.usage.clone(),
             cost: self.score.cost.clone(),
             model_parameters: None,
-            time_to_first_token_ms: None,
-            finish_reason: None,
-            outcome: None,
-            tool_version: None,
-            mcp_server: None,
             error: None,
             links: self.score.trace_id.clone().map(|t| {
                 vec![SpanLink {
@@ -226,6 +223,12 @@ impl Judge {
     }
 }
 
+/// The longest one judged call of `project` may take, in seconds.
+pub async fn seconds_per_call(state: &AppState, project: &str) -> u64 {
+    let model = grader(state, project).await;
+    model.map_or(DEFAULT_TIMEOUT_SECONDS, |m| m.timeout_seconds).max(1)
+}
+
 /// Why a judged score was not produced.
 ///
 /// Every arm names something a reader can act on. "the judge failed" would send
@@ -234,8 +237,6 @@ impl Judge {
 pub enum Declined {
     /// No judge is configured, so a judged scorer cannot run at all.
     NotConfigured,
-    /// The scorer id is not one of the configured criteria.
-    UnknownCriterion(String),
     /// The run holds no answer to grade.
     NothingToGrade,
     /// The model could not be reached, or refused the request.
@@ -273,9 +274,6 @@ impl std::fmt::Display for Declined {
                     "no judge is configured; an admin can set a model for the project, or the \
                      operator can set `judge` in the config file"
                 )
-            }
-            Self::UnknownCriterion(id) => {
-                write!(f, "{id} is not a configured criterion; add it under `judge.criteria`")
             }
             Self::NothingToGrade => write!(f, "the run recorded no answer to grade"),
             Self::Unreachable(e) => write!(f, "the judge model could not be reached: {e}"),
@@ -354,6 +352,14 @@ async fn chat(
     Ok(complete(state, model, &body, latest).await?)
 }
 
+/// The model that grades a project's runs.
+async fn grader(state: &AppState, project: &str) -> Result<Model, Declined> {
+    crate::model::for_project(state, project)
+        .await
+        .map_err(|e| Declined::Unreachable(e.to_string()))?
+        .ok_or(Declined::NotConfigured)
+}
+
 /// What a judge call cost, priced with the daemon's own book, and the record
 /// of the call kept on the score.
 fn call_record(
@@ -373,73 +379,54 @@ fn call_record(
     (cost, record)
 }
 
-/// Grade one run against one configured criterion.
+/// What one judged call is about, and when it has to be done.
+pub struct Subject<'a> {
+    /// The run, or the step read as one, with the runs before it for a scorer
+    /// that reads a conversation.
+    pub target: &'a Target<'a>,
+    /// The run a score is stored on.
+    pub trace_id: &'a str,
+    /// The step it is about, when it is one step.
+    pub span_id: Option<&'a str>,
+    /// What the score inherits.
+    pub correlation: &'a Correlation,
+    /// When the pass began, which every score of it carries.
+    pub now: OffsetDateTime,
+    /// When the call must have finished.
+    pub latest: std::time::Instant,
+}
+
+/// Grade one run against a criterion's text, under a scorer id and version.
+///
+/// The criterion is one from the config file, or a stored judge definition's
+/// prompt. With [`ScorerScope::Thread`] it is asked of the conversation.
 ///
 /// # Errors
 /// Returns [`Declined`] rather than an error type, because none of these is a
 /// server fault: each is a reason the caller should see next to the run it
 /// applies to.
-pub async fn grade(
-    state: &Arc<AppState>,
-    scorer_id: &str,
-    target: &Target<'_>,
-    trace_id: &str,
-    correlation: Correlation,
-    now: OffsetDateTime,
-    latest: std::time::Instant,
-) -> Result<Graded, Declined> {
-    let judge = Judge::of(state, &correlation.project)
-        .await
-        .map_err(|e| Declined::Unreachable(e.to_string()))?
-        .ok_or(Declined::NotConfigured)?;
-    let criterion = judge
-        .criteria
-        .get(scorer_id)
-        .ok_or_else(|| Declined::UnknownCriterion(scorer_id.to_owned()))?;
-    grade_criterion(
-        state,
-        &judge.model,
-        scorer_id,
-        criterion,
-        &judge.model.name,
-        target,
-        trace_id,
-        correlation,
-        now,
-        latest,
-    )
-    .await
-}
-
-/// Grade one run against a criterion's text, under a scorer id and version.
-///
-/// What [`grade`] does for a criterion in the config file, and what a stored
-/// judge definition does with its own prompt.
-///
-/// # Errors
-/// Returns [`Declined`] for the same reasons as [`grade`].
-#[allow(clippy::too_many_arguments)]
 pub async fn grade_criterion(
     state: &Arc<AppState>,
-    model: &Model,
     scorer_id: &str,
     criterion: &str,
     version: &str,
-    target: &Target<'_>,
-    trace_id: &str,
-    correlation: Correlation,
-    now: OffsetDateTime,
-    latest: std::time::Instant,
+    scope: ScorerScope,
+    subject: &Subject<'_>,
 ) -> Result<Graded, Declined> {
+    let model = &grader(state, &subject.correlation.project).await?;
+
     // Nothing to grade is a decline, not a zero. A run with no answer has not
     // scored badly on relevance; it has not been measured.
-    if target.output_text().is_none_or(|t| t.trim().is_empty()) {
-        return Err(Declined::NothingToGrade);
-    }
-
-    let req = judge_request(scorer_id, criterion, target);
+    let req = match scope {
+        ScorerScope::Run if subject.target.output_text().is_some_and(|t| !t.trim().is_empty()) => {
+            judge_request(scorer_id, criterion, subject.target)
+        }
+        ScorerScope::Run => return Err(Declined::NothingToGrade),
+        ScorerScope::Thread => judge_thread_request(scorer_id, criterion, subject.target)
+            .ok_or(Declined::NothingToGrade)?,
+    };
     let started = OffsetDateTime::now_utc();
-    let reply = chat(state, model, &req.prompt, latest).await?;
+    let reply = chat(state, model, &req.prompt, subject.latest).await?;
     let ended = OffsetDateTime::now_utc();
 
     let json = extract_json(&reply.content)
@@ -462,8 +449,8 @@ pub async fn grade_criterion(
 
     let score = Score {
         score_id: mcpd_core::ids::new_trace_id(),
-        trace_id: Some(trace_id.to_owned()),
-        span_id: None,
+        trace_id: Some(subject.trace_id.to_owned()),
+        span_id: subject.span_id.map(str::to_owned),
         scorer_id: scorer_id.to_owned(),
         // For a configured criterion the model is the version: two scores
         // from different judges are not comparable, and this is what says so
@@ -478,8 +465,8 @@ pub async fn grade_criterion(
         score_trace_id: None,
         cost,
         metadata: Some(serde_json::json!({ "judge": call })),
-        timestamp: now,
-        correlation,
+        timestamp: subject.now,
+        correlation: subject.correlation.clone(),
     };
     Ok(Graded { score, call: judge_call })
 }
@@ -488,27 +475,25 @@ pub async fn grade_criterion(
 ///
 /// The model is called once, at the analyze step. A decline names the step
 /// it happened at, and the score keeps every itemised verdict, so the number
-/// can be checked against the workings.
+/// can be checked against the workings. `id` is what the scores are stored
+/// under: the rubric's own, or a stored definition's.
 ///
 /// # Errors
-/// [`Declined`] as for [`grade`], and [`Declined::Step`] for a step that could
+/// [`Declined`] as for [`grade_criterion`], and [`Declined::Step`] for a step that could
 /// not produce what the next one needs.
-#[allow(clippy::too_many_arguments)]
 pub async fn grade_judged(
     state: &Arc<AppState>,
-    model: &Model,
     scorer: Judged,
+    id: &str,
+    version: &str,
     config: &ScorerConfig,
-    target: &Target<'_>,
-    trace_id: &str,
-    correlation: Correlation,
-    now: OffsetDateTime,
-    latest: std::time::Instant,
+    subject: &Subject<'_>,
 ) -> Result<Graded, Declined> {
-    let inputs = scorer.preprocess(target, config).map_err(Declined::Step)?;
+    let model = &grader(state, &subject.correlation.project).await?;
+    let inputs = scorer.preprocess(subject.target, config).map_err(Declined::Step)?;
     let prompt = scorer.analyze_prompt(&inputs);
     let started = OffsetDateTime::now_utc();
-    let reply = chat(state, model, &prompt, latest).await?;
+    let reply = chat(state, model, &prompt, subject.latest).await?;
     let ended = OffsetDateTime::now_utc();
     let json = extract_json(&reply.content).ok_or_else(|| {
         Declined::Step(StepDecline {
@@ -517,7 +502,7 @@ pub async fn grade_judged(
         })
     })?;
     let items = scorer.parse_analysis(json).map_err(Declined::Step)?;
-    let (value, reason) = scorer.score(&items).map_err(Declined::Step)?;
+    let (value, reason) = scorer.score(&items, &inputs).map_err(Declined::Step)?;
     let (cost, call) = call_record(state, model, &reply);
     let judge_call = JudgeCall {
         prompt,
@@ -529,12 +514,12 @@ pub async fn grade_judged(
     };
     let score = Score {
         score_id: mcpd_core::ids::new_trace_id(),
-        trace_id: Some(trace_id.to_owned()),
-        span_id: None,
-        scorer_id: scorer.id().to_owned(),
+        trace_id: Some(subject.trace_id.to_owned()),
+        span_id: subject.span_id.map(str::to_owned),
+        scorer_id: id.to_owned(),
         // The rubric and the model together are the version: a change to
         // either makes the scores incomparable.
-        scorer_version: Some(format!("{}:{}", scorer.version(), model.name)),
+        scorer_version: Some(format!("{version}:{}", model.name)),
         source: ScoreSource::Offline,
         value,
         min: Some(0.0),
@@ -551,14 +536,17 @@ pub async fn grade_judged(
                     "answer": inputs.answer.is_some(),
                     "expected": inputs.expected.is_some(),
                     "context_passages": inputs.context.len(),
+                    "instructions": inputs.instructions.len(),
+                    "steps": inputs.steps.len(),
+                    "turns": inputs.transcript.len(),
                 },
                 "analyze": { "items": items },
                 "score": { "value": value },
                 "reason": { "text": reason_text(&items) },
             }
         })),
-        timestamp: now,
-        correlation,
+        timestamp: subject.now,
+        correlation: subject.correlation.clone(),
     };
     Ok(Graded { score, call: judge_call })
 }

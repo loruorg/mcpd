@@ -1252,12 +1252,15 @@ export const ScorerDefinitionKind = {
   // One of the daemon's code scorers, named in `builtin`, with the settings in `config`
   // fixed. Free, and gives the same answer twice.
   Code: 'code',
+  // The configured judge model marks the answer against each criterion in `rubric`. The
+  // score is the weighted share that is met, and 0 when a required one is not.
+  Rubric: 'rubric',
 } as const
 
 export type ScorerDefinitionKind = typeof ScorerDefinitionKind[keyof typeof ScorerDefinitionKind]
 
 /** Every `ScorerDefinitionKind` value, in declaration order. */
-export const ALL_SCORER_DEFINITION_KIND: readonly ScorerDefinitionKind[] = ['judge', 'code']
+export const ALL_SCORER_DEFINITION_KIND: readonly ScorerDefinitionKind[] = ['judge', 'code', 'rubric']
 
 /**
   * Where an item in the review queue has got to. */
@@ -1355,6 +1358,21 @@ export type PassMarkKind = typeof PassMarkKind[keyof typeof PassMarkKind]
 
 /** Every `PassMarkKind` value, in declaration order. */
 export const ALL_PASS_MARK_KIND: readonly PassMarkKind[] = ['gate', 'threshold']
+
+/**
+  * What a scorer reads. */
+export const ScorerScope = {
+  // One run.
+  Run: 'run',
+  // A whole conversation: the runs of one thread, oldest first. A run scored alone is
+  // read as a conversation of one turn.
+  Thread: 'thread',
+} as const
+
+export type ScorerScope = typeof ScorerScope[keyof typeof ScorerScope]
+
+/** Every `ScorerScope` value, in declaration order. */
+export const ALL_SCORER_SCOPE: readonly ScorerScope[] = ['run', 'thread']
 
 /**
   * Where the model a project uses comes from. */
@@ -2618,6 +2636,10 @@ export interface ScorerInfo {
    */
   direction: ScoreDirection
   /**
+   * Whether it reads one run or a whole conversation.
+   */
+  scope: ScorerScope
+  /**
    * The `ScorerConfig` settings it reads. Empty when it needs none.
    */
   configKeys: string[]
@@ -2728,6 +2750,15 @@ export interface ScorerConfig {
    */
   context: string[]
   /**
+   * What the answer is held to, for `rubric`.
+   */
+  rubric: RubricCriterion[]
+  /**
+   * The tools the agent could have called, for `tool_choice`. When empty, the judge sees
+   * only the tools the run called.
+   */
+  availableTools: string[]
+  /**
    * Case sensitivity for text comparisons.
    */
   caseSensitive: boolean
@@ -2771,6 +2802,12 @@ export interface ScoreRunRequest {
    * Settings for the scorers that need them.
    */
   config?: ScorerConfig
+  /**
+   * Score each step this matches, up to 20 a run, instead of the run. A step is read as
+   * a run of its own: its input is the question, its output the answer, and the steps
+   * under it are its steps.
+   */
+  span?: StepFilter
   /**
    * What to record as the origin of these scores.
    */
@@ -6221,6 +6258,15 @@ export interface CreateScorerDefinitionRequest {
    */
   prompt?: string
   /**
+   * For `rubric`: what the answer is held to.
+   */
+  rubric?: RubricCriterion[]
+  /**
+   * For `judge`: whether the prompt is about one run or a whole conversation. Defaults
+   * to `run`.
+   */
+  scope?: ScorerScope
+  /**
    * For `code`: the code scorer to run.
    */
   builtin?: string
@@ -6294,6 +6340,10 @@ export interface CreateEvaluationRuleRequest {
    * Settings for the code scorers that need them.
    */
   config?: ScorerConfig
+  /**
+   * Score each step this matches instead of the run.
+   */
+  span?: StepFilter
   /**
    * The most judged scores per minute. Defaults to 30.
    */
@@ -6436,6 +6486,14 @@ export interface ExperimentItemResult {
    * The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute.
    */
   itemId?: string
+  /**
+   * Which turn of the case the run answered, from 1, for a case with turns.
+   */
+  turn?: number
+  /**
+   * The conversation the run is part of.
+   */
+  threadId?: string
   /**
    * How the run ended.
    */
@@ -7287,6 +7345,69 @@ export interface RunExperimentRequest {
    */
   metadata?: unknown
 }
+
+/**
+ * One thing a rubric asks of an answer.
+ */
+export interface RubricCriterion {
+  /**
+   * What has to be true, such as `The answer names the refund policy it relies on.`
+   */
+  text: string
+  /**
+   * Whether the whole rubric scores 0 when this one is not met.
+   */
+  required: boolean
+  /**
+   * How much it counts next to the others.
+   */
+  weight: number
+}
+
+/** Spec-declared defaults for `RubricCriterion`. Spread these when constructing one. */
+export const rubricCriterionDefaults = {
+  required: false,
+  weight: 1,
+} satisfies Partial<RubricCriterion>
+
+/**
+ * Which steps of a run to score, instead of the run as a whole. Name a kind, a name or
+ * both.
+ */
+export interface StepFilter {
+  /**
+   * Only steps of this kind.
+   */
+  kind?: SpanKind
+  /**
+   * Only steps with exactly this name.
+   */
+  name?: string
+}
+
+/**
+ * Which scorers to run over a conversation.
+ */
+export interface ThreadScoreRequest {
+  /**
+   * The scorers. Those that read a conversation get every run of the thread. Any other
+   * reads the last run.
+   */
+  scorers: string[]
+  /**
+   * Settings for them. `expected` is what the conversation should have ended with.
+   */
+  config?: ScorerConfig
+  /**
+   * Store nothing; report what would be stored.
+   */
+  dryRun: boolean
+}
+
+/** Spec-declared defaults for `ThreadScoreRequest`. Spread these when constructing one. */
+export const threadScoreRequestDefaults = {
+  dryRun: false,
+} satisfies Partial<ThreadScoreRequest>
 
 /**
  * The model a project's judged scorers and playground call. The API key is written and
@@ -8811,6 +8932,14 @@ export interface ScorerDefinition {
    */
   prompt?: string
   /**
+   * For a `rubric` definition: what the answer is held to.
+   */
+  rubric?: RubricCriterion[]
+  /**
+   * Whether it reads one run or a whole conversation.
+   */
+  scope: ScorerScope
+  /**
    * For a `code` definition: the code scorer it runs, such as `keyword_coverage`.
    */
   builtin?: string
@@ -8890,6 +9019,10 @@ export interface EvaluationRule {
    * Settings for the code scorers that need them.
    */
   config?: ScorerConfig
+  /**
+   * Score each step this matches instead of the run.
+   */
+  span?: StepFilter
   /**
    * The most judged scores the rule may produce in one minute, across the daemon. Each
    * one is a model call, so this caps what the rule can spend. Runs over it are skipped,

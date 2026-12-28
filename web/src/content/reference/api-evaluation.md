@@ -443,3 +443,35 @@ Reports the per-scorer delta between two experiments beside the sample size on e
 **Authentication:** an API key with `read` scope.
 
 ---
+
+## Score a conversation
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/threads/{thread_id}/score</code></div>
+
+Runs scorers over the runs of one thread, read together as a transcript: what the user said and what was answered, turn by turn, oldest first. The newest 50 runs are read. Each score is stored on the last run, with the thread id and how many runs were read in its metadata.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `thread_id` | `string` | Which conversation. |
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project it is in. Required only when the key reaches several. |
+
+**Request body:** `ThreadScoreRequest`
+
+**Response:** `ScoreRunResult`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | No run on that thread. |
+
+**Authentication:** an API key with `write` scope.
+
+---

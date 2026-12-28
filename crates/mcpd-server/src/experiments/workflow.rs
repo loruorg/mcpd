@@ -467,13 +467,14 @@ async fn score(
         if started.elapsed() > SCORING_SLICE {
             return Ok(false);
         }
-        let judge_by = Instant::now() + Duration::from_secs(grader.judge_seconds().max(1) + 1);
+        let judge_by =
+            Instant::now() + Duration::from_secs(grader.judge_seconds().await.max(1) + 1);
         let graded = futures::future::join_all(batch.iter().map(|(case, answer)| {
             let done = have.get(&case.trace_id).unwrap_or(&none);
-            let grader = &grader;
+            let (grader, all) = (&grader, found.as_slice());
             async move {
                 match answer {
-                    Some(a) => grader.grade(a, done, false, judge_by).await.map(|_| ()),
+                    Some(a) => grader.grade(a, all, done, false, judge_by).await.map(|_| ()),
                     None => Ok(()),
                 }
             }

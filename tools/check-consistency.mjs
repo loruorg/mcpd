@@ -1685,6 +1685,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/analytics.rs',
     'crates/mcpd-server/src/search.rs',
     'crates/mcpd-server/src/threads.rs',
+    'crates/mcpd-server/src/conversations.rs',
     'crates/mcpd-server/src/operator.rs',
     'crates/mcpd-server/src/mcp/http.rs',
     'crates/mcpd-server/src/model/api.rs',
@@ -1984,6 +1985,41 @@ function checkSidebarStrings() {
 /* ------------------- 8h. every published watch is one the daemon implements */
 
 /**
+ * The scorers the testing page lists are the scorers the daemon has.
+ *
+ * The page also says how many there are, in words, and so do two others. Each
+ * count here was wrong at least once after a scorer was added.
+ */
+function checkScorers() {
+  const page = 'web/src/pages/docs/testing.astro'
+  const libraries = [
+    ['crates/mcpd-core/src/scoring.rs', 'Builtin', 'deterministic scorers', [page, 'web/src/pages/docs/from-mastra.astro']],
+    ['crates/mcpd-core/src/judged/mod.rs', 'Judged', 'rubrics', [page]],
+    ['crates/mcpd-core/src/judged/mod.rs', 'Judged', 'model-graded rubrics', ['web/src/pages/docs/from-mastra.astro']],
+  ]
+  const words = [
+    ...'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '),
+    ...'twenty thirty forty fifty'.split(' ').flatMap((ten) => [ten, ...'one two three four five six seven eight nine'.split(' ').map((n) => `${ten}-${n}`)]),
+  ]
+  const shown = read(page)
+  const counts = []
+  for (const [source, name, noun, pages] of libraries) {
+    const body = read(source).match(/pub const fn id\(&self\) -> &'static str \{([\s\S]*?)\n {4}\}/)
+    const ids = [...(body?.[1] ?? '').matchAll(/Self::\w+ => "([a-z_]+)"/g)].map((m) => m[1])
+    if (!ids.length) return fail(source, `has no ids to read for ${name}; did the module change shape?`)
+    const missing = ids.filter((id) => !shown.includes(`<tr><td><code>${id}</code></td>`))
+    if (missing.length) fail(page, `its tables never list ${missing.join(', ')}`)
+    for (const p of pages) {
+      const said = read(p).match(new RegExp(`([A-Za-z-]+)\\s+${noun}`, 'g')) ?? []
+      const right = `${words[ids.length]} ${noun}`
+      if (!said.some((s) => s.toLowerCase().replace(/\s+/g, ' ') === right)) fail(p, `does not say "${right}"`)
+    }
+    if (!counts.includes(`${ids.length} ${name}`)) counts.push(`${ids.length} ${name}`)
+  }
+  notes.push(`scorers: ${counts.join(', ')}, each in the testing page's tables`)
+}
+
+/**
  * The watches the spec publishes, against the ones the daemon reads and the
  * ones the alerting page explains.
  *
@@ -2266,6 +2302,7 @@ checkSdkEnvNames()
 checkGeneratedBanners()
 checkEndpointScopes()
 checkConstructKinds()
+checkScorers()
 checkMonitorWatches()
 checkLicensing()
 checkSidebarStrings()

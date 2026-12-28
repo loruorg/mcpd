@@ -41,9 +41,18 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Target<'a> {
     /// Every span in the run, in start order.
     pub spans: &'a [Span],
+    /// The runs of the same conversation before this one, oldest first. Empty
+    /// unless a scorer that reads a conversation is given one.
+    pub earlier: &'a [Vec<Span>],
 }
 
 impl<'a> Target<'a> {
+    /// One run on its own.
+    #[must_use]
+    pub const fn of(spans: &'a [Span]) -> Self {
+        Self { spans, earlier: &[] }
+    }
+
     /// The root span, when the run has one.
     #[must_use]
     pub fn root(&self) -> Option<&Span> {
@@ -1256,6 +1265,39 @@ pub struct JudgeRequest {
     pub max: f64,
 }
 
+/// Build the prompt for a criterion about a whole conversation.
+///
+/// The runs come from [`Target::earlier`] and the run itself, or from the
+/// messages one run carries. `None` when no turn has text to read.
+#[must_use]
+pub fn judge_thread_request(
+    scorer_id: &str,
+    criterion: &str,
+    target: &Target<'_>,
+) -> Option<JudgeRequest> {
+    let turns = crate::judged::transcript(target);
+    if turns.is_empty() {
+        return None;
+    }
+    let said: Vec<String> = turns
+        .iter()
+        .enumerate()
+        .map(|(n, t)| format!("[turn {}]\nUser: {}\nAssistant: {}", n + 1, t.user, t.assistant))
+        .collect();
+    Some(JudgeRequest {
+        scorer_id: scorer_id.to_owned(),
+        prompt: format!(
+            "Score the whole conversation against this criterion, from 0 to 1.\n\n\
+             Criterion: {criterion}\n\n\
+             Conversation:\n{}\n\n\
+             Reply with JSON only: {{\"value\": <number 0-1>, \"reason\": \"<one sentence>\"}}",
+            said.join("\n\n"),
+        ),
+        min: 0.0,
+        max: 1.0,
+    })
+}
+
 /// Build the prompt for a judged scorer.
 ///
 /// Public so a caller can run it against whatever model they already pay for,
@@ -1348,7 +1390,7 @@ mod tests {
     }
 
     fn score(b: Builtin, spans: &[Span], cfg: ScorerConfig) -> Option<Verdict> {
-        b.run(&Target { spans }, &cfg)
+        b.run(&Target::of(spans), &cfg)
     }
 
     #[test]
@@ -1552,7 +1594,7 @@ mod tests {
             { "role": "assistant", "content": "It shipped Tuesday." }
         ]}));
         let spans = vec![root];
-        let t = Target { spans: &spans };
+        let t = Target::of(&spans);
         assert_eq!(t.output_text().as_deref(), Some("It shipped Tuesday."));
     }
 
@@ -1808,7 +1850,7 @@ mod tests {
         let r = judge_request(
             "answer_relevance",
             "Does the answer address the question?",
-            &Target { spans: &spans },
+            &Target::of(&spans),
         );
         assert!(r.prompt.contains("where is my order"));
         assert!(r.prompt.contains("It shipped Tuesday."));

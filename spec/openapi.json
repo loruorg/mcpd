@@ -986,11 +986,13 @@
         "description": "How a stored scorer definition reaches its answer.",
         "enum": [
           "judge",
-          "code"
+          "code",
+          "rubric"
         ],
         "x-enumDescriptions": {
           "judge": "The configured judge model grades the run against the definition's `prompt`, in one call.",
-          "code": "One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice."
+          "code": "One of the daemon's code scorers, named in `builtin`, with the settings in `config` fixed. Free, and gives the same answer twice.",
+          "rubric": "The configured judge model marks the answer against each criterion in `rubric`. The score is the weighted share that is met, and 0 when a required one is not."
         }
       },
       "ReviewStatus": {
@@ -1073,6 +1075,18 @@
         "x-enumDescriptions": {
           "gate": "Every score must be perfect.",
           "threshold": "The mean must be inside the limits."
+        }
+      },
+      "ScorerScope": {
+        "type": "string",
+        "description": "What a scorer reads.",
+        "enum": [
+          "run",
+          "thread"
+        ],
+        "x-enumDescriptions": {
+          "run": "One run.",
+          "thread": "A whole conversation: the runs of one thread, oldest first. A run scored alone is read as a conversation of one turn."
         }
       },
       "ModelSettingsSource": {
@@ -2603,6 +2617,10 @@
             "$ref": "#/components/schemas/ScoreDirection",
             "description": "Which way its value is better."
           },
+          "scope": {
+            "$ref": "#/components/schemas/ScorerScope",
+            "description": "Whether it reads one run or a whole conversation."
+          },
           "config_keys": {
             "type": "array",
             "items": {
@@ -2622,6 +2640,7 @@
           "needs_config",
           "kind",
           "direction",
+          "scope",
           "config_keys",
           "available"
         ]
@@ -2730,6 +2749,20 @@
             },
             "description": "The passages the answer should rest on, for the judged scorers that read context. When empty, the outputs of the run's `retrieval` and `rag_vector_operation` spans are used."
           },
+          "rubric": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RubricCriterion"
+            },
+            "description": "What the answer is held to, for `rubric`."
+          },
+          "available_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The tools the agent could have called, for `tool_choice`. When empty, the judge sees only the tools the run called."
+          },
           "case_sensitive": {
             "type": "boolean",
             "description": "Case sensitivity for text comparisons.",
@@ -2742,6 +2775,8 @@
           "expected_tools",
           "forbidden_tools",
           "context",
+          "rubric",
+          "available_tools",
           "case_sensitive"
         ]
       },
@@ -2781,6 +2816,10 @@
           "config": {
             "$ref": "#/components/schemas/ScorerConfig",
             "description": "Settings for the scorers that need them."
+          },
+          "span": {
+            "$ref": "#/components/schemas/StepFilter",
+            "description": "Score each step this matches, up to 20 a run, instead of the run. A step is read as a run of its own: its input is the question, its output the answer, and the steps under it are its steps."
           },
           "source": {
             "$ref": "#/components/schemas/ScoreSource",
@@ -6915,6 +6954,17 @@
             "type": "string",
             "description": "For `judge`: the criterion."
           },
+          "rubric": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RubricCriterion"
+            },
+            "description": "For `rubric`: what the answer is held to."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScorerScope",
+            "description": "For `judge`: whether the prompt is about one run or a whole conversation. Defaults to `run`."
+          },
           "builtin": {
             "type": "string",
             "description": "For `code`: the code scorer to run."
@@ -7005,6 +7055,10 @@
           "config": {
             "$ref": "#/components/schemas/ScorerConfig",
             "description": "Settings for the code scorers that need them."
+          },
+          "span": {
+            "$ref": "#/components/schemas/StepFilter",
+            "description": "Score each step this matches instead of the run."
           },
           "max_judged_per_minute": {
             "type": "integer",
@@ -7186,6 +7240,16 @@
           "item_id": {
             "type": "string",
             "description": "The dataset case, when the run named one in its `mcpd.dataset_item_id` attribute."
+          },
+          "turn": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Which turn of the case the run answered, from 1, for a case with turns."
+          },
+          "thread_id": {
+            "type": "string",
+            "description": "The conversation the run is part of."
           },
           "status": {
             "$ref": "#/components/schemas/SpanStatus",
@@ -8276,6 +8340,72 @@
           "dataset_id",
           "definition_id",
           "scorers"
+        ]
+      },
+      "RubricCriterion": {
+        "type": "object",
+        "description": "One thing a rubric asks of an answer.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What has to be true, such as `The answer names the refund policy it relies on.`"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether the whole rubric scores 0 when this one is not met.",
+            "default": false
+          },
+          "weight": {
+            "type": "number",
+            "format": "double",
+            "description": "How much it counts next to the others.",
+            "default": 1
+          }
+        },
+        "required": [
+          "text",
+          "required",
+          "weight"
+        ]
+      },
+      "StepFilter": {
+        "type": "object",
+        "description": "Which steps of a run to score, instead of the run as a whole. Name a kind, a name or both.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SpanKind",
+            "description": "Only steps of this kind."
+          },
+          "name": {
+            "type": "string",
+            "description": "Only steps with exactly this name."
+          }
+        }
+      },
+      "ThreadScoreRequest": {
+        "type": "object",
+        "description": "Which scorers to run over a conversation.",
+        "properties": {
+          "scorers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The scorers. Those that read a conversation get every run of the thread. Any other reads the last run."
+          },
+          "config": {
+            "$ref": "#/components/schemas/ScorerConfig",
+            "description": "Settings for them. `expected` is what the conversation should have ended with."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Store nothing; report what would be stored.",
+            "default": false
+          }
+        },
+        "required": [
+          "scorers",
+          "dry_run"
         ]
       },
       "ModelSettings": {
@@ -9937,6 +10067,17 @@
             "type": "string",
             "description": "For a `judge` definition: the criterion the model grades against, such as `The answer cites the refund policy by section number.` The daemon adds the run's input and output and asks for a value from 0 to 1 with a one-sentence reason."
           },
+          "rubric": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RubricCriterion"
+            },
+            "description": "For a `rubric` definition: what the answer is held to."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScorerScope",
+            "description": "Whether it reads one run or a whole conversation."
+          },
           "builtin": {
             "type": "string",
             "description": "For a `code` definition: the code scorer it runs, such as `keyword_coverage`."
@@ -9966,6 +10107,7 @@
           "kind",
           "description",
           "direction",
+          "scope",
           "created_at"
         ],
         "x-table": "documents"
@@ -10030,6 +10172,10 @@
           "config": {
             "$ref": "#/components/schemas/ScorerConfig",
             "description": "Settings for the code scorers that need them."
+          },
+          "span": {
+            "$ref": "#/components/schemas/StepFilter",
+            "description": "Score each step this matches instead of the run."
           },
           "max_judged_per_minute": {
             "type": "integer",
@@ -15343,6 +15489,75 @@
           },
           "404": {
             "description": "No experiment with that id in the project."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/threads/{thread_id}/score": {
+      "post": {
+        "operationId": "score_thread",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Score a conversation",
+        "description": "Runs scorers over the runs of one thread, read together as a transcript: what the user said and what was answered, turn by turn, oldest first. The newest 50 runs are read. Each score is stored on the last run, with the thread id and how many runs were read in its metadata.",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "description": "Which conversation.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project it is in. Required only when the key reaches several.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadScoreRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScoreRunResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No run on that thread."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

@@ -25,7 +25,7 @@ use axum::http::HeaderMap;
 use axum::Json;
 use mcpd_core::{
     DatasetItem, DeleteResult, Experiment, ExperimentComparison, ExperimentStatus, Score,
-    ScoreDirection, SpanKind, Trace, UpdateExperimentRequest,
+    ScorerDefinition, Trace, UpdateExperimentRequest,
 };
 use mcpd_store::{DocKind, ScoreQuery, TraceQuery};
 use serde::Deserialize;
@@ -89,34 +89,16 @@ async fn experiment(state: &AppState, project: &str, id: &str) -> ApiResult<Expe
 
 /// Every run recorded under an experiment, oldest first, with the start of its
 /// input and output.
-///
-/// A judge's own call is recorded as a run too, with the correlation of the
-/// run it marked, so it carries the experiment's id. It answered no case and
-/// is left out.
 async fn runs_of(state: &AppState, project: &str, id: &str) -> ApiResult<Vec<Trace>> {
-    let mut out = Vec::new();
-    let mut cursor = None;
-    loop {
-        let page = state
-            .store
-            .list_traces(&TraceQuery {
-                project: project.to_owned(),
-                experiment_id: Some(id.to_owned()),
-                order: mcpd_store::Order::Asc,
-                previews: true,
-                limit: 500,
-                cursor: cursor.clone(),
-                ..Default::default()
-            })
-            .await?;
-        out.extend(page.items.into_iter().filter(|t| t.kind != SpanKind::ScorerRun));
-        match page.next_cursor {
-            Some(c) if out.len() < MAX_RUNS => cursor = Some(c),
-            _ => break,
-        }
-    }
-    out.truncate(MAX_RUNS);
-    Ok(out)
+    let query = TraceQuery {
+        project: project.to_owned(),
+        experiment_id: Some(id.to_owned()),
+        order: mcpd_store::Order::Asc,
+        previews: true,
+        limit: 500,
+        ..Default::default()
+    };
+    crate::eval::agent_runs(state, query, MAX_RUNS).await
 }
 
 /// The cases an experiment ran against, by id: the version it pinned, or the
@@ -334,24 +316,25 @@ pub async fn compare_experiments(
     let candidate = need(q.candidate, "candidate", "name the experiment being judged")?;
     let base = scores_of(&state, &project, &baseline).await?;
     let cand = scores_of(&state, &project, &candidate).await?;
-    let defined = directions(&state, &project).await?;
+    let defined = defined_scorers(&state, &project)
+        .await?
+        .into_iter()
+        .map(|(id, d)| (id, d.direction))
+        .collect();
     Ok(Json(crate::eval::compare_with(&baseline, &candidate, &base, &cand, &defined)))
 }
 
-/// Which way each scorer the project defined is better.
-async fn directions(
+/// The scorers the project defined, by id.
+async fn defined_scorers(
     state: &AppState,
     project: &str,
-) -> ApiResult<BTreeMap<String, ScoreDirection>> {
+) -> ApiResult<BTreeMap<String, ScorerDefinition>> {
     Ok(state
         .store
         .list_documents(project, DocKind::Scorer, None)
         .await?
         .iter()
-        .map(|d| {
-            let d = crate::definitions::to_definition(d);
-            (d.id, d.direction)
-        })
+        .map(|d| (d.id.clone(), crate::definitions::to_definition(d)))
         .collect())
 }
 

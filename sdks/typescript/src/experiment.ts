@@ -8,6 +8,7 @@
 
 import { contextReady, contextStore } from './context.js'
 import type { CurrentCase } from './cases.js'
+import { scorerConfigDefaults } from './generated.js'
 import type { DatasetItem, Experiment, ExperimentResults, PassMarks, ScorerConfig } from './generated.js'
 import { runInSpan } from './span.js'
 import type { McpdSpan } from './span.js'
@@ -30,7 +31,7 @@ export interface RunExperimentOptions {
   /** The scorers, as `POST /v1/api/score` takes them. Empty runs the code scorers that need no settings. */
   scorers?: string[]
   /** Settings for the scorers. Each case's expected answer is filled in by the daemon. */
-  config?: ScorerConfig
+  config?: Partial<ScorerConfig>
   /** How many cases run at once. 4 by default. */
   concurrency?: number
   /** Anything you want to keep with the experiment, such as the prompt version under test. */
@@ -58,11 +59,26 @@ export interface ExperimentHost {
   flush(): Promise<boolean>
   createExperiment(experiment: Experiment): Promise<Experiment>
   listDatasetItems(datasetId: string, options?: { limit?: number; version?: number }): Promise<DatasetItem[]>
-  scoreExperiment(experimentId: string, scorers: string[], config?: ScorerConfig): Promise<unknown>
+  scoreExperiment(experimentId: string, scorers: string[], config?: Partial<ScorerConfig>): Promise<unknown>
   experimentResults(experimentId: string): Promise<ExperimentResults>
   diagnose(operation: string, error: unknown): void
   /** Say which case the trace is answering, or that it is done. */
   bindCase(traceId: string, current: CurrentCase | undefined): void
+}
+
+/** The settings as an experiment stores them: every list the caller left out is empty. */
+function settings(config: Partial<ScorerConfig>): ScorerConfig {
+  return {
+    forbidden: [],
+    keywords: [],
+    expectedTools: [],
+    forbiddenTools: [],
+    context: [],
+    rubric: [],
+    availableTools: [],
+    ...scorerConfigDefaults,
+    ...config,
+  }
 }
 
 /** Run `target` over every case of a dataset, score the answers and return the results. */
@@ -91,7 +107,7 @@ export async function runExperiment(
   if (options.metadata !== undefined) draft.metadata = options.metadata
   if (options.datasetVersion !== undefined) draft.datasetVersion = options.datasetVersion
   if (options.scorers !== undefined) draft.scorers = options.scorers
-  if (options.config !== undefined) draft.config = options.config
+  if (options.config !== undefined) draft.config = settings(options.config)
   if (options.passMarks !== undefined) draft.passMarks = options.passMarks
   if (options.baselineId !== undefined) draft.baselineId = options.baselineId
 

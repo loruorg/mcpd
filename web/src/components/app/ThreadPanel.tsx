@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ago, duration, money } from '@/lib/api'
 import type { ThreadSummary, Trace } from '@/generated/types'
+import { ScoreThread } from './evaluations/ScoreThread'
 import { Disconnected } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
 import { ThreadIndex } from './ThreadIndex'
@@ -137,6 +138,7 @@ export default function Threads({
   const [runsError, setRunsError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(initialTrace ?? null)
   const [openSpan, setOpenSpan] = useState<string | null>(null)
+  const [scoring, setScoring] = useState(false)
 
   /* ---- one thread's own list ---- */
 
@@ -167,6 +169,7 @@ export default function Threads({
   }, [threadId, project, endpoint, conn.state])
 
   const chooseThread = useCallback((id: string, summary?: ThreadSummary) => {
+    setScoring(false)
     setThreadId(id)
     setPicked(summary ?? null)
     setView('runs')
@@ -260,12 +263,21 @@ export default function Threads({
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
                   {!open && (
                     <>
-                      <Action pressed={view === 'runs'} onClick={() => setView('runs')}>
+                      <Action pressed={view === 'runs' && !scoring} onClick={() => { setView('runs'); setScoring(false) }}>
                         runs
                       </Action>
-                      <Action pressed={view === 'memory'} onClick={() => setView('memory')}>
+                      <Action pressed={view === 'memory' && !scoring} onClick={() => { setView('memory'); setScoring(false) }}>
                         memory and retrieval
                       </Action>
+                      {runs.length > 0 && (
+                        <Action
+                          onClick={() => setScoring((s) => !s)}
+                          pressed={scoring}
+                          title="Score the conversation as a whole"
+                        >
+                          score
+                        </Action>
+                      )}
                     </>
                   )}
                   {/* Prev and next are drawn only while a run is open, because
@@ -331,6 +343,19 @@ export default function Threads({
                     </Action>
                   }
                 />
+              ) : scoring ? (
+                <div className="min-h-0 overflow-y-auto">
+                  <ScoreThread
+                    key={threadId}
+                    endpoint={endpoint}
+                    project={project}
+                    threadId={threadId}
+                    onOpenTrace={(id) => {
+                      setOpen(id)
+                      setOpenSpan(null)
+                    }}
+                  />
+                </div>
               ) : view === 'memory' ? (
                 <ThreadMemory
                   endpoint={endpoint}

@@ -264,7 +264,10 @@ function Cases({
           <tbody>
             {rows.slice(0, shown).map((i) => (
               <tr key={i.trace_id} className="border-t border-scribe align-top">
-                <td className="data max-w-[22rem] px-3 py-1.5 break-words">{preview(i.input_preview ?? '', 160)}</td>
+                <td className="data max-w-[22rem] px-3 py-1.5 break-words">
+                  {i.turn != null && <span className="text-ink-3">turn {i.turn}: </span>}
+                  {preview(i.input_preview ?? '', 160)}
+                </td>
                 <td className="data max-w-[22rem] px-3 py-1.5 break-words">
                   {i.status === 'error' ? (
                     <span className="text-oxide">failed</span>

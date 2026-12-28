@@ -123,6 +123,19 @@ rather than every commit.
   when you create one, `expires_at` and `last_used_at` when you list them.
 - **`mcpd healthcheck`**, which the container image uses for its health check.
 - **An install script** for Linux and macOS at <https://mcpd.sh/install.sh>.
+- **Judge rubrics for steps, tools and conversations.** Eight more judged
+  scorers: `summarization`, `prompt_alignment`, `noise_sensitivity`,
+  `tool_choice`, `trajectory_quality`, `conversation_completeness`,
+  `knowledge_retention`, and `rubric`, which holds an answer to weighted
+  criteria of your own and scores 0 when a required one is not met. Store a
+  rubric as a scorer definition, or give a judge prompt `"scope": "thread"`.
+  `span` on a scoring pass or a live rule scores the steps of a kind and name.
+  `POST /v1/api/threads/{id}/score` scores a conversation as one, and an
+  experiment does so for a case with `turns`. Wire contract: one endpoint, and
+  fields on `ScorerConfig`, `ScorerInfo`, `ScorerDefinition`, `EvaluationRule`,
+  `ScoreRunRequest` and `ExperimentItemResult`.
+  In the Kotlin SDK every list field now defaults to an empty list, and the
+  TypeScript SDK takes a partial `ScorerConfig`.
 - **Dataset editing, import and history.** Create, edit and delete datasets
   and cases on the Datasets screen or over the API. Import a CSV or JSONL file
   with a column mapping and a dry run that shows every row it cannot store.
@@ -407,6 +420,8 @@ rather than every commit.
   definitions, rules and review items. They were left behind before.
 - Scoring an experiment with a judge no longer times out on a large dataset. A
   request scores what fits and returns a cursor, and the SDKs follow it.
+- A judge's own calls are no longer scored. A live rule for every run, or a
+  pass over the newest runs, picked them up like any other run.
 - A judge's own calls are no longer counted as runs of the experiment they
   marked.
 - An experiment's results show the start of each input and answer. Both were
