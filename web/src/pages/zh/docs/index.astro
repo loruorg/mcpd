@@ -15,13 +15,13 @@ const to = (route: string) => urlFor(route, code)
 
 <Doc
   title="总览"
-  description="mcpd 是一个免费的开源守护进程，记录 AI 智能体做了什么，并运行持久化工作流。单个进程，内置存储，接收 OpenTelemetry，不需要采用任何框架。"
-  lede="mcpd 是一个在你的智能体旁边运行的进程。它记录智能体的每一步，并在步骤之间保管持久化的运行。"
+  description="mcpd 是一个免费的开源守护进程，记录 AI 智能体做了什么，并运行持久工作流。单个进程，内置存储，接收 OpenTelemetry，不需要采用任何框架。"
+  lede="mcpd 是一个在你的智能体旁边运行的进程。它记录智能体的每一步，并在步骤之间保管持久运行。"
   og="docs"
 >
   <h2>mcpd 做什么</h2>
   <p>
-    mcpd 接收你的智能体所做的事，存储下来，再以可以阅读的运行形式呈现给你。它也保管持久化的运行：守护进程保存游标、重试、定时器和等待，每一步里的工作由你自己的代码完成，语言不限。它是一个内置 SQLite 的二进制文件。
+    mcpd 接收你的智能体所做的事，存储下来，再以可以阅读的运行形式呈现给你。它也保管持久运行：守护进程保存游标、重试、定时器和等待，每一步里的工作由你自己的代码完成，语言不限。它是一个内置 SQLite 的二进制文件。
   </p>
   <p>守护进程监听 <code>4317</code> 端口，并从这一个端口提供五样东西：</p>
   <ul>
@@ -40,7 +40,7 @@ const to = (route: string) => urlFor(route, code)
       采用 mcpd 前后，你的代码调用模型的方式完全一样。守护进程只为可选功能调用模型，例如由模型评判的评分器。这些功能默认关闭，在已存储的追踪上运行，并使用你提供的端点、模型和密钥。见<a href={to('/docs/testing')} class="link">回归测试</a>。
     </li>
     <li>mcpd 不在请求路径上，用户看到的内容都不经过它。移除它，停止的只有记录。</li>
-    <li>它不发送遥测数据，也不检查许可证。只有你配置的内容才会向外发送：<code>--forward-endpoint</code>、监控器的 webhook 或评判模型。</li>
+    <li>它不发送遥测数据，也不检查许可证。只有你配置的内容才会向外发送：<code>--forward-endpoint</code>、监控的 webhook 或评判模型。</li>
   </ul>
 
   <h2>六种信号</h2>
@@ -70,11 +70,11 @@ const to = (route: string) => urlFor(route, code)
 
   <h2>下一步</h2>
   <ul>
-    <li>现在就跑起来：<a href={to('/docs/quickstart')} class="link">快速开始</a>能把你自己智能体的一条 trace 显示在屏幕上，<a href={to('/docs/install')} class="link">安装</a>则讲了进来的每一条路。</li>
-    <li>认识这套词汇：<a href={to('/docs/concepts')} class="link">概念</a>定义了 trace、span、类型和关联，文档其余部分默认你已经知道它们。</li>
-    <li>在步骤之间保住一次运行：<a href={to('/docs/workflows')} class="link">工作流</a>，然后是 <a href={to('/docs/workers')} class="link">Worker</a> 和<a href={to('/docs/runs')} class="link">运行</a>。</li>
-    <li>已经有 OpenTelemetry：完整的 <a href={to('/docs/opentelemetry')} class="link">OTLP 路径</a>，包括 mcpd 会从标准属性里推断出什么。</li>
-    <li>把它跑给别人用：<a href={to('/deploy')} class="link">Docker 与 Kubernetes</a>，然后是<a href={to('/docs/privacy')} class="link">脱敏与保留期</a>。</li>
+    <li>立即运行：<a href={to('/docs/quickstart')} class="link">快速开始</a>带你在屏幕上看到自己智能体的一条追踪，<a href={to('/docs/install')} class="link">安装</a>介绍所有安装方式。</li>
+    <li>了解术语：<a href={to('/docs/concepts')} class="link">概念</a>定义了追踪、span、类型和关联，文档其余部分都会用到。</li>
+    <li>在步骤之间保管运行：<a href={to('/docs/workflows')} class="link">工作流</a>，然后是 <a href={to('/docs/workers')} class="link">Worker</a> 和<a href={to('/docs/runs')} class="link">运行</a>。</li>
+    <li>已经有 OpenTelemetry：完整的 <a href={to('/docs/opentelemetry')} class="link">OTLP 路径</a>，包括 mcpd 从标准属性推断出什么。</li>
+    <li>供其他人使用：<a href={to('/deploy')} class="link">Docker 与 Kubernetes</a>，然后是<a href={to('/docs/privacy')} class="link">脱敏与保留</a>。</li>
   </ul>
   <p>mcpd 采用 Apache-2.0 许可证。</p>
 </Doc>

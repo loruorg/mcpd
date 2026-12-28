@@ -19,7 +19,7 @@ const code = localeOf(Astro.url.pathname)
   </p>
   <p>在 Datasets 界面或用 <code>POST /v1/api/datasets</code> 创建数据集，然后逐个添加用例，或从文件、已存储的运行中添加。</p>
   <p>
-    用例还可以包含用于对话的 <code>turns</code>、避免运行真实工具的 <code>tool_mocks</code>，以及它自己的 <code>scorers</code>。各自的作用见<a href="/docs/experiments" class="link">实验</a>。
+    用例还可以包含用于对话的 <code>turns</code>、避免运行真实工具的 <code>tool_mocks</code>，以及它自己的 <code>scorers</code>。各自的作用见<a href={urlFor('/docs/experiments', code)} class="link">实验</a>。
   </p>
 
   <Waterfall class="not-prose my-8" />
@@ -88,7 +88,7 @@ const code = localeOf(Astro.url.pathname)
 
   <h2>下一步</h2>
   <ul>
-    <li>运行每个用例并评判结果：<a href="/docs/experiments" class="link">实验</a>。</li>
+    <li>运行每个用例并评判结果：<a href={urlFor('/docs/experiments', code)} class="link">实验</a>。</li>
     <li>所有端点和字段：<a href="/docs/reference/api" class="link">HTTP API</a>。</li>
   </ul>
 </Doc>
