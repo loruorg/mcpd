@@ -527,9 +527,11 @@ jobs:
           done
           curl -sf http://127.0.0.1:4317/healthz
           curl -sf http://127.0.0.1:4317/readyz
-          test "$(docker exec mcpd-ci id -u)" = 10001
-          docker exec mcpd-ci test -s /data/mcpd.db
-          docker exec mcpd-ci test -s /data/mcpd.runs.db
+          # The image has no shell, so these look at it from outside.
+          test "$(docker top mcpd-ci -eo pid,uid | awk 'NR == 2 { print $2 }')" = 10001
+          docker cp -q mcpd-ci:/data/. "$RUNNER_TEMP/data"
+          test -s "$RUNNER_TEMP/data/mcpd.db"
+          test -s "$RUNNER_TEMP/data/mcpd.runs.db"
           docker rm -f mcpd-ci
 
   # Every combination of chart values that changes what renders, and every
