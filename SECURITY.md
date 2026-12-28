@@ -19,13 +19,13 @@ configured redaction rule and into the trace store is a vulnerability. The run
 store of durable workflows is not redacted: it keeps each run's input, output and
 state as sent, because later steps read them back.
 
-Ingest and reads are open by default. With no keys configured, the ingest,
-read, write and admin scopes are open, because the first run on a laptop must not require a
-credential. The `execute` and `worker` scopes refuse every call until they have a
-key. The default
-listen address is `0.0.0.0:4317`. When the daemon binds a non-loopback address,
-it logs a warning at startup for each surface open to a caller that should not
-reach it, naming the surface and the flags that close it.
+Ingest and reads are open by default. With no keys configured, the ingest, read,
+write and admin scopes are open, because the first run on a laptop must not
+require a credential. The `execute` and `worker` scopes refuse every call until
+they have a key. The default listen address is `0.0.0.0:4317`. When the daemon
+binds a non-loopback address, it logs a warning at startup for each surface open
+to a caller that should not reach it, naming the surface and the flags that
+close it.
 
 An unauthenticated instance that someone chose to expose is not a report we can
 act on. Anything that gets past a configured key is, and so is anything that lets

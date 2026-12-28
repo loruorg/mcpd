@@ -128,12 +128,15 @@ an endpoint touches all of these:
    Write each new test inside `backend_tests!`, so it runs on SQLite and on
    Postgres, and run it once with `MCPD_TEST_POSTGRES_URL` set.
 4. All six workers: `sdks/typescript/src/{workflow,runs,worker}.ts`,
-   `sdks/python/mcpd/{workflow,runs,worker}.py`, `crates/mcpd-sdk/src/{workflow,runs,worker}.rs`,
-   `sdks/go/{workflow,runs,worker}.go`, `sdks/kotlin/.../{Workflow,Runs,Worker}.kt`,
-   `sdks/elixir/lib/mcpd/{workflow,runs,step_worker,step_context}.ex`, each
-   with its unit tests and its two live tests.
+   `sdks/python/mcpd/{workflow,runs,worker}.py`,
+   `crates/mcpd-sdk/src/{workflow,runs,worker}.rs`,
+   `sdks/go/{workflow,runs,worker}.go`,
+   `sdks/kotlin/.../{Workflow,Runs,Worker}.kt`,
+   `sdks/elixir/lib/mcpd/{workflow,runs,step_worker,step_context}.ex`, each with
+   its unit tests and its two live tests.
 5. `sdks/SDK-CONTRACT.md` section 7, the `examples/<language>/workflow.*`
-   programs the docs read, and the pages `web/src/pages/docs/{workflows,workers,runs}.astro`.
+   programs the docs read, and the pages
+   `web/src/pages/docs/{workflows,workers,runs}.astro`.
 6. `tests/e2e/probes/runs/` and `tests/e2e/runs.mjs`, which serve the same run
    from every language and compare the result. `make conformance` runs it.
 7. `make check`.
