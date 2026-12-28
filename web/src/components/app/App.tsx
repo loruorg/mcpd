@@ -191,7 +191,7 @@ export default function App() {
           which is the only mark on this panel that does not also mean
           something else. */}
       <nav aria-label="Operator screens" className="border-b border-scribe bg-panel-2">
-        <div className="flex flex-wrap items-baseline gap-x-7 gap-y-2 px-4 py-3">
+        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2 px-4 py-3">
           {screens.map((s) => {
             const on = s.id === screen
             return (
