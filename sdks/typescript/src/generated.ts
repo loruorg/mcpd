@@ -516,8 +516,9 @@ export type RunStatus = typeof RunStatus[keyof typeof RunStatus]
 export const ALL_RUN_STATUS: readonly RunStatus[] = ['running', 'succeeded', 'failed', 'timed_out', 'cancelled']
 
 /**
-  * Where one attempt at one step is. Four states are live and four are terminal, and
-  * the daemon never shows a live attempt on an ended run. */
+  * Where one attempt at one step is. Four states are live, four say how the step ended,
+  * and `suspended` is between the two. The daemon never shows a live attempt on an
+  * ended run. */
 export const AttemptStatus = {
   // On disk and offerable to a worker, once its retry timer, if any, has fired.
   Pending: 'pending',
@@ -539,12 +540,15 @@ export const AttemptStatus = {
   TimedOut: 'timed_out',
   // Never ran, because the step's `when` guard was false.
   Skipped: 'skipped',
+  // Its body asked to wait. The attempt is over, holds no worker, and an answer writes
+  // the next one.
+  Suspended: 'suspended',
 } as const
 
 export type AttemptStatus = typeof AttemptStatus[keyof typeof AttemptStatus]
 
 /** Every `AttemptStatus` value, in declaration order. */
-export const ALL_ATTEMPT_STATUS: readonly AttemptStatus[] = ['pending', 'leased', 'started', 'orphaned', 'succeeded', 'failed', 'timed_out', 'skipped']
+export const ALL_ATTEMPT_STATUS: readonly AttemptStatus[] = ['pending', 'leased', 'started', 'orphaned', 'succeeded', 'failed', 'timed_out', 'skipped', 'suspended']
 
 /**
   * What a step attempt is an attempt at. `task` and `agent` are claimable. A `wait` row
@@ -585,14 +589,14 @@ export const ConstructKind = {
   SleepUntil: 'sleep_until',
   // A suspension addressed by an event name and a key rendered per run.
   WaitEvent: 'wait_event',
-  // A fixed fan-out over named branches, each branch one claimable step. Done when every
-  // branch has ended.
+  // A fixed fan-out over named branches, each branch one step, a child run or a wait.
+  // Done when every branch has ended.
   Parallel: 'parallel',
-  // A fan-out over the items of an array, each item one claimable step, with at most
-  // `concurrency` of them offerable at once.
+  // A fan-out over the items of an array, each item one step or one child run, with at
+  // most `concurrency` of them offerable or going at once.
   Foreach: 'foreach',
-  // A bounded loop whose body is one claimable step per iteration, ended by `until` or
-  // by `max_iterations`.
+  // A bounded loop whose body is one step or one child run per iteration, ended by
+  // `until` or by `max_iterations`.
   Loop: 'loop',
   // A child run of another definition. Its output becomes this step's output, and a
   // cancel walks down into it.
@@ -676,12 +680,13 @@ export const RunEventKind = {
   StepFailed: 'step_failed',
   // A `when` guard was false. Payload: `step_key`.
   StepSkipped: 'step_skipped',
-  // The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
-  // `message` when the definition has one.
+  // The run reached a wait, or a body asked for one. Payload: `step_key`, `event`,
+  // `key`, `expires_at`, and `message` when there is one.
   RunWaiting: 'run_waiting',
   // An event resumed a waiting run. Payload: `step_key`, `event_id`.
   RunResumed: 'run_resumed',
-  // The run reached a terminal status. Payload: `status`, and `error` when there is one.
+  // The run reached a terminal status. Payload: `status`, `error` when there is one, and
+  // `ended_by`, the step key, when a body ended the run.
   RunEnded: 'run_ended',
 } as const
 
@@ -797,12 +802,12 @@ export type Backoff = typeof Backoff[keyof typeof Backoff]
 export const ALL_BACKOFF: readonly Backoff[] = ['fixed', 'exponential']
 
 /**
-  * What a `wait_event` node does when its deadline passes with no event. Default
-  * `fail`. */
+  * What a wait does when its deadline passes with no event. Default `fail`. */
 export const WaitTimeout = {
   // The node fails. Its `on_error` decides what the run does next.
   Fail: 'fail',
-  // The wait ends and the run moves on to the next node.
+  // The wait ends and the run moves on to the next node. A step that suspended runs
+  // again, with `timed_out` set.
   Continue: 'continue',
 } as const
 
@@ -3415,7 +3420,8 @@ export interface RunCursor {
   construct: ConstructKind
   /**
    * The step this position belongs to, when the construct has one. A fan-out names its
-   * parent step; the branch and item keys are on the attempts.
+   * parent step; the branch and item keys are on the attempts. At `end` it is the step
+   * whose body ended the run, when one did.
    */
   stepKey?: string
 }
@@ -4144,6 +4150,11 @@ export interface StepLease {
    * The run's root span, which this attempt's span hangs off.
    */
   parentSpanId: string
+  /**
+   * The answer, when an earlier attempt of this step suspended. The body runs from its
+   * first line again and reads it.
+   */
+  resume?: StepResume
 }
 
 /**
@@ -4222,6 +4233,77 @@ export interface StepResult {
    * Token usage to price and charge.
    */
   usage?: StepUsage
+  /**
+   * End the run here, succeeded, with this `output` as the run's. Whatever is still
+   * going is ended. In a child run it ends the child and the parent goes on. Not
+   * together with `wait`.
+   */
+  endRun?: boolean
+  /**
+   * Suspend the step until somebody answers. The attempt ends as `suspended`, `output`
+   * is what it keeps, and the answer offers the step again with `resume` on the lease.
+   * Not together with `end_run`.
+   */
+  wait?: StepWait
+}
+
+/**
+ * What a suspended step waits for. It is an open wait like that of a `wait_event`:
+ * listed, answered, checked and expired in the same way.
+ */
+export interface StepWait {
+  /**
+   * How long to wait, in milliseconds.
+   */
+  timeoutMs: number
+  /**
+   * What is being asked, for whoever answers.
+   */
+  message?: string
+  /**
+   * The JSON Schema an answer has to satisfy.
+   */
+  payloadSchema?: unknown
+  /**
+   * The event name. Absent means `resume`.
+   */
+  event?: string
+  /**
+   * The key an event is routed by. Absent means `<run_id>:<step_key>`, which an answer
+   * addressed to the run does not need to know.
+   */
+  key?: string
+  /**
+   * Whether an event that arrived before counts. Absent means true.
+   */
+  acceptParked?: boolean
+  /**
+   * What the deadline does. `fail`, the default, fails the step. `continue` runs it
+   * again with `timed_out` set.
+   */
+  onTimeout?: WaitTimeout
+}
+
+/**
+ * The answer to what an earlier attempt of the step asked.
+ */
+export interface StepResume {
+  /**
+   * What the event carried.
+   */
+  payload?: unknown
+  /**
+   * The event. Absent when the deadline passed.
+   */
+  eventId?: string
+  /**
+   * Whether the deadline passed with no answer.
+   */
+  timedOut: boolean
+  /**
+   * What the suspended attempt kept.
+   */
+  output?: unknown
 }
 
 /**
@@ -9263,6 +9345,10 @@ export interface StepAttempt {
    * The body did not run here.
    */
   copiedFrom?: string
+  /**
+   * The answer it went on with, when the attempt before it suspended.
+   */
+  resume?: StepResume
 }
 
 /**

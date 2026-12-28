@@ -4,7 +4,8 @@ mod runs_harness;
 
 use axum::http::StatusCode;
 use runs_harness::{
-    app, audited, call, keyed, EXECUTE_KEY, OTHER_EXECUTE_KEY, OTHER_READ_KEY, READ_KEY, WRITE_KEY,
+    app, audited, call, keyed, EXECUTE_KEY, OTHER_EXECUTE_KEY, OTHER_READ_KEY, READ_KEY,
+    WORKER_KEY, WRITE_KEY,
 };
 use serde_json::{json, Value};
 
@@ -97,4 +98,55 @@ async fn another_projects_key_neither_lists_nor_answers() {
     let (status, _) = call(&app, "POST", &path, Some(READ_KEY), Some(body)).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "a read key answers nothing");
     assert_eq!(audited(&state, "default", "signal_run", "refused").await, 2);
+}
+
+#[tokio::test]
+async fn a_body_that_asks_is_in_the_inbox_and_its_next_lease_has_the_answer() {
+    let (app, _) = app(keyed()).await;
+    let doc = json!({ "id": "pay", "body": { "steps": [{ "kind": "task", "id": "pay" }] } });
+    call(&app, "POST", "/v1/api/definitions", Some(WRITE_KEY), Some(doc)).await;
+    let body = json!({ "definition_id": "pay", "input": {} });
+    let (_, run) = call(&app, "POST", "/v1/api/runs", Some(EXECUTE_KEY), Some(body)).await;
+    let run_id = run["run_id"].as_str().expect("a run id");
+    let claim = || {
+        let ask = json!({ "worker_id": "w", "max": 1, "wait_ms": 0 });
+        let app = app.clone();
+        async move { call(&app, "POST", "/v1/api/steps/claim", Some(WORKER_KEY), Some(ask)).await.1 }
+    };
+    let complete = |lease: &Value, body: Value| {
+        let path = format!("/v1/api/steps/{}/complete", lease["lease_id"].as_str().expect("id"));
+        let app = app.clone();
+        async move { call(&app, "POST", &path, Some(WORKER_KEY), Some(body)).await }
+    };
+
+    let lease = claim().await["leases"][0].clone();
+    let (status, body) =
+        complete(&lease, json!({ "end_run": true, "wait": { "timeout_ms": 1000 } })).await;
+    assert_eq!((status, &body["field"]), (StatusCode::BAD_REQUEST, &json!("wait")), "{body}");
+    let (status, body) = complete(&lease, json!({ "wait": { "timeout_ms": 0 } })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body["message"].as_str().expect("why").contains("wait.timeout_ms"), "{body}");
+    let ask = json!({ "output": { "quote": 9 }, "wait": {
+        "timeout_ms": 60000, "message": "Pay 9?", "payload_schema": { "type": "boolean" } } });
+    assert_eq!(complete(&lease, ask).await.0, StatusCode::OK);
+
+    let (_, page) = call(&app, "GET", "/v1/api/waits", Some(READ_KEY), None).await;
+    assert_eq!(page["waits"][0]["message"], json!("Pay 9?"));
+    let event = page["waits"][0]["event"].clone();
+    let answer = json!({ "event": event, "step_key": "pay", "payload": true });
+    let path = format!("/v1/api/runs/{run_id}/signal");
+    let (status, body) = call(&app, "POST", &path, Some(EXECUTE_KEY), Some(answer)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let lease = claim().await["leases"][0].clone();
+    assert_eq!(lease["resume"]["payload"], json!(true));
+    assert_eq!(lease["resume"]["output"], json!({ "quote": 9 }));
+
+    let (_, ack) = complete(&lease, json!({ "output": "paid", "end_run": true })).await;
+    assert_eq!(ack["run_status"], json!("succeeded"));
+    let path = format!("/v1/api/runs/{run_id}");
+    let (_, detail) = call(&app, "GET", &path, Some(READ_KEY), None).await;
+    assert_eq!(detail["run"]["output"], json!("paid"));
+    assert_eq!(detail["run"]["cursor"]["step_key"], json!("pay"));
+    assert_eq!(detail["attempts"][0]["status"], json!("suspended"));
+    assert_eq!(detail["attempts"][1]["resume"]["timed_out"], json!(false));
 }

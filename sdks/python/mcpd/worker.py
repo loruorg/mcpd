@@ -20,9 +20,9 @@ import logging
 import os
 import secrets
 import threading
-from typing import Any, Callable, Dict, List, Optional, Set, TypeVar, Union
+from typing import Any, Callable, Dict, List, NoReturn, Optional, Set, TypeVar, Union
 
-from ._generated import SpanKind, StepErrorClass, StepLease, StepUsage
+from ._generated import SpanKind, StepErrorClass, StepLease, StepResume, StepUsage, StepWait, WaitTimeout
 from .client import Mcpd
 from .context import TraceContext
 from .queue import Throttle
@@ -66,7 +66,7 @@ _USAGE_FIELDS = ("input_tokens", "output_tokens", "total_tokens", "input_details
 class StepOutcome:
     """How a body finished, handed to `on_step_end`."""
 
-    #: `completed` or `failed`.
+    #: `completed`, `suspended` or `failed`.
     status: str
     #: The class the failure was reported with, when it failed.
     error_class: Optional[StepErrorClass] = None
@@ -90,6 +90,18 @@ class WorkerStats:
     conflicts: Dict[str, int]
     #: Leases refused before any body ran.
     unservable: int
+
+
+class _Suspended(BaseException):
+    """Raised by `StepContext.suspend` and caught by the worker.
+
+    Not an `Exception`, so a body's own `except Exception` lets it pass.
+    """
+
+    def __init__(self, wait: StepWait, keep: Any) -> None:
+        super().__init__("the step waits for an answer")
+        self.wait = wait
+        self.keep = keep
 
 
 class StepContext:
@@ -119,6 +131,7 @@ class StepContext:
         self.cancel_reason: Optional[str] = None
         #: The step's span, which the daemon opened; record your own spans under it.
         self.parent = TraceContext(trace_id=lease.trace_id, span_id=lease.span_id, sampled=True)
+        self._end_run = False
         self._state: Optional[Dict[str, Any]] = None
         self._usage: Optional[StepUsage] = None
         # What the body's spans spent, summed as each one ends (section 7.3).
@@ -148,6 +161,39 @@ class StepContext:
     def state_as(self, decode: Callable[[Any], T]) -> T:
         """The run's state, checked by `decode`. Same rule as `input`."""
         return _decode_or(self.lease.state, decode, "state")
+
+    @property
+    def resume(self) -> Optional[StepResume]:
+        """The answer, when an earlier attempt of this step suspended."""
+        return self.lease.resume
+
+    def suspend(self, *, timeout_ms: int, message: Optional[str] = None, payload_schema: Any = None,
+                keep: Any = None, event: Optional[str] = None, key: Optional[str] = None,
+                accept_parked: Optional[bool] = None,
+                on_timeout: Optional[Union[WaitTimeout, str]] = None) -> NoReturn:
+        """Stop here until somebody answers.
+
+        Never returns: the attempt ends, no worker is held, and the answer runs
+        the body from its first line again with `ctx.resume` set, so read that
+        first::
+
+            if ctx.resume is None:
+                ctx.suspend(message="Refund 240?", timeout_ms=86_400_000)
+            if ctx.resume.payload["approved"]: ...
+
+        `keep` is read back as `ctx.resume.output`. `event` and `key` let an
+        event find the step; without them only an answer addressed to the run
+        does. `on_timeout="continue"` runs the body again with
+        `ctx.resume.timed_out` set instead of failing the step.
+        """
+        raise _Suspended(StepWait(
+            timeout_ms=timeout_ms, message=message, payload_schema=payload_schema, event=event, key=key,
+            accept_parked=accept_parked,
+            on_timeout=WaitTimeout(on_timeout) if on_timeout is not None else None), keep)
+
+    def end_run(self) -> None:
+        """End the run when this body returns, succeeded, with what it returns as the run's output."""
+        self._end_run = True
 
     def set_state(self, patch: Optional[Dict[str, Any]] = None, **keys: Any) -> None:
         """Merge keys into the run's state when the step completes. Top-level keys replace."""
@@ -532,6 +578,13 @@ class Worker:
                 if "error" in outcome:
                     raise outcome["error"]
                 output = outcome.get("output")
+            except _Suspended as asked:
+                state, usage = ctx.collected()
+                wait, keep = asked.wait, asked.keep
+                self._report(lease, lambda: steps.complete(
+                    lease.lease_id, output=keep, state=state, usage=usage, wait=wait))
+                self._hook("on_step_end", self._on_step_end, ctx, StepOutcome("suspended"))
+                return
             except Exception as exc:  # noqa: BLE001 - every failure of a body is reported, none is hidden
                 if ctx.cancelled.is_set():
                     return
@@ -547,7 +600,8 @@ class Worker:
             if ctx.cancelled.is_set():
                 return
             state, usage = ctx.collected()
-            self._report(lease, lambda: steps.complete(lease.lease_id, output=output, state=state, usage=usage))
+            self._report(lease, lambda: steps.complete(
+                lease.lease_id, output=output, state=state, usage=usage, end_run=ctx._end_run or None))
             with self._lock:
                 self._completed += 1
             # After the post, never before it: a hook must not sit on the

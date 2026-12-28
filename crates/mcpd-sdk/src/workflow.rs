@@ -451,6 +451,33 @@ impl Branch {
         self.add("agent", id, wrap(body), &options)
     }
 
+    /// A child run of another definition: a branch or a body with several
+    /// steps.
+    pub fn subworkflow(&mut self, id: &str, definition: &str, options: StepOptions) -> &mut Self {
+        match check_id(id) {
+            Ok(()) => self.nodes.push(subworkflow_node(id, definition, &options)),
+            Err(e) => drop(self.err.get_or_insert(e)),
+        }
+        self
+    }
+
+    /// A pause beside the other branches. A branch of [`Workflow::parallel`]
+    /// only.
+    pub fn wait_for(
+        &mut self,
+        id: &str,
+        event: &str,
+        key: &str,
+        timeout: Duration,
+        options: StepOptions,
+    ) -> &mut Self {
+        match check_id(id) {
+            Ok(()) => self.nodes.push(wait_node(id, event, key, timeout, &options)),
+            Err(e) => drop(self.err.get_or_insert(e)),
+        }
+        self
+    }
+
     fn add(
         &mut self,
         kind: &str,
@@ -466,6 +493,39 @@ impl Branch {
         self.handlers.insert(id.to_owned(), handler);
         self
     }
+}
+
+fn wait_node(id: &str, event: &str, key: &str, timeout: Duration, options: &StepOptions) -> Value {
+    let mut n = node(
+        "wait_event",
+        id,
+        &[("event", event.into()), ("key", key.into()), ("timeout_ms", ms(timeout).into())],
+        options,
+    );
+    if let Some(a) = options.accept_parked {
+        n.insert("accept_parked".into(), a.into());
+    }
+    if let Some(t) = &options.on_timeout {
+        n.insert("on_timeout".into(), json!(t));
+    }
+    if let Some(m) = &options.message {
+        n.insert("message".into(), m.as_str().into());
+    }
+    if let Some(s) = &options.payload_schema {
+        n.insert("payload_schema".into(), s.clone());
+    }
+    Value::Object(n)
+}
+
+fn subworkflow_node(id: &str, definition: &str, options: &StepOptions) -> Value {
+    let mut n = node("subworkflow", id, &[("definition", definition.into())], options);
+    if let Some(v) = options.version {
+        n.insert("version".into(), v.into());
+    }
+    if let Some(i) = &options.input {
+        n.insert("input".into(), i.clone());
+    }
+    Value::Object(n)
 }
 
 /// A workflow under construction. Steps run in the order they are added.
@@ -651,30 +711,12 @@ impl Workflow {
         if let Err(e) = check_id(id) {
             return self.fail(e);
         }
-        let mut n = node(
-            "wait_event",
-            id,
-            &[("event", event.into()), ("key", key.into()), ("timeout_ms", ms(timeout).into())],
-            &options,
-        );
-        if let Some(a) = options.accept_parked {
-            n.insert("accept_parked".into(), a.into());
-        }
-        if let Some(t) = &options.on_timeout {
-            n.insert("on_timeout".into(), json!(t));
-        }
-        if let Some(m) = &options.message {
-            n.insert("message".into(), m.as_str().into());
-        }
-        if let Some(s) = &options.payload_schema {
-            n.insert("payload_schema".into(), s.clone());
-        }
-        self.nodes.push(Value::Object(n));
+        self.nodes.push(wait_node(id, event, key, timeout, &options));
         self
     }
 
-    /// Named branches, each one claimable step, all on disk before any is
-    /// offered.
+    /// Named branches, each one step, a child run or a wait, all on disk before
+    /// any is offered.
     #[must_use]
     pub fn parallel(
         mut self,
@@ -700,7 +742,7 @@ impl Workflow {
         self
     }
 
-    /// One claimable step per element of the array at `over`. The body's
+    /// One step or one child run per element of the array at `over`. The body's
     /// input template can read `item` and `index`; afterwards
     /// `steps.<id>.outputs` is the array of outputs in item order.
     #[must_use]
@@ -771,14 +813,7 @@ impl Workflow {
         if let Err(e) = check_id(id) {
             return self.fail(e);
         }
-        let mut n = node("subworkflow", id, &[("definition", definition.into())], &options);
-        if let Some(v) = options.version {
-            n.insert("version".into(), v.into());
-        }
-        if let Some(i) = &options.input {
-            n.insert("input".into(), i.clone());
-        }
-        self.nodes.push(Value::Object(n));
+        self.nodes.push(subworkflow_node(id, definition, &options));
         self
     }
 

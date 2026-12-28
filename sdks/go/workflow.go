@@ -295,11 +295,35 @@ func (b *Branch) Agent(id string, handler StepHandler, opts ...StepOption) *Bran
 	return b.add(StepKindAgent, id, handler, opts)
 }
 
+// Subworkflow adds a child run of another definition: a branch or a body with
+// several steps.
+func (b *Branch) Subworkflow(id string, definition string, opts ...StepOption) *Branch {
+	if b.named(id) {
+		b.nodes = append(b.nodes, subworkflowNode(id, definition, configure(opts)))
+	}
+	return b
+}
+
+// WaitFor adds a pause beside the other branches. A branch of Parallel only.
+func (b *Branch) WaitFor(id string, event, key string, timeout time.Duration, opts ...StepOption) *Branch {
+	if b.named(id) {
+		b.nodes = append(b.nodes, waitNode(id, event, key, timeout, configure(opts)))
+	}
+	return b
+}
+
+// named keeps the first id the daemon would refuse and says whether this one
+// is fine.
+func (b *Branch) named(id string) bool {
+	err := checkID(id)
+	if b.err == nil {
+		b.err = err
+	}
+	return err == nil
+}
+
 func (b *Branch) add(kind StepKind, id string, handler StepHandler, opts []StepOption) *Branch {
-	if err := checkID(id); err != nil {
-		if b.err == nil {
-			b.err = err
-		}
+	if !b.named(id) {
 		return b
 	}
 	if b.handlers == nil {
@@ -439,7 +463,11 @@ func (w *Workflow) WaitFor(id string, event, key string, timeout time.Duration, 
 	if err := checkID(id); err != nil {
 		return w.fail(err)
 	}
-	cfg := configure(opts)
+	w.nodes = append(w.nodes, waitNode(id, event, key, timeout, configure(opts)))
+	return w
+}
+
+func waitNode(id, event, key string, timeout time.Duration, cfg stepConfig) node {
 	n := common(node{"kind": "wait_event", "id": id, "event": event, "key": key, "timeout_ms": ms(timeout)}, cfg)
 	if cfg.acceptParked != nil {
 		n["accept_parked"] = *cfg.acceptParked
@@ -453,12 +481,11 @@ func (w *Workflow) WaitFor(id string, event, key string, timeout time.Duration, 
 	if cfg.payload != nil {
 		n["payload_schema"] = cfg.payload
 	}
-	w.nodes = append(w.nodes, n)
-	return w
+	return n
 }
 
-// Parallel adds named branches, each one claimable step, all on disk before
-// any is offered.
+// Parallel adds named branches, each one step, a child run or a wait, all on
+// disk before any is offered.
 func (w *Workflow) Parallel(id string, build func(*Branch), opts ...StepOption) *Workflow {
 	if err := checkID(id); err != nil {
 		return w.fail(err)
@@ -479,7 +506,7 @@ func (w *Workflow) Parallel(id string, build func(*Branch), opts ...StepOption) 
 	return w
 }
 
-// ForEach adds one claimable step per element of the array at over. The
+// ForEach adds one step or one child run per element of the array at over. The
 // body's input template can read item and index; afterwards
 // steps.<id>.outputs is the array of outputs in item order.
 func (w *Workflow) ForEach(id string, over string, maxItems int, build func(*Branch), opts ...StepOption) *Workflow {
@@ -526,7 +553,11 @@ func (w *Workflow) Subworkflow(id string, definition string, opts ...StepOption)
 	if err := checkID(id); err != nil {
 		return w.fail(err)
 	}
-	cfg := configure(opts)
+	w.nodes = append(w.nodes, subworkflowNode(id, definition, configure(opts)))
+	return w
+}
+
+func subworkflowNode(id, definition string, cfg stepConfig) node {
 	n := common(node{"kind": "subworkflow", "id": id, "definition": definition}, cfg)
 	if cfg.hasVersion {
 		n["version"] = cfg.version
@@ -534,8 +565,7 @@ func (w *Workflow) Subworkflow(id string, definition string, opts ...StepOption)
 	if cfg.hasInput {
 		n["input"] = cfg.input
 	}
-	w.nodes = append(w.nodes, n)
-	return w
+	return n
 }
 
 // Output sets the template rendered when the run reaches the end of the graph.

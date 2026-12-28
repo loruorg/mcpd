@@ -171,8 +171,34 @@ def _claimable(kind: str, id: str, *, when: Optional[Predicate], input: Any, eff
     return node
 
 
+def _wait_node(id: str, *, event: str, key: str, timeout_ms: int, accept_parked: Optional[bool],
+               on_timeout: Optional[Union[WaitTimeout, str]], message: Optional[str], payload_schema: Any,
+               when: Optional[Predicate], on_error: Optional[Union[OnError, str]]) -> Dict[str, Any]:
+    node = _common({"kind": "wait_event", "id": _check_id(id), "event": event, "key": key,
+                    "timeout_ms": timeout_ms}, when, on_error)
+    if accept_parked is not None:
+        node["accept_parked"] = accept_parked
+    if on_timeout is not None:
+        node["on_timeout"] = _plain(on_timeout)
+    if message is not None:
+        node["message"] = message
+    if payload_schema is not None:
+        node["payload_schema"] = payload_schema
+    return node
+
+
+def _subworkflow_node(id: str, *, definition: str, version: Optional[int], input: Any, when: Optional[Predicate],
+                      on_error: Optional[Union[OnError, str]]) -> Dict[str, Any]:
+    node = _common({"kind": "subworkflow", "id": _check_id(id), "definition": definition}, when, on_error)
+    if version is not None:
+        node["version"] = version
+    if input is not None:
+        node["input"] = input
+    return node
+
+
 class BranchBuilder:
-    """What a parallel branch, a foreach body or a loop body may hold: one claimable step."""
+    """What a parallel branch, a foreach body or a loop body may hold: one step, or a child run."""
 
     def __init__(self) -> None:
         self.nodes: List[Dict[str, Any]] = []
@@ -193,6 +219,24 @@ class BranchBuilder:
         """The same, recorded as an agent turn."""
         return self._add("agent", id, handler, when=when, input=input, effect=effect,
                          step_timeout_ms=step_timeout_ms, retry=retry, on_error=on_error)
+
+    def subworkflow(self, id: str, *, definition: str, version: Optional[int] = None, input: Any = None,
+                    when: Optional[Predicate] = None,
+                    on_error: Optional[Union[OnError, str]] = None) -> "BranchBuilder":
+        """A child run of another definition: a branch or a body with several steps."""
+        self.nodes.append(_subworkflow_node(id, definition=definition, version=version, input=input, when=when,
+                                            on_error=on_error))
+        return self
+
+    def wait_for(self, id: str, *, event: str, key: str, timeout_ms: int, accept_parked: Optional[bool] = None,
+                 on_timeout: Optional[Union[WaitTimeout, str]] = None, message: Optional[str] = None,
+                 payload_schema: Any = None, when: Optional[Predicate] = None,
+                 on_error: Optional[Union[OnError, str]] = None) -> "BranchBuilder":
+        """A pause beside the other branches. A branch of `parallel` only."""
+        self.nodes.append(_wait_node(id, event=event, key=key, timeout_ms=timeout_ms, accept_parked=accept_parked,
+                                     on_timeout=on_timeout, message=message, payload_schema=payload_schema,
+                                     when=when, on_error=on_error))
+        return self
 
     def _add(self, kind: str, id: str, handler: Optional[StepHandler], **options: Any) -> Any:
         if handler is None:
@@ -278,22 +322,15 @@ class Workflow:
         `payload_schema` is the JSON Schema the daemon holds an answer to: a
         payload that does not satisfy it is refused and the wait stays open.
         """
-        node = _common({"kind": "wait_event", "id": _check_id(id), "event": event, "key": key,
-                        "timeout_ms": timeout_ms}, when, on_error)
-        if accept_parked is not None:
-            node["accept_parked"] = accept_parked
-        if on_timeout is not None:
-            node["on_timeout"] = _plain(on_timeout)
-        if message is not None:
-            node["message"] = message
-        if payload_schema is not None:
-            node["payload_schema"] = payload_schema
+        node = _wait_node(id, event=event, key=key, timeout_ms=timeout_ms, accept_parked=accept_parked,
+                          on_timeout=on_timeout, message=message, payload_schema=payload_schema, when=when,
+                          on_error=on_error)
         self._nodes.append(node)
         return self
 
     def parallel(self, id: str, build: Callable[[BranchBuilder], Any], *, when: Optional[Predicate] = None,
                  on_error: Optional[Union[OnError, str]] = None) -> "Workflow":
-        """Named branches, each one claimable step, all on disk before any is offered."""
+        """Named branches, each one step, a child run or a wait, all on disk before any is offered."""
         b = BranchBuilder()
         build(b)
         self._nodes.append(_common({"kind": "parallel", "id": _check_id(id), "branches": b.nodes}, when, on_error))
@@ -303,7 +340,7 @@ class Workflow:
     def foreach(self, id: str, build: Callable[[BranchBuilder], Any], *, over: str, max_items: int,
                 concurrency: Optional[int] = None, when: Optional[Predicate] = None,
                 on_error: Optional[Union[OnError, str]] = None) -> "Workflow":
-        """One claimable step per element of the array at `over`.
+        """One step or one child run per element of the array at `over`.
 
         The body's input template can read `item` and `index`; afterwards
         `steps.<id>.outputs` is the array of outputs in item order.
@@ -338,11 +375,7 @@ class Workflow:
                     when: Optional[Predicate] = None,
                     on_error: Optional[Union[OnError, str]] = None) -> "Workflow":
         """A child run of another definition. Its output becomes `steps.<id>.output`."""
-        node = _common({"kind": "subworkflow", "id": _check_id(id), "definition": definition}, when, on_error)
-        if version is not None:
-            node["version"] = version
-        if input is not None:
-            node["input"] = input
+        node = _subworkflow_node(id, definition=definition, version=version, input=input, when=when, on_error=on_error)
         self._nodes.append(node)
         return self
 

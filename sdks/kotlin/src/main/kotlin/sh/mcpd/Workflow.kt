@@ -174,7 +174,27 @@ private fun claimable(kind: StepKind, id: String, options: StepOptions): JsonObj
 private fun node(kind: String, id: String, options: StepOptions, vararg fields: Pair<String, JsonElement>): MutableMap<String, JsonElement> =
     common(mutableMapOf("kind" to JsonPrimitive(kind), "id" to JsonPrimitive(id), *fields), options)
 
-/** What a parallel branch, a foreach body or a loop body may hold: one claimable step each. */
+private fun waitNode(id: String, event: String, key: String, timeout: Duration, options: StepOptions): JsonObject {
+    val n = node(
+        "wait_event", checkId(id), options,
+        "event" to JsonPrimitive(event), "key" to JsonPrimitive(key),
+        "timeout_ms" to JsonPrimitive(timeout.inWholeMilliseconds),
+    )
+    options.acceptParked?.let { n["accept_parked"] = JsonPrimitive(it) }
+    options.onTimeout?.let { n["on_timeout"] = JsonPrimitive(it.wire) }
+    options.message?.let { n["message"] = JsonPrimitive(it) }
+    options.payloadSchema?.let { n["payload_schema"] = toJsonElement(it) }
+    return JsonObject(n)
+}
+
+private fun subworkflowNode(id: String, definition: String, options: StepOptions): JsonObject {
+    val n = node("subworkflow", checkId(id), options, "definition" to JsonPrimitive(definition))
+    options.version?.let { n["version"] = JsonPrimitive(it) }
+    options.input?.let { n["input"] = toJsonElement(it) }
+    return JsonObject(n)
+}
+
+/** What a parallel branch, a foreach body or a loop body may hold: one step, or a child run. */
 class Branch internal constructor() {
     internal val nodes = mutableListOf<JsonObject>()
     internal val handlers = mutableMapOf<String, StepHandler>()
@@ -186,6 +206,18 @@ class Branch internal constructor() {
     /** The same, recorded as an agent turn. */
     fun agent(id: String, options: StepOptions = StepOptions(), body: StepHandler): Branch =
         add(StepKind.AGENT, id, options, body)
+
+    /** A child run of another definition: a branch or a body with several steps. */
+    fun subworkflow(id: String, definition: String, options: StepOptions = StepOptions()): Branch {
+        nodes.add(subworkflowNode(id, definition, options))
+        return this
+    }
+
+    /** A pause beside the other branches. A branch of [Workflow.parallel] only. */
+    fun waitFor(id: String, event: String, key: String, timeout: Duration, options: StepOptions = StepOptions()): Branch {
+        nodes.add(waitNode(id, event, key, timeout, options))
+        return this
+    }
 
     private fun add(kind: StepKind, id: String, options: StepOptions, body: StepHandler): Branch {
         nodes.add(claimable(kind, checkId(id), options))
@@ -255,20 +287,11 @@ class Workflow(
      * this run and no other.
      */
     fun waitFor(id: String, event: String, key: String, timeout: Duration, options: StepOptions = StepOptions()): Workflow {
-        val n = node(
-            "wait_event", checkId(id), options,
-            "event" to JsonPrimitive(event), "key" to JsonPrimitive(key),
-            "timeout_ms" to JsonPrimitive(timeout.inWholeMilliseconds),
-        )
-        options.acceptParked?.let { n["accept_parked"] = JsonPrimitive(it) }
-        options.onTimeout?.let { n["on_timeout"] = JsonPrimitive(it.wire) }
-        options.message?.let { n["message"] = JsonPrimitive(it) }
-        options.payloadSchema?.let { n["payload_schema"] = toJsonElement(it) }
-        nodes.add(JsonObject(n))
+        nodes.add(waitNode(id, event, key, timeout, options))
         return this
     }
 
-    /** Named branches, each one claimable step, all on disk before any is offered. */
+    /** Named branches, each one step, a child run or a wait, all on disk before any is offered. */
     fun parallel(id: String, options: StepOptions = StepOptions(), build: Branch.() -> Unit): Workflow {
         val b = Branch().apply(build)
         nodes.add(JsonObject(node("parallel", checkId(id), options, "branches" to JsonArray(b.nodes))))
@@ -277,7 +300,7 @@ class Workflow(
     }
 
     /**
-     * One claimable step per element of the array at [over]. The body's input
+     * One step or one child run per element of the array at [over]. The body's input
      * template can read `item` and `index`; afterwards `steps.<id>.outputs`
      * is the array of outputs in item order.
      */
@@ -305,10 +328,7 @@ class Workflow(
 
     /** A child run of another definition. Its output becomes `steps.<id>.output`. */
     fun subworkflow(id: String, definition: String, options: StepOptions = StepOptions()): Workflow {
-        val n = node("subworkflow", checkId(id), options, "definition" to JsonPrimitive(definition))
-        options.version?.let { n["version"] = JsonPrimitive(it) }
-        options.input?.let { n["input"] = toJsonElement(it) }
-        nodes.add(JsonObject(n))
+        nodes.add(subworkflowNode(id, definition, options))
         return this
     }
 

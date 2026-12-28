@@ -42,6 +42,7 @@ async fn serve(d: &Daemon, answer: impl Fn(&str) -> Result<&'static str, &'stati
                     state: None,
                     usage: None,
                     cost_usd: Some(0.25),
+                    ..Default::default()
                 };
                 store.complete_step(&l.lease_id, done, now).await.expect("complete");
             }

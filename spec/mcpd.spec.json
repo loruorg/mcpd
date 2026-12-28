@@ -648,7 +648,7 @@
       ]
     },
     "AttemptStatus": {
-      "doc": "Where one attempt at one step is. Four states are live and four are terminal, and the daemon never shows a live attempt on an ended run.",
+      "doc": "Where one attempt at one step is. Four states are live, four say how the step ended, and `suspended` is between the two. The daemon never shows a live attempt on an ended run.",
       "values": [
         {
           "name": "pending",
@@ -681,6 +681,10 @@
         {
           "name": "skipped",
           "doc": "Never ran, because the step's `when` guard was false."
+        },
+        {
+          "name": "suspended",
+          "doc": "Its body asked to wait. The attempt is over, holds no worker, and an answer writes the next one."
         }
       ]
     },
@@ -730,15 +734,15 @@
         },
         {
           "name": "parallel",
-          "doc": "A fixed fan-out over named branches, each branch one claimable step. Done when every branch has ended."
+          "doc": "A fixed fan-out over named branches, each branch one step, a child run or a wait. Done when every branch has ended."
         },
         {
           "name": "foreach",
-          "doc": "A fan-out over the items of an array, each item one claimable step, with at most `concurrency` of them offerable at once."
+          "doc": "A fan-out over the items of an array, each item one step or one child run, with at most `concurrency` of them offerable or going at once."
         },
         {
           "name": "loop",
-          "doc": "A bounded loop whose body is one claimable step per iteration, ended by `until` or by `max_iterations`."
+          "doc": "A bounded loop whose body is one step or one child run per iteration, ended by `until` or by `max_iterations`."
         },
         {
           "name": "subworkflow",
@@ -829,7 +833,7 @@
         },
         {
           "name": "run_waiting",
-          "doc": "The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one."
+          "doc": "The run reached a wait, or a body asked for one. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when there is one."
         },
         {
           "name": "run_resumed",
@@ -837,7 +841,7 @@
         },
         {
           "name": "run_ended",
-          "doc": "The run reached a terminal status. Payload: `status`, and `error` when there is one."
+          "doc": "The run reached a terminal status. Payload: `status`, `error` when there is one, and `ended_by`, the step key, when a body ended the run."
         }
       ]
     },
@@ -940,7 +944,7 @@
       ]
     },
     "WaitTimeout": {
-      "doc": "What a `wait_event` node does when its deadline passes with no event. Default `fail`.",
+      "doc": "What a wait does when its deadline passes with no event. Default `fail`.",
       "values": [
         {
           "name": "fail",
@@ -948,7 +952,7 @@
         },
         {
           "name": "continue",
-          "doc": "The wait ends and the run moves on to the next node."
+          "doc": "The wait ends and the run moves on to the next node. A step that suspended runs again, with `timed_out` set."
         }
       ]
     },
@@ -3614,7 +3618,7 @@
         {
           "name": "step_key",
           "type": "string?",
-          "doc": "The step this position belongs to, when the construct has one. A fan-out names its parent step; the branch and item keys are on the attempts."
+          "doc": "The step this position belongs to, when the construct has one. A fan-out names its parent step; the branch and item keys are on the attempts. At `end` it is the step whose body ended the run, when one did."
         }
       ]
     },
@@ -4375,6 +4379,11 @@
           "name": "parent_span_id",
           "type": "string",
           "doc": "The run's root span, which this attempt's span hangs off."
+        },
+        {
+          "name": "resume",
+          "type": "StepResume?",
+          "doc": "The answer, when an earlier attempt of this step suspended. The body runs from its first line again and reads it."
         }
       ]
     },
@@ -4460,6 +4469,81 @@
           "name": "usage",
           "type": "StepUsage?",
           "doc": "Token usage to price and charge."
+        },
+        {
+          "name": "end_run",
+          "type": "bool?",
+          "doc": "End the run here, succeeded, with this `output` as the run's. Whatever is still going is ended. In a child run it ends the child and the parent goes on. Not together with `wait`."
+        },
+        {
+          "name": "wait",
+          "type": "StepWait?",
+          "doc": "Suspend the step until somebody answers. The attempt ends as `suspended`, `output` is what it keeps, and the answer offers the step again with `resume` on the lease. Not together with `end_run`."
+        }
+      ]
+    },
+    "StepWait": {
+      "doc": "What a suspended step waits for. It is an open wait like that of a `wait_event`: listed, answered, checked and expired in the same way.",
+      "fields": [
+        {
+          "name": "timeout_ms",
+          "type": "u64",
+          "doc": "How long to wait, in milliseconds."
+        },
+        {
+          "name": "message",
+          "type": "string?",
+          "doc": "What is being asked, for whoever answers."
+        },
+        {
+          "name": "payload_schema",
+          "type": "json?",
+          "doc": "The JSON Schema an answer has to satisfy."
+        },
+        {
+          "name": "event",
+          "type": "string?",
+          "doc": "The event name. Absent means `resume`."
+        },
+        {
+          "name": "key",
+          "type": "string?",
+          "doc": "The key an event is routed by. Absent means `<run_id>:<step_key>`, which an answer addressed to the run does not need to know."
+        },
+        {
+          "name": "accept_parked",
+          "type": "bool?",
+          "doc": "Whether an event that arrived before counts. Absent means true."
+        },
+        {
+          "name": "on_timeout",
+          "type": "WaitTimeout?",
+          "doc": "What the deadline does. `fail`, the default, fails the step. `continue` runs it again with `timed_out` set."
+        }
+      ]
+    },
+    "StepResume": {
+      "doc": "The answer to what an earlier attempt of the step asked.",
+      "fields": [
+        {
+          "name": "payload",
+          "type": "json?",
+          "doc": "What the event carried."
+        },
+        {
+          "name": "event_id",
+          "type": "string?",
+          "doc": "The event. Absent when the deadline passed."
+        },
+        {
+          "name": "timed_out",
+          "type": "bool",
+          "doc": "Whether the deadline passed with no answer."
+        },
+        {
+          "name": "output",
+          "type": "json?",
+          "doc": "What the suspended attempt kept."
         }
       ]
     },
@@ -10021,6 +10105,11 @@
           "name": "copied_from",
           "type": "string?",
           "doc": "The run this row was copied from, when its run was started again from a later step. The body did not run here."
+        },
+        {
+          "name": "resume",
+          "type": "StepResume?",
+          "doc": "The answer it went on with, when the attempt before it suspended."
         }
       ],
       "primaryKey": [
@@ -14566,7 +14655,7 @@
       "method": "POST",
       "path": "/v1/api/steps/{lease_id}/complete",
       "summary": "Complete a step",
-      "doc": "Ends an attempt with an output. In one transaction the attempt becomes `succeeded`, `state` is merged shallowly into the run, `usage` is priced and charged to the attempt, the run and the root, the step's deadlines are deleted, the closing span is enqueued, and once every slot the cursor requires has ended the cursor advances and everything the next position requires is written.",
+      "doc": "Ends an attempt with an output, or suspends it with `wait`, or ends the whole run with `end_run`. In one transaction the attempt becomes `succeeded`, `state` is merged shallowly into the run, `usage` is priced and charged to the attempt, the run and the root, the step's deadlines are deleted, the closing span is enqueued, and once every slot the cursor requires has ended the cursor advances and everything the next position requires is written.",
       "params": [
         {
           "name": "lease_id",
@@ -14581,6 +14670,9 @@
         "type": "StepAck"
       },
       "responses": {
+        "400": {
+          "doc": "`end_run` and `wait` are both set, `state` is not an object, or the `wait` cannot be kept. The message names the field. Nothing is written and the lease is still held."
+        },
         "404": {
           "doc": "No lease with that id."
         },

@@ -1,0 +1,14 @@
+{
+  "concurrency": {
+    "limit": 2,
+    "key": "${input.customer}",
+    "per": "step"
+  },
+  "priority": -3,
+  "steps": [
+    {
+      "id": "a",
+      "kind": "task"
+    }
+  ]
+}

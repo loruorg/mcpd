@@ -12,9 +12,10 @@ mod common;
 
 use common::harness::{at, derived, done, event, failure, t0, Harness};
 use mcpd_runs::model::{
-    AttemptStatus, ConflictReason, EventOutcome, RunEventKind, RunStatus, StepErrorClass, TimerKind,
+    AttemptStatus, ConflictReason, EventOutcome, RunEventKind, RunStatus, StepErrorClass,
+    TimerKind, WaitTimeout,
 };
-use mcpd_runs::store::{RunFilter, StartRun, StepCompletion, StepError};
+use mcpd_runs::store::{RunFilter, StartRun, StepCompletion, StepError, Suspension, Then};
 use mcpd_runs::Error;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -142,6 +143,24 @@ async fn every_attempt_status_has_a_writer() {
                 run_id
             }
             AttemptStatus::Skipped => h.start("guarded", json!({ "go": false })).await,
+            AttemptStatus::Suspended => {
+                let run_id = h.start("one", json!({})).await;
+                let lease = h.claim_one(&run_id, t0()).await;
+                let asks = StepCompletion {
+                    then: Then::Suspend(Suspension {
+                        event: None,
+                        key: None,
+                        timeout_ms: 1000,
+                        message: None,
+                        payload_schema: None,
+                        accept_parked: true,
+                        on_timeout: WaitTimeout::Fail,
+                    }),
+                    ..done(json!(1))
+                };
+                h.store.complete_step(&lease.lease_id, asks, t0()).await.expect("suspend");
+                run_id
+            }
         };
         assert_eq!(h.attempt(&run_id, "work", 0).await.status, status, "nothing writes {status:?}");
     }

@@ -80,17 +80,17 @@ const langs = exampleLanguages('workflow')
       <tr>
         <td><code>parallel</code></td>
         <td>Both</td>
-        <td>Named branches, each one claimable step, all on disk before any is offered. The run moves on when the last branch ends.</td>
+        <td>Named branches, all on disk before any is offered: steps, child runs, or a <code>wait_event</code> that waits beside them. The run moves on when the last branch ends.</td>
       </tr>
       <tr>
         <td><code>foreach</code></td>
         <td>Both</td>
-        <td>One claimable step per element of the array at a path, bounded by <code>max_items</code> and, if you say so, by how many run at once. The outputs come back as an array in item order.</td>
+        <td>One step or one child run per element of the array at a path, bounded by <code>max_items</code> and, if you say so, by how many run at once. The outputs come back as an array in item order.</td>
       </tr>
       <tr>
         <td><code>loop</code></td>
         <td>Both</td>
-        <td>A bounded loop over one claimable step. <code>until</code> is evaluated after each iteration and may end it early.</td>
+        <td>A bounded loop over one step or one child run. <code>until</code> is evaluated after each iteration and may end it early.</td>
       </tr>
       <tr>
         <td><code>subworkflow</code></td>
@@ -100,8 +100,9 @@ const langs = exampleLanguages('workflow')
     </tbody>
   </table>
   <p>
-    A branch, a foreach body and a loop body are one claimable step each. For a body
-    with several steps, use a subworkflow.
+    A branch, a foreach body and a loop body are one step each. For a body with several
+    steps, use a <code>subworkflow</code>. In a <code>foreach</code> over child runs,
+    <code>concurrency</code> says how many run at once.
   </p>
 
   <h2>Templates and guards</h2>
@@ -159,6 +160,28 @@ const langs = exampleLanguages('workflow')
     An event that arrives before any run waits for it is parked unchecked. The run that
     reaches the wait takes the oldest parked event its schema accepts and leaves the
     others.
+  </p>
+
+  <h2 id="suspend">Suspending a step</h2>
+  <p>
+    Sometimes only the body knows that a person has to decide: the amount is large, or a
+    tool needs permission. The body can then suspend itself. The attempt ends as
+    <code>suspended</code>, no worker is held, and the question is an open wait in the
+    Waiting view.
+  </p>
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="suspend" only={langs} title="a refund a person may have to approve" />
+  <p>
+    The answer runs the body again from its first line, on any worker, with the answer
+    in <code>resume</code>. Read <code>resume</code> before you do anything that must
+    not happen twice, and use <code>keep</code> for what the first attempt found out. A
+    suspension spends none of the step's retries. When nobody answers in time, the step
+    fails and its <code>on_error</code> applies. With <code>on_timeout</code> set to
+    <code>continue</code>, the body runs again and finds <code>timed_out</code> set.
+  </p>
+  <p>
+    A body can also end the run. The run succeeds at once with the step's output, and
+    whatever else was still going is ended. In a child run this ends the child, and the
+    parent goes on.
   </p>
 
   <h2>Retries and failures</h2>

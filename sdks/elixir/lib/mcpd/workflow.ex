@@ -56,7 +56,7 @@ defmodule Mcpd.Workflow do
             output: :none
 
   defmodule Branch do
-    @moduledoc "What a parallel branch, a foreach body or a loop body may hold: one claimable step each."
+    @moduledoc "What a parallel branch, a foreach body or a loop body may hold: one step, or a child run."
     @type t :: %__MODULE__{nodes: [map()], handlers: map()}
     defstruct nodes: [], handlers: %{}
   end
@@ -160,27 +160,31 @@ defmodule Mcpd.Workflow do
   (`:fail` default, `:continue`), `message` (a template saying what is asked of
   whoever answers), `payload_schema` (the JSON Schema the daemon holds an answer
   to: a payload that does not satisfy it is refused and the wait stays open),
-  `when`, `on_error`.
+  `when`, `on_error`. In a branch of `parallel/4` it waits beside the others.
   """
-  @spec wait_for(t(), String.t(), keyword()) :: t()
+  @spec wait_for(t() | Branch.t(), String.t(), keyword()) :: t() | Branch.t()
   def wait_for(%__MODULE__{} = wf, id, opts) do
-    fields = %{
-      "event" => Keyword.fetch!(opts, :event),
-      "key" => Keyword.fetch!(opts, :key),
-      "timeout_ms" => Keyword.fetch!(opts, :timeout_ms)
-    }
+    push(wf, wait_node(id, opts))
+  end
 
+  def wait_for(%Branch{} = b, id, opts), do: %Branch{b | nodes: b.nodes ++ [wait_node(id, opts)]}
+
+  defp wait_node(id, opts) do
     fields =
-      fields
+      %{
+        "event" => Keyword.fetch!(opts, :event),
+        "key" => Keyword.fetch!(opts, :key),
+        "timeout_ms" => Keyword.fetch!(opts, :timeout_ms)
+      }
       |> put_if("accept_parked", opts[:accept_parked])
       |> put_if("on_timeout", plain(opts[:on_timeout]))
       |> put_if("message", opts[:message])
       |> put_if("payload_schema", opts[:payload_schema])
 
-    push(wf, node("wait_event", check_id!(id), fields, opts))
+    node("wait_event", check_id!(id), fields, opts)
   end
 
-  @doc "Named branches, each one claimable step, all on disk before any is offered. `build` receives a `Branch` and returns it."
+  @doc "Named branches, each one step, a child run or a wait, all on disk before any is offered. `build` receives a `Branch` and returns it."
   @spec parallel(t(), String.t(), (Branch.t() -> Branch.t()), keyword()) :: t()
   def parallel(%__MODULE__{} = wf, id, build, opts \\ []) when is_function(build, 1) do
     %Branch{} = b = build.(%Branch{})
@@ -222,15 +226,26 @@ defmodule Mcpd.Workflow do
     wf |> push(node("loop", check_id!(id), fields, opts)) |> adopt(id, handlers)
   end
 
-  @doc "A child run of another definition. Its output becomes `steps.<id>.output`. Options: `version`, `input`, `when`, `on_error`."
-  @spec subworkflow(t(), String.t(), String.t(), keyword()) :: t()
-  def subworkflow(%__MODULE__{} = wf, id, definition, opts \\ []) do
+  @doc """
+  A child run of another definition. Its output becomes `steps.<id>.output`. In
+  a branch or a body it is how that has several steps. Options: `version`,
+  `input`, `when`, `on_error`.
+  """
+  @spec subworkflow(t() | Branch.t(), String.t(), String.t(), keyword()) :: t() | Branch.t()
+  def subworkflow(target, id, definition, opts \\ [])
+
+  def subworkflow(%__MODULE__{} = wf, id, definition, opts), do: push(wf, subworkflow_node(id, definition, opts))
+
+  def subworkflow(%Branch{} = b, id, definition, opts),
+    do: %Branch{b | nodes: b.nodes ++ [subworkflow_node(id, definition, opts)]}
+
+  defp subworkflow_node(id, definition, opts) do
     fields =
       %{"definition" => definition}
       |> put_if("version", opts[:version])
       |> put_if("input", opts[:input])
 
-    push(wf, node("subworkflow", check_id!(id), fields, opts))
+    node("subworkflow", check_id!(id), fields, opts)
   end
 
   @doc "The template rendered when the run reaches the end of the graph."

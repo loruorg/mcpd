@@ -718,4 +718,69 @@ class WorkerTest {
             assertEquals(h.json("""{"project": "test", "definition_id": "support", "input": {"a": 1}}"""), h.body(0))
         }
     }
+
+    @Test
+    fun `a body suspends with what it asks keeps and collected`() = runBlocking {
+        val ends = CopyOnWriteArrayList<StepOutcome>()
+        Harness(listOf(claimed(lease()), started, acked)).use { h ->
+            val worker = Worker(h.mcpd, workerId = "w-1", wait = Duration.ZERO, onStepEnd = { _, outcome -> ends.add(outcome) })
+            worker.register(
+                Workflow("support").step("classify") { ctx ->
+                    ctx.setState(mapOf("asked" to true))
+                    ctx.suspendStep(
+                        Suspension(
+                            60.seconds, message = "Pay 9?", payloadSchema = mapOf("type" to "object"), keep = mapOf("q" to 1),
+                            event = "paid", key = "o1", acceptParked = false, onTimeout = WaitTimeout.CONTINUE,
+                        ),
+                    )
+                },
+            )
+            worker.claim(1)
+            worker.drain()
+            assertEquals(
+                h.json(
+                    """{"output": {"q": 1}, "state": {"asked": true}, "wait": {"message": "Pay 9?", "timeout_ms": 60000,
+                        "payload_schema": {"type": "object"}, "event": "paid", "key": "o1", "accept_parked": false,
+                        "on_timeout": "continue"}}""",
+                ),
+                h.body(2),
+            )
+            assertEquals(listOf<StepOutcome>(StepOutcome.Suspended), ends)
+            assertEquals(0L, worker.stats().completed)
+        }
+    }
+
+    @Test
+    fun `a body goes on with the answer and ends the run`() = runBlocking {
+        val resume = "resume" to """{"payload": {"by": "ann"}, "event_id": "e1", "timed_out": false, "output": 7}"""
+        Harness(listOf(claimed(lease("attempt" to "1", resume)), started, acked)).use { h ->
+            h.worker.register(
+                Workflow("support").step("classify") { ctx ->
+                    val answer = ctx.resume ?: ctx.suspendStep(Suspension(1.seconds))
+                    ctx.endRun()
+                    listOf(answer.payload, answer.output, answer.timedOut)
+                },
+            )
+            h.claimAndDrain(1)
+            assertEquals(h.json("""{"output": [{"by": "ann"}, 7, false], "end_run": true}"""), h.body(2))
+        }
+    }
+
+    @Test
+    fun `child runs and waits are branches and bodies`() {
+        val doc = Workflow("w")
+            .parallel("all") {
+                subworkflow("legal", "review", StepOptions(input = "\${input}"))
+                waitFor("sign", "signed", "k", 5.milliseconds)
+            }
+            .document()
+        assertEquals(
+            Json.parseToJsonElement(
+                """[{"kind": "parallel", "id": "all", "branches": [
+                    {"kind": "subworkflow", "id": "legal", "definition": "review", "input": "${'$'}{input}"},
+                    {"kind": "wait_event", "id": "sign", "event": "signed", "key": "k", "timeout_ms": 5}]}]""",
+            ),
+            doc.body.jsonObject["steps"],
+        )
+    }
 }

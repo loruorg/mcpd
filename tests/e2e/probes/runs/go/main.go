@@ -23,6 +23,12 @@ type canonicalRun struct {
 		Payload map[string]any `json:"payload"`
 		EventID string         `json:"event_id"`
 	} `json:"event"`
+	ChildDefinitionID string `json:"child_definition_id"`
+	Confirm           struct {
+		Name    string         `json:"name"`
+		Payload map[string]any `json:"payload"`
+		EventID string         `json:"event_id"`
+	} `json:"confirm"`
 }
 
 func main() {
@@ -84,11 +90,50 @@ func main() {
 			mcpd.AtMostOnce(),
 			mcpd.Retry(mcpd.RetryPolicy{MaxAttempts: 2, Backoff: mcpd.BackoffFixed, Initial: 100 * time.Millisecond}),
 		).
+		Parallel("close", func(b *mcpd.Branch) {
+			b.Subworkflow("archive", canonical.ChildDefinitionID, mcpd.Input(map[string]any{"text": "${steps.draft.output}"}))
+			b.WaitFor("filed", "filed", "${input.ticket}", time.Minute, mcpd.Guard(mcpd.When("input.file", "exists")))
+		}).
+		Step("confirm", func(ctx context.Context, step *mcpd.StepContext) (any, error) {
+			var input struct {
+				Answer   string `json:"answer"`
+				Sent     bool   `json:"sent"`
+				Archived int    `json:"archived"`
+			}
+			if err := step.Input(&input); err != nil {
+				return nil, err
+			}
+			if step.Resume() == nil {
+				return nil, step.Suspend(mcpd.Suspension{Message: "Close Q-41?", Timeout: time.Minute,
+					Keep: map[string]any{"archived": input.Archived}, Event: canonical.Confirm.Name, Key: canonical.Event.Key})
+			}
+			var answer struct {
+				By string `json:"by"`
+			}
+			if err := json.Unmarshal(step.Resume().Payload, &answer); err != nil {
+				return nil, err
+			}
+			step.EndRun()
+			return map[string]any{"answer": input.Answer, "sent": input.Sent, "by": answer.By}, nil
+		}, mcpd.Input(map[string]any{"answer": "${steps.draft.output}", "sent": "${steps.send.output.sent}", "archived": "${steps.close.archive.output}"})).
+		Step("never", func(ctx context.Context, step *mcpd.StepContext) (any, error) {
+			return "the run ended before this", nil
+		}).
 		Output(map[string]any{"answer": "${steps.draft.output}", "sent": "${steps.send.output.sent}", "by": "${steps.send.output.by}"})
+
+	child := mcpd.NewWorkflow(canonical.ChildDefinitionID).
+		Step("count", func(ctx context.Context, step *mcpd.StepContext) (any, error) {
+			var input struct {
+				Text string `json:"text"`
+			}
+			err := step.Input(&input)
+			return len(input.Text), err
+		}).
+		Output("${steps.count.output}")
 
 	worker := mcpd.NewWorker(m, mcpd.WorkerID("probe-go"), mcpd.ClaimWait(time.Second), mcpd.WorkerOnError(func(message string, err error) {
 		panic(fmt.Sprintf("%s: %v", message, err))
-	})).Register(wf)
+	})).Register(child, wf)
 	if err := worker.RegisterDefinitions(ctx); err != nil {
 		panic(err)
 	}
@@ -108,13 +153,17 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+	if _, err := m.PublishEvent(ctx, mcpd.PublishEvent{Event: canonical.Confirm.Name, Key: canonical.Event.Key,
+		Payload: canonical.Confirm.Payload, EventID: canonical.Confirm.EventID}); err != nil {
+		panic(err)
+	}
 
 	detail, err := m.GetRun(ctx, run.RunID)
 	if err != nil {
 		panic(err)
 	}
 	for i := 0; i < 60 && detail.Run.Status == mcpd.RunStatusRunning; i++ {
-		if _, err := worker.Claim(ctx, 4, run.RunID); err != nil {
+		if _, err := worker.Claim(ctx, 4, ""); err != nil {
 			panic(err)
 		}
 		worker.Drain()

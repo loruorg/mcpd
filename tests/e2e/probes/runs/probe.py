@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-from mcpd import Mcpd, StepFailure, Worker, workflow
+from mcpd import Mcpd, StepFailure, Worker, when, workflow
 
 with open(os.path.join(os.path.dirname(__file__), "canonical.json")) as f:
     canonical = json.load(f)
@@ -42,6 +42,27 @@ def send(ctx, input, prior):
     return {"sent": True, "by": input["by"]}
 
 
+wf.parallel("close", lambda b: b
+            .subworkflow("archive", definition=canonical["child_definition_id"], input={"text": "${steps.draft.output}"})
+            .wait_for("filed", event="filed", key="${input.ticket}", timeout_ms=60_000, when=when("input.file", "exists")))
+
+
+@wf.step("confirm", input={"answer": "${steps.draft.output}", "sent": "${steps.send.output.sent}",
+                           "archived": "${steps.close.archive.output}"})
+def confirm(ctx, input, prior):
+    if ctx.resume is None:
+        ctx.suspend(message="Close Q-41?", timeout_ms=60_000, keep={"archived": input["archived"]},
+                    event=canonical["confirm"]["name"], key=canonical["event"]["key"])
+    ctx.end_run()
+    return {"answer": input["answer"], "sent": input["sent"], "by": ctx.resume.payload["by"]}
+
+
+wf.step("never", lambda ctx, input, prior: "the run ended before this")
+
+child = workflow(canonical["child_definition_id"])
+child.step("count", lambda ctx, input, prior: len(input["text"]))
+child.output("${steps.count.output}")
+
 wf.output({"answer": "${steps.draft.output}", "sent": "${steps.send.output.sent}", "by": "${steps.send.output.by}"})
 
 
@@ -49,19 +70,21 @@ def loud(message, error):
     raise RuntimeError(f"{message}: {error}")
 
 
-worker = Worker(mcpd, worker_id="probe-python", wait_ms=1_000, on_error=loud).register(wf)
+worker = Worker(mcpd, worker_id="probe-python", wait_ms=1_000, on_error=loud).register(child, wf)
 worker.register_definitions()
 
 run = mcpd.runs.start(canonical["definition_id"], input=canonical["input"], correlation=canonical["correlation"])
 event = canonical["event"]
 first = mcpd.events.publish(event["name"], event["key"], payload=event["payload"], event_id=event["event_id"])
 second = mcpd.events.publish(event["name"], event["key"], payload=event["payload"], event_id=event["event_id"])
+confirmed = canonical["confirm"]
+mcpd.events.publish(confirmed["name"], event["key"], payload=confirmed["payload"], event_id=confirmed["event_id"])
 
 detail = mcpd.runs.get(run.run_id)
 for _ in range(60):
     if detail.run.status != "running":
         break
-    worker.claim(4, run.run_id)
+    worker.claim(4)
     worker.drain()
     detail = mcpd.runs.get(run.run_id)
     if detail.run.status == "running":

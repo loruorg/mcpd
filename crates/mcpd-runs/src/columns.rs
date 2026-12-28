@@ -77,4 +77,6 @@ pub(crate) const ADDED: &[Added] = &[
     text("runs", "on_end"),
     int("runs", "notify_at"),
     text("schedules", "on_end"),
+    text("step_attempts", "resume"),
+    text("waits", "on_timeout"),
 ];

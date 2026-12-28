@@ -282,7 +282,7 @@ fn start_for(
     doc: &ScheduleDocument,
     fire_time: OffsetDateTime,
     idempotency_key: Option<String>,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<Run> {
     let req = StartRun {
@@ -305,7 +305,7 @@ fn fire(
     tx: &Connection,
     project: &str,
     schedule_id: &str,
-    cfg: &RunConfig,
+    cfg: &Walk,
     now: OffsetDateTime,
 ) -> Result<ScheduleReport> {
     let mut report = ScheduleReport::default();
@@ -512,7 +512,8 @@ impl<B: Backend> ScheduleStore for Engine<B> {
         self.with_write_waking(Wake::Workers, move |conn| {
             in_tx(conn, |tx| {
                 let s = load(tx, &project, &id)?;
-                let run = start_for(tx, &s.document, now, idempotency_key.clone(), &cfg, now)?;
+                let run =
+                    start_for(tx, &s.document, now, idempotency_key.clone(), &Walk::new(cfg), now)?;
                 // A repost of the caller's key answers the run it started, and
                 // the history already has that fire.
                 if run.created_at == now {
@@ -580,7 +581,7 @@ impl<B: Backend> ScheduleStore for Engine<B> {
                 };
                 let mut total = ScheduleReport::default();
                 for (project, id) in due {
-                    match in_tx(conn, |tx| fire(tx, &project, &id, &cfg, now)) {
+                    match in_tx(conn, |tx| fire(tx, &project, &id, &Walk::new(cfg), now)) {
                         Ok(r) => {
                             total.started += r.started;
                             total.skipped += r.skipped;

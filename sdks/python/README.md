@@ -317,7 +317,7 @@ print(detail.run.status, detail.run.output)
 - `workflow()` builds the definition. `step` and `agent` are claimable and
   carry a body, as a call or a decorator; `sleep`, `sleep_until` and `wait_for`
   are held by the daemon with no process alive; `parallel`, `foreach` and
-  `loop` fan out one claimable step per branch, item or iteration;
+  `loop` fan out one step or child run per branch, item or iteration;
   `subworkflow` starts a child run. `input` templates and `when` guards read
   `input`, `steps.<id>` and `run` with `${path}` references the daemon renders
   per attempt.

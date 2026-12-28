@@ -1,4 +1,4 @@
--- The durable run core. Schema version 7.
+-- The durable run core. Schema version 8.
 --
 -- Every statement here is safe on a database that already has the table, so
 -- `migrate` runs the whole file on each start. A column added to a table that
@@ -158,6 +158,8 @@ CREATE TABLE IF NOT EXISTS step_attempts (
     state_patch       TEXT,
     -- The run a copied row was made in.
     copied_from       TEXT,
+    -- The answer it goes on with, when the attempt before it suspended.
+    resume            TEXT,
     PRIMARY KEY (run_id, step_key, attempt)
 );
 -- A lease id addresses a worker call, so it has to resolve to exactly one row.
@@ -196,6 +198,9 @@ CREATE TABLE IF NOT EXISTS waits (
     -- The JSON Schema an answer has to satisfy. Held on the row so that a
     -- delivery decides without the definition.
     payload_schema  TEXT,
+    -- What the deadline does, for a wait a body asked for. A wait of the graph
+    -- has it on the cursor.
+    on_timeout      TEXT,
     PRIMARY KEY (run_id, step_key)
 );
 CREATE INDEX IF NOT EXISTS waits_lookup ON waits (project, event, correlation_key);

@@ -70,6 +70,14 @@ test('each box says how far it has got', () => {
     approval: 'not reached',
     send: 'not reached',
   })
+  const nested = [{ kind: 'foreach', id: 'each', body: { kind: 'subworkflow', id: 'one' } }]
+  const kids = [
+    { parent_step_key: 'each[0]', status: 'succeeded' },
+    { parent_step_key: 'each[1]', status: 'running' },
+  ]
+  assert.equal(statesOf(nested, detail(0, []), kids).get('each/one').word, '1 done, 1 running')
+  const asks = detail(1, [['checks/fraud', 'suspended']], { waits: [{ step_key: 'checks/fraud' }] })
+  assert.equal(words(asks)['checks/fraud'], 'waiting')
   assert.equal(words(detail(4, [], { waits: [{ step_key: 'approval' }] })).approval, 'waiting')
   const ended = detail(3, [['poll[0]/check', 'failed']])
   ended.run.status = 'failed'

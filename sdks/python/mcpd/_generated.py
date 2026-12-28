@@ -377,7 +377,7 @@ class RunStatus(str, Enum):
     """Ended because a caller asked, through the cancel endpoint or by cancelling an ancestor run."""
 
 class AttemptStatus(str, Enum):
-    """Where one attempt at one step is. Four states are live and four are terminal, and the daemon never shows a live attempt on an ended run."""
+    """Where one attempt at one step is. Four states are live, four say how the step ended, and `suspended` is between the two. The daemon never shows a live attempt on an ended run."""
 
     PENDING = "pending"
     """On disk and offerable to a worker, once its retry timer, if any, has fired."""
@@ -395,6 +395,8 @@ class AttemptStatus(str, Enum):
     """The step's own deadline passed before the attempt ended."""
     SKIPPED = "skipped"
     """Never ran, because the step's `when` guard was false."""
+    SUSPENDED = "suspended"
+    """Its body asked to wait. The attempt is over, holds no worker, and an answer writes the next one."""
 
 class StepKind(str, Enum):
     """What a step attempt is an attempt at. `task` and `agent` are claimable. A `wait` row is written by the event that resumes it or the deadline that ends it, so a wait's output and status read like any other step's."""
@@ -422,11 +424,11 @@ class ConstructKind(str, Enum):
     WAIT_EVENT = "wait_event"
     """A suspension addressed by an event name and a key rendered per run."""
     PARALLEL = "parallel"
-    """A fixed fan-out over named branches, each branch one claimable step. Done when every branch has ended."""
+    """A fixed fan-out over named branches, each branch one step, a child run or a wait. Done when every branch has ended."""
     FOREACH = "foreach"
-    """A fan-out over the items of an array, each item one claimable step, with at most `concurrency` of them offerable at once."""
+    """A fan-out over the items of an array, each item one step or one child run, with at most `concurrency` of them offerable or going at once."""
     LOOP = "loop"
-    """A bounded loop whose body is one claimable step per iteration, ended by `until` or by `max_iterations`."""
+    """A bounded loop whose body is one step or one child run per iteration, ended by `until` or by `max_iterations`."""
     SUBWORKFLOW = "subworkflow"
     """A child run of another definition. Its output becomes this step's output, and a cancel walks down into it."""
     END = "end"
@@ -476,11 +478,11 @@ class RunEventKind(str, Enum):
     STEP_SKIPPED = "step_skipped"
     """A `when` guard was false. Payload: `step_key`."""
     RUN_WAITING = "run_waiting"
-    """The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one."""
+    """The run reached a wait, or a body asked for one. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when there is one."""
     RUN_RESUMED = "run_resumed"
     """An event resumed a waiting run. Payload: `step_key`, `event_id`."""
     RUN_ENDED = "run_ended"
-    """The run reached a terminal status. Payload: `status`, and `error` when there is one."""
+    """The run reached a terminal status. Payload: `status`, `error` when there is one, and `ended_by`, the step key, when a body ended the run."""
 
 class DefinitionKind(str, Enum):
     """What kind of thing a definition describes."""
@@ -541,12 +543,12 @@ class Backoff(str, Enum):
     """Each retry waits twice as long as the last, starting at `initial_ms` and capped at `max_ms`."""
 
 class WaitTimeout(str, Enum):
-    """What a `wait_event` node does when its deadline passes with no event. Default `fail`."""
+    """What a wait does when its deadline passes with no event. Default `fail`."""
 
     FAIL = "fail"
     """The node fails. Its `on_error` decides what the run does next."""
     CONTINUE = "continue"
-    """The wait ends and the run moves on to the next node."""
+    """The wait ends and the run moves on to the next node. A step that suspended runs again, with `timed_out` set."""
 
 class ScheduleOverlap(str, Enum):
     """What a schedule does when a fire comes due while a run it started is still running. Default `skip`."""
@@ -1960,7 +1962,7 @@ class RunCursor:
     construct: ConstructKind
     """What is at that position."""
     step_key: str | None = None
-    """The step this position belongs to, when the construct has one. A fan-out names its parent step; the branch and item keys are on the attempts."""
+    """The step this position belongs to, when the construct has one. A fan-out names its parent step; the branch and item keys are on the attempts. At `end` it is the step whose body ended the run, when one did."""
 
 @dataclass(**_SLOTS)
 class RunTimer:
@@ -2349,6 +2351,8 @@ class StepLease:
     """The node's `input` template rendered for this attempt, or the run's input when the node declares none."""
     state: Any | None = None
     """The run's state object as it stands."""
+    resume: StepResume | None = None
+    """The answer, when an earlier attempt of this step suspended. The body runs from its first line again and reads it."""
 
 @dataclass(**_SLOTS)
 class ClaimResponse:
@@ -2399,6 +2403,44 @@ class StepResult:
     """An object to merge shallowly into the run's state."""
     usage: StepUsage | None = None
     """Token usage to price and charge."""
+    end_run: bool | None = None
+    """End the run here, succeeded, with this `output` as the run's. Whatever is still going is ended. In a child run it ends the child and the parent goes on. Not together with `wait`."""
+    wait: StepWait | None = None
+    """Suspend the step until somebody answers. The attempt ends as `suspended`, `output` is what it keeps, and the answer offers the step again with `resume` on the lease. Not together with `end_run`."""
+
+@dataclass(**_SLOTS)
+class StepWait:
+    """What a suspended step waits for. It is an open wait like that of a `wait_event`: listed, answered, checked and expired in the same way.
+    """
+
+    timeout_ms: int
+    """How long to wait, in milliseconds."""
+    message: str | None = None
+    """What is being asked, for whoever answers."""
+    payload_schema: Any | None = None
+    """The JSON Schema an answer has to satisfy."""
+    event: str | None = None
+    """The event name. Absent means `resume`."""
+    key: str | None = None
+    """The key an event is routed by. Absent means `<run_id>:<step_key>`, which an answer addressed to the run does not need to know."""
+    accept_parked: bool | None = None
+    """Whether an event that arrived before counts. Absent means true."""
+    on_timeout: WaitTimeout | None = None
+    """What the deadline does. `fail`, the default, fails the step. `continue` runs it again with `timed_out` set."""
+
+@dataclass(**_SLOTS)
+class StepResume:
+    """The answer to what an earlier attempt of the step asked.
+    """
+
+    timed_out: bool
+    """Whether the deadline passed with no answer."""
+    payload: Any | None = None
+    """What the event carried."""
+    event_id: str | None = None
+    """The event. Absent when the deadline passed."""
+    output: Any | None = None
+    """What the suspended attempt kept."""
 
 @dataclass(**_SLOTS)
 class StepError:
@@ -5219,6 +5261,8 @@ class StepAttempt:
     """When it reached a terminal status."""
     copied_from: str | None = None
     """The run this row was copied from, when its run was started again from a later step. The body did not run here."""
+    resume: StepResume | None = None
+    """The answer it went on with, when the attempt before it suspended."""
 
     TABLE = "step_attempts"
 

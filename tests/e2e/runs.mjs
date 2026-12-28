@@ -43,6 +43,9 @@ const ENDPOINT = `http://127.0.0.1:${PORT}`
 const ONLY = languageFilter()
 const DEBUG = Boolean(process.env.MCPD_E2E_DEBUG)
 
+/** Every span of the canonical run: the run, each attempt, each wait, the child run and its step, and the model call. */
+const SPANS = 14
+
 const failures = []
 const skipped = []
 let checks = 0
@@ -101,7 +104,7 @@ async function readBack(project, probe) {
   for (let i = 0; i < 40; i++) {
     try {
       trace = await api(project, `/traces/${probe.trace_id}`)
-      if (trace.spans.some((s) => s.name === 'model_call') && trace.spans.length >= 4) break
+      if (trace.spans.some((s) => s.name === 'model_call') && trace.spans.length >= SPANS) break
     } catch {
       trace = undefined
     }
@@ -132,6 +135,7 @@ function shape(read) {
         error: a.error ? { class: a.error.class, message: a.error.message } : null,
         usage: a.usage ? { input_tokens: a.usage.input_tokens ?? null, output_tokens: a.usage.output_tokens ?? null } : null,
         cost_usd: a.cost_usd ?? null,
+        resume: a.resume ? { payload: a.resume.payload, timed_out: a.resume.timed_out, output: a.resume.output } : null,
       })),
     events: read.events.map((e) => e.kind),
     spans: (read.trace?.spans ?? [])
@@ -197,6 +201,17 @@ function pinned(lang, read) {
   for (const a of detail.attempts.filter((a) => a.kind !== 'wait')) {
     check(lang, `${a.step_key}[${a.attempt}] records this probe as the lease owner`, a.lease_owner === `probe-${lang}`, String(a.lease_owner))
   }
+
+  const filed = attempt('close/filed', 0)
+  check(lang, 'the guarded wait in the branch was skipped', filed?.status === 'skipped' && filed?.kind === 'wait', show(filed))
+  const asked = attempt('confirm', 0)
+  check(lang, 'confirm suspended', asked?.status === 'suspended', show(asked))
+  check(lang, 'confirm read what the child run in the branch answered', asked?.input?.archived === CANONICAL.output.answer.length, show(asked?.input))
+  check(lang, 'confirm kept something for its next attempt', same(asked?.output, { archived: CANONICAL.output.answer.length }), show(asked?.output))
+  const confirmed = attempt('confirm', 1)
+  check(lang, 'confirm went on with the answer', same(confirmed?.resume?.payload, CANONICAL.confirm.payload), show(confirmed?.resume))
+  check(lang, 'confirm got back what it kept', same(confirmed?.resume?.output, asked?.output), show(confirmed?.resume))
+  check(lang, 'confirm ended the run', run.cursor.step_key === 'confirm' && attempt('never', 0) === undefined, show(run.cursor))
 
   check(lang, 'the journal starts with run_started', events[0]?.kind === 'run_started', events[0]?.kind)
   check(lang, 'the journal ends with run_ended', events[events.length - 1]?.kind === 'run_ended', events[events.length - 1]?.kind)

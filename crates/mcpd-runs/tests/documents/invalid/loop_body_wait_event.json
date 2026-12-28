@@ -1,0 +1,16 @@
+{
+  "steps": [
+    {
+      "id": "a",
+      "kind": "loop",
+      "max_iterations": 3,
+      "body": {
+        "id": "b",
+        "kind": "wait_event",
+        "event": "e",
+        "key": "k",
+        "timeout_ms": 5
+      }
+    }
+  ]
+}

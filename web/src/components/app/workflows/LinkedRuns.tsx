@@ -6,35 +6,50 @@ import { ago } from '@/lib/api'
 import { runsApi } from './calls'
 import { STATUS_TONE, words } from './parts'
 
+const EVERY_MS = 3000
+
+/**
+ * The runs `where` names, or none when it is absent. A child moves without its
+ * parent saying so, so `follow` reads them again while the parent is going.
+ */
+export function useLinkedRuns(
+  project: string | undefined,
+  where: { parent_run_id: string } | { rerun_of: string } | undefined,
+  endpoint: string,
+  follow: boolean,
+): Run[] {
+  const [runs, setRuns] = useState<Run[]>([])
+  const query = project && where && JSON.stringify({ project, ...where, limit: 500 })
+  useEffect(() => {
+    if (!query) return
+    const ac = new AbortController()
+    const read = () =>
+      runsApi
+        .list(JSON.parse(query), { endpoint, signal: ac.signal })
+        .then((page) => setRuns(page.runs))
+        // The open run is on screen and says what went wrong with the daemon.
+        .catch(() => {})
+    void read()
+    const timer = follow ? setInterval(() => !document.hidden && void read(), EVERY_MS) : undefined
+    return () => {
+      ac.abort()
+      clearInterval(timer)
+    }
+  }, [query, endpoint, follow])
+  return runs
+}
+
 export function LinkedRuns({
   label,
-  project,
-  where,
-  revision,
+  runs,
   note,
-  endpoint,
   onOpenRun,
 }: {
   label: string
-  project: string
-  where: { parent_run_id: string } | { rerun_of: string }
-  /** Read again when this changes. */
-  revision?: number
+  runs: Run[]
   note: (run: Run) => string
-  endpoint: string
   onOpenRun: (id: string) => void
 }) {
-  const [runs, setRuns] = useState<Run[]>([])
-  const query = JSON.stringify({ project, ...where })
-  useEffect(() => {
-    const ac = new AbortController()
-    runsApi
-      .list(JSON.parse(query), { endpoint, signal: ac.signal })
-      .then((page) => setRuns(page.runs))
-      // The open run is on screen and says what went wrong with the daemon.
-      .catch(() => {})
-    return () => ac.abort()
-  }, [query, revision, endpoint])
   if (runs.length === 0) return null
   return (
     <section className="mt-5">

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use mcpd_sdk::{
     when, Mcpd, PublishEvent, RetryPolicy, ScheduleSpec, SpanKind, StartRun, StepContext,
-    StepFailure, StepOptions, Worker, Workflow,
+    StepFailure, StepOptions, Suspension, Worker, Workflow,
 };
 use serde_json::{json, Value};
 
@@ -78,10 +78,42 @@ async fn main() -> Result<(), mcpd_sdk::Error> {
         .output(json!({ "sent": "${steps.send.output.sent}" }));
     // #endregion workflow
 
+    // #region suspend
+    // A body that finds out only while it runs that a person has to decide. The
+    // answer runs it again from the first line, so it reads the answer first.
+    let refunds = Workflow::new("refund").step(
+        "refund",
+        |ctx: StepContext| async move {
+            let input: Value = ctx.input()?;
+            if input["amount"].as_f64().unwrap_or(0.0) <= 100.0 {
+                return Ok(json!({ "refunded": true }));
+            }
+            let Some(answer) = ctx.resume() else {
+                let day = Duration::from_secs(24 * 3600);
+                return Err(ctx.suspend(
+                    Suspension::new(day)
+                        .message(format!("Refund {} for {}?", input["amount"], input["order"]))
+                        .payload_schema(json!({
+                            "type": "object",
+                            "properties": { "approved": { "type": "boolean" } },
+                            "required": ["approved"]
+                        })),
+                ));
+            };
+            let approved = answer.payload.as_ref().is_some_and(|p| p["approved"] == true);
+            if !approved {
+                ctx.end_run(); // the run ends here, succeeded, with this output
+            }
+            Ok(json!({ "refunded": approved }))
+        },
+        StepOptions::new(),
+    );
+    // #endregion suspend
+
     // #region worker
     // Serve step bodies for as long as this process lives: register, long-poll
     // for leases, heartbeat while a body runs, answer every 409 by its reason.
-    let worker = Worker::builder(&mcpd).concurrency(8).register(support).build();
+    let worker = Worker::builder(&mcpd).concurrency(8).register(support).register(refunds).build();
     let serving = {
         let worker = worker.clone();
         tokio::spawn(async move { worker.serve().await })

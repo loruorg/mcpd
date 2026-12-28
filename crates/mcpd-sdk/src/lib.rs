@@ -91,7 +91,9 @@ pub use search::ThreadFilter;
 pub use sink::{ConsoleSink, RecordingSink, Sink};
 pub use span::Span;
 pub use stream::{RecordedStream, STREAM_MAX_TOOL_CALLS, STREAM_TEXT_BUDGET};
-pub use worker::{StepContext, StepFailure, StepOutcome, Worker, WorkerBuilder, WorkerStats};
+pub use worker::{
+    StepContext, StepFailure, StepOutcome, Suspension, Worker, WorkerBuilder, WorkerStats,
+};
 pub use workflow::{
     all, any, exists, not, when, Branch, Concurrency, Limits, Predicate, RetryPolicy, StepOptions,
     Workflow,

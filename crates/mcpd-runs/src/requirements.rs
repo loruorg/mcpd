@@ -10,8 +10,8 @@
 //! `crates/mcpd-runs/src/sqlite.rs` calls it exactly once.
 
 use crate::model::{
-    AttemptStatus, Construct, ConstructKind, Cursor, RunId, RunStatus, Slot, StepKey, StepKind,
-    TimerKind,
+    AttemptStatus, Body, ChildRef, Construct, ConstructKind, Cursor, RunStatus, Slot, StepKey,
+    StepKind, TimerKind,
 };
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -70,14 +70,11 @@ pub enum Requirement {
     ChildRun {
         /// The step the child hangs off.
         step_key: StepKey,
-        /// The child's id.
-        child_run_id: RunId,
-        /// Which definition it runs.
-        definition_id: String,
-        /// Which version, pinned by the parent rather than resolved now.
-        definition_version: u32,
-        /// The parent step's span, which the child's root span nests under.
-        span_id: String,
+        /// Which child.
+        child: ChildRef,
+        /// The most children of the run that may be going when this one
+        /// starts. A fan-out over children starts the next as one ends.
+        at_once: usize,
     },
     /// The attempt row a false guard leaves behind: attempt 0, `skipped`.
     Skipped {
@@ -101,9 +98,6 @@ pub struct Requirements(pub Vec<Requirement>);
 
 impl Requirements {
     /// The slots this position expects claimable rows for.
-    ///
-    /// `complete` reads this to decide whether a fan-out is finished, which is
-    /// why a `parallel` advances only once every branch is terminal.
     pub fn attempt_slots(&self) -> impl Iterator<Item = &Slot> {
         self.0.iter().filter_map(|r| match r {
             Requirement::AttemptSlot { slot } => Some(slot),
@@ -117,17 +111,49 @@ impl Requirements {
     }
 }
 
-fn slot_rows(slot: &Slot, rows: &mut Vec<Requirement>) {
-    if let Some(due_at) = slot.step_deadline {
-        if !slot.skipped {
-            rows.push(Requirement::Timer {
-                step_key: slot.step_key.clone(),
-                kind: TimerKind::StepTimeout,
-                due_at,
+fn slot_rows(slot: &Slot, at_once: usize, rows: &mut Vec<Requirement>) {
+    let step_key = slot.step_key.clone();
+    match &slot.body {
+        Body::Claim => {
+            if let Some(due_at) = slot.step_deadline.filter(|_| !slot.skipped) {
+                let kind = TimerKind::StepTimeout;
+                rows.push(Requirement::Timer { step_key, kind, due_at });
+            }
+            rows.push(Requirement::AttemptSlot { slot: slot.clone() });
+        }
+        Body::Child(_) | Body::Wait(_) if slot.skipped => {
+            rows.push(Requirement::Skipped { step_key, kind: slot.kind });
+        }
+        Body::Child(child) => {
+            rows.push(Requirement::ChildRun { step_key, child: child.clone(), at_once });
+        }
+        Body::Wait(wait) => {
+            rows.push(Requirement::Wait {
+                step_key: step_key.clone(),
+                event: wait.event.clone(),
+                correlation_key: wait.correlation_key.clone(),
+                expires_at: wait.expires_at,
+                message: wait.message.clone(),
+                payload_schema: wait.payload_schema.clone(),
             });
+            // The deadline is a row here for the same reason a sleep's is. A
+            // wait whose only record of expiry was a column on `waits` was
+            // reachable by no tick in the daemon, for ever.
+            rows.push(Requirement::Timer {
+                step_key: step_key.clone(),
+                kind: TimerKind::WaitTimeout,
+                due_at: wait.expires_at,
+            });
+            if wait.accept_parked {
+                rows.push(Requirement::ParkedLookup {
+                    step_key,
+                    event: wait.event.clone(),
+                    correlation_key: wait.correlation_key.clone(),
+                    payload_schema: wait.payload_schema.clone(),
+                });
+            }
         }
     }
-    rows.push(Requirement::AttemptSlot { slot: slot.clone() });
 }
 
 /// What the transaction that advances a cursor onto `cursor` must write.
@@ -177,8 +203,15 @@ pub fn cursor_requirements(run_deadline: Option<OffsetDateTime>, cursor: &Cursor
     // One arm per construct, no catch-all. Adding a construct to the graph
     // vocabulary stops this file compiling until somebody decides what it has
     // to write, and the reconciler inherits that decision for free.
+    let at_once = if let Construct::Foreach { concurrency, .. } = &cursor.at {
+        *concurrency
+    } else {
+        usize::MAX
+    };
+    for slot in cursor.at.slots() {
+        slot_rows(&slot, at_once, &mut rows);
+    }
     match &cursor.at {
-        Construct::Task { slot } | Construct::Agent { slot } => slot_rows(slot, &mut rows),
         Construct::Sleep { step, due_at } | Construct::SleepUntil { step, due_at } => {
             rows.push(Requirement::Timer {
                 step_key: step.clone(),
@@ -186,65 +219,15 @@ pub fn cursor_requirements(run_deadline: Option<OffsetDateTime>, cursor: &Cursor
                 due_at: *due_at,
             });
         }
-        Construct::WaitEvent {
-            step,
-            event,
-            correlation_key,
-            expires_at,
-            accept_parked,
-            on_timeout: _,
-            message,
-            payload_schema,
-        } => {
-            rows.push(Requirement::Wait {
-                step_key: step.clone(),
-                event: event.clone(),
-                correlation_key: correlation_key.clone(),
-                expires_at: *expires_at,
-                message: message.clone(),
-                payload_schema: payload_schema.clone(),
-            });
-            // The deadline is a row here for the same reason a sleep's is. A
-            // wait whose only record of expiry was a column on `waits` was
-            // reachable by no tick in the daemon, for ever.
-            rows.push(Requirement::Timer {
-                step_key: step.clone(),
-                kind: TimerKind::WaitTimeout,
-                due_at: *expires_at,
-            });
-            if *accept_parked {
-                rows.push(Requirement::ParkedLookup {
-                    step_key: step.clone(),
-                    event: event.clone(),
-                    correlation_key: correlation_key.clone(),
-                    payload_schema: payload_schema.clone(),
-                });
-            }
-        }
-        Construct::Parallel { step: _, slots } | Construct::Foreach { step: _, slots, .. } => {
-            for slot in slots {
-                slot_rows(slot, &mut rows);
-            }
-        }
-        Construct::Loop { step: _, slot, iteration: _, max_iterations: _ } => {
-            slot_rows(slot, &mut rows);
-        }
-        Construct::Subworkflow {
-            step,
-            child_run_id,
-            definition_id,
-            definition_version,
-            span_id,
-        } => {
-            rows.push(Requirement::ChildRun {
-                step_key: step.clone(),
-                child_run_id: child_run_id.clone(),
-                definition_id: definition_id.clone(),
-                definition_version: *definition_version,
-                span_id: span_id.clone(),
-            });
-        }
-        Construct::End { status } => {
+        // What fills a slot is on the slot.
+        Construct::Task { .. }
+        | Construct::Agent { .. }
+        | Construct::WaitEvent { .. }
+        | Construct::Parallel { .. }
+        | Construct::Foreach { .. }
+        | Construct::Loop { .. }
+        | Construct::Subworkflow { .. } => {}
+        Construct::End { status, by: _ } => {
             rows.push(Requirement::Terminal { status: *status });
         }
     }
@@ -320,7 +303,8 @@ pub fn attempt_requirements(
         AttemptStatus::Succeeded
         | AttemptStatus::Failed
         | AttemptStatus::TimedOut
-        | AttemptStatus::Skipped => {}
+        | AttemptStatus::Skipped
+        | AttemptStatus::Suspended => {}
     }
     Requirements(rows)
 }
