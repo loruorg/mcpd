@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "id": "a",
+      "kind": "foreach",
+      "over": "input.items",
+      "max_items": 5,
+      "body": {
+        "id": "b",
+        "kind": "subworkflow",
+        "definition": "child",
+        "input": {
+          "n": "${item}"
+        }
+      }
+    }
+  ]
+}

@@ -31,7 +31,7 @@ generators can turn it into an identifier in six languages.
 | Enum | Values | Notes |
 | --- | --- | --- |
 | `RunStatus` | `running`, `succeeded`, `failed`, `timed_out`, `cancelled` | Only `running` can move. The other four are terminal and hold no deadline, no wait and no live attempt. |
-| `AttemptStatus` | `pending`, `leased`, `started`, `orphaned`, `succeeded`, `failed`, `timed_out`, `skipped` | `skipped` is written by a false `when` guard. |
+| `AttemptStatus` | `pending`, `leased`, `started`, `orphaned`, `succeeded`, `failed`, `timed_out`, `skipped`, `suspended` | `skipped` is written by a false `when` guard. `suspended` is an attempt whose body asked to wait; section 7.9. |
 | `StepKind` | `task`, `agent`, `wait`, `subworkflow` | `task` and `agent` are claimable. A `wait` row is written by the event that resumes it or the deadline that ends it. A `subworkflow` row stands for a child run. |
 | `ConstructKind` | `task`, `agent`, `sleep`, `sleep_until`, `wait_event`, `parallel`, `foreach`, `loop`, `subworkflow`, `end` | What a cursor names. |
 | `Effect` | `at_least_once`, `at_most_once` | Default `at_least_once`. |
@@ -113,17 +113,20 @@ The kinds:
   when the run reaches the wait and says, to whoever answers it, what is being
   asked. `payload_schema` is what an answer has to satisfy; section 6 says what
   happens to one that does not.
-- `parallel`: `{ "branches": [ Node(task|agent)... ] }`. Each branch is one
-  claimable step keyed `<id>/<branch id>`, all on disk before any is offered.
-  The node is done when every branch has ended. A branch that fails follows its
-  own `on_error`; `continue` lets the join finish.
-- `foreach`: `{ "over": path, "body": Node(task|agent), "concurrency": 8, "max_items": 500 }`.
+- `parallel`: `{ "branches": [ Node(task|agent|subworkflow|wait_event)... ] }`.
+  Each branch is one step keyed `<id>/<branch id>`, all on disk before any is
+  offered. The node is done when every branch has ended. A branch that fails
+  follows its own `on_error`; `continue` lets the join finish. A `wait_event`
+  branch waits beside the others, and its `on_timeout` decides what its
+  deadline does.
+- `foreach`: `{ "over": path, "body": Node(task|agent|subworkflow), "concurrency": 8, "max_items": 500 }`.
   `over` must resolve to a JSON array; each element becomes one attempt keyed
   `<id>[<index>]` whose `input` template can read `item` and `index`. An array
   longer than `max_items` fails the run. `concurrency` bounds how many items are
-  claimable at once. Afterwards `steps.<id>.outputs` is the array of item
-  outputs in item order.
-- `loop`: `{ "body": Node(task|agent), "max_iterations": 8, "until": Predicate }`.
+  claimable at once. Over a `subworkflow` body it bounds how many child runs are
+  going at once, and the next one starts in the transaction that ends one.
+  Afterwards `steps.<id>.outputs` is the array of item outputs in item order.
+- `loop`: `{ "body": Node(task|agent|subworkflow), "max_iterations": 8, "until": Predicate }`.
   Iteration `i` is keyed `<id>[<i>]/<body id>`. `until` is evaluated after each
   iteration; absent means run `max_iterations` times. Inside the body, `iter.index`
   is the iteration number and `steps.<body id>` is this iteration's attempt.
@@ -135,8 +138,9 @@ The kinds:
   its `on_error`. Cancel walks down. `max_steps` and `max_cost_usd` on the root
   bound the whole tree; a child's own limits also apply to it.
 
-A branch, a foreach body and a loop body are ONE claimable step each in v1. A
-multi-step body is a `subworkflow`. This is a limit the docs state.
+A branch, a foreach body and a loop body are one step each. A multi-step body is
+a `subworkflow`, whose child run has the key of its branch, item or iteration as
+its `parent_step_key`.
 
 Every duration has an upper bound as well as a lower one: `limits.run_timeout_ms`,
 `step_timeout_ms`, `retry.initial_ms`, `retry.max_ms`, a sleep's `ms` and a
@@ -573,7 +577,9 @@ own committed work. Any other ended attempt is `fenced`.
 
 ### 7.5 Complete
 
-`POST /v1/api/steps/{lease_id}/complete` with `{ output?, state?, usage?, error_span? }`.
+`POST /v1/api/steps/{lease_id}/complete` with
+`{ output?, state?, usage?, error_span?, end_run?, wait? }`. `end_run` and `wait`
+are sections 7.9 and 7.10, and one call carries at most one of them.
 One transaction: the attempt becomes `succeeded` with `output`; `state` is
 merged shallowly into the run's state; `usage` (`TokenUsage` plus `model` and
 `provider`) is priced by the daemon's price book and charged to the attempt, the
@@ -626,6 +632,39 @@ run cancelled. A worker holding a lease learns on its next call: 409
 
 Every run that ends by any route fails its live attempts the same way, so the
 journal never shows a live attempt on a dead run.
+
+### 7.9 Suspending from a body
+
+A `complete` with `wait` says: this body cannot go on until somebody answers.
+`wait` is `{ event?, key?, timeout_ms, message?, payload_schema?, accept_parked?,
+on_timeout? }`, the fields of a `wait_event` as values rather than templates.
+`event` defaults to `resume` and `key` to `<run_id>:<step_key>`, so an answer
+addressed to the run by id needs neither.
+
+- The attempt becomes `suspended` with `output` as what it wants to keep. Its
+  `state` and `usage` are taken as on any `complete`. It holds no lease and no
+  worker, and it counts against no concurrency rule per step.
+- The wait is an open wait like any other, under the step's own key: it is
+  listed, answered, checked against its schema and expired in the same way.
+- An answer writes attempt `n+1` as `pending`, without spending the retry
+  budget. Its lease carries `resume`: `{ payload, event_id, timed_out: false,
+  output }`, where `output` is what the suspended attempt kept. The body runs
+  again from its first line, reads `resume` and goes on.
+- The deadline does what `on_timeout` says. `fail`, the default, turns the
+  suspended attempt into `timed_out` and applies the step's `on_error`.
+  `continue` resumes the step with `timed_out: true` and no payload.
+- A body may suspend again. Each suspension is one attempt and one of
+  `max_steps`.
+- An `at_most_once` body may suspend. The attempt after it is a new dispatch that
+  somebody asked for, and it has the same `idempotency_key`.
+
+### 7.10 Ending the run from a body
+
+A `complete` with `end_run: true` ends the run `succeeded` at once, with the
+step's `output` as the run's output; the definition's `output` template is not
+rendered. Everything still going is ended as at any other end: other branches,
+children, waits. In a child run it ends the child, and the parent goes on. The
+cursor's `step_key` at `end` and `ended_by` on `run_ended` name the step.
 
 ## 8. The event log
 
@@ -690,8 +729,6 @@ Named so a reader can tell a decision from neglect.
 - `compensate` and the compensator role.
 - A new attempt on a settled step inside the same run. A finished run is never
   reopened: section 5.3 starts a new one.
-- `POST /v1/api/steps/{lease_id}/deltas` and token streaming out of the daemon.
-  In-process streaming is the worker's own business.
 - A ClickHouse run store. Every mutating call in this contract is one
   transaction, and ClickHouse has no multi-statement transaction to hold it.
   The run store is an embedded SQLite file, or Postgres
@@ -701,5 +738,5 @@ Named so a reader can tell a decision from neglect.
 - Definitions of kind `agent`, the in-process agent loop, tool contracts, model
   routing, memory. An `agent` node in v1 is a claimable step whose body is the
   user's own loop; the trace shows the model calls it records.
-- Multi-step bodies for a branch, a foreach item or a loop iteration. Use a
-  subworkflow.
+- A list of steps as the body of a branch, a foreach item or a loop iteration.
+  The body is a subworkflow.

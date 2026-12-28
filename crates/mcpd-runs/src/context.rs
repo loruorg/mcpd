@@ -118,7 +118,8 @@ fn entry(
         | AttemptStatus::Pending
         | AttemptStatus::Leased
         | AttemptStatus::Started
-        | AttemptStatus::Orphaned => {}
+        | AttemptStatus::Orphaned
+        | AttemptStatus::Suspended => {}
     }
     Value::Object(map)
 }
@@ -143,6 +144,14 @@ pub fn child_error_class(child: &ChildRun) -> StepErrorClass {
     })
 }
 
+/// How one step ended, from its own row or from its child run's.
+struct Ended<'a> {
+    attempt: i64,
+    status: AttemptStatus,
+    output: Option<&'a Value>,
+    error: Option<(&'a str, Option<StepErrorClass>)>,
+}
+
 /// The `steps` root: the latest ended attempt of every step, keyed by step
 /// id, with `parallel` branches nested under their node, `foreach` and `loop`
 /// outputs collected into `outputs`, and a `subworkflow` read from its child.
@@ -152,14 +161,34 @@ pub fn steps_root(journal: &Journal, scope: &Scope) -> Value {
     // The highest-numbered ended attempt per step key. A live attempt above
     // it is not in the map: the contract says prior carries ended attempts
     // only, and a guard reads what is settled.
-    let mut latest: BTreeMap<&str, &Attempt> = BTreeMap::new();
+    let mut latest: BTreeMap<&str, Ended<'_>> = BTreeMap::new();
     for a in &journal.attempts {
         if !a.status.is_terminal() {
             continue;
         }
         let keep = latest.get(a.step_key.as_str()).is_none_or(|have| a.attempt > have.attempt);
         if keep {
-            latest.insert(&a.step_key, a);
+            let ended = Ended {
+                attempt: a.attempt,
+                status: a.status,
+                output: a.output.as_ref(),
+                error: a.error.as_deref().map(|m| (m, a.error_class)),
+            };
+            latest.insert(&a.step_key, ended);
+        }
+    }
+    // A child run stands where its step's attempt would, whatever the step is
+    // nested in.
+    for child in &journal.children {
+        if let Some(status) = run_status_as_attempt(child.status) {
+            let class = child_error_class(child);
+            let ended = Ended {
+                attempt: 0,
+                status,
+                output: child.output.as_ref(),
+                error: child.error.as_deref().map(|m| (m, Some(class))),
+            };
+            latest.insert(&child.step_key, ended);
         }
     }
 
@@ -171,8 +200,7 @@ pub fn steps_root(journal: &Journal, scope: &Scope) -> Value {
 
     for (key, a) in &latest {
         let parts = parse_key(key);
-        let value =
-            entry(a.status, a.output.as_ref(), a.error.as_deref().map(|m| (m, a.error_class)));
+        let value = entry(a.status, a.output, a.error);
         match (parts.index, parts.sub) {
             (None, None) => {
                 steps.insert(parts.root.to_string(), value);
@@ -188,14 +216,15 @@ pub fn steps_root(journal: &Journal, scope: &Scope) -> Value {
             }
             (Some(index), sub) => {
                 let output = match a.status {
-                    AttemptStatus::Succeeded => a.output.clone().unwrap_or(Value::Null),
+                    AttemptStatus::Succeeded => a.output.cloned().unwrap_or(Value::Null),
                     AttemptStatus::Failed
                     | AttemptStatus::TimedOut
                     | AttemptStatus::Skipped
                     | AttemptStatus::Pending
                     | AttemptStatus::Leased
                     | AttemptStatus::Started
-                    | AttemptStatus::Orphaned => Value::Null,
+                    | AttemptStatus::Orphaned
+                    | AttemptStatus::Suspended => Value::Null,
                 };
                 collected.entry(parts.root).or_default().insert(index, output);
                 aggregate.entry(parts.root).or_default().push(a.status);
@@ -230,20 +259,6 @@ pub fn steps_root(journal: &Journal, scope: &Scope) -> Value {
                 }
                 map.insert("outputs".into(), Value::Array(outputs));
             }
-        }
-    }
-
-    for child in &journal.children {
-        if let Some(status) = run_status_as_attempt(child.status) {
-            let class = child_error_class(child);
-            steps.insert(
-                child.step_key.clone(),
-                entry(
-                    status,
-                    child.output.as_ref(),
-                    child.error.as_deref().map(|m| (m, Some(class))),
-                ),
-            );
         }
     }
 

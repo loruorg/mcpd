@@ -1,4 +1,4 @@
--- The durable run core, in Postgres. Schema version 6.
+-- The durable run core, in Postgres. Schema version 7.
 --
 -- The same tables, columns and keys as `schema.sql`, which carries the reasons
 -- for each of them. Three things differ, and each keeps the two backends
@@ -123,6 +123,8 @@ CREATE TABLE IF NOT EXISTS step_attempts (
     created_at        BIGINT           NOT NULL DEFAULT 0,
     state_patch       TEXT COLLATE "C",
     copied_from       TEXT COLLATE "C",
+    -- The answer it goes on with, when the attempt before it suspended.
+    resume            TEXT COLLATE "C",
     PRIMARY KEY (run_id, step_key, attempt)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS step_attempts_lease
@@ -150,6 +152,9 @@ CREATE TABLE IF NOT EXISTS waits (
     created_at      BIGINT           NOT NULL,
     message         TEXT COLLATE "C",
     payload_schema  TEXT COLLATE "C",
+    -- What the deadline does, for a wait a body asked for. A wait of the graph
+    -- has it on the cursor.
+    on_timeout      TEXT COLLATE "C",
     PRIMARY KEY (run_id, step_key)
 );
 CREATE INDEX IF NOT EXISTS waits_lookup ON waits (project, event, correlation_key);

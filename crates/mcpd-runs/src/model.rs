@@ -17,6 +17,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 use time::OffsetDateTime;
 
 /// A run identifier.
@@ -126,6 +127,9 @@ pub enum AttemptStatus {
     TimedOut,
     /// A false `when` guard meant it never ran.
     Skipped,
+    /// Its body asked to wait. The attempt is over and its step is not: an
+    /// answer writes the next one.
+    Suspended,
 }
 
 impl AttemptStatus {
@@ -141,11 +145,12 @@ impl AttemptStatus {
             AttemptStatus::Failed => "failed",
             AttemptStatus::TimedOut => "timed_out",
             AttemptStatus::Skipped => "skipped",
+            AttemptStatus::Suspended => "suspended",
         }
     }
 
     /// Every state, in one place.
-    pub const ALL: [AttemptStatus; 8] = [
+    pub const ALL: [AttemptStatus; 9] = [
         AttemptStatus::Pending,
         AttemptStatus::Leased,
         AttemptStatus::Started,
@@ -154,6 +159,7 @@ impl AttemptStatus {
         AttemptStatus::Failed,
         AttemptStatus::TimedOut,
         AttemptStatus::Skipped,
+        AttemptStatus::Suspended,
     ];
 
     /// A dense index, and the exhaustive match that makes
@@ -169,6 +175,7 @@ impl AttemptStatus {
             AttemptStatus::Failed => 5,
             AttemptStatus::TimedOut => 6,
             AttemptStatus::Skipped => 7,
+            AttemptStatus::Suspended => 8,
         }
     }
 
@@ -178,14 +185,16 @@ impl AttemptStatus {
         AttemptStatus::ALL.into_iter().find(|v| v.as_str() == s)
     }
 
-    /// Whether this attempt will never change again.
+    /// Whether this attempt says how its step ended. A suspended one does not:
+    /// it has ended, and its step waits for another.
     #[must_use]
     pub fn is_terminal(self) -> bool {
         match self {
             AttemptStatus::Pending
             | AttemptStatus::Leased
             | AttemptStatus::Started
-            | AttemptStatus::Orphaned => false,
+            | AttemptStatus::Orphaned
+            | AttemptStatus::Suspended => false,
             AttemptStatus::Succeeded
             | AttemptStatus::Failed
             | AttemptStatus::TimedOut
@@ -204,7 +213,8 @@ impl AttemptStatus {
             | AttemptStatus::Succeeded
             | AttemptStatus::Failed
             | AttemptStatus::TimedOut
-            | AttemptStatus::Skipped => false,
+            | AttemptStatus::Skipped
+            | AttemptStatus::Suspended => false,
         }
     }
 }
@@ -872,7 +882,56 @@ impl ConstructKind {
     }
 }
 
-/// One claimable slot a cursor position requires, with everything the row
+/// The child run a step stands for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChildRef {
+    /// The child's run id, minted by the parent's transaction so the child row
+    /// and the cursor that names it commit together.
+    pub child_run_id: RunId,
+    /// Which definition the child runs.
+    pub definition_id: String,
+    /// Pinned at the parent's start, read from `bindings`.
+    pub definition_version: u32,
+    /// The parent step's own span, which the child's root span nests under.
+    pub span_id: String,
+}
+
+/// What a step waits for, with its templates rendered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WaitFor {
+    /// The event name an inbound call must match.
+    pub event: String,
+    /// The key that picks this run out of every run waiting on that event.
+    pub correlation_key: String,
+    /// When waiting stops.
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    /// Whether an event that arrived before the run got here counts.
+    pub accept_parked: bool,
+    /// What the deadline passing does.
+    pub on_timeout: WaitTimeout,
+    /// What is being asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// What an answer has to satisfy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_schema: Option<Value>,
+}
+
+/// What a slot is filled by.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Body {
+    /// Work a worker claims.
+    #[default]
+    Claim,
+    /// A child run.
+    Child(ChildRef),
+    /// An event.
+    Wait(WaitFor),
+}
+
+/// One slot a cursor position requires, with everything the row
 /// write needs.
 ///
 /// `skipped` is decided when the cursor is resolved: a branch, item or body
@@ -902,6 +961,31 @@ pub struct Slot {
     /// Whether this slot's own guard was false.
     #[serde(default)]
     pub skipped: bool,
+    /// What fills it. A cursor stored before there was a choice holds work.
+    #[serde(default)]
+    pub body: Body,
+}
+
+impl Slot {
+    /// The slot of a step that is a child run or a wait and nothing else.
+    #[must_use]
+    pub fn of(step_key: &str, body: Body) -> Self {
+        let kind = match body {
+            Body::Claim => StepKind::Task,
+            Body::Child(_) => StepKind::Subworkflow,
+            Body::Wait(_) => StepKind::Wait,
+        };
+        Self {
+            step_key: step_key.to_string(),
+            kind,
+            effect: Effect::AtLeastOnce,
+            step_deadline: None,
+            item_index: None,
+            iteration: None,
+            skipped: false,
+            body,
+        }
+    }
 }
 
 /// What the cursor names, with everything the materialising transaction needs
@@ -943,24 +1027,9 @@ pub enum Construct {
     WaitEvent {
         /// The step this suspension belongs to.
         step: StepKey,
-        /// The event name an inbound call must match.
-        event: String,
-        /// The key that picks this run out of every run waiting on that event,
-        /// rendered per run.
-        correlation_key: String,
-        /// When waiting stops.
-        #[serde(with = "time::serde::rfc3339")]
-        expires_at: OffsetDateTime,
-        /// Whether an event that arrived before the run got here counts.
-        accept_parked: bool,
-        /// What the deadline passing does.
-        on_timeout: WaitTimeout,
-        /// What is being asked, rendered.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        message: Option<String>,
-        /// What an answer has to satisfy.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        payload_schema: Option<Value>,
+        /// What for.
+        #[serde(flatten)]
+        wait: WaitFor,
     },
     /// A fixed fan-out.
     Parallel {
@@ -994,21 +1063,50 @@ pub enum Construct {
     Subworkflow {
         /// The step the child hangs off.
         step: StepKey,
-        /// The child's run id, minted by the parent's transaction so the child
-        /// row and the cursor that names it commit together.
-        child_run_id: RunId,
-        /// Which definition the child runs.
-        definition_id: String,
-        /// Pinned at the parent's start, read from `bindings`.
-        definition_version: u32,
-        /// The parent step's own span, which the child's root span nests under.
-        span_id: String,
+        /// Which child.
+        #[serde(flatten)]
+        child: ChildRef,
     },
     /// The end of the graph.
     End {
         /// How the run ended.
         status: RunStatus,
+        /// The step whose body ended it, when one did. Its output is the run's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<StepKey>,
     },
+}
+
+impl Construct {
+    /// The end of a run nothing but the graph, a failure or a deadline ended.
+    #[must_use]
+    pub fn end(status: RunStatus) -> Self {
+        Construct::End { status, by: None }
+    }
+
+    /// Everything this position waits for: a claim, a child run or an event
+    /// each, one for a plain step and one per branch or item of a fan-out. A
+    /// sleep has none; its timer moves it.
+    #[must_use]
+    pub fn slots(&self) -> Vec<Cow<'_, Slot>> {
+        match self {
+            Construct::Task { slot } | Construct::Agent { slot } | Construct::Loop { slot, .. } => {
+                vec![Cow::Borrowed(slot)]
+            }
+            Construct::Parallel { slots, .. } | Construct::Foreach { slots, .. } => {
+                slots.iter().map(Cow::Borrowed).collect()
+            }
+            Construct::WaitEvent { step, wait } => {
+                vec![Cow::Owned(Slot::of(step, Body::Wait(wait.clone())))]
+            }
+            Construct::Subworkflow { step, child } => {
+                vec![Cow::Owned(Slot::of(step, Body::Child(child.clone())))]
+            }
+            Construct::Sleep { .. } | Construct::SleepUntil { .. } | Construct::End { .. } => {
+                vec![]
+            }
+        }
+    }
 }
 
 impl Construct {
@@ -1033,7 +1131,8 @@ impl Construct {
         }
     }
 
-    /// The lexical step id this position belongs to, or none at the end.
+    /// The step this position belongs to. At the end it is the step whose body
+    /// ended the run, when one did.
     #[must_use]
     pub fn step(&self) -> Option<&str> {
         match self {
@@ -1045,7 +1144,7 @@ impl Construct {
             | Construct::Foreach { step, .. }
             | Construct::Loop { step, .. }
             | Construct::Subworkflow { step, .. } => Some(step),
-            Construct::End { .. } => None,
+            Construct::End { by, .. } => by.as_deref(),
         }
     }
 }
@@ -1236,6 +1335,8 @@ pub struct Attempt {
     pub state: Option<Value>,
     /// The run this attempt was made in, when it was copied into this one.
     pub copied_from: Option<RunId>,
+    /// The answer it goes on with, when the attempt before it suspended.
+    pub resume: Option<Resume>,
 }
 
 /// A deadline.
@@ -1338,6 +1439,25 @@ pub struct Lease {
     pub span_id: String,
     /// The run's root span.
     pub parent_span_id: String,
+    /// The answer to what an earlier attempt of the step asked, when one did.
+    pub resume: Option<Resume>,
+}
+
+/// What a suspended step goes on with. Section 7.9.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Resume {
+    /// What the event carried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Value>,
+    /// The event, or none when the deadline passed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<String>,
+    /// Whether the deadline passed instead.
+    #[serde(default)]
+    pub timed_out: bool,
+    /// What the suspended attempt kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Value>,
 }
 
 /// An event arriving from outside.
