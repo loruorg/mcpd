@@ -50,7 +50,7 @@ defmodule Mcpd.StepContext do
   @doc false
   def new(client, %StepLease{} = lease) do
     {:ok, store} =
-      Agent.start_link(fn -> %{state: nil, usage: nil, accumulated: nil, cancelled: false, reason: nil} end)
+      Agent.start_link(fn -> %{state: nil, usage: nil, accumulated: nil, cancelled: false, reason: nil, end_run: false} end)
 
     %__MODULE__{
       client: client,
@@ -100,6 +100,37 @@ defmodule Mcpd.StepContext do
         message: "the step's #{what} could not be read: #{Exception.message(e)}",
         class: :invalid_input
   end
+
+  @doc "The answer (`Mcpd.StepResume`), when an earlier attempt of this step suspended."
+  @spec resume(t()) :: Mcpd.StepResume.t() | nil
+  def resume(%__MODULE__{lease: lease}), do: lease.resume
+
+  @doc """
+  Stop here until somebody answers.
+
+  Never returns: the attempt ends, no worker is held, and the answer runs the
+  body from its first line again with `resume/1` set, so read that first.
+
+      answer = StepContext.resume(ctx) || StepContext.suspend(ctx, message: "Refund 240?", timeout_ms: 86_400_000)
+
+  Options: `timeout_ms` (required), `message`, `payload_schema`, `keep` (read
+  back as `resume(ctx).output`), `event` and `key` (let an event find the step;
+  without them only an answer addressed to the run does), `accept_parked`
+  (default true) and `on_timeout` (`:fail` default, or `:continue`, which runs
+  the body again with `timed_out` set).
+  """
+  @spec suspend(t(), keyword()) :: no_return()
+  def suspend(%__MODULE__{}, opts) do
+    _ = Keyword.fetch!(opts, :timeout_ms)
+    throw({:mcpd_suspend, opts})
+  end
+
+  @doc "End the run when this body returns, succeeded, with what it returns as the run's output."
+  @spec end_run(t()) :: :ok
+  def end_run(%__MODULE__{store: store}), do: Agent.update(store, &Map.put(&1, :end_run, true))
+
+  @doc false
+  def ends_run?(%__MODULE__{store: store}), do: Agent.get(store, & &1.end_run)
 
   @doc "Merge keys into the run's state when the step completes. Top-level keys replace."
   @spec set_state(t(), map()) :: :ok

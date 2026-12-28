@@ -724,6 +724,87 @@ defmodule Mcpd.StepWorkerTest do
       FakeDaemon.stop(daemon)
     end
   end
+
+  test "a body suspends with what it asks, keeps and collected" do
+    test = self()
+    h = harness([claimed([lease()]), started(), acked()], [], on_step_end: fn _ctx, outcome -> send(test, {:ended, outcome}) end)
+
+    wf =
+      Workflow.new("support")
+      |> Workflow.step("classify", fn ctx, _input, _prior ->
+        StepContext.set_state(ctx, %{asked: true})
+
+        StepContext.suspend(ctx,
+          message: "Pay 9?",
+          timeout_ms: 60_000,
+          payload_schema: %{"type" => "object"},
+          keep: %{"q" => 1},
+          event: "paid",
+          key: "o1",
+          accept_parked: false,
+          on_timeout: :continue
+        )
+      end)
+
+    :ok = StepWorker.register(h.worker, [wf])
+    claim_and_drain(h, 1)
+
+    assert body(h, 2) == %{
+             "output" => %{"q" => 1},
+             "state" => %{"asked" => true},
+             "wait" => %{
+               "message" => "Pay 9?",
+               "timeout_ms" => 60_000,
+               "payload_schema" => %{"type" => "object"},
+               "event" => "paid",
+               "key" => "o1",
+               "accept_parked" => false,
+               "on_timeout" => "continue"
+             }
+           }
+
+    assert_receive {:ended, :suspended}
+    assert reported(h) == []
+  end
+
+  test "a body goes on with the answer and ends the run" do
+    resume = %{"payload" => %{"by" => "ann"}, "event_id" => "e1", "timed_out" => false, "output" => 7}
+    h = harness([claimed([lease(%{"attempt" => 1, "resume" => resume})]), started(), acked()])
+
+    wf =
+      Workflow.new("support")
+      |> Workflow.step("classify", fn ctx, _input, _prior ->
+        answer = StepContext.resume(ctx) || StepContext.suspend(ctx, timeout_ms: 1)
+        StepContext.end_run(ctx)
+        [answer.payload, answer.output, answer.timed_out]
+      end)
+
+    :ok = StepWorker.register(h.worker, [wf])
+    claim_and_drain(h, 1)
+    assert body(h, 2) == %{"output" => [%{"by" => "ann"}, 7, false], "end_run" => true}
+  end
+
+  test "child runs and waits are branches and bodies" do
+    doc =
+      Workflow.new("w")
+      |> Workflow.parallel("all", fn b ->
+        b
+        |> Workflow.subworkflow("legal", "review", input: "${input}")
+        |> Workflow.wait_for("sign", event: "signed", key: "k", timeout_ms: 5)
+      end)
+      |> Workflow.document()
+
+    assert doc.body["steps"] == [
+             %{
+               "kind" => "parallel",
+               "id" => "all",
+               "branches" => [
+                 %{"kind" => "subworkflow", "id" => "legal", "definition" => "review", "input" => "${input}"},
+                 %{"kind" => "wait_event", "id" => "sign", "event" => "signed", "key" => "k", "timeout_ms" => 5}
+               ]
+             }
+           ]
+  end
 end
 
 defmodule Mcpd.StepWorkerDeadlineTest do

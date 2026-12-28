@@ -31,25 +31,22 @@ const answer = [
 
 <Doc
   title="Queries and dashboards"
-  description="Find runs and steps with one filter of and, or, not and conditions on the steps of a run. Count them by any field, over time and against the window before, read several projects at once, and keep the answers on a dashboard."
+  description="Filter runs and steps in mcpd with and, or, not and conditions on steps, count them by any field, query several projects at once, and keep the answers on a dashboard."
 >
   <p>
     The lists on <a href="/docs/searching" class="link">Finding a run</a> take
-    parameters that must all match. A question about your agent often needs more:
-    the runs of paying customers that failed or were blocked, and in which a
-    certain tool was called. This page has the filter that says so, and what else
-    takes the same filter.
+    parameters that must all match. For a question such as "which runs of paying
+    customers failed or were blocked, and called a certain tool", write a filter.
   </p>
 
   <QueryDemo class="not-prose my-8" />
 
-  <h2>A filter</h2>
+  <h2>Writing a filter</h2>
   <p>
-    A condition names a field, an operator and a value. Conditions combine with
-    <code>and</code>, <code>or</code> and <code>not</code>, and one more: on runs,
-    <code>some_span</code> asks that at least one step of the run matches the
-    filter inside it. Each SDK has functions that write the document, so you do
-    not type its brackets.
+    A condition names a field, an operator and a value. Combine conditions with
+    <code>and</code>, <code>or</code> and <code>not</code>. On runs,
+    <code>some_span</code> asks that at least one step of the run matches the filter
+    inside it. Each SDK has functions that write the document for you.
   </p>
 
   <CodeSwitcher class="not-prose my-6" samples={filter} title="find the runs" />
@@ -142,23 +139,21 @@ const answer = [
 
   <h2>Counting and averaging</h2>
   <p>
-    <code>POST /v1/api/analytics/query</code> answers with numbers rather than
-    rows. <code>source</code> is <code>traces</code>, <code>spans</code>,
-    <code>scores</code>, <code>feedback</code> or <code>metrics</code>.
+    <code>POST /v1/api/analytics/query</code> answers with numbers. <code>source</code>
+    is <code>traces</code>, <code>spans</code>, <code>scores</code>,
+    <code>feedback</code> or <code>metrics</code>.
   </p>
 
   <CodeSwitcher class="not-prose my-6" samples={analytics} title="count the same runs" />
   <CodeSwitcher class="not-prose my-6" samples={answer} title="the answer" />
 
   <p>
-    A measure is a function and, for most of them, a field:
-    <code>count</code>, <code>count_distinct</code>, <code>sum</code>,
-    <code>mean</code>, <code>min</code>, <code>max</code>, <code>p50</code>,
-    <code>p90</code>, <code>p95</code>, <code>p99</code>, and
-    <code>share</code>, the fraction of the rows that match the measure's own
-    <code>filter</code>. A query takes up to ten, and the first one ranks the
-    groups. Percentiles are exact and interpolated, and the three storage
-    backends give the same figure.
+    A measure is a function and, for most of them, a field: <code>count</code>,
+    <code>count_distinct</code>, <code>sum</code>, <code>mean</code>, <code>min</code>,
+    <code>max</code>, <code>p50</code>, <code>p90</code>, <code>p95</code>,
+    <code>p99</code>, and <code>share</code>, the fraction of the rows that match the
+    measure's own <code>filter</code>. A query takes up to ten, and the first one ranks
+    the groups. Percentiles are exact and interpolated.
   </p>
   <ul>
     <li>
@@ -185,7 +180,7 @@ const answer = [
     <code>share</code> with the filter <code>outcome eq blocked</code>.
   </p>
 
-  <h2>Several projects at once</h2>
+  <h2>Querying several projects</h2>
   <p>
     Where a list, a search or an analytics call takes a <code>project</code>, it
     may name several with commas between them, or be <code>*</code> for every
@@ -198,23 +193,21 @@ const answer = [
 
   <h2>Dashboards</h2>
   <p>
-    A dashboard is a page of widgets, and a widget is one analytics query with a
-    title and a form: one number, a line over time, groups with bars, or a table.
-    Make one on the Dashboards screen from the usual numbers or from nothing.
-    While you write a widget, the figure it will show is beside the form.
+    A dashboard is a page of widgets, and a widget is one analytics query shown as one
+    number, a line over time, groups with bars, or a table. Make one on the Dashboards
+    screen, from the usual numbers or from an empty page.
   </p>
   <p>
-    A dashboard belongs to the project. Whoever may read the project may open it,
-    and “Copy the link” gives an address that opens on the same dashboard
-    and window. It stores the questions and no answers: each reader's own key
-    asks them, so a dashboard shows nobody anything they could not read. Changing
-    one needs the write scope, and two people who edit it at once do not
-    overwrite each other: the second is told that it changed.
+    A dashboard belongs to the project. Anyone who may read the project can open it, and
+    “Copy the link” gives an address that opens the same dashboard and window. It stores
+    the queries and no answers, and each reader's own key runs them. Changing one needs
+    the write scope. When two people edit it at once, the second is told that it
+    changed.
   </p>
   <p>
-    “Create a monitor” on a widget opens the
-    <a href="/docs/alerting" class="link">monitor</a> form with the widget's
-    number and filter filled in. Give it the line it should not cross.
+    “Create a monitor” on a widget opens the <a href="/docs/alerting"
+    class="link">monitor</a> form with the widget's number and filter filled in. Add the
+    threshold.
   </p>
   <p>
     Over HTTP a dashboard is a JSON document under

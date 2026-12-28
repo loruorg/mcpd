@@ -58,15 +58,14 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
 
 <Guide
   slug="trace-langchain-agents"
-  lede="The OpenInference instrumentor turns every chain, model call and tool call of a LangChain or LangGraph run into an OpenTelemetry span. mcpd reads those spans with no mcpd code in your agent."
+  lede="Send every chain, model call and tool call of a LangChain or LangGraph run to mcpd with the OpenInference instrumentor. Your agent needs no mcpd code."
   related={['trace-chat-conversations', 'llm-cost-per-user', 'read-traces-in-claude-code']}
 >
   <p>
-    When you finish, each agent run is one trace in mcpd: the graph, every model
-    call with its prompt, answer, tokens and cost, and every tool call with its
-    arguments and result. You need Python 3.10 or later, a LangChain 1.x agent,
-    and a running mcpd daemon on port 4317 (see the
-    <a href="/docs/quickstart" class="link">Quickstart</a>).
+    Each agent run becomes one trace in mcpd: the graph, every model call with its
+    prompt, answer, tokens and cost, and every tool call with its arguments and result.
+    You need Python 3.10 or later, a LangChain 1.x agent, and a running mcpd daemon on
+    port 4317 (see the <a href="/docs/quickstart" class="link">Quickstart</a>).
   </p>
 
   <h2>Install the packages</h2>

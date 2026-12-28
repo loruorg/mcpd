@@ -81,18 +81,16 @@ curl -s --get http://localhost:4317/v1/api/traces \\
   related={['log-openai-api-calls', 'trace-chat-conversations', 'slack-alerts']}
 >
   <p>
-    When you finish, you can see what each of your customers cost you in model
-    calls this month, and open the runs behind any figure. You need runs in mcpd
-    whose model calls carry token counts: the
-    <a href="/docs/guides/log-openai-api-calls" class="link">OpenAI guide</a> and
-    the framework guides set them up.
+    You need runs in mcpd whose model calls carry token counts. The <a
+    href="/docs/guides/log-openai-api-calls" class="link">OpenAI guide</a> and the
+    framework guides set them up.
   </p>
 
   <h2>Put the user's id on every run</h2>
   <p>
-    Set the user id on the root span of each run. With an SDK it is a
-    correlation field. With OpenTelemetry, mcpd reads <code>user.id</code>,
-    <code>enduser.id</code> or <code>mcpd.user_id</code>.
+    Set the user id on the root span of each run, as a correlation field with an SDK.
+    With OpenTelemetry, mcpd reads <code>user.id</code>, <code>enduser.id</code> or
+    <code>mcpd.user_id</code>.
   </p>
   <CodeSwitcher
     class="not-prose my-6"
@@ -108,17 +106,15 @@ curl -s --get http://localhost:4317/v1/api/traces \\
     samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: tagOtel }]}
   />
   <p>
-    Use an id that does not change, such as your customer id. Do not use an
-    email address: run names and log messages are not redacted, and a stable id
-    is all the report needs.
+    Use an id that does not change, such as your customer id. Do not use an email
+    address, because run names and log messages are not redacted.
   </p>
 
   <h2>Set the key mcpd hashes user ids with</h2>
   <p>
-    mcpd does not store the id you send. At ingest it replaces it with a keyed
-    digest, <code>sha256:</code> and 24 hex characters. The same id always gives
-    the same digest under one key, so grouping and filtering still work, and the
-    stored data does not say who the person is.
+    mcpd does not store the id you send. At ingest it replaces it with a keyed digest,
+    <code>sha256:</code> and 24 hex characters. The same id always gives the same digest
+    under one key, so grouping and filtering still work.
   </p>
   <p>
     The built-in key is in the public source, so set your own in any real
@@ -189,9 +185,9 @@ curl -s --get http://localhost:4317/v1/api/traces \\
     ]}
   />
   <p>
-    For one customer you do not need the digest at all. The trace list hashes a
-    <code>user_id</code> filter the same way before it matches, so you pass the
-    plain id:
+    For one customer you do not need the digest. The trace list hashes a
+    <code>user_id</code> filter the same way before it matches, so you pass the plain
+    id:
   </p>
   <CodeSwitcher class="not-prose my-6" title="one customer's runs" samples={[{ lang: 'curl', label: 'cURL', shiki: 'bash', code: oneUser }]} />
 

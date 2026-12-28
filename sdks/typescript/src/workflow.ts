@@ -8,8 +8,8 @@
  * keep in step with the code, because the code is where the graph is written.
  *
  * Every construct of the run contract has a method here. A branch, a foreach
- * body and a loop body are one claimable step each; a multi-step body is a
- * `subworkflow`.
+ * body and a loop body are one step each, or a `subworkflow`, which is how a
+ * body has several steps.
  */
 
 import type {
@@ -187,6 +187,60 @@ export class BranchBuilder {
     this.handlers.set(id, handler as StepHandler)
     return this
   }
+
+  /** A child run of another definition: a branch or a body with several steps. */
+  subworkflow(id: string, options: SubworkflowOptions): this {
+    this.nodes.push(subworkflowNode(id, options))
+    return this
+  }
+
+  /** A pause beside the other branches. A branch of `parallel` only. */
+  waitFor(id: string, options: WaitOptions): this {
+    this.nodes.push(waitNode(id, options))
+    return this
+  }
+}
+
+/** What `waitFor` takes. */
+export type WaitOptions = {
+  event: string
+  key: string
+  timeoutMs: number
+  acceptParked?: boolean
+  onTimeout?: WaitTimeout
+  message?: string
+  payloadSchema?: unknown
+} & NodeOptions
+
+/** What `subworkflow` takes. */
+export type SubworkflowOptions = { definition: string; version?: number; input?: unknown } & NodeOptions
+
+function waitNode(id: string, options: WaitOptions): WireNode {
+  const node: WireNode = withCommon(
+    {
+      kind: 'wait_event',
+      id: checkId(id),
+      event: options.event,
+      key: options.key,
+      timeout_ms: options.timeoutMs,
+    },
+    options,
+  )
+  if (options.acceptParked !== undefined) node['accept_parked'] = options.acceptParked
+  if (options.onTimeout !== undefined) node['on_timeout'] = options.onTimeout
+  if (options.message !== undefined) node['message'] = options.message
+  if (options.payloadSchema !== undefined) node['payload_schema'] = options.payloadSchema
+  return node
+}
+
+function subworkflowNode(id: string, options: SubworkflowOptions): WireNode {
+  const node: WireNode = withCommon(
+    { kind: 'subworkflow', id: checkId(id), definition: options.definition },
+    options,
+  )
+  if (options.version !== undefined) node['version'] = options.version
+  if (options.input !== undefined) node['input'] = options.input
+  return node
 }
 
 /** How many runs of a workflow, or how many of their steps, may be under way at once. */
@@ -291,37 +345,15 @@ export class Workflow {
    * answers, and `payloadSchema` is the JSON Schema the daemon holds an answer
    * to: a payload that does not satisfy it is refused and the wait stays open.
    */
-  waitFor(
-    id: string,
-    options: {
-      event: string
-      key: string
-      timeoutMs: number
-      acceptParked?: boolean
-      onTimeout?: WaitTimeout
-      message?: string
-      payloadSchema?: unknown
-    } & NodeOptions,
-  ): this {
-    const node: WireNode = withCommon(
-      {
-        kind: 'wait_event',
-        id: checkId(id),
-        event: options.event,
-        key: options.key,
-        timeout_ms: options.timeoutMs,
-      },
-      options,
-    )
-    if (options.acceptParked !== undefined) node['accept_parked'] = options.acceptParked
-    if (options.onTimeout !== undefined) node['on_timeout'] = options.onTimeout
-    if (options.message !== undefined) node['message'] = options.message
-    if (options.payloadSchema !== undefined) node['payload_schema'] = options.payloadSchema
-    this.#nodes.push(node)
+  waitFor(id: string, options: WaitOptions): this {
+    this.#nodes.push(waitNode(id, options))
     return this
   }
 
-  /** Named branches, each one claimable step, all on disk before any is offered. */
+  /**
+   * Named branches, each one step, a child run or a wait, all on disk before
+   * any is offered.
+   */
   parallel(id: string, build: (b: BranchBuilder) => void, options: NodeOptions = {}): this {
     const b = new BranchBuilder()
     build(b)
@@ -331,7 +363,7 @@ export class Workflow {
   }
 
   /**
-   * One claimable step per element of the array at `over`. The body's input
+   * One step or one child run per element of the array at `over`. The body's input
    * template can read `item` and `index`; afterwards `steps.<id>.outputs` is
    * the array of outputs in item order.
    */
@@ -388,17 +420,8 @@ export class Workflow {
   }
 
   /** A child run of another definition. Its output becomes `steps.<id>.output`. */
-  subworkflow(
-    id: string,
-    options: { definition: string; version?: number; input?: unknown } & NodeOptions,
-  ): this {
-    const node: WireNode = withCommon(
-      { kind: 'subworkflow', id: checkId(id), definition: options.definition },
-      options,
-    )
-    if (options.version !== undefined) node['version'] = options.version
-    if (options.input !== undefined) node['input'] = options.input
-    this.#nodes.push(node)
+  subworkflow(id: string, options: SubworkflowOptions): this {
+    this.#nodes.push(subworkflowNode(id, options))
     return this
   }
 

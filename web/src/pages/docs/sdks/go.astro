@@ -77,24 +77,21 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 <Doc
   title="Go"
   description="The mcpd SDK for Go: context.Context throughout, the standard library only, and instrumentation that returns no errors and is safe to call on a nil client."
-  lede="context.Context carries the active span, the way every other Go library does it. No third-party dependencies, and no recording call that can fail."
+  lede="Record spans, logs, metrics, scores and feedback from Go. The active span travels in <code>context.Context</code>, and the module has no third-party dependencies."
   og="docs"
 >
   <h2>Install</h2>
   <p>
-    Go 1.21 or later. There are no third-party dependencies: the transport is
-    <code>net/http</code> and <code>compress/gzip</code> from the standard
-    library, so adding mcpd adds nothing else to your module graph.
+    Go 1.21 or later. The transport uses <code>net/http</code> and
+    <code>compress/gzip</code> from the standard library.
   </p>
 
   <Command command="go get github.com/loruorg/mcpd/sdks/go" />
 
-  <h2>Construct the client</h2>
+  <h2>Create the client</h2>
   <p>
-    One client per process. Every setting has an option and an environment
-    variable, so the same code runs in development and in production without an
-    edit. <code>mcpd.New()</code> with no options at all works against a local
-    daemon.
+    Create one client per process. Every setting has an option and an environment
+    variable. <code>mcpd.New()</code> with no options talks to a local daemon.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="init" title="connect" />
@@ -123,30 +120,25 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   </table>
 
   <p>
-    <code>WithEnabled(false)</code> turns recording into a no-op that still
-    returns valid spans and ids, so a test can disable mcpd without changing a
-    call site. The read methods keep working, because turning instrumentation off
-    should not quietly turn a query into an empty answer.
+    <code>WithEnabled(false)</code> turns recording off and still returns valid spans
+    and ids, so you can disable mcpd in tests. The read methods keep working.
   </p>
 
   <p>
     <code>WithCapturePayloads(false)</code> keeps prompts and completions in the
-    process: spans still carry their timing, status, usage, model, model
-    parameters, correlation and errors, and <code>input</code> and <code>output</code> are dropped
-    before they reach the queue. One span can say otherwise for itself with
-    <code>WithSpanCapturePayloads</code>, in either direction.
+    process: spans still carry their timing, status, usage, model, model parameters,
+    correlation and errors, and <code>input</code> and <code>output</code> are dropped
+    before they reach the queue. A span can override this for itself with
+    <code>WithSpanCapturePayloads</code>.
   </p>
 
   <p>
-    <code>WithSink</code> replaces where batches go. A
-    <code>RecordingSink</code> keeps them in memory, so a test asserts what the
-    instrumentation recorded without a server; a <code>ConsoleSink</code> writes
-    one JSON line per signal. A sink that fails is counted in
-    <code>Stats()</code> and never reaches the code that recorded the signals.
-    <code>Record</code> queues a span that already ended, ids and times
-    included, as given; a malformed one is refused and counted, never returned
-    as an error. <code>WithExternalParent</code> carries the parent from another
-    tracing system for correlation only.
+    <code>WithSink</code> replaces where batches go. A <code>RecordingSink</code> keeps
+    them in memory for a test, and a <code>ConsoleSink</code> writes one JSON line per
+    signal. A sink that fails is counted in <code>Stats()</code>. <code>Record</code>
+    queues a span that already ended, ids and times included, as given; a malformed one
+    is refused and counted. <code>WithExternalParent</code> carries the parent from
+    another tracing system for correlation only.
   </p>
 
   <p>
@@ -168,10 +160,8 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 
   <h2>Record a run</h2>
   <p>
-    <code>Start</code> returns a new context and a span, and
-    <code>defer span.End()</code> closes it. That pair is the scoped form in Go:
-    the defer runs on an early return and on a panic, so a span cannot be left
-    open by a control-flow path you did not think about.
+    <code>Start</code> returns a new context and a span, and <code>defer
+    span.End()</code> closes it, also on an early return or a panic.
   </p>
 
   <CodeSwitcher
@@ -184,11 +174,9 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 
   <h2>Context</h2>
   <p>
-    <code>Start</code> makes a child of whatever span is in the context, and a
-    root when there is none. <code>Trace</code> always starts a root, and
-    <code>span.Child(ctx, name)</code> starts a child of a specific span when you
-    are not carrying it in a context. Nothing here invents a second propagation
-    mechanism: the parent is in the <code>ctx</code> you were already passing.
+    <code>Start</code> makes a child of the span in the context, and a root when there
+    is none. <code>Trace</code> always starts a root, and <code>span.Child(ctx,
+    name)</code> starts a child of a specific span.
   </p>
 
   <CodeSwitcher
@@ -198,12 +186,10 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
   />
 
   <p>
-    Across a service boundary, <code>Inject</code> writes a W3C
-    <code>traceparent</code> onto outbound headers and <code>Extract</code> reads
-    one from inbound headers into a context. Headers without one are returned
-    unchanged, so an unreadable header starts a new trace instead of failing the
-    request that carried it. The upstream sampling decision is inherited, so the
-    two halves of a trace agree.
+    Across a service boundary, <code>Inject</code> writes a W3C <code>traceparent</code>
+    onto outbound headers and <code>Extract</code> reads one from inbound headers into a
+    context. Without a readable header a new trace starts. The upstream sampling
+    decision is inherited.
   </p>
 
   <CodeSwitcher
@@ -214,23 +200,18 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 
   <h2>Model, usage and errors</h2>
   <p>
-    Token counts are what mcpd prices at ingest, so the cost on the trace is the
-    cost you were billed. <code>RecordError</code> takes an <code>error</code>
-    rather than a string, which is what guarantees a recorded failure has a
-    message on it. <code>End</code> then records <code>error</code> as the status
-    rather than <code>ok</code>.
+    mcpd prices token counts at ingest, so report the counts your provider returned.
+    <code>RecordError</code> takes an <code>error</code>, so a recorded failure always
+    has a message. <code>End</code> then records <code>error</code> as the status.
   </p>
   <p>
     <code>SetModelParameters</code> records the settings the call was made with:
     <code>Temperature</code>, <code>TopP</code>, <code>TopK</code>,
     <code>MaxTokens</code>, <code>Seed</code>, <code>StopSequences</code> and
-    <code>HasResponseFormat</code>. They are settings rather than payload, so
-    they survive <code>WithCapturePayloads(false)</code>, which is the case that
-    matters: they are what somebody reproducing the run has to match. A nil
-    field is absent and a pointer to zero is a value, so a zero
-    <code>Seed</code> is a seed. The schema behind
-    <code>HasResponseFormat</code> is not recorded, only whether one was in
-    force.
+    <code>HasResponseFormat</code>. They stay on the span when payload capture is off,
+    so someone can reproduce the run. <code>HasResponseFormat</code> records only
+    whether a schema was in force, not the schema. A nil field is absent, and a pointer
+    to zero is a value.
   </p>
 
   <CodeSwitcher
@@ -269,35 +250,29 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
 
   <h2>Durable runs</h2>
   <p>
-    The same client serves the daemon's durable runs. <code>NewWorkflow</code>
-    builds the definition and keeps the step bodies; a <code>Worker</code>
-    registers it, long-polls for leases and serves each one on a goroutine,
-    and <code>StartRun</code>, <code>WatchRun</code>,
-    <code>PublishEvent</code> and the rest mirror the run surface one for one.
-    A body returns <code>mcpd.Retryable(err, wait)</code> to be retried within
-    the step's budget, and a span started from the handler's
-    <code>ctx</code> lands under its step in the run's trace. What such a span
-    spent is the step's usage: the counts are summed as the spans end, the last
-    model seen wins, and <code>SetUsage</code> overrides the fields it sets. The
-    worker can be watched from inside through <code>WorkerOnLease</code>,
-    <code>WorkerOnStepStart</code>, <code>WorkerOnStepEnd</code>,
-    <code>WorkerOnConflict</code> and <code>worker.Stats()</code>.
+    <code>NewWorkflow</code> builds the definition and keeps the step bodies. A
+    <code>Worker</code> registers it, long-polls for leases and serves each one on a
+    goroutine. <code>StartRun</code>, <code>WatchRun</code>, <code>PublishEvent</code>
+    and the rest call the run endpoints. A body returns <code>mcpd.Retryable(err,
+    wait)</code> to be retried within the step's budget, and a span started from the
+    handler's <code>ctx</code> lands under its step in the run's trace. The usage of
+    those spans is added to the step's; <code>SetUsage</code> overrides the fields it
+    sets. <code>WorkerOnLease</code>, <code>WorkerOnStepStart</code>,
+    <code>WorkerOnStepEnd</code>, <code>WorkerOnConflict</code> and
+    <code>worker.Stats()</code> report what the worker does.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['go']} example="workflow" region="workflow" title="a workflow" />
   <p>
-    What each construct does, the lease protocol and the run API are on
-    <a href="/docs/workflows" class="link">Workflows</a>,
-    <a href="/docs/workers" class="link">Workers</a> and
-    <a href="/docs/runs" class="link">Runs</a>.
+    <a href="/docs/workflows" class="link">Workflows</a>, <a href="/docs/workers"
+    class="link">Workers</a> and <a href="/docs/runs" class="link">Runs</a> cover the
+    constructs, the lease protocol and the run API.
   </p>
 
   <h2>Scores and feedback</h2>
   <p>
-    <code>Score</code> takes <code>min</code> and <code>max</code> as ordinary
-    positional arguments, so the scale cannot be left out. A bare 0.86 means
-    nothing until you know the range it sits on. Feedback is a person's judgement
-    and stays separate from a score, because the two answer different questions
-    and must never be averaged together.
+    <code>min</code> and <code>max</code> are required, because a score without a scale
+    cannot be compared with another. Feedback is a person's judgement and is stored
+    separately from scores.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="score" title="score and feedback" />
@@ -308,29 +283,24 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     whatever span is in the context.
   </p>
 
-  <h2>All five signals, one set of ids</h2>
+  <h2>Shared trace ids</h2>
   <p>
-    <code>Log</code>, <code>Metric</code>, <code>Score</code> and
-    <code>Feedback</code> all take the context, so all five signals carry the
-    same trace and span ids. That is what lets a spike on a chart open the run
-    that caused it.
+    <code>Log</code>, <code>Metric</code>, <code>Score</code> and <code>Feedback</code>
+    all take the context, so they carry the same trace and span ids as the spans, and
+    you can open the run behind a spike on a chart.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <h2>Flush and shutdown</h2>
   <p>
-    <code>Start</code> and <code>End</code> append to an in-memory queue and
-    return; a background goroutine batches and sends.
-    <code>Flush(ctx)</code> sends what is queued without stopping anything.
-    <code>Shutdown(ctx)</code> flushes, stops the worker and is idempotent, which
-    is why <code>defer m.Shutdown(ctx)</code> next to <code>New</code> is the
-    right habit.
+    A background goroutine sends the queue. <code>Flush(ctx)</code> sends what is
+    waiting. <code>Shutdown(ctx)</code> flushes, stops the worker and is safe to call
+    twice, so put <code>defer m.Shutdown(ctx)</code> next to <code>New</code>.
   </p>
   <p>
-    In a serverless function the runtime freezes the process the moment the
-    handler returns, and the worker goroutine never runs again, so a batch that
-    was still queued is lost. Flush before you return.
+    In a serverless function, flush before the handler returns. The runtime freezes the
+    process after it, and a batch still in the queue is lost.
   </p>
 
   <CodeSwitcher
@@ -339,46 +309,35 @@ const serverless = `func Handler(ctx context.Context, event Event) (Response, er
     samples={[{ lang: 'go', label: 'Go', shiki: 'go', code: serverless }]}
   />
 
-  <h2>What you can rely on</h2>
+  <h2>Guarantees</h2>
   <ul>
     <li>
-      No method that records anything returns an error or panics, including on a
-      nil client. A failed export is logged at most once per flush interval and
-      dropped. Observability must never take down the thing it observes.
+      No method that records anything returns an error or panics, including on a nil
+      client. A failed export is logged at most once per flush interval and dropped.
     </li>
     <li>
-      Recording does not block, so your agent's latency never depends on mcpd
-      being fast, or up.
+      Recording does not block. A background worker does the network work, so your
+      agent's latency does not depend on mcpd.
     </li>
     <li>
-      Memory is bounded. The queue holds <code>WithMaxQueue</code> signals; past
-      that the oldest are dropped and counted, visible in <code>Stats()</code>
-      alongside what was exported, what was given up on and what
-      <code>Record</code> refused. An unbounded buffer turns a network outage
-      into an out-of-memory kill.
+      Memory is bounded. The queue holds <code>WithMaxQueue</code> signals. Past that
+      the oldest are dropped and counted in <code>Stats()</code>.
     </li>
     <li>
-      The sampling decision is made once, at the root, by hashing the trace id,
-      and inherited by every child. Every process in a fleet therefore makes the
-      same decision about the same trace.
+      The sampling decision is made once, at the root, by hashing the trace id, so every
+      process makes the same decision about the same trace.
     </li>
     <li>
-      An unfinished span is still exported. Long-running spans go out when they
-      start and are updated when they end, so a run that crashes mid-flight is
-      visible. A span that ends before the next flush is sent once, finished.
+      A long-running span goes out when it starts and is updated when it ends, so a run
+      that crashes is visible. A span that ends before the next flush is sent once.
     </li>
-    <li>
-      A value that will not encode is dropped and logged rather than failing your
-      call, because a serialisation error in a payload must not surface as a
-      failure in your agent.
-    </li>
+    <li>A value that will not encode is dropped and logged.</li>
   </ul>
 
-  <h2>Reading it back</h2>
+  <h2>Reading data</h2>
   <p>
-    The read methods mirror the HTTP API and return the generated types. These
-    are the only methods that return errors, because the caller is waiting for an
-    answer.
+    The read methods call the HTTP API and return the generated types. They are the only
+    methods that return errors.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['go']} region="query" title="search and analyse" />

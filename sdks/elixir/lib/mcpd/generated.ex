@@ -1051,7 +1051,7 @@ end
 
 defmodule Mcpd.AttemptStatus do
   @moduledoc """
-  Where one attempt at one step is. Four states are live and four are terminal, and the daemon never shows a live attempt on an ended run.
+  Where one attempt at one step is. Four states are live, four say how the step ended, and `suspended` is between the two. The daemon never shows a live attempt on an ended run.
   """
 
   @type t ::
@@ -1062,7 +1062,8 @@ defmodule Mcpd.AttemptStatus do
           :succeeded |
           :failed |
           :timed_out |
-          :skipped
+          :skipped |
+          :suspended
 
   @values [
     :pending,
@@ -1073,6 +1074,7 @@ defmodule Mcpd.AttemptStatus do
     :failed,
     :timed_out,
     :skipped,
+    :suspended,
   ]
 
   @doc "Every value, in declaration order."
@@ -1089,6 +1091,7 @@ defmodule Mcpd.AttemptStatus do
   def to_wire(:failed), do: "failed"
   def to_wire(:timed_out), do: "timed_out"
   def to_wire(:skipped), do: "skipped"
+  def to_wire(:suspended), do: "suspended"
 
   @doc """
   Parse a wire value.
@@ -1106,6 +1109,7 @@ defmodule Mcpd.AttemptStatus do
   def from_wire("failed"), do: {:ok, :failed}
   def from_wire("timed_out"), do: {:ok, :timed_out}
   def from_wire("skipped"), do: {:ok, :skipped}
+  def from_wire("suspended"), do: {:ok, :suspended}
   def from_wire(_), do: :error
 end
 
@@ -1596,7 +1600,7 @@ end
 
 defmodule Mcpd.WaitTimeout do
   @moduledoc """
-  What a `wait_event` node does when its deadline passes with no event. Default `fail`.
+  What a wait does when its deadline passes with no event. Default `fail`.
   """
 
   @type t :: :fail | :continue
@@ -4937,7 +4941,8 @@ defmodule Mcpd.StepLease do
           parent_span_id: String.t(),
           deadline_ms: non_neg_integer() | nil,
           input: term() | nil,
-          state: term() | nil
+          state: term() | nil,
+          resume: Mcpd.StepResume.t() | nil
         }
 
   @enforce_keys [:lease_id, :run_id, :project, :definition_id, :definition_version, :step_key, :kind, :attempt, :effect, :expires_at, :idempotency_key, :prior, :correlation, :trace_id, :span_id, :parent_span_id]
@@ -4961,6 +4966,7 @@ defmodule Mcpd.StepLease do
     deadline_ms: nil,
     input: nil,
     state: nil,
+    resume: nil,
   ]
 end
 
@@ -5030,13 +5036,65 @@ defmodule Mcpd.StepResult do
   @type t :: %__MODULE__{
           output: term() | nil,
           state: term() | nil,
-          usage: Mcpd.StepUsage.t() | nil
+          usage: Mcpd.StepUsage.t() | nil,
+          end_run: boolean() | nil,
+          wait: Mcpd.StepWait.t() | nil
         }
 
   defstruct [
     output: nil,
     state: nil,
     usage: nil,
+    end_run: nil,
+    wait: nil,
+  ]
+end
+
+defmodule Mcpd.StepWait do
+  @moduledoc """
+  What a suspended step waits for. It is an open wait like that of a `wait_event`: listed, answered, checked and expired in the same way.
+  """
+
+  @type t :: %__MODULE__{
+          timeout_ms: non_neg_integer(),
+          message: String.t() | nil,
+          payload_schema: term() | nil,
+          event: String.t() | nil,
+          key: String.t() | nil,
+          accept_parked: boolean() | nil,
+          on_timeout: Mcpd.WaitTimeout.t() | nil
+        }
+
+  @enforce_keys [:timeout_ms]
+  defstruct [
+    timeout_ms: nil,
+    message: nil,
+    payload_schema: nil,
+    event: nil,
+    key: nil,
+    accept_parked: nil,
+    on_timeout: nil,
+  ]
+end
+
+defmodule Mcpd.StepResume do
+  @moduledoc """
+  The answer to what an earlier attempt of the step asked.
+  """
+
+  @type t :: %__MODULE__{
+          timed_out: boolean(),
+          payload: term() | nil,
+          event_id: String.t() | nil,
+          output: term() | nil
+        }
+
+  @enforce_keys [:timed_out]
+  defstruct [
+    timed_out: nil,
+    payload: nil,
+    event_id: nil,
+    output: nil,
   ]
 end
 
@@ -8987,7 +9045,8 @@ defmodule Mcpd.StepAttempt do
           reclaim_until: DateTime.t() | nil,
           attempts_left: non_neg_integer() | nil,
           ended_at: DateTime.t() | nil,
-          copied_from: String.t() | nil
+          copied_from: String.t() | nil,
+          resume: Mcpd.StepResume.t() | nil
         }
 
   @enforce_keys [:run_id, :step_key, :attempt, :kind, :effect, :status, :span_id, :created_at]
@@ -9014,6 +9073,7 @@ defmodule Mcpd.StepAttempt do
     attempts_left: nil,
     ended_at: nil,
     copied_from: nil,
+    resume: nil,
   ]
 
   @doc "The storage table this entity lives in."

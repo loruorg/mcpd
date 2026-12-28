@@ -55,15 +55,14 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
 
 <Guide
   slug="trace-pydantic-ai"
-  lede="Pydantic AI emits OpenTelemetry spans for every agent run, model request and tool call. Send them to mcpd with the standard OpenTelemetry SDK: no Logfire account and no mcpd code in your agent."
+  lede="Pydantic AI emits OpenTelemetry spans for every agent run, model request and tool call. Send them to mcpd with the standard OpenTelemetry SDK, without a Logfire account or mcpd code in your agent."
   related={['trace-langchain-agents', 'trace-chat-conversations', 'llm-cost-per-user']}
 >
   <p>
-    When you finish, each agent run is one trace in mcpd with the prompt and
-    answer of every model request, the arguments and result of every tool call,
-    and the tokens and cost of the run. You need a Pydantic AI agent and a running
-    mcpd daemon on port 4317 (see the
-    <a href="/docs/quickstart" class="link">Quickstart</a>).
+    Each agent run becomes one trace in mcpd, with the prompt and answer of every model
+    request, the arguments and result of every tool call, and the tokens and cost of the
+    run. You need a Pydantic AI agent and a running mcpd daemon on port 4317 (see the <a
+    href="/docs/quickstart" class="link">Quickstart</a>).
   </p>
 
   <h2>Install the packages</h2>
@@ -73,13 +72,13 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
   </p>
   <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
   <p>
-    The span processor is what makes prompts readable and searchable in mcpd.
-    Pydantic AI writes the messages of a model request in the attributes
-    <code>gen_ai.input.messages</code> and <code>gen_ai.output.messages</code>.
-    mcpd keeps them under <strong>Attributes</strong> but does not show them as the
-    step's input and output, and full-text search does not read them. The
-    processor copies them into <code>input.value</code> and
-    <code>output.value</code>, which mcpd stores as the input and the output.
+    The span processor makes prompts readable and searchable in mcpd. Pydantic AI writes
+    the messages of a model request in the attributes <code>gen_ai.input.messages</code>
+    and <code>gen_ai.output.messages</code>. mcpd keeps them under
+    <strong>Attributes</strong> but does not show them as the step's input and output,
+    and full-text search does not read them. The processor copies them into
+    <code>input.value</code> and <code>output.value</code>, which mcpd stores as the
+    input and the output.
   </p>
 
   <h2>Point the exporter at mcpd</h2>

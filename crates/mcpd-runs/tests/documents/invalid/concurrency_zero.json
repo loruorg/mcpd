@@ -1,0 +1,11 @@
+{
+  "concurrency": {
+    "limit": 0
+  },
+  "steps": [
+    {
+      "id": "a",
+      "kind": "task"
+    }
+  ]
+}

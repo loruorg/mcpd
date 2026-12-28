@@ -11,10 +11,10 @@ const langs = exampleLanguages('experiment')
 <Doc
   title="Experiments"
   description="Run a dataset through your own code or a workflow, score each answer against its case, hold the result to pass marks, and compare two versions."
-  lede="One version of your agent, every case of a dataset, and a verdict at the end."
+  lede="Run your agent over every case of a dataset, score the answers, and compare two versions."
   og="docs"
 >
-  <h2>Running one from code</h2>
+  <h2>Running an experiment from code</h2>
   <p>
     Every SDK has an experiment runner. Give it a dataset and your own
     function: it records an experiment, calls the function once per case inside
@@ -45,7 +45,7 @@ const langs = exampleLanguages('experiment')
     one.
   </p>
 
-  <h2>Running one through a workflow</h2>
+  <h2>Running an experiment through a workflow</h2>
   <p>
     When your agent is a <a href="/docs/workflows" class="link">workflow
     definition</a>, the daemon can run the dataset for you. It starts one
@@ -111,7 +111,7 @@ const langs = exampleLanguages('experiment')
 
   <h2>Tool mocks</h2>
   <p>
-    A case that ends in a refund should not make one. Give the case
+    When a case would make your agent call a real tool, such as a refund, give the case
     <code>tool_mocks</code>, and call your tools through the SDK&rsquo;s
     <code>call_tool</code>.
   </p>
@@ -163,9 +163,7 @@ const langs = exampleLanguages('experiment')
   </p>
 
   <h2>Pass marks</h2>
-  <p>
-    A pass mark says what good enough is, with nothing to compare against.
-  </p>
+  <p>Pass marks decide whether an experiment passed, without a second one to compare with.</p>
   <ul>
     <li>
       A <strong>gate</strong> holds when every score is perfect: 1, or 0 for a
@@ -242,11 +240,10 @@ const langs = exampleLanguages('experiment')
     called a regression.
   </p>
   <p>
-    A scorer has <code>regressed</code> when it is decidable and the whole
-    interval lies on the worse side of zero. Worse follows the scorer's
-    <code>direction</code>: a fall in <code>faithfulness</code> is a regression
-    and a fall in <code>toxicity</code> is an improvement. A mean that moved
-    inside its own noise is reported with its interval and not as a finding.
+    A scorer has <code>regressed</code> when it is decidable and the whole interval lies
+    on the worse side of zero. Worse follows the scorer's <code>direction</code>: a fall
+    in <code>faithfulness</code> is a regression and a fall in <code>toxicity</code> is
+    an improvement.
   </p>
 
   <p>

@@ -65,6 +65,11 @@ sealed class StepOutcome {
         override fun toString(): String = "Completed"
     }
 
+    /** The body waits for an answer, and `complete` was posted. */
+    object Suspended : StepOutcome() {
+        override fun toString(): String = "Suspended"
+    }
+
     /** The body threw, or the worker failed it, with this class and message. */
     data class Failed(val errorClass: StepErrorClass, val message: String) : StepOutcome()
 }
@@ -84,6 +89,37 @@ data class WorkerStats(
     /** Leases handed back before any body ran, because this worker does not hold them. */
     val unservable: Long,
 )
+
+/**
+ * What a body waits for when it suspends. See [StepContext.suspendStep].
+ *
+ * @property timeout How long to wait.
+ * @property message What is being asked, for whoever answers.
+ * @property payloadSchema The JSON Schema an answer has to satisfy.
+ * @property keep What this attempt keeps for the next one, read back as `resume.output`.
+ * @property event With [key], lets an event find the step. Null, only an answer addressed to the run does.
+ * @property acceptParked Whether an event that arrived before counts. Default true.
+ * @property onTimeout What the deadline does: fail the step, the default, or run it again with `timedOut` set.
+ */
+data class Suspension(
+    val timeout: Duration,
+    val message: String? = null,
+    val payloadSchema: Any? = null,
+    val keep: Any? = null,
+    val event: String? = null,
+    val key: String? = null,
+    val acceptParked: Boolean? = null,
+    val onTimeout: WaitTimeout? = null,
+) {
+    internal fun wire() = StepWait(
+        timeoutMs = timeout.inWholeMilliseconds, message = message, payloadSchema = payloadSchema?.let { toJsonElement(it) },
+        event = event, key = key, acceptParked = acceptParked, onTimeout = onTimeout,
+    )
+}
+
+/** Thrown by [StepContext.suspendStep] and caught by the worker. A body lets it pass. */
+internal class StepSuspended(val on: Suspension) :
+    RuntimeException("the step waits for an answer; let this pass through any catch in the body")
 
 /**
  * What a step body is handed: the lease, the run's state, and the means to
@@ -148,6 +184,29 @@ class StepContext internal constructor(
         } catch (e: Exception) {
             throw StepFailureException("the step's data could not be read: ${e.message}", StepErrorClass.INVALID_INPUT)
         }
+
+    /** The answer, when an earlier attempt of this step suspended. */
+    val resume: StepResume? get() = lease.resume
+
+    /**
+     * Stop here until somebody answers. Never returns: the attempt ends, no
+     * worker is held, and the answer runs the body from its first line again
+     * with [resume] set, so read that first.
+     *
+     * ```kotlin
+     * val answer = ctx.resume ?: ctx.suspendStep(Suspension(1.days, message = "Refund 240?"))
+     * ```
+     */
+    fun suspendStep(on: Suspension): Nothing = throw StepSuspended(on)
+
+    @Volatile
+    internal var endsRun = false
+        private set
+
+    /** End the run when this body returns, succeeded, with what it returns as the run's output. */
+    fun endRun() {
+        endsRun = true
+    }
 
     /** Merge keys into the run's state when the step completes. Top-level keys replace. */
     fun setState(patch: Map<String, Any?>) {
@@ -351,6 +410,7 @@ class Worker(
     private fun ended(ctx: StepContext, outcome: StepOutcome) {
         when (outcome) {
             is StepOutcome.Completed -> completedCount.incrementAndGet()
+            is StepOutcome.Suspended -> Unit
             is StepOutcome.Failed -> failedByClass.computeIfAbsent(outcome.errorClass.wire) { AtomicInteger() }.incrementAndGet()
         }
         hook("onStepEnd") { onStepEnd?.invoke(ctx, outcome) }
@@ -536,6 +596,7 @@ class Worker(
                     deadline?.join()
                     return
                 }
+                if (e is StepSuspended && suspendStep(ctx, e.on)) return
                 val failure = toFailure(e)
                 report(lease) { mcpd.failStep(lease.leaseId, failure) }
                 ended(ctx, StepOutcome.Failed(failure.`class`, failure.message))
@@ -555,12 +616,25 @@ class Worker(
                 ended(ctx, StepOutcome.Failed(StepErrorClass.FATAL, message))
                 return
             }
-            report(lease) { mcpd.completeStep(lease.leaseId, StepResult(output = encoded, state = state, usage = usage)) }
+            report(lease) { mcpd.completeStep(lease.leaseId, StepResult(output = encoded, state = state, usage = usage, endRun = true.takeIf { ctx.endsRun })) }
             ended(ctx, StepOutcome.Completed)
         } finally {
             beat.cancel()
             if (deadline != null && !ctx.isCancelled) deadline.cancel()
         }
+    }
+
+    /** Report a body that waits. False when what it asked for could not be encoded. */
+    private suspend fun suspendStep(ctx: StepContext, on: Suspension): Boolean {
+        val (state, usage) = ctx.collected()
+        val result = try {
+            StepResult(output = on.keep?.let { toJsonElement(it) }, state = state, usage = usage, wait = on.wire())
+        } catch (e: Exception) {
+            return false
+        }
+        report(ctx.lease) { mcpd.completeStep(ctx.lease.leaseId, result) }
+        ended(ctx, StepOutcome.Suspended)
+        return true
     }
 
     /**

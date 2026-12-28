@@ -8,48 +8,33 @@ import TerminalCast from '@/components/TerminalCast.astro'
 <Doc
   title="Redaction and retention"
   description="The redaction rules mcpd applies before it writes anything, the four modes, why the hash is keyed, and how stored data expires or is erased on request."
-  lede="What never gets stored, and what stops being stored. Redaction runs before the write, because a secret deleted afterwards was still written down."
+  lede="mcpd redacts secrets and personal data before it stores anything, deletes old data on a schedule, and can erase one person on request."
   og="docs"
 >
-  <h2>Redaction runs before storage</h2>
+  <h2>When redaction runs</h2>
   <p>
-    Prompts and completions are the most valuable thing mcpd holds and the most
-    dangerous. Redaction is stage three of the ingest pipeline, ahead of the
-    write, so a value a rule matches never reaches the database at all.
+    Redaction runs in the ingest pipeline before the write, so a value that a rule
+    matches never reaches the database, the write-ahead log or a backup.
   </p>
 
   <PipelineDiagram class="not-prose my-8" />
-
   <p>
-    The ordering is the whole point. A value scrubbed after the fact has still
-    been on disk, in the write-ahead log, and quite possibly in last night's
-    backup. Never written is a different guarantee from deleted later, and it
-    is the only one you can state plainly to somebody who asks.
+    It is on by default. Turn it off with <code>--no-redact</code>, or
+    <code>MCPD_NO_REDACT</code>, only when something upstream already redacts.
   </p>
   <p>
-    Redaction is on by default. A tool that only protects you once you have
-    configured it protects nobody. <code>--no-redact</code>, or
-    <code>MCPD_NO_REDACT</code>, turns it off, which is sensible only when
-    something upstream already redacts.
-  </p>
-  <p>
-    Redaction is the daemon's end of the wire. The SDKs hold the other end:
-    <code>MCPD_CAPTURE_PAYLOADS=false</code>, or <code>capture_payloads</code>
-    in code, keeps prompts and completions in the process. A span still
-    arrives with its timing, status, usage, model, correlation and errors, and
-    <code>input</code> and <code>output</code> are dropped before they are
-    queued, so they never cross the network. A team that must not send the
-    bytes at all sets that, and a span that holds nothing sensitive can opt
-    back in for itself.
+    To keep prompts and completions out of the network altogether, set
+    <code>MCPD_CAPTURE_PAYLOADS=false</code>, or <code>capture_payloads</code> in code,
+    in the SDK. A span still arrives with its timing, status, usage, model, correlation
+    and errors, without <code>input</code> and <code>output</code>. A span that holds
+    nothing sensitive can opt back in for itself.
   </p>
 
-  <h2>The default rules</h2>
+  <h2>Default rules</h2>
   <p>
-    A rule is a set of lowercase substrings and a mode. A key matches when its
-    name, lowercased, contains any of them. Matching on a substring is why
-    <code>X-API-Key</code>, <code>authorization</code> and
-    <code>customer_email</code> are all caught without every casing and prefix
-    being listed.
+    A rule is a set of lowercase substrings and a mode. A key matches when its name,
+    lowercased, contains any of them, so <code>X-API-Key</code>,
+    <code>authorization</code> and <code>customer_email</code> are all caught.
   </p>
 
   <table>
@@ -85,9 +70,9 @@ import TerminalCast from '@/components/TerminalCast.astro'
   </table>
 
   <p>
-    When a matched key holds an object or an array, everything underneath it is
-    redacted too. <code>{'{"credential": {"value": "hunter2", "note": "prod"}}'}</code>
-    loses both fields, not only the one whose name looked dangerous.
+    When a matched key holds an object or an array, everything underneath it is redacted
+    too. <code>{'{"credential": {"value": "hunter2", "note": "prod"}}'}</code> loses
+    both fields.
   </p>
   <h3>Credentials found by their shape</h3>
   <p>
@@ -113,36 +98,27 @@ import TerminalCast from '@/components/TerminalCast.astro'
     </tbody>
   </table>
   <p>
-    Each shape needs a fixed prefix and a long run of key characters, so
-    ordinary prose does not match. Email addresses are not on the list: a
-    prompt about a customer's email is the common case, and an email stored
-    under an <code>email</code> key is partly masked by the rule above. The
-    search runs with the default rules and stops with <code>--no-redact</code>.
+    Each shape needs a fixed prefix and a long run of key characters, so ordinary prose
+    does not match. Email addresses inside text are not replaced; an email stored under
+    an <code>email</code> key is partly masked by the rule above. The search runs with
+    the default rules and stops with <code>--no-redact</code>.
   </p>
 
-  <h2>The four modes</h2>
+  <h2>Redaction modes</h2>
   <table>
     <thead>
       <tr><th>Mode</th><th>What happens to the value</th></tr>
     </thead>
     <tbody>
       <tr>
-        <td><code>drop</code></td>
-        <td>The key is removed entirely, as if it was never sent.</td>
+        <td><code>drop</code></td> <td>The key is removed.</td>
       </tr>
       <tr>
         <td><code>mask</code></td>
         <td>The value is replaced with <code>[redacted]</code>.</td>
       </tr>
       <tr>
-        <td><code>partial</code></td>
-        <td>
-          The first two and last two characters survive, joined by an ellipsis:
-          <code>alice@example.com</code> becomes <code>al…om</code>. Enough to
-          recognise a value you already know, not enough to use. A value of six
-          characters or fewer is masked entirely instead, because keeping four
-          of five characters discloses most of it.
-        </td>
+        <td><code>partial</code></td> <td>The first two and last two characters survive, joined by an ellipsis: <code>alice@example.com</code> becomes <code>al…om</code>, so you can recognise a value you already know. A value of six characters or fewer is masked entirely.</td>
       </tr>
       <tr>
         <td><code>hash</code></td>
@@ -155,9 +131,8 @@ import TerminalCast from '@/components/TerminalCast.astro'
   </table>
 
   <p>
-    The built-in rules use three of the four. Nothing is dropped by default:
-    <code>drop</code> is there for a rule you add, where even the presence of a
-    field is more than you want to keep.
+    The built-in rules never use <code>drop</code>. Use it in a rule you add, when even
+    the presence of a field is more than you want to keep.
   </p>
 
   <TerminalCast
@@ -174,22 +149,16 @@ import TerminalCast from '@/components/TerminalCast.astro'
     ]}
   />
 
-  <h2>Why the hash is keyed</h2>
+  <h2>The hash key</h2>
   <p>
-    Hashing keeps a field useful. Equal inputs give equal digests under one key,
-    so you can still group by a redacted user id, count how many distinct people
-    hit a failure, and follow one of them across a session, without holding who
-    they are.
+    Equal inputs give equal digests under one key, so you can still group by a redacted
+    user id, count how many people hit a failure, and follow one of them across a
+    session.
   </p>
   <p>
-    Unkeyed, that property is a hole. Identifiers come from small, guessable
-    spaces, and anyone with the digest and this source can hash candidates until
-    one matches. The key is what makes the digest unrecoverable rather than
-    merely inconvenient.
-  </p>
-  <p>
-    The built-in key is a constant in the source, so it is public. Set your own
-    in any deployment that hashes anything.
+    The built-in key is a constant in the source, so it is public, and anyone with it
+    can hash guesses until one matches. Set your own in any deployment that hashes
+    identifiers.
   </p>
 
   <Command
@@ -203,24 +172,17 @@ import TerminalCast from '@/components/TerminalCast.astro'
   />
 
   <p>
-    Rotating the key breaks the link on purpose. Every digest changes, so rows
-    written before the rotation can no longer be joined to rows written after
-    it. That is what rotation is for, and it is also what it costs. Rotate when
-    you want the link severed, not on a schedule out of habit.
+    When you rotate the key, every digest changes, and rows written before the rotation
+    can no longer be joined to rows written after it. Rotate only when you want that.
   </p>
   <p>
-    Read the second half of that cost before you rotate. Erasure by subject
-    matches the stored digest, so a deletion request matches rows written under
-    the key in force. Keep the old key if you may need to erase rows written
-    under it. The erasure reply flags a zero that a rotation could explain, as
-    the section on a zero below shows.
+    Erasure by subject also matches the stored digest, so a request reaches only rows
+    written under the current key. Keep the old key if you may need to erase rows
+    written under it.
   </p>
 
-  <h2>Every signal, not only spans</h2>
-  <p>
-    A secret leaks as readily through a log line as through a prompt, so the
-    same redactor runs over all six signals on the way in:
-  </p>
+  <h2>Which fields are redacted</h2>
+  <p>The same redactor runs over all six signals on the way in:</p>
   <ul>
     <li>Spans: <code>input</code>, <code>output</code>, <code>attributes</code> and <code>metadata</code>.</li>
     <li>Logs: the structured <code>fields</code>.</li>
@@ -230,155 +192,109 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <li>Aspect notes: the sentence in <code>text</code>.</li>
   </ul>
   <p>
-    A span's name and a log record's message are not passed through the
-    redactor. They are identifiers, not payloads, and rewriting them would break
-    grouping. Do not build a span name out of a customer's email address.
+    A span's name and a log record's message are not redacted, because grouping depends
+    on them. Do not put a customer's email address in a span name.
   </p>
 
-  <h3>The run store is not redacted</h3>
+  <h3>Workflow runs are not redacted</h3>
   <p>
-    Durable runs are the exception, and it is deliberate. The run store keeps a
-    run's input, state, output and correlation, and every step's input, output
-    and error, exactly as they were sent, with <code>user_id</code> unhashed.
-    They are the workflow's working state: a later step reads them back, and a
-    value the redactor had rewritten would change what the run does. The spans
-    a run writes into the trace store take the ordinary ingest path, so the
-    trace store holds them redacted and hashed like any other span. Retention
-    and erasure both reach the run store, as the sections below say, and every
-    read of a run through the API is recorded in the audit log.
+    The run store keeps a run's input, state, output and correlation, and every step's
+    input, output and error, exactly as they were sent, with <code>user_id</code>
+    unhashed. A later step reads them back, so a rewritten value would change what the
+    run does. The spans a run writes into the trace store are redacted and hashed like
+    any other span. Retention and erasure both reach the run store, and every read of a
+    run through the API is recorded in the audit log.
   </p>
 
-  <h2>Long strings and deep documents</h2>
+  <h2>Size and depth limits</h2>
+  <p>Two limits apply to every value, whether or not a rule matched.</p>
   <p>
-    Two bounds apply to everything, whether or not a rule matched.
+    A string longer than 128 KiB is truncated on a character boundary, with <code>… [N
+    bytes truncated]</code> appended.
   </p>
   <p>
-    Any single string longer than 128 KiB is truncated, with
-    <code>… [N bytes truncated]</code> appended so the reader knows the value is
-    incomplete rather than short. The cut lands on a character boundary, never
-    inside a multi-byte codepoint. One runaway prompt should not decide the size
-    of your database.
-  </p>
-  <p>
-    Walking stops at a depth of 32, and anything below that is replaced with
-    <code>[too deeply nested]</code>. A pathological or self-referencing
-    document arriving at an open ingest port cannot pin a CPU.
+    Anything nested deeper than 32 levels is replaced with <code>[too deeply
+    nested]</code>, so a self-referencing document cannot use up a CPU.
   </p>
 
   <h2>Retention</h2>
   <p>
-    <code>--retention-days</code>, or <code>MCPD_RETENTION_DAYS</code>, deletes
-    signals older than that many days. Omit it and nothing is ever deleted.
-    Keeping data by default is the right way round: a tool that silently
-    discarded last month's traces would be discovered at the worst moment.
+    <code>--retention-days</code>, or <code>MCPD_RETENTION_DAYS</code>, deletes signals
+    older than that many days. Without it, nothing is deleted.
   </p>
   <p>
-    The pass runs on an hourly timer inside the daemon, not at query time. A
-    retention sweep can delete a great many rows, and that work must never land
-    inside somebody's request. The window counts from when a thing happened: a
-    run and its steps go by when they started, everything else by its own
-    timestamp. History you import is therefore as old as it was where it came
-    from, and a pass removes the part of it that is past the window. Full-text
-    index entries go with the rows they name.
+    The pass runs every hour inside the daemon. A run and its steps are deleted by when
+    they started, everything else by its own timestamp, with their full-text index
+    entries. Imported history keeps its original dates, so a pass removes the part that
+    is past the window.
   </p>
   <p>
-    Signals do not all deserve the same time. Logs are most of the bytes and are
-    rarely read after a week, and scores are small and show how an agent did over
-    a year. A <code>retention</code> block in the
-    <a href="/docs/configuration#retention-for-each-signal" class="link">config file</a>
-    gives <code>traces</code>, <code>logs</code>, <code>metrics</code>,
-    <code>scores</code> and <code>feedback</code> a window each, for the whole
-    daemon or for one project.
+    To keep one signal longer than another, such as logs for a week and scores for a
+    year, use the <code>retention</code> block in the <a
+    href="/docs/configuration#retention-for-each-signal" class="link">config file</a>.
+    It gives <code>traces</code>, <code>logs</code>, <code>metrics</code>,
+    <code>scores</code> and <code>feedback</code> a window each, for the whole daemon or
+    for one project.
   </p>
   <p>
-    The same pass, on the window of the runs, trims the run store. It deletes every
-    durable run whose root ended before the cutoff, with its child runs and
-    everything stored for them, in batches so that workers are not held up
-    while it works. A run that has not ended is never deleted, however long it
-    has been waiting. Definitions are not trimmed.
+    The same pass trims the run store, on the window of the runs. It deletes every
+    durable run whose root ended before the cutoff, with its child runs and everything
+    stored for them. A run that has not ended is never deleted. Definitions are kept.
   </p>
   <p>
-    The pass covers the project named by <code>--project</code> and every
-    project in the <code>projects</code> block of the config file, not only the
-    default. A project that sets its own <code>retention_days</code> or
-    <code>retention</code> there is swept on that, and the rest are swept on the
-    daemon's. A project in
-    neither place, one a sender named on its own, has no window and is never
-    trimmed. That matters when one daemon serves several teams: a team that
-    agreed to keep thirty days does not silently keep them because another
-    team's setting was the only one the sweep read, and a team nobody wrote
-    down keeps everything.
+    The pass covers the project named by <code>--project</code> and every project in the
+    <code>projects</code> block of the config file. A project that sets its own
+    <code>retention_days</code> or <code>retention</code> there is swept on that, and
+    the rest on the daemon's. A project in neither place, one a sender named on its own,
+    is never trimmed.
   </p>
 
-  <h2>An erasure request about a person</h2>
+  <h2>Erasing one person</h2>
   <p>
-    <code>DELETE /v1/api/subjects/{'{user_id}'}</code> answers a request about
-    one person in one call. Send the identifier the way your instrumentation set
-    it. The daemon applies the same hashing it applied at ingest, so a
-    deployment that hashes <code>user_id</code> does not need you to hash it
-    first.
+    <code>DELETE /v1/api/subjects/{'{user_id}'}</code> erases one person in one call.
+    Send the identifier the way your instrumentation set it. The daemon applies the same
+    hashing it applied at ingest, so you do not hash it first.
   </p>
   <p>
-    The unit of erasure is the run, not the row. Only a root span usually
-    carries a <code>user_id</code>, and the child spans are the ones holding the
-    prompt and the completion, so deleting the rows that name the subject would
-    leave the payload standing. A run is in scope when its trace projection
-    names the subject or when any of its spans does, and then the whole run
-    goes:
+    mcpd erases whole runs. Usually only the root span carries a <code>user_id</code>,
+    while its children hold the prompt and the completion. When a run's trace projection
+    or any of its spans names the subject, all of this goes:
   </p>
   <ul>
     <li>Every span of that run, with the inputs and outputs it carried.</li>
-    <li>The logs, metrics, scores, feedback and aspect notes hanging off it.</li>
+    <li>The run's logs, metrics, scores, feedback and aspect notes.</li>
+    <li>Signals that name a <code>span_id</code> of the run and no <code>trace_id</code>.</li>
     <li>
-      Signals that name a <code>span_id</code> and no <code>trace_id</code>. A
-      score or a log line pinned to one step of the subject's run is reached
-      through the span ids of the runs in scope, not only through their trace
-      ids.
+      Log lines about the person that belong to no run, matched on their own
+      <code>user_id</code>.
+    </li>
+    <li>Feedback the person wrote, matched on <code>author_id</code>, on any run.</li>
+    <li>
+      Dataset cases captured from a run in scope. These are emptied and not deleted, as
+      described below.
     </li>
     <li>
-      Log lines recorded against the person with no run to hang on, matched on
-      their own <code>user_id</code>.
+      On a daemon that serves durable runs, every ended run whose correlation carries
+      the <code>user_id</code>, with its whole tree of child runs and everything the run
+      store holds for them. A run that has not ended is left alone, counted in
+      <code>runs_in_flight</code> and named in <code>note</code>. Cancel it, or let it
+      end, and send the request again.
     </li>
     <li>
-      Feedback the person wrote, matched on <code>author_id</code>, wherever it
-      hangs. That row holds their own prose, and it can hang on somebody else's
-      run, which is where it used to survive.
-    </li>
-    <li>
-      Dataset cases captured from a run in scope. Those are emptied rather than
-      deleted. The next section but one says why.
-    </li>
-    <li>
-      On a daemon that serves durable runs, every run that has ended whose
-      correlation carries the <code>user_id</code>, matched as you started the
-      run with it because the run store keeps it unhashed, with its whole tree
-      of child runs and everything the run store holds for them. A run of that
-      person that has not ended is not touched: deleting it would corrupt the
-      workflow it is part of. It is counted in <code>runs_in_flight</code> and
-      named in <code>note</code>, so you can cancel it, or let it end, and send
-      the request again.
-    </li>
-    <li>
-      Every schedule whose correlation carries the <code>user_id</code>, with
-      its history, because its input is data about the person and it would start
-      more runs for them.
+      Every schedule whose correlation carries the <code>user_id</code>, with its
+      history, because it would start more runs for them.
     </li>
   </ul>
   <p>
-    The run store is erased first. A run's spans wait in its outbox until they
-    are written into the trace store, so erasing the runs first deletes any
-    span still waiting, and the trace store erasure then removes the ones
-    already written.
+    The run store is erased first, so that no span still waiting in it is written to the
+    trace store afterwards.
   </p>
 
-  <h3>What the reply carries</h3>
+  <h3>The reply</h3>
   <p>
-    A count per signal, two counts for the run store, and six fields beside
-    them carrying what a count cannot: what was deliberately left behind, and
-    whether a small number can be read as "nothing about this person is stored
-    here". <code>deleted</code> is the total of the six signal counts; the run
-    counts and <code>aspect_notes_erased</code> are reported beside it, not
-    added into it.
+    The reply has a count per signal and the fields below. <code>deleted</code> is the
+    total of the six signal counts. The run counts and <code>aspect_notes_erased</code>
+    are not added into it.
   </p>
 
   <TerminalCast
@@ -486,83 +402,63 @@ import TerminalCast from '@/components/TerminalCast.astro'
     </table>
   </div>
 
-  <h3>Captured cases are emptied, not deleted</h3>
+  <h3>Dataset cases</h3>
   <p>
-    A dataset case captured from production holds a verbatim copy of the input,
-    so erasing the run and leaving the copy would leave the person's words in
-    the dataset. Deleting the case outright is a harm of a different kind:
-    somebody captured that run to keep a bug from coming back, and destroying
-    their regression test without a word is not a decision mcpd should make on
-    its own.
+    A dataset case captured from production holds a verbatim copy of the input. mcpd
+    overwrites the payload and keeps the row, so nobody loses a regression test without
+    knowing.
   </p>
   <p>
-    So the payload is overwritten and the row survives. The case reads
-    <code>{'{"erased": true}'}</code> where its input and metadata were, its
-    link back to the source run is cleared, and the reply names how many cases
-    and which datasets. The copies of the case in its history and in the
-    dataset&rsquo;s frozen versions are overwritten the same way. The case is visibly empty, which is something an
-    operator can act on.
+    The case reads <code>{'{"erased": true}'}</code> where its input and metadata were,
+    its link back to the source run is cleared, and the reply names how many cases and
+    which datasets. The copies of the case in its history and in the dataset&rsquo;s
+    frozen versions are overwritten the same way.
   </p>
   <p>
-    Tenancy sets the boundary. A case captured into a dataset that belongs to
-    <em>another</em> project is left as it is and is not counted. The call is authorised for one project and touches one project, and
-    an erasure that reached across that boundary would be a way to learn what is
-    in a dataset you cannot read. Erase the person from that project too, with a
-    key that reaches it.
+    A case captured into a dataset of <em>another</em> project is left as it is and not
+    counted. Erase the person from that project too, with a key that reaches it.
   </p>
 
-  <h3>One project per request</h3>
+  <h3>Several projects</h3>
   <p>
-    It touches one project. <code>?project=</code> names it and the daemon's
-    default project is used when you leave it out. A key that does not reach
-    that project is refused with a 403 and nothing is deleted. Rows for the
-    same person in a project the key cannot open are neither touched nor
-    counted, so a count can never disclose that the subject exists somewhere
-    else. Erasing a person from several projects is one call per project, with
+    A request touches one project: the one in <code>?project=</code>, or the daemon's
+    default. A key that does not reach that project is refused with a 403 and nothing is
+    deleted. To erase a person from several projects, send one request per project, with
     a key that reaches each.
   </p>
   <p>
-    A subject with nothing stored is a 200 carrying zeroes, not a 404. The
-    state you asked for holds, and a 404 would answer a question nobody is
-    entitled to ask: whether that person exists anywhere this key can see. It is
-    also why a repeat after a timeout is safe. The second call reports the
-    smaller counts of a second pass rather than an error.
+    A subject with nothing stored is a 200 with zeroes, not a 404, so the reply does not
+    reveal whether a person is known elsewhere. You can safely repeat a request after a
+    timeout.
   </p>
   <p>
-    mcpd deletes what mcpd stored. Erase the person from your own systems as
-    well, and from any OTLP endpoint you forwarded to.
+    Erase the person from your own systems as well, and from any OTLP endpoint you
+    forwarded to.
   </p>
 
-  <h3>Keys and the record of it</h3>
+  <h3>Keys and audit</h3>
   <p>
-    Erasure needs an admin key when keys are configured, and falls back to the
-    read keys when no admin key is set, so an existing deployment keeps the
-    reach it had. It is written to the audit log with the action, the project
-    and a digest of the key that asked, and a refused attempt is recorded the
-    same way. Where <code>user_id</code> is hashed, the digest is what the row
-    names: the audit log outlives the data it describes, so writing the raw
-    identifier there would leave the name the person asked you to remove in a
-    table retention does not sweep.
+    Erasure needs an admin key when keys are configured, and accepts the read keys when
+    no admin key is set. The audit log records the action, the project and a digest of
+    the key that asked, for a refused attempt too. Where <code>user_id</code> is hashed,
+    the row names the digest and not the identifier, because retention does not sweep
+    the audit log.
   </p>
   <p>
-    One run at a time is still there.
-    <code>DELETE /v1/api/traces/{'{trace_id}'}</code> removes a single run and
-    everything attached to it, in one transaction, returning the number of rows
-    deleted.
+    To remove one run and everything attached to it, use <code>DELETE
+    /v1/api/traces/{'{trace_id}'}</code>. It runs in one transaction and returns the
+    number of rows deleted.
   </p>
 
-  <h2>How an erasure reports a zero</h2>
+  <h2>When an erasure returns zero</h2>
   <p>
-    A zero is what an operator repeats to a person as "we hold nothing about
-    you", so mcpd never hands back a bare one. Stored identifiers are hashed
-    with the redaction key, so a zero can also mean the key moved after those
-    rows were written. Every zero comes with a note that says which readings
-    apply.
+    Zero can mean that nothing is stored, or that the redaction key changed after the
+    rows were written. Read the note that comes with every zero before you tell a person
+    that you hold nothing about them.
   </p>
   <p>
-    Here is the same subject, erased under a redaction key that has been rotated
-    since the run was recorded. The counts are all zero and the row is still
-    there:
+    This is a subject erased after the redaction key was rotated. The counts are zero
+    and the row is still there:
   </p>
 
   <TerminalCast
@@ -584,39 +480,24 @@ import TerminalCast from '@/components/TerminalCast.astro'
   />
 
   <p>
-    What the note can prove depends on the project. When nothing in it is
-    attributed to anybody, there is no row a key change could be hiding, and the
-    note says exactly that instead. Otherwise a zero is unproven: restore the
-    redaction key those rows were written under and repeat the request.
-  </p>
-  <p>
-    It reports rather than refuses, and that is a deliberate trade. Refusing
-    would break a repeat after a timeout, it would make the reply for "never
-    seen" differ from the reply for "erased an hour ago" and turn the endpoint
-    into a way to ask whether a person is known to a project, and it would block
-    every erasure in a deployment whose redaction setting ever changed,
-    including the ones that correctly matched nothing.
+    When nothing in the project is attributed to anybody, the note says so and the zero
+    is complete. Otherwise, restore the redaction key those rows were written under and
+    repeat the request.
   </p>
 
-  <h3>Identifiers this request could not have matched</h3>
+  <h3>Identifiers in the other form</h3>
   <p>
-    A rotation is invisible. A change to <em>whether</em> identifiers are hashed
-    at all is not, and <code>unmatchable_identifiers</code> is what mcpd can see.
-    A hashed identifier is recognisable by its <code>sha256:</code> prefix, so
-    the store counts how many of the identifiers it holds are in the opposite
-    form to the one this request carried: plaintext rows against a hashed
-    request, or the reverse. Those rows were written under a different redaction
-    setting and may belong to the subject. Restore that setting and repeat the
-    request to reach them.
+    <code>unmatchable_identifiers</code> counts the stored identifiers that are in the
+    opposite form to the one this request carried: plaintext rows against a hashed
+    request, or the reverse. They were written under a different redaction setting and
+    may belong to the subject. Restore that setting and repeat the request to reach
+    them.
   </p>
 
   <p>
-    The count runs on every erasure, not only on a zero, and the reply below is
-    why. This project was written to with redaction on, then written to again
-    with it off. The request matched the newer rows and deleted them, and the
-    two older identifiers are hashed, so this request could never have addressed
-    them. A count that stopped at <code>deleted</code> would have read as a
-    complete answer:
+    The count runs on every erasure. In this example the project was written to with
+    redaction on, then with it off. The request deleted the newer rows and could not
+    match the two older, hashed ones:
   </p>
 
   <TerminalCast
@@ -638,42 +519,30 @@ import TerminalCast from '@/components/TerminalCast.astro'
   />
 
   <p>
-    The count is over every identifier the project holds, not over the subject's
-    own rows, so those two may belong to somebody else entirely. The count makes
-    sure a successful-looking erasure is never read as a complete one.
+    The count covers every identifier in the project, so those two may belong to
+    somebody else.
   </p>
 
-  <h2>Deletion timing on each backend</h2>
+  <h2>Deletion on each store</h2>
   <p>
-    SQLite and Postgres delete inside the transaction that answered you. When
-    the reply arrives the rows are gone, and <code>deletes_pending</code> is
-    <code>false</code>.
+    SQLite and Postgres delete inside the transaction that answers you. When the reply
+    arrives the rows are gone, and <code>deletes_pending</code> is <code>false</code>.
   </p>
   <p>
-    On ClickHouse, deletion is an asynchronous mutation: the server accepts the
-    statement and applies it in the background, so the reply says what matched
-    rather than what has already left the disk. Those erasures come back with
-    <code>deletes_pending</code> set to <code>true</code>, which tells you the
-    deletion is still being applied. The
-    dataset cases are the exception on that backend. They are rewritten under
-    their own key rather than mutated, so the emptied case is what any read
-    returns from the moment the reply is sent. A mutation would have left the
-    old text readable until it finished.
+    ClickHouse applies the deletion in the background, so the reply counts what matched
+    and carries <code>deletes_pending</code> set to <code>true</code>. Dataset cases are
+    rewritten under their own key, so they read as empty as soon as the reply is sent.
   </p>
   <p>
-    If you have to certify to somebody that the data is gone by a given moment,
-    that is the difference to write down. On ClickHouse, confirm the mutation
-    completed on the server before you answer.
+    If you have to certify that data was gone by a given moment, confirm on the
+    ClickHouse server that the mutation completed.
   </p>
 
-  <h2>Before the port is reachable</h2>
+  <h2>Setting keys</h2>
   <p>
-    Redaction protects the values inside a trace. Keys control who can read the
-    trace. mcpd warns at startup when it binds a non-loopback address
-    with open ingest or an open read API, because stored prompts and completions
-    are then readable by anyone who can reach the port. Set
-    <code>--ingest-key</code> and <code>--read-key</code> first, and read
-    <a href="/deploy" class="link">Docker and Kubernetes</a>.
+    Stored prompts and completions are readable by anyone who can reach the port until
+    you set <code>--read-key</code>. Set it and <code>--ingest-key</code> first, as <a
+    href="/deploy" class="link">Docker and Kubernetes</a> shows.
   </p>
 
   <h2>Next</h2>

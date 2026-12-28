@@ -783,8 +783,9 @@ func (v RunStatus) Valid() bool {
 	return false
 }
 
-// Where one attempt at one step is. Four states are live and four are terminal, and
-// the daemon never shows a live attempt on an ended run.
+// Where one attempt at one step is. Four states are live, four say how the step ended,
+// and `suspended` is between the two. The daemon never shows a live attempt on an
+// ended run.
 type AttemptStatus string
 
 const (
@@ -808,10 +809,13 @@ const (
 	AttemptStatusTimedOut AttemptStatus = "timed_out"
 	// Never ran, because the step's `when` guard was false.
 	AttemptStatusSkipped AttemptStatus = "skipped"
+	// Its body asked to wait. The attempt is over, holds no worker, and an answer writes
+	// the next one.
+	AttemptStatusSuspended AttemptStatus = "suspended"
 )
 
 // AllAttemptStatuses lists every AttemptStatus value, in declaration order.
-var AllAttemptStatuses = []AttemptStatus{AttemptStatusPending, AttemptStatusLeased, AttemptStatusStarted, AttemptStatusOrphaned, AttemptStatusSucceeded, AttemptStatusFailed, AttemptStatusTimedOut, AttemptStatusSkipped}
+var AllAttemptStatuses = []AttemptStatus{AttemptStatusPending, AttemptStatusLeased, AttemptStatusStarted, AttemptStatusOrphaned, AttemptStatusSucceeded, AttemptStatusFailed, AttemptStatusTimedOut, AttemptStatusSkipped, AttemptStatusSuspended}
 
 // String returns the wire representation.
 func (v AttemptStatus) String() string { return string(v) }
@@ -878,14 +882,14 @@ const (
 	ConstructKindSleepUntil ConstructKind = "sleep_until"
 	// A suspension addressed by an event name and a key rendered per run.
 	ConstructKindWaitEvent ConstructKind = "wait_event"
-	// A fixed fan-out over named branches, each branch one claimable step. Done when every
-	// branch has ended.
+	// A fixed fan-out over named branches, each branch one step, a child run or a wait.
+	// Done when every branch has ended.
 	ConstructKindParallel ConstructKind = "parallel"
-	// A fan-out over the items of an array, each item one claimable step, with at most
-	// `concurrency` of them offerable at once.
+	// A fan-out over the items of an array, each item one step or one child run, with at
+	// most `concurrency` of them offerable or going at once.
 	ConstructKindForeach ConstructKind = "foreach"
-	// A bounded loop whose body is one claimable step per iteration, ended by `until` or
-	// by `max_iterations`.
+	// A bounded loop whose body is one step or one child run per iteration, ended by
+	// `until` or by `max_iterations`.
 	ConstructKindLoop ConstructKind = "loop"
 	// A child run of another definition. Its output becomes this step's output, and a
 	// cancel walks down into it.
@@ -1005,12 +1009,13 @@ const (
 	RunEventKindStepFailed RunEventKind = "step_failed"
 	// A `when` guard was false. Payload: `step_key`.
 	RunEventKindStepSkipped RunEventKind = "step_skipped"
-	// The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and
-	// `message` when the definition has one.
+	// The run reached a wait, or a body asked for one. Payload: `step_key`, `event`,
+	// `key`, `expires_at`, and `message` when there is one.
 	RunEventKindRunWaiting RunEventKind = "run_waiting"
 	// An event resumed a waiting run. Payload: `step_key`, `event_id`.
 	RunEventKindRunResumed RunEventKind = "run_resumed"
-	// The run reached a terminal status. Payload: `status`, and `error` when there is one.
+	// The run reached a terminal status. Payload: `status`, `error` when there is one, and
+	// `ended_by`, the step key, when a body ended the run.
 	RunEventKindRunEnded RunEventKind = "run_ended"
 )
 
@@ -1208,14 +1213,14 @@ func (v Backoff) Valid() bool {
 	return false
 }
 
-// What a `wait_event` node does when its deadline passes with no event. Default
-// `fail`.
+// What a wait does when its deadline passes with no event. Default `fail`.
 type WaitTimeout string
 
 const (
 	// The node fails. Its `on_error` decides what the run does next.
 	WaitTimeoutFail WaitTimeout = "fail"
-	// The wait ends and the run moves on to the next node.
+	// The wait ends and the run moves on to the next node. A step that suspended runs
+	// again, with `timed_out` set.
 	WaitTimeoutContinue WaitTimeout = "continue"
 )
 
@@ -3502,7 +3507,8 @@ type RunCursor struct {
 	// What is at that position.
 	Construct ConstructKind `json:"construct"`
 	// The step this position belongs to, when the construct has one. A fan-out names its
-	// parent step; the branch and item keys are on the attempts.
+	// parent step; the branch and item keys are on the attempts. At `end` it is the step
+	// whose body ended the run, when one did.
 	StepKey *string `json:"step_key,omitempty"`
 }
 
@@ -3926,6 +3932,9 @@ type StepLease struct {
 	SpanID string `json:"span_id"`
 	// The run's root span, which this attempt's span hangs off.
 	ParentSpanID string `json:"parent_span_id"`
+	// The answer, when an earlier attempt of this step suspended. The body runs from its
+	// first line again and reads it.
+	Resume *StepResume `json:"resume,omitempty"`
 }
 
 // What a claim answered.
@@ -3970,6 +3979,47 @@ type StepResult struct {
 	State json.RawMessage `json:"state,omitempty"`
 	// Token usage to price and charge.
 	Usage *StepUsage `json:"usage,omitempty"`
+	// End the run here, succeeded, with this `output` as the run's. Whatever is still
+	// going is ended. In a child run it ends the child and the parent goes on. Not
+	// together with `wait`.
+	EndRun *bool `json:"end_run,omitempty"`
+	// Suspend the step until somebody answers. The attempt ends as `suspended`, `output`
+	// is what it keeps, and the answer offers the step again with `resume` on the lease.
+	// Not together with `end_run`.
+	Wait *StepWait `json:"wait,omitempty"`
+}
+
+// What a suspended step waits for. It is an open wait like that of a `wait_event`:
+// listed, answered, checked and expired in the same way.
+type StepWait struct {
+	// How long to wait, in milliseconds.
+	TimeoutMs uint64 `json:"timeout_ms"`
+	// What is being asked, for whoever answers.
+	Message *string `json:"message,omitempty"`
+	// The JSON Schema an answer has to satisfy.
+	PayloadSchema json.RawMessage `json:"payload_schema,omitempty"`
+	// The event name. Absent means `resume`.
+	Event *string `json:"event,omitempty"`
+	// The key an event is routed by. Absent means `<run_id>:<step_key>`, which an answer
+	// addressed to the run does not need to know.
+	Key *string `json:"key,omitempty"`
+	// Whether an event that arrived before counts. Absent means true.
+	AcceptParked *bool `json:"accept_parked,omitempty"`
+	// What the deadline does. `fail`, the default, fails the step. `continue` runs it
+	// again with `timed_out` set.
+	OnTimeout *WaitTimeout `json:"on_timeout,omitempty"`
+}
+
+// The answer to what an earlier attempt of the step asked.
+type StepResume struct {
+	// What the event carried.
+	Payload json.RawMessage `json:"payload,omitempty"`
+	// The event. Absent when the deadline passed.
+	EventID *string `json:"event_id,omitempty"`
+	// Whether the deadline passed with no answer.
+	TimedOut bool `json:"timed_out"`
+	// What the suspended attempt kept.
+	Output json.RawMessage `json:"output,omitempty"`
 }
 
 // Why a step failed, as the worker reports it.
@@ -6928,6 +6978,8 @@ type StepAttempt struct {
 	// The run this row was copied from, when its run was started again from a later step.
 	// The body did not run here.
 	CopiedFrom *string `json:"copied_from,omitempty"`
+	// The answer it went on with, when the attempt before it suspended.
+	Resume *StepResume `json:"resume,omitempty"`
 }
 
 // Table is the storage table StepAttempt lives in.

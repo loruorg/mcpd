@@ -27,22 +27,20 @@ volumes:
 <Doc
   title="Configuration"
   description="Every mcpd flag and environment variable, with its default: listen address, data path, project, retention, ingest and read keys, sampling, redaction, allowed origins, the request deadline and logging."
-  lede="Every setting is one flag, and every flag has an environment variable with the same meaning. The few that are too structured for a command line live in one JSON file. This page is all of them."
+  lede="Every flag and environment variable, and every key of the config file."
   og="docs"
 >
-  <h2>Two ways to say the same thing</h2>
+  <h2>Defaults and precedence</h2>
   <p>
-    Run mcpd with no arguments and it works: it listens on
-    <code>0.0.0.0:4317</code>, keeps data in <code>./mcpd.db</code>, redacts
-    secrets, and stores every trace forever. Everything below changes one of
-    those decisions.
+    With no arguments, mcpd listens on <code>0.0.0.0:4317</code>, keeps data in
+    <code>./mcpd.db</code>, redacts secrets, and stores every trace forever.
   </p>
   <p>
-    A flag always wins over its environment variable. Both are global, so they
-    are accepted before or after a subcommand.
+    Every flag has an environment variable with the same meaning, and the flag wins.
+    Flags are accepted before or after a subcommand.
   </p>
 
-  <h2>Reference</h2>
+  <h2>Flags and environment variables</h2>
 
   <div class="scroll-x">
     <table>
@@ -370,64 +368,45 @@ volumes:
 
   <h3>--listen</h3>
   <p>
-    The address to bind. One port serves the OTLP endpoints, the native ingest
-    endpoint, the query API, the probes, the metrics and the interface, so this
-    is the only address mcpd has.
+    The address to bind. One port serves the OTLP endpoints, the native ingest endpoint,
+    the query API, the probes, the metrics and the interface.
   </p>
   <p>
-    Binding a loopback address is the quiet choice: mcpd only warns about open
-    ingest when the address it bound is not loopback. On
-    <code>0.0.0.0</code> with no keys set, it warns twice at startup, once for
-    ingest and once for reading.
+    On an address that is not loopback, mcpd warns at startup for each surface that has
+    no key.
   </p>
 
   <h3>--data</h3>
   <p>
-    Path to the SQLite file. Parent directories are created if they do not
-    exist. Pass <code>:memory:</code> for a store that leaves nothing behind,
-    which is right for a demo or a test and wrong for anything you want to look
-    at tomorrow.
+    Path to the SQLite file. mcpd creates parent directories. Pass <code>:memory:</code>
+    to keep nothing on disk, for a demo or a test.
   </p>
 
   <h3>--project</h3>
   <p>
-    The project a signal lands in when the sender did not name one. A project is
-    the tenancy boundary: every query is scoped to one. The retention pass runs
-    against it and against every project in the <code>projects</code> block; a
-    project that appears in neither place is never trimmed, which matters if
-    your senders name their own.
+    The project a signal is stored in when the sender did not name one. Every query is
+    scoped to one project. The retention pass covers it and every project in the
+    <code>projects</code> block. A project in neither place is never trimmed, so check
+    this if your senders name their own.
   </p>
 
   <h3>--retention-days</h3>
-  <p>
-    Delete signals older than this many days. Unset keeps everything, which is
-    the correct default for a laptop and a decision worth making deliberately
-    anywhere else.
-  </p>
+  <p>Delete signals older than this many days. Unset keeps everything.</p>
   <p>
     The window is from 1 to 36500 days, here and in a project's
-    <code>retention_days</code>. Zero is refused at start-up rather than read as
-    no retention: it would set the cutoff to now, and the first pass runs at
-    boot, so it would delete every signal the project holds. To keep everything,
-    leave the setting out.
+    <code>retention_days</code>. Zero is refused at start-up, because it would delete
+    every signal. To keep everything, leave the setting out.
   </p>
   <p>
-    The pass runs on an hourly timer rather than at query time, so a large
-    delete never lands inside a user's request. Runs and their steps are cut by
-    when they started, everything else by its own timestamp. To keep one signal
-    for another time than the rest, see
-    <a href="#retention-for-each-signal" class="link">retention for each signal</a>.
-    Deleting rows does not shrink the file. See
-    <a href="/docs/operations" class="link">Running it</a>.
+    The pass runs every hour. Runs and their steps are cut by when they started,
+    everything else by its own timestamp. To keep one signal for another time than the
+    rest, see <a href="#retention-for-each-signal" class="link">Retention for each
+    signal</a>. Deleting rows does not shrink the file. See <a href="/docs/operations"
+    class="link">Running it</a>.
   </p>
 
   <h3>--ingest-key, --read-key, --write-key, --admin-key, --execute-key and --worker-key</h3>
-  <p>
-    Six scopes, because they carry genuinely different risk. Every endpoint
-    declares the one it needs in <code>spec/mcpd.spec.json</code>, its handler is
-    tagged to match, and <code>make check</code> compares the two, so a scope
-    documented here is the scope the running server enforces.
-  </p>
+  <p>There are six scopes, and each endpoint needs one of them:</p>
 
   <div class="scroll-x">
     <table>
@@ -477,138 +456,88 @@ volumes:
   </div>
 
   <p>
-    The split that matters most is <code>ingest</code> against everything else.
-    An ingest key lives in every process that emits a span, including the ones
-    running code you did not write. Handing that population a credential that
-    can also read back every stored prompt is a mistake mcpd does not make easy:
-    an ingest key presented to the query API is refused.
+    Give your agents an <code>ingest</code> key only. It is in every process that emits
+    a span, including the ones running code you did not write, and the query API refuses
+    it.
   </p>
   <p>
-    <code>write</code> is separate from <code>ingest</code> for the same reason
-    at a smaller scale. Capturing a run into a dataset reads that run's input and
-    output, so it is a read wearing a write's clothes and does not belong on the
-    key your fleet carries.
+    <code>write</code> is separate from <code>ingest</code> because capturing a run into
+    a dataset reads that run's input and output.
   </p>
   <p>
-    <code>admin</code> is separate from <code>read</code> because deleting a run
-    is not reading one. Until you set <code>--admin-key</code>, a read key
-    deletes as well as reads, and mcpd says so at startup.
+    <code>admin</code> is separate from <code>read</code> because it deletes. Until you
+    set <code>--admin-key</code>, a read key deletes as well, and mcpd says so at
+    startup.
   </p>
   <p>
-    <code>execute</code> and <code>worker</code> are the two scopes of the run
-    surface. Starting a run makes somebody's worker do work and spend money,
-    which annotating a trace does not, so it is not <code>write</code>. A worker
-    key lives in the process that runs step bodies, which is usually the process
-    holding the provider credential, so it opens the lease protocol and nothing
-    that reads a stored prompt. Until you set the two flags, the write keys are
-    accepted for both, and an admin key always is.
+    <code>execute</code> and <code>worker</code> are the scopes of the run surface.
+    Starting a run spends money. A worker key is in the process that runs step bodies,
+    so it opens the lease protocol and nothing that reads a stored prompt. Until you set
+    the two flags, the write keys are accepted for both, and an admin key always is.
   </p>
   <p>
-    With no <code>--write-key</code> either, the write keys are the ingest keys,
-    so the key in every container that emits a span can also start runs and
-    claim steps, and a claimed step carries its rendered input. That is the
-    shape a deployment configured with only an ingest key and a read key has.
-    mcpd says so in a warning at startup and in <code>mcpd doctor</code>, and
-    <code>mcpd config</code> prints <code>key required (ingest keys)</code> on
-    both lines. Set <code>--execute-key</code> and <code>--worker-key</code> to
-    close it.
+    With no <code>--write-key</code> either, the write keys are the ingest keys, so a
+    key in any of your agents can also start runs and claim steps. mcpd warns about this
+    at startup and in <code>mcpd doctor</code>, and <code>mcpd config</code> prints
+    <code>key required (ingest keys)</code> on both lines. Set
+    <code>--execute-key</code> and <code>--worker-key</code> to close it.
   </p>
 
-  <h4>Upgrading without an outage</h4>
+  <h4>Rotating keys</h4>
   <p>
-    An unset <code>--write-key</code> accepts the ingest keys, and an unset
-    <code>--admin-key</code> accepts the read keys. A deployment configured
-    before these two scopes existed therefore keeps exactly the reach it had, and
-    nothing breaks on upgrade. Set the two flags to take the narrower grants,
-    and <code>mcpd config</code> tells you which state you are in: it prints
-    <code>key required</code> when the scope has its own keys and
-    <code>key required (ingest keys)</code> or
-    <code>key required (read keys)</code> when it is inheriting them.
+    Repeat any of the six flags for several keys. To rotate one without an outage, add
+    the new key, move your senders to it, and remove the old one. The environment
+    variables take a comma-separated list.
   </p>
   <p>
-    Repeat any of the six flags for several keys, which is how you rotate one
-    without an outage. The environment variables take a comma-separated list. A
-    caller presents a key as <code>Authorization: Bearer KEY</code> or as
-    <code>X-Mcpd-Key: KEY</code>, and the comparison is constant-time so
-    neither the length nor the position of the first difference is observable.
+    A caller sends a key as <code>Authorization: Bearer KEY</code> or as
+    <code>X-Mcpd-Key: KEY</code>. The comparison is constant-time.
   </p>
   <p>
-    A key mcpd does not know is a <code>401</code>. A key mcpd knows, used on an
-    endpoint its scope does not cover, is a <code>403</code>. The two are worth
-    keeping apart: a 401 sends you hunting for a typo in a key that is perfectly
-    correct.
+    A key mcpd does not know is a <code>401</code>. A known key on an endpoint its scope
+    does not cover is a <code>403</code>.
   </p>
   <p>
-    An empty entry beside a real key is dropped before anything reads the list,
-    so a trailing comma adds nothing. A list that is set but holds no key at
-    all, such as <code>MCPD_EXECUTE_KEYS=</code> or an empty value in a
-    Kubernetes Secret, stops the daemon at start, and the refusal names the flag
-    and the variable. Leave the variable out to leave the scope unset. A request
-    that sends an empty key header presents no key.
+    An empty entry beside a real key is dropped, so a trailing comma adds nothing. A
+    list that is set but holds no key at all, such as <code>MCPD_EXECUTE_KEYS=</code> or
+    an empty value in a Kubernetes Secret, stops the daemon at start, and the refusal
+    names the flag and the variable. Leave the variable out to leave the scope unset.
   </p>
   <p>
     A key that is still a placeholder from one of the example files in
     <code>deploy/</code>, any value starting <code>REPLACE_WITH</code> or
-    <code>replace-me</code> in any case, stops the daemon starting. The refusal
-    names the flag or the project list it is in and never the value. The same
-    applies to <code>--redact-key</code>. Generate each key with
-    <code>openssl rand -hex 32</code>.
+    <code>replace-me</code> in any case, also stops the daemon. The same applies to
+    <code>--redact-key</code>. Generate each key with <code>openssl rand -hex 32</code>.
   </p>
+  <p>With no keys configured at all, every scope is open.</p>
   <p>
-    With no keys configured at all, every scope is open. That is deliberate,
-    because the first run must not require a credential, and it is why the
-    startup warning exists.
-  </p>
-  <p>
-    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code> and the
-    interface itself are served without a key. Put them behind your own ingress
-    if that matters to you.
+    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code> and the interface
+    itself are served without a key. To restrict them, put them behind your own ingress.
   </p>
 
-  <h4>The audit log</h4>
+  <h4>Audit log</h4>
   <p>
-    The handlers that hand payloads back record who read what:
-    <code>{`GET /v1/api/traces/{id}`}</code>, the span and log searches,
-    feedback, dataset items, capture, a trace's aspect notes, a theme and its
-    examples, delete and erasure.
-    <a href="/docs/security" class="link">Security</a> names all eleven
-    actions. A request answered with <code>400</code> leaves no row, because
-    nothing was read. Each row carries the time, a
-    short digest of the key that acted, the action, the project, the resource and
-    whether authorisation allowed it. The key itself is never written down.
+    mcpd records each read of a stored payload and each deletion. <a
+    href="/docs/security" class="link">Security</a> names every action. Each row carries
+    the time, a short digest of the key, the action, the project, the resource and
+    whether it was allowed. A request answered with <code>400</code> leaves no row.
   </p>
   <p>
-    Read the log with <code>GET /v1/api/audit</code>, which takes the admin
-    scope. It is not trimmed by <code>--retention-days</code>: a log that deleted
-    itself on the same schedule as the data it describes could not say who read
-    the data that has since gone. Writing a row never fails the read it
-    describes; a row that cannot be written is logged and counted as
-    <code>mcpd_audit_write_failures_total</code> on <code>/metrics</code>, which
-    is worth an alert.
+    Read the log with <code>GET /v1/api/audit</code>, which takes the admin scope.
+    <code>--retention-days</code> does not trim it. A row that cannot be written does
+    not fail the read; alert on <code>mcpd_audit_write_failures_total</code> on
+    <code>/metrics</code>.
   </p>
 
   <h3>--sample</h3>
   <p>
-    A fraction between 0.0 and 1.0. A value outside that range is a startup
-    error, not a silent clamp: <code>--sample must be between 0.0 and 1.0, got
-    2</code>.
+    A fraction between 0.0 and 1.0. A value outside that range is a startup error:
+    <code>--sample must be between 0.0 and 1.0, got 2</code>.
   </p>
   <p>
-    The decision is made by hashing the trace id, so a fleet of mcpd instances
-    behind a load balancer keeps and drops the same traces without talking to
-    each other. It is made once per trace and inherited by every span of that
-    trace in the batch, because a half-recorded trace looks like a bug in the
-    system you are observing.
-  </p>
-  <p>
-    The hash reads the trailing bytes of the trace id. Some producers derive the
-    leading bytes from a timestamp, and a sampler that looked at those would
-    correlate with time of day and quietly drop whole hours.
-  </p>
-  <p>
-    mcpd makes the decision at the head, when the trace starts.
-    <a href="/docs/sampling" class="link">Sampling</a> covers head and tail
-    decisions.
+    The decision comes from a hash of the trace id, so every instance behind a load
+    balancer keeps the same traces. It covers every span of the trace. <a
+    href="/docs/sampling" class="link">Sampling</a> covers head and tail decisions.
   </p>
 
   <h3>--secret-key</h3>
@@ -631,10 +560,8 @@ volumes:
 
   <h3>--no-redact, --redact-key, --redact-key-contains and --redact-max-string</h3>
   <p>
-    Redaction is on by default and runs before anything is written, so a value
-    that should never have been persisted never is. Deleting it afterwards is
-    not the same guarantee. Three rule sets ship built in, matched on lowercase
-    substrings of a key name:
+    Redaction is on by default and runs before anything is written. Three rule sets ship
+    built in, matched on lowercase substrings of a key name:
   </p>
   <div class="scroll-x">
     <table>
@@ -685,41 +612,29 @@ volumes:
     </table>
   </div>
   <p>
-    A matched key holding an object or an array has everything underneath it
-    redacted too, so <code>{'{'}"credentials": {'{'}"token": "..."{'}'}{'}'}</code>
-    does not slip through on the nested name alone. Any single string longer
-    than 128 KiB is truncated with a marker naming the byte count, which bounds
-    what a runaway prompt does to your disk.
+    When a matched key holds an object or an array, everything underneath it is redacted
+    too, as in <code>{'{'}"credentials": {'{'}"token": "..."{'}'}{'}'}</code>. Any
+    single string longer than 128 KiB is truncated with a marker naming the byte count.
   </p>
   <p>
-    <code>--redact-key</code> is the key for the hashing rule. Equal inputs hash
-    equally under one key, which is what makes grouping work, and rotating the
-    key breaks that link deliberately. Set it in any deployment that hashes:
-    the built-in default is in the source, so unkeyed digests are guessable.
+    <code>--redact-key</code> is the key for the hashing rule. Set it in any deployment
+    that hashes, because the built-in default is in the source and digests made with it
+    can be guessed. Equal inputs hash equally under one key, so rotating it breaks
+    grouping with older rows.
   </p>
   <p>
-    <code>--redact-key-contains</code> adds a masking rule of your own on top
-    of the built-in three. The built-in rules know the names credentials are
-    usually stored under; they do not know the field your own tools put a
-    customer's account number in. The value is matched the same way the
-    built-in rules are, as a lowercase substring of the key, so
-    <code>--redact-key-contains ticket</code> masks <code>ticket_id</code>
-    and <code>supportTicket</code> alike, and everything nested under a
-    matched key with them. Repeat the flag for several, or set
-    <code>MCPD_REDACT_KEY_CONTAINS</code> to a comma-separated list.
+    <code>--redact-key-contains</code> adds a masking rule for the field names your own
+    tools use. The value is a lowercase substring of the key, so
+    <code>--redact-key-contains ticket</code> masks <code>ticket_id</code> and
+    <code>supportTicket</code>, and everything nested under them. Repeat the flag for
+    several, or set <code>MCPD_REDACT_KEY_CONTAINS</code> to a comma-separated list.
   </p>
+  <p><code>--redact-max-string</code> lowers the length cap from its built-in 128 KiB.</p>
   <p>
-    <code>--redact-max-string</code> lowers the length cap from its built-in
-    128 KiB. A string longer than the cap is cut there, with a marker naming
-    how many bytes were dropped, before it is stored.
-  </p>
-  <p>
-    <code>--no-redact</code> turns the whole pipeline off, including the length
-    cap. As an environment variable it is
-    <code>MCPD_NO_REDACT=true</code>. It is only sensible when something
-    upstream already redacts, and the daemon refuses to start if either
-    addition above is set beside it, because there is nothing for them to
-    apply to.
+    <code>--no-redact</code> turns all of this off, including the length cap. As an
+    environment variable it is <code>MCPD_NO_REDACT=true</code>. Use it only when
+    something upstream already redacts. The daemon refuses to start if either addition
+    above is set beside it.
   </p>
 
   <h3>--runs-data</h3>
@@ -735,96 +650,73 @@ volumes:
   </p>
   <p>
     A Postgres connection string keeps the runs in Postgres instead, such as
-    <code>--runs-data postgres://mcpd:secret@db:5432/mcpd</code>. The string
-    starts with <code>postgres://</code> or <code>postgresql://</code>, and it
-    reads TLS settings the way <code>--postgres-url</code> does. It can name the
-    same database as <code>--postgres-url</code>: the run tables have names of
-    their own, and the schema is created on start under an advisory lock.
-    Several replicas can share one run store. Every run store transaction is
-    <code>SERIALIZABLE</code>, so two replicas claiming, completing or firing
-    deadlines at once give the same result as one daemon doing it in turn, and
-    a transaction that loses to a concurrent one is run again.
-    <code>mcpd config</code> prints the line as <code>postgres at</code> the
-    server, with the password removed.
+    <code>--runs-data postgres://mcpd:secret@db:5432/mcpd</code>. The string starts with
+    <code>postgres://</code> or <code>postgresql://</code>, and it reads TLS settings
+    the way <code>--postgres-url</code> does. It can name the same database as
+    <code>--postgres-url</code>, because the run tables have names of their own. The
+    schema is created on start under an advisory lock, and several replicas can share
+    one run store. Every transaction is <code>SERIALIZABLE</code>. <code>mcpd
+    config</code> prints the line as <code>postgres at</code> the server, with the
+    password removed.
   </p>
   <p>
     The store's timings are in the config file under <code>runs</code>, in whole
     milliseconds: <code>lease_ttl_ms</code>, <code>reclaim_window_ms</code>,
     <code>stall_window_ms</code>, <code>idempotency_window_ms</code>,
-    <code>park_ttl_ms</code> and <code>max_depth</code>. The defaults, a 30 second
-    lease and a 30 second reclaim window, are right for one daemon on one
-    machine and are what a worker reads back when it registers.
+    <code>park_ttl_ms</code> and <code>max_depth</code>. The defaults, a 30 second lease
+    and a 30 second reclaim window, suit one daemon on one machine.
   </p>
   <p>
-    The same block holds <code>max_step_repeats</code>, which is a count rather
-    than a duration: how many times one step key may fail with an identical
-    rendered input before the run is ended as a repetition. It defaults to 16,
-    and zero turns it off. It exists because two retry paths spend no retry
-    budget, so <code>retry.max_attempts</code> does not bound them; see
-    <a href="/docs/runs" class="link">Runs</a>.
+    The same block holds <code>max_step_repeats</code>: how many times one step key may
+    fail with an identical rendered input before the run is ended as a repetition. It
+    defaults to 16, and zero turns it off. <code>retry.max_attempts</code> does not
+    cover every retry; see <a href="/docs/runs" class="link">Runs</a>.
   </p>
 
   <h3>--cors-origin</h3>
   <p>
-    Which browser origins may call the query API from another site. With none
-    set, a cross-origin request gets no
-    <code>access-control-allow-origin</code> header and the browser refuses to
-    hand the page the response. That is the default, and it is what keeps a
-    daemon on your laptop with an open read API from being readable by any
-    web page open in the same browser. The bundled interface is served from the
-    daemon's own origin and never needs this flag.
+    Which browser origins may call the query API from another site. With none set, a
+    browser does not let a page from another origin read the response, so a web page you
+    visit cannot read the daemon on your laptop. The bundled interface is served from
+    the daemon's own origin and does not need this flag.
   </p>
   <p>
-    Serving the interface from somewhere else, a CDN or an internal portal,
-    is the case this flag exists for: name that origin, as scheme and host,
-    such as <code>--cors-origin https://console.example</code>. Repeat it for
-    several, or set <code>MCPD_CORS_ORIGINS</code> to a comma-separated list. A
-    value that is not an origin, <code>console.example</code> or one with a
-    trailing slash, refuses the start with the flag named rather than leaving
-    you with an interface that cannot connect and no reason why.
-    <code>--cors-origin '*'</code> allows every origin, which is what earlier
-    builds did without asking.
+    If you serve the interface from somewhere else, such as a CDN or an internal portal,
+    name that origin as scheme and host: <code>--cors-origin
+    https://console.example</code>. Repeat it for several, or set
+    <code>MCPD_CORS_ORIGINS</code> to a comma-separated list. A value that is not an
+    origin, such as <code>console.example</code> or one with a trailing slash, refuses
+    the start. <code>--cors-origin '*'</code> allows every origin.
   </p>
   <p>
-    <code>/healthz</code>, <code>/readyz</code> and <code>/metrics</code> are
-    not governed by this flag. They carry no stored data, and the interface
-    probes <code>/healthz</code> before it does anything else, so they stay
-    readable from any origin.
+    <code>/healthz</code>, <code>/readyz</code> and <code>/metrics</code> are readable
+    from any origin. They carry no stored data.
   </p>
 
   <h3>--request-timeout-seconds</h3>
   <p>
-    The longest a request may take, reading the body included, before the
-    daemon answers for it. A handler that runs past the deadline is answered
-    with a <code>503</code> whose body carries <code>timeout</code> and this
-    flag's name. The default is 30 seconds, which is long enough for a large
-    batch to be read and stored, and short enough that a storage backend that
-    accepts connections and never answers is reported rather than waited on.
-    It cannot be turned off; raise it if an operation genuinely needs longer.
+    The longest a request may take, reading the body included. Past the deadline the
+    daemon answers with a <code>503</code> whose body carries <code>timeout</code> and
+    this flag's name. The default is 30 seconds. It cannot be turned off; raise it if an
+    operation needs longer.
   </p>
 
   <h3>--max-body-bytes and --max-batch-signals</h3>
   <p>
-    The two bounds on one request. <code>--max-body-bytes</code> is the largest
-    body the daemon reads, 32 MiB by default, and it is what decides how much
-    memory one request can take before any of it has been decoded. A larger
-    body is refused with <code>413</code> naming both numbers, and a compressed
-    one is held to the same figure after it has been inflated, so a body that
-    expands a thousandfold is refused rather than expanded.
+    <code>--max-body-bytes</code> is the largest body the daemon reads, 32 MiB by
+    default. A larger body is refused with <code>413</code> naming both numbers. A
+    compressed body is held to the same limit after it is inflated.
   </p>
   <p>
-    <code>--max-batch-signals</code> is how many signals one request may carry
-    once it has been decoded, 10,000 by default. It is counted across the whole
-    request, so an array of batches and an NDJSON stream are held to the same
-    number as a single batch. Nothing is stored when a request is over it: the
-    refusal comes before the first write rather than after half of them.
+    <code>--max-batch-signals</code> is how many signals one request may carry once it
+    has been decoded, 10,000 by default. It is counted across the whole request, so an
+    array of batches and an NDJSON stream are held to the same number as a single batch.
+    Nothing is stored when a request is over it.
   </p>
   <p>
     Both are also config file keys, <code>max_body_bytes</code> and
-    <code>max_batch_signals</code>, and the flag wins where both are set.
-    Neither can be turned off, and zero is refused at start-up rather than read
-    as "no limit": a body cap of zero refuses every request, so the reading
-    that looks generous is the one that takes ingest down.
+    <code>max_batch_signals</code>, and the flag wins where both are set. Neither can be
+    turned off, and zero is refused at start-up.
   </p>
 
   <h3>--price-book</h3>
@@ -842,17 +734,14 @@ volumes:
   <h3>--log-format and MCPD_LOG</h3>
   <p>
     <code>text</code> for a terminal, <code>json</code> for a log pipeline.
-    <code>MCPD_LOG</code> takes a <code>tracing</code> filter string and has no
-    flag, because it is a debugging control rather than a deployment decision.
-    Set it to <code>mcpd_server=debug</code> when you want to see per-request
-    detail.
+    <code>MCPD_LOG</code> takes a <code>tracing</code> filter string and has no flag.
+    Set it to <code>mcpd_server=debug</code> to see per-request detail.
   </p>
 
-  <h2>Where the two request limits apply</h2>
+  <h2>Request limits by endpoint</h2>
   <p>
-    The body cap applies to every route that reads a body, the query API
-    included. The signal cap applies to the ingest doors, and this is what it
-    counts at each of them.
+    The body cap applies to every route that reads a body, the query API included. The
+    signal cap applies to the ingest endpoints, and counts this at each of them.
   </p>
   <div class="scroll-x">
     <table>
@@ -930,10 +819,8 @@ volumes:
   </div>
 
   <p>
-    <code>mcpd config</code> exists for the argument you are about to have with
-    a container. Flags, environment variables and defaults all end up in one
-    place, and this prints that place without starting a server or touching the
-    data file:
+    <code>mcpd config</code> prints what the flags, environment variables and defaults
+    resolve to, without starting a server or touching the data file:
   </p>
 
   <TerminalCast
@@ -977,23 +864,17 @@ volumes:
   />
 
   <p>
-    Read the six auth lines before you deploy anything. <code>open</code> means
-    open to whoever can reach the port. A line in brackets names the wider list
-    that scope is inheriting from, which is the state a deployment upgraded from
-    an older release starts in. Every flag and every config file key has a line
-    here, with the value the daemon runs rather than the one written: an
-    interval under its floor is printed raised, with the number it was raised
-    from. Nothing secret is printed. Keys are counted, never listed, a password
-    is <code>set</code> or <code>unset</code>, a forward header is printed by
-    name, and a URL or a connection string is printed without its credentials.
+    Read the six auth lines before you deploy. <code>open</code> means open to whoever
+    can reach the port. A line in brackets names the wider list that scope inherits
+    from. Every flag and every config file key has a line here, with the value the
+    daemon runs: an interval under its floor is printed raised, with the number it was
+    raised from. No secret is printed. Keys are counted, a password is <code>set</code>
+    or <code>unset</code>, a forward header is printed by name, and a URL or a
+    connection string is printed without its credentials.
   </p>
 
-  <h2>A configured deployment</h2>
-  <p>
-    Nothing here is mcpd-specific: the variables are ordinary environment, so
-    they work the same in Compose, in a Kubernetes manifest and in a systemd
-    unit.
-  </p>
+  <h2>Example deployment</h2>
+  <p>The same variables work in Compose, in a Kubernetes manifest and in a systemd unit.</p>
 
   <CodeSwitcher
     class="not-prose my-6"
@@ -1010,12 +891,8 @@ volumes:
     command="mcpd --listen 0.0.0.0:4317 --data /data/mcpd.db --retention-days 30 --ingest-key $KEY --log-format json"
   />
 
-  <h2>What the SDKs read</h2>
-  <p>
-    These variables are read by your agent's process, not by the daemon. They
-    are listed here because the two sets share names, and a container running
-    both an agent and mcpd is configured by one environment.
-  </p>
+  <h2>SDK variables</h2>
+  <p>Your agent's process reads these variables, not the daemon.</p>
   <div class="scroll-x">
     <table>
       <thead>
@@ -1039,53 +916,42 @@ volumes:
     </table>
   </div>
   <p>
-    <code>MCPD_PROJECT</code> and <code>MCPD_SAMPLE</code> mean the same thing
-    on both sides, which is usually what you want: set them once and the agent
-    and the daemon agree on the project. Sampling is the one to think about.
-    An SDK drops a trace before it is sent, which saves the network. The daemon
-    drops it before it is stored, which is the only place the rate can be
-    enforced on senders you do not control. Set the rate in one place, not
-    both, or you are filtering an already filtered stream.
+    <code>MCPD_PROJECT</code> and <code>MCPD_SAMPLE</code> mean the same thing to the
+    SDKs and the daemon. Set the sampling rate in one place only, or you filter an
+    already filtered stream. An SDK drops a trace before it is sent, which saves
+    bandwidth. The daemon drops it before it is stored, which also covers senders you do
+    not control.
   </p>
   <p>
-    <code>MCPD_ENABLED=false</code> makes every SDK call a no-op that still
-    returns valid objects, so mcpd can be switched off in tests without
-    changing any code. <code>MCPD_CAPTURE_PAYLOADS=false</code> keeps prompts
-    and completions in the process: spans still arrive with their timing,
-    usage, model and errors, but <code>input</code> and <code>output</code>
-    are dropped before they are queued, so they never cross the network.
-    Redaction on the daemon is the other end of the same wire, and the wrong
-    end for a team that must not send the bytes at all. Per-language detail
-    is on each <a href="/docs/sdks/typescript" class="link">SDK page</a>.
+    <code>MCPD_ENABLED=false</code> makes every SDK call do nothing and still return
+    valid objects, so you can switch mcpd off in tests.
+    <code>MCPD_CAPTURE_PAYLOADS=false</code> keeps prompts and completions in the
+    process: spans still arrive with their timing, usage, model and errors, without
+    <code>input</code> and <code>output</code>. Per-language detail is on each <a
+    href="/docs/sdks/typescript" class="link">SDK page</a>.
   </p>
 
   <h3>--config-file</h3>
   <p>
-    A JSON file holding the settings that do not fit on a command line. It
-    takes eleven keys: <code>monitors</code>, <code>slos</code>,
-    <code>monitor_interval_seconds</code>, <code>forward</code>,
-    <code>judge</code>, <code>projects</code>, <code>runs</code>,
+    A JSON file for the settings that do not fit on a command line. Its keys are
+    <code>monitors</code>, <code>slos</code>, <code>monitor_interval_seconds</code>,
+    <code>forward</code>, <code>judge</code>, <code>projects</code>, <code>runs</code>,
     <code>max_body_bytes</code>, <code>max_batch_signals</code>,
-    <code>derived_metrics</code> and <code>aspects</code>. Every one is
-    optional. JSON rather than YAML or TOML because mcpd
-    already parses JSON for everything else, so the file adds no dependency and
-    no second syntax to learn. It mounts as a Kubernetes ConfigMap unchanged.
+    <code>derived_metrics</code>, <code>aspects</code>, <code>accounts</code> and
+    <code>price_book</code>. Every one is optional. You can mount the file as a
+    Kubernetes ConfigMap.
   </p>
   <p>
-    <code>max_body_bytes</code> and <code>max_batch_signals</code> are here as
-    well as on the command line, so a fleet can keep them beside the monitors
-    they are deployed with. A flag beats the file, which is how one instance
-    takes a different bound without the shared file being edited for everyone.
+    A flag wins over <code>max_body_bytes</code> and <code>max_batch_signals</code> in
+    the file, so one instance can take a different limit without a change to a shared
+    file.
   </p>
   <p>
     <code>monitor_interval_seconds</code> is how often the monitors and the
     objectives are evaluated. It defaults to 60, and a value under 5 is raised
     to 5.
   </p>
-  <p>
-    An unknown key fails the start rather than being ignored, because a typo
-    that silently watches nothing is the worst outcome available.
-  </p>
+  <p>An unknown key fails the start, so a typo cannot leave a setting without effect.</p>
 
   <p>
     So does a value a background timer cannot run with: an
@@ -1138,12 +1004,10 @@ volumes:
     <a href="/docs/forwarding" class="link">Forwarding</a> page.
   </p>
 
-  <h3>Projects, and the keys that reach them</h3>
+  <h3>Projects and their keys</h3>
   <p>
-    A project is the tenancy key. Listing keys under one is what makes that
-    true rather than decorative: a key in a project's block reaches that project
-    and no other, so one daemon serves several teams without any of them being
-    able to read the others' prompts.
+    A key in a project's block reaches that project and no other, so one daemon can
+    serve several teams that cannot read each other's prompts.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1166,25 +1030,15 @@ volumes:
   <p>
     All six lists exist per project, as <code>ingest_keys</code>,
     <code>read_keys</code>, <code>write_keys</code>, <code>admin_keys</code>,
-    <code>execute_keys</code> and <code>worker_keys</code>, and they fall back
-    the same way: a project with no <code>write_keys</code> accepts its own
-    ingest keys, one with no <code>admin_keys</code> accepts its own read keys,
-    and <code>execute_keys</code> and <code>worker_keys</code> accept the
-    project's write keys when they are unset. The
-    <code>support</code> block above sets neither, so it behaves exactly as it
-    did before the two scopes existed.
+    <code>execute_keys</code> and <code>worker_keys</code>, and they fall back the same
+    way: a project with no <code>write_keys</code> accepts its own ingest keys, one with
+    no <code>admin_keys</code> accepts its own read keys, and <code>execute_keys</code>
+    and <code>worker_keys</code> accept the project's write keys when they are unset.
   </p>
+  <p>A key set with any of the six top-level flags reaches every project.</p>
   <p>
-    A key set with any of the six top-level flags reaches every project. That is
-    the single-tenant path, and it stays the simple one: if you never open this
-    block you never meet any of it.
-  </p>
-  <p>
-    <code>retention_days</code> and <code>sample</code> fall back to the global
-    flags when a project does not set them. Both are per project for the same
-    reason the keys are: one team's ninety-day requirement should not force
-    everybody else's data to be kept, and one team's traffic should not decide
-    how another team is sampled.
+    <code>retention_days</code> and <code>sample</code> fall back to the global flags
+    when a project does not set them.
   </p>
   <h3 id="retention-for-each-signal">Retention for each signal</h3>
   <p>
@@ -1225,15 +1079,12 @@ volumes:
     <code>tail sampling</code> line. See <a href="/docs/sampling">Sampling</a>.
   </p>
   <p>
-    A batch may name several projects. A scoped ingest key writes the signals it
-    reaches and refuses the rest, reporting the refusal in the response rather
-    than dropping them silently, so a fleet pointed at the wrong project is
-    visible from the reply it is already reading.
+    A batch may name several projects. The signals for projects the key reaches are
+    stored, and the response reports the rest as refused.
   </p>
   <p>
-    A read request for a project your key does not reach is refused without
-    saying whether that project exists. On a shared daemon the project names are
-    often the names of teams or customers.
+    A read request for a project your key does not reach is refused without saying
+    whether that project exists.
   </p>
 
   <p>
@@ -1279,8 +1130,7 @@ volumes:
     durations. There is no flag for this.
   </p>
   <p>
-    Derived points are added after the per-project ceiling, so they never cost
-    a sender a signal it sent, and they are not counted in the
+    Derived points do not count against the per-project ceiling, and they are not in the
     <code>accepted</code> number an ingest response reports.
   </p>
 
@@ -1290,18 +1140,15 @@ volumes:
 
   <h3>aspects</h3>
   <p>
-    Whether the daemon clusters aspect notes into themes, and the bounds it does
-    it under. Off when the block is absent: a daemon nobody has configured
-    starts no analysis timer and writes none of the analysis tables.
-    <code>enabled</code> turns the pass on, and needs no model and no
-    credential, because the daemon writes the <code>outcome</code> aspect itself
-    from facts it already holds. <code>interval_seconds</code> is how often a
-    pass runs, 300 by default, and a value under 30 is raised to 30.
-    <code>window_seconds</code> is how far back one pass reads notes, 86400 by
-    default. <code>disabled</code> names aspects no pass clusters; notes already
-    recorded under one stay readable. A storage backend that does not hold the
-    analysis tables logs a warning at start and clusters nothing. See
-    <a href="/docs/themes" class="link">Themes and snapshots</a>.
+    Whether the daemon clusters aspect notes into themes, and how. It is off when the
+    block is absent. <code>enabled</code> turns the pass on, and needs no model and no
+    credential, because the daemon writes the <code>outcome</code> aspect itself.
+    <code>interval_seconds</code> is how often a pass runs, 300 by default, and a value
+    under 30 is raised to 30. <code>window_seconds</code> is how far back one pass reads
+    notes, 86400 by default. <code>disabled</code> names aspects no pass clusters; notes
+    already recorded under one stay readable. A storage backend that does not hold the
+    analysis tables logs a warning at start and clusters nothing. See <a
+    href="/docs/themes" class="link">Themes and snapshots</a>.
   </p>
 
   <pre><code class="language-json">{`{
@@ -1316,9 +1163,8 @@ volumes:
   <h3>--forward-endpoint</h3>
   <p>
     Copy what mcpd stores on to another endpoint. Give the base URL;
-    <code>/v1/traces</code>, <code>/v1/logs</code> and <code>/v1/metrics</code>
-    are appended. The local write always happens first, so a destination that
-    is down costs you nothing.
+    <code>/v1/traces</code>, <code>/v1/logs</code> and <code>/v1/metrics</code> are
+    appended. The local write always happens first.
   </p>
   <p>
     A destination given by flags replaces the <code>forward</code> block in the
@@ -1334,9 +1180,8 @@ volumes:
     variable takes a comma-separated list.
   </p>
   <p>
-    A value with no colon is refused at start-up, with the form that works,
-    rather than dropped. An OpenTelemetry-style <code>key=value</code> header is
-    written <code>key: value</code> here.
+    A value with no colon is refused at start-up. An OpenTelemetry-style
+    <code>key=value</code> header is written <code>key: value</code> here.
   </p>
 
   <h3>--forward-vendor and --forward-protocol</h3>
@@ -1354,11 +1199,11 @@ volumes:
 
   <h3>--spool-dir and --spool-max-bytes</h3>
   <p>
-    Where forwarding and <code>mcpd relay</code> keep their spools, one
-    directory per destination. It defaults to a <code>.spool</code> directory
-    beside <code>--data</code>, such as <code>/data/mcpd.spool</code>, and to
-    memory when <code>--data</code> is <code>:memory:</code>. The value
-    <code>memory</code> keeps the spools in memory on purpose.
+    Where forwarding and <code>mcpd relay</code> keep their spools, one directory per
+    destination. It defaults to a <code>.spool</code> directory beside
+    <code>--data</code>, such as <code>/data/mcpd.spool</code>, and to memory when
+    <code>--data</code> is <code>:memory:</code>. The value <code>memory</code> always
+    keeps the spools in memory.
   </p>
   <p>
     <code>--spool-max-bytes</code> is the most one spool may hold:
@@ -1388,17 +1233,14 @@ volumes:
     schema is created on start.
   </p>
   <p>
-    This is the setting that removes the single-writer and single-replica limits
-    on the embedded store. Reach for it when retention is measured in months of
-    production traffic, and not before:
-    <a href="/docs/operations" class="link">Running it</a> covers the trade.
+    Use it when you retain months of production traffic and need several replicas. <a
+    href="/docs/operations" class="link">Running it</a> compares the stores.
   </p>
 
   <h3>--clickhouse-database, --clickhouse-user, --clickhouse-password</h3>
   <p>
-    The database to create tables in, and the credentials to reach it with. A
-    user with no password is sent without one, which is right for a container on
-    a private network and wrong anywhere else.
+    The database to create tables in, and the credentials to reach it with. A user with
+    no password is sent without one, which is safe only on a private network.
   </p>
 
   <h3>--postgres-url</h3>
@@ -1409,15 +1251,10 @@ volumes:
     being read. The schema is created on start.
   </p>
   <p>
-    This is the middle option. It removes the same single-writer and
-    single-replica limits ClickHouse does, without asking you to run a database
-    you do not already have. Naming both this and
-    <code>--clickhouse-url</code> fails the start rather than picking one.
+    Postgres removes the single-writer and single-replica limits of the embedded store.
+    Setting both this and <code>--clickhouse-url</code> fails the start.
   </p>
-  <p>
-    Migration takes an advisory lock, so several replicas starting together is
-    safe, and a start with nothing to apply touches no schema at all.
-  </p>
+  <p>Migration takes an advisory lock, so several replicas can start together.</p>
 
   <p>
     For TLS, add <code>sslmode=require</code> to the connection string. mcpd then
@@ -1429,11 +1266,10 @@ volumes:
     <code>disable</code>, the connection is not encrypted.
   </p>
 
-  <h2>Recording who, not just which key</h2>
+  <h2>Recording the person behind a key</h2>
   <p>
-    The audit log records a digest of the key that acted. That answers "an admin
-    key deleted this run". For "which person did", mcpd takes the identity from
-    the ingress already in front of it.
+    The audit log records a digest of the key that acted. To record the person as well,
+    mcpd takes the identity from the ingress in front of it.
   </p>
   <p>
     Give it the header your proxy sets, and the addresses allowed to set it:
@@ -1448,38 +1284,29 @@ volumes:
   />
 
   <p>
-    Both halves are required, and the address list is the reason this is safe. A
-    header is a string that anyone able to open a socket to the port can send,
-    so mcpd reads it only from an address you have named. A request from
-    anywhere else is served normally and its audit row carries no subject rather
-    than a guessed one. The value is also length-capped
-    and stripped of control characters, because a header is attacker-influenced
-    even when the proxy is not.
+    Both are required. Anyone who can reach the port can send a header, so mcpd reads it
+    only from an address you have named. A request from anywhere else is served normally
+    and its audit row carries no subject. The value is length-capped and stripped of
+    control characters.
   </p>
-  <p>
-    With neither flag set, nothing changes and no subject is ever recorded. That
-    is the default.
-  </p>
+  <p>With neither flag set, no subject is recorded.</p>
 
   <h2 id="signup">Open sign-up</h2>
   <p>
-    <code>--signup</code> lets anyone create an account, from the interface or
-    with <code>POST /v1/api/account/signup</code>. This is how the hosted mcpd
-    runs. Sign-up answers the same way whether or not the address is in use and
-    mails a link; opening it confirms the address and logs in. Each account gets
-    an organisation of its own with a project with a random name, and makes its
-    own API keys, one scope per key. A session can do what the account's role
-    allows on each project of its organisations; a key can do what its scope
-    says on its one project. Neither reaches a project of an organisation the
-    account does not belong to, and a span an account key sends is stored in the
-    key's project whatever project the span names. See
-    <a href="/docs/accounts">accounts and organisations</a>.
+    <code>--signup</code> lets anyone create an account, from the interface or with
+    <code>POST /v1/api/account/signup</code>, as on the hosted mcpd. Sign-up answers the
+    same way whether or not the address is in use and mails a link; opening it confirms
+    the address and logs in. Each account gets an organisation of its own with one
+    project, and makes its own API keys, one scope per key. A session can do what the
+    account's role allows on each project of its organisations; a key can do what its
+    scope says on its one project. A span an account key sends is stored in the key's
+    project whatever project the span names. See <a href="/docs/accounts"
+    class="link">Accounts and organisations</a>.
   </p>
   <p>
-    Turning it on changes one rule for everybody: a request with no key is
-    refused, even where no key is configured. Only <code>/healthz</code>,
-    <code>/readyz</code>, <code>/metrics</code>, sign-up and log-in stay open.
-    Keys you configure keep the reach they have, and are tried first.
+    With it on, a request with no key is refused, even where no key is configured. Only
+    <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code>, sign-up and
+    log-in stay open. Keys you configure keep the reach they have, and are tried first.
   </p>
   <p>
     Accounts live in their own SQLite file, set with
@@ -1603,12 +1430,10 @@ mcpd --signup</code></pre>
   }
 }`}</code></pre>
 
-  <h2>One project cannot spend the whole daemon</h2>
+  <h2>Quotas</h2>
   <p>
-    A project that floods mcpd costs every other project on it: the disk fills,
-    retention cannot keep up, and the team that did nothing wrong is the one
-    that loses runs. <code>--quota-per-minute</code> is the ceiling that stops
-    that.
+    <code>--quota-per-minute</code> limits how many signals a project may store in a
+    minute, so one busy project cannot fill the disk for the others.
   </p>
 
   <Command
@@ -1618,86 +1443,44 @@ mcpd --signup</code></pre>
   />
 
   <p>
-    Unset means no ceiling, so a deployment that never sets it behaves exactly
-    as it did before quotas existed. Set, it covers three things: every project
-    in the <code>projects</code> block that does not name its own
-    <code>quota_per_minute</code>, the project named by <code>--project</code>,
-    and <strong>every project the configuration does not list at all</strong>.
+    Unset means no ceiling. Set, it covers every project in the <code>projects</code>
+    block that does not name its own <code>quota_per_minute</code>, the project named by
+    <code>--project</code>, and every project the configuration does not list.
   </p>
   <p>
-    That last one is the part that makes it a ceiling rather than a suggestion.
-    The project name arrives inside the request body, so a sender that picks a
-    name no configuration file lists used to be charged to nothing and could
-    store without bound. A limit the sender can leave by inventing a string is
-    not a limit.
-  </p>
-  <p>
-    Every unlisted project shares one counter rather than getting one each. A
-    counter per name would be an allocation any sender could drive by inventing
-    names, which is the same hole in a different shape. Sharing means a flood
-    spread over a thousand invented names is bounded in total by this number,
-    and it means a project worth its own allowance should be named in
-    <code>projects</code>, where it gets one.
+    All unlisted projects share one counter, so a sender cannot get past the limit by
+    inventing project names. To give a project its own allowance, name it in
+    <code>projects</code>.
   </p>
 
-  <h3>What the ceiling actually bounds</h3>
+  <h3>How the ceiling is counted</h3>
   <p>
-    The counter is the two-window weighted kind: this minute's count, plus the
-    minute before it weighted by how much of it the window ending now still
-    covers. It holds the sustained rate to the ceiling and permits a burst of up
-    to a whole ceiling on top of that, because an SDK flushing a full queue
-    arrives as one burst and a counter that refused it would refuse ordinary
-    traffic.
+    mcpd counts this minute's signals, plus the minute before weighted by how much of it
+    the last 60 seconds still cover. This holds the sustained rate to the ceiling and
+    allows a burst of up to one whole ceiling, because an SDK that flushes a full queue
+    sends one burst.
   </p>
   <p>
-    Those two together have an arithmetic consequence worth stating rather than
-    hiding. A project may store a shade under <strong>twice</strong> its ceiling
-    inside one 60-second span: a full ceiling at the very end of one window, and
-    a full ceiling again at the very end of the next. That is not an artefact of
-    the approximation. Any limiter that lets a project spend its ceiling at once
-    and its ceiling again per minute afterwards permits that across a boundary,
-    and the only way to remove it is to refuse the burst.
-  </p>
-  <p>
-    The window is one minute and is not configurable. The flag names the unit,
-    so a second setting that changed what "per minute" meant would make the
-    first number unreadable.
+    A project can therefore store almost <strong>twice</strong> its ceiling inside one
+    60-second span: a full ceiling at the end of one window, and another at the end of
+    the next. The window is one minute and is not configurable.
   </p>
 
-  <h3>What happens to the excess</h3>
-  <p>
-    Signals over the ceiling are refused and reported, never dropped in silence.
-    The batch is not refused whole: mcpd stores what fits and tells you what did
-    not.
-  </p>
+  <h3>Signals over the ceiling</h3>
+  <p>mcpd stores what fits and reports the rest as refused.</p>
   <ul>
     <li>
-      Spans go by whole trace. Half a run has spans whose parent nobody stored,
-      which reads as a broken run rather than a missing one. A trace too large
-      for what is left is skipped and the next one tried, so one big run does
-      not spend the remainder of the allowance on nothing.
+      Spans go by whole trace. A trace too large for what is left is skipped and the
+      next one tried.
     </li>
-    <li>
-      Logs, metrics, scores and feedback stand alone, so they fill whatever is
-      left in arrival order.
-    </li>
-    <li>
-      Only what is stored is charged. The trim keeps whole traces and so can
-      store fewer signals than it was permitted, and the difference is handed
-      back. Without that, a project whose runs are larger than its remaining
-      allowance would pay its way to zero while storing nothing.
-    </li>
-    <li>
-      Other projects in the same request are untouched. One project over its
-      ceiling does not cost another the signals it sent alongside.
-    </li>
+    <li>Logs, metrics, scores and feedback fill whatever is left in arrival order.</li>
+    <li>Only what is stored is charged.</li>
+    <li>Other projects in the same request are not affected.</li>
   </ul>
   <p>
     The reply carries the count in <code>rejected</code> and a line in
-    <code>errors</code> naming the project and its ceiling. A project the
-    configuration never listed gets a different sentence, because being told
-    that project <code>analytics-v2</code> is over its ceiling sends you looking
-    for a setting that does not exist when the answer is to add the project:
+    <code>errors</code> naming the project and its ceiling. For a project the
+    configuration does not list, the line says so:
   </p>
 
   <TerminalCast
@@ -1726,50 +1509,35 @@ mcpd --signup</code></pre>
   />
 
   <p>
-    A refusal is counted in <code>mcpd_signals_over_quota_total</code> as well
-    as in <code>mcpd_signals_rejected_total</code>, so a fleet being limited is
-    distinguishable from a fleet sending malformed data. See
-    <a href="/docs/operations" class="link">Running it</a>.
+    A refusal is counted in <code>mcpd_signals_over_quota_total</code> as well as in
+    <code>mcpd_signals_rejected_total</code>. See <a href="/docs/operations"
+    class="link">Running it</a>.
   </p>
 
-  <h3>Two things to check when you set it</h3>
+  <h3>Which endpoints it covers</h3>
   <p>
-    The ceiling covers every door that stores a signal: the batch ones,
-    <code>/v1/ingest</code>, <code>/v1/traces</code>, <code>/v1/logs</code> and
-    <code>/v1/metrics</code>, and the single-record ones,
-    <code>POST /v1/api/scores</code> and <code>POST /v1/api/feedback</code>.
-    The two answer a project over its ceiling differently, on purpose. A batch
-    door stores what fits and reports the rest as <code>rejected</code> with a
-    reason, because a batch may name several projects and refusing the whole
-    request would punish the ones inside their ceiling. A single-record door
-    has no partial answer to give, so it refuses with <code>429</code> and a
-    <code>Retry-After</code> header carrying the seconds until that project's
-    counter admits another signal. The number comes from the counter itself, so
-    a client that honours it comes back when there is room rather than when a
-    fixed delay is up.
+    The batch endpoints, <code>/v1/ingest</code>, <code>/v1/traces</code>,
+    <code>/v1/logs</code> and <code>/v1/metrics</code>, store what fits and report the
+    rest as <code>rejected</code> with a reason. The single-record endpoints, <code>POST
+    /v1/api/scores</code> and <code>POST /v1/api/feedback</code>, refuse with
+    <code>429</code> and a <code>Retry-After</code> header that gives the seconds until
+    that project's counter admits another signal.
   </p>
   <p>
-    One write door is not charged to it: <code>POST /v1/api/score</code>, which
-    runs scorers over stored runs. It hands the scores it produced straight to
-    storage, so a pass lands on disk for a project whose ceiling is already
-    spent, and those rows are counted by neither
-    <code>mcpd_signals_over_quota_total</code> nor
-    <code>mcpd_signals_unbounded_total</code>. It is a door you open yourself
-    rather than one a fleet points at, so treat the ceiling as a bound on what
-    senders can push in, not on everything that can reach the disk.
+    <code>POST /v1/api/score</code>, which runs scorers over stored runs, is charged
+    too. A score that would go over the ceiling is not stored, and is listed in
+    <code>skipped</code>.
   </p>
   <p>
-    A ceiling below <code>--max-batch-signals</code>, 10,000 by default, means
-    one legal batch can exceed a whole minute's allowance and is trimmed
-    however well behaved the sender is. <code>mcpd doctor</code> grades this under
-    <code>limits</code> and names the projects it applies to. It also warns when
-    a ceiling is set per project and no top-level one is set beside it, which is
-    the configuration that leaves every unlisted project unbounded.
+    A ceiling below <code>--max-batch-signals</code>, 10,000 by default, means that one
+    legal batch can exceed a whole minute's allowance. <code>mcpd doctor</code> reports
+    this under <code>limits</code> and names the projects. It also warns when a ceiling
+    is set per project with no top-level one beside it, which leaves every unlisted
+    project without a limit.
   </p>
   <p>
-    <code>mcpd config</code> prints the limited projects by name, so you can
-    read back what the setting covers rather than inferring it. It prints the
-    named ceilings only, so confirm the shared one from the flag itself.
+    <code>mcpd config</code> prints the limited projects by name. It does not print the
+    shared ceiling, so check that one on the flag itself.
   </p>
 
 </Doc>

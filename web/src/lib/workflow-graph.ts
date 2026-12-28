@@ -4,7 +4,7 @@
  * document and the run's own rows. Nothing about it is stored.
  */
 
-import type { RunDetail, StepAttempt } from '@/generated/types'
+import type { Run, RunDetail, StepAttempt } from '@/generated/types'
 
 /** A node of a definition's body, as far as a drawing reads it. */
 export interface StepNode {
@@ -93,25 +93,39 @@ const TONE: Record<StepAttempt['status'], Tone> = {
   leased: 'live',
   started: 'live',
   orphaned: 'bad',
+  suspended: 'live',
   succeeded: 'done',
   failed: 'bad',
   timed_out: 'bad',
   skipped: 'off',
 }
+/** A child run's status as that of the step it stands for. */
+const CHILD: Record<Run['status'], StepAttempt['status']> = {
+  running: 'started',
+  succeeded: 'succeeded',
+  failed: 'failed',
+  cancelled: 'failed',
+  timed_out: 'timed_out',
+}
 const words = (v: string) => v.replace(/_/g, ' ')
 
-/** How far each box has got, by box key. */
-export function statesOf(steps: StepNode[], detail: RunDetail): Map<string, NodeState> {
+/**
+ * How far each box has got, by box key. A child run stands where its step's
+ * attempt would, so `children` are read as the attempts they are in place of.
+ */
+export function statesOf(steps: StepNode[], detail: RunDetail, children: Run[] = []): Map<string, NodeState> {
   const { run } = detail
   const latest = new Map<string, StepAttempt>()
   for (const a of detail.attempts) {
     if (a.attempt >= (latest.get(a.step_key)?.attempt ?? -1)) latest.set(a.step_key, a)
   }
-  const byBox = new Map<string, StepAttempt[]>()
-  for (const a of latest.values()) {
-    const box = boxOf(a.step_key, steps)
-    byBox.set(box, [...(byBox.get(box) ?? []), a])
+  const byBox = new Map<string, StepAttempt['status'][]>()
+  const put = (stepKey: string, status: StepAttempt['status']) => {
+    const box = boxOf(stepKey, steps)
+    byBox.set(box, [...(byBox.get(box) ?? []), status])
   }
+  for (const a of latest.values()) put(a.step_key, a.status)
+  for (const c of children) if (c.parent_step_key) put(c.parent_step_key, CHILD[c.status])
   const waiting = new Set(detail.waits.map((w) => boxOf(w.step_key, steps)))
   const states = new Map<string, NodeState>()
 
@@ -125,7 +139,14 @@ export function statesOf(steps: StepNode[], detail: RunDetail): Map<string, Node
     for (const inner of insideOf(step)) {
       const key = `${step.id}/${inner.id}`
       const rows = byBox.get(key)
-      states.set(key, rows ? stateOf(rows) : skippedOrUnreached(states.get(step.id)!))
+      states.set(
+        key,
+        waiting.has(key)
+          ? { word: 'waiting', tone: 'live' }
+          : rows
+            ? stateOf(rows)
+            : skippedOrUnreached(states.get(step.id)!),
+      )
     }
   })
   return states
@@ -144,9 +165,9 @@ const skippedOrUnreached = (container: NodeState): NodeState =>
   container.tone === 'off' ? container : { word: 'not reached', tone: 'none' }
 
 /** One box over the rows it stands for: one step, or each item and iteration of a body. */
-function stateOf(rows: StepAttempt[]): NodeState {
-  if (rows.length === 1) return { word: words(rows[0].status), tone: TONE[rows[0].status] }
-  const count = (tone: Tone) => rows.filter((a) => TONE[a.status] === tone).length
+function stateOf(rows: StepAttempt['status'][]): NodeState {
+  if (rows.length === 1) return { word: words(rows[0]), tone: TONE[rows[0]] }
+  const count = (tone: Tone) => rows.filter((status) => TONE[status] === tone).length
   const [live, bad, done] = [count('live'), count('bad'), count('done')]
   const word = [
     [done, 'done'],

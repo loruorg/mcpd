@@ -288,7 +288,7 @@ Where a run is. Only `running` can move; the other four are terminal, and a term
 
 ### AttemptStatus
 
-Where one attempt at one step is. Four states are live and four are terminal, and the daemon never shows a live attempt on an ended run.
+Where one attempt at one step is. Four states are live, four say how the step ended, and `suspended` is between the two. The daemon never shows a live attempt on an ended run.
 
 | Value | Meaning |
 | --- | --- |
@@ -300,6 +300,7 @@ Where one attempt at one step is. Four states are live and four are terminal, an
 | `failed` | Finished with an error, or marked failed because the run ended while the attempt was live. |
 | `timed_out` | The step's own deadline passed before the attempt ended. |
 | `skipped` | Never ran, because the step's `when` guard was false. |
+| `suspended` | Its body asked to wait. The attempt is over, holds no worker, and an answer writes the next one. |
 
 ### StepKind
 
@@ -323,9 +324,9 @@ What a run's cursor names: the construct at its current position in the definiti
 | `sleep` | A relative delay, in milliseconds. No process is alive during it. |
 | `sleep_until` | An absolute delay, to an RFC 3339 instant rendered from a template. |
 | `wait_event` | A suspension addressed by an event name and a key rendered per run. |
-| `parallel` | A fixed fan-out over named branches, each branch one claimable step. Done when every branch has ended. |
-| `foreach` | A fan-out over the items of an array, each item one claimable step, with at most `concurrency` of them offerable at once. |
-| `loop` | A bounded loop whose body is one claimable step per iteration, ended by `until` or by `max_iterations`. |
+| `parallel` | A fixed fan-out over named branches, each branch one step, a child run or a wait. Done when every branch has ended. |
+| `foreach` | A fan-out over the items of an array, each item one step or one child run, with at most `concurrency` of them offerable or going at once. |
+| `loop` | A bounded loop whose body is one step or one child run per iteration, ended by `until` or by `max_iterations`. |
 | `subworkflow` | A child run of another definition. Its output becomes this step's output, and a cancel walks down into it. |
 | `end` | The end of the graph. Never declared in a definition: the cursor reaches it when the last step has ended. |
 
@@ -365,9 +366,9 @@ What a row in a run's event log records. Every row is written in the transaction
 | `step_finished` | An attempt succeeded. Payload: `step_key`, `attempt`. |
 | `step_failed` | An attempt failed. Payload: `step_key`, `attempt`, `class`, `message`, `attempts_left`. |
 | `step_skipped` | A `when` guard was false. Payload: `step_key`. |
-| `run_waiting` | The run reached a wait. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when the definition has one. |
+| `run_waiting` | The run reached a wait, or a body asked for one. Payload: `step_key`, `event`, `key`, `expires_at`, and `message` when there is one. |
 | `run_resumed` | An event resumed a waiting run. Payload: `step_key`, `event_id`. |
-| `run_ended` | The run reached a terminal status. Payload: `status`, and `error` when there is one. |
+| `run_ended` | The run reached a terminal status. Payload: `status`, `error` when there is one, and `ended_by`, the step key, when a body ended the run. |
 
 ### DefinitionKind
 
@@ -430,12 +431,12 @@ How the delay between retries grows.
 
 ### WaitTimeout
 
-What a `wait_event` node does when its deadline passes with no event. Default `fail`.
+What a wait does when its deadline passes with no event. Default `fail`.
 
 | Value | Meaning |
 | --- | --- |
 | `fail` | The node fails. Its `on_error` decides what the run does next. |
-| `continue` | The wait ends and the run moves on to the next node. |
+| `continue` | The wait ends and the run moves on to the next node. A step that suspended runs again, with `timed_out` set. |
 
 ### ScheduleOverlap
 
@@ -1551,7 +1552,7 @@ The frontier of a run: which position in the definition's `steps` it has reached
 | --- | --- | --- |
 | `index` | `u32` <span class="req">required</span> | The index into `steps`, or their count at the end of the graph. |
 | `construct` | [`ConstructKind`](#constructkind) <span class="req">required</span> | What is at that position. |
-| `step_key` | `string` | The step this position belongs to, when the construct has one. A fan-out names its parent step; the branch and item keys are on the attempts. |
+| `step_key` | `string` | The step this position belongs to, when the construct has one. A fan-out names its parent step; the branch and item keys are on the attempts. At `end` it is the step whose body ended the run, when one did. |
 
 ### RunTimer
 
@@ -1830,6 +1831,7 @@ A step handed to a worker. Every later call about the attempt is addressed by `l
 | `trace_id` | `string` <span class="req">required</span> | The run's trace. Set it on every span you record inside this step. |
 | `span_id` | `string` <span class="req">required</span> | The span the daemon has already opened for this attempt. Set it as `parent_span_id` on your own spans, so a model call or a tool call nests under the step. |
 | `parent_span_id` | `string` <span class="req">required</span> | The run's root span, which this attempt's span hangs off. |
+| `resume` | [`StepResume`](#stepresume) | The answer, when an earlier attempt of this step suspended. The body runs from its first line again and reads it. |
 
 ### ClaimResponse
 
@@ -1871,6 +1873,33 @@ What a worker posts to complete a step.
 | `output` | `json` | The step's output. Later steps read it as `steps.<id>.output`. |
 | `state` | `json` | An object to merge shallowly into the run's state. |
 | `usage` | [`StepUsage`](#stepusage) | Token usage to price and charge. |
+| `end_run` | `bool` | End the run here, succeeded, with this `output` as the run's. Whatever is still going is ended. In a child run it ends the child and the parent goes on. Not together with `wait`. |
+| `wait` | [`StepWait`](#stepwait) | Suspend the step until somebody answers. The attempt ends as `suspended`, `output` is what it keeps, and the answer offers the step again with `resume` on the lease. Not together with `end_run`. |
+
+### StepWait
+
+What a suspended step waits for. It is an open wait like that of a `wait_event`: listed, answered, checked and expired in the same way.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `timeout_ms` | `u64` <span class="req">required</span> | How long to wait, in milliseconds. |
+| `message` | `string` | What is being asked, for whoever answers. |
+| `payload_schema` | `json` | The JSON Schema an answer has to satisfy. |
+| `event` | `string` | The event name. Absent means `resume`. |
+| `key` | `string` | The key an event is routed by. Absent means `<run_id>:<step_key>`, which an answer addressed to the run does not need to know. |
+| `accept_parked` | `bool` | Whether an event that arrived before counts. Absent means true. |
+| `on_timeout` | [`WaitTimeout`](#waittimeout) | What the deadline does. `fail`, the default, fails the step. `continue` runs it again with `timed_out` set. |
+
+### StepResume
+
+The answer to what an earlier attempt of the step asked.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `payload` | `json` | What the event carried. |
+| `event_id` | `string` | The event. Absent when the deadline passed. |
+| `timed_out` | `bool` <span class="req">required</span> | Whether the deadline passed with no answer. |
+| `output` | `json` | What the suspended attempt kept. |
 
 ### StepError
 
@@ -3969,6 +3998,7 @@ Stored in the `step_attempts` table.
 | `ended_at` | `timestamp` | When it reached a terminal status. |
 | `created_at` | `timestamp` <span class="req">required</span> | When the row was written. |
 | `copied_from` | `string` | The run this row was copied from, when its run was started again from a later step. The body did not run here. |
+| `resume` | [`StepResume`](#stepresume) | The answer it went on with, when the attempt before it suspended. |
 
 **Primary key:** `run_id`, `step_key`, `attempt`
 

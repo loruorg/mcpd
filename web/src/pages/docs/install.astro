@@ -1,6 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
-import SourceBuild from '@/components/SourceBuild.astro'
+
 import Command from '@/components/Command.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import { Code } from 'astro:components'
@@ -33,16 +33,11 @@ volumes:
 
 <Doc
   title="Install"
-  description="Every way to install mcpd: the Docker image, a compose file, the Helm chart, a release binary, and a build from source. Then verify it answered on /healthz."
-  lede="mcpd is one binary with storage compiled in, so installing it means putting that binary somewhere and starting it. Pick whichever route below matches how you already run things."
+  description="Install mcpd with Docker, Compose, the Helm chart, the install script, a release binary or a build from source, then check that it answers."
+  lede="mcpd is one binary with storage compiled in. Install it with Docker, the Helm chart, the install script, or from source."
   og="docs"
 >
   <h2>Docker</h2>
-  <SourceBuild class="not-prose my-6" />
-  <p>
-    The published image is the shortest route in, and the one the rest of the
-    documentation assumes.
-  </p>
 
   <Command
     class="not-prose my-6"
@@ -50,24 +45,18 @@ volumes:
   />
 
   <p>
-    The volume matters. mcpd writes a SQLite database at the path
-    <code>MCPD_DATA</code> names, and a container without a volume takes your
-    traces with it when it stops. Naming the path explicitly costs one flag and
-    removes the question of where the file went.
+    mcpd writes a SQLite database at the path <code>MCPD_DATA</code> names. Keep it on a
+    volume, or the traces are deleted with the container.
   </p>
   <p>
-    Every flag has an environment variable, so anything you can pass on the
-    command line you can also set with <code>-e</code>. Pin a tag rather than
-    tracking <code>latest</code> in anything you care about. The image is built
-    for <code>linux/amd64</code> and <code>linux/arm64</code>, and Docker pulls
-    the one that matches your machine.
+    Every flag has an environment variable, so anything you can pass on the command line
+    you can also set with <code>-e</code>. Pin a tag instead of <code>latest</code> in
+    production. The image is built for <code>linux/amd64</code> and
+    <code>linux/arm64</code>.
   </p>
 
   <h2>Docker Compose</h2>
-  <p>
-    The same container, written down. This is the form to use when mcpd sits
-    beside your application on one host.
-  </p>
+  <p>Use this when mcpd runs beside your application on one host.</p>
 
   <div class="not-prose panel-raised mcpd-yaml my-6 overflow-hidden">
     <div class="border-b border-scribe-2 bg-panel-1 px-3.5 py-2.5">
@@ -79,17 +68,15 @@ volumes:
   </div>
 
   <p>
-    The three commented keys are the ones to fill in before this reaches a
-    network anyone else is on. With no keys set, ingest and reads are both open,
-    which is correct on your laptop and wrong everywhere else.
-    <a href="/deploy" class="link">Deploy</a> covers what to set and why.
+    Fill in the three commented keys before anyone else can reach the port. With no keys
+    set, ingest and reads are open. <a href="/deploy" class="link">Docker and
+    Kubernetes</a> covers what to set.
   </p>
 
   <h2>Kubernetes</h2>
   <p>
-    Each release pushes the chart to the same registry as the image, as an OCI
-    artefact, so there is no repository to add first. The chart refuses to
-    install without an ingest key and a read key, so generate both first.
+    The chart is in the same registry as the image, so there is no repository to add. It
+    refuses to install without an ingest key and a read key, so generate both first.
   </p>
 
   <Command
@@ -101,38 +88,30 @@ volumes:
   />
 
   <p>
-    mcpd handles <code>SIGTERM</code> and shuts down gracefully, which is what
-    Kubernetes sends. It exposes <code>/healthz</code> for liveness and
-    <code>/readyz</code> for readiness, and the two are deliberately different:
-    liveness never touches storage, so a slow database cannot restart the pod
-    into a loop. Values, probes and the Deployment shape are on
-    <a href="/deploy" class="link">Docker and Kubernetes</a>.
+    <a href="/deploy" class="link">Docker and Kubernetes</a> covers the chart's values,
+    the probes and the plain manifests.
   </p>
 
-  <h2>A release binary</h2>
+  <h2>Install script and binaries</h2>
+  <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
+
   <p>
-    Each release attaches an archive for Linux on x86_64 and arm64, static and
-    built against musl so there is no libc to match, and for macOS on Apple
-    silicon and Intel. A <code>SHA256SUMS</code> file and a build provenance
-    attestation come with them. Unpack the archive for your machine and run
-    <code>./mcpd</code>; with no arguments it starts the daemon.
+    The script installs the release binary on Linux and macOS, for x86_64 and arm64. You
+    can also download the archive for your machine from the <a
+    href="https://github.com/loruorg/mcpd/releases" class="link">releases page</a>,
+    check it against <code>SHA256SUMS</code> or its build provenance attestation, unpack
+    it and run <code>./mcpd</code>. With no arguments it starts the daemon.
   </p>
   <p>
-    There is no <code>cargo install mcpd</code>. Nothing is published to
-    crates.io, and a crate built from the registry could not carry the
-    interface, which is built with npm and compiled into the binary. With a Rust
-    toolchain, build from source instead.
+    There is no <code>cargo install mcpd</code>, because the interface is built with npm
+    and compiled into the binary.
   </p>
 
   <h2>From source</h2>
   <p>
-    Clone the repository and run the distribution build. It uses full link-time
-    optimisation and a single codegen unit, which is slower to compile and
-    produces the smaller, faster binary. Go through <code>make</code> rather
-    than <code>cargo</code> directly: the interface is compiled into the binary,
-    and <code>make dist</code> builds it first, which is the step a plain
-    <code>cargo build</code> on a fresh clone has no way to do. That step needs
-    Node and npm on the machine as well as the Rust toolchain.
+    You need the Rust toolchain, Node and npm. Use <code>make</code> instead of
+    <code>cargo build</code>: it builds the interface first and compiles it into the
+    binary.
   </p>
 
   <Command
@@ -144,22 +123,35 @@ volumes:
 
   <p>
     The binary is written to <code>target/dist/mcpd</code>, or
-    <code>target/release/mcpd</code> if you took the faster route. Use
-    <code>make build</code> while you are working on mcpd itself and
-    <code>make dist</code> for anything you intend to run.
+    <code>target/release/mcpd</code> with <code>make build</code>, which compiles faster
+    and gives a larger, slower binary.
   </p>
 
+  <h2>SDKs</h2>
+  <p>
+    The daemon records any agent that emits OpenTelemetry. To record from your own
+    code, add an SDK:
+  </p>
+  <table>
+    <thead><tr><th>Language</th><th>Package</th></tr></thead>
+    <tbody>
+      <tr><td><a href="/docs/sdks/typescript" class="link">TypeScript</a></td><td><code>npm install mcpd-sdk</code></td></tr>
+      <tr><td><a href="/docs/sdks/python" class="link">Python</a></td><td><code>pip install mcpd-sdk</code></td></tr>
+      <tr><td><a href="/docs/sdks/rust" class="link">Rust</a></td><td><code>cargo add mcpd-sdk</code></td></tr>
+      <tr><td><a href="/docs/sdks/go" class="link">Go</a></td><td><code>go get github.com/loruorg/mcpd/sdks/go</code></td></tr>
+      <tr><td><a href="/docs/sdks/kotlin" class="link">Kotlin</a></td><td><code>sh.mcpd:mcpd-kotlin</code>, on Maven Central</td></tr>
+      <tr><td><a href="/docs/sdks/elixir" class="link">Elixir</a></td><td><code>mcpd</code>, on Hex</td></tr>
+    </tbody>
+  </table>
   <h2>Where the data goes</h2>
   <p>
-    <code>--data</code> is the path to the SQLite file, and it defaults to
-    <code>./mcpd.db</code> in the working directory. Parent directories are
-    created for you.
+    <code>--data</code> is the path to the SQLite file. It defaults to
+    <code>./mcpd.db</code> in the working directory, and mcpd creates parent
+    directories.
   </p>
   <p>
-    Passing <code>:memory:</code> keeps everything in memory and writes nothing
-    to disk. That is the right choice for a test suite, for a demo on someone
-    else's machine, and for any run whose prompts you would rather not leave
-    behind. The store disappears with the process, which is the point.
+    With <code>:memory:</code>, mcpd keeps everything in memory and writes nothing to
+    disk. Use it for a test suite, or for a demo whose prompts you do not want to keep.
   </p>
 
   <Command
@@ -173,16 +165,12 @@ volumes:
     ]}
   />
 
-  <p>
-    <code>mcpd demo</code> fills the store with a realistic failing run and then
-    serves, so the interface has something in it the first time you open it.
-  </p>
+  <p><code>mcpd demo</code> fills the store with a sample failing run and then serves.</p>
 
-  <h2>Check what it will do before you start it</h2>
+  <h2>Checking the configuration</h2>
   <p>
-    <code>mcpd config</code> prints the configuration this invocation resolves
-    to, then exits. Flags, environment variables and defaults all end up in one
-    listing, so you can see which one won without starting anything.
+    <code>mcpd config</code> prints the configuration that the flags, environment
+    variables and defaults resolve to, then exits.
   </p>
 
   {/* Every line the binary prints, with nothing set. `make check` compares the
@@ -231,11 +219,11 @@ volumes:
     ]}
   />
 
-  <h2>Verify the install</h2>
+  <h2>Verifying the install</h2>
   <p>
-    <code>/healthz</code> is the answer to "is it actually running". It never
-    reads from storage, so it stays fast and reports on the process rather
-    than the disk.
+    <code>/healthz</code> says whether the process is running, and never reads from
+    storage. <code>/readyz</code> pings storage and answers <code>503</code> when the
+    store is not reachable. Use the first for liveness and the second for readiness.
   </p>
 
   <TerminalCast
@@ -253,21 +241,12 @@ volumes:
   />
 
   <p>
-    <code>spec_version</code> is the data-model version this build implements. A
-    client can read it and refuse to talk to a server it does not understand,
-    which is better than sending a batch that will be rejected field by field.
+    <code>spec_version</code> is the version of the data model this build implements. A
+    client can read it and refuse a server it does not understand.
   </p>
   <p>
-    <code>/readyz</code> is the other half. It pings storage and answers
-    <code>503</code> when the store is not reachable, so a load balancer stops
-    sending reads to an instance that cannot serve them. Use
-    <code>/healthz</code> for liveness and <code>/readyz</code> for readiness,
-    never the same one for both.
-  </p>
-  <p>
-    Then open <a href="http://localhost:4317" class="link" rel="noopener">
-      localhost:4317</a
-    > and you are looking at the interface.
+    Then open <a href="http://localhost:4317" class="link"
+    rel="noopener">localhost:4317</a> for the interface.
   </p>
 
   <h2>Next</h2>

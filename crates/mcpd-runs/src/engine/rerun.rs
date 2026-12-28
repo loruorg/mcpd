@@ -139,6 +139,7 @@ fn stand_in(child: &Run, run_id: &str) -> Option<Attempt> {
         ended_by_lease_id: None,
         created_at: child.created_at,
         copied_from: Some(child.run_id.clone()),
+        resume: None,
     })
 }
 
@@ -171,12 +172,7 @@ fn copied(
     Ok(out)
 }
 
-pub(super) fn rerun(
-    tx: &Connection,
-    req: &Rerun,
-    cfg: &RunConfig,
-    now: OffsetDateTime,
-) -> Result<Run> {
+pub(super) fn rerun(tx: &Connection, req: &Rerun, cfg: &Walk, now: OffsetDateTime) -> Result<Run> {
     let source = load_run(tx, &req.run_id)?;
     if let Some(run) = held_run(tx, &source.project, req.idempotency_key.as_deref())? {
         return Ok(run);
