@@ -358,6 +358,16 @@ const TITLES: Record<string, Row> = {
     tr: 'Regresyon testi',
     pt: 'Testes de regressão',
   },
+  '/docs/experiments': {
+    fr: 'Expériences',
+    es: 'Experimentos',
+    zh: '实验',
+    ja: '実験',
+    ko: '실험',
+    it: 'Esperimenti',
+    tr: 'Deneyler',
+    pt: 'Experimentos',
+  },
   '/docs/alerting': {
     fr: 'Moniteurs et alertes',
     es: 'Monitores y alertas',

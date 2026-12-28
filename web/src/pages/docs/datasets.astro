@@ -22,6 +22,12 @@ import Waterfall from '@/components/Waterfall.astro'
     <code>POST /v1/api/datasets</code>, and add cases one at a time, from a
     file, or from stored runs.
   </p>
+  <p>
+    A case may also hold <code>turns</code>, for a conversation,
+    <code>tool_mocks</code>, so no real tool runs, and <code>scorers</code> of
+    its own. <a href="/docs/experiments" class="link">Experiments</a> says what
+    each does.
+  </p>
 
   <Waterfall class="not-prose my-8" />
 
@@ -134,8 +140,8 @@ import Waterfall from '@/components/Waterfall.astro'
   <h2>Next</h2>
   <ul>
     <li>
-      Scoring runs and comparing two versions of an agent:
-      <a href="/docs/testing" class="link">Regression testing</a>.
+      Running every case and judging the result:
+      <a href="/docs/experiments" class="link">Experiments</a>.
     </li>
     <li>
       Every endpoint and field:

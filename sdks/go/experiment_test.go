@@ -25,6 +25,11 @@ type experimentServer struct {
 	items    []DatasetItem
 	// itemsStatus, when set, is the answer to the items read.
 	itemsStatus int
+	// scripted, when it holds answers for a path's last word, serves them in
+	// order before the usual one.
+	scripted map[string][]string
+	// pinned is the dataset version an experiment is created with.
+	pinned int
 }
 
 type experimentRequest struct {
@@ -46,6 +51,15 @@ func (s *experimentServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	path := r.URL.EscapedPath()
+	last := path[strings.LastIndex(path, "/")+1:]
+	s.mu.Lock()
+	if queue := s.scripted[last]; len(queue) > 0 {
+		s.scripted[last] = queue[1:]
+		s.mu.Unlock()
+		w.Write([]byte(queue[0]))
+		return
+	}
+	s.mu.Unlock()
 	switch {
 	case r.Method == http.MethodPost && path == "/v1/api/experiments":
 		// A copy, so the recorded body stays what the client sent.
@@ -55,6 +69,9 @@ func (s *experimentServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if answer["experiment_id"] == "" {
 			answer["experiment_id"] = "exp-1"
+		}
+		if s.pinned > 0 {
+			answer["dataset_version"] = s.pinned
 		}
 		json.NewEncoder(w).Encode(answer)
 	case strings.HasPrefix(path, "/v1/api/datasets/"):
@@ -140,7 +157,7 @@ func TestExperimentReadsAndWritesUseTheirPaths(t *testing.T) {
 	if err != nil || trajectory.StepCount != 2 || trajectory.ToolSequence[0] != "search" {
 		t.Fatalf("trajectory %+v, %v", trajectory, err)
 	}
-	items, err := client.ListDatasetItems(ctx, "support qs", 50)
+	items, err := client.ListDatasetItems(ctx, "support qs", 50, 0)
 	if err != nil || len(items) != 2 || string(items[0].Input) != `{"question":"q1"}` {
 		t.Fatalf("items %+v, %v", items, err)
 	}

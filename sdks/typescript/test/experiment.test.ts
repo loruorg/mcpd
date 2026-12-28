@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Mcpd } from '../src/index.js'
+import { ExperimentNotPassedError, Mcpd, UndeclaredToolError, passMarks } from '../src/index.js'
 import type { FetchLike } from '../src/index.js'
 import { TestClient } from '../src/testing.js'
 
@@ -203,6 +203,146 @@ describe('runExperiment', () => {
     const off = new Mcpd({ endpoint: 'http://daemon.test', project: 'p', fetch: fake.fetch, enabled: false, flushOnExit: false })
     await expect(off.runExperiment('ds1', () => 1)).rejects.toThrow(/enabled/)
     expect(fake.calls).toHaveLength(0)
+    await mcpd.shutdown()
+  })
+})
+
+describe('conversations, versions and paging', () => {
+  it('runs the pinned version, sends turns in order on one thread and stops at a failed turn', async () => {
+    const turns = (...inputs: string[]) => inputs.map((input) => ({ input }))
+    const items = [
+      { item_id: 'talk', dataset_id: 'ds1', input: null, turns: turns('one', 'two', 'three') },
+      { item_id: 'cut', dataset_id: 'ds1', input: null, turns: turns('boom', 'never') },
+    ]
+    const routes = {
+      ...experimentRoutes(items),
+      'POST /v1/api/experiments': (body: unknown) => ({
+        body: { ...(body as object), experiment_id: 'exp1', dataset_version: 7 },
+      }),
+    }
+    const fake = daemon(routes)
+    const mcpd = new TestClient({ endpoint: 'http://daemon.test', project: 'p', fetch: fake.fetch })
+    const seen: string[] = []
+    await mcpd.runExperiment(
+      'ds1',
+      async (input) => {
+        const now = mcpd.currentCase()
+        seen.push(`${now?.item.itemId}/${now?.turn}/${String(input)}`)
+        await new Promise((r) => setTimeout(r, 1))
+        if (input === 'boom') throw new Error('no')
+        return input
+      },
+      { passMarks: passMarks({ gates: ['no_errors'] }), baselineId: 'exp0' },
+    )
+    expect(seen.filter((s) => s.startsWith('talk'))).toEqual(['talk/1/one', 'talk/2/two', 'talk/3/three'])
+    expect(seen.filter((s) => s.startsWith('cut'))).toEqual(['cut/1/boom'])
+    expect(mcpd.currentCase()).toBeUndefined()
+    const spans = (await mcpd.spans({ name: 'ds1' })).filter((s) => s.correlation.threadId === 'exp1:talk')
+    expect(spans.map((s) => (s.attributes as Record<string, unknown>)['mcpd.dataset_turn'])).toEqual([1, 2, 3])
+    expect(new Set(spans.map((s) => s.traceId)).size).toBe(3)
+    expect(fake.calls.find((c) => c.url.includes('/items'))?.url).toContain('version=7')
+    const created = fake.calls.find((c) => c.url.endsWith('/v1/api/experiments'))
+    expect(created?.body).toMatchObject({
+      pass_marks: { gates: ['no_errors'], thresholds: [] }, baseline_id: 'exp0',
+    })
+    await mcpd.shutdown()
+  })
+
+  it('follows a cursor until every run is scored', async () => {
+    const pages = [
+      { traces_scored: 2, scores_written: 2, next_cursor: 't2', skipped: [], scores: [] },
+      { traces_scored: 1, scores_written: 0, skipped: [{ scorer_id: 'x', trace_id: 't3', reason: 'r' }], scores: [] },
+    ]
+    const fake = daemon({ 'POST /v1/api/experiments/exp1/score': () => ({ body: pages.shift() }) })
+    const mcpd = new TestClient({ endpoint: 'http://daemon.test', project: 'p', fetch: fake.fetch })
+    const total = await mcpd.scoreExperiment('exp1', ['x'])
+    expect([total.tracesScored, total.scoresWritten, total.skipped.length]).toEqual([3, 2, 1])
+    expect(fake.calls.map((c) => c.body)).toEqual([{ scorers: ['x'] }, { scorers: ['x'], cursor: 't2' }])
+    await mcpd.shutdown()
+  })
+})
+
+describe('assertPassed', () => {
+  const verdict = (status: string, marks: unknown[]) => ({ status, marks, decided_at: '2026-01-01T00:00:00Z' })
+  const mark = (scorer_id: string, passed: boolean, reason: string) => ({
+    scorer_id, kind: 'gate', passed, n: 3, missing: 0, reason,
+  })
+
+  it('sends the marks, resolves on a pass and names each mark that fails', async () => {
+    const answers = [
+      verdict('passed', [mark('no_errors', true, 'all 3 scores are 1')]),
+      verdict('failed', [mark('no_errors', true, 'fine'), mark('contains', false, 'the worst of 3 scores is 0')]),
+      verdict('scored', []),
+    ]
+    const fake = daemon({ 'POST /v1/api/experiments/exp1/verdict': () => ({ body: answers.shift() }) })
+    const mcpd = new TestClient({ endpoint: 'http://daemon.test', project: 'p', fetch: fake.fetch })
+    const marks = passMarks({ gates: ['no_errors'], min: { faithfulness: 0.7 }, max: { faithfulness: 0.9, toxicity: 0.1 } })
+    expect((await mcpd.assertPassed('exp1', marks)).status).toBe('passed')
+    expect(fake.calls[0]).toMatchObject({
+      url: 'http://daemon.test/v1/api/experiments/exp1/verdict?project=p',
+      body: {
+        pass_marks: {
+          gates: ['no_errors'],
+          thresholds: [{ scorer_id: 'faithfulness', min: 0.7, max: 0.9 }, { scorer_id: 'toxicity', max: 0.1 }],
+        },
+      },
+    })
+    const failed = await mcpd.assertPassed('exp1').catch((e: unknown) => e)
+    expect(failed).toBeInstanceOf(ExperimentNotPassedError)
+    expect((failed as Error).name).toBe('AssertionError')
+    expect((failed as Error).message).toContain('contains (gate): the worst of 3 scores is 0')
+    expect((failed as Error).message).not.toContain('no_errors')
+    expect(fake.calls[1]?.body).toEqual({})
+    await expect(mcpd.assertPassed('exp1')).rejects.toThrow(/no pass marks/)
+    await mcpd.shutdown()
+  })
+})
+
+describe('callTool', () => {
+  it('answers from the mocks of a case and refuses what they do not declare', async () => {
+    const mocks = [
+      { tool: 'find', output: { city: 'anywhere' } },
+      { tool: 'find', input: { id: 1, by: 'x' }, output: { city: 'Leeds' } },
+      { tool: 'refund', error: 'card expired' },
+    ]
+    const items = [
+      { item_id: 'mocked', dataset_id: 'ds1', input: 'mocked', tool_mocks: mocks },
+      { item_id: 'none', dataset_id: 'ds1', input: 'none', tool_mocks: [] },
+      { item_id: 'real', dataset_id: 'ds1', input: 'real' },
+    ]
+    const fake = daemon(experimentRoutes(items))
+    const mcpd = new TestClient({ endpoint: 'http://daemon.test', project: 'p', fetch: fake.fetch })
+    const real: unknown[] = []
+    const call = (name: string, input: unknown) =>
+      mcpd.callTool(name, input, (i) => {
+        real.push([name, i])
+        return 'real'
+      })
+    const told: Record<string, unknown[]> = {}
+    await mcpd.runExperiment('ds1', async (input) => {
+      const outcomes: unknown[] = []
+      for (const [name, args] of [['find', { by: 'x', id: 1 }], ['find', { id: 2 }], ['refund', {}], ['delete', {}]] as const) {
+        // Through a span and a task of the target's own: the case is still the case.
+        outcomes.push(await mcpd.withSpan('plan', () => call(name, args)).catch((e: unknown) => e))
+      }
+      told[String(input)] = outcomes
+      return 'done'
+    })
+    expect(told['mocked']?.slice(0, 2)).toEqual([{ city: 'Leeds' }, { city: 'anywhere' }])
+    expect((told['mocked']?.[2] as Error).message).toBe('card expired')
+    expect(told['mocked']?.[3]).toBeInstanceOf(UndeclaredToolError)
+    expect((told['mocked']?.[3] as Error).message).toMatch(/"delete".*find, refund/)
+    expect(told['none']?.every((o) => o instanceof UndeclaredToolError)).toBe(true)
+    expect(told['real']).toEqual(['real', 'real', 'real', 'real'])
+    expect(real).toHaveLength(4)
+
+    const finds = (await mcpd.spans({ name: 'find' })).filter((s) => (s.attributes as Record<string, unknown> | undefined)?.['mcpd.tool_mocked'])
+    expect(finds.map((s) => [s.kind, s.output])).toEqual([
+      ['tool_call', { city: 'Leeds' }], ['tool_call', { city: 'anywhere' }],
+    ])
+    const refused = (await mcpd.spans({ name: 'delete' })).filter((s) => s.status === 'error')
+    expect(refused).toHaveLength(2)
+    expect(await call('find', { id: 1 })).toBe('real')
     await mcpd.shutdown()
   })
 })

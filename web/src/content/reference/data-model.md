@@ -1125,6 +1125,7 @@ What one scoring pass did.
 | --- | --- | --- |
 | `traces_scored` | `u32` <span class="req">required</span> | Runs looked at. |
 | `scores_written` | `u32` <span class="req">required</span> | Scores produced and stored. |
+| `next_cursor` | `string` | More runs are left than fit in one request. Send this as `cursor` to score the next ones. Only `score_experiment` returns it. |
 | `skipped` | [`SkippedScorer`](#skippedscorer)[] <span class="req">required</span> | Every scorer that declined, with its reason. |
 | `scores` | [`Score`](#score)[] <span class="req">required</span> | The scores themselves, so the caller sees them without a second read. |
 
@@ -2406,6 +2407,16 @@ What the provider sent back to the redirect URL.
 | `code` | `string` <span class="req">required</span> | The `code` parameter. |
 | `binding` | `string` <span class="req">required</span> | The binding from the start of the flow. |
 
+### PromptPart
+
+A prompt whose text is part of another one, and the version that was used.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` <span class="req">required</span> | The part's name. |
+| `label` | `string` <span class="req">required</span> | The label it was named by. `latest` when the prompt names none. |
+| `version` | `u32` <span class="req">required</span> | The version that label pointed at. |
+
 ### CreatePromptRequest
 
 A new version of a prompt. Posting a body identical to the latest version stores nothing new and returns that version, so a deploy that posts its prompts on every start is a no-op when nothing changed.
@@ -2521,6 +2532,7 @@ Which scorers to run over every run recorded under an experiment.
 | --- | --- | --- |
 | `scorers` | `string`[] <span class="req">required</span> | The scorers, as `POST /v1/api/score` takes them. Empty runs the code scorers that need no settings. |
 | `config` | [`ScorerConfig`](#scorerconfig) | Settings for the code scorers. `expected` is filled per run from the dataset case the run answered, when the run names one. |
+| `cursor` | `string` | Continue after this run: the `next_cursor` of the answer before. |
 | `dry_run` | `bool` <span class="req">required</span> | Store nothing; report what would be stored. |
 
 ### ExperimentItemResult
@@ -2547,6 +2559,7 @@ One scorer's marks across an experiment.
 | --- | --- | --- |
 | `scorer_id` | `string` <span class="req">required</span> | The scorer. |
 | `n` | `u64` <span class="req">required</span> | How many scores. |
+| `missing` | `u32` <span class="req">required</span> | How many runs it should have marked and did not, because it declined. A scorer only some cases name is expected on those cases only. |
 | `mean` | `f64` <span class="req">required</span> | Their mean. |
 | `min` | `f64` <span class="req">required</span> | The lowest. |
 | `max` | `f64` <span class="req">required</span> | The highest. |
@@ -2559,6 +2572,9 @@ An experiment case by case, with a summary per scorer. Two of these joined on `i
 | Field | Type | Description |
 | --- | --- | --- |
 | `experiment_id` | `string` <span class="req">required</span> | The experiment. |
+| `dataset_version` | `u32` | The dataset version the runs answered. |
+| `pass_marks` | [`PassMarks`](#passmarks) | What the experiment has to reach. |
+| `verdict` | [`ExperimentVerdict`](#experimentverdict) | Whether it did, as last decided. |
 | `items` | [`ExperimentItemResult`](#experimentitemresult)[] <span class="req">required</span> | One row per run recorded under the experiment, oldest first. |
 | `scorers` | [`ScorerSummary`](#scorersummary)[] <span class="req">required</span> | Per scorer, across every run. |
 | `runs` | `u32` <span class="req">required</span> | How many runs are recorded under it. |
@@ -2862,6 +2878,45 @@ What changed between two versions of a dataset.
 | `removed` | [`DatasetItem`](#datasetitem)[] <span class="req">required</span> | Cases only the older side has. |
 | `changed` | [`DatasetItemDiff`](#datasetitemdiff)[] <span class="req">required</span> | Cases both sides have, with different content. |
 | `unchanged` | `u32` <span class="req">required</span> | How many cases are the same on both sides. |
+
+### ExperimentVerdictRequest
+
+What to hold an experiment to.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `pass_marks` | [`PassMarks`](#passmarks) | The pass marks. Absent uses the ones the experiment has. Given, they are stored on it. |
+
+### UpdateExperimentRequest
+
+A change to an experiment. Absent fields keep their value.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | The new name. |
+| `baseline_id` | `string` | The experiment to compare it against. An empty string removes it. |
+| `metadata` | `json` | The new metadata, replacing all of the old. |
+| `pass_marks` | [`PassMarks`](#passmarks) | What it has to reach. The verdict is decided again from the scores it has. |
+| `status` | [`ExperimentStatus`](#experimentstatus) | The new status. `cancelled` also cancels the runs of an experiment the daemon is running. |
+
+### RunExperimentRequest
+
+Run every case of a dataset through a workflow definition.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` | Which project. Required only when the key reaches several. |
+| `name` | `string` | The experiment's name. Defaults to the definition and the dataset. |
+| `dataset_id` | `string` <span class="req">required</span> | The cases to run. |
+| `dataset_version` | `u32` | A frozen version of them. Absent freezes the cases as they are. |
+| `definition_id` | `string` <span class="req">required</span> | The workflow definition that answers them. Each case's input is a run's input, and the run's output is the answer. |
+| `definition_version` | `u32` | Which version of it. Absent takes the highest stored one. |
+| `scorers` | `string`[] <span class="req">required</span> | Scorers to run on every case. Empty runs the code scorers that need no settings. |
+| `config` | [`ScorerConfig`](#scorerconfig) | Settings for them. Each case's expected answer is filled in. |
+| `pass_marks` | [`PassMarks`](#passmarks) | What the experiment has to reach. |
+| `baseline_id` | `string` | The experiment to compare it against. |
+| `concurrency` | `u32` | How many cases run at once, 1 to 100. Default 4. |
+| `metadata` | `json` | Anything to keep with it, such as a git revision. |
 
 ### Span
 
@@ -3391,11 +3446,12 @@ Stored in the `documents` table.
 | `name` | `string` <span class="req">required</span> | The prompt's name, unique within the project. Letters, digits, `-`, `_`, `.` and `/`, up to 128 characters. |
 | `version` | `u32` <span class="req">required</span> | Its version, from 1, assigned by the daemon in the order versions arrive. |
 | `kind` | [`PromptKind`](#promptkind) <span class="req">required</span> | Whether the body is one template or a list of messages. |
-| `template` | `string` | The template, for a `text` prompt. Variables are written `{{name}}`. |
+| `template` | `string` | The template, for a `text` prompt. Variables are written `{{name}}`, and `{{> other@label}}` is the text of another prompt. |
 | `messages` | `json` | The messages, for a `chat` prompt: an array of objects with `role` and `content`, where `content` is a template. |
 | `config` | `json` | Model settings stored with the prompt, such as `model` and `temperature`. The daemon stores them and does not read them. |
 | `variables` | `string`[] <span class="req">required</span> | Every variable the body names, in order of first use, without duplicates. |
 | `labels` | `string`[] <span class="req">required</span> | The labels that point at this version now. |
+| `parts` | [`PromptPart`](#promptpart)[] | The other prompts whose text was put into this one, on an answer where they were. Absent when it has none, and on a list, which gives the body as it was stored. |
 | `note` | `string` | What changed in this version, written by whoever stored it. |
 | `created_by` | `string` | Which key or account stored it. |
 | `created_at` | `timestamp` <span class="req">required</span> | When this version was stored. |

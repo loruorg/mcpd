@@ -2379,6 +2379,10 @@
             "minimum": 0,
             "description": "Scores produced and stored."
           },
+          "next_cursor": {
+            "type": "string",
+            "description": "More runs are left than fit in one request. Send this as `cursor` to score the next ones. Only `score_experiment` returns it."
+          },
           "skipped": {
             "type": "array",
             "items": {
@@ -6000,6 +6004,31 @@
           "binding"
         ]
       },
+      "PromptPart": {
+        "type": "object",
+        "description": "A prompt whose text is part of another one, and the version that was used.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The part's name."
+          },
+          "label": {
+            "type": "string",
+            "description": "The label it was named by. `latest` when the prompt names none."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version that label pointed at."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "version"
+        ]
+      },
       "CreatePromptRequest": {
         "type": "object",
         "description": "A new version of a prompt. Posting a body identical to the latest version stores nothing new and returns that version, so a deploy that posts its prompts on every start is a no-op when nothing changed.",
@@ -6343,6 +6372,10 @@
             "$ref": "#/components/schemas/ScorerConfig",
             "description": "Settings for the code scorers. `expected` is filled per run from the dataset case the run answered, when the run names one."
           },
+          "cursor": {
+            "type": "string",
+            "description": "Continue after this run: the `next_cursor` of the answer before."
+          },
           "dry_run": {
             "type": "boolean",
             "description": "Store nothing; report what would be stored.",
@@ -6416,6 +6449,13 @@
             "minimum": 0,
             "description": "How many scores."
           },
+          "missing": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many runs it should have marked and did not, because it declined. A scorer only some cases name is expected on those cases only.",
+            "default": 0
+          },
           "mean": {
             "type": "number",
             "format": "double",
@@ -6439,6 +6479,7 @@
         "required": [
           "scorer_id",
           "n",
+          "missing",
           "mean",
           "min",
           "max",
@@ -6452,6 +6493,20 @@
           "experiment_id": {
             "type": "string",
             "description": "The experiment."
+          },
+          "dataset_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The dataset version the runs answered."
+          },
+          "pass_marks": {
+            "$ref": "#/components/schemas/PassMarks",
+            "description": "What the experiment has to reach."
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/ExperimentVerdict",
+            "description": "Whether it did, as last decided."
           },
           "items": {
             "type": "array",
@@ -7331,6 +7386,108 @@
           "removed",
           "changed",
           "unchanged"
+        ]
+      },
+      "ExperimentVerdictRequest": {
+        "type": "object",
+        "description": "What to hold an experiment to.",
+        "properties": {
+          "pass_marks": {
+            "$ref": "#/components/schemas/PassMarks",
+            "description": "The pass marks. Absent uses the ones the experiment has. Given, they are stored on it."
+          }
+        }
+      },
+      "UpdateExperimentRequest": {
+        "type": "object",
+        "description": "A change to an experiment. Absent fields keep their value.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The new name."
+          },
+          "baseline_id": {
+            "type": "string",
+            "description": "The experiment to compare it against. An empty string removes it."
+          },
+          "metadata": {
+            "description": "The new metadata, replacing all of the old."
+          },
+          "pass_marks": {
+            "$ref": "#/components/schemas/PassMarks",
+            "description": "What it has to reach. The verdict is decided again from the scores it has."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExperimentStatus",
+            "description": "The new status. `cancelled` also cancels the runs of an experiment the daemon is running."
+          }
+        }
+      },
+      "RunExperimentRequest": {
+        "type": "object",
+        "description": "Run every case of a dataset through a workflow definition.",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Which project. Required only when the key reaches several."
+          },
+          "name": {
+            "type": "string",
+            "description": "The experiment's name. Defaults to the definition and the dataset."
+          },
+          "dataset_id": {
+            "type": "string",
+            "description": "The cases to run."
+          },
+          "dataset_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "A frozen version of them. Absent freezes the cases as they are."
+          },
+          "definition_id": {
+            "type": "string",
+            "description": "The workflow definition that answers them. Each case's input is a run's input, and the run's output is the answer."
+          },
+          "definition_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "Which version of it. Absent takes the highest stored one."
+          },
+          "scorers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Scorers to run on every case. Empty runs the code scorers that need no settings."
+          },
+          "config": {
+            "$ref": "#/components/schemas/ScorerConfig",
+            "description": "Settings for them. Each case's expected answer is filled in."
+          },
+          "pass_marks": {
+            "$ref": "#/components/schemas/PassMarks",
+            "description": "What the experiment has to reach."
+          },
+          "baseline_id": {
+            "type": "string",
+            "description": "The experiment to compare it against."
+          },
+          "concurrency": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "How many cases run at once, 1 to 100. Default 4."
+          },
+          "metadata": {
+            "description": "Anything to keep with it, such as a git revision."
+          }
+        },
+        "required": [
+          "dataset_id",
+          "definition_id",
+          "scorers"
         ]
       },
       "Span": {
@@ -8773,7 +8930,7 @@
           },
           "template": {
             "type": "string",
-            "description": "The template, for a `text` prompt. Variables are written `{{name}}`."
+            "description": "The template, for a `text` prompt. Variables are written `{{name}}`, and `{{> other@label}}` is the text of another prompt."
           },
           "messages": {
             "description": "The messages, for a `chat` prompt: an array of objects with `role` and `content`, where `content` is a template."
@@ -8794,6 +8951,13 @@
               "type": "string"
             },
             "description": "The labels that point at this version now."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptPart"
+            },
+            "description": "The other prompts whose text was put into this one, on an answer where they were. Absent when it has none, and on a list, which gives the body as it was stored."
           },
           "note": {
             "type": "string",
@@ -13167,6 +13331,184 @@
         ]
       }
     },
+    "/v1/api/experiments/run": {
+      "post": {
+        "operationId": "run_experiment",
+        "tags": [
+          "Datasets"
+        ],
+        "summary": "Run a dataset through a workflow",
+        "description": "Starts one durable run of the definition per case and answers at once with the experiment, `running`. Your workers serve the runs. A run that fails is a failed case, and the others go on. When every case has ended the daemon scores the answers, decides the verdict and marks the experiment `succeeded`. All of it survives a restart of the daemon or of a worker. The key needs the `execute` scope as well, because this starts runs. A case with `turns` runs one after another on one thread id, and `tool_mocks` are not applied, because the tools are in your worker.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunExperimentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Experiment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No such dataset, version or definition."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          },
+          "503": {
+            "description": "This daemon does not serve runs."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/experiments/{experiment_id}": {
+      "patch": {
+        "operationId": "update_experiment",
+        "tags": [
+          "Datasets"
+        ],
+        "summary": "Change an experiment",
+        "description": "Renames an experiment, changes what it is compared with or has to reach, or cancels it.",
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "description": "Which experiment.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project it is in. Required only when the key reaches several.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExperimentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Experiment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No such experiment."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_experiment",
+        "tags": [
+          "Datasets"
+        ],
+        "summary": "Delete an experiment",
+        "description": "Deletes the experiment's record. Its runs and their scores stay in the project. An experiment the daemon is running is cancelled first. Recorded in the audit log.",
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "description": "Which experiment.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project it is in. Required only when the key reaches several.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No such experiment."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api/experiments/{experiment_id}/score": {
       "post": {
         "operationId": "score_experiment",
@@ -13174,7 +13516,7 @@
           "Datasets"
         ],
         "summary": "Score an experiment's runs",
-        "description": "Runs scorers over every run recorded under the experiment and stores the scores with source `experiment`. A run that names its dataset case in the `mcpd.dataset_item_id` attribute is scored against that case's expected answer, so `exact_match`, `similarity` and the judged rubrics that read `expected` compare each answer with its own case. This is the step an SDK's experiment runner calls after the target has answered every case.",
+        "description": "Runs scorers over every run recorded under the experiment and stores the scores with source `experiment`. A run that names its dataset case in the `mcpd.dataset_item_id` attribute is scored against that case's expected answer, so `exact_match`, `similarity` and the judged rubrics that read `expected` compare each answer with its own case. This is the step an SDK's experiment runner calls after the target has answered every case. When the runs do not all fit in one request, the answer has a `next_cursor`; send it back to go on. The verdict is decided after the last of them, for an experiment with pass marks.",
         "parameters": [
           {
             "name": "experiment_id",
@@ -13295,6 +13637,75 @@
         ]
       }
     },
+    "/v1/api/experiments/{experiment_id}/verdict": {
+      "post": {
+        "operationId": "decide_experiment_verdict",
+        "tags": [
+          "Datasets"
+        ],
+        "summary": "Decide an experiment's verdict",
+        "description": "Holds the scores the experiment has to pass marks and stores the result. A gate holds when every score is perfect and no run is missing one. A threshold holds when the mean is inside its limits. No baseline is involved. `mcpd eval --experiment` and each SDK's `assert_passed` call this.",
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "description": "Which experiment.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project it is in. Required only when the key reaches several.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperimentVerdictRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentVerdict"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "No such experiment."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/api/prompts": {
       "get": {
         "operationId": "list_prompts",
@@ -13350,7 +13761,7 @@
           "Prompts"
         ],
         "summary": "Store a prompt version",
-        "description": "Stores a new version of a prompt and returns it. A `text` prompt needs `template`, a `chat` prompt needs `messages`. A body identical to the latest version is not stored again: the latest version comes back, with any `labels` applied.",
+        "description": "Stores a new version of a prompt and returns it. A `text` prompt needs `template`, a `chat` prompt needs `messages`. A body identical to the latest version is not stored again: the latest version comes back, with any `labels` applied. A body that names a part, `{{> name@label}}`, is put together once before it is stored, and refused when that fails.",
         "parameters": [
           {
             "name": "project",
@@ -13389,6 +13800,9 @@
           "401": {
             "description": "No credential, or one this endpoint does not accept."
           },
+          "409": {
+            "description": "The body names a part that does not exist, is a chat prompt, or is part of itself."
+          },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."
           }
@@ -13407,7 +13821,7 @@
           "Prompts"
         ],
         "summary": "Get a prompt",
-        "description": "One version of a prompt: the one `label` points at, or the one numbered `version`, or the latest when neither is given. This is what an SDK reads before it renders a prompt.",
+        "description": "One version of a prompt: the one `label` points at, or the one numbered `version`, or the latest when neither is given. This is what an SDK reads before it renders a prompt. Where the body names another prompt as `{{> name@label}}`, the text of that prompt is in its place, and `parts` lists which versions were used. Parts may name parts, five deep.",
         "parameters": [
           {
             "name": "name",
@@ -13446,6 +13860,15 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "resolve",
+            "in": "query",
+            "required": false,
+            "description": "`false` gives the body as it was stored, with `{{> name@label}}` left in it. Defaults to `true`.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -13467,6 +13890,9 @@
           },
           "404": {
             "description": "No prompt with that name in the project, no version with that number, or no version carries that label."
+          },
+          "409": {
+            "description": "A part cannot be put in: no prompt has that name or label, it is a chat prompt, or it is part of itself."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."
@@ -20089,6 +20515,51 @@
           },
           "401": {
             "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/mcp": {
+      "post": {
+        "operationId": "project_mcp",
+        "tags": [
+          "MCP"
+        ],
+        "summary": "The project MCP server",
+        "description": "A Model Context Protocol server over streamable HTTP, for an agent that reads what its project recorded. Connect to this URL with a read key as `Authorization: Bearer <key>`. Each POST carries one JSON-RPC message or a batch of up to 20, and the answer is JSON; a notification answers 202 with no body, and GET answers 405 because no event stream is offered. The tools are `find_runs`, `get_run`, `run_stats`, `find_spans`, `find_scores`, `experiments`, `workflow_runs`, `step_cause`, `prompts` and `search_docs`, the same ones `mcpd mcp` serves over stdio. Every tool only reads. A tool reads through this API with the caller's key, so the key's project and scope apply, and what it reads is audited like any other read.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No key, or one that may not read."
+          },
+          "403": {
+            "description": "The request comes from a web page on an origin that `--cors-origin` does not allow."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

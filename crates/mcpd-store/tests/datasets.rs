@@ -13,8 +13,8 @@ use mcpd_core::{
     VerdictStatus,
 };
 use mcpd_store::{
-    Batch, ClickHouseConfig, ClickHouseStore, DocKind, NewDocument, PostgresConfig, PostgresStore,
-    SqliteStore, Store,
+    Batch, CaseState, ClickHouseConfig, ClickHouseStore, DocKind, ExperimentCase, NewDocument,
+    PostgresConfig, PostgresStore, SqliteStore, Store,
 };
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
@@ -766,15 +766,63 @@ async fn an_experiment_is_replaced_whole_and_deleted_in_its_own_project() {
         baseline_id: Some("base".into()),
         ..first.clone()
     };
+    let going = Experiment {
+        experiment_id: unique("experiment"),
+        workflow: Some(ExperimentWorkflow {
+            definition_id: "w".into(),
+            version: 1,
+            concurrency: 1,
+        }),
+        ..first.clone()
+    };
     for (backend, store) in backends().await {
-        store.put_experiment(&first).await.expect("put");
+        store.put_experiment(&going).await.expect("put one the daemon runs");
+        let mine = |v: Vec<Experiment>| {
+            v.into_iter().filter(|e| e.correlation.project == project).collect::<Vec<_>>()
+        };
+        store.put_experiment(&first).await.expect("put one an SDK runs");
+        let running = mine(store.running_workflow_experiments().await.expect("list running"));
+        assert_eq!(running, std::slice::from_ref(&going), "{backend} lists the wrong ones");
+        let ended = Experiment { status: ExperimentStatus::Cancelled, ..going.clone() };
+        store.put_experiment(&ended).await.expect("cancel it");
+        let running = mine(store.running_workflow_experiments().await.expect("list running"));
+        assert!(running.is_empty(), "{backend} still runs a cancelled experiment");
+        assert!(store.delete_experiment(&project, &going.experiment_id).await.unwrap());
         store.put_experiment(&second).await.expect("replace");
         let held = store.list_experiments(&project).await.expect("list");
         assert_eq!(held, std::slice::from_ref(&second), "{backend} kept part of the old record");
+        let case = |item: &str, turn, state| ExperimentCase {
+            experiment_id: id.clone(),
+            item_id: item.into(),
+            turn,
+            run_id: format!("run-{item}-{turn}"),
+            trace_id: format!("trace-{item}-{turn}"),
+            state,
+        };
+        for c in [
+            case("b", 1, CaseState::Started),
+            case("a", 2, CaseState::Started),
+            case("a", 1, CaseState::Scored),
+            case("b", 1, CaseState::Ended),
+        ] {
+            store.put_experiment_case(&project, &c).await.expect("record a case");
+        }
+        assert_eq!(
+            store.list_experiment_cases(&project, &id).await.unwrap(),
+            [
+                case("a", 1, CaseState::Scored),
+                case("a", 2, CaseState::Started),
+                case("b", 1, CaseState::Ended),
+            ],
+            "{backend} lost how far a case got"
+        );
+        assert!(store.list_experiment_cases("else", &id).await.unwrap().is_empty(), "{backend}");
         assert!(!store.delete_experiment("somebody-else", &id).await.unwrap(), "{backend}");
+        assert_eq!(store.list_experiment_cases(&project, &id).await.unwrap().len(), 3);
         assert!(store.delete_experiment(&project, &id).await.unwrap(), "{backend}");
         assert!(!store.delete_experiment(&project, &id).await.unwrap(), "{backend}");
         assert!(store.list_experiments(&project).await.unwrap().is_empty(), "{backend}");
+        assert!(store.list_experiment_cases(&project, &id).await.unwrap().is_empty(), "{backend}");
     }
 }
 

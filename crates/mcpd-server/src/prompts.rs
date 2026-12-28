@@ -4,6 +4,11 @@
 //! never calls a model with one: rendering happens in the SDK, in the caller's
 //! process, so a prompt fetch is one indexed read and the daemon stays out of
 //! the request path of the agent it observes.
+//!
+//! The one thing it does put together is a prompt made of others: see
+//! [`parts`].
+
+mod parts;
 
 use crate::auth::{authorize, principal, Scope};
 use crate::error::{ApiError, ApiResult};
@@ -31,6 +36,7 @@ pub struct PromptQuery {
     project: Option<String>,
     label: Option<String>,
     version: Option<u32>,
+    resolve: Option<bool>,
 }
 
 /// The query of the routes that take nothing but a project.
@@ -221,10 +227,23 @@ fn to_prompt(doc: StoredDocument, labels: &[DocumentLabel]) -> Prompt {
             .filter(|l| l.id == doc.id && l.version == doc.version)
             .map(|l| l.label.clone())
             .collect(),
+        parts: None,
         note: doc.note,
         created_by: doc.created_by,
         created_at: doc.created_at,
     }
+}
+
+/// [`to_prompt`], with the text of every part in place.
+async fn put_together(
+    state: &AppState,
+    mut doc: StoredDocument,
+    labels: &[DocumentLabel],
+) -> ApiResult<Prompt> {
+    let body = std::mem::take(&mut doc.body);
+    let r = parts::resolve(state.store.as_ref(), &doc.project, &doc.id, body).await?;
+    doc.body = r.body;
+    Ok(Prompt { parts: Some(r.parts).filter(|p| !p.is_empty()), ..to_prompt(doc, labels) })
 }
 
 fn no_prompt(name: &str, project: &str) -> ApiError {
@@ -265,6 +284,9 @@ pub async fn create_prompt(
     // Through the redactor like every other write: a prompt pasted with a key
     // in it is still a prompt with a key in it.
     let body = state.redactor.redact(&body);
+    // Put together once here, so a prompt that names a part nobody stored is
+    // refused to the person writing it rather than to the agent reading it.
+    parts::resolve(state.store.as_ref(), &project, &req.name, body.clone()).await?;
     let (doc, _) = state
         .store
         .put_document(&NewDocument {
@@ -329,7 +351,10 @@ pub async fn get_prompt(
                 None => no_prompt(&name, &project),
             },
         )?;
-    Ok(Json(to_prompt(doc, &labels)))
+    if q.resolve == Some(false) {
+        return Ok(Json(to_prompt(doc, &labels)));
+    }
+    Ok(Json(put_together(&state, doc, &labels).await?))
 }
 
 /// `GET /v1/api/prompts/{name}/versions`

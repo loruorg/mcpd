@@ -846,6 +846,9 @@ enum Command {
     /// Serve the Model Context Protocol over stdio, so an agent can read its
     /// own traces from a running daemon.
     Mcp(mcp::Args),
+    /// Call any endpoint of a running daemon by its id, with the arguments as
+    /// JSON, or list every endpoint.
+    Api(api_cli::Args),
     /// Check this deployment and report what is misconfigured. Exits 2 on a
     /// fault, so it can gate a deploy.
     Doctor(doctor::Args),
@@ -903,6 +906,9 @@ async fn main() -> Result<()> {
     }
     if let Some(Command::Mcp(args)) = &cli.command {
         return mcp::run(args, &cli.project).await;
+    }
+    if let Some(Command::Api(args)) = &cli.command {
+        return api_cli::run(args, &cli.project).await;
     }
     // A client of a running daemon, like `mcp`: it reads no config and opens
     // no store, and its output is the comparison, not log lines.
@@ -1388,6 +1394,9 @@ async fn main() -> Result<()> {
     // The run store's deadline tick and its span outbox drain. A no-op when
     // the daemon serves no runs.
     mcpd_server::runs::spawn(Arc::clone(&state));
+
+    // Experiments run through a workflow definition, one run per case.
+    mcpd_server::experiments::workflow::spawn(Arc::clone(&state));
     // Aspect clustering, on the same terms: `spawn` returns before spawning
     // anything unless the config file switched it on, so this costs nothing by
     // default.
@@ -2178,6 +2187,8 @@ async fn shutdown_signal() {
     }
 }
 
+mod api_cli;
+mod api_endpoints;
 mod demo;
 mod doctor;
 mod eval_cli;

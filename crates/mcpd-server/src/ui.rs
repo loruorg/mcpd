@@ -26,6 +26,28 @@ fn have_ui() -> bool {
     UI.get_file("index.html").is_some()
 }
 
+/// The English documentation pages in the embedded interface, as the path each
+/// is served at and its HTML. Empty when no UI was compiled in.
+pub(crate) fn documentation() -> Vec<(String, &'static str)> {
+    fn walk(dir: &'static Dir<'static>, out: &mut Vec<(String, &'static str)>) {
+        for f in dir.files().filter(|f| f.path().extension().is_some_and(|e| e == "html")) {
+            let path = f.path().to_string_lossy().replace('\\', "/");
+            let path = path.trim_end_matches("/index.html").trim_end_matches(".html");
+            if let Some(html) = f.contents_utf8() {
+                out.push((format!("/{path}"), html));
+            }
+        }
+        for d in dir.dirs() {
+            walk(d, out);
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(docs) = UI.get_dir("docs") {
+        walk(docs, &mut out);
+    }
+    out
+}
+
 fn content_type_for(path: &str) -> &'static str {
     match path.rsplit_once('.').map(|(_, e)| e) {
         Some("html") => "text/html; charset=utf-8",

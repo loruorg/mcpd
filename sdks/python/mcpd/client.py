@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import dataclasses
+import inspect
 import json
 import logging
 import math
@@ -24,7 +25,7 @@ import threading
 import urllib.parse
 import weakref
 from enum import Enum
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from . import _generated as records
 from ._generated import (
@@ -34,6 +35,7 @@ from ._generated import (
     DeleteResult,
     Experiment,
     ExperimentResults,
+    ExperimentVerdict,
     FeedbackKind,
     FeedbackListResponse,
     HealthStatus,
@@ -42,6 +44,7 @@ from ._generated import (
     MetricKind,
     MetricSeriesResponse,
     CreatePromptRequest,
+    PassMarks,
     Prompt,
     PromptKind,
     PromptLabelRequest,
@@ -55,6 +58,7 @@ from ._generated import (
     TraceDetail,
     TraceListResponse,
     Trajectory,
+    VerdictStatus,
 )
 from . import experiment as _experiment
 from .context import (
@@ -76,6 +80,12 @@ from .runs import DefinitionsApi, EventsApi, RunsApi, StepsApi
 from .schedules import SchedulesApi
 from .sinks import Sink, TransportSink
 from .span import Span
+from .cases import (
+    TOOL_MOCKED_ATTRIBUTE,
+    CurrentCase,
+    ExperimentNotPassed,
+    mock_for,
+)
 from .experiment import ExperimentTarget
 from .transport import McpdError, Transport, TransportError, decode, encode, encode_params
 
@@ -241,6 +251,8 @@ class Mcpd:
         sink: Optional[Sink] = None,
         redact: Optional[Callable[[Any], Any]] = None,
     ) -> None:
+        # The case each running experiment trace answers, by trace id.
+        self._cases: Dict[str, CurrentCase] = {}
         self.endpoint = (endpoint or _env("MCPD_ENDPOINT") or DEFAULT_ENDPOINT).rstrip("/")
         self.api_key = api_key or _env("MCPD_API_KEY")
         self.project = project or _env("MCPD_PROJECT") or "default"
@@ -1199,14 +1211,15 @@ class Mcpd:
         ))
 
     def list_dataset_items(self, dataset_id: str, *,
-                           limit: Optional[int] = None) -> List[DatasetItem]:
-        """The cases of a dataset.
+                           limit: Optional[int] = None,
+                           version: Optional[int] = None) -> List[DatasetItem]:
+        """The cases of a dataset, or of one frozen `version` of it.
 
-        Sends `limit` only: the daemon finds the project from the dataset, and
-        refuses a parameter the endpoint does not document.
+        Sends no project: the daemon finds it from the dataset, and refuses a
+        parameter the endpoint does not document.
         """
         found = self._transport.get(f"/v1/api/datasets/{_segment(dataset_id)}/items",
-                                    {"limit": limit})
+                                    {"limit": limit, "version": version})
         if not isinstance(found, list):
             raise TransportError(f"expected a JSON array of dataset items, got "
                                  f"{type(found).__name__}")
@@ -1231,15 +1244,93 @@ class Mcpd:
                          project: Optional[str] = None) -> ScoreRunResult:
         """Score every run of an experiment against its own dataset case.
 
-        No scorers runs the code scorers that need no settings. Each case's
-        expected answer is filled in by the daemon.
+        No scorers runs the ones the experiment was created with, or the code
+        scorers that need no settings. Each case's expected answer is filled in
+        by the daemon. When the runs do not fit in one request this sends as
+        many as it takes and adds the answers up.
         """
         body: Dict[str, Any] = {"scorers": list(scorers)}
         if config is not None:
             body["config"] = config
         query = encode_params({"project": project or self.project})
-        return decode(ScoreRunResult, self._transport.post(
-            f"/v1/api/experiments/{_segment(experiment_id)}/score?{query}", body))
+        total = ScoreRunResult(traces_scored=0, scores_written=0)
+        while True:
+            page = decode(ScoreRunResult, self._transport.post(
+                f"/v1/api/experiments/{_segment(experiment_id)}/score?{query}", body))
+            total.traces_scored += page.traces_scored
+            total.scores_written += page.scores_written
+            total.skipped.extend(page.skipped)
+            total.scores.extend(page.scores)
+            if page.next_cursor is None:
+                return total
+            body = {**body, "cursor": page.next_cursor}
+
+    def decide_verdict(self, experiment_id: str, marks: Optional[PassMarks] = None, *,
+                       project: Optional[str] = None) -> ExperimentVerdict:
+        """Hold an experiment's scores to pass marks and store the verdict.
+
+        With no marks, the ones stored on the experiment are used. Build some
+        with `mcpd.pass_marks(gates=..., min=..., max=...)`.
+        """
+        body = {} if marks is None else {"pass_marks": marks}
+        query = encode_params({"project": project or self.project})
+        return decode(ExperimentVerdict, self._transport.post(
+            f"/v1/api/experiments/{_segment(experiment_id)}/verdict?{query}", body))
+
+    def assert_passed(self, experiment_id: str, marks: Optional[PassMarks] = None, *,
+                      project: Optional[str] = None) -> ExperimentVerdict:
+        """`decide_verdict` for a test: returns the verdict when the experiment
+        passes, and raises an `AssertionError` that names each mark that does
+        not hold."""
+        verdict = self.decide_verdict(experiment_id, marks, project=project)
+        if verdict.status != VerdictStatus.PASSED:
+            raise ExperimentNotPassed(experiment_id, verdict)
+        return verdict
+
+    def current_case(self) -> Optional[CurrentCase]:
+        """The dataset case an experiment's target is answering, or None outside one."""
+        span = current_span.get()
+        return None if span is None else self._cases.get(span.trace_id)
+
+    def _mocked(self, span: Span, name: str, value: Any) -> Tuple[bool, Any]:
+        """Whether the current case answers this call, and with what."""
+        current = self.current_case()
+        if current is None or current.item.tool_mocks is None:
+            return False, None
+        mock = mock_for(current.item, name, value)
+        span.set_attributes({TOOL_MOCKED_ATTRIBUTE: True})
+        if mock.error is not None:
+            raise RuntimeError(mock.error)
+        return True, mock.output
+
+    def call_tool(self, name: str, input: Any, fn: Callable[[Any], Any]) -> Any:  # noqa: A002
+        """Call a tool inside a `tool_call` span.
+
+        In an experiment, a case with `tool_mocks` answers from them, and a
+        tool it does not declare raises `UndeclaredTool` without calling `fn`.
+        Anywhere else `fn` is called with the input. For an async tool, use
+        `await mcpd.acall_tool(...)`.
+        """
+        with self.span(name, kind=SpanKind.TOOL_CALL, input=input) as span:
+            mocked, output = self._mocked(span, name, input)
+            if not mocked:
+                output = fn(input)
+            if output is not None:
+                span.set_output(output)
+            return output
+
+    async def acall_tool(self, name: str, input: Any,  # noqa: A002
+                         fn: Callable[[Any], Any]) -> Any:
+        """`call_tool` for a function that returns an awaitable."""
+        async with self.span(name, kind=SpanKind.TOOL_CALL, input=input) as span:
+            mocked, output = self._mocked(span, name, input)
+            if not mocked:
+                output = fn(input)
+                if inspect.isawaitable(output):
+                    output = await output
+            if output is not None:
+                span.set_output(output)
+            return output
 
     def experiment_results(self, experiment_id: str, *,
                            project: Optional[str] = None) -> ExperimentResults:
@@ -1252,7 +1343,10 @@ class Mcpd:
     def run_experiment(self, dataset_id: str, target: ExperimentTarget, *,
                        name: Optional[str] = None, scorers: Optional[Sequence[str]] = None,
                        config: Optional[Union[ScorerConfig, Mapping[str, Any]]] = None,
-                       concurrency: int = 4, metadata: Any = None) -> ExperimentResults:
+                       concurrency: int = 4, metadata: Any = None,
+                       dataset_version: Optional[int] = None,
+                       pass_marks: Optional[PassMarks] = None,
+                       baseline_id: Optional[str] = None) -> ExperimentResults:
         """Run `target` over every case of a dataset and score the answers.
 
         Each case runs inside a root span named after the experiment, carrying
@@ -1263,12 +1357,18 @@ class Mcpd:
         returned. When the runner itself fails, the experiment is marked
         `failed` and the error is raised.
 
+        A case with `turns` calls the target once per turn, in order, on one
+        thread id. `dataset_version` runs a frozen version; by default the
+        daemon freezes the cases as they are. With `pass_marks` the results
+        carry the experiment's verdict.
+
         An `async def` target runs on one event loop, `concurrency` cases at a
         time. From code that already has a running loop, use
         `await mcpd.arun_experiment(...)`.
         """
         p = _experiment.plan(self, dataset_id, target, name, scorers, config, concurrency,
-                            metadata)
+                             _experiment.Extras(metadata, dataset_version, pass_marks,
+                                                baseline_id))
         if _experiment.is_async_target(target):
             try:
                 asyncio.get_running_loop()
@@ -1282,7 +1382,10 @@ class Mcpd:
                               name: Optional[str] = None,
                               scorers: Optional[Sequence[str]] = None,
                               config: Optional[Union[ScorerConfig, Mapping[str, Any]]] = None,
-                              concurrency: int = 4, metadata: Any = None) -> ExperimentResults:
+                              concurrency: int = 4, metadata: Any = None,
+                       dataset_version: Optional[int] = None,
+                       pass_marks: Optional[PassMarks] = None,
+                       baseline_id: Optional[str] = None) -> ExperimentResults:
         """`run_experiment` on the running event loop.
 
         An `async def` target is awaited on this loop, so it can use what the
@@ -1290,7 +1393,8 @@ class Mcpd:
         loop's default executor.
         """
         p = _experiment.plan(self, dataset_id, target, name, scorers, config, concurrency,
-                            metadata)
+                             _experiment.Extras(metadata, dataset_version, pass_marks,
+                                                baseline_id))
         return await _experiment.run_async(self, p)
 
     def health(self) -> HealthStatus:

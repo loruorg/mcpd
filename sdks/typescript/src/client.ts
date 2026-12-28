@@ -15,6 +15,7 @@ import type {
   DatasetItem,
   Experiment,
   ExperimentResults,
+  ExperimentVerdict,
   Feedback,
   FeedbackKind,
   FeedbackListResponse,
@@ -26,6 +27,7 @@ import type {
   MetricKind,
   MetricPoint,
   MetricSeriesResponse,
+  PassMarks,
   Prompt,
   Score,
   ScoreListResponse,
@@ -39,6 +41,8 @@ import type {
   TraceListResponse,
   Trajectory,
 } from './generated.js'
+import { TOOL_MOCKED_ATTRIBUTE, UndeclaredToolError, mockFor } from './cases.js'
+import type { CurrentCase } from './cases.js'
 import { runExperiment } from './experiment.js'
 import type { ExperimentTarget, RunExperimentOptions } from './experiment.js'
 import type { SpanContext } from './context.js'
@@ -69,6 +73,7 @@ import {
   encodeQuery,
 } from './transport.js'
 import { PromptCache, fallbackPrompt } from './prompts.js'
+import { ExperimentNotPassedError } from './verdict.js'
 import type { PromptFallback } from './prompts.js'
 import { DefinitionsApi, EventsApi, RunsApi, StepsApi } from './runs.js'
 import { SchedulesApi } from './schedules.js'
@@ -299,6 +304,8 @@ function mergeDefined(into: Correlation, from: Partial<Correlation> | undefined)
 
 export class Mcpd implements SpanHost {
   readonly #project: string
+  /** The case each running experiment trace answers, by trace id. */
+  readonly #cases = new Map<string, CurrentCase>()
   readonly #correlation: Correlation
   readonly #sample: number
   readonly #enabled: boolean
@@ -898,12 +905,16 @@ export class Mcpd implements SpanHost {
   }
 
   /**
-   * The cases of a dataset. Sends `limit` only: the daemon finds the project
-   * from the dataset.
+   * The cases of a dataset, or of one frozen `version` of it. Sends no
+   * project: the daemon finds it from the dataset.
    */
-  async listDatasetItems(datasetId: string, options: { limit?: number } = {}): Promise<DatasetItem[]> {
+  async listDatasetItems(
+    datasetId: string,
+    options: { limit?: number; version?: number } = {},
+  ): Promise<DatasetItem[]> {
     const query: Record<string, QueryValue> = {}
     if (options.limit !== undefined) query['limit'] = options.limit
+    if (options.version !== undefined) query['version'] = options.version
     return await this.#transport.get<DatasetItem[]>(
       `/v1/api/datasets/${encodeURIComponent(datasetId)}/items`,
       query,
@@ -923,8 +934,9 @@ export class Mcpd implements SpanHost {
 
   /**
    * Score every run of an experiment, each against the expected answer of the
-   * dataset case it names. No scorers runs the code scorers that need no
-   * settings.
+   * dataset case it names. No scorers runs the ones the experiment was created
+   * with, or the code scorers that need no settings. When the runs do not fit
+   * in one request this sends as many as it takes and adds the answers up.
    */
   async scoreExperiment(
     experimentId: string,
@@ -933,12 +945,90 @@ export class Mcpd implements SpanHost {
   ): Promise<ScoreRunResult> {
     const body: Record<string, unknown> = { scorers }
     if (config !== undefined) body['config'] = config
-    return await this.#transport.post<ScoreRunResult>(
-      `/v1/api/experiments/${encodeURIComponent(experimentId)}/score` +
+    const total: ScoreRunResult = { tracesScored: 0, scoresWritten: 0, skipped: [], scores: [] }
+    for (;;) {
+      const page = await this.#transport.post<ScoreRunResult>(
+        `/v1/api/experiments/${encodeURIComponent(experimentId)}/score` +
+          encodeQuery({ project: this.#project }),
+        body,
+        { opaque: SCORER_OPAQUE_KEYS },
+      )
+      total.tracesScored += page.tracesScored
+      total.scoresWritten += page.scoresWritten
+      total.skipped.push(...page.skipped)
+      total.scores.push(...page.scores)
+      if (page.nextCursor == null) return total
+      body['cursor'] = page.nextCursor
+    }
+  }
+
+  /**
+   * Hold an experiment's scores to pass marks and store the verdict. With no
+   * marks, the ones stored on the experiment are used. See `passMarks`.
+   */
+  async decideVerdict(experimentId: string, marks?: PassMarks): Promise<ExperimentVerdict> {
+    return await this.#transport.post<ExperimentVerdict>(
+      `/v1/api/experiments/${encodeURIComponent(experimentId)}/verdict` +
         encodeQuery({ project: this.#project }),
-      body,
-      { opaque: SCORER_OPAQUE_KEYS },
+      marks === undefined ? {} : { passMarks: marks },
     )
+  }
+
+  /**
+   * `decideVerdict` for a test: resolves when the experiment passes, and
+   * throws an assertion error that names each mark that does not hold.
+   */
+  async assertPassed(experimentId: string, marks?: PassMarks): Promise<ExperimentVerdict> {
+    const verdict = await this.decideVerdict(experimentId, marks)
+    if (verdict.status !== 'passed') throw new ExperimentNotPassedError(experimentId, verdict)
+    return verdict
+  }
+
+  /** The dataset case an experiment's target is answering, or undefined outside one. */
+  currentCase(): CurrentCase | undefined {
+    const span = this.activeSpan()
+    return span === undefined ? undefined : this.#cases.get(span.traceId)
+  }
+
+  /** Not part of the public surface: `runExperiment` says which case a trace answers. */
+  bindCase(traceId: string, current: CurrentCase | undefined): void {
+    if (current === undefined) this.#cases.delete(traceId)
+    else this.#cases.set(traceId, current)
+  }
+
+  /**
+   * Call a tool inside a `tool_call` span.
+   *
+   * In an experiment, a case with `toolMocks` answers from them, and a tool it
+   * does not declare throws `UndeclaredToolError` without calling `fn`.
+   * Anywhere else `fn` is called with the input.
+   */
+  async callTool<I, O>(name: string, input: I, fn: (input: I) => O | Promise<O>): Promise<O> {
+    const item = this.currentCase()?.item
+    return await this.withSpan(
+      name,
+      async (span) => {
+        const output = await this.#answerTool(span, item, name, input, fn)
+        if (output !== undefined) span.setOutput(output)
+        return output
+      },
+      { kind: 'tool_call', input },
+    )
+  }
+
+  async #answerTool<I, O>(
+    span: McpdSpan,
+    item: DatasetItem | undefined,
+    name: string,
+    input: I,
+    fn: (input: I) => O | Promise<O>,
+  ): Promise<O> {
+    if (item?.toolMocks == null) return await fn(input)
+    const mock = mockFor(item, name, input)
+    if (mock === undefined) throw new UndeclaredToolError(name, item)
+    span.setAttributes({ [TOOL_MOCKED_ATTRIBUTE]: true })
+    if (mock.error != null) throw new Error(mock.error)
+    return mock.output as O
   }
 
   /** An experiment case by case, with a summary per scorer. */

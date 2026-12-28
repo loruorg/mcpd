@@ -38,6 +38,7 @@ pub mod layers;
 pub mod lease;
 pub mod live;
 pub mod mail;
+pub mod mcp;
 pub mod monitor;
 pub mod operator;
 pub mod orgs;
@@ -90,6 +91,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(ops_router())
         .merge(scim::router())
         .merge(operator::router())
+        // No CORS and an origin check of its own: an agent is not a page.
+        .route("/mcp", get(mcp::mcp_get))
+        .route("/mcp", post(mcp::project_mcp))
         .merge(billing::webhook_routes())
         .merge(ui::router())
         .layer(axum::middleware::from_fn(grpc::refuse_unknown));
@@ -231,8 +235,18 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
         .route("/v1/api/review-queue/{id}", patch(curation::update_review_item))
         .route("/v1/api/experiments", get(experiments::list_experiments))
         .route("/v1/api/experiments", post(experiments::create_experiment))
-        .route("/v1/api/experiments/{id}/score", post(experiments::score_experiment))
-        .route("/v1/api/experiments/{id}/results", get(experiments::get_experiment_results))
+        .route("/v1/api/experiments/run", post(experiments::workflow::run_experiment))
+        .route("/v1/api/experiments/{id}", patch(experiments::update_experiment))
+        .route("/v1/api/experiments/{id}", delete(experiments::delete_experiment))
+        .route("/v1/api/experiments/{id}/score", post(experiments::scoring::score_experiment))
+        .route(
+            "/v1/api/experiments/{id}/results",
+            get(experiments::results::get_experiment_results),
+        )
+        .route(
+            "/v1/api/experiments/{id}/verdict",
+            post(experiments::results::decide_experiment_verdict),
+        )
         .route("/v1/api/prompts", get(prompts::list_prompts))
         .route("/v1/api/prompts", post(prompts::create_prompt))
         .route("/v1/api/prompts/{name}", get(prompts::get_prompt))

@@ -97,6 +97,13 @@ pub(crate) fn select_project(
     }
 }
 
+/// Whether the caller may start runs in a project, for a door that starts them
+/// as part of something else and checks its own scope as well.
+pub(crate) fn may_start(state: &AppState, headers: &HeaderMap, project: &str) -> ApiResult<()> {
+    let grant = authorize(state, headers, Scope::Execute)?;
+    select_project(state, &grant, Some(project)).map(|_| ())
+}
+
 /// The 403 for a run another project owns. Worded without saying whether the
 /// run exists, for the same reason `authorize_project` is.
 fn reach(grant: &Grant, project: &str) -> ApiResult<()> {

@@ -40,6 +40,27 @@ curl -X PUT localhost:4317/v1/api/prompts/support%2Freply/labels/production \\
   -H 'content-type: application/json' -d '{"version": 1}'`}
   />
 
+  <h2>Sharing text between prompts</h2>
+  <p>
+    A text prompt can be part of others. Write <code>{'{{> tone@production}}'}</code>
+    where its text belongs, in a template or in a message. When someone reads the
+    prompt, the daemon puts in the text of <code>tone</code> that the label points
+    at. With no label, that is the newest version.
+  </p>
+  <p>
+    Move <code>production</code> on <code>tone</code> and every prompt that names it
+    changes, without a new version of any of them. The answer lists the versions
+    that were used in <code>parts</code>, so a trace can be followed back to the
+    exact text.
+  </p>
+  <p>
+    A part can name parts, up to five deep. A prompt that names one that does not
+    exist, a chat prompt, or itself through others is refused when you store it.
+    If a part is broken later, for example because its label was removed, reading
+    the prompt answers 409 with the reason, and an SDK that has fetched the prompt
+    before goes on with its copy.
+  </p>
+
   <h2>Fetching and rendering</h2>
   <p>
     Each SDK fetches a prompt by name and label and renders it with your

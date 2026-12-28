@@ -41,8 +41,12 @@ export type {
 export { McpdSpan } from './span.js'
 
 // Experiments: run a dataset through your code and score the answers.
-export { DATASET_ITEM_ATTRIBUTE } from './experiment.js'
+export { DATASET_ITEM_ATTRIBUTE, DATASET_TURN_ATTRIBUTE } from './experiment.js'
 export type { ExperimentHost, ExperimentTarget, RunExperimentOptions } from './experiment.js'
+export { TOOL_MOCKED_ATTRIBUTE, UndeclaredToolError } from './cases.js'
+export type { CurrentCase } from './cases.js'
+export { ExperimentNotPassedError, passMarks } from './verdict.js'
+export type { PassMarkInput } from './verdict.js'
 
 // Prompts: fetched with `mcpd.getPrompt`, filled in here, linked with
 // `span.setPrompt`.

@@ -155,9 +155,11 @@ export function emitElixir(spec) {
     o.push('  defstruct [')
     for (const f of fields) {
       const d = f.default !== undefined ? lit(f.type, f.default) : null
-      const { array } = parseType(f.type)
+      // An optional list left out is `nil`: a case with no tool mocks and one
+      // that allows no tool are different, and `[]` would say the second.
+      const { array, optional } = parseType(f.type)
       if (d !== null) o.push(`    ${snake(f.name)}: ${d},`)
-      else if (array) o.push(`    ${snake(f.name)}: [],`)
+      else if (array && !optional) o.push(`    ${snake(f.name)}: [],`)
       else o.push(`    ${snake(f.name)}: nil,`)
     }
     o.push('  ]')

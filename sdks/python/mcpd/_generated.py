@@ -1393,6 +1393,8 @@ class ScoreRunResult:
     """Every scorer that declined, with its reason."""
     scores: list[Score] = field(default_factory=list)
     """The scores themselves, so the caller sees them without a second read."""
+    next_cursor: str | None = None
+    """More runs are left than fit in one request. Send this as `cursor` to score the next ones. Only `score_experiment` returns it."""
 
 @dataclass(**_SLOTS)
 class ScorerDelta:
@@ -3069,6 +3071,18 @@ class SsoCallbackRequest:
     """The binding from the start of the flow."""
 
 @dataclass(**_SLOTS)
+class PromptPart:
+    """A prompt whose text is part of another one, and the version that was used.
+    """
+
+    name: str
+    """The part's name."""
+    label: str
+    """The label it was named by. `latest` when the prompt names none."""
+    version: int
+    """The version that label pointed at."""
+
+@dataclass(**_SLOTS)
 class CreatePromptRequest:
     """A new version of a prompt. Posting a body identical to the latest version stores nothing new and returns that version, so a deploy that posts its prompts on every start is a no-op when nothing changed.
     """
@@ -3229,6 +3243,8 @@ class ExperimentScoreRequest:
     """Store nothing; report what would be stored."""
     config: ScorerConfig | None = None
     """Settings for the code scorers. `expected` is filled per run from the dataset case the run answered, when the run names one."""
+    cursor: str | None = None
+    """Continue after this run: the `next_cursor` of the answer before."""
 
 @dataclass(**_SLOTS)
 class ExperimentItemResult:
@@ -3271,6 +3287,8 @@ class ScorerSummary:
     """The highest."""
     direction: ScoreDirection
     """Which way is better."""
+    missing: int = 0
+    """How many runs it should have marked and did not, because it declined. A scorer only some cases name is expected on those cases only."""
 
 @dataclass(**_SLOTS)
 class ExperimentResults:
@@ -3287,6 +3305,12 @@ class ExperimentResults:
     """One row per run recorded under the experiment, oldest first."""
     scorers: list[ScorerSummary] = field(default_factory=list)
     """Per scorer, across every run."""
+    dataset_version: int | None = None
+    """The dataset version the runs answered."""
+    pass_marks: PassMarks | None = None
+    """What the experiment has to reach."""
+    verdict: ExperimentVerdict | None = None
+    """Whether it did, as last decided."""
 
 @dataclass(**_SLOTS)
 class CreateReviewItemRequest:
@@ -3677,6 +3701,60 @@ class DatasetDiff:
     """Cases both sides have, with different content."""
     to: int | None = None
     """The version compared to. Absent means the cases as they are now."""
+
+@dataclass(**_SLOTS)
+class ExperimentVerdictRequest:
+    """What to hold an experiment to.
+    """
+
+    pass_marks: PassMarks | None = None
+    """The pass marks. Absent uses the ones the experiment has. Given, they are stored on it."""
+
+@dataclass(**_SLOTS)
+class UpdateExperimentRequest:
+    """A change to an experiment. Absent fields keep their value.
+    """
+
+    name: str | None = None
+    """The new name."""
+    baseline_id: str | None = None
+    """The experiment to compare it against. An empty string removes it."""
+    metadata: Any | None = None
+    """The new metadata, replacing all of the old."""
+    pass_marks: PassMarks | None = None
+    """What it has to reach. The verdict is decided again from the scores it has."""
+    status: ExperimentStatus | None = None
+    """The new status. `cancelled` also cancels the runs of an experiment the daemon is running."""
+
+@dataclass(**_SLOTS)
+class RunExperimentRequest:
+    """Run every case of a dataset through a workflow definition.
+    """
+
+    dataset_id: str
+    """The cases to run."""
+    definition_id: str
+    """The workflow definition that answers them. Each case's input is a run's input, and the run's output is the answer."""
+    scorers: list[str] = field(default_factory=list)
+    """Scorers to run on every case. Empty runs the code scorers that need no settings."""
+    project: str | None = None
+    """Which project. Required only when the key reaches several."""
+    name: str | None = None
+    """The experiment's name. Defaults to the definition and the dataset."""
+    dataset_version: int | None = None
+    """A frozen version of them. Absent freezes the cases as they are."""
+    definition_version: int | None = None
+    """Which version of it. Absent takes the highest stored one."""
+    config: ScorerConfig | None = None
+    """Settings for them. Each case's expected answer is filled in."""
+    pass_marks: PassMarks | None = None
+    """What the experiment has to reach."""
+    baseline_id: str | None = None
+    """The experiment to compare it against."""
+    concurrency: int | None = None
+    """How many cases run at once, 1 to 100. Default 4."""
+    metadata: Any | None = None
+    """Anything to keep with it, such as a git revision."""
 
 @dataclass(**_SLOTS)
 class Span:
@@ -4396,11 +4474,13 @@ class Prompt:
     labels: list[str] = field(default_factory=list)
     """The labels that point at this version now."""
     template: str | None = None
-    """The template, for a `text` prompt. Variables are written `{{name}}`."""
+    """The template, for a `text` prompt. Variables are written `{{name}}`, and `{{> other@label}}` is the text of another prompt."""
     messages: Any | None = None
     """The messages, for a `chat` prompt: an array of objects with `role` and `content`, where `content` is a template."""
     config: Any | None = None
     """Model settings stored with the prompt, such as `model` and `temperature`. The daemon stores them and does not read them."""
+    parts: list[PromptPart] | None = None
+    """The other prompts whose text was put into this one, on an answer where they were. Absent when it has none, and on a list, which gives the body as it was stored."""
     note: str | None = None
     """What changed in this version, written by whoever stored it."""
     created_by: str | None = None

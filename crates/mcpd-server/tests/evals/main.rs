@@ -5,4 +5,6 @@
 //! other team's key as well, because an id is not a secret.
 
 mod datasets;
+mod experiments;
 mod harness;
+mod workflow;

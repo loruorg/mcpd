@@ -2486,7 +2486,12 @@ data class ScoreRunResult(
     /** Every scorer that declined, with its reason. */
     @SerialName("skipped") val skipped: List<SkippedScorer>,
     /** The scores themselves, so the caller sees them without a second read. */
-    @SerialName("scores") val scores: List<Score>
+    @SerialName("scores") val scores: List<Score>,
+    /**
+     * More runs are left than fit in one request. Send this as `cursor` to score the
+     * next ones. Only `score_experiment` returns it.
+     */
+    @SerialName("next_cursor") val nextCursor: String? = null
 ) {
 }
 
@@ -4895,6 +4900,18 @@ data class SsoCallbackRequest(
 ) {
 }
 
+/** A prompt whose text is part of another one, and the version that was used. */
+@Serializable
+data class PromptPart(
+    /** The part's name. */
+    @SerialName("name") val name: String,
+    /** The label it was named by. `latest` when the prompt names none. */
+    @SerialName("label") val label: String,
+    /** The version that label pointed at. */
+    @SerialName("version") val version: Int
+) {
+}
+
 /**
  * A new version of a prompt. Posting a body identical to the latest version stores
  * nothing new and returns that version, so a deploy that posts its prompts on
@@ -5079,7 +5096,9 @@ data class ExperimentScoreRequest(
      * Settings for the code scorers. `expected` is filled per run from the dataset
      * case the run answered, when the run names one.
      */
-    @SerialName("config") val config: ScorerConfig? = null
+    @SerialName("config") val config: ScorerConfig? = null,
+    /** Continue after this run: the `next_cursor` of the answer before. */
+    @SerialName("cursor") val cursor: String? = null
 ) {
 }
 
@@ -5127,7 +5146,12 @@ data class ScorerSummary(
     /** The highest. */
     @SerialName("max") val max: Double,
     /** Which way is better. */
-    @SerialName("direction") val direction: ScoreDirection
+    @SerialName("direction") val direction: ScoreDirection,
+    /**
+     * How many runs it should have marked and did not, because it declined. A scorer
+     * only some cases name is expected on those cases only.
+     */
+    @SerialName("missing") val missing: Int = 0
 ) {
 }
 
@@ -5146,7 +5170,13 @@ data class ExperimentResults(
     /** How many runs are recorded under it. */
     @SerialName("runs") val runs: Int,
     /** How many of them ended in an error. */
-    @SerialName("failed") val failed: Int
+    @SerialName("failed") val failed: Int,
+    /** The dataset version the runs answered. */
+    @SerialName("dataset_version") val datasetVersion: Int? = null,
+    /** What the experiment has to reach. */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null,
+    /** Whether it did, as last decided. */
+    @SerialName("verdict") val verdict: ExperimentVerdict? = null
 ) {
 }
 
@@ -5600,6 +5630,69 @@ data class DatasetDiff(
     @SerialName("unchanged") val unchanged: Int,
     /** The version compared to. Absent means the cases as they are now. */
     @SerialName("to") val to: Int? = null
+) {
+}
+
+/** What to hold an experiment to. */
+@Serializable
+data class ExperimentVerdictRequest(
+    /**
+     * The pass marks. Absent uses the ones the experiment has. Given, they are stored
+     * on it.
+     */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null
+) {
+}
+
+/** A change to an experiment. Absent fields keep their value. */
+@Serializable
+data class UpdateExperimentRequest(
+    /** The new name. */
+    @SerialName("name") val name: String? = null,
+    /** The experiment to compare it against. An empty string removes it. */
+    @SerialName("baseline_id") val baselineId: String? = null,
+    /** The new metadata, replacing all of the old. */
+    @SerialName("metadata") val metadata: JsonElement? = null,
+    /** What it has to reach. The verdict is decided again from the scores it has. */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null,
+    /**
+     * The new status. `cancelled` also cancels the runs of an experiment the daemon is
+     * running.
+     */
+    @SerialName("status") val status: ExperimentStatus? = null
+) {
+}
+
+/** Run every case of a dataset through a workflow definition. */
+@Serializable
+data class RunExperimentRequest(
+    /** The cases to run. */
+    @SerialName("dataset_id") val datasetId: String,
+    /**
+     * The workflow definition that answers them. Each case's input is a run's input,
+     * and the run's output is the answer.
+     */
+    @SerialName("definition_id") val definitionId: String,
+    /** Scorers to run on every case. Empty runs the code scorers that need no settings. */
+    @SerialName("scorers") val scorers: List<String>,
+    /** Which project. Required only when the key reaches several. */
+    @SerialName("project") val project: String? = null,
+    /** The experiment's name. Defaults to the definition and the dataset. */
+    @SerialName("name") val name: String? = null,
+    /** A frozen version of them. Absent freezes the cases as they are. */
+    @SerialName("dataset_version") val datasetVersion: Int? = null,
+    /** Which version of it. Absent takes the highest stored one. */
+    @SerialName("definition_version") val definitionVersion: Int? = null,
+    /** Settings for them. Each case's expected answer is filled in. */
+    @SerialName("config") val config: ScorerConfig? = null,
+    /** What the experiment has to reach. */
+    @SerialName("pass_marks") val passMarks: PassMarks? = null,
+    /** The experiment to compare it against. */
+    @SerialName("baseline_id") val baselineId: String? = null,
+    /** How many cases run at once, 1 to 100. Default 4. */
+    @SerialName("concurrency") val concurrency: Int? = null,
+    /** Anything to keep with it, such as a git revision. */
+    @SerialName("metadata") val metadata: JsonElement? = null
 ) {
 }
 
@@ -6678,7 +6771,10 @@ data class Prompt(
     @SerialName("labels") val labels: List<String>,
     /** When this version was stored. */
     @SerialName("created_at") val createdAt: Instant,
-    /** The template, for a `text` prompt. Variables are written `{{name}}`. */
+    /**
+     * The template, for a `text` prompt. Variables are written `{{name}}`, and `{{>
+     * other@label}}` is the text of another prompt.
+     */
     @SerialName("template") val template: String? = null,
     /**
      * The messages, for a `chat` prompt: an array of objects with `role` and
@@ -6690,6 +6786,12 @@ data class Prompt(
      * daemon stores them and does not read them.
      */
     @SerialName("config") val config: JsonElement? = null,
+    /**
+     * The other prompts whose text was put into this one, on an answer where they
+     * were. Absent when it has none, and on a list, which gives the body as it was
+     * stored.
+     */
+    @SerialName("parts") val parts: List<PromptPart>? = null,
     /** What changed in this version, written by whoever stored it. */
     @SerialName("note") val note: String? = null,
     /** Which key or account stored it. */

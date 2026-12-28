@@ -646,3 +646,15 @@ CREATE INDEX IF NOT EXISTS dataset_item_changes_item ON dataset_item_changes
     (dataset_id, item_id, changed_at DESC);
 CREATE INDEX IF NOT EXISTS dataset_item_changes_trace ON dataset_item_changes (source_trace_id)
     WHERE source_trace_id IS NOT NULL;
+
+-- Version 11: how far each case of an experiment the daemon runs has got.
+CREATE TABLE IF NOT EXISTS experiment_cases (
+    project       TEXT    NOT NULL,
+    experiment_id TEXT    NOT NULL,
+    item_id       TEXT    NOT NULL,
+    turn          INTEGER NOT NULL,
+    run_id        TEXT    NOT NULL,
+    trace_id      TEXT    NOT NULL,
+    state         TEXT    NOT NULL,
+    PRIMARY KEY (project, experiment_id, item_id, turn)
+) WITHOUT ROWID;

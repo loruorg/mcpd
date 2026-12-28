@@ -15,8 +15,8 @@ use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
     unmatchable_identifiers, Aggregation, AspectNoteQuery, AspectNoteRollup, AspectRollupQuery,
     AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal, Discovered, DiscoveryQuery, DocKind,
-    DocumentLabel, ErasureOutcome, Error, IdentifierProbe, Include, LogQuery, MetricQuery,
-    NewDocument, Order, Paged, Partitioning, PolledSignal, Result, RetentionOutcome,
+    DocumentLabel, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include, LogQuery,
+    MetricQuery, NewDocument, Order, Paged, Partitioning, PolledSignal, Result, RetentionOutcome,
     RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store,
     StoreCapabilities, StoredDocument, StoredNote, StoredTheme, TextSearch, ThemeLineage,
     ThemeMember, ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
@@ -82,7 +82,7 @@ impl Default for ClickHouseConfig {
 /// Recorded in `mcpd.schema_version` beside a fingerprint of the statements
 /// that produced it, so `migrate` can tell "already applied" from "changed"
 /// without reading every table's definition.
-const SCHEMA_VERSION: u32 = 7;
+const SCHEMA_VERSION: u32 = 8;
 
 // 4 adds `aspect_notes`, `theme_snapshots`, `themes` and `theme_members`. The
 // fingerprint above covers the schema file, so appending the four tables is
@@ -94,6 +94,8 @@ const SCHEMA_VERSION: u32 = 7;
 // `experiments`.
 //
 // 7 adds `project_documents` and `deliveries`.
+//
+// 8 adds `experiment_cases`.
 
 /// A ClickHouse-backed store.
 pub struct ClickHouseStore {
@@ -494,6 +496,7 @@ fn is_replacing(table: &str) -> bool {
             | "dataset_items"
             | "dataset_item_changes"
             | "experiments"
+            | "experiment_cases"
             | "aspect_notes"
             | "theme_snapshots"
             | "themes"
@@ -2542,6 +2545,22 @@ impl Store for ClickHouseStore {
 
     async fn list_experiments(&self, project: &str) -> Result<Vec<Experiment>> {
         self.ch_list_experiments(project).await
+    }
+
+    async fn running_workflow_experiments(&self) -> Result<Vec<Experiment>> {
+        self.ch_running_experiments().await
+    }
+
+    async fn put_experiment_case(&self, project: &str, case: &ExperimentCase) -> Result<()> {
+        self.ch_put_case(project, case).await
+    }
+
+    async fn list_experiment_cases(
+        &self,
+        project: &str,
+        experiment_id: &str,
+    ) -> Result<Vec<ExperimentCase>> {
+        self.ch_list_cases(project, experiment_id).await
     }
 
     async fn delete_experiment(&self, project: &str, experiment_id: &str) -> Result<bool> {
