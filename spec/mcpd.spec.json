@@ -1096,6 +1096,10 @@
         {
           "name": "metric",
           "doc": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."
+        },
+        {
+          "name": "measure",
+          "doc": "Any number a query can answer, given by `query_source` and `measure`, such as the 90th percentile of `total_tokens` or the share of feedback that is negative."
         }
       ]
     },
@@ -4648,6 +4652,16 @@
           "doc": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
         },
         {
+          "name": "query_source",
+          "type": "QuerySource?",
+          "doc": "Which signal is read, when `watch` is `measure`."
+        },
+        {
+          "name": "measure",
+          "type": "Measure?",
+          "doc": "The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."
+        },
+        {
           "name": "compare",
           "type": "MonitorCompare",
           "doc": "Which direction trips it."
@@ -4827,6 +4841,16 @@
           "doc": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
         },
         {
+          "name": "query_source",
+          "type": "QuerySource?",
+          "doc": "Which signal is read, when `watch` is `measure`."
+        },
+        {
+          "name": "measure",
+          "type": "Measure?",
+          "doc": "The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."
+        },
+        {
           "name": "compare",
           "type": "MonitorCompare",
           "doc": "Which direction trips it."
@@ -4864,7 +4888,7 @@
         {
           "name": "group_by",
           "type": "MonitorGroupBy?",
-          "doc": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."
+          "doc": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or metrics."
         },
         {
           "name": "destinations",

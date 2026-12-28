@@ -198,7 +198,7 @@ pub(crate) fn read(
 }
 
 /// What one measure counts, with the field and the filter it needs.
-fn counted(
+pub(crate) fn counted(
     source: QuerySource,
     agg: AggregateFn,
     field: Option<&str>,

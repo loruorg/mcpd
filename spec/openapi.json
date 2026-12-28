@@ -768,7 +768,8 @@
           "score_mean",
           "step_count_divergence",
           "run_repetition",
-          "metric"
+          "metric",
+          "measure"
         ],
         "x-enumDescriptions": {
           "error_rate": "The fraction of runs that failed, 0 to 1.",
@@ -778,7 +779,8 @@
           "score_mean": "The mean of the scorer named by `scorer_id`.",
           "step_count_divergence": "How far a run strays from the usual shape of its own definition. This watch sets no threshold in steps, because a step count is never high in absolute terms, only high for that definition. It reads the recent completed runs of one definition version, takes the median step count as the usual shape, and reports a run whose modified z-score against the median absolute deviation exceeds the monitor's bound, 3.5 by default. The median absolute deviation is used rather than a mean and a standard deviation because it tolerates up to half its sample being outliers, which is the case here: a runaway cohort must not be allowed to redefine normal. Fewer than twelve completed runs and the watch says nothing rather than guessing. A run that takes several times its usual number of steps trips this long before it reaches `max_steps`, and while its error rate is still zero.",
           "run_repetition": "How much a run repeats itself. For each run in the window, the highest number of attempts it made at any one node of its definition, counting a retry and a loop iteration of that node alike; the watch reads the mean of that number. One means no node ran twice. A loop that re-enters the same node, and a retry storm, both raise this before either reaches `error_rate`.",
-          "metric": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile."
+          "metric": "One stored metric, named by `metric` and reduced over the window by `aggregation`. This is how a monitor watches anything the others do not, such as `mcpd.model.time_to_first_token` at its 95th percentile.",
+          "measure": "Any number a query can answer, given by `query_source` and `measure`, such as the 90th percentile of `total_tokens` or the share of feedback that is negative."
         }
       },
       "MonitorCompare": {
@@ -4644,6 +4646,14 @@
             "type": "string",
             "description": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
           },
+          "query_source": {
+            "$ref": "#/components/schemas/QuerySource",
+            "description": "Which signal is read, when `watch` is `measure`."
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "description": "The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."
+          },
           "compare": {
             "$ref": "#/components/schemas/MonitorCompare",
             "description": "Which direction trips it."
@@ -4844,6 +4854,14 @@
             "type": "string",
             "description": "How the metric is reduced over the window, when `watch` is `metric`: `sum`, `count`, `mean`, `min`, `max`, `p50`, `p90`, `p95` or `p99`. Defaults to `mean`."
           },
+          "query_source": {
+            "$ref": "#/components/schemas/QuerySource",
+            "description": "Which signal is read, when `watch` is `measure`."
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "description": "The number, when `watch` is `measure`: the same shape a query takes, so any number a query can answer can be watched. Its `filter` limits what this number counts, and what `min_samples` counts with it. For `share`, `min_samples` counts all the rows the share is of."
+          },
           "compare": {
             "$ref": "#/components/schemas/MonitorCompare",
             "description": "Which direction trips it."
@@ -4880,7 +4898,7 @@
           },
           "group_by": {
             "$ref": "#/components/schemas/MonitorGroupBy",
-            "description": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`."
+            "description": "Judge each value by itself, with an alert for each. Taken by `error_rate`, `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or metrics."
           },
           "destinations": {
             "type": "array",

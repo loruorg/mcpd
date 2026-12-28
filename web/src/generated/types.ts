@@ -950,12 +950,15 @@ export const MonitorWatch = {
   // This is how a monitor watches anything the others do not, such as
   // `mcpd.model.time_to_first_token` at its 95th percentile.
   Metric: 'metric',
+  // Any number a query can answer, given by `query_source` and `measure`, such as the
+  // 90th percentile of `total_tokens` or the share of feedback that is negative.
+  Measure: 'measure',
 } as const
 
 export type MonitorWatch = typeof MonitorWatch[keyof typeof MonitorWatch]
 
 /** Every `MonitorWatch` value, in declaration order. */
-export const ALL_MONITOR_WATCH: readonly MonitorWatch[] = ['error_rate', 'latency_p95', 'cost', 'trace_count', 'score_mean', 'step_count_divergence', 'run_repetition', 'metric']
+export const ALL_MONITOR_WATCH: readonly MonitorWatch[] = ['error_rate', 'latency_p95', 'cost', 'trace_count', 'score_mean', 'step_count_divergence', 'run_repetition', 'metric', 'measure']
 
 /**
   * Which way a monitor's threshold is breached. */
@@ -4401,6 +4404,17 @@ export interface Monitor {
    */
   aggregation?: string
   /**
+   * Which signal is read, when `watch` is `measure`.
+   */
+  query_source?: QuerySource
+  /**
+   * The number, when `watch` is `measure`: the same shape a query takes, so any number a
+   * query can answer can be watched. Its `filter` limits what this number counts, and
+   * what `min_samples` counts with it. For `share`, `min_samples` counts all the rows
+   * the share is of.
+   */
+  measure?: Measure
+  /**
    * Which direction trips it.
    */
   compare: MonitorCompare
@@ -4571,6 +4585,17 @@ export interface PutMonitorRequest {
    */
   aggregation?: string
   /**
+   * Which signal is read, when `watch` is `measure`.
+   */
+  query_source?: QuerySource
+  /**
+   * The number, when `watch` is `measure`: the same shape a query takes, so any number a
+   * query can answer can be watched. Its `filter` limits what this number counts, and
+   * what `min_samples` counts with it. For `share`, `min_samples` counts all the rows
+   * the share is of.
+   */
+  measure?: Measure
+  /**
    * Which direction trips it.
    */
   compare: MonitorCompare
@@ -4605,7 +4630,8 @@ export interface PutMonitorRequest {
   filter?: unknown
   /**
    * Judge each value by itself, with an alert for each. Taken by `error_rate`,
-   * `latency_p95`, `cost`, `trace_count` and `metric`.
+   * `latency_p95`, `cost`, `trace_count` and `metric`, and by `measure` over spans or
+   * metrics.
    */
   group_by?: MonitorGroupBy
   /**

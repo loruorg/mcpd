@@ -2959,6 +2959,8 @@ mod tests {
             z_bound: 3.5,
             metric: None,
             aggregation: None,
+            query_source: None,
+            measure: None,
             recovery_threshold: None,
             filter: None,
             group_by: None,

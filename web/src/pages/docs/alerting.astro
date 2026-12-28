@@ -93,6 +93,18 @@ import MonitorChart from '@/components/MonitorChart.astro'
         </td>
       </tr>
       <tr>
+        <td><code>measure</code></td>
+        <td>
+          Any number the query API answers. <code>query_source</code> says what is
+          read: <code>traces</code>, <code>spans</code>, <code>scores</code>,
+          <code>feedback</code> or <code>metrics</code>. <code>measure</code> is
+          the number, as in a query:
+          <code>{'{"agg": "p90", "field": "total_tokens"}'}</code>, or a share
+          with the filter it is a share of:
+          <code>{'{"agg": "share", "filter": {"field": "status", "value": "error"}}'}</code>.
+        </td>
+      </tr>
+      <tr>
         <td><code>step_count_divergence</code></td>
         <td>
           Runs in the window that took an unusual number of steps for their own
@@ -118,7 +130,8 @@ import MonitorChart from '@/components/MonitorChart.astro'
     takes: <code>{'{"field": "environment", "value": "production"}'}</code>, with
     <code>and</code>, <code>or</code> and <code>not</code> around as many
     conditions as you need. It filters runs, or whatever the watch reads: scores
-    for <code>score_mean</code>, points for <code>metric</code>. The two watches
+    for <code>score_mean</code>, points for <code>metric</code>, and the
+    <code>query_source</code> for <code>measure</code>. The two watches
     over durable runs take no filter.
   </p>
   <p>
