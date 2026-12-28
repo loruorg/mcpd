@@ -32,7 +32,7 @@ generators can turn it into an identifier in six languages.
 | --- | --- | --- |
 | `RunStatus` | `running`, `succeeded`, `failed`, `timed_out`, `cancelled` | Only `running` can move. The other four are terminal and hold no deadline, no wait and no live attempt. |
 | `AttemptStatus` | `pending`, `leased`, `started`, `orphaned`, `succeeded`, `failed`, `timed_out`, `skipped` | `skipped` is written by a false `when` guard. |
-| `StepKind` | `task`, `agent`, `wait` | `task` and `agent` are claimable. A `wait` row is written by the event that resumes it or the deadline that ends it. |
+| `StepKind` | `task`, `agent`, `wait`, `subworkflow` | `task` and `agent` are claimable. A `wait` row is written by the event that resumes it or the deadline that ends it. A `subworkflow` row stands for a child run. |
 | `ConstructKind` | `task`, `agent`, `sleep`, `sleep_until`, `wait_event`, `parallel`, `foreach`, `loop`, `subworkflow`, `end` | What a cursor names. |
 | `Effect` | `at_least_once`, `at_most_once` | Default `at_least_once`. |
 | `TimerKind` | `sleep`, `lease_expiry`, `reclaim`, `run_timeout`, `step_timeout`, `wait_timeout`, `retry` | `retry` is new in v1: the backoff before a requeued attempt becomes claimable. |
@@ -328,6 +328,43 @@ and reports them as `schedules_erased`.
 Every schedule call is audited. A change needs the scope `execute`, because a
 schedule starts runs, and a read needs `read`.
 
+### 5.3 Running a run again
+
+`POST /v1/api/runs/{run_id}/rerun` with `{ from_step?, input?, version?,
+repeat_at_most_once?, idempotency_key? }` starts a new run from one that has
+ended. The ended run does not change. The new one is a root with its own trace,
+its own ceilings counted from zero, the source's correlation, and `rerun_of`
+and `rerun_from` saying where it came from. `input` and `version` default to
+the source's. A `version` left out of a subworkflow step is pinned again, as at
+any start.
+
+- Without `from_step` nothing is copied: it is the same start again.
+- `from_step` is the id of a top-level step the source reached. The journal of
+  every top-level step before it is copied, attempts and outputs as they were,
+  each marked with `copied_from`, and the walk starts at that step. A
+  `subworkflow` step before it is copied as one attempt of kind `subworkflow`
+  that holds what the child returned; the child is not run again and stays
+  under the source. A branch, an item or an iteration cannot be named: its
+  container runs again whole.
+- The run's `state` starts as the merge, in the order they landed, of the
+  `state` each copied attempt sent. A source from before attempts recorded what
+  they sent starts with the state the source ended with.
+- **A changed graph is refused.** When `version` names another version, every
+  top-level step before `from_step` must be identical in both, and `from_step`
+  must sit at the same position. Otherwise the copied outputs would be answers
+  to questions the new graph does not ask. The refusal is a 400 naming the
+  first step that differs.
+- **An `at_most_once` step is not run twice by accident.** When a step the new
+  run would reach again is `at_most_once` and its body started in the source,
+  or in a child run of the source, the call is a 409 `would_repeat` that lists
+  those step keys. `repeat_at_most_once: true` says the caller knows. The
+  lease's `idempotency_key` is made from the new run's id, so the third party
+  sees a new request.
+- A source that is still running is a 400: cancel it first.
+- `idempotency_key` works as on a start.
+
+It needs the scope `execute` and is audited as `rerun_run`.
+
 ## 6. Events and waits
 
 `POST /v1/api/events` with `{ project?, event, key, payload?, event_id? }`.
@@ -538,7 +575,7 @@ every row below it.
 
 | kind | payload |
 | --- | --- |
-| `run_started` | `{ definition_id, definition_version }` |
+| `run_started` | `{ definition_id, definition_version, rerun_of?, from_step? }` |
 | `run_cursor` | `{ index, construct, step_key? }` |
 | `step_leased` | `{ step_key, attempt, worker_id }` |
 | `step_started` | `{ step_key, attempt }` |
@@ -587,8 +624,8 @@ Named so a reader can tell a decision from neglect.
   of delay on up to `max` steps, and nothing else.
 - `after` constraints. Order is the array; a guard reads `steps.<id>.status`.
 - `compensate` and the compensator role.
-- `POST /v1/api/runs/{run_id}/retry` (a new attempt on a settled step, time
-  travel) and effect epochs.
+- A new attempt on a settled step inside the same run. A finished run is never
+  reopened: section 5.3 starts a new one.
 - `POST /v1/api/steps/{lease_id}/deltas` and token streaming out of the daemon.
   In-process streaming is the worker's own business.
 - A ClickHouse run store. Every mutating call in this contract is one

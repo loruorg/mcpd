@@ -220,6 +220,8 @@ pub enum StepKind {
     /// Not claimable. The delivery mover and the wait-timeout branch write this
     /// row, which is what makes a wait's output and status readable at all.
     Wait,
+    /// Not claimable. Stands for a child run.
+    Subworkflow,
 }
 
 impl StepKind {
@@ -230,11 +232,13 @@ impl StepKind {
             StepKind::Task => "task",
             StepKind::Agent => "agent",
             StepKind::Wait => "wait",
+            StepKind::Subworkflow => "subworkflow",
         }
     }
 
     /// Every kind, in one place.
-    pub const ALL: [StepKind; 3] = [StepKind::Task, StepKind::Agent, StepKind::Wait];
+    pub const ALL: [StepKind; 4] =
+        [StepKind::Task, StepKind::Agent, StepKind::Wait, StepKind::Subworkflow];
 
     /// A dense index, and the exhaustive match that makes [`StepKind::ALL`]
     /// checkable.
@@ -244,6 +248,7 @@ impl StepKind {
             StepKind::Task => 0,
             StepKind::Agent => 1,
             StepKind::Wait => 2,
+            StepKind::Subworkflow => 3,
         }
     }
 
@@ -258,7 +263,7 @@ impl StepKind {
     pub fn is_claimable(self) -> bool {
         match self {
             StepKind::Task | StepKind::Agent => true,
-            StepKind::Wait => false,
+            StepKind::Wait | StepKind::Subworkflow => false,
         }
     }
 }
@@ -1112,6 +1117,10 @@ pub struct Run {
     pub idempotency_key: Option<String>,
     /// The schedule that started it, when one did.
     pub schedule_id: Option<String>,
+    /// The ended run this one was started again from.
+    pub rerun_of: Option<RunId>,
+    /// The top-level step it started from. None means from the start.
+    pub rerun_from: Option<String>,
     /// Every `subworkflow` step's pinned version, keyed by step id:
     /// `{ "<step id>": { "definition_id": ..., "version": n } }`.
     pub bindings: Value,
@@ -1203,6 +1212,10 @@ pub struct Attempt {
     /// When the row was written: the slot for attempt 0, the requeue for a
     /// later one, the delivery or the deadline for a wait.
     pub created_at: OffsetDateTime,
+    /// What its `complete` merged into the run's state.
+    pub state: Option<Value>,
+    /// The run this attempt was made in, when it was copied into this one.
+    pub copied_from: Option<RunId>,
 }
 
 /// A deadline.

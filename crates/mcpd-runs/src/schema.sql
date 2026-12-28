@@ -1,4 +1,4 @@
--- The durable run core. Schema version 4.
+-- The durable run core. Schema version 5.
 --
 -- Every statement here is safe on a database that already has the table, so
 -- `migrate` runs the whole file on each start. A column added to a table that
@@ -72,8 +72,12 @@ CREATE TABLE IF NOT EXISTS runs (
     created_at         INTEGER NOT NULL,
     updated_at         INTEGER NOT NULL,
     -- The schedule that started it.
-    schedule_id        TEXT
+    schedule_id        TEXT,
+    -- The ended run it was started again from, and the step it started at.
+    rerun_of           TEXT,
+    rerun_from         TEXT
 );
+CREATE INDEX IF NOT EXISTS runs_rerun ON runs (rerun_of) WHERE rerun_of IS NOT NULL;
 CREATE INDEX IF NOT EXISTS runs_open   ON runs (status, updated_at);
 CREATE INDEX IF NOT EXISTS runs_parent ON runs (parent_run_id);
 -- Erasure and retention delete a whole tree by its root. Added after version
@@ -123,6 +127,11 @@ CREATE TABLE IF NOT EXISTS step_attempts (
     ended_at          INTEGER,
     ended_by_lease_id TEXT,
     created_at        INTEGER NOT NULL DEFAULT 0,
+    -- What `complete` merged into the run's state, so a run started again from
+    -- a later step starts with the state this one left.
+    state_patch       TEXT,
+    -- The run a copied row was made in.
+    copied_from       TEXT,
     PRIMARY KEY (run_id, step_key, attempt)
 );
 -- A lease id addresses a worker call, so it has to resolve to exactly one row.

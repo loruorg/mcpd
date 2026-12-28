@@ -93,9 +93,9 @@ pub use requirements::{
 pub use sqlite::SqliteRunStore;
 pub use store::{
     CompleteOutcome, DefinitionDocument, EventPage, FailOutcome, LeaseAck, NodeAttempts,
-    ReconcileReport, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal, StartRun,
-    StepCompletion, StepError, SubjectErasure, TickReport, TimerReport, WaitCursor, WaitFilter,
-    WaitPage,
+    ReconcileReport, Rerun, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal,
+    StartRun, StepCompletion, StepError, SubjectErasure, TickReport, TimerReport, WaitCursor,
+    WaitFilter, WaitPage,
 };
 pub use tick::tick;
 
@@ -142,6 +142,17 @@ pub enum Error {
         id: String,
         /// Which version.
         version: u32,
+    },
+
+    /// Running a run again would repeat steps that must not run twice, and the
+    /// caller did not say that they may.
+    #[error(
+        "{} already ran once and must not run twice; repeat_at_most_once says they may",
+        steps.join(", ")
+    )]
+    WouldRepeat {
+        /// The step keys, a child run's behind the step it hangs off.
+        steps: Vec<String>,
     },
 
     /// The request cannot be carried out as written.

@@ -58,5 +58,12 @@ const fn text(table: &'static str, column: &'static str) -> Added {
 
 /// Every column added since the first schema each backend shipped, oldest
 /// first.
-pub(crate) const ADDED: &[Added] =
-    &[text("waits", "message"), text("waits", "payload_schema"), text("runs", "schedule_id")];
+pub(crate) const ADDED: &[Added] = &[
+    text("waits", "message"),
+    text("waits", "payload_schema"),
+    text("runs", "schedule_id"),
+    text("runs", "rerun_of"),
+    text("runs", "rerun_from"),
+    text("step_attempts", "state_patch"),
+    text("step_attempts", "copied_from"),
+];

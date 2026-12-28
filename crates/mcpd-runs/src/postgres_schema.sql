@@ -1,4 +1,4 @@
--- The durable run core, in Postgres. Schema version 3.
+-- The durable run core, in Postgres. Schema version 4.
 --
 -- The same tables, columns and keys as `schema.sql`, which carries the reasons
 -- for each of them. Three things differ, and each keeps the two backends
@@ -65,8 +65,11 @@ CREATE TABLE IF NOT EXISTS runs (
     depth              BIGINT           NOT NULL DEFAULT 0,
     created_at         BIGINT           NOT NULL,
     updated_at         BIGINT           NOT NULL,
-    schedule_id        TEXT COLLATE "C"
+    schedule_id        TEXT COLLATE "C",
+    rerun_of           TEXT COLLATE "C",
+    rerun_from         TEXT COLLATE "C"
 );
+CREATE INDEX IF NOT EXISTS runs_rerun ON runs (rerun_of) WHERE rerun_of IS NOT NULL;
 CREATE INDEX IF NOT EXISTS runs_open   ON runs (status, updated_at);
 CREATE INDEX IF NOT EXISTS runs_parent ON runs (parent_run_id);
 CREATE INDEX IF NOT EXISTS runs_root   ON runs (root_run_id);
@@ -103,6 +106,8 @@ CREATE TABLE IF NOT EXISTS step_attempts (
     ended_at          BIGINT,
     ended_by_lease_id TEXT COLLATE "C",
     created_at        BIGINT           NOT NULL DEFAULT 0,
+    state_patch       TEXT COLLATE "C",
+    copied_from       TEXT COLLATE "C",
     PRIMARY KEY (run_id, step_key, attempt)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS step_attempts_lease

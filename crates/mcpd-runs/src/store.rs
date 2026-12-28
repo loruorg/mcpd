@@ -43,6 +43,24 @@ pub struct StartRun {
     pub schedule_id: Option<String>,
 }
 
+/// Start again from an ended run. Section 5.3 of the contract.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Rerun {
+    /// The ended run.
+    pub run_id: RunId,
+    /// The top-level step to start at, with what came before it copied. None
+    /// starts from the beginning and copies nothing.
+    pub from_step: Option<String>,
+    /// The input, or none for the source's.
+    pub input: Option<Value>,
+    /// The version, or none for the source's.
+    pub version: Option<u32>,
+    /// Whether a step that is `at_most_once` and already started may run again.
+    pub repeat_at_most_once: bool,
+    /// Unique per project while held, as on a start.
+    pub idempotency_key: Option<String>,
+}
+
 /// A definition document to store under the rule of section 4.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DefinitionDocument {
@@ -230,6 +248,8 @@ pub struct RunFilter {
     pub status: Option<RunStatus>,
     /// Only runs of this definition.
     pub definition_id: Option<String>,
+    /// Only runs started again from this one.
+    pub rerun_of: Option<RunId>,
 }
 
 /// One page of runs, most recently updated first.
@@ -422,6 +442,11 @@ pub trait RunStore: Send + Sync {
     /// transaction. A repost of a held idempotency key returns the existing
     /// run and starts nothing.
     async fn start_run(&self, req: StartRun, now: OffsetDateTime) -> Result<Run>;
+
+    /// Start a new run from one that has ended, from its beginning or from a
+    /// step, with the journal before that step copied. The ended run does not
+    /// change.
+    async fn rerun(&self, req: Rerun, now: OffsetDateTime) -> Result<Run>;
 
     /// Read a run header.
     async fn get_run(&self, run_id: &str) -> Result<Run>;

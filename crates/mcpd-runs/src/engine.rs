@@ -30,8 +30,9 @@ use crate::requirements::{
 use crate::schedule::ScheduleStore;
 use crate::store::{
     CompleteOutcome, DefinitionDocument, EventPage, FailOutcome, LeaseAck, NodeAttempts,
-    ReconcileReport, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal, StartRun,
-    StepCompletion, StepError, SubjectErasure, TimerReport, WaitCursor, WaitFilter, WaitPage,
+    ReconcileReport, Rerun, RunConfig, RunFilter, RunPage, RunRetention, RunStore, Signal,
+    StartRun, StepCompletion, StepError, SubjectErasure, TimerReport, WaitCursor, WaitFilter,
+    WaitPage,
 };
 use crate::template::render;
 use crate::validate::{schema_violation, validate};
@@ -43,6 +44,7 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::sync::Notify;
 
+mod rerun;
 mod schedules;
 mod waits;
 
@@ -98,14 +100,14 @@ const ATTEMPT_COLUMNS: &str =
     "run_id, step_key, attempt, kind, effect, status, input, output, error,
         error_class, error_details, usage, cost_usd, span_id, deadline_ms, budget_spent,
         lease_id, lease_owner, lease_until, leased_at, started_at, orphaned_at, reclaim_until,
-        ended_at, ended_by_lease_id, created_at";
+        ended_at, ended_by_lease_id, created_at, state_patch, copied_from";
 
 const RUN_COLUMNS: &str =
     "run_id, project, definition_id, definition_version, status, cursor, input,
         output, error, error_class, trace_id, root_span_id, state, correlation, idempotency_key,
         bindings, version, steps_used, max_steps, cost_usd, max_cost_usd, deadline_at,
         root_run_id, parent_run_id, parent_step_key, depth, created_at, updated_at,
-        schedule_id";
+        schedule_id, rerun_of, rerun_from";
 
 /// An instant as the integer nanoseconds a column holds.
 ///
@@ -372,6 +374,8 @@ fn row_to_run(r: &Row) -> DbResult<Run> {
         created_at: at(r.get(26)?),
         updated_at: at(r.get(27)?),
         schedule_id: r.get(28)?,
+        rerun_of: r.get(29)?,
+        rerun_from: r.get(30)?,
     })
 }
 
@@ -459,6 +463,8 @@ fn row_to_attempt(r: &Row) -> DbResult<Attempt> {
         ended_at: r.get::<_, Option<i64>>(23)?.map(at),
         ended_by_lease_id: r.get(24)?,
         created_at: at(r.get(25)?),
+        state: unjson(r.get(26)?),
+        copied_from: r.get(27)?,
     })
 }
 
@@ -654,7 +660,13 @@ fn enqueue_span(
 }
 
 fn root_span_attributes(run: &Run) -> Value {
-    json!({ "definition_id": run.definition_id, "definition_version": run.definition_version })
+    let mut attributes = json!({
+        "definition_id": run.definition_id, "definition_version": run.definition_version,
+    });
+    if let Some(source) = &run.rerun_of {
+        attributes["rerun_of"] = json!(source);
+    }
+    attributes
 }
 
 fn open_root_span(
@@ -728,6 +740,8 @@ fn step_span_kind(kind: StepKind) -> &'static str {
         StepKind::Task => "workflow_step",
         StepKind::Agent => "agent_run",
         StepKind::Wait => "workflow_wait_event",
+        // A child run has a span of its own; see `sub_span`.
+        StepKind::Subworkflow => "workflow_step",
     }
 }
 
@@ -1312,6 +1326,8 @@ fn start_child(
         correlation: correlation_with(&parent.correlation, &parent.project, spec.child_run_id),
         idempotency_key: None,
         schedule_id: None,
+        rerun_of: None,
+        rerun_from: None,
         bindings: pin_bindings(tx, &parent.project, &graph)?,
         version: 0,
         steps_used: 0,
@@ -1807,25 +1823,50 @@ fn resolve_version(
     }
 }
 
+/// The run a held idempotency key started.
+fn held_run(tx: &Connection, project: &str, key: Option<&str>) -> Result<Option<Run>> {
+    let Some(key) = key else { return Ok(None) };
+    tx.query_row(
+        &format!("SELECT {RUN_COLUMNS} FROM runs WHERE project = ?1 AND idempotency_key = ?2"),
+        params![project, key],
+        row_to_run,
+    )
+    .optional()
+    .map_err(be)
+}
+
 /// Start a run in the caller's transaction, with everything its first cursor
 /// requires. A repost of a held idempotency key answers the run it started.
 ///
 /// A start that is refused, for a definition that is not there or an input the
 /// schema does not take, is refused before anything is written.
 fn start_in(tx: &Connection, req: &StartRun, cfg: &RunConfig, now: OffsetDateTime) -> Result<Run> {
-    if let Some(key) = &req.idempotency_key {
-        let existing: Option<String> = tx
-            .query_row(
-                "SELECT run_id FROM runs WHERE project = ?1 AND idempotency_key = ?2",
-                params![req.project, key],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(be)?;
-        if let Some(run_id) = existing {
-            return load_run(tx, &run_id);
-        }
+    match held_run(tx, &req.project, req.idempotency_key.as_deref())? {
+        Some(run) => Ok(run),
+        None => begin(tx, req, None, cfg, now),
     }
+}
+
+/// What a run that continues an ended one starts with.
+struct Lineage {
+    rerun_of: String,
+    rerun_from: Option<String>,
+    /// The top-level position the walk starts at.
+    position: usize,
+    /// The attempts before it, which are written under the new run.
+    attempts: Vec<Attempt>,
+    /// The run's state as those attempts left it.
+    state: Value,
+}
+
+/// Write a new root run and walk it to its first step.
+fn begin(
+    tx: &Connection,
+    req: &StartRun,
+    lineage: Option<Lineage>,
+    cfg: &RunConfig,
+    now: OffsetDateTime,
+) -> Result<Run> {
     let version = resolve_version(tx, &req.project, &req.definition_id, req.definition_version)?;
     let definition = load_definition(tx, &req.project, &req.definition_id, version)?;
     let graph = Graph::parse(&definition.body)?;
@@ -1833,6 +1874,10 @@ fn start_in(tx: &Connection, req: &StartRun, cfg: &RunConfig, now: OffsetDateTim
         return Err(Error::Invalid(format!("input does not satisfy input_schema: {message}")));
     }
     let run_id = new_id("run");
+    let (rerun_of, rerun_from, position, copied, state) = match lineage {
+        Some(l) => (Some(l.rerun_of), l.rerun_from, l.position, l.attempts, l.state),
+        None => (None, None, 0, Vec::new(), Value::Object(Map::new())),
+    };
     let mut run = Run {
         run_id: run_id.clone(),
         project: req.project.clone(),
@@ -1850,7 +1895,7 @@ fn start_in(tx: &Connection, req: &StartRun, cfg: &RunConfig, now: OffsetDateTim
         error_class: None,
         trace_id: new_trace_id(),
         root_span_id: new_span_id(),
-        state: Value::Object(Map::new()),
+        state,
         correlation: correlation_with(
             req.correlation.as_ref().unwrap_or(&Value::Null),
             &req.project,
@@ -1858,6 +1903,8 @@ fn start_in(tx: &Connection, req: &StartRun, cfg: &RunConfig, now: OffsetDateTim
         ),
         idempotency_key: req.idempotency_key.clone(),
         schedule_id: req.schedule_id.clone(),
+        rerun_of,
+        rerun_from,
         bindings: pin_bindings(tx, &req.project, &graph)?,
         version: 0,
         steps_used: 0,
@@ -1872,41 +1919,37 @@ fn start_in(tx: &Connection, req: &StartRun, cfg: &RunConfig, now: OffsetDateTim
         created_at: now,
         updated_at: now,
     };
-    let first = graph.start(&run, &Journal::default(), now);
+    let journal = Journal { attempts: copied, children: Vec::new() };
+    let first = graph.resolve(position, 0, &run, &journal, now);
     if let Ok(cursor) = &first {
         run.cursor = cursor.clone();
     }
     match insert_run(tx, &run) {
         Ok(()) => {}
         Err(Error::Backend(message)) if message.contains("idempotency_key") => {
-            // The unique index is the guarantee; the check above is
-            // the fast path. A key that landed between the two is
-            // this branch.
-            let key = req.idempotency_key.clone().unwrap_or_default();
-            let winner: String = tx
-                .query_row(
-                    "SELECT run_id FROM runs WHERE project = ?1 AND idempotency_key = ?2",
-                    params![req.project, key],
-                    |r| r.get(0),
-                )
-                .map_err(be)?;
-            return load_run(tx, &winner);
+            // The unique index is the guarantee and the caller's look is the
+            // fast path. A key that landed between the two is this branch.
+            let winner = held_run(tx, &req.project, req.idempotency_key.as_deref())?;
+            return winner.ok_or(Error::Backend(message));
         }
         Err(e) => return Err(e),
     }
-    emit(
-        tx,
-        &run_id,
-        RunEventKind::RunStarted,
-        json!({ "definition_id": req.definition_id, "definition_version": version }),
-        now,
-    )?;
+    for a in &journal.attempts {
+        copy_attempt(tx, &run_id, a)?;
+    }
+    let mut started = json!({ "definition_id": run.definition_id, "definition_version": version });
+    if let Some(source) = &run.rerun_of {
+        started["rerun_of"] = json!(source);
+    }
+    if let Some(step) = &run.rerun_from {
+        started["from_step"] = json!(step);
+    }
+    emit(tx, &run_id, RunEventKind::RunStarted, started, now)?;
     open_root_span(tx, &run, None, now)?;
     match first {
         Ok(cursor) => {
-            // The cursor is already where the row says it is, so this
-            // is the repair path's own call: write what it requires
-            // and nothing else.
+            // The cursor is already where the row says it is, so this is the
+            // repair path's own call: write what it requires and nothing else.
             materialise(tx, &run_id, cursor, Move::Repair, cfg, now)?;
         }
         Err(Refusal(message)) => {
@@ -1916,6 +1959,44 @@ fn start_in(tx: &Connection, req: &StartRun, cfg: &RunConfig, now: OffsetDateTim
     load_run(tx, &run_id)
 }
 
+/// Write an ended attempt of another run as one of this run's own.
+fn copy_attempt(tx: &Connection, run_id: &str, a: &Attempt) -> Result<()> {
+    tx.execute(
+        "INSERT INTO step_attempts
+             (run_id, step_key, attempt, kind, effect, status, input, output, error, error_class,
+              error_details, usage, cost_usd, span_id, deadline_ms, budget_spent, lease_owner,
+              leased_at, started_at, ended_at, created_at, state_patch, copied_from)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23)",
+        params![
+            run_id,
+            a.step_key,
+            a.attempt,
+            a.kind.as_str(),
+            a.effect.as_str(),
+            a.status.as_str(),
+            json(&a.input),
+            json(&a.output),
+            a.error,
+            a.error_class.map(StepErrorClass::as_str),
+            json(&a.error_details),
+            json(&a.usage),
+            a.cost_usd,
+            a.span_id,
+            a.deadline_ms,
+            i64::from(a.budget_spent),
+            a.lease_owner,
+            a.leased_at.map(ns),
+            a.started_at.map(ns),
+            a.ended_at.map(ns),
+            ns(a.created_at),
+            json(&a.state),
+            a.copied_from
+        ],
+    )
+    .map_err(be)?;
+    Ok(())
+}
+
 fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
     tx.execute(
         "INSERT INTO runs (run_id, project, definition_id, definition_version, status, cursor,
@@ -1923,9 +2004,9 @@ fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
                            correlation, idempotency_key, bindings, version, next_event_seq,
                            steps_used, max_steps, cost_usd, max_cost_usd, deadline_at,
                            root_run_id, parent_run_id, parent_step_key, depth, created_at,
-                           updated_at, schedule_id)
+                           updated_at, schedule_id, rerun_of, rerun_from)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,0,0,0,?17,0,?18,?19,
-                 ?20,?21,?22,?23,?24,?24,?25)",
+                 ?20,?21,?22,?23,?24,?24,?25,?26,?27)",
         params![
             r.run_id,
             r.project,
@@ -1951,7 +2032,9 @@ fn insert_run(tx: &Connection, r: &Run) -> Result<()> {
             r.parent_step_key,
             r.depth,
             ns(r.created_at),
-            r.schedule_id
+            r.schedule_id,
+            r.rerun_of,
+            r.rerun_from
         ],
     )
     .map_err(be)?;
@@ -2121,6 +2204,15 @@ fn fail_run(
     };
     materialise(tx, run_id, cursor, Move::Advance, cfg, now)?;
     Ok(())
+}
+
+/// A run's state with one step's patch merged over it, key by key.
+fn merged(state: &Value, patch: Option<&Value>) -> Value {
+    let mut out = state.as_object().cloned().unwrap_or_default();
+    if let Some(Value::Object(patch)) = patch {
+        out.extend(patch.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+    Value::Object(out)
 }
 
 /// How many attempts a step has left under its policy, counting the rows that
@@ -2886,6 +2978,14 @@ impl<B: Backend> RunStore for Engine<B> {
         .await
     }
 
+    async fn rerun(&self, req: Rerun, now: OffsetDateTime) -> Result<Run> {
+        let cfg = self.config;
+        self.with_write_waking(Wake::Workers, move |conn| {
+            in_tx(conn, |tx| rerun::rerun(tx, &req, &cfg, now))
+        })
+        .await
+    }
+
     async fn get_run(&self, run_id: &str) -> Result<Run> {
         let run_id = run_id.to_string();
         self.with_write(move |conn| load_run(conn, &run_id)).await
@@ -2915,6 +3015,7 @@ impl<B: Backend> RunStore for Engine<B> {
                       WHERE project = ?1
                         AND (CAST(?2 AS TEXT) IS NULL OR status = ?2)
                         AND (CAST(?3 AS TEXT) IS NULL OR definition_id = ?3)
+                        AND (CAST(?7 AS TEXT) IS NULL OR rerun_of = ?7)
                         AND (CAST(?4 AS BIGINT) IS NULL OR updated_at < ?4
                              OR (updated_at = ?4 AND run_id < ?5))
                       ORDER BY updated_at DESC, run_id DESC
@@ -2929,7 +3030,8 @@ impl<B: Backend> RunStore for Engine<B> {
                         filter.definition_id,
                         after_at,
                         after_id,
-                        (limit + 1) as i64
+                        (limit + 1) as i64,
+                        filter.rerun_of
                     ],
                     row_to_run,
                 )
@@ -3238,7 +3340,8 @@ impl<B: Backend> RunStore for Engine<B> {
             tx.execute(
                 "UPDATE step_attempts
                     SET status = 'succeeded', output = ?1, usage = ?2, cost_usd = ?3,
-                        ended_at = ?4, ended_by_lease_id = ?5, budget_spent = 1
+                        ended_at = ?4, ended_by_lease_id = ?5, budget_spent = 1,
+                        state_patch = ?9
                   WHERE run_id = ?6 AND step_key = ?7 AND attempt = ?8",
                 params![
                     json(&completion.output),
@@ -3248,7 +3351,8 @@ impl<B: Backend> RunStore for Engine<B> {
                     lease_id,
                     a.run_id,
                     a.step_key,
-                    a.attempt
+                    a.attempt,
+                    json(&completion.state)
                 ],
             )
             .map_err(be)?;
@@ -3258,21 +3362,11 @@ impl<B: Backend> RunStore for Engine<B> {
             // so the root needs no version check. The cost is that every
             // completion anywhere in a tree writes the root row, and the tree
             // serialises on it for the length of one statement.
-            if let Some(Value::Object(incoming)) = &completion.state {
-                let mut merged = match &run.state {
-                    Value::Object(map) => map.clone(),
-                    Value::Null
-                    | Value::Bool(_)
-                    | Value::Number(_)
-                    | Value::String(_)
-                    | Value::Array(_) => Map::new(),
-                };
-                for (k, v) in incoming {
-                    merged.insert(k.clone(), v.clone());
-                }
+            if completion.state.is_some() {
+                let state = merged(&run.state, completion.state.as_ref());
                 tx.execute(
                     "UPDATE runs SET state = ?1 WHERE run_id = ?2",
-                    params![Value::Object(merged).to_string(), a.run_id],
+                    params![state.to_string(), a.run_id],
                 )
                 .map_err(be)?;
             }
@@ -3985,6 +4079,13 @@ macro_rules! forward_run_store {
                 now: time::OffsetDateTime,
             ) -> $crate::Result<$crate::model::Run> {
                 $crate::store::RunStore::start_run(&self.engine, req, now).await
+            }
+            async fn rerun(
+                &self,
+                req: $crate::store::Rerun,
+                now: time::OffsetDateTime,
+            ) -> $crate::Result<$crate::model::Run> {
+                $crate::store::RunStore::rerun(&self.engine, req, now).await
             }
             async fn get_run(&self, run_id: &str) -> $crate::Result<$crate::model::Run> {
                 $crate::store::RunStore::get_run(&self.engine, run_id).await

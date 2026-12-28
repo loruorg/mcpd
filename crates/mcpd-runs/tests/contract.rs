@@ -595,7 +595,7 @@ async fn runs_are_listed_newest_first_with_a_cursor_and_filters() {
             RunFilter {
                 project: "shop".into(),
                 status: Some(RunStatus::Succeeded),
-                definition_id: None,
+                ..Default::default()
             },
             10,
             None,
@@ -606,7 +606,11 @@ async fn runs_are_listed_newest_first_with_a_cursor_and_filters() {
     let twos = h
         .store
         .list_runs(
-            RunFilter { project: "shop".into(), status: None, definition_id: Some("two".into()) },
+            RunFilter {
+                project: "shop".into(),
+                definition_id: Some("two".into()),
+                ..Default::default()
+            },
             10,
             None,
         )

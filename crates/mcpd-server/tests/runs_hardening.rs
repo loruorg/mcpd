@@ -12,7 +12,7 @@ use axum::Router;
 use http_body_util::BodyExt;
 use mcpd_runs::{
     Attempt, CompleteOutcome, Definition, DefinitionDocument, Delivery, EventPage, FailOutcome,
-    InboundEvent, Lease, LeaseAck, NodeAttempts, OutboxRow, ReconcileReport, Run, RunFilter,
+    InboundEvent, Lease, LeaseAck, NodeAttempts, OutboxRow, ReconcileReport, Rerun, Run, RunFilter,
     RunPage, RunRetention, RunStore, Signal, SqliteRunStore, StartRun, StepCause, StepCompletion,
     StepError, SubjectErasure, Timer, TimerReport, Wait, WaitFilter, WaitPage,
 };
@@ -102,6 +102,9 @@ impl RunStore for Counting {
     }
     async fn start_run(&self, req: StartRun, now: OffsetDateTime) -> mcpd_runs::Result<Run> {
         self.inner.start_run(req, now).await
+    }
+    async fn rerun(&self, req: Rerun, now: OffsetDateTime) -> mcpd_runs::Result<Run> {
+        self.inner.rerun(req, now).await
     }
     async fn get_run(&self, run_id: &str) -> mcpd_runs::Result<Run> {
         self.inner.get_run(run_id).await

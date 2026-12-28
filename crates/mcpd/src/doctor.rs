@@ -2727,7 +2727,7 @@ async fn check_runs(
                 mcpd_runs::RunFilter {
                     project: project.clone(),
                     status: Some(mcpd_runs::RunStatus::Running),
-                    definition_id: None,
+                    ..Default::default()
                 },
                 500,
                 None,

@@ -133,7 +133,7 @@ pub async fn erase_project(state: &AppState, project: &str) {
                     mcpd_runs::RunFilter {
                         project: project.to_owned(),
                         status: Some(mcpd_runs::RunStatus::Running),
-                        definition_id: None,
+                        ..Default::default()
                     },
                     200,
                     None,
