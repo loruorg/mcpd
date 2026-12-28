@@ -260,7 +260,11 @@ CREATE TABLE IF NOT EXISTS scores (
     experiment_id   TEXT
 ) WITHOUT ROWID;
 
-CREATE INDEX IF NOT EXISTS scores_trace           ON scores (trace_id);
+-- What was scored on one run, by scorer: the projection of a run reads it on
+-- every write to the run, and without the project first it read the project's
+-- every score.
+DROP INDEX IF EXISTS scores_trace;
+CREATE INDEX IF NOT EXISTS scores_run             ON scores (project, trace_id, scorer_id);
 CREATE INDEX IF NOT EXISTS scores_project_scorer  ON scores (project, scorer_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS scores_span            ON scores (span_id, timestamp)
     WHERE span_id IS NOT NULL;
@@ -284,7 +288,8 @@ CREATE TABLE IF NOT EXISTS feedback (
     environment TEXT
 ) WITHOUT ROWID;
 
-CREATE INDEX IF NOT EXISTS feedback_trace          ON feedback (trace_id);
+DROP INDEX IF EXISTS feedback_trace;
+CREATE INDEX IF NOT EXISTS feedback_run            ON feedback (project, trace_id, kind);
 CREATE INDEX IF NOT EXISTS feedback_project_time   ON feedback (project, timestamp DESC);
 CREATE INDEX IF NOT EXISTS feedback_span           ON feedback (span_id, timestamp)
     WHERE span_id IS NOT NULL;

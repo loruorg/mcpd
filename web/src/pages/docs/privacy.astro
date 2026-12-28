@@ -223,24 +223,30 @@ import TerminalCast from '@/components/TerminalCast.astro'
     older than that many days. Without it, nothing is deleted.
   </p>
   <p>
-    The pass runs every hour inside the daemon. In one transaction it removes the spans,
-    logs, metrics and trace rows whose <code>received_at</code> is older than the
-    cutoff, and the scores, feedback and aspect notes whose own timestamp is, with their
-    full-text index entries. Then it logs how many rows went.
+    The pass runs every hour inside the daemon. A run and its steps are deleted by when
+    they started, everything else by its own timestamp, with their full-text index
+    entries. Imported history keeps its original dates, so a pass removes the part that
+    is past the window.
   </p>
   <p>
-    The same pass, on the same window, trims the run store. It deletes every
-    durable run whose root ended before the cutoff, with its child runs and
-    everything stored for them, in batches so that workers are not held up
-    while it works. A run that has not ended is never deleted, however long it
-    has been waiting. Definitions are not trimmed.
+    To keep one signal longer than another, such as logs for a week and scores for a
+    year, use the <code>retention</code> block in the <a
+    href="/docs/configuration#retention-for-each-signal" class="link">config file</a>.
+    It gives <code>traces</code>, <code>logs</code>, <code>metrics</code>,
+    <code>scores</code> and <code>feedback</code> a window each, for the whole daemon or
+    for one project.
+  </p>
+  <p>
+    The same pass trims the run store, on the window of the runs. It deletes every
+    durable run whose root ended before the cutoff, with its child runs and everything
+    stored for them. A run that has not ended is never deleted. Definitions are kept.
   </p>
   <p>
     The pass covers the project named by <code>--project</code> and every project in the
     <code>projects</code> block of the config file. A project that sets its own
-    <code>retention_days</code> there is swept on that figure, and the rest on the
-    daemon's. A project in neither place, one a sender named on its own, is never
-    trimmed.
+    <code>retention_days</code> or <code>retention</code> there is swept on that, and
+    the rest on the daemon's. A project in neither place, one a sender named on its own,
+    is never trimmed.
   </p>
 
   <h2>Erasing one person</h2>

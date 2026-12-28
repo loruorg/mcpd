@@ -55,14 +55,6 @@ pub struct ClickHouseConfig {
     pub password: Option<String>,
     /// Per-request timeout.
     pub timeout: Duration,
-    /// How long to keep data, enforced by the table's own TTL.
-    /// Days to keep, as a table TTL. `None` emits no TTL at all.
-    ///
-    /// Optional because `--retention-days` documents "omit to keep everything",
-    /// and a backend that quietly applied ninety days anyway would delete a
-    /// quarter of somebody's history against an explicit promise. There is no
-    /// safe default here: the only honest reading of "unset" is "keep it".
-    pub retention_days: Option<u32>,
 }
 
 impl Default for ClickHouseConfig {
@@ -73,7 +65,6 @@ impl Default for ClickHouseConfig {
             user: None,
             password: None,
             timeout: Duration::from_secs(30),
-            retention_days: None,
         }
     }
 }
@@ -602,23 +593,6 @@ fn without_leading_comments(sql: &str) -> &str {
         rest = after.split_once('\n').map_or("", |(_, tail)| tail).trim_start();
     }
     rest
-}
-
-/// Remove a `TTL ...` clause from a `CREATE TABLE` statement.
-///
-/// The clause is the last thing before the terminating semicolon in every
-/// statement in the schema file, so cutting from `TTL ` to the end is exact.
-/// Done textually rather than by templating the schema, so the file stays a
-/// file somebody can read and run by hand.
-fn strip_ttl(sql: &str) -> String {
-    match sql.find("\nTTL ") {
-        Some(i) => {
-            let mut out = sql[..i].to_owned();
-            out.push(';');
-            out
-        }
-        None => sql.to_owned(),
-    }
 }
 
 /// A single `count()`.
@@ -1196,8 +1170,7 @@ impl Store for ClickHouseStore {
         // it is churn every other replica waits on.
         //
         // The fingerprint covers the statements this build would actually run,
-        // retention rewriting included, so a changed schema file and a changed
-        // `--retention-days` both miss and an unchanged pair both hit.
+        // so a changed schema file misses and an unchanged one hits.
         let fingerprint = self.schema_fingerprint();
         if self.applied_fingerprint().await? == Some(fingerprint.clone()) {
             self.read_partitioning().await?;
@@ -1211,6 +1184,7 @@ impl Store for ClickHouseStore {
                 .map_err(|e| Error::Migration { version: 1, reason: format!("{e}") })?;
         }
         self.resort_traces().await?;
+        self.drop_span_expiry().await?;
         self.read_partitioning().await?;
         if self.applied_version().await?.is_some_and(|v| v < TRACES_REBUILT) {
             self.rebuild_every_trace().await?;
@@ -2518,8 +2492,8 @@ impl Store for ClickHouseStore {
         ] {
             // `None` means keep it. A signal with no window is left exactly as
             // it is rather than having a TTL removed: an operator who set no
-            // window for scores has said nothing about the one the table was
-            // created with, and reading silence as "delete the declaration"
+            // window for scores has said nothing about the one declared
+            // before, and reading silence as "delete the declaration"
             // would quietly disable a retention somebody does rely on.
             let Some(days) = days else { continue };
             out.ttl_changed |= self.set_table_ttl(table, anchor, days).await?;
@@ -2528,9 +2502,6 @@ impl Store for ClickHouseStore {
     }
 
     async fn enforce_retention(&self, project: &str, older_than: OffsetDateTime) -> Result<u64> {
-        // The tables carry a TTL, so ClickHouse expires most data on its own.
-        // This exists for an explicit request, and for a project whose retention
-        // is shorter than the table's.
         for table in ["spans", "traces", "logs", "metrics"] {
             self.execute(&format!(
                 "DELETE FROM {} WHERE project = {} AND received_at < {}",
@@ -3734,20 +3705,13 @@ impl ClickHouseStore {
                 // a database that does not exist. The default name is `mcpd`,
                 // where both passes are a no-op, so it only ever broke for a
                 // configured one.
-                let sql = if sql.starts_with("CREATE DATABASE") {
+                if sql.starts_with("CREATE DATABASE") {
                     format!("CREATE DATABASE IF NOT EXISTS {}", self.config.database)
                 } else {
                     // With the space before it, which every table reference
                     // has. The column defaults name attributes such as
                     // 'mcpd.tool.version', and those must stay as they are.
                     sql.replace(" mcpd.", &format!(" {}.", self.config.database))
-                };
-                // The schema carries a 90 day TTL as its written form. With a
-                // retention set, rewrite the interval; with none, strip the
-                // clause entirely so the table keeps everything.
-                match self.config.retention_days {
-                    Some(days) => sql.replace("INTERVAL 90 DAY", &format!("INTERVAL {days} DAY")),
-                    None => strip_ttl(&sql),
                 }
             })
             .collect()
@@ -3930,17 +3894,7 @@ impl ClickHouseStore {
     /// sent when it would say something different, which is what makes a second
     /// pass under the same policy report `ttl_changed: false`.
     async fn set_table_ttl(&self, table: &str, anchor: &str, days: u32) -> Result<bool> {
-        #[derive(Deserialize)]
-        struct Row {
-            create_table_query: String,
-        }
-        let rows: Vec<Row> = self
-            .select(&format!(
-                "SELECT create_table_query FROM system.tables WHERE database = {} AND name = {}",
-                quote(&self.config.database),
-                quote(table)
-            ))
-            .await?;
+        let held = self.definition(table).await?;
         // Both renderings are accepted. The statement below says
         // `INTERVAL 7 DAY` and the server has rendered that back as
         // `toIntervalDay(7)` for several versions, so matching only the sent
@@ -3952,7 +3906,7 @@ impl ClickHouseStore {
             format!("TTL toDateTime({anchor}) + toIntervalDay({days})"),
             format!("TTL toDateTime({anchor}) + INTERVAL {days} DAY"),
         ];
-        if rows.first().is_some_and(|r| want.iter().any(|w| r.create_table_query.contains(w))) {
+        if want.iter().any(|w| held.contains(w)) {
             return Ok(false);
         }
         self.execute(&format!(
@@ -3961,6 +3915,37 @@ impl ClickHouseStore {
         ))
         .await?;
         Ok(true)
+    }
+
+    /// Take the expiry off a `spans` table that an earlier build made.
+    ///
+    /// `--retention-days` used to be a TTL on this one table, and every project
+    /// shares it: a project that asked for a longer window lost its steps at the
+    /// daemon's, and a changed flag never reached a table that existed. The
+    /// daemon's pass keeps each project's own window now. An expiry declared on
+    /// when a step started is somebody's own and stays.
+    async fn drop_span_expiry(&self) -> Result<()> {
+        if self.definition("spans").await?.contains("TTL toDateTime(received_at)") {
+            self.execute(&format!("ALTER TABLE {} REMOVE TTL", self.table("spans"))).await?;
+        }
+        Ok(())
+    }
+
+    /// The statement that would create this table as it is now, or nothing for
+    /// a table that does not exist.
+    async fn definition(&self, table: &str) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Row {
+            create_table_query: String,
+        }
+        let rows: Vec<Row> = self
+            .select(&format!(
+                "SELECT create_table_query FROM system.tables WHERE database = {} AND name = {}",
+                quote(&self.config.database),
+                quote(table)
+            ))
+            .await?;
+        Ok(rows.into_iter().next().map(|r| r.create_table_query).unwrap_or_default())
     }
 
     async fn resort_traces(&self) -> Result<()> {
@@ -4684,10 +4669,9 @@ mod tests {
 mod ttl_tests {
     use super::*;
 
-    fn store_for(database: &str, retention_days: Option<u32>) -> ClickHouseStore {
+    fn store_for(database: &str) -> ClickHouseStore {
         ClickHouseStore::new(ClickHouseConfig {
             database: database.to_owned(),
-            retention_days,
             ..Default::default()
         })
         .expect("build a store")
@@ -4739,18 +4723,13 @@ mod ttl_tests {
 
     #[test]
     fn the_fingerprint_moves_when_the_statements_do_and_not_otherwise() {
-        // The fast path in `migrate` skips every statement when this matches, so
-        // a fingerprint that ignored the retention rewriting would skip the
-        // migration that applies a changed `--retention-days`.
-        let a = store_for("mcpd", Some(30));
-        assert_eq!(a.schema_fingerprint(), store_for("mcpd", Some(30)).schema_fingerprint());
-        assert_ne!(a.schema_fingerprint(), store_for("mcpd", Some(31)).schema_fingerprint());
-        assert_ne!(a.schema_fingerprint(), store_for("mcpd", None).schema_fingerprint());
+        let a = store_for("mcpd");
+        assert_eq!(a.schema_fingerprint(), store_for("mcpd").schema_fingerprint());
         // The database name is rewritten into every statement, so two databases
         // are two different schemas as far as this is concerned. They are
         // separate databases with separate `schema_version` tables, so this
         // only ever matters if the name changes under one.
-        assert_ne!(a.schema_fingerprint(), store_for("mcpd_other", Some(30)).schema_fingerprint());
+        assert_ne!(a.schema_fingerprint(), store_for("mcpd_other").schema_fingerprint());
     }
 
     #[test]
@@ -4766,17 +4745,12 @@ mod ttl_tests {
         assert_eq!(to_nanos(t), 1_700_000_000_123_456_789);
     }
 
-    /// `--retention-days` says "omit to keep everything" and the privacy page
-    /// promises nothing is ever deleted. ClickHouse used to apply ninety days
-    /// regardless, so a deployment that never asked for retention lost a
-    /// quarter of its history without being told.
+    /// Omit every window and nothing is ever deleted, which the privacy page
+    /// promises. A TTL in the schema would break that promise, and would expire
+    /// one project's data on a window another one chose.
     #[test]
-    fn no_retention_strips_the_ttl_clause_entirely() {
-        let ddl = "CREATE TABLE IF NOT EXISTS mcpd.spans (\n  trace_id String\n)\nENGINE = MergeTree\nORDER BY (project, start_time)\nTTL toDateTime(received_at) + INTERVAL 90 DAY;";
-        let out = strip_ttl(ddl);
-        assert!(!out.contains("TTL"), "the clause must be gone: {out}");
-        assert!(out.trim_end().ends_with(';'), "the statement must stay terminated: {out}");
-        assert!(out.contains("ORDER BY (project, start_time)"), "the rest must survive: {out}");
+    fn no_table_expires_on_its_own() {
+        assert!(!SCHEMA.contains("\nTTL "));
     }
 
     /// The resort migration rewrites the traces DDL from the schema file, and
@@ -4797,27 +4771,9 @@ mod ttl_tests {
 
     #[test]
     fn a_configured_database_renames_the_tables_and_not_the_attributes() {
-        let sql = store_for("telemetry", None).resolved_schema().join(";");
+        let sql = store_for("telemetry").resolved_schema().join(";");
         assert!(sql.contains("CREATE TABLE IF NOT EXISTS telemetry.spans"));
         assert!(sql.contains("'mcpd.time_to_first_token_ms'"), "an attribute name was rewritten");
         assert!(!sql.contains("TABLE mcpd.") && !sql.contains("EXISTS mcpd."));
-    }
-
-    #[test]
-    fn a_statement_with_no_ttl_is_unchanged() {
-        let ddl =
-            "CREATE TABLE IF NOT EXISTS mcpd.datasets (id String) ENGINE = MergeTree ORDER BY id;";
-        assert_eq!(strip_ttl(ddl), ddl);
-    }
-
-    /// And with a retention set, the interval is the configured one rather than
-    /// the ninety the schema file happens to be written with.
-    #[test]
-    fn a_configured_retention_replaces_the_written_interval() {
-        let ddl = "TTL toDateTime(received_at) + INTERVAL 90 DAY;";
-        assert_eq!(
-            ddl.replace("INTERVAL 90 DAY", "INTERVAL 7 DAY"),
-            "TTL toDateTime(received_at) + INTERVAL 7 DAY;"
-        );
     }
 }

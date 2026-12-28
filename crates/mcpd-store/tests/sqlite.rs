@@ -1392,6 +1392,99 @@ async fn a_version_8_database_gains_project_documents() {
     assert_eq!(s.put_project_document(&write).await.expect("the new table is there").version, 1);
 }
 
+/// A step and a log line are written again as they change, and each write
+/// replaces the text they are found by: in a new file, in one an earlier version
+/// wrote, and after the file was compacted, which numbers its rows again.
+#[tokio::test]
+async fn a_rewritten_row_is_found_by_its_new_text_and_no_longer_by_its_old() {
+    let t = "aaaa00000000000000000000000000f1";
+    let batch = |word: &str| {
+        let mut s = span(t, "a0000000000000f1", None, SpanKind::AgentRun, 0);
+        s.input = Some(json!(format!("the {word} order")));
+        let mut other = span(t, "a0000000000000f2", None, SpanKind::ToolCall, 1);
+        other.input = Some(json!("steady"));
+        let log = LogRecord {
+            log_id: "line".into(),
+            trace_id: Some(t.into()),
+            span_id: None,
+            timestamp: s.start_time,
+            level: LogLevel::Info,
+            message: format!("the {word} line"),
+            fields: None,
+            logger: None,
+            correlation: corr("default"),
+            received_at: s.start_time,
+        };
+        Batch { spans: vec![s, other], logs: vec![log], ..Batch::default() }
+    };
+    let dir = std::env::temp_dir().join(format!("mcpd-test-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    for released in [false, true] {
+        let path = dir.join(format!("{}.db", uniq()));
+        if released {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(include_str!("fixtures/sqlite-schema-v8.sql")).unwrap();
+            conn.execute_batch(&format!(
+                "INSERT INTO schema_version (version, applied_at) VALUES (8, 0);
+                 INSERT INTO spans (trace_id, span_id, name, kind, status, start_time, is_root,
+                                    is_event, project, received_at)
+                 VALUES ('{t}', 'a0000000000000f1', 'run', 'agent_run', 'ok', 1, 1, 0,
+                         'default', 1);
+                 INSERT INTO logs (log_id, timestamp, level, severity, message, project,
+                                   received_at)
+                 VALUES ('line', 1, 'info', 3, 'the first line', 'default', 1);
+                 INSERT INTO spans_fts (trace_id, span_id, project, name, input)
+                 VALUES ('x', 'x', 'elsewhere', 'another', ''),
+                        ('{t}', 'a0000000000000f1', 'default', 'run', 'the first order');
+                 INSERT INTO logs_fts (log_id, project, message)
+                 VALUES ('other', 'elsewhere', 'another'), ('line', 'default', 'the first line');"
+            ))
+            .unwrap();
+        }
+        let s = SqliteStore::open(&path, 1).expect("open");
+        s.migrate().await.expect("migrate");
+        if !released {
+            s.ingest(batch("first")).await.expect("ingest");
+        }
+        let hits = async |word: &str| {
+            let q = Some(word.to_owned());
+            let projects: mcpd_store::Projects = "default".into();
+            let spans = SpanQuery {
+                projects: projects.clone(),
+                q: q.clone(),
+                limit: 9,
+                ..Default::default()
+            };
+            let logs = LogQuery { projects, q, limit: 9, ..Default::default() };
+            (
+                s.list_spans(&spans).await.expect("spans").items.len(),
+                s.list_logs(&logs).await.expect("logs").items.len(),
+            )
+        };
+        assert_eq!(hits("first").await, (1, 1), "released: {released}");
+        s.ingest(batch("second")).await.expect("a second write");
+        assert_eq!((hits("first").await, hits("second").await), ((0, 0), (1, 1)), "{released}");
+        rusqlite::Connection::open(&path).unwrap().execute_batch("VACUUM").unwrap();
+        s.ingest(batch("third")).await.expect("a write after the file was compacted");
+        assert_eq!((hits("second").await, hits("third").await), ((0, 0), (1, 1)), "{released}");
+        assert_eq!(hits("steady").await, (1, 0), "a neighbour is not touched");
+
+        // Deleting the run takes its text out of both indexes.
+        s.delete_trace("default", t).await.expect("delete");
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        for table in ["spans_fts", "logs_fts"] {
+            let left: i64 = raw
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE project = 'default'"),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(left, 0, "{table}, released: {released}");
+        }
+    }
+}
+
 /// Every shape a projection row can take, written through the ordinary ingest
 /// path: two projects under one trace id, a run whose root has not arrived, a
 /// run still open, a run of nothing but an event, a caught error under a root

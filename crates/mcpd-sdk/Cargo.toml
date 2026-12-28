@@ -48,3 +48,8 @@ path = "../../examples/rust/workflow.rs"
 [[example]]
 name = "experiment"
 path = "../../examples/rust/experiment.rs"
+
+# The filter and aggregate example, for the same reason.
+[[example]]
+name = "search"
+path = "../../examples/rust/search.rs"

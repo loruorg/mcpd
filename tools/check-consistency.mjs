@@ -52,7 +52,7 @@ function checkDocsNav() {
 const MOTION = [
   'LiveTrace', 'RunViews', 'Waterfall', 'SignalFlow', 'PipelineDiagram',
   'SearchDemo', 'TerminalCast', 'MonitorChart', 'DurableRun', 'LeaseProtocol',
-  'SamplingGate', 'PromptLabels', 'ScheduleOutage',
+  'SamplingGate', 'QueryDemo', 'PromptLabels', 'ScheduleOutage',
 ]
 
 function walk(dir, out = []) {
@@ -147,6 +147,17 @@ const EXPERIMENT_EXAMPLES = {
   elixir: 'examples/elixir/experiment.exs',
 }
 
+/** The filter and the aggregate, read by the queries page. */
+const SEARCH_EXAMPLES = {
+  typescript: 'examples/typescript/search.ts',
+  python: 'examples/python/search.py',
+  rust: 'examples/rust/search.rs',
+  go: 'examples/go/search.go',
+  kotlin: 'examples/kotlin/Search.kt',
+  elixir: 'examples/elixir/search.exs',
+  curl: 'examples/curl/search.sh',
+}
+
 /** Regions only an SDK can show, read by the SDK pages and the integrating page. */
 const SDK_REGIONS = ['stream', 'testing']
 const SDK_EXAMPLES = Object.fromEntries(Object.entries(EXAMPLES).filter(([lang]) => lang !== 'curl'))
@@ -156,6 +167,7 @@ function checkExamples() {
   checkExampleSet(SDK_EXAMPLES, SDK_REGIONS, 'the SDK pages')
   checkExampleSet(WORKFLOW_EXAMPLES, WORKFLOW_REGIONS, 'the workflow pages')
   checkExampleSet(EXPERIMENT_EXAMPLES, ['experiment', 'gate', 'tools'], 'the experiments page')
+  checkExampleSet(SEARCH_EXAMPLES, ['filter', 'analytics'], 'the queries page')
   notes.push(`examples: ${Object.keys(EXAMPLES).length} quickstart and ${Object.keys(WORKFLOW_EXAMPLES).length} workflow programs present with all regions`)
 }
 
@@ -480,6 +492,7 @@ const CONFIG_LINE_OF = {
   '--log-format': 'log format',
   '--project': 'project',
   '--retention-days': 'retention',
+  retention: 'retention',
   '--ingest-key': 'ingest auth',
   '--read-key': 'read auth',
   '--write-key': 'write auth',

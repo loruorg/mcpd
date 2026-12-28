@@ -398,10 +398,11 @@ volumes:
     every signal. To keep everything, leave the setting out.
   </p>
   <p>
-    The pass runs every hour. Spans, traces, logs and metrics are cut by when mcpd
-    received them; scores, feedback and aspect notes by their own timestamp. Deleting
-    rows does not shrink the file. See <a href="/docs/operations" class="link">Running
-    it</a>.
+    The pass runs every hour. Runs and their steps are cut by when they started,
+    everything else by its own timestamp. To keep one signal for another time than the
+    rest, see <a href="#retention-for-each-signal" class="link">Retention for each
+    signal</a>. Deleting rows does not shrink the file. See <a href="/docs/operations"
+    class="link">Running it</a>.
   </p>
 
   <h3>--ingest-key, --read-key, --write-key, --admin-key, --execute-key and --worker-key</h3>
@@ -1039,6 +1040,33 @@ volumes:
     <code>retention_days</code> and <code>sample</code> fall back to the global flags
     when a project does not set them.
   </p>
+  <h3 id="retention-for-each-signal">Retention for each signal</h3>
+  <p>
+    <code>retention</code> gives a signal its own number of days. It goes at the
+    top of the file for every project, and under a project for that one.
+  </p>
+
+  <pre><code class="language-json">{`{
+  "retention": { "traces": 30, "logs": 7 },
+  "projects": {
+    "support": {
+      "retention": { "scores": 365, "feedback": 365 }
+    }
+  }
+}`}</code></pre>
+
+  <p>
+    The names are <code>traces</code>, <code>logs</code>, <code>metrics</code>,
+    <code>scores</code> and <code>feedback</code>. <code>traces</code> covers a
+    run, its steps, its aspect notes and the durable run behind it. For each
+    signal the first of these that is set applies: the project's
+    <code>retention</code>, its <code>retention_days</code>, the
+    <code>retention</code> at the top, <code>--retention-days</code>. A signal
+    that none of them names is kept. A project of an organisation uses the
+    organisation's window, and the <code>retention</code> at the top is the
+    longest it keeps that signal. <code>mcpd config</code> prints the result.
+  </p>
+
   <p>
     <code>tail_sampling</code> keeps a project&rsquo;s finished runs by what
     happened in them and deletes the rest. It takes <code>rate</code>, the

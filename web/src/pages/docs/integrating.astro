@@ -540,12 +540,11 @@ import TerminalCast from '@/components/TerminalCast.astro'
     because a score is a number.
   </p>
   <p>
-    Imported records count towards your plan like any others.
-    <a href="/docs/privacy" class="link">Retention</a> counts a trace from the
-    day it arrives in mcpd, and a score or feedback from the day it was given, so
-    one older than your window is removed again. Prompts, datasets and the scores of experiments are not
-    imported. Import a source into one project of a daemon: a span id belongs to
-    one project, so a second import into another project takes the spans there.
+    Imported records count towards your plan like any others. <a href="/docs/privacy"
+    class="link">Retention</a> uses the original dates, so a pass removes anything older
+    than your window. Prompts, datasets and the scores of experiments are not imported.
+    Import a source into one project of a daemon: a span id belongs to one project, so a
+    second import into another project takes the spans there.
   </p>
 
   <h2>Choosing a route</h2>

@@ -1,0 +1,220 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import QueryDemo from '@/components/QueryDemo.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { snippetSet } from '@/lib/snippets'
+
+const filter = snippetSet('filter', undefined, 'search')
+const analytics = snippetSet('analytics', undefined, 'search')
+
+const answer = [
+  {
+    lang: 'curl' as const,
+    label: '200 OK',
+    shiki: 'json',
+    code: `{
+  "from": "2026-12-14T09:00:00Z",
+  "to": "2026-12-21T09:00:00Z",
+  "groups": [
+    { "group": { "release": "2.4.0" },
+      "values": { "count": 19, "p95": 8420.0 },
+      "previous": { "count": 4, "p95": 3110.0 } },
+    { "group": { "release": null },
+      "values": { "count": 2, "p95": 900.5 },
+      "previous": { "count": 0, "p95": null } }
+  ],
+  "truncated": false
+}`,
+  },
+]
+---
+
+<Doc
+  title="Queries and dashboards"
+  description="Filter runs and steps in mcpd with and, or, not and conditions on steps, count them by any field, query several projects at once, and keep the answers on a dashboard."
+>
+  <p>
+    The lists on <a href="/docs/searching" class="link">Finding a run</a> take
+    parameters that must all match. For a question such as "which runs of paying
+    customers failed or were blocked, and called a certain tool", write a filter.
+  </p>
+
+  <QueryDemo class="not-prose my-8" />
+
+  <h2>Writing a filter</h2>
+  <p>
+    A condition names a field, an operator and a value. Combine conditions with
+    <code>and</code>, <code>or</code> and <code>not</code>. On runs,
+    <code>some_span</code> asks that at least one step of the run matches the filter
+    inside it. Each SDK has functions that write the document for you.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={filter} title="find the runs" />
+
+  <p>
+    <code>POST /v1/api/spans/query</code> does the same for steps, and there
+    <code>in_trace</code> asks about the run a step belongs to. The run, step and
+    thread lists also take the document in their <code>filter</code> parameter,
+    beside their other parameters. On the Runs screen, “advanced” opens an
+    editor for it, and copies it as JSON for your code.
+  </p>
+
+  <h3>Fields</h3>
+  <table>
+    <thead><tr><th>On</th><th>Fields</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>runs and steps</td>
+        <td>
+          <code>trace_id</code>, <code>name</code>, <code>kind</code>,
+          <code>status</code>, <code>outcome</code>, <code>start_time</code>,
+          <code>duration_ms</code>, <code>cost</code>, <code>input_tokens</code>,
+          <code>output_tokens</code>, <code>total_tokens</code>, <code>tag</code>,
+          <code>metadata.&lt;key&gt;</code>, <code>text</code>,
+          <code>project</code>, <code>environment</code>,
+          <code>service_name</code>, <code>service_version</code>,
+          <code>session_id</code>, <code>thread_id</code>, <code>user_id</code>,
+          <code>resource_id</code>, <code>run_id</code>, <code>request_id</code>,
+          <code>experiment_id</code>, <code>release</code>
+        </td>
+      </tr>
+      <tr>
+        <td>runs</td>
+        <td>
+          <code>span_count</code>, <code>error_count</code>,
+          <code>blocked_count</code>, <code>model_count</code>,
+          <code>tool_count</code>, <code>min_score</code>,
+          <code>is_complete</code>
+        </td>
+      </tr>
+      <tr>
+        <td>steps</td>
+        <td>
+          <code>span_id</code>, <code>parent_span_id</code>,
+          <code>finish_reason</code>, <code>time_to_first_token_ms</code>,
+          <code>entity_kind</code>, <code>entity_id</code>,
+          <code>entity_name</code>, <code>tool_version</code>,
+          <code>mcp_server</code>, <code>model</code>, <code>provider</code>,
+          <code>is_root</code>, <code>is_event</code>,
+          <code>attributes.&lt;key&gt;</code>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    A key after <code>metadata.</code> or <code>attributes.</code> is one
+    top-level key, dots included: <code>attributes.gen_ai.request.model</code>
+    reads the attribute of that name. A field the signal does not have is refused
+    with the list of those it has.
+  </p>
+
+  <h3>Operators</h3>
+  <table>
+    <thead><tr><th>Operator</th><th>Works on</th></tr></thead>
+    <tbody>
+      <tr><td><code>eq</code>, <code>ne</code></td><td>Everything but a time. On a tag, whether the list holds it. On <code>text</code>, whether every word is found.</td></tr>
+      <tr><td><code>in</code>, <code>not_in</code></td><td>A list of up to 100 values.</td></tr>
+      <tr><td><code>gt</code>, <code>gte</code>, <code>lt</code>, <code>lte</code></td><td>Numbers, times, and metadata values that are numbers. A time may be relative, such as <code>-24h</code>.</td></tr>
+      <tr><td><code>contains</code>, <code>starts_with</code></td><td>Text, in the same case.</td></tr>
+      <tr><td><code>exists</code></td><td>Whether there is a value, with <code>true</code> or <code>false</code>.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    A condition on a value that is not there is false. So <code>ne</code>,
+    <code>not_in</code> and <code>not</code> match a run that has no value at
+    all: <code>metadata.tier ne gold</code> finds the runs with no tier too. Add
+    <code>exists</code> to leave them out.
+  </p>
+  <p>
+    A <code>user_id</code> is stored as a digest, and yours is hashed the same
+    way before it is compared, so send the plain id. Only equality means anything
+    on one.
+  </p>
+  <p>
+    A filter nests at most 8 deep and may cost at most 200: 1 for a plain field,
+    4 for a metadata key, a tag or a <code>contains</code>, 20 for a text search,
+    and for a question about steps 10 and twice what is inside. The refusal says
+    what yours costs. A query that runs for 20 seconds is stopped with a 400.
+  </p>
+
+  <h2>Counting and averaging</h2>
+  <p>
+    <code>POST /v1/api/analytics/query</code> answers with numbers. <code>source</code>
+    is <code>traces</code>, <code>spans</code>, <code>scores</code>,
+    <code>feedback</code> or <code>metrics</code>.
+  </p>
+
+  <CodeSwitcher class="not-prose my-6" samples={analytics} title="count the same runs" />
+  <CodeSwitcher class="not-prose my-6" samples={answer} title="the answer" />
+
+  <p>
+    A measure is a function and, for most of them, a field: <code>count</code>,
+    <code>count_distinct</code>, <code>sum</code>, <code>mean</code>, <code>min</code>,
+    <code>max</code>, <code>p50</code>, <code>p90</code>, <code>p95</code>,
+    <code>p99</code>, and <code>share</code>, the fraction of the rows that match the
+    measure's own <code>filter</code>. A query takes up to ten, and the first one ranks
+    the groups. Percentiles are exact and interpolated.
+  </p>
+  <ul>
+    <li>
+      <code>group_by</code> takes up to four fields. A run with two tags counts
+      in both groups, and rows without a value are the group <code>null</code>.
+    </li>
+    <li>
+      <code>bucket</code> adds a series: <code>5m</code>, <code>1h</code>,
+      <code>1d</code>, or <code>auto</code> for about sixty points. A bucket
+      with nothing in it is left out.
+    </li>
+    <li>
+      <code>compare_previous</code> adds the same numbers for the window of the
+      same length just before this one.
+    </li>
+    <li>
+      <code>limit</code> is how many groups come back, 20 unless you say, and
+      <code>truncated</code> says whether there were more.
+    </li>
+  </ul>
+  <p>
+    For different users this week, ask for <code>count_distinct</code> of
+    <code>user_id</code>. For the share of runs a guardrail stopped, ask for
+    <code>share</code> with the filter <code>outcome eq blocked</code>.
+  </p>
+
+  <h2>Querying several projects</h2>
+  <p>
+    Where a list, a search or an analytics call takes a <code>project</code>, it
+    may name several with commas between them, or be <code>*</code> for every
+    project the key reaches, up to 100. The key is checked against each of them,
+    and a read that would be audited is written to the audit log of each project
+    it covered. Every row says which project it is from, and
+    <code>project</code> is a field to filter and group by. In the interface,
+    choose “all projects” on the Runs, Threads, Logs or Spend screen.
+  </p>
+
+  <h2>Dashboards</h2>
+  <p>
+    A dashboard is a page of widgets, and a widget is one analytics query shown as one
+    number, a line over time, groups with bars, or a table. Make one on the Dashboards
+    screen, from the usual numbers or from an empty page.
+  </p>
+  <p>
+    A dashboard belongs to the project. Anyone who may read the project can open it, and
+    “Copy the link” gives an address that opens the same dashboard and window. It stores
+    the queries and no answers, and each reader's own key runs them. Changing one needs
+    the write scope. When two people edit it at once, the second is told that it
+    changed.
+  </p>
+  <p>
+    “Create a monitor” on a widget opens the <a href="/docs/alerting"
+    class="link">monitor</a> form with the widget's number and filter filled in. Add the
+    threshold.
+  </p>
+  <p>
+    Over HTTP a dashboard is a JSON document under
+    <a href="/docs/reference/api#dashboards" class="link"><code>/v1/api/dashboards</code></a>,
+    so you can keep one in your repository and post it to every project. Each
+    widget is checked as the query it will run, and one that can never be drawn
+    is refused with its place in the document. A project stores up to 100
+    dashboards of up to 24 widgets.
+  </p>
+</Doc>

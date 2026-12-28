@@ -520,3 +520,47 @@ async fn a_start_with_nothing_to_apply_issues_no_ddl() {
 
     query(&url, &format!("DROP DATABASE {db}")).await;
 }
+
+/// `--retention-days` used to be an expiry on the `spans` table, which every
+/// project shares, so a project with a longer window lost its steps early.
+#[tokio::test]
+async fn an_expiry_an_earlier_build_put_on_the_steps_is_taken_off() {
+    let Some(url) = endpoint() else {
+        eprintln!("MCPD_TEST_CLICKHOUSE_URL is unset; skipping");
+        return;
+    };
+    let db = format!("mcpd_ttl_{}", std::process::id());
+    let store = ClickHouseStore::new(ClickHouseConfig {
+        url: url.clone(),
+        database: db.clone(),
+        ..Default::default()
+    })
+    .expect("build the store");
+    store.migrate().await.expect("migrate");
+    let expiry = async || {
+        let sql = format!(
+            "SELECT extract(create_table_query, 'TTL [^\\n]*') FROM system.tables \
+             WHERE database = '{db}' AND name = 'spans' FORMAT TSVRaw"
+        );
+        query(&url, &sql).await.trim().to_owned()
+    };
+    let upgrade = async || {
+        query(&url, &format!("TRUNCATE TABLE {db}.schema_version")).await;
+        store.migrate().await.expect("a migrate from the older schema");
+    };
+    assert_eq!(expiry().await, "", "a new table keeps everything");
+
+    let old = "MODIFY TTL toDateTime(received_at) + INTERVAL 30 DAY";
+    query(&url, &format!("ALTER TABLE {db}.spans {old}")).await;
+    assert!(expiry().await.contains("received_at"));
+    upgrade().await;
+    assert_eq!(expiry().await, "");
+
+    // One somebody declared on when a step started is theirs.
+    let own = mcpd_store::RetentionPolicy::uniform(30);
+    assert!(store.declare_retention(&own).await.expect("declare").ttl_changed);
+    upgrade().await;
+    assert!(expiry().await.contains("start_time"));
+
+    query(&url, &format!("DROP DATABASE {db}")).await;
+}

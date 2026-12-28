@@ -55,6 +55,7 @@ export const DOCS: DocSection[] = [
     legend: 'Operate',
     entries: [
       { href: '/docs/searching', title: 'Finding a run', blurb: 'Full-text search over prompts and answers, and every filter.' },
+      { href: '/docs/queries', title: 'Queries and dashboards', blurb: 'Filter with and, or and not, count by any field, and keep the answers on a dashboard.' },
       { href: '/docs/cost', title: 'Cost accounting', blurb: 'How a call is priced, and how to use your own rates.' },
       { href: '/docs/evaluation', title: 'Scores and feedback', blurb: 'Machine scores, human feedback and the review queue.' },
       { href: '/docs/aspects', title: 'Aspect notes', blurb: 'One sentence about each finished run, written by your model.' },
