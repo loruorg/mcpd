@@ -354,6 +354,8 @@ rather than every commit.
   definitions, rules and review items. They were left behind before.
 - Scoring an experiment with a judge no longer times out on a large dataset. A
   request scores what fits and returns a cursor, and the SDKs follow it.
+- A `judge` block with no `criteria` no longer stops the daemon from starting.
+  The shipped rubrics need none.
 - A judge's own calls are no longer scored. A live rule for every run, or a
   pass over the newest runs, picked them up like any other run.
 - A judge's own calls are no longer counted as runs of the experiment they

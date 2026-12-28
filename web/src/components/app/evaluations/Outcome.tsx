@@ -6,6 +6,8 @@ import { fixed } from '../screen-kit'
 /** How many scores are listed before the counts say the rest. */
 const LISTED = 20
 
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
 export function Outcome({
   result,
   dryRun,
@@ -23,7 +25,7 @@ export function Outcome({
   return (
     <div className="mt-4 text-[0.8125rem] text-ink-2">
       <p className="data">
-        {result.traces_scored} runs read, {result.scores.length} scores
+        {count(result.traces_scored, 'run')} read, {count(result.scores.length, 'score')}
         {dryRun ? ' (not stored)' : `, ${result.scores_written} stored`}, {result.skipped.length} declined
       </p>
       <ul className="mt-2 space-y-1">

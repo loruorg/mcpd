@@ -376,10 +376,10 @@ fn gradable(names: Vec<String>) -> BTreeSet<String> {
 ///
 /// `mcpd doctor` is a command you have to know exists, and the mistakes it
 /// finds are the quiet ones, so the operator who most needs the report is the
-/// one who never runs it. A `judge` block with no criteria is the clearest
-/// case: every judged scorer declines for ever with `is not a configured
-/// criterion`, no score is ever produced, and the daemon serving it answers its
-/// health check and looks well from every angle. Running the configuration-only
+/// one who never runs it. A `judge` block whose endpoint has no scheme is the
+/// clearest case: every judged call fails before it is sent, no score is ever
+/// produced, and the daemon serving it answers its health check and looks well
+/// from every angle. Running the configuration-only
 /// checks at startup costs microseconds and closes that gap.
 ///
 /// # What is in it, and what is not
@@ -2241,26 +2241,16 @@ fn check_judge(config: &ServerConfig) -> Vec<Finding> {
     // Printed in four findings, and an endpoint is a place people put a key.
     let endpoint = without_credentials(&j.endpoint);
 
-    if j.criteria.is_empty() {
-        out.push(Finding::fault(
-            "judge",
-            format!(
-                "the judge at {endpoint} has no criteria, so every judged scorer declines \
-                 with `is not a configured criterion` and no judged score is ever produced. \
-                 Add entries under `judge.criteria` in --config-file."
-            ),
-        ));
-    } else {
-        out.push(Finding::ok(
-            "judge",
-            format!(
-                "{} at {endpoint}, {}. Whether the model answers was not checked: a probe \
-                 would spend money.",
-                j.model,
-                plural(j.criteria.len(), "criterion")
-            ),
-        ));
-    }
+    out.push(Finding::ok(
+        "judge",
+        format!(
+            "{} at {endpoint}, {} and {} of your own. Whether the model answers was not checked: \
+             a probe would spend money.",
+            j.model,
+            plural(mcpd_core::judged::Judged::ALL.len(), "shipped rubric"),
+            plural(j.criteria.len(), "criterion")
+        ),
+    ));
 
     if !j.endpoint.starts_with("http://") && !j.endpoint.starts_with("https://") {
         out.push(Finding::fault(
@@ -3811,8 +3801,9 @@ mod tests {
         assert!(says(&f, Level::Skipped, &["no judge is configured"]), "{f:?}");
     }
 
+    /// The shipped rubrics need no criteria, so a judge without any works.
     #[test]
-    fn a_judge_with_no_criteria_is_a_fault() {
+    fn a_judge_with_no_criteria_has_the_shipped_rubrics() {
         let mut c = config();
         c.judge = Some(JudgeConfig {
             endpoint: "https://api.example.invalid/v1".to_owned(),
@@ -3822,7 +3813,8 @@ mod tests {
             timeout_seconds: 30,
         });
         let f = check_judge(&c);
-        assert!(says(&f, Level::Fault, &["no criteria", "judge.criteria"]), "{f:?}");
+        assert!(says(&f, Level::Ok, &["shipped rubrics", "0 criteria"]), "{f:?}");
+        assert!(f.iter().all(|f| f.level != Level::Fault), "{f:?}");
     }
 
     #[test]
@@ -4771,11 +4763,12 @@ mod tests {
     }
 
     #[test]
-    fn a_judge_with_no_criteria_refuses_the_start() {
+    fn a_judge_with_no_scheme_refuses_the_start() {
         let mut c = config();
-        c.judge = Some(judge_with(&[]));
+        c.judge =
+            Some(JudgeConfig { endpoint: "api.example.invalid/v1".into(), ..judge_with(&[]) });
         let f = preflight(&c, OFF_LOOPBACK, true);
-        assert!(says(&f, Level::Fault, &["no criteria", "judge.criteria"]), "{f:?}");
+        assert!(says(&f, Level::Fault, &["judge.endpoint", "scheme"]), "{f:?}");
     }
 
     #[test]

@@ -185,7 +185,7 @@ export default function Evaluations({ endpoint, onEndpoint, project, onProject, 
                         {s.scorer_id}
                         {s.span_id && <span className="text-ink-3"> on step {s.span_id.slice(0, 8)}</span>}
                       </td>
-                      <td className="data px-3 py-1.5">
+                      <td className="data px-3 py-1.5 whitespace-nowrap">
                         {fixed(s.value, 3)}
                         <span className="text-ink-3">
                           {' '}

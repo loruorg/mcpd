@@ -24,7 +24,7 @@ export function StepFields({ value, onChange }: { value: StepFilter; onChange: (
   return (
     <>
       <label className="flex items-center gap-1.5 text-[0.8125rem]">
-        Score
+        Read
         <select
           className="field"
           value={value.kind ?? ''}
