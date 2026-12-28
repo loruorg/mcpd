@@ -89,11 +89,27 @@ rather than every commit.
   retrieval steps with the passages they returned and their scores, for the
   thread or for all threads of its resource. Wire-contract change: one endpoint
   and two types.
+- **Read several projects at once.** `project` takes a list with commas, or `*`
+  for every project the key reaches, on the run, step, thread, log, score and
+  feedback lists, the searches and the analytics. A key is checked against each
+  project, and each project's audit log records the read. The Runs, Threads,
+  Logs and Spend screens have an "all projects" choice, and spend breaks down by
+  project.
+- **More on the run screen.** Failed tries of a model call sit under the try
+  that settled it, with the model that was called before a fallback. A retrieval
+  or memory step shows its passages with their scores. Images in a prompt or an
+  answer are drawn, from the payload at once and from another host when you ask.
+  A run stopped by a guardrail says `blocked` in every list, and a step shows
+  its first-token time, tool version, MCP server and model settings.
+- **Model settings are stored.** The temperature, token limit, seed and stop
+  sequences the SDKs send with a model call were dropped at ingest. All three
+  storage backends now keep them.
 - **Search runs and steps with and, or and not.** `POST /v1/api/traces/query`
   and `POST /v1/api/spans/query` take one filter over every field, any metadata
   or attribute key, and, with `some_span` and `in_trace`, the steps of a run or
   the run of a step. The run, step and thread lists take the same filter in
-  their `filter` parameter. Each SDK has functions that build one
+  their `filter` parameter, and the run list has an advanced filter that builds
+  it. Each SDK has functions that build one
   (`search.where`, `all_of`, `some_span` and the rest) and calls for the
   searches, the thread list and the analytics query below. Wire-contract change:
   two endpoints, two types and a query parameter.

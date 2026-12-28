@@ -125,7 +125,7 @@ export default function Cost({
       <div className="border-b border-scribe bg-panel-1">
         <div className="flex flex-wrap items-center gap-2.5 px-4 py-2.5">
           <DaemonTile health={conn.health} endpoint={endpoint} />
-          <ProjectPicker projects={projects} project={project} onProject={onProject} />
+          <ProjectPicker projects={projects} project={project} onProject={onProject} all />
 
           <select
             value={windowId}

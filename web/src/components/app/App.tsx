@@ -25,7 +25,7 @@ import Workflows from './Workflows'
 import Messages from './Messages'
 import Threads from './ThreadPanel'
 import { MORE_SCREENS } from './more-screens'
-import { clearProject, projectInUrl, resolveProject, writeProject } from './project'
+import { ALL_PROJECTS, DEFAULT_PROJECT, clearProject, projectInUrl, resolveProject, writeProject } from './project'
 import type { MoreScreenId } from './more-screens'
 
 /* `runs` is the trace explorer, the first screen and the name every link into
@@ -88,7 +88,10 @@ export default function App() {
     writeProject(p)
     setProjectState(p)
   }, [])
+  // What a screen reads that takes one project, while every project is chosen.
+  const [fallback, setFallback] = useState(DEFAULT_PROJECT)
   const settleProject = useCallback((held: string[]) => {
+    setFallback(resolveProject(null, storedSession()?.project, held))
     setProjectState(resolveProject(projectInUrl(location.search), storedSession()?.project, held))
   }, [])
   // Whether this daemon offers accounts, from its health probe, and the
@@ -176,6 +179,7 @@ export default function App() {
     )
   }
 
+  const single = project === null || project === ALL_PROJECTS ? fallback : project
   const screens = signup && session ? [...SCREENS, ACCOUNT_SCREEN] : SCREENS
   // A link to the account screen on a daemon without accounts opens the runs.
   const screen: ScreenId = routed === 'account' && !(signup && session) ? 'runs' : routed
@@ -238,7 +242,7 @@ export default function App() {
               initialTrace={trace}
               endpoint={endpoint}
               onEndpoint={setEndpoint}
-              project={project}
+              project={single}
               onProject={setProject}
               onOpenThread={(threadId, traceId) => go('threads', { thread: threadId, trace: traceId })}
             />
@@ -252,7 +256,10 @@ export default function App() {
               onEndpoint={setEndpoint}
               project={project}
               onProject={setProject}
-              onOpenConversation={(traceId) => go('messages', { trace: traceId })}
+              onOpenConversation={(traceId, from) => {
+                setProject(from)
+                go('messages', { trace: traceId })
+              }}
             />
           )}
           {screen === 'logs' && (
@@ -268,7 +275,7 @@ export default function App() {
             <Workflows
               endpoint={endpoint}
               onEndpoint={setEndpoint}
-              project={project}
+              project={single}
               onProject={setProject}
               onOpenTrace={(id) => go('runs', { trace: id })}
               run={run}
@@ -294,7 +301,7 @@ export default function App() {
                   key={id}
                   endpoint={endpoint}
                   onEndpoint={setEndpoint}
-                  project={project}
+                  project={single}
                   onProject={setProject}
                   onOpenTrace={(t) => go('runs', { trace: t })}
                 />

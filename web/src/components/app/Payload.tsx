@@ -132,7 +132,7 @@ export function Payload({
     () =>
       (messages ?? []).map((m) => {
         const text =
-          typeof m.content === 'string' ? m.content : (JSON.stringify(m.content, null, 2) ?? '')
+          typeof m.content === 'string' ? m.content : (JSON.stringify(m.content, withoutBytes, 2) ?? '')
         return { role: m.role, text, shown: chunkOf(text, chunks) }
       }),
     [messages, chunks],
@@ -294,7 +294,11 @@ export function Payload({
   )
 }
 
-
+/** Image bytes are drawn above the messages, so here they are only counted. */
+function withoutBytes(_key: string, value: unknown): unknown {
+  const bytes = typeof value === 'string' && value.length > 512 && /^(data:image\/|[A-Za-z0-9+/=_-]+$)/.test(value)
+  return bytes ? `image, ${size(value.length)}` : value
+}
 
 /** A payload's size in the units a reader thinks in. */
 function size(chars: number): string {

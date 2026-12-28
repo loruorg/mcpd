@@ -574,6 +574,25 @@ export function minWidthOf(columns: ColumnDef[], meta: string[]): string {
 }
 
 /** The visible columns, in declaration order. */
+/** A run in a list. Two projects can hold a run under one trace id. */
+export const runKey = (t: Trace) => `${t.correlation.project}/${t.trace_id}`
+
+/** The column a list over several projects carries after the run's name. */
+const PROJECT_COLUMN: ColumnDef = {
+  id: 'project',
+  label: 'Project',
+  help: 'The project the run is in.',
+  min: 6,
+  max: 12,
+  fixed: true,
+  cell: (t) => ({ text: t.correlation.project, title: t.correlation.project }),
+}
+
+export function withProject(columns: ColumnDef[]): ColumnDef[] {
+  const at = columns.findIndex((c) => c.id === 'name') + 1
+  return [...columns.slice(0, at), PROJECT_COLUMN, ...columns.slice(at)]
+}
+
 export function visibleColumns(prefs: ListPrefs): ColumnDef[] {
   const hidden = new Set(prefs.hidden)
   return COLUMNS.filter((c) => c.fixed || !hidden.has(c.id))

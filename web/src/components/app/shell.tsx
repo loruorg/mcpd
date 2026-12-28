@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, DaemonError, DaemonUnreachable, findDaemon } from '@/lib/api'
 import type { HealthStatus } from '@/generated/types'
 import type { Conn } from './Explorer'
-import { DEFAULT_PROJECT, projectOptions } from './project'
+import { ALL_PROJECTS, DEFAULT_PROJECT, projectOptions } from './project'
 
 /**
  * Probe a daemon and read the projects it holds.
@@ -89,10 +89,13 @@ export function ProjectPicker({
   projects,
   project,
   onProject,
+  all,
 }: {
   projects: string[]
   project: string
   onProject: (v: string) => void
+  /** Whether the screen can read every project at once. */
+  all?: boolean
 }) {
   const options = projectOptions(projects, project)
   if (options.length < 2 && project === DEFAULT_PROJECT) return null
@@ -103,6 +106,9 @@ export function ProjectPicker({
       aria-label="Project"
       className="field"
     >
+      {all && (options.length > 1 || project === ALL_PROJECTS) && (
+        <option value={ALL_PROJECTS}>all projects</option>
+      )}
       {options.map((x) => (
         <option key={x} value={x}>
           {x}
@@ -168,6 +174,7 @@ export interface GroupDimension {
 }
 
 export const COST_GROUPS: GroupDimension[] = [
+  { id: 'project', label: 'project', unit: 'run' },
   { id: 'model', label: 'model', unit: 'step' },
   { id: 'provider', label: 'provider', unit: 'step' },
   { id: 'entity_name', label: 'step name', unit: 'step' },
@@ -196,7 +203,7 @@ export function groupDimension(id: string): GroupDimension {
   if (id.startsWith(METADATA_GROUP) && id.length > METADATA_GROUP.length) {
     return { id, label: `metadata ${id.slice(METADATA_GROUP.length)}`, unit: 'run' }
   }
-  return COST_GROUPS.find((g) => g.id === id) ?? COST_GROUPS[0]
+  return COST_GROUPS.find((g) => g.id === id) ?? COST_GROUPS[1]
 }
 
 /** A clock time for a log line. The date is carried by the day divider. */

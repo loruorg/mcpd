@@ -22,7 +22,8 @@ const OF_STEPS: [&str; 6] =
 
 /// The dimensions that describe a run, counted in runs. A run with no value is
 /// in a group called `(none)`, so the groups add up to the runs there were.
-const OF_RUNS: [&str; 14] = [
+const OF_RUNS: [&str; 15] = [
+    "project",
     "name",
     "status",
     "outcome",

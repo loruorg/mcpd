@@ -1819,14 +1819,18 @@ function checkEndpointScopes() {
     // Only these two spellings count. A handler that authorises through a
     // helper of its own is invisible here and fails as authorising nothing,
     // which is the safe direction: spell the call out, or teach this check.
-    const scopes = [...found.body.matchAll(/authorize(?:_project)?\([^;]*?Scope::(\w+)/gs)].map(
+    // `reach` is the read door of the lists that cover several projects: it
+    // authorises Scope::Read against each one.
+    const reaches = /\breach\(/.test(found.body) ? ['read'] : []
+    const named = [...found.body.matchAll(/authorize(?:_project)?\([^;]*?Scope::(\w+)/gs)].map(
       (m) => m[1].toLowerCase(),
     )
+    const scopes = [...reaches, ...named]
     if (scopes.length === 0) {
       fail(
         `${found.file}: ${fn}`,
         `serves ${where}, documented \`${ep.auth}\`, and authorises nothing that this check ` +
-          'recognises: it looks for `authorize(..., Scope::X)` or `authorize_project(..., Scope::X)` in the handler body',
+          'recognises: it looks for `authorize(..., Scope::X)` or `authorize_project(..., Scope::X)`, or `reach(...)`, in the handler body',
       )
       continue
     }
@@ -2079,6 +2083,44 @@ function checkMonitorWatches() {
  * agreement. mcpd's answer is that there is one licence and no held-back
  * directory, so the answer is checked here rather than promised in a document.
  */
+/**
+ * The filter editor offers the fields the daemon filters on. The daemon's list
+ * is in `mcpd_core::filter`, the editor's in `web/src/lib/filter.ts`, and a
+ * field in one and not the other is a filter nobody can build or one that is
+ * always refused.
+ */
+function checkFilterFields() {
+  const rust = read('crates/mcpd-core/src/filter.rs')
+  const web = read('web/src/lib/filter.ts')
+  const daemon = (name) => {
+    const body = rust.match(new RegExp(`const ${name}: &\\[\\(&str, FieldKind\\)\\] = &\\[([\\s\\S]*?)\\n\\];`))?.[1]
+    return [...(body ?? '').matchAll(/^\s*\("(\w+)", (\w+)/gm)].map((m) => `${m[1]} ${m[2].toLowerCase()}`)
+  }
+  const editor = (start) => {
+    const at = web.indexOf(start)
+    const body = at < 0 ? '' : web.slice(at, web.indexOf('\n  ],', at) < 0 ? undefined : Math.min(...['\n  ],', '\n]\n'].map((e) => web.indexOf(e, at)).filter((i) => i > 0)))
+    return [...body.matchAll(/^\s*(field|choice)\('(\w+)'(?:, '(\w+)')?/gm)].map((m) => `${m[2]} ${m[1] === 'choice' ? 'choice' : (m[3] ?? 'text')}`)
+  }
+  const before = problems.length
+  let fields = 0
+  for (const [name, start] of [
+    ['CORRELATION', 'const CORRELATION'],
+    ['TRACES', '  traces: ['],
+    ['SPANS', '  spans: ['],
+    ['SCORES', '  scores: ['],
+    ['FEEDBACK', '  feedback: ['],
+    ['METRICS', '  metrics: ['],
+  ]) {
+    const want = daemon(name)
+    const have = editor(start)
+    fields += want.length
+    if (!want.length) fail('crates/mcpd-core/src/filter.rs', `the field table ${name} could not be read; update checkFilterFields`)
+    for (const f of want.filter((f) => !have.includes(f))) fail('web/src/lib/filter.ts', `has no ${f} in its ${name.toLowerCase()} fields, which the daemon filters on`)
+    for (const f of have.filter((f) => !want.includes(f))) fail('web/src/lib/filter.ts', `offers ${f} in its ${name.toLowerCase()} fields, which the daemon does not know`)
+  }
+  if (problems.length === before) notes.push(`filter: the editor offers the ${fields} fields the daemon filters on`)
+}
+
 function checkLicensing() {
   const HOLDER = 'Internet Technology Services LLC'
 
@@ -2307,6 +2349,7 @@ checkEndpointScopes()
 checkConstructKinds()
 checkScorers()
 checkMonitorWatches()
+checkFilterFields()
 checkLicensing()
 checkSidebarStrings()
 checkProse()

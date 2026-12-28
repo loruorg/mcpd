@@ -204,6 +204,11 @@ async fn every_signal_is_read_from_the_projects_asked_for_and_no_other() {
                 store.analytics_cost(&projects, from, to, "model", None).await.expect("cost");
             assert_eq!(cost.groups.len(), attached, "{b}: one model was called, in one project");
         }
+        let (from, to) = (hour() - Duration::hours(1), OffsetDateTime::now_utc());
+        let by = store.analytics_cost(&both, from, to, "project", None).await.expect("cost").groups;
+        let by: BTreeSet<_> = by.into_iter().map(|g| (g.key, g.count)).collect();
+        assert_eq!(by, names[..2].iter().map(|p| (p.clone(), 3)).collect(), "{b}: by project");
+
         // One thread id in two projects is two threads.
         let q = ThreadQuery {
             projects: both,

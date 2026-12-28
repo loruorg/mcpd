@@ -104,6 +104,7 @@ use FieldKind::{Choice, Flag, Hashed, Json, Number, Tags, Text, Time, Words};
 
 /// What a run and a step both carry from their correlation.
 const CORRELATION: &[(&str, FieldKind)] = &[
+    ("project", Text),
     ("environment", Text),
     ("service_name", Text),
     ("service_version", Text),
@@ -182,6 +183,7 @@ const SCORES: &[(&str, FieldKind)] = &[
     ("value", Number),
     ("label", Text),
     ("timestamp", Time),
+    ("project", Text),
     ("environment", Text),
     ("experiment_id", Text),
     ("metadata", Json),
@@ -200,6 +202,7 @@ const FEEDBACK: &[(&str, FieldKind)] = &[
     ("author_id", Hashed),
     ("author_kind", Text),
     ("timestamp", Time),
+    ("project", Text),
     ("environment", Text),
     ("metadata", Json),
 ];
@@ -213,6 +216,7 @@ const METRICS: &[(&str, FieldKind)] = &[
     ("timestamp", Time),
     ("trace_id", Text),
     ("span_id", Text),
+    ("project", Text),
     ("environment", Text),
     ("labels", Json),
 ];

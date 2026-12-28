@@ -14,6 +14,7 @@ import { ScoreThread } from './evaluations/ScoreThread'
 import { Disconnected } from './Explorer'
 import { DaemonTile, ProjectPicker, useConnection } from './shell'
 import { ThreadIndex } from './ThreadIndex'
+import { ALL_PROJECTS } from './project'
 import { ThreadMemory } from './ThreadMemory'
 import { TracePanel } from './TracePanel'
 import { Action, CopyValue, SearchField } from './trace-ui'
@@ -127,7 +128,7 @@ export default function Threads({
   initialThread?: string
   initialTrace?: string
   /** Read one run of this thread as the conversation its spans encode. */
-  onOpenConversation: (traceId: string) => void
+  onOpenConversation: (traceId: string, project: string) => void
 }) {
   const { conn, projects, retry } = useConnection(endpoint, onEndpoint)
 
@@ -142,6 +143,11 @@ export default function Threads({
   const [open, setOpen] = useState<string | null>(initialTrace ?? null)
   const [openSpan, setOpenSpan] = useState<string | null>(null)
 
+  // Over every project, a thread picked from the index says which one it is in.
+  const scope = project === ALL_PROJECTS ? (picked?.project ?? project) : project
+  // One that was typed says so with its first run.
+  const held = scope === ALL_PROJECTS ? (runs[0]?.correlation.project ?? scope) : scope
+
   /* ---- one thread's own list ---- */
 
   useEffect(() => {
@@ -153,7 +159,7 @@ export default function Threads({
     setRunsLoading(true)
     setRunsError(null)
     const params: TraceQuery = {
-      project,
+      project: scope,
       thread_id: threadId,
       sort: 'start_time',
       order: 'asc',
@@ -168,7 +174,7 @@ export default function Threads({
       })
       .finally(() => setRunsLoading(false))
     return () => ac.abort()
-  }, [threadId, project, endpoint, conn.state])
+  }, [threadId, scope, endpoint, conn.state])
 
   const chooseThread = useCallback((id: string, summary?: ThreadSummary) => {
     setThreadId(id)
@@ -200,7 +206,7 @@ export default function Threads({
       <div className="border-b border-scribe bg-panel-1">
         <div className="flex flex-wrap items-center gap-2.5 px-4 py-2.5">
           <DaemonTile health={conn.health} endpoint={endpoint} />
-          <ProjectPicker projects={projects} project={project} onProject={onProject} />
+          <ProjectPicker projects={projects} project={project} onProject={onProject} all />
           {/* A thread id is exact, so this is a lookup rather than a search:
               the daemon matches it whole. */}
           <form
@@ -232,7 +238,7 @@ export default function Threads({
       <div className="grid min-h-0 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         {/* One pane at a time where there is no room for two. */}
         <div className={`grid min-h-0 ${threadId ? 'max-lg:hidden' : ''}`}>
-          <ThreadIndex endpoint={endpoint} project={project} selected={threadId} onSelect={chooseThread} />
+          <ThreadIndex endpoint={endpoint} project={project} selected={threadId} selectedProject={picked?.project} onSelect={chooseThread} />
         </div>
 
         <section className={`grid min-h-0 overflow-hidden ${threadId ? '' : 'max-lg:hidden'}`}>
@@ -330,14 +336,14 @@ export default function Threads({
                 <TracePanel
                   key={open}
                   traceId={open}
-                  project={project}
+                  project={runs[at]?.correlation.project ?? held}
                   endpoint={endpoint}
                   spanId={openSpan}
                   onSpanChange={setOpenSpan}
                   className="min-h-0"
                   headerAction={
                     <Action
-                      onClick={() => onOpenConversation(open)}
+                      onClick={() => onOpenConversation(open, runs[at]?.correlation.project ?? held)}
                       title="Read this run as the conversation its steps encode"
                     >
                       conversation
@@ -347,7 +353,7 @@ export default function Threads({
               ) : view === 'memory' ? (
                 <ThreadMemory
                   endpoint={endpoint}
-                  project={project}
+                  project={held}
                   threadId={threadId}
                   resourceId={picked?.resource_id ?? runs.find((r) => r.correlation.resource_id)?.correlation.resource_id}
                   onOpen={(trace, span) => {
@@ -360,7 +366,7 @@ export default function Threads({
                   <ScoreThread
                     key={threadId}
                     endpoint={endpoint}
-                    project={project}
+                    project={held}
                     threadId={threadId}
                     onOpenTrace={(id) => {
                       setOpen(id)

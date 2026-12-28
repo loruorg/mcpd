@@ -13,6 +13,7 @@ import type { ReactNode } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { api, DaemonError, refusedCapability } from '@/lib/api'
 import type { Facet } from '@/generated/types'
+import { ALL_PROJECTS } from './project'
 
 /* --------------------------------------------------------------- marks --- */
 
@@ -171,7 +172,9 @@ export function useDiscovery(
   const [out, setOut] = useState<Discovered>({ values: [], state: 'idle', note: null })
 
   useEffect(() => {
-    if (!facet || !enabled) {
+    // The values are kept per project, and over all of them there is no list to
+    // offer. The field still takes any value typed into it.
+    if (!facet || !enabled || project === ALL_PROJECTS) {
       setOut({ values: [], state: 'idle', note: null })
       return
     }

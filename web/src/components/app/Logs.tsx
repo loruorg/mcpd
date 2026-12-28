@@ -187,7 +187,7 @@ export default function Logs({
       <div className="border-b border-scribe bg-panel-1">
         <div className="grid grid-cols-[auto_1fr] items-center gap-2.5 px-4 py-2.5 lg:flex lg:flex-wrap">
           <DaemonTile health={conn.health} endpoint={endpoint} />
-          <ProjectPicker projects={projects} project={project} onProject={onProject} />
+          <ProjectPicker projects={projects} project={project} onProject={onProject} all />
 
           <div className="well col-span-2 flex min-w-0 flex-1 items-center gap-2 rounded-[2px] px-2.5 py-2 lg:col-span-1 lg:min-w-[14rem]">
             <span className="data select-none text-[0.75rem] text-ink-3" aria-hidden="true">
@@ -579,6 +579,7 @@ function LineInspector({
 
   const c = line.correlation
   const pairs: [string, string][] = [
+    ['Project', c.project],
     ['Level', line.level],
     ['Logged', new Date(line.timestamp).toLocaleString()],
     ['Received', ago(line.received_at)],

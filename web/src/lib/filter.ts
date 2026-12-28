@@ -44,6 +44,7 @@ const field = (name: string, kind: FieldKind = 'text', more: Partial<FieldDef> =
 const choice = (name: string, options: readonly string[]) => field(name, 'choice', { options })
 
 const CORRELATION: FieldDef[] = [
+  field('project'),
   field('environment', 'text', { facet: 'environment' }),
   field('service_name', 'text', { facet: 'service_name' }),
   field('service_version'),
@@ -127,6 +128,7 @@ export const FIELDS: Record<QuerySource, FieldDef[]> = {
     field('value', 'number'),
     field('label'),
     field('timestamp', 'time'),
+    field('project'),
     field('environment', 'text', { facet: 'environment' }),
     field('experiment_id'),
     field('metadata', 'json'),
@@ -142,6 +144,7 @@ export const FIELDS: Record<QuerySource, FieldDef[]> = {
     field('author_id', 'hashed'),
     field('author_kind'),
     field('timestamp', 'time'),
+    field('project'),
     field('environment', 'text', { facet: 'environment' }),
     field('metadata', 'json'),
   ],
@@ -154,6 +157,7 @@ export const FIELDS: Record<QuerySource, FieldDef[]> = {
     field('timestamp', 'time'),
     field('trace_id'),
     field('span_id'),
+    field('project'),
     field('environment', 'text', { facet: 'environment' }),
     field('labels', 'json'),
   ],

@@ -9,6 +9,9 @@
 
 export const DEFAULT_PROJECT = 'default'
 
+/** Every project the key reaches, as the daemon spells it. */
+export const ALL_PROJECTS = '*'
+
 /** The project the address names, or null when it names none. */
 export function projectInUrl(search: string): string | null {
   return new URLSearchParams(search).get('project') || null
@@ -31,7 +34,7 @@ export function resolveProject(named: string | null, own: string | undefined, he
 
 /** What the picker offers: every project the daemon holds, and the one on screen. */
 export function projectOptions(held: string[], current: string): string[] {
-  return held.includes(current) ? held : [current, ...held]
+  return current === ALL_PROJECTS || held.includes(current) ? held : [current, ...held]
 }
 
 /** Keep the choice in the address, so a reload or a link opens on it. */

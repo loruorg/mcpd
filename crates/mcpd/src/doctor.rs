@@ -927,7 +927,10 @@ async fn counted_spans(store: &dyn Store, window: Duration, now: OffsetDateTime)
     let names = store.list_projects().await.ok()?;
     let mut total = 0u64;
     for project in gradable(names) {
-        let s = store.analytics_summary(&project, now - window, now + window, None).await.ok()?;
+        let s = store
+            .analytics_summary(&project.as_str().into(), now - window, now + window, None)
+            .await
+            .ok()?;
         total = total.saturating_add(s.span_count);
     }
     Some(total)
@@ -2603,7 +2606,7 @@ async fn gather_activity(
         }
         a.clock_samples = seen.len();
 
-        if let Ok(s) = store.analytics_summary(project, now - window, now, None).await {
+        if let Ok(s) = store.analytics_summary(&project.into(), now - window, now, None).await {
             a.recent_traces = s.trace_count;
         }
 
