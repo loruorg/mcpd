@@ -4,7 +4,7 @@
 //! The lists themselves are the ones behind the plain `GET`s, with the same
 //! sorts, pages and audit rows. What differs is where the filter comes from.
 
-use crate::analytics::{project_of, refused};
+use crate::analytics::project_of;
 use crate::auth::{authorize_project, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::query::{
@@ -108,7 +108,7 @@ fn filter(
     now: OffsetDateTime,
 ) -> ApiResult<Option<Filter>> {
     let Some(json) = json.filter(|v| !v.is_null()) else { return Ok(None) };
-    let mut f = Filter::parse(source, json, now).map_err(refused)?;
+    let mut f = Filter::parse(source, json, now).map_err(ApiError::from)?;
     hash_people(&mut f, state);
     Ok(Some(f))
 }
@@ -118,7 +118,7 @@ pub(crate) fn moment(
     field: &str,
     now: OffsetDateTime,
 ) -> ApiResult<Option<OffsetDateTime>> {
-    named(raw).map(|s| instant(&json!(s), now, field).map_err(refused)).transpose()
+    named(raw).map(|s| instant(&json!(s), now, field).map_err(ApiError::from)).transpose()
 }
 
 pub(crate) fn direction(raw: Option<&str>) -> ApiResult<Order> {

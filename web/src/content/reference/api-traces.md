@@ -36,6 +36,7 @@ The trace list. Filter on status, kind, name, tags, session, thread, user, envir
 | `service_version` | `string` | · | Only runs from this version of a service. |
 | `release` | `string` | · | Only runs from this release. |
 | `metadata` | `string` | · | Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the root step's metadata, as text, so `3` matches the number 3. |
+| `filter` | `string` | · | Only the runs this matches as well: a filter as a JSON document, in the form `POST /v1/api/traces/query` takes, such as `{"some_span": {"field": "tool_version", "value": "2.1"}}`. |
 | `environment` | `string` | · | Restrict to one environment. |
 | `experiment_id` | `string` | · | Only runs recorded under this experiment. |
 | `model` | `string` | · | Traces that used this model. |
@@ -99,6 +100,7 @@ Every thread with its totals: runs, failures, tokens, cost, users and when it wa
 | `service_name` | `string` | · | Only runs from this service. |
 | `release` | `string` | · | Only runs from this release. |
 | `metadata` | `string` | · | Written `metadata.<key>=<value>`, such as `metadata.tier=gold`, once for each key. Matches the value under that top-level key of the run's metadata. |
+| `filter` | `string` | · | Only the runs this matches as well: a filter as a JSON document, in the form `POST /v1/api/traces/query` takes, such as `{"field": "total_tokens", "op": "gt", "value": 10000}`. |
 | `from` | `timestamp` | · | Only runs that started at or after this. |
 | `to` | `timestamp` | · | Only runs that started before this. |
 | `min_runs` | `u32` | · | Only threads with at least this many runs. |
