@@ -3,12 +3,16 @@ import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
 
+/* İç bağlantılar İngilizce route olarak yazılır ve burada yerelleştirilir.
+   Türkçe sayfası olmayan bir route İngilizce sayfaya gider. */
 const code = localeOf(Astro.url.pathname)
-const linkTo = (href: string) => urlFor(href, code)
+const url = (route: string) =>
+  urlFor(route, localesWithPage(route).includes(code) ? code : DEFAULT_LOCALE)
 
-const nesting = `// Callback'in başlattığı her şey onun altına yerleşir. Aşağıya referans geçilmez.
+const nesting = `// Callback'in başlattığı her şey bunun altına girer. Hiçbir tutamaç
+// geçirilmez.
 await mcpd.withSpan('support_agent', async (run) => {
   const order = await mcpd.withSpan(
     'lookup_order',
@@ -22,7 +26,7 @@ await mcpd.withSpan('support_agent', async (run) => {
   run.setOutput(order)
 })`
 
-const explicitParent = `// Her runtime'da doğru, AsyncLocalStorage olmayanlarda da.
+const explicitParent = `// AsyncLocalStorage olmayanlar dahil her çalışma ortamında doğru.
 const run = mcpd.trace('support_agent')
 const step = run.child('call_model', { kind: 'model_generation' })
 step.end()
@@ -32,7 +36,7 @@ await run.withChild('call_tool', async (tool) => {
 })
 run.end()
 
-// Çalışma anında hangi mekanizmanın kullanıldığı.
+// Çalışma anında hangi düzeneğin kullanıldığı.
 mcpd.stats().context // 'async-local-storage' | 'fallback'`
 
 const propagation = `// Giden: etkin span'i isteğe koyun.
@@ -40,7 +44,7 @@ await fetch(url, {
   headers: { traceparent: span.traceparent() },
 })
 
-// Gelen: yeni bir trace başlatmak yerine o trace'i sürdürün.
+// Gelen: yeni bir trace başlatmak yerine onu sürdürün.
 const run = mcpd.trace('handle_request', {
   traceparent: request.headers.get('traceparent'),
 })`
@@ -52,16 +56,17 @@ generation.setUsage({
   inputDetails: { cacheRead: 640 },
 })
 
-// Modelin nasıl çağrıldığı. Payload değil ayardır: yakalama kapalıyken de tutulur.
+// Modelin nasıl çağrıldığı. Payload değil ayar: yakalama kapalıyken de
+// saklanır.
 generation.setModelParameters({ temperature: 0, seed: 0, maxTokens: 1024 })
 
-// Kendiniz yakalayıp kendiniz işlediğiniz bir hata.
+// Yakalayıp kendiniz ele aldığınız bir hata.
 generation.setError('the provider timed out', {
   kind: 'TimeoutError',
   retryable: true,
 })
 
-// Span içinde bir an; kendine ait bir süresi yoktur.
+// Span'in içinde, kendi süresi olmayan bir an.
 generation.event('first_token', { kind: 'model_chunk' })`
 
 const recording = `import { Mcpd, RecordingSink } from 'mcpd-sdk'
@@ -75,7 +80,8 @@ await mcpd.flush()
 expect(sink.spans.map((s) => s.name)).toEqual(['answer_question', 'model_call'])
 expect(sink.scores[0]?.scorerId).toBe('answer_relevance')`
 
-const finished = `// Çağıranın elinde zaten olan kimlikler, üst ve zamanlar. Verildiği gibi kuyruğa girer.
+const finished = `// Çağıranın elinde zaten olan id'ler, üst span ve zamanlar. Verildiği gibi
+// kuyruğa girer.
 mcpd.record({
   traceId: otel.traceId,
   spanId: otel.spanId,
@@ -91,7 +97,8 @@ mcpd.record({
   receivedAt: otel.endTime,
 })
 
-// mcpd olmayan bir izleme sisteminden gelen bir üst, yalnızca ilişkilendirme için.
+// mcpd olmayan bir izleme sisteminden gelen üst span, yalnızca ilişkilendirme
+// için.
 const run = mcpd.trace('handle_request', { externalParentSpanId: otel.spanId })`
 
 const serverless = `export default async function handler(request: Request): Promise<Response> {
@@ -100,7 +107,7 @@ const serverless = `export default async function handler(request: Request): Pro
     return 'ok'
   })
 
-  // Yığın burada hâlâ bellekte. Yanıt çıkmadan önce gönderin.
+  // Toplu istek burada hâlâ bellekte. Yanıt çıkmadan önce gönderin.
   await mcpd.flush()
   return new Response(answer)
 }`
@@ -108,35 +115,32 @@ const serverless = `export default async function handler(request: Request): Pro
 
 <Doc
   title="TypeScript"
-  description="TypeScript ve JavaScript için mcpd SDK'sı: Node, Deno, Bun, tarayıcılar ve edge runtime'ları. Bağımlılığı yok, bağlamı AsyncLocalStorage tutar, ölçümleme hiçbir zaman hata fırlatmaz."
-  lede="Bağımlılığı olmayan tek bir paket. Span, log, metrik, puan ve geri bildirim kaydeder ve bir ölçümleme çağrısından hiçbir zaman hata fırlatmaz."
+  description="TypeScript ve JavaScript için mcpd SDK'sı: Node, Deno, Bun, tarayıcılar ve edge ortamları. Çalışma zamanı bağımlılığı yoktur, AsyncLocalStorage bağlamı kullanır ve hiç istisna fırlatmaz."
+  lede="Node, Deno, Bun, tarayıcılar ve edge ortamlarından span, log, metrik, puan ve geri bildirim kaydedin. Paketin bağımlılığı yoktur."
   og="docs"
 >
   <h2>Kurulum</h2>
   <p>
-    Node 20 veya üstü, Deno, Bun, tarayıcılar ve edge runtime'ları. Önce ESM,
-    <code>require</code> için de bir CommonJS derlemesi. Node'a özgü tek parçalar
-    olan <code>async_hooks</code> ve <code>zlib</code> çalışma anında yüklenir ve
-    bulunmadıkları yerde atlanır.
+    Node 20 ya da üstü, Deno, Bun, tarayıcılar ve edge ortamları. Paket ESM'dir;
+    <code>require</code> için bir CommonJS derlemesi de vardır.
   </p>
 
   <Command command="npm install mcpd-sdk" />
 
   <h2>İstemciyi oluşturma</h2>
   <p>
-    Süreç başına bir istemci. Her seçenek bir ortam değişkenini de okur, böylece
-    aynı kod tek bir düzenleme olmadan hem geliştirmede hem üretimde çalışır. Hiç
-    argüman verilmezse <code>http://localhost:4317</code> adresindeki bir daemon
-    ile konuşur.
+    Süreç başına tek bir istemci oluşturun. Her seçenek bir ortam değişkeni de okur.
+    Argüman verilmezse istemci <code>http://localhost:4317</code> adresindeki daemon ile
+    konuşur.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['typescript']} region="init" title="bağlanma" />
 
-  <p>Kod ortam değişkenine, ortam değişkeni de varsayılana üstün gelir.</p>
+  <p>Kod ortamdan, ortam varsayılandan önce gelir.</p>
 
   <table>
     <thead>
-      <tr><th>Seçenek</th><th>Ortam değişkeni</th><th>Varsayılan</th></tr>
+      <tr><th>Seçenek</th><th>Ortam</th><th>Varsayılan</th></tr>
     </thead>
     <tbody>
       <tr><td><code>endpoint</code></td><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
@@ -153,117 +157,101 @@ const serverless = `export default async function handler(request: Request): Pro
       <tr><td><code>flushIntervalMs</code></td><td><code>MCPD_FLUSH_INTERVAL_MS</code></td><td><code>2000</code></td></tr>
       <tr><td><code>maxQueue</code></td><td><code>MCPD_MAX_QUEUE</code></td><td><code>8192</code></td></tr>
       <tr><td><code>timeoutMs</code></td><td><code>MCPD_TIMEOUT_MS</code></td><td><code>10000</code></td></tr>
-      <tr><td><code>sink</code></td><td></td><td>HTTP taşıyıcısı</td></tr>
+      <tr><td><code>sink</code></td><td></td><td>HTTP aktarımı</td></tr>
     </tbody>
   </table>
 
   <p>
-    <code>enabled: false</code> hiçbir şey kaydetmez ve hiçbir şey göndermez;
-    yine de her çağrı geçerli bir nesne döndürür ve liste okumaları boş bir sayfa
-    verir. Bir test takımı, ölçümlemenin tek satırına dokunmadan mcpd'yi
-    kapatabilir.
+    <code>enabled: false</code> hiçbir şey kaydetmez ve göndermez; her çağrı yine
+    geçerli bir nesne, liste okumaları boş bir sayfa döner. Bir test takımında mcpd'yi
+    kapatmak için kullanın.
   </p>
   <p>
-    <code>capturePayloads: false</code> prompt'ları ve tamamlamaları sürecin
-    içinde tutar. Span yine de zamanlaması, durumu, token kullanımı, modeli,
-    ilişkilendirmesi ve hatalarıyla kaydedilir; <code>input</code> ve
-    <code>output</code> kuyruğa varmadan atılır, böylece bir flush sırasında
-    hassas hiçbir şey dışarı çıkamaz. Bir span, başlangıç seçeneklerindeki
-    <code>capturePayloads</code> ile bunu kendisi için iki yönde de geçersiz
-    kılar.
+    <code>capturePayloads: false</code> istemleri ve yanıtları süreçte tutar. Span yine
+    süresi, durumu, kullanımı, modeli, model parametreleri, ilişkilendirmesi ve
+    hatalarıyla kaydedilir; <code>input</code> ve <code>output</code> kuyruğa ulaşmadan
+    atılır. Bir span bunu, başlangıç seçeneklerindeki <code>capturePayloads</code> ile
+    kendisi için değiştirebilir.
   </p>
 
   <h2>Bir çalıştırmayı kaydetme</h2>
   <p>
-    <code>withSpan</code> kapsamlı biçimdir. Span'i açar, callback'in başlattığı
-    her şey için etkin tutar ve callback sonuçlandığında kapatır. Callback hata
-    fırlatırsa span, fırlatılan mesajla birlikte <code>error</code> olarak
-    işaretlenir ve hata olduğu gibi yeniden fırlatılır; yani gözleniyor olmak
-    kendi hata işleyişinizi değiştirmez.
+    <code>withSpan</code> span'i açar, callback'in başlattığı her şey için etkin tutar
+    ve callback tamamlanınca bitirir. Callback istisna fırlatırsa span iletiyle birlikte
+    <code>error</code> olarak işaretlenir ve hata değişmeden yeniden fırlatılır.
   </p>
 
-  <CodeSwitcher class="not-prose my-6" only={['typescript']} region="trace" title="bir çalıştırmayı kaydetme" />
+  <CodeSwitcher class="not-prose my-6" only={['typescript']} region="trace" title="bir çalıştırmayı kaydetmek" />
 
   <h2>Bağlam</h2>
   <p>
-    Node ve Bun üzerinde etkin span bir <code>AsyncLocalStorage</code> içinde
-    durur. Bir <code>withSpan</code> callback'i içinde başlatılan her şey,
-    kendisine bir referans verilmeden onun altına yerleşir; tek bir olay
-    döngüsünde iç içe geçen iki çalıştırma da birbirinin span'lerini hiç görmez.
+    Node ve Bun'da etkin span bir <code>AsyncLocalStorage</code> içindedir. Bir
+    <code>withSpan</code> callback'inin içinde başlayan her şey onun alt span'i olur ve
+    eşzamanlı çalıştırmalar ayrı kalır.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="iç içe geçme"
+    title="iç içe span'ler"
     samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: nesting }]}
   />
 
   <p>
-    Tarayıcılarda ve çoğu edge runtime'ında <code>AsyncLocalStorage</code>
-    yoktur. Oralarda SDK bunun yerine tek bir saklı değer tutar. Bu değer doğru
-    iç içe geçer ve bir çalıştırmanın içindeki <code>await</code> ifadesini
-    aşar, ama eşzamanlı iki çalıştırmayı birbirinden ayıramaz; sonuç, bir
-    çalıştırmanın araç çağrısının başka bir çalıştırmanın ağacında görünmesi
-    olur. Ajanları bu runtime'larda eşzamanlı çalıştırıyorsanız üst span'i
-    açıkça geçirin.
+    Tarayıcılarda ve çoğu edge ortamında <code>AsyncLocalStorage</code> yoktur. Orada
+    SDK tek bir saklı değer tutar; bu aynı anda tek çalıştırma için işler, eşzamanlı
+    çalıştırmaları karıştırır. Bu ortamlarda ajanları eşzamanlı çalıştırıyorsanız üst
+    span'i açıkça geçirin.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="üst span'i açıkça vermek"
+    title="açıkça verilen üst span"
     samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: explicitParent }]}
   />
 
   <p>
-    Servisler arasında bağlam, W3C <code>traceparent</code> başlığında taşınır.
-    Bir trace'in ağ üzerindeki bir sıçramayı atlatmasını sağlayan tek şey budur.
-    Bozuk bir başlık yok sayılır ve yeni bir kök trace başlatılır; çünkü
-    kimsenin okuyamadığı bir başlık, onu taşıyan isteği başarısız kılmak için
-    bir sebep değildir.
+    Servisler arasında bağlam bir W3C <code>traceparent</code> başlığında taşınır. Bozuk
+    bir başlık yok sayılır ve yeni bir trace başlar.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="servis sınırının ötesinde"
+    title="servis sınırını aşmak"
     samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: propagation }]}
   />
 
   <h2>Model, kullanım ve hatalar</h2>
   <p>
-    mcpd alım sırasında token sayılarını fiyatlandırır, dolayısıyla trace'te
-    gördüğünüz maliyet size faturalanan maliyettir. Token'ları kendiniz saymak
-    yerine sağlayıcının bildirdiğini raporlayın. Bir hata her zaman bir mesaj
-    taşır ve hatayı vermek aynı hamlede span'in durumunu <code>error</code>
-    yapar, böylece ikisi hiçbir zaman çelişemez.
+    mcpd token sayılarını alımda fiyatlar; sağlayıcınızın döndüğü sayıları bildirin. Bir
+    hata her zaman ileti taşır ve hata ayarlamak span'in durumunu <code>error</code>
+    yapar.
   </p>
-
   <p>
-    <code>setModelParameters</code>, çağrının yapıldığı ayarları kaydeder:
-    <code>temperature</code>, <code>topP</code>, <code>topK</code>, <code>maxTokens</code>, <code>seed</code>, <code>stopSequences</code> ve <code>hasResponseFormat</code>. Bunlar payload değil ayardır, bu yüzden
-    <code>capturePayloads: false</code> olduğunda da korunurlar. Önemli olan da tam bu
-    durumdur: çalıştırmayı yeniden üretmeye çalışan birinin eşleştirmesi gereken
-    değerler bunlardır. Vermediğiniz bir alan yoktur, verdiğiniz bir alan ise ne olursa olsun tutulur; yani <code>seed: 0</code> da bir seed'dir. <code>hasResponseFormat</code> arkasındaki şema
-    kaydedilmez, yalnızca bir şemanın geçerli olup olmadığı kaydedilir.
+    <code>setModelParameters</code> çağrının yapıldığı ayarları kaydeder:
+    <code>temperature</code>, <code>topP</code>, <code>topK</code>,
+    <code>maxTokens</code>, <code>seed</code>, <code>stopSequences</code> ve
+    <code>hasResponseFormat</code>. Payload yakalama kapalıyken de span'de kalırlar;
+    çalıştırma yeniden üretilebilir. <code>hasResponseFormat</code> şemayı değil,
+    yalnızca bir şema olup olmadığını kaydeder. Vermediğiniz bir alan bulunmaz, sıfır
+    ise korunur: <code>seed: 0</code> bir seed'dir.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="bir span neler taşır"
+    title="bir span'in taşıdıkları"
     samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: payload }]}
   />
 
   <h3>Akışlı çağrılar</h3>
   <p>
-    Sağlayıcının akışını <code>span.recordStream</code> işlevine verin ve onun
-    yerine sarmalayıcıyı okuyun. OpenAI chat-completion parçalarını ve
-    Anthropic mesaj olaylarını alır, her parça değişmeden geçer.
-    Metin ya da araç çağrısı taşıyan ilk parça, ilk token'a kadar geçen süreyi
-    işaretler. Akış bittiğinde, hata fırlattığında ya da bir
-    <code>break</code> ile bırakıldığında span, aynı çağrı akışsız yapılsaydı
-    <code>recordResponse</code> neyi kaydedecek idiyse onu ve çıktı olarak
-    metni alır ve biter. Akıştan gelen bir hata span'i işaretler ve size
-    değişmeden ulaşır.
-    Tutulan metin 32,768 karakterle sınırlıdır ve sınıra ulaşıldığında
+    Sağlayıcının akışını <code>span.recordStream</code> işlevine verin ve onun yerine
+    sarmalayıcıyı okuyun. OpenAI chat completions parçalarını ve Anthropic messages
+    olaylarını alır; her parça değişmeden gelir. Metin ya da araç çağrısı içeren ilk
+    parça, ilk token'a kadar geçen süreyi belirler. Akış bittiğinde, istisna
+    fırlattığında ya da <code>break</code> ile bırakıldığında span; aynı çağrı akışsız
+    olsaydı <code>recordResponse</code> ne kaydedecekse onu ve çıktı olarak metni alır,
+    sonra biter. Akıştan gelen bir hata span'i işaretler ve size değişmeden ulaşır.
+    Saklanan metin 32.768 karakterle sınırlıdır; sınıra ulaşıldığında
     <code>mcpd.stream.truncated</code> ayarlanır.
   </p>
 
@@ -271,131 +259,113 @@ const serverless = `export default async function handler(request: Request): Pro
 
   <h2>Kalıcı çalıştırmalar</h2>
   <p>
-    Daemon'ın kalıcı çalıştırmalarını da aynı istemci karşılar.
-    <code>workflow()</code> tanımı kurar ve adım gövdelerini saklar; bir
-    <code>Worker</code> bu tanımı kaydeder, lease'ler için uzun yoklama yapar ve
-    her birini karşılar; <code>mcpd.runs</code>, <code>mcpd.events</code> ve
-    <code>mcpd.definitions</code> ise çalıştırma yüzeyini bire bir yansıtır. Bir
-    gövde, adımın bütçesi içinde yeniden denenmek için <code>RetryableError</code>
-    fırlatır ve <code>StepContext</code> üzerinden kendi adımının altına span
-    kaydeder. Böyle kaydedilen bir span, altına yerleşen her span ile birlikte,
-    bittiğinde kendi kullanımını adımınkine ekler; böylece daemon trace'in
-    gösterdiğini fiyatlandırır ve gövde token'ları hiçbir zaman elle toplamaz;
-    <code>ctx.setUsage</code> açık bir geçersiz kılmadır. <code>onError</code>
-    yanında dört hook durur: <code>onLease</code>, <code>onStepStart</code>,
-    <code>onStepEnd</code> ve <code>onConflict</code>;
-    <code>worker.stats()</code> ise talepleri, tamamlamaları, sınıfına göre
-    başarısızlıkları ve nedenine göre çakışmaları sayar.
+    <code>workflow()</code> tanımı kurar ve adım gövdelerini tutar. Bir
+    <code>Worker</code> onu kaydeder, uzun yoklamayla lease alır ve her birini işler.
+    <code>mcpd.runs</code>, <code>mcpd.events</code> ve <code>mcpd.definitions</code>
+    çalıştırma uç noktalarını çağırır. Bir gövde, adımın bütçesi içinde yeniden denenmek
+    için <code>RetryableError</code> fırlatır ve <code>StepContext</code> ile adımının
+    altına span kaydeder. O span'lerin kullanımı adımınkine eklenir;
+    <code>ctx.setUsage</code> bunun yerine geçer. <code>onLease</code>,
+    <code>onStepStart</code>, <code>onStepEnd</code>, <code>onConflict</code> ve
+    <code>onError</code> kancaları worker'ın ne yaptığını bildirir;
+    <code>worker.stats()</code> claim'leri, tamamlananları, sınıfa göre başarısızlıkları
+    ve nedene göre çakışmaları sayar.
   </p>
   <CodeSwitcher class="not-prose my-6" only={['typescript']} example="workflow" region="workflow" title="bir iş akışı" />
   <p>
-    Her yapının ne yaptığı, lease protokolü ve çalıştırma API'si şu sayfalarda:
-    <a href={linkTo('/docs/workflows')} class="link">İş akışları</a>,
-    <a href={linkTo('/docs/workers')} class="link">Worker'lar</a> ve
-    <a href={linkTo('/docs/runs')} class="link">Çalıştırmalar</a>.
+    Yapıları, lease protokolünü ve çalıştırma API'sini <a href={url('/docs/workflows')}
+    class="link">İş akışları</a>, <a href={url('/docs/workers')}
+    class="link">Worker'lar</a> ve <a href={url('/docs/runs')}
+    class="link">Çalıştırmalar</a> anlatır.
   </p>
 
   <h2>Puanlar ve geri bildirim</h2>
   <p>
-    <code>min</code> ile <code>max</code> alanlarını tip zorunlu kılar.
-    Bildirilmemiş bir ölçekteki 0.7'lik bir puan hiçbir şeyle karşılaştırılamaz
-    ve biri grafiği okuduğunda bunun ne anlama geldiğini sormak için artık çok
-    geçtir. Geri bildirim bir insanın yargısıdır ve puandan ayrı tutulur; çünkü
-    ikisi farklı sorulara yanıt verir ve asla birlikte ortalanmamalıdır.
+    <code>min</code> ve <code>max</code> zorunludur, çünkü ölçeği olmayan bir puan
+    başkasıyla karşılaştırılamaz. Geri bildirim bir insanın yargısıdır ve puanlardan
+    ayrı saklanır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['typescript']} region="score" title="puan ve geri bildirim" />
 
   <p>
-    Bir trace vermezseniz ikisi de etkin span'in trace'ine bağlanır; böylece
-    kendi ürününüzdeki bir beğeni düğmesi, elinizde tuttuğunuz trace id'sinden
-    başka bir şey vermeden <code>feedback</code> çağırabilir.
+    Bir trace belirtmezseniz ikisi de etkin span'in trace'ine bağlanır; ürününüzdeki bir
+    beğeni düğmesi yalnızca sakladığınız trace id ile <code>feedback</code> çağırabilir.
   </p>
 
-  <h2>Beş sinyalin hepsi, tek bir kimlik kümesi</h2>
+  <h2>Ortak trace id'leri</h2>
   <p>
-    Span'ler, loglar, metrikler, puanlar ve geri bildirimler aynı kuyruktan
-    geçer ve aynı trace ve span id'lerini taşır. Bir grafikteki sıçramadan onu
-    doğuran çalıştırmayı açabilmenizi sağlayan şey budur.
+    Span'ler, loglar, metrikler, puanlar ve geri bildirim aynı trace ve span id'lerini
+    taşır; bir grafikteki sıçramanın arkasındaki çalıştırmayı açabilirsiniz.
   </p>
 
   <SignalFlow class="not-prose my-8" />
 
   <h2>Flush ve kapatma</h2>
   <p>
-    Kayıt, kuyruğa ekleme demektir. Worker göndermeden hiçbir şey süreçten
-    çıkmaz; bunu her iki saniyede bir ya da bir yığın dolduğunda yapar.
-    <code>flush()</code> de <code>shutdown()</code> de beklenebilir ve
-    idempotenttir; <code>shutdown()</code> ayrıca worker'ı durdurur.
+    Arka plandaki bir worker kuyruğu iki saniyede bir ya da bir toplu istek dolduğunda
+    gönderir. <code>flush()</code> bekleyenleri gönderir, <code>shutdown()</code> ayrıca
+    worker'ı durdurur. İkisi de await ile beklenebilir ve iki kez çağrılabilir.
   </p>
   <p>
-    Serverless bir fonksiyonda bu isteğe bağlı değildir. Runtime, siz bir yanıt
-    döndürür döndürmez süreci dondurur ve worker bir daha çalışmaz,
-    yani son yığın kaybolur. Yanıt çıkmadan önce bir flush bekleyin.
+    Sunucusuz bir işlevde yanıtı dönmeden önce bir flush bekleyin. Çalışma ortamı bundan
+    sonra süreci dondurur ve bellekteki toplu istek kaybolur.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="serverless bir handler"
+    title="sunucusuz bir işleyici"
     samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: serverless }]}
   />
 
   <p>
-    Node üzerinde istemci <code>beforeExit</code> sırasında da flush eder;
-    böylece <code>shutdown()</code> çağırmayı unutan bir betik yine de son
-    yığınını gönderir. Bu hook açık bir <code>process.exit()</code> çağrısında
-    veya ölümcül bir sinyalde tetiklenmez, yani bir emniyet ağıdır,
-    <code>shutdown()</code> yerine geçmez.
+    Node'da istemci <code>beforeExit</code> anında da flush yapar. Bu kanca açık bir
+    <code>process.exit()</code> çağrısında ya da ölümcül bir sinyalde çalışmaz; yine de
+    <code>shutdown()</code> çağırın.
   </p>
 
-  <h2>Kaydettiğinizi doğrulama</h2>
+  <h2>Ölçümlemenizi test etme</h2>
   <p>
-    <code>mcpd-sdk/testing</code> içindeki <code>TestClient</code>, belleğe
-    kaydeden bir <code>Mcpd</code>'dir. Kodunuz bir istemci aldığı her yerde
-    onu verin, sonra kaydettiğini geri okuyun: ada ya da türe göre
-    <code>spans()</code>, var olması gereken tek span için
-    <code>span(name)</code>, her çalıştırma bir ağaç olarak
+    <code>mcpd-sdk/testing</code> içindeki <code>TestClient</code>, belleğe kaydeden bir
+    <code>Mcpd</code> istemcisidir. Onu kodunuzun istemci aldığı her yere verin, sonra
+    kaydettiklerini geri okuyun: ada ya da türe göre <code>spans()</code>, var olması
+    gereken tek span için <code>span(name)</code>, her çalıştırmayı ağaç olarak veren
     <code>trees()</code>, <code>logs()</code>, <code>metrics()</code>,
-    <code>scores()</code>, <code>recordedFeedback()</code> ve
-    <code>reset()</code>.
-    Her erişimci önce flush eder. Tuttuğu şey, bir daemon'a giderken olacağı
-    gibi örneklemeden, payload yakalamadan ve <code>redact</code> adımından
-    geçmiştir ve test çalıştırması için <code>MCPD_ENABLED=false</code>
-    ayarlandığında da açık kalır.
+    <code>scores()</code>, <code>recordedFeedback()</code> ve <code>reset()</code>. Her
+    biri önce flush yapar. İçindekiler, bir daemon'a giderken olduğu gibi örneklemeden,
+    payload yakalamadan ve <code>redact</code> işlevinden geçmiştir; testler için
+    <code>MCPD_ENABLED=false</code> ayarlansa da açık kalır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['typescript']} region="testing" title="bir birim testi" />
 
   <p>
-    <code>RecordingSink</code> ağın yerine belleği koyar; böylece bir test,
-    sınanan kodun ürettiği span'leri, logları, metrikleri, puanları ve geri
-    bildirimleri sunucu ve port olmadan geri okur. <code>ConsoleSink</code>
-    bunun yerine sinyal başına tek bir JSON satırı yazar ve
-    <code>export(batch, ingestKey)</code> metodu olan her nesne bir sink'tir.
-    Hata fırlatan bir sink, başarısız bir yığın ve bir tanı kaydı demektir,
-    kodunuzda asla bir istisna değil. <code>mcpd.stats()</code> şunları
-    yanıtlar: <code>queued</code>, <code>dropped</code>, <code>capacity</code>,
-    <code>exported</code>, <code>failed</code> ve <code>rejected</code>.
+    <code>RecordingSink</code> ağın yerine belleği koyar; bir test, sınanan kodun
+    ürettiği span'leri, logları, metrikleri, puanları ve geri bildirimi sunucu ve port
+    olmadan geri okur. <code>ConsoleSink</code> ise sinyal başına bir JSON satırı
+    yazdırır; <code>export(batch, ingestKey)</code> yöntemi olan her nesne bir sink'tir.
+    İstisna fırlatan bir sink, başarısız bir toplu istek ve bir tanı iletisidir,
+    kodunuzda hiçbir zaman istisna olmaz. <code>mcpd.stats()</code>;
+    <code>queued</code>, <code>dropped</code>, <code>capacity</code>,
+    <code>exported</code>, <code>failed</code> ve <code>rejected</code> değerlerini
+    döner.
   </p>
 
   <CodeSwitcher
     class="not-prose my-6"
-    title="sunucu olmadan bir test"
+    title="sunucusuz bir test"
     samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: recording }]}
   />
 
-  <h2>Bitmiş bir span kaydetme</h2>
+  <h2>Bitmiş span'ler</h2>
   <p>
-    <code>mcpd.record(span)</code> kimliklerini, üstünü ve zamanlarını zaten
-    elinizde tuttuğunuz bir span'i kuyruğa alır: başka bir izleme sistemi için
-    yazılmış bir adaptörün, toplu bir içe aktarmanın veya bir yeniden
-    oynatmanın elindeki şeyi. Span verildiği gibi kuyruğa girer; üstü,
-    zamanları ve örneklemesi hiç değiştirilmez, yalnızca boş bıraktığı
-    ilişkilendirme alanları istemciden doldurulur. Kimlikleri OpenTelemetry
-    biçiminde olmayan, adı boş olan veya başlangıç zamanı eksik olan bir kayıt
-    atılır ve <code>stats().rejected</code> içinde sayılır. Her span'de
-    <code>externalParentSpanId</code>, mcpd olmayan bir izleme sisteminden gelen
-    bir üstü yalnızca ilişkilendirme için taşır.
+    <code>mcpd.record(span)</code>; bir bağdaştırıcı, içe aktarma ya da yeniden oynatma
+    için id'leri, üst span'i ve zamanları zaten elinizde olan bir span'i kuyruğa alır.
+    Verildiği gibi alınır, boş bıraktığı ilişkilendirme istemciden doldurulur. Id'leri
+    OpenTelemetry biçiminde olmayan, adı boş ya da başlama zamanı eksik bir kayıt atılır
+    ve <code>stats().rejected</code> içinde sayılır. Her span'de
+    <code>externalParentSpanId</code>, mcpd olmayan bir izleme sisteminden gelen üst
+    span'i yalnızca ilişkilendirme için taşır.
   </p>
 
   <CodeSwitcher
@@ -404,59 +374,46 @@ const serverless = `export default async function handler(request: Request): Pro
     samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: finished }]}
   />
 
-  <h2>Güvenebilecekleriniz</h2>
+  <h2>Garantiler</h2>
   <ul>
     <li>
-      Ölçümleme hiçbir zaman hata fırlatmaz. Başarısız bir dışa aktarım,
-      erişilemeyen bir daemon veya serileştirilemeyen bir payload,
-      <code>onError</code> üzerinden aralık başına en çok bir kez bildirilir ve
-      sonra bırakılır. Gözlemlenebilirlik, gözlediği şeyi asla devirmemelidir.
+      Ölçümleme hiçbir zaman istisna fırlatmaz. Başarısız bir dışa aktarma, erişilemeyen
+      bir daemon ya da serileştirilemeyen bir payload, <code>onError</code> ile aralık
+      başına en çok bir kez bildirilir.
     </li>
     <li>
-      Kayıt bloklamaz. Bir kuyruğa ekler ve döner; ağ işi worker'da
-      olur, yani ajanınızın gecikmesi mcpd'nin hızlı ya da ayakta olmasına hiç
-      bağlı değildir.
+      Kayıt bekletmez. Ağ işini arka plandaki bir worker yapar; ajanınızın gecikmesi
+      mcpd'ye bağlı değildir.
     </li>
     <li>
-      Bellek sınırlıdır. Kuyruk <code>maxQueue</code> kadar sinyal tutar.
-      Dolduğunda en eskisi atılır ve <code>mcpd.stats()</code> içinde sayılır;
-      çünkü sınırsız bir tampon, bir ağ kesintisini bellek yetersizliğinden
-      ölüme çevirir.
+      Bellek sınırlıdır. Kuyruk <code>maxQueue</code> kadar sinyal tutar. Dolduğunda en
+      eskisi atılır ve <code>mcpd.stats()</code> içinde sayılır.
+    </li>
+    <li>Örnekleme kararı kökte bir kez verilir ve her alt span onu devralır.</li>
+    <li>
+      Açık bir span başladığında ve bittiğinde gönderilir; çöken bir çalıştırma da
+      görünür. Başlangıç kaydı henüz çıkmadıysa yerine bitiş kaydı geçer.
     </li>
     <li>
-      Örnekleme kararı bir kez, kökte verilir ve aşağıya kalıtılır. Yarısı
-      kaydedilmiş bir trace, sisteminizdeki bir hata gibi okunur.
-    </li>
-    <li>
-      Açık bir span de gönderilir. Bir span hem başladığında hem bittiğinde
-      kuyruğa girer, yani yolun ortasında çöken bir çalıştırma da görünür olur.
-      Başlangıç kaydı henüz çıkmamışsa bitiş kaydı onun yerini alır; böylece
-      hızlı bir span iki değil bir kayda mal olur.
-    </li>
-    <li>
-      Payload'ınız hiçbir zaman yeniden yazılmaz. Anahtarlar
-      <code>camelCase</code> ile daemon'ın <code>snake_case</code> biçimi
-      arasında dönüştürülür ve dönüşüm <code>input</code>, <code>output</code>,
-      <code>attributes</code>, <code>metadata</code>, <code>fields</code> ve
-      <code>labels</code> alanlarında durur. Prompt'unuz tam olarak yazdığınız
-      gibi ulaşır.
+      Payload'ınız hiçbir zaman yeniden yazılmaz. Anahtarlar <code>camelCase</code> ile
+      daemon'ın <code>snake_case</code> biçimi arasında çevrilir, ama
+      <code>input</code>, <code>output</code>, <code>attributes</code>,
+      <code>metadata</code>, <code>fields</code> ve <code>labels</code> içinde
+      çevrilmez.
     </li>
   </ul>
 
-  <h2>Geri okuma</h2>
+  <h2>Verileri okuma</h2>
   <p>
-    Okumayı da aynı istemci yapar. Her metot bir HTTP endpoint'ini yansıtır ve
-    üretilmiş tipleri döndürür. Okumalar başarısız olduğunda bir
-    <code>McpdError</code> fırlatır: beklediğiniz ve yanıtlanamayan bir sorgu,
-    dışa aktarılamayan bir span'in aksine, haber değeri taşır.
+    Her okuma yöntemi tek bir HTTP uç noktasını çağırır ve üretilmiş tipleri döner.
+    Okumalar başarısız olduğunda <code>McpdError</code> fırlatır.
   </p>
 
   <CodeSwitcher class="not-prose my-6" only={['typescript']} region="query" title="arama ve analiz" />
 
   <p>
-    <a href={linkTo('/docs/searching')} class="link">Çalıştırma bulma</a>
-    filtreleri eksiksiz anlatır.
-    <a href={linkTo('/docs/reference/data-model')} class="link">Veri modeli</a>
-    bu tiplerin taşıdığı her alanı listeler.
+    Bütün süzgeçleri <a href={url('/docs/searching')} class="link">Çalıştırma bulma</a>
+    anlatır. Bu tiplerin taşıdığı her alanı <a href={url('/docs/reference/data-model')}
+    class="link">veri modeli</a> listeler.
   </p>
 </Doc>
