@@ -233,8 +233,10 @@ async fn a_monitor_in_the_configuration_file_is_listed_and_cannot_be_changed() {
     });
     ok(&app, "POST", "/v1/api/monitors", WRITE, errors(json!({}))).await;
     let all = ok(&app, "GET", "/v1/api/monitors", READ, Value::Null).await;
-    assert_eq!(all.as_array().unwrap().len(), 2);
-    let file = &all[0]["monitor"];
+    let names: Vec<&Value> =
+        all.as_array().unwrap().iter().map(|m| &m["monitor"]["name"]).collect();
+    assert_eq!(names, ["Errors", "File"], "by name, wherever each is defined");
+    let file = &all[1]["monitor"];
     assert_eq!((&file["source"], &file["webhook"]), (&json!("config"), &json!("hooks.example")));
     for (method, body) in [("PUT", errors(json!({ "version": 1 }))), ("DELETE", Value::Null)] {
         let (status, r) = call(&app, method, "/v1/api/monitors/from-file", WRITE, body).await;

@@ -249,7 +249,9 @@ pub async fn list_destinations(
 ) -> ApiResult<Json<Vec<mcpd_core::Destination>>> {
     let grant = authorize(&state, &headers, Scope::Read)?;
     let project = select_project(&state, &grant, q.project.as_deref())?;
-    let held = project_documents::list::<Destination, _>(state.store.as_ref(), &project).await?;
+    let mut held =
+        project_documents::list::<Destination, _>(state.store.as_ref(), &project).await?;
+    held.sort_by(|a, b| a.body.name.cmp(&b.body.name));
     Ok(Json(held.iter().map(shown).collect()))
 }
 
