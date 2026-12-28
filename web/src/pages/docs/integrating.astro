@@ -530,6 +530,86 @@ import TerminalCast from '@/components/TerminalCast.astro'
   </ul>
   <p>All three are on <a href="/docs/security" class="link">Security</a>.</p>
 
+  <h2>Bringing the history you have</h2>
+  <p>
+    <code>mcpd import</code> copies the traces, scores and feedback you have in
+    Langfuse or LangSmith into a running daemon. It reads their public API and
+    writes through <code>/v1/ingest</code>, so an imported run is redacted,
+    sampled and counted as any other. Start with <code>--dry-run</code>, which
+    reads everything and stores nothing.
+  </p>
+
+  <Command
+    class="not-prose my-6"
+    label="the last 30 days of a Langfuse project"
+    command="mcpd import langfuse --since 30d --dry-run"
+    primaryLabel="Try it"
+    secondary={[
+      { label: 'Import', command: 'mcpd import langfuse --since 30d' },
+      { label: 'Go on after a stop', command: 'mcpd import langfuse --resume' },
+      { label: 'From LangSmith', command: 'mcpd import langsmith --tracing-project support --since 30d' },
+    ]}
+  />
+
+  <p>Give the keys in the environment, so they stay out of your shell history:</p>
+  <div class="scroll-x">
+    <table>
+      <thead>
+        <tr>
+          <th>Variable</th>
+          <th>What it is</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>LANGFUSE_PUBLIC_KEY</code>, <code>LANGFUSE_SECRET_KEY</code></td>
+          <td>The keys of the Langfuse project to read</td>
+        </tr>
+        <tr>
+          <td><code>LANGFUSE_BASE_URL</code></td>
+          <td>Your Langfuse deployment, when it is not <code>https://cloud.langfuse.com</code></td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_API_KEY</code></td>
+          <td>A LangSmith key that can read the workspace</td>
+        </tr>
+        <tr>
+          <td><code>LANGSMITH_ENDPOINT</code></td>
+          <td>Your LangSmith deployment, when it is not <code>https://api.smith.langchain.com</code></td>
+        </tr>
+        <tr>
+          <td><code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code>, <code>MCPD_PROJECT</code></td>
+          <td>The daemon, a key for it with the <code>ingest</code> scope, and the project to import into</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    The import waits out a rate limit on either side. After each page it notes
+    how far it is in <code>mcpd-import-langfuse.json</code>, or in the file
+    <code>--state</code> names, and <code>--resume</code> goes on from there. The
+    file holds no key and is removed at the end. You can also run the whole
+    import again: the ids of the spans, scores and feedback come from the source,
+    so the second copy replaces the first.
+  </p>
+  <p>
+    A trace keeps its id when that is a UUID or 32 hexadecimal characters, so you
+    can look it up in both places. The original ids, and the fields mcpd has no
+    column for, are in the span's metadata under <code>imported_from</code>. A
+    price the source had recorded is kept, and a call without one is priced from
+    mcpd's own book. A verdict in words, such as a category, becomes feedback,
+    because a score is a number.
+  </p>
+  <p>
+    Imported records count towards your plan like any others.
+    <a href="/docs/privacy" class="link">Retention</a> counts a trace from the
+    day it arrives in mcpd, and a score or feedback from the day it was given, so
+    one older than your window is removed again. Prompts, datasets and the scores of experiments are not
+    imported. Import a source into one project of a daemon: a span id belongs to
+    one project, so a second import into another project takes the spans there.
+  </p>
+
   <h2>Which one to use</h2>
   <table>
     <thead>

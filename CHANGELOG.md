@@ -20,6 +20,10 @@ rather than every commit.
 
 ### Added
 
+- **Bring the history you have.** `mcpd import langfuse --since 30d` and
+  `mcpd import langsmith` copy traces, scores and feedback into a running
+  daemon. `--dry-run` counts without storing, `--resume` goes on after a stop,
+  and a second import adds nothing twice.
 - **Try a prompt before you release it.** On the Prompts screen, run a stored
   version on values you type or on cases of a dataset, and compare two versions
   side by side with their answers, tokens, cost and time. The calls use the
