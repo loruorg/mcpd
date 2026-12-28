@@ -1828,6 +1828,34 @@ func (v PassMarkKind) Valid() bool {
 	return false
 }
 
+// Where the model a project uses comes from.
+type ModelSettingsSource string
+
+const (
+	// The project's own settings.
+	ModelSettingsSourceProject ModelSettingsSource = "project"
+	// The `judge` block of the daemon's configuration.
+	ModelSettingsSourceDaemon ModelSettingsSource = "daemon"
+	// Nowhere: judged scorers and the playground cannot run.
+	ModelSettingsSourceNone ModelSettingsSource = "none"
+)
+
+// AllModelSettingsSources lists every ModelSettingsSource value, in declaration order.
+var AllModelSettingsSources = []ModelSettingsSource{ModelSettingsSourceProject, ModelSettingsSourceDaemon, ModelSettingsSourceNone}
+
+// String returns the wire representation.
+func (v ModelSettingsSource) String() string { return string(v) }
+
+// Valid reports whether v is a value this version of the spec defines.
+func (v ModelSettingsSource) Valid() bool {
+	for _, c := range AllModelSettingsSources {
+		if c == v {
+			return true
+		}
+	}
+	return false
+}
+
 // Input tokens broken down by how the provider billed them. Every field is optional;
 // absent means the provider did not report it, which is different from zero.
 type InputTokenDetails struct {
@@ -4822,6 +4850,55 @@ type RunExperimentRequest struct {
 	Concurrency *uint32 `json:"concurrency,omitempty"`
 	// Anything to keep with it, such as a git revision.
 	Metadata json.RawMessage `json:"metadata,omitempty"`
+}
+
+// The model a project's judged scorers and playground call. The API key is written and
+// never returned.
+type ModelSettings struct {
+	// Whose settings these are.
+	Source ModelSettingsSource `json:"source"`
+	// The base URL of an OpenAI-shaped API. For the daemon's own model, its host only.
+	BaseURL *string `json:"base_url,omitempty"`
+	// The model's name.
+	Model *string `json:"model,omitempty"`
+	// Whether a key is stored.
+	HasAPIKey bool `json:"has_api_key"`
+	// The longest one call may take.
+	TimeoutSeconds *uint32 `json:"timeout_seconds,omitempty"`
+	// The version of the project's settings, which a change names. Absent when the project
+	// has none.
+	Version *uint32 `json:"version,omitempty"`
+	// When the project's settings were last changed.
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// The project's model settings, whole. They replace the daemon's for this project.
+type PutModelSettingsRequest struct {
+	// The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`.
+	// `/chat/completions` is added to it. On a daemon with accounts it must be https and
+	// on the public internet.
+	BaseURL string `json:"base_url"`
+	// The model to call. Scores name it, because scores from two models do not compare.
+	Model string `json:"model"`
+	// Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is
+	// stored. Leave it out to keep the stored one, which is refused when `base_url` names
+	// another host. An empty string removes it.
+	APIKey *string `json:"api_key,omitempty"`
+	// The longest one call may take, from 1 to 300. Defaults to 30.
+	TimeoutSeconds *uint32 `json:"timeout_seconds,omitempty"`
+	// When changing the settings, the version they replace. Refused with 409 when somebody
+	// changed them since.
+	Version *uint32 `json:"version,omitempty"`
+}
+
+// What one short call to the model answered.
+type ModelTest struct {
+	// Whether the model answered.
+	Ok bool `json:"ok"`
+	// The start of its answer, or why there was none.
+	Detail string `json:"detail"`
+	// How long it took.
+	LatencyMs uint64 `json:"latency_ms"`
 }
 
 // One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback

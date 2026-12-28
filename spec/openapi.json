@@ -921,6 +921,20 @@
           "threshold": "The mean must be inside the limits."
         }
       },
+      "ModelSettingsSource": {
+        "type": "string",
+        "description": "Where the model a project uses comes from.",
+        "enum": [
+          "project",
+          "daemon",
+          "none"
+        ],
+        "x-enumDescriptions": {
+          "project": "The project's own settings.",
+          "daemon": "The `judge` block of the daemon's configuration.",
+          "none": "Nowhere: judged scorers and the playground cannot run."
+        }
+      },
       "InputTokenDetails": {
         "type": "object",
         "description": "Input tokens broken down by how the provider billed them. Every field is optional; absent means the provider did not report it, which is different from zero.",
@@ -7160,6 +7174,108 @@
           "scorers"
         ]
       },
+      "ModelSettings": {
+        "type": "object",
+        "description": "The model a project's judged scorers and playground call. The API key is written and never returned.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/ModelSettingsSource",
+            "description": "Whose settings these are."
+          },
+          "base_url": {
+            "type": "string",
+            "description": "The base URL of an OpenAI-shaped API. For the daemon's own model, its host only."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's name."
+          },
+          "has_api_key": {
+            "type": "boolean",
+            "description": "Whether a key is stored."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The longest one call may take."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The version of the project's settings, which a change names. Absent when the project has none."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the project's settings were last changed."
+          }
+        },
+        "required": [
+          "source",
+          "has_api_key"
+        ]
+      },
+      "PutModelSettingsRequest": {
+        "type": "object",
+        "description": "The project's model settings, whole. They replace the daemon's for this project.",
+        "properties": {
+          "base_url": {
+            "type": "string",
+            "description": "The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model to call. Scores name it, because scores from two models do not compare."
+          },
+          "api_key": {
+            "type": "string",
+            "description": "Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "The longest one call may take, from 1 to 300. Defaults to 30."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "When changing the settings, the version they replace. Refused with 409 when somebody changed them since."
+          }
+        },
+        "required": [
+          "base_url",
+          "model"
+        ]
+      },
+      "ModelTest": {
+        "type": "object",
+        "description": "What one short call to the model answered.",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the model answered."
+          },
+          "detail": {
+            "type": "string",
+            "description": "The start of its answer, or why there was none."
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "How long it took."
+          }
+        },
+        "required": [
+          "ok",
+          "detail",
+          "latency_ms"
+        ]
+      },
       "Span": {
         "type": "object",
         "description": "One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback all hang off a span or a trace.",
@@ -11871,6 +11987,206 @@
           },
           "404": {
             "description": "No definition with that id."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/model-settings": {
+      "get": {
+        "operationId": "get_model_settings",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Get the project's model",
+        "description": "The model that judged scorers and the playground use for this project: its own, or the daemon's.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_model_settings",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Set the project's model",
+        "description": "Stores the model this project grades with. Judged scoring and live scoring rules use it from the next run. Takes an admin key, because what the project records is sent there to be graded.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutModelSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "409": {
+            "description": "The settings changed since the version in the request, or the daemon has no `--secret-key` to encrypt the key with."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_model_settings",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Remove the project's model",
+        "description": "Deletes the project's settings and its key. The project then uses the daemon's model, if it has one.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Rate limited. `Retry-After` says how long to wait."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/api/model-settings/test": {
+      "post": {
+        "operationId": "test_model_settings",
+        "tags": [
+          "Evaluation"
+        ],
+        "summary": "Test the project's model",
+        "description": "Sends one short message to the model the project uses, and returns its answer or the reason there was none. The body is empty.",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelTest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request was malformed. The body names the field and the problem."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "409": {
+            "description": "Neither the project nor the daemon has a model."
           },
           "429": {
             "description": "Rate limited. `Retry-After` says how long to wait."

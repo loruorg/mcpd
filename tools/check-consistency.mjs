@@ -1683,6 +1683,7 @@ function checkEndpointScopes() {
     'crates/mcpd-server/src/curation.rs',
     'crates/mcpd-server/src/operator.rs',
     'crates/mcpd-server/src/mcp/http.rs',
+    'crates/mcpd-server/src/model/api.rs',
   ]
   if (!exists(router)) {
     fail(router, 'is missing; the scope check cannot run without the route table')

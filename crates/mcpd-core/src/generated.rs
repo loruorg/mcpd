@@ -2934,6 +2934,50 @@ impl std::fmt::Display for PassMarkKind {
     }
 }
 
+/// Where the model a project uses comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelSettingsSource {
+    /// The project's own settings.
+    Project,
+    /// The `judge` block of the daemon's configuration.
+    Daemon,
+    /// Nowhere: judged scorers and the playground cannot run.
+    None,
+}
+
+impl ModelSettingsSource {
+    /// The wire representation, exactly as it appears in JSON.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::Daemon => "daemon",
+            Self::None => "none",
+        }
+    }
+
+    /// Every variant, in declaration order.
+    pub const ALL: &'static [Self] = &[Self::Project, Self::Daemon, Self::None];
+}
+
+impl std::str::FromStr for ModelSettingsSource {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        match s {
+            "project" => Ok(Self::Project),
+            "daemon" => Ok(Self::Daemon),
+            "none" => Ok(Self::None),
+            _ => Err(()),
+        }
+    }
+}
+
+impl std::fmt::Display for ModelSettingsSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Input tokens broken down by how the provider billed them. Every field is optional;
 /// absent means the provider did not report it, which is different from zero.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -6844,6 +6888,67 @@ pub struct RunExperimentRequest {
     /// Anything to keep with it, such as a git revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<serde_json::Value>,
+}
+
+/// The model a project's judged scorers and playground call. The API key is written and
+/// never returned.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelSettings {
+    /// Whose settings these are.
+    pub source: ModelSettingsSource,
+    /// The base URL of an OpenAI-shaped API. For the daemon's own model, its host only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    /// The model's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Whether a key is stored.
+    pub has_api_key: bool,
+    /// The longest one call may take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_seconds: Option<u32>,
+    /// The version of the project's settings, which a change names. Absent when the project
+    /// has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    /// When the project's settings were last changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub updated_at: Option<time::OffsetDateTime>,
+}
+
+/// The project's model settings, whole. They replace the daemon's for this project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PutModelSettingsRequest {
+    /// The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`.
+    /// `/chat/completions` is added to it. On a daemon with accounts it must be https and
+    /// on the public internet.
+    pub base_url: String,
+    /// The model to call. Scores name it, because scores from two models do not compare.
+    pub model: String,
+    /// Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is
+    /// stored. Leave it out to keep the stored one, which is refused when `base_url` names
+    /// another host. An empty string removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    /// The longest one call may take, from 1 to 300. Defaults to 30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_seconds: Option<u32>,
+    /// When changing the settings, the version they replace. Refused with 409 when somebody
+    /// changed them since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+}
+
+/// What one short call to the model answered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelTest {
+    /// Whether the model answered.
+    pub ok: bool,
+    /// The start of its answer, or why there was none.
+    pub detail: String,
+    /// How long it took.
+    pub latency_ms: u64,
 }
 
 /// One unit of work. Spans are the backbone of mcpd: logs, metrics, scores and feedback

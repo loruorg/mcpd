@@ -258,7 +258,8 @@ async fn run_rule(
                 continue;
             }
         }
-        let judge_by = std::time::Instant::now() + judged_window(state, judged);
+        let judge_by = std::time::Instant::now()
+            + judged_window(crate::eval::seconds_per_call(&chosen), judged);
         let pass = Pass {
             project: &rule.project,
             config: &config,
@@ -278,13 +279,7 @@ async fn run_rule(
 }
 
 /// How long one run's judged calls may take together.
-fn judged_window(state: &AppState, judged: u32) -> Duration {
-    let per_call = state
-        .config
-        .judge
-        .as_ref()
-        .map_or(crate::judge::DEFAULT_TIMEOUT_SECONDS, |j| j.timeout_seconds)
-        .max(1);
+fn judged_window(per_call: u64, judged: u32) -> Duration {
     Duration::from_secs(per_call.saturating_mul(u64::from(judged.max(1))) + 1)
 }
 

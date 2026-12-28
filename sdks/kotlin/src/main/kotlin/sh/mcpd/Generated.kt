@@ -1591,6 +1591,25 @@ enum class PassMarkKind(val wire: String) {
     }
 }
 
+/** Where the model a project uses comes from. */
+@Serializable
+enum class ModelSettingsSource(val wire: String) {
+    /** The project's own settings. */
+    @SerialName("project") PROJECT("project"),
+    /** The `judge` block of the daemon's configuration. */
+    @SerialName("daemon") DAEMON("daemon"),
+    /** Nowhere: judged scorers and the playground cannot run. */
+    @SerialName("none") NONE("none"),
+    ;
+
+    override fun toString(): String = wire
+
+    companion object {
+        /** Parse a wire value, or null when this version of the spec does not define it. */
+        fun fromWire(s: String): ModelSettingsSource? = entries.firstOrNull { it.wire == s }
+    }
+}
+
 /**
  * Input tokens broken down by how the provider billed them. Every field is
  * optional; absent means the provider did not report it, which is different from
@@ -5437,6 +5456,74 @@ data class RunExperimentRequest(
     @SerialName("concurrency") val concurrency: Int? = null,
     /** Anything to keep with it, such as a git revision. */
     @SerialName("metadata") val metadata: JsonElement? = null
+) {
+}
+
+/**
+ * The model a project's judged scorers and playground call. The API key is written
+ * and never returned.
+ */
+@Serializable
+data class ModelSettings(
+    /** Whose settings these are. */
+    @SerialName("source") val source: ModelSettingsSource,
+    /** Whether a key is stored. */
+    @SerialName("has_api_key") val hasApiKey: Boolean,
+    /** The base URL of an OpenAI-shaped API. For the daemon's own model, its host only. */
+    @SerialName("base_url") val baseUrl: String? = null,
+    /** The model's name. */
+    @SerialName("model") val model: String? = null,
+    /** The longest one call may take. */
+    @SerialName("timeout_seconds") val timeoutSeconds: Int? = null,
+    /**
+     * The version of the project's settings, which a change names. Absent when the
+     * project has none.
+     */
+    @SerialName("version") val version: Int? = null,
+    /** When the project's settings were last changed. */
+    @SerialName("updated_at") val updatedAt: Instant? = null
+) {
+}
+
+/** The project's model settings, whole. They replace the daemon's for this project. */
+@Serializable
+data class PutModelSettingsRequest(
+    /**
+     * The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`.
+     * `/chat/completions` is added to it. On a daemon with accounts it must be https
+     * and on the public internet.
+     */
+    @SerialName("base_url") val baseUrl: String,
+    /**
+     * The model to call. Scores name it, because scores from two models do not
+     * compare.
+     */
+    @SerialName("model") val model: String,
+    /**
+     * Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it
+     * is stored. Leave it out to keep the stored one, which is refused when `base_url`
+     * names another host. An empty string removes it.
+     */
+    @SerialName("api_key") val apiKey: String? = null,
+    /** The longest one call may take, from 1 to 300. Defaults to 30. */
+    @SerialName("timeout_seconds") val timeoutSeconds: Int? = null,
+    /**
+     * When changing the settings, the version they replace. Refused with 409 when
+     * somebody changed them since.
+     */
+    @SerialName("version") val version: Int? = null
+) {
+}
+
+/** What one short call to the model answered. */
+@Serializable
+data class ModelTest(
+    /** Whether the model answered. */
+    @SerialName("ok") val ok: Boolean,
+    /** The start of its answer, or why there was none. */
+    @SerialName("detail") val detail: String,
+    /** How long it took. */
+    @SerialName("latency_ms") val latencyMs: Long
 ) {
 }
 

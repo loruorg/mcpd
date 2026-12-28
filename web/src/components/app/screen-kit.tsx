@@ -17,12 +17,10 @@ import type {
   HealthStatus,
   MetricHistogram,
   MetricPointListResponse,
-  MonitorState,
   ScoreListResponse,
   ScoreRunRequest,
   ScoreRunResult,
   ScorerInfo,
-  SloState,
 } from '@/generated/types'
 import { DaemonTile, ProjectPicker } from './shell'
 
@@ -61,12 +59,6 @@ export const more = {
       `/v1/api/experiments/compare${qs({ project, baseline, candidate })}`,
       o,
     ),
-  monitors: (o?: ClientOptions) => request<MonitorState[]>('/v1/api/monitors', o),
-  slos: (o?: ClientOptions) => request<SloState[]>('/v1/api/slos', o),
-  ackMonitor: (id: string, o?: ClientOptions) =>
-    request<MonitorState>(`/v1/api/monitors/${encodeURIComponent(id)}/ack`, o, {}),
-  ackSlo: (id: string, o?: ClientOptions) =>
-    request<SloState>(`/v1/api/slos/${encodeURIComponent(id)}/ack`, o, {}),
   metricNames: (project: string, o?: ClientOptions) =>
     request<DiscoveryResponse>(`/v1/api/discovery${qs({ project, facet: 'metric_name', limit: 200 })}`, o),
   metricLabelKeys: (project: string, o?: ClientOptions) =>

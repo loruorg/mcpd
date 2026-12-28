@@ -1,0 +1,75 @@
+/** How a monitor reads in words, in the list and in the form. */
+
+import type { DestinationType, Monitor, MonitorCondition, MonitorGroupBy, MonitorWatch } from '@/generated/types'
+
+export const TONE: Record<MonitorCondition, string> = {
+  nominal: 'text-ink-2',
+  tripped: 'text-oxide',
+  acknowledged: 'text-ink',
+  insufficient: 'text-ink-3',
+}
+
+export const CONDITION: Record<MonitorCondition, string> = {
+  nominal: 'fine',
+  tripped: 'alerting',
+  acknowledged: 'acknowledged',
+  insufficient: 'not enough data',
+}
+
+export const WATCH: Record<MonitorWatch, { label: string; unit: string; hint: string }> = {
+  error_rate: { label: 'Share of runs that failed', unit: '', hint: 'From 0 to 1. 0.05 is 5%.' },
+  latency_p95: { label: 'Run duration, 95th percentile', unit: 'ms', hint: 'In milliseconds.' },
+  cost: { label: 'Total cost', unit: 'USD', hint: 'In USD, over the window.' },
+  trace_count: { label: 'Number of runs', unit: '', hint: 'Use “falls below” to hear about a silent agent.' },
+  score_mean: { label: 'Mean of a scorer', unit: '', hint: 'On the scorer’s own scale.' },
+  metric: { label: 'A stored metric', unit: '', hint: 'In the metric’s own unit.' },
+  step_count_divergence: {
+    label: 'Workflow runs of an unusual length',
+    unit: 'runs',
+    hint: 'How many such runs a window may hold.',
+  },
+  run_repetition: {
+    label: 'Workflow runs that repeat a step',
+    unit: '',
+    hint: 'Mean attempts at the busiest step. 1 means no step ran twice.',
+  },
+}
+
+export const GROUP: Record<MonitorGroupBy, string> = { agent: 'agent', tool: 'tool', model: 'model' }
+
+/** The watches that read durable runs, which take neither a filter nor a group. */
+export const readsRuns = (w: MonitorWatch) => w === 'step_count_divergence' || w === 'run_repetition'
+
+export const DESTINATION: Record<DestinationType, string> = {
+  webhook: 'Webhook',
+  slack: 'Slack',
+  pagerduty: 'PagerDuty',
+  email: 'Email',
+}
+
+export function span(seconds: number): string {
+  for (const [size, unit] of [
+    [86_400, 'day'],
+    [3_600, 'hour'],
+    [60, 'minute'],
+  ] as const) {
+    if (seconds >= size && seconds % size === 0) {
+      const n = seconds / size
+      return n === 1 ? `1 ${unit}` : `${n} ${unit}s`
+    }
+  }
+  return `${seconds} seconds`
+}
+
+/** A monitor's condition as one sentence. */
+export function sentence(m: Monitor): string {
+  const what =
+    m.watch === 'score_mean'
+      ? `Mean of ${m.scorer_id}`
+      : m.watch === 'metric'
+        ? `${m.aggregation ?? 'mean'} of ${m.metric}`
+        : WATCH[m.watch].label
+  const unit = WATCH[m.watch].unit
+  const recovers = m.recovery_threshold == null ? '' : `, until ${m.recovery_threshold}`
+  return `${what}${m.group_by ? ` for each ${GROUP[m.group_by]}` : ''} ${m.compare} ${m.threshold}${unit ? ` ${unit}` : ''}${recovers}, over ${span(m.window_seconds)}`
+}

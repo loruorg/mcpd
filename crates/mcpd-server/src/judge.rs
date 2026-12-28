@@ -23,6 +23,7 @@
 //! asked for is a decline with the reason attached, never a default score, and
 //! a value outside the declared scale is a decline rather than a clamp.
 
+use crate::model::{complete, truncate, CallError, Model, Reply, REPLY_BYTES_MAX};
 use crate::state::AppState;
 use mcpd_core::judged::{Judged, StepDecline};
 use mcpd_core::scoring::{judge_request, ScorerConfig, Target};
@@ -162,14 +163,6 @@ pub const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
 /// client waits for an answer.
 pub const TIMEOUT_SECONDS_MAX: u64 = 300;
 
-/// The most of a judge's reply mcpd reads, in bytes.
-///
-/// A verdict is a JSON object of a number and a sentence, a few hundred bytes
-/// inside a chat completion. The reply was read whole with no limit, so an
-/// endpoint that streamed without end, or a proxy that answered with a large
-/// page, was held in memory in full before anything looked at it.
-pub const REPLY_BYTES_MAX: usize = 1024 * 1024;
-
 const fn default_timeout() -> u64 {
     DEFAULT_TIMEOUT_SECONDS
 }
@@ -193,27 +186,39 @@ impl JudgeConfig {
 }
 
 /// The subset of a chat completion mcpd reads.
-#[derive(Deserialize)]
-struct Completion {
-    choices: Vec<Choice>,
-}
-
-#[derive(Deserialize)]
-struct Choice {
-    message: Message,
-}
-
-#[derive(Deserialize)]
-struct Message {
-    content: Option<String>,
-}
-
 /// What a judge is asked to reply with.
 #[derive(Deserialize)]
 struct Verdict {
     value: f64,
     #[serde(default)]
     reason: String,
+}
+
+/// What grades a project's runs: a model, and the criteria it can grade
+/// against.
+///
+/// The model is the project's own when it has set one, and the daemon's
+/// otherwise. The criteria are the daemon's either way: they come with the
+/// deployment, and a project adds its own as stored scorer definitions.
+#[derive(Debug, Clone)]
+pub struct Judge {
+    /// What is asked.
+    pub model: Model,
+    /// The criteria in the configuration file, by scorer id.
+    pub criteria: std::collections::BTreeMap<String, String>,
+}
+
+impl Judge {
+    /// The judge of `project`, or `None` when neither it nor the daemon has
+    /// one.
+    ///
+    /// # Errors
+    /// As [`crate::model::for_project`].
+    pub async fn of(state: &AppState, project: &str) -> crate::error::ApiResult<Option<Self>> {
+        let criteria = state.config.judge.as_ref().map(|j| j.criteria.clone()).unwrap_or_default();
+        let model = crate::model::for_project(state, project).await?;
+        Ok(model.map(|model| Self { model, criteria }))
+    }
 }
 
 /// Why a judged score was not produced.
@@ -243,11 +248,26 @@ pub enum Declined {
     Step(StepDecline),
 }
 
+impl From<CallError> for Declined {
+    fn from(e: CallError) -> Self {
+        match e {
+            CallError::Unreachable(why) => Self::Unreachable(why),
+            CallError::Unparsable(why) => Self::Unparsable(why),
+            CallError::Oversized => Self::Oversized,
+            CallError::OutOfTime => Self::OutOfTime,
+        }
+    }
+}
+
 impl std::fmt::Display for Declined {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotConfigured => {
-                write!(f, "no judge is configured; set `judge` in the config file")
+                write!(
+                    f,
+                    "no judge is configured; an admin can set a model for the project, or the \
+                     operator can set `judge` in the config file"
+                )
             }
             Self::UnknownCriterion(id) => {
                 write!(f, "{id} is not a configured criterion; add it under `judge.criteria`")
@@ -263,7 +283,7 @@ impl std::fmt::Display for Declined {
             Self::Oversized => write!(
                 f,
                 "the judge's reply was larger than the {REPLY_BYTES_MAX} bytes mcpd reads; a \
-                 verdict is a few hundred bytes, so check that judge.endpoint is an \
+                 verdict is a few hundred bytes, so check that the endpoint is an \
                  OpenAI-compatible API"
             ),
             Self::OutOfTime => write!(
@@ -311,170 +331,37 @@ fn extract_json(reply: &str) -> Option<&str> {
     None
 }
 
-/// The least time worth starting a call with. Less than this cannot carry a
-/// connection and a reply, so the call would only be paid for and cut off.
-const MIN_CALL: std::time::Duration = std::time::Duration::from_millis(100);
-
-/// How many times one grading call is tried when the endpoint answers that it
-/// is busy (429, 502, 503 or 504) or the connection fails before a reply.
-/// A call that times out is not retried: it may already have been paid for.
-pub const ATTEMPTS: u32 = 3;
-
-/// What one chat call returned.
-struct Reply {
-    /// The assistant message's text.
-    content: String,
-    /// The token counts the endpoint reported, when it reported any.
-    usage: Option<mcpd_core::TokenUsage>,
-    /// How many attempts the call took.
-    attempts: u32,
-}
-
-/// The token counts an OpenAI-shaped completion reports.
-fn usage_of(body: &serde_json::Value) -> Option<mcpd_core::TokenUsage> {
-    let u = body.get("usage")?;
-    let n = |k: &str| u.get(k).and_then(serde_json::Value::as_u64);
-    let cached = u
-        .get("prompt_tokens_details")
-        .and_then(|d| d.get("cached_tokens"))
-        .and_then(serde_json::Value::as_u64);
-    let input = n("prompt_tokens");
-    Some(mcpd_core::TokenUsage {
-        input_tokens: input,
-        output_tokens: n("completion_tokens"),
-        total_tokens: n("total_tokens"),
-        input_details: cached.map(|c| mcpd_core::InputTokenDetails {
-            cache_read: Some(c),
-            text: input.map(|i| i.saturating_sub(c)),
-            ..Default::default()
-        }),
-        output_details: None,
-    })
-}
-
-/// Send one prompt to the judge and read the reply, retrying a busy endpoint.
-///
-/// `latest` is when the call must have finished, so the request it serves can
-/// still answer inside its deadline. Each attempt is held to whichever comes
-/// first, that or `judge.timeout_seconds`, and the decline names the one that
-/// cut it short.
+/// Send one prompt to the judge and read the reply.
 async fn chat(
     state: &Arc<AppState>,
-    cfg: &JudgeConfig,
+    model: &Model,
     prompt: &str,
     latest: std::time::Instant,
 ) -> Result<Reply, Declined> {
-    let mut attempt = 0;
-    loop {
-        attempt += 1;
-        match chat_once(state, cfg, prompt, latest).await {
-            Ok((content, usage)) => return Ok(Reply { content, usage, attempts: attempt }),
-            Err((declined, retryable)) => {
-                let backoff = std::time::Duration::from_millis(250 * (1 << (attempt - 1)));
-                let room = latest.saturating_duration_since(std::time::Instant::now());
-                if !retryable || attempt >= ATTEMPTS || room < backoff + MIN_CALL {
-                    return Err(declined);
-                }
-                tokio::time::sleep(backoff).await;
-            }
-        }
-    }
-}
-
-/// One attempt. The flag says whether a failure is worth another attempt.
-async fn chat_once(
-    state: &Arc<AppState>,
-    cfg: &JudgeConfig,
-    prompt: &str,
-    latest: std::time::Instant,
-) -> Result<(String, Option<mcpd_core::TokenUsage>), (Declined, bool)> {
-    let mut http = state
-        .outbound
-        .post(format!("{}/chat/completions", cfg.endpoint.trim_end_matches('/')))
-        .json(&serde_json::json!({
-            "model": cfg.model,
-            // Zero, because a judge that gives a different number for the same
-            // run each time cannot be compared with itself, which is the only
-            // thing scores are for.
-            "temperature": 0,
-            "messages": [{ "role": "user", "content": prompt }],
-        }));
-    if !cfg.api_key.is_empty() {
-        http = http.header("Authorization", format!("Bearer {}", cfg.api_key));
-    }
-
-    // Per request, so it beats the client's own ten seconds, which are the
-    // forwarding client's and were chosen for a collector, not a model.
-    //
-    // And never past `latest`. The run cap divides the deadline by this
-    // timeout and leaves nothing over, so a judge that never answered used the
-    // whole deadline and the client got a 503 instead of the declines.
-    let configured = std::time::Duration::from_secs(cfg.timeout_seconds.max(1));
-    let left = latest.saturating_duration_since(std::time::Instant::now());
-    if left < MIN_CALL {
-        return Err((Declined::OutOfTime, false));
-    }
-    let cut_by_deadline = left < configured;
-    let wait = configured.min(left);
-    let unreachable = |e: reqwest::Error| {
-        Declined::Unreachable(if e.is_timeout() && cut_by_deadline {
-            format!(
-                "no answer within {:.1}s, which is all the request deadline left; send fewer \
-                 runs per request, or raise --request-timeout-seconds",
-                wait.as_secs_f64()
-            )
-        } else if e.is_timeout() {
-            format!(
-                "no answer within {}s; raise judge.timeout_seconds if the model needs longer",
-                wait.as_secs()
-            )
-        } else {
-            // Without the URL: a judge endpoint is where a key in a query
-            // string is most likely to be, and this reason is handed back to
-            // the caller.
-            crate::outbound_error(e)
-        })
-    };
-    let res = match http.timeout(wait).send().await {
-        Ok(r) => r,
-        Err(e) => {
-            let retry = e.is_connect();
-            return Err((unreachable(e), retry));
-        }
-    };
-    let status = res.status();
-    if !status.is_success() {
-        // The body is only there to be quoted, so a part of it is enough, and
-        // a body too large to read is a refusal with nothing to quote.
-        let body = read_capped(res, &unreachable).await.unwrap_or_default();
-        let body = String::from_utf8_lossy(&body);
-        let busy = matches!(status.as_u16(), 429 | 502 | 503 | 504);
-        return Err((Declined::Unreachable(format!("{status}: {}", truncate(&body))), busy));
-    }
-    let body = read_capped(res, &unreachable).await.map_err(|d| (d, false))?;
-
-    let raw: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|e| (Declined::Unparsable(e.to_string()), false))?;
-    let completion: Completion = serde_json::from_value(raw.clone())
-        .map_err(|e| (Declined::Unparsable(e.to_string()), false))?;
-    let reply =
-        completion.choices.first().and_then(|c| c.message.content.clone()).unwrap_or_default();
-    Ok((reply, usage_of(&raw)))
+    let body = serde_json::json!({
+        // Zero, because a judge that gives a different number for the same
+        // run each time cannot be compared with itself, which is the only
+        // thing scores are for.
+        "temperature": 0,
+        "messages": [{ "role": "user", "content": prompt }],
+    });
+    let body = body.as_object().cloned().unwrap_or_default();
+    Ok(complete(state, model, &body, latest).await?)
 }
 
 /// What a judge call cost, priced with the daemon's own book, and the record
 /// of the call kept on the score.
 fn call_record(
     state: &AppState,
-    cfg: &JudgeConfig,
+    model: &Model,
     reply: &Reply,
 ) -> (Option<mcpd_core::Cost>, serde_json::Value) {
     let cost = reply
         .usage
         .as_ref()
-        .and_then(|u| mcpd_core::cost::compute(&state.price_book, &cfg.model, u));
+        .and_then(|u| mcpd_core::cost::compute(&state.price_book, &model.name, u));
     let record = serde_json::json!({
-        "model": cfg.model,
+        "model": model.name,
         "attempts": reply.attempts,
         "usage": reply.usage,
     });
@@ -496,17 +383,20 @@ pub async fn grade(
     now: OffsetDateTime,
     latest: std::time::Instant,
 ) -> Result<Graded, Declined> {
-    let cfg = state.config.judge.as_ref().ok_or(Declined::NotConfigured)?;
-    let criterion = cfg
+    let judge = Judge::of(state, &correlation.project)
+        .await
+        .map_err(|e| Declined::Unreachable(e.to_string()))?
+        .ok_or(Declined::NotConfigured)?;
+    let criterion = judge
         .criteria
         .get(scorer_id)
         .ok_or_else(|| Declined::UnknownCriterion(scorer_id.to_owned()))?;
-    let version = cfg.model.clone();
     grade_criterion(
         state,
+        &judge.model,
         scorer_id,
         criterion,
-        &version,
+        &judge.model.name,
         target,
         trace_id,
         correlation,
@@ -526,6 +416,7 @@ pub async fn grade(
 #[allow(clippy::too_many_arguments)]
 pub async fn grade_criterion(
     state: &Arc<AppState>,
+    model: &Model,
     scorer_id: &str,
     criterion: &str,
     version: &str,
@@ -535,8 +426,6 @@ pub async fn grade_criterion(
     now: OffsetDateTime,
     latest: std::time::Instant,
 ) -> Result<Graded, Declined> {
-    let cfg = state.config.judge.as_ref().ok_or(Declined::NotConfigured)?;
-
     // Nothing to grade is a decline, not a zero. A run with no answer has not
     // scored badly on relevance; it has not been measured.
     if target.output_text().is_none_or(|t| t.trim().is_empty()) {
@@ -545,7 +434,7 @@ pub async fn grade_criterion(
 
     let req = judge_request(scorer_id, criterion, target);
     let started = OffsetDateTime::now_utc();
-    let reply = chat(state, cfg, &req.prompt, latest).await?;
+    let reply = chat(state, model, &req.prompt, latest).await?;
     let ended = OffsetDateTime::now_utc();
 
     let json = extract_json(&reply.content)
@@ -556,11 +445,11 @@ pub async fn grade_criterion(
     if !verdict.value.is_finite() || verdict.value < req.min || verdict.value > req.max {
         return Err(Declined::OutOfScale(verdict.value));
     }
-    let (cost, call) = call_record(state, cfg, &reply);
+    let (cost, call) = call_record(state, model, &reply);
     let judge_call = JudgeCall {
         prompt: req.prompt.clone(),
         reply: reply.content.clone(),
-        model: cfg.model.clone(),
+        model: model.name.clone(),
         usage: reply.usage.clone(),
         started,
         ended,
@@ -602,6 +491,7 @@ pub async fn grade_criterion(
 #[allow(clippy::too_many_arguments)]
 pub async fn grade_judged(
     state: &Arc<AppState>,
+    model: &Model,
     scorer: Judged,
     config: &ScorerConfig,
     target: &Target<'_>,
@@ -610,11 +500,10 @@ pub async fn grade_judged(
     now: OffsetDateTime,
     latest: std::time::Instant,
 ) -> Result<Graded, Declined> {
-    let cfg = state.config.judge.as_ref().ok_or(Declined::NotConfigured)?;
     let inputs = scorer.preprocess(target, config).map_err(Declined::Step)?;
     let prompt = scorer.analyze_prompt(&inputs);
     let started = OffsetDateTime::now_utc();
-    let reply = chat(state, cfg, &prompt, latest).await?;
+    let reply = chat(state, model, &prompt, latest).await?;
     let ended = OffsetDateTime::now_utc();
     let json = extract_json(&reply.content).ok_or_else(|| {
         Declined::Step(StepDecline {
@@ -624,11 +513,11 @@ pub async fn grade_judged(
     })?;
     let items = scorer.parse_analysis(json).map_err(Declined::Step)?;
     let (value, reason) = scorer.score(&items).map_err(Declined::Step)?;
-    let (cost, call) = call_record(state, cfg, &reply);
+    let (cost, call) = call_record(state, model, &reply);
     let judge_call = JudgeCall {
         prompt,
         reply: reply.content.clone(),
-        model: cfg.model.clone(),
+        model: model.name.clone(),
         usage: reply.usage.clone(),
         started,
         ended,
@@ -640,7 +529,7 @@ pub async fn grade_judged(
         scorer_id: scorer.id().to_owned(),
         // The rubric and the model together are the version: a change to
         // either makes the scores incomparable.
-        scorer_version: Some(format!("{}:{}", scorer.version(), cfg.model)),
+        scorer_version: Some(format!("{}:{}", scorer.version(), model.name)),
         source: ScoreSource::Offline,
         value,
         min: Some(0.0),
@@ -673,37 +562,6 @@ pub async fn grade_judged(
 fn reason_text(items: &[mcpd_core::judged::Item]) -> String {
     let count = |v: &str| items.iter().filter(|i| i.verdict == v).count();
     format!("{} yes, {} no, {} unsure", count("yes"), count("no"), count("unsure"))
-}
-
-/// Read a reply, refusing it once it passes [`REPLY_BYTES_MAX`].
-///
-/// A declared length past the cap is refused before a byte is read, and an
-/// undeclared one as the reading crosses it, so what is held is never more
-/// than the cap and one chunk.
-async fn read_capped(
-    mut res: reqwest::Response,
-    unreachable: &impl Fn(reqwest::Error) -> Declined,
-) -> Result<Vec<u8>, Declined> {
-    if res.content_length().is_some_and(|n| n > REPLY_BYTES_MAX as u64) {
-        return Err(Declined::Oversized);
-    }
-    let mut out = Vec::new();
-    while let Some(chunk) = res.chunk().await.map_err(unreachable)? {
-        if out.len() + chunk.len() > REPLY_BYTES_MAX {
-            return Err(Declined::Oversized);
-        }
-        out.extend_from_slice(&chunk);
-    }
-    Ok(out)
-}
-
-/// Keep a bad reply short enough to read in a response body.
-fn truncate(s: &str) -> String {
-    let s = s.trim();
-    if s.chars().count() <= 200 {
-        return s.to_owned();
-    }
-    s.chars().take(200).collect::<String>() + "..."
 }
 
 #[cfg(test)]

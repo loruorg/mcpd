@@ -2303,6 +2303,43 @@ defmodule Mcpd.PassMarkKind do
   def from_wire(_), do: :error
 end
 
+defmodule Mcpd.ModelSettingsSource do
+  @moduledoc """
+  Where the model a project uses comes from.
+  """
+
+  @type t :: :project | :daemon | :none
+
+  @values [
+    :project,
+    :daemon,
+    :none,
+  ]
+
+  @doc "Every value, in declaration order."
+  @spec values() :: [t()]
+  def values, do: @values
+
+  @doc "The wire representation of a value."
+  @spec to_wire(t()) :: String.t()
+  def to_wire(:project), do: "project"
+  def to_wire(:daemon), do: "daemon"
+  def to_wire(:none), do: "none"
+
+  @doc """
+  Parse a wire value.
+
+  Returns `:error` on an unknown value rather than raising: a newer daemon
+  may send a value this build has never heard of, and an SDK that crashes on
+  one it does not recognise breaks the agent it is meant to be observing.
+  """
+  @spec from_wire(String.t()) :: {:ok, t()} | :error
+  def from_wire("project"), do: {:ok, :project}
+  def from_wire("daemon"), do: {:ok, :daemon}
+  def from_wire("none"), do: {:ok, :none}
+  def from_wire(_), do: :error
+end
+
 defmodule Mcpd.InputTokenDetails do
   @moduledoc """
   Input tokens broken down by how the provider billed them. Every field is optional; absent means the provider did not report it, which is different from zero.
@@ -6416,6 +6453,75 @@ defmodule Mcpd.RunExperimentRequest do
     baseline_id: nil,
     concurrency: nil,
     metadata: nil,
+  ]
+end
+
+defmodule Mcpd.ModelSettings do
+  @moduledoc """
+  The model a project's judged scorers and playground call. The API key is written and never returned.
+  """
+
+  @type t :: %__MODULE__{
+          source: Mcpd.ModelSettingsSource.t(),
+          has_api_key: boolean(),
+          base_url: String.t() | nil,
+          model: String.t() | nil,
+          timeout_seconds: non_neg_integer() | nil,
+          version: non_neg_integer() | nil,
+          updated_at: DateTime.t() | nil
+        }
+
+  @enforce_keys [:source, :has_api_key]
+  defstruct [
+    source: nil,
+    has_api_key: nil,
+    base_url: nil,
+    model: nil,
+    timeout_seconds: nil,
+    version: nil,
+    updated_at: nil,
+  ]
+end
+
+defmodule Mcpd.PutModelSettingsRequest do
+  @moduledoc """
+  The project's model settings, whole. They replace the daemon's for this project.
+  """
+
+  @type t :: %__MODULE__{
+          base_url: String.t(),
+          model: String.t(),
+          api_key: String.t() | nil,
+          timeout_seconds: non_neg_integer() | nil,
+          version: non_neg_integer() | nil
+        }
+
+  @enforce_keys [:base_url, :model]
+  defstruct [
+    base_url: nil,
+    model: nil,
+    api_key: nil,
+    timeout_seconds: nil,
+    version: nil,
+  ]
+end
+
+defmodule Mcpd.ModelTest do
+  @moduledoc """
+  What one short call to the model answered.
+  """
+
+  @type t :: %__MODULE__{
+          ok: boolean(),
+          detail: String.t(),
+          latency_ms: non_neg_integer()
+        }
+
+  @enforce_keys [:ok, :detail, :latency_ms]
+  defstruct [
+    ok: nil,
+    detail: nil,
+    latency_ms: nil,
   ]
 end
 

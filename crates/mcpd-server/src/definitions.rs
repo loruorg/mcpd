@@ -9,7 +9,7 @@
 use crate::auth::{authorize, principal, Scope};
 use crate::error::{ApiError, ApiResult};
 use crate::eval::Planned;
-use crate::judge::JudgeConfig;
+use crate::model::Model;
 use crate::runs::select_project;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
@@ -100,8 +100,9 @@ pub fn to_definition(doc: &StoredDocument) -> ScorerDefinition {
 ///
 /// # Errors
 /// A definition whose code scorer this build no longer ships, which can only
-/// be a definition stored by another version of mcpd.
-pub fn planned_from(doc: &StoredDocument, judge: Option<&JudgeConfig>) -> ApiResult<Planned> {
+/// be a definition stored by another version of mcpd, and a judge definition
+/// with no model to grade with.
+pub fn planned_from(doc: &StoredDocument, model: Option<&Arc<Model>>) -> ApiResult<Planned> {
     let d = to_definition(doc);
     match d.kind {
         ScorerDefinitionKind::Code => {
@@ -123,11 +124,15 @@ pub fn planned_from(doc: &StoredDocument, judge: Option<&JudgeConfig>) -> ApiRes
                 config: Some(Box::new(d.config.unwrap_or_default())),
             })
         }
-        ScorerDefinitionKind::Judge => Ok(Planned::Criterion {
-            version: format!("{}:{}", d.version, judge.map(|j| j.model.as_str()).unwrap_or("")),
-            id: d.id,
-            text: d.prompt.unwrap_or_default(),
-        }),
+        ScorerDefinitionKind::Judge => {
+            let model = model.cloned().ok_or_else(|| crate::eval::no_judge(&d.id))?;
+            Ok(Planned::Criterion {
+                version: format!("{}:{}", d.version, model.name),
+                id: d.id,
+                text: d.prompt.unwrap_or_default(),
+                model,
+            })
+        }
     }
 }
 

@@ -1177,6 +1177,22 @@ export type PassMarkKind = typeof PassMarkKind[keyof typeof PassMarkKind]
 export const ALL_PASS_MARK_KIND: readonly PassMarkKind[] = ['gate', 'threshold']
 
 /**
+  * Where the model a project uses comes from. */
+export const ModelSettingsSource = {
+  // The project's own settings.
+  Project: 'project',
+  // The `judge` block of the daemon's configuration.
+  Daemon: 'daemon',
+  // Nowhere: judged scorers and the playground cannot run.
+  None: 'none',
+} as const
+
+export type ModelSettingsSource = typeof ModelSettingsSource[keyof typeof ModelSettingsSource]
+
+/** Every `ModelSettingsSource` value, in declaration order. */
+export const ALL_MODEL_SETTINGS_SOURCE: readonly ModelSettingsSource[] = ['project', 'daemon', 'none']
+
+/**
  * Input tokens broken down by how the provider billed them. Every field is optional;
  * absent means the provider did not report it, which is different from zero.
  */
@@ -6270,6 +6286,91 @@ export interface RunExperimentRequest {
    * Anything to keep with it, such as a git revision.
    */
   metadata?: unknown
+}
+
+/**
+ * The model a project's judged scorers and playground call. The API key is written and
+ * never returned.
+ */
+export interface ModelSettings {
+  /**
+   * Whose settings these are.
+   */
+  source: ModelSettingsSource
+  /**
+   * The base URL of an OpenAI-shaped API. For the daemon's own model, its host only.
+   */
+  base_url?: string
+  /**
+   * The model's name.
+   */
+  model?: string
+  /**
+   * Whether a key is stored.
+   */
+  has_api_key: boolean
+  /**
+   * The longest one call may take.
+   */
+  timeout_seconds?: number
+  /**
+   * The version of the project's settings, which a change names. Absent when the project
+   * has none.
+   */
+  version?: number
+  /**
+   * When the project's settings were last changed.
+   */
+  updated_at?: string
+}
+
+/**
+ * The project's model settings, whole. They replace the daemon's for this project.
+ */
+export interface PutModelSettingsRequest {
+  /**
+   * The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`.
+   * `/chat/completions` is added to it. On a daemon with accounts it must be https and
+   * on the public internet.
+   */
+  base_url: string
+  /**
+   * The model to call. Scores name it, because scores from two models do not compare.
+   */
+  model: string
+  /**
+   * Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is
+   * stored. Leave it out to keep the stored one, which is refused when `base_url` names
+   * another host. An empty string removes it.
+   */
+  api_key?: string
+  /**
+   * The longest one call may take, from 1 to 300. Defaults to 30.
+   */
+  timeout_seconds?: number
+  /**
+   * When changing the settings, the version they replace. Refused with 409 when somebody
+   * changed them since.
+   */
+  version?: number
+}
+
+/**
+ * What one short call to the model answered.
+ */
+export interface ModelTest {
+  /**
+   * Whether the model answered.
+   */
+  ok: boolean
+  /**
+   * The start of its answer, or why there was none.
+   */
+  detail: string
+  /**
+   * How long it took.
+   */
+  latency_ms: number
 }
 
 /**

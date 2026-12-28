@@ -6,7 +6,8 @@
 //! never fail the user's request.
 
 use crate::error::{ApiError, ApiResult};
-use crate::judge::JudgeConfig;
+use crate::judge::Judge;
+use crate::model::Model;
 use crate::state::AppState;
 use mcpd_core::judged::Judged;
 use mcpd_core::scoring::{Builtin, ScorerConfig, Target};
@@ -25,7 +26,7 @@ use time::OffsetDateTime;
 /// can see what turning one on would give them.
 #[must_use]
 pub fn catalogue(
-    judge: Option<&JudgeConfig>,
+    judge: Option<&Judge>,
     defined: &[mcpd_core::ScorerDefinition],
 ) -> Vec<ScorerInfo> {
     let keys = |k: &[&str]| k.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
@@ -120,7 +121,12 @@ pub enum Planned {
         config: Option<Box<ScorerConfig>>,
     },
     /// A rubric from the judged library.
-    Judged(Judged),
+    Judged {
+        /// Which one.
+        scorer: Judged,
+        /// The model that grades.
+        model: Arc<Model>,
+    },
     /// A criterion graded in one call: from the config file, or a stored
     /// judge definition.
     Criterion {
@@ -130,6 +136,8 @@ pub enum Planned {
         text: String,
         /// The version written on each score.
         version: String,
+        /// The model that grades.
+        model: Arc<Model>,
     },
 }
 
@@ -145,7 +153,7 @@ impl Planned {
     pub fn id(&self) -> String {
         match self {
             Self::Code { id, .. } | Self::Criterion { id, .. } => id.clone(),
-            Self::Judged(j) => j.id().to_owned(),
+            Self::Judged { scorer, .. } => scorer.id().to_owned(),
         }
     }
 }
@@ -184,7 +192,8 @@ pub async fn plan(state: &Arc<AppState>, project: &str, ids: &[String]) -> ApiRe
             })
             .collect());
     }
-    let judge = state.config.judge.as_ref();
+    let judge = Judge::of(state, project).await?;
+    let model = judge.as_ref().map(|j| Arc::new(j.model.clone()));
     let mut out = Vec::with_capacity(ids.len());
     for raw in ids {
         let (id, version) = split_version(raw)
@@ -197,21 +206,23 @@ pub async fn plan(state: &Arc<AppState>, project: &str, ids: &[String]) -> ApiRe
                 config: None,
             })
         } else if let Some(text) =
-            judge.and_then(|j| j.criteria.get(id)).filter(|_| version.is_none())
+            judge.as_ref().and_then(|j| j.criteria.get(id)).filter(|_| version.is_none())
         {
-            Some(Planned::Criterion {
+            model.clone().map(|model| Planned::Criterion {
                 id: id.to_owned(),
                 text: text.clone(),
-                version: judge.map(|j| j.model.clone()).unwrap_or_default(),
+                version: model.name.clone(),
+                model,
             })
-        } else if let Some(j) = Judged::from_id(id).filter(|_| version.is_none()) {
-            Some(Planned::Judged(j))
+        } else if let Some(scorer) = Judged::from_id(id).filter(|_| version.is_none()) {
+            let model = model.clone().ok_or_else(|| no_judge(id))?;
+            Some(Planned::Judged { scorer, model })
         } else {
             state
                 .store
                 .get_document(project, DocKind::Scorer, id, version)
                 .await?
-                .map(|d| crate::definitions::planned_from(&d, judge))
+                .map(|d| crate::definitions::planned_from(&d, model.as_ref()))
                 .transpose()?
         };
         match planned {
@@ -220,7 +231,7 @@ pub async fn plan(state: &Arc<AppState>, project: &str, ids: &[String]) -> ApiRe
                 let mut known: Vec<String> =
                     Builtin::ALL.iter().map(|b| b.id().to_owned()).collect();
                 known.extend(Judged::ALL.iter().map(|j| j.id().to_owned()));
-                if let Some(j) = judge {
+                if let Some(j) = &judge {
                     known.extend(j.criteria.keys().cloned());
                 }
                 for d in state.store.list_documents(project, DocKind::Scorer, None).await? {
@@ -237,18 +248,31 @@ pub async fn plan(state: &Arc<AppState>, project: &str, ids: &[String]) -> ApiRe
             }
         }
     }
-    let judged: Vec<String> = out.iter().filter(|p| p.is_judged()).map(Planned::id).collect();
-    if !judged.is_empty() && judge.is_none() {
-        return Err(ApiError::BadParam {
-            field: "scorers".to_owned(),
-            message: format!(
-                "{} grade with a model, and no judge is configured; add a `judge` block with \
-                 an endpoint and a model to the config file",
-                judged.join(", ")
-            ),
-        });
-    }
     Ok(out)
+}
+
+/// The refusal for a scorer that grades with a model when there is none.
+pub(crate) fn no_judge(id: &str) -> ApiError {
+    ApiError::BadParam {
+        field: "scorers".to_owned(),
+        message: format!(
+            "{id} grades with a model, and no judge is configured; an admin can set a model for \
+             the project under Evaluations, or the operator can add a `judge` block with an \
+             endpoint and a model to the config file"
+        ),
+    }
+}
+
+/// How long one judged call of this plan may take, in seconds.
+#[must_use]
+pub fn seconds_per_call(chosen: &[Planned]) -> u64 {
+    let of = |p: &Planned| match p {
+        Planned::Code { .. } => None,
+        Planned::Judged { model, .. } | Planned::Criterion { model, .. } => {
+            Some(model.timeout_seconds)
+        }
+    };
+    chosen.iter().filter_map(of).max().unwrap_or(crate::judge::DEFAULT_TIMEOUT_SECONDS).max(1)
 }
 
 /// Run scorers over stored runs and record the results.
@@ -290,14 +314,15 @@ pub async fn run_scorers(state: &Arc<AppState>, req: ScoreRunRequest) -> ApiResu
     // the default deadline and timeout that is one run per criterion, and a
     // default that always answered 400 taught nothing but to set `limit`.
     if judged > 0 {
-        let cap = judged_run_cap(state, judged);
+        let per_call = seconds_per_call(&chosen);
+        let cap = judged_run_cap(state, per_call, judged);
         let named = !req.trace_ids.is_empty();
         let (field, asked) =
             if named { ("trace_ids", req.trace_ids.len()) } else { ("limit", limit as usize) };
         if cap == 0 || (asked > cap && (named || req.limit.is_some())) {
             return Err(ApiError::BadParam {
                 field: field.to_owned(),
-                message: over_judged_cap(state, judged, cap, asked),
+                message: over_judged_cap(state, per_call, judged, cap, asked),
             });
         }
         if !named {
@@ -450,10 +475,11 @@ pub async fn score_trace(
     for p in chosen {
         let graded = match p {
             Planned::Code { .. } => continue,
-            Planned::Judged(j) => {
+            Planned::Judged { scorer, model } => {
                 crate::judge::grade_judged(
                     state,
-                    *j,
+                    model,
+                    *scorer,
                     pass.config,
                     &target,
                     trace_id,
@@ -463,9 +489,10 @@ pub async fn score_trace(
                 )
                 .await
             }
-            Planned::Criterion { id, text, version } => {
+            Planned::Criterion { id, text, version, model } => {
                 crate::judge::grade_criterion(
                     state,
+                    model,
                     id,
                     text,
                     version,
@@ -556,13 +583,7 @@ async fn keep(
 /// half done whatever the model does. The number is the worst case on
 /// purpose: a cap that held only while the model was quick would fail on the
 /// day it was slow, which is the day the calls cost the most to lose.
-fn judged_run_cap(state: &AppState, judged: usize) -> usize {
-    let per_call = state
-        .config
-        .judge
-        .as_ref()
-        .map_or(crate::judge::DEFAULT_TIMEOUT_SECONDS, |j| j.timeout_seconds)
-        .max(1);
+fn judged_run_cap(state: &AppState, per_call: u64, judged: usize) -> usize {
     let per_run = per_call.saturating_mul(judged.max(1) as u64);
     usize::try_from(state.config.request_timeout_seconds / per_run).unwrap_or(usize::MAX)
 }
@@ -587,12 +608,13 @@ pub(crate) fn judged_deadline(state: &AppState, started: std::time::Instant) -> 
 
 /// The refusal for a judged request over the cap: the numbers it came from,
 /// and the two settings that move it.
-fn over_judged_cap(state: &AppState, judged: usize, cap: usize, asked: usize) -> String {
-    let per_call = state
-        .config
-        .judge
-        .as_ref()
-        .map_or(crate::judge::DEFAULT_TIMEOUT_SECONDS, |j| j.timeout_seconds);
+fn over_judged_cap(
+    state: &AppState,
+    per_call: u64,
+    judged: usize,
+    cap: usize,
+    asked: usize,
+) -> String {
     let deadline = state.config.request_timeout_seconds;
     let needed = per_call.saturating_mul(judged as u64);
     let reach = if cap == 0 {

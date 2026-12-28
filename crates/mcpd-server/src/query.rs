@@ -1397,23 +1397,31 @@ pub async fn list_scorers(
     Query(p): Query<Params>,
 ) -> ApiResult<Json<Vec<crate::eval::ScorerInfo>>> {
     only(&p, "GET /v1/api/scorers", &["project"], &[])?;
-    let defined = match get(&p, "project") {
+    // Without a project there is only the daemon's own judge to speak of.
+    let daemon_judge = || {
+        state.config.judge.as_ref().map(|j| crate::judge::Judge {
+            model: crate::model::Model::from(j),
+            criteria: j.criteria.clone(),
+        })
+    };
+    let (judge, defined) = match get(&p, "project") {
         Some(project) => {
             authorize_project(&state, &headers, Scope::Read, project)?;
-            state
+            let defined = state
                 .store
                 .list_documents(project, mcpd_store::DocKind::Scorer, None)
                 .await?
                 .iter()
                 .map(crate::definitions::to_definition)
-                .collect()
+                .collect();
+            (crate::judge::Judge::of(&state, project).await?, defined)
         }
         None => {
             authorize(&state, &headers, Scope::Read)?;
-            Vec::new()
+            (daemon_judge(), Vec::new())
         }
     };
-    Ok(Json(crate::eval::catalogue(state.config.judge.as_ref(), &defined)))
+    Ok(Json(crate::eval::catalogue(judge.as_ref(), &defined)))
 }
 
 /// `POST /v1/api/score` — run scorers over stored runs.

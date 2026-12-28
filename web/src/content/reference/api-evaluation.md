@@ -300,6 +300,92 @@ Every version of one definition, newest first.
 
 ---
 
+## Get the project's model
+
+<div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/model-settings</code></div>
+
+The model that judged scorers and the playground use for this project: its own, or the daemon's.
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Response:** `ModelSettings`
+
+**Authentication:** an API key with `read` scope.
+
+---
+
+## Set the project's model
+
+<div class="endpoint"><span class="method method--put">PUT</span><code>/v1/api/model-settings</code></div>
+
+Stores the model this project grades with. Judged scoring and live scoring rules use it from the next run. Takes an admin key, because what the project records is sent there to be graded.
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Request body:** `PutModelSettingsRequest`
+
+**Response:** `ModelSettings`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `409` | · | The settings changed since the version in the request, or the daemon has no `--secret-key` to encrypt the key with. |
+
+**Authentication:** an API key with `admin` scope.
+
+---
+
+## Remove the project's model
+
+<div class="endpoint"><span class="method method--delete">DELETE</span><code>/v1/api/model-settings</code></div>
+
+Deletes the project's settings and its key. The project then uses the daemon's model, if it has one.
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Response:** `DeleteResult`
+
+**Authentication:** an API key with `admin` scope.
+
+---
+
+## Test the project's model
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/model-settings/test</code></div>
+
+Sends one short message to the model the project uses, and returns its answer or the reason there was none. The body is empty.
+
+**Query parameters**
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `project` | `string` | · | Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none. |
+
+**Response:** `ModelTest`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `409` | · | Neither the project nor the daemon has a model. |
+
+**Authentication:** an API key with `admin` scope.
+
+---
+
 ## List live scoring rules
 
 <div class="endpoint"><span class="method method--get">GET</span><code>/v1/api/evaluation-rules</code></div>

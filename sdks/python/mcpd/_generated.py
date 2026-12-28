@@ -724,6 +724,16 @@ class PassMarkKind(str, Enum):
     THRESHOLD = "threshold"
     """The mean must be inside the limits."""
 
+class ModelSettingsSource(str, Enum):
+    """Where the model a project uses comes from."""
+
+    PROJECT = "project"
+    """The project's own settings."""
+    DAEMON = "daemon"
+    """The `judge` block of the daemon's configuration."""
+    NONE = "none"
+    """Nowhere: judged scorers and the playground cannot run."""
+
 @dataclass(**_SLOTS)
 class InputTokenDetails:
     """Input tokens broken down by how the provider billed them. Every field is optional; absent means the provider did not report it, which is different from zero.
@@ -3585,6 +3595,54 @@ class RunExperimentRequest:
     """How many cases run at once, 1 to 100. Default 4."""
     metadata: Any | None = None
     """Anything to keep with it, such as a git revision."""
+
+@dataclass(**_SLOTS)
+class ModelSettings:
+    """The model a project's judged scorers and playground call. The API key is written and never returned.
+    """
+
+    source: ModelSettingsSource
+    """Whose settings these are."""
+    has_api_key: bool
+    """Whether a key is stored."""
+    base_url: str | None = None
+    """The base URL of an OpenAI-shaped API. For the daemon's own model, its host only."""
+    model: str | None = None
+    """The model's name."""
+    timeout_seconds: int | None = None
+    """The longest one call may take."""
+    version: int | None = None
+    """The version of the project's settings, which a change names. Absent when the project has none."""
+    updated_at: datetime | None = None
+    """When the project's settings were last changed."""
+
+@dataclass(**_SLOTS)
+class PutModelSettingsRequest:
+    """The project's model settings, whole. They replace the daemon's for this project.
+    """
+
+    base_url: str
+    """The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet."""
+    model: str
+    """The model to call. Scores name it, because scores from two models do not compare."""
+    api_key: str | None = None
+    """Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it."""
+    timeout_seconds: int | None = None
+    """The longest one call may take, from 1 to 300. Defaults to 30."""
+    version: int | None = None
+    """When changing the settings, the version they replace. Refused with 409 when somebody changed them since."""
+
+@dataclass(**_SLOTS)
+class ModelTest:
+    """What one short call to the model answered.
+    """
+
+    ok: bool
+    """Whether the model answered."""
+    detail: str
+    """The start of its answer, or why there was none."""
+    latency_ms: int
+    """How long it took."""
 
 @dataclass(**_SLOTS)
 class Span:

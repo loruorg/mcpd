@@ -39,6 +39,7 @@ pub mod lease;
 pub mod live;
 pub mod mail;
 pub mod mcp;
+pub mod model;
 pub mod monitor;
 pub mod operator;
 pub mod orgs;
@@ -209,6 +210,10 @@ fn api_router(config: &ServerConfig) -> Router<Arc<AppState>> {
             "/v1/api/scorer-definitions/{id}/versions",
             get(definitions::list_scorer_definition_versions),
         )
+        .route("/v1/api/model-settings", get(model::api::get_model_settings))
+        .route("/v1/api/model-settings", put(model::api::put_model_settings))
+        .route("/v1/api/model-settings", delete(model::api::delete_model_settings))
+        .route("/v1/api/model-settings/test", post(model::api::test_model_settings))
         .route("/v1/api/evaluation-rules", get(definitions::list_evaluation_rules))
         .route("/v1/api/evaluation-rules", post(definitions::create_evaluation_rule))
         .route("/v1/api/experiments/compare", get(experiments::compare_experiments))

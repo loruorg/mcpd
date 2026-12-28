@@ -620,6 +620,16 @@ Which kind of pass mark a result is for.
 | `gate` | Every score must be perfect. |
 | `threshold` | The mean must be inside the limits. |
 
+### ModelSettingsSource
+
+Where the model a project uses comes from.
+
+| Value | Meaning |
+| --- | --- |
+| `project` | The project's own settings. |
+| `daemon` | The `judge` block of the daemon's configuration. |
+| `none` | Nowhere: judged scorers and the playground cannot run. |
+
 ## Entities
 
 ### InputTokenDetails
@@ -2783,6 +2793,42 @@ Run every case of a dataset through a workflow definition.
 | `baseline_id` | `string` | The experiment to compare it against. |
 | `concurrency` | `u32` | How many cases run at once, 1 to 100. Default 4. |
 | `metadata` | `json` | Anything to keep with it, such as a git revision. |
+
+### ModelSettings
+
+The model a project's judged scorers and playground call. The API key is written and never returned.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `source` | [`ModelSettingsSource`](#modelsettingssource) <span class="req">required</span> | Whose settings these are. |
+| `base_url` | `string` | The base URL of an OpenAI-shaped API. For the daemon's own model, its host only. |
+| `model` | `string` | The model's name. |
+| `has_api_key` | `bool` <span class="req">required</span> | Whether a key is stored. |
+| `timeout_seconds` | `u32` | The longest one call may take. |
+| `version` | `u32` | The version of the project's settings, which a change names. Absent when the project has none. |
+| `updated_at` | `timestamp` | When the project's settings were last changed. |
+
+### PutModelSettingsRequest
+
+The project's model settings, whole. They replace the daemon's for this project.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `base_url` | `string` <span class="req">required</span> | The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet. |
+| `model` | `string` <span class="req">required</span> | The model to call. Scores name it, because scores from two models do not compare. |
+| `api_key` | `string` | Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it. |
+| `timeout_seconds` | `u32` | The longest one call may take, from 1 to 300. Defaults to 30. |
+| `version` | `u32` | When changing the settings, the version they replace. Refused with 409 when somebody changed them since. |
+
+### ModelTest
+
+What one short call to the model answered.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `ok` | `bool` <span class="req">required</span> | Whether the model answered. |
+| `detail` | `string` <span class="req">required</span> | The start of its answer, or why there was none. |
+| `latency_ms` | `u64` <span class="req">required</span> | How long it took. |
 
 ### Span
 

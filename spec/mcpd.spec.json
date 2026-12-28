@@ -1246,6 +1246,23 @@
           "doc": "The mean must be inside the limits."
         }
       ]
+    },
+    "ModelSettingsSource": {
+      "doc": "Where the model a project uses comes from.",
+      "values": [
+        {
+          "name": "project",
+          "doc": "The project's own settings."
+        },
+        {
+          "name": "daemon",
+          "doc": "The `judge` block of the daemon's configuration."
+        },
+        {
+          "name": "none",
+          "doc": "Nowhere: judged scorers and the playground cannot run."
+        }
+      ]
     }
   },
   "types": {
@@ -6587,6 +6604,96 @@
           "doc": "Anything to keep with it, such as a git revision."
         }
       ]
+    },
+    "ModelSettings": {
+      "doc": "The model a project's judged scorers and playground call. The API key is written and never returned.",
+      "fields": [
+        {
+          "name": "source",
+          "type": "ModelSettingsSource",
+          "doc": "Whose settings these are."
+        },
+        {
+          "name": "base_url",
+          "type": "string?",
+          "doc": "The base URL of an OpenAI-shaped API. For the daemon's own model, its host only."
+        },
+        {
+          "name": "model",
+          "type": "string?",
+          "doc": "The model's name."
+        },
+        {
+          "name": "has_api_key",
+          "type": "bool",
+          "doc": "Whether a key is stored."
+        },
+        {
+          "name": "timeout_seconds",
+          "type": "u32?",
+          "doc": "The longest one call may take."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "The version of the project's settings, which a change names. Absent when the project has none."
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp?",
+          "doc": "When the project's settings were last changed."
+        }
+      ]
+    },
+    "PutModelSettingsRequest": {
+      "doc": "The project's model settings, whole. They replace the daemon's for this project.",
+      "fields": [
+        {
+          "name": "base_url",
+          "type": "string",
+          "doc": "The base URL of an OpenAI-shaped API, such as `https://api.openai.com/v1`. `/chat/completions` is added to it. On a daemon with accounts it must be https and on the public internet."
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "doc": "The model to call. Scores name it, because scores from two models do not compare."
+        },
+        {
+          "name": "api_key",
+          "type": "string?",
+          "doc": "Sent as a bearer token, and encrypted with the daemon's `--secret-key` when it is stored. Leave it out to keep the stored one, which is refused when `base_url` names another host. An empty string removes it."
+        },
+        {
+          "name": "timeout_seconds",
+          "type": "u32?",
+          "doc": "The longest one call may take, from 1 to 300. Defaults to 30."
+        },
+        {
+          "name": "version",
+          "type": "u32?",
+          "doc": "When changing the settings, the version they replace. Refused with 409 when somebody changed them since."
+        }
+      ]
+    },
+    "ModelTest": {
+      "doc": "What one short call to the model answered.",
+      "fields": [
+        {
+          "name": "ok",
+          "type": "bool",
+          "doc": "Whether the model answered."
+        },
+        {
+          "name": "detail",
+          "type": "string",
+          "doc": "The start of its answer, or why there was none."
+        },
+        {
+          "name": "latency_ms",
+          "type": "u64",
+          "doc": "How long it took."
+        }
+      ]
     }
   },
   "entities": {
@@ -9852,6 +9959,95 @@
         }
       },
       "auth": "read"
+    },
+    {
+      "id": "get_model_settings",
+      "tag": "Evaluation",
+      "method": "GET",
+      "path": "/v1/api/model-settings",
+      "summary": "Get the project's model",
+      "doc": "The model that judged scorers and the playground use for this project: its own, or the daemon's.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "ModelSettings"
+      },
+      "auth": "read"
+    },
+    {
+      "id": "put_model_settings",
+      "tag": "Evaluation",
+      "method": "PUT",
+      "path": "/v1/api/model-settings",
+      "summary": "Set the project's model",
+      "doc": "Stores the model this project grades with. Judged scoring and live scoring rules use it from the next run. Takes an admin key, because what the project records is sent there to be graded.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "request": {
+        "type": "PutModelSettingsRequest"
+      },
+      "response": {
+        "type": "ModelSettings"
+      },
+      "responses": {
+        "409": {
+          "doc": "The settings changed since the version in the request, or the daemon has no `--secret-key` to encrypt the key with."
+        }
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "delete_model_settings",
+      "tag": "Evaluation",
+      "method": "DELETE",
+      "path": "/v1/api/model-settings",
+      "summary": "Remove the project's model",
+      "doc": "Deletes the project's settings and its key. The project then uses the daemon's model, if it has one.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "DeleteResult"
+      },
+      "auth": "admin"
+    },
+    {
+      "id": "test_model_settings",
+      "tag": "Evaluation",
+      "method": "POST",
+      "path": "/v1/api/model-settings/test",
+      "summary": "Test the project's model",
+      "doc": "Sends one short message to the model the project uses, and returns its answer or the reason there was none. The body is empty.",
+      "query": [
+        {
+          "name": "project",
+          "type": "string?",
+          "doc": "Which project. A selector: refused with 403 on a mismatch with the key's grant, filled in for a single-project key, and a 400 when a multi-project key names none."
+        }
+      ],
+      "response": {
+        "type": "ModelTest"
+      },
+      "responses": {
+        "409": {
+          "doc": "Neither the project nor the daemon has a model."
+        }
+      },
+      "auth": "admin"
     },
     {
       "id": "list_evaluation_rules",
