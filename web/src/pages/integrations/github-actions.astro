@@ -52,8 +52,9 @@ docker run --rm -p 127.0.0.1:4317:4317 --user "$(id -u)" \\
 
 const remote = `- uses: loruorg/mcpd-action@v1
   with:
-    api-key: \${{ secrets.MCPD_API_KEY }}
-    # endpoint: https://mcpd.example.com   # for your own mcpd`
+    api-key: \${{ secrets.MCPD_API_KEY }}     # scope ingest
+    read-key: \${{ secrets.MCPD_READ_KEY }}   # scope read
+    # endpoint: https://mcpd.example.com     # for your own mcpd`
 ---
 
 <Integration
@@ -144,9 +145,14 @@ const remote = `- uses: loruorg/mcpd-action@v1
   <h2>Send to the hosted version, or to your own mcpd</h2>
   <CodeSwitcher class="not-prose my-6" title="another mcpd" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: remote }]} />
   <p>
-    The runs then stay with your other runs, and the summary links each one. The key needs the ingest and
-    read scopes, and the write scope for experiments. The limits and the comment work as before. For an
-    experiment, <code>baseline</code> takes the id of the one to compare with.
+    The runs then stay with your other runs, and the summary links each one. The limits and the comment work
+    as before. The steps of the job get <code>api-key</code> to send their runs. The action reads the report
+    with <code>read-key</code> and keeps it to itself.
+  </p>
+  <p>
+    An experiment needs one key with the ingest, read and write scopes. The hosted version gives each key one
+    scope, so run experiments with the mcpd in the job or with your own, where <code>baseline</code> takes the
+    id of the one to compare with.
   </p>
 
   <h2>Pull requests from forks</h2>
