@@ -507,6 +507,8 @@ const code = localeOf(Astro.url.pathname)
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_workflow</code></td><td><code>workflow_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=retrieval</code></td><td><code>retrieval</code></td></tr>
+        <tr><td><code>ai.operationId=ai.generateText</code></td><td><code>agent_run</code></td></tr>
+        <tr><td><code>ai.operationId=ai.toolCall</code></td><td><code>tool_call</code></td></tr>
         <tr>
           <td>存在 <code>gen_ai.provider.name</code> + <code>gen_ai.request.model</code>、<code>gen_ai.system</code>、<code>llm.model_name</code>、<code>llm.provider</code> 中任意一个</td>
           <td><code>model_generation</code></td>

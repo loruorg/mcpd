@@ -604,6 +604,8 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_workflow</code></td><td><code>workflow_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=retrieval</code></td><td><code>retrieval</code></td></tr>
+        <tr><td><code>ai.operationId=ai.generateText</code></td><td><code>agent_run</code></td></tr>
+        <tr><td><code>ai.operationId=ai.toolCall</code></td><td><code>tool_call</code></td></tr>
         <tr><td>any of <code>gen_ai.provider.name</code> + <code>gen_ai.request.model</code>, <code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> present</td><td><code>model_generation</code></td></tr>
         <tr><td><code>mcp.tool.name</code> present</td><td><code>mcp_tool_call</code></td></tr>
         <tr><td><code>http.request.method</code> or <code>http.method</code> present</td><td><code>http_request</code></td></tr>

@@ -4,7 +4,6 @@ import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 
 const install = `pip install "pydantic-ai-slim[openai]" \\
-  openinference-instrumentation-pydantic-ai \\
   opentelemetry-sdk opentelemetry-exporter-otlp-proto-http`
 
 const env = `# The base URL. The exporter adds /v1/traces itself.
@@ -17,12 +16,9 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from openinference.instrumentation.pydantic_ai import OpenInferenceSpanProcessor
 from pydantic_ai import Agent
 
 provider = TracerProvider(resource=Resource.create({"service.name": "support-agent"}))
-# Order matters: rewrite each span first, then export it.
-provider.add_span_processor(OpenInferenceSpanProcessor())
 provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
 trace.set_tracer_provider(provider)
 
@@ -67,18 +63,12 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
 
   <h2>Install the packages</h2>
   <p>
-    Besides Pydantic AI, install the OpenTelemetry SDK, its OTLP over HTTP
-    exporter, and the OpenInference span processor for Pydantic AI.
+    Besides Pydantic AI, install the OpenTelemetry SDK and its OTLP over HTTP exporter.
   </p>
   <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
   <p>
-    The span processor makes prompts readable and searchable in mcpd. Pydantic AI writes
-    the messages of a model request in the attributes <code>gen_ai.input.messages</code>
-    and <code>gen_ai.output.messages</code>. mcpd keeps them under
-    <strong>Attributes</strong> but does not show them as the step's input and output,
-    and full-text search does not read them. The processor copies them into
-    <code>input.value</code> and <code>output.value</code>, which mcpd stores as the
-    input and the output.
+    mcpd 0.3.0 and later read the messages that Pydantic AI sends. An older daemon shows the
+    steps without their prompts.
   </p>
 
   <h2>Point the exporter at mcpd</h2>
@@ -144,14 +134,9 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     <tbody>
       <tr>
         <td>Steps have no input or output, and search finds nothing</td>
-        <td>The <code>OpenInferenceSpanProcessor</code> is missing, or it was added after the exporter's processor.</td>
-      </tr>
-      <tr>
-        <td>A prompt served from the provider's cache costs as much as an uncached one</td>
         <td>
-          Pydantic AI reports cached tokens as <code>gen_ai.usage.cache_read.input_tokens</code>,
-          a name mcpd does not read yet. mcpd prices those tokens at the full input rate, so the
-          figure is an upper bound when caching is on.
+          The daemon is older than 0.3.0, or <code>Agent.instrument_all()</code> got settings with
+          <code>include_content=False</code>.
         </td>
       </tr>
       <tr>

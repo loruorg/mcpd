@@ -25,7 +25,7 @@ export interface Guide {
 export const GUIDES_PATH = '/docs/guides'
 
 /** The day the guides' content last changed, shown on each page and in its JSON-LD. */
-export const GUIDES_UPDATED = '2026-12-28'
+export const GUIDES_UPDATED = '2026-12-30'
 
 /** In reading order: instrument first, then read, then act on what you read. */
 export const GUIDES: Guide[] = [

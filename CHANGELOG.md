@@ -47,6 +47,8 @@ Each GitHub release also lists the merged pull requests.
 - The token counts of an `invoke_agent` span no longer add to those of the model
   calls under it. A run from the Vercel AI SDK's `OpenTelemetry` integration counted
   each call twice.
+- A Pydantic AI run shows its question and its final answer, and the AI SDK's older
+  `ai.generateText` and `ai.toolCall` spans are an agent run and a tool call.
 - A run whose root names no session, thread or user takes the one its steps agree on,
   so the turns of a conversation group when only the model call names the session.
 - `user.id`, `enduser.id`, `gen_ai.user.id` and `llm.user` are hashed in a span's
