@@ -16,6 +16,10 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+Entries marked **wire** also added to the HTTP API and the SDK types.
+
 ### Coding agents
 
 - `mcpd instructions` prints a guide for coding agents: install, connect, send and
