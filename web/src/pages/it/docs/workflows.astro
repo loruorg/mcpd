@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
@@ -25,7 +26,9 @@ const langs = exampleLanguages('workflow')
     Tra un passo e l’altro l’esecuzione la tiene il daemon: il cursore, il diario, il
     budget dei tentativi, i timer e le attese. Tutto quello che c’è dentro un passo lo
     fa il tuo processo: le chiamate al modello, i prompt, gli strumenti e le
-    credenziali. Il daemon non li riceve mai, e non esegue mai un modello per conto tuo.
+    credenziali. Il daemon non esegue mai
+    un modello per conto tuo e non riceve mai una credenziale. Archivia i prompt e le risposte
+    che i tuoi span registrano.
   </p>
   <p>
     Scrivi entrambe le parti in un solo file. Il grafo va al daemon come definizione, e
@@ -45,6 +48,7 @@ const langs = exampleLanguages('workflow')
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="setup" only={langs} title="gli import e il client" />
   <CodeSwitcher class="not-prose my-6" example="workflow" region="workflow" only={langs} title="un workflow di assistenza" />
+  <WholeFiles example="workflow" />
 
   <p>
     Il daemon compila l’input di un passo da un template a ogni tentativo, quindi

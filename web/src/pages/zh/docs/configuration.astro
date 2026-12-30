@@ -403,7 +403,7 @@ const code = localeOf(Astro.url.pathname)
         <tr>
           <td><code>ingest</code></td>
           <td><code>--ingest-key</code></td>
-          <td>四个摄取端点。不能读取任何内容。</td>
+          <td>摄取端点。不能读取任何内容。</td>
         </tr>
         <tr>
           <td><code>read</code></td>
@@ -684,7 +684,7 @@ const code = localeOf(Astro.url.pathname)
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
-      { out: 'prices          builtin, 1365 rates in USD, as of 2026-10-12' },
+      { out: 'prices          builtin, 1780 rates in USD, as of 2026-12-30' },
       { out: 'derived         duration and token metrics' },
       { out: 'aspects         off' },
       { out: 'monitors        none' },
@@ -1067,7 +1067,7 @@ mcpd --signup</code></pre>
     class="not-prose my-8"
     title="向未配置的项目发送八个信号，共用上限为五"
     lines={[
-      { cmd: 'curl -sX POST "$MCPD/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
+      { cmd: 'curl -sX POST "$MCPD_ENDPOINT/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
       { out: '{' },
       { out: '  "accepted": 5,' },
       { out: '  "rejected": 3,', tone: 'warn' },

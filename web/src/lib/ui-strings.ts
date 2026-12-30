@@ -657,6 +657,17 @@ export const UI_STRINGS = {
     tr: 'Önceki',
     pt: 'Anterior',
   },
+  'code.wholeFiles': {
+    en: 'The samples are parts of one program. The whole file, ready to run:',
+    fr: 'Les exemples sont des extraits d’un même programme. Le fichier complet, prêt à lancer :',
+    es: 'Los ejemplos son partes de un mismo programa. El archivo completo, listo para ejecutar:',
+    zh: '这些示例出自同一个程序。可直接运行的完整文件：',
+    ja: 'サンプルは 1 つのプログラムの一部です。そのまま動かせるファイル全体:',
+    ko: '예제는 한 프로그램의 일부입니다. 바로 실행할 수 있는 전체 파일:',
+    it: 'Gli esempi sono parti di un solo programma. Il file intero, pronto da eseguire:',
+    tr: 'Örnekler tek bir programın parçalarıdır. Çalıştırmaya hazır dosyanın tamamı:',
+    pt: 'Os exemplos são partes de um mesmo programa. O arquivo inteiro, pronto para executar:',
+  },
   'doc.next': {
     en: 'Next',
     fr: 'Suivant',

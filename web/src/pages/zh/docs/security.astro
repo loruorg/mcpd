@@ -199,7 +199,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="四种拒绝"
     lines={[
-      { cmd: 'curl -sw "%{http_code} " "$MCPD/v1/api/traces?project=acme"' },
+      { cmd: 'curl -sw "%{http_code} " "$MCPD_ENDPOINT/v1/api/traces?project=acme"' },
       { out: '401  this endpoint needs an API key; send it as `Authorization: Bearer <key>`', tone: 'warn' },
       { cmd: 'curl … -H "authorization: Bearer $TYPO"' },
       { out: '401  that key is not one this daemon knows', tone: 'warn' },

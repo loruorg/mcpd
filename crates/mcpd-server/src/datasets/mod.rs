@@ -27,6 +27,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 /// The most cases one dataset version freezes, and one request reads.
@@ -167,8 +168,21 @@ async fn save(state: &AppState, d: &Dataset) -> ApiResult<()> {
 pub async fn create_dataset(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    Json(mut d): Json<Dataset>,
+    Json(mut body): Json<Value>,
 ) -> ApiResult<Json<Dataset>> {
+    // What only the daemon knows is not asked for: a new dataset has no cases,
+    // and it is made now, in the default project unless the body names one.
+    if let Some(fields) = body.as_object_mut() {
+        fields.entry("dataset_id").or_insert_with(|| json!(""));
+        fields.entry("item_count").or_insert_with(|| json!(0));
+        let now = OffsetDateTime::now_utc().format(&Rfc3339).unwrap_or_default();
+        fields.entry("created_at").or_insert_with(|| json!(now));
+        fields
+            .entry("correlation")
+            .or_insert_with(|| json!({ "project": state.config.default_project }));
+    }
+    let mut d: Dataset = serde_json::from_value(body)
+        .map_err(|e| ApiError::BadRequest(format!("that is not a dataset: {e}")))?;
     let grant = authorize_project(&state, &headers, Scope::Write, &d.correlation.project)?;
     // A caller-supplied id that already belongs to somebody else is refused
     // before anything is written. Without this the tenancy boundary on datasets

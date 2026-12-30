@@ -193,7 +193,7 @@ const code = localeOf(Astro.url.pathname)
     <code>mcpd_signals_unbounded_total</code>은 해당 프로젝트에 한도가 없어서 받아들인 신호를 셉니다. <code>projects</code> 아래의 한도는 그 프로젝트에만 적용됩니다. 이 값이 0이 아니면 최상위 <code>--quota-per-minute</code>도 설정하십시오.
   </p>
   <p>
-    한도는 수집 엔드포인트 네 개, 점수와 피드백을 한 건씩 보내는 엔드포인트, <code>POST /v1/api/score</code>에 적용됩니다. 마지막 엔드포인트는 한도에 들지 못한 점수를 응답의 <code>skipped</code> 목록에 알려 줍니다.
+    한도는 수집 엔드포인트, 점수와 피드백을 한 건씩 보내는 엔드포인트, <code>POST /v1/api/score</code>에 적용됩니다. 마지막 엔드포인트는 한도에 들지 못한 점수를 응답의 <code>skipped</code> 목록에 알려 줍니다.
   </p>
   <p>
     <code>mcpd_audit_write_failures_total</code>은 쓰지 못한 감사 행을 셉니다. 해당 요청은 데이터를 돌려주었으므로, 0이 아니면 누군가 저장된 페이로드를 읽었는데 감사 로그에는 나오지 않는다는 뜻입니다.

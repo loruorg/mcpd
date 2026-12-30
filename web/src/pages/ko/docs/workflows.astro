@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
@@ -17,7 +18,7 @@ const code = localeOf(Astro.url.pathname)
   og="docs"
 >
   <h2>워크플로가 실행되는 방식</h2>
-  <p>데몬은 단계 사이의 실행을 보관합니다. 커서, 저널, 재시도 예산, 타이머, 대기입니다. 단계 안의 일은 모두 사용자의 프로세스가 합니다. 모델 호출, 프롬프트, 도구, 자격 증명입니다. 데몬은 이것들을 받지 않으며, 대신 모델을 실행하지도 않습니다.</p>
+  <p>데몬은 단계 사이의 실행을 보관합니다. 커서, 저널, 재시도 예산, 타이머, 대기입니다. 단계 안의 일은 모두 사용자의 프로세스가 합니다. 모델 호출, 프롬프트, 도구, 자격 증명입니다. 데몬은 대신 모델을 실행하지 않고 자격 증명도 받지 않습니다. 스팬이 기록한 프롬프트와 답변을 저장합니다.</p>
   <p>
     두 부분을 한 파일에 씁니다. 그래프는 정의로 데몬에 보내고, 단계 본문은 프로세스에 남아 <a href={urlFor('/docs/workers', code)} class="link">워커</a>가 처리합니다. 데몬에 배포할 것은 없으며, 정의를 바꾸지 않고 본문만 바꿀 수 있습니다.
   </p>
@@ -31,6 +32,7 @@ const code = localeOf(Astro.url.pathname)
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="setup" only={langs} title="임포트와 클라이언트" />
   <CodeSwitcher class="not-prose my-6" example="workflow" region="workflow" only={langs} title="고객 지원 워크플로" />
+  <WholeFiles example="workflow" />
 
   <p>
     데몬은 시도할 때마다 템플릿으로 단계의 입력을 만들므로, <code>draft</code>는 <code>classify</code>의 답을 읽습니다. 노드를 실행할지는 가드가 정합니다. 여기서 질문은 그대로 보내고 버그는 사람을 기다립니다. 마지막 단계에는 부수 효과가 있으므로 재시도 정책을 둔 <code>at_most_once</code>입니다. 데몬은 일시적인 실패를 재시도하지만, 리스를 잃은 뒤에 본문을 다시 실행하지는 않습니다.

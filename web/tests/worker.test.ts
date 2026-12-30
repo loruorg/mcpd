@@ -11,6 +11,7 @@ const PAGES: Page[] = [
   { route: '/docs', title: 'Overview', description: 'What it does.' },
   { route: '/docs/quickstart', title: 'Quickstart', description: 'Start.' },
   { route: '/docs/sdks/python', title: 'Python', description: 'Sync & async.' },
+  { route: '/blog/mcpd-github', title: 'mcpd on GitHub', description: 'A post.' },
   { route: '/docs/reference/api', title: 'HTTP API', description: 'Every endpoint.' },
   { route: '/blog/langfuse-self-hosted-vs-cloud', title: 'Langfuse self-hosted vs cloud', description: 'A post.' },
   { route: '/blog/langfuse-tracing-costs', title: 'What Langfuse tracing costs', description: 'A post.' },
@@ -25,6 +26,8 @@ const FILES: Record<string, () => Response> = {
   '/index.md': copy('# mcpd'),
   '/pricing': html('<h1>Pricing</h1>'),
   '/pricing.md': copy('# Pricing'),
+  '/docs': html('<h1>Overview</h1>'),
+  '/docs.md': copy('# Overview'),
   '/docs/reference/api': html('<h1>HTTP API</h1>'),
   '/docs/reference/api/traces.md': copy('# HTTP API: Traces'),
   '/pricing/': () => new Response(null, { status: 307, headers: { location: '/pricing' } }),
@@ -100,6 +103,11 @@ test('an address that means one page is sent to it', async () => {
   assert.deepEqual(await to('/en/pricing.md'), [301, '/pricing.md'])
   assert.deepEqual(await to('/en'), [301, '/'])
   assert.deepEqual(await to('/sitemap.xml'), [301, '/sitemap-index.xml'])
+  assert.deepEqual(await to('/docs/sdk/pythons'), [301, '/docs/sdks/python'])
+  assert.deepEqual(await to('/github'), [301, 'https://github.com/loruorg/mcpd'])
+  assert.deepEqual(await to('/docs/openapi.json'), [301, '/openapi.json'])
+  assert.deepEqual(await to('/docs/index.md'), [301, '/docs.md'])
+  assert.equal((await read('/docs/getting-started')).text, 'This page is at https://mcpd.sh/docs/quickstart\n')
 })
 
 test('no redirect points at another redirect', () => {
@@ -115,7 +123,10 @@ test('an API request on this host is told where the API is', async () => {
 })
 
 test('a missing file is a plain 404, and an address like no page has no list', async () => {
-  assert.match((await read('/logo.png')).text, /id="closest"/)
+  assert.match((await read('/logo.png', { accept: BROWSER })).text, /id="closest"/)
+  const { response, text } = await read('/.well-known/mcp.json')
+  assert.equal(response.status, 404)
+  assert.match(text, /^There is no file at \/\.well-known\/mcp\.json\./)
   assert.deepEqual(rank('/wp-login', PAGES), [])
 })
 

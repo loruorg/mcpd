@@ -5,6 +5,7 @@
 // #region setup
 import { Mcpd, RetryableError, Worker, when, workflow } from 'mcpd-sdk'
 
+// An ES module: a file named .mts, or "type": "module" in package.json.
 // Reads MCPD_ENDPOINT and MCPD_API_KEY. A process that serves steps needs a
 // worker key, and one that starts runs needs an execute key.
 const mcpd = new Mcpd({ project: 'support' })
@@ -103,7 +104,7 @@ const notes = workflow({ id: 'note' }).step('write', async (ctx, input: { topic:
 const worker = new Worker(mcpd, { concurrency: 8 }).register(support, refunds, notes)
 // The definitions first, so a run that starts right away finds its workflow.
 await worker.registerDefinitions()
-void worker.serve()
+void worker.serve() // worker.stop() ends it when its steps are done
 // #endregion worker
 
 // #region run

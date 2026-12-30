@@ -123,7 +123,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="다시 읽은 내용"
     lines={[
-      { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE" | jq .spans[0].input' },
+      { cmd: 'curl -s "$MCPD_ENDPOINT/v1/api/traces/$TRACE" | jq .spans[0].input' },
       { out: '{' },
       { out: '  "question": "Where is my order A-1042?",' },
       { out: '  "api_key": "[redacted]",', tone: 'note' },
@@ -219,7 +219,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="요청 하나로 한 사람"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq' },
       { out: '{' },
       { out: '  "project": "checkout",' },
       { out: '  "traces": 1,', tone: 'note' },
@@ -323,7 +323,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="키 교체 뒤, 같은 요청이 아무것도 찾지 못함"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
       { out: '{' },
       { out: '  "deleted": 0,', tone: 'warn' },
       { out: '  "unmatchable_identifiers": 0,' },
@@ -350,7 +350,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="일부만 삭제된 경우, 놓치지 말아야 할 예"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
       { out: '{' },
       { out: '  "deleted": 2,' },
       { out: '  "unmatchable_identifiers": 2,', tone: 'warn' },

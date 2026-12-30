@@ -115,8 +115,18 @@ const chartValues = [
         <td>Alım</td>
       </tr>
       <tr>
+        <td><code>/api/v2/spans</code>, <code>/api/traces</code></td>
+        <td>Zipkin, Jaeger</td>
+        <td>Alım</td>
+      </tr>
+      <tr>
         <td><code>/v1/api/…</code></td>
         <td>Sorgu API'si: trace'ler, span'ler, loglar, puanlar, analiz</td>
+        <td>Okuma, yazma, admin, execute ya da worker; uç nokta başına bildirilir</td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>MCP sunucusu: bir ajanın kendi çalıştırmalarını okuduğu araçlar.</td>
         <td>Okuma</td>
       </tr>
       <tr>
@@ -459,7 +469,7 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
-      { out: 'prices          builtin, 1365 rates in USD, as of 2026-10-12' },
+      { out: 'prices          builtin, 1780 rates in USD, as of 2026-12-30' },
       { out: 'derived         duration and token metrics' },
       { out: 'aspects         off' },
       { out: 'monitors        none' },

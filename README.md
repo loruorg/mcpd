@@ -60,9 +60,9 @@ To keep your data, run the daemon with a volume and two keys. The
 manifests and the Helm chart:
 
 ```shell
+export INGEST_KEY=$(openssl rand -hex 32) READ_KEY=$(openssl rand -hex 32)
 docker run -d --name mcpd -p 4317:4317 -v mcpd-data:/data \
-  -e MCPD_INGEST_KEYS="$(openssl rand -hex 24)" \
-  -e MCPD_READ_KEYS="$(openssl rand -hex 24)" \
+  -e MCPD_INGEST_KEYS="$INGEST_KEY" -e MCPD_READ_KEYS="$READ_KEY" \
   ghcr.io/loruorg/mcpd
 ```
 

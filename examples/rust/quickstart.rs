@@ -29,7 +29,7 @@ async fn main() {
     // Anything set in code wins over the environment.
     let mcpd = Mcpd::with_config(
         Config::from_env()
-            .with_project("support")
+            .with_project("support") // wins over MCPD_PROJECT
             .with_environment("local")
             .with_service("support-agent", Some("1.0.0")),
     );

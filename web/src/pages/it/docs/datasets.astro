@@ -50,7 +50,11 @@ const url = (route: string) =>
   <Command
     class="not-prose my-6"
     title="vedere che cosa produce un file, poi importarlo"
-    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+    command={`curl -X POST localhost:4317/v1/api/datasets \\
+  -H 'content-type: application/json' \\
+  -d '{"dataset_id": "regressions", "name": "Regressions", "item_count": 0,
+       "created_at": "2027-01-01T00:00:00Z", "correlation": {"project": "default"}}'
+curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
   -H 'content-type: application/json' \\
   -d '{"format": "csv", "dry_run": true,
        "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",

@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
@@ -24,8 +25,9 @@ const langs = exampleLanguages('workflow')
   <p>
     Adımlar arasında çalıştırmayı daemon tutar: imleç, günlük, yeniden deneme bütçesi,
     zamanlayıcılar ve beklemeler. Adımın içindeki her şeyi süreciniz yapar: model
-    çağrıları, istemler, araçlar ve kimlik bilgileri. Daemon bunları hiç almaz ve sizin
-    adınıza hiçbir zaman model çalıştırmaz.
+    çağrıları, istemler, araçlar ve kimlik bilgileri. Daemon sizin adınıza
+    hiçbir zaman model çalıştırmaz ve kimlik bilgisi almaz. Span'lerinizin kaydettiği istemleri
+    ve yanıtları saklar.
   </p>
   <p>
     İki bölümü de tek bir dosyada yazarsınız. Graf, tanım olarak daemon'a gider; adım
@@ -45,6 +47,7 @@ const langs = exampleLanguages('workflow')
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="setup" only={langs} title="içe aktarmalar ve istemci" />
   <CodeSwitcher class="not-prose my-6" example="workflow" region="workflow" only={langs} title="bir destek iş akışı" />
+  <WholeFiles example="workflow" />
 
   <p>
     Daemon bir adımın girdisini her denemede bir şablondan doldurur; böylece

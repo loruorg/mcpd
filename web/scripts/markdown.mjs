@@ -68,6 +68,16 @@ const isFigure = (node) => node.properties?.className?.includes('fig')
 /** A drawing says in its caption what it shows, so the sentence before it does not end in nothing. */
 function figure(node) {
   if (select('.mcpd-line', node)) return session(node)
+  const rows = selectAll('.wf-row', node)
+  if (rows.length) {
+    // A run as a tree: each step with its place, its outcome and its time.
+    const line = (row) => {
+      const [name, ...rest] = selectAll('.data', row).map((d) => squash(text(d))).filter(Boolean)
+      const depth = Math.round(parseFloat(/padding-left:([\d.]+)rem/.exec(select('span', row)?.properties.style ?? '')?.[1] ?? 0) / 0.85)
+      return `${'  '.repeat(depth)}${name}  ${rest.join('  ')}`
+    }
+    return code('text', rows.map(line).join('\n'))
+  }
   const caption = squash(text(select('figcaption', node) ?? {}))
   return caption ? paragraph(`Figure: ${caption}`) : undefined
 }
@@ -198,7 +208,7 @@ export function relink(markdown, page, copies) {
     const mark = /^\s*(`{3,})/.exec(line)?.[1]
     if (mark && (!fence || fence === mark)) fence = fence ? '' : mark
     if (mark || fence) return line
-    return line.split(/(`+[^`]*`+)/).map((part, i) => (i % 2 ? part : part.replace(/(\]\()([^)\s]+)/g, (_, a, href) => a + to(href)))).join('')
+    return line.split(/(`+[^`]*`+)/).map((part, i) => (i % 2 ? part : part.replace(/(\]\()([^)\s]+)/g, (_, a, href) => a + to(href.replace(/\\([&_*~])/g, '$1'))))).join('')
   }).join('\n')
 }
 
@@ -292,6 +302,7 @@ if (import.meta.main) {
   const pages = builtPages(dist)
   const copies = copiesOf(pages)
   for (const c of copies) write(dist, copyPath(c.route), c.markdown)
+  fs.copyFileSync(path.join(import.meta.dirname, '../../spec/openapi.json'), path.join(dist, 'openapi.json'))
   const localeOf = (route) => LOCALE_CODES.find((l) => l === route.split('/')[1]) ?? 'en'
   for (const locale of LOCALE_CODES) {
     const list = pages.filter((p) => localeOf(p.route) === locale)

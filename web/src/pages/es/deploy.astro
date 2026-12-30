@@ -111,8 +111,18 @@ const chartValues = [
         <td>Ingesta</td>
       </tr>
       <tr>
+        <td><code>/api/v2/spans</code>, <code>/api/traces</code></td>
+        <td>Zipkin, Jaeger</td>
+        <td>Ingesta</td>
+      </tr>
+      <tr>
         <td><code>/v1/api/…</code></td>
         <td>La API de consulta: trazas, spans, logs, puntuaciones, analítica</td>
+        <td>Read, write, admin, execute o worker, según el endpoint</td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>El servidor MCP: herramientas con las que un agente lee sus propias ejecuciones.</td>
         <td>Lectura</td>
       </tr>
       <tr>
@@ -482,7 +492,7 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
-      { out: 'prices          builtin, 1365 rates in USD, as of 2026-10-12' },
+      { out: 'prices          builtin, 1780 rates in USD, as of 2026-12-30' },
       { out: 'derived         duration and token metrics' },
       { out: 'aspects         off' },
       { out: 'monitors        none' },

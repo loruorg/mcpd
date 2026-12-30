@@ -27,7 +27,7 @@ from mcpd import FeedbackKind, Mcpd, SpanKind
 # talks to a local daemon.
 mcpd = Mcpd(
     endpoint=os.environ.get("MCPD_ENDPOINT", "http://localhost:4317"),
-    project="support",
+    project="support",  # wins over MCPD_PROJECT; without it, that is used
     environment="development",
     service_name="support-agent",
     service_version="1.4.2",

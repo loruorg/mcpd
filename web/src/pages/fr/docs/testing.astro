@@ -31,7 +31,7 @@ const href = (route: string) => urlFor(route, code)
   <Command
     class="not-prose my-6"
     title="capturer une exécution en échec comme cas"
-    command={`curl -X POST localhost:4317/v1/api/datasets/$DATASET/capture \\
+    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/capture \\
   -H 'content-type: application/json' \\
   -d '{"trace_ids": ["b3d9e71a4c0f428eb6a5d2317f90c684"]}'`}
   />

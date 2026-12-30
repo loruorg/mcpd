@@ -19,14 +19,14 @@ const url = (route: string) =>
  */
 const progress = [
   { cmd: 'E="project=support&entity_kind=agent&entity_name=support_agent"' },
-  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { cmd: 'curl -s "$MCPD_ENDPOINT/v1/api/aspects/progress?$E"' },
   { out: '"readiness": "collecting",' },
   { out: '"aspects": [' },
   { out: '  { "aspect": "goal",      "readiness": "collecting", "note_count":  31, "notes_needed": 19 },' },
   { out: '  { "aspect": "behaviour", "readiness": "collecting", "note_count":   8, "notes_needed": 42 },' },
   { out: '  { "aspect": "outcome",   "readiness": "ready",      "note_count": 812, "notes_needed":  0 }]' },
   { cmd: '# un’ora dopo, la stessa richiesta' },
-  { cmd: 'curl -s "$MCPD/v1/api/aspects/progress?$E"' },
+  { cmd: 'curl -s "$MCPD_ENDPOINT/v1/api/aspects/progress?$E"' },
   { out: '"readiness": "processing",', tone: 'ok' },
   { out: '"aspects": [' },
   { out: '  { "aspect": "goal",      "readiness": "processing", "note_count":   63, "notes_needed": 0 },' },

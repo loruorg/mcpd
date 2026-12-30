@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
@@ -24,6 +25,7 @@ const code = localeOf(Astro.url.pathname)
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="開始し、答え、追う" />
+  <WholeFiles example="workflow" />
 
   <p>
     webhook のようにリトライされることのある呼び出し側からは、<code>idempotency_key</code> を送ってください。24 時間はプロジェクトの中で一意で、同じキーで呼ぶと同じ実行が返り、2 つ目は始まりません。
@@ -45,7 +47,7 @@ const code = localeOf(Astro.url.pathname)
   <p>
     接続が切れた読み手は、最後に見た差分から続けられます。HTTP では <code>GET /v1/api/runs/{'{run}'}/deltas</code> で、<code>after</code> からページごとに読み、続きを最長 <code>wait_ms</code> 待ちます。<code>deltas_after=0</code> を付けて求めると、イベントのストリームにも入ります。それぞれが、イベントの間の <code>step_delta</code> フレームになります。インターフェースでは、開いた実行に表示します。
   </p>
-  <p>デーモンはライブ出力を 1 時間、1 回の試行につき 4 MB まで保持します。ステップの出力と同じく、マスキングせずに、本体が送ったまま保存します。</p>
+  <p>デーモンはライブ出力を 1 時間、1 回の試行につき 4 MiB まで保持します。ステップの出力と同じく、マスキングせずに、本体が送ったまま保存します。</p>
 
   <h2>イベントと待ち受け</h2>
   <p><code>wait_event</code> のステップは、その名前と、値を埋めたキーを持つイベントが届くまで、実行を止めておきます。イベントは次のように送ります。</p>

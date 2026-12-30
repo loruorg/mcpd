@@ -409,7 +409,7 @@ const code = localeOf(Astro.url.pathname)
         <tr>
           <td><code>ingest</code></td>
           <td><code>--ingest-key</code></td>
-          <td>4 つの取り込みエンドポイント。読み取りは一切できません。</td>
+          <td>取り込みエンドポイント。読み取りは一切できません。</td>
         </tr>
         <tr>
           <td><code>read</code></td>
@@ -698,7 +698,7 @@ const code = localeOf(Astro.url.pathname)
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
-      { out: 'prices          builtin, 1365 rates in USD, as of 2026-10-12' },
+      { out: 'prices          builtin, 1780 rates in USD, as of 2026-12-30' },
       { out: 'derived         duration and token metrics' },
       { out: 'aspects         off' },
       { out: 'monitors        none' },
@@ -1091,7 +1091,7 @@ mcpd --signup</code></pre>
     class="not-prose my-8"
     title="設定にないプロジェクトへの 8 個のシグナル。共有の上限は 5"
     lines={[
-      { cmd: 'curl -sX POST "$MCPD/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
+      { cmd: 'curl -sX POST "$MCPD_ENDPOINT/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
       { out: '{' },
       { out: '  "accepted": 5,' },
       { out: '  "rejected": 3,', tone: 'warn' },

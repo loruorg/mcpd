@@ -16,7 +16,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { LANGUAGES, type LanguageId } from './site'
+import { LANGUAGES, SITE, type LanguageId } from './site'
 
 /** Repository root, from this file's location. */
 const ROOT = path.resolve(process.cwd(), '..')
@@ -146,4 +146,12 @@ export function snippetSet(
     shiki: l.shiki,
     code: snippet(l.id, region, example),
   }))
+}
+
+/** The whole program behind the samples of a page, one file for each language. */
+export function wholeFiles(example: ExampleName): { label: string; href: string }[] {
+  return LANGUAGES.flatMap(({ id, label }) => {
+    const file = EXAMPLE_FILE[example][id]
+    return file ? [{ label, href: `${SITE.repo}/blob/main/${EXAMPLE_DIR[id]}/${file}` }] : []
+  })
 }

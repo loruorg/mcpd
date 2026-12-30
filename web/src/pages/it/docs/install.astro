@@ -90,10 +90,8 @@ const url = (route: string) =>
 
   <Command
     class="not-prose my-6"
-    command="helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace --set keys.ingest=$INGEST_KEY --set keys.read=$READ_KEY"
-    secondary={[
-      { label: 'Genera le chiavi', command: 'export INGEST_KEY=$(openssl rand -hex 32) READ_KEY=$(openssl rand -hex 32)' },
-    ]}
+    command={`export INGEST_KEY=$(openssl rand -hex 32) READ_KEY=$(openssl rand -hex 32)
+helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace --set keys.ingest=$INGEST_KEY --set keys.read=$READ_KEY`}
   />
 
   <p>
@@ -104,9 +102,9 @@ const url = (route: string) =>
   <h2>Homebrew</h2>
   <Command
     class="not-prose my-6"
-    command="brew install loruorg/tap/mcpd"
+    command={`brew tap loruorg/tap && brew trust loruorg/tap
+brew install loruorg/tap/mcpd`}
     secondary={[
-      { label: 'Prima autorizza il tap', command: 'brew tap loruorg/tap && brew trust loruorg/tap' },
       { label: 'Tienilo in funzione', command: 'brew services start mcpd' },
     ]}
   />
@@ -233,7 +231,7 @@ const url = (route: string) =>
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
-      { out: 'prices          builtin, 1365 rates in USD, as of 2026-10-12' },
+      { out: 'prices          builtin, 1780 rates in USD, as of 2026-12-30' },
       { out: 'derived         duration and token metrics' },
       { out: 'aspects         off' },
       { out: 'monitors        none' },

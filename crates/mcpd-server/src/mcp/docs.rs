@@ -204,6 +204,18 @@ fn sections(path: &str, html: &str) -> Vec<Section> {
             }
             continue;
         }
+        // Code keeps its lines and its indentation, so it is written between
+        // fences that `tidy` leaves alone.
+        if name == "pre" {
+            push(&mut current.text, text);
+            current.text.push_str("\n```\n");
+            continue;
+        }
+        if !closing && name == "span" && attribute(tag, "class").is_some_and(|c| c.contains("mcpd-line")) {
+            push(&mut current.text, text);
+            current.text.push('\n');
+            continue;
+        }
         match &in_heading {
             Some(h) if h == "h1" => push(&mut page, text),
             Some(_) => push(&mut current.heading, text),
@@ -227,6 +239,9 @@ fn sections(path: &str, html: &str) -> Vec<Section> {
                 out.push(std::mem::replace(&mut current, next));
             }
             in_heading = Some(name.clone());
+        }
+        if closing && matches!(name.as_str(), "td" | "th") {
+            current.text.push_str(" | ");
         }
         if BLOCKS.contains(&name.as_str()) && !current.text.ends_with('\n') {
             current.text.push('\n');
@@ -285,10 +300,28 @@ fn push(to: &mut String, text: &str) {
     to.push_str(rest);
 }
 
-/// One space where there was any, and no empty line.
+/// One space where there was any, and no empty line, outside of code.
 fn tidy(text: &str) -> String {
-    let lines = text.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "));
-    lines.filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+    let mut out: Vec<String> = Vec::new();
+    let mut code = false;
+    for line in text.lines() {
+        if line == "```" {
+            while code && out.last().is_some_and(String::is_empty) {
+                out.pop();
+            }
+            code = !code;
+            out.push(line.to_owned());
+        } else if code {
+            out.push(line.trim_end().to_owned());
+        } else {
+            let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            let line = line.trim_end_matches(" |").to_owned();
+            if !line.is_empty() {
+                out.push(line);
+            }
+        }
+    }
+    out.join("\n")
 }
 
 #[cfg(test)]
@@ -299,7 +332,10 @@ mod tests {
       <p>Know when a number moves.</p></header><script>let monitors = 1</script>
       <h2 id="slack">Slack &amp; friends</h2><p>Paste the webhook URL. <code>a &lt; b</code></p>
       <div><svg><title>chart</title></svg></div>
-      <h2 id="email">Email</h2><ul><li>Members only.</li></ul></article><p>after</p></html>"##;
+      <h2 id="email">Email</h2><ul><li>Members only.</li></ul>
+      <pre class="code"><code><span class="line">if on:</span>
+<span class="line">    send("a &lt; b")</span>
+</code></pre><table><tr><th>Key</th><th>What</th></tr><tr><td>a</td><td>b</td></tr></table></article><p>after</p></html>"##;
 
     #[test]
     fn a_page_is_cut_at_its_headings_and_holds_only_what_is_read() {
@@ -314,6 +350,10 @@ mod tests {
             ]
         );
         assert_eq!(s[1].text, "Paste the webhook URL. a < b");
+        assert_eq!(
+            s[2].text,
+            "Members only.\n```\nif on:\n    send(\"a < b\")\n```\nKey | What\na | b"
+        );
         let all: String = s.iter().map(|s| s.text.clone()).collect();
         for hidden in ["Menu", "let monitors", "chart", "after"] {
             assert!(!all.contains(hidden), "{hidden} is not part of the article");

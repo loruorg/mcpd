@@ -193,7 +193,7 @@ const code = localeOf(Astro.url.pathname)
     <code>mcpd_signals_unbounded_total</code> は、対象のプロジェクトに上限がないため受け入れたシグナルを数えます。<code>projects</code> の下の上限は、そのプロジェクトにだけ適用されます。ゼロでなければ、最上位の <code>--quota-per-minute</code> も設定してください。
   </p>
   <p>
-    上限の対象は、4 つの取り込みエンドポイント、スコアとフィードバックを 1 件ずつ送るエンドポイント、<code>POST /v1/api/score</code> です。最後のものは、上限に収まらなかったスコアを応答の <code>skipped</code> に示します。
+    上限の対象は、取り込みエンドポイント、スコアとフィードバックを 1 件ずつ送るエンドポイント、<code>POST /v1/api/score</code> です。最後のものは、上限に収まらなかったスコアを応答の <code>skipped</code> に示します。
   </p>
   <p>
     <code>mcpd_audit_write_failures_total</code> は、書き込めなかった監査の行を数えます。対象のリクエストはデータを返しているので、ゼロでなければ、保存されたペイロードを誰かが読んだのに監査ログに出ていないことになります。

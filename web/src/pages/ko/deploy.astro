@@ -98,9 +98,19 @@ const locale = localeOf(Astro.url.pathname)
         <td>ingest</td>
       </tr>
       <tr>
+        <td><code>/api/v2/spans</code>, <code>/api/traces</code></td>
+        <td>Zipkin, Jaeger</td>
+        <td>ingest</td>
+      </tr>
+      <tr>
         <td><code>/v1/api/…</code></td>
         <td>쿼리 API: 트레이스, 스팬, 로그, 점수, 분석</td>
-        <td>read</td>
+        <td>read, write, admin, execute, worker 중 엔드포인트마다 정해진 것</td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>MCP 서버. 에이전트가 자신의 실행을 읽는 도구입니다.</td>
+        <td>읽기</td>
       </tr>
       <tr>
         <td><code>/</code></td>
@@ -362,7 +372,7 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
-      { out: 'prices          builtin, 1365 rates in USD, as of 2026-10-12' },
+      { out: 'prices          builtin, 1780 rates in USD, as of 2026-12-30' },
       { out: 'derived         duration and token metrics' },
       { out: 'aspects         off' },
       { out: 'monitors        none' },

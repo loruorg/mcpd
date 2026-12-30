@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
@@ -35,6 +36,7 @@ const langs = exampleLanguages('workflow')
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="başlatmak, yanıtlamak, izlemek" />
+  <WholeFiles example="workflow" />
 
   <p>
     Webhook gibi yinelenebilecek her çağırandan bir <code>idempotency_key</code>
@@ -83,7 +85,7 @@ const langs = exampleLanguages('workflow')
     çalıştırmada gösterir.
   </p>
   <p>
-    Daemon canlı çıktıyı bir saat ve her deneme için en çok 4 MB tutar. Bir adımın
+    Daemon canlı çıktıyı bir saat ve her deneme için en çok 4 MiB tutar. Bir adımın
     çıktısı gibi, gövdenin gönderdiği hâliyle, maskelenmeden saklanır.
   </p>
 

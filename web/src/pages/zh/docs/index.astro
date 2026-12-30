@@ -59,7 +59,7 @@ const to = (route: string) => urlFor(route, code)
 
   <h2>用守护进程代替框架</h2>
   <p>
-    在工作流中，守护进程以数据的形式保存图，你的进程保存步骤主体。你的进程通过任何语言都能使用的 HTTP 协议领取步骤，守护进程从不接触模型、提示词或凭据。见<a href={to('/docs/workflows')} class="link">工作流</a>和 <a href={to('/docs/workers')} class="link">Worker</a>。
+    在工作流中，守护进程以数据的形式保存图，你的进程保存步骤主体。你的进程通过任何语言都能使用的 HTTP 协议领取步骤，守护进程从不调用模型，也从不接收凭据。它存储你记录的提示词和回答。见<a href={to('/docs/workflows')} class="link">工作流</a>和 <a href={to('/docs/workers')} class="link">Worker</a>。
   </p>
   <p>
     mcpd 使用 OTLP，所以用任何语言、任何框架编写的智能体它都能记录，包括已经存在的智能体。如果你的智能体导出 OpenTelemetry，把 <code>OTEL_EXPORTER_OTLP_ENDPOINT</code> 指向 mcpd 就可以了。

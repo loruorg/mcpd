@@ -48,6 +48,14 @@ test('a terminal session keeps its lines', () => {
   assert.equal(copy('<div class="fig"><pre><code><span class="mcpd-line">$ a</span><span class="mcpd-line">b</span></code></pre></div>'), '```console\n$ a\nb\n```')
 })
 
+test('a drawn run becomes a tree of its steps', () => {
+  assert.equal(
+    copy(`<figure class="fig"><ol><li class="wf-row"><span style="padding-left:0rem"><span class="data">agent</span><span class="data">error</span></span><span class="data">8.42s</span></li>
+      <li class="wf-row"><span style="padding-left:0.85rem"><span class="data">chat</span></span><span class="data">2.40s</span></li></ol><figcaption>A run.</figcaption></figure>`),
+    '```text\nagent  error  8.42s\n  chat  2.40s\n```',
+  )
+})
+
 test('questions become headings and facts become a list', () => {
   assert.equal(copy('<dl><div><dt>Why?</dt><dd>So.</dd></div></dl>'), '### Why?\n\nSo.')
   assert.equal(copy('<dl><div><dt>Price</dt><dd>Free, with <code>x</code>.</dd></div></dl>'), '- Price: Free, with `x`.')
@@ -64,6 +72,7 @@ test('links are absolute and stay in the copies, and code is not touched', () =>
 test('a link to a part of a long page goes to the copy of that part', () => {
   const copies = new Set(['/api', '/api/runs'])
   assert.equal(relink('[a](/api#runs) [b](/app#x)', '/pricing', copies), '[a](https://mcpd.sh/api/runs.md) [b](https://mcpd.sh/app#x)')
+  assert.equal(relink('[a](/app?x=1\\&y=2)', '/pricing', copies), '[a](https://mcpd.sh/app?x=1&y=2)')
 })
 
 test('a page over the limit becomes an index and a copy of each section', () => {

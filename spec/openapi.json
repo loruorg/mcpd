@@ -16003,7 +16003,7 @@
           "Datasets"
         ],
         "summary": "Create a dataset",
-        "description": "A dataset is a named set of cases to run a version of an agent against. Leave `dataset_id` empty and mcpd assigns one.",
+        "description": "A dataset is a named set of cases to run a version of an agent against. Only `name` is needed: without `dataset_id` mcpd assigns one, and it fills in `item_count`, `created_at` and the default project.",
         "requestBody": {
           "required": true,
           "content": {

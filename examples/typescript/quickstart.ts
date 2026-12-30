@@ -15,13 +15,14 @@
  */
 
 // #region init
+// An ES module: a file named .mts, or "type": "module" in package.json.
 import { Mcpd } from 'mcpd-sdk'
 
 // Every field here also reads an environment variable, so the same code runs
 // unchanged in development and in production. With no arguments at all this
 // talks to a daemon on http://localhost:4317.
 const mcpd = new Mcpd({
-  project: 'support',
+  project: 'support', // wins over MCPD_PROJECT; without it, that is used
   environment: 'development',
   serviceName: 'support-agent',
   serviceVersion: '1.4.0',

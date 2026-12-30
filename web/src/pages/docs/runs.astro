@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
@@ -29,6 +30,7 @@ const langs = exampleLanguages('workflow')
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="start, answer, follow" />
+  <WholeFiles example="workflow" />
 
   <p>
     Send an <code>idempotency_key</code> from any caller that can be retried, such as a
@@ -76,7 +78,7 @@ const langs = exampleLanguages('workflow')
     between the events. The interface shows it on the open run.
   </p>
   <p>
-    The daemon keeps live output for one hour and at most 4 MB for each attempt.
+    The daemon keeps live output for one hour and at most 4 MiB for each attempt.
     Like a step's output it is stored as the body sent it, without redaction.
   </p>
 
