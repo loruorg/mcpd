@@ -501,6 +501,17 @@ export const UI_STRINGS = {
     tr: 'Sözlük',
     pt: 'Glossário',
   },
+  'colophon.integrations': {
+    en: 'Integrations',
+    fr: 'Intégrations',
+    es: 'Integraciones',
+    zh: '集成',
+    ja: '連携',
+    ko: '통합',
+    it: 'Integrazioni',
+    tr: 'Entegrasyonlar',
+    pt: 'Integrações',
+  },
   'colophon.compare': {
     en: 'Compare',
     fr: 'Comparer',

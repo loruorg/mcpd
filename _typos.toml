@@ -16,7 +16,7 @@ extend-exclude = [
   "Cargo.lock", "**/package-lock.json", "THIRD_PARTY.md", "web/src/content/blog/",
   "web/src/pages/es/", "web/src/pages/fr/", "web/src/pages/it/", "web/src/pages/ja/",
   "web/src/pages/ko/", "web/src/pages/pt/", "web/src/pages/tr/", "web/src/pages/zh/",
-  "web/src/lib/ui-strings.ts", "web/src/lib/docs-strings.ts", "web/src/lib/docs-heads.ts", "web/src/components/SourceBuild.astro",
+  "web/src/lib/ui-strings.ts", "web/src/lib/docs-strings.ts", "web/src/lib/docs-heads.ts", "web/src/lib/facts-strings.ts", "web/src/components/SourceBuild.astro",
 ]
 
 [default]
