@@ -71,4 +71,15 @@ const blog = defineCollection({
   }),
 })
 
-export const collections = { reference, blog }
+/** The terms and the privacy policy, one Markdown file each. */
+const legal = defineCollection({
+  loader: glob({ pattern: '*.md', base: './src/content/legal' }),
+  schema: z.object({
+    title: z.string(),
+    description: z.string(),
+    /** ISO date of the last edit. */
+    updated: z.string(),
+  }),
+})
+
+export const collections = { reference, blog, legal }

@@ -33,5 +33,6 @@ export function lastmod(url) {
   const files = [`src/pages/${route || 'index'}.astro`, `src/pages/${route}/index.astro`]
   if (route.startsWith('blog/')) files.push(`src/content/${route}.md`)
   if (route.startsWith('compare/')) files.push('src/lib/compare.ts')
+  if (route === 'terms' || route === 'privacy') files.unshift(`src/content/legal/${route}.md`)
   return files.map((f) => changed.get(f)).find(Boolean)
 }
