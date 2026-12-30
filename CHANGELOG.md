@@ -19,6 +19,10 @@ Each GitHub release also lists the merged pull requests.
 ### Changed
 
 - The built-in price book knows 57 more models, with the prices of 30 December 2026.
+- The names `gemini-2.5-pro` and `gemini-2.5-flash` are priced as Google bills them since
+  1 December 2026: at the rates of Gemini 3.8 Flash and 3.5 Flash-Lite.
+- Image models on OpenRouter and the Vercel gateway are priced at their image rate, which
+  is 4 to 20 times the text rate used before.
 
 ### Accounts
 
