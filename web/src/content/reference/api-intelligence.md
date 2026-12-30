@@ -22,7 +22,7 @@ An aspect is an axis. Four ship with the daemon: `goal` is what the user wanted,
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 
 **Response:** `AspectCatalogue`
 
@@ -44,7 +44,7 @@ Every roll-up here is computed and none of it is optional, because mcpd serves o
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `entity_kind` | `EntityKind` | · | Only entities of this kind. |
 | `limit` | `u32` | `50` | Page size, 1 to 200. |
 | `cursor` | `string` | · | Opaque cursor from a previous page. |
@@ -73,7 +73,7 @@ An aspect reads `collecting` below the floor of 50 notes, `processing` once it h
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `entity_kind` | `EntityKind` | **required** | The kind of entity to read. An entity is the pair of a kind and a name, which is the identity spans already carry. |
 | `entity_name` | `string` | **required** | The name of that entity. |
 
@@ -104,7 +104,7 @@ Windows overlap. Two snapshots describe overlapping sets of traces, so their cou
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `entity_kind` | `EntityKind` | **required** | The kind of entity to read. An entity is the pair of a kind and a name, which is the identity spans already carry. |
 | `entity_name` | `string` | **required** | The name of that entity. |
 | `aspects` | `string[]` | · | Only snapshots that cover all of these aspects. Unset means every snapshot for the entity, whatever it covers. |
@@ -143,7 +143,7 @@ Each stage carries at most one noise node and at most one overflow node. Noise i
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `entity_kind` | `EntityKind` | **required** | The kind of entity to read. An entity is the pair of a kind and a name, which is the identity spans already carry. |
 | `entity_name` | `string` | **required** | The name of that entity. |
 | `aspects` | `string[]` | **required** | Two to four aspect names, in the order the stages are wanted. The order changes the answer. |
@@ -182,7 +182,7 @@ A theme this snapshot does not hold is a 200 with no theme rather than a 404. Sc
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `entity_kind` | `EntityKind` | **required** | The kind of entity to read. An entity is the pair of a kind and a name, which is the identity spans already carry. |
 | `entity_name` | `string` | **required** | The name of that entity. |
 | `aspect` | `string` | **required** | Which aspect the theme was clustered along. |
@@ -223,7 +223,7 @@ The text is payload. This endpoint takes a read key, it is recorded in the audit
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `entity_kind` | `EntityKind` | **required** | The kind of entity to read. An entity is the pair of a kind and a name, which is the identity spans already carry. |
 | `entity_name` | `string` | **required** | The name of that entity. |
 | `aspect` | `string` | **required** | Which aspect the theme was clustered along. |
@@ -267,7 +267,7 @@ Windows overlap, so read the points as a series and never add their counts toget
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `entity_kind` | `EntityKind` | **required** | The kind of entity to read. An entity is the pair of a kind and a name, which is the identity spans already carry. |
 | `entity_name` | `string` | **required** | The name of that entity. |
 | `aspect` | `string` | **required** | Which aspect the theme was clustered along. |

@@ -43,17 +43,22 @@ export async function forReader(request: Request, response: Response, assets: As
   if (response.status === 307) return new Response(null, { status: 308, headers: response.headers })
   if (response.status === 404) return missing(request, response, url, assets)
   if (response.status !== 200) return response
-  if (url.pathname.endsWith('.md')) return withHeaders(response, { link: canonical(url, await pageWith(url, assets)) })
+  if (url.pathname.endsWith('.md')) {
+    return withHeaders(response, { ...MARKDOWN, link: canonical(url, await pageWith(url, assets)) })
+  }
   if (!(response.headers.get('content-type') ?? '').startsWith('text/html')) return response
   if (accepts(request, 'text/markdown')) {
     const copy = await assets.fetch(new Request(new URL(copyPath(url.pathname), url), { method: request.method }))
-    if (copy.ok) return withHeaders(copy, { link: canonical(url, url.pathname), vary: 'Accept' })
+    if (copy.ok) return withHeaders(copy, { ...MARKDOWN, link: canonical(url, url.pathname), vary: 'Accept' })
   }
   return withHeaders(response, { vary: 'Accept' })
 }
 
 const exists = async (route: string, url: URL, assets: Assets): Promise<boolean> =>
   (await assets.fetch(new Request(new URL(route, url), { method: 'HEAD' }))).ok
+
+/** The asset layer names no charset for Markdown, and a browser then guesses one. */
+const MARKDOWN = { 'content-type': 'text/markdown; charset=utf-8' }
 
 /** The page that has what a copy says. A long page has a copy for each section, below its address. */
 async function pageWith(url: URL, assets: Assets): Promise<string> {
@@ -94,9 +99,9 @@ async function missing(request: Request, response: Response, url: URL, assets: A
   if (language && (await exists(plain, url, assets))) return moved((markdown ? copyPath(plain) : plain) + url.search)
 
   const known = REDIRECTS[plain.toLowerCase()]
-  if (known) return moved((markdown && !known.includes('#') && known !== '/app' ? copyPath(known) : known) + url.search)
+  const toKnown = known && moved((markdown && !known.includes('#') && known !== '/app' ? copyPath(known) : known) + url.search)
   // A missing image or script is like no page.
-  if (/\.(?!(?:md|html?)$)\w+$/.test(url.pathname)) return response
+  if (/\.(?!(?:md|html?)$)\w+$/.test(url.pathname)) return toKnown || response
 
   // The address of a section's copy without its ".md": the section on its page.
   if (!markdown && (await exists(copyPath(route), url, assets))) {
@@ -112,6 +117,7 @@ async function missing(request: Request, response: Response, url: URL, assets: A
 
   const same = sameWords(route, pages)
   if (same) return moved((markdown ? copyPath(same.route) : same.route) + url.search)
+  if (toKnown) return toKnown
 
   const closest = rank(plain, pages)
   if (markdown || !accepts(request, 'text/html')) {

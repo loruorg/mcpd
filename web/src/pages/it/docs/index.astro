@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import SourceBuild from '@/components/SourceBuild.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
@@ -18,6 +19,9 @@ const url = (route: string) =>
   lede="mcpd è un processo che esegui accanto al tuo agente. Registra ogni passo dell’agente e tiene le esecuzioni durevoli tra un passo e l’altro."
   og="docs"
 >
+  <h2>mcpd in breve</h2>
+  <KeyFacts class="not-prose my-6" />
+
   <h2>Che cosa fa mcpd</h2>
   <p>
     mcpd riceve quello che ha fatto il tuo agente, lo archivia e te lo restituisce come
@@ -82,8 +86,7 @@ const url = (route: string) =>
     mcpd archivia sei tipi di segnale. Gli span sono quello che è stato eseguito. I log
     sono le righe emesse da un’esecuzione. Le metriche sono numeri nel tempo. I punteggi
     sono il giudizio di una macchina su un’esecuzione, e il feedback è quello di una
-    persona. Una nota di aspetto è una frase scritta da un modello su un’esecuzione
-    conclusa.
+    persona. Una nota di aspetto è una frase su un’esecuzione conclusa.
   </p>
   <p>
     Ogni segnale porta l’id della traccia e dello span a cui appartiene. Una sola query

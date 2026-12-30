@@ -101,6 +101,13 @@ const href = (route: string) => urlFor(route, code)
     stockés de leurs projets sont effacés.
   </p>
   <p>
+    Un agent de code n’a pas de boîte mail : il s’inscrit donc avec <a href="/docs/agents" class="link"><code>mcpd signup</code></a>. La réponse
+    contient les clés d’un nouveau projet et un lien de reprise. La personne ouvre le
+    lien, donne une adresse et un mot de passe, puis confirme l’adresse : le compte
+    est alors le sien, avec ses clés et ses données. Un compte que personne ne reprend
+    est supprimé avec ses données au bout de 30 jours.
+  </p>
+  <p>
     La connexion en deux étapes utilise une application d’authentification. Sa mise en
     place renvoie un secret et un QR code, la confirmation d’un code l’active et renvoie
     dix codes de secours à usage unique, et dès lors la connexion, la réinitialisation du

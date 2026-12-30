@@ -18,7 +18,7 @@ The trace list. Filter on status, kind, name, tags, session, thread, user, envir
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required. |
+| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one. |
 | `q` | `string` | · | Full-text search across span names, prompts and completions. This is the field that answers 'find the run where the model said that'. |
 | `status` | `SpanStatus` | · | Only traces with this outcome. |
 | `outcome` | `SpanOutcome` | · | Only runs that ended this way. `blocked` finds the runs a guardrail stopped. |
@@ -156,7 +156,7 @@ The run as the ordered actions its agent took: tool calls, model generations and
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 
 **Response:** `Trajectory`
 

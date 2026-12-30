@@ -18,7 +18,7 @@ Aggregates raw points into time buckets and returns a series per label combinati
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `name` | `string` | **required** | Metric name. Required. |
 | `from` | `timestamp` | **required** | Start of the window. Required. |
 | `to` | `timestamp` | **required** | End of the window. Required. |
@@ -43,7 +43,7 @@ Merges the buckets of every point of a histogram metric in the window into one d
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `name` | `string` | **required** | Metric name. Required. |
 | `from` | `timestamp` | · | Start of the window. The last hour when omitted. |
 | `to` | `timestamp` | · | End of the window. Now when omitted. |
@@ -66,7 +66,7 @@ The raw points behind a chart, newest first, with their labels, buckets and exem
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Required. |
+| `project` | `string` | **required** | Which project to read. Without it, the key's own project or the daemon's default one. |
 | `name` | `string` | · | Only this metric. |
 | `from` | `timestamp` | · | Start of the window. |
 | `to` | `timestamp` | · | End of the window. |

@@ -1,18 +1,20 @@
 ---
 /** The key facts of `@/lib/facts`, the same on every page that carries them. */
-import { KEY_FACTS } from '@/lib/facts'
+import { keyFacts } from '@/lib/facts'
+import { localeOf } from '@/lib/i18n'
 
 interface Props {
   class?: string
 }
 const { class: className = '' } = Astro.props
+const facts = keyFacts(localeOf(Astro.url.pathname))
 /** Code and addresses inside a fact. */
-const parts = (text: string) => text.split(/(`[^`]+`|https?:\/\/[^\s,]+[^\s,.])/)
+const parts = (text: string) => text.split(/(`[^`]+`|https?:\/\/[\w./:-]*[\w/])/)
 ---
 
 <dl class={`key-facts ${className}`}>
   {
-    KEY_FACTS.map(([label, text]) => (
+    facts.map(([label, text]) => (
       <div>
         <dt>{label}</dt>
         <dd>

@@ -1,26 +1,44 @@
 ---
 /** Questions and their answers, open on the page: nothing to click. */
+import { docTitle } from '@/lib/docs-strings'
+import { ALL_DOCS } from '@/lib/docs'
 import type { Question } from '@/lib/facts'
+import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+import { strings } from '@/lib/ui-strings'
 
 interface Props {
   questions: readonly Question[]
   class?: string
 }
 const { questions, class: className = '' } = Astro.props
+const code = localeOf(Astro.url.pathname)
+const s = strings(code)
+
+/** The name the rest of the site gives a page, and its address in this language. */
+function link(route: string) {
+  const doc = ALL_DOCS.find((d) => d.href === route)
+  const translated = localesWithPage(route).includes(code)
+  return {
+    label: route === '/pricing' ? s('rail.pricing') : route === '/compare' ? s('colophon.compare') : docTitle(route, doc!.title, code),
+    href: urlFor(route, translated ? code : DEFAULT_LOCALE),
+    hreflang: translated ? undefined : DEFAULT_LOCALE,
+  }
+}
+const rows = questions.map((f) => ({ ...f, link: f.more ? link(f.more) : undefined }))
 ---
 
 <dl class={`grid gap-x-20 gap-y-8 lg:grid-cols-2 ${className}`}>
   {
-    questions.map((f) => (
+    rows.map((f) => (
       <div>
         <dt class="text-[1rem] font-medium text-ink">{f.q}</dt>
         <dd class="mt-2 max-w-[60ch] text-[0.9375rem] leading-relaxed text-ink-2">
           {f.a}
-          {f.more && (
+          {f.link && (
             <>
               {' '}
-              <a href={f.more.href} class="link">
-                {f.more.label}
+              <a href={f.link.href} hreflang={f.link.hreflang} class="link">
+                {f.link.label}
               </a>
             </>
           )}

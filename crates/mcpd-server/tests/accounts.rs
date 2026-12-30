@@ -75,6 +75,10 @@ fn mailed_token(email: &str, kind: &str) -> String {
 
 /// The router over private files: signals, runs and accounts.
 async fn app(config: ServerConfig) -> Router {
+    router(state(config).await)
+}
+
+async fn state(config: ServerConfig) -> Arc<AppState> {
     let dir = temp_dir();
     let store = SqliteStore::open(dir.join("signals.db"), 2).expect("open the store");
     store.migrate().await.expect("migrate the store");
@@ -85,7 +89,7 @@ async fn app(config: ServerConfig) -> Router {
     let state = AppState::new(Arc::new(store) as Arc<dyn Store>, config)
         .with_run_store(Arc::new(runs) as Arc<dyn RunStore>)
         .with_account_store(Arc::new(accounts));
-    router(Arc::new(state))
+    Arc::new(state)
 }
 
 struct Reply {
@@ -227,6 +231,7 @@ async fn without_signup_the_account_doors_are_404_and_nothing_else_changes() {
     assert_eq!(r.body["accepted"], json!(1));
     for (method, path) in [
         ("POST", "/v1/api/account/signup"),
+        ("POST", "/v1/api/account/signup/agent"),
         ("POST", "/v1/api/account/login"),
         ("POST", "/v1/api/account/logout"),
         ("GET", "/v1/api/account"),
@@ -940,4 +945,155 @@ async fn an_account_cannot_see_steer_or_work_another_accounts_runs() {
     // And the run is still A's to read.
     let r = get(&app, &format!("/v1/api/runs/{run_id}"), Some(&a.token)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+// -------------------------------------------------- accounts of agents ---
+
+/// An account that a program made: the answer it got.
+async fn agent_signup(app: &Router, body: Value, peer: &str) -> Reply {
+    let call = Call { body: Some(body), peer: Some(peer), ..Call::default() };
+    send(app, "POST", "/v1/api/account/signup/agent", call).await
+}
+
+fn key_of(made: &Reply, scope: &str) -> String {
+    let keys = made.body["keys"].as_array().expect("keys");
+    let key = keys.iter().find(|k| k["key"]["scope"] == json!(scope));
+    key.unwrap_or_else(|| panic!("no {scope} key in {}", made.body))["secret"]
+        .as_str()
+        .expect("a secret")
+        .to_owned()
+}
+
+fn claim_token(made: &Reply) -> String {
+    let url = made.body["claim_url"].as_str().expect("a claim link");
+    url.split_once("#claim=").expect("the token in the fragment").1.to_owned()
+}
+
+#[tokio::test]
+async fn a_program_gets_keys_that_work_and_a_person_takes_the_account_over() {
+    let app = app(signup_config()).await;
+    let made = agent_signup(&app, json!({}), "198.51.100.20:1").await;
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    let project = made.body["project"].as_str().unwrap().to_owned();
+    let (ingest, read) = (key_of(&made, "ingest"), key_of(&made, "read"));
+
+    let sent =
+        post(&app, "/v1/ingest", Some(&ingest), json!({ "spans": [span(TRACE_A, &project)] }))
+            .await;
+    assert_eq!(sent.body["accepted"], json!(1), "{}", sent.body);
+    let list = format!("/v1/api/traces?project={project}");
+    let seen = get(&app, &list, Some(&read)).await;
+    assert_eq!(seen.body["traces"][0]["trace_id"], json!(TRACE_A), "{}", seen.body);
+    assert_eq!(get(&app, &list, Some(&ingest)).await.status, StatusCode::FORBIDDEN);
+
+    // Nothing was mailed, because nobody gave an address, and the stand-in for
+    // one opens nothing.
+    assert!(outbox().all().is_empty(), "a mail went out for an unclaimed account");
+
+    // A mistyped address can be given again: the link works until one is
+    // confirmed.
+    let claim =
+        |email: &str| json!({ "token": claim_token(&made), "email": email, "password": PASSWORD });
+    for email in ["anna@exmaple.com", "Anna@Example.com"] {
+        let r = post(&app, "/v1/api/account/claim", None, claim(email)).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    let token = mailed_token("anna@example.com", "verify");
+    let session = post(&app, "/v1/api/account/verify", None, json!({ "token": token })).await;
+    assert_eq!(session.status, StatusCode::OK, "{}", session.body);
+    assert_eq!(session.body["project"], json!(project));
+
+    let again = post(&app, "/v1/api/account/claim", None, claim("eve@example.com")).await;
+    assert_eq!(again.status, StatusCode::BAD_REQUEST, "a claimed account was claimed again");
+    assert_eq!(again.body["field"], json!("token"));
+    // The agent's keys still work, and the person sees them.
+    assert_eq!(get(&app, &list, Some(&read)).await.status, StatusCode::OK);
+    let keys = get(&app, "/v1/api/account/keys", session.body["token"].as_str()).await;
+    assert_eq!(keys.body.as_array().map(Vec::len), Some(2), "{}", keys.body);
+}
+
+#[tokio::test]
+async fn a_claim_with_an_address_in_use_changes_nothing_and_does_not_say_so() {
+    let app = app(signup_config()).await;
+    let owner = signup(&app, "ana@example.com").await;
+    let made = agent_signup(&app, json!({}), "198.51.100.21:1").await;
+    let claim =
+        |email: &str| json!({ "token": claim_token(&made), "email": email, "password": PASSWORD });
+    let taken = post(&app, "/v1/api/account/claim", None, claim("ana@example.com")).await;
+    let mail = outbox().last_to("ana@example.com").unwrap();
+    assert!(mail.body.contains("already has an account"), "{}", mail.body);
+    assert!(!mail.body.contains('#'), "a stranger's mail carried a link: {}", mail.body);
+    let fresh = post(&app, "/v1/api/account/claim", None, claim("new@example.com")).await;
+    assert_eq!(taken.status, fresh.status);
+    assert_eq!(
+        taken.body["message"].as_str().unwrap().replace("ana@", "X@"),
+        fresh.body["message"].as_str().unwrap().replace("new@", "X@"),
+    );
+    let me = get(&app, "/v1/api/account", Some(&owner.token)).await;
+    assert_eq!(me.body["project"], json!(owner.project));
+}
+
+#[tokio::test]
+async fn an_agent_names_its_scopes_and_is_limited_like_a_person() {
+    let app = app(signup_config()).await;
+    let peer = "198.51.100.22:1";
+    let made = agent_signup(&app, json!({ "scopes": ["worker", "execute", "worker"] }), peer).await;
+    assert_eq!(made.body["keys"].as_array().map(Vec::len), Some(2), "{}", made.body);
+    key_of(&made, "worker");
+    let none = agent_signup(&app, json!({ "scopes": [] }), peer).await;
+    assert_eq!(none.status, StatusCode::BAD_REQUEST);
+    assert_eq!(none.body["field"], json!("scopes"));
+    let mut last = made.status;
+    for _ in 0..mcpd_server::accounts::SIGNUPS_PER_HOUR {
+        last = agent_signup(&app, json!({}), peer).await.status;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+    // The person behind the same address shares the limit.
+    assert_eq!(
+        signup_from(&app, "late@example.com", peer).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn an_account_nobody_claims_is_deleted_with_its_data_and_a_claimed_one_stays() {
+    use mcpd_server::accounts::agent::{delete_unclaimed, CLAIM_DAYS};
+    let mut config = signup_config();
+    config.account_settings.skip_email_verification = true;
+    let state = state(config).await;
+    let app = router(Arc::clone(&state));
+    let left = agent_signup(&app, json!({}), "198.51.100.23:1").await;
+    let kept = agent_signup(&app, json!({}), "198.51.100.24:1").await;
+    let trace_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    for (made, trace) in [(&left, TRACE_A), (&kept, trace_b)] {
+        let body = json!({ "spans": [span(trace, made.body["project"].as_str().unwrap())] });
+        let r = post(&app, "/v1/ingest", Some(&key_of(made, "ingest")), body).await;
+        assert_eq!(r.body["accepted"], json!(1), "{}", r.body);
+    }
+    let claim =
+        json!({ "token": claim_token(&kept), "email": "kim@example.com", "password": PASSWORD });
+    let r = post(&app, "/v1/api/account/claim", None, claim).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    let accounts = state.accounts.clone().expect("accounts");
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let day = 24 * 3600;
+    let early = delete_unclaimed(&state, &accounts, now + (CLAIM_DAYS - 1) * day).await;
+    assert_eq!(early.unwrap(), 0);
+    let late = delete_unclaimed(&state, &accounts, now + (CLAIM_DAYS + 1) * day).await;
+    assert_eq!(late.unwrap(), 1);
+
+    let read = |made: &Reply| {
+        let path = format!("/v1/api/traces?project={}", made.body["project"].as_str().unwrap());
+        (path, key_of(made, "read"))
+    };
+    let (path, key) = read(&left);
+    assert_eq!(get(&app, &path, Some(&key)).await.status, StatusCode::UNAUTHORIZED);
+    let project = left.body["project"].as_str().unwrap().to_owned();
+    let query = mcpd_store::TraceQuery { projects: project.into(), ..Default::default() };
+    let rows = state.store.list_traces(&query).await.expect("read the store");
+    assert!(rows.items.is_empty(), "the data of a deleted account is still stored");
+    let (path, key) = read(&kept);
+    let seen = get(&app, &path, Some(&key)).await;
+    assert_eq!(seen.body["traces"][0]["trace_id"], json!(trace_b), "{}", seen.body);
 }

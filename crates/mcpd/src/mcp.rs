@@ -26,6 +26,7 @@ pub struct Args {
     endpoint: String,
 
     /// A read key for that daemon. Omit when the daemon has no keys set.
+    /// MCPD_READ_KEY is used first when it is set.
     ///
     /// Whatever this key reaches is what the tools reach. A key scoped to one
     /// project cannot read another through here, because the server decides
@@ -90,7 +91,7 @@ impl Daemon {
         Ok(Self {
             http,
             endpoint: args.endpoint.trim_end_matches('/').to_owned(),
-            api_key: args.api_key.clone(),
+            api_key: crate::agents::key_for(args.api_key.as_deref(), "read"),
             project: project.to_owned(),
         })
     }

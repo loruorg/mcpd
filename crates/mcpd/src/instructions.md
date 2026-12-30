@@ -12,10 +12,10 @@ How to record, read and check the runs of an AI agent from a shell. No command h
 | Task | Daemon | Address | Keys |
 | --- | --- | --- | --- |
 | Try mcpd, develop, test | Your own, on this machine | `http://localhost:4317` | None |
-| Record an app that runs somewhere else | The hosted one | `https://api.mcpd.sh` | From a person's account |
+| Record an app that runs somewhere else | The hosted one | `https://api.mcpd.sh` | `mcpd signup` makes them |
 | Host it for a team | Your own, on a server | [Docker and Kubernetes](https://mcpd.sh/deploy) | You make them |
 
-Three things need a person: the hosted account at https://mcpd.sh/app, its API keys, and a paid plan. Ask for an ingest key to send runs and a read key to read them. Each key has one scope and one project.
+Two things need a person: to take over a hosted account with its claim link, and to pay for a plan.
 
 ## Install
 
@@ -23,35 +23,60 @@ Three things need a person: the hosted account at https://mcpd.sh/app, its API k
 curl -fsSL https://mcpd.sh/install.sh | sh
 ```
 
-The script installs the `mcpd` binary on Linux and macOS. `MCPD_INSTALL_DIR` picks the folder. With Docker and no binary, define the command and use it in the same way:
+The script installs the `mcpd` binary on Linux and macOS. `MCPD_INSTALL_DIR` picks the folder. Homebrew has it too: `brew install loruorg/tap/mcpd`. With Docker and no binary, define the command and use it in the same way:
 
 ```sh
 mcpd() {
-  docker run --rm -i --network host \
-    -e MCPD_ENDPOINT -e MCPD_API_KEY -e MCPD_PROJECT ghcr.io/loruorg/mcpd "$@"
+  docker run --rm -i --network host --user "$(id -u):$(id -g)" -v "$PWD:/here" -w /here \
+    -e MCPD_ENDPOINT -e MCPD_PROJECT -e MCPD_API_KEY -e MCPD_READ_KEY ghcr.io/loruorg/mcpd "$@"
 }
 ```
 
-## Start a daemon
+## Start your own daemon
 
-`mcpd demo` starts with sample runs in it, and `mcpd` starts empty. With `--data :memory:` nothing stays on the disk.
+`mcpd demo` starts with sample runs in it, and `mcpd` starts empty. With `--data :memory:` nothing stays on the disk. A daemon with no keys answers everybody who can reach it, so `--listen` keeps this one on the machine. It also changes the port.
 
 ```sh
-mcpd --data :memory: > mcpd.log 2>&1 &
+mcpd --listen 127.0.0.1:4317 --data :memory: > mcpd.log 2>&1 &
 curl -sf --retry 40 --retry-delay 1 --retry-all-errors \
   http://localhost:4317/readyz
 ```
 
-## Tell the tools where it is
-
-The SDKs and every client command read the same three variables:
+The SDKs and every client command read these variables:
 
 ```sh
 export MCPD_ENDPOINT=http://localhost:4317
 export MCPD_PROJECT=default
 ```
 
-For the hosted daemon, set `MCPD_ENDPOINT=https://api.mcpd.sh`, `MCPD_PROJECT` to the project id from the account screen, and `MCPD_API_KEY`. The app that sends runs gets the ingest key. These commands read, so they get the read key.
+## Or make a hosted account
+
+```sh
+mcpd signup --env-file mcpd.env
+set -a; . ./mcpd.env; set +a
+```
+
+`signup` needs no email address and no card. It writes the address, the project and the keys to `mcpd.env`, and prints no key. Keep that file out of git. The app that sends runs needs `MCPD_ENDPOINT`, `MCPD_PROJECT` and `MCPD_API_KEY`, which is the ingest key. The commands below read with `MCPD_READ_KEY` by themselves. For workflows, add `--scope execute --scope worker`.
+
+It also prints a claim link. Give it to the person you work for: with it they set their address and password, and the account is theirs, with its data and its keys. The account has the limits of the Free plan. One that nobody claims is deleted with its data after 30 days. An address can make 5 accounts an hour.
+
+A person who has an account makes keys on its account screen at https://mcpd.sh/app. Each key has one scope and one project.
+
+## Check the setup
+
+```sh
+mcpd check
+```
+
+```text
+ok    daemon 0.3.0 answers at http://localhost:4317
+ok    runs can be sent
+ok    the runs of project default can be read
+todo  no run has arrived yet
+      Start your app with these settings, then run `mcpd check` again.
+```
+
+It exits 1 while a line says `todo`, and the line below names the next step.
 
 ## Send a run
 
@@ -66,26 +91,35 @@ With an ingest key, add `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>"
 
 Without OpenTelemetry, add an SDK: `npm install mcpd-sdk`, `pip install mcpd-sdk`, `cargo add mcpd-sdk` or `go get github.com/loruorg/mcpd/sdks/go`. There are SDKs for [TypeScript](https://mcpd.sh/docs/sdks/typescript), [Python](https://mcpd.sh/docs/sdks/python), [Rust](https://mcpd.sh/docs/sdks/rust), [Go](https://mcpd.sh/docs/sdks/go), [Kotlin](https://mcpd.sh/docs/sdks/kotlin) and [Elixir](https://mcpd.sh/docs/sdks/elixir).
 
-To send one run by hand:
+To send a run by hand, post its steps. This one has a model call and a tool call that failed:
 
 ```sh
 TRACE=$(openssl rand -hex 16)
+ROOT=$(openssl rand -hex 8)
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+SAME='"start_time": "'$NOW'", "end_time": "'$NOW'", "received_at": "'$NOW'", "is_event": false,
+  "trace_id": "'$TRACE'", "correlation": {"project": "'$MCPD_PROJECT'"}'
 curl -s "$MCPD_ENDPOINT/v1/ingest" \
+  -H "authorization: Bearer ${MCPD_API_KEY:-}" \
   -H 'content-type: application/json' -d @- <<JSON
-{"spans": [{
-  "trace_id": "$TRACE", "span_id": "$(openssl rand -hex 8)",
-  "name": "support_agent", "kind": "agent_run", "status": "ok",
-  "start_time": "$NOW", "end_time": "$NOW", "received_at": "$NOW",
-  "is_root": true, "is_event": false,
-  "input": "Where is order 4417?", "output": "In the Leeds depot.",
-  "correlation": {"project": "$MCPD_PROJECT"}
-}]}
+{"spans": [
+  {$SAME, "span_id": "$ROOT", "is_root": true,
+   "name": "support_agent", "kind": "agent_run", "status": "error",
+   "input": "Where is order 4417?", "output": "I could not look it up."},
+  {$SAME, "span_id": "$(openssl rand -hex 8)", "parent_span_id": "$ROOT", "is_root": false,
+   "name": "plan", "kind": "model_generation", "status": "ok",
+   "model": "claude-sonnet-4", "provider": "anthropic",
+   "usage": {"input_tokens": 812, "output_tokens": 37},
+   "input": "Where is order 4417?", "output": "Look the order up."},
+  {$SAME, "span_id": "$(openssl rand -hex 8)", "parent_span_id": "$ROOT", "is_root": false,
+   "name": "lookup_order", "kind": "tool_call", "status": "error",
+   "input": {"order": 4417}, "error": {"message": "the orders API did not answer"}}
+]}
 JSON
 ```
 
 ```json
-{"accepted":1,"rejected":0,"duplicate":0}
+{"accepted":3,"rejected":0,"duplicate":0}
 ```
 
 ## Read runs
@@ -100,30 +134,44 @@ mcpd api list_traces '{"status": "error", "from": "-1h"}'
 
 `mcpd api --list` names every endpoint, and `mcpd api --list list_traces` gives the arguments of one.
 
+To tell the next agent in this project about mcpd, `mcpd init` adds a short skill to `.claude/skills` and `.agents/skills`.
+
 ## Connect the MCP server
 
-Its tools find a run, read its steps and prompts, and search these docs. They only read. On this machine the client starts the binary:
+Its tools find a run, read its steps and prompts, and search the docs. They only read. On this machine the client starts the binary:
 
 ```sh
 claude mcp add mcpd -e MCPD_ENDPOINT="$MCPD_ENDPOINT" -- mcpd mcp
 codex mcp add mcpd --env MCPD_ENDPOINT="$MCPD_ENDPOINT" -- mcpd mcp
 ```
 
-A daemon with keys also serves the tools at `/mcp`, so nothing has to be installed:
+Each daemon also serves the tools at `/mcp`, so nothing has to be installed. The tools are listed in [Integrating](https://mcpd.sh/docs/integrating).
 
 ```sh
 claude mcp add --transport http mcpd https://api.mcpd.sh/mcp \
-  --header "Authorization: Bearer $MCPD_API_KEY"
+  --header "Authorization: Bearer $MCPD_READ_KEY"
 ```
 
 ## Check a daemon you host
 
-`mcpd doctor` lists what is wrong with its configuration, and names the flag that fixes each fault. It exits 2 when there is one. Give it the same flags as the daemon. `mcpd config` prints what those flags mean.
+`mcpd doctor` lists what is wrong with its configuration, and names the flag that fixes each fault. It exits 2 when there is one. Give it the same flags as the daemon. It opens the store itself, so it cannot look into a daemon that runs with `--data :memory:`. `mcpd config` prints what the flags mean.
+
+## Other commands
+
+| Command | What it does |
+| --- | --- |
+| `mcpd eval` | Compares two experiments and exits 1 on a regression, for a CI job |
+| `mcpd import` | Copies the history from Langfuse or LangSmith |
+| `mcpd prices` | Shows what a model is priced at |
+| `mcpd relay` | Collects runs at the edge, spools them, and sends them on |
+
+Each has `--help`.
 
 ## What goes wrong
 
-- `401`: the daemon has keys and the request has none. Set `MCPD_API_KEY`.
+- `401`: the daemon has keys and the request has none, or the key was revoked.
 - `403`: the key has another scope or another project. An ingest key cannot read.
+- `429`: too many sign-ups or requests. `Retry-After` gives the seconds to wait.
 - `402`: the hosted plan has no events left in this month.
 - A run is stored and not in the list: the list shows one project. Compare `MCPD_PROJECT` with the project of the run.
 - An HTTP exporter sends to port 4318 when its address names no port. mcpd takes HTTP and gRPC on 4317.

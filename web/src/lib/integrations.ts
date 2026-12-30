@@ -138,6 +138,30 @@ export const INTEGRATIONS: Integration[] = [
     blurb: 'Each message and workflow run with its prompts, answers, tool calls and tokens.',
     updated: '2026-12-30',
   },
+  {
+    slug: 'github-actions',
+    name: 'GitHub Actions',
+    kind: 'ci',
+    title: 'See what your AI agent did in a GitHub Actions job',
+    short: 'Test AI agents in GitHub Actions',
+    description:
+      'A GitHub Action that lists each agent run of a job with its errors, tokens, cost and time, and fails the job when a pull request makes them worse.',
+    blurb: 'Each agent run in the job summary, limits that fail the job, and a comparison with main.',
+    updated: '2026-12-31',
+    repo: 'loruorg/mcpd-action',
+  },
+  {
+    slug: 'pytest',
+    name: 'pytest',
+    kind: 'ci',
+    title: 'Trace the tests of an AI agent in pytest',
+    short: 'Test AI agents with pytest',
+    description:
+      'A pytest plugin that records each test of an agent as a run: outcome, model calls, tool calls, tokens and cost. A dataset becomes test cases.',
+    blurb: 'Each test as a run, the link of each failed one, and a dataset as test cases.',
+    updated: '2026-12-31',
+    repo: 'loruorg/pytest-mcpd',
+  },
 ]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`

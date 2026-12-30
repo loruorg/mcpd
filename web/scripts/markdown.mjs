@@ -43,7 +43,7 @@ const session = (node) => code('console', selectAll('.mcpd-line', node).map(text
 /** A command with its alternatives, which the page swaps into one well. */
 function command(node) {
   const label = select('.legend', node)
-  const first = text(select('[data-command-text]', node))
+  const first = select('[data-command-text]', node).properties.dataCommandText
   const options = selectAll('[data-command-alt]', node)
   const blocks = options.length
     ? options.flatMap((o) => [paragraph(`${squash(text(select('span', o)))}:`), code('sh', o.properties.dataCommandAlt)])
@@ -53,17 +53,24 @@ function command(node) {
 
 /** A sample in several languages: the page shows one, the copy has them all. */
 function samples(node) {
-  const names = new Map(selectAll('[role=tab]', node).map((t) => [t.properties.dataLang, squash(text(t))]))
+  const names = selectAll('[role=tab]', node).map((t) => squash(text(t)))
   const panels = selectAll('[data-panel]', node)
-  return panels.flatMap((p) => {
+  return panels.flatMap((p, i) => {
     const pre = select('pre', p)
     const block = code(pre.properties.dataLanguage, text(pre))
-    return panels.length > 1 ? [paragraph(`${names.get(p.properties.dataPanel)}:`), block] : [block]
+    return panels.length > 1 ? [paragraph(`${names[i]}:`), block] : [block]
   })
 }
 
 const holds = (node, test) => node.children?.some((c) => c.type === 'element' && test(c)) ?? false
 const isFigure = (node) => node.properties?.className?.includes('fig')
+
+/** A drawing says in its caption what it shows, so the sentence before it does not end in nothing. */
+function figure(node) {
+  if (select('.mcpd-line', node)) return session(node)
+  const caption = squash(text(select('figcaption', node) ?? {}))
+  return caption ? paragraph(`Figure: ${caption}`) : undefined
+}
 
 const handlers = {
   span(state, node) {
@@ -73,14 +80,13 @@ const handlers = {
     if (node.properties.className?.includes('endpoint')) {
       return { type: 'paragraph', children: [{ type: 'inlineCode', value: node.children.map(text).join(' ') }] }
     }
-    if (isFigure(node)) return select('.mcpd-line', node) ? session(node) : undefined
+    if (isFigure(node)) return figure(node)
     if (node.properties.dataCodeSwitcher !== undefined) return samples(node)
     if (holds(node, (c) => c.properties.dataCommand !== undefined)) return command(node)
     return state.all(node)
   },
-  // Every other figure draws something the text beside it says.
   figure(state, node) {
-    return isFigure(node) ? undefined : state.all(node)
+    return isFigure(node) ? figure(node) : state.all(node)
   },
   pre(state, node) {
     return code(node.properties.dataLanguage, text(node))
@@ -131,6 +137,12 @@ function trimSide(node, side) {
 /** Drops what is not content, and the white space that only the markup needs. */
 function tidy(node, drop) {
   if (node.tagName === 'pre') return
+  // A command is no <pre>, because it wraps on the page. The conversion would
+  // join its lines, so its text goes along as a property.
+  if (node.properties?.dataCommandText !== undefined) {
+    node.properties.dataCommandText = text(node)
+    return
+  }
   const kept = []
   for (const child of node.children ?? []) {
     if (drop.has(child) || (child.type !== 'element' && child.type !== 'text')) continue
@@ -162,7 +174,8 @@ export function contentOf(tree) {
   const main = select('main', tree)
   if (!main) throw new Error('there is no <main> to copy')
   // The well of a command and the tabs of a sample are controls with content.
-  const kept = new Set(selectAll('[data-command-alt], [role=tab]', main))
+  // So is the hidden word of a table cell that shows only a mark.
+  const kept = new Set(selectAll('[data-command-alt], [role=tab], td .sr-only', main))
   tidy(main, new Set(selectAll(NOT_CONTENT, main).filter((n) => !kept.has(n))))
   demote(main)
   return writer.stringify(writer.runSync({ type: 'root', children: [main] }))
@@ -174,7 +187,11 @@ export function relink(markdown, page, copies) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(ORIGIN)) return href
     const url = new URL(href, ORIGIN + page)
     const route = url.pathname.replace(/(.)\/$/, '$1')
-    return `${ORIGIN}${copies.has(route) ? copyPath(route) : url.pathname}${url.search}${url.hash}`
+    // A copy has no anchors to jump to. A part of a long page has its own copy.
+    const part = `${route}/${decodeURIComponent(url.hash.slice(1))}`
+    if (url.hash && copies.has(part)) return ORIGIN + copyPath(part)
+    if (copies.has(route)) return ORIGIN + copyPath(route) + url.search
+    return `${ORIGIN}${url.pathname}${url.search}${url.hash}`
   }
   let fence = ''
   return markdown.split('\n').map((line) => {
