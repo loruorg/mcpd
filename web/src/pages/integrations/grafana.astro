@@ -1,0 +1,183 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import agentsLight from '@/assets/integrations/grafana-agents-light.png'
+import agentsDark from '@/assets/integrations/grafana-agents-dark.png'
+import traceLight from '@/assets/integrations/grafana-trace-light.png'
+import traceDark from '@/assets/integrations/grafana-trace-dark.png'
+
+const zip =
+  'https://github.com/loruorg/mcpd-grafana-datasource/releases/download/v1.0.0/mcpd-mcpd-datasource-1.0.0.zip'
+
+const docker = `docker run -d -p 3000:3000 \\
+  -e GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS=mcpd-mcpd-datasource \\
+  -e GF_PLUGINS_PREINSTALL_SYNC=mcpd-mcpd-datasource@1.0.0@${zip} \\
+  grafana/grafana`
+
+const server = `grafana cli --pluginUrl ${zip} plugins install mcpd-mcpd-datasource`
+
+const ini = `[plugins]
+allow_loading_unsigned_plugins = mcpd-mcpd-datasource`
+
+const provision = `apiVersion: 1
+datasources:
+  - name: mcpd
+    uid: mcpd
+    type: mcpd-mcpd-datasource
+    access: proxy
+    url: $MCPD_ENDPOINT
+    jsonData:
+      project: $MCPD_PROJECT
+    secureJsonData:
+      apiKey: $MCPD_API_KEY`
+
+const rule = `apiVersion: 1
+groups:
+  - orgId: 1
+    name: agents
+    folder: mcpd
+    interval: 1m
+    rules:
+      - uid: agent-cost
+        title: A model costs more than $5 an hour
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: mcpd
+            model:
+              refId: A
+              queryType: numbers
+              source: spans
+              format: totals
+              groupBy: [model]
+              measures:
+                - { agg: sum, field: cost, label: Cost }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [5] }`
+---
+
+<Integration
+  slug="grafana"
+  lede="A data source that puts your agents beside your other dashboards: runs, failures, tokens, cost, durations and scores from mcpd, with Grafana's own alert rules on any of them."
+>
+  <p>
+    You need Grafana 12.4 or later, and mcpd 0.2.0 or later at <a href="/app" class="link">mcpd.sh</a>
+    or on <a href="/docs/quickstart" class="link">your own machine</a>. Grafana reads from mcpd, so your
+    agents need no change.
+  </p>
+
+  <h2>Install the plugin</h2>
+  <p>
+    The plugin is not in Grafana's catalogue yet and it is not signed, so Grafana loads it only when you
+    allow its id. With Docker, two variables do both:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: docker }]} />
+  <p>On a server, Grafana's own command installs it:</p>
+  <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: server }]} />
+  <p>Then allow the id in <code>grafana.ini</code>, and restart Grafana:</p>
+  <CodeSwitcher class="not-prose my-6" title="grafana.ini" samples={[{ lang: 'curl', label: 'INI', shiki: 'ini', code: ini }]} />
+  <p>Grafana Cloud takes only signed plugins, so it cannot load this one yet.</p>
+
+  <h2>Connect it to mcpd</h2>
+  <p>
+    Open Connections, Data sources, Add data source, and choose mcpd. The URL is
+    <code>http://localhost:4317</code> for a daemon on the same machine, and
+    <code>https://api.mcpd.sh</code> for the hosted version. The key needs the read scope. A local daemon
+    without keys needs none. "Save &amp; test" tells you when the address, the key or the project is wrong.
+  </p>
+  <p>To set it up from a file, take the variables that the SDKs use:</p>
+  <CodeSwitcher class="not-prose my-6" title="provisioning/datasources/mcpd.yaml" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: provision }]} />
+
+  <h2>Import the dashboards</h2>
+  <p>
+    The Dashboards tab of the data source has two. "Agents: cost and failures" shows what your agents and
+    models cost, how often runs fail, how long they take, and which runs to look at first:
+  </p>
+  <Shot
+    src={agentsLight}
+    dark={agentsDark}
+    alt="The Agents dashboard in Grafana: runs, failure rate, cost, tokens and duration at the top, the cost of each model over time, runs with failures, and tables of agents and models"
+    caption="Six hours of four invented agents, from the test data in the plugin's repository."
+  />
+  <p>
+    The menus at the top choose the agent, model, environment and release. A click on a run's name opens
+    it in mcpd.
+  </p>
+  <p>
+    "mcpd daemon" is for a daemon that you run yourself. It reads mcpd's
+    <a href="/docs/operations" class="link">Prometheus metrics</a>: signals stored and refused, errors,
+    notifications that reached nobody, and forwarding.
+  </p>
+
+  <h2>Ask your own questions</h2>
+  <p>
+    A query counts, sums or averages runs, steps, scores, feedback or metrics. Group it by agent, user,
+    environment, release, tag or a key of your own, such as <code>metadata.tier</code>. The model and the
+    provider belong to a step, so read Steps to group by them. Conditions take Grafana's variables.
+  </p>
+  <p>
+    The trace ID in a table of runs opens the run in Grafana's trace view, with the model, tokens, cost and
+    scores of each step:
+  </p>
+  <Shot
+    src={traceLight}
+    dark={traceDark}
+    alt="One failed run in Grafana's trace view, opened at its model call: cost, finish reason, model, provider and tokens on the left, environment, release, session and user on the right"
+    caption="A failed run, opened at its model call. The tool call after it timed out."
+  />
+  <p>
+    The Monitors query lists what <a href="/docs/alerting" class="link">mcpd's own monitors</a> say, or when
+    they fired. As an annotation it marks those times on every graph.
+  </p>
+
+  <h2>Get an alert on cost</h2>
+  <p>
+    Any number works in an alert rule, and Grafana sends the alert where your other ones go. This rule has
+    one alert for each model:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="provisioning/alerting/agents.yaml" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: rule }]} />
+
+  <h2>What people in Grafana can read</h2>
+  <p>
+    The key stays on the Grafana server. Prompts, answers, tool data, log lines and error texts stay there
+    too: the plugin leaves them out until an administrator turns on "Prompts and answers" in its settings.
+    After that, everyone who can use the data source can read them.
+  </p>
+
+  <h2>When a panel stays empty</h2>
+  <table>
+    <thead>
+      <tr><th>What you see</th><th>What to do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>mcpd is not in the list of data sources</td>
+        <td>Grafana refused the unsigned plugin. Allow its id and restart. The log of Grafana names the plugin.</td>
+      </tr>
+      <tr>
+        <td>"No answer from mcpd", and Grafana runs in a container</td>
+        <td>There, <code>localhost</code> is the container. Use the name of the mcpd container or the address of the host.</td>
+      </tr>
+      <tr>
+        <td>"That key is not valid for reading"</td>
+        <td>It is an ingest key. Make one with the read scope.</td>
+      </tr>
+      <tr>
+        <td>A filter on a user finds nothing</td>
+        <td>mcpd keeps user ids as digests. Filter with the plain id that your agent sent.</td>
+      </tr>
+      <tr>
+        <td>Links to runs open a wrong address</td>
+        <td>Set "Address for links" to the address where people open mcpd in a browser.</td>
+      </tr>
+    </tbody>
+  </table>
+</Integration>

@@ -95,6 +95,18 @@ export const INTEGRATIONS: Integration[] = [
     blurb: 'Each request with its prompt, answer and the price you paid, sent by OpenRouter itself.',
     updated: '2026-12-30',
   },
+  {
+    slug: 'grafana',
+    name: 'Grafana',
+    kind: 'dashboard',
+    title: 'Grafana dashboards for AI agent cost and failures',
+    short: 'Grafana dashboards for AI agents',
+    description:
+      'A Grafana data source for mcpd: cost, failures, tokens and latency of AI agents beside your other dashboards, with alert rules and traces.',
+    blurb: 'Cost, failures, tokens and latency beside your other dashboards, with alert rules.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-grafana-datasource',
+  },
 ]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`
