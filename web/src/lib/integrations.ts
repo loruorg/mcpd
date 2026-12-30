@@ -84,8 +84,10 @@ export const INTEGRATIONS: Integration[] = [
     description:
       'Record each turn of Hermes Agent in mcpd: prompts, tool calls, sub-agents, tokens and cost. One plugin, no dependencies, and chat ids stay with you.',
     blurb: 'Each turn on the command line or in a chat, with its model calls, tools, sub-agents and cost.',
-    updated: '2026-12-30',
+    updated: '2026-12-31',
     repo: 'loruorg/mcpd-hermes',
+  },
+  {
     slug: 'opencode',
     name: 'opencode',
     kind: 'agent',
