@@ -1,0 +1,98 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+
+const start = 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd'
+
+const variables = `export MCPD_ENDPOINT=https://api.mcpd.sh
+export MCPD_API_KEY=YOUR_INGEST_KEY`
+
+const settings = `{
+  "mcpd": {
+    "endpoint": "https://api.mcpd.sh",
+    "apiKey": "YOUR_INGEST_KEY"
+  }
+}`
+---
+
+<Integration
+  slug="pi"
+  lede="Add our extension to pi, and each prompt becomes one run in mcpd: the model calls, the tool calls with their output, the edits, the sub-agents and what it all cost."
+  related={['opencode']}
+>
+  <h2>Install the extension</h2>
+  <p>
+    Start mcpd on your machine, or use the
+    <a href="#settings" class="link">hosted version</a>:
+  </p>
+  <Command class="not-prose my-6" title="mcpd on port 4317" command={start} />
+  <p>Add the extension to pi:</p>
+  <Command class="not-prose my-6" title="pi" command="pi install git:github.com/loruorg/mcpd-pi" />
+  <p>
+    Send a prompt in pi and open
+    <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>.
+  </p>
+
+  <h2>What you see in mcpd</h2>
+  <p>
+    One prompt is one run, however many model calls it takes. The prompts of a pi session are
+    one conversation. The project folder and the git branch are tags, so you can list the runs
+    of one repository or one branch.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Step</th><th>What it holds</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>The run</td><td>Your prompt, the last answer, the folder and the branch</td></tr>
+      <tr><td>Model call</td><td>Model, provider, thinking level, prompt, answer and reasoning, tokens with the cached and the reasoning ones, cost, time to the first token, stop reason</td></tr>
+      <tr><td>Tool call</td><td>Input, and output or error. A command has its exit code, and an edit has its patch</td></tr>
+      <tr><td>Compaction</td><td>The summary that replaces the older messages, with its tokens and cost</td></tr>
+    </tbody>
+  </table>
+  <p>
+    pi sends the whole session to the model again with each call. The first model call of a
+    prompt holds it in full, with the system prompt and the names of the tools. A later call
+    holds the messages that are new.
+  </p>
+  <p>
+    A request that pi repeats, for example after an overload, is in the run with its error. A
+    prompt that you stop is marked as cancelled. pi treats a command with an exit code other
+    than 0 as an error, and so does the run.
+  </p>
+
+  <h2>Sub-agents</h2>
+  <p>
+    pi has no sub-agents of its own. The extensions that add them start more <code>pi</code>
+    processes. When such a process loads this extension too, its model and tool calls are in
+    the same run, under the tool call that started it.
+  </p>
+
+  <h2 id="settings">Use the hosted mcpd, or another address</h2>
+  <p>
+    Make an ingest key at <a href="/app" class="link">mcpd.sh/app</a> and set two variables where
+    you start pi:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="environment" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: variables }]} />
+  <p>Or add <code>mcpd</code> to <code>~/.pi/agent/settings.json</code>:</p>
+  <CodeSwitcher class="not-prose my-6" title="settings.json" samples={[{ lang: 'curl', label: 'pi', shiki: 'json', code: settings }]} />
+  <p>
+    A setting wins over its variable. On your own mcpd, <code>project</code> or
+    <code>MCPD_PROJECT</code> chooses the project.
+  </p>
+
+  <h2>Leave prompts and answers out</h2>
+  <p>
+    With <code>"content": false</code> in the settings, or
+    <code>MCPD_CAPTURE_PAYLOADS=false</code>, the prompts, answers, tool inputs, outputs and
+    error texts stay on your machine. The models, tool names, times, tokens, costs, the folder
+    name and the branch still arrive.
+  </p>
+
+  <h2>When no run appears</h2>
+  <p>
+    The extension shows one notice in pi when mcpd does not answer or refuses the key, and pi
+    goes on as before. With <code>pi -p</code>, the notice is on the error output.
+  </p>
+</Integration>

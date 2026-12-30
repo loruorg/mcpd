@@ -41,7 +41,32 @@ export interface Integration {
 
 export const INTEGRATIONS_PATH = '/integrations'
 
-export const INTEGRATIONS: Integration[] = []
+export const INTEGRATIONS: Integration[] = [
+  {
+    slug: 'opencode',
+    name: 'opencode',
+    kind: 'agent',
+    title: 'See what opencode did, step by step',
+    short: 'Trace opencode sessions',
+    description:
+      'A plugin for opencode 1 and 2 that records each prompt as one run: model calls, tool output, changed files, sub-agents, tokens and cost.',
+    blurb: 'A plugin that records each prompt with its model calls, tool output, changed files and cost.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-opencode',
+  },
+  {
+    slug: 'pi',
+    name: 'pi',
+    kind: 'agent',
+    title: 'See what the pi coding agent did, step by step',
+    short: 'Trace pi coding agent sessions',
+    description:
+      'An extension for the pi coding agent that records each prompt as one run: model calls, tool output, edits, sub-agents, tokens and cost.',
+    blurb: 'An extension that records each prompt with its model calls, tool output, edits and cost.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-pi',
+  },
+]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`
 

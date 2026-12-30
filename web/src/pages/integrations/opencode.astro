@@ -1,0 +1,142 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+
+const start = 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd'
+
+const one = `{
+  "plugin": ["github:loruorg/mcpd-opencode"]
+}`
+
+const settingsTwo = `{
+  "plugins": [
+    {
+      "package": "github:loruorg/mcpd-opencode",
+      "options": {
+        "endpoint": "https://api.mcpd.sh",
+        "apiKey": "{file:~/.config/mcpd/key}"
+      }
+    }
+  ]
+}`
+
+const settingsOne = `{
+  "plugin": [
+    ["github:loruorg/mcpd-opencode", {
+      "endpoint": "https://api.mcpd.sh",
+      "apiKey": "{file:~/.config/mcpd/key}"
+    }]
+  ]
+}`
+
+const otel = `# The background service of opencode 2 does not see your shell, so set them on the service.
+opencode service set env OTEL_EXPORTER_OTLP_ENDPOINT http://localhost:4317
+# Only when mcpd has an ingest key.
+opencode service set env OTEL_EXPORTER_OTLP_HEADERS "authorization=Bearer YOUR_INGEST_KEY"
+opencode service start`
+
+const missing = "grep 'not recorded' ~/.local/share/opencode/log/opencode.log"
+---
+
+<Integration
+  slug="opencode"
+  related={['pi']}
+  lede="Add our plugin to opencode, and each prompt becomes one run in mcpd: the model calls, the tool calls with their output, the changed files, the sub-agents and what it all cost."
+>
+  <h2>Install the plugin</h2>
+  <p>
+    Start mcpd on your machine, or use the
+    <a href="#settings" class="link">hosted version</a>:
+  </p>
+  <Command class="not-prose my-6" title="mcpd on port 4317" command={start} />
+  <p>Add the plugin to opencode 2:</p>
+  <Command class="not-prose my-6" title="opencode 2" command="opencode plugin add github:loruorg/mcpd-opencode" />
+  <p>opencode 1, from 1.18.29, reads it from <code>~/.config/opencode/opencode.json</code>:</p>
+  <CodeSwitcher class="not-prose my-6" title="opencode.json" samples={[{ lang: 'curl', label: 'opencode 1', shiki: 'json', code: one }]} />
+  <p>
+    Send a prompt in opencode and open
+    <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>.
+  </p>
+
+  <h2>What you see in mcpd</h2>
+  <p>
+    One prompt is one run, however many model calls it takes. The prompts of an opencode
+    session are one conversation. The project folder and the git branch are tags, so you can
+    list the runs of one repository or one branch.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Step</th><th>What it holds</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>The run</td><td>Your prompt, the last answer, the agent, the folder and the branch</td></tr>
+      <tr><td>Model call</td><td>Model, provider, prompt, answer and reasoning, tokens with the cached and the reasoning ones, cost, time to the first token, stop reason</td></tr>
+      <tr><td>Tool call</td><td>Input, and output or error. A command has its exit code, and an edit has its patch</td></tr>
+      <tr><td>Sub-agent</td><td>Its own model and tool calls, under the call that started it</td></tr>
+    </tbody>
+  </table>
+  <p>
+    An agent sends the whole session to the model again with each call. The first model call of
+    a prompt holds it in full, with the system prompt and the names of the tools. A later call
+    holds the messages that are new.
+  </p>
+  <p>
+    The cost is the one that opencode calculates. When opencode has no price for a model, mcpd
+    takes it from <a href="/docs/cost" class="link">its own price book</a>. A prompt that you
+    stop is marked as cancelled.
+  </p>
+
+  <h2 id="settings">Use the hosted mcpd, or another address</h2>
+  <p>
+    Make an ingest key at <a href="/app" class="link">mcpd.sh/app</a>, save it in a file and
+    give the plugin its options in <code>opencode.json</code>:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="opencode.json" samples={[{ lang: 'curl', label: 'opencode 2', shiki: 'json', code: settingsTwo }]} />
+  <CodeSwitcher class="not-prose my-6" title="opencode.json" samples={[{ lang: 'curl', label: 'opencode 1', shiki: 'json', code: settingsOne }]} />
+  <p>
+    The variables <code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code> and
+    <code>MCPD_PROJECT</code> work too, and an option wins over its variable.
+  </p>
+
+  <h2>Leave prompts and answers out</h2>
+  <p>
+    With <code>"content": false</code> in the options, the prompts, answers, tool inputs,
+    outputs and error texts stay on your machine. The models, tool names, times, tokens,
+    costs, the folder name and the branch still arrive.
+  </p>
+
+  <h2>What opencode sends without the plugin</h2>
+  <p>
+    opencode can export OpenTelemetry itself, and mcpd takes it as it is. That export describes
+    the work inside opencode, so your prompt is spread over many small traces:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="opencode's own export" samples={[{ lang: 'curl', label: 'opencode 2', shiki: 'bash', code: otel }]} />
+  <table>
+    <thead>
+      <tr><th></th><th>opencode's export</th><th>The plugin</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Model, tokens and time of each model call</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Prompts, answers and reasoning</td><td>No</td><td>Yes</td></tr>
+      <tr><td>Tool calls</td><td>The name and the time</td><td>Input, output, error, exit code and patch</td></tr>
+      <tr><td>Folder and git branch</td><td>No</td><td>Yes</td></tr>
+      <tr><td>opencode's own database, plugin and file watcher work</td><td>Yes</td><td>No</td></tr>
+      <tr><td>One prompt with three model calls</td><td>1,430 spans in 379 traces</td><td>7 spans in 1 trace</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The last row is our count with opencode 2.7.0. Each span is one event of a hosted plan. If
+    you want both, put the export in a project of its own with
+    <code>OTEL_RESOURCE_ATTRIBUTES=mcpd.project=opencode-internals</code>. opencode 1 reads the
+    same variables, and <code>"experimental": {'{'} "openTelemetry": true {'}'}</code> in
+    <code>opencode.json</code> adds the prompts and answers to its spans.
+  </p>
+
+  <h2>When no run appears</h2>
+  <p>
+    The plugin writes one line to opencode's log when mcpd does not answer or refuses the key,
+    and opencode goes on as before:
+  </p>
+  <Command class="not-prose my-6" title="opencode's log" command={missing} />
+</Integration>
