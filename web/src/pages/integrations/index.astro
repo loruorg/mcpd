@@ -30,16 +30,18 @@ const groups = [
     groups.map((group) => (
       <>
         <h2>{group.label}</h2>
-        <ul class="index not-prose">
-          {group.entries.map((x) => (
-            <li>
-              <a href={x.href}>
-                <span class="name">{x.name}</span>
-                <span class="blurb">{x.blurb}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
+        <div class="not-prose">
+          <ul class="index">
+            {group.entries.map((x) => (
+              <li>
+                <a href={x.href}>
+                  <span class="name">{x.name}</span>
+                  <span class="blurb">{x.blurb}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
       </>
     ))
   }

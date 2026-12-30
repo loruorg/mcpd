@@ -2302,7 +2302,7 @@ async fn observe_step_correlation(store: &dyn Store, project: String) -> Answers
     let mut spans = Vec::new();
     for (label, root, steps) in runs {
         let trace = f.id(label);
-        let root_id = trace_id(&trace, "root")[..16].to_owned();
+        let root_id = trace_id(&trace, "root")[16..].to_owned();
         spans.push(f.span(Step {
             trace: &trace,
             id: &root_id,
@@ -2314,7 +2314,7 @@ async fn observe_step_correlation(store: &dyn Store, project: String) -> Answers
             corr: root,
         }));
         for (i, corr) in steps.into_iter().enumerate() {
-            let id = trace_id(&trace, &i.to_string())[..16].to_owned();
+            let id = trace_id(&trace, &i.to_string())[16..].to_owned();
             spans.push(f.span(Step {
                 trace: &trace,
                 id: &id,
