@@ -351,15 +351,15 @@ const code = localeOf(Astro.url.pathname)
         </tr>
         <tr>
           <td><code>provider</code></td>
-          <td><code>gen_ai.system</code>, <code>llm.provider</code>, <code>mcpd.provider</code></td>
+          <td><code>gen_ai.provider.name</code>, <code>gen_ai.system</code>, <code>llm.provider</code>, <code>mcpd.provider</code></td>
         </tr>
         <tr>
           <td><code>input</code></td>
-          <td><code>input.value</code>, <code>gen_ai.prompt</code>, <code>mcpd.input</code></td>
+          <td><code>input.value</code>, <code>gen_ai.prompt</code>, <code>mcpd.input</code>, <code>gen_ai.system_instructions</code> + <code>gen_ai.input.messages</code>, <code>gen_ai.tool.call.arguments</code>, <code>gen_ai.retrieval.query.text</code>, <code>ai.prompt.messages</code>, <code>ai.prompt</code>, <code>ai.toolCall.args</code>, <code>gen_ai.prompt.*</code>, <code>llm.input_messages.*</code>, <code>traceloop.entity.input</code></td>
         </tr>
         <tr>
           <td><code>output</code></td>
-          <td><code>output.value</code>, <code>gen_ai.completion</code>, <code>mcpd.output</code></td>
+          <td><code>output.value</code>, <code>gen_ai.completion</code>, <code>mcpd.output</code>, <code>gen_ai.output.messages</code>, <code>gen_ai.tool.call.result</code>, <code>gen_ai.retrieval.documents</code>, <code>ai.response.text</code> + <code>ai.response.toolCalls</code>, <code>ai.response.object</code>, <code>ai.toolCall.result</code>, <code>gen_ai.completion.*</code>, <code>llm.output_messages.*</code>, <code>traceloop.entity.output</code></td>
         </tr>
         <tr>
           <td><code>entity_name</code></td>
@@ -375,33 +375,40 @@ const code = localeOf(Astro.url.pathname)
         </tr>
         <tr>
           <td><code>usage.total_tokens</code></td>
-          <td><code>llm.token_count.total</code>, <code>gen_ai.usage.total_tokens</code></td>
+          <td><code>gen_ai.usage.total_tokens</code>, <code>llm.token_count.total</code></td>
         </tr>
         <tr>
           <td><code>input_details.cache_read</code></td>
-          <td><code>gen_ai.usage.cache_read_input_tokens</code>, <code>llm.token_count.prompt_details.cache_read</code>, <code>mcpd.usage.cache_read_tokens</code></td>
+          <td><code>gen_ai.usage.cache_read_input_tokens</code>, <code>gen_ai.usage.cache_read.input_tokens</code>, <code>gen_ai.usage.input_tokens.cached</code>, <code>llm.token_count.prompt_details.cache_read</code>, <code>ai.usage.cachedInputTokens</code>, <code>mcpd.usage.cache_read_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.cache_write</code></td>
-          <td><code>gen_ai.usage.cache_creation_input_tokens</code>, <code>llm.token_count.prompt_details.cache_write</code>, <code>mcpd.usage.cache_write_tokens</code></td>
+          <td><code>gen_ai.usage.cache_creation_input_tokens</code>, <code>gen_ai.usage.cache_write.input_tokens</code>, <code>gen_ai.usage.cache_creation.input_tokens</code>, <code>gen_ai.usage.input_tokens.cache_write</code>, <code>llm.token_count.prompt_details.cache_write</code>, <code>mcpd.usage.cache_write_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.audio</code></td>
-          <td><code>llm.token_count.prompt_details.audio</code></td>
+          <td><code>gen_ai.usage.audio.input_tokens</code>, <code>llm.token_count.prompt_details.audio</code></td>
         </tr>
         <tr>
           <td><code>output_details.reasoning</code></td>
-          <td><code>llm.token_count.completion_details.reasoning</code>, <code>gen_ai.usage.reasoning_tokens</code></td>
+          <td><code>gen_ai.usage.reasoning_tokens</code>, <code>gen_ai.usage.reasoning.output_tokens</code>, <code>gen_ai.usage.output_tokens.reasoning</code>, <code>llm.token_count.completion_details.reasoning</code>, <code>ai.usage.reasoningTokens</code></td>
         </tr>
         <tr>
           <td><code>output_details.audio</code></td>
-          <td><code>llm.token_count.completion_details.audio</code></td>
+          <td><code>gen_ai.usage.audio.output_tokens</code>, <code>llm.token_count.completion_details.audio</code></td>
+        </tr>
+        <tr>
+          <td><code>cost.total_cost</code></td>
+          <td><code>gen_ai.cost.total_cost</code>, <code>gen_ai.usage.total_cost</code>, <code>gen_ai.usage.cost</code>, <code>litellm.cost.total</code>, <code>llm.cost.total</code>, <code>operation.cost</code></td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>세 토큰 수가 모두 없는 스팬에는 사용량 객체가 없습니다. 알 수 없는 것은 0이 아니기 때문입니다.</p>
+  <p>OpenTelemetry 고유 형식의 메시지(<code>role</code>과 <code>parts</code> 목록)는 <code>content</code>와 <code>tool_calls</code>가 있는 채팅 메시지로 저장됩니다. 스팬에 입력과 출력 속성이 하나도 없으면 메시지 이벤트를 읽습니다.</p>
+  <p><code>invoke_agent</code>나 <code>invoke_workflow</code> 스팬은 그 아래 모델 호출의 토큰 수를 되풀이할 수 있습니다. mcpd는 이를 속성에 남겨 두므로 실행은 각 호출을 한 번만 셉니다. 클라이언트 스팬의 토큰 수는 저장합니다. 다른 곳에서 실행되는 에이전트는 자신의 단계를 보내지 않기 때문입니다.</p>
+  <p>모델 호출이 자체 비용을 밝히면 mcpd는 그 금액을 저장하고 가격을 다시 계산하지 않습니다.</p>
 
   <h3>상관 정보</h3>
   <p>한 사용자나 한 세션의 실행을 찾을 때 쓰는 필드입니다. 스팬 속성을 먼저, 그다음 리소스 속성을 읽습니다.</p>
@@ -440,7 +447,7 @@ const code = localeOf(Astro.url.pathname)
         </tr>
         <tr>
           <td><code>user_id</code></td>
-          <td><code>user.id</code>, <code>enduser.id</code>, <code>mcpd.user_id</code></td>
+          <td><code>user.id</code>, <code>enduser.id</code>, <code>mcpd.user_id</code>, <code>llm.user</code></td>
         </tr>
         <tr>
           <td><code>request_id</code></td>
@@ -504,8 +511,10 @@ const code = localeOf(Astro.url.pathname)
         <tr><td><code>gen_ai.operation.name=execute_tool</code></td><td><code>tool_call</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
+        <tr><td><code>gen_ai.operation.name=invoke_workflow</code></td><td><code>workflow_run</code></td></tr>
+        <tr><td><code>gen_ai.operation.name=retrieval</code></td><td><code>retrieval</code></td></tr>
         <tr>
-          <td><code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> 중 하나가 있음</td>
+          <td><code>gen_ai.provider.name</code>, <code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> 중 하나가 있음</td>
           <td><code>model_generation</code></td>
         </tr>
         <tr><td><code>mcp.tool.name</code>이 있음</td><td><code>mcp_tool_call</code></td></tr>

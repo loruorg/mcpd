@@ -16,6 +16,21 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Ingest
+
+- OpenTelemetry spans show their prompt, answer, tool arguments and tool result from
+  the current names: `gen_ai.input.messages`, `gen_ai.output.messages`,
+  `gen_ai.system_instructions`, `gen_ai.tool.call.*` and `gen_ai.retrieval.*`. They
+  are also read from the Vercel AI SDK's `ai.*` names, from names with an index such
+  as `gen_ai.prompt.0.content`, and from span events. Search covers them.
+- `gen_ai.provider.name` and the dotted token names, such as
+  `gen_ai.usage.cache_read.input_tokens`, are read. A cached prompt is priced at its
+  cached rate.
+- A cost that a gateway states on a model call is kept in place of an estimate.
+- The token counts of an `invoke_agent` span no longer add to those of the model
+  calls under it. A run from the Vercel AI SDK's `OpenTelemetry` integration counted
+  each call twice.
+
 ## [0.2.0] - 2026-12-28
 
 A database from 0.1.0 is migrated on the first start, which takes longer the more

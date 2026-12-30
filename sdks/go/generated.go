@@ -6525,7 +6525,8 @@ type Trace struct {
 	OutputPreview *string `json:"output_preview,omitempty"`
 	// Tags from the root span.
 	Tags []string `json:"tags,omitempty"`
-	// Context inherited from the root span.
+	// Context inherited from the root span. When the root names no session, thread or
+	// user, the run takes the one that every step naming one agrees on.
 	Correlation Correlation `json:"correlation"`
 	// Mean score per scorer id, maintained as scores arrive, so the list can sort by
 	// quality without a join.

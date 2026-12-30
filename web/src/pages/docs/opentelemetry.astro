@@ -411,15 +411,15 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>provider</code></td>
-          <td><code>gen_ai.system</code>, <code>llm.provider</code>, <code>mcpd.provider</code></td>
+          <td><code>gen_ai.provider.name</code>, <code>gen_ai.system</code>, <code>llm.provider</code>, <code>mcpd.provider</code></td>
         </tr>
         <tr>
           <td><code>input</code></td>
-          <td><code>input.value</code>, <code>gen_ai.prompt</code>, <code>mcpd.input</code></td>
+          <td><code>input.value</code>, <code>gen_ai.prompt</code>, <code>mcpd.input</code>, <code>gen_ai.system_instructions</code> + <code>gen_ai.input.messages</code>, <code>gen_ai.tool.call.arguments</code>, <code>gen_ai.retrieval.query.text</code>, <code>ai.prompt.messages</code>, <code>ai.prompt</code>, <code>ai.toolCall.args</code>, <code>gen_ai.prompt.*</code>, <code>llm.input_messages.*</code>, <code>traceloop.entity.input</code></td>
         </tr>
         <tr>
           <td><code>output</code></td>
-          <td><code>output.value</code>, <code>gen_ai.completion</code>, <code>mcpd.output</code></td>
+          <td><code>output.value</code>, <code>gen_ai.completion</code>, <code>mcpd.output</code>, <code>gen_ai.output.messages</code>, <code>gen_ai.tool.call.result</code>, <code>gen_ai.retrieval.documents</code>, <code>ai.response.text</code> + <code>ai.response.toolCalls</code>, <code>ai.response.object</code>, <code>ai.toolCall.result</code>, <code>gen_ai.completion.*</code>, <code>llm.output_messages.*</code>, <code>traceloop.entity.output</code></td>
         </tr>
         <tr>
           <td><code>entity_name</code></td>
@@ -435,27 +435,31 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>usage.total_tokens</code></td>
-          <td><code>llm.token_count.total</code>, <code>gen_ai.usage.total_tokens</code></td>
+          <td><code>gen_ai.usage.total_tokens</code>, <code>llm.token_count.total</code></td>
         </tr>
         <tr>
           <td><code>input_details.cache_read</code></td>
-          <td><code>gen_ai.usage.cache_read_input_tokens</code>, <code>llm.token_count.prompt_details.cache_read</code>, <code>mcpd.usage.cache_read_tokens</code></td>
+          <td><code>gen_ai.usage.cache_read_input_tokens</code>, <code>gen_ai.usage.cache_read.input_tokens</code>, <code>gen_ai.usage.input_tokens.cached</code>, <code>llm.token_count.prompt_details.cache_read</code>, <code>ai.usage.cachedInputTokens</code>, <code>mcpd.usage.cache_read_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.cache_write</code></td>
-          <td><code>gen_ai.usage.cache_creation_input_tokens</code>, <code>llm.token_count.prompt_details.cache_write</code>, <code>mcpd.usage.cache_write_tokens</code></td>
+          <td><code>gen_ai.usage.cache_creation_input_tokens</code>, <code>gen_ai.usage.cache_write.input_tokens</code>, <code>gen_ai.usage.cache_creation.input_tokens</code>, <code>gen_ai.usage.input_tokens.cache_write</code>, <code>llm.token_count.prompt_details.cache_write</code>, <code>mcpd.usage.cache_write_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.audio</code></td>
-          <td><code>llm.token_count.prompt_details.audio</code></td>
+          <td><code>gen_ai.usage.audio.input_tokens</code>, <code>llm.token_count.prompt_details.audio</code></td>
         </tr>
         <tr>
           <td><code>output_details.reasoning</code></td>
-          <td><code>llm.token_count.completion_details.reasoning</code>, <code>gen_ai.usage.reasoning_tokens</code></td>
+          <td><code>gen_ai.usage.reasoning_tokens</code>, <code>gen_ai.usage.reasoning.output_tokens</code>, <code>gen_ai.usage.output_tokens.reasoning</code>, <code>llm.token_count.completion_details.reasoning</code>, <code>ai.usage.reasoningTokens</code></td>
         </tr>
         <tr>
           <td><code>output_details.audio</code></td>
-          <td><code>llm.token_count.completion_details.audio</code></td>
+          <td><code>gen_ai.usage.audio.output_tokens</code>, <code>llm.token_count.completion_details.audio</code></td>
+        </tr>
+        <tr>
+          <td><code>cost.total_cost</code></td>
+          <td><code>gen_ai.cost.total_cost</code>, <code>gen_ai.usage.total_cost</code>, <code>gen_ai.usage.cost</code>, <code>litellm.cost.total</code>, <code>llm.cost.total</code>, <code>operation.cost</code></td>
         </tr>
       </tbody>
     </table>
@@ -464,6 +468,22 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
   <p>
     A span with none of the three token counts carries no usage object, because unknown
     is not zero.
+  </p>
+  <p>
+    Messages in OpenTelemetry's own shape, <code>role</code> with a list of
+    <code>parts</code>, are stored as chat messages with <code>content</code> and
+    <code>tool_calls</code>. When a span has none of the input and output attributes, its
+    message events are read.
+  </p>
+  <p>
+    An <code>invoke_agent</code> or <code>invoke_workflow</code> span may repeat the token
+    counts of the model calls under it. mcpd leaves them in the attributes, so a run
+    counts each call once. Those of a client span are kept, because an agent that runs
+    elsewhere sends no steps of its own.
+  </p>
+  <p>
+    When a model call states its own cost, mcpd stores that figure and does not price the
+    call again.
   </p>
 
   <h3>Correlation</h3>
@@ -506,7 +526,7 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         </tr>
         <tr>
           <td><code>user_id</code></td>
-          <td><code>user.id</code>, <code>enduser.id</code>, <code>mcpd.user_id</code></td>
+          <td><code>user.id</code>, <code>enduser.id</code>, <code>mcpd.user_id</code>, <code>llm.user</code></td>
         </tr>
         <tr>
           <td><code>request_id</code></td>
@@ -578,7 +598,9 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
         <tr><td><code>gen_ai.operation.name=execute_tool</code></td><td><code>tool_call</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
-        <tr><td>any of <code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> present</td><td><code>model_generation</code></td></tr>
+        <tr><td><code>gen_ai.operation.name=invoke_workflow</code></td><td><code>workflow_run</code></td></tr>
+        <tr><td><code>gen_ai.operation.name=retrieval</code></td><td><code>retrieval</code></td></tr>
+        <tr><td>any of <code>gen_ai.provider.name</code>, <code>gen_ai.system</code>, <code>llm.model_name</code>, <code>llm.provider</code> present</td><td><code>model_generation</code></td></tr>
         <tr><td><code>mcp.tool.name</code> present</td><td><code>mcp_tool_call</code></td></tr>
         <tr><td><code>http.request.method</code> or <code>http.method</code> present</td><td><code>http_request</code></td></tr>
         <tr><td>anything else</td><td><code>generic</code></td></tr>

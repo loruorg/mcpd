@@ -9325,7 +9325,8 @@ pub struct Trace {
     /// Tags from the root span.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
-    /// Context inherited from the root span.
+    /// Context inherited from the root span. When the root names no session, thread or
+    /// user, the run takes the one that every step naming one agrees on.
     pub correlation: Correlation,
     /// Mean score per scorer id, maintained as scores arrive, so the list can sort by
     /// quality without a join.

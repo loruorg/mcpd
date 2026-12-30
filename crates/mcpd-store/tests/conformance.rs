@@ -582,6 +582,10 @@ fn documented_answers() -> Answers {
     // A log line keeps its whole correlation, and the list filters on it.
     e.insert("a log keeps its thread, run and release", "t-1,r-1,v2".into());
     e.insert("logs filter on thread", "l1".into());
+    e.insert("a run takes the session its steps agree on", "s-1,t-1,u-1".into());
+    e.insert("a run keeps the session of its own root", "s-root,,".into());
+    e.insert("steps that disagree leave the run without a session", ",,".into());
+    e.insert("runs filter on a session only a step named", "1".into());
     e.insert("logs filter on run and release together", "l1".into());
 
     // Runs sorted by the tokens they used, input and output together.
@@ -2270,6 +2274,86 @@ async fn observe_themes(store: &dyn Store, project: String) -> Answers {
     a
 }
 
+/// A run whose root names no session, thread or user, with steps that do.
+async fn observe_step_correlation(store: &dyn Store, project: String) -> Answers {
+    let mut a = Answers::new();
+    let f = Fixture { base: OffsetDateTime::now_utc(), project: project.clone() };
+    let with = |session: Option<&str>, rest: Option<(&str, &str)>| {
+        let mut c = only_project(&project);
+        c.session_id = session.map(str::to_owned);
+        c.thread_id = rest.map(|(t, _)| t.to_owned());
+        c.user_id = rest.map(|(_, u)| u.to_owned());
+        c
+    };
+    let full = || with(Some("s-1"), Some(("t-1", "u-1")));
+    let runs = [
+        ("agree", with(None, None), [full(), full(), with(None, None)]),
+        (
+            "root",
+            with(Some("s-root"), None),
+            [with(Some("s-1"), None), with(None, None), with(None, None)],
+        ),
+        (
+            "differ",
+            with(None, None),
+            [with(Some("s-1"), None), with(Some("s-2"), None), with(None, None)],
+        ),
+    ];
+    let mut spans = Vec::new();
+    for (label, root, steps) in runs {
+        let trace = f.id(label);
+        let root_id = trace_id(&trace, "root")[..16].to_owned();
+        spans.push(f.span(Step {
+            trace: &trace,
+            id: &root_id,
+            parent: None,
+            name: "workflow",
+            kind: SpanKind::WorkflowRun,
+            at_ms: 0,
+            len_ms: Some(100),
+            corr: root,
+        }));
+        for (i, corr) in steps.into_iter().enumerate() {
+            let id = trace_id(&trace, &i.to_string())[..16].to_owned();
+            spans.push(f.span(Step {
+                trace: &trace,
+                id: &id,
+                parent: Some(&root_id),
+                name: "step",
+                kind: SpanKind::ModelGeneration,
+                at_ms: 1,
+                len_ms: Some(10),
+                corr,
+            }));
+        }
+    }
+    store.ingest(Batch { spans, ..Batch::default() }).await.expect("the fixture must ingest");
+    for (label, case) in [
+        ("agree", "a run takes the session its steps agree on"),
+        ("root", "a run keeps the session of its own root"),
+        ("differ", "steps that disagree leave the run without a session"),
+    ] {
+        let got = store.get_trace(&project, &f.id(label), &Include::default()).await;
+        let c = got.expect("the run").trace.correlation;
+        let or_empty = Option::unwrap_or_default;
+        a.insert(
+            case,
+            [or_empty(c.session_id), or_empty(c.thread_id), or_empty(c.user_id)].join(","),
+        );
+    }
+    let listed = store
+        .list_traces(&TraceQuery {
+            projects: project.clone().into(),
+            session_id: Some("s-1".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .await
+        .expect("filter by session");
+    a.insert("runs filter on a session only a step named", listed.items.len().to_string());
+    a
+}
+
 async fn observe_log_correlation(store: &dyn Store, project: String) -> Answers {
     let mut a = Answers::new();
     let now = OffsetDateTime::now_utc();
@@ -3458,6 +3542,8 @@ async fn every_backend_gives_the_documented_answer_to_the_same_question() {
         answers.extend(observe_trace_filters(store.as_ref(), unique(&format!("tf-{name}"))).await);
         answers
             .extend(observe_log_correlation(store.as_ref(), unique(&format!("lc-{name}"))).await);
+        answers
+            .extend(observe_step_correlation(store.as_ref(), unique(&format!("sc-{name}"))).await);
         answers.extend(observe_themes(store.as_ref(), unique(&format!("thm-{name}"))).await);
         answers.extend(observe_leases(store.as_ref(), unique(&format!("lease-{name}"))).await);
         answers.extend(

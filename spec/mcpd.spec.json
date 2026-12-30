@@ -9160,7 +9160,7 @@
         {
           "name": "correlation",
           "type": "Correlation",
-          "doc": "Context inherited from the root span."
+          "doc": "Context inherited from the root span. When the root names no session, thread or user, the run takes the one that every step naming one agrees on."
         },
         {
           "name": "score_summary",

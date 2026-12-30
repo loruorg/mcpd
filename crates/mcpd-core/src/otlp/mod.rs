@@ -423,6 +423,16 @@ fn attr_str<'a>(s: &'a OtlpSpan, keys: &[&str]) -> Option<&'a str> {
     attr(s, keys).and_then(Value::as_str)
 }
 
+/// The first of these attributes that names something. A producer with no user
+/// or session to report often sends the attribute empty, and an empty id would
+/// group every such run together.
+fn named_id(s: &OtlpSpan, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .filter_map(|k| s.attributes.get(*k).and_then(Value::as_str))
+        .find(|v| !v.trim().is_empty())
+        .map(str::to_owned)
+}
+
 fn attr_u64(s: &OtlpSpan, keys: &[&str]) -> Option<u64> {
     attr(s, keys).and_then(|v| match v {
         Value::Number(n) => n.as_u64(),
@@ -474,6 +484,19 @@ pub fn infer_kind(s: &OtlpSpan) -> SpanKind {
             return kind;
         }
     }
+    if let Some(k) = attr_str(s, &["dify.span.kind"]) {
+        let kind = match k {
+            "llm" => Some(SpanKind::ModelGeneration),
+            "chain" => Some(SpanKind::WorkflowRun),
+            "tool" => Some(SpanKind::ToolCall),
+            "agent" => Some(SpanKind::AgentRun),
+            "retriever" => Some(SpanKind::Retrieval),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            return kind;
+        }
+    }
     if let Some(op) = attr_str(s, &["gen_ai.operation.name"]) {
         let kind = match op {
             "chat" | "text_completion" | "generate_content" => Some(SpanKind::ModelGeneration),
@@ -492,6 +515,13 @@ pub fn infer_kind(s: &OtlpSpan) -> SpanKind {
         .is_some()
     {
         return SpanKind::ModelGeneration;
+    }
+    if attr(s, &["n8n.workflow.id", "n8n.workflow.name"]).is_some() && s.name == "workflow.execute"
+    {
+        return SpanKind::WorkflowRun;
+    }
+    if attr(s, &["n8n.node.name"]).is_some() {
+        return SpanKind::WorkflowStep;
     }
     if attr(s, &["mcp.tool.name"]).is_some() {
         return SpanKind::McpToolCall;
@@ -535,6 +565,7 @@ fn extract_usage(s: &OtlpSpan) -> Option<TokenUsage> {
         &[
             "gen_ai.usage.cache_read_input_tokens",
             "gen_ai.usage.cache_read.input_tokens",
+            "gen_ai.usage.input_tokens.cached",
             "llm.token_count.prompt_details.cache_read",
             "ai.usage.cachedInputTokens",
             "mcpd.usage.cache_read_tokens",
@@ -544,7 +575,9 @@ fn extract_usage(s: &OtlpSpan) -> Option<TokenUsage> {
         s,
         &[
             "gen_ai.usage.cache_creation_input_tokens",
+            "gen_ai.usage.cache_write.input_tokens",
             "gen_ai.usage.cache_creation.input_tokens",
+            "gen_ai.usage.input_tokens.cache_write",
             "llm.token_count.prompt_details.cache_write",
             "mcpd.usage.cache_write_tokens",
         ],
@@ -554,12 +587,17 @@ fn extract_usage(s: &OtlpSpan) -> Option<TokenUsage> {
         &[
             "gen_ai.usage.reasoning_tokens",
             "gen_ai.usage.reasoning.output_tokens",
+            "gen_ai.usage.output_tokens.reasoning",
             "llm.token_count.completion_details.reasoning",
             "ai.usage.reasoningTokens",
         ],
     );
-    let audio_in = attr_u64(s, &["llm.token_count.prompt_details.audio"]);
-    let audio_out = attr_u64(s, &["llm.token_count.completion_details.audio"]);
+    let audio_in =
+        attr_u64(s, &["gen_ai.usage.audio.input_tokens", "llm.token_count.prompt_details.audio"]);
+    let audio_out = attr_u64(
+        s,
+        &["gen_ai.usage.audio.output_tokens", "llm.token_count.completion_details.audio"],
+    );
 
     if input.is_none() && output.is_none() && total.is_none() {
         return None;
@@ -594,9 +632,9 @@ fn extract_usage(s: &OtlpSpan) -> Option<TokenUsage> {
     // Vertex, and nothing else is. A span that names neither keeps the
     // name-only reading, because then the attribute name is all there is.
     //
-    // The dotted names, `cache_read.input_tokens` and
-    // `cache_creation.input_tokens`, are OpenTelemetry's own, and the convention
-    // defines `input_tokens` as gross of both. They never make a count net.
+    // The dotted names, such as `cache_read.input_tokens`, are OpenTelemetry's
+    // own, and the convention defines `input_tokens` as gross of them. They
+    // never make a count net.
     //
     // This is still a heuristic, and it is wrong in both directions. It
     // under-bills a producer that uses Anthropic's field names for a model
@@ -686,6 +724,7 @@ fn stated_cost(s: &OtlpSpan) -> Option<Cost> {
             "gen_ai.cost.total_cost",
             "gen_ai.usage.total_cost",
             "gen_ai.usage.cost",
+            "litellm.cost.total",
             "llm.cost.total",
             "operation.cost",
         ],
@@ -693,8 +732,24 @@ fn stated_cost(s: &OtlpSpan) -> Option<Cost> {
     .filter(|c| c.is_finite() && *c > 0.0)?;
     Some(Cost {
         currency: "USD".to_owned(),
-        input_cost: attr_f64(s, &["gen_ai.cost.input_cost", "llm.cost.prompt"]),
-        output_cost: attr_f64(s, &["gen_ai.cost.output_cost", "llm.cost.completion"]),
+        input_cost: attr_f64(
+            s,
+            &[
+                "gen_ai.cost.input_cost",
+                "gen_ai.usage.input_cost",
+                "litellm.cost.input",
+                "llm.cost.prompt",
+            ],
+        ),
+        output_cost: attr_f64(
+            s,
+            &[
+                "gen_ai.cost.output_cost",
+                "gen_ai.usage.output_cost",
+                "litellm.cost.output",
+                "llm.cost.completion",
+            ],
+        ),
         total_cost: Some(total),
         price_book: None,
         is_estimated: false,
@@ -733,12 +788,38 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
             .or_else(|| res_str("deployment.environment")),
         service_name: res_str("service.name"),
         service_version: res_str("service.version"),
-        session_id: attr_str(o, &["gen_ai.conversation.id", "session.id", "mcpd.session_id"])
-            .map(str::to_owned),
-        thread_id: attr_str(o, &["mcpd.thread_id", "thread.id"]).map(str::to_owned),
-        user_id: attr_str(o, &["user.id", "enduser.id", "mcpd.user_id", "llm.user"])
-            .filter(|u| !u.is_empty())
-            .map(str::to_owned),
+        session_id: named_id(
+            o,
+            &[
+                "gen_ai.conversation.id",
+                "session.id",
+                "mcpd.session_id",
+                "gen_ai.session.id",
+                "ai.telemetry.metadata.sessionId",
+                "ai.telemetry.metadata.session_id",
+            ],
+        ),
+        thread_id: named_id(
+            o,
+            &[
+                "mcpd.thread_id",
+                "thread.id",
+                "ai.telemetry.metadata.threadId",
+                "ai.telemetry.metadata.thread_id",
+            ],
+        ),
+        user_id: named_id(
+            o,
+            &[
+                "user.id",
+                "enduser.id",
+                "mcpd.user_id",
+                "gen_ai.user.id",
+                "llm.user",
+                "ai.telemetry.metadata.userId",
+                "ai.telemetry.metadata.user_id",
+            ],
+        ),
         resource_id: attr_str(o, &["mcpd.resource_id"]).map(str::to_owned),
         run_id: attr_str(o, &["mcpd.run_id"]).map(str::to_owned),
         request_id: attr_str(o, &["mcpd.request_id", "http.request.id"]).map(str::to_owned),
@@ -802,7 +883,7 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
         span_id: o.span_id.clone(),
         parent_span_id: o.parent_span_id.clone(),
         external_parent_span_id: None,
-        name: o.name.clone(),
+        name: display_name(o),
         kind,
         status,
         start_time: nanos_to_time(o.start_unix_nano),
@@ -847,6 +928,20 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
     // future refactor cannot reintroduce an unvalidated path.
     debug_assert!(ids::validate_trace_id(&span.trace_id).is_ok());
     span
+}
+
+/// The name a reader looks for.
+///
+/// n8n gives every workflow and every node one fixed span name and puts the
+/// name its author chose in an attribute. A list in which each run is called
+/// `workflow.execute` cannot be read.
+fn display_name(s: &OtlpSpan) -> String {
+    let chosen = match s.name.as_str() {
+        "workflow.execute" => named_id(s, &["n8n.workflow.name"]),
+        "node.execute" => named_id(s, &["n8n.node.name"]),
+        _ => None,
+    };
+    chosen.unwrap_or_else(|| s.name.clone())
 }
 
 fn to_link(l: &OtlpLink) -> crate::SpanLink {
@@ -1312,6 +1407,53 @@ mod tests {
     }
 
     #[test]
+    fn a_retrieval_shows_its_query_and_its_documents() {
+        let s = mapped(json!({
+            "gen_ai.operation.name": "retrieval",
+            "gen_ai.retrieval.query.text": "return policy",
+            "gen_ai.retrieval.documents": "[{\"id\":\"d1\",\"score\":0.9}]",
+        }));
+        assert_eq!(s.kind, SpanKind::Retrieval);
+        assert_eq!(s.input, Some(json!("return policy")));
+        assert_eq!(s.output, Some(json!([{ "id": "d1", "score": 0.9 }])));
+    }
+
+    #[test]
+    fn an_n8n_run_and_its_steps_carry_the_names_their_author_gave() {
+        let named = |name: &str, attributes: Value| {
+            let o = OtlpSpan {
+                trace_id: "5b8efff798038103d269b633813fc60c".into(),
+                span_id: "eee19b7ec3c1b174".into(),
+                name: name.into(),
+                attributes: attributes.as_object().cloned().unwrap(),
+                ..OtlpSpan::default()
+            };
+            let s = to_span(&o, "p", OffsetDateTime::UNIX_EPOCH);
+            (s.name, s.kind)
+        };
+        assert_eq!(
+            named("workflow.execute", json!({ "n8n.workflow.name": "Order status" })),
+            ("Order status".into(), SpanKind::WorkflowRun)
+        );
+        assert_eq!(
+            named("node.execute", json!({ "n8n.node.name": "Look up order" })),
+            ("Look up order".into(), SpanKind::WorkflowStep)
+        );
+        // Another product's span of the same name is left alone.
+        assert_eq!(
+            named("workflow.execute", json!({})),
+            ("workflow.execute".into(), SpanKind::Generic)
+        );
+    }
+
+    #[test]
+    fn an_empty_id_is_passed_over() {
+        let s = mapped(json!({ "user.id": "", "llm.user": "u-1", "session.id": " " }));
+        assert_eq!(s.correlation.user_id.as_deref(), Some("u-1"));
+        assert_eq!(s.correlation.session_id, None);
+    }
+
+    #[test]
     fn the_vercel_ai_sdk_names_are_read() {
         let s = mapped(json!({
             "gen_ai.system": "openai.chat",
@@ -1409,7 +1551,7 @@ mod tests {
             "gen_ai.request.model": "claude-sonnet-4-5",
             "gen_ai.usage.input_tokens": 1000,
             "gen_ai.usage.cache_read.input_tokens": 900,
-            "gen_ai.usage.cache_creation.input_tokens": 50,
+            "gen_ai.usage.cache_write.input_tokens": 50,
             "gen_ai.usage.reasoning.output_tokens": 7,
         }));
         let u = s.usage.unwrap();
@@ -1427,6 +1569,8 @@ mod tests {
         assert_eq!(mapped(attributes.clone()).usage, None);
         // An agent somewhere else: its model calls never reach this trace.
         let remote = OtlpSpan {
+            trace_id: "5b8efff798038103d269b633813fc60c".into(),
+            span_id: "eee19b7ec3c1b174".into(),
             otlp_kind: SPAN_KIND_CLIENT,
             attributes: attributes.as_object().cloned().unwrap(),
             ..OtlpSpan::default()

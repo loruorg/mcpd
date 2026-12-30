@@ -18,7 +18,7 @@
 //! natively would silently round every span's start time and make two spans a
 //! few hundred nanoseconds apart sort arbitrarily.
 
-use crate::sql::{pg_json, too_slow, Bind, Cell, Column, Flavour, Runner, Sql, DEADLINE};
+use crate::sql::{agreed, pg_json, too_slow, Bind, Cell, Column, Flavour, Runner, Sql, DEADLINE};
 use crate::{
     decode_delta_cursor, encode_delta_cursor, hashed_id_regex, is_hashed_identifier,
     unmatchable_identifiers, AggregateQuery, Aggregates, Aggregation, AspectNoteQuery,
@@ -1034,7 +1034,8 @@ fn projection_sql(scope: bool) -> String {
                        ('model_generation','model_inference'))::bigint AS model_count,
                    COUNT(*) FILTER (WHERE kind IN ('tool_call','mcp_tool_call',
                        'client_tool_call','provider_tool_call'))::bigint AS tool_count,
-                   COUNT(*) FILTER (WHERE end_time IS NULL AND NOT is_event) AS open
+                   COUNT(*) FILTER (WHERE end_time IS NULL AND NOT is_event) AS open,
+                   {session}, {thread}, {user}
             FROM spans {own} GROUP BY project, trace_id),
          roots AS (
             SELECT DISTINCT ON (project, trace_id)
@@ -1073,7 +1074,8 @@ fn projection_sql(scope: bool) -> String {
                      ELSE GREATEST(t.end_time - t.start_time, 0) END,
                 t.span_count, t.error_count, t.input_tokens, t.output_tokens, t.total_cost,
                 'USD', t.model_count, t.tool_count, r.tags, t.project, r.environment,
-                r.service_name, r.session_id, r.thread_id, r.user_id, r.experiment_id,
+                r.service_name, COALESCE(r.session_id, t.session_id),
+                COALESCE(r.thread_id, t.thread_id), COALESCE(r.user_id, t.user_id), r.experiment_id,
                 r.release, r.service_version, r.resource_id, r.run_id, r.request_id, r.metadata,
                 t.blocked_count,
                 CASE WHEN t.error_count > 0 OR r.status = 'error' THEN 'failed'
@@ -1088,6 +1090,9 @@ fn projection_sql(scope: bool) -> String {
          LEFT JOIN score s ON s.project = t.project AND s.trace_id = t.trace_id
          LEFT JOIN fb f ON f.project = t.project AND f.trace_id = t.trace_id
          ON CONFLICT (project, trace_id) DO UPDATE SET ({cols}) = ({excluded})",
+        session = agreed("session_id"),
+        thread = agreed("thread_id"),
+        user = agreed("user_id"),
         cols = PROJECTED.join(", "),
         excluded = PROJECTED.map(|c| format!("EXCLUDED.{c}")).join(", "),
     )

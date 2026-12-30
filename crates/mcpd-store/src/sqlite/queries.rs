@@ -506,7 +506,8 @@ fn projection_sql(scope: bool) -> String {
                    SUM(kind IN ('model_generation','model_inference')) AS model_count,
                    SUM(kind IN ('tool_call','mcp_tool_call','client_tool_call',
                                 'provider_tool_call')) AS tool_count,
-                   SUM(end_time IS NULL AND is_event = 0) AS open
+                   SUM(end_time IS NULL AND is_event = 0) AS open,
+                   {session}, {thread}, {user}
             FROM spans {own} GROUP BY project, trace_id),
          roots AS (
             SELECT project, trace_id, span_id, name, kind, status, tags, environment,
@@ -541,7 +542,8 @@ fn projection_sql(scope: bool) -> String {
                      ELSE max(t.end_time - t.start_time, 0) END,
                 t.span_count, t.error_count, t.input_tokens, t.output_tokens, t.total_cost,
                 'USD', t.model_count, t.tool_count, r.tags, t.project, r.environment,
-                r.service_name, r.session_id, r.thread_id, r.user_id, r.experiment_id,
+                r.service_name, COALESCE(r.session_id, t.session_id),
+                COALESCE(r.thread_id, t.thread_id), COALESCE(r.user_id, t.user_id), r.experiment_id,
                 r.release, r.service_version, r.resource_id, r.run_id, r.request_id, r.metadata,
                 t.blocked_count,
                 CASE WHEN t.error_count > 0 OR r.status = 'error' THEN 'failed'
@@ -554,7 +556,10 @@ fn projection_sql(scope: bool) -> String {
          FROM totals t
          JOIN roots r ON r.project = t.project AND r.trace_id = t.trace_id AND r.rn = 1
          LEFT JOIN score s ON s.project = t.project AND s.trace_id = t.trace_id
-         LEFT JOIN fb f ON f.project = t.project AND f.trace_id = t.trace_id"
+         LEFT JOIN fb f ON f.project = t.project AND f.trace_id = t.trace_id",
+        session = crate::sql::agreed("session_id"),
+        thread = crate::sql::agreed("thread_id"),
+        user = crate::sql::agreed("user_id"),
     )
 }
 
