@@ -24,7 +24,9 @@ if (!before.size) {
   console.log('no sitemap from before the deploy, so nothing to compare')
   process.exit(0)
 }
-const urls = [...after].filter(([url, day]) => !before.has(url) || (day && before.get(url) !== day)).map(([url]) => url)
+// The writer of the blog posts sends those itself.
+const ours = [...after].filter(([url]) => !new URL(url).pathname.startsWith('/blog/'))
+const urls = ours.filter(([url, day]) => !before.has(url) || (day && before.get(url) !== day)).map(([url]) => url)
 if (!urls.length) {
   console.log('no page changed')
   process.exit(0)
