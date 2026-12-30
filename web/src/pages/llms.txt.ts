@@ -1,19 +1,22 @@
 /**
  * /llms.txt: what mcpd is, for a model that reads one file about it.
  *
- * Built from the same sources as the pages, so a new document, post or price
- * is in it with the next deploy.
+ * Built from the same sources as the pages, so a new document or price is in
+ * it with the next deploy. Every link goes to a page's Markdown copy. The long
+ * lists (articles, guides, comparisons) stay on the copies of their index
+ * pages, so this file is short enough to read in one piece.
  */
 import type { APIRoute } from 'astro'
-import { allPosts, absolute, postPath } from '@/lib/blog'
-import { CHECKED, OURS, RIVALS } from '@/lib/compare'
+import { copyPath } from '../../worker/paths'
+import { absolute } from '@/lib/blog'
 import { DOCS } from '@/lib/docs'
+import { KEY_FACTS } from '@/lib/facts'
 import { dollars, EVENT_RULE, number, PLANS } from '@/lib/plans'
 import { LANGUAGES, SITE } from '@/lib/site'
 
-const link = (title: string, path: string, text: string) => `- [${title}](${absolute(path)}): ${text}`
+const link = (title: string, path: string, text: string) => `- [${title}](${absolute(copyPath(path))}): ${text}`
 
-export const GET: APIRoute = async () => {
+export const GET: APIRoute = () => {
   const sdks = LANGUAGES.filter((l) => l.id !== 'curl').map((l) => l.label)
   const plans = PLANS.map((p) => {
     if (p.monthly_cents === null || p.events_included === null) return `- ${p.name}: price and limits by contract.`
@@ -25,44 +28,41 @@ export const GET: APIRoute = async () => {
   const body = [
     `# ${SITE.name}`,
     '',
-    `> ${SITE.name} is an open-source daemon for AI agents that records what they do (traces, logs, metrics, cost), evaluates it, and runs durable workflows. It is one static Rust binary under ${SITE.licence}, self-hosted or hosted at ${SITE.url}.`,
+    `> ${KEY_FACTS[0]![1]} For teams that ship agents and need to see why a run went wrong, what it cost and whether a new version is better.`,
     '',
-    '## Facts',
-    '',
-    '- Receives OpenTelemetry (OTLP over HTTP and gRPC), Zipkin and Jaeger, so an agent in any framework or language is recorded without a rewrite.',
+    ...KEY_FACTS.slice(1).map(([label, text]) => `- ${label}: ${text}`),
     `- SDKs: ${sdks.join(', ')}. Each records traces and serves workflow steps from your own process.`,
-    '- Is not a gateway or a proxy: model calls never pass through it.',
-    '- Stores in SQLite, Postgres or ClickHouse.',
-    '- Self-hosting has every feature, single sign-on, SCIM and the audit log included, with no licence key and no telemetry.',
-    `- Made by Internet Technology Services LLC. Source: ${SITE.repo}. Contact: hi@mcpd.sh.`,
+    `- API: https://api.mcpd.sh, or port ${SITE.port} of your own daemon. The MCP server is at /mcp on the same address.`,
+    `- Made by Internet Technology Services LLC. Source, ${SITE.licence}: ${SITE.repo}. Contact: hi@mcpd.sh.`,
+    '',
+    'Every page has a Markdown copy at its address plus ".md". A request with "Accept: text/markdown" gets it too.',
+    '',
+    '## Start here',
+    '',
+    link('mcpd for coding agents', '/docs/agents', 'install, connect and check mcpd from a shell, with no question to answer.'),
+    link('Quickstart', '/docs/quickstart', 'a daemon running and a first trace.'),
+    link('Pricing', '/pricing', 'the plans, what counts as an event, and worked examples.'),
+    link('HTTP API', '/docs/reference/api', 'every endpoint, one copy for each group.'),
+    link('Data model', '/docs/reference/data-model', 'every field of every signal.'),
+    `- [OpenAPI](${SITE.repo.replace('github.com', 'raw.githubusercontent.com')}/main/spec/openapi.json): the same API as one JSON document.`,
     '',
     '## Hosted plans',
     '',
     ...plans,
     '',
     EVENT_RULE,
+    ...DOCS.filter((s) => s.legend !== 'Reference').flatMap((s) => [
+      '',
+      `## ${s.legend}`,
+      '',
+      ...s.entries.filter((e) => e.href !== '/docs/quickstart' && e.href !== '/docs/agents').map((e) => link(e.title, e.href, e.blurb)),
+    ]),
     '',
-    '## Main pages',
+    '## More',
     '',
-    link('Hosted', '/app', 'sign up and get a project key.'),
-    link('Quickstart', '/docs/quickstart', 'a daemon running and a trace on screen in five minutes.'),
-    link('Pricing', '/pricing', 'the plans, what counts as an event, and worked examples.'),
-    link('About', '/about', 'who makes mcpd, and its key facts.'),
-    link('API reference', '/docs/reference/api', 'every HTTP endpoint.'),
-    link('Data model', '/docs/reference/data-model', 'every field of every signal.'),
-    ...DOCS.flatMap((s) => ['', `## ${s.legend}`, '', ...s.entries.map((e) => link(e.title, e.href, e.blurb))]),
-    '',
-    `## Compared with other tools, checked ${CHECKED}`,
-    '',
-    `- mcpd: ${OURS.paid}. A million spans in a month cost ${OURS.million}. Licence: ${OURS.licence}.`,
-    ...RIVALS.map((r) => link(`mcpd vs ${r.name}`, `/compare/${r.slug}`, r.answer)),
-    '',
-    '## Articles',
-    '',
-    ...(await allPosts()).map((p) => link(p.data.title, postPath(p.id), p.data.description)),
-    '',
-    '## Policies',
-    '',
+    link('Comparisons', '/compare', 'mcpd beside other tools, with prices, limits and when the other one fits better.'),
+    link('Blog', '/blog', 'articles about tracing, evaluating and running agents.'),
+    link('About', '/about', 'who makes mcpd.'),
     link('Terms of service', '/terms', 'the agreement for the hosted service.'),
     link('Privacy policy', '/privacy', 'what the hosted service stores, why and for how long.'),
     '',

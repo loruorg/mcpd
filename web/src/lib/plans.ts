@@ -4,7 +4,7 @@
  * Read from the daemon's own file at build time, so the pricing page, the
  * structured data and llms.txt cannot promise something the daemon refuses.
  */
-import catalogue from '../../../crates/mcpd-server/src/billing/plans.json'
+import catalogue from '../../../crates/mcpd-server/src/billing/plans.json' with { type: 'json' }
 
 export type Plan = (typeof catalogue.plans)[number]
 

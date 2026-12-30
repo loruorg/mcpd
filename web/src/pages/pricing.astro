@@ -5,6 +5,8 @@
  */
 import Base from '@/layouts/Base.astro'
 import { SITE } from '@/lib/site'
+import KeyFacts from '@/components/KeyFacts.astro'
+import Questions from '@/components/Questions.astro'
 import { dollars, EVENT_RULE, monthlyCost, number, PLANS } from '@/lib/plans'
 
 const [free, pro, scale] = PLANS
@@ -13,7 +15,17 @@ const kept = (days: number | null) =>
 const limit = (n: number | null) => (n === null ? 'No limit' : number(n))
 const price = (cents: number | null) => (cents === null ? 'By contract' : dollars(cents))
 
+/** Who each plan is for, by the plan's id. */
+const FOR: Record<string, string> = {
+  free: 'One person or a small team with a first agent',
+  pro: 'A team with agents in production',
+  scale: 'A company that needs single sign-on, SCIM, the audit log or a year of data',
+  enterprise: 'A company that wants its own daemon, run by us',
+}
+
 const rows: { label: string; cells: (string | boolean)[] }[] = [
+  { label: 'For', cells: PLANS.map((p) => FOR[p.id]!) },
+  { label: 'Price a month', cells: PLANS.map((p) => price(p.monthly_cents)) },
   { label: 'Events included in a month', cells: PLANS.map((p) => (p.events_included === null ? 'As agreed' : number(p.events_included))) },
   {
     label: 'Each million events after that',
@@ -195,15 +207,13 @@ const schema = [
     </div>
 
     <section class="mt-20">
+      <h2 class="display text-[1.75rem]">mcpd in short</h2>
+      <KeyFacts class="mt-6" />
+    </section>
+
+    <section class="mt-20">
       <h2 class="display text-[1.75rem]">Questions</h2>
-      <dl class="mt-6 grid gap-x-20 gap-y-8 lg:grid-cols-2">
-        {faq.map((f) => (
-          <div>
-            <dt class="text-[1rem] font-medium text-ink">{f.q}</dt>
-            <dd class="mt-2 max-w-[60ch] text-[0.9375rem] leading-relaxed text-ink-2">{f.a}</dd>
-          </div>
-        ))}
-      </dl>
+      <Questions questions={faq} class="mt-6" />
       <p class="mt-10 text-[0.9375rem] text-ink-2">
         Prices are in US dollars, without tax. See the <a href="/terms" class="link">terms</a> and the
         <a href="/privacy" class="link">privacy policy</a>.

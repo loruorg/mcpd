@@ -19,6 +19,12 @@ const reference = defineCollection({
   }),
 })
 
+/** The guide for coding agents, in the crate because `mcpd instructions` prints it. */
+const instructions = defineCollection({
+  loader: glob({ pattern: 'instructions.md', base: '../crates/mcpd/src' }),
+  schema: z.object({}),
+})
+
 /* A writer that leaves a key empty writes `key:` or `key: ""`. Both mean
    "not set", and refusing them would fail the deploy that publishes the post. */
 const blank = (v: unknown) => (v === null || v === '' ? undefined : v)
@@ -82,4 +88,4 @@ const legal = defineCollection({
   }),
 })
 
-export const collections = { reference, blog, legal }
+export const collections = { reference, instructions, blog, legal }

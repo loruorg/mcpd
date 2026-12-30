@@ -1,8 +1,7 @@
 # https://mcpd.sh
-# Every crawler may read everything but the interface, which is an application
-# with nothing in it to index. That includes the crawlers of AI products.
+# Every crawler may read everything. That includes the crawlers of AI products
+# and coding agents, which can start at https://mcpd.sh/llms.txt.
 User-agent: *
 Allow: /
-Disallow: /app
 
 Sitemap: https://mcpd.sh/sitemap-index.xml
