@@ -1,0 +1,160 @@
+---
+/** Prices of text models from the daemon's price book, with what the numbers show. */
+import Base from '@/layouts/Base.astro'
+import Crumbs from '@/components/Crumbs.astro'
+import Faq from '@/components/Faq.astro'
+import { callCost, rate, usd } from '@/lib/price-math'
+import { MAKER_NAMES, median, MODELS, PRICES_AS_OF, PRICES_SOURCE } from '@/lib/prices'
+import { absolute, faqPage, graph, ORG_ID, SITE_ID } from '@/lib/schema'
+
+const day = new Date(`${PRICES_AS_OF}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+const cachedModels = MODELS.filter((m) => m.cache_read !== undefined && m.cache_read < m.input)
+const ratio = median(MODELS.map((m) => m.output / m.input))
+const discount = Math.round(median(cachedModels.map((m) => 1 - m.cache_read! / m.input)) * 100)
+const tiered = MODELS.filter((m) => m.tiers?.length)
+const cheapest = [...MODELS].sort((a, b) => a.input - b.input)[0]!
+const dearest = [...MODELS].sort((a, b) => b.input - a.input)[0]!
+
+/* An agent run: ten model calls, each of which sends the whole history again. */
+const STEPS = 10
+const START = 4_000
+const GROWTH = 2_000
+const OUTPUT = 400
+const run = (m: (typeof MODELS)[number], cache: boolean) =>
+  Array.from({ length: STEPS }, (_, i) => {
+    const input = START + i * GROWTH
+    return callCost(m, { input, cached: cache && i > 0 ? input - GROWTH : 0, output: OUTPUT })
+  }).reduce((a, b) => a + b, 0)
+const totalInput = Array.from({ length: STEPS }, (_, i) => START + i * GROWTH).reduce((a, b) => a + b, 0)
+const sample = ['gpt-6.2-sol', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'gemini-4-argon', 'gemini-3.8-flash', 'grok-4.7', 'kimi-k3.1-pro']
+  .map((id) => MODELS.find((m) => m.id === id))
+  .filter((m) => m !== undefined && m.cache_read !== undefined)
+  .map((m) => ({ id: m!.id, plain: run(m!, false), cached: run(m!, true) }))
+
+const title = 'LLM API prices compared'
+const description = `Input, cached and output prices of ${MODELS.length} models from ${MAKER_NAMES.length} makers in one table, per million tokens, and what a ten-step agent run costs on each kind.`
+const faq = [
+  { q: 'Why does an agent cost more than a chat?', a: `An agent sends its history again at every step. In the example above, ten steps send ${totalInput.toLocaleString('en-US')} input tokens, although the last prompt holds only ${(START + (STEPS - 1) * GROWTH).toLocaleString('en-US')}.` },
+  { q: 'What is a cached token?', a: 'A token at the start of a prompt that the provider processed in an earlier call and kept. It is billed at the cached rate. The text before it has to be identical, so put what changes at the end of the prompt.' },
+  { q: 'Do cloud providers charge the same?', a: 'Often, but not always. The table has the price of each maker. Azure, Bedrock, Vertex AI, OpenRouter and others set their own, and some charge more in one region.' },
+  { q: 'Can I use the data?', a: 'Yes. The price book is a JSON file in the open-source mcpd repository, and it is built from the public models.dev catalogue.' },
+]
+const url = absolute('/llm-pricing')
+const schema = [
+  graph(
+    {
+      '@type': 'Dataset',
+      '@id': `${url}#dataset`,
+      name: title,
+      description,
+      url,
+      dateModified: PRICES_AS_OF,
+      creator: { '@id': ORG_ID },
+      isBasedOn: PRICES_SOURCE,
+      license: 'https://spdx.org/licenses/Apache-2.0.html',
+      isAccessibleForFree: true,
+      variableMeasured: ['Input price per million tokens', 'Cached input price per million tokens', 'Output price per million tokens', 'Context window'],
+      distribution: { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: 'https://raw.githubusercontent.com/loruorg/mcpd/main/crates/mcpd-core/prices/builtin.json' },
+      isPartOf: { '@id': SITE_ID },
+    },
+    faqPage(faq),
+  ),
+]
+const tokens = (n?: number) => (n === undefined ? '' : n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(2)}M` : `${Math.round(n / 1000)}K`)
+---
+
+<Base title="LLM API pricing: compare models by token price" description={description} updated={PRICES_AS_OF} schema={schema} trail={[{ name: 'Tools', path: '/tools' }, { name: title, path: '/llm-pricing' }]}>
+  <div class="mx-auto max-w-[68rem] px-5 py-12 sm:px-8 lg:py-16">
+    <Crumbs trail={[{ name: 'Tools', path: '/tools' }]} />
+    <h1 class="display text-[clamp(2rem,4vw,3rem)]">{title}</h1>
+    <p class="mt-5 max-w-[62ch] text-[1.0625rem] leading-relaxed text-ink-2">
+      US dollars per million tokens for {MODELS.length} text models, on {day}. To price your own calls, use the
+      <a href="/tools/llm-cost-calculator" class="link">LLM cost calculator</a>.
+    </p>
+
+    <section class="mt-12">
+      <h2 class="display text-[1.75rem]">What the prices show</h2>
+      <ul class="mt-5 max-w-[66ch] list-disc space-y-3 pl-5 text-[1rem] leading-relaxed text-ink-2">
+        <li>An output token costs {ratio.toFixed(ratio % 1 ? 1 : 0)} times an input token on the median model.</li>
+        <li>{cachedModels.length} of the {MODELS.length} models have a lower price for cached input. The median discount is {discount}%.</li>
+        <li>{tiered.length} models charge more once a prompt passes a length, and then for the whole prompt.</li>
+        <li>Input runs from {rate(cheapest.input)} a million tokens ({cheapest.id}) to {rate(dearest.input)} ({dearest.id}).</li>
+      </ul>
+    </section>
+
+    <section class="mt-14">
+      <h2 class="display text-[1.75rem]">What a ten-step agent run costs</h2>
+      <p class="mt-4 max-w-[66ch] text-[1rem] leading-relaxed text-ink-2">
+        The run starts with a prompt of {START.toLocaleString('en-US')} tokens. Every step adds {GROWTH.toLocaleString('en-US')} tokens of tool results and
+        sends the whole history again, and every answer has {OUTPUT} tokens. With a cache, each step pays the cached
+        price for everything the step before it sent.
+      </p>
+      <div class="scroll-x mt-6">
+        <table class="w-full min-w-[34rem] text-left text-[0.9375rem]">
+          <thead>
+            <tr>
+              <th scope="col" class="py-2.5 pl-3 pr-6 font-normal text-ink-3">Model</th>
+              <th scope="col" class="py-2.5 pr-6 text-right font-normal text-ink-3">No cache</th>
+              <th scope="col" class="py-2.5 pr-6 text-right font-normal text-ink-3">With cache</th>
+              <th scope="col" class="py-2.5 pr-3 text-right font-normal text-ink-3">1,000 runs, with cache</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sample.map((r) => (
+              <tr class="odd:bg-panel-1">
+                <th scope="row" class="py-2.5 pl-3 pr-6 font-normal text-ink">{r.id}</th>
+                <td class="data py-2.5 pr-6 text-right text-ink-2">{usd(r.plain)}</td>
+                <td class="data py-2.5 pr-6 text-right text-ink">{usd(r.cached)}</td>
+                <td class="data py-2.5 pr-3 text-right text-ink-2">{usd(r.cached * 1000)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-3 max-w-[66ch] text-[0.8125rem] leading-relaxed text-ink-3">Writing to a cache costs extra at some providers and is not in these sums.</p>
+    </section>
+
+    <section class="mt-14">
+      <h2 class="display text-[1.75rem]">Price table</h2>
+      <p class="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[0.9375rem]">
+        {MAKER_NAMES.map((m) => <a class="link" href={`#${m.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{m}</a>)}
+      </p>
+      {MAKER_NAMES.map((maker) => (
+        <div id={maker.toLowerCase().replace(/[^a-z]+/g, '-')} class="scroll-mt-20 pt-10">
+          <h3 class="text-[1.125rem] font-semibold text-ink">{maker} API prices</h3>
+          <div class="scroll-x mt-3">
+            <table class="w-full text-left sm:min-w-[36rem] text-[0.9375rem]">
+              <thead>
+                <tr>
+                  <th scope="col" class="py-2.5 pl-3 pr-6 font-normal text-ink-3">Model</th>
+                  <th scope="col" class="w-[15%] py-2.5 pr-3 text-right sm:pr-6 font-normal text-ink-3">Input</th>
+                  <th scope="col" class="w-[15%] py-2.5 pr-3 text-right sm:pr-6 font-normal text-ink-3">Cached</th>
+                  <th scope="col" class="w-[15%] py-2.5 pr-3 text-right sm:pr-6 font-normal text-ink-3">Output</th>
+                  <th scope="col" class="w-[15%] py-2.5 pr-3 text-right font-normal text-ink-3 max-sm:hidden">Context</th>
+                </tr>
+              </thead>
+              <tbody>
+                {MODELS.filter((m) => m.maker === maker).map((m) => (
+                  <tr class="odd:bg-panel-1">
+                    <th scope="row" class="py-2.5 pl-3 pr-6 font-normal text-ink">{m.id}</th>
+                    <td class="data py-2.5 pr-3 text-right sm:pr-6 text-ink-2">{rate(m.input)}</td>
+                    <td class="data py-2.5 pr-3 text-right sm:pr-6 text-ink-2">{m.cache_read === undefined ? 'None' : rate(m.cache_read)}</td>
+                    <td class="data py-2.5 pr-3 text-right sm:pr-6 text-ink-2">{rate(m.output)}</td>
+                    <td class="data py-2.5 pr-3 text-right text-ink-2 max-sm:hidden">{tokens(m.context)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+      <p class="mt-6 max-w-[66ch] text-[0.8125rem] leading-relaxed text-ink-3">
+        From the <a class="underline" href={PRICES_SOURCE} rel="noopener">models.dev</a> catalogue, on {day}. Prices are the lowest tier of each model. An older model
+        stays in the table after its maker stops selling it. mcpd uses the same book to
+        <a class="underline" href="/use-cases/llm-cost-tracking">price your own calls</a>.
+      </p>
+    </section>
+
+    <Faq class="mt-16" faq={faq} />
+  </div>
+</Base>

@@ -9,14 +9,14 @@
 # flate2 and writeable read as typos and are not.
 # Blog posts are committed by an outside writer and are live before
 # this runs, so a finding here could only fail main after the fact.
-# The dictionary is English, so the eight translations and the table of
-# translated labels are left out: it reads French "configuration" beside
+# The dictionary is English, so the eight translations and the tables of
+# translated labels and titles are left out: it reads French "configuration" beside
 # "exemple" as a misspelling.
 extend-exclude = [
   "Cargo.lock", "**/package-lock.json", "THIRD_PARTY.md", "web/src/content/blog/",
   "web/src/pages/es/", "web/src/pages/fr/", "web/src/pages/it/", "web/src/pages/ja/",
   "web/src/pages/ko/", "web/src/pages/pt/", "web/src/pages/tr/", "web/src/pages/zh/",
-  "web/src/lib/ui-strings.ts", "web/src/lib/docs-strings.ts", "web/src/components/SourceBuild.astro",
+  "web/src/lib/ui-strings.ts", "web/src/lib/docs-strings.ts", "web/src/lib/docs-heads.ts", "web/src/components/SourceBuild.astro",
 ]
 
 [default]

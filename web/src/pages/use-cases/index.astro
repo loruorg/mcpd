@@ -1,0 +1,45 @@
+---
+/** Every job in `lib/use-cases`. */
+import Base from '@/layouts/Base.astro'
+import LiveTrace from '@/components/LiveTrace.astro'
+import { absolute, graph, SITE_ID } from '@/lib/schema'
+import { USE_CASES, useCasePath } from '@/lib/use-cases'
+
+const title = 'What you can do with mcpd'
+const description =
+  'Debug, monitor and evaluate AI agents, track what they cost, run them as durable workflows, and keep every prompt on your own servers.'
+const schema = [
+  graph({
+    '@type': 'CollectionPage',
+    name: title,
+    description,
+    url: absolute('/use-cases'),
+    inLanguage: 'en',
+    isPartOf: { '@id': SITE_ID },
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: USE_CASES.map((u, i) => ({ '@type': 'ListItem', position: i + 1, name: u.title, url: absolute(useCasePath(u.slug)) })),
+    },
+  }),
+]
+---
+
+<Base title="Use cases: debug, monitor and evaluate AI agents" description={description} schema={schema} trail={[{ name: 'Use cases', path: '/use-cases' }]}>
+  <div class="mx-auto max-w-[86rem] px-5 py-12 sm:px-8 lg:py-20">
+    <div class="grid items-center gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
+      <div class="min-w-0">
+        <h1 class="display max-w-[14ch] text-[clamp(2rem,4.4vw,3.25rem)]">{title}</h1>
+        <p class="mt-5 max-w-[48ch] text-[1.0625rem] leading-relaxed text-ink-2">{description}</p>
+      </div>
+      <LiveTrace class="min-w-0" />
+    </div>
+    <ul class="mt-16 grid gap-x-14 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+      {USE_CASES.map((u) => (
+        <li>
+          <h2 class="text-[1.125rem] font-semibold leading-snug"><a href={useCasePath(u.slug)} class="text-ink transition-colors hover:text-accent">{u.title}</a></h2>
+          <p class="mt-2 text-[0.9375rem] leading-relaxed text-ink-2">{u.description}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</Base>

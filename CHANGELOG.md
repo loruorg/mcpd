@@ -16,6 +16,10 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Changed
+
+- The built-in price book knows 57 more models, with the prices of 30 December 2026.
+
 ### Accounts
 
 - Hosted mcpd takes one payment in crypto for 30 to 360 days of a plan. Nothing renews

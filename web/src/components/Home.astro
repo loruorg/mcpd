@@ -8,7 +8,7 @@
  * made in one place rather than nine.
  */
 import Command from '@/components/Command.astro'
-import { localeOf, urlFor } from '@/lib/i18n'
+import { DEFAULT_LOCALE, localeOf, urlFor } from '@/lib/i18n'
 
 export interface HomeCopy {
   h1: string
@@ -63,6 +63,20 @@ const SDKS = [
   ['TypeScript', '/docs/sdks/typescript'], ['Python', '/docs/sdks/python'], ['Rust', '/docs/sdks/rust'],
   ['Go', '/docs/sdks/go'], ['Kotlin', '/docs/sdks/kotlin'], ['Elixir', '/docs/sdks/elixir'],
 ] as const
+/* Where a name has a page of its own. Those pages are in English only. */
+const PAGES: Record<string, string> = {
+  LangChain: '/docs/guides/trace-langchain-agents',
+  LangGraph: '/docs/guides/trace-langchain-agents',
+  LlamaIndex: '/blog/llamaindex-tracing',
+  'Vercel AI SDK': '/docs/guides/trace-vercel-ai-sdk',
+  'Pydantic AI': '/docs/guides/trace-pydantic-ai',
+  AutoGen: '/blog/autogen-observability',
+  'Semantic Kernel': '/blog/semantic-kernel-observability',
+  Haystack: '/blog/haystack-pipeline-tracing',
+  DSPy: '/blog/dspy-tracing',
+  OpenAI: '/docs/guides/log-openai-api-calls',
+}
+const lang = code === DEFAULT_LOCALE ? undefined : 'en'
 const H2 = 'display text-[clamp(1.85rem,3.4vw,2.75rem)]'
 ---
 
@@ -106,14 +120,14 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
         <div>
           <p class="legend">{c.frameworksLegend}</p>
           <ul class="wordmarks mt-3">
-            {FRAMEWORKS.map((f) => <li>{f}</li>)}
+            {FRAMEWORKS.map((f) => <li>{PAGES[f] ? <a href={PAGES[f]} hreflang={lang} class="transition-colors hover:text-accent">{f}</a> : f}</li>)}
             <li class="!text-ink-2">{c.ownLoop}</li>
           </ul>
         </div>
         <div>
           <p class="legend">{c.providersLegend}</p>
           <ul class="wordmarks mt-3">
-            {PROVIDERS.map((f) => <li>{f}</li>)}
+            {PROVIDERS.map((f) => <li>{PAGES[f] ? <a href={PAGES[f]} hreflang={lang} class="transition-colors hover:text-accent">{f}</a> : f}</li>)}
           </ul>
         </div>
       </div>

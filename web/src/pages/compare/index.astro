@@ -2,11 +2,12 @@
 /** Every product in `lib/compare` in one table, with a page for each. */
 import Base from '@/layouts/Base.astro'
 import { SITE } from '@/lib/site'
+import { ALTERNATIVES, BETWEEN_OTHERS } from '@/lib/alternatives'
 import { CHECKED, OURS, RIVALS } from '@/lib/compare'
 
 const month = new Date(`${CHECKED}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const title = 'LLM observability tools compared'
-const description = `Price, licence, self-hosting and single sign-on of mcpd and ${RIVALS.length} other LLM observability tools, as of ${month}.`
+const description = `Price, licence, self-hosting and single sign-on of mcpd and ${RIVALS.length} other tools for LLM tracing, evaluation and durable workflows, as of ${month}.`
 const rows = [{ name: 'mcpd', href: null as string | null, ...OURS }, ...RIVALS.map((r) => ({ ...r, href: `/compare/${r.slug}` }))]
 const schema = [
   JSON.stringify({
@@ -18,7 +19,7 @@ const schema = [
 ]
 ---
 
-<Base title={title} description={description} updated={CHECKED} schema={schema}>
+<Base title={title} description={description} updated={CHECKED} schema={schema} trail={[{ name: 'Compare', path: '/compare' }]}>
   <div class="mx-auto max-w-[86rem] px-5 py-14 sm:px-8 lg:py-20">
     <h1 class="display max-w-[24ch] text-[clamp(2rem,4vw,3rem)]">{title}</h1>
     <p class="mt-5 max-w-[62ch] text-[1.0625rem] leading-relaxed text-ink-2">
@@ -52,7 +53,15 @@ const schema = [
       </table>
     </div>
     <p class="mt-4 max-w-[70ch] text-[0.8125rem] leading-relaxed text-ink-3">
-      Prices are in US dollars, from each vendor’s page on {CHECKED}. The links are on the page of each product.
+      Prices are in US dollars for a monthly plan. The page of each product has its sources and the day we read them.
     </p>
+
+    <section class="mt-16">
+      <h2 class="display text-[1.75rem]">Alternatives and other comparisons</h2>
+      <ul class="mt-5 grid gap-x-14 gap-y-3 text-[0.9375rem] sm:grid-cols-2 lg:grid-cols-3">
+        {ALTERNATIVES.map((a) => <li><a class="link" href={a.href}>{a.label}</a></li>)}
+        {BETWEEN_OTHERS.map((a) => <li><a class="link" href={a.href}>{a.label}</a></li>)}
+      </ul>
+    </section>
   </div>
 </Base>

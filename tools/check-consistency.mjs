@@ -87,9 +87,12 @@ function walkExt(dir, ext, out = []) {
 function checkMotion() {
   const pages = walk('web/src/pages')
   // The interface is itself live; the 404 page is a dead end, not a page to read.
-  // The policies and the tables of prices and facts hold nothing a figure could be computed from.
+  // The policies, the tables of prices and facts, the forms and the files to copy hold nothing a figure could be computed from.
   const exempt = new Set(
-    ['app', '404', 'about', 'pricing', 'terms', 'privacy', 'compare/index', 'compare/[slug]'].map(
+    [
+      'app', '404', 'about', 'pricing', 'terms', 'privacy', 'compare/index', 'compare/[slug]', 'alternatives/[slug]',
+      'glossary', 'llm-pricing', 'templates/index', 'tools/index', 'tools/llm-cost-calculator', 'tools/otel-span-checker',
+    ].map(
       (name) => `web/src/pages/${name}.astro`,
     ),
   )

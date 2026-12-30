@@ -1,0 +1,109 @@
+---
+/** `<product> alternatives`, for each entry of `ALTERNATIVE_PAGES`. The facts come from `lib/compare`. */
+import Base from '@/layouts/Base.astro'
+import Crumbs from '@/components/Crumbs.astro'
+import Faq from '@/components/Faq.astro'
+import { ALTERNATIVE_PAGES, ALTERNATIVES, type AlternativePage } from '@/lib/alternatives'
+import { CHECKED, OURS, RIVALS } from '@/lib/compare'
+import { absolute, faqPage, graph, ORG_ID, SITE_ID } from '@/lib/schema'
+
+export function getStaticPaths() {
+  return ALTERNATIVE_PAGES.map((page) => ({ params: { slug: page.slug }, props: { page } }))
+}
+const { page } = Astro.props as { page: AlternativePage }
+const from = RIVALS.find((r) => r.slug === page.slug)!
+const picks = page.picks.map((p) => {
+  const rival = RIVALS.find((r) => r.slug === p.slug)
+  return { ...p, name: rival?.name ?? 'mcpd', href: rival ? `/compare/${rival.slug}` : '/', facts: rival ?? OURS }
+})
+const checked = [from, ...picks.map((p) => RIVALS.find((r) => r.slug === p.slug))].map((r) => r?.checked ?? CHECKED).sort()[0]!
+const month = new Date(`${checked}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const title = `${from.name} alternatives`
+const description = `${picks.map((p) => p.name).join(', ').replace(/, ([^,]*)$/, ' and $1')} as alternatives to ${from.name}: which one fits which need, with prices, licences and hosting as of ${month}.`
+const path = `/alternatives/${page.slug}`
+const COLUMNS = [['paid', 'First paid plan'], ['licence', 'Licence'], ['selfHost', 'Hosting it yourself'], ['kept', 'Data kept']] as const
+const schema = [
+  graph(
+    {
+      '@type': 'Article',
+      headline: title,
+      description,
+      url: absolute(path),
+      mainEntityOfPage: absolute(path),
+      dateModified: checked,
+      inLanguage: 'en',
+      author: { '@id': ORG_ID },
+      publisher: { '@id': ORG_ID },
+      isPartOf: { '@id': SITE_ID },
+    },
+    { '@type': 'ItemList', name: title, itemListElement: picks.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: p.name })) },
+    faqPage(page.faq),
+  ),
+]
+---
+
+<Base title={`${title}: ${picks.length} tools compared`} description={description} kind="article" updated={checked} schema={schema} trail={[{ name: 'Compare', path: '/compare' }, { name: title, path }]}>
+  <div class="mx-auto max-w-[62rem] px-5 py-12 sm:px-8 lg:py-16">
+    <Crumbs trail={[{ name: 'Compare', path: '/compare' }]} />
+    <h1 class="display text-[clamp(2rem,4vw,3rem)]">{title}</h1>
+
+    <dl class="mt-8 max-w-[64ch] space-y-6">
+      {picks.map((p) => (
+        <div>
+          <dt class="text-[1.0625rem] font-semibold text-ink">{p.need}: <a class="link" href={p.href}>{p.name}</a></dt>
+          <dd class="mt-1.5 text-[0.9375rem] leading-relaxed text-ink-2">{p.text}</dd>
+        </div>
+      ))}
+    </dl>
+
+    <section class="mt-14">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Prices, licences and hosting</h2>
+      <div class="scroll-x mt-5">
+        <table class="w-full min-w-[52rem] text-left text-[0.9375rem]">
+          <thead>
+            <tr>
+              <th scope="col" class="py-3 pl-3 pr-6 font-normal text-ink-3">Product</th>
+              {COLUMNS.map(([, label]) => <th scope="col" class="py-3 pr-6 font-normal text-ink-3">{label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {[{ name: from.name, facts: from }, ...picks].map((p) => (
+              <tr class="align-top odd:bg-panel-1">
+                <th scope="row" class="whitespace-nowrap py-3 pl-3 pr-6 font-semibold text-ink">{p.name}</th>
+                {COLUMNS.map(([key]) => <td class="py-3 pr-6 text-ink-2">{p.facts[key]}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-4 max-w-[70ch] text-[0.8125rem] leading-relaxed text-ink-3">
+        US dollars, as of {month}. The sources are on the <a class="underline" href={`/compare/${from.slug}`}>page about {from.name}</a> and in the <a class="underline" href="/compare">full comparison</a>. We make mcpd.
+      </p>
+    </section>
+
+    <div class="mt-14 grid gap-x-14 gap-y-10 md:grid-cols-2">
+      <section>
+        <h2 class="text-[1.25rem] font-semibold text-ink">Reasons to leave {from.name}</h2>
+        <ul class="mt-4 list-disc space-y-3 pl-5 text-[0.9375rem] leading-relaxed text-ink-2">
+          {page.why.map((t) => <li>{t}</li>)}
+        </ul>
+      </section>
+      <section>
+        <h2 class="text-[1.25rem] font-semibold text-ink">When to stay</h2>
+        <p class="mt-4 text-[0.9375rem] leading-relaxed text-ink-2">{page.stay}</p>
+        <h2 class="mt-9 text-[1.25rem] font-semibold text-ink">How to change over</h2>
+        <p class="mt-4 text-[0.9375rem] leading-relaxed text-ink-2">{page.change}</p>
+      </section>
+    </div>
+
+    <Faq class="mt-14" faq={page.faq} />
+
+    <nav class="mt-14" aria-label="Other alternatives">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Other alternatives</h2>
+      <ul class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[0.9375rem]">
+        <li><a class="link" href={`/compare/${from.slug}`}>mcpd vs {from.name}</a></li>
+        {ALTERNATIVES.filter((a) => a.slug !== page.slug).map((a) => <li><a class="link" href={a.href}>{a.label}</a></li>)}
+      </ul>
+    </nav>
+  </div>
+</Base>

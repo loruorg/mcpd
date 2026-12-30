@@ -1,0 +1,58 @@
+---
+/** The words of LLM and agent observability, from `lib/glossary`. */
+import Base from '@/layouts/Base.astro'
+import { GLOSSARY, TERMS } from '@/lib/glossary'
+import { absolute, graph, SITE_ID } from '@/lib/schema'
+
+const title = 'LLM and agent observability glossary'
+const description = `${TERMS.length} terms of LLM tracing, OpenTelemetry, token cost, evaluation and durable execution, each explained in a few sentences with a link to the details.`
+const url = absolute('/glossary')
+const schema = [
+  graph({
+    '@type': 'DefinedTermSet',
+    '@id': url,
+    name: title,
+    description,
+    url,
+    inLanguage: 'en',
+    isPartOf: { '@id': SITE_ID },
+    hasDefinedTerm: TERMS.map((t) => ({
+      '@type': 'DefinedTerm',
+      '@id': `${url}#${t.id}`,
+      name: t.name,
+      ...(t.also ? { alternateName: t.also } : {}),
+      description: t.text,
+      url: `${url}#${t.id}`,
+      inDefinedTermSet: url,
+    })),
+  }),
+]
+---
+
+<Base title={title} description={description} schema={schema} trail={[{ name: 'Glossary', path: '/glossary' }]}>
+  <div class="mx-auto max-w-[68rem] px-5 py-12 sm:px-8 lg:py-20">
+    <h1 class="display max-w-[18ch] text-[clamp(2rem,4vw,3rem)]">{title}</h1>
+    <nav class="mt-8 max-w-[62rem]" aria-label="Terms">
+      <ul class="flex flex-wrap gap-x-5 gap-y-1.5 text-[0.9375rem]">
+        {[...TERMS].sort((a, b) => a.name.localeCompare(b.name, 'en')).map((t) => <li><a href={`#${t.id}`} class="link">{t.name}</a></li>)}
+      </ul>
+    </nav>
+    {GLOSSARY.map((g) => (
+      <section class="mt-16">
+        <h2 class="display text-[1.75rem]">{g.title}</h2>
+        <dl class="mt-7 grid gap-x-14 gap-y-9 md:grid-cols-2">
+          {g.terms.map((t) => (
+            <div id={t.id} class="scroll-mt-20">
+              <dt class="text-[1.0625rem] font-semibold text-ink">{t.name}</dt>
+              <dd class="mt-2 text-[0.9375rem] leading-relaxed text-ink-2">
+                {t.also && <p class="mb-1.5 text-[0.875rem] text-ink-3">Also called {t.also.join(', ')}</p>}
+                <p>{t.text}</p>
+                <p class="mt-2"><a href={t.more.href} class="link">{t.more.label}</a></p>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    ))}
+  </div>
+</Base>

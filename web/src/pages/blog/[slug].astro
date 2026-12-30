@@ -11,6 +11,9 @@ import Base from '@/layouts/Base.astro'
 import PostBody from '@/components/blog/PostBody.astro'
 import PostList from '@/components/blog/PostList.astro'
 import BlogCta from '@/components/blog/BlogCta.astro'
+import Crumbs from '@/components/Crumbs.astro'
+import { imageSize } from '@/lib/image-size'
+import { topicOf, useCasePath } from '@/lib/use-cases'
 import { SITE } from '@/lib/site'
 import {
   BLOG,
@@ -39,10 +42,13 @@ const { Content } = await render(post)
 
 const url = absolute(postPath(post.id))
 const image = d.image ? absolute(d.image) : undefined
+const size = d.image ? imageSize(d.image) : undefined
 const published = isoDay(d.publishDate)
 const updated = d.updatedDate && d.updatedDate.getTime() !== d.publishDate.getTime() ? isoDay(d.updatedDate) : undefined
 const minutes = readingMinutes(post.body ?? '')
 const related = relatedPosts(post, await allPosts())
+const topic = topicOf(post.id)
+const trail = [{ name: BLOG.title, path: BLOG.path }, ...(topic ? [{ name: topic.name, path: useCasePath(topic.slug) }] : [])]
 
 const breadcrumbs = {
   '@context': 'https://schema.org',
@@ -106,6 +112,7 @@ const paragraphs = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).
   <link slot="head" rel="alternate" type="application/rss+xml" title={`${BLOG.title} · ${SITE.name}`} href={BLOG.feed} />
 
   <article class="mx-auto max-w-[46rem] px-5 py-12 sm:px-8 sm:py-16">
+    <Crumbs trail={trail} />
     <header>
       <h1 class="display text-[clamp(1.9rem,4vw,2.75rem)]">{d.title}</h1>
       <p class="mt-5 flex flex-wrap gap-x-2 gap-y-1 text-[0.875rem] text-ink-3">
@@ -137,7 +144,9 @@ const paragraphs = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).
         <img
           src={image}
           alt={d.image_alt ?? ''}
-          class="mt-10 w-full rounded-[8px] border border-scribe-2"
+          width={size?.width}
+          height={size?.height}
+          class="mt-10 h-auto w-full rounded-[8px] border border-scribe-2"
           fetchpriority="high"
           decoding="async"
         />

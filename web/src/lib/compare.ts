@@ -32,6 +32,8 @@ export interface Rival {
   million: string
   faq: { q: string; a: string }[]
   sources: string[]
+  /** The day this product was read, when it is not `CHECKED`. */
+  checked?: string
 }
 
 export const CHECKED = '2026-12-28'
@@ -315,6 +317,142 @@ export const RIVALS: Rival[] = [
       { q: 'Does mcpd have an agent class or memory?', a: 'No. It records agents, memory operations and tool calls from the framework you use.' },
     ],
     sources: ['https://mastra.ai/pricing', 'https://mastra.ai/docs/license'],
+  },
+  {
+    slug: 'laminar',
+    name: 'Laminar',
+    is: 'Open-source tracing and evaluation for agents, with a SQL editor',
+    answer:
+      'Laminar and mcpd are both open source, written in Rust and take OpenTelemetry. Laminar reads your traces for you with its own model and has a debugger for agents. mcpd is one process to host, has alerts in the free version, and runs durable workflows.',
+    theirs: [
+      'Your agents drive a browser. Laminar records the browser session beside the trace.',
+      'You want to query traces with SQL.',
+      'Your traces repeat a long history. Laminar bills by gigabyte after it removes the repeated text.',
+    ],
+    ours: [
+      'You want to host it without other services. Laminar’s compose file starts PostgreSQL, ClickHouse and Quickwit beside its two containers.',
+      'You want alerts from your own server. When you host Laminar, email and Slack alerts need an enterprise licence key.',
+      'You want the same tool to run the agent’s long jobs: retries, timers and waits that survive a restart.',
+    ],
+    moving: 'Both accept OpenTelemetry, so change the endpoint and the key. mcpd can also forward a copy of new traces to Laminar while you compare the two.',
+    free: '1 GB a month',
+    paid: '$30 for 3 GB, then $2 a GB',
+    unit: 'A gigabyte after repeated text is removed, and its own analysis runs',
+    kept: '7 days free, 3 months on Pro, 1 year on Scale',
+    seats: '1 free, no limit after that',
+    sso: 'Okta or Keycloak when you host it, not in the cloud',
+    licence: 'Apache-2.0, with enterprise images',
+    selfHost: 'Two containers, PostgreSQL, ClickHouse and Quickwit',
+    million: 'Depends on size: billed by gigabyte',
+    faq: [
+      { q: 'Can I host Laminar for free?', a: 'Yes, the open-source images with Docker Compose. The Helm chart runs the enterprise images, and their extra features stop after a 30-day trial without a licence key.' },
+      { q: 'Does mcpd analyse traces with a model?', a: 'Yes, with your own model and key: a judge scores runs, and aspect notes write one sentence about each. Both are off until you set them up.' },
+      { q: 'Can I use both?', a: 'Yes. mcpd has a forwarding preset for Laminar.' },
+    ],
+    sources: ['https://laminar.sh/pricing', 'https://laminar.sh/docs/hosting-options', 'https://github.com/lmnr-ai/lmnr'],
+    checked: '2026-12-30',
+  },
+  {
+    slug: 'wandb-weave',
+    name: 'W&B Weave',
+    is: 'Tracing and evaluation from Weights & Biases, part of CoreWeave Forge',
+    answer:
+      'Weave fits a team that already trains models with Weights & Biases and wants its LLM traces in the same account. mcpd is made for agents in production: one binary to host, OpenTelemetry in, alerts, and durable workflows.',
+    theirs: [
+      'You track training runs in Weights & Biases and want one place for both.',
+      'You need a registry for models and datasets beside the traces.',
+      'You do academic research. Weights & Biases is free for it.',
+    ],
+    ours: [
+      'You send many long prompts. Weave charges $0.10 for each megabyte over the included 1.5 GB, which is $100 a gigabyte.',
+      'You want to host it yourself without a contract. Self-managed Weave needs a licence, Kubernetes and a ClickHouse cluster.',
+      'You want an audit log or single sign-on without an Enterprise plan.',
+    ],
+    moving: 'Weave accepts OpenTelemetry and so does mcpd. Change the endpoint and the key of your exporter, or let mcpd forward a copy to Weave.',
+    free: '1 GB of traces a month',
+    paid: 'From $60 a month with 1.5 GB of traces, then $0.10 a MB',
+    unit: 'A megabyte of trace data',
+    kept: 'Not stated',
+    seats: 'Up to 5 model seats free, up to 10 on Pro',
+    sso: 'Enterprise, by contract',
+    licence: 'The Weave library is Apache-2.0. The platform is closed source',
+    selfHost: 'Licence, Kubernetes, ClickHouse, MySQL, Redis and S3 storage',
+    million: 'Depends on size: billed by megabyte',
+    faq: [
+      { q: 'Is Weave open source?', a: 'The library is, under Apache-2.0. The server that stores and shows the traces needs a Weights & Biases licence.' },
+      { q: 'Does mcpd track model training?', a: 'No. It records agents and model calls. For training runs, stay with an experiment tracker.' },
+      { q: 'Can I keep Weave and add mcpd?', a: 'Yes. mcpd has a forwarding preset for Weave.' },
+    ],
+    sources: ['https://wandb.ai/site/pricing/', 'https://docs.wandb.ai/weave/guides/platform/weave-self-managed', 'https://github.com/wandb/weave'],
+    checked: '2026-12-30',
+  },
+  {
+    slug: 'temporal',
+    name: 'Temporal',
+    is: 'Durable execution platform for workflows of any kind',
+    answer:
+      'Temporal is the more complete workflow engine, with years of production use and a larger set of SDKs and features. mcpd does the part an agent needs, durable steps, retries, timers and approvals, in the same binary that stores the prompts, tokens, cost and scores of each step.',
+    theirs: [
+      'Your workflows are payments, orders or infrastructure jobs with no model in them.',
+      'You need workflow code that runs for years, with versioning of running workflows, updates and child workflows across teams.',
+      'You need a service level agreement on the engine.',
+    ],
+    ours: [
+      'You want to see what the model read and wrote in each step. Temporal records the inputs and outputs of an activity and has no notion of tokens, cost or scores.',
+      'You want to host it as one process. A Temporal service needs a database, and Elasticsearch for larger search loads.',
+      'You want a ceiling on what one run may spend.',
+    ],
+    moving: 'Move one workflow at a time. An activity becomes a step, a signal becomes an event that a wait_event step waits for, and a timer becomes a sleep. The code inside the activities can stay as it is.',
+    free: '$5 of credit every month, and $150 for the first 90 days',
+    paid: '$50 per million actions, and storage',
+    unit: 'An action: a start, an activity, a timer, a signal or a retry',
+    kept: 'Up to 90 days after a workflow closes',
+    seats: 'No limit',
+    sso: 'Included, with SAML. SCIM costs extra',
+    licence: 'MIT',
+    selfHost: 'A server with PostgreSQL, MySQL or Cassandra. Elasticsearch is optional',
+    million: 'Not comparable: it counts workflow actions',
+    faq: [
+      { q: 'Is mcpd a replacement for Temporal?', a: 'For agent jobs it can be. For a company-wide workflow platform, Temporal is the better choice.' },
+      { q: 'Can I trace a Temporal workflow with mcpd?', a: 'Yes. Instrument the activities that call a model with OpenTelemetry and export them to mcpd. Temporal keeps the state and mcpd shows the prompts and the cost.' },
+      { q: 'How are workflows written in mcpd?', a: 'With a builder in six languages that produces a graph of steps. Temporal replays your code instead, so its workflow code has to be deterministic. In mcpd that rule does not exist, because the steps are never replayed.' },
+    ],
+    sources: ['https://temporal.io/pricing', 'https://docs.temporal.io/cloud/pricing', 'https://docs.temporal.io/self-hosted-guide/deployment'],
+    checked: '2026-12-30',
+  },
+  {
+    slug: 'inngest',
+    name: 'Inngest',
+    is: 'Durable functions triggered by events, for serverless and servers',
+    answer:
+      'Inngest suits an application that reacts to events, above all on a serverless platform, because it can call your functions over HTTP. mcpd workers claim steps from a daemon, and mcpd stores every step with its prompt, tokens and cost.',
+    theirs: [
+      'Your code runs on Vercel or another serverless platform.',
+      'You want to fan out from events, with throttling, debouncing and priorities per customer.',
+      'You want sandboxes for generated code from the same vendor.',
+    ],
+    ours: [
+      'Some of your agents run outside any workflow. mcpd stores their OpenTelemetry traces, logs and metrics too.',
+      'You need more than a day of history on the free plan, or more than 14 days on a paid one.',
+      'Your lawyers want an OSI-approved licence for the server. Inngest’s server uses the Server Side Public License.',
+    ],
+    moving: 'A function becomes a workflow and each step.run becomes a step. step.sleep and step.waitForEvent have the same meaning as sleep and wait_event in mcpd.',
+    free: '50,000 executions a month',
+    paid: '$99 for a million executions, then $50 a million',
+    unit: 'An execution: a function run, and each step in it',
+    kept: '24 hours free, 7 days on Pro, 14 days on Business',
+    seats: '5 free, 15 on Pro, 30 on Business',
+    sso: 'Enterprise, by contract',
+    licence: 'Server Side Public License. It becomes Apache-2.0 later',
+    selfHost: 'One binary with SQLite. Postgres and Redis when you want them',
+    million: 'Not comparable: it counts function executions',
+    faq: [
+      { q: 'How long can a run wait?', a: 'On Inngest’s free plan a run ends after 30 days, sleeps included, and on Pro after 90. In mcpd you set the deadline of a wait in the definition.' },
+      { q: 'Does Inngest show prompts and token costs?', a: 'It has traces, scores and evaluations for agents. mcpd also reads the OpenTelemetry spans of code that does not run in a workflow.' },
+      { q: 'Does mcpd run on a serverless platform?', a: 'The daemon needs a server or a container, or you use the hosted one. A worker is a process that keeps asking for work, so it needs a place where it can run for longer than one request.' },
+    ],
+    sources: ['https://www.inngest.com/pricing', 'https://www.inngest.com/docs/usage-limits/inngest', 'https://www.inngest.com/docs/self-hosting'],
+    checked: '2026-12-30',
   },
 ]
 

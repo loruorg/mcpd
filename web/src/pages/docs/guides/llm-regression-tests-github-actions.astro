@@ -1,6 +1,7 @@
 ---
 import Guide from '@/layouts/Guide.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import { REGRESSION_WORKFLOW as workflow } from '@/lib/templates'
 import TerminalCast from '@/components/TerminalCast.astro'
 
 const dataset = `# A dataset, then its cases. Each case is an input and the answer you expect.
@@ -58,43 +59,6 @@ for (const s of results.scorers) console.log(\`\${s.scorerId}: mean \${s.mean.to
 // Hand the id to the next step of the job.
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, \`experiment=\${results.experimentId}\\n\`)
 await mcpd.shutdown()`
-
-const workflow = `# .github/workflows/llm-regression.yml
-name: llm regression
-on:
-  pull_request:
-  push:
-    branches: [main]
-
-jobs:
-  eval:
-    runs-on: ubuntu-latest
-    env:
-      MCPD_ENDPOINT: \${{ secrets.MCPD_ENDPOINT }}
-      MCPD_API_KEY: \${{ secrets.MCPD_API_KEY }}
-      MCPD_PROJECT: support
-      OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - run: pip install -r requirements.txt
-      - id: run
-        run: python eval/run_experiment.py
-      - name: fail on a regression
-        if: github.event_name == 'pull_request'
-        env:
-          BASELINE: \${{ vars.MCPD_BASELINE }}
-          CANDIDATE: \${{ steps.run.outputs.experiment }}
-        run: |
-          curl -sf --get "$MCPD_ENDPOINT/v1/api/experiments/compare" \\
-            -H "authorization: Bearer $MCPD_API_KEY" \\
-            --data-urlencode "project=$MCPD_PROJECT" \\
-            --data-urlencode "baseline=$BASELINE" \\
-            --data-urlencode "candidate=$CANDIDATE" > compare.json
-          jq -r '.scorers[] | [.scorer_id, .baseline_mean, .candidate_mean, .delta, .decidable, .regressed] | @tsv' compare.json
-          jq -e '.scorers | length > 0' compare.json > /dev/null || { echo "no scores to compare"; exit 2; }
-          jq -e '.regressed == false' compare.json > /dev/null`
 
 const evalCli = `mcpd eval --baseline "$BASELINE" --candidate "$CANDIDATE"`
 
