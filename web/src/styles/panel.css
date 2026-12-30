@@ -483,13 +483,15 @@ body {
   /* --------------------------------------------------------------- links --- */
   a { color: inherit; }
 
-  .link {
+  .link,
+  .legal a {
     color: var(--color-ink);
     text-decoration: none;
     border-bottom: 1px solid color-mix(in oklab, var(--color-ink) 28%, transparent);
     transition: border-color 130ms ease, color 130ms ease;
   }
-  .link:hover {
+  .link:hover,
+  .legal a:hover {
     color: var(--color-accent);
     border-bottom-color: color-mix(in oklab, var(--color-accent) 55%, transparent);
   }
