@@ -110,6 +110,16 @@ const TITLES: Record<string, Row> = {
     tr: 'Hızlı başlangıç',
     pt: 'Início rápido',
   },
+  '/docs/agents': {
+    fr: 'Agents de code',
+    es: 'Agentes de código',
+    zh: '编码智能体',
+    ja: 'コーディングエージェント',
+    ko: '코딩 에이전트',
+    it: 'Agenti di codice',
+    tr: 'Kodlama ajanları',
+    pt: 'Agentes de código',
+  },
   '/docs/install': {
     fr: 'Installation',
     es: 'Instalación',

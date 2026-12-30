@@ -59,7 +59,7 @@ pub async fn run(args: &Args, default_project: &str) -> Result<()> {
         if line.is_empty() {
             continue;
         }
-        if let Some(reply) = rpc::answer(&tools, line.as_bytes()).await {
+        if let Some((_, reply)) = rpc::answer(&tools, line.as_bytes(), None).await {
             let mut text = serde_json::to_string(&reply).context("encoding a JSON-RPC reply")?;
             text.push('\n');
             out.write_all(text.as_bytes()).await.context("writing to stdout")?;
@@ -147,7 +147,7 @@ mod tests {
         let daemon = Daemon::new(&args, "default").unwrap();
         let call = br#"{"jsonrpc":"2.0","id":1,"method":"tools/call",
                         "params":{"name":"run_stats","arguments":{}}}"#;
-        let reply = rpc::answer(&ProjectTools::new(&daemon), call).await.unwrap();
+        let (_, reply) = rpc::answer(&ProjectTools::new(&daemon), call, None).await.unwrap();
         assert_eq!(reply["result"]["isError"], true);
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("Cannot reach the mcpd daemon"), "{text}");

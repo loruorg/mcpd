@@ -27,6 +27,7 @@ import { localeOf, routeOf, urlFor, locale, localesWithPage, DEFAULT_LOCALE } fr
 import { strings } from '@/lib/ui-strings'
 import Rail from '@/components/Rail.astro'
 import Colophon from '@/components/Colophon.astro'
+import { copyPath } from '../../worker/paths'
 
 interface Props {
   title: string
@@ -146,6 +147,9 @@ const structured =
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
+
+    {/* The page as Markdown, for an agent (`scripts/markdown.mjs`). */}
+    {!noindex && <link rel="alternate" type="text/markdown" href={absolute(copyPath(urlFor(route, code)))} />}
 
     {alternates.map((a) => <link rel="alternate" hreflang={a.tag} href={a.href} />)}
     {xDefault && <link rel="alternate" hreflang="x-default" href={xDefault} />}

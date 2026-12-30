@@ -23,6 +23,7 @@ export const DOCS: DocSection[] = [
     entries: [
       { href: '/docs', title: 'Overview', blurb: 'What mcpd does and how it fits beside your agent.' },
       { href: '/docs/quickstart', title: 'Quickstart', blurb: 'Start mcpd and see a trace from your own agent.' },
+      { href: '/docs/agents', title: 'Coding agents', blurb: 'Install, connect and read mcpd from a shell, with no question to answer.' },
       { href: '/docs/install', title: 'Install', blurb: 'Docker, Compose, the Helm chart, the install script or from source.' },
       { href: '/docs/concepts', title: 'Concepts', blurb: 'Traces, spans, the six signals and correlation.' },
       { href: '/docs/from-mastra', title: 'Coming from Mastra', blurb: 'What each Mastra concept becomes, and how to move.' },

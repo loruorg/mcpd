@@ -47,6 +47,8 @@ COPY tests/e2e ./tests/e2e
 COPY crates/mcpd-core/prices ./crates/mcpd-core/prices
 # The pricing page renders the plans the daemon enforces.
 COPY crates/mcpd-server/src/billing/plans.json ./crates/mcpd-server/src/billing/plans.json
+# The page for coding agents is the text that `mcpd instructions` prints.
+COPY crates/mcpd/src/instructions.md ./crates/mcpd/src/instructions.md
 COPY web ./web
 RUN cd web && npm run build
 

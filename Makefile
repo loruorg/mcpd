@@ -157,7 +157,7 @@ site: ## Typecheck and build the documentation site
 	cd web && npx astro sync && npx tsrs --noEmit -p tsconfig.json
 	cd web && $(NODE) --test tests/
 	$(MAKE) blog-check
-	cd web && $(NPM) run build
+	cd web && $(NPM) run build && $(NPM) run copies
 
 # Builds with a fixture post that sets every front matter key, reads each key
 # back out of the pages, the feed and the sitemap, and removes the fixture
