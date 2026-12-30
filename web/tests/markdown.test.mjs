@@ -47,8 +47,13 @@ test('links are absolute and stay in the copies, and code is not touched', () =>
   const copies = new Set(['/', '/docs'])
   assert.equal(
     relink('[a](/docs#x) [b](/app) [c](https://x.y/z) [d](mailto:a@b.c) `[e](/docs)`\n```\n[f](/docs)\n```', '/pricing', copies),
-    '[a](https://mcpd.sh/docs.md#x) [b](https://mcpd.sh/app) [c](https://x.y/z) [d](mailto:a@b.c) `[e](/docs)`\n```\n[f](/docs)\n```',
+    '[a](https://mcpd.sh/docs.md) [b](https://mcpd.sh/app) [c](https://x.y/z) [d](mailto:a@b.c) `[e](/docs)`\n```\n[f](/docs)\n```',
   )
+})
+
+test('a link to a part of a long page goes to the copy of that part', () => {
+  const copies = new Set(['/api', '/api/runs'])
+  assert.equal(relink('[a](/api#runs) [b](/app#x)', '/pricing', copies), '[a](https://mcpd.sh/api/runs.md) [b](https://mcpd.sh/app#x)')
 })
 
 test('a page over the limit becomes an index and a copy of each section', () => {

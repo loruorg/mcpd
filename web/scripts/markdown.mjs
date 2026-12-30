@@ -174,7 +174,11 @@ export function relink(markdown, page, copies) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(ORIGIN)) return href
     const url = new URL(href, ORIGIN + page)
     const route = url.pathname.replace(/(.)\/$/, '$1')
-    return `${ORIGIN}${copies.has(route) ? copyPath(route) : url.pathname}${url.search}${url.hash}`
+    // A copy has no anchors to jump to. A part of a long page has its own copy.
+    const part = `${route}/${decodeURIComponent(url.hash.slice(1))}`
+    if (url.hash && copies.has(part)) return ORIGIN + copyPath(part)
+    if (copies.has(route)) return ORIGIN + copyPath(route) + url.search
+    return `${ORIGIN}${url.pathname}${url.search}${url.hash}`
   }
   let fence = ''
   return markdown.split('\n').map((line) => {
