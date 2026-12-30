@@ -171,15 +171,17 @@ pub async fn create_dataset(
     Json(mut body): Json<Value>,
 ) -> ApiResult<Json<Dataset>> {
     // What only the daemon knows is not asked for: a new dataset has no cases,
-    // and it is made now, in the default project unless the body names one.
+    // and it is made now, in the key's own project unless the body names one.
+    let grant = authorize(&state, &headers, Scope::Write)?;
     if let Some(fields) = body.as_object_mut() {
         fields.entry("dataset_id").or_insert_with(|| json!(""));
         fields.entry("item_count").or_insert_with(|| json!(0));
         let now = OffsetDateTime::now_utc().format(&Rfc3339).unwrap_or_default();
         fields.entry("created_at").or_insert_with(|| json!(now));
-        fields
-            .entry("correlation")
-            .or_insert_with(|| json!({ "project": state.config.default_project }));
+        if !fields.contains_key("correlation") {
+            let project = crate::runs::select_project(&state, &grant, None)?;
+            fields.insert("correlation".to_owned(), json!({ "project": project }));
+        }
     }
     let mut d: Dataset = serde_json::from_value(body)
         .map_err(|e| ApiError::BadRequest(format!("that is not a dataset: {e}")))?;
