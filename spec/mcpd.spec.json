@@ -1658,7 +1658,7 @@
         {
           "name": "cache_write",
           "type": "u64?",
-          "doc": "Tokens written into a prompt cache. Usually billed at a premium."
+          "doc": "Tokens written into a prompt cache, with those of the two counts by lifetime included. Usually billed at a premium."
         },
         {
           "name": "cache_write_5m",

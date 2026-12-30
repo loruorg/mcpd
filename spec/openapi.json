@@ -1231,7 +1231,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "description": "Tokens written into a prompt cache. Usually billed at a premium."
+            "description": "Tokens written into a prompt cache, with those of the two counts by lifetime included. Usually billed at a premium."
           },
           "cache_write_5m": {
             "type": "integer",

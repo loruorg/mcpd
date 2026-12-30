@@ -28,6 +28,8 @@ Each GitHub release also lists the merged pull requests.
 - `gen_ai.provider.name` and the dotted token names, such as
   `gen_ai.usage.cache_read.input_tokens`, are read. A cached prompt is priced at its
   cached rate.
+- An Anthropic call that writes to a prompt cache is no longer billed for that write
+  twice. The SDKs send the total and its split by lifetime, and mcpd added them up.
 - A cost that a gateway states on a model call is kept in place of an estimate.
 - The token counts of an `invoke_agent` span no longer add to those of the model
   calls under it. A run from the Vercel AI SDK's `OpenTelemetry` integration counted

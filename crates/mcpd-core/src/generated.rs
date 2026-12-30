@@ -3848,7 +3848,8 @@ pub struct InputTokenDetails {
     /// Tokens served from a prompt cache. Usually billed at a large discount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_read: Option<u64>,
-    /// Tokens written into a prompt cache. Usually billed at a premium.
+    /// Tokens written into a prompt cache, with those of the two counts by lifetime
+    /// included. Usually billed at a premium.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_write: Option<u64>,
     /// Tokens written to a five-minute ephemeral cache, where the provider prices TTLs

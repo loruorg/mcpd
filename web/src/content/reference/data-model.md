@@ -826,7 +826,7 @@ Input tokens broken down by how the provider billed them. Every field is optiona
 | --- | --- | --- |
 | `text` | `u64` | Ordinary text tokens: not cached, not audio, not image. |
 | `cache_read` | `u64` | Tokens served from a prompt cache. Usually billed at a large discount. |
-| `cache_write` | `u64` | Tokens written into a prompt cache. Usually billed at a premium. |
+| `cache_write` | `u64` | Tokens written into a prompt cache, with those of the two counts by lifetime included. Usually billed at a premium. |
 | `cache_write_5m` | `u64` | Tokens written to a five-minute ephemeral cache, where the provider prices TTLs separately. |
 | `cache_write_1h` | `u64` | Tokens written to a one-hour ephemeral cache. |
 | `audio` | `u64` | Audio input tokens. |

@@ -1537,7 +1537,8 @@ export interface InputTokenDetails {
    */
   cacheRead?: number
   /**
-   * Tokens written into a prompt cache. Usually billed at a premium.
+   * Tokens written into a prompt cache, with those of the two counts by lifetime
+   * included. Usually billed at a premium.
    */
   cacheWrite?: number
   /**

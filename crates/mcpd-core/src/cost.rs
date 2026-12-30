@@ -693,7 +693,7 @@ pub fn service_tier_name(raw: &str) -> Option<String> {
 /// long-context tier is judged on.
 fn prompt_tokens(usage: &TokenUsage) -> u64 {
     let d = usage.input_details.clone().unwrap_or_default();
-    let parts: u64 = [d.cache_read, d.cache_write, d.cache_write_5m, d.cache_write_1h]
+    let parts: u64 = [d.cache_read, untimed_cache_write(&d), d.cache_write_5m, d.cache_write_1h]
         .into_iter()
         .flatten()
         .sum();
@@ -705,6 +705,16 @@ fn prompt_tokens(usage: &TokenUsage) -> u64 {
         (None, Some(total)) => total,
         (None, None) => parts,
     }
+}
+
+/// The tokens written to a cache whose lifetime the producer did not state.
+///
+/// `cache_write` is the total, and the five-minute and one-hour counts are parts
+/// of it. Anthropic reports all three, so adding them up bills each write twice:
+/// measured at 0.1497 for a turn that cost 0.0964.
+fn untimed_cache_write(d: &InputTokenDetails) -> Option<u64> {
+    let timed = d.cache_write_5m.unwrap_or(0).saturating_add(d.cache_write_1h.unwrap_or(0));
+    d.cache_write.map(|total| total.saturating_sub(timed))
 }
 
 /// Price one model call, honouring long-context tiers and the service tier.
@@ -752,17 +762,12 @@ pub fn price_call(book: &PriceBook, call: &Call<'_>) -> Option<Cost> {
     // apart. Otherwise it stays in the plain share, so the total still
     // reconciles instead of the tokens leaving the bill.
     let image_in = din.image.filter(|_| rates.image_input.is_some());
-    let metered_in: u64 = [
-        din.cache_read,
-        din.cache_write,
-        din.cache_write_5m,
-        din.cache_write_1h,
-        din.audio,
-        image_in,
-    ]
-    .into_iter()
-    .flatten()
-    .sum();
+    let cache_write = untimed_cache_write(din);
+    let metered_in: u64 =
+        [din.cache_read, cache_write, din.cache_write_5m, din.cache_write_1h, din.audio, image_in]
+            .into_iter()
+            .flatten()
+            .sum();
 
     // `text` wins when a provider reported it, because that is what it means:
     // the share left after the meters priced separately below. Deriving the
@@ -808,7 +813,7 @@ pub fn price_call(book: &PriceBook, call: &Call<'_>) -> Option<Cost> {
     for (tokens, r) in [
         (plain_in, Some(rates.input)),
         (din.cache_read, rates.cache_read.or(Some(rates.input))),
-        (din.cache_write, rates.cache_write.or(Some(rates.input))),
+        (cache_write, rates.cache_write.or(Some(rates.input))),
         (din.cache_write_5m, rates.cache_write_5m.or(rates.cache_write).or(Some(rates.input))),
         (din.cache_write_1h, rates.cache_write_1h.or(rates.cache_write).or(Some(rates.input))),
         (din.audio, rates.audio_input.or(Some(rates.input))),

@@ -956,7 +956,7 @@ class InputTokenDetails:
     cache_read: int | None = None
     """Tokens served from a prompt cache. Usually billed at a large discount."""
     cache_write: int | None = None
-    """Tokens written into a prompt cache. Usually billed at a premium."""
+    """Tokens written into a prompt cache, with those of the two counts by lifetime included. Usually billed at a premium."""
     cache_write_5m: int | None = None
     """Tokens written to a five-minute ephemeral cache, where the provider prices TTLs separately."""
     cache_write_1h: int | None = None
