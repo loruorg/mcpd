@@ -1,0 +1,162 @@
+---
+import fs from 'node:fs'
+import path from 'node:path'
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Callout from '@/components/guides/Callout.astro'
+
+// The image of the current release, read from the file that the release raises.
+const image = /image:\s*(\S+)/.exec(
+  fs.readFileSync(path.resolve(process.cwd(), '../deploy/docker/docker-compose.yml'), 'utf8'),
+)![1]
+const version = image.split(':').pop()
+
+const compose = `services:
+  mcpd:
+    image: ${image}
+    environment:
+      - SERVICE_URL_MCPD_4317
+      - MCPD_PUBLIC_URL=\${SERVICE_URL_MCPD}
+      - MCPD_INGEST_KEYS=\${SERVICE_HEX_64_INGEST}
+      - MCPD_READ_KEYS=\${SERVICE_HEX_64_READ},\${SERVICE_HEX_64_ADMIN}
+      - MCPD_WRITE_KEYS=\${SERVICE_HEX_64_ADMIN}
+      - MCPD_ADMIN_KEYS=\${SERVICE_HEX_64_ADMIN}
+      - MCPD_REDACT_KEY=\${SERVICE_HEX_64_REDACT}
+      - MCPD_SECRET_KEY=\${SERVICE_HEX_64_SECRET}
+      - MCPD_RETENTION_DAYS=\${MCPD_RETENTION_DAYS:-30}
+    volumes:
+      - mcpd-data:/data
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/mcpd", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s`
+
+const sdk = `export MCPD_ENDPOINT=https://mcpd.example.com
+export MCPD_API_KEY=YOUR_INGEST_KEY`
+
+const otel = `export OTEL_EXPORTER_OTLP_ENDPOINT=https://mcpd.example.com
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`
+
+const restore = `VOLUME=the-name-under-Persistent-Storage
+ARCHIVE=/data/coolify/backups/volumes/the-path-of-the-archive.tar.gz
+docker run --rm -v "$VOLUME":/data -v "$(dirname "$ARCHIVE")":/backup alpine \\
+  sh -c "rm -rf /data/* && tar -xzf /backup/$(basename "$ARCHIVE") -C /data"`
+---
+
+<Integration
+  slug="coolify"
+  related={['dokploy', 'n8n', 'dify', 'grafana']}
+  lede="Paste one Compose file into Coolify. It makes the keys, gives mcpd an address with a certificate, and keeps the data in a volume."
+>
+  <h2>Deploy it</h2>
+  <ol>
+    <li>Open a project and its environment, click <strong>New Resource</strong> and choose <strong>Docker Compose</strong>.</li>
+    <li>Paste the file below and click <strong>Create Service</strong>.</li>
+    <li>Click <strong>Deploy</strong>. The status changes to <strong>Running (healthy)</strong> when mcpd answers.</li>
+  </ol>
+  <CodeSwitcher class="not-prose my-6" title="paste this" samples={[{ lang: 'curl', label: 'docker-compose.yml', shiki: 'yaml', code: compose }]} />
+  <p>
+    No port is open on the host. Coolify's proxy sends the domain to port 4317 of the container.
+  </p>
+
+  <h2>Set your domain</h2>
+  <p>
+    Coolify first gives the service an <code>http://</code> address on sslip.io. Point a DNS record
+    at the server and open <strong>Domains</strong>. In the menu at the end of the address, choose
+    <strong>Edit</strong>, set the protocol to <code>https</code> and type your domain. The port stays
+    4317. Save and restart the service, and Coolify gets the certificate from Let's Encrypt.
+  </p>
+  <p>
+    Do this before you send real runs: over <code>http://</code>, prompts and keys cross the network
+    as plain text. <code>MCPD_PUBLIC_URL</code> follows the domain, so the links in alerts are right.
+  </p>
+
+  <h2>Where the keys are</h2>
+  <p>Open <strong>Environment Variables</strong>. Coolify made these when you created the service:</p>
+  <table>
+    <thead>
+      <tr><th>Variable</th><th>Who gets it</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>SERVICE_HEX_64_INGEST</code></td><td>Your agents. It sends, and reads nothing.</td></tr>
+      <tr><td><code>SERVICE_HEX_64_READ</code></td><td>People who read runs, and the <a href="/docs/integrating" class="link">MCP server</a>.</td></tr>
+      <tr><td><code>SERVICE_HEX_64_ADMIN</code></td><td>You. It reads, changes and deletes.</td></tr>
+      <tr><td><code>SERVICE_HEX_64_SECRET</code></td><td>Nobody. mcpd encrypts the Slack addresses and API keys that you save with it. Keep a copy elsewhere: without it, a restored backup cannot open them.</td></tr>
+      <tr><td><code>SERVICE_HEX_64_REDACT</code></td><td>Nobody. It keeps the hashes of user ids from being guessed.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The interface is at your domain with <code>/app</code> at the end. It asks for a key once: paste
+    the read key, or the admin key to create monitors and datasets too.
+  </p>
+
+  <h2>Point an agent at it</h2>
+  <p>
+    Every <a href="/docs/integrating" class="link">mcpd SDK</a> reads two variables, and any
+    <a href="/docs/opentelemetry" class="link">OpenTelemetry</a> exporter reads three:
+  </p>
+  <CodeSwitcher
+    class="not-prose my-6"
+    title="in the agent's environment"
+    samples={[
+      { lang: 'curl', label: 'mcpd SDK', shiki: 'bash', code: sdk },
+      { lang: 'python', label: 'OpenTelemetry', shiki: 'bash', code: otel },
+    ]}
+  />
+  <p>
+    Keep the protocol at <code>http/protobuf</code>. Over gRPC the exporter got an error for each
+    batch in our test, because the proxy speaks HTTP/1.1 to the container.
+  </p>
+  <p>Try the domain and the key from the machine that the agent runs on:</p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="an empty batch"
+    lines={[
+      { cmd: 'curl -s https://mcpd.example.com/healthz' },
+      { out: `{"status":"ok","version":"${version}","spec_version":"1.0.0",` },
+      { out: ' "uptime_seconds":117,"storage":"sqlite"}', tone: 'ok' },
+      { cmd: `curl -s https://mcpd.example.com/v1/traces \\\n  -H "Authorization: Bearer $MCPD_API_KEY" \\\n  --json '{"resourceSpans":[]}'` },
+      { out: '{"partialSuccess":{"errorMessage":"","rejectedSpans":0}}', tone: 'ok' },
+    ]}
+  />
+  <p>
+    An unknown key answers <code>401</code>, the read key <code>403</code>. Coolify's proxy let a
+    request of 20 MB through in our test. mcpd takes up to 32 MiB.
+  </p>
+
+  <h2>Back up and restore</h2>
+  <p>
+    Open <strong>Backups</strong>, choose <strong>Add Backup &gt; Storage backup</strong>, and take
+    the volume <code>mcpd-data</code>. In the schedule, set <strong>Archive behavior</strong> to
+    <strong>Stop containers during archive</strong>: runs are in <code>mcpd.db</code> and
+    <code>mcpd.db-wal</code>, workflows in <code>mcpd.runs.db</code>, and the archive needs all three
+    from the same moment. mcpd is away for some seconds, and the SDKs hold what they could not send.
+  </p>
+  <p>
+    The archive is on the server, under <code>/data/coolify/backups</code>. Add an S3 storage in
+    Coolify to keep a copy on another machine.
+  </p>
+  <p>To restore, stop the service, run this on the server, and deploy again:</p>
+  <CodeSwitcher class="not-prose my-6" title="restore" samples={[{ lang: 'curl', label: 'On the server', shiki: 'bash', code: restore }]} />
+
+  <h2>Update</h2>
+  <p>
+    Make a backup, because an older mcpd may not read the file of a newer one. Then open
+    <strong>General</strong>, click <strong>Edit Compose File</strong>, change the image to the
+    newest <a href="https://github.com/loruorg/mcpd/releases" rel="noopener" class="link">release</a>,
+    save and restart. Keys and data stay.
+  </p>
+
+  <Callout tone="note">
+    <p>
+      Runs are deleted after 30 days. Change <code>MCPD_RETENTION_DAYS</code> to keep them longer.
+      <a href="/docs/configuration" class="link">Configuration</a> has the other settings, and
+      <a href="/deploy" class="link">Docker and Kubernetes</a> has the plain Compose file.
+    </p>
+  </Callout>
+</Integration>
