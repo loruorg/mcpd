@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
@@ -40,7 +41,7 @@ const to = (route: string) => urlFor(route, code)
       { out: 'WARN listening on 0.0.0.0:4317 with open ingest. Anyone who can reach this port can write to it. Set --ingest-key (or MCPD_INGEST_KEYS) before exposing it.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open read API. Stored prompts and completions are readable by anyone who can reach this port. Set --read-key to require a key.', tone: 'warn' },
       { out: 'WARN listening on 0.0.0.0:4317 with an open run surface. Anyone who can reach this port can start runs and claim steps. Set --execute-key and --worker-key before exposing it.', tone: 'warn' },
-      { out: 'INFO mcpd 0.2.0 listening on http://0.0.0.0:4317', tone: 'ok' },
+      { out: 'INFO mcpd 0.3.0 listening on http://0.0.0.0:4317', tone: 'ok' },
       { out: 'INFO   interface   http://0.0.0.0:4317/' },
       { out: 'INFO   OTLP        http://0.0.0.0:4317/v1/traces' },
       { out: 'INFO   native      http://0.0.0.0:4317/v1/ingest' },
@@ -87,6 +88,9 @@ const to = (route: string) => urlFor(route, code)
   <p>mcpd는 모든 프롬프트와 답변을 색인하므로 모델이 한 말로 실행을 찾을 수 있습니다.</p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="검색과 분석" />
+
+  <h2>mcpd 요약</h2>
+  <KeyFacts class="not-prose my-6" />
 
   <h2>다음</h2>
   <ul>

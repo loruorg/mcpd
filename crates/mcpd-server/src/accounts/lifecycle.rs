@@ -20,6 +20,8 @@ pub enum TokenPurpose {
     EmailChange,
     /// The state of a single sign-on flow in progress.
     SsoState,
+    /// Lets a person take over an account that a program made.
+    Claim,
 }
 
 impl TokenPurpose {
@@ -29,6 +31,7 @@ impl TokenPurpose {
             Self::Reset => "reset",
             Self::EmailChange => "email",
             Self::SsoState => "sso",
+            Self::Claim => "claim",
         }
     }
 
@@ -38,6 +41,7 @@ impl TokenPurpose {
             Self::Reset => "mcpdr_",
             Self::EmailChange => "mcpde_",
             Self::SsoState => "",
+            Self::Claim => "mcpdc_",
         }
     }
 }
@@ -199,14 +203,22 @@ impl AccountStore {
         self.token_row(purpose, presented, false)
     }
 
-    /// Mark an account's address confirmed.
+    /// Mark an account's address confirmed. An account that waited for a
+    /// person has one now, so its claim link stops working.
     ///
     /// # Errors
     /// Returns an [`AccountError`] when the file cannot be written.
     pub fn mark_verified(&self, account_id: &str) -> Result<(), AccountError> {
-        self.conn()?.execute(
-            "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, ?2) WHERE id = ?1",
+        let conn = self.conn()?;
+        conn.execute(
+            "UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, ?2),
+                                 unclaimed_until = NULL
+             WHERE id = ?1",
             params![account_id, now_secs()],
+        )?;
+        conn.execute(
+            "DELETE FROM account_tokens WHERE account_id = ?1 AND purpose = 'claim'",
+            [account_id],
         )?;
         Ok(())
     }

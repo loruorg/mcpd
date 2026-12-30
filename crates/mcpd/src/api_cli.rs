@@ -65,7 +65,8 @@ pub struct Args {
     endpoint: String,
 
     /// A key for that daemon with the scope the endpoint needs. Omit when the
-    /// daemon has no keys set.
+    /// daemon has no keys set. MCPD_READ_KEY, MCPD_WRITE_KEY and so on are used
+    /// first for an endpoint of that scope.
     #[arg(long, env = "MCPD_API_KEY", hide_env_values = true)]
     api_key: Option<String>,
 }
@@ -111,7 +112,7 @@ pub async fn run(args: &Args, project: &str) -> Result<()> {
     if let Some(body) = &call.body {
         request = request.json(body);
     }
-    if let Some(key) = &args.api_key {
+    if let Some(key) = crate::agents::key_for(args.api_key.as_deref(), endpoint.auth) {
         request = request.bearer_auth(key);
     }
     let response = request.send().await.map_err(|e| {

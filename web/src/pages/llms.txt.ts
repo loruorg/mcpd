@@ -9,10 +9,14 @@
 import type { APIRoute } from 'astro'
 import { copyPath } from '../../worker/paths'
 import { absolute } from '@/lib/blog'
+import { ALTERNATIVE_PAGES } from '@/lib/alternatives'
+import { RIVALS } from '@/lib/compare'
 import { DOCS } from '@/lib/docs'
 import { KEY_FACTS } from '@/lib/facts'
+import { integrationGroups, integrationPath } from '@/lib/integrations'
 import { dollars, EVENT_RULE, number, PLANS } from '@/lib/plans'
 import { LANGUAGES, SITE } from '@/lib/site'
+import { USE_CASES, useCasePath } from '@/lib/use-cases'
 
 const link = (title: string, path: string, text: string) => `- [${title}](${absolute(copyPath(path))}): ${text}`
 
@@ -57,9 +61,19 @@ export const GET: APIRoute = () => {
       '',
       ...s.entries.filter((e) => e.href !== '/docs/quickstart' && e.href !== '/docs/agents').map((e) => link(e.title, e.href, e.blurb)),
     ]),
+    ...integrationGroups().flatMap((g) => ['', `## Integrations: ${g.label.toLowerCase()}`, '', ...g.entries.map((i) => link(i.name, integrationPath(i.slug), i.blurb))]),
+    '',
+    '## Use cases',
+    '',
+    ...USE_CASES.map((u) => link(u.name, useCasePath(u.slug), u.description)),
     '',
     '## More',
     '',
+    ...ALTERNATIVE_PAGES.map((a) => link(`${RIVALS.find((r) => r.slug === a.slug)!.name} alternatives`, `/alternatives/${a.slug}`, 'which tool fits which need, and when to stay.')),
+    link('Model prices', '/llm-pricing', 'the price of each model that mcpd prices a call with.'),
+    link('Templates', '/templates', 'files to copy: a judge prompt, a dataset, a CI workflow, alert rules, a Collector config and a Compose file.'),
+    link('Tools', '/tools', 'an LLM cost calculator and a checker for OpenTelemetry spans.'),
+    link('Glossary', '/glossary', 'the words of agent observability, each in a few sentences.'),
     link('Comparisons', '/compare', 'mcpd beside other tools, with prices, limits and when the other one fits better.'),
     link('Blog', '/blog', 'articles about tracing, evaluating and running agents.'),
     link('About', '/about', 'who makes mcpd.'),

@@ -125,7 +125,7 @@ const langs = exampleLanguages('workflow')
     class="not-prose my-6"
     label="mettere in pausa una pianificazione"
     command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
-  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  -H "authorization: Bearer $MCPD_API_KEY"`}
   />
 
   <p>

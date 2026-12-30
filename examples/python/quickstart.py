@@ -12,13 +12,14 @@ Run it against a local daemon:
 Then open http://localhost:4317 and read the run.
 """
 
-import os
 import random
 import re
-import time
 from typing import Iterator
 
 # #region init
+import os
+import time
+
 from mcpd import FeedbackKind, Mcpd, SpanKind
 
 # Everything here has an MCPD_* environment variable behind it, so the same code

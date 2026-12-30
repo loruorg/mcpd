@@ -3,7 +3,8 @@
  * single sign-on, and the pages a mailed link opens.
  *
  * Mailed links carry their token in the URL fragment (`#verify=…`,
- * `#reset=…`, `#email=…`, `#invite=…`), which never reaches a server log or a
+ * `#reset=…`, `#email=…`, `#invite=…`), and so does the link that an agent
+ * gives to its person (`#claim=…`). A fragment never reaches a server log or a
  * `Referer` header. The single sign-on provider sends the browser back with
  * `?code=…&state=…`; the binding secret that ties that callback to this
  * browser was kept in session storage when the login started.
@@ -38,12 +39,12 @@ export function errorCode(e: unknown): string | undefined {
 
 /** A link the reader opened: which kind, and its token. */
 export interface LinkToken {
-  kind: 'verify' | 'reset' | 'email' | 'invite' | 'forgot'
+  kind: 'verify' | 'reset' | 'email' | 'invite' | 'forgot' | 'claim'
   token: string
 }
 
 function parseLink(hash: string): LinkToken | null {
-  const m = /^#(verify|reset|email|invite|forgot)(?:=([A-Za-z0-9_-]+))?$/.exec(hash)
+  const m = /^#(verify|reset|email|invite|forgot|claim)(?:=([A-Za-z0-9_-]+))?$/.exec(hash)
   if (!m) return null
   return { kind: m[1] as LinkToken['kind'], token: m[2] ?? '' }
 }
@@ -208,6 +209,7 @@ export function AuthScreen({
   if (link?.kind === 'verify' && link.token) return <VerifyLink endpoint={endpoint} token={link.token} onSession={done} />
   if (link?.kind === 'reset' && link.token) return <ResetLink endpoint={endpoint} token={link.token} onSession={done} />
   if (link?.kind === 'email' && link.token) return <EmailLink endpoint={endpoint} token={link.token} />
+  if (link?.kind === 'claim' && link.token) return <ClaimLink endpoint={endpoint} token={link.token} onSession={done} />
   if (link?.kind === 'invite' && link.token) return <InviteLink endpoint={endpoint} token={link.token} onSession={done} />
 
   const submit = async (e: FormEvent) => {
@@ -408,6 +410,53 @@ function ResetLink({ endpoint, token, onSession }: { endpoint: string; token: st
         {needCode && <Field label="Code from your authenticator app" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={setCode} />}
         <Alert text={error} />
         <Submit busy={busy} disabled={!password}>Set password</Submit>
+      </form>
+    </Frame>
+  )
+}
+
+/** An account that an agent made: its person gives it an address and a password. */
+function ClaimLink({ endpoint, token, onSession }: { endpoint: string; token: string; onSession: (s: AccountSession) => void }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setNotice(null)
+    if ([...password].length < MIN_PASSWORD) {
+      setError(`The password needs at least ${MIN_PASSWORD} characters.`)
+      return
+    }
+    setBusy(true)
+    try {
+      const n = await accountCall<AccountNotice>('POST', '/v1/api/account/claim', { endpoint }, { token, email, password })
+      // As with sign-up: a daemon with no confirmation mail logs in at once.
+      try {
+        onSession(await api.login(email, password, undefined, { endpoint }))
+      } catch {
+        setNotice(n.message)
+      }
+    } catch (err) {
+      setError(failureText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Frame
+      title="Take over this account"
+      lede="An agent made it for you. Set your address and a password, and the project, its runs and its keys are yours."
+      endpoint={endpoint}
+    >
+      <form onSubmit={submit} className="panel mt-7 p-5" noValidate>
+        <Field label="Email" type="email" autoComplete="email" value={email} onChange={setEmail} inputMode="email" />
+        <Field label="Password" type="password" autoComplete="new-password" value={password} onChange={setPassword} hint={`At least ${MIN_PASSWORD} characters.`} />
+        <Alert text={error} />
+        <Alert text={notice} tone="note" />
+        <Submit busy={busy} disabled={!email || !password}>Take over</Submit>
       </form>
     </Frame>
   )

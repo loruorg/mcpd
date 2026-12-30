@@ -4,6 +4,7 @@
 // The regions are read into the documentation at build time.
 package main
 
+// #region setup
 import (
 	"context"
 	"encoding/json"
@@ -14,6 +15,8 @@ import (
 
 	mcpd "github.com/loruorg/mcpd/sdks/go"
 )
+
+// #endregion setup
 
 func deliver(text, idempotencyKey string) error {
 	if text == "" || idempotencyKey == "" {
@@ -122,6 +125,10 @@ func workflowExample() {
 	// Serve step bodies for as long as this process lives: register, long-poll
 	// for leases, heartbeat while a body runs, answer every 409 by its reason.
 	worker := mcpd.NewWorker(m, mcpd.WorkerConcurrency(8)).Register(support, refunds, notes)
+	// The definitions first, so a run that starts right away finds its workflow.
+	if err := worker.RegisterDefinitions(ctx); err != nil {
+		panic(err)
+	}
 	go func() { _ = worker.Serve(ctx) }()
 	// #endregion worker
 

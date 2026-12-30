@@ -16,21 +16,6 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
-### Changed
-
-- The built-in price book knows 57 more models, with the prices of 30 December 2026.
-- The names `gemini-2.5-pro` and `gemini-2.5-flash` are priced as Google bills them since
-  1 December 2026: at the rates of Gemini 3.8 Flash and 3.5 Flash-Lite.
-- Image models on OpenRouter and the Vercel gateway are priced at their image rate, which
-  is 4 to 20 times the text rate used before.
-
-### Accounts
-
-- Hosted mcpd takes one payment in crypto for 30 to 360 days of a plan. Nothing renews
-  it, and storing stops at the plan's included events. **wire**
-- Hosted mcpd sends one mail to somebody whose project is still empty three days after
-  sign-up. Mails about usage have a one-click unsubscribe address.
-
 ### Ingest
 
 - OpenTelemetry spans show their prompt, answer, tool arguments and tool result from
@@ -54,6 +39,44 @@ Each GitHub release also lists the merged pull requests.
   and carry the `trace_name` you send.
 - n8n runs and steps carry the names of the workflow and the node. Dify's span kinds,
   session, user and time to first token are read.
+
+## [0.3.0] - 2026-12-30
+
+Entries marked **wire** also added to the HTTP API and the SDK types.
+
+### Coding agents
+
+- `mcpd instructions` prints a guide for coding agents: install, connect, send and
+  read runs, and the MCP server. It is the page at <https://mcpd.sh/docs/agents>.
+- `mcpd signup` makes an account with no person and writes its keys to a file. The
+  person takes the account over with a claim link. An account nobody claims is
+  deleted with its data after 30 days. **wire**
+- `mcpd check` says what an app still needs before its runs can be read, and how to
+  do each step.
+- `mcpd init` adds a short skill to a project, so its agents find the guide.
+- `mcpd api` and `mcpd mcp` use `MCPD_READ_KEY`, `MCPD_WRITE_KEY` and the like for an
+  endpoint of that scope, before `MCPD_API_KEY`.
+- The MCP servers speak the stateless protocol of 2026-07-28 and 2025-11-25 as well
+  as the older versions.
+- An endpoint that does not exist answers with a JSON 404 that says how to list them.
+  It answered with the 404 page of the interface.
+- The `search_docs` tool names the page of each result.
+- The daemon's log has no colour codes when it goes to a file or a pipe.
+
+### Changed
+
+- The built-in price book knows 57 more models, with the prices of 30 December 2026.
+- The names `gemini-2.5-pro` and `gemini-2.5-flash` are priced as Google bills them since
+  1 December 2026: at the rates of Gemini 3.8 Flash and 3.5 Flash-Lite.
+- Image models on OpenRouter and the Vercel gateway are priced at their image rate, which
+  is 4 to 20 times the text rate used before.
+
+### Accounts
+
+- Hosted mcpd takes one payment in crypto for 30 to 360 days of a plan. Nothing renews
+  it, and storing stops at the plan's included events. **wire**
+- Hosted mcpd sends one mail to somebody whose project is still empty three days after
+  sign-up. Mails about usage have a one-click unsubscribe address.
 
 ## [0.2.0] - 2026-12-28
 

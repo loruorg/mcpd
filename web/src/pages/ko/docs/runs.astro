@@ -26,7 +26,7 @@ const code = localeOf(Astro.url.pathname)
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="시작하고, 답하고, 따라가기" />
 
   <p>
-    웹훅처럼 재시도될 수 있는 호출자에서는 <code>idempotency_key</code>를 보내십시오. 실행이 보관되는 동안 프로젝트 안에서 고유하며, 같은 키로 다시 호출하면 같은 실행이 돌아오고 두 번째 실행은 시작되지 않습니다.
+    웹훅처럼 재시도될 수 있는 호출자에서는 <code>idempotency_key</code>를 보내십시오. 24시간 동안 프로젝트 안에서 고유하며, 같은 키로 다시 호출하면 같은 실행이 돌아오고 두 번째 실행은 시작되지 않습니다.
   </p>
 
   <DurableRun class="not-prose my-8" />
@@ -90,7 +90,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-6"
     label="단계의 원인 알아보기"
     command={`curl -G http://localhost:4317/v1/api/runs/run_1c4f9b02e7d3a856/cause \\
-  -H 'authorization: Bearer $MCPD_API_KEY' \\
+  -H "authorization: Bearer $MCPD_API_KEY" \\
   --data-urlencode 'step=charge'`}
   />
 

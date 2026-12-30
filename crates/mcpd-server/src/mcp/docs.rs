@@ -149,8 +149,10 @@ impl Index {
 }
 
 /// Elements whose content is not something a reader reads.
-const SKIPPED: [&str; 8] =
-    ["script", "style", "svg", "nav", "header", "footer", "button", "template"];
+///
+/// Not `header`: inside the article it holds the page's title and its first
+/// sentence.
+const SKIPPED: [&str; 7] = ["script", "style", "svg", "nav", "footer", "button", "template"];
 
 /// Elements that end a line.
 const BLOCKS: [&str; 14] =
@@ -293,8 +295,8 @@ fn tidy(text: &str) -> String {
 mod tests {
     use super::*;
 
-    const PAGE: &str = r##"<html><nav>Menu</nav><article class="x"><h1>Alerting</h1>
-      <p>Know when a number moves.</p><script>let monitors = 1</script>
+    const PAGE: &str = r##"<html><nav>Menu</nav><article class="x"><header><h1>Alerting</h1>
+      <p>Know when a number moves.</p></header><script>let monitors = 1</script>
       <h2 id="slack">Slack &amp; friends</h2><p>Paste the webhook URL. <code>a &lt; b</code></p>
       <div><svg><title>chart</title></svg></div>
       <h2 id="email">Email</h2><ul><li>Members only.</li></ul></article><p>after</p></html>"##;

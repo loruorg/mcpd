@@ -18,7 +18,7 @@ Search individual steps rather than whole runs. This is how you answer 'which to
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required. |
+| `project` | `string` | **required** | Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one. |
 | `q` | `string` | · | Full-text search across name, input and output. |
 | `kind` | `SpanKind` | · | Only this kind of step. |
 | `status` | `SpanStatus` | · | Only this outcome. |

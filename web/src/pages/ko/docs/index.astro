@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import SourceBuild from '@/components/SourceBuild.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
@@ -15,6 +16,9 @@ const to = (route: string) => urlFor(route, code)
   lede="mcpd는 에이전트 옆에서 실행하는 프로세스입니다. 에이전트의 각 단계를 기록하고, 내구성 실행을 단계 사이에서 유지합니다."
   og="docs"
 >
+  <h2>mcpd 요약</h2>
+  <KeyFacts class="not-prose my-6" />
+
   <h2>mcpd가 하는 일</h2>
   <p>
     mcpd는 에이전트가 한 일을 받아 저장하고, 읽을 수 있는 실행으로 돌려줍니다. 내구성 실행도 유지합니다. 데몬이 커서, 재시도, 타이머, 대기를
@@ -63,7 +67,7 @@ const to = (route: string) => urlFor(route, code)
   <h2>여섯 가지 신호</h2>
   <p>
     mcpd는 여섯 종류의 신호를 저장합니다. 스팬은 실행된 작업입니다. 로그는 실행이 남긴 줄입니다. 메트릭은 시간에 따른 숫자입니다. 점수는 실행에
-    대한 기계의 판단이고, 피드백은 사람의 판단입니다. 관점 노트는 끝난 실행을 두고 모델이 쓴 한 문장입니다.
+    대한 기계의 판단이고, 피드백은 사람의 판단입니다. 관점 노트는 끝난 실행에 대한 한 문장입니다.
   </p>
   <p>
     모든 신호에는 자신이 속한 트레이스와 스팬의 ID가 있습니다. 그래서 고객이 불만을 제기한 실행에서 모델이 뭐라고 했고 비용이 얼마였는지를 쿼리 하나로

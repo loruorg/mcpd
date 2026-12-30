@@ -11,12 +11,12 @@ const copy = (main) => contentOf(parse(main)).trim()
 test('a copy has the content and no control, navigation or figure', () => {
   assert.equal(
     copy(`<h1> Title </h1><nav>x</nav><aside>x</aside><button>x</button>
-      <figure class="fig"><p>drawn</p></figure><div data-md="skip">x</div>
+      <figure class="fig"><p>drawn</p></figure><figure class="fig"><p>drawn</p><figcaption>What it shows.</figcaption></figure><div data-md="skip">x</div>
       <p>
         See <a href="/docs"> the docs <span aria-hidden="true">→</span></a>
         now.
       </p>`),
-    '# Title\n\nSee [the docs](/docs) now.',
+    '# Title\n\nFigure: What it shows.\n\nSee [the docs](/docs) now.',
   )
 })
 
@@ -34,6 +34,16 @@ test('a sample has every language, and a command each of its forms', () => {
   )
 })
 
+test('a command keeps its line breaks, and a sample the names of its tabs', () => {
+  assert.equal(copy(`<div><div data-command><code data-command-text>curl \\
+  -d x</code></div></div>`), '```sh\ncurl \\\n  -d x\n```')
+  assert.equal(
+    copy(`<div data-code-switcher><button role="tab" data-lang="c">Ask</button><button role="tab" data-lang="c">501</button>
+      <div data-panel="c"><pre data-language="sh"><code>a</code></pre></div><div data-panel="c"><pre data-language="json"><code>b</code></pre></div></div>`),
+    'Ask:\n\n```sh\na\n```\n\n501:\n\n```json\nb\n```',
+  )
+})
+
 test('a terminal session keeps its lines', () => {
   assert.equal(copy('<div class="fig"><pre><code><span class="mcpd-line">$ a</span><span class="mcpd-line">b</span></code></pre></div>'), '```console\n$ a\nb\n```')
 })
@@ -47,8 +57,13 @@ test('links are absolute and stay in the copies, and code is not touched', () =>
   const copies = new Set(['/', '/docs'])
   assert.equal(
     relink('[a](/docs#x) [b](/app) [c](https://x.y/z) [d](mailto:a@b.c) `[e](/docs)`\n```\n[f](/docs)\n```', '/pricing', copies),
-    '[a](https://mcpd.sh/docs.md#x) [b](https://mcpd.sh/app) [c](https://x.y/z) [d](mailto:a@b.c) `[e](/docs)`\n```\n[f](/docs)\n```',
+    '[a](https://mcpd.sh/docs.md) [b](https://mcpd.sh/app) [c](https://x.y/z) [d](mailto:a@b.c) `[e](/docs)`\n```\n[f](/docs)\n```',
   )
+})
+
+test('a link to a part of a long page goes to the copy of that part', () => {
+  const copies = new Set(['/api', '/api/runs'])
+  assert.equal(relink('[a](/api#runs) [b](/app#x)', '/pricing', copies), '[a](https://mcpd.sh/api/runs.md) [b](https://mcpd.sh/app#x)')
 })
 
 test('a page over the limit becomes an index and a copy of each section', () => {

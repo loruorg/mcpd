@@ -27,6 +27,8 @@
  */
 
 import { CHANNELS, HARNESS, PER_CHANNEL, TOTAL_CHECKS, spell } from '@/lib/conformance'
+import { localeOf } from '@/lib/i18n'
+import { strings } from '@/lib/ui-strings'
 
 interface Props {
   /** Seconds for one full sweep of all seven channels. */
@@ -35,6 +37,7 @@ interface Props {
 }
 
 const { period = 12, class: className = '' } = Astro.props
+const s = strings(localeOf(Astro.url.pathname))
 
 /** The channels, in the order the harness runs them. */
 const LANGUAGES = CHANNELS
@@ -106,6 +109,7 @@ const SLICE = 100 / (ROWS + 1)
                     {/* A filled cell, not a tick glyph: the design system draws
                         its own marks and does not carry an icon pack. */}
                     <span class="mcpd-cell mx-auto block h-2 w-2 rounded-[1px] bg-olive" />
+                    <span class="sr-only">{s('fig.conformance.checked')}</span>
                   </td>
                 ))
               }

@@ -7401,6 +7401,49 @@ pub struct AccountNotice {
     pub message: String,
 }
 
+/// What a program asks for when it makes an account. An empty object is enough.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentSignup {
+    /// One key is made for each of these scopes. Without it, `ingest` and `read`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<Vec<KeyScope>>,
+}
+
+impl Default for AgentSignup {
+    fn default() -> Self {
+        Self { scopes: None }
+    }
+}
+
+/// An account that a program made, ready to use.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentAccount {
+    /// The account's project. Every key here reaches it and nothing else.
+    pub project: String,
+    /// The keys, one for each scope. The secrets are shown once.
+    #[serde(default)]
+    pub keys: Vec<CreatedAccountKey>,
+    /// The link with which a person takes the account over. Give it to the person you work
+    /// for. It is a credential: whoever opens it first owns the account.
+    pub claim_url: String,
+    /// When the account and its data are deleted, unless a person has claimed it.
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: time::OffsetDateTime,
+}
+
+/// The address and the password of the person who takes over an account that a program
+/// made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountClaim {
+    /// The token from the claim link, after `#claim=`.
+    pub token: String,
+    /// The person's email address. A link is sent to it, and opening that link completes
+    /// the claim.
+    pub email: String,
+    /// At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash.
+    pub password: String,
+}
+
 /// A one-time token from a link the daemon sent by email.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TokenRequest {

@@ -2,6 +2,7 @@
 // the step bodies stay in this process for a Worker to serve.
 //
 // The regions are read into the documentation at build time.
+// #region setup
 import sh.mcpd.Backoff
 import sh.mcpd.Effect
 import sh.mcpd.Mcpd
@@ -31,6 +32,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+// #endregion setup
 
 fun deliver(text: String, idempotencyKey: String): Boolean =
     text.isNotEmpty() && idempotencyKey.isNotEmpty()
@@ -122,6 +124,8 @@ fun main() = runBlocking {
     // Serve step bodies for as long as this process lives: register, long-poll
     // for leases, heartbeat while a body runs, answer every 409 by its reason.
     val worker = Worker(mcpd, concurrency = 8).register(support, refunds, notes)
+    // The definitions first, so a run that starts right away finds its workflow.
+    worker.registerDefinitions()
     launch { worker.serve() }
     // #endregion worker
 

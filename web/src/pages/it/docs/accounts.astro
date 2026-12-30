@@ -98,6 +98,13 @@ const url = (route: string) =>
     archiviati nei progetti di quelle organizzazioni vengono cancellati.
   </p>
   <p>
+    Un agente di codice non ha una casella di posta, quindi si registra con <a href="/docs/agents" class="link"><code>mcpd signup</code></a>. La
+    risposta contiene le chiavi di un nuovo progetto e un link di presa in carico. La
+    persona apre il link, indica un indirizzo e una password e conferma l’indirizzo:
+    l’account è allora suo, con le sue chiavi e i suoi dati. Un account che nessuno
+    prende in carico viene eliminato con i suoi dati dopo 30 giorni.
+  </p>
+  <p>
     L’accesso in due passaggi usa un’app di autenticazione. Configurarlo restituisce un
     segreto e un codice QR, confermare un codice lo attiva e restituisce dieci codici di
     recupero monouso, e da quel momento accesso, reimpostazione della password ed

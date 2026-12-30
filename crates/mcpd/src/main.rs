@@ -15,9 +15,18 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 
+/// The end of `mcpd --help`, where a coding agent looks for its way in.
+const FOR_AGENTS: &str = "\
+For agents:
+  mcpd instructions   How to install, connect, send and read runs, with the MCP server
+  mcpd signup         Make a hosted account with no person; the keys go to a file
+  mcpd check          What the setup still needs, each with the step that does it
+  mcpd api            Any endpoint by its id, with the arguments as JSON
+No command asks a question. Docs: https://mcpd.sh/docs/agents.md";
+
 /// Durable runs and observability for agents, in a single binary.
 #[derive(Parser, Debug)]
-#[command(name = "mcpd", version, about, long_about = None)]
+#[command(name = "mcpd", version, about, long_about = None, after_help = FOR_AGENTS)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -880,6 +889,16 @@ enum Command {
     Eval(eval_cli::Args),
     /// Copy the history another tracing service holds into a running daemon.
     Import(import::Args),
+    /// Print the guide for coding agents: install, connect, send and read runs.
+    Instructions,
+    /// Add the mcpd skill to this project, so its coding agents find the guide.
+    Init(agents::InitArgs),
+    /// Make an account with no person and write its keys to a file. The answer
+    /// has a link with which a person takes the account over.
+    Signup(agents::SignupArgs),
+    /// Say what this app still needs before its runs can be read. Exits 1
+    /// while something is missing.
+    Check(agents::CheckArgs),
 }
 
 /// Request `/healthz` on this machine, on the port `--listen` names.
@@ -934,13 +953,34 @@ async fn main() -> Result<()> {
     if let Some(Command::Import(args)) = &cli.command {
         return import::run(args, &cli.project).await;
     }
+    match &cli.command {
+        Some(Command::Instructions) => {
+            agents::instructions();
+            return Ok(());
+        }
+        Some(Command::Init(args)) => return agents::init(args),
+        Some(Command::Signup(args)) => return agents::signup(args).await,
+        Some(Command::Check(args)) => {
+            if !agents::check(args).await? {
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        _ => {}
+    }
 
     let filter = EnvFilter::try_from_env("MCPD_LOG")
         .unwrap_or_else(|_| EnvFilter::new("mcpd=info,mcpd_server=info,tower_http=warn"));
     if cli.log_format == "json" {
         tracing_subscriber::fmt().json().with_env_filter(filter).init();
     } else {
-        tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+        // Colour is for a terminal. In a file it is noise between the words.
+        let colour = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_ansi(colour)
+            .init();
     }
 
     // `deny_unknown_fields` above means a typo in a monitor's key fails the
@@ -1445,6 +1485,7 @@ async fn main() -> Result<()> {
     // When keys were used, and usage against the plans this daemon sells. Each
     // is a no-op without accounts or without the Stripe secrets.
     mcpd_server::accounts::spawn(&state);
+    mcpd_server::accounts::agent::spawn(&state);
     mcpd_server::billing::spawn(&state);
 
     if matches!(cli.command, Some(Command::Demo)) {
@@ -2126,6 +2167,7 @@ async fn shutdown_signal() {
     }
 }
 
+mod agents;
 mod api_cli;
 mod api_endpoints;
 mod demo;
