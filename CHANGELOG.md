@@ -45,7 +45,7 @@ Each GitHub release also lists the merged pull requests.
 - `search_docs` returns code with its line breaks and tables with their cells apart.
 - `find_runs` and `get_run` that find nothing name the other projects that have runs,
   and `mcpd check` does the same.
-- `create_dataset` needs only a `name`. **wire**
+- `create_dataset` needs only a `name`.
 
 ## [0.3.0] - 2026-12-30
 
