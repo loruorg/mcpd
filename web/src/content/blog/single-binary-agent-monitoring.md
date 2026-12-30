@@ -20,6 +20,7 @@ tags:
   - llm observability
   - cost monitoring
 title: "Single binary agent monitoring: Find the bad run"
+updatedDate: "2026-12-30"
 ---
 
 A single binary agent monitor is one executable with its own storage and web interface, so you have no database or collector to run beside it. [mcpd](https://mcpd.sh) is one. It records each model call, tool call and retrieval with its prompt, completion, tokens, latency and cost, and groups them into runs. You point an OpenTelemetry exporter at it.
@@ -81,7 +82,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 
 3. Send the key in the header the [OpenTelemetry page](https://mcpd.sh/docs/opentelemetry) gives. A missing key is the usual reason a first trace doesn't show up.
 
-Both work with LangChain, LangGraph, LlamaIndex, CrewAI, Vercel AI SDK, OpenAI Agents SDK, Pydantic AI and your own loop. mcpd reads `gen_ai.*` and [OpenInference](https://github.com/Arize-ai/openinference/blob/main/spec/semantic_conventions.md) `llm.*` attributes, over `grpc`, `http/protobuf` or `http/json`.
+Both work with LangChain, LangGraph, LlamaIndex, CrewAI, Vercel AI SDK, OpenAI Agents SDK, Pydantic AI and your own loop. mcpd reads `gen_ai.*` and [OpenInference](https://github.com/Arize-ai/openinference/blob/main/spec/attributes/semantic-conventions.md) `llm.*` attributes, over `grpc`, `http/protobuf` or `http/json`.
 
 ## How do you get from a complaint to one run?
 
@@ -135,4 +136,6 @@ Yes, if you want to know why an answer was wrong. [Set redaction](https://mcpd.s
 
 ## Sources
 
-[mcpd · The unopinionated agent observatory](https://mcpd.sh) · [Alerting · mcpd](https://mcpd.sh/docs/alerting) · [Cost · mcpd](https://mcpd.sh/docs/cost) · [Privacy · mcpd](https://mcpd.sh/docs/privacy) · [loruorg/mcpd](https://github.com/loruorg/mcpd) · [Operations · mcpd](https://mcpd.sh/docs/operations) · [OpenTelemetry · mcpd](https://mcpd.sh/docs/opentelemetry) · [OpenTelemetry Protocol Exporter](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+[Operations · mcpd](https://mcpd.sh/docs/operations) · [Trace Context, W3C Recommendation](https://www.w3.org/TR/trace-context/)
+
+Facts checked on 30 December 2026 against 2 sources.
