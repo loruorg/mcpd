@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 /// one span can cause and not on how much of an ordinary conversation is read.
 const MAX_INDEXED: usize = 512;
 
-/// Names that hold a span's whole input in one attribute, tried first.
+/// The span's whole input in one attribute, tried in this order.
 const INPUT: &[&str] = &["input.value", "gen_ai.prompt", "mcpd.input"];
 /// The same for its output.
 const OUTPUT: &[&str] = &["output.value", "gen_ai.completion", "mcpd.output"];
@@ -64,6 +64,9 @@ pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
 /// such: `OpenInference` in a mime type beside it, and Dify, which always encodes.
 fn whole(o: &OtlpSpan, names: &[&str], mime: &str) -> Option<Value> {
     let value = attr(o, names)?;
+    if let Some(v) = openrouter(value) {
+        return Some(v);
+    }
     let json = o.attributes.get(mime).and_then(Value::as_str) == Some("application/json")
         || o.attributes.contains_key("dify.span.kind");
     let read = json.then(|| serde_json::from_str::<Value>(value.as_str()?).ok()).flatten();
@@ -72,6 +75,38 @@ fn whole(o: &OtlpSpan, names: &[&str], mime: &str) -> Option<Value> {
         Some(v @ (Value::Object(_) | Value::Array(_) | Value::String(_))) => chat_messages(v),
         _ => value.clone(),
     })
+}
+
+/// What OpenRouter writes in the two attributes: `{messages}` for the prompt, and
+/// `{completion, reasoning, toolCalls, rawRequest}` for the answer.
+fn openrouter(value: &Value) -> Option<Value> {
+    let text = value.as_str().filter(|t| {
+        t.starts_with("{\"messages\":[")
+            || (t.starts_with("{\"completion\":") && t.contains("\"rawRequest\":"))
+    })?;
+    let mut sent: Map<String, Value> = serde_json::from_str(text).ok()?;
+    if let Some(messages) = sent.remove("messages") {
+        return Some(chat_messages(messages));
+    }
+    let mut m = named(&[
+        ("content", sent.get("completion")),
+        ("reasoning", sent.get("reasoning").filter(|r| r.as_str() != Some(""))),
+    ]);
+    m["role"] = json!("assistant");
+    if let Some(Value::Array(calls)) = sent.remove("toolCalls").filter(|c| c != &json!([])) {
+        m["tool_calls"] = calls
+            .iter()
+            .map(|c| {
+                let f = c.get("function");
+                named(&[
+                    ("id", c.get("id")),
+                    ("name", f.and_then(|f| f.get("name"))),
+                    ("arguments", f.and_then(|f| f.get("arguments"))),
+                ])
+            })
+            .collect();
+    }
+    Some(m)
 }
 
 /// An attribute's value, with JSON that an exporter had to send as text read

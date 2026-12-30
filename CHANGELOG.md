@@ -50,6 +50,8 @@ Each GitHub release also lists the merged pull requests.
 - `user.id`, `enduser.id`, `gen_ai.user.id` and `llm.user` are hashed in a span's
   attributes, as `user_id` was. The field of the run was hashed before, and the
   attribute kept the id as it was sent.
+- OpenRouter generations show their messages, tool calls, cost and time to first token,
+  and carry the `trace_name` you send.
 - n8n runs and steps carry the names of the workflow and the node. Dify's span kinds,
   session, user and time to first token are read.
 

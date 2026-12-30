@@ -22,6 +22,7 @@ pub const ATTRIBUTES: &[&str] = &[
     "gen_ai.server.time_to_first_token",
     "ai.response.msToFirstChunk",
     "gen_ai.response.time_to_first_token",
+    "trace.metadata.openrouter.first_token_ms",
     "gen_ai.response.finish_reasons",
     "gen_ai.response.finish_reason",
     "finish_reason",
@@ -50,6 +51,7 @@ fn time_to_first_token_ms(attributes: &Value) -> Option<f64> {
         ("ai.response.msToFirstChunk", 1.0),
         // Dify's name, in nanoseconds.
         ("gen_ai.response.time_to_first_token", 1e-6),
+        ("trace.metadata.openrouter.first_token_ms", 1.0),
     ]
     .into_iter()
     .find_map(|(name, scale)| {

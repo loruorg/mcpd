@@ -522,9 +522,11 @@ pub fn infer_kind(s: &OtlpSpan) -> SpanKind {
             return kind;
         }
     }
-    if attr(s, &["gen_ai.provider.name", "gen_ai.system", "llm.model_name", "llm.provider"])
-        .is_some()
-    {
+    // A span that names a provider and no model is about a call and is not one:
+    // OpenRouter sends such a span for each provider it tried.
+    let names_a_call = attr(s, &["gen_ai.provider.name"]).is_some()
+        && attr(s, &["gen_ai.request.model", "gen_ai.response.model"]).is_some();
+    if names_a_call || attr(s, &["gen_ai.system", "llm.model_name", "llm.provider"]).is_some() {
         return SpanKind::ModelGeneration;
     }
     if attr(s, &["n8n.workflow.id", "n8n.workflow.name"]).is_some() && s.name == "workflow.execute"
@@ -971,6 +973,10 @@ fn display_name(s: &OtlpSpan) -> String {
     let chosen = match s.name.as_str() {
         "workflow.execute" => named_id(s, &["n8n.workflow.name"]),
         "node.execute" => named_id(s, &["n8n.node.name"]),
+        // The name a caller gives with `trace.trace_name`, when there is one.
+        "LLM Generation" => {
+            named_id(s, &["trace.name"]).filter(|name| name != "OpenRouter Request")
+        }
         "message" | "workflow" if s.attributes.contains_key("dify.span.kind") => {
             payload::parsed(&s.attributes, "dify.metadata")
                 .and_then(|m| m.get("app_name")?.as_str().map(str::to_owned))
@@ -1530,6 +1536,51 @@ mod tests {
             }),
         );
         assert_eq!(s.provider.as_deref(), Some("openai"));
+    }
+
+    #[test]
+    fn an_openrouter_generation_is_read_and_its_attempts_are_not_calls() {
+        let send = |name: &str, attributes: Value| {
+            let o = OtlpSpan {
+                trace_id: "5b8efff798038103d269b633813fc60c".into(),
+                span_id: "eee19b7ec3c1b174".into(),
+                name: name.into(),
+                attributes: attributes.as_object().cloned().unwrap(),
+                ..OtlpSpan::default()
+            };
+            to_span(&o, "p", OffsetDateTime::UNIX_EPOCH)
+        };
+        let s = send(
+            "LLM Generation",
+            json!({
+                "gen_ai.operation.name": "chat",
+                "gen_ai.prompt": "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
+                "gen_ai.completion": "{\"completion\":\"\",\"reasoning\":\"look it up\",\"toolCalls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{}\"}}],\"rawRequest\":{}}",
+                "gen_ai.usage.total_cost": 0.002,
+                "trace.name": "support_agent",
+                "trace.metadata.openrouter.first_token_ms": 604,
+            }),
+        );
+        assert_eq!((s.name.as_str(), s.time_to_first_token_ms), ("support_agent", Some(604.0)));
+        assert_eq!(s.cost.unwrap().total_cost, Some(0.002));
+        assert_eq!(s.input, Some(json!([{ "role": "user", "content": "hi" }])));
+        assert_eq!(
+            s.output,
+            Some(json!({
+                "role": "assistant", "content": "", "reasoning": "look it up",
+                "tool_calls": [{ "id": "c1", "name": "lookup", "arguments": "{}" }]
+            }))
+        );
+        assert_eq!(
+            send("LLM Generation", json!({ "trace.name": "OpenRouter Request" })).name,
+            "LLM Generation"
+        );
+        let attempt =
+            send("provider attempt 1: Nvidia", json!({ "gen_ai.provider.name": "nvidia" }));
+        assert_eq!(attempt.kind, SpanKind::Generic);
+        // An answer that is JSON of its own is the model's text.
+        let own = mapped(json!({ "gen_ai.completion": "{\"completion\":1}" }));
+        assert_eq!(own.output, Some(json!("{\"completion\":1}")));
     }
 
     #[test]
