@@ -16,6 +16,11 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Accounts
+
+- Hosted mcpd takes one payment in crypto for 30 to 360 days of a plan. Nothing renews
+  it, and storing stops at the plan's included events. **wire**
+
 ## [0.2.0] - 2026-12-28
 
 A database from 0.1.0 is migrated on the first start, which takes longer the more

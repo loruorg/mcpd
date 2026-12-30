@@ -1,4 +1,5 @@
-//! Plans, driven through the real router with a Stripe that is a script.
+//! Plans, driven through the real router with a Stripe and a Turmite that are
+//! one script.
 //!
 //! What matters: a plan starts only when Stripe says so in a signed event, a
 //! spent plan refuses new signals and nothing else, each finished hour is
@@ -15,6 +16,7 @@ use http_body_util::BodyExt;
 use mcpd_runs::{RunStore, SqliteRunStore};
 use mcpd_server::accounts::AccountStore;
 use mcpd_server::billing::stripe::{sign, StripeSettings};
+use mcpd_server::billing::turmite::{self, TurmiteSettings};
 use mcpd_server::mail::{MailConfig, Outbox};
 use mcpd_server::{router, AppState, ServerConfig};
 use mcpd_store::sqlite::SqliteStore;
@@ -26,6 +28,7 @@ use time::OffsetDateTime;
 use tower::ServiceExt;
 
 const WEBHOOK_SECRET: &str = "whsec_test";
+const IPN_SECRET: &str = "ipn_test";
 const PASSWORD: &str = "a long enough password";
 
 /// The scripted Stripe: what it was asked, and the subscription it holds.
@@ -87,6 +90,17 @@ async fn stripe() -> (String, Shared) {
                 ),
             )
             .route(
+                "/v1/invoice",
+                post(
+                    move |State(f): State<Shared>, Json(b): Json<HashMap<String, Value>>| async move {
+                        let text = |v: Value| v.as_str().map_or(v.to_string(), str::to_owned);
+                        let fields = b.into_iter().map(|(k, v)| (k, text(v))).collect();
+                        f.lock().unwrap().calls.push(("invoice".to_owned(), fields));
+                        Json(json!({ "invoice_url": "https://turmite.test/page" }))
+                    },
+                ),
+            )
+            .route(
                 "/v1/{*path}",
                 post(
                     move |State(f): State<Shared>,
@@ -130,6 +144,11 @@ impl Daemon {
         config.stripe = sells.then(|| StripeSettings {
             secret_key: "sk_test".to_owned(),
             webhook_secret: WEBHOOK_SECRET.to_owned(),
+            api_base: Some(base.clone()),
+        });
+        config.turmite = sells.then(|| TurmiteSettings {
+            api_key: "tm_test".to_owned(),
+            ipn_secret: IPN_SECRET.to_owned(),
             api_base: Some(base),
         });
         let runs = SqliteRunStore::open(dir.join("runs.db"), config.run_config).unwrap();
@@ -188,6 +207,35 @@ impl Daemon {
         self.send(req).await
     }
 
+    /// Open a crypto payment and return its order.
+    async fn order(&self, plan: &str, months: u32) -> HashMap<String, String> {
+        let path = format!("/v1/api/orgs/{}/billing/crypto", self.org);
+        let body = json!({ "plan": plan, "months": months });
+        let (s, v) = self.call("POST", &path, Some(body)).await;
+        assert_eq!((s, &v["url"]), (StatusCode::OK, &json!("https://turmite.test/page")), "{v}");
+        self.calls("invoice").pop().unwrap()
+    }
+
+    /// Report a payment as Turmite does.
+    async fn payment(
+        &self,
+        id: &str,
+        price: f64,
+        status: &str,
+        secret: &str,
+    ) -> (StatusCode, Value) {
+        let body = json!({ "payment_id": 1, "payment_status": status, "order_id": id,
+                           "price_amount": price, "price_currency": "usd" })
+        .to_string();
+        let at = now();
+        let req = Request::post("/v1/billing/turmite")
+            .header("x-turmite-timestamp", at)
+            .header("x-turmite-signature", turmite::sign(body.as_bytes(), at, secret))
+            .body(Body::from(body))
+            .unwrap();
+        self.send(req).await
+    }
+
     /// Put the organisation on a plan the way a purchase does.
     async fn on_plan(&self, plan: &str, status: &str) {
         self.stripe.lock().unwrap().subscription = subscription(&self.org, plan, status);
@@ -237,6 +285,7 @@ async fn a_daemon_that_sells_nothing_has_no_plans_and_no_limits() {
     let (s, _) = d.call("GET", &format!("/v1/api/orgs/{}/billing", d.org), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     assert_eq!(d.event("x", json!({}), WEBHOOK_SECRET).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(d.payment("x", 1.0, "finished", IPN_SECRET).await.0, StatusCode::NOT_FOUND);
     for _ in 0..3 {
         let (s, v) =
             d.call("POST", &format!("/v1/api/orgs/{}/projects", d.org), Some(json!({}))).await;
@@ -395,6 +444,68 @@ async fn changing_the_plan_swaps_both_prices_and_starts_a_new_period() {
     assert_eq!(form["items[2][price]"], "price_scale_base");
     assert_eq!(form["items[3][price]"], "price_scale_events");
     assert_eq!(form["billing_cycle_anchor"], "now");
+}
+
+#[tokio::test]
+async fn a_crypto_payment_buys_a_fixed_time_of_a_plan_once() {
+    let d = Daemon::start(true).await;
+    assert_eq!(d.billing().await["crypto"], true);
+    let invoice = d.order("pro", 2).await;
+    assert_eq!(invoice["price_amount"], "98.0");
+    assert_eq!(invoice["order_description"], "mcpd Pro, 60 days");
+    assert!(invoice["ipn_callback_url"].ends_with("/v1/billing/turmite"));
+    assert!(invoice["success_url"].starts_with("https://app.test/app?screen=account&org="));
+    let id = &invoice["order_id"];
+
+    let (s, _) = d.payment(id, 98.0, "finished", "another secret").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    for (price, status) in [(98.0, "confirming"), (98.0, "partially_paid"), (1.0, "finished")] {
+        let (s, v) = d.payment(id, price, status, IPN_SECRET).await;
+        assert_eq!((s, &v["applied"]), (StatusCode::OK, &json!(false)), "{status} at {price}");
+    }
+    assert_eq!(d.billing().await["plan"]["id"], "free", "only the whole price buys it");
+
+    assert_eq!(d.payment(id, 98.0, "finished", IPN_SECRET).await.1["applied"], true);
+    let b = d.billing().await;
+    assert_eq!((&b["plan"]["id"], &b["event_limit"]), (&json!("pro"), &json!(500_000)));
+    assert!(b["status"].is_null() && b["paid_until"].is_string(), "{b}");
+    assert_eq!(d.payment(id, 98.0, "finished", IPN_SECRET).await.1["applied"], false);
+    assert_eq!(d.billing().await["paid_until"], b["paid_until"], "a repeat adds no time");
+}
+
+#[tokio::test]
+async fn a_plan_paid_in_crypto_bills_nothing_past_its_events() {
+    let d = Daemon::start(true).await;
+    let id = d.order("pro", 1).await["order_id"].clone();
+    d.payment(&id, 49.0, "finished", IPN_SECRET).await;
+    d.already_used(500_000);
+    assert_eq!(d.logs(1).await["rejected"], 1);
+    assert_eq!(d.billing().await["overage_cents"], 0);
+    let path = format!("/v1/api/orgs/{}/billing", d.org);
+    let (s, _) = d.call("PATCH", &path, Some(json!({ "event_limit": 900_000 }))).await;
+    assert_eq!(s, StatusCode::PAYMENT_REQUIRED, "there is no bill to limit");
+}
+
+#[tokio::test]
+async fn a_subscription_and_a_crypto_payment_are_not_sold_together() {
+    let d = Daemon::start(true).await;
+    let path = |tail: &str| format!("/v1/api/orgs/{}/billing/{tail}", d.org);
+    for months in [0, 13] {
+        let body = Some(json!({ "plan": "pro", "months": months }));
+        assert_eq!(d.call("POST", &path("crypto"), body).await.0, StatusCode::BAD_REQUEST);
+    }
+    let id = d.order("scale", 1).await["order_id"].clone();
+    d.payment(&id, 399.0, "finished", IPN_SECRET).await;
+    let (s, v) = d.call("POST", &path("checkout"), Some(json!({ "plan": "pro" }))).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(v["message"].as_str().unwrap().contains("paid until"), "{v}");
+    let (s, _) = d.call("PUT", &path("plan"), Some(json!({ "plan": "pro" }))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "there is no subscription to change");
+
+    d.on_plan("pro", "active").await;
+    assert_eq!(d.billing().await["plan"]["id"], "pro", "a subscription comes first");
+    let body = Some(json!({ "plan": "scale", "months": 1 }));
+    assert_eq!(d.call("POST", &path("crypto"), body).await.0, StatusCode::CONFLICT);
 }
 
 #[tokio::test]

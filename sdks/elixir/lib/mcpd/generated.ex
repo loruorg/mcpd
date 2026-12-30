@@ -7723,11 +7723,13 @@ defmodule Mcpd.OrgBilling do
           members: non_neg_integer(),
           projects: non_neg_integer(),
           usage_mail: boolean(),
+          crypto: boolean(),
           status: String.t() | nil,
-          event_limit: non_neg_integer() | nil
+          event_limit: non_neg_integer() | nil,
+          paid_until: DateTime.t() | nil
         }
 
-  @enforce_keys [:org_id, :plan, :plans, :granted, :cancel_at_period_end, :period_start, :period_end, :events_used, :overage_cents, :members, :projects, :usage_mail]
+  @enforce_keys [:org_id, :plan, :plans, :granted, :cancel_at_period_end, :period_start, :period_end, :events_used, :overage_cents, :members, :projects, :usage_mail, :crypto]
   defstruct [
     org_id: nil,
     plan: nil,
@@ -7741,8 +7743,10 @@ defmodule Mcpd.OrgBilling do
     members: nil,
     projects: nil,
     usage_mail: nil,
+    crypto: nil,
     status: nil,
     event_limit: nil,
+    paid_until: nil,
   ]
 end
 
@@ -7761,9 +7765,26 @@ defmodule Mcpd.CheckoutRequest do
   ]
 end
 
+defmodule Mcpd.CryptoCheckoutRequest do
+  @moduledoc """
+  Which plan to buy with one crypto payment, and for how long.
+  """
+
+  @type t :: %__MODULE__{
+          plan: Mcpd.PlanId.t(),
+          months: non_neg_integer()
+        }
+
+  @enforce_keys [:plan, :months]
+  defstruct [
+    plan: nil,
+    months: nil,
+  ]
+end
+
 defmodule Mcpd.BillingLink do
   @moduledoc """
-  A page at Stripe to open.
+  A payment page to open.
   """
 
   @type t :: %__MODULE__{

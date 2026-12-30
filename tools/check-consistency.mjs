@@ -442,10 +442,12 @@ function checkDeployEnv() {
     // Helm carries structured settings in values.yaml, so a config file inside
     // the container would be a second source of truth for the same thing.
     'MCPD_CONFIG_FILE',
-    // The two halves of selling mcpd.sh's own plans. A daemon somebody runs
+    // What sells mcpd.sh's own plans, by card and in crypto. A daemon somebody runs
     // for themselves leaves them unset, so no chart value offers them.
     'MCPD_STRIPE_SECRET_KEY',
     'MCPD_STRIPE_WEBHOOK_SECRET',
+    'MCPD_TURMITE_API_KEY',
+    'MCPD_TURMITE_IPN_SECRET',
   ])
   const missing = []
   for (const m of help.matchAll(/\[env: (MCPD_[A-Z0-9_]+)/g)) {
@@ -520,6 +522,8 @@ const CONFIG_LINE_OF = {
   '--operator-token-sha256': 'signup',
   '--stripe-secret-key': 'signup',
   '--stripe-webhook-secret': 'signup',
+  '--turmite-api-key': 'signup',
+  '--turmite-ipn-secret': 'signup',
   '--org-quota-per-minute': 'signup',
   '--org-retention-days': 'signup',
   '--sample': 'sampling',

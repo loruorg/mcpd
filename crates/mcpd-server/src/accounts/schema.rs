@@ -246,11 +246,32 @@ ALTER TABLE account_keys ADD COLUMN expires_at INTEGER;
 ALTER TABLE account_keys ADD COLUMN last_used_at INTEGER;
 ";
 
+/// Version 4: plans bought with a single payment.
+///
+/// `prepaid_mailed` is how many days before `prepaid_until` owners were last
+/// told that it ends.
+const MIGRATION_V4: &str = "
+ALTER TABLE org_billing ADD COLUMN prepaid_plan TEXT;
+ALTER TABLE org_billing ADD COLUMN prepaid_from INTEGER;
+ALTER TABLE org_billing ADD COLUMN prepaid_until INTEGER;
+ALTER TABLE org_billing ADD COLUMN prepaid_mailed INTEGER;
+CREATE TABLE org_orders (
+    id         TEXT PRIMARY KEY,
+    org_id     TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    plan       TEXT NOT NULL,
+    months     INTEGER NOT NULL,
+    cents      INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    paid_at    INTEGER
+);
+CREATE INDEX org_orders_org ON org_orders (org_id);
+";
+
 /// Each step, with the version it brings the file to.
-const MIGRATIONS: [(i64, &str); 2] = [(2, MIGRATION_V2), (3, MIGRATION_V3)];
+const MIGRATIONS: [(i64, &str); 3] = [(2, MIGRATION_V2), (3, MIGRATION_V3), (4, MIGRATION_V4)];
 
 /// The version this build writes.
-pub(super) const VERSION: i64 = 3;
+pub(super) const VERSION: i64 = 4;
 
 /// Create or bring up to date. Foreign keys are switched off around the
 /// rebuild, as SQLite's own procedure for changing a table requires: with them

@@ -7573,7 +7573,7 @@ export interface OrgBilling {
    */
   cancelAtPeriodEnd: boolean
   /**
-   * When the current period began. A calendar month in UTC without a subscription.
+   * When the current period began. A calendar month in UTC on the free plan.
    */
   periodStart: string
   /**
@@ -7588,7 +7588,8 @@ export interface OrgBilling {
   eventsUsed: number
   /**
    * Where ingest stops in the current period: the plan's included events on the free
-   * plan, or the limit an owner set. Absent when ingest never stops.
+   * plan and on a plan paid for in crypto, or the limit an owner set. Absent when ingest
+   * never stops.
    */
   eventLimit?: number
   /**
@@ -7607,6 +7608,15 @@ export interface OrgBilling {
    * Whether owners get a mail when usage reaches 80% and 100%.
    */
   usageMail: boolean
+  /**
+   * Whether a plan can also be paid for in crypto, with one payment.
+   */
+  crypto: boolean
+  /**
+   * When a plan paid for in crypto ends. Nothing renews it, and ingest stops at its
+   * included events. Absent for any other plan.
+   */
+  paidUntil?: string
 }
 
 /**
@@ -7620,7 +7630,21 @@ export interface CheckoutRequest {
 }
 
 /**
- * A page at Stripe to open.
+ * Which plan to buy with one crypto payment, and for how long.
+ */
+export interface CryptoCheckoutRequest {
+  /**
+   * `pro` or `scale`.
+   */
+  plan: PlanId
+  /**
+   * How many months of 30 days to pay for, from 1 to 12.
+   */
+  months: number
+}
+
+/**
+ * A payment page to open.
  */
 export interface BillingLink {
   /**
