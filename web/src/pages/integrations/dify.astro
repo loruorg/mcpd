@@ -1,6 +1,7 @@
 ---
 import Integration from '@/layouts/Integration.astro'
 import Command from '@/components/Command.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
 
 const headers = `{"Authorization": "Bearer YOUR_INGEST_KEY"}`
 
@@ -67,6 +68,15 @@ SSRF_PROXY_ALLOW_PRIVATE_IPS=10.0.4.7/32`
       <tr><td>Chatflow</td><td>One message</td><td>The workflow, with each node under it</td></tr>
     </tbody>
   </table>
+  <p>One message to a chatflow with a tool node and a model node reads back like this:</p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="the newest run"
+    lines={[
+      { cmd: `mcpd api list_traces '{"project": "default", "limit": 1}' \\\n  | jq -c '.traces[0] | {outcome, span_count, model_count, tool_count}'` },
+      { out: '{"outcome":"succeeded","span_count":6,"model_count":1,"tool_count":1}', tone: 'ok' },
+    ]}
+  />
   <p>
     A model step has the prompt, the answer, the model, its tokens and the cost that mcpd
     computes from them. A tool step has its input and its output. A step that failed has the

@@ -2,6 +2,7 @@
 import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
 
 const settings = `# Set these on the main instance, on every worker and on every webhook process.
 export N8N_OTEL_ENABLED=true
@@ -14,7 +15,7 @@ const install = `git clone https://github.com/loruorg/n8n-nodes-mcpd && cd n8n-n
 npm ci && npm run build && npm pack
 
 mkdir -p ~/.n8n/nodes && cd ~/.n8n/nodes
-npm install /path/to/n8n-nodes-mcpd-1.0.0.tgz
+npm install --legacy-peer-deps /path/to/n8n-nodes-mcpd-1.0.0.tgz
 # Then restart n8n. In its Docker image, ~/.n8n is /home/node/.n8n.`
 
 const noContent = `export N8N_AGENTS_TRACING_RECORD_INPUTS=false
@@ -41,8 +42,17 @@ export N8N_AGENTS_TRACING_RECORD_OUTPUTS=false`
   <p>
     Each execution is one run, with a step for each node. The model, the memory and the tools of
     an AI Agent node are under that node from n8n 3.7. Before 3.7 all nodes are on one level.
-    How much of the conversation arrives depends on how you built the agent:
+    This is one execution of a webhook, an AI Agent node, a chat model, a memory and two tools:
   </p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="the newest run"
+    lines={[
+      { cmd: `mcpd api list_traces '{"project": "default", "limit": 1}' \\\n  | jq -c '.traces[0] | {outcome, span_count, model_count, tool_count}'` },
+      { out: '{"outcome":"succeeded","span_count":9,"model_count":2,"tool_count":2}', tone: 'ok' },
+    ]}
+  />
+  <p>How much of the conversation arrives depends on how you built the agent:</p>
   <table>
     <thead>
       <tr><th>In mcpd</th><th>AI Agent node</th><th>n8n's Agents, called with Message an Agent</th></tr>
