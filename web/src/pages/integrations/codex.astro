@@ -3,8 +3,10 @@ import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import Callout from '@/components/guides/Callout.astro'
+import Shot from '@/components/integrations/Shot.astro'
 
-const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd`
+const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 \\
+  -v mcpd-data:/data ghcr.io/loruorg/mcpd`
 
 const settings = `{
   "endpoint": "https://api.mcpd.sh",
@@ -19,18 +21,12 @@ const settings = `{
   lede="A plugin that records each turn of OpenAI Codex CLI as a run in mcpd: your prompt, every model call with its tokens and cost, every command, and the sub-agents."
   related={['claude-code']}
 >
-  <figure class="not-prose my-8">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="/integrations/codex-dark.webp" />
-      <img
-        src="/integrations/codex-light.webp"
-        width="1440"
-        height="1060"
-        alt="A Codex turn in mcpd. The agent is at the top, with five model calls and its commands under it on one timeline. One command is red: the test failed."
-        class="w-full"
-      />
-    </picture>
-  </figure>
+  <Shot
+    name="codex"
+    width={1440}
+    height={1060}
+    alt="A Codex turn in mcpd. The agent is at the top, with five model calls and its commands under it on one timeline. One command is red, and its error is open beside it: the test failed."
+  />
 
   <h2>Install the plugin</h2>
   <p>

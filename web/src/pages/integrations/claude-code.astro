@@ -3,8 +3,10 @@ import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import Callout from '@/components/guides/Callout.astro'
+import Shot from '@/components/integrations/Shot.astro'
 
-const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd`
+const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 \\
+  -v mcpd-data:/data ghcr.io/loruorg/mcpd`
 
 const install = `/plugin install mcpd --marketplace loruorg/mcpd-coding-agents`
 
@@ -32,18 +34,12 @@ const reader = `/plugin install mcpd-mcp --marketplace loruorg/mcpd-coding-agent
   lede="A plugin that records each turn of Claude Code as a run in mcpd: your prompt, every model call with its tokens and cost, every tool call, and the sub-agents."
   related={['codex']}
 >
-  <figure class="not-prose my-8">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="/integrations/claude-code-dark.webp" />
-      <img
-        src="/integrations/claude-code-light.webp"
-        width="1440"
-        height="1060"
-        alt="A Claude Code turn in mcpd. The agent is at the top, with five model calls and five tool calls under it on one timeline. One Bash call is red: the test failed."
-        class="w-full"
-      />
-    </picture>
-  </figure>
+  <Shot
+    name="claude-code"
+    width={1440}
+    height={1060}
+    alt="A Claude Code turn in mcpd. The agent is at the top, with five model calls and five tool calls under it on one timeline. One Bash call is red, and its error is open beside it: the test failed."
+  />
 
   <h2>Install the plugin</h2>
   <p>

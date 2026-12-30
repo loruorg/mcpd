@@ -1,46 +1,39 @@
 ---
-/** A screenshot of a real run, sized by the build and never wider than the article. */
-import { Image } from 'astro:assets'
-import type { ImageMetadata } from 'astro'
-
+/**
+ * A picture of the interface, in the theme the page is read in. Both files are
+ * in the markup, because the reader can choose a theme that is not the
+ * system's, and the browser loads only the one that is shown.
+ */
 interface Props {
-  /** Imported from `@/assets/integrations/`. */
-  src: ImageMetadata
-  /** The same view in the dark theme. */
-  dark?: ImageMetadata
+  /** The files are `/integrations/<name>-light.webp` and `-dark.webp`. */
+  name: string
   alt: string
-  caption?: string
+  width: number
+  height: number
 }
 
-const { src, dark, alt, caption } = Astro.props
-const sizes = '(min-width: 80rem) 54rem, 100vw'
-const widths = [640, 960, 1440, 1920]
+const { name, alt, width, height } = Astro.props
 ---
 
-<figure class="fig not-prose my-8">
-  <Image src={src} alt={alt} widths={widths} sizes={sizes} class:list={['block h-auto w-full', dark && 'on-light']} />
-  {dark && <Image src={dark} alt="" widths={widths} sizes={sizes} class="on-dark block h-auto w-full" />}
-  {caption && <figcaption class="fig-foot">{caption}</figcaption>}
+<figure class="not-prose my-8">
+  {
+    (['light', 'dark'] as const).map((theme) => (
+      <img
+        src={`/integrations/${name}-${theme}.webp`}
+        class={`shot-${theme} h-auto w-full`}
+        loading="lazy"
+        {...{ alt, width, height }}
+      />
+    ))
+  }
 </figure>
 
 <style>
-  /* The theme can be the reader's system or their stored choice, so a media
-     query alone would show the wrong one. */
-  .on-dark {
-    display: none;
-  }
-  :global(:root[data-theme='dark']) .on-dark {
-    display: block;
-  }
-  :global(:root[data-theme='dark']) .on-light {
-    display: none;
-  }
+  .shot-dark { display: none; }
+  :global(:root[data-theme='dark']) .shot-dark { display: block; }
+  :global(:root[data-theme='dark']) .shot-light { display: none; }
   @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme='light'])) .on-dark {
-      display: block;
-    }
-    :global(:root:not([data-theme='light'])) .on-light {
-      display: none;
-    }
+    :global(:root:not([data-theme='light'])) .shot-dark { display: block; }
+    :global(:root:not([data-theme='light'])) .shot-light { display: none; }
   }
 </style>
