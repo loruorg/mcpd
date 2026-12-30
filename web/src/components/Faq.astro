@@ -1,0 +1,21 @@
+---
+/** Questions with their answers. The structured data for them is `faqPage` in `lib/schema`. */
+interface Props {
+  faq: { q: string; a: string }[]
+  title?: string
+  class?: string
+}
+const { faq, title = 'Questions', class: className = '' } = Astro.props
+---
+
+<section class:list={['max-w-[62ch]', className]}>
+  <h2 class="text-[1.25rem] font-semibold text-ink">{title}</h2>
+  <dl class="mt-5 space-y-6">
+    {faq.map((f) => (
+      <div>
+        <dt class="text-[0.9375rem] font-medium text-ink">{f.q}</dt>
+        <dd class="mt-1.5 text-[0.9375rem] leading-relaxed text-ink-2">{f.a}</dd>
+      </div>
+    ))}
+  </dl>
+</section>

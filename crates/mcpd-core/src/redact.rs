@@ -113,7 +113,11 @@ impl Redactor {
                     mode: RedactionMode::Partial,
                 },
                 Rule {
-                    key_contains: vec!["user_id".into(), "userid".into()],
+                    // `user.id` is OpenTelemetry's name, and it is inside
+                    // `enduser.id` and `gen_ai.user.id` too.
+                    key_contains: ["user_id", "userid", "user.id", "llm.user", "end_user"]
+                        .map(str::to_owned)
+                        .to_vec(),
                     mode: RedactionMode::Hash,
                 },
             ],
@@ -477,6 +481,9 @@ mod tests {
         let a = r.redact(&json!({ "user_id": "u-1" }));
         let b = r.redact(&json!({ "user_id": "u-1" }));
         let c = r.redact(&json!({ "user_id": "u-2" }));
+        for key in ["user.id", "enduser.id", "gen_ai.user.id", "llm.user", "end_user_session_id"] {
+            assert_eq!(r.redact(&json!({ key: "u-1" }))[key], a["user_id"], "{key}");
+        }
         assert_eq!(a["user_id"], b["user_id"], "same input must hash the same");
         assert_ne!(a["user_id"], c["user_id"]);
         assert!(a["user_id"].as_str().unwrap().starts_with("sha256:"));

@@ -1,11 +1,14 @@
-//! The billing endpoints: an organisation's plan, and Stripe's events.
+//! The billing endpoints: an organisation's plan, and the events of the
+//! services that take the money.
 
 use super::plans::{Plan, PlanId};
 use super::stripe::{subscription_of, StripeError};
+use super::turmite::{Finished, Turmite, TurmiteError};
 use super::Billing;
 use crate::accounts::{blocking, Credential};
 use crate::auth::authorize_session;
 use crate::error::{ApiError, ApiResult};
+use crate::operator::api_base;
 use crate::orgs::{member_of, need_owner, Member};
 use crate::query::{audited_as, Peer};
 use crate::state::AppState;
@@ -14,10 +17,16 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
-use mcpd_core::{BillingLink, BillingPlan, CheckoutRequest, OrgBilling, UpdateBillingRequest};
+use mcpd_core::{
+    BillingLink, BillingPlan, CheckoutRequest, CryptoCheckoutRequest, OrgBilling,
+    UpdateBillingRequest,
+};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use time::OffsetDateTime;
+
+/// The most months one payment buys.
+const MOST_MONTHS: u32 = 12;
 
 fn billing(state: &AppState) -> ApiResult<&Billing> {
     state.billing.as_deref().ok_or_else(|| {
@@ -30,6 +39,25 @@ pub(super) fn stripe_error(e: StripeError) -> ApiError {
         StripeError::Unreachable(_) => ApiError::Unavailable(format!("{e}; try again in a minute")),
         StripeError::Refused(_) => ApiError::Internal(e.to_string()),
     }
+}
+
+fn turmite(b: &Billing) -> ApiResult<&Turmite> {
+    b.turmite
+        .as_ref()
+        .ok_or_else(|| ApiError::NotFound("this daemon takes no payment in crypto".to_owned()))
+}
+
+/// What the payment server said is for us: it can name our key and our setup.
+fn turmite_error(e: TurmiteError) -> ApiError {
+    tracing::error!("no crypto payment could be opened: {e}");
+    ApiError::Unavailable(match e {
+        TurmiteError::Unreachable(_) => {
+            "the crypto payment server did not answer; try again in a minute".to_owned()
+        }
+        TurmiteError::Refused(_) => {
+            "the crypto payment could not be opened; pay by card, or write to us".to_owned()
+        }
+    })
 }
 
 fn plan_to_wire(p: &Plan) -> BillingPlan {
@@ -60,6 +88,7 @@ async fn read(b: &Billing, org_id: String) -> ApiResult<Json<OrgBilling>> {
     let row = row.ok_or_else(gone)?;
     let at = |s: i64| OffsetDateTime::from_unix_timestamp(s).unwrap_or(OffsetDateTime::UNIX_EPOCH);
     let plan = u.row.billing.plan();
+    let billed = !u.row.billing.granted && u.row.billing.overage_rate().is_some();
     Ok(Json(OrgBilling {
         org_id,
         plan: plan_to_wire(plan),
@@ -71,10 +100,12 @@ async fn read(b: &Billing, org_id: String) -> ApiResult<Json<OrgBilling>> {
         period_end: at(u.row.period.1),
         events_used: u.used,
         event_limit: u.row.billing.limit(),
-        overage_cents: if u.row.billing.granted { 0 } else { plan.overage_cents(u.used) },
+        overage_cents: if billed { plan.overage_cents(u.used) } else { 0 },
         members: seats,
         projects: row.projects,
         usage_mail: !u.row.billing.mail_off,
+        crypto: b.turmite.is_some(),
+        paid_until: u.row.billing.prepaid_in_force().map(|p| at(p.until)),
     }))
 }
 
@@ -131,8 +162,9 @@ pub async fn update_billing(
     let (credential, _) = authorize_session(&state, &headers)?;
     let b = billing(&state)?;
     let limit = req.event_limit.map(|n| (n > 0).then_some(n));
+    let rate = b.meters.of_org(&org_id).and_then(|u| u.row.billing.overage_rate());
     owner(&state, &headers, peer, &credential, &org_id, "billing_update", |_| {
-        if limit.is_some() && b.plan_of(&org_id).overage_cents_per_million.is_none() {
+        if limit.is_some() && rate.is_none() {
             return Err(ApiError::PlanLimit(
                 "this plan stops at its included events, so there is no bill to limit".to_owned(),
             ));
@@ -160,7 +192,13 @@ pub async fn checkout(
     let (accounts, id) = (Arc::clone(&b.accounts), org_id.clone());
     let row = blocking(move || accounts.billing(&id)).await?;
     let m = owner(&state, &headers, peer, &credential, &org_id, "billing_checkout", |_| {
-        if row.granted || row.plan().is_sold() {
+        if let Some(p) = row.prepaid_in_force() {
+            return Err(ApiError::Conflict(format!(
+                "the organisation is paid until {}; a subscription can start after that day",
+                super::day(p.until)
+            )));
+        }
+        if row.granted || row.is_subscribed() {
             return Err(ApiError::Conflict(
                 "the organisation has a plan already; change it instead of buying a second"
                     .to_owned(),
@@ -174,6 +212,49 @@ pub async fn checkout(
         .checkout(plan, &org_id, row.customer.as_deref(), &m.email, &super::screen(&state, &org_id))
         .await
         .map_err(stripe_error)?;
+    Ok(Json(BillingLink { url }))
+}
+
+/// `POST /v1/api/orgs/{org_id}/billing/crypto`
+pub async fn crypto_checkout(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    peer: Peer,
+    Path(org_id): Path<String>,
+    Json(req): Json<CryptoCheckoutRequest>,
+) -> ApiResult<Json<BillingLink>> {
+    let (credential, _) = authorize_session(&state, &headers)?;
+    let b = billing(&state)?;
+    let server = turmite(b)?;
+    let plan = sold(req.plan)?;
+    let months = req.months;
+    if !(1..=MOST_MONTHS).contains(&months) {
+        return Err(ApiError::BadParam {
+            field: "months".to_owned(),
+            message: format!("one payment buys 1 to {MOST_MONTHS} months, not {months}"),
+        });
+    }
+    let (accounts, id) = (Arc::clone(&b.accounts), org_id.clone());
+    let row = blocking(move || accounts.billing(&id)).await?;
+    owner(&state, &headers, peer, &credential, &org_id, "billing_checkout", |_| {
+        if row.granted || row.is_subscribed() {
+            return Err(ApiError::Conflict(
+                "the organisation has a subscription; cancel it, and pay in crypto when it has \
+                 ended"
+                    .to_owned(),
+            ));
+        }
+        Ok(())
+    })
+    .await?;
+    let (accounts, id) = (Arc::clone(&b.accounts), org_id.clone());
+    let order = blocking(move || accounts.open_order(&id, plan, months)).await?;
+    let what = format!("mcpd {}, {} days", plan.name, months * 30);
+    let webhook = format!("{}/v1/billing/turmite", api_base(&headers));
+    let url = server
+        .invoice(&order, &what, &webhook, &super::screen(&state, &org_id))
+        .await
+        .map_err(turmite_error)?;
     Ok(Json(BillingLink { url }))
 }
 
@@ -191,7 +272,7 @@ pub async fn change_plan(
     let (accounts, id) = (Arc::clone(&b.accounts), org_id.clone());
     let row = blocking(move || accounts.billing(&id)).await?;
     owner(&state, &headers, peer, &credential, &org_id, "billing_plan_change", |_| {
-        if row.granted || !row.plan().is_sold() {
+        if !row.is_subscribed() {
             return Err(ApiError::Conflict(
                 "the organisation has no subscription to change; buy a plan first".to_owned(),
             ));
@@ -270,18 +351,42 @@ pub async fn webhook(
     Ok(Json(json!({ "received": true, "applied": applied })))
 }
 
+/// `POST /v1/billing/turmite`
+pub async fn turmite_webhook(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Json<Value>> {
+    let b = billing(&state)?;
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let (at, signature) = (header("x-turmite-timestamp"), header("x-turmite-signature"));
+    if !turmite(b)?.signed(&body, at, signature, super::now()) {
+        return Err(ApiError::BadRequest("the x-turmite-signature does not match".to_owned()));
+    }
+    let event: Value = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::BadRequest("the body is not a Turmite payment".to_owned()))?;
+    let applied = match Finished::read(&event) {
+        Some(finished) => b.paid(finished).await?,
+        None => false,
+    };
+    Ok(Json(json!({ "received": true, "applied": applied })))
+}
+
 /// The billing routes of an organisation, for the query API's router.
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/v1/api/orgs/{org_id}/billing", get(get_billing))
         .route("/v1/api/orgs/{org_id}/billing", patch(update_billing))
         .route("/v1/api/orgs/{org_id}/billing/checkout", post(checkout))
+        .route("/v1/api/orgs/{org_id}/billing/crypto", post(crypto_checkout))
         .route("/v1/api/orgs/{org_id}/billing/plan", put(change_plan))
         .route("/v1/api/orgs/{org_id}/billing/portal", post(portal))
 }
 
-/// Where Stripe posts. Apart from the query API, because no browser calls it
+/// Where Stripe and Turmite post. Apart from the query API, because no browser calls it
 /// and so it takes no origin policy.
 pub fn webhook_routes() -> Router<Arc<AppState>> {
-    Router::new().route("/v1/billing/stripe", post(webhook))
+    Router::new()
+        .route("/v1/billing/stripe", post(webhook))
+        .route("/v1/billing/turmite", post(turmite_webhook))
 }

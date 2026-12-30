@@ -117,8 +117,8 @@ frame of a figure. A container inside a container has no edge.
 ## Motion
 
 Every page carries at least one motion graphic from the `MOTION` list in
-`tools/check-consistency.mjs`, except the price, policy, about, comparison and
-blog pages, the 404 page and the interface. Each explains one product idea with a
+`tools/check-consistency.mjs`, except the price, policy, about, comparison,
+glossary, tool, template and blog pages, the 404 page and the interface. Each explains one product idea with a
 live piece of real UI:
 
 | Graphic | Idea |

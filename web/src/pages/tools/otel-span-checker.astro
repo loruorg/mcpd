@@ -1,0 +1,165 @@
+---
+/** Paste a span, see which attributes of a model call are there. Runs in the page and sends nothing. */
+import Base from '@/layouts/Base.astro'
+import Crumbs from '@/components/Crumbs.astro'
+import Faq from '@/components/Faq.astro'
+import { absolute, faqPage, graph, ORG_ID, SITE_ID } from '@/lib/schema'
+import { CHECKS, checkSpans, EXAMPLE, type State } from '@/lib/span-check'
+
+const title = 'OpenTelemetry LLM span checker'
+const description =
+  'Paste a span from your agent and see which GenAI attributes it has: model, provider, tokens, prompt and answer, with old names and wrong types marked.'
+const url = absolute('/tools/otel-span-checker')
+const WORDS: Record<State, string> = { found: 'Found', former: 'Old name', text: 'Wrong type', missing: 'Missing', optional: 'Not set' }
+const example = checkSpans(EXAMPLE)
+const faq = [
+  { q: 'Can OpenTelemetry describe calls to a language model?', a: 'Yes. Its semantic conventions define gen_ai attributes for model calls, tool calls and agents. Some names changed between versions, and this page shows which of yours are old.' },
+  { q: 'How do I get a span to paste?', a: 'Set OTEL_TRACES_EXPORTER=console and run your agent once, or export to a file from an OpenTelemetry Collector with the file exporter. The checker reads one span, a list of spans, or a whole OTLP JSON export.' },
+  { q: 'Why are the token counts missing?', a: 'Most often because the answer was streamed. Many providers send the usage of a stream only when you ask for it, for example with stream_options.include_usage in the OpenAI API.' },
+  { q: 'Why is the prompt missing?', a: 'Instrumentations treat prompts as sensitive and leave them out by default. Most have a setting or an environment variable that turns the content on.' },
+  { q: 'Is my span sent anywhere?', a: 'No. The check runs in your browser and the page makes no request with your text.' },
+]
+const schema = [
+  graph(
+    {
+      '@type': 'WebApplication',
+      '@id': `${url}#app`,
+      name: title,
+      description,
+      url,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Any',
+      browserRequirements: 'Requires JavaScript',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      publisher: { '@id': ORG_ID },
+      isPartOf: { '@id': SITE_ID },
+    },
+    faqPage(faq),
+  ),
+]
+---
+
+<Base title="OpenTelemetry GenAI span checker" description={description} schema={schema} trail={[{ name: 'Tools', path: '/tools' }, { name: title, path: '/tools/otel-span-checker' }]}>
+  <div class="mx-auto max-w-[68rem] px-5 py-12 sm:px-8 lg:py-16" id="checker" data-words={JSON.stringify(WORDS)}>
+    <Crumbs trail={[{ name: 'Tools', path: '/tools' }]} />
+    <h1 class="display text-[clamp(2rem,4vw,3rem)]">{title}</h1>
+    <p class="mt-5 max-w-[60ch] text-[1.0625rem] leading-relaxed text-ink-2">
+      Paste a span from your agent. The checker lists what a tracing backend needs to show the call and price it, and what your span lacks.
+    </p>
+
+    <div class="mt-10 grid gap-10 lg:grid-cols-2 lg:gap-14">
+      <form class="min-w-0">
+        <label for="span" class="block text-[0.9375rem] text-ink">Span as JSON</label>
+        <textarea id="span" name="span" rows="16" spellcheck="false" class="field mt-1.5 w-full resize-y px-3 py-3 text-[0.8125rem] leading-relaxed" style="font-family: var(--font-data)">{EXAMPLE}</textarea>
+        <button type="submit" class="btn btn-primary mt-4">Check the span</button>
+      </form>
+      <div class="min-w-0" aria-live="polite" data-out>
+        {example.map((r) => (
+          <section>
+            <h2 class="data text-[1rem] font-semibold text-ink">{r.name}</h2>
+            <dl class="mt-4 space-y-4">
+              {r.results.map((x) => (
+                <div class="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 text-[0.9375rem]">
+                  <dt class="text-ink">{x.label}</dt>
+                  <dd class="text-ink-2"><span class="state" data-state={x.state}>{WORDS[x.state]}</span>{x.name && <span class="data ml-2 break-all text-[0.8125rem] text-ink-3">{x.name}</span>}{x.note && <p class="mt-1 text-[0.875rem] leading-relaxed">{x.note}</p>}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </div>
+
+    <section class="mt-16">
+      <h2 class="display text-[1.75rem]">Attribute names of a model call</h2>
+      <p class="mt-4 max-w-[66ch] text-[1rem] leading-relaxed text-ink-2">
+        OpenTelemetry has renamed several GenAI attributes, and OpenInference has its own set. An instrumentation can write any of these three.
+      </p>
+      <div class="scroll-x mt-6">
+        <table class="w-full min-w-[56rem] text-left text-[0.875rem]">
+          <thead>
+            <tr>
+              <th scope="col" class="py-2.5 pl-3 pr-6 font-normal text-ink-3">What it says</th>
+              <th scope="col" class="py-2.5 pr-6 font-normal text-ink-3">OpenTelemetry now</th>
+              <th scope="col" class="py-2.5 pr-6 font-normal text-ink-3">OpenTelemetry before</th>
+              <th scope="col" class="py-2.5 pr-3 font-normal text-ink-3">OpenInference</th>
+            </tr>
+          </thead>
+          <tbody>
+            {CHECKS.map((c) => (
+              <tr class="align-top odd:bg-panel-1">
+                <th scope="row" class="whitespace-nowrap py-2.5 pl-3 pr-6 font-normal text-ink">{c.label}</th>
+                {[c.current, c.former, c.openinference].map((names) => <td class="data py-2.5 pr-6 text-ink-2">{names.length ? names.map((n) => <span class="block">{n}</span>) : 'The same'}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-4 max-w-[66ch] text-[0.8125rem] leading-relaxed text-ink-3">
+        From the <a class="underline" href="https://github.com/open-telemetry/semantic-conventions-genai" rel="noopener">OpenTelemetry GenAI conventions</a> and the <a class="underline" href="https://github.com/Arize-ai/openinference" rel="noopener">OpenInference specification</a>.
+      </p>
+    </section>
+
+    <section class="mt-14 max-w-[62ch]">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Read next</h2>
+      <ul class="mt-4 space-y-2.5 text-[0.9375rem]">
+        <li><a class="link" href="/blog/input-tokens-missing">Fix a missing gen_ai.usage.input_tokens</a></li>
+        <li><a class="link" href="/blog/otel-otlp-endpoint-http-json">Set the OTLP endpoint for HTTP and JSON</a></li>
+        <li><a class="link" href="/docs/opentelemetry">Send OpenTelemetry to mcpd</a></li>
+      </ul>
+    </section>
+
+    <Faq class="mt-14" faq={faq} />
+  </div>
+</Base>
+
+<style is:global>
+  #checker .state { font-weight: 500; }
+  #checker .state[data-state='found'] { color: var(--color-olive); }
+  #checker .state[data-state='former'], #checker .state[data-state='text'] { color: var(--color-amber); }
+  #checker .state[data-state='missing'] { color: var(--color-oxide); }
+</style>
+
+<script>
+  import { checkSpans } from '@/lib/span-check'
+
+  const root = document.getElementById('checker')
+  const form = root?.querySelector('form')
+  const out = root?.querySelector<HTMLElement>('[data-out]')
+  if (root && form && out) {
+    const words = JSON.parse(root.dataset.words!) as Record<string, string>
+    const el = (tag: string, className: string, text = '') => {
+      const node = document.createElement(tag)
+      node.className = className
+      node.textContent = text
+      return node
+    }
+    form.addEventListener('submit', (e) => {
+      e.preventDefault()
+      const text = (form.elements.namedItem('span') as HTMLTextAreaElement).value
+      try {
+        out.replaceChildren(
+          ...checkSpans(text).map((r, i) => {
+            const section = el('section', i > 0 ? 'mt-10' : '')
+            const list = el('dl', 'mt-4 space-y-4')
+            for (const x of r.results) {
+              const row = el('div', 'grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 text-[0.9375rem]')
+              const value = el('dd', 'text-ink-2')
+              const state = el('span', 'state', words[x.state])
+              state.dataset.state = x.state
+              value.append(state)
+              if (x.name) value.append(el('span', 'data ml-2 break-all text-[0.8125rem] text-ink-3', x.name))
+              if (x.note) value.append(el('p', 'mt-1 text-[0.875rem] leading-relaxed', x.note))
+              row.append(el('dt', 'text-ink', x.label), value)
+              list.append(row)
+            }
+            section.append(el('h2', 'data text-[1rem] font-semibold text-ink', r.name), list)
+            return section
+          }),
+        )
+      } catch (err) {
+        out.replaceChildren(el('p', 'text-[0.9375rem] leading-relaxed text-oxide', err instanceof Error ? err.message : 'The check failed.'))
+      }
+    })
+  }
+</script>

@@ -25,6 +25,7 @@ import tabularUrl from '@/assets/fonts/tabular.woff2?url'
 import { SITE } from '@/lib/site'
 import { localeOf, routeOf, urlFor, locale, localesWithPage, DEFAULT_LOCALE } from '@/lib/i18n'
 import { strings } from '@/lib/ui-strings'
+import { ORG_ID, SITE_ID, SOFTWARE_ID, breadcrumbs, graph, organization, softwareHome, website, type Crumb } from '@/lib/schema'
 import Rail from '@/components/Rail.astro'
 import Colophon from '@/components/Colophon.astro'
 import { copyPath } from '../../worker/paths'
@@ -49,8 +50,10 @@ interface Props {
   published?: string
   /** Article tags, for `article:tag`. */
   tags?: string[]
-  /** JSON-LD documents, already serialised. Replaces the default structured data. */
+  /** JSON-LD documents, already serialised. Printed beside the organisation and the site, in place of the default page data. */
   schema?: string[]
+  /** The pages above this one and the page itself, for the breadcrumb data. */
+  trail?: Crumb[]
 }
 
 const {
@@ -66,6 +69,7 @@ const {
   published,
   tags = [],
   schema,
+  trail,
 } = Astro.props
 
 /* Language. The page's own locale decides the `lang` attribute, and `title` and
@@ -100,42 +104,37 @@ const s = strings(code)
 
 const ogImage = image ?? new URL(`/og/${og}.png`, SITE.url).href
 const ogImageAlt = imageAlt ?? `${title} · ${SITE.name}`
-const fullTitle = title === SITE.name ? `${SITE.name} · ${SITE.tagline}` : `${title} · ${SITE.name}`
+const fullTitle = title === SITE.name ? `${SITE.name}: ${SITE.subject}` : `${title} · ${SITE.name}`
 
-/* Structured data. Only claims that are true: the software is free, so its
-   offer is priced at zero, and no rating or review is asserted because none
-   exists. The pricing page lists the hosted plans in its own document. */
-const structured =
+/* Structured data. The organisation and the site are on every page, as one node
+   each, unless the page brings its own copy of them (a blog post does). The
+   pricing page lists the hosted plans in its own document. */
+const page =
   kind === 'software'
-    ? {
-        '@context': 'https://schema.org',
-        '@type': 'SoftwareApplication',
-        name: SITE.name,
-        description: SITE.description,
-        applicationCategory: 'DeveloperApplication',
-        operatingSystem: 'Linux, macOS, Windows',
-        url: SITE.url,
-        codeRepository: SITE.repo,
-        license: `https://spdx.org/licenses/${SITE.licence}.html`,
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-      }
+    ? softwareHome
     : kind === 'article'
       ? {
-          '@context': 'https://schema.org',
           '@type': 'TechArticle',
           headline: title,
           description,
           url: canonical,
+          mainEntityOfPage: canonical,
+          image: ogImage,
+          inLanguage: here.tag,
           ...(updated ? { dateModified: updated } : {}),
-          isPartOf: { '@type': 'WebSite', name: SITE.name, url: SITE.url },
+          author: { '@id': ORG_ID },
+          publisher: { '@id': ORG_ID },
+          about: { '@id': SOFTWARE_ID },
+          isPartOf: { '@id': SITE_ID },
         }
-      : {
-          '@context': 'https://schema.org',
-          '@type': 'WebSite',
-          name: SITE.name,
-          url: SITE.url,
-          description: SITE.description,
-        }
+      : { '@type': 'WebPage', name: title, description, url: canonical, inLanguage: here.tag, isPartOf: { '@id': SITE_ID } }
+
+const ownsIdentity = schema?.some((d) => d.includes(`"@id":"${SITE_ID}"`) && d.includes('"@type":"WebSite"'))
+const documents = [
+  ...(ownsIdentity ? [] : [graph(organization, website)]),
+  ...(schema ?? [graph(page)]),
+  ...(trail ? [graph(breadcrumbs(trail))] : []),
+]
 ---
 
 <!doctype html>
@@ -193,16 +192,25 @@ const structured =
 
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f5" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0d0c" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
-    {
-      schema ? (
-        schema.map((doc) => <script type="application/ld+json" set:html={doc} />)
-      ) : (
-        <script type="application/ld+json" set:html={JSON.stringify(structured)} />
-      )
-    }
-    {import.meta.env.PUBLIC_MCPD_ENDPOINT && <script is:inline defer data-site="59" src="https://api.micaforge.com/mf.js" />}
+    {documents.map((doc) => <script type="application/ld+json" set:html={doc} />)}
+    {/* The interface keeps a reader's search and project in its address, so
+        there the counter gets the path and nothing else. */}
+    {import.meta.env.PUBLIC_MCPD_ENDPOINT && (
+      <script
+        is:inline
+        defer
+        data-site="59"
+        data-strip-query={noindex ? 'true' : undefined}
+        data-spa={noindex ? 'false' : undefined}
+        data-outbound={noindex ? 'false' : undefined}
+        data-downloads={noindex ? 'false' : undefined}
+        src="https://api.micaforge.com/mf.js"
+      />
+    )}
     <slot name="head" />
   </head>
 

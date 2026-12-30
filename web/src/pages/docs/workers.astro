@@ -9,7 +9,7 @@ const langs = exampleLanguages('workflow')
 
 <Doc
   title="Workers"
-  description="Serve the steps of a durable run from your own process: registering definitions, claiming leases, heartbeats, complete and fail, the four 409 reasons, scaling out and keys."
+  description="Serve the steps of a durable run from your own process: register definitions, claim leases, send heartbeats, handle refusals and scale out."
   lede="A worker is your own process that runs the steps of a workflow. It asks the daemon for work, runs the body, and reports the result."
   og="docs"
 >

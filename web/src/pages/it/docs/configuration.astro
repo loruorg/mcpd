@@ -210,6 +210,16 @@ volumes:
           <td>nessuno</td>
         </tr>
         <tr>
+          <td><code>--turmite-api-key</code></td>
+          <td><code>MCPD_TURMITE_API_KEY</code></td>
+          <td>nessuna: nessun pagamento in cripto. La imposta solo mcpd.sh</td>
+        </tr>
+        <tr>
+          <td><code>--turmite-ipn-secret</code></td>
+          <td><code>MCPD_TURMITE_IPN_SECRET</code></td>
+          <td>nessuno</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
           <td>spenta: la registrazione invia un link di conferma</td>
@@ -610,7 +620,7 @@ volumes:
         </tr>
         <tr>
           <td>Hash</td>
-          <td><code>user_id</code>, <code>userid</code></td>
+          <td><code>user_id</code>, <code>userid</code>, <code>user.id</code>, <code>llm.user</code>, <code>end_user</code></td>
           <td>
             <code>sha256:</code> e 12 byte di un digest con chiave, così puoi
             raggruppare per utente senza archiviarne uno

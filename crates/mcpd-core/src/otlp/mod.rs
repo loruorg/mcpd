@@ -487,7 +487,12 @@ pub fn infer_kind(s: &OtlpSpan) -> SpanKind {
     if let Some(k) = attr_str(s, &["dify.span.kind"]) {
         let kind = match k {
             "llm" => Some(SpanKind::ModelGeneration),
-            "chain" => Some(SpanKind::WorkflowRun),
+            // One word for the turn of a chat, a workflow and each of its nodes.
+            "chain" => Some(match s.name.as_str() {
+                "message" => SpanKind::AgentRun,
+                "workflow" => SpanKind::WorkflowRun,
+                _ => SpanKind::WorkflowStep,
+            }),
             "tool" => Some(SpanKind::ToolCall),
             "agent" => Some(SpanKind::AgentRun),
             "retriever" => Some(SpanKind::Retrieval),
@@ -874,6 +879,11 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
     });
 
     let mut attributes = o.attributes.clone();
+    // Dify packs a record of the run, the person's id in it, into one text. The
+    // redactor finds that id by its name, which it cannot do inside a text.
+    if let Some(record) = payload::parsed(&attributes, "dify.metadata") {
+        attributes.insert("dify.metadata".to_owned(), record);
+    }
     if o.flags != 0 {
         attributes.insert(FLAGS_ATTRIBUTE.to_owned(), Value::from(o.flags));
     }
@@ -919,7 +929,7 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
             &["gen_ai.request.model", "gen_ai.response.model", "llm.model_name", "mcpd.model"],
         )
         .map(str::to_owned),
-        provider: attr_str(o, PROVIDER).map(str::to_owned),
+        provider: attr_str(o, PROVIDER).map(provider_name),
         received_at,
         ingest_key: None,
     };
@@ -930,15 +940,31 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
     span
 }
 
+/// The provider's own name.
+///
+/// Dify writes `organisation/plugin/provider`, and only the last part is the
+/// name every other producer, and the price book, knows it by.
+fn provider_name(raw: &str) -> String {
+    match raw.split('/').collect::<Vec<_>>().as_slice() {
+        [_, _, name] if !name.is_empty() => (*name).to_owned(),
+        _ => raw.to_owned(),
+    }
+}
+
 /// The name a reader looks for.
 ///
-/// n8n gives every workflow and every node one fixed span name and puts the
-/// name its author chose in an attribute. A list in which each run is called
-/// `workflow.execute` cannot be read.
+/// n8n and Dify give every run one fixed span name and put the name its author
+/// chose in an attribute. A list in which each run is called `workflow.execute`
+/// cannot be read.
 fn display_name(s: &OtlpSpan) -> String {
     let chosen = match s.name.as_str() {
         "workflow.execute" => named_id(s, &["n8n.workflow.name"]),
         "node.execute" => named_id(s, &["n8n.node.name"]),
+        "message" | "workflow" if s.attributes.contains_key("dify.span.kind") => {
+            payload::parsed(&s.attributes, "dify.metadata")
+                .and_then(|m| m.get("app_name")?.as_str().map(str::to_owned))
+                .filter(|name| !name.is_empty())
+        }
         _ => None,
     };
     chosen.unwrap_or_else(|| s.name.clone())
@@ -1444,6 +1470,64 @@ mod tests {
             named("workflow.execute", json!({})),
             ("workflow.execute".into(), SpanKind::Generic)
         );
+    }
+
+    #[test]
+    fn a_dify_run_reads_like_any_other() {
+        let dify = |name: &str, attributes: Value| {
+            let o = OtlpSpan {
+                trace_id: "5b8efff798038103d269b633813fc60c".into(),
+                span_id: "eee19b7ec3c1b174".into(),
+                name: name.into(),
+                attributes: attributes.as_object().cloned().unwrap(),
+                ..OtlpSpan::default()
+            };
+            to_span(&o, "p", OffsetDateTime::UNIX_EPOCH)
+        };
+        let s = dify(
+            "message",
+            json!({
+                "dify.span.kind": "chain",
+                "dify.metadata": "{\"app_name\": \"\", \"user_id\": \"u-1\"}",
+                "gen_ai.session.id": "c-1",
+                "gen_ai.user.id": "ann",
+                "input.value": "[{\"role\": \"user\", \"text\": \"Where is order 1042?\", \"files\": []}]",
+                "output.value": "\"It arrives on Thursday.\"",
+            }),
+        );
+        assert_eq!((s.name.as_str(), s.kind), ("message", SpanKind::AgentRun));
+        assert_eq!(s.input, Some(json!([{ "role": "user", "content": "Where is order 1042?" }])));
+        assert_eq!(s.output, Some(json!("It arrives on Thursday.")));
+        assert_eq!(s.correlation.session_id.as_deref(), Some("c-1"));
+        // Read back into its structure, so that the redactor meets the id by name.
+        assert_eq!(s.attributes.unwrap()["dify.metadata"]["user_id"], "u-1");
+
+        let s = dify(
+            "workflow",
+            json!({
+                "dify.span.kind": "chain", "dify.metadata": "{\"app_name\": \"Order desk\"}",
+            }),
+        );
+        assert_eq!((s.name.as_str(), s.kind), ("Order desk", SpanKind::WorkflowRun));
+        let s = dify("Classify", json!({ "dify.span.kind": "chain" }));
+        assert_eq!((s.name.as_str(), s.kind), ("Classify", SpanKind::WorkflowStep));
+
+        let s = dify(
+            "llm",
+            json!({
+                "dify.span.kind": "llm", "gen_ai.provider.name": "langgenius/openai/openai",
+            }),
+        );
+        assert_eq!(s.provider.as_deref(), Some("openai"));
+    }
+
+    #[test]
+    fn a_payload_the_producer_calls_json_is_read_as_json() {
+        let text = "{\"a\":1}";
+        let s = mapped(json!({ "input.value": text, "input.mime_type": "application/json" }));
+        assert_eq!(s.input, Some(json!({ "a": 1 })));
+        // Nothing says so here, and a model may well answer in JSON.
+        assert_eq!(mapped(json!({ "output.value": text })).output, Some(json!(text)));
     }
 
     #[test]

@@ -1,0 +1,22 @@
+---
+/** The trail from the section to this page. The structured data for it is `breadcrumbs` in `lib/schema`. */
+import type { Crumb } from '@/lib/schema'
+
+interface Props {
+  /** The pages above this one. The page itself is not listed: its h1 follows. */
+  trail: Crumb[]
+  label?: string
+}
+const { trail, label = 'Breadcrumb' } = Astro.props
+---
+
+<nav aria-label={label} class="mb-4 text-[0.875rem]">
+  <ol class="flex flex-wrap items-center gap-x-2 text-ink-3">
+    {trail.map((c, i) => (
+      <li class="flex items-center gap-x-2">
+        {i > 0 && <span aria-hidden="true">/</span>}
+        <a href={c.path} class="py-1 transition-colors hover:text-ink hover:underline">{c.name}</a>
+      </li>
+    ))}
+  </ol>
+</nav>

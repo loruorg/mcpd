@@ -263,9 +263,7 @@ No compiler catches any of these.
 
 ## House style
 
-**Comments explain why.** `// increment the counter` is noise. Say what would go
-wrong otherwise, or why the obvious approach was rejected. Match the density of
-`crates/mcpd-core/src/`.
+**Comments** match the density of `crates/mcpd-core/src/`.
 
 **Prose voice**, in code comments, documentation and UI copy alike:
 
@@ -277,9 +275,6 @@ wrong otherwise, or why the obvious approach was rejected. Match the density of
 - British spelling: *behaviour, colour, recognise*.
 - **Never invent a fact.** No performance numbers, no customers, no benchmarks,
   no adoption figures. None exist. If something is not implemented, say so.
-
-**Errors name the problem and the recovery.** Write
-`--sample must be between 0.0 and 1.0, got 4.2`, never `invalid input`.
 
 **Never break the agent being observed.** An SDK must never throw from
 instrumentation, never block on the network, and never grow without bound.
@@ -305,8 +300,4 @@ hydrations a page and lose that shared state.
 
 **The design law applies to every pixel.** The web surfaces follow
 `DESIGN.md` and the direction contract in
-`web/src/layouts/Base.astro`. Use design tokens, never raw hex, and check every
-change in both the light and the dark theme. No kicker labels
-above headings, no icon-in-a-tinted-tile, no pill badges for metadata, no
-gradient text, no glow. Content is visible by default: nothing is ever gated on
-an animation completing.
+`web/src/layouts/Base.astro`.

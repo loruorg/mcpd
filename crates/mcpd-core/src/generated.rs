@@ -8495,7 +8495,7 @@ pub struct OrgBilling {
     pub status: Option<String>,
     /// The subscription ends with the current period.
     pub cancel_at_period_end: bool,
-    /// When the current period began. A calendar month in UTC without a subscription.
+    /// When the current period began. A calendar month in UTC on the free plan.
     #[serde(with = "time::serde::rfc3339")]
     pub period_start: time::OffsetDateTime,
     /// When it ends and the count starts again.
@@ -8506,7 +8506,8 @@ pub struct OrgBilling {
     /// write one span each. Metrics mcpd derives are not counted.
     pub events_used: u64,
     /// Where ingest stops in the current period: the plan's included events on the free
-    /// plan, or the limit an owner set. Absent when ingest never stops.
+    /// plan and on a plan paid for in crypto, or the limit an owner set. Absent when ingest
+    /// never stops.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_limit: Option<u64>,
     /// What the events past the included ones cost so far, in US cents.
@@ -8517,6 +8518,13 @@ pub struct OrgBilling {
     pub projects: u32,
     /// Whether owners get a mail when usage reaches 80% and 100%.
     pub usage_mail: bool,
+    /// Whether a plan can also be paid for in crypto, with one payment.
+    pub crypto: bool,
+    /// When a plan paid for in crypto ends. Nothing renews it, and ingest stops at its
+    /// included events. Absent for any other plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub paid_until: Option<time::OffsetDateTime>,
 }
 
 /// Which plan to buy.
@@ -8526,7 +8534,16 @@ pub struct CheckoutRequest {
     pub plan: PlanId,
 }
 
-/// A page at Stripe to open.
+/// Which plan to buy with one crypto payment, and for how long.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CryptoCheckoutRequest {
+    /// `pro` or `scale`.
+    pub plan: PlanId,
+    /// How many months of 30 days to pay for, from 1 to 12.
+    pub months: u32,
+}
+
+/// A payment page to open.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BillingLink {
     /// Where to send the browser. It works once and expires.

@@ -81,6 +81,10 @@ const faq = [
     q: 'How do I pay, change plan or cancel?',
     a: 'Stripe takes the payment by card. Choose, change and cancel on the Account screen. A change of plan applies at once and credits the unused part of the old one. A cancelled plan runs to the end of the period you paid for.',
   },
+  {
+    q: 'Can I pay with crypto?',
+    a: `Yes, on the Account screen, for ${pro.name} and ${scale.name}. One payment covers 30, 90, 180 or 360 days. Nothing renews it, so there is no subscription to cancel. Events past the included ones cannot be billed, so storing stops at ${number(pro.events_included!)} or ${number(scale.events_included!)} in each 30 days. Owners get a mail 7 days and 1 day before the plan ends.`,
+  },
 ]
 
 const title = 'Pricing'
@@ -111,7 +115,7 @@ const schema = [
 ].map((d) => JSON.stringify(d))
 ---
 
-<Base title={title} description={description} schema={schema}>
+<Base title={`${title}: free up to ${number(free.events_included!)} events a month`} description={description} schema={schema}>
   <div class="mx-auto max-w-[86rem] px-5 py-14 sm:px-8 lg:py-20">
     <h1 class="display max-w-[20ch] text-[clamp(2.25rem,4.6vw,3.5rem)]">One price for events. Members are free.</h1>
     <p class="mt-5 max-w-[56ch] text-[1.0625rem] leading-relaxed text-ink-2">

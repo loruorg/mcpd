@@ -200,6 +200,16 @@ const code = localeOf(Astro.url.pathname)
           <td>无</td>
         </tr>
         <tr>
+          <td><code>--turmite-api-key</code></td>
+          <td><code>MCPD_TURMITE_API_KEY</code></td>
+          <td>无：不接受加密货币付款。只有 mcpd.sh 会设置它</td>
+        </tr>
+        <tr>
+          <td><code>--turmite-ipn-secret</code></td>
+          <td><code>MCPD_TURMITE_IPN_SECRET</code></td>
+          <td>无</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
           <td>关闭：注册时发送确认链接</td>
@@ -499,7 +509,7 @@ const code = localeOf(Astro.url.pathname)
         </tr>
         <tr>
           <td>哈希</td>
-          <td><code>user_id</code>、<code>userid</code></td>
+          <td><code>user_id</code>、<code>userid</code>、<code>user.id</code>、<code>llm.user</code>、<code>end_user</code></td>
           <td><code>sha256:</code> 加上带密钥摘要的 12 个字节，所以不用存储用户本身也能按用户分组</td>
         </tr>
       </tbody>

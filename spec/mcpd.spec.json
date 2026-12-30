@@ -7992,7 +7992,7 @@
         {
           "name": "period_start",
           "type": "timestamp",
-          "doc": "When the current period began. A calendar month in UTC without a subscription."
+          "doc": "When the current period began. A calendar month in UTC on the free plan."
         },
         {
           "name": "period_end",
@@ -8007,7 +8007,7 @@
         {
           "name": "event_limit",
           "type": "u64?",
-          "doc": "Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops."
+          "doc": "Where ingest stops in the current period: the plan's included events on the free plan and on a plan paid for in crypto, or the limit an owner set. Absent when ingest never stops."
         },
         {
           "name": "overage_cents",
@@ -8028,6 +8028,16 @@
           "name": "usage_mail",
           "type": "bool",
           "doc": "Whether owners get a mail when usage reaches 80% and 100%."
+        },
+        {
+          "name": "crypto",
+          "type": "bool",
+          "doc": "Whether a plan can also be paid for in crypto, with one payment."
+        },
+        {
+          "name": "paid_until",
+          "type": "timestamp?",
+          "doc": "When a plan paid for in crypto ends. Nothing renews it, and ingest stops at its included events. Absent for any other plan."
         }
       ]
     },
@@ -8041,8 +8051,23 @@
         }
       ]
     },
+    "CryptoCheckoutRequest": {
+      "doc": "Which plan to buy with one crypto payment, and for how long.",
+      "fields": [
+        {
+          "name": "plan",
+          "type": "PlanId",
+          "doc": "`pro` or `scale`."
+        },
+        {
+          "name": "months",
+          "type": "u32",
+          "doc": "How many months of 30 days to pay for, from 1 to 12."
+        }
+      ]
+    },
     "BillingLink": {
-      "doc": "A page at Stripe to open.",
+      "doc": "A payment page to open.",
       "fields": [
         {
           "name": "url",
@@ -16816,10 +16841,43 @@
           "doc": "Only an owner may change billing."
         },
         "409": {
-          "doc": "The organisation already has a subscription; change its plan instead."
+          "doc": "The organisation already has a subscription; change its plan instead. Or its plan is paid for in crypto and has not ended."
         },
         "503": {
           "doc": "Stripe did not answer."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "session",
+      "id": "create_crypto_checkout",
+      "method": "POST",
+      "path": "/v1/api/orgs/{org_id}/billing/crypto",
+      "summary": "Buy a plan with crypto",
+      "doc": "Opens a page that takes one crypto payment for a plan. The plan is in force when the payment is confirmed, and ends on its day, because nothing renews it. More of the same plan is added at its end. Another plan starts at once, and what is left of the old one is credited to it. Owner. Audited as `billing_checkout`. Answers 404 when the daemon takes no crypto, or the organisation is not one you belong to.",
+      "params": [
+        {
+          "name": "org_id",
+          "type": "string",
+          "doc": "The organisation's `id`."
+        }
+      ],
+      "request": {
+        "type": "CryptoCheckoutRequest"
+      },
+      "response": {
+        "type": "BillingLink"
+      },
+      "responses": {
+        "403": {
+          "doc": "Only an owner may change billing."
+        },
+        "409": {
+          "doc": "The organisation has a subscription. Cancel it, and pay in crypto when it has ended."
+        },
+        "503": {
+          "doc": "The payment server did not answer, or opened no payment."
         }
       }
     },
@@ -16906,6 +16964,26 @@
         },
         "503": {
           "doc": "Stripe did not answer when the subscription was read back; Stripe sends the event again."
+        }
+      }
+    },
+    {
+      "tag": "Billing",
+      "auth": "none",
+      "id": "turmite_webhook",
+      "method": "POST",
+      "path": "/v1/billing/turmite",
+      "summary": "Receive a crypto payment",
+      "doc": "Where the crypto payment server reports a payment. The `x-turmite-signature` header is checked against the project's IPN secret. A finished payment gives the organisation its plan once, so a report that arrives twice changes nothing. Answers 404 when the daemon takes no crypto.",
+      "request": {
+        "type": "json"
+      },
+      "response": {
+        "type": "json"
+      },
+      "responses": {
+        "400": {
+          "doc": "The signature does not match, or the body is not a payment."
         }
       }
     },

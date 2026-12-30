@@ -3,9 +3,9 @@
   "apiVersion": "v1",
   "counts": {
     "enums": 69,
-    "types": 229,
+    "types": 230,
     "entities": 23,
-    "endpoints": 223,
+    "endpoints": 225,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -1492,6 +1492,13 @@
       "summary": "Buy a plan"
     },
     {
+      "id": "create_crypto_checkout",
+      "tag": "Billing",
+      "method": "POST",
+      "path": "/v1/api/orgs/{org_id}/billing/crypto",
+      "summary": "Buy a plan with crypto"
+    },
+    {
       "id": "change_plan",
       "tag": "Billing",
       "method": "PUT",
@@ -1511,6 +1518,13 @@
       "method": "POST",
       "path": "/v1/billing/stripe",
       "summary": "Receive a Stripe event"
+    },
+    {
+      "id": "turmite_webhook",
+      "tag": "Billing",
+      "method": "POST",
+      "path": "/v1/billing/turmite",
+      "summary": "Receive a crypto payment"
     },
     {
       "id": "get_group_roles",

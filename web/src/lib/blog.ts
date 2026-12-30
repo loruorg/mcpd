@@ -12,6 +12,8 @@ export const BLOG = {
   path: '/blog',
   feed: '/blog/rss.xml',
   title: 'Blog',
+  /** The `<title>` of the first index page. */
+  head: 'Blog: tracing, testing and running AI agents',
   description: 'Articles on tracing, testing and running AI agents with mcpd.',
 } as const
 
@@ -51,17 +53,29 @@ export function readingMinutes(markdown: string): number {
   return Math.max(1, Math.round(words / 230))
 }
 
-/** Up to `n` other posts, most shared tags first, then newest. */
+/**
+ * Up to `n` other posts, most shared tags first.
+ *
+ * Chosen for all posts at once: of the posts that share as many tags, the one
+ * that the fewest others name comes first. By tags and date alone, the newest
+ * posts took every place and the old ones had no link but the index.
+ */
 export function relatedPosts(post: Post, posts: Post[], n = 3): Post[] {
   // Tags compare as keys, so the fold is locale-invariant.
-  const mine = new Set(post.data.tags.map((t) => t.toLowerCase()))
-  const shared = (p: Post) => p.data.tags.filter((t) => mine.has(t.toLowerCase())).length
-  return posts
-    .filter((p) => p.id !== post.id)
-    .map((p, i) => ({ p, i, s: shared(p) }))
-    .sort((a, b) => b.s - a.s || a.i - b.i)
-    .slice(0, n)
-    .map(({ p }) => p)
+  const tags = new Map(posts.map((p) => [p.id, new Set(p.data.tags.map((t) => t.toLowerCase()))]))
+  const named = new Map(posts.map((p) => [p.id, 0]))
+  for (const p of posts) {
+    const mine = tags.get(p.id)!
+    const picked = posts
+      .filter((o) => o.id !== p.id)
+      .map((o, i) => ({ o, i, shared: [...tags.get(o.id)!].filter((t) => mine.has(t)).length }))
+      .sort((x, y) => y.shared - named.get(y.o.id)! - (x.shared - named.get(x.o.id)!) || x.i - y.i)
+      .slice(0, n)
+      .map(({ o }) => o)
+    if (p.id === post.id) return picked
+    for (const o of picked) named.set(o.id, named.get(o.id)! + 1)
+  }
+  return []
 }
 
 /**

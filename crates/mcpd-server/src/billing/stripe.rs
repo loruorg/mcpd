@@ -5,12 +5,9 @@
 //! an event, so events may arrive late, twice or out of order.
 
 use super::plans::{Plan, PlanId};
-use aws_lc_rs::hmac;
+use super::signature;
 use serde_json::Value;
 use std::time::Duration;
-
-/// How old a signed event may be, in seconds: Stripe's own default.
-const TOLERANCE_SECONDS: i64 = 300;
 
 /// The name of the Stripe meter that counts events.
 pub const METER_EVENT: &str = "mcpd_events";
@@ -152,18 +149,11 @@ pub fn verify(body: &[u8], header: &str, secret: &str, now: i64) -> bool {
     for part in header.split(',') {
         match part.trim().split_once('=') {
             Some(("t", v)) => at = v.parse::<i64>().ok(),
-            Some(("v1", v)) => candidates.extend(hex::decode(v)),
+            Some(("v1", v)) => candidates.push(v),
             _ => {}
         }
     }
-    let Some(at) = at.filter(|t| (now - t).abs() <= TOLERANCE_SECONDS) else { return false };
-    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
-    candidates.iter().any(|c| hmac::verify(&key, &signed_bytes(body, at), c).is_ok())
-}
-
-/// What a signature covers: the time, a dot and the body.
-fn signed_bytes(body: &[u8], at: i64) -> Vec<u8> {
-    [at.to_string().as_bytes(), b".", body].concat()
+    at.is_some_and(|at| signature::verify(body, at, &candidates, secret, now))
 }
 
 type Form<'a> = Vec<(&'a str, String)>;
@@ -405,8 +395,7 @@ fn url_of(v: &Value) -> Result<String, StripeError> {
 #[doc(hidden)]
 #[must_use]
 pub fn sign(body: &[u8], at: i64, secret: &str) -> String {
-    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
-    format!("t={at},v1={}", hex::encode(hmac::sign(&key, &signed_bytes(body, at))))
+    format!("t={at},v1={}", signature::sign(body, at, secret))
 }
 
 #[cfg(test)]

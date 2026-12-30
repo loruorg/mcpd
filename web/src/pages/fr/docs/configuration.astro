@@ -211,6 +211,16 @@ volumes:
           <td>aucun</td>
         </tr>
         <tr>
+          <td><code>--turmite-api-key</code></td>
+          <td><code>MCPD_TURMITE_API_KEY</code></td>
+          <td>aucune : pas de paiement en crypto. Seul mcpd.sh la définit</td>
+        </tr>
+        <tr>
+          <td><code>--turmite-ipn-secret</code></td>
+          <td><code>MCPD_TURMITE_IPN_SECRET</code></td>
+          <td>aucun</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
           <td>désactivé : l’inscription envoie un lien de confirmation par e-mail</td>
@@ -625,7 +635,7 @@ volumes:
         </tr>
         <tr>
           <td>Hacher</td>
-          <td><code>user_id</code>, <code>userid</code></td>
+          <td><code>user_id</code>, <code>userid</code>, <code>user.id</code>, <code>llm.user</code>, <code>end_user</code></td>
           <td>
             <code>sha256:</code> et 12 octets d’une empreinte à clé, ce qui permet de
             regrouper par utilisateur sans en stocker un

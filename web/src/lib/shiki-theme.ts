@@ -14,7 +14,7 @@ import type { ThemeRegistration } from 'shiki'
 type Palette = { ink: string; ink2: string; ink3: string; comment: string; oxide: string; olive: string; amber: string; slate: string }
 
 const LIGHT: Palette = {
-  ink: '#0f1412', ink2: '#3a433f', ink3: '#59625d', comment: '#6b746f',
+  ink: '#0f1412', ink2: '#3a433f', ink3: '#59625d', comment: '#636c67',
   oxide: '#b3312a', olive: '#1f7a43', amber: '#94560a', slate: '#2d5ec2',
 }
 const DARK: Palette = {

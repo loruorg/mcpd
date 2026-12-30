@@ -5,9 +5,11 @@ export const SITE = {
   url: 'https://mcpd.sh',
   /** Used as the default share description and the meta description fallback. */
   tagline: 'The unopinionated agent observatory.',
+  /** The rest of the home page's `<title>`: what a reader searches for. */
+  subject: 'open-source observability for AI agents',
   description:
-    'Open-source observability, evaluation and durable workflows for AI agents in any framework ' +
-    'or language, through OpenTelemetry or six SDKs. Self-host one binary, or use mcpd.sh.',
+    'Open-source observability, evaluation and durable workflows for AI agents. Works with any ' +
+    'framework over OpenTelemetry. Self-host one binary or use mcpd.sh.',
   repo: 'https://github.com/loruorg/mcpd',
   licence: 'Apache-2.0',
   /** The port mcpd listens on by default. Referenced in a lot of copy. */

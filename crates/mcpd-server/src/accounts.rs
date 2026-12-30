@@ -54,6 +54,7 @@
 pub(crate) mod access;
 pub mod billing_store;
 mod lifecycle;
+pub mod order_store;
 pub mod org_store;
 pub mod roles;
 mod schema;

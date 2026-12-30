@@ -30,6 +30,7 @@ import {
   saveKey,
   storedKey,
 } from '@/lib/api'
+import { noteRuns } from '@/lib/steps'
 import type { TraceQuery } from '@/lib/api'
 import type { HealthStatus, Trace } from '@/generated/types'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -391,7 +392,10 @@ export default function Explorer({
             { endpoint, apiKey: apiKey || undefined, signal },
           )
           setPresence(any.traces.length ? 'some' : 'none')
-        } else setPresence(res.traces.length ? 'some' : 'none')
+        } else {
+          setPresence(res.traces.length ? 'some' : 'none')
+          if (!filtered) noteRuns(project, res.traces.length > 0)
+        }
       } catch (e) {
         if ((e as { name?: string }).name === 'AbortError') return
         setFailure(classify(e))

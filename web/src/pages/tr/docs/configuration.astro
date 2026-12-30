@@ -211,6 +211,16 @@ volumes:
           <td>yok</td>
         </tr>
         <tr>
+          <td><code>--turmite-api-key</code></td>
+          <td><code>MCPD_TURMITE_API_KEY</code></td>
+          <td>yok: kripto ödemesi yok. Bunu yalnızca mcpd.sh ayarlar</td>
+        </tr>
+        <tr>
+          <td><code>--turmite-ipn-secret</code></td>
+          <td><code>MCPD_TURMITE_IPN_SECRET</code></td>
+          <td>yok</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
           <td>kapalı: kayıt bir doğrulama bağlantısı gönderir</td>
@@ -606,7 +616,7 @@ volumes:
         </tr>
         <tr>
           <td>Hash</td>
-          <td><code>user_id</code>, <code>userid</code></td>
+          <td><code>user_id</code>, <code>userid</code>, <code>user.id</code>, <code>llm.user</code>, <code>end_user</code></td>
           <td>
             <code>sha256:</code> ve anahtarlı bir özetin 12 baytı; bir kullanıcıyı
             saklamadan ona göre gruplayabilirsiniz

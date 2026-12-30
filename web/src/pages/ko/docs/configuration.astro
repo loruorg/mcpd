@@ -202,6 +202,16 @@ const code = localeOf(Astro.url.pathname)
           <td>없음</td>
         </tr>
         <tr>
+          <td><code>--turmite-api-key</code></td>
+          <td><code>MCPD_TURMITE_API_KEY</code></td>
+          <td>없음: 암호화폐 결제 없음. mcpd.sh만 설정함</td>
+        </tr>
+        <tr>
+          <td><code>--turmite-ipn-secret</code></td>
+          <td><code>MCPD_TURMITE_IPN_SECRET</code></td>
+          <td>없음</td>
+        </tr>
+        <tr>
           <td><code>--skip-email-verification</code></td>
           <td><code>MCPD_SKIP_EMAIL_VERIFICATION</code></td>
           <td>꺼짐: 가입하면 확인 링크를 메일로 보냄</td>
@@ -511,7 +521,7 @@ const code = localeOf(Astro.url.pathname)
         </tr>
         <tr>
           <td>해시</td>
-          <td><code>user_id</code>, <code>userid</code></td>
+          <td><code>user_id</code>, <code>userid</code>, <code>user.id</code>, <code>llm.user</code>, <code>end_user</code></td>
           <td><code>sha256:</code>과 키가 있는 다이제스트 12바이트. 사용자를 저장하지 않고도 사용자별로 묶을 수 있습니다</td>
         </tr>
       </tbody>

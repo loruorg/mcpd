@@ -26,8 +26,7 @@ const OUTPUT: &[&str] = &["output.value", "gen_ai.completion", "mcpd.output"];
 
 /// What went into the step this span records.
 pub(super) fn input(o: &OtlpSpan) -> Option<Value> {
-    attr(o, INPUT)
-        .cloned()
+    whole(o, INPUT, "input.mime_type")
         .or_else(|| semconv_input(&o.attributes))
         .or_else(|| parsed(&o.attributes, "gen_ai.tool.call.arguments"))
         .or_else(|| parsed(&o.attributes, "gen_ai.retrieval.query.text"))
@@ -44,8 +43,7 @@ pub(super) fn input(o: &OtlpSpan) -> Option<Value> {
 
 /// What the step gave back.
 pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
-    attr(o, OUTPUT)
-        .cloned()
+    whole(o, OUTPUT, "output.mime_type")
         .or_else(|| semconv_output(&o.attributes))
         .or_else(|| parsed(&o.attributes, "gen_ai.tool.call.result"))
         .or_else(|| parsed(&o.attributes, "gen_ai.retrieval.documents"))
@@ -59,9 +57,26 @@ pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
         .or_else(|| choice_events(o))
 }
 
+/// A payload sent in one attribute.
+///
+/// It is stored as it came, because an answer that happens to be JSON is still
+/// text that the model wrote. The two producers that say it is JSON are read as
+/// such: `OpenInference` in a mime type beside it, and Dify, which always encodes.
+fn whole(o: &OtlpSpan, names: &[&str], mime: &str) -> Option<Value> {
+    let value = attr(o, names)?;
+    let json = o.attributes.get(mime).and_then(Value::as_str) == Some("application/json")
+        || o.attributes.contains_key("dify.span.kind");
+    let read = json.then(|| serde_json::from_str::<Value>(value.as_str()?).ok()).flatten();
+    Some(match read {
+        // A bare number or `null` is more likely the text than a structure.
+        Some(v @ (Value::Object(_) | Value::Array(_) | Value::String(_))) => chat_messages(v),
+        _ => value.clone(),
+    })
+}
+
 /// An attribute's value, with JSON that an exporter had to send as text read
 /// back into its structure. Text that is not JSON, or was cut short, stays text.
-fn parsed(attributes: &Map<String, Value>, key: &str) -> Option<Value> {
+pub(super) fn parsed(attributes: &Map<String, Value>, key: &str) -> Option<Value> {
     let value = attributes.get(key)?;
     if value.is_null() {
         return None;
@@ -124,7 +139,9 @@ fn chat_messages(value: Value) -> Value {
 /// One message. A turn that answers several tool calls becomes one message for
 /// each answer, which is how every chat API writes it.
 fn chat_message(message: Value) -> Vec<Value> {
-    let Some(parts) = message.get("parts").and_then(Value::as_array) else { return vec![message] };
+    let Some(parts) = message.get("parts").and_then(Value::as_array) else {
+        return vec![dify_message(message)];
+    };
     let role = message.get("role").cloned().unwrap_or_else(|| json!("user"));
     let mut said = Vec::new();
     let mut calls = Vec::new();
@@ -159,6 +176,21 @@ fn chat_message(message: Value) -> Vec<Value> {
     }
     out.append(&mut answers);
     out
+}
+
+/// Dify writes `text` where every chat API writes `content`, and an empty list
+/// of files on each message.
+fn dify_message(mut message: Value) -> Value {
+    let Some(m) = message.as_object_mut() else { return message };
+    if m.contains_key("role") && !m.contains_key("content") {
+        if let Some(text) = m.remove("text") {
+            m.insert("content".to_owned(), text);
+            if m.get("files").and_then(Value::as_array).is_some_and(Vec::is_empty) {
+                m.remove("files");
+            }
+        }
+    }
+    message
 }
 
 /// Message parts as chat content: plain text for a single text, and blocks for

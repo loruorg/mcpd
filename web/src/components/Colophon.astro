@@ -9,6 +9,7 @@
  */
 import { SITE } from '@/lib/site'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
+import { docTitle } from '@/lib/docs-strings'
 import { strings } from '@/lib/ui-strings'
 
 interface Props {
@@ -63,6 +64,21 @@ const columns = [
       { path: '/docs/reference/api', label: s('colophon.api') },
       { path: '/docs/opentelemetry', label: s('colophon.otel') },
       { path: '/docs/configuration', label: s('colophon.configuration') },
+      { path: '/docs/concepts', label: docTitle('/docs/concepts', 'Concepts', locale) },
+    ],
+  },
+  {
+    // English only, like the blog, so every locale links the one copy.
+    legend: s('colophon.resources'),
+    links: [
+      { path: '/use-cases', label: s('rail.useCases') },
+      { path: '/compare', label: s('colophon.compare') },
+      { path: '/docs/guides', label: s('colophon.guides') },
+      { path: '/tools/llm-cost-calculator', label: s('colophon.calculator') },
+      { path: '/llm-pricing', label: s('colophon.prices') },
+      { path: '/tools', label: s('colophon.tools') },
+      { path: '/templates', label: s('colophon.templates') },
+      { path: '/glossary', label: s('colophon.glossary') },
     ],
   },
 ]
@@ -72,7 +88,7 @@ const year = new Date().getUTCFullYear()
 
 <footer class:list={['relative overflow-hidden border-t border-white/[0.06] bg-floor text-floor-ink', flush ? '' : 'mt-24']}>
   <div class="relative mx-auto max-w-[86rem] px-5 pt-16 sm:px-8">
-    <div class="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr_1.2fr]">
       <div>
         <p class="text-[1.25rem] font-semibold leading-none text-floor-ink">
           {SITE.name}
@@ -114,13 +130,6 @@ const year = new Date().getUTCFullYear()
         class="text-[0.9375rem] text-floor-ink/85 transition-colors hover:text-floor-ink"
         >{s('colophon.blog')}</a
       >
-      {/* The guides are English only too, so they are linked the same way. */}
-      <a
-        href="/docs/guides"
-        hreflang={locale === DEFAULT_LOCALE ? undefined : 'en'}
-        class="text-[0.9375rem] text-floor-ink/85 transition-colors hover:text-floor-ink"
-        >{s('colophon.guides')}</a
-      >
       <a
         href={SITE.repo}
         rel="noopener"
@@ -134,7 +143,7 @@ const year = new Date().getUTCFullYear()
         >{s('colophon.contributing')}</a
       >
       {/* English only, like the blog. */}
-      {[['/pricing', s('rail.pricing')], ['/compare', s('colophon.compare')], ['/about', s('colophon.about')], ['/terms', s('colophon.terms')], ['/privacy', s('colophon.privacy')]].map(([path, label]) => (
+      {[['/pricing', s('rail.pricing')], ['/about', s('colophon.about')], ['/terms', s('colophon.terms')], ['/privacy', s('colophon.privacy')]].map(([path, label]) => (
         <a
           href={path}
           hreflang={locale === DEFAULT_LOCALE ? undefined : 'en'}

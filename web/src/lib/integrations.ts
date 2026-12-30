@@ -6,7 +6,7 @@
  * page that does not exist. English only, like the guides.
  */
 import { GUIDES, guidePath } from '@/lib/guides'
-import { SITE } from '@/lib/site'
+import { absolute, breadcrumbs, graph, SITE_ID, SOFTWARE_ID } from '@/lib/schema'
 
 /** What the reader already uses, in the order the index shows the groups. */
 export const KINDS = [
@@ -42,6 +42,16 @@ export interface Integration {
 export const INTEGRATIONS_PATH = '/integrations'
 
 export const INTEGRATIONS: Integration[] = [
+  {
+    slug: 'litellm',
+    name: 'LiteLLM',
+    kind: 'gateway',
+    title: 'Trace LiteLLM calls',
+    description:
+      'Record every call through the LiteLLM proxy in mcpd: prompt, answer, tokens, cost, retries and sessions. It takes one callback and four variables.',
+    blurb: 'Each call through the proxy with its prompt, answer, tokens, cost and retries.',
+    updated: '2026-12-30',
+  },
 ]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`
@@ -94,66 +104,53 @@ export const BUILT_IN = [
   { name: 'OpenTelemetry Collector, Zipkin and Jaeger', href: '/docs/opentelemetry', blurb: 'All three send to the same port.' },
 ]
 
-const absolute = (p: string) => new URL(p, SITE.url).href
-const jsonLd = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
-const trail = (tail: { name: string; path: string }[]) => ({
-  '@context': 'https://schema.org',
-  '@type': 'BreadcrumbList',
-  itemListElement: [{ name: SITE.name, path: '/' }, { name: 'Integrations', path: INTEGRATIONS_PATH }, ...tail].map(
-    (c, i) => ({
-      '@type': 'ListItem',
-      position: i + 1,
-      name: c.name,
-      item: c.path === '/' ? SITE.url : absolute(c.path),
-    }),
-  ),
-})
-
 /** TechArticle and BreadcrumbList for one page. */
 export function integrationSchema(x: Integration): string[] {
   const url = absolute(integrationPath(x.slug))
   return [
-    jsonLd({
-      '@context': 'https://schema.org',
-      '@type': 'TechArticle',
-      headline: x.title,
-      description: x.description,
-      url,
-      mainEntityOfPage: url,
-      inLanguage: 'en',
-      dateModified: x.updated,
-      isPartOf: { '@type': 'WebSite', name: SITE.name, url: SITE.url },
-      about: [
-        { '@type': 'SoftwareApplication', name: SITE.name, url: SITE.url },
-        { '@type': 'SoftwareApplication', name: x.name },
-      ],
-    }),
-    jsonLd(trail([{ name: x.name, path: integrationPath(x.slug) }])),
+    graph(
+      {
+        '@type': 'TechArticle',
+        headline: x.title,
+        description: x.description,
+        url,
+        mainEntityOfPage: url,
+        inLanguage: 'en',
+        dateModified: x.updated,
+        isPartOf: { '@id': SITE_ID },
+        about: [{ '@id': SOFTWARE_ID }, { '@type': 'SoftwareApplication', name: x.name }],
+      },
+      breadcrumbs([
+        { name: 'Integrations', path: INTEGRATIONS_PATH },
+        { name: x.name, path: integrationPath(x.slug) },
+      ]),
+    ),
   ]
 }
 
 /** CollectionPage with an ItemList of every page, and the trail to the index. */
 export function integrationsIndexSchema(title: string, description: string): string[] {
   return [
-    jsonLd({
-      '@context': 'https://schema.org',
-      '@type': 'CollectionPage',
-      name: title,
-      description,
-      url: absolute(INTEGRATIONS_PATH),
-      inLanguage: 'en',
-      isPartOf: { '@type': 'WebSite', name: SITE.name, url: SITE.url },
-      mainEntity: {
-        '@type': 'ItemList',
-        numberOfItems: INTEGRATIONS.length,
-        itemListElement: INTEGRATIONS.map((x, i) => ({
-          '@type': 'ListItem',
-          position: i + 1,
-          name: x.name,
-          url: absolute(integrationPath(x.slug)),
-        })),
+    graph(
+      {
+        '@type': 'CollectionPage',
+        name: title,
+        description,
+        url: absolute(INTEGRATIONS_PATH),
+        inLanguage: 'en',
+        isPartOf: { '@id': SITE_ID },
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: INTEGRATIONS.length,
+          itemListElement: INTEGRATIONS.map((x, i) => ({
+            '@type': 'ListItem',
+            position: i + 1,
+            name: x.name,
+            url: absolute(integrationPath(x.slug)),
+          })),
+        },
       },
-    }),
-    jsonLd(trail([])),
+      breadcrumbs([{ name: 'Integrations', path: INTEGRATIONS_PATH }]),
+    ),
   ]
 }

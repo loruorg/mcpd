@@ -16,6 +16,15 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Changed
+
+- The built-in price book knows 57 more models, with the prices of 30 December 2026.
+
+### Accounts
+
+- Hosted mcpd takes one payment in crypto for 30 to 360 days of a plan. Nothing renews
+  it, and storing stops at the plan's included events. **wire**
+
 ### Ingest
 
 - OpenTelemetry spans show their prompt, answer, tool arguments and tool result from
@@ -30,6 +39,13 @@ Each GitHub release also lists the merged pull requests.
 - The token counts of an `invoke_agent` span no longer add to those of the model
   calls under it. A run from the Vercel AI SDK's `OpenTelemetry` integration counted
   each call twice.
+- A run whose root names no session, thread or user takes the one its steps agree on,
+  so the turns of a conversation group when only the model call names the session.
+- `user.id`, `enduser.id`, `gen_ai.user.id` and `llm.user` are hashed in a span's
+  attributes, as `user_id` was. The field of the run was hashed before, and the
+  attribute kept the id as it was sent.
+- n8n runs and steps carry the names of the workflow and the node. Dify's span kinds,
+  session, user and time to first token are read.
 
 ## [0.2.0] - 2026-12-28
 

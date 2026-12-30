@@ -1,0 +1,40 @@
+# A first pull request says that its author agrees to the contributor agreement.
+#
+# Why this exists: CONTRIBUTOR_LICENSE_AGREEMENT.md is agreed to once, by a line
+# in the description of the first pull request. This looks for that line, so a
+# change without it cannot be merged. An author whose work is already in the
+# project has agreed before and is not asked again.
+#
+# It reads the description from the event and checks nothing out, so it needs
+# no permission at all.
+name: agreement
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  agreement:
+    name: contributor agreement
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: look for the signed line in the description
+        run: |
+          if ! jq -e '
+            .pull_request |
+            .user.login == "dependabot[bot]" or
+            (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR")) or
+            ((.body // "") | gsub("[\\s>]+"; " ") | test(
+              "I have read the Contributor License Agreement and I agree to it\\. Signed, `?[^\\s`<]"
+            ))
+          ' "$GITHUB_EVENT_PATH" >/dev/null; then
+            echo "::error::Read CONTRIBUTOR_LICENSE_AGREEMENT.md. If you agree, put its line in the description of this pull request, with your name and email in place of the placeholders."
+            exit 1
+          fi

@@ -1,0 +1,64 @@
+---
+/** Every template in `lib/templates`, to copy or to download. */
+import { Code } from 'astro:components'
+import Base from '@/layouts/Base.astro'
+import Crumbs from '@/components/Crumbs.astro'
+import { absolute, graph, ORG_ID, SITE_ID } from '@/lib/schema'
+import { SHIKI_THEMES } from '@/lib/shiki-theme'
+import { TEMPLATES } from '@/lib/templates'
+
+const title = 'Templates for LLM evaluation and tracing'
+const description =
+  'Six files to copy: an LLM judge prompt, an evaluation dataset, a GitHub Actions workflow, alert rules, an OpenTelemetry Collector config and a compose file.'
+const id = (file: string) => file.replace(/\.[^.]+$/, '')
+const schema = [
+  graph({
+    '@type': 'CollectionPage',
+    name: title,
+    description,
+    url: absolute('/templates'),
+    inLanguage: 'en',
+    isPartOf: { '@id': SITE_ID },
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: TEMPLATES.map((t, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        item: {
+          '@type': 'SoftwareSourceCode',
+          name: t.title,
+          description: t.text,
+          url: absolute(`/templates#${id(t.file)}`),
+          contentUrl: absolute(`/templates/${t.file}`),
+          license: 'https://spdx.org/licenses/Apache-2.0.html',
+          author: { '@id': ORG_ID },
+        },
+      })),
+    },
+  }),
+]
+---
+
+<Base title={title} description={description} schema={schema} trail={[{ name: 'Tools', path: '/tools' }, { name: 'Templates', path: '/templates' }]}>
+  <div class="mx-auto max-w-[60rem] px-5 py-12 sm:px-8 lg:py-16">
+    <Crumbs trail={[{ name: 'Tools', path: '/tools' }]} />
+    <h1 class="display max-w-[18ch] text-[clamp(2rem,4vw,3rem)]">{title}</h1>
+    <p class="mt-5 max-w-[60ch] text-[1.0625rem] leading-relaxed text-ink-2">Free to use and change, under the Apache-2.0 licence.</p>
+    <ul class="mt-6 space-y-1.5 text-[0.9375rem]">
+      {TEMPLATES.map((t) => <li><a class="link" href={`#${id(t.file)}`}>{t.title}</a></li>)}
+    </ul>
+    {TEMPLATES.map((t) => (
+      <section id={id(t.file)} class="scroll-mt-20 pt-16">
+        <h2 class="display text-[1.625rem]">{t.title}</h2>
+        <p class="mt-4 max-w-[66ch] text-[1rem] leading-relaxed text-ink-2">{t.text}</p>
+        <div class="well scroll-x mt-5 max-h-[34rem] overflow-y-auto px-4 py-3.5 text-[0.8125rem] leading-[1.7]" tabindex="0" role="region" aria-label={t.title}>
+          <Code code={t.code.trimEnd()} lang={t.shiki as any} themes={SHIKI_THEMES as any} defaultColor={false} />
+        </div>
+        <p class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[0.9375rem]">
+          <a class="link" href={`/templates/${t.file}`} download>Download {t.file}</a>
+          <a class="link" href={t.more.href}>{t.more.label}</a>
+        </p>
+      </section>
+    ))}
+  </div>
+</Base>
