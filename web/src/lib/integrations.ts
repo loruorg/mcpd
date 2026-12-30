@@ -43,14 +43,25 @@ export const INTEGRATIONS_PATH = '/integrations'
 
 export const INTEGRATIONS: Integration[] = [
   {
-    slug: 'litellm',
-    name: 'LiteLLM',
-    kind: 'gateway',
-    title: 'Trace LiteLLM calls',
-    description:
-      'Record every call through the LiteLLM proxy in mcpd: prompt, answer, tokens, cost, retries and sessions. It takes one callback and four variables.',
-    blurb: 'Each call through the proxy with its prompt, answer, tokens, cost and retries.',
+    slug: 'claude-code',
+    name: 'Claude Code',
+    kind: 'agent',
+    title: 'Trace Claude Code sessions',
+    description: 'A plugin that records each Claude Code turn in mcpd: the prompt, model calls with tokens and cost, tool calls and sub-agents. Two steps to install.',
+    blurb: 'Each turn as a run: the prompt, model calls with cost, tool calls and sub-agents.',
     updated: '2026-12-30',
+    repo: 'loruorg/mcpd-coding-agents',
+  },
+  {
+    slug: 'codex',
+    name: 'OpenAI Codex CLI',
+    kind: 'agent',
+    title: 'Trace OpenAI Codex CLI sessions',
+    short: 'Trace Codex CLI sessions',
+    description: 'A plugin that records each Codex turn in mcpd: the prompt, model calls with tokens and cost, commands with their output, and sub-agents.',
+    blurb: 'Each turn as a run: the prompt, model calls with cost, commands and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-coding-agents',
   },
   {
     slug: 'openclaw',
@@ -63,6 +74,26 @@ export const INTEGRATIONS: Integration[] = [
     blurb: 'Each message your agent answers, with its model calls, tools, sub-agents and cost.',
     updated: '2026-12-30',
     repo: 'loruorg/mcpd-openclaw',
+  },
+  {
+    slug: 'litellm',
+    name: 'LiteLLM',
+    kind: 'gateway',
+    title: 'Trace LiteLLM calls',
+    description:
+      'Record every call through the LiteLLM proxy in mcpd: prompt, answer, tokens, cost, retries and sessions. It takes one callback and four variables.',
+    blurb: 'Each call through the proxy with its prompt, answer, tokens, cost and retries.',
+    updated: '2026-12-30',
+  },
+  {
+    slug: 'openrouter',
+    name: 'OpenRouter',
+    kind: 'gateway',
+    title: 'Send OpenRouter traces to mcpd',
+    description:
+      'Record every OpenRouter request in mcpd with Broadcast: prompt, answer, tokens, the price you paid and each provider it tried. No code to change.',
+    blurb: 'Each request with its prompt, answer and the price you paid, sent by OpenRouter itself.',
+    updated: '2026-12-30',
   },
 ]
 

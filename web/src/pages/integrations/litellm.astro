@@ -34,6 +34,7 @@ const session = `curl http://localhost:4000/v1/chat/completions \\
 <Integration
   slug="litellm"
   lede="LiteLLM's proxy sends OpenTelemetry. Point it at mcpd, and each request becomes a run with its prompt, answer, tokens and cost, whichever provider served it."
+  related={['openrouter']}
 >
   <p>
     You need a LiteLLM proxy, and mcpd at <a href="/app" class="link">mcpd.sh</a> or on

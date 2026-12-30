@@ -1,0 +1,111 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+
+const headers = `{"Authorization": "Bearer YOUR_INGEST_KEY"}`
+
+const request = `curl https://openrouter.ai/api/v1/chat/completions \\
+  -H "Authorization: Bearer $OPENROUTER_API_KEY" \\
+  -H 'content-type: application/json' \\
+  -d '{
+    "model": "openai/gpt-4o-mini",
+    "messages": [{"role": "user", "content": "Where is order A-1042?"}],
+    "user": "user-41",
+    "session_id": "chat-4417",
+    "trace": {"trace_name": "support_agent"}
+  }'`
+
+const api = `# A management key can do the same. The endpoint is the full path.
+curl https://openrouter.ai/api/v1/observability/destinations \\
+  -H "Authorization: Bearer $OPENROUTER_MANAGEMENT_KEY" \\
+  -H 'content-type: application/json' \\
+  -d '{
+    "name": "mcpd",
+    "type": "otel-collector",
+    "config": {
+      "endpoint": "https://api.mcpd.sh/v1/traces",
+      "headers": {"Authorization": "Bearer YOUR_INGEST_KEY"}
+    }
+  }'
+
+# Each workspace has a switch for Broadcast, and it is off at first.
+curl -X PATCH "https://openrouter.ai/api/v1/workspaces/$WORKSPACE_ID" \\
+  -H "Authorization: Bearer $OPENROUTER_MANAGEMENT_KEY" \\
+  -H 'content-type: application/json' \\
+  -d '{"is_observability_broadcast_enabled": true}'`
+---
+
+<Integration
+  slug="openrouter"
+  lede="OpenRouter can send a trace of every request to mcpd by itself. Your code stays as it is, and you see each prompt and answer with the price that OpenRouter charged."
+  related={['litellm']}
+>
+  <p>
+    OpenRouter calls the feature Broadcast. It sends from OpenRouter's servers, so mcpd must
+    have a public address: use the hosted version, or put
+    <a href="/deploy" class="link">your own daemon</a> behind HTTPS with an ingest key.
+  </p>
+
+  <h2>Add mcpd as a destination</h2>
+  <ol>
+    <li>In OpenRouter, open <strong>Settings &gt; Observability</strong> and turn on <strong>Enable Broadcast</strong>.</li>
+    <li>Edit the destination <strong>OpenTelemetry Collector</strong>.</li>
+    <li>Set the endpoint to <code>https://api.mcpd.sh/v1/traces</code>, or to the same path on your daemon.</li>
+    <li>Set the headers to <code>{headers}</code>. The key is an ingest key of your mcpd project.</li>
+    <li>Click <strong>Test Connection</strong>, then save.</li>
+  </ol>
+  <p>
+    You can choose the API keys whose requests are sent, and a sampling rate. The same works
+    from a script:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="from a script" samples={[{ lang: 'curl', label: 'cURL', shiki: 'bash', code: api }]} />
+
+  <h2>Name your runs</h2>
+  <p>
+    Without a name, every run is called <code>LLM Generation</code>. Three fields of the
+    request make them easy to find:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="a request" samples={[{ lang: 'curl', label: 'cURL', shiki: 'bash', code: request }]} />
+  <table>
+    <thead><tr><th>Field</th><th>In mcpd</th></tr></thead>
+    <tbody>
+      <tr><td><code>trace.trace_name</code></td><td>The name of the run</td></tr>
+      <tr><td><code>session_id</code></td><td>The session, so the turns of a chat read as one conversation</td></tr>
+      <tr><td><code>user</code></td><td>The user, stored as a hash, for cost per user</td></tr>
+    </tbody>
+  </table>
+  <p>
+    OpenRouter also reads a <code>traceparent</code> header. If your agent has its own traces
+    in mcpd, send that header with the request, and the generation joins the run it belongs to.
+  </p>
+
+  <h2>What you see</h2>
+  <TerminalCast
+    class="not-prose my-8"
+    title="one request with a tool"
+    lines={[
+      { cmd: "mcpd api get_trace '{\"trace_id\": \"'$TRACE'\"}' \\\n  | jq -r '.spans[] | [.name, .kind, .finish_reason, .usage.input_tokens, .usage.output_tokens] | @tsv'" },
+      { out: 'support_agent\tmodel_generation\ttool_calls\t292\t60', tone: 'ok' },
+      { out: 'provider attempt 1: Nvidia\tgeneric' },
+    ]}
+  />
+  <ul>
+    <li>The messages, the answer, the reasoning text and the tool calls that the model asked for.</li>
+    <li>Tokens, with the cached and the reasoning ones apart, and the time to the first token.</li>
+    <li>The cost from OpenRouter's own bill. A free model has no cost.</li>
+    <li>One step for each provider that OpenRouter tried, so you see a fallback and how long it took.</li>
+  </ul>
+  <p>
+    Your tools run in your code, so OpenRouter does not see their results as steps. For those, add
+    <a href="/docs/integrating" class="link">an SDK</a> or
+    <a href="/docs/opentelemetry" class="link">OpenTelemetry</a> to your agent.
+  </p>
+
+  <h2>Leave prompts out</h2>
+  <p>
+    Turn on <strong>Privacy Mode</strong> for the destination. OpenRouter then leaves out the
+    messages and the answers, and still sends tokens, cost and timing. mcpd also
+    <a href="/docs/privacy" class="link">removes secrets</a> before it stores a run.
+  </p>
+</Integration>
