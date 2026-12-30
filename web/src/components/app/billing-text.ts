@@ -20,6 +20,19 @@ export function overageLine(p: BillingPlan): string {
   return p.events_included === undefined ? 'by contract' : 'storing stops'
 }
 
+/** A day in UTC, as the daemon counts them. */
+export function dayOf(at: string): string {
+  return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
+/** What one crypto payment for `plan` does for an organisation. */
+export function cryptoLine(b: OrgBilling, plan: BillingPlan): string {
+  const stops = `Storing stops at ${count(plan.events_included ?? 0)} events in each 30 days.`
+  if (!b.paid_until) return `One payment, with no subscription. ${stops}`
+  if (plan.id === b.plan.id) return `The days are added after ${dayOf(b.paid_until)}. ${stops}`
+  return `${plan.name} starts when the payment is confirmed. The days left of ${b.plan.name} are credited at their price. ${stops}`
+}
+
 export function eventsLine(b: OrgBilling): string {
   const until = new Date(b.period_end).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
   const used = count(b.events_used)

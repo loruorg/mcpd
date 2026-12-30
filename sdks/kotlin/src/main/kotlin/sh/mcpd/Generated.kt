@@ -6619,7 +6619,7 @@ data class OrgBilling(
     @SerialName("granted") val granted: Boolean,
     /** The subscription ends with the current period. */
     @SerialName("cancel_at_period_end") val cancelAtPeriodEnd: Boolean,
-    /** When the current period began. A calendar month in UTC without a subscription. */
+    /** When the current period began. A calendar month in UTC on the free plan. */
     @SerialName("period_start") val periodStart: Instant,
     /** When it ends and the count starts again. */
     @SerialName("period_end") val periodEnd: Instant,
@@ -6635,8 +6635,13 @@ data class OrgBilling(
     @SerialName("members") val members: Int,
     /** Projects. */
     @SerialName("projects") val projects: Int,
-    /** Whether owners get a mail when usage reaches 80% and 100%. */
+    /**
+     * Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+     * nothing has arrived three days after sign-up.
+     */
     @SerialName("usage_mail") val usageMail: Boolean,
+    /** Whether a plan can also be paid for in crypto, with one payment. */
+    @SerialName("crypto") val crypto: Boolean,
     /**
      * The subscription's status in Stripe, such as `active` or `past_due`. Absent
      * without a subscription.
@@ -6644,9 +6649,15 @@ data class OrgBilling(
     @SerialName("status") val status: String? = null,
     /**
      * Where ingest stops in the current period: the plan's included events on the free
-     * plan, or the limit an owner set. Absent when ingest never stops.
+     * plan and on a plan paid for in crypto, or the limit an owner set. Absent when
+     * ingest never stops.
      */
-    @SerialName("event_limit") val eventLimit: Long? = null
+    @SerialName("event_limit") val eventLimit: Long? = null,
+    /**
+     * When a plan paid for in crypto ends. Nothing renews it, and ingest stops at its
+     * included events. Absent for any other plan.
+     */
+    @SerialName("paid_until") val paidUntil: Instant? = null
 ) {
 }
 
@@ -6658,7 +6669,17 @@ data class CheckoutRequest(
 ) {
 }
 
-/** A page at Stripe to open. */
+/** Which plan to buy with one crypto payment, and for how long. */
+@Serializable
+data class CryptoCheckoutRequest(
+    /** `pro` or `scale`. */
+    @SerialName("plan") val plan: PlanId,
+    /** How many months of 30 days to pay for, from 1 to 12. */
+    @SerialName("months") val months: Int
+) {
+}
+
+/** A payment page to open. */
 @Serializable
 data class BillingLink(
     /** Where to send the browser. It works once and expires. */
@@ -6674,7 +6695,10 @@ data class UpdateBillingRequest(
      * you chose. `0` removes the limit. Only on a paid plan.
      */
     @SerialName("event_limit") val eventLimit: Long? = null,
-    /** Whether owners get a mail when usage reaches 80% and 100%. */
+    /**
+     * Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+     * nothing has arrived three days after sign-up.
+     */
     @SerialName("usage_mail") val usageMail: Boolean? = null
 ) {
 }

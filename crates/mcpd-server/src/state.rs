@@ -152,6 +152,10 @@ pub struct ServerConfig {
     /// is a daemon with no plans and no limits from one. See `crate::billing`.
     pub stripe: Option<crate::billing::stripe::StripeSettings>,
 
+    /// The Turmite project that takes crypto for those plans. Only consulted
+    /// when `stripe` is set.
+    pub turmite: Option<crate::billing::turmite::TurmiteSettings>,
+
     /// Where a request came from, for the per-address limits on sign-up and
     /// log-in. The peer address unless a proxy header is configured and the
     /// peer is one of the trusted proxies.
@@ -878,6 +882,7 @@ impl Default for ServerConfig {
             secret_keys: Vec::new(),
             account_settings: crate::accounts::AccountSettings::default(),
             stripe: None,
+            turmite: None,
             client_ip: crate::identity::ClientIp::default(),
             cors_origins: Vec::new(),
             derived_metrics: crate::derive::DerivedMetrics::default(),
@@ -1376,11 +1381,10 @@ impl AppState {
             &accounts,
             self.config.account_settings.org_quota_per_minute,
         );
-        self.billing = self
-            .config
-            .stripe
-            .clone()
-            .map(|s| Arc::new(crate::billing::Billing::new(s, Arc::clone(&accounts))));
+        self.billing = self.config.stripe.clone().map(|s| {
+            let turmite = self.config.turmite.clone();
+            Arc::new(crate::billing::Billing::new(s, turmite, Arc::clone(&accounts)))
+        });
         self.accounts = Some(accounts);
         self
     }

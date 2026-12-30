@@ -66,6 +66,10 @@ jobs:
           # above cannot quietly turn three checks back into notes.
           MCPD_REQUIRE_BINARY: '1'
         run: node tools/check-consistency.mjs
+      # The tests load the Worker and the Markdown copies, which import packages.
+      - name: packages of the web tests
+        working-directory: web
+        run: npm ci --no-audit --no-fund
       - name: what the interface computes
         run: node --test web/tests/*.test.*
       - name: THIRD_PARTY.md matches the lock files

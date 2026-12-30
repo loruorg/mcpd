@@ -11,6 +11,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { accountCall, api, DaemonError, DaemonUnreachable, saveSession } from '@/lib/api'
+import { countStep } from '@/lib/steps'
 import type {
   Account,
   AccountNotice,
@@ -347,7 +348,10 @@ function VerifyLink({ endpoint, token, onSession }: { endpoint: string; token: s
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     accountCall<AccountSession>('POST', '/v1/api/account/verify', { endpoint }, { token })
-      .then(onSession)
+      .then((session) => {
+        countStep('signup')
+        onSession(session)
+      })
       .catch((e) => {
         clearLink()
         setError(failureText(e))

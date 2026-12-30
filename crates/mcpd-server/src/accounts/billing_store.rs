@@ -1,5 +1,6 @@
 //! Plans, subscriptions and event counts in the account store.
 
+use super::order_store::{prepaid_from, Prepaid};
 use super::{now_secs, AccountError, AccountStore};
 use crate::billing::plans::{Plan, PlanId};
 use crate::billing::stripe::Subscription;
@@ -31,6 +32,9 @@ pub struct BillingRow {
     pub event_limit: Option<u64>,
     /// Owners asked for no usage mail.
     pub mail_off: bool,
+    /// The plan a single payment bought, while it lasts. A subscription and
+    /// the operator's plan come before it.
+    pub prepaid: Option<Prepaid>,
 }
 
 impl BillingRow {
@@ -42,18 +46,45 @@ impl BillingRow {
     /// subscription itself when collection fails for good.
     #[must_use]
     pub fn plan(&self) -> &'static Plan {
-        let live = matches!(self.status.as_deref(), Some("active" | "trialing" | "past_due"));
-        match self.plan {
-            Some(id) if self.granted || live => Plan::of(id),
+        match (self.plan, self.prepaid) {
+            (Some(id), _) if self.granted || self.is_subscribed() => Plan::of(id),
+            (_, Some(p)) => Plan::of(p.plan),
             _ => Plan::of(PlanId::Free),
         }
     }
 
-    /// The period usage is counted over: the subscription's, else the calendar
-    /// month in UTC.
+    /// Whether a subscription in Stripe pays for the plan.
+    #[must_use]
+    pub fn is_subscribed(&self) -> bool {
+        !self.granted
+            && self.plan.is_some()
+            && matches!(self.status.as_deref(), Some("active" | "trialing" | "past_due"))
+    }
+
+    /// The prepaid plan, when it is the one in force.
+    #[must_use]
+    pub fn prepaid_in_force(&self) -> Option<Prepaid> {
+        self.prepaid.filter(|_| !self.granted && !self.is_subscribed())
+    }
+
+    /// What a million events past the included ones cost. `None` when nobody
+    /// can be billed for them, and ingest stops at the included number.
+    #[must_use]
+    pub fn overage_rate(&self) -> Option<u32> {
+        match self.prepaid_in_force() {
+            Some(_) => None,
+            None => self.plan().overage_cents_per_million,
+        }
+    }
+
+    /// The period usage is counted over: the subscription's or the prepaid
+    /// plan's, else the calendar month in UTC.
     #[must_use]
     pub fn period_at(&self, now: i64) -> (i64, i64) {
-        if self.plan().is_sold() && !self.granted {
+        if let Some(p) = self.prepaid_in_force() {
+            return p.month_at(now);
+        }
+        if self.is_subscribed() {
             if let Some((start, end)) = self.period {
                 if now < end {
                     return (start, end);
@@ -69,9 +100,8 @@ impl BillingRow {
     /// them, else what an owner chose.
     #[must_use]
     pub fn limit(&self) -> Option<u64> {
-        let plan = self.plan();
-        if plan.overage_cents_per_million.is_none() {
-            plan.events_included
+        if self.overage_rate().is_none() {
+            self.plan().events_included
         } else {
             self.event_limit
         }
@@ -118,9 +148,12 @@ pub struct UnreportedHour {
 }
 
 const COLUMNS: &str = "plan, granted, customer_id, subscription_id, status, period_start, \
-                       period_end, cancel_at_period_end, event_limit, mail_off";
+                       period_end, cancel_at_period_end, event_limit, mail_off, prepaid_plan, \
+                       prepaid_from, prepaid_until";
 
-fn row_from(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<BillingRow> {
+/// Read [`COLUMNS`], starting at `at`. A prepaid plan that has ended by `now`
+/// is not among them.
+fn row_from(r: &rusqlite::Row<'_>, at: usize, now: i64) -> rusqlite::Result<BillingRow> {
     let plan: Option<String> = r.get(at)?;
     let (start, end): (Option<i64>, Option<i64>) = (r.get(at + 5)?, r.get(at + 6)?);
     Ok(BillingRow {
@@ -133,6 +166,7 @@ fn row_from(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<BillingRow> {
         cancel_at_period_end: r.get::<_, Option<bool>>(at + 7)?.unwrap_or(false),
         event_limit: r.get::<_, Option<i64>>(at + 8)?.and_then(|n| u64::try_from(n).ok()),
         mail_off: r.get::<_, Option<bool>>(at + 9)?.unwrap_or(false),
+        prepaid: prepaid_from(r, at + 10)?.filter(|p| now < p.until),
     })
 }
 
@@ -149,7 +183,7 @@ impl AccountStore {
             .query_row(
                 &format!("SELECT {COLUMNS} FROM org_billing WHERE org_id = ?1"),
                 [org_id],
-                |r| row_from(r, 0),
+                |r| row_from(r, 0, now_secs()),
             )
             .optional()?
             .unwrap_or_default())
@@ -309,7 +343,7 @@ impl AccountStore {
         let mut used = conn.prepare(
             "SELECT COALESCE(SUM(events), 0) FROM org_usage_hours WHERE org_id = ?1 AND hour >= ?2",
         )?;
-        let rows = orgs.query_map([], |r| Ok((r.get::<_, String>(0)?, row_from(r, 1)?)))?;
+        let rows = orgs.query_map([], |r| Ok((r.get::<_, String>(0)?, row_from(r, 1, now)?)))?;
         let mut out = Vec::new();
         for row in rows {
             let (org_id, billing) = row?;

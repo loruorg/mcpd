@@ -283,7 +283,7 @@ fn refusal(e: ApiError) -> Response {
 
 /// Where this daemon's API is, as the caller reached it. The agent connected
 /// to this URL, so it is the one a product can reach too.
-fn api_base(headers: &HeaderMap) -> String {
+pub(crate) fn api_base(headers: &HeaderMap) -> String {
     let host = headers
         .get("x-forwarded-host")
         .or_else(|| headers.get(header::HOST))

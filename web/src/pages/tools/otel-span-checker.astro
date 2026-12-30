@@ -13,6 +13,7 @@ const url = absolute('/tools/otel-span-checker')
 const WORDS: Record<State, string> = { found: 'Found', former: 'Old name', text: 'Wrong type', missing: 'Missing', optional: 'Not set' }
 const example = checkSpans(EXAMPLE)
 const faq = [
+  { q: 'Can OpenTelemetry describe calls to a language model?', a: 'Yes. Its semantic conventions define gen_ai attributes for model calls, tool calls and agents. Some names changed between versions, and this page shows which of yours are old.' },
   { q: 'How do I get a span to paste?', a: 'Set OTEL_TRACES_EXPORTER=console and run your agent once, or export to a file from an OpenTelemetry Collector with the file exporter. The checker reads one span, a list of spans, or a whole OTLP JSON export.' },
   { q: 'Why are the token counts missing?', a: 'Most often because the answer was streamed. Many providers send the usage of a stream only when you ask for it, for example with stream_options.include_usage in the OpenAI API.' },
   { q: 'Why is the prompt missing?', a: 'Instrumentations treat prompts as sensitive and leave them out by default. Most have a setting or an environment variable that turns the content on.' },

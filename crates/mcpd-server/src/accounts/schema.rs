@@ -246,11 +246,45 @@ ALTER TABLE account_keys ADD COLUMN expires_at INTEGER;
 ALTER TABLE account_keys ADD COLUMN last_used_at INTEGER;
 ";
 
+/// Version 4: plans bought with a single payment.
+///
+/// `prepaid_mailed` is how many days before `prepaid_until` owners were last
+/// told that it ends.
+const MIGRATION_V4: &str = "
+ALTER TABLE org_billing ADD COLUMN prepaid_plan TEXT;
+ALTER TABLE org_billing ADD COLUMN prepaid_from INTEGER;
+ALTER TABLE org_billing ADD COLUMN prepaid_until INTEGER;
+ALTER TABLE org_billing ADD COLUMN prepaid_mailed INTEGER;
+CREATE TABLE org_orders (
+    id         TEXT PRIMARY KEY,
+    org_id     TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    plan       TEXT NOT NULL,
+    months     INTEGER NOT NULL,
+    cents      INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    paid_at    INTEGER
+);
+CREATE INDEX org_orders_org ON org_orders (org_id);
+";
+
+/// Version 5: the mail to somebody who has stored nothing, and the address that
+/// turns such mails off.
+///
+/// An account from before it counts as told. Usage was not always counted, so
+/// "nothing stored" is not known of it.
+const MIGRATION_V5: &str = "
+ALTER TABLE accounts ADD COLUMN start_mailed_at INTEGER;
+UPDATE accounts SET start_mailed_at = created_at;
+ALTER TABLE org_billing ADD COLUMN mail_token TEXT;
+CREATE UNIQUE INDEX org_billing_mail_token ON org_billing (mail_token);
+";
+
 /// Each step, with the version it brings the file to.
-const MIGRATIONS: [(i64, &str); 2] = [(2, MIGRATION_V2), (3, MIGRATION_V3)];
+const MIGRATIONS: [(i64, &str); 4] =
+    [(2, MIGRATION_V2), (3, MIGRATION_V3), (4, MIGRATION_V4), (5, MIGRATION_V5)];
 
 /// The version this build writes.
-pub(super) const VERSION: i64 = 3;
+pub(super) const VERSION: i64 = 5;
 
 /// Create or bring up to date. Foreign keys are switched off around the
 /// rebuild, as SQLite's own procedure for changing a table requires: with them

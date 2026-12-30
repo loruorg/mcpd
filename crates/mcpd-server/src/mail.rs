@@ -14,7 +14,8 @@
 //! link is written to the log at info level, which is what a laptop or a
 //! self-hosted cluster without a mail relay needs to finish an invitation.
 
-use lettre::message::{header::ContentType, Mailbox};
+use lettre::message::header::{ContentType, HeaderName, HeaderValue};
+use lettre::message::Mailbox;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use std::sync::{Arc, Mutex};
@@ -94,8 +95,8 @@ impl std::fmt::Debug for SmtpConfig {
 /// An HTTP endpoint that sends mail.
 ///
 /// Each mail is one `POST` with `Authorization: Bearer <token>` and the body
-/// `{"to", "subject", "text"}`. The endpoint chooses the sender; a 2xx answer
-/// means it took the mail.
+/// `{"to", "subject", "text"}`, with `"unsubscribe"` when the mail has such an
+/// address. The endpoint chooses the sender; a 2xx answer means it took the mail.
 #[derive(Clone, Default)]
 pub struct HttpMailConfig {
     /// Where mail is posted. `--mail-http-url`.
@@ -170,6 +171,8 @@ pub struct Mail {
     pub subject: String,
     /// The plain-text body.
     pub body: String,
+    /// Where one click turns mails of this kind off.
+    pub unsubscribe: Option<String>,
 }
 
 /// Mail kept in memory.
@@ -302,7 +305,8 @@ impl Mailer {
     /// Send a mail from a spawned task, and return at once.
     ///
     /// `link` is what a reader needs from the mail; in log mode it is the only
-    /// part written, so the log does not fill with prose.
+    /// part written, so the log does not fill with prose. `unsubscribe` takes the
+    /// `POST` of a mail program's own unsubscribe button (RFC 8058).
     pub fn send(
         &self,
         tasks: &tokio_util::task::TaskTracker,
@@ -310,13 +314,16 @@ impl Mailer {
         subject: &str,
         body: String,
         link: Option<&str>,
+        unsubscribe: Option<&str>,
     ) {
         let (mailer, to, subject) = (self.clone(), to.to_owned(), subject.to_owned());
-        let link = link.map(str::to_owned);
+        let (link, off) = (link.map(str::to_owned), unsubscribe.map(str::to_owned));
         let send = async move {
             // The recipient is not logged: it is personal data, and the
             // subject says which kind of mail failed.
-            if let Err(why) = mailer.deliver(&to, &subject, body, link.as_deref()).await {
+            if let Err(why) =
+                mailer.deliver(&to, &subject, body, link.as_deref(), off.as_deref()).await
+            {
                 tracing::error!(subject, "mail not sent: {why}");
             }
         };
@@ -342,11 +349,17 @@ impl Mailer {
         subject: &str,
         body: String,
         link: Option<&str>,
+        unsubscribe: Option<&str>,
     ) -> Result<(), String> {
         match &self.config {
             MailConfig::Refuse => Err("this daemon has no mail server".to_owned()),
             MailConfig::Memory(outbox) => {
-                outbox.push(Mail { to: to.to_owned(), subject: subject.to_owned(), body });
+                outbox.push(Mail {
+                    to: to.to_owned(),
+                    subject: subject.to_owned(),
+                    body,
+                    unsubscribe: unsubscribe.map(str::to_owned),
+                });
                 Ok(())
             }
             MailConfig::Log => {
@@ -360,11 +373,11 @@ impl Mailer {
             }
             MailConfig::Http(h) => {
                 let client = self.http.as_ref().ok_or("the mail client is not set up")?;
-                let mut request = client.post(&h.url).json(&serde_json::json!({
-                    "to": to,
-                    "subject": subject,
-                    "text": body,
-                }));
+                let mut mail = serde_json::json!({ "to": to, "subject": subject, "text": body });
+                if let Some(url) = unsubscribe {
+                    mail["unsubscribe"] = url.into();
+                }
+                let mut request = client.post(&h.url).json(&mail);
                 if let Some(token) = &h.token {
                     request = request.bearer_auth(token);
                 }
@@ -380,10 +393,13 @@ impl Mailer {
                 };
                 let to: Mailbox =
                     to.parse().map_err(|_| "the recipient is not an address".to_owned())?;
-                let message = Message::builder()
-                    .from(from.clone())
-                    .to(to)
-                    .subject(subject)
+                let mut message = Message::builder().from(from.clone()).to(to).subject(subject);
+                if let Some(url) = unsubscribe {
+                    message = message
+                        .raw_header(raw("List-Unsubscribe", format!("<{url}>")))
+                        .raw_header(raw("List-Unsubscribe-Post", ONE_CLICK.to_owned()));
+                }
+                let message = message
                     .header(ContentType::TEXT_PLAIN)
                     .body(body)
                     .map_err(|e| format!("the mail could not be built: {e}"))?;
@@ -391,6 +407,13 @@ impl Mailer {
             }
         }
     }
+}
+
+/// What RFC 8058 asks beside the address, so a mail program shows its button.
+const ONE_CLICK: &str = "List-Unsubscribe=One-Click";
+
+fn raw(name: &'static str, value: String) -> HeaderValue {
+    HeaderValue::new(HeaderName::new_from_ascii_str(name), value)
 }
 
 impl std::fmt::Debug for Mailer {
@@ -436,7 +459,8 @@ mod tests {
         }))
         .unwrap();
         let tasks = tokio_util::task::TaskTracker::new();
-        mailer.send(&tasks, "ana@example.com", "Confirm", "Open this link".into(), None);
+        let off = Some("https://api.example/off");
+        mailer.send(&tasks, "ana@example.com", "Confirm", "Open this link".into(), None, off);
         tasks.close();
         tasks.wait().await;
         let got = seen.lock().unwrap().clone();
@@ -445,6 +469,7 @@ mod tests {
         assert_eq!(got[0].1["to"], "ana@example.com");
         assert_eq!(got[0].1["subject"], "Confirm");
         assert_eq!(got[0].1["text"], "Open this link");
+        assert_eq!(got[0].1["unsubscribe"], "https://api.example/off");
     }
 
     #[test]
@@ -477,7 +502,7 @@ mod tests {
         let outbox = Outbox::default();
         let m = Mailer::new(MailConfig::Memory(outbox.clone())).unwrap();
         let tasks = tokio_util::task::TaskTracker::new();
-        m.send(&tasks, "ana@example.com", "Hello", "body".into(), None);
+        m.send(&tasks, "ana@example.com", "Hello", "body".into(), None, None);
         assert_eq!(outbox.last_to("ANA@example.com").unwrap().subject, "Hello");
         assert!(Mailer::new(MailConfig::Refuse).unwrap().can_send().eq(&false));
     }

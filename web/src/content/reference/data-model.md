@@ -3277,14 +3277,16 @@ An organisation's plan and what it has used in the current period.
 | `granted` | `bool` <span class="req">required</span> | The operator set the plan, so there is no subscription behind it. |
 | `status` | `string` | The subscription's status in Stripe, such as `active` or `past_due`. Absent without a subscription. |
 | `cancel_at_period_end` | `bool` <span class="req">required</span> | The subscription ends with the current period. |
-| `period_start` | `timestamp` <span class="req">required</span> | When the current period began. A calendar month in UTC without a subscription. |
+| `period_start` | `timestamp` <span class="req">required</span> | When the current period began. A calendar month in UTC on the free plan. |
 | `period_end` | `timestamp` <span class="req">required</span> | When it ends and the count starts again. |
 | `events_used` | `u64` <span class="req">required</span> | Events stored in the current period. One event is one span, log line, metric point, score, feedback record or aspect note. A durable run and each attempt of a step write one span each. Metrics mcpd derives are not counted. |
-| `event_limit` | `u64` | Where ingest stops in the current period: the plan's included events on the free plan, or the limit an owner set. Absent when ingest never stops. |
+| `event_limit` | `u64` | Where ingest stops in the current period: the plan's included events on the free plan and on a plan paid for in crypto, or the limit an owner set. Absent when ingest never stops. |
 | `overage_cents` | `u64` <span class="req">required</span> | What the events past the included ones cost so far, in US cents. |
 | `members` | `u32` <span class="req">required</span> | Members and waiting invitations. |
 | `projects` | `u32` <span class="req">required</span> | Projects. |
-| `usage_mail` | `bool` <span class="req">required</span> | Whether owners get a mail when usage reaches 80% and 100%. |
+| `usage_mail` | `bool` <span class="req">required</span> | Whether owners get mail about usage: when it reaches 80% and 100%, and once when nothing has arrived three days after sign-up. |
+| `crypto` | `bool` <span class="req">required</span> | Whether a plan can also be paid for in crypto, with one payment. |
+| `paid_until` | `timestamp` | When a plan paid for in crypto ends. Nothing renews it, and ingest stops at its included events. Absent for any other plan. |
 
 ### CheckoutRequest
 
@@ -3294,9 +3296,18 @@ Which plan to buy.
 | --- | --- | --- |
 | `plan` | [`PlanId`](#planid) <span class="req">required</span> | `pro` or `scale`. |
 
+### CryptoCheckoutRequest
+
+Which plan to buy with one crypto payment, and for how long.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `plan` | [`PlanId`](#planid) <span class="req">required</span> | `pro` or `scale`. |
+| `months` | `u32` <span class="req">required</span> | How many months of 30 days to pay for, from 1 to 12. |
+
 ### BillingLink
 
-A page at Stripe to open.
+A payment page to open.
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -3309,7 +3320,7 @@ Billing settings an owner can change. An absent field is left as it is.
 | Field | Type | Description |
 | --- | --- | --- |
 | `event_limit` | `u64` | Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan. |
-| `usage_mail` | `bool` | Whether owners get a mail when usage reaches 80% and 100%. |
+| `usage_mail` | `bool` | Whether owners get mail about usage: when it reaches 80% and 100%, and once when nothing has arrived three days after sign-up. |
 
 ### DatasetTurn
 

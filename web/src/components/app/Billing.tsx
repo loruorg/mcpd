@@ -2,21 +2,29 @@
  * An organisation's plan: what it is, what it has used, and buying another.
  *
  * Drawn only on a daemon that sells plans. Any other answers 404 to the first
- * read, and the section leaves itself out. Paying happens on Stripe's pages, so
- * no card number ever reaches this one.
+ * read, and the section leaves itself out. Paying happens on the pages of the
+ * payment services, so no card number ever reaches this one.
  */
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { accountCall, DaemonError } from '@/lib/api'
+import { countStep } from '@/lib/steps'
 import type { BillingLink, BillingPlan, OrgBilling, PlanId } from '@/generated/types'
 import { Alert, failureText } from './AccountAuth'
-import { cents, count, eventsLine, overageLine, priceLine } from './billing-text'
+import { cents, count, cryptoLine, dayOf, eventsLine, overageLine, priceLine } from './billing-text'
 
 const btn = 'legend panel-raised px-3 py-2 text-ink transition-colors hover:bg-panel-3 disabled:opacity-60'
 
-/** Whether Stripe has just sent the reader back from a purchase. */
+/** Whether a payment page has just sent the reader back from a purchase. */
 function returning(): boolean {
   return new URLSearchParams(location.search).get('billing') === 'done'
+}
+
+/** Take the mark of that return out of the address, so a reload is not another one. */
+function forgetReturn(): void {
+  const url = new URL(location.href)
+  url.searchParams.delete('billing')
+  history.replaceState(history.state, '', url)
 }
 
 export function Billing({ endpoint, base, owner, onChanged, onRead }: {
@@ -51,8 +59,8 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
     void load()
   }, [load])
 
-  // The plan starts when Stripe tells the daemon, a moment after the browser is
-  // back. Asked for a while rather than for ever: a payment that needs a second
+  // The plan starts when the payment service tells the daemon, a moment after the
+  // browser is back. Asked for a while rather than for ever: a payment that needs a second
   // step from the bank can take longer than anybody watches a page.
   useEffect(() => {
     if (!waiting) return
@@ -60,10 +68,14 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
     const t = setInterval(() => {
       tries += 1
       void load().then((read) => {
-        if (read?.status || tries >= 20) {
-          setWaiting(false)
-          onChanged()
+        const paid = read?.status || read?.paid_until
+        if (!paid && tries < 20) return
+        if (read && paid) {
+          countStep('plan_started', { plan: read.plan.id, payment: read.paid_until ? 'crypto' : 'card' })
+          forgetReturn()
         }
+        setWaiting(false)
+        onChanged()
       })
     }, 1500)
     return () => clearInterval(t)
@@ -107,7 +119,7 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
           <Usage b={b} />
           {waiting && (
             <p role="status" className="mt-3 text-[0.875rem] text-ink-2">
-              Stripe is confirming the payment. The plan changes here when it has.
+              The payment is being confirmed. The plan changes here when it is.
             </p>
           )}
           {b.status === 'past_due' && (
@@ -120,6 +132,12 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
             <p className="mt-3 text-[0.875rem] text-ink-2">
               Cancelled. The plan ends on {new Date(b.period_end).toLocaleDateString()}, and data older than{' '}
               {b.plans[0]?.retention_days} days is then removed.
+            </p>
+          )}
+          {b.paid_until && (
+            <p className="mt-3 max-w-[62ch] text-[0.875rem] leading-relaxed text-ink-2">
+              Paid in crypto until {dayOf(b.paid_until)}. Nothing renews it. After that day the organisation is on the{' '}
+              {b.plans[0]?.name} plan, and data older than {b.plans[0]?.retention_days} days is removed.
             </p>
           )}
           <Plans b={b} owner={owner} busy={busy} onBuy={(plan) => void open('checkout', { plan })} onChange={setChanging} />
@@ -138,6 +156,9 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
                 </button>
               </div>
             </div>
+          )}
+          {owner && b.crypto && !b.granted && !b.status && (
+            <Crypto b={b} busy={busy} onPay={(plan, months) => void open('crypto', { plan, months })} />
           )}
           {owner && <Settings key={String(b.event_limit)} b={b} busy={busy} onSave={update} onPortal={() => void open('portal')} />}
         </>
@@ -190,6 +211,7 @@ function Plans({ b, owner, busy, onBuy, onChange }: {
     if (p.monthly_cents === undefined) return <a className="underline" href="mailto:hi@mcpd.sh?subject=Enterprise%20plan">Write to us</a>
     if (!p.monthly_cents || b.granted) return ''
     if (!owner) return 'An owner can choose it'
+    if (b.paid_until) return ''
     return (
       <button type="button" disabled={busy} className={btn} onClick={() => (paid ? onChange(p) : onBuy(p.id))}>
         Choose {p.name}
@@ -227,13 +249,53 @@ function Plans({ b, owner, busy, onBuy, onChange }: {
   )
 }
 
+/** The months one payment can buy, as the daemon allows them. */
+const MONTHS = [1, 3, 6, 12]
+
+function Crypto({ b, busy, onPay }: {
+  b: OrgBilling
+  busy: boolean
+  onPay: (plan: PlanId, months: number) => void
+}) {
+  const sold = b.plans.filter((p) => p.monthly_cents)
+  const [id, setId] = useState(b.paid_until ? b.plan.id : sold[0]?.id)
+  const [months, setMonths] = useState(1)
+  const plan = sold.find((p) => p.id === id)
+  if (!plan) return null
+  const pay = (e: FormEvent) => {
+    e.preventDefault()
+    onPay(plan.id, months)
+  }
+  return (
+    <form onSubmit={pay} className="mt-6">
+      <h4 className="text-[0.9375rem] font-semibold text-ink">Pay with crypto</h4>
+      <p className="mt-1.5 max-w-[62ch] text-[0.875rem] leading-relaxed text-ink-2">{cryptoLine(b, plan)}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <select className="field" aria-label="Plan to pay for" value={plan.id} onChange={(e) => setId(e.target.value as PlanId)}>
+          {sold.map((p) => (
+            <option key={p.id} value={p.id}>{p.name}</option>
+          ))}
+        </select>
+        <select className="field" aria-label="Time to pay for" value={months} onChange={(e) => setMonths(Number(e.target.value))}>
+          {MONTHS.map((n) => (
+            <option key={n} value={n}>{n * 30} days</option>
+          ))}
+        </select>
+        <button type="submit" disabled={busy} className={btn}>
+          Pay {cents((plan.monthly_cents ?? 0) * months)}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 function Settings({ b, busy, onSave, onPortal }: {
   b: OrgBilling
   busy: boolean
   onSave: (body: { event_limit?: number; usage_mail?: boolean }) => Promise<void>
   onPortal: () => void
 }) {
-  const metered = b.plan.overage_cents_per_million !== undefined
+  const metered = b.plan.overage_cents_per_million !== undefined && !b.paid_until
   const [limit, setLimit] = useState(metered && b.event_limit ? String(b.event_limit) : '')
   const save = (e: FormEvent) => {
     e.preventDefault()
@@ -264,7 +326,7 @@ function Settings({ b, busy, onSave, onPortal }: {
       )}
       <label className="flex items-center gap-2 text-[0.875rem] text-ink-2">
         <input type="checkbox" checked={b.usage_mail} disabled={busy} onChange={(e) => void onSave({ usage_mail: e.target.checked })} />
-        Send owners a mail when usage reaches the limit or the included events
+        Send owners mail about usage
       </label>
       {b.status && (
         <button type="button" disabled={busy} className={btn} onClick={onPortal}>

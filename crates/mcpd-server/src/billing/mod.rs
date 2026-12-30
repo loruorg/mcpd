@@ -18,12 +18,16 @@
 //! customer's work halfway would cost more than the events it saves.
 
 pub mod meter;
+mod notices;
 pub mod plans;
 mod routes;
+mod signature;
 pub mod stripe;
+pub mod turmite;
 
 pub use routes::{routes, webhook_routes};
 
+use crate::accounts::order_store::{Payment, Prepaid};
 use crate::accounts::{self, blocking, AccountStore};
 use crate::error::{ApiError, ApiResult, QuotaRefusal};
 use crate::state::AppState;
@@ -33,6 +37,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use stripe::{Stripe, StripeSettings, Subscription};
 use time::OffsetDateTime;
+use turmite::{Finished, Turmite, TurmiteSettings};
 
 /// How often counts are written.
 const SAVE_EVERY: Duration = Duration::from_secs(10);
@@ -47,6 +52,8 @@ const FREE_ORGS_PER_ACCOUNT: usize = 2;
 pub struct Billing {
     /// The Stripe account.
     pub stripe: Stripe,
+    /// The Turmite project, when crypto is taken too.
+    pub turmite: Option<Turmite>,
     /// What each organisation has stored.
     pub meters: Meters,
     accounts: Arc<AccountStore>,
@@ -59,8 +66,17 @@ fn now() -> i64 {
 impl Billing {
     /// Turn billing on over an account store.
     #[must_use]
-    pub fn new(settings: StripeSettings, accounts: Arc<AccountStore>) -> Self {
-        let b = Self { stripe: Stripe::new(settings), meters: Meters::default(), accounts };
+    pub fn new(
+        settings: StripeSettings,
+        turmite: Option<TurmiteSettings>,
+        accounts: Arc<AccountStore>,
+    ) -> Self {
+        let b = Self {
+            stripe: Stripe::new(settings),
+            turmite: turmite.map(Turmite::new),
+            meters: Meters::default(),
+            accounts,
+        };
         b.sync();
         b
     }
@@ -103,6 +119,26 @@ impl Billing {
         .await?;
         self.sync();
         Ok(there)
+    }
+
+    /// Give an organisation the plan that a finished payment bought.
+    async fn paid(&self, f: Finished) -> ApiResult<bool> {
+        let accounts = Arc::clone(&self.accounts);
+        let id = f.order_id.clone();
+        match blocking(move || accounts.pay_order(&f.order_id, f.cents, now())).await? {
+            Payment::Applied { org_id, prepaid } => {
+                tracing::info!(org = org_id, order = id, plan = %prepaid.plan.as_str(), "order paid");
+                self.sync();
+                Ok(true)
+            }
+            Payment::Repeated => Ok(false),
+            Payment::Unknown => {
+                // Asked again, the answer would be the same, so this is not an
+                // error to the sender. Somebody has to look at the payment.
+                tracing::error!(order = id, "a finished payment matches no order and its price");
+                Ok(false)
+            }
+        }
     }
 
     /// Tell Stripe about every finished hour it has not heard of.
@@ -156,7 +192,7 @@ pub fn spent(state: &AppState, project: &str, refused: u32) -> QuotaRefusal {
         || ("its events".to_owned(), now()),
         |u| {
             let limit = u.row.billing.limit().unwrap_or(u.used);
-            let what = if u.row.billing.plan().overage_cents_per_million.is_none() {
+            let what = if u.row.billing.overage_rate().is_none() {
                 format!("the {limit} events its {} plan includes", u.row.billing.plan().name)
             } else {
                 format!("the limit of {limit} events its owner set")
@@ -344,6 +380,7 @@ pub fn spawn(state: &Arc<AppState>) {
             }
             for u in b.meters.all() {
                 warn_owners(&s, b, &u).await;
+                warn_end(&s, b, &u).await;
             }
         }
     });
@@ -353,6 +390,7 @@ pub fn spawn(state: &Arc<AppState>) {
         async move {
             let Some(b) = &s.billing else { return };
             b.report().await;
+            notices::help_starters(&s, b).await;
             if let Err(e) = b.accounts.trim_usage(now()) {
                 tracing::error!("old usage could not be removed: {e}");
             }
@@ -387,9 +425,43 @@ async fn warn_owners(state: &AppState, b: &Billing, u: &Usage) {
     .await;
     let Ok(Some((name, owners))) = claimed else { return };
     let (subject, body) = usage_mail(u, level, of, &name, &screen(state, &u.row.org_id));
+    notices::send(state, b, &u.row.org_id, &owners, &subject, &body).await;
+}
+
+/// How many days before a prepaid plan ends its owners are told, soonest first.
+const END_MAILS: [i64; 2] = [1, 7];
+
+/// Tell owners that a plan ends which nothing renews.
+async fn warn_end(state: &AppState, b: &Billing, u: &Usage) {
+    let Some(p) = u.row.billing.prepaid_in_force() else { return };
+    let left = p.until - now();
+    let Some(days) = END_MAILS.into_iter().find(|d| left <= d * 86_400) else { return };
+    let (accounts, org) = (Arc::clone(&b.accounts), u.row.org_id.clone());
+    let claimed = blocking(move || {
+        if !accounts.claim_end_mail(&org, p.until, days)? {
+            return Ok(None);
+        }
+        Ok(accounts.org_row(&org)?.map(|r| r.name).zip(Some(accounts.owner_emails(&org)?)))
+    })
+    .await;
+    let Ok(Some((name, owners))) = claimed else { return };
+    let (subject, body) = end_mail(p, &name, &screen(state, &u.row.org_id));
     for to in owners {
         accounts::mail(state, &to, &subject, body.clone(), None);
     }
+}
+
+fn end_mail(p: Prepaid, name: &str, link: &str) -> (String, String) {
+    let (plan, free, until) = (&Plan::of(p.plan).name, Plan::of(PlanId::Free), day(p.until));
+    let events = grouped(free.events_included.unwrap_or(0));
+    let kept = free.retention_days.unwrap_or(0);
+    let body = format!(
+        "{name} is paid until {until}. It was paid in crypto, so nothing renews it.\n\nAfter that \
+         day {name} is on the {} plan: {events} events a month, and data older than {kept} days is \
+         removed.\n\nTo keep {plan}, pay for more months before then:\n{link}\n",
+        free.name
+    );
+    (format!("{name}: the {plan} plan ends on {until}"), body)
 }
 
 fn usage_mail(u: &Usage, level: u8, of: u64, name: &str, link: &str) -> (String, String) {
@@ -401,7 +473,7 @@ fn usage_mail(u: &Usage, level: u8, of: u64, name: &str, link: &str) -> (String,
         (100, false) => format!("{name}: past the {of} events in the {} plan", plan.name),
         _ => format!("{name}: {level}% of this period's events used"),
     };
-    let what = match (level, stops, plan.overage_cents_per_million) {
+    let what = match (level, stops, u.row.billing.overage_rate()) {
         (100, true, _) => format!(
             "New signals are refused until {until}. Your agents are not affected: the SDKs drop \
              what is refused and carry on. Stored data can still be read."
@@ -488,5 +560,15 @@ mod tests {
         let u = usage(PlanId::Pro, None, 500_001);
         let (_, body) = usage_mail(&u, 100, 500_000, "Acme", "https://x/app");
         assert!(body.contains("cost $50 for each million"), "{body}");
+    }
+
+    #[test]
+    fn a_prepaid_plan_stops_at_its_events_and_its_end_is_announced() {
+        let prepaid = Prepaid { plan: PlanId::Pro, from: 1_767_225_600, until: 1_769_904_000 };
+        let billing = BillingRow { prepaid: Some(prepaid), ..Default::default() };
+        assert_eq!((billing.plan().id, billing.limit()), (PlanId::Pro, Some(500_000)));
+        let (subject, body) = end_mail(prepaid, "Acme", "https://x/app");
+        assert_eq!(subject, "Acme: the Pro plan ends on 1 February 2026");
+        assert!(body.contains("100,000 events a month, and data older than 30 days"), "{body}");
     }
 }

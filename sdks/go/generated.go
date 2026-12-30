@@ -5922,7 +5922,7 @@ type OrgBilling struct {
 	Status *string `json:"status,omitempty"`
 	// The subscription ends with the current period.
 	CancelAtPeriodEnd bool `json:"cancel_at_period_end"`
-	// When the current period began. A calendar month in UTC without a subscription.
+	// When the current period began. A calendar month in UTC on the free plan.
 	PeriodStart time.Time `json:"period_start"`
 	// When it ends and the count starts again.
 	PeriodEnd time.Time `json:"period_end"`
@@ -5931,7 +5931,8 @@ type OrgBilling struct {
 	// write one span each. Metrics mcpd derives are not counted.
 	EventsUsed uint64 `json:"events_used"`
 	// Where ingest stops in the current period: the plan's included events on the free
-	// plan, or the limit an owner set. Absent when ingest never stops.
+	// plan and on a plan paid for in crypto, or the limit an owner set. Absent when ingest
+	// never stops.
 	EventLimit *uint64 `json:"event_limit,omitempty"`
 	// What the events past the included ones cost so far, in US cents.
 	OverageCents uint64 `json:"overage_cents"`
@@ -5939,8 +5940,14 @@ type OrgBilling struct {
 	Members uint32 `json:"members"`
 	// Projects.
 	Projects uint32 `json:"projects"`
-	// Whether owners get a mail when usage reaches 80% and 100%.
+	// Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+	// nothing has arrived three days after sign-up.
 	UsageMail bool `json:"usage_mail"`
+	// Whether a plan can also be paid for in crypto, with one payment.
+	Crypto bool `json:"crypto"`
+	// When a plan paid for in crypto ends. Nothing renews it, and ingest stops at its
+	// included events. Absent for any other plan.
+	PaidUntil *time.Time `json:"paid_until,omitempty"`
 }
 
 // Which plan to buy.
@@ -5949,7 +5956,15 @@ type CheckoutRequest struct {
 	Plan PlanID `json:"plan"`
 }
 
-// A page at Stripe to open.
+// Which plan to buy with one crypto payment, and for how long.
+type CryptoCheckoutRequest struct {
+	// `pro` or `scale`.
+	Plan PlanID `json:"plan"`
+	// How many months of 30 days to pay for, from 1 to 12.
+	Months uint32 `json:"months"`
+}
+
+// A payment page to open.
 type BillingLink struct {
 	// Where to send the browser. It works once and expires.
 	URL string `json:"url"`
@@ -5960,7 +5975,8 @@ type UpdateBillingRequest struct {
 	// Stop ingest after this many events in a period, so a bill cannot pass a number you
 	// chose. `0` removes the limit. Only on a paid plan.
 	EventLimit *uint64 `json:"event_limit,omitempty"`
-	// Whether owners get a mail when usage reaches 80% and 100%.
+	// Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+	// nothing has arrived three days after sign-up.
 	UsageMail *bool `json:"usage_mail,omitempty"`
 }
 

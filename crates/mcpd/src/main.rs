@@ -428,6 +428,16 @@ struct AccountFlags {
     /// /v1/billing/stripe. Needed with --stripe-secret-key.
     #[arg(long, env = "MCPD_STRIPE_WEBHOOK_SECRET", global = true, hide_env_values = true)]
     stripe_webhook_secret: Option<String>,
+
+    /// The API key of the Turmite project hosted mcpd takes crypto payments
+    /// for its plans with. Needs --stripe-secret-key, which turns plans on.
+    #[arg(long, env = "MCPD_TURMITE_API_KEY", global = true, hide_env_values = true)]
+    turmite_api_key: Option<String>,
+
+    /// The secret Turmite signs its webhooks to /v1/billing/turmite with.
+    /// Needed with --turmite-api-key.
+    #[arg(long, env = "MCPD_TURMITE_IPN_SECRET", global = true, hide_env_values = true)]
+    turmite_ipn_secret: Option<String>,
 }
 
 /// The `accounts` block of the config file.
@@ -1109,6 +1119,17 @@ async fn main() -> Result<()> {
             "--stripe-secret-key sells plans to organisations, and accounts are off; add --signup"
         );
     }
+    let turmite = mcpd_server::billing::turmite::TurmiteSettings::from_flags(
+        cli.account_flags.turmite_api_key.as_deref(),
+        cli.account_flags.turmite_ipn_secret.as_deref(),
+    )
+    .map_err(anyhow::Error::msg)?;
+    if turmite.is_some() && stripe.is_none() {
+        anyhow::bail!(
+            "--turmite-api-key takes payments for plans, and no plans are sold; add \
+             --stripe-secret-key"
+        );
+    }
     let mut config = ServerConfig {
         default_project: cli.project.clone(),
         max_body_bytes: limit_from(
@@ -1147,6 +1168,7 @@ async fn main() -> Result<()> {
         signup: cli.signup,
         account_settings,
         stripe,
+        turmite,
         client_ip,
         sampling: match cli.sample {
             Some(p) if (0.0..=1.0).contains(&p) => Policy::deterministic(p),
@@ -1758,6 +1780,9 @@ fn config_lines(
                 }
                 if config.stripe.is_some() {
                     line.push_str("; plans sold through stripe");
+                }
+                if config.turmite.is_some() {
+                    line.push_str(" and turmite");
                 }
                 line
             }

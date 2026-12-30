@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { cents, eventsLine, overageLine, priceLine } from '../src/components/app/billing-text.ts'
+import { cents, cryptoLine, dayOf, eventsLine, overageLine, priceLine } from '../src/components/app/billing-text.ts'
 
 const wire = JSON.parse(
   readFileSync(new URL('../../crates/mcpd-server/src/billing/plans.json', import.meta.url), 'utf8'),
@@ -26,4 +26,12 @@ test('usage is read against the limit where one stops it, else against what is i
   assert.equal(eventsLine(billing({ event_limit: 2000 })), '1,234 of 2,000 events used. The count starts again on 1 February.')
   assert.equal(eventsLine(billing({})), '1,234 events used, 500,000 included. The count starts again on 1 February.')
   assert.equal(eventsLine(billing({ plan: plan('enterprise') })), '1,234 events this period, which ends on 1 February.')
+})
+
+test('a crypto payment says when its days start and where storing stops', () => {
+  const paid = billing({ paid_until: '2027-02-05T10:00:00Z' })
+  assert.equal(dayOf('2027-02-05T23:59:00Z'), '5 February 2027')
+  assert.match(cryptoLine(billing({}), plan('pro')), /^One payment, with no subscription\. .* 500,000 events/)
+  assert.match(cryptoLine(paid, plan('pro')), /^The days are added after 5 February 2027\./)
+  assert.match(cryptoLine(paid, plan('scale')), /^Scale starts when .* days left of Pro are credited/)
 })
