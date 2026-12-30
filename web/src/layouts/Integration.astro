@@ -1,0 +1,72 @@
+---
+/**
+ * One integration: the documentation layout, with the facts read by slug from
+ * `@/lib/integrations`, a link to our code for it, and one way to start.
+ */
+import Doc from '@/layouts/Doc.astro'
+import { INTEGRATIONS_PATH, integration, integrationNeighbours, integrationPath, integrationSchema } from '@/lib/integrations'
+
+interface Props {
+  slug: string
+  /** One or two sentences under the H1: what the reader gets. */
+  lede: string
+  /** Up to four other integrations, by slug. */
+  related?: string[]
+}
+
+const { slug, lede, related = [] } = Astro.props
+const page = integration(slug)
+const near = related.map(integration)
+---
+
+<Doc
+  title={page.title}
+  headTitle={page.short}
+  description={page.description}
+  lede={lede}
+  updated={page.updated}
+  schema={integrationSchema(page)}
+  section={INTEGRATIONS_PATH}
+  pager={integrationNeighbours(slug)}
+>
+  <slot />
+
+  {
+    page.repo && (
+      <p>
+        The code is on GitHub at{' '}
+        <a href={`https://github.com/${page.repo}`} rel="noopener" class="link">
+          {page.repo}
+        </a>
+        . Report a problem in its{' '}
+        <a href={`https://github.com/${page.repo}/issues`} rel="noopener" class="link">
+          issues
+        </a>
+        .
+      </p>
+    )
+  }
+
+  {
+    near.length > 0 && (
+      <>
+        <h2>Related integrations</h2>
+        <ul>
+          {near.map((x) => (
+            <li>
+              <a href={integrationPath(x.slug)} class="link">
+                {x.name}
+              </a>
+              : {x.blurb}
+            </li>
+          ))}
+        </ul>
+      </>
+    )
+  }
+
+  <p>
+    mcpd is free and open source. <a href="/app" class="link">Start free at mcpd.sh</a>, or
+    <a href="/docs/quickstart" class="link">run it yourself</a>.
+  </p>
+</Doc>

@@ -1,0 +1,159 @@
+/**
+ * The integrations: one page per tool, at `/integrations/<slug>`.
+ *
+ * One list, read by the index, the pages, the structured data and every page
+ * that links them. An entry goes in with its page, so the index never links a
+ * page that does not exist. English only, like the guides.
+ */
+import { GUIDES, guidePath } from '@/lib/guides'
+import { SITE } from '@/lib/site'
+
+/** What the reader already uses, in the order the index shows the groups. */
+export const KINDS = [
+  { id: 'agent', label: 'Coding and personal agents' },
+  { id: 'builder', label: 'Agent builders and chat' },
+  { id: 'gateway', label: 'Model gateways' },
+  { id: 'ci', label: 'Tests and CI' },
+  { id: 'dashboard', label: 'Editors and dashboards' },
+  { id: 'host', label: 'Places to run mcpd' },
+] as const
+
+export type IntegrationKind = (typeof KINDS)[number]['id']
+
+export interface Integration {
+  slug: string
+  /** The tool's own name, as its makers write it. */
+  name: string
+  kind: IntegrationKind
+  /** The page's H1: the task, as a reader would search for it. */
+  title: string
+  /** The `<title>`, when the H1 is too long for one. The layout adds " · mcpd". */
+  short?: string
+  /** The meta description. Under 155 characters. */
+  description: string
+  /** One line for the index. */
+  blurb: string
+  /** ISO date the page last changed. */
+  updated: string
+  /** `owner/name` of our code for it on GitHub. Absent when settings are enough. */
+  repo?: string
+}
+
+export const INTEGRATIONS_PATH = '/integrations'
+
+export const INTEGRATIONS: Integration[] = [
+]
+
+export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`
+
+export function integration(slug: string): Integration {
+  const found = INTEGRATIONS.find((x) => x.slug === slug)
+  // Without this a page with a slug the list does not hold would publish with no title.
+  if (!found) throw new Error(`no integration "${slug}" in web/src/lib/integrations.ts`)
+  return found
+}
+
+/** The groups that have an entry, each with its entries in list order. */
+export const integrationGroups = () =>
+  KINDS.map((kind) => ({ ...kind, entries: INTEGRATIONS.filter((x) => x.kind === kind.id) })).filter(
+    (group) => group.entries.length > 0,
+  )
+
+/** Previous and next page, in the order of the index. The first one leads back to it. */
+export function integrationNeighbours(slug: string) {
+  const order = integrationGroups().flatMap((group) => group.entries)
+  const i = order.findIndex((x) => x.slug === slug)
+  const entry = (x: Integration | undefined) => (x ? { href: integrationPath(x.slug), title: x.name } : undefined)
+  return {
+    prev: i === 0 ? { href: INTEGRATIONS_PATH, title: 'Integrations' } : entry(order[i - 1]),
+    next: entry(order[i + 1]),
+  }
+}
+
+/** Frameworks whose own instrumentation reaches mcpd, each with the guide that shows how. */
+const FRAMEWORK_GUIDES: Record<string, string> = {
+  'log-openai-api-calls': 'OpenAI API',
+  'trace-langchain-agents': 'LangChain and LangGraph',
+  'trace-vercel-ai-sdk': 'Vercel AI SDK',
+  'trace-pydantic-ai': 'Pydantic AI',
+}
+
+export const frameworks = GUIDES.filter((g) => FRAMEWORK_GUIDES[g.slug]).map((g) => ({
+  name: FRAMEWORK_GUIDES[g.slug]!,
+  href: guidePath(g.slug),
+  blurb: g.blurb,
+}))
+
+/** What the daemon connects to by itself, with a setting. */
+export const BUILT_IN = [
+  { name: 'Slack', href: guidePath('slack-alerts'), blurb: 'A message when a monitor fires and when it ends.' },
+  { name: 'PagerDuty', href: '/docs/alerting', blurb: 'An incident when a monitor fires, resolved when it ends.' },
+  { name: 'Datadog, Honeycomb and other trace stores', href: '/docs/forwarding', blurb: 'A copy of what mcpd stores, filtered and redacted for each one.' },
+  { name: 'Langfuse and LangSmith', href: '/docs/integrating', blurb: 'Copies your history with mcpd import.' },
+  { name: 'Prometheus', href: '/docs/operations', blurb: 'The daemon’s own counters at /metrics.' },
+  { name: 'OpenTelemetry Collector, Zipkin and Jaeger', href: '/docs/opentelemetry', blurb: 'All three send to the same port.' },
+]
+
+const absolute = (p: string) => new URL(p, SITE.url).href
+const jsonLd = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c')
+const trail = (tail: { name: string; path: string }[]) => ({
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [{ name: SITE.name, path: '/' }, { name: 'Integrations', path: INTEGRATIONS_PATH }, ...tail].map(
+    (c, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: c.name,
+      item: c.path === '/' ? SITE.url : absolute(c.path),
+    }),
+  ),
+})
+
+/** TechArticle and BreadcrumbList for one page. */
+export function integrationSchema(x: Integration): string[] {
+  const url = absolute(integrationPath(x.slug))
+  return [
+    jsonLd({
+      '@context': 'https://schema.org',
+      '@type': 'TechArticle',
+      headline: x.title,
+      description: x.description,
+      url,
+      mainEntityOfPage: url,
+      inLanguage: 'en',
+      dateModified: x.updated,
+      isPartOf: { '@type': 'WebSite', name: SITE.name, url: SITE.url },
+      about: [
+        { '@type': 'SoftwareApplication', name: SITE.name, url: SITE.url },
+        { '@type': 'SoftwareApplication', name: x.name },
+      ],
+    }),
+    jsonLd(trail([{ name: x.name, path: integrationPath(x.slug) }])),
+  ]
+}
+
+/** CollectionPage with an ItemList of every page, and the trail to the index. */
+export function integrationsIndexSchema(title: string, description: string): string[] {
+  return [
+    jsonLd({
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: title,
+      description,
+      url: absolute(INTEGRATIONS_PATH),
+      inLanguage: 'en',
+      isPartOf: { '@type': 'WebSite', name: SITE.name, url: SITE.url },
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: INTEGRATIONS.length,
+        itemListElement: INTEGRATIONS.map((x, i) => ({
+          '@type': 'ListItem',
+          position: i + 1,
+          name: x.name,
+          url: absolute(integrationPath(x.slug)),
+        })),
+      },
+    }),
+    jsonLd(trail([])),
+  ]
+}

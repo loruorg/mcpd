@@ -1,0 +1,81 @@
+---
+import Doc from '@/layouts/Doc.astro'
+import LiveTrace from '@/components/LiveTrace.astro'
+import { BUILT_IN, frameworks, integrationGroups, integrationPath, integrationsIndexSchema } from '@/lib/integrations'
+
+const title = 'Integrations'
+const description =
+  'Connect mcpd to the tools you use: coding agents, agent builders, model gateways, CI and dashboards, with a plugin or with settings only.'
+
+const groups = [
+  ...integrationGroups().map((g) => ({
+    label: g.label,
+    entries: g.entries.map((x) => ({ name: x.name, href: integrationPath(x.slug), blurb: x.blurb })),
+  })),
+  { label: 'Frameworks and SDKs', entries: frameworks },
+  { label: 'Built into mcpd', entries: BUILT_IN },
+]
+---
+
+<Doc
+  title={title}
+  headTitle="Integrations for agent tracing"
+  description={description}
+  lede="Record the runs of a tool you already use, or send what mcpd finds to where your team looks. Any other tool that speaks OpenTelemetry needs two settings."
+  schema={integrationsIndexSchema(title, description)}
+>
+  <LiveTrace class="not-prose my-8" />
+
+  {
+    groups.map((group) => (
+      <>
+        <h2>{group.label}</h2>
+        <ul class="index not-prose">
+          {group.entries.map((x) => (
+            <li>
+              <a href={x.href}>
+                <span class="name">{x.name}</span>
+                <span class="blurb">{x.blurb}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    ))
+  }
+
+  <h2>Anything else</h2>
+  <p>
+    Set the OTLP endpoint of the tool to your daemon, as
+    <a href="/docs/opentelemetry" class="link">OpenTelemetry</a> shows. For your own
+    code there are <a href="/docs/integrating" class="link">six SDKs and an HTTP API</a>.
+  </p>
+</Doc>
+
+<style>
+  .index {
+    max-width: 68ch;
+    margin-top: 0.75rem;
+  }
+  .index a {
+    display: block;
+    padding: 0.6rem 0;
+  }
+  .name {
+    display: block;
+    font-size: 1rem;
+    font-weight: 500;
+    color: var(--color-ink);
+    transition: color 130ms ease;
+  }
+  .index a:hover .name {
+    color: var(--color-accent);
+  }
+  .blurb {
+    display: block;
+    margin-top: 0.1rem;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    color: var(--color-ink-2);
+  }
+</style>
