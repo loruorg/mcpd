@@ -1,7 +1,7 @@
 /**
  * Addresses that agents and people ask for and no page has, each with the page
- * that answers it. Read only when nothing else is at the address, so a page
- * created there later wins. An address that names one page in other words
+ * that answers it. Read only when no page has the address or its last words, so
+ * a page made later (`/integrations/crewai`) wins over its line here. An address that names one page in other words
  * (`/docs/python`, `/integrating`) needs no line here: `readers.ts` finds it.
  */
 export const REDIRECTS: Readonly<Record<string, string>> = {

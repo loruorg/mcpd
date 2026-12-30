@@ -13,6 +13,7 @@ import { ALTERNATIVE_PAGES } from '@/lib/alternatives'
 import { RIVALS } from '@/lib/compare'
 import { DOCS } from '@/lib/docs'
 import { KEY_FACTS } from '@/lib/facts'
+import { integrationGroups, integrationPath } from '@/lib/integrations'
 import { dollars, EVENT_RULE, number, PLANS } from '@/lib/plans'
 import { LANGUAGES, SITE } from '@/lib/site'
 import { USE_CASES, useCasePath } from '@/lib/use-cases'
@@ -60,6 +61,7 @@ export const GET: APIRoute = () => {
       '',
       ...s.entries.filter((e) => e.href !== '/docs/quickstart' && e.href !== '/docs/agents').map((e) => link(e.title, e.href, e.blurb)),
     ]),
+    ...integrationGroups().flatMap((g) => ['', `## Integrations: ${g.label.toLowerCase()}`, '', ...g.entries.map((i) => link(i.name, integrationPath(i.slug), i.blurb))]),
     '',
     '## Use cases',
     '',

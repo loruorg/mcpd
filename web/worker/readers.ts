@@ -99,9 +99,9 @@ async function missing(request: Request, response: Response, url: URL, assets: A
   if (language && (await exists(plain, url, assets))) return moved((markdown ? copyPath(plain) : plain) + url.search)
 
   const known = REDIRECTS[plain.toLowerCase()]
-  if (known) return moved((markdown && !known.includes('#') && known !== '/app' ? copyPath(known) : known) + url.search)
+  const toKnown = known && moved((markdown && !known.includes('#') && known !== '/app' ? copyPath(known) : known) + url.search)
   // A missing image or script is like no page.
-  if (/\.(?!(?:md|html?)$)\w+$/.test(url.pathname)) return response
+  if (/\.(?!(?:md|html?)$)\w+$/.test(url.pathname)) return toKnown || response
 
   // The address of a section's copy without its ".md": the section on its page.
   if (!markdown && (await exists(copyPath(route), url, assets))) {
@@ -117,6 +117,7 @@ async function missing(request: Request, response: Response, url: URL, assets: A
 
   const same = sameWords(route, pages)
   if (same) return moved((markdown ? copyPath(same.route) : same.route) + url.search)
+  if (toKnown) return toKnown
 
   const closest = rank(plain, pages)
   if (markdown || !accepts(request, 'text/html')) {
