@@ -54,7 +54,7 @@ The standard OTLP/HTTP metric endpoint. Accepts protobuf (`application/x-protobu
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/ingest</code></div>
 
-Accepts mcpd's own shapes for all five signals in one batch, posted as a single `IngestBatch` object, gzip-encoded or uncompressed. Use this when you want the full model without translating through OTLP: token detail, cost, scores and feedback all survive intact. Supply `ingest_key` on a batch to make retries idempotent, or send an `Idempotency-Key` header, which covers the batches that carry no key of their own.
+Accepts mcpd's own shapes for all six signals in one batch, posted as a single `IngestBatch` object, gzip-encoded or uncompressed. Use this when you want the full model without translating through OTLP: token detail, cost, scores and feedback all survive intact. Supply `ingest_key` on a batch to make retries idempotent, or send an `Idempotency-Key` header, which covers the batches that carry no key of their own.
 
 **Request body:** `IngestBatch`
 

@@ -279,12 +279,16 @@ ALTER TABLE org_billing ADD COLUMN mail_token TEXT;
 CREATE UNIQUE INDEX org_billing_mail_token ON org_billing (mail_token);
 ";
 
+/// Version 6: when an account that a program made is deleted, unless a person
+/// takes it over first. Null for every other account.
+const MIGRATION_V6: &str = "ALTER TABLE accounts ADD COLUMN unclaimed_until INTEGER;";
+
 /// Each step, with the version it brings the file to.
-const MIGRATIONS: [(i64, &str); 4] =
-    [(2, MIGRATION_V2), (3, MIGRATION_V3), (4, MIGRATION_V4), (5, MIGRATION_V5)];
+const MIGRATIONS: [(i64, &str); 5] =
+    [(2, MIGRATION_V2), (3, MIGRATION_V3), (4, MIGRATION_V4), (5, MIGRATION_V5), (6, MIGRATION_V6)];
 
 /// The version this build writes.
-pub(super) const VERSION: i64 = 5;
+pub(super) const VERSION: i64 = 6;
 
 /// Create or bring up to date. Foreign keys are switched off around the
 /// rebuild, as SQLite's own procedure for changing a table requires: with them

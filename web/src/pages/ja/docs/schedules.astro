@@ -77,7 +77,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-6"
     label="スケジュールを一時停止する"
     command={`curl -X POST http://localhost:4317/v1/api/schedules/daily_check/pause \\
-  -H 'authorization: Bearer $MCPD_API_KEY'`}
+  -H "authorization: Bearer $MCPD_API_KEY"`}
   />
 
   <p>

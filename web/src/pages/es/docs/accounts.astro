@@ -101,6 +101,13 @@ const href = (route: string) => urlFor(route, code)
     guardadas de los proyectos de esas organizaciones.
   </p>
   <p>
+    Un agente de código no tiene buzón, así que se registra con <a href="/docs/agents" class="link"><code>mcpd signup</code></a>. La respuesta
+    trae las claves de un proyecto nuevo y un enlace de traspaso. La persona abre el
+    enlace, da una dirección y una contraseña y confirma la dirección: la cuenta es
+    entonces suya, con sus claves y sus datos. Una cuenta que nadie reclama se borra
+    con sus datos a los 30 días.
+  </p>
+  <p>
     El inicio de sesión en dos pasos usa una aplicación de autenticación. Configurarlo
     devuelve un secreto y un código QR, confirmar un código lo activa y devuelve diez
     códigos de recuperación de un solo uso, y desde entonces el inicio de sesión, el

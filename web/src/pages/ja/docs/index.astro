@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import SourceBuild from '@/components/SourceBuild.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
@@ -23,6 +24,9 @@ const url = (route: string) =>
   lede="mcpd はエージェントの隣で動かすプロセスです。エージェントの各ステップを記録し、永続的な実行をステップの間で保持します。"
   og="docs"
 >
+  <h2>mcpd の要点</h2>
+  <KeyFacts class="not-prose my-6" />
+
   <h2>mcpd がすること</h2>
   <p>
     mcpd はエージェントがしたことを受け取り、保存し、読める実行として返します。永続的な実行も保持します。デーモンがカーソル、リトライ、タイマー、待ち受けを持ち、各ステップの中の仕事は、どの言語でも、あなたのコードが行います。SQLite を内蔵した 1 つのバイナリです。
@@ -51,7 +55,7 @@ const url = (route: string) =>
 
   <h2>6 つのシグナル</h2>
   <p>
-    mcpd は 6 種類のシグナルを保存します。スパンは動いた処理です。ログは実行が出した行です。メトリクスは時間に沿った数値です。スコアは実行に対する機械の判断で、フィードバックは人の判断です。観点ノートは、終わった実行についてモデルが書いた 1 文です。
+    mcpd は 6 種類のシグナルを保存します。スパンは動いた処理です。ログは実行が出した行です。メトリクスは時間に沿った数値です。スコアは実行に対する機械の判断で、フィードバックは人の判断です。観点ノートは、終わった実行についての 1 文です。
   </p>
   <p>どのシグナルも、属するトレースとスパンの ID を持ちます。そのため、顧客が苦情を寄せた実行でモデルが何と言い、いくらかかったかを、1 回の問い合わせで調べられます。</p>
 

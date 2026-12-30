@@ -5,23 +5,23 @@
 # HTTP client, it can talk to mcpd.
 set -euo pipefail
 
+# #region init
 MCPD="${MCPD_ENDPOINT:-http://localhost:4317}"
 
-# #region init
 # mcpd needs no registration and no project to be created up front. Check that
 # the daemon is up and which spec version it implements.
 curl -s "$MCPD/healthz"
-# → {"status":"ok","version":"0.2.0","spec_version":"1.0.0", ...}
+# → {"status":"ok","version":"0.3.0","spec_version":"1.0.0", ...}
 # #endregion init
 
+# #region trace
 # Ids are OpenTelemetry-shaped: 32 hex characters for a trace, 16 for a span.
 TRACE=$(openssl rand -hex 16)
 ROOT=$(openssl rand -hex 8)
 GEN=$(openssl rand -hex 8)
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-# #region trace
-# One batch carries any mix of the five signals. Send the whole run at once.
+# One batch carries any mix of the six signals. Send the whole run at once.
 curl -s -X POST "$MCPD/v1/ingest" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer ${MCPD_API_KEY:-}" \
@@ -59,11 +59,11 @@ curl -s -X POST "$MCPD/v1/ingest" \
 }
 JSON
 # → {"accepted":2,"rejected":0,"duplicate":0}
-#
+# #endregion trace
+
 # mcpd prices the model span from its own price book on the way in, so cost is
 # stored with the run rather than recomputed later from rates that may have
 # changed since.
-# #endregion trace
 
 # #region score
 # Attach an evaluation. `min` and `max` are required: a bare number with no

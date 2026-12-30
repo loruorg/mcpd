@@ -29,6 +29,7 @@ const code = localeOf(Astro.url.pathname)
     ビルダーは両方を作ります。<code>document()</code> が定義で、<code>step</code> や <code>agent</code> の呼び出しはそれぞれワーカーのために本体を保持します。どの SDK にも同じビルダーがあり、保存される文書も同じです。
   </p>
 
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="setup" only={langs} title="インポートとクライアント" />
   <CodeSwitcher class="not-prose my-6" example="workflow" region="workflow" only={langs} title="サポートのワークフロー" />
 
   <p>
