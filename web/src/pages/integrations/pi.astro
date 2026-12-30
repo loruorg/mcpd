@@ -28,8 +28,8 @@ const settings = `{
   <Shot
     src={light}
     dark={dark}
-    alt="SHOT_ALT"
-    caption="SHOT_CAPTION"
+    alt="A run of pi in mcpd: eight model calls and seven tool calls on one timeline. The first bash call is red, because the test failed. The edit that fixes it is open beside the timeline."
+    caption="pi with Qwen3.5 9B on Ollama finds and fixes a bug. The cost comes from a price that we set for the model in pi."
   />
 
   <h2>Install the extension</h2>
@@ -44,12 +44,13 @@ const settings = `{
     title="pi"
     lines={[
       { cmd: 'pi install git:github.com/loruorg/mcpd-pi' },
-      { out: 'PI_INSTALL_OUTPUT', tone: 'ok' },
+      { out: 'Installing git:github.com/loruorg/mcpd-pi...' },
+      { out: 'Installed git:github.com/loruorg/mcpd-pi', tone: 'ok' },
     ]}
   />
   <p>
     Send a prompt in pi and open
-    <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>.
+    <a href="http://localhost:4317/app" class="link" rel="noopener">localhost:4317/app</a>.
   </p>
 
   <h2>What you see in mcpd</h2>

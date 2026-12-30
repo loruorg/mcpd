@@ -51,8 +51,8 @@ const missing = "grep 'not recorded' ~/.local/share/opencode/log/opencode.log"
   <Shot
     src={light}
     dark={dark}
-    alt="SHOT_ALT"
-    caption="SHOT_CAPTION"
+    alt="A run of opencode in mcpd: six model calls and five tool calls on one timeline. The edit that fixes a failing test is open beside it, with its input and its output."
+    caption="opencode with Qwen3.5 9B on Ollama finds and fixes a bug. The cost comes from a price that we set for the model in opencode."
   />
 
   <h2>Install the plugin</h2>
@@ -74,7 +74,7 @@ const missing = "grep 'not recorded' ~/.local/share/opencode/log/opencode.log"
   <CodeSwitcher class="not-prose my-6" title="opencode.json" samples={[{ lang: 'curl', label: 'opencode 1', shiki: 'json', code: one }]} />
   <p>
     Send a prompt in opencode and open
-    <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>.
+    <a href="http://localhost:4317/app" class="link" rel="noopener">localhost:4317/app</a>.
   </p>
 
   <h2>What you see in mcpd</h2>
@@ -96,8 +96,8 @@ const missing = "grep 'not recorded' ~/.local/share/opencode/log/opencode.log"
   </table>
   <p>
     An agent sends the whole session to the model again with each call. The first model call of
-    a prompt holds it in full, with the system prompt and the names of the tools. A later call
-    holds the messages that are new.
+    a prompt holds it in full, with the system prompt. A later call holds the messages that are
+    new.
   </p>
   <p>
     The cost is the one that opencode calculates. When opencode has no price for a model, mcpd
