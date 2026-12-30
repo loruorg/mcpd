@@ -582,6 +582,14 @@ body {
   .prose ul:not(:is(.panel, .panel-raised, .well, figure, [data-instrument], .not-prose) *) > li {
     position: relative;
   }
+  /* The reset takes the numbers away, and steps are read by their number. */
+  .prose ol:not(:is(.panel, .panel-raised, .well, figure, [data-instrument], .not-prose) *) {
+    list-style: decimal;
+    padding-left: 1.6em;
+  }
+  .prose ol:not(:is(.panel, .panel-raised, .well, figure, [data-instrument], .not-prose) *) > li::marker {
+    color: var(--color-ink-3);
+  }
   /* A short rule instead of a bullet: the marker on an engineering schedule. */
   .prose ul:not(:is(.panel, .panel-raised, .well, figure, [data-instrument], .not-prose) *) > li::before {
     content: '';

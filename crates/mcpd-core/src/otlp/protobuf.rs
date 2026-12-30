@@ -343,6 +343,7 @@ fn span(buf: &[u8], resource: &Map<String, Value>) -> Result<Option<OtlpSpan>> {
                 out.parent_span_id = ids::hex_from_bytes("span", r.bytes()?).ok();
             }
             (5, Wire::Bytes) => out.name = r.string()?,
+            (6, Wire::Varint) => out.otlp_kind = i32::try_from(r.varint()?).unwrap_or(0),
             (7, Wire::Fixed64) => out.start_unix_nano = u128::from(r.fixed64()?),
             (8, Wire::Fixed64) => out.end_unix_nano = u128::from(r.fixed64()?),
             (9, Wire::Bytes) => {

@@ -76,6 +76,69 @@ export const INTEGRATIONS: Integration[] = [
     repo: 'loruorg/mcpd-openclaw',
   },
   {
+    slug: 'opencode',
+    name: 'opencode',
+    kind: 'agent',
+    title: 'Trace opencode sessions',
+    description:
+      'A plugin for opencode 1 and 2 that records each prompt as one run: model calls, tool output, changed files, sub-agents, tokens and cost.',
+    blurb: 'Each prompt as a run: model calls with cost, tool output, changed files and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-opencode',
+  },
+  {
+    slug: 'pi',
+    name: 'pi',
+    kind: 'agent',
+    title: 'Trace pi coding agent sessions',
+    description:
+      'An extension for the pi coding agent that records each prompt as one run: model calls, tool output, edits, sub-agents, tokens and cost.',
+    blurb: 'Each prompt as a run: model calls with cost, tool output, edits and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-pi',
+  },
+  {
+    slug: 'litellm',
+    name: 'LiteLLM',
+    kind: 'gateway',
+    title: 'Trace LiteLLM calls',
+    description:
+      'Record every call through the LiteLLM proxy in mcpd: prompt, answer, tokens, cost, retries and sessions. It takes one callback and four variables.',
+    blurb: 'Each call through the proxy with its prompt, answer, tokens, cost and retries.',
+    updated: '2026-12-30',
+  },
+  {
+    slug: 'openrouter',
+    name: 'OpenRouter',
+    kind: 'gateway',
+    title: 'Send OpenRouter traces to mcpd',
+    description:
+      'Record every OpenRouter request in mcpd with Broadcast: prompt, answer, tokens, the price you paid and each provider it tried. No code to change.',
+    blurb: 'Each request with its prompt, answer and the price you paid, sent by OpenRouter itself.',
+    updated: '2026-12-30',
+  },
+  {
+    slug: 'n8n',
+    name: 'n8n',
+    kind: 'builder',
+    title: 'Trace n8n AI agents and workflows',
+    description:
+      'Send n8n executions to mcpd with three settings, record prompts and answers with our nodes, score runs, and start a workflow when an alert fires.',
+    blurb: 'Executions as runs, and nodes that record, find and score runs and act on alerts.',
+    updated: '2026-12-30',
+    repo: 'loruorg/n8n-nodes-mcpd',
+  },
+  {
+    slug: 'dify',
+    name: 'Dify',
+    kind: 'builder',
+    title: 'Trace Dify apps and workflows',
+    description:
+      'Record each message and workflow run of a Dify app in mcpd: prompts, answers, tool calls, tokens and errors. It takes one form in each app.',
+    blurb: 'Each message and workflow run with its prompts, answers, tool calls and tokens.',
+    updated: '2026-12-30',
+  },
+  {
     slug: 'github-actions',
     name: 'GitHub Actions',
     kind: 'ci',
@@ -84,7 +147,7 @@ export const INTEGRATIONS: Integration[] = [
     description:
       'A GitHub Action that lists each agent run of a job with its errors, tokens, cost and time, and fails the job when a pull request makes them worse.',
     blurb: 'Each agent run in the job summary, limits that fail the job, and a comparison with main.',
-    updated: '2026-12-30',
+    updated: '2026-12-31',
     repo: 'loruorg/mcpd-action',
   },
 ]

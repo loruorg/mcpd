@@ -366,6 +366,7 @@ pub fn lower(z: &ZipkinSpan) -> OtlpSpan {
         span_id,
         parent_span_id,
         name,
+        otlp_kind: super::otlp::kind_number(z.kind.as_deref()),
         start_unix_nano: start,
         end_unix_nano: end,
         attributes,

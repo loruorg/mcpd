@@ -345,15 +345,15 @@ const code = localeOf(Astro.url.pathname)
         </tr>
         <tr>
           <td><code>provider</code></td>
-          <td><code>gen_ai.system</code>、<code>llm.provider</code>、<code>mcpd.provider</code></td>
+          <td><code>gen_ai.provider.name</code>、<code>gen_ai.system</code>、<code>llm.provider</code>、<code>mcpd.provider</code></td>
         </tr>
         <tr>
           <td><code>input</code></td>
-          <td><code>input.value</code>、<code>gen_ai.prompt</code>、<code>mcpd.input</code></td>
+          <td><code>input.value</code>、<code>gen_ai.prompt</code>、<code>mcpd.input</code>、<code>gen_ai.system_instructions</code> + <code>gen_ai.input.messages</code>、<code>gen_ai.tool.call.arguments</code>、<code>gen_ai.retrieval.query.text</code>、<code>ai.prompt.messages</code>、<code>ai.prompt</code>、<code>ai.toolCall.args</code>、<code>gen_ai.prompt.*</code>、<code>llm.input_messages.*</code>、<code>traceloop.entity.input</code></td>
         </tr>
         <tr>
           <td><code>output</code></td>
-          <td><code>output.value</code>、<code>gen_ai.completion</code>、<code>mcpd.output</code></td>
+          <td><code>output.value</code>、<code>gen_ai.completion</code>、<code>mcpd.output</code>、<code>gen_ai.output.messages</code>、<code>gen_ai.tool.call.result</code>、<code>gen_ai.retrieval.documents</code>、<code>ai.response.text</code> + <code>ai.response.toolCalls</code>、<code>ai.response.object</code>、<code>ai.toolCall.result</code>、<code>gen_ai.completion.*</code>、<code>llm.output_messages.*</code>、<code>traceloop.entity.output</code></td>
         </tr>
         <tr>
           <td><code>entity_name</code></td>
@@ -369,33 +369,40 @@ const code = localeOf(Astro.url.pathname)
         </tr>
         <tr>
           <td><code>usage.total_tokens</code></td>
-          <td><code>llm.token_count.total</code>、<code>gen_ai.usage.total_tokens</code></td>
+          <td><code>gen_ai.usage.total_tokens</code>、<code>llm.token_count.total</code></td>
         </tr>
         <tr>
           <td><code>input_details.cache_read</code></td>
-          <td><code>gen_ai.usage.cache_read_input_tokens</code>、<code>llm.token_count.prompt_details.cache_read</code>、<code>mcpd.usage.cache_read_tokens</code></td>
+          <td><code>gen_ai.usage.cache_read_input_tokens</code>、<code>gen_ai.usage.cache_read.input_tokens</code>、<code>gen_ai.usage.input_tokens.cached</code>、<code>llm.token_count.prompt_details.cache_read</code>、<code>ai.usage.cachedInputTokens</code>、<code>mcpd.usage.cache_read_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.cache_write</code></td>
-          <td><code>gen_ai.usage.cache_creation_input_tokens</code>、<code>llm.token_count.prompt_details.cache_write</code>、<code>mcpd.usage.cache_write_tokens</code></td>
+          <td><code>gen_ai.usage.cache_creation_input_tokens</code>、<code>gen_ai.usage.cache_write.input_tokens</code>、<code>gen_ai.usage.cache_creation.input_tokens</code>、<code>gen_ai.usage.input_tokens.cache_write</code>、<code>llm.token_count.prompt_details.cache_write</code>、<code>mcpd.usage.cache_write_tokens</code></td>
         </tr>
         <tr>
           <td><code>input_details.audio</code></td>
-          <td><code>llm.token_count.prompt_details.audio</code></td>
+          <td><code>gen_ai.usage.audio.input_tokens</code>、<code>llm.token_count.prompt_details.audio</code></td>
         </tr>
         <tr>
           <td><code>output_details.reasoning</code></td>
-          <td><code>llm.token_count.completion_details.reasoning</code>、<code>gen_ai.usage.reasoning_tokens</code></td>
+          <td><code>gen_ai.usage.reasoning_tokens</code>、<code>gen_ai.usage.reasoning.output_tokens</code>、<code>gen_ai.usage.output_tokens.reasoning</code>、<code>llm.token_count.completion_details.reasoning</code>、<code>ai.usage.reasoningTokens</code></td>
         </tr>
         <tr>
           <td><code>output_details.audio</code></td>
-          <td><code>llm.token_count.completion_details.audio</code></td>
+          <td><code>gen_ai.usage.audio.output_tokens</code>、<code>llm.token_count.completion_details.audio</code></td>
+        </tr>
+        <tr>
+          <td><code>cost.total_cost</code></td>
+          <td><code>gen_ai.cost.total_cost</code>、<code>gen_ai.usage.total_cost</code>、<code>gen_ai.usage.cost</code>、<code>litellm.cost.total</code>、<code>llm.cost.total</code>、<code>operation.cost</code></td>
         </tr>
       </tbody>
     </table>
   </div>
 
   <p>三种 token 数都没有的 span 不带用量对象，因为未知不等于零。</p>
+  <p>OpenTelemetry 自身格式的消息（<code>role</code> 加一组 <code>parts</code>）会存为带 <code>content</code> 和 <code>tool_calls</code> 的聊天消息。span 没有任何输入和输出属性时，会读取它的消息事件。</p>
+  <p><code>invoke_agent</code> 或 <code>invoke_workflow</code> span 可能会重复其下模型调用的 token 数。mcpd 把这些数留在属性里，所以一次运行对每次调用只计一次。客户端 span 的 token 数会保留，因为在别处运行的智能体不会发送自己的步骤。</p>
+  <p>模型调用自己给出成本时，mcpd 会存储该数值，不再计价。</p>
 
   <h3>关联</h3>
   <p>用这些字段可以查询某个用户或某个会话的运行。先读取 span 属性，再读取资源属性。</p>
@@ -434,7 +441,7 @@ const code = localeOf(Astro.url.pathname)
         </tr>
         <tr>
           <td><code>user_id</code></td>
-          <td><code>user.id</code>、<code>enduser.id</code>、<code>mcpd.user_id</code></td>
+          <td><code>user.id</code>、<code>enduser.id</code>、<code>mcpd.user_id</code>、<code>llm.user</code></td>
         </tr>
         <tr>
           <td><code>request_id</code></td>
@@ -498,8 +505,10 @@ const code = localeOf(Astro.url.pathname)
         <tr><td><code>gen_ai.operation.name=execute_tool</code></td><td><code>tool_call</code></td></tr>
         <tr><td><code>gen_ai.operation.name=invoke_agent</code></td><td><code>agent_run</code></td></tr>
         <tr><td><code>gen_ai.operation.name=create_agent</code></td><td><code>agent_run</code></td></tr>
+        <tr><td><code>gen_ai.operation.name=invoke_workflow</code></td><td><code>workflow_run</code></td></tr>
+        <tr><td><code>gen_ai.operation.name=retrieval</code></td><td><code>retrieval</code></td></tr>
         <tr>
-          <td>存在 <code>gen_ai.system</code>、<code>llm.model_name</code>、<code>llm.provider</code> 中任意一个</td>
+          <td>存在 <code>gen_ai.provider.name</code> + <code>gen_ai.request.model</code>、<code>gen_ai.system</code>、<code>llm.model_name</code>、<code>llm.provider</code> 中任意一个</td>
           <td><code>model_generation</code></td>
         </tr>
         <tr><td>存在 <code>mcp.tool.name</code></td><td><code>mcp_tool_call</code></td></tr>

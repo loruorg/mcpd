@@ -54,10 +54,7 @@ const near = related.map(integration)
         <ul>
           {near.map((x) => (
             <li>
-              <a href={integrationPath(x.slug)} class="link">
-                {x.name}
-              </a>
-              : {x.blurb}
+              <a href={integrationPath(x.slug)} class="link">{x.name}</a>: {x.blurb}
             </li>
           ))}
         </ul>

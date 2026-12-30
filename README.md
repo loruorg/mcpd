@@ -51,6 +51,8 @@ curl -fsSL https://mcpd.sh/install.sh | sh
 mcpd demo
 ```
 
+Homebrew has it too: `brew install loruorg/tap/mcpd`.
+
 The hosted version at <https://mcpd.sh/app> needs no install.
 
 To keep your data, run the daemon with a volume and two keys. The
