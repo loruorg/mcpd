@@ -7605,7 +7605,8 @@ export interface OrgBilling {
    */
   projects: number
   /**
-   * Whether owners get a mail when usage reaches 80% and 100%.
+   * Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+   * nothing has arrived three days after sign-up.
    */
   usage_mail: boolean
   /**
@@ -7663,7 +7664,8 @@ export interface UpdateBillingRequest {
    */
   event_limit?: number
   /**
-   * Whether owners get a mail when usage reaches 80% and 100%.
+   * Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+   * nothing has arrived three days after sign-up.
    */
   usage_mail?: boolean
 }

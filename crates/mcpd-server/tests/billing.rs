@@ -132,6 +132,8 @@ struct Daemon {
     state: Arc<AppState>,
     mail: Outbox,
     stripe: Shared,
+    /// Where its files are.
+    dir: std::path::PathBuf,
     /// The owner's session, organisation and project.
     session: String,
     org: String,
@@ -174,6 +176,7 @@ impl Daemon {
             state,
             mail,
             stripe,
+            dir,
             session: String::new(),
             org: String::new(),
             project: String::new(),
@@ -560,6 +563,40 @@ async fn a_finished_hour_is_reported_once_and_owners_are_told_once() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(accounts.unreported_usage(now()).unwrap().is_empty());
     assert!(d.mail.all().iter().all(|m| !m.subject.contains("events")), "no mail below the plan");
+}
+
+#[tokio::test]
+async fn somebody_who_sent_nothing_is_helped_once_and_can_turn_it_off() {
+    let d = Daemon::start(true).await;
+    let db = rusqlite::Connection::open(d.dir.join("accounts.db")).unwrap();
+    db.execute("UPDATE accounts SET email_verified_at = ?1", [now() - 4 * 86_400]).unwrap();
+    mcpd_server::billing::spawn(&d.state);
+    let help = || d.mail.all().into_iter().filter(|m| m.unsubscribe.is_some()).collect::<Vec<_>>();
+    for _ in 0..100 {
+        if !help().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let sent = help();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].to, "owner@example.com");
+    assert!(sent[0].body.contains(&format!("https://app.test/app?screen=account&org={}", d.org)));
+
+    // A mail program has no session. What only opens the address changes nothing.
+    let off = sent[0].unsubscribe.as_ref().unwrap().strip_prefix("https://api.mcpd.sh").unwrap();
+    let press = |method: &str, path: &str| {
+        let form = "application/x-www-form-urlencoded";
+        Request::builder().method(method).uri(path).header("content-type", form)
+    };
+    let (s, _) = d.send(press("GET", off).body(Body::empty()).unwrap()).await;
+    assert_eq!((s, &d.billing().await["usage_mail"]), (StatusCode::SEE_OTHER, &json!(true)));
+    let click = || Body::from("List-Unsubscribe=One-Click");
+    let (s, _) =
+        d.send(press("POST", "/v1/billing/mail-off/off_other").body(click()).unwrap()).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = d.send(press("POST", off).body(click()).unwrap()).await;
+    assert_eq!((s, &d.billing().await["usage_mail"]), (StatusCode::OK, &json!(false)), "{v}");
 }
 
 #[tokio::test]

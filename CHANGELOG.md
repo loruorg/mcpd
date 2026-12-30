@@ -24,6 +24,8 @@ Each GitHub release also lists the merged pull requests.
 
 - Hosted mcpd takes one payment in crypto for 30 to 360 days of a plan. Nothing renews
   it, and storing stops at the plan's included events. **wire**
+- Hosted mcpd sends one mail to somebody whose project is still empty three days after
+  sign-up. Mails about usage have a one-click unsubscribe address.
 
 ## [0.2.0] - 2026-12-28
 

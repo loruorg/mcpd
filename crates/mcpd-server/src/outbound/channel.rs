@@ -146,7 +146,10 @@ impl Channel {
                     return Err("the recipient can no longer read this project".to_owned());
                 }
                 let mailer = &state.account_runtime.mailer;
-                match mailer.deliver(to, &event.summary, mail_body(&d.project, event), None).await {
+                match mailer
+                    .deliver(to, &event.summary, mail_body(&d.project, event), None, None)
+                    .await
+                {
                     Ok(()) => Outcome::Delivered,
                     Err(why) => Outcome::Retry { why, after: None },
                 }

@@ -18,6 +18,7 @@
 //! customer's work halfway would cost more than the events it saves.
 
 pub mod meter;
+mod notices;
 pub mod plans;
 mod routes;
 mod signature;
@@ -389,6 +390,7 @@ pub fn spawn(state: &Arc<AppState>) {
         async move {
             let Some(b) = &s.billing else { return };
             b.report().await;
+            notices::help_starters(&s, b).await;
             if let Err(e) = b.accounts.trim_usage(now()) {
                 tracing::error!("old usage could not be removed: {e}");
             }
@@ -423,9 +425,7 @@ async fn warn_owners(state: &AppState, b: &Billing, u: &Usage) {
     .await;
     let Ok(Some((name, owners))) = claimed else { return };
     let (subject, body) = usage_mail(u, level, of, &name, &screen(state, &u.row.org_id));
-    for to in owners {
-        accounts::mail(state, &to, &subject, body.clone(), None);
-    }
+    notices::send(state, b, &u.row.org_id, &owners, &subject, &body).await;
 }
 
 /// How many days before a prepaid plan ends its owners are told, soonest first.

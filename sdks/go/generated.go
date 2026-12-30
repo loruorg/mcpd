@@ -5940,7 +5940,8 @@ type OrgBilling struct {
 	Members uint32 `json:"members"`
 	// Projects.
 	Projects uint32 `json:"projects"`
-	// Whether owners get a mail when usage reaches 80% and 100%.
+	// Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+	// nothing has arrived three days after sign-up.
 	UsageMail bool `json:"usage_mail"`
 	// Whether a plan can also be paid for in crypto, with one payment.
 	Crypto bool `json:"crypto"`
@@ -5974,7 +5975,8 @@ type UpdateBillingRequest struct {
 	// Stop ingest after this many events in a period, so a bill cannot pass a number you
 	// chose. `0` removes the limit. Only on a paid plan.
 	EventLimit *uint64 `json:"event_limit,omitempty"`
-	// Whether owners get a mail when usage reaches 80% and 100%.
+	// Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+	// nothing has arrived three days after sign-up.
 	UsageMail *bool `json:"usage_mail,omitempty"`
 }
 

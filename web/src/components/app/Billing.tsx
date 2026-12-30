@@ -326,7 +326,7 @@ function Settings({ b, busy, onSave, onPortal }: {
       )}
       <label className="flex items-center gap-2 text-[0.875rem] text-ink-2">
         <input type="checkbox" checked={b.usage_mail} disabled={busy} onChange={(e) => void onSave({ usage_mail: e.target.checked })} />
-        Send owners a mail when usage reaches the limit or the included events
+        Send owners mail about usage
       </label>
       {b.status && (
         <button type="button" disabled={busy} className={btn} onClick={onPortal}>

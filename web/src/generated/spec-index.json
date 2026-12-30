@@ -5,7 +5,7 @@
     "enums": 69,
     "types": 230,
     "entities": 23,
-    "endpoints": 225,
+    "endpoints": 227,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -1525,6 +1525,20 @@
       "method": "POST",
       "path": "/v1/billing/turmite",
       "summary": "Receive a crypto payment"
+    },
+    {
+      "id": "turn_mail_off",
+      "tag": "Billing",
+      "method": "POST",
+      "path": "/v1/billing/mail-off/{token}",
+      "summary": "Turn usage mail off"
+    },
+    {
+      "id": "open_mail_settings",
+      "tag": "Billing",
+      "method": "GET",
+      "path": "/v1/billing/mail-off/{token}",
+      "summary": "Open the mail setting"
     },
     {
       "id": "get_group_roles",
