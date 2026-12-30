@@ -51,7 +51,7 @@ const ci = `- uses: actions/checkout@v6
   />
 
   <h2>Install the plugin</h2>
-  <p>You need an mcpd, Python 3.10 or later and pytest 8 or later.</p>
+  <p>You need an mcpd, Python 3.10 or later and pytest 8.2 or later.</p>
   <CodeSwitcher class="not-prose my-6" title="install and run" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
   <p>
     You change no test. An agent that uses the <a href="/docs/sdks/python" class="link">mcpd SDK</a> or
@@ -122,8 +122,9 @@ const ci = `- uses: actions/checkout@v6
       <code>MCPD_CAPTURE_PAYLOADS=false</code> leaves prompts, answers and the text of failed assertions out.
     </li>
     <li>
-      The hosted version needs <code>MCPD_ENDPOINT=https://api.mcpd.sh</code> and <code>MCPD_API_KEY</code>, a key
-      with the ingest and read scopes, and the write scope for datasets.
+      For the hosted version, set <code>MCPD_ENDPOINT=https://api.mcpd.sh</code>, <code>MCPD_PROJECT</code> and an
+      ingest key in <code>MCPD_API_KEY</code>. You get the runs, the scores and the links. The totals and the
+      experiments need a key that may also read and write, which only your own mcpd can give.
     </li>
     <li>When mcpd is down, the outcome of the tests stays the same, and one line at the end says so.</li>
   </ul>
