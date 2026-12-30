@@ -70,6 +70,7 @@ const isCurrent = (path: string) =>
           id="daemon-status"
           class="annunciator mcpd-tile-off mr-1"
           data-lit=""
+          data-site={SITE.url}
           data-label-ready={s('rail.daemonReady')}
           role="status"
           aria-live="polite"
@@ -212,14 +213,15 @@ const isCurrent = (path: string) =>
     // Building it in script would leave one language hard-coded in the bundle.
     if (l) l.textContent = (tile.dataset.labelReady ?? 'daemon {version}').replace('{version}', version)
   }
+  const named = new URLSearchParams(location.search).get('daemon')
   if (tile && cached) {
     if (cached !== 'absent') light(cached)
-  } else if (tile) {
+  } else if (tile && (named || location.origin !== tile.dataset.site)) {
     // The daemon serves this page from its own binary, so its own origin is
-    // the first place to look. A documentation host will not answer at all,
-    // and the tile stays hidden.
+    // the first place to look. The public site has no daemon behind it, and
+    // asking there puts a 404 in the console of every reader.
     const endpoint =
-      new URLSearchParams(location.search).get('daemon') ??
+      named ??
       (location.protocol.startsWith('http') ? location.origin : 'http://localhost:4317')
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 1200)

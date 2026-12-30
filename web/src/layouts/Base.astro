@@ -192,7 +192,9 @@ const documents = [
 
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f5" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0d0c" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
     {documents.map((doc) => <script type="application/ld+json" set:html={doc} />)}
     {import.meta.env.PUBLIC_MCPD_ENDPOINT && <script is:inline defer data-site="59" src="https://api.micaforge.com/mf.js" />}
