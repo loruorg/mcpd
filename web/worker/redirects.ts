@@ -39,7 +39,7 @@ export const REDIRECTS: Readonly<Record<string, string>> = {
   '/docs/sdks': '/docs/integrating',
   '/sdk': '/docs/integrating',
   '/sdks': '/docs/integrating',
-  '/docs/integrations': '/docs/integrating',
+  '/docs/integrations': '/integrations',
   '/docs/node': '/docs/sdks/typescript',
   '/docs/javascript': '/docs/sdks/typescript',
   '/docs/otel': '/docs/opentelemetry',
