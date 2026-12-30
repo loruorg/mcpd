@@ -120,6 +120,7 @@ export const USE_CASES: UseCase[] = [
     shotAlt: 'The Monitors screen of mcpd: a monitor on failing tools is alerting, and three on quality, spend and latency are fine',
     shotCaption: 'One monitor watches every tool. It names lookup_order, which fails 44% of its calls.',
     faq: [
+      { q: 'What do I need to monitor an AI agent?', a: 'Instrumentation that sends OpenTelemetry, which most agent frameworks have, and a backend that stores the prompts and the cost beside the timings. mcpd is one. The comparison page has the prices and licences of the others.' },
       { q: 'How is this different from an APM tool?', a: 'An APM tool sees requests, status codes and durations. mcpd also stores what the model read and wrote, so it can alert on the quality of answers and you can open the run behind an alert.' },
       { q: 'Will I get an alert for every failed run?', a: 'No. A monitor reports a change of state, once at the start and once at the end. By default it also waits until the window holds twenty runs.' },
       { q: 'Can I alert on answer quality?', a: 'Yes. Score live runs with a rule or a judge model, and watch the mean of that scorer.' },
@@ -220,6 +221,7 @@ export const USE_CASES: UseCase[] = [
     shotAlt: 'The Evaluations screen of mcpd with the mean of five scorers over seven days',
     shotCaption: 'Five scorers over a week. Answer relevance and faithfulness come from a judge model, the others from rules.',
     faq: [
+      { q: 'What is the best way to test an AI agent?', a: 'Keep the runs that failed as cases. Score each new version on them, with rules for what can be checked and a judge model for the rest, and read the runs whose score fell. Then score a share of live traffic, because users ask what no dataset has.' },
       { q: 'How many cases do I need?', a: 'Start with the failures you have and add each new one. With fewer than twenty scored cases on a side, the comparison says that it cannot decide.' },
       { q: 'Can I evaluate runs in production?', a: 'Yes. A scoring rule can score live runs, or a share of them, as they finish.' },
       { q: 'Which judge models can I use?', a: 'Any that answers the OpenAI chat-completions format: a hosted provider, OpenRouter, or a local model on Ollama or vLLM.' },
