@@ -93,6 +93,9 @@ export const INTEGRATIONS: Integration[] = [
     description:
       'Record every OpenRouter request in mcpd with Broadcast: prompt, answer, tokens, the price you paid and each provider it tried. No code to change.',
     blurb: 'Each request with its prompt, answer and the price you paid, sent by OpenRouter itself.',
+    updated: '2026-12-30',
+  },
+  {
     slug: 'n8n',
     name: 'n8n',
     kind: 'builder',
