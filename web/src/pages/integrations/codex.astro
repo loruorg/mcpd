@@ -1,12 +1,10 @@
 ---
 import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
 import Callout from '@/components/guides/Callout.astro'
 
 const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd`
-
-const install = `codex plugin marketplace add loruorg/mcpd-coding-agents
-codex plugin add mcpd@mcpd`
 
 const settings = `{
   "endpoint": "https://api.mcpd.sh",
@@ -41,7 +39,16 @@ const settings = `{
   </p>
   <CodeSwitcher class="not-prose my-6" title="a local mcpd" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: start }]} />
   <p>Add the plugin:</p>
-  <CodeSwitcher class="not-prose my-6" title="Codex" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
+  <TerminalCast
+    class="not-prose my-8"
+    title="install the plugin"
+    lines={[
+      { cmd: 'codex plugin marketplace add loruorg/mcpd-coding-agents' },
+      { out: 'Added marketplace `mcpd` from https://github.com/loruorg/mcpd-coding-agents.git.', tone: 'ok' },
+      { cmd: 'codex plugin add mcpd@mcpd' },
+      { out: 'Added plugin `mcpd` from marketplace `mcpd`.', tone: 'ok' },
+    ]}
+  />
   <p>
     Codex runs the hooks of a plugin only after you reviewed them. Start
     <code>codex</code>, enter <code>/hooks</code>, read what they run and press

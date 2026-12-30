@@ -1,6 +1,7 @@
 ---
 import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
 import Callout from '@/components/guides/Callout.astro'
 
 const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd`
@@ -53,6 +54,18 @@ const reader = `/plugin install mcpd-mcp --marketplace loruorg/mcpd-coding-agent
   <CodeSwitcher class="not-prose my-6" title="a local mcpd" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: start }]} />
   <p>Then enter this in a Claude Code session:</p>
   <CodeSwitcher class="not-prose my-6" title="Claude Code" samples={[{ lang: 'curl', label: 'Prompt', shiki: 'text', code: install }]} />
+  <p>The same from a shell, with the settings for the hosted version:</p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="install from a shell"
+    lines={[
+      { cmd: 'claude plugin marketplace add loruorg/mcpd-coding-agents' },
+      { out: '✔ Successfully added marketplace: mcpd (declared in user settings)', tone: 'ok' },
+      { cmd: 'claude plugin install mcpd@mcpd --config endpoint=https://api.mcpd.sh --config api_key="$KEY"' },
+      { out: '✔ Successfully installed plugin: mcpd@mcpd (scope: user)', tone: 'ok' },
+      { out: 'Configuration saved.' },
+    ]}
+  />
   <p>
     Send a prompt. When the turn ends, open <code>http://localhost:4317/app</code> and
     the turn is in the list of runs.
