@@ -38,7 +38,7 @@ const langs = exampleLanguages('workflow')
 
   <p>
     Webhook gibi yinelenebilecek her çağırandan bir <code>idempotency_key</code>
-    gönderin. Çalıştırma tutulduğu sürece proje içinde tektir; yinelenen bir çağrı aynı
+    gönderin. 24 saat boyunca proje içinde tektir; yinelenen bir çağrı aynı
     çalıştırmayla yanıt verir ve ikincisini başlatmaz.
   </p>
 
@@ -160,7 +160,7 @@ const langs = exampleLanguages('workflow')
     class="not-prose my-6"
     label="bir adımı açıklamak"
     command={`curl -G http://localhost:4317/v1/api/runs/run_1c4f9b02e7d3a856/cause \\
-  -H 'authorization: Bearer $MCPD_API_KEY' \\
+  -H "authorization: Bearer $MCPD_API_KEY" \\
   --data-urlencode 'step=charge'`}
   />
 

@@ -8,7 +8,7 @@ generated: true
 <!-- GENERATED FILE. DO NOT EDIT.  Produced from spec/mcpd.spec.json by tools/codegen. Edit the spec and run `make gen`. `make check` fails if this file drifts. -->
 
 
-mcpd stores five signals: spans, logs, metrics, scores and feedback. Every one of them is correlated by trace and span id. This page is generated from `spec/mcpd.spec.json`, the same file the server and all six SDKs are built from. If it says a field exists, it exists.
+mcpd stores six signals: spans, logs, metrics, scores, feedback and aspect notes. Every one of them is correlated by trace and span id. This page is generated from `spec/mcpd.spec.json`, the same file the server and all six SDKs are built from. If it says a field exists, it exists.
 
 ## Enumerations
 

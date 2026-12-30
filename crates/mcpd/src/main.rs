@@ -974,7 +974,13 @@ async fn main() -> Result<()> {
     if cli.log_format == "json" {
         tracing_subscriber::fmt().json().with_env_filter(filter).init();
     } else {
-        tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+        // Colour is for a terminal. In a file it is noise between the words.
+        let colour = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_ansi(colour)
+            .init();
     }
 
     // `deny_unknown_fields` above means a typo in a monitor's key fails the

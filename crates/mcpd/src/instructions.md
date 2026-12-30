@@ -34,10 +34,10 @@ mcpd() {
 
 ## Start your own daemon
 
-`mcpd demo` starts with sample runs in it, and `mcpd` starts empty. With `--data :memory:` nothing stays on the disk.
+`mcpd demo` starts with sample runs in it, and `mcpd` starts empty. With `--data :memory:` nothing stays on the disk. A daemon with no keys answers everybody who can reach it, so `--listen` keeps this one on the machine. It also changes the port.
 
 ```sh
-mcpd --data :memory: > mcpd.log 2>&1 &
+mcpd --listen 127.0.0.1:4317 --data :memory: > mcpd.log 2>&1 &
 curl -sf --retry 40 --retry-delay 1 --retry-all-errors \
   http://localhost:4317/readyz
 ```
@@ -91,26 +91,35 @@ With an ingest key, add `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>"
 
 Without OpenTelemetry, add an SDK: `npm install mcpd-sdk`, `pip install mcpd-sdk`, `cargo add mcpd-sdk` or `go get github.com/loruorg/mcpd/sdks/go`. There are SDKs for [TypeScript](https://mcpd.sh/docs/sdks/typescript), [Python](https://mcpd.sh/docs/sdks/python), [Rust](https://mcpd.sh/docs/sdks/rust), [Go](https://mcpd.sh/docs/sdks/go), [Kotlin](https://mcpd.sh/docs/sdks/kotlin) and [Elixir](https://mcpd.sh/docs/sdks/elixir).
 
-To send one run by hand:
+To send a run by hand, post its steps. This one has a model call and a tool call that failed:
 
 ```sh
 TRACE=$(openssl rand -hex 16)
+ROOT=$(openssl rand -hex 8)
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+SAME='"start_time": "'$NOW'", "end_time": "'$NOW'", "received_at": "'$NOW'", "is_event": false,
+  "trace_id": "'$TRACE'", "correlation": {"project": "'$MCPD_PROJECT'"}'
 curl -s "$MCPD_ENDPOINT/v1/ingest" \
+  -H "authorization: Bearer ${MCPD_API_KEY:-}" \
   -H 'content-type: application/json' -d @- <<JSON
-{"spans": [{
-  "trace_id": "$TRACE", "span_id": "$(openssl rand -hex 8)",
-  "name": "support_agent", "kind": "agent_run", "status": "ok",
-  "start_time": "$NOW", "end_time": "$NOW", "received_at": "$NOW",
-  "is_root": true, "is_event": false,
-  "input": "Where is order 4417?", "output": "In the Leeds depot.",
-  "correlation": {"project": "$MCPD_PROJECT"}
-}]}
+{"spans": [
+  {$SAME, "span_id": "$ROOT", "is_root": true,
+   "name": "support_agent", "kind": "agent_run", "status": "error",
+   "input": "Where is order 4417?", "output": "I could not look it up."},
+  {$SAME, "span_id": "$(openssl rand -hex 8)", "parent_span_id": "$ROOT", "is_root": false,
+   "name": "plan", "kind": "model_generation", "status": "ok",
+   "model": "claude-sonnet-4", "provider": "anthropic",
+   "usage": {"input_tokens": 812, "output_tokens": 37},
+   "input": "Where is order 4417?", "output": "Look the order up."},
+  {$SAME, "span_id": "$(openssl rand -hex 8)", "parent_span_id": "$ROOT", "is_root": false,
+   "name": "lookup_order", "kind": "tool_call", "status": "error",
+   "input": {"order": 4417}, "error": {"message": "the orders API did not answer"}}
+]}
 JSON
 ```
 
 ```json
-{"accepted":1,"rejected":0,"duplicate":0}
+{"accepted":3,"rejected":0,"duplicate":0}
 ```
 
 ## Read runs
@@ -136,7 +145,7 @@ claude mcp add mcpd -e MCPD_ENDPOINT="$MCPD_ENDPOINT" -- mcpd mcp
 codex mcp add mcpd --env MCPD_ENDPOINT="$MCPD_ENDPOINT" -- mcpd mcp
 ```
 
-A daemon with keys also serves the tools at `/mcp`, so nothing has to be installed:
+Each daemon also serves the tools at `/mcp`, so nothing has to be installed. The tools are listed in [Integrating](https://mcpd.sh/docs/integrating).
 
 ```sh
 claude mcp add --transport http mcpd https://api.mcpd.sh/mcp \
@@ -145,7 +154,18 @@ claude mcp add --transport http mcpd https://api.mcpd.sh/mcp \
 
 ## Check a daemon you host
 
-`mcpd doctor` lists what is wrong with its configuration, and names the flag that fixes each fault. It exits 2 when there is one. Give it the same flags as the daemon. `mcpd config` prints what those flags mean.
+`mcpd doctor` lists what is wrong with its configuration, and names the flag that fixes each fault. It exits 2 when there is one. Give it the same flags as the daemon. It opens the store itself, so it cannot look into a daemon that runs with `--data :memory:`. `mcpd config` prints what the flags mean.
+
+## Other commands
+
+| Command | What it does |
+| --- | --- |
+| `mcpd eval` | Compares two experiments and exits 1 on a regression, for a CI job |
+| `mcpd import` | Copies the history from Langfuse or LangSmith |
+| `mcpd prices` | Shows what a model is priced at |
+| `mcpd relay` | Collects runs at the edge, spools them, and sends them on |
+
+Each has `--help`.
 
 ## What goes wrong
 

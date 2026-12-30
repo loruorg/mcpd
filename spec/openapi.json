@@ -11542,7 +11542,7 @@
           "Ingest"
         ],
         "summary": "Receive mcpd signals directly",
-        "description": "Accepts mcpd's own shapes for all five signals in one batch, posted as a single `IngestBatch` object, gzip-encoded or uncompressed. Use this when you want the full model without translating through OTLP: token detail, cost, scores and feedback all survive intact. Supply `ingest_key` on a batch to make retries idempotent, or send an `Idempotency-Key` header, which covers the batches that carry no key of their own.",
+        "description": "Accepts mcpd's own shapes for all six signals in one batch, posted as a single `IngestBatch` object, gzip-encoded or uncompressed. Use this when you want the full model without translating through OTLP: token detail, cost, scores and feedback all survive intact. Supply `ingest_key` on a batch to make retries idempotent, or send an `Idempotency-Key` header, which covers the batches that carry no key of their own.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11890,7 +11890,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -12694,7 +12694,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -12963,7 +12963,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13413,7 +13413,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13637,7 +13637,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13755,7 +13755,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13854,7 +13854,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13979,7 +13979,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -14270,7 +14270,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -14762,7 +14762,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -14838,7 +14838,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21138,7 +21138,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21185,7 +21185,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21265,7 +21265,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21336,7 +21336,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21472,7 +21472,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21601,7 +21601,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21699,7 +21699,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21832,7 +21832,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }

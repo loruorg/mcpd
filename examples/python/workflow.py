@@ -4,11 +4,15 @@ the step bodies stay in this process for a Worker to serve.
 The regions are read into the documentation at build time.
 """
 
+# #region setup
 import threading
 
 from mcpd import Mcpd, RetryPolicy, StepFailure, Worker, when, workflow
 
+# Reads MCPD_ENDPOINT and MCPD_API_KEY. A process that serves steps needs a
+# worker key, and one that starts runs needs an execute key.
 mcpd = Mcpd(project="support")
+# #endregion setup
 
 
 def deliver(text: str, idempotency_key: str) -> bool:
@@ -96,6 +100,8 @@ def write_note(ctx, input, prior):
 # Serve step bodies for as long as this process lives. serve() blocks, so it
 # runs on a thread of its own when the process does other work too.
 worker = Worker(mcpd, concurrency=8).register(support, refunds, notes)
+# The definitions first, so a run that starts right away finds its workflow.
+worker.register_definitions()
 threading.Thread(target=worker.serve, daemon=True).start()
 # #endregion worker
 

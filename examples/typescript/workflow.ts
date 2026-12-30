@@ -2,9 +2,13 @@
 // definition, the step bodies stay in this process for a Worker to serve.
 //
 // The regions are read into the documentation at build time.
+// #region setup
 import { Mcpd, RetryableError, Worker, when, workflow } from 'mcpd-sdk'
 
+// Reads MCPD_ENDPOINT and MCPD_API_KEY. A process that serves steps needs a
+// worker key, and one that starts runs needs an execute key.
 const mcpd = new Mcpd({ project: 'support' })
+// #endregion setup
 
 async function deliver(text: string, idempotencyKey: string): Promise<boolean> {
   return text.length > 0 && idempotencyKey.length > 0
@@ -97,6 +101,8 @@ const notes = workflow({ id: 'note' }).step('write', async (ctx, input: { topic:
 // the definition, long-polls for leases, heartbeats while a body runs, and
 // answers every 409 by its reason.
 const worker = new Worker(mcpd, { concurrency: 8 }).register(support, refunds, notes)
+// The definitions first, so a run that starts right away finds its workflow.
+await worker.registerDefinitions()
 void worker.serve()
 // #endregion worker
 

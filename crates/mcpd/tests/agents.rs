@@ -220,7 +220,7 @@ fn the_commands_of_the_guide_do_what_it_says() {
     }
     script.push_str("kill %1\n");
     let script = script
-        .replace("mcpd --data", &format!("mcpd --listen 127.0.0.1:{port} --data"))
+        .replace("--listen 127.0.0.1:4317", &format!("--listen 127.0.0.1:{port}"))
         .replace(LOCAL, &here);
     let bin = Path::new(env!("CARGO_BIN_EXE_mcpd")).parent().unwrap().display().to_string();
     let path = format!("{bin}:{}", std::env::var("PATH").unwrap_or_default());
@@ -239,6 +239,8 @@ fn the_commands_of_the_guide_do_what_it_says() {
         let got = from.split("@@").next().unwrap_or_default();
         assert_eq!(got.trim(), expected.trim(), "block {n} prints something else");
     }
-    assert!(printed.contains("In the Leeds depot."), "the run was not read back:\n{printed}");
+    for read in ["I could not look it up.", "the orders API did not answer", "\"has_more\""] {
+        assert!(printed.contains(read), "{read:?} was not read back:\n{printed}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

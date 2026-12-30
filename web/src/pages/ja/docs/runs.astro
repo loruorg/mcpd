@@ -26,7 +26,7 @@ const code = localeOf(Astro.url.pathname)
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="開始し、答え、追う" />
 
   <p>
-    webhook のようにリトライされることのある呼び出し側からは、<code>idempotency_key</code> を送ってください。実行を保持している間はプロジェクトの中で一意で、同じキーで呼ぶと同じ実行が返り、2 つ目は始まりません。
+    webhook のようにリトライされることのある呼び出し側からは、<code>idempotency_key</code> を送ってください。24 時間はプロジェクトの中で一意で、同じキーで呼ぶと同じ実行が返り、2 つ目は始まりません。
   </p>
 
   <DurableRun class="not-prose my-8" />
@@ -90,7 +90,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-6"
     label="ステップの原因を調べる"
     command={`curl -G http://localhost:4317/v1/api/runs/run_1c4f9b02e7d3a856/cause \\
-  -H 'authorization: Bearer $MCPD_API_KEY' \\
+  -H "authorization: Bearer $MCPD_API_KEY" \\
   --data-urlencode 'step=charge'`}
   />
 

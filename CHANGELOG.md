@@ -36,6 +36,8 @@ Entries marked **wire** also added to the HTTP API and the SDK types.
   as the older versions.
 - An endpoint that does not exist answers with a JSON 404 that says how to list them.
   It answered with the 404 page of the interface.
+- The `search_docs` tool names the page of each result.
+- The daemon's log has no colour codes when it goes to a file or a pipe.
 
 ### Changed
 

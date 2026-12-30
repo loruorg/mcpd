@@ -11000,7 +11000,7 @@
       "method": "POST",
       "path": "/v1/ingest",
       "summary": "Receive mcpd signals directly",
-      "doc": "Accepts mcpd's own shapes for all five signals in one batch, posted as a single `IngestBatch` object, gzip-encoded or uncompressed. Use this when you want the full model without translating through OTLP: token detail, cost, scores and feedback all survive intact. Supply `ingest_key` on a batch to make retries idempotent, or send an `Idempotency-Key` header, which covers the batches that carry no key of their own.",
+      "doc": "Accepts mcpd's own shapes for all six signals in one batch, posted as a single `IngestBatch` object, gzip-encoded or uncompressed. Use this when you want the full model without translating through OTLP: token detail, cost, scores and feedback all survive intact. Supply `ingest_key` on a batch to make retries idempotent, or send an `Idempotency-Key` header, which covers the batches that carry no key of their own.",
       "request": {
         "type": "IngestBatch"
       },
@@ -11112,7 +11112,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "q",
@@ -11495,7 +11495,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         }
       ],
       "response": {
@@ -11641,7 +11641,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "q",
@@ -11868,7 +11868,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "q",
@@ -11984,7 +11984,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "name",
@@ -12039,7 +12039,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "name",
@@ -12083,7 +12083,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "name",
@@ -12144,7 +12144,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "scorer_id",
@@ -12275,7 +12275,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "trace_id",
@@ -12514,7 +12514,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "from",
@@ -12548,7 +12548,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required."
+          "doc": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "from",
@@ -15503,7 +15503,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         }
       ],
       "response": {
@@ -15522,7 +15522,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "entity_kind",
@@ -15562,7 +15562,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "entity_kind",
@@ -15599,7 +15599,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "entity_kind",
@@ -15668,7 +15668,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "entity_kind",
@@ -15733,7 +15733,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "entity_kind",
@@ -15787,7 +15787,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "entity_kind",
@@ -15857,7 +15857,7 @@
         {
           "name": "project",
           "type": "string",
-          "doc": "Which project to read. Required."
+          "doc": "Which project to read. Without it, the key's own project or the daemon's default one."
         },
         {
           "name": "entity_kind",

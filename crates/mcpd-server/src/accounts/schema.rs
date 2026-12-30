@@ -284,13 +284,8 @@ CREATE UNIQUE INDEX org_billing_mail_token ON org_billing (mail_token);
 const MIGRATION_V6: &str = "ALTER TABLE accounts ADD COLUMN unclaimed_until INTEGER;";
 
 /// Each step, with the version it brings the file to.
-const MIGRATIONS: [(i64, &str); 5] = [
-    (2, MIGRATION_V2),
-    (3, MIGRATION_V3),
-    (4, MIGRATION_V4),
-    (5, MIGRATION_V5),
-    (6, MIGRATION_V6),
-];
+const MIGRATIONS: [(i64, &str); 5] =
+    [(2, MIGRATION_V2), (3, MIGRATION_V3), (4, MIGRATION_V4), (5, MIGRATION_V5), (6, MIGRATION_V6)];
 
 /// The version this build writes.
 pub(super) const VERSION: i64 = 6;

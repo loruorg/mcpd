@@ -11,12 +11,12 @@ const copy = (main) => contentOf(parse(main)).trim()
 test('a copy has the content and no control, navigation or figure', () => {
   assert.equal(
     copy(`<h1> Title </h1><nav>x</nav><aside>x</aside><button>x</button>
-      <figure class="fig"><p>drawn</p></figure><div data-md="skip">x</div>
+      <figure class="fig"><p>drawn</p></figure><figure class="fig"><p>drawn</p><figcaption>What it shows.</figcaption></figure><div data-md="skip">x</div>
       <p>
         See <a href="/docs"> the docs <span aria-hidden="true">→</span></a>
         now.
       </p>`),
-    '# Title\n\nSee [the docs](/docs) now.',
+    '# Title\n\nFigure: What it shows.\n\nSee [the docs](/docs) now.',
   )
 })
 
@@ -31,6 +31,16 @@ test('a sample has every language, and a command each of its forms', () => {
     copy(`<div><p class="legend">Run</p><div data-command><span aria-hidden="true">$</span><code data-command-text>one</code></div>
       <div><button data-command-alt="one"><span>First</span><code>one</code></button><button data-command-alt="two"><span>Second</span></button></div></div>`),
     'Run:\n\nFirst:\n\n```sh\none\n```\n\nSecond:\n\n```sh\ntwo\n```',
+  )
+})
+
+test('a command keeps its line breaks, and a sample the names of its tabs', () => {
+  assert.equal(copy(`<div><div data-command><code data-command-text>curl \\
+  -d x</code></div></div>`), '```sh\ncurl \\\n  -d x\n```')
+  assert.equal(
+    copy(`<div data-code-switcher><button role="tab" data-lang="c">Ask</button><button role="tab" data-lang="c">501</button>
+      <div data-panel="c"><pre data-language="sh"><code>a</code></pre></div><div data-panel="c"><pre data-language="json"><code>b</code></pre></div></div>`),
+    'Ask:\n\n```sh\na\n```\n\n501:\n\n```json\nb\n```',
   )
 })
 

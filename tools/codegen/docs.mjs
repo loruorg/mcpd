@@ -23,7 +23,7 @@ export function emitDataModelDoc(spec) {
     'Every entity, field and enumerated value mcpd stores, generated directly from the specification, so it can never drift from the running server.',
     1,
   )]
-  o.push('mcpd stores five signals: spans, logs, metrics, scores and feedback. Every one of them is correlated by trace and span id. This page is generated from `spec/mcpd.spec.json`, the same file the server and all six SDKs are built from. If it says a field exists, it exists.\n')
+  o.push('mcpd stores six signals: spans, logs, metrics, scores, feedback and aspect notes. Every one of them is correlated by trace and span id. This page is generated from `spec/mcpd.spec.json`, the same file the server and all six SDKs are built from. If it says a field exists, it exists.\n')
 
   o.push('## Enumerations\n')
   for (const [name, e] of Object.entries(spec.enums)) {
