@@ -16,6 +16,8 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Changed
 
 - The built-in price book knows 57 more models, with the prices of 30 December 2026.
@@ -204,6 +206,7 @@ between minor versions. This file says so when one is.
 - Plans for the hosted version, billed by stored events. A daemon that you run
   has no plans and no limits from one.
 
-[Unreleased]: https://github.com/loruorg/mcpd/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/loruorg/mcpd/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/loruorg/mcpd/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/loruorg/mcpd/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/loruorg/mcpd/releases/tag/v0.1.0

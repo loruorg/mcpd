@@ -11,7 +11,7 @@ MCPD="${MCPD_ENDPOINT:-http://localhost:4317}"
 # mcpd needs no registration and no project to be created up front. Check that
 # the daemon is up and which spec version it implements.
 curl -s "$MCPD/healthz"
-# → {"status":"ok","version":"0.2.0","spec_version":"1.0.0", ...}
+# → {"status":"ok","version":"0.3.0","spec_version":"1.0.0", ...}
 # #endregion init
 
 # Ids are OpenTelemetry-shaped: 32 hex characters for a trace, 16 for a span.

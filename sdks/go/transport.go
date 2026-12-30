@@ -20,7 +20,7 @@ import (
 const (
 	// Version is the SDK version, sent as the user agent so a server operator
 	// can tell which client produced a batch.
-	Version = "0.2.0"
+	Version = "0.3.0"
 
 	userAgent = "mcpd-go/" + Version
 
