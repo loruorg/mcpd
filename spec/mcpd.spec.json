@@ -6364,6 +6364,61 @@
         }
       ]
     },
+    "AgentSignup": {
+      "doc": "What a program asks for when it makes an account. An empty object is enough.",
+      "fields": [
+        {
+          "name": "scopes",
+          "type": "KeyScope[]?",
+          "doc": "One key is made for each of these scopes. Without it, `ingest` and `read`."
+        }
+      ]
+    },
+    "AgentAccount": {
+      "doc": "An account that a program made, ready to use.",
+      "fields": [
+        {
+          "name": "project",
+          "type": "string",
+          "doc": "The account's project. Every key here reaches it and nothing else."
+        },
+        {
+          "name": "keys",
+          "type": "CreatedAccountKey[]",
+          "doc": "The keys, one for each scope. The secrets are shown once."
+        },
+        {
+          "name": "claim_url",
+          "type": "string",
+          "doc": "The link with which a person takes the account over. Give it to the person you work for. It is a credential: whoever opens it first owns the account."
+        },
+        {
+          "name": "expires_at",
+          "type": "timestamp",
+          "doc": "When the account and its data are deleted, unless a person has claimed it."
+        }
+      ]
+    },
+    "AccountClaim": {
+      "doc": "The address and the password of the person who takes over an account that a program made.",
+      "fields": [
+        {
+          "name": "token",
+          "type": "string",
+          "doc": "The token from the claim link, after `#claim=`."
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "doc": "The person's email address. A link is sent to it, and opening that link completes the claim."
+        },
+        {
+          "name": "password",
+          "type": "string",
+          "doc": "At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash."
+        }
+      ]
+    },
     "TokenRequest": {
       "doc": "A one-time token from a link the daemon sent by email.",
       "fields": [
@@ -15901,6 +15956,58 @@
         },
         "503": {
           "doc": "This daemon has no mail server, so it cannot send the link. The operator sets `--smtp-host`."
+        }
+      },
+      "auth": "none"
+    },
+    {
+      "id": "signup_agent",
+      "tag": "Accounts",
+      "method": "POST",
+      "path": "/v1/api/account/signup/agent",
+      "summary": "Create an account from a program",
+      "doc": "For a coding agent that has no email address. Makes an account with one project and answers with its keys, which work at once, and with a link for the person the agent works for. The account has the limits of the free plan. It is deleted with its data after 30 days, unless a person claims it. Limited per client address, together with `POST /v1/api/account/signup`, and to 200 accounts a day over all addresses: past either, the answer is 429 with a `Retry-After` header. Answers 404 when the daemon was not started with `--signup`.",
+      "request": {
+        "type": "AgentSignup"
+      },
+      "response": {
+        "type": "AgentAccount"
+      },
+      "responses": {
+        "400": {
+          "doc": "`scopes` is empty."
+        },
+        "404": {
+          "doc": "This daemon does not offer sign-up."
+        },
+        "429": {
+          "doc": "Too many sign-ups. Wait for the number of seconds in `Retry-After`."
+        }
+      },
+      "auth": "none"
+    },
+    {
+      "id": "claim_account",
+      "tag": "Accounts",
+      "method": "POST",
+      "path": "/v1/api/account/claim",
+      "summary": "Take over an account that a program made",
+      "doc": "Gives the account an address and a password. A link is sent to the address, and opening it completes the claim: the account then belongs to that person, with its project, its keys and its data unchanged, and is not deleted any more. Until then the claim link still works, so a mistyped address can be given again. The answer is the same when the address already has an account, and the mail says so. On a daemon started with `--skip-email-verification` the claim completes at once.",
+      "request": {
+        "type": "AccountClaim"
+      },
+      "response": {
+        "type": "AccountNotice"
+      },
+      "responses": {
+        "400": {
+          "doc": "The link is unknown, used or expired, the email is not an address, or the password is too short or too long."
+        },
+        "429": {
+          "doc": "Too many link attempts from this address. Wait for the number of seconds in `Retry-After`."
+        },
+        "503": {
+          "doc": "This daemon has no mail server, so it cannot send the link."
         }
       },
       "auth": "none"

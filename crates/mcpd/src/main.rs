@@ -15,9 +15,18 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 
+/// The end of `mcpd --help`, where a coding agent looks for its way in.
+const FOR_AGENTS: &str = "\
+For agents:
+  mcpd instructions   How to install, connect, send and read runs, with the MCP server
+  mcpd signup         Make a hosted account with no person; the keys go to a file
+  mcpd check          What the setup still needs, each with the step that does it
+  mcpd api --list     Every endpoint, to call as `mcpd api <id> '{...}'`
+No command asks a question. Docs: https://mcpd.sh/docs/agents.md";
+
 /// Durable runs and observability for agents, in a single binary.
 #[derive(Parser, Debug)]
-#[command(name = "mcpd", version, about, long_about = None)]
+#[command(name = "mcpd", version, about, long_about = None, after_help = FOR_AGENTS)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -880,6 +889,16 @@ enum Command {
     Eval(eval_cli::Args),
     /// Copy the history another tracing service holds into a running daemon.
     Import(import::Args),
+    /// Print the guide for coding agents: install, connect, send and read runs.
+    Instructions,
+    /// Add the mcpd skill to this project, so its coding agents find the guide.
+    Init(agents::InitArgs),
+    /// Make an account with no person and write its keys to a file. The answer
+    /// has a link with which a person takes the account over.
+    Signup(agents::SignupArgs),
+    /// Say what this app still needs before its runs can be read. Exits 1
+    /// while something is missing.
+    Check(agents::CheckArgs),
 }
 
 /// Request `/healthz` on this machine, on the port `--listen` names.
@@ -933,6 +952,21 @@ async fn main() -> Result<()> {
     }
     if let Some(Command::Import(args)) = &cli.command {
         return import::run(args, &cli.project).await;
+    }
+    match &cli.command {
+        Some(Command::Instructions) => {
+            agents::instructions();
+            return Ok(());
+        }
+        Some(Command::Init(args)) => return agents::init(args),
+        Some(Command::Signup(args)) => return agents::signup(args).await,
+        Some(Command::Check(args)) => {
+            if !agents::check(args).await? {
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        _ => {}
     }
 
     let filter = EnvFilter::try_from_env("MCPD_LOG")
@@ -1445,6 +1479,7 @@ async fn main() -> Result<()> {
     // When keys were used, and usage against the plans this daemon sells. Each
     // is a no-op without accounts or without the Stripe secrets.
     mcpd_server::accounts::spawn(&state);
+    mcpd_server::accounts::agent::spawn(&state);
     mcpd_server::billing::spawn(&state);
 
     if matches!(cli.command, Some(Command::Demo)) {
@@ -2126,6 +2161,7 @@ async fn shutdown_signal() {
     }
 }
 
+mod agents;
 mod api_cli;
 mod api_endpoints;
 mod demo;

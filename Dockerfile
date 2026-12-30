@@ -76,6 +76,8 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY spec ./spec
+# `mcpd init` writes the skill.
+COPY skills ./skills
 COPY --from=ui /build/web/dist ./crates/mcpd-server/ui
 
 # musl gives a genuinely static binary, so the final stage needs no libc.

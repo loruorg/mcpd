@@ -2605,6 +2605,35 @@ A plain answer that changes nothing you can read back, such as "check your email
 | --- | --- | --- |
 | `message` | `string` <span class="req">required</span> | What happened, and what to do next. |
 
+### AgentSignup
+
+What a program asks for when it makes an account. An empty object is enough.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `scopes` | [`KeyScope`](#keyscope)[] | One key is made for each of these scopes. Without it, `ingest` and `read`. |
+
+### AgentAccount
+
+An account that a program made, ready to use.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` <span class="req">required</span> | The account's project. Every key here reaches it and nothing else. |
+| `keys` | [`CreatedAccountKey`](#createdaccountkey)[] <span class="req">required</span> | The keys, one for each scope. The secrets are shown once. |
+| `claim_url` | `string` <span class="req">required</span> | The link with which a person takes the account over. Give it to the person you work for. It is a credential: whoever opens it first owns the account. |
+| `expires_at` | `timestamp` <span class="req">required</span> | When the account and its data are deleted, unless a person has claimed it. |
+
+### AccountClaim
+
+The address and the password of the person who takes over an account that a program made.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `token` | `string` <span class="req">required</span> | The token from the claim link, after `#claim=`. |
+| `email` | `string` <span class="req">required</span> | The person's email address. A link is sent to it, and opening that link completes the claim. |
+| `password` | `string` <span class="req">required</span> | At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash. |
+
 ### TokenRequest
 
 A one-time token from a link the daemon sent by email.
