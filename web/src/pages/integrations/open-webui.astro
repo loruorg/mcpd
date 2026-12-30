@@ -1,6 +1,7 @@
 ---
 import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
 import Shot from '@/components/integrations/Shot.astro'
 import light from '@/assets/integrations/open-webui-light.png'
 import dark from '@/assets/integrations/open-webui-dark.png'
@@ -98,8 +99,19 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://mcpd:4317/v1/traces`
   </p>
   <CodeSwitcher class="not-prose my-6" title="import from URL" samples={[{ lang: 'curl', label: 'URL', shiki: 'text', code: thumbs }]} />
   <p>
-    mcpd can then show you the answers that people did not like, with everything that led to them.
+    That finds the answers people did not like. The first column opens the run, with everything that
+    led to the answer:
   </p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="answers with a thumbs down"
+    lines={[
+      { cmd: 'mcpd api list_feedback \'{"kind": "thumbs"}\' |' },
+      { out: "    jq -r '.feedback[] | select(.value == \"down\")" },
+      { out: "      | [.trace_id[:8], .comment] | @tsv'" },
+      { out: '5ac31b26\tnot_accurate: It came on Friday', tone: 'warn' },
+    ]}
+  />
 
   <h2>What stays on your server</h2>
   <p>
