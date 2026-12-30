@@ -1,0 +1,176 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Callout from '@/components/guides/Callout.astro'
+
+const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd`
+
+const install = `/plugin install mcpd --marketplace loruorg/mcpd-coding-agents`
+
+const native = `export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+
+# Only when mcpd has keys.
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+
+# Prompts, answers, tool inputs and tool results. Without these, no text leaves the machine.
+export OTEL_LOG_USER_PROMPTS=1
+export OTEL_LOG_TOOL_DETAILS=1
+export OTEL_LOG_TOOL_CONTENT=1`
+
+const reader = `/plugin install mcpd-mcp --marketplace loruorg/mcpd-coding-agents`
+---
+
+<Integration
+  slug="claude-code"
+  lede="A plugin that records each turn of Claude Code as a run in mcpd: your prompt, every model call with its tokens and cost, every tool call, and the sub-agents."
+  related={['codex']}
+>
+  <figure class="not-prose my-8">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="/integrations/claude-code-dark.webp" />
+      <img
+        src="/integrations/claude-code-light.webp"
+        width="1440"
+        height="1060"
+        alt="A Claude Code turn in mcpd. The agent is at the top, with five model calls and five tool calls under it on one timeline. One Bash call is red: the test failed."
+        class="w-full"
+      />
+    </picture>
+  </figure>
+
+  <h2>Install the plugin</h2>
+  <p>
+    You need Claude Code 2.1.326 or later. The plugin runs inside Claude Code, so
+    it needs neither Node.js nor the <code>mcpd</code> binary.
+  </p>
+  <p>Start an mcpd, if you have none:</p>
+  <CodeSwitcher class="not-prose my-6" title="a local mcpd" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: start }]} />
+  <p>Then enter this in a Claude Code session:</p>
+  <CodeSwitcher class="not-prose my-6" title="Claude Code" samples={[{ lang: 'curl', label: 'Prompt', shiki: 'text', code: install }]} />
+  <p>
+    Send a prompt. When the turn ends, open <code>http://localhost:4317/app</code> and
+    the turn is in the list of runs.
+  </p>
+
+  <h2>Send to another mcpd</h2>
+  <p>
+    Run <code>/plugin configure mcpd@mcpd</code>. The address of the hosted version
+    is <code>https://api.mcpd.sh</code>, and it needs an ingest key from <a
+    href="/app" class="link">the app</a>.
+  </p>
+  <div class="scroll-x">
+    <table>
+      <thead>
+        <tr><th>Setting</th><th>What it is</th><th>When it is empty</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>mcpd address</td><td>Where your mcpd listens</td>
+          <td><code>MCPD_ENDPOINT</code>, then <code>http://localhost:4317</code></td>
+        </tr>
+        <tr>
+          <td>Ingest key</td><td>A key with the ingest scope, kept in Claude Code's credential store</td>
+          <td><code>MCPD_API_KEY</code>, then no key</td>
+        </tr>
+        <tr>
+          <td>Project</td><td>The mcpd project for the runs. A hosted key already names its project</td>
+          <td><code>MCPD_PROJECT</code>, then <code>default</code></td>
+        </tr>
+        <tr>
+          <td>Record prompts and answers</td><td>Off keeps all text on your machine</td><td>On</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>What you see in mcpd</h2>
+  <ul>
+    <li>One run for each turn, from your prompt to the end of the answer. The turns of a session stay together.</li>
+    <li>Each model call with its model, its tokens and its cost. Cache reads and cache writes are counted apart, because they have their own price.</li>
+    <li>Each tool call with its input, its output and its error. A call that you denied says so.</li>
+    <li>Each sub-agent under the call that started it, with its own model calls and tools. One that runs on in the background joins the run when it ends.</li>
+    <li>A turn that you stopped as cancelled, and one whose request failed as an error.</li>
+  </ul>
+  <p>
+    The input of a model call is what was added since the last one, for example the
+    result of a tool. The system prompt and <code>CLAUDE.md</code> are not recorded.
+    The token counts are those of the whole context.
+  </p>
+  <p>
+    mcpd counts a run as failed when one of its tool calls failed, also when Claude
+    went on and solved it. A test that fails before the fix is enough.
+  </p>
+
+  <h2>What happens when mcpd is down</h2>
+  <p>
+    Claude Code goes on as before. You see one message in that session, and the turns
+    stay in Claude Code's own session file. The plugin sends them after the next turn
+    that finds mcpd, or in your next session. It does all of this after a turn has
+    ended, so no turn waits for it.
+  </p>
+
+  <h2>Privacy</h2>
+  <p>
+    The plugin sends to the address you set and to nobody else. By default that
+    includes your prompts, the answers, file contents that Claude read and the output
+    of commands. mcpd <a href="/docs/privacy" class="link">redacts secrets and
+    personal data</a> that it recognises before it stores a run.
+  </p>
+  <p>
+    With "Record prompts and answers" off, prompts, answers, tool inputs, tool
+    results, error texts and folder names stay on your machine. mcpd still gets the
+    times, models, tokens and tool names.
+  </p>
+
+  <h2>Without the plugin</h2>
+  <p>
+    Claude Code can export OpenTelemetry by itself, and mcpd reads that too. Set these
+    variables in the shell that starts Claude Code:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="Claude Code's own export" samples={[{ lang: 'curl', label: 'Environment', shiki: 'bash', code: native }]} />
+  <p>Both ways record the same turns, so use one of them. They differ in this:</p>
+  <div class="scroll-x">
+    <table>
+      <thead>
+        <tr><th>In mcpd 0.2.0</th><th>Plugin</th><th>Claude Code's own export</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Model calls with tokens</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>Cost</td><td>With the cache prices</td><td>Too high: cached tokens count in full</td></tr>
+        <tr><td>Your prompt</td><td>The input of the run</td><td>In the attributes of the first step</td></tr>
+        <tr><td>Claude's answers</td><td>The output of each model call</td><td>In the logs of the run</td></tr>
+        <tr><td>Tool input and output</td><td>On the tool call</td><td>In the attributes and in a step of its own</td></tr>
+        <tr><td>Time to the first token</td><td>No</td><td>Yes</td></tr>
+        <tr><td>Time you took to allow a tool</td><td>No</td><td>Yes, as a step</td></tr>
+        <tr><td>Metrics</td><td>No</td><td>Yes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    Tracing in Claude Code is a beta. <a
+    href="https://code.claude.com/docs/en/monitoring-usage" rel="noopener"
+    class="link">Its documentation</a> lists every variable.
+  </p>
+
+  <h2>Let Claude read the runs</h2>
+  <p>
+    A second plugin connects Claude Code to the MCP server of mcpd. Claude can then
+    find a run, read the step that failed and compare cost over a week. It only reads.
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="Claude Code" samples={[{ lang: 'curl', label: 'Prompt', shiki: 'text', code: reader }]} />
+  <Callout tone="warning">
+    Until the daemon has an admin key, a read key can also delete runs. Set
+    <code>--admin-key</code> before you give an agent a read key. See <a
+    href="/docs/security">Security</a>.
+  </Callout>
+  <p>
+    <a href="/docs/guides/read-traces-in-claude-code" class="link">Read traces in Claude
+    Code</a> shows the tools and some questions to ask.
+  </p>
+</Integration>

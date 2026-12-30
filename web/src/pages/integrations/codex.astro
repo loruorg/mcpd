@@ -1,0 +1,119 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Callout from '@/components/guides/Callout.astro'
+
+const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd`
+
+const install = `codex plugin marketplace add loruorg/mcpd-coding-agents
+codex plugin add mcpd@mcpd`
+
+const settings = `{
+  "endpoint": "https://api.mcpd.sh",
+  "api_key": "YOUR_INGEST_KEY",
+  "project": "default",
+  "content": true
+}`
+---
+
+<Integration
+  slug="codex"
+  lede="A plugin that records each turn of OpenAI Codex CLI as a run in mcpd: your prompt, every model call with its tokens and cost, every command, and the sub-agents."
+  related={['claude-code']}
+>
+  <figure class="not-prose my-8">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="/integrations/codex-dark.webp" />
+      <img
+        src="/integrations/codex-light.webp"
+        width="1440"
+        height="1060"
+        alt="A Codex turn in mcpd. The agent is at the top, with five model calls and its commands under it on one timeline. One command is red: the test failed."
+        class="w-full"
+      />
+    </picture>
+  </figure>
+
+  <h2>Install the plugin</h2>
+  <p>
+    You need Codex CLI 0.180 or later, and Node.js 20 or later on the
+    <code>PATH</code>. Start an mcpd, if you have none:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="a local mcpd" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: start }]} />
+  <p>Add the plugin:</p>
+  <CodeSwitcher class="not-prose my-6" title="Codex" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
+  <p>
+    Codex runs the hooks of a plugin only after you reviewed them. Start
+    <code>codex</code>, enter <code>/hooks</code>, read what they run and press
+    <code>t</code> to trust them. Codex asks again after each update of the plugin.
+  </p>
+  <p>
+    Send a prompt. When the turn ends, open <code>http://localhost:4317/app</code> and
+    the turn is in the list of runs. <code>codex exec</code> is recorded too.
+  </p>
+
+  <h2>Send to another mcpd</h2>
+  <p>
+    A local mcpd without keys needs no settings. For another one, write
+    <code>~/.codex/mcpd.json</code>. The hosted version needs an ingest key from <a
+    href="/app" class="link">the app</a>.
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="~/.codex/mcpd.json" samples={[{ lang: 'curl', label: 'JSON', shiki: 'json', code: settings }]} />
+  <p>
+    <code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code> and
+    <code>MCPD_PROJECT</code> work for each field that the file leaves out.
+  </p>
+  <Callout>
+    Use the file for the terminal interface. Its sessions share one background
+    process, which keeps the environment it was first started with, so a variable
+    that you export later does not reach the plugin.
+  </Callout>
+
+  <h2>What you see in mcpd</h2>
+  <ul>
+    <li>One run for each turn, from your prompt to the end of the answer. The turns of a session stay together.</li>
+    <li>Each model call with its model, tokens and cost. Cached and reasoning tokens are counted apart.</li>
+    <li>Each command with its output and its exit code, and each patch and MCP call. Newer models start commands from a script. These commands are under the script that ran them.</li>
+    <li>Each sub-agent under the call that started it, with its own model calls and commands.</li>
+    <li>A turn that you stopped as cancelled, and one whose request failed as an error.</li>
+  </ul>
+  <p>
+    The input of a model call is what was added since the last one. The system prompt
+    and <code>AGENTS.md</code> are not recorded. The token counts are those of the
+    whole context.
+  </p>
+  <p>
+    mcpd counts a run as failed when one of its commands failed, also when Codex went
+    on and solved it.
+  </p>
+
+  <h2>What happens when mcpd is down</h2>
+  <p>
+    Codex goes on as before. You see one message in that session, and the turns stay in
+    Codex's own session file. The plugin sends them after the next turn that finds
+    mcpd, or in your next session. A separate process reads and sends, so no turn waits
+    for it.
+  </p>
+
+  <h2>Privacy</h2>
+  <p>
+    The plugin sends to the address you set and to nobody else. By default that
+    includes your prompts, the answers, and the commands with their output. mcpd <a
+    href="/docs/privacy" class="link">redacts secrets and personal data</a> that it
+    recognises before it stores a run.
+  </p>
+  <p>
+    With <code>"content": false</code>, prompts, answers, commands, outputs, error
+    texts, folder names and the names of sub-agents stay on your machine. mcpd still
+    gets the times, models, tokens and tool names.
+  </p>
+
+  <h2>Why not Codex's own OpenTelemetry export</h2>
+  <p>
+    Codex can export traces and logs with the <code>[otel]</code> table in
+    <code>config.toml</code>, and mcpd accepts them. The traces are the inner steps of
+    the program: two short prompts gave 2,357 spans in Codex 0.180.0, with no span for
+    a model call and no prompt. On a hosted plan, each span counts as an event. The
+    plugin sends about ten spans for a turn with five model calls.
+  </p>
+</Integration>

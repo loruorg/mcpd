@@ -41,7 +41,29 @@ export interface Integration {
 
 export const INTEGRATIONS_PATH = '/integrations'
 
-export const INTEGRATIONS: Integration[] = []
+export const INTEGRATIONS: Integration[] = [
+  {
+    slug: 'claude-code',
+    name: 'Claude Code',
+    kind: 'agent',
+    title: 'Trace Claude Code sessions',
+    description: 'A plugin that records each Claude Code turn in mcpd: the prompt, model calls with tokens and cost, tool calls and sub-agents. Two steps to install.',
+    blurb: 'Each turn as a run: the prompt, model calls with cost, tool calls and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-coding-agents',
+  },
+  {
+    slug: 'codex',
+    name: 'OpenAI Codex CLI',
+    kind: 'agent',
+    title: 'Trace OpenAI Codex CLI sessions',
+    short: 'Trace Codex CLI sessions',
+    description: 'A plugin that records each Codex turn in mcpd: the prompt, model calls with tokens and cost, commands with their output, and sub-agents.',
+    blurb: 'Each turn as a run: the prompt, model calls with cost, commands and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-coding-agents',
+  },
+]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`
 
