@@ -150,7 +150,7 @@ async fn the_protocol_handshake() {
     assert_eq!(v["result"]["protocolVersion"], "2025-03-26");
     assert!(v["result"]["instructions"].as_str().is_some_and(|s| s.contains("pickup")));
     let v = rpc(&d.app, "initialize", json!({ "protocolVersion": "1999-01-01" })).await;
-    assert_eq!(v["result"]["protocolVersion"], "2025-06-18", "an unknown version gets the newest");
+    assert_eq!(v["result"]["protocolVersion"], "2025-11-25", "an unknown version gets the newest");
 
     let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
     let r = send(&d.app, "POST", "/mcp/admin", Some(TOKEN), Some(note)).await;

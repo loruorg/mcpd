@@ -59,8 +59,8 @@ pub async fn project_mcp(
         headers: credentials(&headers),
         peer,
     };
-    match answer(&ProjectTools::new(&api), &body).await {
-        Some(reply) => Json(reply).into_response(),
+    match answer(&ProjectTools::new(&api), &body, Some(&headers)).await {
+        Some((status, reply)) => (status, Json(reply)).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     }
 }

@@ -1,15 +1,19 @@
-// The hosted site at https://mcpd.sh: the static build served from Cloudflare.
-// No Worker script. Every push to main deploys it through
+// The hosted site at https://mcpd.sh: the static build served from Cloudflare,
+// behind the small Worker in worker/. Every push to main deploys it through
 // .github/workflows/site.yml. The operator app calls the daemon at
 // https://api.mcpd.sh, so a deploy by hand builds with that endpoint too:
 //
-//   PUBLIC_MCPD_ENDPOINT=https://api.mcpd.sh npm run build && npx wrangler deploy
+//   PUBLIC_MCPD_ENDPOINT=https://api.mcpd.sh npm run build && npm run copies && npx wrangler deploy
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mcpd-site",
+  "main": "./worker/index.ts",
   "compatibility_date": "2026-10-01",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    // The files that a page loads skip the Worker: only page reads count.
+    "run_worker_first": ["/*", "!/_astro/*", "!/og/*", "!/blog/*.webp"],
     // `build.format: 'file'` writes docs/quickstart.html; this serves it at
     // /docs/quickstart, matching `trailingSlash: 'never'`.
     "html_handling": "drop-trailing-slash",

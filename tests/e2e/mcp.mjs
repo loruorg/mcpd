@@ -483,7 +483,7 @@ check('initialize carries instructions for the agent', (init.result?.instruction
 const newer = await mcp.send('initialize', { protocolVersion: '2099-01-01', capabilities: {} })
 check(
   'an unsupported version is answered with a supported one',
-  ['2025-06-18', '2024-11-05'].includes(newer.result?.protocolVersion),
+  ['2025-11-25', '2024-11-05'].includes(newer.result?.protocolVersion),
   JSON.stringify(newer),
 )
 

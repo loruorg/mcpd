@@ -488,6 +488,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          npm run copies
       - name: the direction contract stays in the layout
         run: grep -q "mcpd, direction contract" web/src/layouts/Base.astro
       # Blog posts are committed by an outside writer and published without

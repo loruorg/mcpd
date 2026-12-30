@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
@@ -89,6 +90,9 @@ import Waterfall from '@/components/Waterfall.astro'
   <p>mcpd indexes every prompt and completion, so you can find a run by what the model said:</p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="search and analyse" />
+
+  <h2>mcpd in short</h2>
+  <KeyFacts class="not-prose my-6" />
 
   <h2>Next</h2>
   <ul>

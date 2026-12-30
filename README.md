@@ -21,6 +21,21 @@ mcpd is down.
 It also scores runs, watches them, stores prompts and datasets, and holds durable
 workflows between their steps while your own process does the work.
 
+## Key facts
+
+- What it is: An open-source daemon for AI agents. It records every model call,
+  tool call and retrieval, scores the runs, and runs durable workflows.
+- Price: Free to host yourself, with every feature. Hosted at mcpd.sh: free up
+  to 100,000 events a month, with no card, then Pro at $49 a month.
+- Start: Sign up at https://mcpd.sh/app, or run
+  `docker run --rm -p 4317:4317 ghcr.io/loruorg/mcpd demo` and open
+  http://localhost:4317.
+- Main difference: One Rust binary with its storage built in. It receives
+  OpenTelemetry from any framework and language, and no model call passes
+  through it.
+
+A coding agent starts at <https://mcpd.sh/docs/agents.md>.
+
 ## Start
 
 Run it with a sample run in it, then open <http://localhost:4317>:
@@ -36,8 +51,7 @@ curl -fsSL https://mcpd.sh/install.sh | sh
 mcpd demo
 ```
 
-Or use the hosted version at <https://mcpd.sh/app>. It costs nothing up to
-100,000 events a month.
+The hosted version at <https://mcpd.sh/app> needs no install.
 
 To keep your data, run the daemon with a volume and two keys. The
 [deploy page](https://mcpd.sh/deploy) has the Compose file, the Kubernetes

@@ -1,0 +1,58 @@
+---
+/** The key facts of `@/lib/facts`, the same on every page that carries them. */
+import { KEY_FACTS } from '@/lib/facts'
+
+interface Props {
+  class?: string
+}
+const { class: className = '' } = Astro.props
+/** Code and addresses inside a fact. */
+const parts = (text: string) => text.split(/(`[^`]+`|https?:\/\/[^\s,]+[^\s,.])/)
+---
+
+<dl class={`key-facts ${className}`}>
+  {
+    KEY_FACTS.map(([label, text]) => (
+      <div>
+        <dt>{label}</dt>
+        <dd>
+          {parts(text).map((p) =>
+            p.startsWith('`') ? <code>{p.slice(1, -1)}</code> : /^https?:/.test(p) ? <a class="link" href={p}>{p.replace(/^https?:\/\//, '')}</a> : p,
+          )}
+        </dd>
+      </div>
+    ))
+  }
+</dl>
+
+<style>
+  .key-facts {
+    display: grid;
+    gap: 1rem;
+  }
+  .key-facts > div {
+    display: grid;
+    gap: 0.15rem 1.5rem;
+  }
+  .key-facts dt {
+    font-size: 0.9375rem;
+    color: var(--color-ink-3);
+  }
+  .key-facts dd {
+    min-width: 0;
+    max-width: 68ch;
+    font-size: 0.9375rem;
+    line-height: 1.65;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+  }
+  .key-facts code {
+    font-family: var(--font-data);
+    font-size: 0.8125rem;
+  }
+  @media (min-width: 40rem) {
+    .key-facts > div {
+      grid-template-columns: 9rem minmax(0, 1fr);
+    }
+  }
+</style>
