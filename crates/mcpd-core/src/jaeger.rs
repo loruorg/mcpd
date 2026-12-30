@@ -656,6 +656,7 @@ pub fn lower(j: &JaegerSpan, batch_process: &Process) -> OtlpSpan {
         } else {
             j.operation_name.clone()
         },
+        otlp_kind: super::otlp::kind_number(tag_str("span.kind")),
         start_unix_nano: start,
         // Jaeger reports a span once it has finished, so a zero duration is an
         // instant, not a span still running.

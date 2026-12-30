@@ -18,12 +18,13 @@
 //! questions that need the whole request.
 
 use crate::{
-    ids, Correlation, InputTokenDetails, OutputTokenDetails, Span, SpanError, SpanKind, SpanStatus,
-    TokenUsage,
+    ids, Correlation, Cost, InputTokenDetails, OutputTokenDetails, Span, SpanError, SpanKind,
+    SpanStatus, TokenUsage,
 };
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 
+mod payload;
 pub mod protobuf;
 
 /// W3C trace-flags bit 0, carried in the low byte of OTLP's `flags`: the
@@ -48,6 +49,14 @@ const SPAN_FLAG_IS_REMOTE: u32 = 0x0000_0200;
 /// producer is never truncated by this.
 pub(crate) const MAX_PER_SPAN: usize = 128;
 
+/// Who served a model call. `gen_ai.system` is the name OpenTelemetry used
+/// before `gen_ai.provider.name`, and most instrumentations still send it.
+const PROVIDER: &[&str] =
+    &["gen_ai.provider.name", "gen_ai.system", "llm.provider", "mcpd.provider"];
+
+/// OTLP's `SPAN_KIND_CLIENT`.
+const SPAN_KIND_CLIENT: i32 = 3;
+
 /// The attribute `to_span` records OTLP's `flags` under.
 ///
 /// The mcpd span model has no column for it, and two decisions need it after
@@ -68,6 +77,9 @@ pub struct OtlpSpan {
     pub parent_span_id: Option<String>,
     /// Span name.
     pub name: String,
+    /// OTLP's `SpanKind`: 1 internal, 2 server, 3 client, 4 producer, 5
+    /// consumer. Zero means the producer stated nothing.
+    pub otlp_kind: i32,
     /// Start time, nanoseconds since the Unix epoch.
     pub start_unix_nano: u128,
     /// End time, nanoseconds since the Unix epoch. Zero means still running.
@@ -188,6 +200,7 @@ fn decode_one(s: &Value, resource: &Map<String, Value>) -> Option<OtlpSpan> {
         span_id,
         parent_span_id,
         name: s.get("name").and_then(Value::as_str).unwrap_or("span").to_owned(),
+        otlp_kind: read_kind(s),
         start_unix_nano: read_nano(s, "startTimeUnixNano", "start_time_unix_nano"),
         end_unix_nano: read_nano(s, "endTimeUnixNano", "end_time_unix_nano"),
         attributes: s.get("attributes").map(flatten_attributes).unwrap_or_default(),
@@ -218,6 +231,24 @@ fn read_flags(v: &Value) -> u32 {
     match v.get("flags") {
         Some(Value::Number(n)) => n.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0),
         Some(Value::String(s)) => s.parse().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// OTLP/JSON sends an enum as its number, and some exporters send its name.
+fn read_kind(s: &Value) -> i32 {
+    match s.get("kind") {
+        Some(Value::Number(n)) => n.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or(0),
+        Some(Value::String(k)) => kind_number(Some(k)),
+        _ => 0,
+    }
+}
+
+/// The number of a span kind given by name, which is how Zipkin, Jaeger and some
+/// JSON exporters write it. Client is the only one mcpd acts on.
+pub(crate) fn kind_number(name: Option<&str>) -> i32 {
+    match name {
+        Some(k) if k.eq_ignore_ascii_case("client") || k == "SPAN_KIND_CLIENT" => SPAN_KIND_CLIENT,
         _ => 0,
     }
 }
@@ -400,6 +431,10 @@ fn attr_u64(s: &OtlpSpan, keys: &[&str]) -> Option<u64> {
     })
 }
 
+fn attr_f64(s: &OtlpSpan, keys: &[&str]) -> Option<f64> {
+    attr(s, keys).and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()))
+}
+
 /// Infer an mcpd [`SpanKind`] from whichever convention the producer used.
 ///
 /// Checked in order of specificity: mcpd's own attribute, OpenInference's
@@ -445,13 +480,17 @@ pub fn infer_kind(s: &OtlpSpan) -> SpanKind {
             "embeddings" => Some(SpanKind::RagEmbedding),
             "execute_tool" => Some(SpanKind::ToolCall),
             "invoke_agent" | "create_agent" => Some(SpanKind::AgentRun),
+            "invoke_workflow" => Some(SpanKind::WorkflowRun),
+            "retrieval" => Some(SpanKind::Retrieval),
             _ => None,
         };
         if let Some(kind) = kind {
             return kind;
         }
     }
-    if attr(s, &["gen_ai.system", "llm.model_name", "llm.provider"]).is_some() {
+    if attr(s, &["gen_ai.provider.name", "gen_ai.system", "llm.model_name", "llm.provider"])
+        .is_some()
+    {
         return SpanKind::ModelGeneration;
     }
     if attr(s, &["mcp.tool.name"]).is_some() {
@@ -495,7 +534,9 @@ fn extract_usage(s: &OtlpSpan) -> Option<TokenUsage> {
         s,
         &[
             "gen_ai.usage.cache_read_input_tokens",
+            "gen_ai.usage.cache_read.input_tokens",
             "llm.token_count.prompt_details.cache_read",
+            "ai.usage.cachedInputTokens",
             "mcpd.usage.cache_read_tokens",
         ],
     );
@@ -503,13 +544,19 @@ fn extract_usage(s: &OtlpSpan) -> Option<TokenUsage> {
         s,
         &[
             "gen_ai.usage.cache_creation_input_tokens",
+            "gen_ai.usage.cache_creation.input_tokens",
             "llm.token_count.prompt_details.cache_write",
             "mcpd.usage.cache_write_tokens",
         ],
     );
     let reasoning = attr_u64(
         s,
-        &["gen_ai.usage.reasoning_tokens", "llm.token_count.completion_details.reasoning"],
+        &[
+            "gen_ai.usage.reasoning_tokens",
+            "gen_ai.usage.reasoning.output_tokens",
+            "llm.token_count.completion_details.reasoning",
+            "ai.usage.reasoningTokens",
+        ],
     );
     let audio_in = attr_u64(s, &["llm.token_count.prompt_details.audio"]);
     let audio_out = attr_u64(s, &["llm.token_count.completion_details.audio"]);
@@ -546,6 +593,10 @@ fn extract_usage(s: &OtlpSpan) -> Option<TokenUsage> {
     // Anthropic model is net whether it was served by Anthropic, Bedrock or
     // Vertex, and nothing else is. A span that names neither keeps the
     // name-only reading, because then the attribute name is all there is.
+    //
+    // The dotted names, `cache_read.input_tokens` and
+    // `cache_creation.input_tokens`, are OpenTelemetry's own, and the convention
+    // defines `input_tokens` as gross of both. They never make a count net.
     //
     // This is still a heuristic, and it is wrong in both directions. It
     // under-bills a producer that uses Anthropic's field names for a model
@@ -594,7 +645,7 @@ fn extract_usage(s: &OtlpSpan) -> Option<TokenUsage> {
 fn contradicts_anthropic(s: &OtlpSpan) -> bool {
     let mut named = false;
     for keys in [
-        &["gen_ai.system", "llm.provider", "mcpd.provider"][..],
+        PROVIDER,
         &["gen_ai.request.model", "gen_ai.response.model", "llm.model_name", "mcpd.model"][..],
     ] {
         if let Some(v) = attr_str(s, keys) {
@@ -606,6 +657,48 @@ fn contradicts_anthropic(s: &OtlpSpan) -> bool {
         }
     }
     named
+}
+
+/// Whether this span's token counts are the sum of the model calls under it.
+///
+/// The convention lets an agent or a workflow span carry the usage of its whole
+/// run, and its model calls carry their own. mcpd adds a run up from its steps,
+/// so reading both bills every token twice. The exception is an agent that runs
+/// somewhere else, which the convention marks as a client span: its model calls
+/// are not in this trace, and the sum is all there is.
+fn repeats_its_steps(s: &OtlpSpan) -> bool {
+    matches!(attr_str(s, &["gen_ai.operation.name"]), Some("invoke_agent" | "invoke_workflow"))
+        && s.otlp_kind != SPAN_KIND_CLIENT
+}
+
+/// What the producer says the call cost, in US dollars.
+///
+/// A gateway knows the negotiated price and the cached share, so its figure
+/// beats one worked out from a price book. A stated zero is how a producer that
+/// does not know the model reports it, so it counts as nothing stated.
+fn stated_cost(s: &OtlpSpan) -> Option<Cost> {
+    if infer_kind(s) != SpanKind::ModelGeneration {
+        return None;
+    }
+    let total = attr_f64(
+        s,
+        &[
+            "gen_ai.cost.total_cost",
+            "gen_ai.usage.total_cost",
+            "gen_ai.usage.cost",
+            "llm.cost.total",
+            "operation.cost",
+        ],
+    )
+    .filter(|c| c.is_finite() && *c > 0.0)?;
+    Some(Cost {
+        currency: "USD".to_owned(),
+        input_cost: attr_f64(s, &["gen_ai.cost.input_cost", "llm.cost.prompt"]),
+        output_cost: attr_f64(s, &["gen_ai.cost.output_cost", "llm.cost.completion"]),
+        total_cost: Some(total),
+        price_book: None,
+        is_estimated: false,
+    })
 }
 
 fn nanos_to_time(n: u128) -> OffsetDateTime {
@@ -643,7 +736,9 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
         session_id: attr_str(o, &["gen_ai.conversation.id", "session.id", "mcpd.session_id"])
             .map(str::to_owned),
         thread_id: attr_str(o, &["mcpd.thread_id", "thread.id"]).map(str::to_owned),
-        user_id: attr_str(o, &["user.id", "enduser.id", "mcpd.user_id"]).map(str::to_owned),
+        user_id: attr_str(o, &["user.id", "enduser.id", "mcpd.user_id", "llm.user"])
+            .filter(|u| !u.is_empty())
+            .map(str::to_owned),
         resource_id: attr_str(o, &["mcpd.resource_id"]).map(str::to_owned),
         run_id: attr_str(o, &["mcpd.run_id"]).map(str::to_owned),
         request_id: attr_str(o, &["mcpd.request_id", "http.request.id"]).map(str::to_owned),
@@ -718,12 +813,12 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
         entity_kind: None,
         entity_id: None,
         entity_name: attr_str(o, &["gen_ai.agent.name", "mcpd.entity.name"]).map(str::to_owned),
-        input: attr(o, &["input.value", "gen_ai.prompt", "mcpd.input"]).cloned(),
-        output: attr(o, &["output.value", "gen_ai.completion", "mcpd.output"]).cloned(),
+        input: payload::input(o),
+        output: payload::output(o),
         attributes: Some(Value::Object(attributes)),
         metadata: None,
-        usage: extract_usage(o),
-        cost: None,
+        usage: if repeats_its_steps(o) { None } else { extract_usage(o) },
+        cost: stated_cost(o),
         // The `gen_ai.request.*` attributes carry these, and reading them is
         // the model-parameter track's work, not the OTLP decoder's default.
         model_parameters: None,
@@ -743,8 +838,7 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
             &["gen_ai.request.model", "gen_ai.response.model", "llm.model_name", "mcpd.model"],
         )
         .map(str::to_owned),
-        provider: attr_str(o, &["gen_ai.system", "llm.provider", "mcpd.provider"])
-            .map(str::to_owned),
+        provider: attr_str(o, PROVIDER).map(str::to_owned),
         received_at,
         ingest_key: None,
     };
@@ -860,6 +954,7 @@ fn event_span(
         span_id: event_span_id(carrier, index, event),
         parent_span_id: Some(carrier.span_id.clone()),
         name: event.name.clone(),
+        otlp_kind: 0,
         // `timeUnixNano` is optional, and an event without one belongs at the
         // start of the span that carried it rather than at the Unix epoch,
         // where it would sort a run to 1970 and stretch every waterfall drawn
@@ -1122,5 +1217,232 @@ mod tests {
         let s = to_span(&spans[0], "p", OffsetDateTime::UNIX_EPOCH);
         assert!(s.end_time.is_none());
         assert_eq!(s.status, SpanStatus::Unset);
+    }
+
+    /// One span with these attributes, mapped.
+    fn mapped(attributes: Value) -> Span {
+        let o = OtlpSpan {
+            trace_id: "5b8efff798038103d269b633813fc60c".into(),
+            span_id: "eee19b7ec3c1b174".into(),
+            name: "chat".into(),
+            start_unix_nano: 1,
+            end_unix_nano: 2,
+            attributes: attributes.as_object().cloned().unwrap(),
+            ..OtlpSpan::default()
+        };
+        to_span(&o, "p", OffsetDateTime::UNIX_EPOCH)
+    }
+
+    #[test]
+    fn convention_messages_become_chat_messages() {
+        let s = mapped(json!({
+            "gen_ai.operation.name": "chat",
+            "gen_ai.provider.name": "openai",
+            "gen_ai.request.model": "gpt-4o",
+            "gen_ai.system_instructions": "[{\"type\":\"text\",\"content\":\"Be brief.\"}]",
+            // One exporter sends the structure, another the same as JSON text.
+            "gen_ai.input.messages": [
+                { "role": "user", "parts": [{ "type": "text", "content": "Where is my order?" }] },
+                { "role": "assistant", "parts": [
+                    { "type": "tool_call", "id": "c1", "name": "lookup", "arguments": { "id": "A-1" } },
+                    { "type": "tool_call", "id": "c2", "name": "lookup", "arguments": { "id": "A-2" } }
+                ] },
+                { "role": "tool", "parts": [
+                    { "type": "tool_call_response", "id": "c1", "response": "sent" },
+                    { "type": "tool_call_response", "id": "c2", "response": { "state": "lost" } }
+                ] }
+            ],
+            "gen_ai.output.messages":
+                "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Sent.\"}],\"finish_reason\":\"stop\"}]",
+        }));
+        assert_eq!(s.provider.as_deref(), Some("openai"));
+        assert_eq!(
+            s.input,
+            Some(json!([
+                { "role": "system", "content": "Be brief." },
+                { "role": "user", "content": "Where is my order?" },
+                { "role": "assistant", "content": null, "tool_calls": [
+                    { "id": "c1", "name": "lookup", "arguments": { "id": "A-1" } },
+                    { "id": "c2", "name": "lookup", "arguments": { "id": "A-2" } }
+                ] },
+                { "role": "tool", "tool_call_id": "c1", "content": "sent" },
+                { "role": "tool", "tool_call_id": "c2", "content": { "state": "lost" } }
+            ]))
+        );
+        assert_eq!(s.output, Some(json!({ "role": "assistant", "content": "Sent." })));
+    }
+
+    #[test]
+    fn a_payload_that_is_not_the_convention_is_kept_as_it_came() {
+        // Cut short by an attribute limit, so it is no longer JSON.
+        let cut = "[{\"role\":\"user\",\"parts\":[{\"ty";
+        assert_eq!(mapped(json!({ "gen_ai.input.messages": cut })).input, Some(json!(cut)));
+        // Chat messages under the convention's name.
+        let chat = json!([{ "role": "user", "content": "hi" }]);
+        assert_eq!(mapped(json!({ "gen_ai.input.messages": chat })).input, Some(chat));
+        // A part this build has never heard of.
+        let image = json!({ "type": "blob", "mime_type": "image/png", "content": "aGk=" });
+        let s = mapped(json!({ "gen_ai.input.messages": [{ "role": "user", "parts": [
+            { "type": "text", "content": "what is this" }, image
+        ] }] }));
+        assert_eq!(
+            s.input,
+            Some(
+                json!([{ "role": "user", "content": [{ "type": "text", "text": "what is this" }, image] }])
+            )
+        );
+    }
+
+    #[test]
+    fn a_whole_payload_attribute_wins_over_the_messages() {
+        let s = mapped(json!({ "input.value": "plain", "gen_ai.input.messages": "[]" }));
+        assert_eq!(s.input, Some(json!("plain")));
+    }
+
+    #[test]
+    fn tool_arguments_and_results_are_the_tool_steps_payload() {
+        let s = mapped(json!({
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.call.arguments": "{\"id\":\"A-1\"}",
+            "gen_ai.tool.call.result": "not json",
+        }));
+        assert_eq!(s.kind, SpanKind::ToolCall);
+        assert_eq!(s.input, Some(json!({ "id": "A-1" })));
+        assert_eq!(s.output, Some(json!("not json")));
+    }
+
+    #[test]
+    fn the_vercel_ai_sdk_names_are_read() {
+        let s = mapped(json!({
+            "gen_ai.system": "openai.chat",
+            "gen_ai.usage.input_tokens": 100,
+            "ai.usage.cachedInputTokens": 80,
+            "ai.prompt.messages": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}]",
+            "ai.response.text": "",
+            "ai.response.toolCalls": "[{\"toolCallId\":\"c1\",\"toolName\":\"lookup\",\"input\":{\"id\":1}}]",
+        }));
+        assert_eq!(
+            s.input,
+            Some(json!([{ "role": "user", "content": [{ "type": "text", "text": "hi" }] }]))
+        );
+        assert_eq!(
+            s.output,
+            Some(json!({ "role": "assistant", "content": "", "tool_calls": [
+                { "id": "c1", "name": "lookup", "arguments": { "id": 1 } }
+            ] }))
+        );
+        assert_eq!(s.usage.unwrap().input_details.unwrap().cache_read, Some(80));
+        let s = mapped(json!({ "ai.response.text": "hello", "ai.toolCall.args": "{\"a\":1}" }));
+        assert_eq!(s.output, Some(json!("hello")));
+        assert_eq!(s.input, Some(json!({ "a": 1 })));
+    }
+
+    #[test]
+    fn messages_spelled_out_in_attribute_names_are_read() {
+        let s = mapped(json!({
+            "gen_ai.prompt.0.role": "system",
+            "gen_ai.prompt.0.content": "Be brief.",
+            "gen_ai.prompt.1.role": "user",
+            "gen_ai.prompt.1.content": "hi",
+            "gen_ai.completion.0.role": "assistant",
+            "gen_ai.completion.0.tool_calls.0.id": "c1",
+            "gen_ai.completion.0.tool_calls.0.name": "lookup",
+            "gen_ai.completion.0.tool_calls.0.arguments": "{}",
+        }));
+        assert_eq!(
+            s.input,
+            Some(json!([
+                { "role": "system", "content": "Be brief." },
+                { "role": "user", "content": "hi" }
+            ]))
+        );
+        assert_eq!(
+            s.output,
+            Some(json!({ "role": "assistant", "content": null, "tool_calls": [
+                { "id": "c1", "name": "lookup", "arguments": "{}" }
+            ] }))
+        );
+        let s = mapped(json!({
+            "llm.input_messages.0.message.role": "user",
+            "llm.input_messages.0.message.contents.0.message_content.text": "what is this",
+            "llm.output_messages.0.message.content": "a cat",
+        }));
+        assert_eq!(
+            s.input,
+            Some(
+                json!([{ "role": "user", "content": [{ "type": "text", "text": "what is this" }] }])
+            )
+        );
+        assert_eq!(s.output, Some(json!({ "role": "assistant", "content": "a cat" })));
+    }
+
+    #[test]
+    fn messages_in_span_events_are_read() {
+        let event = |name: &str, attributes: Value| OtlpEvent {
+            time_unix_nano: 1,
+            name: name.into(),
+            attributes: attributes.as_object().cloned().unwrap(),
+        };
+        let mut o = OtlpSpan {
+            events: vec![
+                event("gen_ai.user.message", json!({ "content": "hi" })),
+                event("gen_ai.choice", json!({ "message": "hello", "finish_reason": "stop" })),
+            ],
+            ..OtlpSpan::default()
+        };
+        assert_eq!(payload::input(&o), Some(json!([{ "role": "user", "content": "hi" }])));
+        assert_eq!(payload::output(&o), Some(json!({ "role": "assistant", "content": "hello" })));
+        o.events = vec![event(
+            "gen_ai.client.inference.operation.details",
+            json!({ "gen_ai.input.messages": [{ "role": "user", "content": "hi" }] }),
+        )];
+        assert_eq!(payload::input(&o), Some(json!([{ "role": "user", "content": "hi" }])));
+        assert_eq!(payload::output(&o), None);
+    }
+
+    #[test]
+    fn the_dotted_cache_names_leave_the_input_count_gross() {
+        // The convention defines `input_tokens` as including the cached ones,
+        // for every provider, Anthropic too.
+        let s = mapped(json!({
+            "gen_ai.provider.name": "anthropic",
+            "gen_ai.request.model": "claude-sonnet-4-5",
+            "gen_ai.usage.input_tokens": 1000,
+            "gen_ai.usage.cache_read.input_tokens": 900,
+            "gen_ai.usage.cache_creation.input_tokens": 50,
+            "gen_ai.usage.reasoning.output_tokens": 7,
+        }));
+        let u = s.usage.unwrap();
+        let d = u.input_details.unwrap();
+        assert_eq!((d.cache_read, d.cache_write, d.text), (Some(900), Some(50), None));
+        assert_eq!(u.output_details.unwrap().reasoning, Some(7));
+    }
+
+    #[test]
+    fn an_agent_span_does_not_bill_its_steps_again() {
+        let attributes = json!({
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.usage.input_tokens": 100,
+        });
+        assert_eq!(mapped(attributes.clone()).usage, None);
+        // An agent somewhere else: its model calls never reach this trace.
+        let remote = OtlpSpan {
+            otlp_kind: SPAN_KIND_CLIENT,
+            attributes: attributes.as_object().cloned().unwrap(),
+            ..OtlpSpan::default()
+        };
+        let u = to_span(&remote, "p", OffsetDateTime::UNIX_EPOCH).usage;
+        assert_eq!(u.unwrap().input_tokens, Some(100));
+    }
+
+    #[test]
+    fn a_cost_the_producer_states_is_kept() {
+        let cost = |v: Value| mapped(v).cost;
+        let c = cost(json!({ "gen_ai.system": "openai", "gen_ai.cost.total_cost": 0.25 })).unwrap();
+        assert_eq!((c.total_cost, c.is_estimated), (Some(0.25), false));
+        // Zero is how a gateway reports a model it has no price for.
+        assert_eq!(cost(json!({ "gen_ai.system": "openai", "gen_ai.cost.total_cost": 0.0 })), None);
+        // On a span that is not a model call it is a sum of others.
+        assert_eq!(cost(json!({ "gen_ai.cost.total_cost": 0.25 })), None);
     }
 }
