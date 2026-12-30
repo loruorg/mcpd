@@ -198,6 +198,28 @@ export const INTEGRATIONS: Integration[] = [
     updated: '2026-12-31',
     repo: 'loruorg/mcpd-grafana-datasource',
   },
+  {
+    slug: 'coolify',
+    name: 'Coolify',
+    kind: 'host',
+    title: 'Run mcpd on Coolify',
+    short: 'Self-host agent tracing on Coolify',
+    description:
+      'Self-host AI agent tracing on Coolify: one Compose file to paste, generated keys, your own domain with HTTPS, volume backups and updates.',
+    blurb: 'One Compose file to paste. Coolify makes the keys, the address and the backups.',
+    updated: '2026-12-31',
+  },
+  {
+    slug: 'dokploy',
+    name: 'Dokploy',
+    kind: 'host',
+    title: 'Run mcpd on Dokploy',
+    short: 'Self-host agent tracing on Dokploy',
+    description:
+      'Self-host AI agent tracing on Dokploy: import mcpd with generated keys and a domain, then add HTTPS, volume backups to S3 and updates.',
+    blurb: 'One text to import. Dokploy makes the keys and the domain, and backs up to S3.',
+    updated: '2026-12-31',
+  },
 ]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`

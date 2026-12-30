@@ -1,0 +1,227 @@
+---
+import fs from 'node:fs'
+import path from 'node:path'
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Callout from '@/components/guides/Callout.astro'
+
+// The image of the current release, read from the file that the release raises.
+const image = /image:\s*(\S+)/.exec(
+  fs.readFileSync(path.resolve(process.cwd(), '../deploy/docker/docker-compose.yml'), 'utf8'),
+)![1]
+const version = image.split(':').pop()
+
+const compose = `services:
+  mcpd:
+    image: ${image}
+    restart: unless-stopped
+    environment:
+      MCPD_PUBLIC_URL: \${MCPD_PUBLIC_URL}
+      MCPD_INGEST_KEYS: \${MCPD_INGEST_KEY}
+      MCPD_READ_KEYS: \${MCPD_READ_KEY},\${MCPD_ADMIN_KEY}
+      MCPD_WRITE_KEYS: \${MCPD_ADMIN_KEY}
+      MCPD_ADMIN_KEYS: \${MCPD_ADMIN_KEY}
+      MCPD_REDACT_KEY: \${MCPD_REDACT_KEY}
+      MCPD_SECRET_KEY: \${MCPD_SECRET_KEY}
+      MCPD_RETENTION_DAYS: \${MCPD_RETENTION_DAYS}
+    expose:
+      - 4317
+    volumes:
+      - mcpd-data:/data
+    stop_grace_period: 45s
+
+volumes:
+  mcpd-data: {}`
+
+const template = `[variables]
+main_domain = "\${domain}"
+ingest_key = "\${hash:64}"
+read_key = "\${hash:64}"
+admin_key = "\${hash:64}"
+redact_key = "\${hash:64}"
+secret_key = "\${hash:64}"
+
+[config]
+env = [
+  "MCPD_PUBLIC_URL=http://\${main_domain}",
+  "MCPD_INGEST_KEY=\${ingest_key}",
+  "MCPD_READ_KEY=\${read_key}",
+  "MCPD_ADMIN_KEY=\${admin_key}",
+  "MCPD_REDACT_KEY=\${redact_key}",
+  "MCPD_SECRET_KEY=\${secret_key}",
+  "MCPD_RETENTION_DAYS=30",
+]
+mounts = []
+
+[[config.domains]]
+serviceName = "mcpd"
+port = 4317
+host = "\${main_domain}"`
+
+// What Dokploy's import takes: both files as JSON, in base64.
+const bundle = Buffer.from(JSON.stringify({ compose, config: template })).toString('base64')
+
+const variables = `# Make the five keys with: openssl rand -hex 32
+MCPD_PUBLIC_URL=https://mcpd.example.com
+MCPD_INGEST_KEY=
+MCPD_READ_KEY=
+MCPD_ADMIN_KEY=
+MCPD_REDACT_KEY=
+MCPD_SECRET_KEY=
+MCPD_RETENTION_DAYS=30`
+
+const remove = `VOLUME=the-name-that-ends-in-mcpd-data
+docker rm $(docker ps -aq --filter volume="$VOLUME")`
+
+const sdk = `export MCPD_ENDPOINT=https://mcpd.example.com
+export MCPD_API_KEY=YOUR_INGEST_KEY`
+
+const otel = `export OTEL_EXPORTER_OTLP_ENDPOINT=https://mcpd.example.com
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`
+---
+
+<Integration
+  slug="dokploy"
+  related={['coolify', 'n8n', 'dify', 'grafana']}
+  lede="Import mcpd into Dokploy as a Compose service. Dokploy makes the keys and the domain, and keeps the data in a volume."
+>
+  <h2>Import it</h2>
+  <ol>
+    <li>Open a project and choose <strong>Import a compose export</strong>. In a project that has services, it is <strong>Create &gt; Import</strong>.</li>
+    <li>Type a name, such as <code>mcpd</code>, and paste the text below.</li>
+    <li>Click <strong>Load</strong>, look at what it adds, and click <strong>Import</strong>.</li>
+    <li>Open the new service and click <strong>Deploy</strong>.</li>
+  </ol>
+  <CodeSwitcher class="not-prose my-6 bundle" title="paste this" samples={[{ lang: 'curl', label: 'Import text', shiki: 'txt', code: bundle }]} />
+  <p>
+    The keys and the domain that you see after <strong>Load</strong> are examples. Dokploy makes new
+    ones at the import, so copy them from the service later.
+  </p>
+  <p>
+    In a Dokploy before 0.32, make an empty Compose service first. The import is under
+    <strong>Advanced</strong>.
+  </p>
+  <p>The text is these two files in base64. The second one tells Dokploy which keys to make:</p>
+  <CodeSwitcher
+    class="not-prose my-6"
+    title="what the import holds"
+    samples={[
+      { lang: 'curl', label: 'docker-compose.yml', shiki: 'yaml', code: compose },
+      { lang: 'python', label: 'template.toml', shiki: 'toml', code: template },
+    ]}
+  />
+
+  <h2>Or paste the Compose file</h2>
+  <p>
+    Create an empty <strong>Compose</strong> service. Under <strong>General &gt; Source</strong>,
+    choose <strong>Raw</strong> and paste <code>docker-compose.yml</code> from above. Put the
+    variables in <strong>Environment</strong>, with keys that you make. Under
+    <strong>Networking</strong>, add a domain for the service <code>mcpd</code> with container port
+    4317, then deploy.
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="environment" samples={[{ lang: 'curl', label: 'Environment', shiki: 'bash', code: variables }]} />
+
+  <h2>Set your domain</h2>
+  <p>
+    The import gives the service an <code>http://</code> address on sslip.io. Point a DNS record at
+    the server, open <strong>General &gt; Networking</strong>, change the host to your own, and turn
+    on <strong>HTTPS</strong> with a Let's Encrypt certificate. Then change
+    <code>MCPD_PUBLIC_URL</code> under <strong>Environment</strong> to the same address, because the
+    links in alerts start with it, and deploy again. Dokploy uses a changed domain only from the next
+    deployment.
+  </p>
+  <p>
+    Do this before you send real runs: over <code>http://</code>, prompts and keys cross the network
+    as plain text.
+  </p>
+
+  <h2>Where the keys are</h2>
+  <p>All of them are under <strong>Environment</strong>:</p>
+  <table>
+    <thead>
+      <tr><th>Variable</th><th>Who gets it</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>MCPD_INGEST_KEY</code></td><td>Your agents. It sends, and reads nothing.</td></tr>
+      <tr><td><code>MCPD_READ_KEY</code></td><td>People who read runs, and the <a href="/docs/integrating" class="link">MCP server</a>.</td></tr>
+      <tr><td><code>MCPD_ADMIN_KEY</code></td><td>You. It reads, changes and deletes.</td></tr>
+      <tr><td><code>MCPD_SECRET_KEY</code></td><td>Nobody. mcpd encrypts the Slack addresses and API keys that you save with it. Keep a copy elsewhere: without it, a restored backup cannot open them.</td></tr>
+      <tr><td><code>MCPD_REDACT_KEY</code></td><td>Nobody. It keeps the hashes of user ids from being guessed.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    The interface is at your domain with <code>/app</code> at the end. It asks for a key once: paste
+    the read key, or the admin key to create monitors and datasets too.
+  </p>
+
+  <h2>Point an agent at it</h2>
+  <p>
+    Every <a href="/docs/integrating" class="link">mcpd SDK</a> reads two variables, and any
+    <a href="/docs/opentelemetry" class="link">OpenTelemetry</a> exporter reads three:
+  </p>
+  <CodeSwitcher
+    class="not-prose my-6"
+    title="in the agent's environment"
+    samples={[
+      { lang: 'curl', label: 'mcpd SDK', shiki: 'bash', code: sdk },
+      { lang: 'python', label: 'OpenTelemetry', shiki: 'bash', code: otel },
+    ]}
+  />
+  <p>
+    Keep the protocol at <code>http/protobuf</code>. Over gRPC the exporter got an error for each
+    batch in our test, because the proxy speaks HTTP/1.1 to the container.
+  </p>
+  <p>Try the domain and the key from the machine that the agent runs on:</p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="an empty batch"
+    lines={[
+      { cmd: 'curl -s https://mcpd.example.com/healthz' },
+      { out: `{"status":"ok","version":"${version}","spec_version":"1.0.0",` },
+      { out: ' "uptime_seconds":117,"storage":"sqlite"}', tone: 'ok' },
+      { cmd: `curl -s https://mcpd.example.com/v1/traces \\\n  -H "Authorization: Bearer $MCPD_API_KEY" \\\n  --json '{"resourceSpans":[]}'` },
+      { out: '{"partialSuccess":{"errorMessage":"","rejectedSpans":0}}', tone: 'ok' },
+    ]}
+  />
+  <p>
+    An unknown key answers <code>401</code>, the read key <code>403</code>. Dokploy's proxy let a
+    request of 20 MB through in our test. mcpd takes up to 32 MiB.
+  </p>
+
+  <h2>Back up and restore</h2>
+  <p>
+    Dokploy writes volume backups to an S3 destination, so add one first. Then open
+    <strong>General &gt; Volume backups</strong> and add a backup of the volume that ends in
+    <code>mcpd-data</code>. Turn on <strong>Stop service during backup</strong>: runs are in
+    <code>mcpd.db</code> and <code>mcpd.db-wal</code>, workflows in <code>mcpd.runs.db</code>, and
+    the archive needs all three from the same moment. mcpd is away for some seconds, and the SDKs
+    hold what they could not send.
+  </p>
+  <p>
+    To restore, stop the service first. Dokploy does not restore a volume that a container still
+    uses, also a stopped one, so remove the container on the server:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="before a restore" samples={[{ lang: 'curl', label: 'On the server', shiki: 'bash', code: remove }]} />
+  <p>
+    Then click <strong>Restore</strong> beside the backups, choose the destination and the file, and
+    type the name of the volume. Deploy the service when the log says that the restore is complete.
+  </p>
+
+  <h2>Update</h2>
+  <p>
+    Make a backup, because an older mcpd may not read the file of a newer one. Then change the image
+    under <strong>General &gt; Source</strong> to the newest
+    <a href="https://github.com/loruorg/mcpd/releases" rel="noopener" class="link">release</a>, save
+    and deploy. Keys and data stay.
+  </p>
+
+  <Callout tone="note">
+    <p>
+      Runs are deleted after 30 days. Change <code>MCPD_RETENTION_DAYS</code> to keep them longer.
+      <a href="/docs/configuration" class="link">Configuration</a> has the other settings, and
+      <a href="/deploy" class="link">Docker and Kubernetes</a> has the plain Compose file.
+    </p>
+  </Callout>
+</Integration>
