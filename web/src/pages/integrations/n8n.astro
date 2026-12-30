@@ -2,7 +2,12 @@
 import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
+import Shot from '@/components/integrations/Shot.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
+import run from '@/assets/integrations/n8n-run.png'
+import runDark from '@/assets/integrations/n8n-run-dark.png'
+import workflow from '@/assets/integrations/n8n-workflow.png'
+import workflowDark from '@/assets/integrations/n8n-workflow-dark.png'
 
 const settings = `# Set these on the main instance, on every worker and on every webhook process.
 export N8N_OTEL_ENABLED=true
@@ -100,6 +105,18 @@ export N8N_AGENTS_TRACING_RECORD_OUTPUTS=false`
     <code>intermediateSteps</code> to <strong>Tool Calls</strong>: each call becomes a step
     with its input and output. Runs with one session ID are shown as one conversation.
   </p>
+  <Shot
+    src={workflow}
+    dark={workflowDark}
+    alt="An n8n workflow: chat message, get prompt with the mcpd node, an AI Agent with a model and a tool, record run with the mcpd node, reply"
+    caption="The template that gets its prompt from mcpd and records each answer."
+  />
+  <Shot
+    src={run}
+    dark={runDark}
+    alt="The recorded run in mcpd: an agent run with a model step and a tool step, 900 tokens and its cost"
+    caption="The run that it recorded. n8n does not tell how long a tool took, so a tool step has no length."
+  />
   <p>
     Set <strong>On Error</strong> of the node to <strong>Continue</strong>, and your workflow
     goes on when mcpd is down.

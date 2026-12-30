@@ -1,13 +1,13 @@
 ---
 import Integration from '@/layouts/Integration.astro'
-import Command from '@/components/Command.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 
 const headers = `{"Authorization": "Bearer YOUR_INGEST_KEY"}`
 
-const allow = `# docker/.env of Dify
+const allow = `# The host name of your daemon
 SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=mcpd.internal
-# or by address
+# or its address
 SSRF_PROXY_ALLOW_PRIVATE_IPS=10.0.4.7/32`
 ---
 
@@ -50,7 +50,7 @@ SSRF_PROXY_ALLOW_PRIVATE_IPS=10.0.4.7/32`
     A self-hosted Dify sends its requests through a proxy that refuses private addresses. When
     your daemon runs on one, for example in the same Docker network, name it in Dify's settings:
   </p>
-  <Command class="not-prose my-6" title="allow the daemon" command={allow} />
+  <CodeSwitcher class="not-prose my-6" title="allow the daemon" samples={[{ lang: 'curl', label: 'docker/.env', shiki: 'bash', code: allow }]} />
   <p>
     Then run <code>docker compose up -d ssrf_proxy</code> in Dify's <code>docker</code> folder.
     The hosted version at <code>https://api.mcpd.sh</code> does not need this.
@@ -94,7 +94,22 @@ SSRF_PROXY_ALLOW_PRIVATE_IPS=10.0.4.7/32`
   </p>
 
   <h2>Let a Dify agent read its own runs</h2>
-  <p>MCPSECTION</p>
+  <p>
+    mcpd has an <a href="/docs/integrating" class="link">MCP server</a>, and Dify takes MCP
+    servers as tools. Open <strong>Integrations &gt; MCP</strong> and choose
+    <strong>Add MCP Server (HTTP)</strong>. The URL is the address of your daemon with
+    <code>/mcp</code> at the end, such as <code>https://api.mcpd.sh/mcp</code>. Add the header <code>Authorization</code> with the value <code>Bearer YOUR_READ_KEY</code>. An agent
+    app can then find runs, read one step by step and look at scores and cost. The tools only
+    read.
+  </p>
+
+  <h2>If mcpd is down</h2>
+  <p>
+    Dify exports in the background, so the app answers as before. It sends a trace again when
+    mcpd did not answer. In our test, a message from the time without mcpd arrived a few seconds
+    after mcpd came back. A message that the person stopped is recorded with the text up to the
+    stop, without tokens.
+  </p>
 
   <h2>If Dify does not save the form</h2>
   <p>
