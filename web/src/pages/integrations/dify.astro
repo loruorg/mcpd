@@ -1,0 +1,105 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import Command from '@/components/Command.astro'
+
+const headers = `{"Authorization": "Bearer YOUR_INGEST_KEY"}`
+
+const allow = `# docker/.env of Dify
+SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=mcpd.internal
+# or by address
+SSRF_PROXY_ALLOW_PRIVATE_IPS=10.0.4.7/32`
+---
+
+<Integration
+  slug="dify"
+  lede="Dify exports the traces of an app over OpenTelemetry. Give it the address of mcpd and a key, and each message and each workflow run is recorded with its prompts, answers and tool calls."
+>
+  <h2>Turn on tracing for an app</h2>
+  <p>
+    Open the app in Dify and go to <strong>Monitoring</strong>. Under
+    <strong>Tracing app performance</strong>, choose <strong>OpenTelemetry</strong>, which is
+    among the other providers, and fill in the form:
+  </p>
+  <table>
+    <thead>
+      <tr><th>Field</th><th>Value</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Endpoint</td>
+        <td><code>https://api.mcpd.sh</code>, or the address of your own daemon with its port, such as <code>http://mcpd.internal:4317</code>. Dify adds <code>/v1/traces</code>.</td>
+      </tr>
+      <tr>
+        <td>HTTP headers (JSON)</td>
+        <td><code>{headers}</code>. Leave it empty for a daemon that runs without keys.</td>
+      </tr>
+      <tr>
+        <td>Service name</td>
+        <td>The name of the app. Dify calls every run <code>message</code> or <code>workflow</code>, so this name is how you tell your apps apart.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Click <strong>Save &amp; Enable</strong>. Dify sends an empty request first and saves the form
+    only when mcpd accepts it, so a wrong key shows up here. Do this once for each app.
+  </p>
+
+  <h2>Allow a daemon in your own network</h2>
+  <p>
+    A self-hosted Dify sends its requests through a proxy that refuses private addresses. When
+    your daemon runs on one, for example in the same Docker network, name it in Dify's settings:
+  </p>
+  <Command class="not-prose my-6" title="allow the daemon" command={allow} />
+  <p>
+    Then run <code>docker compose up -d ssrf_proxy</code> in Dify's <code>docker</code> folder.
+    The hosted version at <code>https://api.mcpd.sh</code> does not need this.
+  </p>
+
+  <h2>What you see in mcpd</h2>
+  <table>
+    <thead>
+      <tr><th>App</th><th>One run is</th><th>Its steps</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Chatbot</td><td>One message</td><td>The model call</td></tr>
+      <tr><td>Agent</td><td>One message</td><td>Each tool call, and one step for all model calls of the message, with the sum of their tokens</td></tr>
+      <tr><td>Workflow</td><td>One workflow run</td><td>Each node</td></tr>
+      <tr><td>Chatflow</td><td>One message</td><td>The workflow, with each node under it</td></tr>
+    </tbody>
+  </table>
+  <p>
+    A model step has the prompt, the answer, the model, its tokens and the cost that mcpd
+    computes from them. A tool step has its input and its output. A step that failed has the
+    error. The messages of one Dify conversation have one session ID, so mcpd shows them
+    together.
+  </p>
+  <p>Dify does not send cached and reasoning tokens.</p>
+
+  <h2>What leaves Dify</h2>
+  <p>
+    For these four kinds of app, Dify always sends the text of prompts, answers and tool calls.
+    The <strong>user</strong> that you pass to Dify's API is part of it. Pass an ID of your own
+    there, not an email address. What mcpd masks before it stores a run is on
+    <a href="/docs/privacy" class="link">Redaction and retention</a>.
+  </p>
+
+  <h2>Let a Dify agent read its own runs</h2>
+  <p>MCPSECTION</p>
+
+  <h2>If Dify does not save the form</h2>
+  <p>
+    Dify shows <code>The tracing configuration could not be verified</code> for every cause. The
+    log of its <code>api</code> container has the reason, after <code>provider=otel</code>:
+  </p>
+  <table>
+    <thead>
+      <tr><th>Code in the log</th><th>Why, and what to do</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>connection_failed</code></td><td>Dify's proxy refused the address. Allow it as above.</td></tr>
+      <tr><td><code>endpoint_unavailable</code></td><td>Nothing answers there. Check the port, 4317 by default, and that the daemon runs.</td></tr>
+      <tr><td><code>authentication_failed</code></td><td>mcpd does not know the key.</td></tr>
+      <tr><td><code>permission_denied</code></td><td>The key has another scope. The export needs an ingest key.</td></tr>
+    </tbody>
+  </table>
+</Integration>
