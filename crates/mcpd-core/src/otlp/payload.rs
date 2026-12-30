@@ -56,7 +56,7 @@ pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
         .or_else(|| o.events.iter().find_map(|e| semconv_output(&e.attributes)))
         .or_else(|| o.events.iter().find_map(|e| parsed(&e.attributes, "gen_ai.completion")))
         .or_else(|| choice_events(o))
-        .or_else(|| tool_output_event(o)?.get("output").cloned())
+        .or_else(|| claude_code_output(o))
 }
 
 /// A payload sent in one attribute.
@@ -384,19 +384,28 @@ fn indexed_calls(attributes: &Map<String, Value>, base: &str) -> Vec<Value> {
 
 // ------------------------------------------------------ one event for each message ---
 
-/// Claude Code's own names: the prompt on the span of a turn, and what a tool was
-/// given beside its output, in one event.
+/// Claude Code's own names: the prompt on the span of a turn, and on the span of a
+/// tool the one thing that tool works on.
 fn claude_code_input(o: &OtlpSpan) -> Option<Value> {
     if let Some(prompt) = o.attributes.get("user_prompt") {
         return Some(prompt.clone());
     }
-    let mut given = tool_output_event(o)?.clone();
-    given.remove("output");
+    if o.name != "claude_code.tool" {
+        return None;
+    }
+    let names = ["full_command", "file_path", "skill_name", "subagent_type"];
+    let given: Map<String, Value> = names
+        .iter()
+        .filter_map(|k| o.attributes.get(*k).map(|v| ((*k).to_owned(), v.clone())))
+        .collect();
     (!given.is_empty()).then_some(Value::Object(given))
 }
 
-fn tool_output_event(o: &OtlpSpan) -> Option<&Map<String, Value>> {
-    o.events.iter().find(|e| e.name == "tool.output").map(|e| &e.attributes)
+/// A tool's result is in an event: `output` of a command, `content` of a file that
+/// was read or written, `diff` of an edit.
+fn claude_code_output(o: &OtlpSpan) -> Option<Value> {
+    let event = o.events.iter().find(|e| e.name == "tool.output")?;
+    ["output", "diff", "content"].iter().find_map(|k| event.attributes.get(*k)).cloned()
 }
 
 /// The convention's older form: a span event for each message, named after its
