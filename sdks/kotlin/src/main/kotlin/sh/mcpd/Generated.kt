@@ -6635,7 +6635,10 @@ data class OrgBilling(
     @SerialName("members") val members: Int,
     /** Projects. */
     @SerialName("projects") val projects: Int,
-    /** Whether owners get a mail when usage reaches 80% and 100%. */
+    /**
+     * Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+     * nothing has arrived three days after sign-up.
+     */
     @SerialName("usage_mail") val usageMail: Boolean,
     /** Whether a plan can also be paid for in crypto, with one payment. */
     @SerialName("crypto") val crypto: Boolean,
@@ -6692,7 +6695,10 @@ data class UpdateBillingRequest(
      * you chose. `0` removes the limit. Only on a paid plan.
      */
     @SerialName("event_limit") val eventLimit: Long? = null,
-    /** Whether owners get a mail when usage reaches 80% and 100%. */
+    /**
+     * Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+     * nothing has arrived three days after sign-up.
+     */
     @SerialName("usage_mail") val usageMail: Boolean? = null
 ) {
 }

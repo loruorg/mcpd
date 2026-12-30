@@ -11,7 +11,7 @@ import { accountCall, DaemonError } from '@/lib/api'
 import { countStep } from '@/lib/steps'
 import type { BillingLink, BillingPlan, OrgBilling, PlanId } from '@/generated/types'
 import { Alert, failureText } from './AccountAuth'
-import { cents, count, cryptoLine, dayOf, eventsLine, overageLine, priceLine } from './billing-text'
+import { cents, count, cryptoLine, dayOf, eventsLine, isSubscribed, overageLine, priceLine } from './billing-text'
 
 const btn = 'legend panel-raised px-3 py-2 text-ink transition-colors hover:bg-panel-3 disabled:opacity-60'
 
@@ -68,9 +68,9 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
     const t = setInterval(() => {
       tries += 1
       void load().then((read) => {
-        const paid = read?.status || read?.paid_until
+        const paid = read && (isSubscribed(read) || read.paid_until)
         if (!paid && tries < 20) return
-        if (read && paid) {
+        if (paid) {
           countStep('plan_started', { plan: read.plan.id, payment: read.paid_until ? 'crypto' : 'card' })
           forgetReturn()
         }
@@ -157,7 +157,7 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
               </div>
             </div>
           )}
-          {owner && b.crypto && !b.granted && !b.status && (
+          {owner && b.crypto && !b.granted && !isSubscribed(b) && (
             <Crypto b={b} busy={busy} onPay={(plan, months) => void open('crypto', { plan, months })} />
           )}
           {owner && <Settings key={String(b.event_limit)} b={b} busy={busy} onSave={update} onPortal={() => void open('portal')} />}
@@ -326,7 +326,7 @@ function Settings({ b, busy, onSave, onPortal }: {
       )}
       <label className="flex items-center gap-2 text-[0.875rem] text-ink-2">
         <input type="checkbox" checked={b.usage_mail} disabled={busy} onChange={(e) => void onSave({ usage_mail: e.target.checked })} />
-        Send owners a mail when usage reaches the limit or the included events
+        Send owners mail about usage
       </label>
       {b.status && (
         <button type="button" disabled={busy} className={btn} onClick={onPortal}>

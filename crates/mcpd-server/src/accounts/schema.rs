@@ -267,11 +267,24 @@ CREATE TABLE org_orders (
 CREATE INDEX org_orders_org ON org_orders (org_id);
 ";
 
+/// Version 5: the mail to somebody who has stored nothing, and the address that
+/// turns such mails off.
+///
+/// An account from before it counts as told. Usage was not always counted, so
+/// "nothing stored" is not known of it.
+const MIGRATION_V5: &str = "
+ALTER TABLE accounts ADD COLUMN start_mailed_at INTEGER;
+UPDATE accounts SET start_mailed_at = created_at;
+ALTER TABLE org_billing ADD COLUMN mail_token TEXT;
+CREATE UNIQUE INDEX org_billing_mail_token ON org_billing (mail_token);
+";
+
 /// Each step, with the version it brings the file to.
-const MIGRATIONS: [(i64, &str); 3] = [(2, MIGRATION_V2), (3, MIGRATION_V3), (4, MIGRATION_V4)];
+const MIGRATIONS: [(i64, &str); 4] =
+    [(2, MIGRATION_V2), (3, MIGRATION_V3), (4, MIGRATION_V4), (5, MIGRATION_V5)];
 
 /// The version this build writes.
-pub(super) const VERSION: i64 = 4;
+pub(super) const VERSION: i64 = 5;
 
 /// Create or bring up to date. Foreign keys are switched off around the
 /// rebuild, as SQLite's own procedure for changing a table requires: with them

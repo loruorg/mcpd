@@ -4284,7 +4284,7 @@ class OrgBilling:
     projects: int
     """Projects."""
     usage_mail: bool
-    """Whether owners get a mail when usage reaches 80% and 100%."""
+    """Whether owners get mail about usage: when it reaches 80% and 100%, and once when nothing has arrived three days after sign-up."""
     crypto: bool
     """Whether a plan can also be paid for in crypto, with one payment."""
     plans: list[BillingPlan] = field(default_factory=list)
@@ -4330,7 +4330,7 @@ class UpdateBillingRequest:
     event_limit: int | None = None
     """Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan."""
     usage_mail: bool | None = None
-    """Whether owners get a mail when usage reaches 80% and 100%."""
+    """Whether owners get mail about usage: when it reaches 80% and 100%, and once when nothing has arrived three days after sign-up."""
 
 @dataclass(**_SLOTS)
 class DatasetTurn:

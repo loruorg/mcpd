@@ -3284,7 +3284,7 @@ An organisation's plan and what it has used in the current period.
 | `overage_cents` | `u64` <span class="req">required</span> | What the events past the included ones cost so far, in US cents. |
 | `members` | `u32` <span class="req">required</span> | Members and waiting invitations. |
 | `projects` | `u32` <span class="req">required</span> | Projects. |
-| `usage_mail` | `bool` <span class="req">required</span> | Whether owners get a mail when usage reaches 80% and 100%. |
+| `usage_mail` | `bool` <span class="req">required</span> | Whether owners get mail about usage: when it reaches 80% and 100%, and once when nothing has arrived three days after sign-up. |
 | `crypto` | `bool` <span class="req">required</span> | Whether a plan can also be paid for in crypto, with one payment. |
 | `paid_until` | `timestamp` | When a plan paid for in crypto ends. Nothing renews it, and ingest stops at its included events. Absent for any other plan. |
 
@@ -3320,7 +3320,7 @@ Billing settings an owner can change. An absent field is left as it is.
 | Field | Type | Description |
 | --- | --- | --- |
 | `event_limit` | `u64` | Stop ingest after this many events in a period, so a bill cannot pass a number you chose. `0` removes the limit. Only on a paid plan. |
-| `usage_mail` | `bool` | Whether owners get a mail when usage reaches 80% and 100%. |
+| `usage_mail` | `bool` | Whether owners get mail about usage: when it reaches 80% and 100%, and once when nothing has arrived three days after sign-up. |
 
 ### DatasetTurn
 

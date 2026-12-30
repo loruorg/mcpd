@@ -203,3 +203,51 @@ Where the crypto payment server reports a payment. The `x-turmite-signature` hea
 **Authentication:** none; this endpoint is public.
 
 ---
+
+## Turn usage mail off
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/billing/mail-off/{token}</code></div>
+
+The unsubscribe address of a usage mail, in its `List-Unsubscribe` header. A mail program posts here when its reader presses the unsubscribe button. The owners of that organisation then get no more mail about usage. The Account screen turns it on again.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `token` | `string` | From the mail. It turns this mail off and opens nothing else. |
+
+**Response:** `Json`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `404` | · | The token names no organisation. |
+
+**Authentication:** none; this endpoint is public.
+
+---
+
+## Open the mail setting
+
+<div class="endpoint"><span class="method method--get">GET</span><code>/v1/billing/mail-off/{token}</code></div>
+
+The same address, opened in a browser. Redirects to the Account screen, where an owner turns usage mail on or off. It changes nothing, because programs that check links open it too.
+
+**Path parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `token` | `string` | From the mail. |
+
+**Response:** `Json`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `303` | · | The Account screen. |
+
+**Authentication:** none; this endpoint is public.
+
+---

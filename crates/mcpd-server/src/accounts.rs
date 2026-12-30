@@ -54,6 +54,7 @@
 pub(crate) mod access;
 pub mod billing_store;
 mod lifecycle;
+pub mod notice_store;
 pub mod order_store;
 pub mod org_store;
 pub mod roles;
@@ -1556,11 +1557,27 @@ pub fn spawn(state: &Arc<AppState>) {
 /// Send a mail, unless this address has had its share this hour. Quietly: the
 /// caller's answer must not change with whether the mail went.
 pub(crate) fn mail(state: &AppState, to: &str, subject: &str, body: String, link: Option<&str>) {
+    send_mail(state, to, subject, body, link, None);
+}
+
+/// Send a mail that its reader can turn off, with the address that does it.
+pub(crate) fn notice(state: &AppState, to: &str, subject: &str, body: String, off: &str) {
+    send_mail(state, to, subject, body, None, Some(off));
+}
+
+fn send_mail(
+    state: &AppState,
+    to: &str,
+    subject: &str,
+    body: String,
+    link: Option<&str>,
+    off: Option<&str>,
+) {
     if state.account_guards.mail_per_email.hit(to).is_err() {
         tracing::info!(subject, "mail not sent: this address had its share this hour");
         return;
     }
-    state.account_runtime.mailer.send(&state.tasks, to, subject, body, link);
+    state.account_runtime.mailer.send(&state.tasks, to, subject, body, link, off);
 }
 
 /// The 503 every door that needs mail answers when there is no way to send it,

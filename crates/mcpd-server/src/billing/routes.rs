@@ -15,6 +15,7 @@ use crate::state::AppState;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
+use axum::response::Redirect;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use mcpd_core::{
@@ -372,6 +373,27 @@ pub async fn turmite_webhook(
     Ok(Json(json!({ "received": true, "applied": applied })))
 }
 
+/// `POST /v1/billing/mail-off/{token}`
+pub async fn mail_off(
+    State(state): State<Arc<AppState>>,
+    Path(token): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let b = billing(&state)?;
+    let accounts = Arc::clone(&b.accounts);
+    if !blocking(move || accounts.turn_mail_off(&token)).await? {
+        return Err(ApiError::NotFound("this address turns no mail off".to_owned()));
+    }
+    b.sync();
+    Ok(Json(json!({ "usage_mail": false })))
+}
+
+/// `GET /v1/billing/mail-off/{token}`: a person's click. Nothing is turned off,
+/// because programs that check links in mails open them too.
+pub async fn mail_settings(State(state): State<Arc<AppState>>) -> ApiResult<Redirect> {
+    billing(&state)?;
+    Ok(Redirect::to(&format!("{}?screen=account", state.config.account_settings.base_url())))
+}
+
 /// The billing routes of an organisation, for the query API's router.
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -383,10 +405,11 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/v1/api/orgs/{org_id}/billing/portal", post(portal))
 }
 
-/// Where Stripe and Turmite post. Apart from the query API, because no browser calls it
-/// and so it takes no origin policy.
+/// Where Stripe, Turmite and mail programs post. Apart from the query API, because no
+/// page calls it and so it takes no origin policy.
 pub fn webhook_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/v1/billing/stripe", post(webhook))
         .route("/v1/billing/turmite", post(turmite_webhook))
+        .route("/v1/billing/mail-off/{token}", post(mail_off).get(mail_settings))
 }

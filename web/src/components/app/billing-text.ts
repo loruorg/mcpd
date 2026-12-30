@@ -14,6 +14,11 @@ export function priceLine(p: BillingPlan): string {
   return p.monthly_cents === 0 ? 'no charge' : `${cents(p.monthly_cents)} a month`
 }
 
+/** Whether a card subscription pays for the plan. One that ended stays on record as `canceled`. */
+export function isSubscribed(b: OrgBilling): boolean {
+  return ['active', 'trialing', 'past_due'].includes(b.status ?? '')
+}
+
 /** What happens past the included events. */
 export function overageLine(p: BillingPlan): string {
   if (p.overage_cents_per_million !== undefined) return `${cents(p.overage_cents_per_million)} a million`

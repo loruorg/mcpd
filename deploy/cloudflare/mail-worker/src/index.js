@@ -1,5 +1,6 @@
 // POST /send with `Authorization: Bearer <MAIL_TOKEN>` and a JSON body
-// { "to": "...", "subject": "...", "text": "...", "html": "..." }.
+// { "to": "...", "subject": "...", "text": "...", "html": "...", "unsubscribe": "https://..." }.
+// "unsubscribe" is the address that a mail program's own button posts to (RFC 8058).
 // The sender is fixed by MAIL_FROM, so a leaked token cannot send as anyone
 // else.
 
@@ -31,12 +32,21 @@ export default {
     } catch {
       return new Response('body is not JSON', { status: 400 })
     }
-    const { to, subject, text, html } = mail ?? {}
+    const { to, subject, text, html, unsubscribe } = mail ?? {}
     if (typeof to !== 'string' || !to.includes('@') || typeof subject !== 'string' || typeof text !== 'string') {
       return new Response('to, subject and text are required', { status: 400 })
     }
     try {
-      await env.EMAIL.send({ from: env.MAIL_FROM, to, subject, text, ...(typeof html === 'string' ? { html } : {}) })
+      await env.EMAIL.send({
+        from: env.MAIL_FROM,
+        to,
+        subject,
+        text,
+        ...(typeof html === 'string' ? { html } : {}),
+        ...(typeof unsubscribe === 'string'
+          ? { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
+          : {}),
+      })
     } catch (e) {
       return Response.json({ error: 'send_failed', message: String(e?.message ?? e) }, { status: 502 })
     }

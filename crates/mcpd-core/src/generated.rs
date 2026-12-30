@@ -8516,7 +8516,8 @@ pub struct OrgBilling {
     pub members: u32,
     /// Projects.
     pub projects: u32,
-    /// Whether owners get a mail when usage reaches 80% and 100%.
+    /// Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+    /// nothing has arrived three days after sign-up.
     pub usage_mail: bool,
     /// Whether a plan can also be paid for in crypto, with one payment.
     pub crypto: bool,
@@ -8557,7 +8558,8 @@ pub struct UpdateBillingRequest {
     /// chose. `0` removes the limit. Only on a paid plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_limit: Option<u64>,
-    /// Whether owners get a mail when usage reaches 80% and 100%.
+    /// Whether owners get mail about usage: when it reaches 80% and 100%, and once when
+    /// nothing has arrived three days after sign-up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage_mail: Option<bool>,
 }
