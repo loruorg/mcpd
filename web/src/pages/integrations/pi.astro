@@ -2,8 +2,12 @@
 import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import light from '@/assets/integrations/pi-light.png'
+import dark from '@/assets/integrations/pi-dark.png'
 
-const start = 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd'
+const start = 'docker run -d --name mcpd -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd'
 
 const variables = `export MCPD_ENDPOINT=https://api.mcpd.sh
 export MCPD_API_KEY=YOUR_INGEST_KEY`
@@ -19,8 +23,15 @@ const settings = `{
 <Integration
   slug="pi"
   lede="Add our extension to pi, and each prompt becomes one run in mcpd: the model calls, the tool calls with their output, the edits, the sub-agents and what it all cost."
-  related={['opencode']}
+  related={['opencode', 'claude-code', 'codex']}
 >
+  <Shot
+    src={light}
+    dark={dark}
+    alt="SHOT_ALT"
+    caption="SHOT_CAPTION"
+  />
+
   <h2>Install the extension</h2>
   <p>
     Start mcpd on your machine, or use the
@@ -28,7 +39,14 @@ const settings = `{
   </p>
   <Command class="not-prose my-6" title="mcpd on port 4317" command={start} />
   <p>Add the extension to pi:</p>
-  <Command class="not-prose my-6" title="pi" command="pi install git:github.com/loruorg/mcpd-pi" />
+  <TerminalCast
+    class="not-prose my-8"
+    title="pi"
+    lines={[
+      { cmd: 'pi install git:github.com/loruorg/mcpd-pi' },
+      { out: 'PI_INSTALL_OUTPUT', tone: 'ok' },
+    ]}
+  />
   <p>
     Send a prompt in pi and open
     <a href="http://localhost:4317" class="link" rel="noopener">localhost:4317</a>.

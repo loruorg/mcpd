@@ -2,8 +2,12 @@
 import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import Command from '@/components/Command.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import light from '@/assets/integrations/opencode-light.png'
+import dark from '@/assets/integrations/opencode-dark.png'
 
-const start = 'docker run -p 4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd'
+const start = 'docker run -d --name mcpd -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd'
 
 const one = `{
   "plugin": ["github:loruorg/mcpd-opencode"]
@@ -41,9 +45,16 @@ const missing = "grep 'not recorded' ~/.local/share/opencode/log/opencode.log"
 
 <Integration
   slug="opencode"
-  related={['pi']}
+  related={['pi', 'claude-code', 'codex']}
   lede="Add our plugin to opencode, and each prompt becomes one run in mcpd: the model calls, the tool calls with their output, the changed files, the sub-agents and what it all cost."
 >
+  <Shot
+    src={light}
+    dark={dark}
+    alt="SHOT_ALT"
+    caption="SHOT_CAPTION"
+  />
+
   <h2>Install the plugin</h2>
   <p>
     Start mcpd on your machine, or use the
@@ -51,7 +62,14 @@ const missing = "grep 'not recorded' ~/.local/share/opencode/log/opencode.log"
   </p>
   <Command class="not-prose my-6" title="mcpd on port 4317" command={start} />
   <p>Add the plugin to opencode 2:</p>
-  <Command class="not-prose my-6" title="opencode 2" command="opencode plugin add github:loruorg/mcpd-opencode" />
+  <TerminalCast
+    class="not-prose my-8"
+    title="opencode 2"
+    lines={[
+      { cmd: 'opencode plugin add github:loruorg/mcpd-opencode' },
+      { out: 'Plugin "github:loruorg/mcpd-opencode" installed and added to /home/sam/.config/opencode/opencode.json', tone: 'ok' },
+    ]}
+  />
   <p>opencode 1, from 1.18.29, reads it from <code>~/.config/opencode/opencode.json</code>:</p>
   <CodeSwitcher class="not-prose my-6" title="opencode.json" samples={[{ lang: 'curl', label: 'opencode 1', shiki: 'json', code: one }]} />
   <p>
