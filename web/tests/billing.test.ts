@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { cents, cryptoLine, dayOf, eventsLine, overageLine, priceLine } from '../src/components/app/billing-text.ts'
+import { cents, cryptoLine, dayOf, eventsLine, isSubscribed, overageLine, priceLine } from '../src/components/app/billing-text.ts'
 
 const wire = JSON.parse(
   readFileSync(new URL('../../crates/mcpd-server/src/billing/plans.json', import.meta.url), 'utf8'),
@@ -26,6 +26,11 @@ test('usage is read against the limit where one stops it, else against what is i
   assert.equal(eventsLine(billing({ event_limit: 2000 })), '1,234 of 2,000 events used. The count starts again on 1 February.')
   assert.equal(eventsLine(billing({})), '1,234 events used, 500,000 included. The count starts again on 1 February.')
   assert.equal(eventsLine(billing({ plan: plan('enterprise') })), '1,234 events this period, which ends on 1 February.')
+})
+
+test('a cancelled subscription that has ended leaves room for another payment', () => {
+  const states = [undefined, 'canceled', 'incomplete_expired', 'active', 'trialing', 'past_due']
+  assert.deepEqual(states.map((status) => isSubscribed(billing({ status }))), [false, false, false, true, true, true])
 })
 
 test('a crypto payment says when its days start and where storing stops', () => {
