@@ -16,6 +16,10 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Changed
+
+- The built-in price book knows 57 more models, with the prices of 30 December 2026.
+
 ## [0.2.0] - 2026-12-28
 
 A database from 0.1.0 is migrated on the first start, which takes longer the more
