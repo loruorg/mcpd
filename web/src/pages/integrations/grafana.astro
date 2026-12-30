@@ -1,6 +1,7 @@
 ---
 import Integration from '@/layouts/Integration.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
 import Shot from '@/components/integrations/Shot.astro'
 import agentsLight from '@/assets/integrations/grafana-agents-light.png'
 import agentsDark from '@/assets/integrations/grafana-agents-dark.png'
@@ -95,6 +96,17 @@ groups:
   </p>
   <p>To set it up from a file, take the variables that the SDKs use:</p>
   <CodeSwitcher class="not-prose my-6" title="provisioning/datasources/mcpd.yaml" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: provision }]} />
+  <p>Grafana's API gives the same answer as "Save &amp; test", so a script can check it:</p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="a good key, then a wrong one"
+    lines={[
+      { cmd: "curl -s -u admin:$PASSWORD localhost:3000/api/datasources/uid/mcpd/health | jq -r .message" },
+      { out: 'Connected to mcpd 0.3.0. Project default has 1215 runs in the last 24 hours.', tone: 'ok' },
+      { cmd: "curl -s -u admin:$PASSWORD localhost:3000/api/datasources/uid/mcpd/health | jq -r .message" },
+      { out: 'mcpd does not know this key. Put a valid one with the read scope in the settings of this data source.', tone: 'warn' },
+    ]}
+  />
 
   <h2>Import the dashboards</h2>
   <p>
