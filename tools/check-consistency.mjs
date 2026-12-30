@@ -130,7 +130,7 @@ const EXAMPLES = {
 }
 
 /** The durable-run programs, read by the workflow, worker, run and schedule pages. */
-const WORKFLOW_REGIONS = ['workflow', 'worker', 'run', 'schedule']
+const WORKFLOW_REGIONS = ['setup', 'workflow', 'worker', 'run', 'schedule']
 const WORKFLOW_EXAMPLES = {
   typescript: 'examples/typescript/workflow.ts',
   python: 'examples/python/workflow.py',

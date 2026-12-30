@@ -6449,6 +6449,60 @@ defmodule Mcpd.AccountNotice do
   ]
 end
 
+defmodule Mcpd.AgentSignup do
+  @moduledoc """
+  What a program asks for when it makes an account. An empty object is enough.
+  """
+
+  @type t :: %__MODULE__{
+          scopes: [Mcpd.KeyScope.t()] | nil
+        }
+
+  defstruct [
+    scopes: nil,
+  ]
+end
+
+defmodule Mcpd.AgentAccount do
+  @moduledoc """
+  An account that a program made, ready to use.
+  """
+
+  @type t :: %__MODULE__{
+          project: String.t(),
+          keys: [Mcpd.CreatedAccountKey.t()],
+          claim_url: String.t(),
+          expires_at: DateTime.t()
+        }
+
+  @enforce_keys [:project, :keys, :claim_url, :expires_at]
+  defstruct [
+    project: nil,
+    keys: [],
+    claim_url: nil,
+    expires_at: nil,
+  ]
+end
+
+defmodule Mcpd.AccountClaim do
+  @moduledoc """
+  The address and the password of the person who takes over an account that a program made.
+  """
+
+  @type t :: %__MODULE__{
+          token: String.t(),
+          email: String.t(),
+          password: String.t()
+        }
+
+  @enforce_keys [:token, :email, :password]
+  defstruct [
+    token: nil,
+    email: nil,
+    password: nil,
+  ]
+end
+
 defmodule Mcpd.TokenRequest do
   @moduledoc """
   A one-time token from a link the daemon sent by email.

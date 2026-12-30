@@ -32,7 +32,7 @@ const langs = exampleLanguages('workflow')
 
   <p>
     Send an <code>idempotency_key</code> from any caller that can be retried, such as a
-    webhook. It is unique per project while the run is held, and a repeated call answers
+    webhook. It is unique per project for 24 hours, and a repeated call answers
     the same run and starts no second one.
   </p>
 
@@ -150,7 +150,7 @@ const langs = exampleLanguages('workflow')
     class="not-prose my-6"
     label="explain a step"
     command={`curl -G http://localhost:4317/v1/api/runs/run_1c4f9b02e7d3a856/cause \\
-  -H 'authorization: Bearer $MCPD_API_KEY' \\
+  -H "authorization: Bearer $MCPD_API_KEY" \\
   --data-urlencode 'step=charge'`}
   />
 

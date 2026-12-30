@@ -1,11 +1,14 @@
 /**
  * Addresses that agents and people ask for and no page has, each with the page
- * that answers it. Read only when nothing else is at the address, so a page
- * created there later wins. An address that names one page in other words
+ * that answers it. Read only when no page has the address or its last words, so
+ * a page made later (`/integrations/crewai`) wins over its line here. An address that names one page in other words
  * (`/docs/python`, `/integrating`) needs no line here: `readers.ts` finds it.
  */
 export const REDIRECTS: Readonly<Record<string, string>> = {
   '/sitemap.xml': '/sitemap-index.xml',
+  '/llms-full.txt': '/llms.txt',
+  '/docs/llms.txt': '/llms.txt',
+  '/.well-known/llms.txt': '/llms.txt',
   '/getting-started': '/docs/quickstart',
   '/docs/getting-started': '/docs/quickstart',
   '/docs/get-started': '/docs/quickstart',
@@ -57,10 +60,21 @@ export const REDIRECTS: Readonly<Record<string, string>> = {
   '/docs/langchain': '/docs/guides/trace-langchain-agents',
   '/docs/langgraph': '/docs/guides/trace-langchain-agents',
   '/docs/openai': '/docs/guides/log-openai-api-calls',
+  // Frameworks with no page of their own send OpenTelemetry.
+  '/docs/crewai': '/docs/opentelemetry',
+  '/docs/llamaindex': '/docs/opentelemetry',
+  '/docs/openai-agents': '/docs/opentelemetry',
+  '/docs/openai-agents-sdk': '/docs/opentelemetry',
+  '/docs/autogen': '/docs/opentelemetry',
+  '/docs/dspy': '/docs/opentelemetry',
+  '/docs/haystack': '/docs/opentelemetry',
+  '/docs/semantic-kernel': '/docs/opentelemetry',
+  '/docs/troubleshooting': '/docs/agents#what-goes-wrong',
   '/docs/vercel-ai-sdk': '/docs/guides/trace-vercel-ai-sdk',
   '/docs/claude-code': '/docs/guides/read-traces-in-claude-code',
   '/docs/cursor': '/docs/guides/read-traces-in-claude-code',
   '/plans': '/pricing',
+  '/alternatives': '/compare',
   '/faq': '/#questions',
   '/docs/faq': '/#questions',
   '/security': '/docs/security',

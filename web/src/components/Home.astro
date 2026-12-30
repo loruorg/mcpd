@@ -8,6 +8,9 @@
  * made in one place rather than nine.
  */
 import Command from '@/components/Command.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
+import Questions from '@/components/Questions.astro'
+import { headings, questions } from '@/lib/facts'
 import { DEFAULT_LOCALE, localeOf, urlFor } from '@/lib/i18n'
 
 export interface HomeCopy {
@@ -50,6 +53,7 @@ interface Props {
 const { copy: c } = Astro.props
 const code = localeOf(Astro.url.pathname)
 const linkTo = (route: string) => urlFor(route, code)
+const ask = headings(code)
 
 /* Names a reader can instrument today. Text, never logos: these are other
    people's marks. Each reaches mcpd through OpenTelemetry, using the gen_ai.*
@@ -208,7 +212,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
           primaryLabel="Docker"
           secondary={[
             { label: 'Linux, macOS', command: 'curl -fsSL https://mcpd.sh/install.sh | sh' },
-            { label: 'Kubernetes', command: 'helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace' },
+            { label: 'Kubernetes', command: 'helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace --set keys.ingest=$(openssl rand -hex 32) --set keys.read=$(openssl rand -hex 32)' },
           ]}
         />
       </div>
@@ -216,7 +220,13 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
   </div>
 </section>
 
-<slot name="questions" />
+{/* ---------------------------------------------------- facts, questions */}
+<section id="questions" class="mx-auto max-w-[86rem] px-5 py-16 sm:px-8 lg:py-28">
+  <h2 class={H2}>{ask.short}</h2>
+  <KeyFacts class="mt-8" />
+  <h2 class={`${H2} mt-16 lg:mt-24`}>{ask.questions}</h2>
+  <Questions questions={questions(code)} class="mt-8" />
+</section>
 
 {/* ----------------------------------------------------------------- close */}
 <section class="bg-floor text-floor-ink">

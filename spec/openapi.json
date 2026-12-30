@@ -6646,6 +6646,74 @@
           "message"
         ]
       },
+      "AgentSignup": {
+        "type": "object",
+        "description": "What a program asks for when it makes an account. An empty object is enough.",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KeyScope"
+            },
+            "description": "One key is made for each of these scopes. Without it, `ingest` and `read`."
+          }
+        }
+      },
+      "AgentAccount": {
+        "type": "object",
+        "description": "An account that a program made, ready to use.",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The account's project. Every key here reaches it and nothing else."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatedAccountKey"
+            },
+            "description": "The keys, one for each scope. The secrets are shown once."
+          },
+          "claim_url": {
+            "type": "string",
+            "description": "The link with which a person takes the account over. Give it to the person you work for. It is a credential: whoever opens it first owns the account."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the account and its data are deleted, unless a person has claimed it."
+          }
+        },
+        "required": [
+          "project",
+          "keys",
+          "claim_url",
+          "expires_at"
+        ]
+      },
+      "AccountClaim": {
+        "type": "object",
+        "description": "The address and the password of the person who takes over an account that a program made.",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the claim link, after `#claim=`."
+          },
+          "email": {
+            "type": "string",
+            "description": "The person's email address. A link is sent to it, and opening that link completes the claim."
+          },
+          "password": {
+            "type": "string",
+            "description": "At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash."
+          }
+        },
+        "required": [
+          "token",
+          "email",
+          "password"
+        ]
+      },
       "TokenRequest": {
         "type": "object",
         "description": "A one-time token from a link the daemon sent by email.",
@@ -11474,7 +11542,7 @@
           "Ingest"
         ],
         "summary": "Receive mcpd signals directly",
-        "description": "Accepts mcpd's own shapes for all five signals in one batch, posted as a single `IngestBatch` object, gzip-encoded or uncompressed. Use this when you want the full model without translating through OTLP: token detail, cost, scores and feedback all survive intact. Supply `ingest_key` on a batch to make retries idempotent, or send an `Idempotency-Key` header, which covers the batches that carry no key of their own.",
+        "description": "Accepts mcpd's own shapes for all six signals in one batch, posted as a single `IngestBatch` object, gzip-encoded or uncompressed. Use this when you want the full model without translating through OTLP: token detail, cost, scores and feedback all survive intact. Supply `ingest_key` on a batch to make retries idempotent, or send an `Idempotency-Key` header, which covers the batches that carry no key of their own.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11822,7 +11890,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -12626,7 +12694,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -12895,7 +12963,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13345,7 +13413,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13569,7 +13637,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13687,7 +13755,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13786,7 +13854,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -13911,7 +13979,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -14202,7 +14270,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -14694,7 +14762,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -14770,7 +14838,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Required.",
+            "description": "Which project to read. Several with commas between them, or `*` for every project the key reaches, up to 100. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21070,7 +21138,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21117,7 +21185,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21197,7 +21265,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21268,7 +21336,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21404,7 +21472,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21533,7 +21601,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21631,7 +21699,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21764,7 +21832,7 @@
             "name": "project",
             "in": "query",
             "required": true,
-            "description": "Which project to read. Required.",
+            "description": "Which project to read. Without it, the key's own project or the daemon's default one.",
             "schema": {
               "type": "string"
             }
@@ -21957,6 +22025,96 @@
           },
           "503": {
             "description": "This daemon has no mail server, so it cannot send the link. The operator sets `--smtp-host`."
+          }
+        },
+        "security": []
+      }
+    },
+    "/v1/api/account/signup/agent": {
+      "post": {
+        "operationId": "signup_agent",
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Create an account from a program",
+        "description": "For a coding agent that has no email address. Makes an account with one project and answers with its keys, which work at once, and with a link for the person the agent works for. The account has the limits of the free plan. It is deleted with its data after 30 days, unless a person claims it. Limited per client address, together with `POST /v1/api/account/signup`, and to 200 accounts a day over all addresses: past either, the answer is 429 with a `Retry-After` header. Answers 404 when the daemon was not started with `--signup`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentSignup"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAccount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`scopes` is empty."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "404": {
+            "description": "This daemon does not offer sign-up."
+          },
+          "429": {
+            "description": "Too many sign-ups. Wait for the number of seconds in `Retry-After`."
+          }
+        },
+        "security": []
+      }
+    },
+    "/v1/api/account/claim": {
+      "post": {
+        "operationId": "claim_account",
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Take over an account that a program made",
+        "description": "Gives the account an address and a password. A link is sent to the address, and opening it completes the claim: the account then belongs to that person, with its project, its keys and its data unchanged, and is not deleted any more. Until then the claim link still works, so a mistyped address can be given again. The answer is the same when the address already has an account, and the mail says so. On a daemon started with `--skip-email-verification` the claim completes at once.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountClaim"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountNotice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The link is unknown, used or expired, the email is not an address, or the password is too short or too long."
+          },
+          "401": {
+            "description": "No credential, or one this endpoint does not accept."
+          },
+          "429": {
+            "description": "Too many link attempts from this address. Wait for the number of seconds in `Retry-After`."
+          },
+          "503": {
+            "description": "This daemon has no mail server, so it cannot send the link."
           }
         },
         "security": []

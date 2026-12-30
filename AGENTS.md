@@ -84,7 +84,7 @@ The documentation contains no copies of code. It names a file and a region, and
   `#region init` … `#endregion init`.
 - Required regions in every quickstart: `init`, `trace`, `score`, `query`. An
   SDK's quickstart also needs `stream` and `testing`. A `workflow.*` program
-  needs `workflow`, `worker`, `run` and `schedule`; an `experiment.*` program
+  needs `setup`, `workflow`, `worker`, `run` and `schedule`; an `experiment.*` program
   needs `experiment`, `gate` and `tools`.
 - Aim for **8 to 46 lines** in a region, and keep lines under 100 characters so
   they do not overflow a documentation column.

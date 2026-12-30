@@ -5092,6 +5092,37 @@ type AccountNotice struct {
 	Message string `json:"message"`
 }
 
+// What a program asks for when it makes an account. An empty object is enough.
+type AgentSignup struct {
+	// One key is made for each of these scopes. Without it, `ingest` and `read`.
+	Scopes []KeyScope `json:"scopes,omitempty"`
+}
+
+// An account that a program made, ready to use.
+type AgentAccount struct {
+	// The account's project. Every key here reaches it and nothing else.
+	Project string `json:"project"`
+	// The keys, one for each scope. The secrets are shown once.
+	Keys []CreatedAccountKey `json:"keys"`
+	// The link with which a person takes the account over. Give it to the person you work
+	// for. It is a credential: whoever opens it first owns the account.
+	ClaimURL string `json:"claim_url"`
+	// When the account and its data are deleted, unless a person has claimed it.
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// The address and the password of the person who takes over an account that a program
+// made.
+type AccountClaim struct {
+	// The token from the claim link, after `#claim=`.
+	Token string `json:"token"`
+	// The person's email address. A link is sent to it, and opening that link completes
+	// the claim.
+	Email string `json:"email"`
+	// At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash.
+	Password string `json:"password"`
+}
+
 // A one-time token from a link the daemon sent by email.
 type TokenRequest struct {
 	// The token, as it appears in the link.

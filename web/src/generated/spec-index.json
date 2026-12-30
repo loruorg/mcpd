@@ -3,9 +3,9 @@
   "apiVersion": "v1",
   "counts": {
     "enums": 69,
-    "types": 230,
+    "types": 233,
     "entities": 23,
-    "endpoints": 227,
+    "endpoints": 229,
     "spanKinds": 34
   },
   "spanKinds": [
@@ -1196,6 +1196,20 @@
       "method": "POST",
       "path": "/v1/api/account/signup",
       "summary": "Create an account"
+    },
+    {
+      "id": "signup_agent",
+      "tag": "Accounts",
+      "method": "POST",
+      "path": "/v1/api/account/signup/agent",
+      "summary": "Create an account from a program"
+    },
+    {
+      "id": "claim_account",
+      "tag": "Accounts",
+      "method": "POST",
+      "path": "/v1/api/account/claim",
+      "summary": "Take over an account that a program made"
     },
     {
       "id": "login",
