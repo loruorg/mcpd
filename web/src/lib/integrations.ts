@@ -76,6 +76,28 @@ export const INTEGRATIONS: Integration[] = [
     repo: 'loruorg/mcpd-openclaw',
   },
   {
+    slug: 'opencode',
+    name: 'opencode',
+    kind: 'agent',
+    title: 'Trace opencode sessions',
+    description:
+      'A plugin for opencode 1 and 2 that records each prompt as one run: model calls, tool output, changed files, sub-agents, tokens and cost.',
+    blurb: 'Each prompt as a run: model calls with cost, tool output, changed files and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-opencode',
+  },
+  {
+    slug: 'pi',
+    name: 'pi',
+    kind: 'agent',
+    title: 'Trace pi coding agent sessions',
+    description:
+      'An extension for the pi coding agent that records each prompt as one run: model calls, tool output, edits, sub-agents, tokens and cost.',
+    blurb: 'Each prompt as a run: model calls with cost, tool output, edits and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-pi',
+  },
+  {
     slug: 'litellm',
     name: 'LiteLLM',
     kind: 'gateway',
