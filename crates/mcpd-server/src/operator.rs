@@ -223,8 +223,8 @@ pub async fn operator_mcp(
     };
     let base = api_base(&headers);
     let ctx = Ctx { state: &state, headers: &headers, op: &op, base: &base };
-    match answer(&ctx, &body).await {
-        Some(reply) => Json(reply).into_response(),
+    match answer(&ctx, &body, Some(&headers)).await {
+        Some((status, reply)) => (status, Json(reply)).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     }
 }

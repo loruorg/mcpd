@@ -1,4 +1,8 @@
 ---
+/**
+ * The page for an address that has none. The Worker of mcpd.sh
+ * (`web/worker/readers.ts`) puts the closest pages where `#closest` is.
+ */
 import Base from '@/layouts/Base.astro'
 ---
 
@@ -6,7 +10,31 @@ import Base from '@/layouts/Base.astro'
   <div class="mx-auto max-w-[86rem] px-5 py-24 sm:px-8">
     <h1 class="display text-[clamp(1.6rem,3.4vw,2.25rem)]">No page at this address.</h1>
     <p class="mt-4 text-[0.9375rem] leading-relaxed text-ink-2">
-      <a class="underline" href="/">Home</a> · <a class="underline" href="/docs">Docs</a>
+      <a class="link" href="/">Home</a> · <a class="link" href="/docs">Docs</a>
     </p>
+    <section class="closest"><div id="closest"></div></section>
   </div>
 </Base>
+
+<style is:global>
+  .closest h2 {
+    margin-top: 3rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+  .closest ul {
+    display: grid;
+    gap: 1.25rem;
+    max-width: 68ch;
+    margin: 1.25rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .closest p {
+    margin: 0.25rem 0 0;
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    color: var(--color-ink-2);
+  }
+</style>

@@ -1,0 +1,51 @@
+---
+/**
+ * The guide for coding agents. Its text is the one `mcpd instructions` prints,
+ * so the page and the binary cannot say two things.
+ */
+import { getEntry, render } from 'astro:content'
+import Doc from '@/layouts/Doc.astro'
+import Waterfall from '@/components/Waterfall.astro'
+
+const entry = await getEntry('instructions', 'instructions')
+if (!entry) throw new Error('crates/mcpd/src/instructions.md is missing')
+const { Content } = await render(entry)
+---
+
+<Doc
+  title="mcpd for coding agents"
+  headTitle="mcpd for coding agents"
+  description="Install mcpd, send a run, read it back and connect the MCP server from a shell. For Claude Code, Codex, Cursor and other coding agents."
+  og="docs"
+>
+  <div class="guide-text">
+    <Content />
+  </div>
+  <Waterfall class="not-prose my-8" />
+</Doc>
+
+<style is:global>
+  /* The text is Markdown, so its code and its links carry no class of ours. */
+  .guide-text > :is(p, ul, table) + p {
+    margin-top: 1.05em;
+  }
+  .guide-text pre {
+    margin: 1.25em 0;
+    padding: 0.85rem 1rem;
+    background: var(--color-well) !important;
+    border: 1px solid var(--color-scribe);
+    border-radius: var(--radius-panel);
+  }
+  .guide-text pre code {
+    font-family: var(--font-data);
+    font-size: 0.8125rem;
+    line-height: 1.7;
+  }
+  .guide-text a {
+    color: var(--color-ink);
+    border-bottom: 1px solid color-mix(in oklab, var(--color-ink) 28%, transparent);
+  }
+  .guide-text a:hover {
+    color: var(--color-accent);
+  }
+</style>

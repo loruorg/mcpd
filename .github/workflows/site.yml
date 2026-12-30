@@ -46,6 +46,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+          npm run copies
       - name: keep the live sitemap
         run: curl -sf https://mcpd.sh/sitemap-0.xml -o before.xml || true
       # The token can deploy Workers in the account and edit Workers routes

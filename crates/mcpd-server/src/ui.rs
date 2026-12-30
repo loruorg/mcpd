@@ -9,11 +9,12 @@
 //! below still work and say exactly what to do about it, because an empty page with
 //! no explanation would be the worse failure.
 
+use crate::error::ApiError;
 use axum::body::Body;
 use axum::extract::Path;
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{any, get};
 use axum::Router;
 use include_dir::{include_dir, Dir};
 use std::sync::Arc;
@@ -181,11 +182,43 @@ fn placeholder() -> impl IntoResponse {
     (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], BODY)
 }
 
+/// Whether a path belongs to the API and not to the interface, so what is not
+/// there is a wrong request and not a missing page.
+fn is_api(path: &str) -> bool {
+    ["v1", "api", "mcp"].contains(&path.split('/').next().unwrap_or_default())
+}
+
+/// Anything no other route has: a page of the interface, or a mistake.
+///
+/// A program that asked for an endpoint gets the API's own error, with what to
+/// call next. The interface's 404 page is seventeen kilobytes of markup that
+/// says nothing to it.
+async fn page(method: Method, Path(path): Path<String>, headers: HeaderMap) -> Response {
+    let reads = matches!(method, Method::GET | Method::HEAD);
+    if is_api(&path) || !reads {
+        return ApiError::NotFound(format!(
+            "there is no endpoint {method} /{path}; `mcpd api --list` names them all, and \
+             https://mcpd.sh/docs/reference/api.md describes each one"
+        ))
+        .into_response();
+    }
+    let res = serve(&path);
+    let html = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|accept| accept.contains("text/html"));
+    if res.status() == StatusCode::NOT_FOUND && !html {
+        return ApiError::NotFound(format!(
+            "there is no page at /{path}; https://mcpd.sh/llms.txt lists the documentation"
+        ))
+        .into_response();
+    }
+    res
+}
+
 /// Routes that serve the embedded UI.
 pub fn router() -> Router<Arc<crate::AppState>> {
-    Router::new()
-        .route("/", get(|| async { serve("index.html") }))
-        .route("/{*path}", get(|Path(path): Path<String>| async move { serve(&path) }))
+    Router::new().route("/", get(|| async { serve("index.html") })).route("/{*path}", any(page))
 }
 
 #[cfg(test)]
@@ -220,6 +253,34 @@ mod tests {
     fn pages_ask_not_to_be_indexed() {
         if have_ui() {
             assert_eq!(serve("/").headers()["x-robots-tag"], "noindex");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_api_address_is_answered_as_the_api_does() {
+        use http_body_util::BodyExt;
+        let ask = |method: Method, path: &str, accept: &str| {
+            let headers = HeaderMap::from_iter([(header::ACCEPT, accept.parse().unwrap())]);
+            page(method, Path(path.to_owned()), headers)
+        };
+        for (method, path, accept) in [
+            (Method::GET, "v1/api/nope", "text/html"),
+            (Method::POST, "v1/nope", "*/*"),
+            (Method::POST, "nope", "*/*"),
+        ] {
+            let res = ask(method.clone(), path, accept).await;
+            assert_eq!(res.status(), StatusCode::NOT_FOUND);
+            let body = res.into_body().collect().await.unwrap().to_bytes();
+            let said: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let message = said["message"].as_str().unwrap();
+            assert!(message.contains(&format!("{method} /{path}")), "{message}");
+            assert!(message.contains("mcpd api --list"), "{message}");
+        }
+        if have_ui() {
+            let json = ask(Method::GET, "docs/nope", "*/*").await;
+            assert_eq!(json.headers()[header::CONTENT_TYPE], "application/json");
+            let html = ask(Method::GET, "docs/nope", "text/html,*/*").await;
+            assert_eq!(html.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8");
         }
     }
 

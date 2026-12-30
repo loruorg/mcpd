@@ -150,6 +150,11 @@ const year = new Date().getUTCFullYear()
           class="text-[0.9375rem] text-floor-ink/85 transition-colors hover:text-floor-ink"
         >{label}</a>
       ))}
+      {/* A file name, so it is the same in every language. */}
+      <a
+        href={`${SITE.url}/llms.txt`}
+        class="text-[0.9375rem] text-floor-ink/85 transition-colors hover:text-floor-ink"
+      >llms.txt</a>
       <p class="ml-auto text-[0.8125rem] text-floor-ink/72">
         {s('colophon.promise')}
       </p>

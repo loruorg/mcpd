@@ -5,6 +5,10 @@ import LiveTrace from '@/components/LiveTrace.astro'
 import RunViews from '@/components/RunViews.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import MonitorChart from '@/components/MonitorChart.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
+import Questions from '@/components/Questions.astro'
+import { FAQ } from '@/lib/facts'
+import { faqPage, graph, softwareHome } from '@/lib/schema'
 import { SITE } from '@/lib/site'
 
 const copy: HomeCopy = {
@@ -80,11 +84,23 @@ const copy: HomeCopy = {
 }
 ---
 
-<Base title="mcpd" description={SITE.description} kind="software" og="default" flushFooter>
+<Base
+  title="mcpd"
+  description={SITE.description}
+  schema={[graph(softwareHome, faqPage(FAQ))]}
+  og="default"
+  flushFooter
+>
   <Home copy={copy}>
     <LiveTrace slot="hero" class="min-w-0" />
     <RunViews slot="see" class="min-w-0" />
     <DurableRun slot="flow" class="mt-10" />
     <MonitorChart slot="eval" />
+    <section slot="questions" id="questions" class="mx-auto max-w-[86rem] px-5 py-16 sm:px-8 lg:py-28">
+      <h2 class="display text-[clamp(1.85rem,3.4vw,2.75rem)]">mcpd in short</h2>
+      <KeyFacts class="mt-8" />
+      <h2 class="display mt-16 text-[clamp(1.85rem,3.4vw,2.75rem)] lg:mt-24">Questions</h2>
+      <Questions questions={FAQ} class="mt-8" />
+    </section>
   </Home>
 </Base>

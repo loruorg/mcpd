@@ -70,6 +70,12 @@ export const software = {
   ],
 }
 
+/** The software as the home page prints it: free to host yourself. */
+export const softwareHome = {
+  ...software,
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', url: `${SITE.url}/pricing` },
+}
+
 export function breadcrumbs(trail: Crumb[]) {
   return {
     '@type': 'BreadcrumbList',
@@ -82,7 +88,7 @@ export function breadcrumbs(trail: Crumb[]) {
   }
 }
 
-export function faqPage(faq: { q: string; a: string }[]) {
+export function faqPage(faq: readonly { q: string; a: string }[]) {
   return {
     '@type': 'FAQPage',
     mainEntity: faq.map((f) => ({

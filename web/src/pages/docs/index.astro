@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import SourceBuild from '@/components/SourceBuild.astro'
 ---
@@ -10,6 +11,9 @@ import SourceBuild from '@/components/SourceBuild.astro'
   lede="mcpd is a process you run beside your agent. It records each step the agent takes, and it holds durable workflow runs between their steps."
   og="docs"
 >
+  <h2>mcpd in short</h2>
+  <KeyFacts class="not-prose my-6" />
+
   <h2>What mcpd does</h2>
   <p>
     mcpd receives what your agent did, stores it, and gives it back to you as runs you

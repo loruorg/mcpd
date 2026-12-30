@@ -487,7 +487,7 @@ one platform is still listed.
 - objc2-system-configuration 0.3.2 (https://github.com/madsmtm/objc2)
 - tinyvec 1.13.3 (https://github.com/Lokathor/tinyvec)
 
-## npm packages in web/ (429 packages, 14 licence expressions)
+## npm packages in web/ (502 packages, 14 licence expressions)
 
 Every entry in `web/package-lock.json`, including the platform-specific
 binaries npm marks optional and the packages only the build needs.
@@ -543,7 +543,7 @@ binaries npm marks optional and the packages only the build needs.
 - sax 1.6.1
 - sax 1.8.1
 
-### BSD-2-Clause (12)
+### BSD-2-Clause (13)
 
 - css-select 6.0.0
 - css-what 8.1.0
@@ -557,6 +557,7 @@ binaries npm marks optional and the packages only the build needs.
 - entities 9.0.0
 - http-cache-semantics 4.3.0
 - nth-check 2.1.1
+- nth-check 3.0.1
 
 ### BSD-3-Clause (3)
 
@@ -573,11 +574,12 @@ binaries npm marks optional and the packages only the build needs.
 - mdn-data 2.0.28
 - mdn-data 2.27.1
 
-### ISC (12)
+### ISC (13)
 
 - @ungap/structured-clone 1.4.1
 - anymatch 3.1.3
 - boolbase 1.0.0
+- boolbase 2.0.0
 - electron-to-chromium 1.5.515
 - github-slugger 2.0.0
 - lru-cache 5.1.1
@@ -601,7 +603,7 @@ binaries npm marks optional and the packages only the build needs.
 - @img/sharp-libvips-linuxmusl-arm64 1.3.5
 - @img/sharp-libvips-linuxmusl-x64 1.3.5
 
-### MIT (340)
+### MIT (411)
 
 - @astrojs/compiler-binding 0.6.0
 - @astrojs/compiler-binding-android-arm64 0.6.0
@@ -679,6 +681,7 @@ binaries npm marks optional and the packages only the build needs.
 - @jridgewell/resolve-uri 3.1.3
 - @jridgewell/sourcemap-codec 1.6.0
 - @jridgewell/trace-mapping 0.3.31
+- @micaforge/sdk-server 1.1.0
 - @napi-rs/wasm-runtime 1.2.2
 - @napi-rs/wasm-runtime 1.3.1
 - @oslojs/encoding 1.1.0
@@ -780,10 +783,12 @@ binaries npm marks optional and the packages only the build needs.
 - @types/babel__generator 7.27.1
 - @types/babel__template 7.4.4
 - @types/babel__traverse 7.28.0
+- @types/debug 4.1.13
 - @types/estree 1.0.11
 - @types/estree-jsx 1.0.5
 - @types/hast 3.0.5
 - @types/mdast 4.0.4
+- @types/ms 2.1.0
 - @types/nlcst 2.0.3
 - @types/node 26.6.12
 - @types/react 19.3.4
@@ -794,24 +799,29 @@ binaries npm marks optional and the packages only the build needs.
 - am-i-vibing 0.5.0
 - astro 7.5.3
 - bail 2.0.2
+- bcp-47-match 3.0.0
 - browserslist 4.30.0
 - ccount 2.0.1
+- character-entities 2.0.2
 - character-entities-html4 2.1.0
 - character-entities-legacy 3.0.0
 - chokidar 5.0.0
 - ci-info 4.5.0
 - clsx 2.1.1
+- collapse-white-space 2.1.0
 - comma-separated-tokens 2.0.3
 - commander 11.1.0
 - convert-source-map 2.0.0
 - cookie 2.0.2
 - cookie-es 1.2.3
 - crossws 0.3.5
+- css-selector-parser 3.3.0
 - css-tree 2.2.1
 - css-tree 3.2.1
 - csso 5.0.5
 - csstype 3.2.4
 - debug 4.4.3
+- decode-named-character-reference 1.3.0
 - defu 6.1.7
 - dequal 2.0.3
 - destr 2.0.5
@@ -820,11 +830,13 @@ binaries npm marks optional and the packages only the build needs.
 - devalue 6.0.4
 - devalue 6.0.4
 - devlop 1.1.0
+- direction 2.0.1
 - dom-serializer 3.2.0
 - dset 3.1.4
 - enhanced-resolve 5.27.3
 - es-module-lexer 3.0.6
 - escalade 3.2.0
+- escape-string-regexp 5.0.0
 - esrap 2.4.2
 - extend 3.0.2
 - fast-string-truncated-width 3.0.3
@@ -840,8 +852,22 @@ binaries npm marks optional and the packages only the build needs.
 - get-nonce 1.0.1
 - get-tsconfig 5.0.0-beta.7
 - h3 1.15.11
+- hast-util-embedded 3.0.0
+- hast-util-from-html 2.1.0
+- hast-util-from-parse5 8.0.4
+- hast-util-has-property 3.0.0
+- hast-util-is-body-ok-link 3.0.1
+- hast-util-is-element 3.0.0
+- hast-util-minify-whitespace 1.0.1
+- hast-util-parse-selector 4.0.0
+- hast-util-phrasing 3.0.1
+- hast-util-select 7.0.0
 - hast-util-to-html 9.0.7
+- hast-util-to-mdast 10.1.4
+- hast-util-to-string 3.0.1
+- hast-util-to-text 4.0.5
 - hast-util-whitespace 3.0.0
+- hastscript 9.0.3
 - html-escaper 3.0.3
 - html-void-elements 3.0.0
 - iron-webcrypto 1.2.1
@@ -853,12 +879,49 @@ binaries npm marks optional and the packages only the build needs.
 - jsesc 3.1.0
 - json5 2.2.3
 - jsonc-parser 3.3.1
+- longest-streak 3.1.0
 - magic-string 1.5.3
 - magicast 0.5.5
+- markdown-table 3.1.0
+- mdast-util-find-and-replace 3.0.5
+- mdast-util-from-markdown 2.1.0
+- mdast-util-gfm 3.1.0
+- mdast-util-gfm-autolink-literal 2.1.2
+- mdast-util-gfm-footnote 2.1.0
+- mdast-util-gfm-strikethrough 2.0.1
+- mdast-util-gfm-table 2.0.1
+- mdast-util-gfm-task-list-item 2.0.1
+- mdast-util-phrasing 4.1.0
 - mdast-util-to-hast 13.2.2
+- mdast-util-to-markdown 2.2.6
+- mdast-util-to-string 4.0.0
+- micromark 4.0.3
+- micromark-core-commonmark 2.0.4
+- micromark-extension-gfm 3.0.0
+- micromark-extension-gfm-autolink-literal 2.1.0
+- micromark-extension-gfm-footnote 2.1.0
+- micromark-extension-gfm-strikethrough 2.1.0
+- micromark-extension-gfm-table 2.1.2
+- micromark-extension-gfm-tagfilter 2.0.0
+- micromark-extension-gfm-task-list-item 2.1.0
+- micromark-factory-destination 2.0.1
+- micromark-factory-label 2.0.1
+- micromark-factory-space 2.1.0
+- micromark-factory-title 2.0.1
+- micromark-factory-whitespace 2.0.1
 - micromark-util-character 2.1.1
+- micromark-util-chunked 2.0.1
+- micromark-util-classify-character 2.0.1
+- micromark-util-combine-extensions 2.0.1
+- micromark-util-decode-numeric-character-reference 2.0.2
+- micromark-util-decode-string 2.0.1
+- micromark-util-edit-map 1.0.0
 - micromark-util-encode 2.0.1
+- micromark-util-html-tag-name 2.0.1
+- micromark-util-normalize-identifier 2.0.1
+- micromark-util-resolve-all 2.0.1
 - micromark-util-sanitize-uri 2.0.1
+- micromark-util-subtokenize 2.1.0
 - micromark-util-symbol 2.0.1
 - micromark-util-types 2.0.3
 - mri 1.2.0
@@ -879,6 +942,7 @@ binaries npm marks optional and the packages only the build needs.
 - p-limit 7.3.3
 - p-queue 10.0.0
 - package-manager-detector 1.10.0
+- parse5 8.1.1
 - picomatch 2.3.2
 - picomatch 4.0.7
 - postcss 8.5.35
@@ -896,6 +960,12 @@ binaries npm marks optional and the packages only the build needs.
 - regex 6.1.0
 - regex-recursion 6.0.2
 - regex-utilities 2.3.0
+- rehype-minify-whitespace 6.0.2
+- rehype-parse 9.0.1
+- rehype-remark 10.0.1
+- remark-gfm 4.0.1
+- remark-parse 11.0.0
+- remark-stringify 11.0.0
 - resolve-pkg-maps 1.0.0
 - retext-smartypants 6.2.0
 - rolldown 1.5.1
@@ -917,6 +987,7 @@ binaries npm marks optional and the packages only the build needs.
 - tinyglobby 0.2.17
 - tinyps 0.5.2
 - trim-lines 3.0.1
+- trim-trailing-lines 2.1.0
 - trough 2.2.0
 - ufo 1.6.4
 - ultrahtml 1.7.0
@@ -936,9 +1007,11 @@ binaries npm marks optional and the packages only the build needs.
 - use-sidecar 1.1.3
 - verkit 0.5.0
 - vfile 6.0.3
+- vfile-location 5.0.4
 - vfile-message 4.0.4
 - vite 8.4.6
 - vitefu 1.1.4
+- web-namespaces 2.0.1
 - xxhash-wasm 1.1.0
 - yocto-queue 1.2.2
 - zod 4.6.7

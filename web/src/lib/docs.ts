@@ -25,6 +25,7 @@ export const DOCS: DocSection[] = [
     entries: [
       { href: '/docs', title: 'Overview', head: 'Documentation: trace and run AI agents', blurb: 'What mcpd does and how it fits beside your agent.' },
       { href: '/docs/quickstart', title: 'Quickstart', head: 'Quickstart: trace your first AI agent run', blurb: 'Start mcpd and see a trace from your own agent.' },
+      { href: '/docs/agents', title: 'Coding agents', head: 'Set up mcpd from Claude Code, Codex or Cursor', blurb: 'Install, connect and read mcpd from a shell, with no question to answer.' },
       { href: '/docs/install', title: 'Install', head: 'Install with Docker, Helm or one binary', blurb: 'Docker, Compose, the Helm chart, the install script or from source.' },
       { href: '/docs/concepts', title: 'Concepts', head: 'LLM tracing concepts: traces, spans, signals', blurb: 'Traces, spans, the six signals and correlation.' },
       { href: '/docs/from-mastra', title: 'Coming from Mastra', head: 'Move from Mastra tracing and workflows', blurb: 'What each Mastra concept becomes, and how to move.' },

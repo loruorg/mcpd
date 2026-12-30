@@ -25,9 +25,10 @@ import tabularUrl from '@/assets/fonts/tabular.woff2?url'
 import { SITE } from '@/lib/site'
 import { localeOf, routeOf, urlFor, locale, localesWithPage, DEFAULT_LOCALE } from '@/lib/i18n'
 import { strings } from '@/lib/ui-strings'
-import { ORG_ID, SITE_ID, SOFTWARE_ID, breadcrumbs, graph, organization, software, website, type Crumb } from '@/lib/schema'
+import { ORG_ID, SITE_ID, SOFTWARE_ID, breadcrumbs, graph, organization, softwareHome, website, type Crumb } from '@/lib/schema'
 import Rail from '@/components/Rail.astro'
 import Colophon from '@/components/Colophon.astro'
+import { copyPath } from '../../worker/paths'
 
 interface Props {
   title: string
@@ -110,7 +111,7 @@ const fullTitle = title === SITE.name ? `${SITE.name}: ${SITE.subject}` : `${tit
    pricing page lists the hosted plans in its own document. */
 const page =
   kind === 'software'
-    ? { ...software, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', url: `${SITE.url}/pricing` } }
+    ? softwareHome
     : kind === 'article'
       ? {
           '@type': 'TechArticle',
@@ -145,6 +146,9 @@ const documents = [
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
+
+    {/* The page as Markdown, for an agent (`scripts/markdown.mjs`). */}
+    {!noindex && <link rel="alternate" type="text/markdown" href={absolute(copyPath(urlFor(route, code)))} />}
 
     {alternates.map((a) => <link rel="alternate" hreflang={a.tag} href={a.href} />)}
     {xDefault && <link rel="alternate" hreflang="x-default" href={xDefault} />}
