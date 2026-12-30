@@ -78,6 +78,7 @@ export const USE_CASES: UseCase[] = [
     guides: ['trace-chat-conversations', 'read-traces-in-claude-code', 'log-openai-api-calls'],
     read: [
       { label: 'Connect the tools you already use', href: '/integrations' },
+      { label: 'Read a Claude Code session step by step', href: '/integrations/claude-code' },
       { label: 'Find one bad run without a trace id', href: '/blog/find-one-bad-agent-run' },
       { label: 'Why an agent works locally and fails in production', href: '/blog/agent-works-locally-fails-production' },
       { label: 'Stop a tool call loop', href: '/blog/agent-tool-call-loop' },
@@ -129,6 +130,7 @@ export const USE_CASES: UseCase[] = [
     ],
     guides: ['slack-alerts', 'collect-user-feedback', 'llm-cost-per-user'],
     read: [
+      { label: 'Put cost and failures in Grafana', href: '/integrations/grafana' },
       { label: 'Set a budget alert for an agent', href: '/blog/ai-agent-cost-budget-alert' },
       { label: 'Detect an agent stuck in a loop', href: '/blog/ai-agent-infinite-loop-detection' },
       { label: 'Monitoring in a single binary', href: '/blog/single-binary-agent-monitoring' },
@@ -177,6 +179,8 @@ export const USE_CASES: UseCase[] = [
     ],
     guides: ['llm-cost-per-user', 'log-openai-api-calls', 'slack-alerts'],
     read: [
+      { label: 'Record every call through LiteLLM', href: '/integrations/litellm' },
+      { label: 'Record what OpenRouter charged', href: '/integrations/openrouter' },
       { label: 'LLM cost calculator', href: '/tools/llm-cost-calculator' },
       { label: 'LLM API prices compared', href: '/llm-pricing' },
       { label: 'Why an LLM bill is high', href: '/blog/llm-bill-high' },
@@ -230,6 +234,8 @@ export const USE_CASES: UseCase[] = [
     ],
     guides: ['llm-regression-tests-github-actions', 'collect-user-feedback', 'trace-langchain-agents'],
     read: [
+      { label: 'Test an agent in GitHub Actions', href: '/integrations/github-actions' },
+      { label: 'Test an agent with pytest', href: '/integrations/pytest' },
       { label: 'Build an evaluation dataset', href: '/blog/llm-evaluation-dataset' },
       { label: 'Trust an LLM judge', href: '/blog/llm-judge-scoring' },
       { label: 'Scorers that call no model', href: '/blog/deterministic-scorers-llm-output' },
