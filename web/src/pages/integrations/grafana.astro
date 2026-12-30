@@ -101,10 +101,13 @@ groups:
     class="not-prose my-8"
     title="a good key, then a wrong one"
     lines={[
-      { cmd: "curl -s -u admin:$PASSWORD localhost:3000/api/datasources/uid/mcpd/health | jq -r .message" },
-      { out: 'Connected to mcpd 0.3.0. Project default has 1215 runs in the last 24 hours.', tone: 'ok' },
-      { cmd: "curl -s -u admin:$PASSWORD localhost:3000/api/datasources/uid/mcpd/health | jq -r .message" },
-      { out: 'mcpd does not know this key. Put a valid one with the read scope in the settings of this data source.', tone: 'warn' },
+      { cmd: 'HEALTH=localhost:3000/api/datasources/uid/mcpd/health' },
+      { cmd: 'curl -s -u admin:$PASSWORD $HEALTH | jq -r .message | fold -sw 60' },
+      { out: 'Connected to mcpd 0.3.0. Project default has 1215 runs in', tone: 'ok' },
+      { out: 'the last 24 hours.', tone: 'ok' },
+      { cmd: 'curl -s -u admin:$PASSWORD $HEALTH | jq -r .message | fold -sw 60' },
+      { out: 'mcpd does not know this key. Put a valid one with the read', tone: 'warn' },
+      { out: 'scope in the settings of this data source.', tone: 'warn' },
     ]}
   />
 
