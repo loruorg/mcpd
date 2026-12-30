@@ -41,7 +41,140 @@ export interface Integration {
 
 export const INTEGRATIONS_PATH = '/integrations'
 
-export const INTEGRATIONS: Integration[] = []
+export const INTEGRATIONS: Integration[] = [
+  {
+    slug: 'claude-code',
+    name: 'Claude Code',
+    kind: 'agent',
+    title: 'Trace Claude Code sessions',
+    description: 'A plugin that records each Claude Code turn in mcpd: the prompt, model calls with tokens and cost, tool calls and sub-agents. Two steps to install.',
+    blurb: 'Each turn as a run: the prompt, model calls with cost, tool calls and sub-agents.',
+    updated: '2026-12-31',
+    repo: 'loruorg/mcpd-coding-agents',
+  },
+  {
+    slug: 'codex',
+    name: 'OpenAI Codex CLI',
+    kind: 'agent',
+    title: 'Trace OpenAI Codex CLI sessions',
+    short: 'Trace Codex CLI sessions',
+    description: 'A plugin that records each Codex turn in mcpd: the prompt, model calls with tokens and cost, commands with their output, and sub-agents.',
+    blurb: 'Each turn as a run: the prompt, model calls with cost, commands and sub-agents.',
+    updated: '2026-12-31',
+    repo: 'loruorg/mcpd-coding-agents',
+  },
+  {
+    slug: 'openclaw',
+    name: 'OpenClaw',
+    kind: 'agent',
+    title: 'See what your OpenClaw agent did',
+    short: 'Trace OpenClaw agent runs',
+    description:
+      'Record each turn of an OpenClaw agent in mcpd: prompts, tool calls, sub-agents, tokens and cost. One plugin, and chat ids stay on your machine.',
+    blurb: 'Each message your agent answers, with its model calls, tools, sub-agents and cost.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-openclaw',
+  },
+  {
+    slug: 'opencode',
+    name: 'opencode',
+    kind: 'agent',
+    title: 'Trace opencode sessions',
+    description:
+      'A plugin for opencode 1 and 2 that records each prompt as one run: model calls, tool output, changed files, sub-agents, tokens and cost.',
+    blurb: 'Each prompt as a run: model calls with cost, tool output, changed files and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-opencode',
+  },
+  {
+    slug: 'pi',
+    name: 'pi',
+    kind: 'agent',
+    title: 'Trace pi coding agent sessions',
+    description:
+      'An extension for the pi coding agent that records each prompt as one run: model calls, tool output, edits, sub-agents, tokens and cost.',
+    blurb: 'Each prompt as a run: model calls with cost, tool output, edits and sub-agents.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-pi',
+  },
+  {
+    slug: 'litellm',
+    name: 'LiteLLM',
+    kind: 'gateway',
+    title: 'Trace LiteLLM calls',
+    description:
+      'Record every call through the LiteLLM proxy in mcpd: prompt, answer, tokens, cost, retries and sessions. It takes one callback and four variables.',
+    blurb: 'Each call through the proxy with its prompt, answer, tokens, cost and retries.',
+    updated: '2026-12-30',
+  },
+  {
+    slug: 'openrouter',
+    name: 'OpenRouter',
+    kind: 'gateway',
+    title: 'Send OpenRouter traces to mcpd',
+    description:
+      'Record every OpenRouter request in mcpd with Broadcast: prompt, answer, tokens, the price you paid and each provider it tried. No code to change.',
+    blurb: 'Each request with its prompt, answer and the price you paid, sent by OpenRouter itself.',
+    updated: '2026-12-30',
+  },
+  {
+    slug: 'n8n',
+    name: 'n8n',
+    kind: 'builder',
+    title: 'Trace n8n AI agents and workflows',
+    description:
+      'Send n8n executions to mcpd with three settings, record prompts and answers with our nodes, score runs, and start a workflow when an alert fires.',
+    blurb: 'Executions as runs, and nodes that record, find and score runs and act on alerts.',
+    updated: '2026-12-30',
+    repo: 'loruorg/n8n-nodes-mcpd',
+  },
+  {
+    slug: 'dify',
+    name: 'Dify',
+    kind: 'builder',
+    title: 'Trace Dify apps and workflows',
+    description:
+      'Record each message and workflow run of a Dify app in mcpd: prompts, answers, tool calls, tokens and errors. It takes one form in each app.',
+    blurb: 'Each message and workflow run with its prompts, answers, tool calls and tokens.',
+    updated: '2026-12-30',
+  },
+  {
+    slug: 'github-actions',
+    name: 'GitHub Actions',
+    kind: 'ci',
+    title: 'See what your AI agent did in a GitHub Actions job',
+    short: 'Test AI agents in GitHub Actions',
+    description:
+      'A GitHub Action that lists each agent run of a job with its errors, tokens, cost and time, and fails the job when a pull request makes them worse.',
+    blurb: 'Each agent run in the job summary, limits that fail the job, and a comparison with main.',
+    updated: '2026-12-31',
+    repo: 'loruorg/mcpd-action',
+  },
+  {
+    slug: 'pytest',
+    name: 'pytest',
+    kind: 'ci',
+    title: 'Trace the tests of an AI agent in pytest',
+    short: 'Test AI agents with pytest',
+    description:
+      'A pytest plugin that records each test of an agent as a run: outcome, model calls, tool calls, tokens and cost. A dataset becomes test cases.',
+    blurb: 'Each test as a run, the link of each failed one, and a dataset as test cases.',
+    updated: '2026-12-31',
+    repo: 'loruorg/pytest-mcpd',
+  },
+  {
+    slug: 'grafana',
+    name: 'Grafana',
+    kind: 'dashboard',
+    title: 'Grafana dashboards for AI agent cost and failures',
+    short: 'Grafana dashboards for AI agents',
+    description:
+      'A Grafana data source for mcpd: cost, failures, tokens and latency of AI agents beside your other dashboards, with alert rules and traces.',
+    blurb: 'Cost, failures, tokens and latency beside your other dashboards, with alert rules.',
+    updated: '2026-12-31',
+    repo: 'loruorg/mcpd-grafana-datasource',
+  },
+]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`
 

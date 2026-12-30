@@ -6097,6 +6097,59 @@ export interface AccountNotice {
 }
 
 /**
+ * What a program asks for when it makes an account. An empty object is enough.
+ */
+export interface AgentSignup {
+  /**
+   * One key is made for each of these scopes. Without it, `ingest` and `read`.
+   */
+  scopes?: KeyScope[]
+}
+
+/**
+ * An account that a program made, ready to use.
+ */
+export interface AgentAccount {
+  /**
+   * The account's project. Every key here reaches it and nothing else.
+   */
+  project: string
+  /**
+   * The keys, one for each scope. The secrets are shown once.
+   */
+  keys: CreatedAccountKey[]
+  /**
+   * The link with which a person takes the account over. Give it to the person you work
+   * for. It is a credential: whoever opens it first owns the account.
+   */
+  claimUrl: string
+  /**
+   * When the account and its data are deleted, unless a person has claimed it.
+   */
+  expiresAt: string
+}
+
+/**
+ * The address and the password of the person who takes over an account that a program
+ * made.
+ */
+export interface AccountClaim {
+  /**
+   * The token from the claim link, after `#claim=`.
+   */
+  token: string
+  /**
+   * The person's email address. A link is sent to it, and opening that link completes
+   * the claim.
+   */
+  email: string
+  /**
+   * At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash.
+   */
+  password: string
+}
+
+/**
  * A one-time token from a link the daemon sent by email.
  */
 export interface TokenRequest {
@@ -8637,7 +8690,8 @@ export interface Trace {
    */
   tags?: string[]
   /**
-   * Context inherited from the root span.
+   * Context inherited from the root span. When the root names no session, thread or
+   * user, the run takes the one that every step naming one agrees on.
    */
   correlation: Correlation
   /**

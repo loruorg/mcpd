@@ -99,6 +99,13 @@ const href = (route: string) => urlFor(route, code)
     apagados.
   </p>
   <p>
+    Um agente de código não tem caixa de entrada, então ele se cadastra com <a href="/docs/agents" class="link"><code>mcpd signup</code></a>. A
+    resposta traz as chaves de um projeto novo e um link de posse. A pessoa abre o
+    link, informa um endereço e uma senha e confirma o endereço: a conta passa a ser
+    dela, com as chaves e os dados. Uma conta que ninguém assume é apagada com os
+    dados depois de 30 dias.
+  </p>
+  <p>
     O login em duas etapas usa um aplicativo autenticador. A configuração devolve um
     segredo e um QR code, confirmar um código o ativa e devolve dez códigos de recuperação
     de uso único, e a partir daí o login, a redefinição de senha e a exclusão da conta

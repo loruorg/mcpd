@@ -46,7 +46,7 @@ const at = (events: number) =>
 export const OURS = {
   free: `${number(free.events_included!)} events a month`,
   paid: `${dollars(pro.monthly_cents!)} for ${number(pro.events_included!)} events, then ${dollars(pro.overage_cents_per_million!)} a million`,
-  unit: 'A stored span, log line, metric point, score or feedback record',
+  unit: 'A stored span, log line, metric point, score, feedback record or aspect note',
   kept: `${free.retention_days} days free, ${pro.retention_days} days on ${pro.name}, ${scale.retention_days} days on ${scale.name}`,
   seats: `${free.seats} free, no limit after that`,
   sso: `${scale.name}, ${dollars(scale.monthly_cents!)} a month. Free when you host it`,

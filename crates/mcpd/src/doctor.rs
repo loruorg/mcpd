@@ -2856,9 +2856,9 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 fn plural(n: usize, noun: &str) -> String {
     if n == 1 {
         format!("1 {noun}")
-    } else if let Some(stem) = noun.strip_suffix("on") {
+    } else if let Some(stem) = noun.strip_suffix("ion").filter(|_| noun.ends_with("criterion")) {
         // criterion, criteria. The only irregular noun this command prints.
-        format!("{n} {stem}a")
+        format!("{n} {stem}ia")
     } else {
         format!("{n} {noun}s")
     }
@@ -4299,6 +4299,7 @@ mod tests {
         assert_eq!(plural(3, "project"), "3 projects");
         assert_eq!(plural(1, "criterion"), "1 criterion");
         assert_eq!(plural(4, "criterion"), "4 criteria");
+        assert_eq!(plural(0, "definition version"), "0 definition versions");
     }
 
     // ------------------------------------------------------- against a store --

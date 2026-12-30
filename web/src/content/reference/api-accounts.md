@@ -31,6 +31,50 @@ Starts an account. The answer is the same whether or not the email already has a
 
 ---
 
+## Create an account from a program
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/account/signup/agent</code></div>
+
+For a coding agent that has no email address. Makes an account with one project and answers with its keys, which work at once, and with a link for the person the agent works for. The account has the limits of the free plan. It is deleted with its data after 30 days, unless a person claims it. Limited per client address, together with `POST /v1/api/account/signup`, and to 200 accounts a day over all addresses: past either, the answer is 429 with a `Retry-After` header. Answers 404 when the daemon was not started with `--signup`.
+
+**Request body:** `AgentSignup`
+
+**Response:** `AgentAccount`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `400` | · | `scopes` is empty. |
+| `404` | · | This daemon does not offer sign-up. |
+| `429` | · | Too many sign-ups. Wait for the number of seconds in `Retry-After`. |
+
+**Authentication:** none; this endpoint is public.
+
+---
+
+## Take over an account that a program made
+
+<div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/account/claim</code></div>
+
+Gives the account an address and a password. A link is sent to the address, and opening it completes the claim: the account then belongs to that person, with its project, its keys and its data unchanged, and is not deleted any more. Until then the claim link still works, so a mistyped address can be given again. The answer is the same when the address already has an account, and the mail says so. On a daemon started with `--skip-email-verification` the claim completes at once.
+
+**Request body:** `AccountClaim`
+
+**Response:** `AccountNotice`
+
+**Other responses**
+
+| Status | Body | When |
+| --- | --- | --- |
+| `400` | · | The link is unknown, used or expired, the email is not an address, or the password is too short or too long. |
+| `429` | · | Too many link attempts from this address. Wait for the number of seconds in `Retry-After`. |
+| `503` | · | This daemon has no mail server, so it cannot send the link. |
+
+**Authentication:** none; this endpoint is public.
+
+---
+
 ## Log in
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/account/login</code></div>

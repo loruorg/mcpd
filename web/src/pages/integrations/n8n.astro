@@ -1,0 +1,192 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import Command from '@/components/Command.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import run from '@/assets/integrations/n8n-run.png'
+import runDark from '@/assets/integrations/n8n-run-dark.png'
+import workflow from '@/assets/integrations/n8n-workflow.png'
+import workflowDark from '@/assets/integrations/n8n-workflow-dark.png'
+
+const settings = `# Set these on the main instance, on every worker and on every webhook process.
+export N8N_OTEL_ENABLED=true
+# The base URL of your daemon, or https://api.mcpd.sh for the hosted version.
+export N8N_OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+# An ingest key. Leave it out for a daemon that runs without keys.
+export N8N_OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer YOUR_INGEST_KEY"`
+
+const install = `git clone https://github.com/loruorg/n8n-nodes-mcpd && cd n8n-nodes-mcpd
+npm ci && npm run build && npm pack
+
+mkdir -p ~/.n8n/nodes && cd ~/.n8n/nodes
+npm install --legacy-peer-deps /path/to/n8n-nodes-mcpd-1.0.0.tgz
+# Then restart n8n. In its Docker image, ~/.n8n is /home/node/.n8n.`
+
+const noContent = `export N8N_AGENTS_TRACING_RECORD_INPUTS=false
+export N8N_AGENTS_TRACING_RECORD_OUTPUTS=false`
+---
+
+<Integration
+  slug="n8n"
+  related={['dify', 'litellm', 'openrouter']}
+  lede="n8n sends its traces to mcpd with three settings. Our community nodes record prompts and answers, score runs, and start a workflow when an alert fires."
+>
+  <h2>Send n8n's traces to mcpd</h2>
+  <p>
+    A self-hosted n8n exports OpenTelemetry itself. Set three variables and restart it:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="n8n's environment" samples={[{ lang: 'curl', label: 'Environment', shiki: 'bash', code: settings }]} />
+  <p>
+    An owner or admin can also fill in the same three values under
+    <strong>Instance settings &gt; OpenTelemetry</strong>, without a restart.
+    <strong>Send test trace</strong> there says <code>Unauthorized</code> for a wrong key and
+    <code>Forbidden</code> for a key that is not an ingest key.
+  </p>
+  <p>
+    n8n exports production executions only. To see the runs that you start in the editor, set
+    <code>N8N_OTEL_TRACES_PRODUCTION_ONLY=false</code>.
+  </p>
+
+  <h2>What you see in mcpd</h2>
+  <p>
+    Each execution is one run, with a step for each node. The model, the memory and the tools of
+    an AI Agent node are under that node from n8n 3.7. Before 3.7 all nodes are on one level.
+    This is one execution of a webhook, an AI Agent node, a chat model, a memory and two tools:
+  </p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="the newest run"
+    lines={[
+      { cmd: `mcpd api list_traces '{"project": "default", "limit": 1}' \\\n  | jq -c '.traces[0] | {outcome, span_count, model_count, tool_count}'` },
+      { out: '{"outcome":"succeeded","span_count":9,"model_count":2,"tool_count":2}', tone: 'ok' },
+    ]}
+  />
+  <p>How much of the conversation arrives depends on how you built the agent:</p>
+  <table>
+    <thead>
+      <tr><th>In mcpd</th><th>AI Agent node</th><th>n8n's Agents, called with Message an Agent</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Time and errors of each step</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Model, provider, input and output tokens, cost</td><td>Yes, from n8n 2.46</td><td>Yes</td></tr>
+      <tr><td>Cached and reasoning tokens, stop reason</td><td>No</td><td>Yes</td></tr>
+      <tr><td>Prompts and answers</td><td>No</td><td>Yes</td></tr>
+      <tr><td>Input and output of each tool</td><td>No, only the name and the error</td><td>Yes</td></tr>
+    </tbody>
+  </table>
+  <p>
+    n8n leaves the text of an AI Agent node out of its export. Record it with the mcpd node
+    below.
+  </p>
+
+  <h2>Leave prompts and answers out</h2>
+  <p>For n8n's Agents, two more variables stop the text at n8n:</p>
+  <Command class="not-prose my-6" title="no prompts, answers, tool inputs or results" command={noContent} />
+  <p>Tokens, times, errors and the names and descriptions of the tools still arrive.</p>
+
+  <h2>Install the mcpd nodes</h2>
+  <p>
+    The package <code>n8n-nodes-mcpd</code> has two nodes, <strong>mcpd</strong> and
+    <strong>mcpd Trigger</strong>. It is not on npm yet, so build it from GitHub:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="install from GitHub" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
+  <p>
+    Add a credential of the type <strong>Mcpd API</strong> with the URL and the project. A key
+    in mcpd has one <a href="/docs/security" class="link">scope</a>, so there is a field for
+    each: read, write, ingest and execute. Fill in the ones that your workflow needs. We tested
+    the nodes with n8n 1.123, 2.50 and 3.7.
+  </p>
+
+  <h2>Record an AI step with its text</h2>
+  <p>
+    Put the mcpd node after the step, with the resource <strong>Run</strong> and the operation
+    <strong>Record</strong>. Map the prompt, the answer, the model and the tokens. For an AI
+    Agent node, turn on <strong>Return Intermediate Steps</strong> in its options and map
+    <code>intermediateSteps</code> to <strong>Tool Calls</strong>: each call becomes a step
+    with its input and output. Runs with one session ID are shown as one conversation.
+  </p>
+  <Shot
+    src={workflow}
+    dark={workflowDark}
+    alt="An n8n workflow: chat message, get prompt with the mcpd node, an AI Agent with a model and a tool, record run with the mcpd node, reply"
+    caption="The template that gets its prompt from mcpd and records each answer."
+  />
+  <Shot
+    src={run}
+    dark={runDark}
+    alt="The recorded run in mcpd: an agent run with a model step and a tool step, 900 tokens and its cost"
+    caption="The run that it recorded. n8n does not tell how long a tool took, so a tool step has no length."
+  />
+  <p>
+    Set <strong>On Error</strong> of the node to <strong>Continue</strong>, and your workflow
+    goes on when mcpd is down.
+  </p>
+
+  <h2>Score each new run</h2>
+  <p>
+    <strong>Get Many</strong> finds runs by text, outcome, model, user, cost or score. The
+    filter <strong>Not Scored By</strong> gives you the runs that your check has not seen yet.
+    Run your own code on each one and store the result with <strong>Score: Create</strong>. The
+    repository has
+    <a href="https://github.com/loruorg/n8n-nodes-mcpd/blob/main/templates/score-new-runs-with-your-own-check.json" rel="noopener" class="link">a template for this</a>
+    that runs every five minutes. Send the votes of your users with
+    <strong>Feedback: Create</strong>.
+  </p>
+
+  <h2>Ask a person when a monitor fires</h2>
+  <ol>
+    <li>Add <strong>mcpd Trigger</strong> to a workflow. Its credential holds a signing secret of 16 characters or more that you choose.</li>
+    <li>
+      Open <strong>Monitors</strong> in mcpd and add a webhook destination with the production
+      URL of the trigger and the same secret. Your own daemon needs a
+      <a href="/docs/alerting" class="link"><code>--secret-key</code></a> to store it.
+    </li>
+    <li>Choose the destination on your <a href="/docs/alerting" class="link">monitors</a>.</li>
+  </ol>
+  <p>
+    <a href="https://github.com/loruorg/n8n-nodes-mcpd/blob/main/templates/ask-a-person-when-a-monitor-fires.json" rel="noopener" class="link">The template</a>
+    sends a mail with the failed runs of the last hour and two buttons. When the person says
+    yes, it acknowledges the alert in mcpd. The trigger checks the signature of each request and
+    starts the workflow one time for each notification.
+  </p>
+
+  <h2>Use prompts and durable workflows from n8n</h2>
+  <p>
+    <strong>Prompt: Get</strong> returns the version that a label points at, such as
+    <code>production</code>, with its variables filled in. Move the label in
+    <a href="/docs/prompts" class="link">mcpd</a> and the next execution uses the other version.
+  </p>
+  <p>
+    <strong>Workflow Run</strong> starts a <a href="/docs/workflows" class="link">durable workflow</a>
+    whose steps run in your own worker, lists the runs that wait for an answer, and sends that
+    answer. To let n8n wait for the end of a run, tell mcpd the URL
+    <code>{'{{ $execution.resumeUrl }}'}</code> at the start and add a Wait node that resumes on
+    a webhook call with the method POST.
+  </p>
+
+  <h2>If something is missing</h2>
+  <table>
+    <thead>
+      <tr><th>What you see</th><th>Why, and what to do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>No runs from the editor</td>
+        <td>n8n exports production executions only. Set <code>N8N_OTEL_TRACES_PRODUCTION_ONLY=false</code>.</td>
+      </tr>
+      <tr>
+        <td><code>Failed to connect to OpenTelemetry OTLP endpoint during startup</code> in n8n's log</td>
+        <td>n8n cannot reach the endpoint. In Docker, <code>localhost</code> is the n8n container. Workflows run as before.</td>
+      </tr>
+      <tr>
+        <td><code>OpenTelemetry diagnostics error</code> in n8n's log, and no runs</td>
+        <td>mcpd refused the export. Check that the header holds an ingest key, with <strong>Send test trace</strong>.</td>
+      </tr>
+      <tr>
+        <td>The mcpd node says that mcpd refused the key</td>
+        <td>The error names the scope that the operation needs. Add that key to the credential.</td>
+      </tr>
+    </tbody>
+  </table>
+</Integration>

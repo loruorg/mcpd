@@ -2,10 +2,14 @@
 # the step bodies stay in this node for a StepWorker to serve.
 #
 # The regions are read into the documentation at build time.
+# #region setup
 alias Mcpd.{StepContext, StepWorker, Workflow}
 import Mcpd.Workflow, only: [where: 3]
 
+# Reads MCPD_ENDPOINT and MCPD_API_KEY. A node that serves steps needs a worker
+# key, and one that starts runs needs an execute key.
 {:ok, mcpd} = Mcpd.start_link(project: "support")
+# #endregion setup
 
 deliver = fn text, idempotency_key -> text != "" and idempotency_key != "" end
 
@@ -103,6 +107,8 @@ notes =
 # Serve step bodies for as long as this node lives: register, long-poll for
 # leases, heartbeat while a body runs, answer every 409 by its reason.
 {:ok, worker} = StepWorker.start_link(mcpd, workflows: [support, refunds, notes], concurrency: 8)
+# The definitions first, so a run that starts right away finds its workflow.
+:ok = StepWorker.register_definitions(worker)
 :ok = StepWorker.serve(worker)
 # #endregion worker
 

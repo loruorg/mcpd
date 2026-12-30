@@ -5584,6 +5584,49 @@ data class AccountNotice(
 ) {
 }
 
+/** What a program asks for when it makes an account. An empty object is enough. */
+@Serializable
+data class AgentSignup(
+    /** One key is made for each of these scopes. Without it, `ingest` and `read`. */
+    @SerialName("scopes") val scopes: List<KeyScope>? = null
+) {
+}
+
+/** An account that a program made, ready to use. */
+@Serializable
+data class AgentAccount(
+    /** The account's project. Every key here reaches it and nothing else. */
+    @SerialName("project") val project: String,
+    /** The keys, one for each scope. The secrets are shown once. */
+    @SerialName("keys") val keys: List<CreatedAccountKey> = emptyList(),
+    /**
+     * The link with which a person takes the account over. Give it to the person you
+     * work for. It is a credential: whoever opens it first owns the account.
+     */
+    @SerialName("claim_url") val claimUrl: String,
+    /** When the account and its data are deleted, unless a person has claimed it. */
+    @SerialName("expires_at") val expiresAt: Instant
+) {
+}
+
+/**
+ * The address and the password of the person who takes over an account that a
+ * program made.
+ */
+@Serializable
+data class AccountClaim(
+    /** The token from the claim link, after `#claim=`. */
+    @SerialName("token") val token: String,
+    /**
+     * The person's email address. A link is sent to it, and opening that link
+     * completes the claim.
+     */
+    @SerialName("email") val email: String,
+    /** At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash. */
+    @SerialName("password") val password: String
+) {
+}
+
 /** A one-time token from a link the daemon sent by email. */
 @Serializable
 data class TokenRequest(
@@ -7363,7 +7406,10 @@ data class Trace(
     @SerialName("model_count") val modelCount: Int,
     /** How many tool calls the run made. */
     @SerialName("tool_count") val toolCount: Int,
-    /** Context inherited from the root span. */
+    /**
+     * Context inherited from the root span. When the root names no session, thread or
+     * user, the run takes the one that every step naming one agrees on.
+     */
     @SerialName("correlation") val correlation: Correlation,
     /** True once the root span has ended and no span is still open. */
     @SerialName("is_complete") val isComplete: Boolean,

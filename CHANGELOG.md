@@ -16,6 +16,53 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Ingest
+
+- OpenTelemetry spans show their prompt, answer, tool arguments and tool result from
+  the current names: `gen_ai.input.messages`, `gen_ai.output.messages`,
+  `gen_ai.system_instructions`, `gen_ai.tool.call.*` and `gen_ai.retrieval.*`. They
+  are also read from the Vercel AI SDK's `ai.*` names, from names with an index such
+  as `gen_ai.prompt.0.content`, and from span events. Search covers them.
+- `gen_ai.provider.name` and the dotted token names, such as
+  `gen_ai.usage.cache_read.input_tokens`, are read. A cached prompt is priced at its
+  cached rate.
+- A cost that a gateway states on a model call is kept in place of an estimate.
+- The token counts of an `invoke_agent` span no longer add to those of the model
+  calls under it. A run from the Vercel AI SDK's `OpenTelemetry` integration counted
+  each call twice.
+- A run whose root names no session, thread or user takes the one its steps agree on,
+  so the turns of a conversation group when only the model call names the session.
+- `user.id`, `enduser.id`, `gen_ai.user.id` and `llm.user` are hashed in a span's
+  attributes, as `user_id` was. The field of the run was hashed before, and the
+  attribute kept the id as it was sent.
+- OpenRouter generations show their messages, tool calls, cost and time to first token,
+  and carry the `trace_name` you send.
+- n8n runs and steps carry the names of the workflow and the node. Dify's span kinds,
+  session, user and time to first token are read.
+
+## [0.3.0] - 2026-12-30
+
+Entries marked **wire** also added to the HTTP API and the SDK types.
+
+### Coding agents
+
+- `mcpd instructions` prints a guide for coding agents: install, connect, send and
+  read runs, and the MCP server. It is the page at <https://mcpd.sh/docs/agents>.
+- `mcpd signup` makes an account with no person and writes its keys to a file. The
+  person takes the account over with a claim link. An account nobody claims is
+  deleted with its data after 30 days. **wire**
+- `mcpd check` says what an app still needs before its runs can be read, and how to
+  do each step.
+- `mcpd init` adds a short skill to a project, so its agents find the guide.
+- `mcpd api` and `mcpd mcp` use `MCPD_READ_KEY`, `MCPD_WRITE_KEY` and the like for an
+  endpoint of that scope, before `MCPD_API_KEY`.
+- The MCP servers speak the stateless protocol of 2026-07-28 and 2025-11-25 as well
+  as the older versions.
+- An endpoint that does not exist answers with a JSON 404 that says how to list them.
+  It answered with the 404 page of the interface.
+- The `search_docs` tool names the page of each result.
+- The daemon's log has no colour codes when it goes to a file or a pipe.
+
 ### Changed
 
 - The built-in price book knows 57 more models, with the prices of 30 December 2026.

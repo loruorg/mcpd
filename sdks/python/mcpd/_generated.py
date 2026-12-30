@@ -3395,6 +3395,40 @@ class AccountNotice:
     """What happened, and what to do next."""
 
 @dataclass(**_SLOTS)
+class AgentSignup:
+    """What a program asks for when it makes an account. An empty object is enough.
+    """
+
+    scopes: list[KeyScope] | None = None
+    """One key is made for each of these scopes. Without it, `ingest` and `read`."""
+
+@dataclass(**_SLOTS)
+class AgentAccount:
+    """An account that a program made, ready to use.
+    """
+
+    project: str
+    """The account's project. Every key here reaches it and nothing else."""
+    claim_url: str
+    """The link with which a person takes the account over. Give it to the person you work for. It is a credential: whoever opens it first owns the account."""
+    expires_at: datetime
+    """When the account and its data are deleted, unless a person has claimed it."""
+    keys: list[CreatedAccountKey] = field(default_factory=list)
+    """The keys, one for each scope. The secrets are shown once."""
+
+@dataclass(**_SLOTS)
+class AccountClaim:
+    """The address and the password of the person who takes over an account that a program made.
+    """
+
+    token: str
+    """The token from the claim link, after `#claim=`."""
+    email: str
+    """The person's email address. A link is sent to it, and opening that link completes the claim."""
+    password: str
+    """At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash."""
+
+@dataclass(**_SLOTS)
 class TokenRequest:
     """A one-time token from a link the daemon sent by email.
     """
@@ -4854,7 +4888,7 @@ class Trace:
     tool_count: int
     """How many tool calls the run made."""
     correlation: Correlation
-    """Context inherited from the root span."""
+    """Context inherited from the root span. When the root names no session, thread or user, the run takes the one that every step naming one agrees on."""
     is_complete: bool
     """True once the root span has ended and no span is still open."""
     received_at: datetime

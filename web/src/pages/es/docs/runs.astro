@@ -35,7 +35,7 @@ const langs = exampleLanguages('workflow')
 
   <p>
     Envía una <code>idempotency_key</code> desde cualquier origen que pueda repetir la
-    llamada, como un webhook. Es única por proyecto mientras se conserva la ejecución, y
+    llamada, como un webhook. Es única por proyecto durante 24 horas, y
     una llamada repetida responde con la misma ejecución y no inicia otra.
   </p>
 
@@ -156,7 +156,7 @@ const langs = exampleLanguages('workflow')
     class="not-prose my-6"
     label="explicar un paso"
     command={`curl -G http://localhost:4317/v1/api/runs/run_1c4f9b02e7d3a856/cause \\
-  -H 'authorization: Bearer $MCPD_API_KEY' \\
+  -H "authorization: Bearer $MCPD_API_KEY" \\
   --data-urlencode 'step=charge'`}
   />
 

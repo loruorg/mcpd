@@ -3,6 +3,7 @@
 //!
 //! The regions are read into the documentation at build time.
 
+// #region setup
 use std::time::Duration;
 
 use mcpd_sdk::{
@@ -10,6 +11,7 @@ use mcpd_sdk::{
     StepFailure, StepOptions, Suspension, Worker, Workflow,
 };
 use serde_json::{json, Value};
+// #endregion setup
 
 /// The failure a body raises when the relay is busy: retried, after two seconds.
 fn busy(e: String) -> StepFailure {
@@ -140,6 +142,8 @@ async fn main() -> Result<(), mcpd_sdk::Error> {
         .register(refunds)
         .register(notes)
         .build();
+    // The definitions first, so a run that starts right away finds its workflow.
+    worker.register_definitions().await?;
     let serving = {
         let worker = worker.clone();
         tokio::spawn(async move { worker.serve().await })

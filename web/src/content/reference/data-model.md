@@ -8,7 +8,7 @@ generated: true
 <!-- GENERATED FILE. DO NOT EDIT.  Produced from spec/mcpd.spec.json by tools/codegen. Edit the spec and run `make gen`. `make check` fails if this file drifts. -->
 
 
-mcpd stores five signals: spans, logs, metrics, scores and feedback. Every one of them is correlated by trace and span id. This page is generated from `spec/mcpd.spec.json`, the same file the server and all six SDKs are built from. If it says a field exists, it exists.
+mcpd stores six signals: spans, logs, metrics, scores, feedback and aspect notes. Every one of them is correlated by trace and span id. This page is generated from `spec/mcpd.spec.json`, the same file the server and all six SDKs are built from. If it says a field exists, it exists.
 
 ## Enumerations
 
@@ -2605,6 +2605,35 @@ A plain answer that changes nothing you can read back, such as "check your email
 | --- | --- | --- |
 | `message` | `string` <span class="req">required</span> | What happened, and what to do next. |
 
+### AgentSignup
+
+What a program asks for when it makes an account. An empty object is enough.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `scopes` | [`KeyScope`](#keyscope)[] | One key is made for each of these scopes. Without it, `ingest` and `read`. |
+
+### AgentAccount
+
+An account that a program made, ready to use.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `project` | `string` <span class="req">required</span> | The account's project. Every key here reaches it and nothing else. |
+| `keys` | [`CreatedAccountKey`](#createdaccountkey)[] <span class="req">required</span> | The keys, one for each scope. The secrets are shown once. |
+| `claim_url` | `string` <span class="req">required</span> | The link with which a person takes the account over. Give it to the person you work for. It is a credential: whoever opens it first owns the account. |
+| `expires_at` | `timestamp` <span class="req">required</span> | When the account and its data are deleted, unless a person has claimed it. |
+
+### AccountClaim
+
+The address and the password of the person who takes over an account that a program made.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `token` | `string` <span class="req">required</span> | The token from the claim link, after `#claim=`. |
+| `email` | `string` <span class="req">required</span> | The person's email address. A link is sent to it, and opening that link completes the claim. |
+| `password` | `string` <span class="req">required</span> | At least 10 characters and at most 1024 bytes. Stored only as an argon2id hash. |
+
 ### TokenRequest
 
 A one-time token from a link the daemon sent by email.
@@ -3723,7 +3752,7 @@ Stored in the `traces` table.
 | `input_preview` | `string` | The start of the root step's input as plain text, up to 240 characters, for a list column. For a chat input it is the last user message. Filled by the trace list when it is asked with `preview=true`; the full input is on the span. |
 | `output_preview` | `string` | The start of the root step's output as plain text, up to 240 characters. Filled by the trace list when it is asked with `preview=true`; the full output is on the span. |
 | `tags` | `string`[] | Tags from the root span. |
-| `correlation` | [`Correlation`](#correlation) <span class="req">required</span> | Context inherited from the root span. |
+| `correlation` | [`Correlation`](#correlation) <span class="req">required</span> | Context inherited from the root span. When the root names no session, thread or user, the run takes the one that every step naming one agrees on. |
 | `score_summary` | `json` | Mean score per scorer id, maintained as scores arrive, so the list can sort by quality without a join. |
 | `feedback_summary` | `json` | Counts per feedback kind and value. |
 | `is_complete` | `bool` <span class="req">required</span> | True once the root span has ended and no span is still open. |

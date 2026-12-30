@@ -1,0 +1,189 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Callout from '@/components/guides/Callout.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import light from '@/assets/integrations/github-actions-light.png'
+import dark from '@/assets/integrations/github-actions-dark.png'
+
+const first = `# .github/workflows/agent.yml
+name: agent
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: loruorg/mcpd-action@v1
+      - run: pip install -r requirements.txt
+      - run: pytest tests/agent`
+
+const limits = `- uses: loruorg/mcpd-action@v1
+  with:
+    max-cost: 0.50        # US dollars, all runs together
+    max-failed-runs: 0
+    max-duration: 2m      # each run`
+
+const compare = `permissions:
+  contents: read
+  actions: read           # reads the database that main kept
+  pull-requests: write    # only for the comment
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: loruorg/mcpd-action@v1
+        with:
+          comment: true
+      - run: pip install -r requirements.txt
+      - run: python eval/run_experiment.py`
+
+const open = `gh run download RUN_ID -n mcpd-agent -D mcpd-run
+docker run --rm -p 127.0.0.1:4317:4317 --user "$(id -u)" \\
+  -v "$PWD/mcpd-run:/data" \\
+  ghcr.io/loruorg/mcpd`
+
+const remote = `- uses: loruorg/mcpd-action@v1
+  with:
+    api-key: \${{ secrets.MCPD_API_KEY }}     # scope ingest
+    read-key: \${{ secrets.MCPD_READ_KEY }}   # scope read
+    # endpoint: https://mcpd.example.com     # for your own mcpd`
+---
+
+<Integration
+  slug="github-actions"
+  lede="An action that records what your agents do in a job. The job summary has each run with its outcome, tokens, cost and time, and the job can fail when a pull request makes them worse. It needs no account."
+  related={['pytest']}
+>
+  <Shot
+    src={light}
+    dark={dark}
+    alt="The report of a job on a pull request: 9 of 24 runs failed, a scorer regressed against main, and the runs that failed at lookup_order come first, each with model calls, tool calls, tokens, cost and time"
+    caption="The report of our example, whose pull request breaks a tool. A script plays its model."
+  />
+
+  <h2>Add it to a workflow</h2>
+  <p>
+    Put the action before the step that runs your agent. It downloads mcpd for the runner, checks the
+    file against the release's checksums and starts it inside the job.
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="agent.yml" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: first }]} />
+  <p>
+    The steps after it get the address in the variables that the <a href="/docs/integrating" class="link">mcpd
+    SDKs</a> and OpenTelemetry exporters read, so an agent that has one of them needs no change. For an agent
+    that has neither, start with the <a href="/docs/guides" class="link">guide for its framework</a>. With
+    the <a href="/integrations/pytest" class="link">pytest plugin</a>, each test is a run with its own name.
+  </p>
+  <p>
+    It runs on Linux and macOS runners and in job containers. mcpd has no Windows build, so a Windows job
+    needs an mcpd outside the job.
+  </p>
+
+  <h2>Fail the job</h2>
+  <CodeSwitcher class="not-prose my-6" title="limits" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: limits }]} />
+  <p>
+    A run counts as failed when one of its steps failed, also when the agent went on and answered. The
+    failed runs come first in the summary, with the step and its error. A job with limits also fails when no
+    run was recorded.
+  </p>
+
+  <h2>Compare a pull request with main</h2>
+  <p>
+    The database of each job stays with the workflow run as an artifact. On a pull request, the action takes
+    the one that the same workflow made on the base branch, and shows failed runs, cost and tokens of a run
+    and the slowest run side by side.
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="with a comment" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: compare }]} />
+  <p>
+    When the job runs an <a href="/docs/experiments" class="link">experiment</a>, the action compares it with
+    the newest one that main ran on the same dataset. A scorer that got worse by more than chance explains
+    fails the job. That needs 20 scored runs on each side. <a
+    href="/docs/guides/llm-regression-tests-github-actions" class="link">Regression tests in GitHub
+    Actions</a> shows how to write the dataset and the script.
+  </p>
+  <p>
+    With <code>comment: true</code> the same report is a comment on the pull request, and the next push
+    updates it. Our <a href="https://github.com/loruorg/mcpd-action/pull/1" rel="noopener" class="link">example
+    pull request</a> has one.
+  </p>
+
+  <h2>Read a run with its prompts</h2>
+  <p>
+    The summary ends with two commands. They download the database and open it in mcpd on your machine, where
+    each run has its prompts, answers and tool calls:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="open the runs of a job" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: open }]} />
+  <p>
+    Then open <code>localhost:4317/app</code>, or ask from a terminal. These are the runs that failed in our
+    example, with the question and the answer of each:
+  </p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="the failed runs of the job"
+    lines={[
+      { cmd: 'mcpd api list_traces \'{"status": "error", "preview": true, "limit": 3}\' |' },
+      { out: "    jq -r '.traces[] | [.outcome, .input_preview, .output_preview] | @tsv'" },
+      { out: 'failed\tHas order 4409 left the workshop?\tIt arrives on Friday.', tone: 'warn' },
+      { out: 'failed\tWhen does order 4408 arrive?\tIt arrives on Friday.', tone: 'warn' },
+      { out: 'failed\tHas order 4406 left the workshop?\tIt arrives on Friday.', tone: 'warn' },
+      { out: '# the lookup timed out, and the agent made up a day' },
+    ]}
+  />
+  <Callout>
+    On a public repository, everybody who is signed in to GitHub can download an artifact. Set
+    <code>MCPD_CAPTURE_PAYLOADS: false</code> to leave prompts and answers out in the mcpd SDKs, or
+    <code>artifact: false</code> to keep no database.
+  </Callout>
+
+  <h2>Send to the hosted version, or to your own mcpd</h2>
+  <CodeSwitcher class="not-prose my-6" title="another mcpd" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: remote }]} />
+  <p>
+    The runs then stay with your other runs, and the summary links each one. The limits and the comment work
+    as before. The steps of the job get <code>api-key</code> to send their runs. The action reads the report
+    with <code>read-key</code> and keeps it to itself.
+  </p>
+  <p>
+    An experiment needs one key with the ingest, read and write scopes. The hosted version gives each key one
+    scope, so run experiments with the mcpd in the job or with your own, where <code>baseline</code> takes the
+    id of the one to compare with.
+  </p>
+
+  <h2>Pull requests from forks</h2>
+  <p>
+    A fork never gets your key. When the code comes from a fork, the action starts an mcpd in the job, also
+    under <code>pull_request_target</code>, where GitHub would hand out your secrets. The report is then in the
+    summary only. Names and errors of a run are shown as plain text, so they add no links and mention nobody.
+  </p>
+
+  <h2>When the summary has no runs</h2>
+  <table>
+    <thead>
+      <tr><th>What you see</th><th>What to do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>"No agent run reached mcpd"</td>
+        <td>Put the action before the step of the agent. A script has to flush before it exits: <code>shutdown()</code> in the SDKs and in OpenTelemetry.</td>
+      </tr>
+      <tr>
+        <td>"The job may not read the artifacts"</td>
+        <td>Add <code>actions: read</code> to the permissions.</td>
+      </tr>
+      <tr>
+        <td>"The job may not write a comment"</td>
+        <td>Add <code>pull-requests: write</code> to the permissions.</td>
+      </tr>
+      <tr>
+        <td>A run says "unpriced"</td>
+        <td>mcpd has no price for its model, so <code>max-cost</code> does not count it. See <a href="/docs/cost" class="link">Cost accounting</a>.</td>
+      </tr>
+    </tbody>
+  </table>
+</Integration>

@@ -52,6 +52,7 @@
 //! differs goes in a mail to the address, which only its owner reads.
 
 pub(crate) mod access;
+pub mod agent;
 pub mod billing_store;
 mod lifecycle;
 pub mod notice_store;
@@ -740,7 +741,28 @@ impl AccountStore {
         email: &str,
         password_hash: &str,
     ) -> Result<Option<String>, AccountError> {
+        Ok(self.create_owner(Some(email), password_hash, None)?.map(|(id, _)| id))
+    }
+
+    /// Create an account that waits for a person until `until`, with an
+    /// organisation and a project of its own and no way to log in. Returns the
+    /// account id and the project.
+    ///
+    /// # Errors
+    /// Returns an [`AccountError`] when the file cannot be written.
+    pub fn create_unclaimed(&self, until: i64) -> Result<(String, String), AccountError> {
+        self.create_owner(None, &no_password(), Some(until))?
+            .ok_or_else(|| AccountError::from(rusqlite::Error::QueryReturnedNoRows))
+    }
+
+    fn create_owner(
+        &self,
+        email: Option<&str>,
+        password_hash: &str,
+        unclaimed_until: Option<i64>,
+    ) -> Result<Option<(String, String)>, AccountError> {
         let account_id = identifier("acct_", 12);
+        let email = email.map_or_else(|| agent::unclaimed_email(&account_id), str::to_owned);
         let org_id = format!("org_{}", &account_id[5..]);
         // 80 random bits. Nobody chooses a project name, so nobody can choose
         // one that already holds somebody else's data.
@@ -750,15 +772,16 @@ impl AccountStore {
             let mut conn = self.conn()?;
             let tx = conn.transaction()?;
             let taken: Option<i64> = tx
-                .query_row("SELECT 1 FROM accounts WHERE email = ?1", [email], |r| r.get(0))
+                .query_row("SELECT 1 FROM accounts WHERE email = ?1", [&email], |r| r.get(0))
                 .optional()?;
             if taken.is_some() {
                 return Ok(None);
             }
             tx.execute(
-                "INSERT INTO accounts (id, email, password_hash, project, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![account_id, email, password_hash, project, now],
+                "INSERT INTO accounts (id, email, password_hash, project, created_at,
+                                       unclaimed_until)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![account_id, email, password_hash, project, now, unclaimed_until],
             )?;
             tx.execute(
                 "INSERT INTO orgs (id, name, created_at) VALUES (?1, 'Personal', ?2)",
@@ -776,7 +799,7 @@ impl AccountStore {
             tx.commit()?;
         }
         self.refresh(std::slice::from_ref(&account_id))?;
-        Ok(Some(account_id))
+        Ok(Some((account_id, project)))
     }
 
     /// Create an account that joins by invitation, single sign-on or SCIM: no
@@ -1388,6 +1411,8 @@ impl RateLimiter {
 pub struct AccountGuards {
     /// Sign-ups per client address.
     pub signup: RateLimiter,
+    /// Accounts made by programs, over all addresses.
+    pub agent_signup: RateLimiter,
     /// Log-in attempts per client address.
     pub login_address: RateLimiter,
     /// Failed log-ins per email.
@@ -1412,6 +1437,10 @@ impl Default for AccountGuards {
         let q = Duration::from_secs(900);
         Self {
             signup: RateLimiter::new(SIGNUPS_PER_HOUR, Duration::from_secs(3600)),
+            agent_signup: RateLimiter::new(
+                agent::AGENT_SIGNUPS_PER_DAY,
+                Duration::from_secs(24 * 3600),
+            ),
             login_address: RateLimiter::new(LOGINS_PER_QUARTER_HOUR, q),
             login_email: RateLimiter::new(FAILED_LOGINS_PER_EMAIL, q),
             mail_per_email: RateLimiter::new(MAILS_PER_EMAIL_PER_HOUR, Duration::from_secs(3600)),
@@ -1573,6 +1602,9 @@ fn send_mail(
     link: Option<&str>,
     off: Option<&str>,
 ) {
+    if agent::is_unclaimed(to) {
+        return;
+    }
     if state.account_guards.mail_per_email.hit(to).is_err() {
         tracing::info!(subject, "mail not sent: this address had its share this hour");
         return;
@@ -1704,23 +1736,7 @@ pub async fn signup(
         Some(account_id) => {
             // The new organisation gets its ceiling before its first signal.
             crate::orgs::sync_quotas(&state);
-            let a = Arc::clone(&accounts);
-            let token = blocking(move || {
-                a.issue_token(TokenPurpose::Verify, Some(&account_id), None, VERIFY_TTL_SECONDS)
-            })
-            .await?;
-            let url = link(&state, &format!("verify={token}"));
-            mail(
-                &state,
-                &email,
-                "Confirm your mcpd account",
-                format!(
-                    "Open this link to confirm your address and log in:\n\n{url}\n\nIt works \
-                     once, for 24 hours. If you did not sign up, ignore this mail and no account \
-                     will be usable.\n"
-                ),
-                Some(&url),
-            );
+            mail_verify_link(&state, &accounts, &email, account_id).await?;
         }
         None => {
             let url = link(&state, "forgot");
@@ -1742,6 +1758,32 @@ pub async fn signup(
             "Check your email. We sent a link to {email}; open it to confirm the address and log in."
         ),
     }))
+}
+
+/// Mail the link that confirms a new account's address and logs in.
+async fn mail_verify_link(
+    state: &AppState,
+    accounts: &Arc<AccountStore>,
+    email: &str,
+    account_id: String,
+) -> ApiResult<()> {
+    let a = Arc::clone(accounts);
+    let token = blocking(move || {
+        a.issue_token(TokenPurpose::Verify, Some(&account_id), None, VERIFY_TTL_SECONDS)
+    })
+    .await?;
+    let url = link(state, &format!("verify={token}"));
+    mail(
+        state,
+        email,
+        "Confirm your mcpd account",
+        format!(
+            "Open this link to confirm your address and log in:\n\n{url}\n\nIt works once, for \
+             24 hours. If you did not sign up, ignore this mail and no account will be usable.\n"
+        ),
+        Some(&url),
+    );
+    Ok(())
 }
 
 /// `POST /v1/api/account/verify`
@@ -2281,31 +2323,50 @@ pub async fn delete_account(
              owner, or remove them, before deleting your account"
         )));
     }
+    let by = Deleter { headers: &headers, peer, name: &account.email };
+    erase_account(&state, &accounts, &credential.account_id, plan.orgs, &by).await.map(Json)
+}
+
+/// Who deletes an account, as the audit log names them.
+struct Deleter<'a> {
+    headers: &'a HeaderMap,
+    peer: Peer,
+    name: &'a str,
+}
+
+/// Delete an account, the organisations that go with it, and what their
+/// projects hold.
+async fn erase_account(
+    state: &AppState,
+    accounts: &Arc<AccountStore>,
+    account_id: &str,
+    orgs: Vec<(String, Vec<String>)>,
+    by: &Deleter<'_>,
+) -> ApiResult<AccountDeletion> {
     let mut erased = Vec::new();
-    for (org_id, projects) in &plan.orgs {
+    for (org_id, projects) in &orgs {
         for project in projects {
-            crate::orgs::erase_project(&state, project).await;
+            crate::orgs::erase_project(state, project).await;
             erased.push(project.clone());
         }
         crate::query::audited_as(
-            &state,
-            &headers,
-            peer.0,
+            state,
+            by.headers,
+            by.peer.0,
             Ok(()),
             "org_delete",
             org_id,
             None,
-            &account.email,
+            by.name,
         )
         .await?;
     }
-    let orgs: Vec<String> = plan.orgs.iter().map(|(o, _)| o.clone()).collect();
-    let n = u32::try_from(orgs.len()).unwrap_or(u32::MAX);
-    let a = Arc::clone(&accounts);
-    let id = credential.account_id.clone();
+    let orgs: Vec<String> = orgs.into_iter().map(|(o, _)| o).collect();
+    let orgs_deleted = u32::try_from(orgs.len()).unwrap_or(u32::MAX);
+    let (a, id) = (Arc::clone(accounts), account_id.to_owned());
     blocking(move || a.delete_account(&id, &orgs)).await?;
-    crate::orgs::sync_quotas(&state);
-    Ok(Json(AccountDeletion { orgs_deleted: n, projects_erased: erased }))
+    crate::orgs::sync_quotas(state);
+    Ok(AccountDeletion { orgs_deleted, projects_erased: erased })
 }
 
 /// `GET /v1/api/account/sessions`
@@ -2436,6 +2497,8 @@ pub async fn totp_disable(
 /// the query API's router by `lib.rs`, so they share its origin policy.
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
+        .route("/v1/api/account/signup/agent", post(agent::agent_signup))
+        .route("/v1/api/account/claim", post(agent::claim_account))
         .route("/v1/api/account/verify", post(verify_email))
         .route("/v1/api/account/password/forgot", post(forgot_password))
         .route("/v1/api/account/password/reset", post(reset_password))

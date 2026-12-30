@@ -92,6 +92,20 @@ volumes:
     the probes and the plain manifests.
   </p>
 
+  <h2>Homebrew</h2>
+  <Command
+    class="not-prose my-6"
+    command="brew install loruorg/tap/mcpd"
+    secondary={[
+      { label: 'Allow the tap first', command: 'brew tap loruorg/tap && brew trust loruorg/tap' },
+      { label: 'Keep it running', command: 'brew services start mcpd' },
+    ]}
+  />
+  <p>
+    Works on macOS and Linux. <code>brew services</code> starts the daemon when you log in and
+    keeps its database in <code>var/mcpd</code> under Homebrew's folder.
+  </p>
+
   <h2>Install script and binaries</h2>
   <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
 
@@ -165,7 +179,7 @@ volumes:
     ]}
   />
 
-  <p><code>mcpd demo</code> fills the store with a sample failing run and then serves.</p>
+  <p><code>mcpd demo</code> fills the store with sample runs, some of them failed, and then serves.</p>
 
   <h2>Checking the configuration</h2>
   <p>
@@ -232,7 +246,7 @@ volumes:
     lines={[
       { cmd: 'curl -s localhost:4317/healthz' },
       {
-        out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0","uptime_seconds":8,"storage":"sqlite"}',
+        out: '{"status":"ok","version":"0.3.0","spec_version":"1.0.0","uptime_seconds":8,"storage":"sqlite"}',
         tone: 'ok',
       },
       { cmd: 'curl -s -o /dev/null -w "%{http_code}\\n" localhost:4317/readyz' },

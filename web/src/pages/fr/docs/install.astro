@@ -101,6 +101,21 @@ const url = (route: string) =>
     chart, les sondes et les manifestes simples.
   </p>
 
+  <h2>Homebrew</h2>
+  <Command
+    class="not-prose my-6"
+    command="brew install loruorg/tap/mcpd"
+    secondary={[
+      { label: 'Autoriser d’abord le tap', command: 'brew tap loruorg/tap && brew trust loruorg/tap' },
+      { label: 'Le garder actif', command: 'brew services start mcpd' },
+    ]}
+  />
+  <p>
+    Fonctionne sur macOS et Linux. <code>brew services</code> démarre le daemon à
+    l’ouverture de session et garde sa base dans <code>var/mcpd</code>, sous le dossier de
+    Homebrew.
+  </p>
+
   <h2>Script d’installation et binaires</h2>
   <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
 
@@ -245,7 +260,7 @@ const url = (route: string) =>
     lines={[
       { cmd: 'curl -s localhost:4317/healthz' },
       {
-        out: '{"status":"ok","version":"0.2.0","spec_version":"1.0.0","uptime_seconds":8,"storage":"sqlite"}',
+        out: '{"status":"ok","version":"0.3.0","spec_version":"1.0.0","uptime_seconds":8,"storage":"sqlite"}',
         tone: 'ok',
       },
       { cmd: 'curl -s -o /dev/null -w "%{http_code}\\n" localhost:4317/readyz' },

@@ -1189,6 +1189,17 @@ export const UI_STRINGS = {
     tr: "at",
     pt: "descartar",
   },
+  'fig.conformance.checked': {
+    en: 'checked',
+    fr: 'vérifié',
+    es: 'comprobado',
+    zh: '已检查',
+    ja: '確認済み',
+    ko: '확인됨',
+    it: 'verificato',
+    tr: 'denetlendi',
+    pt: 'verificado',
+  },
   'fig.sampling.caption': {
     en: "{kept} of {total} traces kept. Every service hashes the same trace id to the same number, so a kept trace is kept whole.",
     fr: "{kept} traces gardées sur {total}. Chaque service hache le même trace id vers le même nombre, donc une trace gardée l’est en entier.",

@@ -29,6 +29,7 @@ const code = localeOf(Astro.url.pathname)
     构建器同时生成两部分。<code>document()</code> 是定义，每个 <code>step</code> 或 <code>agent</code> 调用则为 worker 保存自己的主体。每个 SDK 都有同样的构建器，存储的文档也相同。
   </p>
 
+  <CodeSwitcher class="not-prose my-6" example="workflow" region="setup" only={langs} title="导入和客户端" />
   <CodeSwitcher class="not-prose my-6" example="workflow" region="workflow" only={langs} title="客服工作流" />
 
   <p>
