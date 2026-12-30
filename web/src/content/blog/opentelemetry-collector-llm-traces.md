@@ -20,7 +20,8 @@ tags:
   - tail sampling
   - redaction
   - otlp
-title: "Set up an OpenTelemetry Collector for LLM traces"
+title: Set up an OpenTelemetry collector for LLM traces
+updatedDate: "2026-12-30"
 ---
 
 An OpenTelemetry Collector for LLM traces is one pipeline: an `otlp` receiver, then `memory_limiter`, a redaction step and `batch`, then an `otlp_http` exporter, all wired under `service`. You may not need one. A backend such as mcpd [ingests OTLP directly](https://mcpd.sh/docs/opentelemetry), so a plain SDK exporter can reach it.
@@ -48,7 +49,7 @@ processors:
   redaction:
     allow_all_keys: true
     blocked_key_patterns:
-      - ".*(token|secret|password).*"
+      - ".*(secret|password|api_key|access_token).*"
     blocked_values:
       - "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-z]{2,}"
   batch: {}
@@ -183,6 +184,6 @@ Either works. The [defaults](https://opentelemetry.io/docs/specs/otlp/) are port
 
 ## Sources
 
-[OpenTelemetry · mcpd](https://mcpd.sh/docs/opentelemetry) · [Tail Sampling Processor | opentelemetry-collector-contrib](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/tailsamplingprocessor/README.md) · [OTLP gRPC Exporter | opentelemetry-collector](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/otlpexporter/README.md) · [Cost · mcpd](https://mcpd.sh/docs/cost) · [OTLP Specification](https://opentelemetry.io/docs/specs/otlp/) · [OTLP/HTTP Exporter README](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/otlphttpexporter/README.md) · [Redaction processor README](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/redactionprocessor) · [mcpd README](https://github.com/loruorg/mcpd).
+[OTLP Specification](https://opentelemetry.io/docs/specs/otlp/) · [Filter processor README](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/filterprocessor) · [Tail Sampling Processor, OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/tailsamplingprocessor/README.md)
 
-Facts checked on 24 December 2026 against 13 sources.
+Facts checked on 30 December 2026 against 3 sources.
