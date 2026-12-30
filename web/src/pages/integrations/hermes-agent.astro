@@ -1,0 +1,195 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import light from '@/assets/integrations/hermes-agent-light.png'
+import dark from '@/assets/integrations/hermes-agent-dark.png'
+
+const install = `hermes plugins install loruorg/mcpd-hermes --enable
+hermes mcpd check`
+
+const settings = `MCPD_ENDPOINT=https://api.mcpd.sh
+MCPD_API_KEY=YOUR_INGEST_KEY`
+
+const quiet = `hermes config set plugins.entries.mcpd.settings.content false`
+
+const relay = `version = 1
+
+[[components]]
+kind = "observability"
+enabled = true
+
+[components.config]
+version = 4
+enable_full_payloads = true
+
+[components.config.opentelemetry]
+enabled = true
+
+[[components.config.opentelemetry.endpoints]]
+type = "openinference"
+endpoint = "http://localhost:4317/v1/traces"
+transport = "http_binary"
+service_name = "hermes-agent"`
+
+const relayStart = `export HERMES_NEMO_RELAY_PLUGINS_TOML="$PWD/relay-plugins.toml"
+hermes`
+---
+
+<Integration
+  slug="hermes-agent"
+  lede="A plugin for Hermes Agent. Each turn becomes a run in mcpd, with every model call, tool call and sub-agent under it, and what they cost."
+  related={['openclaw', 'claude-code', 'codex']}
+>
+  <p>
+    You need Hermes 1.1.0 or later, and mcpd at <a href="/app" class="link">mcpd.sh</a> or on
+    <a href="/docs/quickstart" class="link">your own machine</a>. mcpd sits beside the agent. Your
+    messages and model calls do not pass through it.
+  </p>
+
+  <h2>Install the plugin</h2>
+  <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
+  <p>
+    Hermes warns that the source is not from its own catalogue, and scans the code before it installs
+    it. The plugin has no dependencies. The second command tells you whether mcpd answers and takes
+    your key:
+  </p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="with mcpd running, and without"
+    lines={[
+      { cmd: 'hermes mcpd check' },
+      { out: 'http://localhost:4317 answers. Turns go to the project', tone: 'ok' },
+      { out: 'default, with prompts and answers.', tone: 'ok' },
+      { cmd: 'hermes mcpd check' },
+      { out: 'Not ready: no answer from http://localhost:4317', tone: 'warn' },
+      { out: '([Errno 111] Connection refused). Start mcpd, or set', tone: 'warn' },
+      { out: 'the endpoint of the mcpd plugin.', tone: 'warn' },
+    ]}
+  />
+
+  <h2>Point it at mcpd</h2>
+  <p>
+    The plugin sends to <code>http://localhost:4317</code>, so a local daemon with no keys needs no
+    settings. For the hosted version, take an ingest key from the project's settings and put it in
+    <code>~/.hermes/.env</code>:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="~/.hermes/.env" samples={[{ lang: 'curl', label: 'Env', shiki: 'bash', code: settings }]} />
+  <p>
+    <code>MCPD_PROJECT</code> names the project of a daemon that holds several.
+    <code>hermes plugins config mcpd</code> shows and changes the same settings.
+  </p>
+
+  <h2>What you see</h2>
+  <p>
+    One run for each turn. Here the agent was asked to compare the offers for two flats. It gave each
+    one to a sub-agent, and both read their file and worked out a year's cost at the same time:
+  </p>
+  <Shot
+    src={light}
+    dark={dark}
+    alt="A run in mcpd: the turn hermes with a model call and the tool call delegate_task, under it two sub-agents that each have two model calls and a file read, then the last model call, all on a time line"
+    caption="Hermes 1.1.2 with a stand-in model that gives fixed answers. It has no price, so mcpd says unpriced."
+  />
+  <p>
+    A model call holds the prompt, the answer, the stop reason, the time to the first token, the tokens
+    with the cached and reasoning ones, and the cost that Hermes worked out. A tool call holds its
+    input, and its output or its error. A turn that you stop is cancelled.
+  </p>
+  <p>
+    The turns of one session share a thread, so you can read them as a conversation, also after Hermes
+    compressed it. Each run has the platform as a tag, such as <code>cli</code> or
+    <code>telegram</code>, to filter by.
+  </p>
+  <p>
+    Hermes also asks a model for its own ends, for example to name a session. Those calls are in the
+    run they belong to. A background review is a run of its own, so you can see what it costs.
+  </p>
+
+  <h2>What stays on your machine</h2>
+  <p>
+    A chat id is often a phone number. The plugin sends a keyed hash in place of chat and sender ids,
+    also inside the recorded texts, and keeps the key in Hermes' folder. It leaves out the part of the
+    system prompt in which Hermes names the person and the chat. Secrets that Hermes knows how to
+    redact are taken out.
+  </p>
+  <p>
+    The messages themselves are recorded as people wrote them, and so is the system prompt with what
+    Hermes remembers about you. To leave out prompts, answers, tool data and error texts:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="without content" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: quiet }]} />
+
+  <h2>With Hermes' own OpenTelemetry export</h2>
+  <p>
+    Hermes has NVIDIA's NeMo Relay built in, which can send OpenTelemetry to mcpd with settings only.
+    Take it when you already use Relay for something else. Save this as
+    <code>relay-plugins.toml</code> and start Hermes with it:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="relay-plugins.toml" samples={[{ lang: 'curl', label: 'TOML', shiki: 'toml', code: relay }]} />
+  <CodeSwitcher class="not-prose my-6" title="start" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: relayStart }]} />
+  <p>We gave Hermes 1.1.2 a task with two sub-agents and sent it to mcpd 0.2.0 both ways:</p>
+  <table>
+    <thead>
+      <tr><th></th><th>The mcpd plugin</th><th>Relay, openinference</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Prompts and answers</td>
+        <td>On each model call and on the turn</td>
+        <td>On each model call</td>
+      </tr>
+      <tr>
+        <td>Sub-agents</td>
+        <td>With their model calls and tool calls</td>
+        <td>That they ran, and for how long</td>
+      </tr>
+      <tr>
+        <td>Tokens of the turn</td>
+        <td>All 5 model calls</td>
+        <td>2 of 5, without those of the sub-agents</td>
+      </tr>
+      <tr>
+        <td>Grouping</td>
+        <td>By conversation, session and user</td>
+        <td>None</td>
+      </tr>
+      <tr>
+        <td>Steps</td>
+        <td>11</td>
+        <td>21, of which 11 are pieces of streamed answers</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Use one of the two for a project. With both, mcpd counts the tokens of each turn twice.
+  </p>
+
+  <h2>When nothing arrives</h2>
+  <p>Run <code>hermes mcpd check</code>. The same reason is in Hermes' log, once for each outage.</p>
+  <table>
+    <thead>
+      <tr><th>What you see</th><th>What to do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>"no answer from" and an address</td>
+        <td>
+          Start mcpd, or set <code>MCPD_ENDPOINT</code>. The agent goes on without it. The newest steps
+          wait in memory and arrive when mcpd is back, unless Hermes stops first.
+        </td>
+      </tr>
+      <tr>
+        <td>"refused the key"</td>
+        <td>Set <code>MCPD_API_KEY</code> to a key with the ingest scope.</td>
+      </tr>
+      <tr>
+        <td>One model call where the provider's log has two</td>
+        <td>
+          The first request failed and its repeat worked. Hermes does not report every repeat to its
+          plugins.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</Integration>
