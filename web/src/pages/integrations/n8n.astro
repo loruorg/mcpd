@@ -33,9 +33,13 @@ export N8N_AGENTS_TRACING_RECORD_OUTPUTS=false`
   <CodeSwitcher class="not-prose my-6" title="n8n's environment" samples={[{ lang: 'curl', label: 'Environment', shiki: 'bash', code: settings }]} />
   <p>
     An owner or admin can also fill in the same three values under
-    <strong>Instance settings &gt; OpenTelemetry</strong> and test them with
-    <strong>Send test trace</strong>. n8n exports production executions only. To see the runs
-    that you start in the editor, set <code>N8N_OTEL_TRACES_PRODUCTION_ONLY=false</code>.
+    <strong>Instance settings &gt; OpenTelemetry</strong>, without a restart.
+    <strong>Send test trace</strong> there says <code>Unauthorized</code> for a wrong key and
+    <code>Forbidden</code> for a key that is not an ingest key.
+  </p>
+  <p>
+    n8n exports production executions only. To see the runs that you start in the editor, set
+    <code>N8N_OTEL_TRACES_PRODUCTION_ONLY=false</code>.
   </p>
 
   <h2>What you see in mcpd</h2>
@@ -159,7 +163,7 @@ export N8N_AGENTS_TRACING_RECORD_OUTPUTS=false`
       </tr>
       <tr>
         <td><code>OpenTelemetry diagnostics error</code> in n8n's log, and no runs</td>
-        <td>mcpd refused the export. Check that the header holds an ingest key.</td>
+        <td>mcpd refused the export. Check that the header holds an ingest key, with <strong>Send test trace</strong>.</td>
       </tr>
       <tr>
         <td>The mcpd node says that mcpd refused the key</td>
