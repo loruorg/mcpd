@@ -335,10 +335,7 @@ mod tests {
       <p>Know when a number moves.</p></header><script>let monitors = 1</script>
       <h2 id="slack">Slack &amp; friends</h2><p>Paste the webhook URL. <code>a &lt; b</code></p>
       <div><svg><title>chart</title></svg></div>
-      <h2 id="email">Email</h2><ul><li>Members only.</li></ul>
-      <pre class="code"><code><span class="line">if on:</span>
-<span class="line">    send("a &lt; b")</span>
-</code></pre><table><tr><th>Key</th><th>What</th></tr><tr><td>a</td><td>b</td></tr></table></article><p>after</p></html>"##;
+      <h2 id="email">Email</h2><ul><li>Members only.</li></ul></article><p>after</p></html>"##;
 
     #[test]
     fn a_page_is_cut_at_its_headings_and_holds_only_what_is_read() {
@@ -353,14 +350,24 @@ mod tests {
             ]
         );
         assert_eq!(s[1].text, "Paste the webhook URL. a < b");
-        assert_eq!(
-            s[2].text,
-            "Members only.\n```\nif on:\n    send(\"a < b\")\n```\nKey | What\na | b"
-        );
         let all: String = s.iter().map(|s| s.text.clone()).collect();
         for hidden in ["Menu", "let monitors", "chart", "after"] {
             assert!(!all.contains(hidden), "{hidden} is not part of the article");
         }
+    }
+
+    #[test]
+    fn code_keeps_its_lines_and_a_table_its_cells() {
+        let page = r##"<article><p>Send it.</p>
+          <pre class="code"><code><span class="line">if on:</span>
+<span class="line">    send("a &lt; b")</span>
+</code></pre><table><tr><th>Key</th><th>What</th></tr><tr><td>a</td><td>b</td></tr></table>
+          <div><span class="mcpd-line">$ mcpd check</span><span class="mcpd-line">ok</span></div>
+          </article>"##;
+        assert_eq!(
+            sections("/docs/x", page)[0].text,
+            "Send it.\n```\nif on:\n    send(\"a < b\")\n```\nKey | What\na | b\n$ mcpd check\nok"
+        );
     }
 
     #[test]
