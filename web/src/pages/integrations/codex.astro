@@ -4,6 +4,8 @@ import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
 import Callout from '@/components/guides/Callout.astro'
 import Shot from '@/components/integrations/Shot.astro'
+import light from '@/assets/integrations/codex-light.png'
+import dark from '@/assets/integrations/codex-dark.png'
 
 const start = `docker run -d --name mcpd -p 127.0.0.1:4317:4317 \\
   -v mcpd-data:/data ghcr.io/loruorg/mcpd`
@@ -22,9 +24,8 @@ const settings = `{
   related={['claude-code']}
 >
   <Shot
-    name="codex"
-    width={1440}
-    height={1060}
+    src={light}
+    dark={dark}
     alt="A Codex turn in mcpd. The agent is at the top, with five model calls and its commands under it on one timeline. One command is red, and its error is open beside it: the test failed."
   />
 
