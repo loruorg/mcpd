@@ -8690,7 +8690,8 @@ export interface Trace {
    */
   tags?: string[]
   /**
-   * Context inherited from the root span.
+   * Context inherited from the root span. When the root names no session, thread or
+   * user, the run takes the one that every step naming one agrees on.
    */
   correlation: Correlation
   /**

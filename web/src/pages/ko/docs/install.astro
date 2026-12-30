@@ -92,6 +92,19 @@ volumes:
     설명합니다.
   </p>
 
+  <h2>Homebrew</h2>
+  <Command
+    class="not-prose my-6"
+    command="brew install loruorg/tap/mcpd"
+    secondary={[
+      { label: '먼저 탭 허용', command: 'brew tap loruorg/tap && brew trust loruorg/tap' },
+      { label: '계속 실행', command: 'brew services start mcpd' },
+    ]}
+  />
+  <p>
+    macOS와 Linux에서 동작합니다. <code>brew services</code>는 로그인할 때 데몬을 시작하고, 데이터베이스를 Homebrew 폴더의 <code>var/mcpd</code>에 둡니다.
+  </p>
+
   <h2>설치 스크립트와 바이너리</h2>
   <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
 

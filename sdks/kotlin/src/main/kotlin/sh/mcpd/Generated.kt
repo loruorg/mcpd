@@ -7406,7 +7406,10 @@ data class Trace(
     @SerialName("model_count") val modelCount: Int,
     /** How many tool calls the run made. */
     @SerialName("tool_count") val toolCount: Int,
-    /** Context inherited from the root span. */
+    /**
+     * Context inherited from the root span. When the root names no session, thread or
+     * user, the run takes the one that every step naming one agrees on.
+     */
     @SerialName("correlation") val correlation: Correlation,
     /** True once the root span has ended and no span is still open. */
     @SerialName("is_complete") val isComplete: Boolean,

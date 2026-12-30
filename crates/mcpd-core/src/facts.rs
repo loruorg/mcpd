@@ -21,6 +21,8 @@ pub const ATTRIBUTES: &[&str] = &[
     "gen_ai.response.time_to_first_chunk",
     "gen_ai.server.time_to_first_token",
     "ai.response.msToFirstChunk",
+    "gen_ai.response.time_to_first_token",
+    "trace.metadata.openrouter.first_token_ms",
     "gen_ai.response.finish_reasons",
     "gen_ai.response.finish_reason",
     "finish_reason",
@@ -40,14 +42,16 @@ const MAX_TEXT: usize = 256;
 
 /// The first token's delay, in milliseconds.
 ///
-/// The OpenTelemetry names are in seconds and the other two in milliseconds,
-/// so the unit travels with the name.
+/// Each producer has a unit of its own, so the unit travels with the name.
 fn time_to_first_token_ms(attributes: &Value) -> Option<f64> {
     [
         ("mcpd.time_to_first_token_ms", 1.0),
         ("gen_ai.response.time_to_first_chunk", 1000.0),
         ("gen_ai.server.time_to_first_token", 1000.0),
         ("ai.response.msToFirstChunk", 1.0),
+        // Dify's name, in nanoseconds.
+        ("gen_ai.response.time_to_first_token", 1e-6),
+        ("trace.metadata.openrouter.first_token_ms", 1.0),
     ]
     .into_iter()
     .find_map(|(name, scale)| {

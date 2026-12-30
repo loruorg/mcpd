@@ -100,6 +100,20 @@ volumes:
     class="link">Docker ve Kubernetes</a> anlatır.
   </p>
 
+  <h2>Homebrew</h2>
+  <Command
+    class="not-prose my-6"
+    command="brew install loruorg/tap/mcpd"
+    secondary={[
+      { label: 'Önce tap’e izin verin', command: 'brew tap loruorg/tap && brew trust loruorg/tap' },
+      { label: 'Çalışır tutun', command: 'brew services start mcpd' },
+    ]}
+  />
+  <p>
+    macOS ve Linux’ta çalışır. <code>brew services</code> oturum açıldığında daemon’ı
+    başlatır ve veritabanını Homebrew klasöründeki <code>var/mcpd</code> içinde tutar.
+  </p>
+
   <h2>Kurulum betiği ve ikili dosyalar</h2>
   <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
 

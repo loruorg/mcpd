@@ -1,0 +1,112 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+
+const install = `pip install 'litellm[proxy]' opentelemetry-api opentelemetry-sdk opentelemetry-exporter-otlp`
+
+const config = `# config.yaml
+model_list:
+  - model_name: support-model
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+litellm_settings:
+  callbacks: ["otel"]`
+
+const env = `export LITELLM_OTEL_V2=true
+export OTEL_EXPORTER_OTLP_ENDPOINT=https://api.mcpd.sh   # or http://localhost:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+# Prompts and answers. Leave this out to record tokens, cost and timing only.
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY
+
+litellm --config config.yaml`
+
+const session = `curl http://localhost:4000/v1/chat/completions \\
+  -H "Authorization: Bearer $LITELLM_KEY" \\
+  -H 'content-type: application/json' \\
+  -H 'x-litellm-session-id: chat-4417' \\
+  -d '{"model": "support-model", "messages": [{"role": "user", "content": "Where is my order?"}]}'`
+---
+
+<Integration
+  slug="litellm"
+  lede="LiteLLM's proxy sends OpenTelemetry. Point it at mcpd, and each request becomes a run with its prompt, answer, tokens and cost, whichever provider served it."
+  related={['openrouter']}
+>
+  <p>
+    You need a LiteLLM proxy, and mcpd at <a href="/app" class="link">mcpd.sh</a> or on
+    <a href="/docs/quickstart" class="link">your own machine</a>. mcpd sits beside the
+    proxy. Your calls do not pass through it.
+  </p>
+
+  <h2>Turn on the callback</h2>
+  <p>The exporter is not part of LiteLLM's own install, so add it:</p>
+  <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
+  <p>Then name the callback in the proxy's config file:</p>
+  <CodeSwitcher class="not-prose my-6" title="config.yaml" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: config }]} />
+
+  <h2>Point it at mcpd</h2>
+  <p>
+    Set these before you start the proxy. The key is an ingest key from the project's
+    settings in mcpd. A local daemon with no keys needs no header.
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="environment" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: env }]} />
+  <p>
+    <code>LITELLM_OTEL_V2</code> turns on LiteLLM's newer tracer. It sends sessions and
+    cached tokens, and it leaves health checks out. Without the variable the older tracer
+    runs, which mcpd reads too.
+  </p>
+
+  <h2>What you see</h2>
+  <p>
+    One run for each request. The model call holds the messages, the answer, the tokens and
+    the cost that LiteLLM worked out, with your own prices when you set them. A retry or a
+    fallback is a call of its own, so a slow request shows which attempt took the time:
+  </p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="a request that failed after two retries"
+    lines={[
+      { cmd: "mcpd api get_trace '{\"trace_id\": \"'$TRACE'\"}' | jq -r '.spans[] | [.name, .kind, .status] | @tsv'" },
+      { out: 'POST /v1/chat/completions\thttp_request\terror', tone: 'warn' },
+      { out: 'auth /v1/chat/completions\tgeneric\tok' },
+      { out: 'route support-model\tgeneric\tok' },
+      { out: 'chat support-model\tmodel_generation\terror', tone: 'warn' },
+      { out: 'route support-model\tgeneric\tok' },
+      { out: 'chat support-model\tmodel_generation\terror', tone: 'warn' },
+      { out: 'route support-model\tgeneric\tok' },
+      { out: 'chat support-model\tmodel_generation\terror', tone: 'warn' },
+    ]}
+  />
+
+  <h2>Group the turns of a conversation</h2>
+  <p>
+    Send the same <code>x-litellm-session-id</code> with every turn. mcpd files the runs
+    under one session, which you can filter on and read as a conversation:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="one turn" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: session }]} />
+
+  <h2>When nothing arrives</h2>
+  <table>
+    <thead>
+      <tr><th>What you see</th><th>What to do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>No runs at all</td>
+        <td>The exporter packages are missing, or <code>callbacks</code> is not under <code>litellm_settings</code>.</td>
+      </tr>
+      <tr>
+        <td>Runs without a prompt or an answer</td>
+        <td>Set <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY</code>, and check that <code>turn_off_message_logging</code> is not on in the config file.</td>
+      </tr>
+      <tr>
+        <td><code>401</code> in the proxy's log</td>
+        <td>The header holds no key, or a key without the ingest scope.</td>
+      </tr>
+    </tbody>
+  </table>
+</Integration>

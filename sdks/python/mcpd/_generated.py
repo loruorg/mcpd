@@ -4888,7 +4888,7 @@ class Trace:
     tool_count: int
     """How many tool calls the run made."""
     correlation: Correlation
-    """Context inherited from the root span."""
+    """Context inherited from the root span. When the root names no session, thread or user, the run takes the one that every step naming one agrees on."""
     is_complete: bool
     """True once the root span has ended and no span is still open."""
     received_at: datetime
