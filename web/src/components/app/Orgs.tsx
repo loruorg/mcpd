@@ -417,9 +417,9 @@ function Invites({ endpoint, base, org }: { endpoint: string; base: string; org:
           <span className="legend mb-1.5 block text-ink-3">Email</span>
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="kim@example.com" className={input} />
         </label>
-        <label>
+        <label className="max-w-full">
           <span className="legend mb-1.5 block text-ink-3">Role</span>
-          <select className="field" value={role} onChange={(e) => setRole(e.target.value as OrgRole)} aria-label="Role">
+          <select className="field max-w-full" value={role} onChange={(e) => setRole(e.target.value as OrgRole)} aria-label="Role">
             {roles.map((r) => (
               <option key={r} value={r}>
                 {r}: {ROLE_TEXT[r]}

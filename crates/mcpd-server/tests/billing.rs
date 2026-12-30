@@ -36,6 +36,8 @@ const PASSWORD: &str = "a long enough password";
 struct Fake {
     calls: Vec<(String, HashMap<String, String>)>,
     subscription: Value,
+    /// What the crypto payment server refuses each invoice with.
+    refusal: Option<&'static str>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -95,8 +97,15 @@ async fn stripe() -> (String, Shared) {
                     move |State(f): State<Shared>, Json(b): Json<HashMap<String, Value>>| async move {
                         let text = |v: Value| v.as_str().map_or(v.to_string(), str::to_owned);
                         let fields = b.into_iter().map(|(k, v)| (k, text(v))).collect();
-                        f.lock().unwrap().calls.push(("invoice".to_owned(), fields));
-                        Json(json!({ "invoice_url": "https://turmite.test/page" }))
+                        let mut f = f.lock().unwrap();
+                        f.calls.push(("invoice".to_owned(), fields));
+                        match f.refusal {
+                            Some(why) => (StatusCode::FORBIDDEN, Json(json!({ "message": why }))),
+                            None => {
+                                let page = json!({ "invoice_url": "https://turmite.test/page" });
+                                (StatusCode::OK, Json(page))
+                            }
+                        }
                     },
                 ),
             )
@@ -471,6 +480,16 @@ async fn a_crypto_payment_buys_a_fixed_time_of_a_plan_once() {
     assert!(b["status"].is_null() && b["paid_until"].is_string(), "{b}");
     assert_eq!(d.payment(id, 98.0, "finished", IPN_SECRET).await.1["applied"], false);
     assert_eq!(d.billing().await["paid_until"], b["paid_until"], "a repeat adds no time");
+}
+
+#[tokio::test]
+async fn what_the_payment_server_refuses_with_stays_in_the_log() {
+    let d = Daemon::start(true).await;
+    d.stripe.lock().unwrap().refusal = Some("Invalid API key 7f3a");
+    let path = format!("/v1/api/orgs/{}/billing/crypto", d.org);
+    let (s, v) = d.call("POST", &path, Some(json!({ "plan": "pro", "months": 1 }))).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{v}");
+    assert!(!v.to_string().contains("API key"), "{v}");
 }
 
 #[tokio::test]

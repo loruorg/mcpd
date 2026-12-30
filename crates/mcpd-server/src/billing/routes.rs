@@ -47,13 +47,17 @@ fn turmite(b: &Billing) -> ApiResult<&Turmite> {
         .ok_or_else(|| ApiError::NotFound("this daemon takes no payment in crypto".to_owned()))
 }
 
+/// What the payment server said is for us: it can name our key and our setup.
 fn turmite_error(e: TurmiteError) -> ApiError {
-    match e {
+    tracing::error!("no crypto payment could be opened: {e}");
+    ApiError::Unavailable(match e {
         TurmiteError::Unreachable(_) => {
-            ApiError::Unavailable(format!("{e}; try again in a minute"))
+            "the crypto payment server did not answer; try again in a minute".to_owned()
         }
-        TurmiteError::Refused(_) => ApiError::Internal(e.to_string()),
-    }
+        TurmiteError::Refused(_) => {
+            "the crypto payment could not be opened; pay by card, or write to us".to_owned()
+        }
+    })
 }
 
 fn plan_to_wire(p: &Plan) -> BillingPlan {
