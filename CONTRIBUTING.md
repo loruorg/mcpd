@@ -344,6 +344,7 @@ project ships under. Before your first pull request is merged, agree to the
 copyright and patent licences to Internet Technology Services LLC and to
 everyone who receives the software. You keep every right to your own work, and
 there is no relicensing clause.
+The `agreement` check looks for the signed line in that pull request.
 
 ## Getting help
 
