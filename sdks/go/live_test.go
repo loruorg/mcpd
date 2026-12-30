@@ -50,7 +50,7 @@ func liveClient(t *testing.T, project string) *Client {
 		WithEndpoint(endpoint),
 		WithProject(project),
 		WithEnvironment("test"),
-		WithService("mcpd-go-live", "0.3.0"),
+		WithService("mcpd-go-live", "0.4.0"),
 		// Small, so a test that forgets to flush fails on its assertions rather
 		// than on a timer that had not fired yet.
 		WithBatchSize(1000),

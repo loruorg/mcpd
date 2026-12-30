@@ -699,6 +699,33 @@ fn a_one_hour_cache_write_is_not_billed_at_the_five_minute_rate() {
 }
 
 #[test]
+fn a_cache_write_reported_as_a_total_and_by_lifetime_is_billed_once() {
+    // Anthropic's usage block has the total and the split, and every SDK sends
+    // all three. Sonnet 4 writes at 3.75 for five minutes and at 6.00 for an hour.
+    let bill = |total, five, hour| {
+        let u = input_details(
+            InputTokenDetails {
+                text: Some(0),
+                cache_write: total,
+                cache_write_5m: five,
+                cache_write_1h: hour,
+                ..Default::default()
+            },
+            Some(0),
+        );
+        let c = cost::compute(&cost::builtin_book(), "claude-sonnet-4", &u).expect("should price");
+        c.input_cost.unwrap()
+    };
+    let m = Some(1_000_000);
+    assert!((bill(m, None, m) - 6.00).abs() < 1e-9, "all of it for an hour");
+    assert!((bill(m, m, None) - 3.75).abs() < 1e-9, "all of it for five minutes");
+    assert!((bill(Some(2_000_000), m, m) - 9.75).abs() < 1e-9, "half and half");
+    // The part with no lifetime is billed at the plain write rate.
+    assert!((bill(Some(2_000_000), None, m) - 9.75).abs() < 1e-9, "half of it unsaid");
+    assert!((bill(m, None, None) - 3.75).abs() < 1e-9, "the total alone");
+}
+
+#[test]
 fn audio_input_is_billed_at_the_audio_rate_where_the_provider_charges_one() {
     // Gemini 2.5 Flash-Lite charges 0.30 per million for audio input against
     // 0.10 for text. `ModelRates` has carried an `audio_input` field the whole time

@@ -144,18 +144,21 @@ const reader = `/plugin install mcpd-mcp --marketplace loruorg/mcpd-coding-agent
     variables in the shell that starts Claude Code:
   </p>
   <CodeSwitcher class="not-prose my-6" title="Claude Code's own export" samples={[{ lang: 'curl', label: 'Environment', shiki: 'bash', code: native }]} />
-  <p>Both ways record the same turns, so use one of them. They differ in this:</p>
+  <p>
+    Both ways record the same turns, so use one of them. A daemon of your own needs version
+    0.4.0 or later for the second column:
+  </p>
   <div class="scroll-x">
     <table>
       <thead>
-        <tr><th>In mcpd 0.3.0</th><th>Plugin</th><th>Claude Code's own export</th></tr>
+        <tr><th>What you see</th><th>Plugin</th><th>Claude Code's own export</th></tr>
       </thead>
       <tbody>
         <tr><td>Model calls with tokens</td><td>Yes</td><td>Yes</td></tr>
-        <tr><td>Cost</td><td>With the cache prices</td><td>Too high: cached tokens count in full</td></tr>
-        <tr><td>Your prompt</td><td>The input of the run</td><td>In the attributes of the first step</td></tr>
+        <tr><td>Cost</td><td>With the cache prices</td><td>As Claude Code calculates it</td></tr>
+        <tr><td>Your prompt</td><td>The input of the run</td><td>The input of the run</td></tr>
         <tr><td>Claude's answers</td><td>The output of each model call</td><td>In the logs of the run</td></tr>
-        <tr><td>Tool input and output</td><td>On the tool call</td><td>In the attributes and in a step of its own</td></tr>
+        <tr><td>Tool input and output</td><td>On the tool call</td><td>The command or the file, and the output, on the tool call</td></tr>
         <tr><td>Time to the first token</td><td>No</td><td>Yes</td></tr>
         <tr><td>Time you took to allow a tool</td><td>No</td><td>Yes, as a step</td></tr>
         <tr><td>Metrics</td><td>No</td><td>Yes</td></tr>

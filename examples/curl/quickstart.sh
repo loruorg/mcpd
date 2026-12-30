@@ -11,7 +11,7 @@ export MCPD_ENDPOINT="${MCPD_ENDPOINT:-http://localhost:4317}"
 # mcpd needs no registration and no project to be created up front. Check that
 # the daemon is up and which spec version it implements.
 curl -s "$MCPD_ENDPOINT/healthz"
-# → {"status":"ok","version":"0.3.0","spec_version":"1.0.0", ...}
+# → {"status":"ok","version":"0.4.0","spec_version":"1.0.0", ...}
 # #endregion init
 
 # #region trace

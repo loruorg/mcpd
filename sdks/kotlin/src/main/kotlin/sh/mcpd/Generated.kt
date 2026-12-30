@@ -2036,7 +2036,10 @@ data class InputTokenDetails(
     @SerialName("text") val text: Long? = null,
     /** Tokens served from a prompt cache. Usually billed at a large discount. */
     @SerialName("cache_read") val cacheRead: Long? = null,
-    /** Tokens written into a prompt cache. Usually billed at a premium. */
+    /**
+     * Tokens written into a prompt cache, with those of the two counts by lifetime
+     * included. Usually billed at a premium.
+     */
     @SerialName("cache_write") val cacheWrite: Long? = null,
     /**
      * Tokens written to a five-minute ephemeral cache, where the provider prices TTLs

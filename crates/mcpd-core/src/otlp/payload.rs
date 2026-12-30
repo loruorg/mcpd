@@ -39,6 +39,7 @@ pub(super) fn input(o: &OtlpSpan) -> Option<Value> {
         .or_else(|| o.events.iter().find_map(|e| semconv_input(&e.attributes)))
         .or_else(|| o.events.iter().find_map(|e| parsed(&e.attributes, "gen_ai.prompt")))
         .or_else(|| message_events(o))
+        .or_else(|| claude_code_input(o))
 }
 
 /// What the step gave back.
@@ -55,6 +56,7 @@ pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
         .or_else(|| o.events.iter().find_map(|e| semconv_output(&e.attributes)))
         .or_else(|| o.events.iter().find_map(|e| parsed(&e.attributes, "gen_ai.completion")))
         .or_else(|| choice_events(o))
+        .or_else(|| claude_code_output(o))
 }
 
 /// A payload sent in one attribute.
@@ -143,7 +145,7 @@ fn one_or_all(messages: Value) -> Value {
 
 fn semconv_input(attributes: &Map<String, Value>) -> Option<Value> {
     let system = parsed(attributes, "gen_ai.system_instructions");
-    let messages = parsed(attributes, "gen_ai.input.messages");
+    let messages = parsed(attributes, "gen_ai.input.messages").or_else(|| asked(attributes));
     if system.is_none() {
         return messages.map(chat_messages);
     }
@@ -159,7 +161,18 @@ fn semconv_input(attributes: &Map<String, Value>) -> Option<Value> {
 }
 
 fn semconv_output(attributes: &Map<String, Value>) -> Option<Value> {
-    parsed(attributes, "gen_ai.output.messages").map(chat_messages).map(one_or_all)
+    parsed(attributes, "gen_ai.output.messages").map(chat_messages).map(one_or_all).or_else(|| {
+        attributes.get("pydantic_ai.all_messages")?;
+        parsed(attributes, "final_result")
+    })
+}
+
+/// What a Pydantic AI run was asked: its record of the whole run, up to where
+/// the agent first speaks.
+fn asked(attributes: &Map<String, Value>) -> Option<Value> {
+    let Value::Array(all) = parsed(attributes, "pydantic_ai.all_messages")? else { return None };
+    let before = |m: &Value| m.get("role").and_then(Value::as_str) != Some("assistant");
+    Some(Value::Array(all.into_iter().take_while(before).collect()))
 }
 
 /// The convention's `{role, parts}` messages as chat messages. Anything that
@@ -171,16 +184,33 @@ fn chat_messages(value: Value) -> Value {
     }
 }
 
-/// One message. A turn that answers several tool calls becomes one message for
-/// each answer, which is how every chat API writes it.
+/// One message, as the messages a chat API would hold for it.
+///
+/// The convention allows a whole turn in one message: the calls, their answers
+/// and the text that follows. Each answer is a message of its own here, and what
+/// comes after it starts a new one, so the order in which things happened stays.
 fn chat_message(message: Value) -> Vec<Value> {
     let Some(parts) = message.get("parts").and_then(Value::as_array) else {
         return vec![dify_message(message)];
     };
     let role = message.get("role").cloned().unwrap_or_else(|| json!("user"));
-    let mut said = Vec::new();
-    let mut calls = Vec::new();
-    let mut answers = Vec::new();
+    let mut out = Vec::new();
+    let (mut said, mut calls) = (Vec::new(), Vec::new());
+    let flush = |said: &mut Vec<Value>, calls: &mut Vec<Value>, out: &mut Vec<Value>| {
+        if said.is_empty() && calls.is_empty() {
+            return;
+        }
+        let mut m = json!({ "role": role });
+        if let Some(name) = message.get("name").filter(|n| !n.is_null()) {
+            m["name"] = name.clone();
+        }
+        let said = std::mem::take(said);
+        m["content"] = if said.is_empty() { Value::Null } else { content(&Value::Array(said)) };
+        if !calls.is_empty() {
+            m["tool_calls"] = Value::Array(std::mem::take(calls));
+        }
+        out.push(m);
+    };
     for part in parts {
         match part.get("type").and_then(Value::as_str) {
             Some("tool_call") => calls.push(named(&[
@@ -189,27 +219,19 @@ fn chat_message(message: Value) -> Vec<Value> {
                 ("arguments", part.get("arguments")),
             ])),
             Some("tool_call_response") => {
+                flush(&mut said, &mut calls, &mut out);
                 let answer = ["response", "result", "content"].iter().find_map(|k| part.get(*k));
                 let mut m = named(&[("tool_call_id", part.get("id")), ("content", answer)]);
                 m["role"] = json!("tool");
-                answers.push(m);
+                out.push(m);
             }
             _ => said.push(part.clone()),
         }
     }
-    let mut out = Vec::new();
-    if !said.is_empty() || !calls.is_empty() || answers.is_empty() {
-        let mut m = json!({ "role": role });
-        if let Some(name) = message.get("name").filter(|n| !n.is_null()) {
-            m["name"] = name.clone();
-        }
-        m["content"] = if said.is_empty() { Value::Null } else { content(&Value::Array(said)) };
-        if !calls.is_empty() {
-            m["tool_calls"] = Value::Array(calls);
-        }
-        out.push(m);
+    flush(&mut said, &mut calls, &mut out);
+    if out.is_empty() {
+        out.push(json!({ "role": role, "content": null }));
     }
-    out.append(&mut answers);
     out
 }
 
@@ -361,6 +383,30 @@ fn indexed_calls(attributes: &Map<String, Value>, base: &str) -> Vec<Value> {
 }
 
 // ------------------------------------------------------ one event for each message ---
+
+/// Claude Code's own names: the prompt on the span of a turn, and on the span of a
+/// tool the one thing that tool works on.
+fn claude_code_input(o: &OtlpSpan) -> Option<Value> {
+    if let Some(prompt) = o.attributes.get("user_prompt") {
+        return Some(prompt.clone());
+    }
+    if o.name != "claude_code.tool" {
+        return None;
+    }
+    let names = ["full_command", "file_path", "skill_name", "subagent_type"];
+    let given: Map<String, Value> = names
+        .iter()
+        .filter_map(|k| o.attributes.get(*k).map(|v| ((*k).to_owned(), v.clone())))
+        .collect();
+    (!given.is_empty()).then_some(Value::Object(given))
+}
+
+/// A tool's result is in an event: `output` of a command, `content` of a file that
+/// was read or written, `diff` of an edit.
+fn claude_code_output(o: &OtlpSpan) -> Option<Value> {
+    let event = o.events.iter().find(|e| e.name == "tool.output")?;
+    ["output", "diff", "content"].iter().find_map(|k| event.attributes.get(*k)).cloned()
+}
 
 /// The convention's older form: a span event for each message, named after its
 /// role, with the text in `content`.

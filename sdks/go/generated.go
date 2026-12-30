@@ -2386,7 +2386,8 @@ type InputTokenDetails struct {
 	Text *uint64 `json:"text,omitempty"`
 	// Tokens served from a prompt cache. Usually billed at a large discount.
 	CacheRead *uint64 `json:"cache_read,omitempty"`
-	// Tokens written into a prompt cache. Usually billed at a premium.
+	// Tokens written into a prompt cache, with those of the two counts by lifetime
+	// included. Usually billed at a premium.
 	CacheWrite *uint64 `json:"cache_write,omitempty"`
 	// Tokens written to a five-minute ephemeral cache, where the provider prices TTLs
 	// separately.

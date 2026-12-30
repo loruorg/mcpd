@@ -16,6 +16,15 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Coding agents
+
+- `search_docs` returns code with its line breaks and tables with their cells apart.
+- `find_runs` and `get_run` that find nothing name the other projects that have runs,
+  and `mcpd check` does the same.
+- `create_dataset` needs only a `name`.
+
+## [0.4.0] - 2026-12-31
+
 ### Ingest
 
 - OpenTelemetry spans show their prompt, answer, tool arguments and tool result from
@@ -26,10 +35,14 @@ Each GitHub release also lists the merged pull requests.
 - `gen_ai.provider.name` and the dotted token names, such as
   `gen_ai.usage.cache_read.input_tokens`, are read. A cached prompt is priced at its
   cached rate.
+- An Anthropic call that writes to a prompt cache is no longer billed for that write
+  twice. The SDKs send the total and its split by lifetime, and mcpd added them up.
 - A cost that a gateway states on a model call is kept in place of an estimate.
 - The token counts of an `invoke_agent` span no longer add to those of the model
   calls under it. A run from the Vercel AI SDK's `OpenTelemetry` integration counted
   each call twice.
+- A Pydantic AI run shows its question and its final answer, and the AI SDK's older
+  `ai.generateText` and `ai.toolCall` spans are an agent run and a tool call.
 - A run whose root names no session, thread or user takes the one its steps agree on,
   so the turns of a conversation group when only the model call names the session.
 - `user.id`, `enduser.id`, `gen_ai.user.id` and `llm.user` are hashed in a span's
@@ -37,15 +50,10 @@ Each GitHub release also lists the merged pull requests.
   attribute kept the id as it was sent.
 - OpenRouter generations show their messages, tool calls, cost and time to first token,
   and carry the `trace_name` you send.
+- Claude Code's own OpenTelemetry export shows your prompt, the tool's name and output,
+  and the cost that Claude Code calculates.
 - n8n runs and steps carry the names of the workflow and the node. Dify's span kinds,
   session, user and time to first token are read.
-
-### Coding agents
-
-- `search_docs` returns code with its line breaks and tables with their cells apart.
-- `find_runs` and `get_run` that find nothing name the other projects that have runs,
-  and `mcpd check` does the same.
-- `create_dataset` needs only a `name`.
 
 ## [0.3.0] - 2026-12-30
 
@@ -234,6 +242,8 @@ between minor versions. This file says so when one is.
 - Plans for the hosted version, billed by stored events. A daemon that you run
   has no plans and no limits from one.
 
-[Unreleased]: https://github.com/loruorg/mcpd/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/loruorg/mcpd/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/loruorg/mcpd/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/loruorg/mcpd/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/loruorg/mcpd/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/loruorg/mcpd/releases/tag/v0.1.0

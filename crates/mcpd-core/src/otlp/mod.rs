@@ -529,6 +529,16 @@ pub fn infer_kind(s: &OtlpSpan) -> SpanKind {
     if names_a_call || attr(s, &["gen_ai.system", "llm.model_name", "llm.provider"]).is_some() {
         return SpanKind::ModelGeneration;
     }
+    if let Some(op) = attr_str(s, &["ai.operationId"]) {
+        // The model calls inside carry `gen_ai.system` and were found above.
+        match op {
+            "ai.toolCall" => return SpanKind::ToolCall,
+            "ai.generateText" | "ai.streamText" | "ai.generateObject" | "ai.streamObject" => {
+                return SpanKind::AgentRun;
+            }
+            _ => {}
+        }
+    }
     if attr(s, &["n8n.workflow.id", "n8n.workflow.name"]).is_some() && s.name == "workflow.execute"
     {
         return SpanKind::WorkflowRun;
@@ -743,6 +753,7 @@ fn stated_cost(s: &OtlpSpan) -> Option<Cost> {
             "gen_ai.usage.total_cost",
             "gen_ai.usage.cost",
             "litellm.cost.total",
+            "cost_usd",
             "llm.cost.total",
             "operation.cost",
         ],
@@ -795,6 +806,10 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
 
     let res_str = |k: &str| o.resource.get(k).and_then(Value::as_str).map(str::to_owned);
 
+    // On the spans of a sub-agent, Claude Code gives the sub-agent's own id as the
+    // conversation, and the session that a person sees as `session.id`.
+    let session = if o.name.starts_with("claude_code.") { &["session.id"][..] } else { &[] };
+
     let correlation = Correlation {
         project: attr_str(o, &["mcpd.project"])
             .map(str::to_owned)
@@ -806,17 +821,19 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
             .or_else(|| res_str("deployment.environment")),
         service_name: res_str("service.name"),
         service_version: res_str("service.version"),
-        session_id: named_id(
-            o,
-            &[
-                "gen_ai.conversation.id",
-                "session.id",
-                "mcpd.session_id",
-                "gen_ai.session.id",
-                "ai.telemetry.metadata.sessionId",
-                "ai.telemetry.metadata.session_id",
-            ],
-        ),
+        session_id: named_id(o, session).or_else(|| {
+            named_id(
+                o,
+                &[
+                    "gen_ai.conversation.id",
+                    "session.id",
+                    "mcpd.session_id",
+                    "gen_ai.session.id",
+                    "ai.telemetry.metadata.sessionId",
+                    "ai.telemetry.metadata.session_id",
+                ],
+            )
+        }),
         thread_id: named_id(
             o,
             &[
@@ -879,10 +896,12 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
             .clone()
             .or_else(|| attr_str(o, &["exception.message"]).map(str::to_owned))
             .or_else(|| from_event("exception.message"))
+            .or_else(|| attr_str(o, &["error.message", "error"]).map(str::to_owned))
             .unwrap_or_else(|| "unspecified error".to_owned()),
         kind: attr_str(o, &["exception.type"])
             .map(str::to_owned)
-            .or_else(|| from_event("exception.type")),
+            .or_else(|| from_event("exception.type"))
+            .or_else(|| attr_str(o, &["error_class", "error.type"]).map(str::to_owned)),
         stack: attr_str(o, &["exception.stacktrace"])
             .map(str::to_owned)
             .or_else(|| from_event("exception.stacktrace")),
@@ -973,9 +992,14 @@ fn display_name(s: &OtlpSpan) -> String {
     let chosen = match s.name.as_str() {
         "workflow.execute" => named_id(s, &["n8n.workflow.name"]),
         "node.execute" => named_id(s, &["n8n.node.name"]),
+        "claude_code.tool" => named_id(s, &["gen_ai.tool.name", "tool_name"]),
         // The name a caller gives with `trace.trace_name`, when there is one.
         "LLM Generation" => {
             named_id(s, &["trace.name"]).filter(|name| name != "OpenRouter Request")
+        }
+        // `ai.generateText support-agent`, when the call has a `functionId`.
+        "ai.generateText" | "ai.streamText" | "ai.generateObject" | "ai.streamObject" => {
+            named_id(s, &["operation.name"])
         }
         "message" | "workflow" if s.attributes.contains_key("dify.span.kind") => {
             payload::parsed(&s.attributes, "dify.metadata")
@@ -1623,6 +1647,134 @@ mod tests {
         let s = mapped(json!({ "ai.response.text": "hello", "ai.toolCall.args": "{\"a\":1}" }));
         assert_eq!(s.output, Some(json!("hello")));
         assert_eq!(s.input, Some(json!({ "a": 1 })));
+    }
+
+    #[test]
+    fn a_vercel_ai_sdk_run_and_its_tools_are_told_apart() {
+        let send = |name: &str, attributes: Value| {
+            let o = OtlpSpan {
+                trace_id: "5b8efff798038103d269b633813fc60c".into(),
+                span_id: "eee19b7ec3c1b174".into(),
+                name: name.into(),
+                attributes: attributes.as_object().cloned().unwrap(),
+                ..OtlpSpan::default()
+            };
+            let s = to_span(&o, "p", OffsetDateTime::UNIX_EPOCH);
+            (s.name, s.kind)
+        };
+        assert_eq!(
+            send(
+                "ai.generateText",
+                json!({
+                    "ai.operationId": "ai.generateText", "operation.name": "ai.generateText support-agent",
+                })
+            ),
+            ("ai.generateText support-agent".into(), SpanKind::AgentRun)
+        );
+        assert_eq!(
+            send("ai.toolCall", json!({ "ai.operationId": "ai.toolCall" })),
+            ("ai.toolCall".into(), SpanKind::ToolCall)
+        );
+    }
+
+    #[test]
+    fn claude_codes_own_export_shows_the_prompt_and_what_a_tool_did() {
+        let span = |name: &str, status_code: i32, attributes: Value, output: Value| {
+            let object = |v: Value| v.as_object().cloned().unwrap_or_default();
+            let o = OtlpSpan {
+                trace_id: "5b8efff798038103d269b633813fc60c".into(),
+                span_id: "eee19b7ec3c1b174".into(),
+                name: name.into(),
+                status_code,
+                attributes: object(attributes),
+                events: vec![OtlpEvent {
+                    time_unix_nano: 1,
+                    name: "tool.output".into(),
+                    attributes: object(output),
+                }],
+                ..OtlpSpan::default()
+            };
+            to_span(&o, "p", OffsetDateTime::UNIX_EPOCH)
+        };
+        let turn = json!({ "gen_ai.operation.name": "invoke_agent", "user_prompt": "Fix it." });
+        let turn = span("claude_code.interaction", 0, turn, json!({}));
+        assert_eq!((turn.kind, turn.input), (SpanKind::AgentRun, Some(json!("Fix it."))));
+
+        let call = json!({
+            "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-sonnet-5-5",
+            "cost_usd": 0.004874,
+        });
+        let call = span("claude_code.llm_request", 0, call, json!({}));
+        assert_eq!(call.cost.unwrap().total_cost, Some(0.004874));
+
+        // A sub-agent's call: its own id is the conversation, the session is the person's.
+        let bash = json!({
+            "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "Bash",
+            "full_command": "cat README.md",
+            "gen_ai.conversation.id": "agent-1", "session.id": "session-1",
+        });
+        let said = json!({ "bash_command": "cat README.md", "output": "# Pedal Hire" });
+        let bash = span("claude_code.tool", 0, bash, said);
+        assert_eq!((bash.name.as_str(), bash.kind), ("Bash", SpanKind::ToolCall));
+        assert_eq!(bash.input, Some(json!({ "full_command": "cat README.md" })));
+        assert_eq!(bash.output, Some(json!("# Pedal Hire")));
+        assert_eq!(bash.correlation.session_id.as_deref(), Some("session-1"));
+
+        // A file that was read is the result, never what the tool was given.
+        let read = json!({
+            "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "Read",
+            "file_path": "README.md",
+        });
+        let read = span("claude_code.tool", 0, read, json!({ "content": "# Pedal Hire" }));
+        assert_eq!(read.input, Some(json!({ "file_path": "README.md" })));
+        assert_eq!(read.output, Some(json!("# Pedal Hire")));
+
+        let failed = json!({ "error": "Shell command failed", "error_class": "ShellError" });
+        let failed = span("claude_code.tool.execution", 2, failed, json!({})).error.unwrap();
+        assert_eq!(failed.message, "Shell command failed");
+        assert_eq!(failed.kind.as_deref(), Some("ShellError"));
+
+        // Waiting for the person is not a model call, although it names a provider.
+        let wait = json!({ "gen_ai.provider.name": "anthropic" });
+        let wait = span("claude_code.tool.blocked_on_user", 0, wait, json!({}));
+        assert_eq!(wait.kind, SpanKind::Generic);
+    }
+
+    #[test]
+    fn a_turn_in_one_message_keeps_its_order() {
+        let s = mapped(json!({ "gen_ai.output.messages": [{ "role": "assistant", "parts": [
+            { "type": "tool_call", "id": "c1", "name": "lookup", "arguments": {} },
+            { "type": "tool_call_response", "id": "c1", "response": "sent" },
+            { "type": "text", "content": "It was sent." }
+        ] }] }));
+        assert_eq!(
+            s.output,
+            Some(json!([
+                { "role": "assistant", "content": null, "tool_calls": [
+                    { "id": "c1", "name": "lookup", "arguments": {} }
+                ] },
+                { "role": "tool", "tool_call_id": "c1", "content": "sent" },
+                { "role": "assistant", "content": "It was sent." }
+            ]))
+        );
+    }
+
+    #[test]
+    fn a_pydantic_ai_run_shows_the_question_and_the_final_answer() {
+        let s = mapped(json!({
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.system_instructions": "[{\"type\":\"text\",\"content\":\"Be brief.\"}]",
+            "pydantic_ai.all_messages": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"hi\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"hello\"}]}]",
+            "final_result": "hello",
+        }));
+        assert_eq!(
+            s.input,
+            Some(json!([
+                { "role": "system", "content": "Be brief." },
+                { "role": "user", "content": "hi" }
+            ]))
+        );
+        assert_eq!(s.output, Some(json!("hello")));
     }
 
     #[test]

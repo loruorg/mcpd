@@ -2,26 +2,23 @@
 import Guide from '@/layouts/Guide.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
 import TerminalCast from '@/components/TerminalCast.astro'
-import Callout from '@/components/guides/Callout.astro'
 
 const install = `npm install ai @ai-sdk/openai @ai-sdk/otel zod \\
-  @arizeai/openinference-vercel \\
   @opentelemetry/sdk-node @opentelemetry/exporter-trace-otlp-proto`
 
 const setup = `// tracing.ts: import this once, before the first AI SDK call.
 import { NodeSDK } from '@opentelemetry/sdk-node'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
-import { OpenInferenceBatchSpanProcessor } from '@arizeai/openinference-vercel'
 import { registerTelemetry } from 'ai'
-import { LegacyOpenTelemetry } from '@ai-sdk/otel'
+import { OpenTelemetry } from '@ai-sdk/otel'
 
 export const sdk = new NodeSDK({
   serviceName: 'support-agent',
-  spanProcessors: [new OpenInferenceBatchSpanProcessor({ exporter: new OTLPTraceExporter() })],
+  traceExporter: new OTLPTraceExporter(),
 })
 sdk.start()
 
-registerTelemetry(new LegacyOpenTelemetry())`
+registerTelemetry(new OpenTelemetry())`
 
 const env = `# The base URL. The exporter adds /v1/traces itself.
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
@@ -45,7 +42,7 @@ const { text } = await generateText({
     }),
   },
   stopWhen: stepCountIs(5),
-  // Names the run: the root span becomes "ai.generateText support-agent".
+  // The agent's name in mcpd, for filters and for cost per agent.
   telemetry: { functionId: 'support-agent' },
 })
 console.log(text)
@@ -60,7 +57,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
 
 <Guide
   slug="trace-vercel-ai-sdk"
-  lede="Register the AI SDK's telemetry, add the OpenInference span processor, and export to mcpd. Every generateText call arrives as a run with its prompt, tool calls, tokens and cost."
+  lede="Register the AI SDK's telemetry and export it to mcpd. Every generateText call arrives as a run with its prompt, tool calls, tokens and cost."
   related={['log-openai-api-calls', 'trace-chat-conversations', 'llm-cost-per-user']}
 >
   <p>
@@ -70,26 +67,23 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
 
   <h2>Install the packages</h2>
   <p>
-    <code>@ai-sdk/otel</code> is the AI SDK's OpenTelemetry integration.
-    <code>@arizeai/openinference-vercel</code> rewrites its spans in the OpenInference
-    conventions, where mcpd finds each step's input and output.
+    <code>@ai-sdk/otel</code> is the AI SDK's OpenTelemetry integration. The other two
+    packages are the OpenTelemetry SDK for Node.js and its exporter.
   </p>
   <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
 
   <h2>Register the telemetry</h2>
   <p>
-    Start the OpenTelemetry SDK with the OpenInference processor in front of the
-    OTLP exporter, then register the AI SDK's <code>LegacyOpenTelemetry</code>
-    integration. Telemetry is on for every call once an integration is
-    registered.
+    Start the OpenTelemetry SDK with the OTLP exporter, then register the AI SDK's
+    <code>OpenTelemetry</code> integration. Telemetry is on for every call once an
+    integration is registered.
   </p>
   <CodeSwitcher class="not-prose my-6" title="tracing.ts" samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: setup }]} />
-  <Callout>
-    Use <code>LegacyOpenTelemetry</code>, not <code>OpenTelemetry</code>. The newer
-    integration repeats the token counts of every model call on the root
-    <code>invoke_agent</code> span. mcpd adds up the usage of every span in a run,
-    so the run's tokens and cost would count each call twice.
-  </Callout>
+  <p>
+    mcpd 0.4.0 and later read these spans. If your code registers the older
+    <code>LegacyOpenTelemetry</code>, mcpd reads that too, and the run is named
+    <code>ai.generateText support-agent</code>.
+  </p>
 
   <h2>Point the exporter at mcpd</h2>
   <p>
@@ -100,9 +94,8 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
 
   <h2>Name the call</h2>
   <p>
-    Your calls need no change. Add <code>telemetry.functionId</code> so the run
-    has a name you can filter on. Without it the root span is named
-    <code>ai.generateText</code> for every call.
+    Your calls need no change. Add <code>telemetry.functionId</code>, and mcpd records it as
+    the name of the agent, which you can filter on and group cost by.
   </p>
   <CodeSwitcher class="not-prose my-6" title="agent.ts" samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: call }]} />
 
@@ -117,10 +110,12 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     title="one generateText call with a tool"
     lines={[
       { cmd: "curl -s \"http://localhost:4317/v1/api/traces/$TRACE\" | jq -r '.spans[] | [.name, .kind, .model, .usage.input_tokens, .cost.total_cost] | @tsv'" },
-      { out: 'ai.generateText support-agent\tagent_run\tgpt-4.1-mini\t\t' },
-      { out: 'ai.generateText.doGenerate\tmodel_generation\tgpt-4.1-mini\t812\t0.000384', tone: 'ok' },
-      { out: 'ai.toolCall\ttool_call\t\t\t' },
-      { out: 'ai.generateText.doGenerate\tmodel_generation\tgpt-4.1-mini\t812\t0.000384', tone: 'ok' },
+      { out: 'invoke_agent gpt-4.1-mini\tagent_run\tgpt-4.1-mini\t\t' },
+      { out: 'step 1\tgeneric\t\t\t' },
+      { out: 'chat gpt-4.1-mini\tmodel_generation\tgpt-4.1-mini\t812\t0.00023', tone: 'ok' },
+      { out: 'execute_tool lookupOrder\ttool_call\t\t\t' },
+      { out: 'step 2\tgeneric\t\t\t' },
+      { out: 'chat gpt-4.1-mini\tmodel_generation\tgpt-4.1-mini\t812\t0.00023', tone: 'ok' },
     ]}
   />
   <table>
@@ -128,14 +123,14 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
       <tr><th>AI SDK span</th><th>mcpd kind</th><th>What it holds</th></tr>
     </thead>
     <tbody>
-      <tr><td><code>ai.generateText</code></td><td><code>agent_run</code></td><td>The whole call: the prompt and the final text</td></tr>
-      <tr><td><code>ai.generateText.doGenerate</code></td><td><code>model_generation</code></td><td>One request to the provider, with model, tokens and cost</td></tr>
-      <tr><td><code>ai.toolCall</code></td><td><code>tool_call</code></td><td>One tool execution, with its input and result</td></tr>
+      <tr><td><code>invoke_agent &lt;model&gt;</code></td><td><code>agent_run</code></td><td>The whole call: the prompt and the final text</td></tr>
+      <tr><td><code>chat &lt;model&gt;</code></td><td><code>model_generation</code></td><td>One request to the provider, with model, tokens and cost</td></tr>
+      <tr><td><code>execute_tool &lt;tool&gt;</code></td><td><code>tool_call</code></td><td>One tool execution, with its input and result</td></tr>
     </tbody>
   </table>
   <p>
     The cost of the run is the sum of its model steps. Each step is priced from
-    its token counts and mcpd's price book, as
+    its token counts, cached ones at their own rate, and mcpd's price book, as
     <a href="/docs/cost" class="link">Cost accounting</a> explains.
   </p>
 
@@ -146,24 +141,8 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     </thead>
     <tbody>
       <tr>
-        <td>The run's tokens and cost are twice the sum of its model steps</td>
-        <td>The process registered <code>OpenTelemetry</code> from <code>@ai-sdk/otel</code>. Register <code>LegacyOpenTelemetry</code> instead.</td>
-      </tr>
-      <tr>
-        <td>Spans arrive with an empty input and output</td>
-        <td>
-          The OpenInference processor is missing, so the prompt stays in AI SDK attributes such as
-          <code>ai.prompt.messages</code>. They are under <strong>Attributes</strong> in the span panel,
-          but full-text search does not read them.
-        </td>
-      </tr>
-      <tr>
-        <td>A prompt served from the provider's cache costs as much as an uncached one</td>
-        <td>
-          The AI SDK reports cached tokens as <code>ai.usage.cachedInputTokens</code>, a name mcpd does
-          not read yet. mcpd prices those tokens at the full input rate, so the figure is an upper
-          bound when caching is on.
-        </td>
+        <td>Spans arrive with an empty input and output, or a run costs twice the sum of its model steps</td>
+        <td>The daemon is older than 0.4.0. Update it.</td>
       </tr>
       <tr>
         <td>No trace arrives from a script</td>

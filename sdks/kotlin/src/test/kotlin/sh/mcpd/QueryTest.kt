@@ -198,7 +198,7 @@ class QueryTest {
         """
 
         const val HEALTH = """
-        {"status":"ok","version":"0.3.0","spec_version":"1.0.0","uptime_seconds":2,"storage":"sqlite"}
+        {"status":"ok","version":"0.4.0","spec_version":"1.0.0","uptime_seconds":2,"storage":"sqlite"}
         """
     }
 }

@@ -59,7 +59,7 @@ const code = localeOf(Astro.url.pathname)
     title="닿는지 확인"
     lines={[
       { cmd: 'curl -s "$MCPD_ENDPOINT/healthz"' },
-      { out: '{"status":"ok","version":"0.3.0","spec_version":"1.0.0",…}', tone: 'ok' },
+      { out: '{"status":"ok","version":"0.4.0","spec_version":"1.0.0",…}', tone: 'ok' },
       { cmd: 'curl -s "$MCPD_ENDPOINT/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
       { out: '# readyz touches the store, so a 503 here means the daemon is up' },
