@@ -4042,12 +4042,21 @@ impl ClickHouseStore {
     ///    the alias, which is then also read as nesting. Every alias below is
     ///    deliberately a different name from its source.
     ///
-    /// Everything a run inherits comes from its root span, chosen by the order
+    /// What a run inherits comes from its root span, chosen by the order
     /// the other two backends use: the real root first, then the earliest span,
     /// then the span id.
     fn projection_sql(&self, which: &str) -> String {
         let version = OffsetDateTime::now_utc().unix_timestamp_nanos().max(0) as u64;
         let root = |col: &str| format!("argMin({col}, (if(is_root, 0, 1), start_time, span_id))");
+        // The root's own, or the one every span that names one agrees on. The
+        // same rule as `agreed` in the embedded backend. Empty is absent here.
+        let agreed = |col: &str| {
+            format!(
+                "multiIf({root} != '', {root}, uniqExactIf({col}, {col} != '') = 1, \
+                 anyIf({col}, {col} != ''), '')",
+                root = root(col)
+            )
+        };
         format!(
             "INSERT INTO {traces} (
                trace_id, root_span_id, name, kind, status, start_time, end_time, duration_ns,
@@ -4133,9 +4142,9 @@ impl ClickHouseStore {
             tg = root("tags"),
             env = root("environment"),
             svc = root("service_name"),
-            sid = root("session_id"),
-            thr = root("thread_id"),
-            uid = root("user_id"),
+            sid = agreed("session_id"),
+            thr = agreed("thread_id"),
+            uid = agreed("user_id"),
             exp = root("experiment_id"),
             rel = root("release"),
             ver = root("service_version"),

@@ -97,6 +97,26 @@ export const INTEGRATIONS: Integration[] = [
     updated: '2026-12-30',
     repo: 'loruorg/mcpd-pi',
   },
+  {
+    slug: 'litellm',
+    name: 'LiteLLM',
+    kind: 'gateway',
+    title: 'Trace LiteLLM calls',
+    description:
+      'Record every call through the LiteLLM proxy in mcpd: prompt, answer, tokens, cost, retries and sessions. It takes one callback and four variables.',
+    blurb: 'Each call through the proxy with its prompt, answer, tokens, cost and retries.',
+    updated: '2026-12-30',
+  },
+  {
+    slug: 'openrouter',
+    name: 'OpenRouter',
+    kind: 'gateway',
+    title: 'Send OpenRouter traces to mcpd',
+    description:
+      'Record every OpenRouter request in mcpd with Broadcast: prompt, answer, tokens, the price you paid and each provider it tried. No code to change.',
+    blurb: 'Each request with its prompt, answer and the price you paid, sent by OpenRouter itself.',
+    updated: '2026-12-30',
+  },
 ]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`

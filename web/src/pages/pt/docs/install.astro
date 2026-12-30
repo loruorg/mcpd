@@ -101,6 +101,20 @@ const url = (route: string) =>
     chart, as sondas e os manifestos simples.
   </p>
 
+  <h2>Homebrew</h2>
+  <Command
+    class="not-prose my-6"
+    command="brew install loruorg/tap/mcpd"
+    secondary={[
+      { label: 'Permitir o tap antes', command: 'brew tap loruorg/tap && brew trust loruorg/tap' },
+      { label: 'Manter em execução', command: 'brew services start mcpd' },
+    ]}
+  />
+  <p>
+    Funciona no macOS e no Linux. <code>brew services</code> inicia o daemon ao abrir a
+    sessão e guarda o banco de dados em <code>var/mcpd</code>, na pasta do Homebrew.
+  </p>
+
   <h2>Script de instalação e binários</h2>
   <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
 
