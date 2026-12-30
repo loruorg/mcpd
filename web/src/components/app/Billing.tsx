@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { accountCall, DaemonError } from '@/lib/api'
+import { countStep } from '@/lib/steps'
 import type { BillingLink, BillingPlan, OrgBilling, PlanId } from '@/generated/types'
 import { Alert, failureText } from './AccountAuth'
 import { cents, count, cryptoLine, dayOf, eventsLine, overageLine, priceLine } from './billing-text'
@@ -17,6 +18,13 @@ const btn = 'legend panel-raised px-3 py-2 text-ink transition-colors hover:bg-p
 /** Whether a payment page has just sent the reader back from a purchase. */
 function returning(): boolean {
   return new URLSearchParams(location.search).get('billing') === 'done'
+}
+
+/** Take the mark of that return out of the address, so a reload is not another one. */
+function forgetReturn(): void {
+  const url = new URL(location.href)
+  url.searchParams.delete('billing')
+  history.replaceState(history.state, '', url)
 }
 
 export function Billing({ endpoint, base, owner, onChanged, onRead }: {
@@ -60,10 +68,14 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
     const t = setInterval(() => {
       tries += 1
       void load().then((read) => {
-        if (read?.status || read?.paid_until || tries >= 20) {
-          setWaiting(false)
-          onChanged()
+        const paid = read?.status || read?.paid_until
+        if (!paid && tries < 20) return
+        if (read && paid) {
+          countStep('plan_started', { plan: read.plan.id, payment: read.paid_until ? 'crypto' : 'card' })
+          forgetReturn()
         }
+        setWaiting(false)
+        onChanged()
       })
     }, 1500)
     return () => clearInterval(t)

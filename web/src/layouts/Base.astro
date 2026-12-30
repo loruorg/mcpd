@@ -198,7 +198,20 @@ const structured =
         <script type="application/ld+json" set:html={JSON.stringify(structured)} />
       )
     }
-    {import.meta.env.PUBLIC_MCPD_ENDPOINT && <script is:inline defer data-site="59" src="https://api.micaforge.com/mf.js" />}
+    {/* The interface keeps a reader's search and project in its address, so
+        there the counter gets the path and nothing else. */}
+    {import.meta.env.PUBLIC_MCPD_ENDPOINT && (
+      <script
+        is:inline
+        defer
+        data-site="59"
+        data-strip-query={noindex ? 'true' : undefined}
+        data-spa={noindex ? 'false' : undefined}
+        data-outbound={noindex ? 'false' : undefined}
+        data-downloads={noindex ? 'false' : undefined}
+        src="https://api.micaforge.com/mf.js"
+      />
+    )}
     <slot name="head" />
   </head>
 
