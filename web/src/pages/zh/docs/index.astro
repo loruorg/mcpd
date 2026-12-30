@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import SourceBuild from '@/components/SourceBuild.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
@@ -19,6 +20,9 @@ const to = (route: string) => urlFor(route, code)
   lede="mcpd 是一个在你的智能体旁边运行的进程。它记录智能体的每一步，并在步骤之间保管持久运行。"
   og="docs"
 >
+  <h2>mcpd 概要</h2>
+  <KeyFacts class="not-prose my-6" />
+
   <h2>mcpd 做什么</h2>
   <p>
     mcpd 接收你的智能体所做的事，存储下来，再以可以阅读的运行形式呈现给你。它也保管持久运行：守护进程保存游标、重试、定时器和等待，每一步里的工作由你自己的代码完成，语言不限。它是一个内置 SQLite 的二进制文件。

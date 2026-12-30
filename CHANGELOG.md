@@ -16,6 +16,23 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Coding agents
+
+- `mcpd instructions` prints a guide for coding agents: install, connect, send and
+  read runs, and the MCP server. It is the page at <https://mcpd.sh/docs/agents>.
+- `mcpd signup` makes an account with no person and writes its keys to a file. The
+  person takes the account over with a claim link. An account nobody claims is
+  deleted with its data after 30 days. **wire**
+- `mcpd check` says what an app still needs before its runs can be read, and how to
+  do each step.
+- `mcpd init` adds a short skill to a project, so its agents find the guide.
+- `mcpd api` and `mcpd mcp` use `MCPD_READ_KEY`, `MCPD_WRITE_KEY` and the like for an
+  endpoint of that scope, before `MCPD_API_KEY`.
+- The MCP servers speak the stateless protocol of 2026-07-28 and 2025-11-25 as well
+  as the older versions.
+- An endpoint that does not exist answers with a JSON 404 that says how to list them.
+  It answered with the 404 page of the interface.
+
 ### Changed
 
 - The built-in price book knows 57 more models, with the prices of 30 December 2026.

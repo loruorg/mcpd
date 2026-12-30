@@ -12,10 +12,10 @@ How to record, read and check the runs of an AI agent from a shell. No command h
 | Task | Daemon | Address | Keys |
 | --- | --- | --- | --- |
 | Try mcpd, develop, test | Your own, on this machine | `http://localhost:4317` | None |
-| Record an app that runs somewhere else | The hosted one | `https://api.mcpd.sh` | From a person's account |
+| Record an app that runs somewhere else | The hosted one | `https://api.mcpd.sh` | `mcpd signup` makes them |
 | Host it for a team | Your own, on a server | [Docker and Kubernetes](https://mcpd.sh/deploy) | You make them |
 
-Three things need a person: the hosted account at https://mcpd.sh/app, its API keys, and a paid plan. Ask for an ingest key to send runs and a read key to read them. Each key has one scope and one project.
+Two things need a person: to take over a hosted account with its claim link, and to pay for a plan.
 
 ## Install
 
@@ -32,7 +32,7 @@ mcpd() {
 }
 ```
 
-## Start a daemon
+## Start your own daemon
 
 `mcpd demo` starts with sample runs in it, and `mcpd` starts empty. With `--data :memory:` nothing stays on the disk.
 
@@ -42,16 +42,41 @@ curl -sf --retry 40 --retry-delay 1 --retry-all-errors \
   http://localhost:4317/readyz
 ```
 
-## Tell the tools where it is
-
-The SDKs and every client command read the same three variables:
+The SDKs and every client command read these variables:
 
 ```sh
 export MCPD_ENDPOINT=http://localhost:4317
 export MCPD_PROJECT=default
 ```
 
-For the hosted daemon, set `MCPD_ENDPOINT=https://api.mcpd.sh`, `MCPD_PROJECT` to the project id from the account screen, and `MCPD_API_KEY`. The app that sends runs gets the ingest key. These commands read, so they get the read key.
+## Or make a hosted account
+
+```sh
+mcpd signup --env-file mcpd.env
+set -a; . ./mcpd.env; set +a
+```
+
+`signup` needs no email address and no card. It writes the address, the project and the keys to `mcpd.env`, and prints none of them. Keep that file out of git. The app that sends runs needs `MCPD_ENDPOINT`, `MCPD_PROJECT` and `MCPD_API_KEY`, which is the ingest key. The commands below read with `MCPD_READ_KEY` by themselves. For workflows, add `--scope execute --scope worker`.
+
+It also prints a claim link. Give it to the person you work for: with it they set their address and password, and the account is theirs, with its data and its keys. The account has the limits of the Free plan. One that nobody claims is deleted with its data after 30 days. An address can make 5 accounts an hour.
+
+A person who has an account makes keys on its account screen at https://mcpd.sh/app. Each key has one scope and one project.
+
+## Check the setup
+
+```sh
+mcpd check
+```
+
+```text
+ok    daemon 0.2.0 answers at http://localhost:4317
+ok    runs can be sent
+ok    the runs of project default can be read
+todo  no run has arrived yet
+      Start your app with these settings, then run `mcpd check` again.
+```
+
+It exits 1 while a line says `todo`, and the line below names the next step.
 
 ## Send a run
 
@@ -100,9 +125,11 @@ mcpd api list_traces '{"status": "error", "from": "-1h"}'
 
 `mcpd api --list` names every endpoint, and `mcpd api --list list_traces` gives the arguments of one.
 
+To tell the next agent in this project about mcpd, `mcpd init` adds a short skill to `.claude/skills` and `.agents/skills`.
+
 ## Connect the MCP server
 
-Its tools find a run, read its steps and prompts, and search these docs. They only read. On this machine the client starts the binary:
+Its tools find a run, read its steps and prompts, and search the docs. They only read. On this machine the client starts the binary:
 
 ```sh
 claude mcp add mcpd -e MCPD_ENDPOINT="$MCPD_ENDPOINT" -- mcpd mcp
@@ -113,7 +140,7 @@ A daemon with keys also serves the tools at `/mcp`, so nothing has to be install
 
 ```sh
 claude mcp add --transport http mcpd https://api.mcpd.sh/mcp \
-  --header "Authorization: Bearer $MCPD_API_KEY"
+  --header "Authorization: Bearer $MCPD_READ_KEY"
 ```
 
 ## Check a daemon you host
@@ -122,8 +149,9 @@ claude mcp add --transport http mcpd https://api.mcpd.sh/mcp \
 
 ## What goes wrong
 
-- `401`: the daemon has keys and the request has none. Set `MCPD_API_KEY`.
+- `401`: the daemon has keys and the request has none, or the key was revoked.
 - `403`: the key has another scope or another project. An ingest key cannot read.
+- `429`: too many sign-ups or requests. `Retry-After` gives the seconds to wait.
 - `402`: the hosted plan has no events left in this month.
 - A run is stored and not in the list: the list shows one project. Compare `MCPD_PROJECT` with the project of the run.
 - An HTTP exporter sends to port 4318 when its address names no port. mcpd takes HTTP and gRPC on 4317.

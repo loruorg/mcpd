@@ -21,7 +21,7 @@ For agents:
   mcpd instructions   How to install, connect, send and read runs, with the MCP server
   mcpd signup         Make a hosted account with no person; the keys go to a file
   mcpd check          What the setup still needs, each with the step that does it
-  mcpd api --list     Every endpoint, to call as `mcpd api <id> '{...}'`
+  mcpd api            Any endpoint by its id, with the arguments as JSON
 No command asks a question. Docs: https://mcpd.sh/docs/agents.md";
 
 /// Durable runs and observability for agents, in a single binary.

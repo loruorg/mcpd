@@ -61,6 +61,7 @@ export const REDIRECTS: Readonly<Record<string, string>> = {
   '/docs/claude-code': '/docs/guides/read-traces-in-claude-code',
   '/docs/cursor': '/docs/guides/read-traces-in-claude-code',
   '/plans': '/pricing',
+  '/alternatives': '/compare',
   '/faq': '/#questions',
   '/docs/faq': '/#questions',
   '/security': '/docs/security',

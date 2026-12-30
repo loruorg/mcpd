@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 import SignalFlow from '@/components/SignalFlow.astro'
 import SourceBuild from '@/components/SourceBuild.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
@@ -18,6 +19,9 @@ const url = (route: string) =>
   lede="O mcpd é um processo que você roda ao lado do seu agente. Ele registra cada etapa do agente e mantém as execuções duráveis entre uma etapa e outra."
   og="docs"
 >
+  <h2>mcpd em resumo</h2>
+  <KeyFacts class="not-prose my-6" />
+
   <h2>O que o mcpd faz</h2>
   <p>
     O mcpd recebe o que o seu agente fez, armazena e devolve como execuções que você

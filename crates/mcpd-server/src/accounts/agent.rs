@@ -13,7 +13,7 @@
 use super::{
     at, blocking, check_password, client, erase_account, hash_bounded, limited, link, mail,
     mail_verify_link, normalise_email, now_secs, require_mail, scope_from_wire, store,
-    AccountError, AccountStore, Deleter, TokenPurpose,
+    AccountError, AccountStore, Deleter, TokenPurpose, VERIFY_TTL_SECONDS,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::query::Peer;
@@ -62,10 +62,13 @@ impl AccountStore {
         if holder.is_some_and(|h| h != account_id) {
             return Ok(false);
         }
+        // The account outlives the link that confirms the address, so a claim
+        // on the last day is not cut off between its two steps.
         tx.execute(
-            "UPDATE accounts SET email = ?2, password_hash = ?3
+            "UPDATE accounts SET email = ?2, password_hash = ?3,
+                                 unclaimed_until = MAX(unclaimed_until, ?4)
              WHERE id = ?1 AND unclaimed_until IS NOT NULL",
-            params![account_id, email, hash],
+            params![account_id, email, hash, now_secs() + 2 * VERIFY_TTL_SECONDS],
         )?;
         tx.commit()?;
         Ok(true)

@@ -99,6 +99,21 @@ fn variable(scope: KeyScope) -> String {
     }
 }
 
+/// The key a client command sends for a scope.
+///
+/// `mcpd signup` writes one key for each scope, so a shell that loaded its file
+/// holds the ingest key in `MCPD_API_KEY` and the read key beside it. A key
+/// given with `--api-key` is used as it is; `given` differs from the variable
+/// only then, because clap fills it from there otherwise.
+pub fn key_for(given: Option<&str>, scope: &str) -> Option<String> {
+    let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let given = given.map(str::to_owned);
+    if given.is_some() && given != set("MCPD_API_KEY") {
+        return given;
+    }
+    set(&format!("MCPD_{}_KEY", scope.to_uppercase())).or(given)
+}
+
 /// `mcpd signup`: make an account with no person, and keep its keys in a file.
 ///
 /// # Errors
@@ -260,9 +275,11 @@ async fn inspect(
 
     let health = http.get(format!("{endpoint}/healthz")).send().await;
     let version = match health {
-        Ok(r) if r.status().is_success() => {
-            r.json::<serde_json::Value>().await.ok().and_then(|v| v["version"].as_str().map(str::to_owned))
-        }
+        Ok(r) if r.status().is_success() => r
+            .json::<serde_json::Value>()
+            .await
+            .ok()
+            .and_then(|v| v["version"].as_str().map(str::to_owned)),
         _ => None,
     };
     let Some(version) = version else {
@@ -278,7 +295,8 @@ async fn inspect(
         Some(k) => r.bearer_auth(k),
         None => r,
     };
-    let ingest = http.post(format!("{endpoint}/v1/ingest")).json(&serde_json::json!({ "spans": [] }));
+    let ingest =
+        http.post(format!("{endpoint}/v1/ingest")).json(&serde_json::json!({ "spans": [] }));
     let sent = send(ingest, &api_key).send().await.map(|r| r.status().as_u16());
     let can_send = matches!(sent, Ok(200));
     out.push(match sent {
@@ -315,9 +333,10 @@ async fn inspect(
     let newest = page["traces"][0].clone();
     out.push(done(format!("the runs of project {project} can be read")));
     out.push(match newest["trace_id"].as_str() {
-        Some(id) => {
-            done(format!("the newest run is {} ({id})", newest["name"].as_str().unwrap_or("unnamed")))
-        }
+        Some(id) => done(format!(
+            "the newest run is {} ({id})",
+            newest["name"].as_str().unwrap_or("unnamed")
+        )),
         None if can_send => todo(
             "no run has arrived yet",
             format!("Start your app with these settings, then run `mcpd check{from}` again."),

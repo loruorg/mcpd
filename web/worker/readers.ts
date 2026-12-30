@@ -43,17 +43,22 @@ export async function forReader(request: Request, response: Response, assets: As
   if (response.status === 307) return new Response(null, { status: 308, headers: response.headers })
   if (response.status === 404) return missing(request, response, url, assets)
   if (response.status !== 200) return response
-  if (url.pathname.endsWith('.md')) return withHeaders(response, { link: canonical(url, await pageWith(url, assets)) })
+  if (url.pathname.endsWith('.md')) {
+    return withHeaders(response, { ...MARKDOWN, link: canonical(url, await pageWith(url, assets)) })
+  }
   if (!(response.headers.get('content-type') ?? '').startsWith('text/html')) return response
   if (accepts(request, 'text/markdown')) {
     const copy = await assets.fetch(new Request(new URL(copyPath(url.pathname), url), { method: request.method }))
-    if (copy.ok) return withHeaders(copy, { link: canonical(url, url.pathname), vary: 'Accept' })
+    if (copy.ok) return withHeaders(copy, { ...MARKDOWN, link: canonical(url, url.pathname), vary: 'Accept' })
   }
   return withHeaders(response, { vary: 'Accept' })
 }
 
 const exists = async (route: string, url: URL, assets: Assets): Promise<boolean> =>
   (await assets.fetch(new Request(new URL(route, url), { method: 'HEAD' }))).ok
+
+/** The asset layer names no charset for Markdown, and a browser then guesses one. */
+const MARKDOWN = { 'content-type': 'text/markdown; charset=utf-8' }
 
 /** The page that has what a copy says. A long page has a copy for each section, below its address. */
 async function pageWith(url: URL, assets: Assets): Promise<string> {

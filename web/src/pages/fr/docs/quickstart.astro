@@ -1,5 +1,6 @@
 ---
 import Doc from '@/layouts/Doc.astro'
+import KeyFacts from '@/components/KeyFacts.astro'
 
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
@@ -103,6 +104,9 @@ const url = (route: string) =>
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="chercher et analyser" />
+
+  <h2>mcpd en bref</h2>
+  <KeyFacts class="not-prose my-6" />
 
   <h2>Suite</h2>
   <ul>
