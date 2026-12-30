@@ -49,7 +49,7 @@ export const INTEGRATIONS: Integration[] = [
     title: 'Trace Claude Code sessions',
     description: 'A plugin that records each Claude Code turn in mcpd: the prompt, model calls with tokens and cost, tool calls and sub-agents. Two steps to install.',
     blurb: 'Each turn as a run: the prompt, model calls with cost, tool calls and sub-agents.',
-    updated: '2026-12-30',
+    updated: '2026-12-31',
     repo: 'loruorg/mcpd-coding-agents',
   },
   {
@@ -60,7 +60,7 @@ export const INTEGRATIONS: Integration[] = [
     short: 'Trace Codex CLI sessions',
     description: 'A plugin that records each Codex turn in mcpd: the prompt, model calls with tokens and cost, commands with their output, and sub-agents.',
     blurb: 'Each turn as a run: the prompt, model calls with cost, commands and sub-agents.',
-    updated: '2026-12-30',
+    updated: '2026-12-31',
     repo: 'loruorg/mcpd-coding-agents',
   },
   {
@@ -161,6 +161,18 @@ export const INTEGRATIONS: Integration[] = [
     blurb: 'Each test as a run, the link of each failed one, and a dataset as test cases.',
     updated: '2026-12-31',
     repo: 'loruorg/pytest-mcpd',
+  },
+  {
+    slug: 'grafana',
+    name: 'Grafana',
+    kind: 'dashboard',
+    title: 'Grafana dashboards for AI agent cost and failures',
+    short: 'Grafana dashboards for AI agents',
+    description:
+      'A Grafana data source for mcpd: cost, failures, tokens and latency of AI agents beside your other dashboards, with alert rules and traces.',
+    blurb: 'Cost, failures, tokens and latency beside your other dashboards, with alert rules.',
+    updated: '2026-12-31',
+    repo: 'loruorg/mcpd-grafana-datasource',
   },
 ]
 
