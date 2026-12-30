@@ -77,6 +77,7 @@ export const USE_CASES: UseCase[] = [
     ],
     guides: ['trace-chat-conversations', 'read-traces-in-claude-code', 'log-openai-api-calls'],
     read: [
+      { label: 'Connect the tools you already use', href: '/integrations' },
       { label: 'Find one bad run without a trace id', href: '/blog/find-one-bad-agent-run' },
       { label: 'Why an agent works locally and fails in production', href: '/blog/agent-works-locally-fails-production' },
       { label: 'Stop a tool call loop', href: '/blog/agent-tool-call-loop' },
