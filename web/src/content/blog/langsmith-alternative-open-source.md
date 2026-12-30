@@ -22,7 +22,8 @@ tags:
   - self-hosting
   - opentelemetry
   - ai agents
-title: "Open source LangSmith alternatives: How to choose"
+title: "LangSmith alternative open source: How to choose"
+updatedDate: "2026-12-30"
 ---
 
 If you want an open source LangSmith alternative you can host yourself, start with the licence. Langfuse is MIT apart from its `ee` folders. Opik, Laminar, MLflow, OpenLLMetry and mcpd are Apache-2.0. Arize Phoenix is Elastic License 2.0, which is source-available. After that, look at what has to run before the first trace, and whether you can move without re-instrumenting.
@@ -35,7 +36,7 @@ The Open Source Initiative keeps the [list of approved licences](https://opensou
 
 A README badge names one licence, while a repository can carry several, so read the LICENSE file in the root and in any subfolder. [Langfuse's](https://github.com/langfuse/langfuse/blob/main/LICENSE) begins "Portions of this software are licensed as follows": most of it is MIT, and the `ee` directories sit under a separate licence. [Phoenix's](https://github.com/Arize-ai/phoenix/blob/main/LICENSE) is [Elastic License 2.0](https://www.elastic.co/licensing/elastic-license), which says you may not provide the software to third parties as a hosted or managed service that gives users access to any substantial set of its features.
 
-These are Apache-2.0 per their licence files: [Comet Opik](https://github.com/comet-ml/opik/blob/main/LICENSE), [Laminar](https://github.com/lmnr-ai/lmnr/blob/main/LICENSE), [MLflow](https://github.com/mlflow/mlflow/blob/master/LICENSE.txt), [OpenLLMetry](https://github.com/traceloop/openllmetry/blob/main/LICENSE) and [mcpd](https://github.com/loruorg/mcpd/blob/main/LICENSE).
+These are Apache-2.0 per their licence files: [Comet Opik](https://github.com/comet-ml/opik/blob/main/LICENSE), [Laminar](https://github.com/lmnr-ai/lmnr/blob/main/LICENSE.md), [MLflow](https://github.com/mlflow/mlflow/blob/master/LICENSE.txt), [OpenLLMetry](https://github.com/traceloop/openllmetry/blob/main/LICENSE) and [mcpd](https://github.com/loruorg/mcpd/blob/main/LICENSE).
 
 To self-host for your own team, all of them work. To redistribute or resell, [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) and MIT allow it, and Elastic License 2.0 does not allow a managed service.
 
@@ -149,4 +150,6 @@ For each other tool on your shortlist, open its licence file and write down what
 
 ## Sources
 
-[langfuse/LICENSE at main · langfuse/langfuse](https://github.com/langfuse/langfuse/blob/main/LICENSE) · [phoenix/LICENSE at main · Arize-ai/phoenix](https://github.com/Arize-ai/phoenix/blob/main/LICENSE) · [mcpd README](https://github.com/loruorg/mcpd) · [Cost · mcpd](https://mcpd.sh/docs/cost) · [Forwarding · mcpd](https://mcpd.sh/docs/forwarding) · [OSI Approved Licenses](https://opensource.org/licenses) · [LangSmith Alternatives: The Best Open Source Options (2026)](https://openobserve.ai/blog/langsmith-alternatives/) · [Integrating · mcpd](https://mcpd.sh/docs/integrating).
+[langfuse/LICENSE at main · langfuse/langfuse](https://github.com/langfuse/langfuse/blob/main/LICENSE) · [phoenix/LICENSE at main · Arize-ai/phoenix](https://github.com/Arize-ai/phoenix/blob/main/LICENSE) · [Elastic License 2.0](https://www.elastic.co/licensing/elastic-license) · [LangSmith Alternatives: The Best Open Source Options (2026)](https://openobserve.ai/blog/langsmith-alternatives/) · [mcpd operations guide](https://mcpd.sh/docs/operations) · [Evaluation · mcpd](https://mcpd.sh/docs/testing)
+
+Facts checked on 30 December 2026 against 6 sources.
