@@ -1,0 +1,202 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import light from '@/assets/integrations/open-webui-light.png'
+import dark from '@/assets/integrations/open-webui-dark.png'
+
+const start = `docker run -d -p 4317:4317 -v mcpd:/data ghcr.io/loruorg/mcpd`
+
+const recorder = `https://github.com/loruorg/mcpd-open-webui/blob/main/functions/mcpd.py`
+
+const thumbs = `https://github.com/loruorg/mcpd-open-webui/blob/main/functions/mcpd_feedback.py`
+
+const otel = `ENABLE_OTEL=true
+ENABLE_OTEL_TRACES=true
+OTEL_OTLP_SPAN_EXPORTER=http
+OTEL_EXPORTER_OTLP_ENDPOINT=http://mcpd:4317/v1/traces`
+---
+
+<Integration
+  slug="open-webui"
+  lede="A filter function for Open WebUI. Each answer becomes a run in mcpd, with every model call, tool call and looked-up text under it, for all the people on your server."
+  related={['litellm', 'dify', 'n8n']}
+>
+  <p>
+    You need Open WebUI 0.11.3 or later, an admin account on it, and mcpd at
+    <a href="/app" class="link">mcpd.sh</a> or on your own server. mcpd sits beside Open WebUI. Chats
+    do not pass through it.
+  </p>
+
+  <h2>Import the function</h2>
+  <p>
+    If you host mcpd yourself, start it where Open WebUI can reach it:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="start mcpd" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: start }]} />
+  <p>
+    In Open WebUI, open <strong>Settings</strong>, then <strong>Functions</strong>. Click
+    <strong>+</strong>, choose <strong>Import from URL</strong> and give it this address:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="import from URL" samples={[{ lang: 'curl', label: 'URL', shiki: 'text', code: recorder }]} />
+  <p>
+    A function runs with full access to your server, so read the code before you save it. It is one
+    file and installs no packages.
+  </p>
+
+  <h2>Set it up</h2>
+  <ol>
+    <li>
+      Click the gear on the function's row. Set <strong>Endpoint</strong> to the address of mcpd, and
+      <strong>Ingest key</strong> if mcpd wants one. The hosted endpoint is
+      <code>https://api.mcpd.sh</code>.
+    </li>
+    <li>Turn the function on with the switch on its row.</li>
+    <li>
+      In its <strong>⋯</strong> menu, turn on <strong>Global</strong> to record every model. To record
+      only some, pick the function under <strong>Filters</strong> on those models in
+      <strong>Workspace</strong>.
+    </li>
+    <li>
+      Under <strong>Settings</strong>, <strong>Models</strong>, open <strong>Model Defaults</strong> and
+      turn on <strong>Usage</strong>. Without it, Open WebUI does not ask providers for token counts, and
+      most send none.
+    </li>
+  </ol>
+  <p>
+    Open WebUI often runs in a container, and there <code>localhost</code> is the container itself. Use
+    the name of the mcpd container on a shared Docker network, such as <code>http://mcpd:4317</code>.
+    Empty settings fall back to <code>MCPD_ENDPOINT</code>, <code>MCPD_API_KEY</code> and
+    <code>MCPD_PROJECT</code> in Open WebUI's environment.
+  </p>
+
+  <h2>What you see</h2>
+  <p>
+    One run for each answer. Here somebody asked where an order is. The model called one tool to find
+    the order, and a second one to find the parcel:
+  </p>
+  <Shot src={light} dark={dark} alt="A run in mcpd: the turn chat with three model calls, and the tool calls get_order and get_tracking between them, on a time line" caption="Open WebUI 0.14.3 with a stand-in model that gives fixed answers. It has no price, so mcpd says unpriced." />
+  <p>
+    A model call holds the whole prompt as the model got it, the answer, the reasoning, the stop
+    reason, the time to the first token and the tokens. mcpd works out the cost from its
+    <a href="/llm-pricing" class="link">price book</a>.
+  </p>
+  <p>
+    When <strong>Preload files</strong> is on, Open WebUI looks up files and knowledge before the first
+    call. That is a step of its own, with the texts and their scores. When it is off, which is the
+    default, the model reads files with a tool, and you see tool calls.
+  </p>
+  <p>
+    The answers of one chat share a thread, so you can read them as a conversation. An answer that
+    somebody stopped is cancelled and keeps the text it had. Calls through Open WebUI's API are
+    recorded too.
+  </p>
+
+  <h2>Thumbs up and thumbs down</h2>
+  <p>
+    A second function puts each thumb on the run of its answer, with the reason and the comment.
+    Import it in the same way and turn it on. It uses the settings of the first one:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="import from URL" samples={[{ lang: 'curl', label: 'URL', shiki: 'text', code: thumbs }]} />
+  <p>
+    That finds the answers people did not like. The first column opens the run, with everything that
+    led to the answer:
+  </p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="answers with a thumbs down"
+    lines={[
+      { cmd: 'mcpd api list_feedback \'{"kind": "thumbs"}\' |' },
+      { out: "    jq -r '.feedback[] | select(.value == \"down\")" },
+      { out: "      | [.trace_id[:8], .comment] | @tsv'" },
+      { out: '5ac31b26\tnot_accurate: It came on Friday', tone: 'warn' },
+    ]}
+  />
+
+  <h2>What stays on your server</h2>
+  <p>
+    The function sends the id of the user, and mcpd stores a keyed hash of it. The name and the email
+    address are not sent. Temporary chats are not recorded, and images are left out. With
+    <strong>Record prompts and answers</strong> off, mcpd gets times, tokens, models and tool names,
+    and no texts.
+  </p>
+  <p>With it on, chats are stored as people wrote them. Tell the people on your server.</p>
+
+  <h2>With Open WebUI's own OpenTelemetry export</h2>
+  <p>
+    Open WebUI can send OpenTelemetry about itself, and mcpd takes it. These variables turn it on:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="Open WebUI's environment" samples={[{ lang: 'curl', label: 'Env', shiki: 'bash', code: otel }]} />
+  <p>
+    It describes the web server: requests, database connections and outgoing calls. We asked Open WebUI
+    0.14.3 one question that needed two tools, and sent the turn both ways:
+  </p>
+  <table>
+    <thead>
+      <tr><th></th><th>The mcpd function</th><th>The export</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Steps</td>
+        <td>5: the turn, 2 model calls, 2 tool calls</td>
+        <td>107, of which 99 are database connections</td>
+      </tr>
+      <tr>
+        <td>A model call</td>
+        <td>Model, prompt, answer, tokens, time to the first token</td>
+        <td>An HTTP request with its address, status and time</td>
+      </tr>
+      <tr>
+        <td>Tool calls</td>
+        <td>Input, output and error</td>
+        <td>None</td>
+      </tr>
+      <tr>
+        <td>Titles, tags and follow-up questions</td>
+        <td>No, they do not pass through filters</td>
+        <td>As HTTP requests</td>
+      </tr>
+      <tr>
+        <td>Who asked</td>
+        <td>A user id, stored as a keyed hash</td>
+        <td>User id, role and email address. mcpd shortens the address</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    The two do not count tokens twice, so you can use both. Give the export a project of its own, or its
+    traces fill the list of runs.
+  </p>
+
+  <h2>When nothing arrives</h2>
+  <p>
+    No chat waits for mcpd. Open WebUI's log (<code>docker logs open-webui</code>) names the problem,
+    once for each outage.
+  </p>
+  <table>
+    <thead>
+      <tr><th>What you see</th><th>What to do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>"no answer from" and an address</td>
+        <td>
+          Set the endpoint to an address that works from inside Open WebUI's container. The newest steps
+          wait in memory and arrive when mcpd answers.
+        </td>
+      </tr>
+      <tr>
+        <td>"refused the key"</td>
+        <td>Set the ingest key to a key with the ingest scope.</td>
+      </tr>
+      <tr>
+        <td>No line in the log and no runs</td>
+        <td>Turn the function on, and turn on Global or pick it on the model.</td>
+      </tr>
+      <tr>
+        <td>Runs without tokens</td>
+        <td>Turn on Usage in Model Defaults.</td>
+      </tr>
+    </tbody>
+  </table>
+</Integration>
