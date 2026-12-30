@@ -60,9 +60,12 @@ hermes`
     title="with mcpd running, and without"
     lines={[
       { cmd: 'hermes mcpd check' },
-      { out: 'http://localhost:4317 answers. Turns go to the project default, with prompts and answers.', tone: 'ok' },
+      { out: 'http://localhost:4317 answers. Turns go to the project', tone: 'ok' },
+      { out: 'default, with prompts and answers.', tone: 'ok' },
       { cmd: 'hermes mcpd check' },
-      { out: 'Not ready: no answer from http://localhost:4317 ([Errno 111] Connection refused). Start mcpd, or set the endpoint of the mcpd plugin.', tone: 'warn' },
+      { out: 'Not ready: no answer from http://localhost:4317', tone: 'warn' },
+      { out: '([Errno 111] Connection refused). Start mcpd, or set', tone: 'warn' },
+      { out: 'the endpoint of the mcpd plugin.', tone: 'warn' },
     ]}
   />
 
