@@ -25,7 +25,7 @@ const title = page === 1 ? BLOG.title : `${BLOG.title}, page ${page}`
 const description = page === 1 ? BLOG.description : `${BLOG.description} Page ${page} of ${pages}.`
 ---
 
-<Base title={title} description={description} noindex={posts.length === 0}>
+<Base title={page === 1 ? BLOG.head : title} description={description} noindex={posts.length === 0}>
   <Fragment slot="head">
     <link rel="alternate" type="application/rss+xml" title={`${BLOG.title} · ${SITE.name}`} href={BLOG.feed} />
     {newer && <link rel="prev" href={newer} />}

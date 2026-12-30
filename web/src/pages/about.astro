@@ -3,6 +3,7 @@
 import Base from '@/layouts/Base.astro'
 import { LANGUAGES, SITE } from '@/lib/site'
 import { dollars, number, PLANS } from '@/lib/plans'
+import { faqPage, graph, ORG_ID } from '@/lib/schema'
 
 const [free, pro] = PLANS
 const sdks = LANGUAGES.filter((l) => l.id !== 'curl').map((l) => l.label)
@@ -28,28 +29,10 @@ const faq = [
   { q: 'Is it the other mcpd?', a: 'There is an unrelated project of the same name that manages MCP servers. This one is at mcpd.sh and github.com/loruorg/mcpd.' },
   { q: 'Does it send telemetry?', a: 'A daemon that you run sends nothing anywhere unless you configure it to.' },
 ]
-const schema = [
-  {
-    '@context': 'https://schema.org',
-    '@type': 'Organization',
-    '@id': `${SITE.url}/#organization`,
-    name: SITE.name,
-    legalName: 'Internet Technology Services LLC',
-    url: SITE.url,
-    logo: `${SITE.url}/favicon.svg`,
-    description: definition,
-    email: 'hi@mcpd.sh',
-    sameAs: [SITE.repo, 'https://www.npmjs.com/package/mcpd-sdk', 'https://pypi.org/project/mcpd-sdk/', 'https://crates.io/crates/mcpd-sdk', 'https://hex.pm/packages/mcpd'],
-  },
-  {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
-  },
-].map((d) => JSON.stringify(d))
+const schema = [graph({ ...faqPage(faq), '@id': `${SITE.url}/about#faq`, about: { '@id': ORG_ID } })]
 ---
 
-<Base title="About" description={definition} schema={schema}>
+<Base title="About mcpd: who makes it, and key facts" description={definition} schema={schema}>
   <div class="mx-auto max-w-[62rem] px-5 py-14 sm:px-8 lg:py-20">
     <h1 class="display text-[clamp(2rem,4vw,3rem)]">About mcpd</h1>
     <p class="mt-5 max-w-[62ch] text-[1.0625rem] leading-relaxed text-ink">{definition}</p>

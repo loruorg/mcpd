@@ -385,6 +385,10 @@ jaeger-agent --reporter.grpc.host-port=localhost:4317`
 
   <h2>Attributes mcpd reads</h2>
   <p>
+    To see what your instrumentation writes, paste one of its spans into the
+    <a href="/tools/otel-span-checker" class="link">span checker</a>.
+  </p>
+  <p>
     Two sets of attribute names are in use for AI spans: OpenTelemetry's own
     <code>gen_ai.*</code> and OpenInference's <code>llm.*</code> with
     <code>openinference.span.kind</code>. mcpd reads both, and its own

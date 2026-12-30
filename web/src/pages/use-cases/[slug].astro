@@ -1,0 +1,102 @@
+---
+/** One page for each job in `lib/use-cases`, and the head of its topic on the blog. */
+import Base from '@/layouts/Base.astro'
+import Crumbs from '@/components/Crumbs.astro'
+import DurableRun from '@/components/DurableRun.astro'
+import Faq from '@/components/Faq.astro'
+import MonitorChart from '@/components/MonitorChart.astro'
+import PipelineDiagram from '@/components/PipelineDiagram.astro'
+import PromptLabels from '@/components/PromptLabels.astro'
+import QueryDemo from '@/components/QueryDemo.astro'
+import RunViews from '@/components/RunViews.astro'
+import Shot from '@/components/Shot.astro'
+import { allPosts, postPath } from '@/lib/blog'
+import { guide, guidePath } from '@/lib/guides'
+import { absolute, faqPage, graph, ORG_ID, SITE_ID, SOFTWARE_ID } from '@/lib/schema'
+import { topicOf, USE_CASES, useCasePath, type UseCase } from '@/lib/use-cases'
+
+export function getStaticPaths() {
+  return USE_CASES.map((page) => ({ params: { slug: page.slug }, props: { page } }))
+}
+const { page } = Astro.props as { page: UseCase }
+const path = useCasePath(page.slug)
+const url = absolute(path)
+
+const linked = new Set(page.read.map((r) => r.href))
+const posts = (await allPosts()).filter((p) => topicOf(p.id)?.slug === page.slug && !linked.has(postPath(p.id)))
+const others = USE_CASES.filter((u) => u.slug !== page.slug)
+
+const schema = [
+  graph(
+    {
+      '@type': 'WebPage',
+      '@id': `${url}#webpage`,
+      name: page.title,
+      description: page.description,
+      url,
+      inLanguage: 'en',
+      isPartOf: { '@id': SITE_ID },
+      about: { '@id': SOFTWARE_ID },
+      publisher: { '@id': ORG_ID },
+      primaryImageOfPage: { '@type': 'ImageObject', url: absolute(`/shots/${page.shot}-light.webp`) },
+    },
+    faqPage(page.faq),
+  ),
+]
+---
+
+<Base
+  title={page.head}
+  description={page.description}
+  schema={schema}
+  trail={[{ name: 'Use cases', path: '/use-cases' }, { name: page.name, path }]}
+>
+  <div class="mx-auto max-w-[68rem] px-5 py-12 sm:px-8 lg:py-16">
+    <Crumbs trail={[{ name: 'Use cases', path: '/use-cases' }]} />
+    <h1 class="display max-w-[20ch] text-[clamp(2rem,4.4vw,3.25rem)]">{page.title}</h1>
+    <p class="mt-5 max-w-[58ch] text-[1.0625rem] leading-relaxed text-ink-2 sm:text-[1.125rem]">{page.lede}</p>
+    <div class="mt-7 flex flex-wrap gap-3">
+      <a href="/app" class="btn btn-primary">Start free</a>
+      <a href="/docs/quickstart" class="btn btn-secondary">Host it yourself</a>
+    </div>
+
+    <Shot class="mt-12" name={page.shot} alt={page.shotAlt} caption={page.shotCaption} />
+
+    <section class="mt-16 grid gap-x-14 gap-y-10 md:grid-cols-2">
+      {page.steps.map((s) => (
+        <div>
+          <h2 class="text-[1.125rem] font-semibold leading-snug text-ink">{s.title}</h2>
+          <p class="mt-2.5 text-[0.9375rem] leading-relaxed text-ink-2">{s.text}</p>
+          {s.link && <p class="mt-2.5 text-[0.9375rem]"><a href={s.link.href} class="link">{s.link.label}</a></p>}
+        </div>
+      ))}
+    </section>
+
+    <div class="mt-16">
+      {page.slug === 'debug-ai-agents' && <RunViews />}
+      {page.slug === 'ai-agent-monitoring' && <MonitorChart />}
+      {page.slug === 'llm-cost-tracking' && <QueryDemo />}
+      {page.slug === 'evaluate-ai-agents' && <PromptLabels />}
+      {page.slug === 'durable-ai-agents' && <DurableRun />}
+      {page.slug === 'self-hosted-llm-observability' && <PipelineDiagram />}
+    </div>
+
+    <Faq class="mt-16" faq={page.faq} />
+
+    <section class="mt-16">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Guides and articles</h2>
+      <ul class="mt-5 grid gap-x-14 gap-y-3 text-[0.9375rem] md:grid-cols-2">
+        {page.guides.map(guide).map((g) => <li><a href={guidePath(g.slug)} class="link">{g.title}</a></li>)}
+        {page.read.map((r) => <li><a href={r.href} class="link">{r.label}</a></li>)}
+        {posts.map((p) => <li><a href={postPath(p.id)} class="link">{p.data.title}</a></li>)}
+      </ul>
+    </section>
+
+    <nav class="mt-16" aria-label="Other use cases">
+      <h2 class="text-[1.25rem] font-semibold text-ink">Other use cases</h2>
+      <ul class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[0.9375rem]">
+        {others.map((u) => <li><a class="link" href={useCasePath(u.slug)}>{u.name}</a></li>)}
+      </ul>
+    </nav>
+  </div>
+</Base>

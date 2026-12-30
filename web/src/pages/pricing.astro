@@ -99,7 +99,7 @@ const schema = [
 ].map((d) => JSON.stringify(d))
 ---
 
-<Base title={title} description={description} schema={schema}>
+<Base title={`${title}: free up to ${number(free.events_included!)} events a month`} description={description} schema={schema}>
   <div class="mx-auto max-w-[86rem] px-5 py-14 sm:px-8 lg:py-20">
     <h1 class="display max-w-[20ch] text-[clamp(2.25rem,4.6vw,3.5rem)]">One price for events. Members are free.</h1>
     <p class="mt-5 max-w-[56ch] text-[1.0625rem] leading-relaxed text-ink-2">

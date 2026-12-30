@@ -1,0 +1,40 @@
+---
+/**
+ * A screenshot of the interface, in the theme of the page. Both images are in
+ * the markup and the hidden one is never loaded, because it is lazy and has no box.
+ */
+import { imageSize } from '@/lib/image-size'
+import type { Shot } from '@/lib/use-cases'
+
+interface Props {
+  name: Shot
+  alt: string
+  caption: string
+  class?: string
+}
+const { name, alt, caption, class: className = '' } = Astro.props
+const src = (theme: 'light' | 'dark') => `/shots/${name}-${theme}.webp`
+const size = imageSize(src('light'))
+---
+
+<figure class={className}>
+  <img class="shot shot-light" src={src('light')} alt={alt} width={size?.width} height={size?.height} loading="lazy" decoding="async" />
+  <img class="shot shot-dark" src={src('dark')} alt={alt} width={size?.width} height={size?.height} loading="lazy" decoding="async" />
+  <figcaption class="mt-3 text-[0.875rem] text-ink-3">{caption}</figcaption>
+</figure>
+
+<style>
+  .shot {
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--color-scribe);
+    border-radius: var(--radius-panel);
+  }
+  .shot-dark { display: none; }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .shot-light { display: none; }
+    :global(:root:not([data-theme='light'])) .shot-dark { display: block; }
+  }
+  :global(:root[data-theme='dark']) .shot-light { display: none; }
+  :global(:root[data-theme='dark']) .shot-dark { display: block; }
+</style>

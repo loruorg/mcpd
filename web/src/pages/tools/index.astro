@@ -1,0 +1,42 @@
+---
+/** The free tools, and the pages of data beside them. */
+import Base from '@/layouts/Base.astro'
+import { MODELS } from '@/lib/prices'
+import { absolute, graph, SITE_ID } from '@/lib/schema'
+
+const title = 'Free tools for LLM developers'
+const description = 'A cost calculator, a price table, an OpenTelemetry span checker and templates for tests, alerts and judges. Free, with no account.'
+const TOOLS = [
+  { name: 'LLM cost calculator', path: '/tools/llm-cost-calculator', text: `Enter tokens and calls, and compare the month on ${MODELS.length} models.` },
+  { name: 'LLM API prices compared', path: '/llm-pricing', text: 'Input, cached and output prices in one table, and what a ten-step agent run costs.' },
+  { name: 'OpenTelemetry LLM span checker', path: '/tools/otel-span-checker', text: 'Paste a span and see which GenAI attributes are missing, renamed or of the wrong type.' },
+  { name: 'Templates', path: '/templates', text: 'Judge prompts, an evaluation dataset, alert rules, a Collector config and a CI workflow to copy.' },
+  { name: 'Glossary', path: '/glossary', text: 'The words of tracing, evaluation and durable execution in a few sentences each.' },
+]
+const schema = [
+  graph({
+    '@type': 'CollectionPage',
+    name: title,
+    description,
+    url: absolute('/tools'),
+    inLanguage: 'en',
+    isPartOf: { '@id': SITE_ID },
+    mainEntity: { '@type': 'ItemList', itemListElement: TOOLS.map((t, i) => ({ '@type': 'ListItem', position: i + 1, name: t.name, url: absolute(t.path) })) },
+  }),
+]
+---
+
+<Base title={title} description={description} schema={schema} trail={[{ name: 'Tools', path: '/tools' }]}>
+  <div class="mx-auto max-w-[68rem] px-5 py-12 sm:px-8 lg:py-20">
+    <h1 class="display max-w-[16ch] text-[clamp(2rem,4.4vw,3.25rem)]">{title}</h1>
+    <p class="mt-5 max-w-[56ch] text-[1.0625rem] leading-relaxed text-ink-2">They run in your browser and need no account.</p>
+    <ul class="mt-14 grid gap-x-14 gap-y-10 md:grid-cols-2">
+      {TOOLS.map((t) => (
+        <li>
+          <h2 class="text-[1.25rem] font-semibold leading-snug"><a href={t.path} class="text-ink transition-colors hover:text-accent">{t.name}</a></h2>
+          <p class="mt-2 text-[0.9375rem] leading-relaxed text-ink-2">{t.text}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</Base>

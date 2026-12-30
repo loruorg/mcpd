@@ -1,0 +1,178 @@
+---
+/** What a call, a day and a month cost on every model in the price book. Works out in the page and sends nothing. */
+import Base from '@/layouts/Base.astro'
+import Crumbs from '@/components/Crumbs.astro'
+import Faq from '@/components/Faq.astro'
+import { callCost, usd } from '@/lib/price-math'
+import { MAKER_NAMES, MODELS, PRICES_AS_OF } from '@/lib/prices'
+import { absolute, faqPage, graph, jsonLd, ORG_ID, SITE_ID } from '@/lib/schema'
+
+const title = 'LLM cost calculator'
+const description = `Enter the tokens of a call and the calls in a month, and see the cost on ${MODELS.length} models from OpenAI, Anthropic, Google and others, with cached input.`
+const url = absolute('/tools/llm-cost-calculator')
+const DEFAULTS = { input: 6000, cached: 50, output: 500, calls: 100000 }
+const FIRST = ['claude-sonnet-5-6', 'gpt-6.2-sol', 'gemini-3.8-flash', 'claude-haiku-5-5']
+const cost = (m: (typeof MODELS)[number]) => callCost(m, { input: DEFAULTS.input, cached: (DEFAULTS.input * DEFAULTS.cached) / 100, output: DEFAULTS.output })
+const rows = MODELS.map((m) => ({ m, cost: cost(m) })).sort((a, b) => a.cost - b.cost)
+const picked = MODELS.find((m) => m.id === FIRST[0])!
+const day = new Date(`${PRICES_AS_OF}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+const faq = [
+  { q: 'How do I find the tokens of a call?', a: 'Read the usage field in the answer of the provider. It has the input and output tokens, and the cached ones. For many calls, record them with OpenTelemetry and look at the median and the largest.' },
+  { q: 'How many tokens is a word?', a: 'In English, a token is about three quarters of a word, so 1,000 words are roughly 1,300 tokens. Other languages and code use more.' },
+  { q: 'What do I enter for an agent?', a: 'Count each model call. An agent run with ten steps is ten calls, and each one sends the history again, so the average input is much larger than the first prompt.' },
+  { q: 'Does the calculator send my numbers anywhere?', a: 'No. The prices are in the page and the sums are done in your browser.' },
+]
+const schema = [
+  graph(
+    {
+      '@type': 'WebApplication',
+      '@id': `${url}#app`,
+      name: title,
+      description,
+      url,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Any',
+      browserRequirements: 'Requires JavaScript',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      publisher: { '@id': ORG_ID },
+      isPartOf: { '@id': SITE_ID },
+      dateModified: PRICES_AS_OF,
+    },
+    faqPage(faq),
+  ),
+]
+const data = jsonLd(Object.fromEntries(MODELS.map(({ id, input, output, cache_read, tiers }) => [id, { input, output, cache_read, tiers }])))
+const FIELDS = [
+  { id: 'input', label: 'Input tokens in a call', value: DEFAULTS.input, max: 10_000_000 },
+  { id: 'cached', label: 'Part of the input that is cached (%)', value: DEFAULTS.cached, max: 100 },
+  { id: 'output', label: 'Output tokens in a call', value: DEFAULTS.output, max: 1_000_000 },
+  { id: 'calls', label: 'Calls in a month', value: DEFAULTS.calls, max: 1_000_000_000 },
+]
+---
+
+<Base title="LLM cost calculator for API tokens" description={description} updated={PRICES_AS_OF} schema={schema} trail={[{ name: 'Tools', path: '/tools' }, { name: title, path: '/tools/llm-cost-calculator' }]}>
+  <div class="mx-auto max-w-[68rem] px-5 py-12 sm:px-8 lg:py-16" id="calculator">
+    <Crumbs trail={[{ name: 'Tools', path: '/tools' }]} />
+    <h1 class="display text-[clamp(2rem,4vw,3rem)]">{title}</h1>
+    <p class="mt-5 max-w-[60ch] text-[1.0625rem] leading-relaxed text-ink-2">
+      The price of a call, a day and a month, for {MODELS.length} models with the prices of {day}.
+    </p>
+
+    <form class="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-16">
+      <div class="grid gap-5">
+        <div>
+          <label for="model" class="block text-[0.9375rem] text-ink">Model</label>
+          <select id="model" name="model" class="field mt-1.5 h-11 w-full px-3 text-[1rem]">
+            {MAKER_NAMES.map((maker) => (
+              <optgroup label={maker}>
+                {MODELS.filter((m) => m.maker === maker).map((m) => <option value={m.id} selected={m.id === picked.id}>{m.id}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+        {FIELDS.map((f) => (
+          <div>
+            <label for={f.id} class="block text-[0.9375rem] text-ink">{f.label}</label>
+            <input id={f.id} name={f.id} type="number" inputmode="numeric" min="0" max={f.max} value={f.value} class="field data mt-1.5 h-11 w-full px-3 text-[1rem]" />
+          </div>
+        ))}
+      </div>
+      <div class="self-start bg-panel-1 px-6 py-7 sm:px-8" style="border-radius: var(--radius-panel)" aria-live="polite">
+        <p class="text-[0.9375rem] text-ink-2">A month on <span data-name class="text-ink">{picked.id}</span></p>
+        <p class="mt-2 text-[2.5rem] font-semibold leading-none text-ink" data-month>{usd(cost(picked) * DEFAULTS.calls)}</p>
+        <dl class="mt-7 grid grid-cols-2 gap-x-8 gap-y-5 text-[0.9375rem]">
+          <div><dt class="text-ink-3">One call</dt><dd class="data mt-1 text-ink" data-call>{usd(cost(picked))}</dd></div>
+          <div><dt class="text-ink-3">A day</dt><dd class="data mt-1 text-ink" data-day>{usd((cost(picked) * DEFAULTS.calls) / 30)}</dd></div>
+          <div><dt class="text-ink-3">Input in a month</dt><dd class="data mt-1 text-ink" data-in>{usd(callCost(picked, { input: DEFAULTS.input, cached: (DEFAULTS.input * DEFAULTS.cached) / 100, output: 0 }) * DEFAULTS.calls)}</dd></div>
+          <div><dt class="text-ink-3">Output in a month</dt><dd class="data mt-1 text-ink" data-out>{usd(callCost(picked, { input: 0, cached: 0, output: DEFAULTS.output }) * DEFAULTS.calls)}</dd></div>
+        </dl>
+      </div>
+    </form>
+
+    <section class="mt-16">
+      <h2 class="display text-[1.75rem]">The same month on every model</h2>
+      <div class="scroll-x mt-5">
+        <table class="w-full text-left sm:min-w-[30rem] text-[0.9375rem]">
+          <thead>
+            <tr>
+              <th scope="col" class="py-2.5 pl-3 pr-6 font-normal text-ink-3">Model</th>
+              <th scope="col" class="py-2.5 pr-6 font-normal text-ink-3 max-sm:hidden">Maker</th>
+              <th scope="col" class="py-2.5 pr-6 text-right font-normal text-ink-3">One call</th>
+              <th scope="col" class="py-2.5 pr-3 text-right font-normal text-ink-3">A month</th>
+            </tr>
+          </thead>
+          <tbody data-rows>
+            {rows.map(({ m, cost }) => (
+              <tr class="odd:bg-panel-1" data-model={m.id}>
+                <th scope="row" class="py-2 pl-3 pr-6 font-normal text-ink">{m.id}</th>
+                <td class="py-2 pr-6 text-ink-2 max-sm:hidden">{m.maker}</td>
+                <td class="data py-2 pr-6 text-right text-ink-2">{usd(cost)}</td>
+                <td class="data py-2 pr-3 text-right text-ink">{usd(cost * DEFAULTS.calls)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-4 max-w-[66ch] text-[0.8125rem] leading-relaxed text-ink-3">
+        A longer prompt can fall into a dearer tier, and the sums include that. They leave out cache writes, batch
+        discounts and tool fees. All prices are in the <a class="underline" href="/llm-pricing">LLM API price table</a>.
+      </p>
+    </section>
+
+    <section class="mt-16 max-w-[62ch]">
+      <h2 class="text-[1.25rem] font-semibold text-ink">See what your agent really costs</h2>
+      <p class="mt-4 text-[0.9375rem] leading-relaxed text-ink-2">
+        A calculator needs averages, and the expensive runs are the ones far from the average. mcpd records the tokens
+        of each call and prices them, so you can sort real runs by cost.
+        <a href="/use-cases/llm-cost-tracking" class="link">Track LLM costs</a>
+      </p>
+    </section>
+
+    <Faq class="mt-14" faq={faq} />
+  </div>
+  <script type="application/json" id="rates" set:html={data} />
+</Base>
+
+<script>
+  import { callCost, usd, type Rates } from '@/lib/price-math'
+
+  const root = document.getElementById('calculator')
+  const form = root?.querySelector('form')
+  if (root && form) {
+    const rates = JSON.parse(document.getElementById('rates')!.textContent!) as Record<string, Rates>
+    const number = (name: string) => {
+      const el = form.elements.namedItem(name) as HTMLInputElement
+      return Math.min(Math.max(Number(el.value) || 0, 0), Number(el.max))
+    }
+    const put = (key: string, text: string) => (root.querySelector(`[data-${key}]`)!.textContent = text)
+    const body = root.querySelector('[data-rows]')!
+    const rows = [...body.querySelectorAll<HTMLTableRowElement>('tr')]
+
+    const update = () => {
+      const model = (form.elements.namedItem('model') as HTMLSelectElement).value
+      const input = number('input')
+      const cached = (input * number('cached')) / 100
+      const output = number('output')
+      const calls = number('calls')
+      const call = callCost(rates[model]!, { input, cached, output })
+      const inputOnly = callCost(rates[model]!, { input, cached, output: 0 })
+      put('name', model)
+      put('month', usd(call * calls))
+      put('call', usd(call))
+      put('day', usd((call * calls) / 30))
+      put('in', usd(inputOnly * calls))
+      put('out', usd((call - inputOnly) * calls))
+      const costs = new Map(rows.map((r) => [r, callCost(rates[r.dataset.model!]!, { input, cached, output })]))
+      rows.sort((a, b) => costs.get(a)! - costs.get(b)!)
+      for (const r of rows) {
+        r.cells[2]!.textContent = usd(costs.get(r)!)
+        r.cells[3]!.textContent = usd(costs.get(r)! * calls)
+      }
+      body.append(...rows)
+    }
+    form.addEventListener('input', update)
+    form.addEventListener('submit', (e) => e.preventDefault())
+    // A browser can restore the fields of an earlier visit before this runs.
+    update()
+  }
+</script>
