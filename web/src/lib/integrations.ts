@@ -41,7 +41,29 @@ export interface Integration {
 
 export const INTEGRATIONS_PATH = '/integrations'
 
-export const INTEGRATIONS: Integration[] = []
+export const INTEGRATIONS: Integration[] = [
+  {
+    slug: 'n8n',
+    name: 'n8n',
+    kind: 'builder',
+    title: 'Trace n8n AI agents and workflows',
+    description:
+      'Send n8n executions to mcpd with three settings, record prompts and answers with our nodes, score runs, and start a workflow when an alert fires.',
+    blurb: 'Executions as runs, and nodes that record, find and score runs and act on alerts.',
+    updated: '2026-12-30',
+    repo: 'loruorg/n8n-nodes-mcpd',
+  },
+  {
+    slug: 'dify',
+    name: 'Dify',
+    kind: 'builder',
+    title: 'Trace Dify apps and workflows',
+    description:
+      'Record each message and workflow run of a Dify app in mcpd: prompts, answers, tool calls, tokens and errors. It takes one form in each app.',
+    blurb: 'Each message and workflow run with its prompts, answers, tool calls and tokens.',
+    updated: '2026-12-30',
+  },
+]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`
 
@@ -91,27 +113,6 @@ export const BUILT_IN = [
   { name: 'Langfuse and LangSmith', href: '/docs/integrating', blurb: 'Copies your history with mcpd import.' },
   { name: 'Prometheus', href: '/docs/operations', blurb: 'The daemon’s own counters at /metrics.' },
   { name: 'OpenTelemetry Collector, Zipkin and Jaeger', href: '/docs/opentelemetry', blurb: 'All three send to the same port.' },
-  {
-    slug: 'n8n',
-    name: 'n8n',
-    kind: 'builder',
-    title: 'Trace n8n AI agents and workflows',
-    description:
-      'Send n8n executions to mcpd with three settings, record prompts and answers with our nodes, score runs, and start a workflow when an alert fires.',
-    blurb: 'Executions as runs, and nodes that record, find and score runs and act on alerts.',
-    updated: '2026-12-30',
-    repo: 'loruorg/n8n-nodes-mcpd',
-  },
-  {
-    slug: 'dify',
-    name: 'Dify',
-    kind: 'builder',
-    title: 'Trace Dify apps and workflows',
-    description:
-      'Record each message and workflow run of a Dify app in mcpd: prompts, answers, tool calls, tokens and errors. It takes one form in each app.',
-    blurb: 'Each message and workflow run with its prompts, answers, tool calls and tokens.',
-    updated: '2026-12-30',
-  },
 ]
 
 /** TechArticle and BreadcrumbList for one page. */
