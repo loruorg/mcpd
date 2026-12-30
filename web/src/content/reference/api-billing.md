@@ -103,7 +103,7 @@ Opens a page that takes one crypto payment for a plan. The plan is in force when
 | --- | --- | --- |
 | `403` | · | Only an owner may change billing. |
 | `409` | · | The organisation has a subscription. Cancel it, and pay in crypto when it has ended. |
-| `503` | · | The payment server did not answer. |
+| `503` | · | The payment server did not answer, or opened no payment. |
 
 **Authentication:** an account session token from `POST /v1/api/account/login`. An API key is not accepted.
 

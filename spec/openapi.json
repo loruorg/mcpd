@@ -24124,7 +24124,7 @@
             "description": "Rate limited. `Retry-After` says how long to wait."
           },
           "503": {
-            "description": "The payment server did not answer."
+            "description": "The payment server did not answer, or opened no payment."
           }
         },
         "security": [

@@ -16877,7 +16877,7 @@
           "doc": "The organisation has a subscription. Cancel it, and pay in crypto when it has ended."
         },
         "503": {
-          "doc": "The payment server did not answer."
+          "doc": "The payment server did not answer, or opened no payment."
         }
       }
     },
