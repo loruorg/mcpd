@@ -52,6 +52,18 @@ export const INTEGRATIONS: Integration[] = [
     blurb: 'Each call through the proxy with its prompt, answer, tokens, cost and retries.',
     updated: '2026-12-30',
   },
+  {
+    slug: 'openclaw',
+    name: 'OpenClaw',
+    kind: 'agent',
+    title: 'See what your OpenClaw agent did',
+    short: 'Trace OpenClaw agent runs',
+    description:
+      'Record each turn of an OpenClaw agent in mcpd: prompts, tool calls, sub-agents, tokens and cost. One plugin, and chat ids stay on your machine.',
+    blurb: 'Each message your agent answers, with its model calls, tools, sub-agents and cost.',
+    updated: '2026-12-30',
+    repo: 'loruorg/mcpd-openclaw',
+  },
 ]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`

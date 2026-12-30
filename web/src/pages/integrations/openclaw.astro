@@ -1,0 +1,201 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import light from '@/assets/integrations/openclaw-light.png'
+import dark from '@/assets/integrations/openclaw-dark.png'
+
+const install = `openclaw plugins install git:github.com/loruorg/mcpd-openclaw`
+
+const settings = `openclaw config set plugins.entries.mcpd.config.endpoint https://api.mcpd.sh
+openclaw config set plugins.entries.mcpd.config.apiKey YOUR_INGEST_KEY`
+
+const quiet = `openclaw config set plugins.entries.mcpd.config.content false`
+
+const otelInstall = `openclaw plugins install @openclaw/diagnostics-otel`
+
+const otel = `{
+  diagnostics: {
+    otel: {
+      enabled: true,
+      endpoint: "https://api.mcpd.sh",
+      headers: { authorization: "Bearer YOUR_INGEST_KEY" },
+      serviceName: "openclaw",
+      metrics: false,
+      captureContent: true,
+    },
+  },
+}`
+---
+
+<Integration
+  slug="openclaw"
+  lede="A plugin for the OpenClaw Gateway. Each message your agent answers becomes a run in mcpd, with every model call, tool call and sub-agent under it, and what they cost."
+>
+  <p>
+    You need OpenClaw 2026.12.24 or later, and mcpd at <a href="/app" class="link">mcpd.sh</a> or
+    on <a href="/docs/quickstart" class="link">your own machine</a>. mcpd sits beside the Gateway.
+    Your messages and model calls do not pass through it.
+  </p>
+
+  <h2>Install the plugin</h2>
+  <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
+  <p>
+    OpenClaw asks you to confirm the source, and to let the plugin read conversations. In a script,
+    add <code>--force --accept-capabilities</code>.
+  </p>
+
+  <h2>Point it at mcpd</h2>
+  <p>
+    The plugin sends to <code>http://localhost:4317</code>, so a local daemon with no keys needs no
+    settings. For the hosted version, take an ingest key from the project's settings:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="settings" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: settings }]} />
+  <p>
+    A running Gateway takes the change without a restart. <code>MCPD_ENDPOINT</code>,
+    <code>MCPD_API_KEY</code> and <code>MCPD_PROJECT</code> in the Gateway's environment do the same,
+    and the key can be an OpenClaw SecretRef.
+  </p>
+
+  <h2>What you see</h2>
+  <p>
+    One run for each turn. Here the agent was asked about two quotes for a roof. It read both files at
+    the same time and started a sub-agent that checked the sums:
+  </p>
+  <Shot
+    src={light}
+    dark={dark}
+    alt="A run in mcpd: the turn openclaw with a model call, two file reads and sessions_spawn, then the sub-agent main with its own model calls and tool calls, each on a time line"
+    caption="A turn with Qwen3 4B on Ollama. A local model has no price, so mcpd says unpriced."
+  />
+  <p>
+    A model call holds the prompt, the answer, the stop reason, the tokens with the cached and
+    reasoning ones, and the cost that OpenClaw worked out. A tool call holds its input, its output or
+    its error. When a provider refuses a call and OpenClaw tries again or takes the next model, each
+    attempt is a call of its own. A run that you stop is cancelled.
+  </p>
+  <p>
+    The turns of one chat share a thread, so you can read them as a conversation. Runs carry the
+    channel as a tag, which finds what one channel asked:
+  </p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="status, steps and message of the Telegram runs"
+    lines={[
+      { cmd: 'mcpd api list_traces \'{"tags": "telegram", "preview": true}\' |' },
+      { out: "    jq -r '.traces[] | [.status, .span_count, .input_preview[:40]] | @tsv'" },
+      { out: 'error\t4\tRead quotes/third-quote.txt too.', tone: 'warn' },
+      { out: 'ok\t2\tWhich quote has the longer guarantee?' },
+      { out: 'ok\t2\tWhen does Delta Roofs start?' },
+      { out: 'ok\t19\tThe files quotes/north-roofing.txt and q' },
+      { out: '# the first one failed because the file is not there' },
+    ]}
+  />
+  <p>
+    The trace id is OpenClaw's own. Take the <code>traceId</code> from a line in the Gateway's log,
+    and mcpd opens the run it belongs to.
+  </p>
+
+  <h2>What stays on your machine</h2>
+  <p>
+    A chat id is often a phone number. The plugin sends a keyed hash in place of chat and sender ids,
+    also inside the recorded texts, and keeps the key in OpenClaw's state folder. It leaves out the
+    message in which OpenClaw tells the model who is writing. Secrets that OpenClaw redacts in its own
+    logs are redacted here too, and incognito sessions are not recorded.
+  </p>
+  <p>
+    The messages themselves are recorded as people wrote them. To leave out prompts, answers, tool
+    data and error texts:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="without content" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: quiet }]} />
+
+  <h2>With OpenClaw's own OpenTelemetry plugin</h2>
+  <p>
+    OpenClaw has an exporter that reaches mcpd with settings only. Take it when you already send
+    OpenClaw's telemetry somewhere, or want the Gateway's own work in the picture. Without
+    <code>captureContent</code>, mcpd gets no prompts, answers, tool data or sessions:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: otelInstall }]} />
+  <CodeSwitcher class="not-prose my-6" title="openclaw.json" samples={[{ lang: 'curl', label: 'JSON5', shiki: 'json5', code: otel }]} />
+  <table>
+    <thead>
+      <tr><th></th><th>The mcpd plugin</th><th>OpenClaw's exporter</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Turns, model calls, tools, sub-agents</td>
+        <td>Yes</td>
+        <td>Yes</td>
+      </tr>
+      <tr>
+        <td>System prompt</td>
+        <td>Yes</td>
+        <td>No</td>
+      </tr>
+      <tr>
+        <td>Cost</td>
+        <td>OpenClaw's figure for each call, with your own prices</td>
+        <td>From mcpd's price book, for models it knows</td>
+      </tr>
+      <tr>
+        <td>Errors</td>
+        <td>The text of the provider or the tool</td>
+        <td>The category</td>
+      </tr>
+      <tr>
+        <td>Grouping</td>
+        <td>By chat, session and user</td>
+        <td>By session</td>
+      </tr>
+      <tr>
+        <td>With content off</td>
+        <td>Keeps the grouping</td>
+        <td>No sessions</td>
+      </tr>
+      <tr>
+        <td>A run that you stop</td>
+        <td>Cancelled</td>
+        <td>Ok, with an error on its model call</td>
+      </tr>
+      <tr>
+        <td>Tokens</td>
+        <td>On each model call</td>
+        <td>On each model call</td>
+      </tr>
+      <tr>
+        <td>The Gateway's requests and database</td>
+        <td>No</td>
+        <td>Yes. In our test, a turn with one sub-agent was 92 spans, and 11 with the plugin</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Use one of the two for a project. With both, mcpd counts the tokens of each turn twice.
+  </p>
+
+  <h2>When nothing arrives</h2>
+  <table>
+    <thead>
+      <tr><th>What you see</th><th>What to do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>The Gateway's log says "no answer from" and an address</td>
+        <td>Start mcpd, or set <code>endpoint</code>. The agent goes on without it, and the runs of that time are lost.</td>
+      </tr>
+      <tr>
+        <td>The log says "refused the key"</td>
+        <td>Set <code>apiKey</code> to a key with the ingest scope.</td>
+      </tr>
+      <tr>
+        <td>The log says that diagnostics are off</td>
+        <td>Set <code>diagnostics.enabled</code> to <code>true</code>. The plugin reads OpenClaw's diagnostic events.</td>
+      </tr>
+      <tr>
+        <td>One long model call in place of several</td>
+        <td>Claude Code or Codex ran the turn, and OpenClaw reports it as one call.</td>
+      </tr>
+    </tbody>
+  </table>
+</Integration>

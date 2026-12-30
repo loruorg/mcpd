@@ -54,6 +54,9 @@ pub(crate) const MAX_PER_SPAN: usize = 128;
 const PROVIDER: &[&str] =
     &["gen_ai.provider.name", "gen_ai.system", "llm.provider", "mcpd.provider"];
 
+/// OpenClaw's record of what a whole turn used.
+const OPENCLAW_SUM: &str = "openclaw.model.usage";
+
 /// OTLP's `SPAN_KIND_CLIENT`.
 const SPAN_KIND_CLIENT: i32 = 3;
 
@@ -460,6 +463,9 @@ pub fn infer_kind(s: &OtlpSpan) -> SpanKind {
             return k;
         }
     }
+    if s.name == OPENCLAW_SUM {
+        return SpanKind::Generic;
+    }
     // A value this build does not recognise is no answer, so the search carries
     // on. Returning Generic from inside these arms stopped it: a span from a
     // newer OpenInference or OpenTelemetry release was filed as Generic even
@@ -709,7 +715,12 @@ fn contradicts_anthropic(s: &OtlpSpan) -> bool {
 /// so reading both bills every token twice. The exception is an agent that runs
 /// somewhere else, which the convention marks as a client span: its model calls
 /// are not in this trace, and the sum is all there is.
+///
+/// OpenClaw sends its sum as a span of its own, after the calls it adds up.
 fn repeats_its_steps(s: &OtlpSpan) -> bool {
+    if s.name == OPENCLAW_SUM {
+        return true;
+    }
     matches!(attr_str(s, &["gen_ai.operation.name"]), Some("invoke_agent" | "invoke_workflow"))
         && s.otlp_kind != SPAN_KIND_CLIENT
 }
@@ -1651,6 +1662,22 @@ mod tests {
             "gen_ai.usage.input_tokens": 100,
         });
         assert_eq!(mapped(attributes.clone()).usage, None);
+        let sum = OtlpSpan {
+            trace_id: "5b8efff798038103d269b633813fc60c".into(),
+            span_id: "eee19b7ec3c1b174".into(),
+            name: "openclaw.model.usage".into(),
+            attributes: json!({
+                "gen_ai.operation.name": "chat",
+                "gen_ai.request.model": "gpt-4o",
+                "gen_ai.usage.input_tokens": 100,
+            })
+            .as_object()
+            .cloned()
+            .unwrap(),
+            ..OtlpSpan::default()
+        };
+        let sum = to_span(&sum, "p", OffsetDateTime::UNIX_EPOCH);
+        assert_eq!((sum.kind, sum.usage), (SpanKind::Generic, None));
         // An agent somewhere else: its model calls never reach this trace.
         let remote = OtlpSpan {
             trace_id: "5b8efff798038103d269b633813fc60c".into(),
