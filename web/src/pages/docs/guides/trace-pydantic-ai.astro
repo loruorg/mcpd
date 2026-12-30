@@ -67,7 +67,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
   </p>
   <CodeSwitcher class="not-prose my-6" title="install" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
   <p>
-    mcpd 0.3.0 and later read the messages that Pydantic AI sends. An older daemon shows the
+    mcpd 0.4.0 and later read the messages that Pydantic AI sends. An older daemon shows the
     steps without their prompts.
   </p>
 
@@ -135,7 +135,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
       <tr>
         <td>Steps have no input or output, and search finds nothing</td>
         <td>
-          The daemon is older than 0.3.0, or <code>Agent.instrument_all()</code> got settings with
+          The daemon is older than 0.4.0, or <code>Agent.instrument_all()</code> got settings with
           <code>include_content=False</code>.
         </td>
       </tr>

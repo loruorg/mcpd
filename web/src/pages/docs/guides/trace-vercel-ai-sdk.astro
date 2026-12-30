@@ -80,7 +80,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
   </p>
   <CodeSwitcher class="not-prose my-6" title="tracing.ts" samples={[{ lang: 'typescript', label: 'TypeScript', shiki: 'typescript', code: setup }]} />
   <p>
-    mcpd 0.3.0 and later read these spans. If your code registers the older
+    mcpd 0.4.0 and later read these spans. If your code registers the older
     <code>LegacyOpenTelemetry</code>, mcpd reads that too, and the run is named
     <code>ai.generateText support-agent</code>.
   </p>
@@ -142,7 +142,7 @@ curl -s "http://localhost:4317/v1/api/traces/$TRACE" \\
     <tbody>
       <tr>
         <td>Spans arrive with an empty input and output, or a run costs twice the sum of its model steps</td>
-        <td>The daemon is older than 0.3.0. Update it.</td>
+        <td>The daemon is older than 0.4.0. Update it.</td>
       </tr>
       <tr>
         <td>No trace arrives from a script</td>

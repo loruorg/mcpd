@@ -9,7 +9,7 @@
 
 services:
   mcpd:
-    image: ghcr.io/loruorg/mcpd:0.3.0
+    image: ghcr.io/loruorg/mcpd:0.4.0
     restart: unless-stopped
 
     # Published on the loopback interface of the host, so nothing outside this

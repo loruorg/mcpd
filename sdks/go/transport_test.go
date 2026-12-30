@@ -303,7 +303,7 @@ func TestHealthIsReadable(t *testing.T) {
 			t.Errorf("health asked for %q", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(HealthStatus{Status: "ok", Version: "0.3.0", SpecVersion: "1.0.0"})
+		json.NewEncoder(w).Encode(HealthStatus{Status: "ok", Version: "0.4.0", SpecVersion: "1.0.0"})
 	}))
 	defer server.Close()
 

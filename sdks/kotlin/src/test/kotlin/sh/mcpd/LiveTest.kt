@@ -327,7 +327,7 @@ private fun liveClient(project: String): Mcpd = Mcpd(
         project = project,
         environment = "test",
         serviceName = "mcpd-kotlin-live",
-        serviceVersion = "0.3.0",
+        serviceVersion = "0.4.0",
         // Big and slow, so a test that forgets to flush fails on its assertions
         // rather than on a timer that had not fired yet.
         batchSize = 1000,

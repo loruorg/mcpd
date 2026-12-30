@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mcpd-sdk"
-version = "0.3.0"
+version = "0.4.0"
 description = "Agent observability and durable runs for Python. Traces, logs, metrics, scores and feedback sent to an mcpd daemon, and workflows served from your own process."
 readme = "README.md"
 requires-python = ">=3.9"
