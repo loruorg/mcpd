@@ -23,7 +23,7 @@ Two things need a person: to take over a hosted account with its claim link, and
 curl -fsSL https://mcpd.sh/install.sh | sh
 ```
 
-The script installs the `mcpd` binary on Linux and macOS. `MCPD_INSTALL_DIR` picks the folder. With Docker and no binary, define the command and use it in the same way:
+The script installs the `mcpd` binary on Linux and macOS. `MCPD_INSTALL_DIR` picks the folder. Homebrew has it too: `brew install loruorg/tap/mcpd`. With Docker and no binary, define the command and use it in the same way:
 
 ```sh
 mcpd() {
