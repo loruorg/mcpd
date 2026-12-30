@@ -34,7 +34,7 @@ const settingsOne = `{
   ]
 }`
 
-const otel = `# The background service of opencode 2 does not see your shell, so set them on the service.
+const otel = `# The background service does not see the variables of your shell.
 opencode service set env OTEL_EXPORTER_OTLP_ENDPOINT http://localhost:4317
 # Only when mcpd has an ingest key.
 opencode service set env OTEL_EXPORTER_OTLP_HEADERS "authorization=Bearer YOUR_INGEST_KEY"

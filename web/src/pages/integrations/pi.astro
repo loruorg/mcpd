@@ -83,9 +83,9 @@ const settings = `{
 
   <h2>Sub-agents</h2>
   <p>
-    pi has no sub-agents of its own. The extensions that add them start more <code>pi</code>
-    processes. When such a process loads this extension too, its model and tool calls are in
-    the same run, under the tool call that started it.
+    pi has no sub-agents of its own. An extension or a command can start another
+    <code>pi</code> process for a part of the work. When that process loads this extension
+    too, its model and tool calls are in the same run, under the tool call that started it.
   </p>
 
   <h2 id="settings">Use the hosted mcpd, or another address</h2>
