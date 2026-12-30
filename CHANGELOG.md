@@ -56,6 +56,8 @@ Each GitHub release also lists the merged pull requests.
   attribute kept the id as it was sent.
 - OpenRouter generations show their messages, tool calls, cost and time to first token,
   and carry the `trace_name` you send.
+- Claude Code's own OpenTelemetry export shows your prompt, the tool's name and output,
+  and the cost that Claude Code calculates.
 - n8n runs and steps carry the names of the workflow and the node. Dify's span kinds,
   session, user and time to first token are read.
 

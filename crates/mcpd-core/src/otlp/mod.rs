@@ -753,6 +753,7 @@ fn stated_cost(s: &OtlpSpan) -> Option<Cost> {
             "gen_ai.usage.total_cost",
             "gen_ai.usage.cost",
             "litellm.cost.total",
+            "cost_usd",
             "llm.cost.total",
             "operation.cost",
         ],
@@ -983,6 +984,7 @@ fn display_name(s: &OtlpSpan) -> String {
     let chosen = match s.name.as_str() {
         "workflow.execute" => named_id(s, &["n8n.workflow.name"]),
         "node.execute" => named_id(s, &["n8n.node.name"]),
+        "claude_code.tool" => named_id(s, &["gen_ai.tool.name", "tool_name"]),
         // The name a caller gives with `trace.trace_name`, when there is one.
         "LLM Generation" => {
             named_id(s, &["trace.name"]).filter(|name| name != "OpenRouter Request")
@@ -1665,6 +1667,66 @@ mod tests {
             send("ai.toolCall", json!({ "ai.operationId": "ai.toolCall" })),
             ("ai.toolCall".into(), SpanKind::ToolCall)
         );
+    }
+
+    #[test]
+    fn claude_codes_own_export_shows_the_prompt_and_what_a_tool_did() {
+        let span = |name: &str, attributes: Value, events: Vec<OtlpEvent>| {
+            let o = OtlpSpan {
+                trace_id: "5b8efff798038103d269b633813fc60c".into(),
+                span_id: "eee19b7ec3c1b174".into(),
+                name: name.into(),
+                attributes: attributes.as_object().cloned().unwrap(),
+                events,
+                ..OtlpSpan::default()
+            };
+            to_span(&o, "p", OffsetDateTime::UNIX_EPOCH)
+        };
+        let turn = span(
+            "claude_code.interaction",
+            json!({
+                "gen_ai.operation.name": "invoke_agent", "user_prompt": "Fix the total.",
+            }),
+            vec![],
+        );
+        assert_eq!((turn.kind, turn.input), (SpanKind::AgentRun, Some(json!("Fix the total."))));
+
+        let call = span(
+            "claude_code.llm_request",
+            json!({
+                "gen_ai.operation.name": "chat", "gen_ai.request.model": "claude-sonnet-5-5",
+                "cost_usd": 0.004874,
+            }),
+            vec![],
+        );
+        assert_eq!(call.cost.unwrap().total_cost, Some(0.004874));
+
+        let output = OtlpEvent {
+            time_unix_nano: 1,
+            name: "tool.output".into(),
+            attributes: json!({ "bash_command": "cat README.md", "output": "# Pedal Hire" })
+                .as_object()
+                .cloned()
+                .unwrap(),
+        };
+        let tool = span(
+            "claude_code.tool",
+            json!({
+                "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "Bash",
+            }),
+            vec![output],
+        );
+        assert_eq!((tool.name.as_str(), tool.kind), ("Bash", SpanKind::ToolCall));
+        assert_eq!(tool.input, Some(json!({ "bash_command": "cat README.md" })));
+        assert_eq!(tool.output, Some(json!("# Pedal Hire")));
+
+        // Waiting for the person is not a model call, although it names a provider.
+        let wait = span(
+            "claude_code.tool.blocked_on_user",
+            json!({ "gen_ai.provider.name": "anthropic" }),
+            vec![],
+        );
+        assert_eq!(wait.kind, SpanKind::Generic);
     }
 
     #[test]

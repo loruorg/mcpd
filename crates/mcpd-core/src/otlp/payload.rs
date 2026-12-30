@@ -39,6 +39,7 @@ pub(super) fn input(o: &OtlpSpan) -> Option<Value> {
         .or_else(|| o.events.iter().find_map(|e| semconv_input(&e.attributes)))
         .or_else(|| o.events.iter().find_map(|e| parsed(&e.attributes, "gen_ai.prompt")))
         .or_else(|| message_events(o))
+        .or_else(|| claude_code_input(o))
 }
 
 /// What the step gave back.
@@ -55,6 +56,7 @@ pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
         .or_else(|| o.events.iter().find_map(|e| semconv_output(&e.attributes)))
         .or_else(|| o.events.iter().find_map(|e| parsed(&e.attributes, "gen_ai.completion")))
         .or_else(|| choice_events(o))
+        .or_else(|| tool_output_event(o)?.get("output").cloned())
 }
 
 /// A payload sent in one attribute.
@@ -381,6 +383,21 @@ fn indexed_calls(attributes: &Map<String, Value>, base: &str) -> Vec<Value> {
 }
 
 // ------------------------------------------------------ one event for each message ---
+
+/// Claude Code's own names: the prompt on the span of a turn, and what a tool was
+/// given beside its output, in one event.
+fn claude_code_input(o: &OtlpSpan) -> Option<Value> {
+    if let Some(prompt) = o.attributes.get("user_prompt") {
+        return Some(prompt.clone());
+    }
+    let mut given = tool_output_event(o)?.clone();
+    given.remove("output");
+    (!given.is_empty()).then_some(Value::Object(given))
+}
+
+fn tool_output_event(o: &OtlpSpan) -> Option<&Map<String, Value>> {
+    o.events.iter().find(|e| e.name == "tool.output").map(|e| &e.attributes)
+}
 
 /// The convention's older form: a span event for each message, named after its
 /// role, with the text in `content`.
