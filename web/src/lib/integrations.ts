@@ -151,6 +151,18 @@ export const INTEGRATIONS: Integration[] = [
     updated: '2026-12-30',
   },
   {
+    slug: 'open-webui',
+    name: 'Open WebUI',
+    kind: 'builder',
+    title: 'Record Open WebUI chats',
+    short: 'Trace Open WebUI chats',
+    description:
+      'A filter function that records each Open WebUI answer in mcpd: prompts, tool calls, tokens and time, and the thumbs that people give. No packages.',
+    blurb: 'Each answer with its prompt, tool calls, tokens and time, and the thumbs up or down.',
+    updated: '2026-12-31',
+    repo: 'loruorg/mcpd-open-webui',
+  },
+  {
     slug: 'github-actions',
     name: 'GitHub Actions',
     kind: 'ci',
