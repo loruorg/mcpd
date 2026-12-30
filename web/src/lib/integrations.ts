@@ -49,7 +49,7 @@ export const INTEGRATIONS: Integration[] = [
     title: 'Trace Claude Code sessions',
     description: 'A plugin that records each Claude Code turn in mcpd: the prompt, model calls with tokens and cost, tool calls and sub-agents. Two steps to install.',
     blurb: 'Each turn as a run: the prompt, model calls with cost, tool calls and sub-agents.',
-    updated: '2026-12-30',
+    updated: '2026-12-31',
     repo: 'loruorg/mcpd-coding-agents',
   },
   {
@@ -60,7 +60,7 @@ export const INTEGRATIONS: Integration[] = [
     short: 'Trace Codex CLI sessions',
     description: 'A plugin that records each Codex turn in mcpd: the prompt, model calls with tokens and cost, commands with their output, and sub-agents.',
     blurb: 'Each turn as a run: the prompt, model calls with cost, commands and sub-agents.',
-    updated: '2026-12-30',
+    updated: '2026-12-31',
     repo: 'loruorg/mcpd-coding-agents',
   },
   {
