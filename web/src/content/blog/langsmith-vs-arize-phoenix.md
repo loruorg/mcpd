@@ -18,7 +18,8 @@ tags:
   - opentelemetry
   - self-hosting
   - llm tracing
-title: "How to pick LangSmith vs Arize Phoenix by constraint"
+title: How to pick LangSmith vs Arize Phoenix by constraint
+updatedDate: "2026-12-30"
 ---
 
 Pick Phoenix if you need to host it yourself for free and can accept Elastic License 2.0. Pick LangSmith if you accept a closed-source product, and an Enterprise contract if you ever need to self-host it. Using LangChain doesn't decide it, because each tool takes both LangChain and non-LangChain apps. Both accept OpenTelemetry data, so you can send the same run to each and compare.

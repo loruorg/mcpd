@@ -93,6 +93,19 @@ volumes:
     チャートの値、プローブ、素のマニフェストは <a href={url('/deploy')} class="link">Docker と Kubernetes</a> で説明しています。
   </p>
 
+  <h2>Homebrew</h2>
+  <Command
+    class="not-prose my-6"
+    command="brew install loruorg/tap/mcpd"
+    secondary={[
+      { label: '先に tap を許可する', command: 'brew tap loruorg/tap && brew trust loruorg/tap' },
+      { label: '起動したままにする', command: 'brew services start mcpd' },
+    ]}
+  />
+  <p>
+    macOS と Linux で使えます。<code>brew services</code> はログイン時にデーモンを起動し、データベースを Homebrew のフォルダーの <code>var/mcpd</code> に置きます。
+  </p>
+
   <h2>インストールスクリプトとバイナリ</h2>
   <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
 

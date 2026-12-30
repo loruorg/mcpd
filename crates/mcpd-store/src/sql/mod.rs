@@ -227,3 +227,13 @@ pub(crate) fn fts_query(raw: &str) -> Option<String> {
 pub(crate) fn pg_json(column: &str) -> String {
     format!(r"replace({column}, '\u0000', '\ufffd')::json")
 }
+
+/// The value of a correlation column that every span naming one agrees on.
+///
+/// A run takes its context from its root. A gateway or a workflow engine names
+/// the session on the model call only, so its root has none, and the turns of
+/// one conversation would not group. Steps that disagree say nothing about the
+/// run as a whole, so it stays without one.
+pub(crate) fn agreed(column: &str) -> String {
+    format!("CASE WHEN MIN({column}) = MAX({column}) THEN MIN({column}) END AS {column}")
+}

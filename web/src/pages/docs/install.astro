@@ -92,6 +92,20 @@ volumes:
     the probes and the plain manifests.
   </p>
 
+  <h2>Homebrew</h2>
+  <Command
+    class="not-prose my-6"
+    command="brew install loruorg/tap/mcpd"
+    secondary={[
+      { label: 'Allow the tap first', command: 'brew tap loruorg/tap && brew trust loruorg/tap' },
+      { label: 'Keep it running', command: 'brew services start mcpd' },
+    ]}
+  />
+  <p>
+    Works on macOS and Linux. <code>brew services</code> starts the daemon when you log in and
+    keeps its database in <code>var/mcpd</code> under Homebrew's folder.
+  </p>
+
   <h2>Install script and binaries</h2>
   <Command class="not-prose my-6" command="curl -fsSL https://mcpd.sh/install.sh | sh" />
 
