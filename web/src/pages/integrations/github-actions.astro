@@ -59,6 +59,7 @@ const remote = `- uses: loruorg/mcpd-action@v1
 <Integration
   slug="github-actions"
   lede="An action that records what your agents do in a job. The job summary has each run with its outcome, tokens, cost and time, and the job can fail when a pull request makes them worse. It needs no account."
+  related={['pytest']}
 >
   <Shot
     src={light}
@@ -76,7 +77,8 @@ const remote = `- uses: loruorg/mcpd-action@v1
   <p>
     The steps after it get the address in the variables that the <a href="/docs/integrating" class="link">mcpd
     SDKs</a> and OpenTelemetry exporters read, so an agent that has one of them needs no change. For an agent
-    that has neither, start with the <a href="/docs/guides" class="link">guide for its framework</a>.
+    that has neither, start with the <a href="/docs/guides" class="link">guide for its framework</a>. With
+    the <a href="/integrations/pytest" class="link">pytest plugin</a>, each test is a run with its own name.
   </p>
   <p>
     It runs on Linux and macOS runners and in job containers. mcpd has no Windows build, so a Windows job

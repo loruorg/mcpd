@@ -150,6 +150,18 @@ export const INTEGRATIONS: Integration[] = [
     updated: '2026-12-31',
     repo: 'loruorg/mcpd-action',
   },
+  {
+    slug: 'pytest',
+    name: 'pytest',
+    kind: 'ci',
+    title: 'Trace the tests of an AI agent in pytest',
+    short: 'Test AI agents with pytest',
+    description:
+      'A pytest plugin that records each test of an agent as a run: outcome, model calls, tool calls, tokens and cost. A dataset becomes test cases.',
+    blurb: 'Each test as a run, the link of each failed one, and a dataset as test cases.',
+    updated: '2026-12-31',
+    repo: 'loruorg/pytest-mcpd',
+  },
 ]
 
 export const integrationPath = (slug: string) => `${INTEGRATIONS_PATH}/${slug}`

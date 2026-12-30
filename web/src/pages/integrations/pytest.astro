@@ -1,0 +1,130 @@
+---
+import Integration from '@/layouts/Integration.astro'
+import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import TerminalCast from '@/components/TerminalCast.astro'
+import Shot from '@/components/integrations/Shot.astro'
+import light from '@/assets/integrations/pytest-light.png'
+import dark from '@/assets/integrations/pytest-dark.png'
+
+const install = `pip install git+https://github.com/loruorg/pytest-mcpd
+
+docker run -d -p 127.0.0.1:4317:4317 -v mcpd-data:/data ghcr.io/loruorg/mcpd
+export MCPD_ENDPOINT=http://localhost:4317
+pytest`
+
+const score = `def test_refund(mcpd_run):
+    reply = agent.answer("I want my money back for order 7.")
+    mcpd_run.score("politeness", rate(reply))  # 0 to 1, or give min and max
+    mcpd_run.tag("refunds")
+    assert "passed on" in reply`
+
+const cases = `{"item_id": "order-late", "input": "Where is order 4417?", "expected": "It arrives on 3 March."}
+{"item_id": "order-unknown", "input": "Where is order 9999?", "expected": "There is no order 9999."}`
+
+const dataset = `import pytest
+
+@pytest.mark.mcpd_dataset("questions.jsonl", scorers=["exact_match"])
+def test_questions(case, mcpd_run):
+    reply = agent.answer(case.input)
+    mcpd_run.set_output(reply)
+    assert reply == case.expected`
+
+const otel = `export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`
+
+const ci = `- uses: actions/checkout@v6
+- uses: loruorg/mcpd-action@v1
+- run: pip install -r requirements.txt
+- run: pytest tests/agent`
+---
+
+<Integration
+  slug="pytest"
+  lede="A pytest plugin that records each test of an agent as a run in mcpd, with every model call and tool call the agent made in it. When a test fails, pytest prints the link to its run."
+  related={['github-actions']}
+>
+  <Shot
+    src={light}
+    dark={dark}
+    alt="A failed test in mcpd: the test, the agent, its two model calls and the tool call that failed on one timeline, with the text of the assertion beside them"
+    caption="The assertion says that the answer is wrong. The run says why: the order was not found, and the agent made up a day. A script plays the model of this example."
+  />
+
+  <h2>Install the plugin</h2>
+  <p>You need an mcpd, Python 3.10 or later and pytest 8 or later.</p>
+  <CodeSwitcher class="not-prose my-6" title="install and run" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: install }]} />
+  <p>
+    You change no test. An agent that uses the <a href="/docs/sdks/python" class="link">mcpd SDK</a> or
+    OpenTelemetry records its steps as before, and the plugin puts them under the test. A test without an
+    agent leaves nothing in mcpd. Without <code>MCPD_ENDPOINT</code>, the plugin does nothing.
+  </p>
+  <p>At its end, pytest shows what the session used:</p>
+  <TerminalCast
+    class="not-prose my-8"
+    title="the end of a session"
+    lines={[
+      { cmd: 'pytest examples' },
+      { out: '===================================== mcpd =====================================' },
+      { out: '4 runs, 532 tokens, $0.000095' },
+      { out: 'FAILED examples/test_support_agent.py::test_unknown_order', tone: 'warn' },
+      { out: '  http://localhost:4317/app?project=default&trace=255ab0fb3678a468b607528fc4add2eb' },
+      { out: 'Experiment test_questions on questions, 3 cases' },
+      { out: '  exact_match  1.000' },
+      { out: '  test_passed  1.000' },
+    ]}
+  />
+
+  <h2>With OpenTelemetry</h2>
+  <p>Point the exporter of your agent at the same mcpd:</p>
+  <CodeSwitcher class="not-prose my-6" title="exporter" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: otel }]} />
+  <p>
+    The spans that start while a test runs become a part of that test. The <a href="/docs/guides" class="link">guides</a>
+    show how to instrument LangChain, Pydantic AI and the OpenAI API.
+  </p>
+
+  <h2>Score an answer</h2>
+  <p>The fixture <code>mcpd_run</code> is the run of the test:</p>
+  <CodeSwitcher class="not-prose my-6" title="test_agent.py" samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: score }]} />
+  <p>
+    It also sets the input and the output of the run, and has its <code>url</code>. For an agent in another
+    process, <code>mcpd_run.traceparent</code> is the header that makes it a part of the run.
+  </p>
+
+  <h2>Test with a dataset</h2>
+  <p>A dataset is a file next to the test, with one case on each line:</p>
+  <CodeSwitcher class="not-prose my-6" title="questions.jsonl" samples={[{ lang: 'curl', label: 'JSON Lines', shiki: 'json', code: cases }]} />
+  <p>Each case becomes a test of its own:</p>
+  <CodeSwitcher class="not-prose my-6" title="test_questions.py" samples={[{ lang: 'python', label: 'Python', shiki: 'python', code: dataset }]} />
+  <p>
+    The session is recorded as an <a href="/docs/experiments" class="link">experiment</a>. mcpd runs the <a
+    href="/docs/testing" class="link">scorers</a> on the outputs, and pytest shows each mean beside the one of
+    the session before. <code>test_passed</code> is the share of the cases whose test passed. From 20 cases on
+    each side, mcpd also says whether a scorer regressed.
+  </p>
+  <p>
+    For a dataset that is in mcpd already, give its id in place of the file name.
+  </p>
+
+  <h2>In CI</h2>
+  <p>
+    The <a href="/integrations/github-actions" class="link">GitHub Action</a> starts mcpd in the job and sets
+    the variables. The job summary then lists the tests with their cost, and a pull request is compared with
+    its base branch:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="steps" samples={[{ lang: 'curl', label: 'YAML', shiki: 'yaml', code: ci }]} />
+
+  <h2>What to know</h2>
+  <ul>
+    <li>It works with pytest-xdist, where all workers belong to one session, and with pytest-asyncio.</li>
+    <li>A failed test is an error, a skipped one is cancelled, and an expected failure is a success.</li>
+    <li>An agent that runs in a fixture leaves a run of its own, beside the tests.</li>
+    <li>
+      <code>MCPD_CAPTURE_PAYLOADS=false</code> leaves prompts, answers and the text of failed assertions out.
+    </li>
+    <li>
+      The hosted version needs <code>MCPD_ENDPOINT=https://api.mcpd.sh</code> and <code>MCPD_API_KEY</code>, a key
+      with the ingest and read scopes, and the write scope for datasets.
+    </li>
+    <li>When mcpd is down, the outcome of the tests stays the same, and one line at the end says so.</li>
+  </ul>
+</Integration>
