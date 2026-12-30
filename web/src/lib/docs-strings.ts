@@ -162,6 +162,17 @@ const TITLES: Record<string, Row> = {
     tr: 'Rehberler',
     pt: 'Guias',
   },
+  // English only, like the guides.
+  '/integrations': {
+    fr: 'Intégrations',
+    es: 'Integraciones',
+    zh: '集成',
+    ja: '連携',
+    ko: '통합',
+    it: 'Integrazioni',
+    tr: 'Entegrasyonlar',
+    pt: 'Integrações',
+  },
   '/docs/workflows': {
     fr: 'Workflows',
     es: 'Workflows',

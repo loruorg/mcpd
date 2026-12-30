@@ -44,6 +44,7 @@ export const DOCS: DocSection[] = [
   {
     legend: 'Instrument',
     entries: [
+      { href: '/integrations', title: 'Integrations', head: 'Integrations for AI agent tracing', blurb: 'Plugins and settings for the tools you use: coding agents, builders, gateways and CI.' },
       { href: '/docs/integrating', title: 'Integrating', head: 'Integrate by HTTP API, SDK or MCP server', blurb: 'The HTTP API, the six SDKs, the MCP server, and imports.' },
       { href: '/docs/opentelemetry', title: 'OpenTelemetry', head: 'OpenTelemetry backend for LLM traces', blurb: 'Point an existing OpenTelemetry setup at mcpd.' },
       { href: '/docs/sdks/typescript', title: 'TypeScript', head: 'TypeScript SDK for AI agent tracing', blurb: 'Node, Deno, Bun, browsers and edge runtimes.' },

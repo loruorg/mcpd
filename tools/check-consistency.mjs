@@ -1379,7 +1379,9 @@ function checkLocaleCoverage(built) {
     const blog = p.doc === '/blog' || p.doc.startsWith('/blog/')
     // So are the task guides.
     const guides = p.doc === '/docs/guides' || p.doc.startsWith('/docs/guides/')
-    if (!p.noindex && !blog && !guides) docsPerLocale.get(p.locale)?.add(p.doc)
+    // And the integrations.
+    const integrations = p.doc === '/integrations' || p.doc.startsWith('/integrations/')
+    if (!p.noindex && !blog && !guides && !integrations) docsPerLocale.get(p.locale)?.add(p.doc)
   }
 
   const total = docsPerLocale.get(DEFAULT_LOCALE)?.size ?? 0

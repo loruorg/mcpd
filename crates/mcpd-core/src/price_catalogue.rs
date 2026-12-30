@@ -15,7 +15,9 @@
 //! - the other spellings of each provider;
 //! - the batch and flex discounts, which no catalogue lists per model;
 //! - Anthropic's one-hour cache write rate, which is twice the input rate and
-//!   which the catalogue leaves out.
+//!   which the catalogue leaves out;
+//! - the output rate of image models, which the catalogue lists at the text
+//!   rate.
 //!
 //! A model the previous book priced and the catalogue no longer lists is kept,
 //! because traffic to a retired model goes on arriving long after the
@@ -98,6 +100,22 @@ const MULTIPLIERS: &[(&str, &str, f64)] = &[
     ("mistral", "batch", 0.5),
 ];
 
+/// Image models whose catalogue entry has the text output rate, with the rate
+/// of an image token from the maker's price page.
+///
+/// Nearly everything these models write is image tokens, and a span seldom
+/// says which tokens were text. The text rate is 4 to 20 times lower than what
+/// the provider bills for an image, so the image rate is their output rate.
+const IMAGE_OUTPUT: &[(&str, f64)] = &[
+    ("gemini-2.5-flash-image", 30.0),
+    ("gemini-3-pro-image", 120.0),
+    ("gemini-3.1-flash-image", 60.0),
+    ("gemini-3.1-flash-lite-image", 30.0),
+    ("gemini-nano-banana-2.1", 30.0),
+    ("gemini-nano-banana-3", 30.0),
+    ("gpt-image-1.5", 32.0),
+];
+
 /// What a refresh did, for the line the command prints.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Summary {
@@ -141,6 +159,11 @@ fn convert(id: &str, model: &Value) -> Option<ModelRates> {
     let mut rates = rates_of(cost)?;
     if rates.input == 0.0 && rates.output == 0.0 {
         return None;
+    }
+    // A gateway spells the model with its vendor in front.
+    let bare = id.rsplit('/').next().unwrap_or(id).trim_end_matches("-preview");
+    if let Some((_, image)) = IMAGE_OUTPUT.iter().find(|(model, _)| *model == bare) {
+        rates.output = rates.output.max(*image);
     }
     let mut tiers: Vec<RateTier> = Vec::new();
     if let Some(list) = cost.get("tiers").and_then(Value::as_array) {
@@ -367,6 +390,19 @@ mod tests {
         assert_eq!(book.models["gpt-x"].tiers[0].above_input_tokens, 272_000);
         assert!(book.providers["bedrock"].contains_key("anthropic.claude-x-1-v1:0"));
         book.check().unwrap();
+    }
+
+    #[test]
+    fn an_image_model_is_priced_at_its_image_rate() {
+        let listed = |id: &str, output: f64| {
+            convert(id, &serde_json::json!({ "cost": { "input": 2.0, "output": output } }))
+                .unwrap()
+                .output
+        };
+        assert_eq!(listed("gemini-3-pro-image", 12.0), 120.0);
+        assert_eq!(listed("google/gemini-3-pro-image-preview", 12.0), 120.0);
+        assert_eq!(listed("gemini-3-pro-image", 130.0), 130.0);
+        assert_eq!(listed("gemini-3.1-pro-preview", 12.0), 12.0);
     }
 
     #[test]
