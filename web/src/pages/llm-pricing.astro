@@ -26,7 +26,7 @@ const run = (m: (typeof MODELS)[number], cache: boolean) =>
     return callCost(m, { input, cached: cache && i > 0 ? input - GROWTH : 0, output: OUTPUT })
   }).reduce((a, b) => a + b, 0)
 const totalInput = Array.from({ length: STEPS }, (_, i) => START + i * GROWTH).reduce((a, b) => a + b, 0)
-const sample = ['gpt-6.2-sol', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'gemini-4-argon', 'gemini-3.8-flash', 'grok-4.7', 'kimi-k3.1-pro']
+const sample = ['gpt-6.2-sol', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'gemini-4-carbon', 'gemini-3.8-flash', 'grok-4.7', 'kimi-k3.1-pro']
   .map((id) => MODELS.find((m) => m.id === id))
   .filter((m) => m !== undefined && m.cache_read !== undefined)
   .map((m) => ({ id: m!.id, plain: run(m!, false), cached: run(m!, true) }))
@@ -78,6 +78,7 @@ const tokens = (n?: number) => (n === undefined ? '' : n >= 1_000_000 ? `${+(n /
         <li>An output token costs {ratio.toFixed(ratio % 1 ? 1 : 0)} times an input token on the median model.</li>
         <li>{cachedModels.length} of the {MODELS.length} models have a lower price for cached input. The median discount is {discount}%.</li>
         <li>{tiered.length} models charge more once a prompt passes a length, and then for the whole prompt.</li>
+        <li>Google doubles the price of Gemini 3.6 and 3.8 Flash on 1 January 2027. The table has the new price.</li>
         <li>Input runs from {rate(cheapest.input)} a million tokens ({cheapest.id}) to {rate(dearest.input)} ({dearest.id}).</li>
       </ul>
     </section>

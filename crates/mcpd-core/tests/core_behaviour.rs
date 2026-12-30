@@ -700,18 +700,19 @@ fn a_one_hour_cache_write_is_not_billed_at_the_five_minute_rate() {
 
 #[test]
 fn audio_input_is_billed_at_the_audio_rate_where_the_provider_charges_one() {
-    // Gemini 2.5 Flash charges 1.00 per million for audio input against 0.30
-    // for text. `ModelRates` has carried an `audio_input` field the whole time
+    // Gemini 2.5 Flash-Lite charges 0.30 per million for audio input against
+    // 0.10 for text. `ModelRates` has carried an `audio_input` field the whole time
     // and the built-in entry never set it, so an audio call billed at a third
     // of its price.
     let u = input_details(
         InputTokenDetails { audio: Some(1_000_000), text: Some(0), ..Default::default() },
         Some(1_000_000),
     );
-    let c = cost::compute(&cost::builtin_book(), "gemini-2.5-flash", &u).expect("should price");
+    let c =
+        cost::compute(&cost::builtin_book(), "gemini-2.5-flash-lite", &u).expect("should price");
     assert!(
-        (c.input_cost.unwrap() - 1.00).abs() < 1e-9,
-        "audio input billed at {:?}, expected 1.00",
+        (c.input_cost.unwrap() - 0.30).abs() < 1e-9,
+        "audio input billed at {:?}, expected 0.30",
         c.input_cost,
     );
 }
