@@ -45,7 +45,7 @@ function client(): Mcpd {
     project,
     environment: 'test',
     serviceName: 'sdk-live',
-    serviceVersion: '0.2.0',
+    serviceVersion: '0.3.0',
     flushOnExit: false,
     onError: (message, error) => {
       throw new Error(`${message}: ${String(error)}`)

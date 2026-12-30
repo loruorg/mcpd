@@ -237,14 +237,8 @@ fn the_commands_of_the_guide_do_what_it_says() {
     for (n, expected) in shown {
         let from = printed.split_once(&format!("@@{n}\n")).expect("the block ran").1;
         let got = from.split("@@").next().unwrap_or_default();
-        let expected = expected.replace("daemon 0.2.0", &format!("daemon {}", version()));
         assert_eq!(got.trim(), expected.trim(), "block {n} prints something else");
     }
     assert!(printed.contains("In the Leeds depot."), "the run was not read back:\n{printed}");
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// The guide names the version it was written for; the build may be newer.
-fn version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
 }

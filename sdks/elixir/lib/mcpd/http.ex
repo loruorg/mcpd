@@ -13,7 +13,7 @@ defmodule Mcpd.Http do
   it will still be malformed in a second, so it is never sent twice.
   """
 
-  @user_agent ~c"mcpd-elixir/0.2.0"
+  @user_agent ~c"mcpd-elixir/0.3.0"
 
   # Bodies larger than this are gzipped. Below it the compression costs more
   # CPU than it saves in bytes.

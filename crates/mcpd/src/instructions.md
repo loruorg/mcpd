@@ -69,7 +69,7 @@ mcpd check
 ```
 
 ```text
-ok    daemon 0.2.0 answers at http://localhost:4317
+ok    daemon 0.3.0 answers at http://localhost:4317
 ok    runs can be sent
 ok    the runs of project default can be read
 todo  no run has arrived yet
