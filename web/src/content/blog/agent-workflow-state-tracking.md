@@ -22,6 +22,7 @@ tags:
   - ai agents
   - tracing
 title: "Agent workflow state tracking: Observe any agent"
+updatedDate: "2026-12-30"
 ---
 
 Agent workflow state tracking records four things: the cursor (where the run is), retries and timers, waits for external events, and step payloads. You can observe all of them from outside the agent by exporting each run as an OpenTelemetry trace. Durable state, which lets a run continue after a crash, is a separate record and should stay separate.
@@ -65,7 +66,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 
 `OTEL_SERVICE_NAME` labels every run so you can filter by agent. The [OpenTelemetry exporter specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) lists `http/json` as the value for JSON encoding. Add the project key to the exporter's headers as [mcpd's OpenTelemetry guide](https://mcpd.sh/docs/opentelemetry) describes, and leave any trailing path off the endpoint: the exporter appends its own.
 
-3. Check the attribute names. Model calls carry `gen_ai.request.model`, and most framework instrumentation already writes it. mcpd also reads the [OpenInference conventions](https://github.com/Arize-ai/openinference/blob/main/spec/semantic_conventions.md), such as `llm.token_count.prompt`.
+3. Check the attribute names. Model calls carry `gen_ai.request.model`, and most framework instrumentation already writes it. mcpd also reads the [OpenInference conventions](https://github.com/Arize-ai/openinference/blob/main/spec/attributes/semantic-conventions.md), such as `llm.token_count.prompt`.
 
 4. Run the agent and open the trace. A healthy run is a root span with the agent's steps nested under it, each with its prompt, completion, timing, tokens and cost. A run that's still going shows the spans it has finished so far, which is how you inspect a stuck one.
 
@@ -150,4 +151,6 @@ Point your exporter at mcpd, run the agent once, and find the cursor, the retrie
 
 ## Sources
 
-[mcpd · The unopinionated agent observatory.](https://mcpd.sh) · [Microsoft Agent Framework Workflows - State | Microsoft…](https://learn.microsoft.com/en-us/agent-framework/concepts/workflows/state) · [Workflows · mcpd](https://mcpd.sh/docs/workflows) · [OpenTelemetry Protocol Exporter](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) · [OpenInference semantic conventions](https://github.com/Arize-ai/openinference/blob/main/spec/semantic_conventions.md) · [OpenTelemetry · mcpd](https://mcpd.sh/docs/opentelemetry) · [mcpd cost documentation](https://mcpd.sh/docs/cost) · [mcpd privacy documentation](https://mcpd.sh/docs/privacy).
+[Microsoft Agent Framework Workflows - State | Microsoft…](https://learn.microsoft.com/en-us/agent-framework/concepts/workflows/state) · [Workflows · mcpd](https://mcpd.sh/docs/workflows) · [OpenTelemetry Protocol Exporter](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) · [OTLP Specification](https://opentelemetry.io/docs/specs/otlp/) · [Microsoft Agent Framework: Workflows as Agents](https://learn.microsoft.com/en-us/agent-framework/workflows/as-agents) · [mcpd · The unopinionated agent observatory.](https://mcpd.sh) · [mcpd privacy documentation](https://mcpd.sh/docs/privacy)
+
+Facts checked on 30 December 2026 against 7 sources.

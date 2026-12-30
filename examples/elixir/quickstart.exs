@@ -16,6 +16,7 @@ require Mcpd
 {:ok, mcpd} =
   Mcpd.start_link(
     endpoint: "http://localhost:4317",
+    # Wins over MCPD_PROJECT. Without it, that is used.
     project: "support-desk",
     environment: "development",
     service_name: "support-agent",

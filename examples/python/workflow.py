@@ -103,6 +103,7 @@ worker = Worker(mcpd, concurrency=8).register(support, refunds, notes)
 # The definitions first, so a run that starts right away finds its workflow.
 worker.register_definitions()
 threading.Thread(target=worker.serve, daemon=True).start()
+# worker.stop() ends it when its steps are done.
 # #endregion worker
 
 # #region run

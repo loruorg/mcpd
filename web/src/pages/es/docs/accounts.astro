@@ -81,9 +81,9 @@ const href = (route: string) => urlFor(route, code)
     class="not-prose my-8"
     title="invitar a un viewer"
     lines={[
-      { cmd: 'curl -s -X POST $MCPD/v1/api/orgs/org_7c1e08b53a9f/invites -H "Authorization: Bearer $SESSION" -d \'{"email":"kim@example.com","role":"viewer"}\'' },
+      { cmd: 'curl -s -X POST $MCPD_ENDPOINT/v1/api/orgs/org_7c1e08b53a9f/invites -H "Authorization: Bearer $SESSION" -d \'{"email":"kim@example.com","role":"viewer"}\'' },
       { out: '{"id":"inv_3f9c2e1b","email":"kim@example.com","role":"viewer",...}', tone: 'ok' },
-      { cmd: 'curl -s -X POST $MCPD/v1/api/account/keys -H "Authorization: Bearer $KIM" -d \'{"scope":"ingest","project":"prj_a3f9c2e1b7d4"}\'' },
+      { cmd: 'curl -s -X POST $MCPD_ENDPOINT/v1/api/account/keys -H "Authorization: Bearer $KIM" -d \'{"scope":"ingest","project":"prj_a3f9c2e1b7d4"}\'' },
       { out: '{"error":"forbidden","message":"your role on the project \\"prj_a3f9c2e1b7d4\\" does not allow the ingest scope"}', tone: 'warn' },
     ]}
   />

@@ -187,7 +187,7 @@ const code = localeOf(Astro.url.pathname)
     <code>mcpd_signals_unbounded_total</code> 统计因所属项目没有上限而保留的信号。<code>projects</code> 下的上限只适用于那些项目。如果它不为零，请同时设置顶层的 <code>--quota-per-minute</code>。
   </p>
   <p>
-    上限涵盖四个摄取端点、单条评分和反馈的端点，以及 <code>POST /v1/api/score</code>；后者会在响应的 <code>skipped</code> 列表中报告每个超出上限的评分。
+    上限涵盖摄取端点、单条评分和反馈的端点，以及 <code>POST /v1/api/score</code>；后者会在响应的 <code>skipped</code> 列表中报告每个超出上限的评分。
   </p>
   <p>
     <code>mcpd_audit_write_failures_total</code> 统计无法写入的审计行。它们描述的请求仍然返回了数据，所以如果它不为零，说明有人读取了存储的载荷，而审计日志中没有显示。

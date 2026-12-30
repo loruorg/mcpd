@@ -96,7 +96,8 @@ const linkTo = (route: string) => urlFor(route, code)
   <p>
     En un workflow, el daemon guarda el grafo como datos y tu proceso guarda el cuerpo
     de los pasos. Tu proceso reclama los pasos con un protocolo HTTP que cualquier
-    lenguaje puede hablar, y el daemon nunca ve un modelo, un prompt ni una credencial.
+    lenguaje puede hablar, y el daemon nunca llama a un
+    modelo ni recibe una credencial. Guarda los prompts y las respuestas que registras.
     Consulta <a href={linkTo('/docs/workflows')} class="link">Workflows</a> y <a
     href={linkTo('/docs/workers')} class="link">Workers</a>.
   </p>

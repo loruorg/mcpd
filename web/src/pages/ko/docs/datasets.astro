@@ -34,7 +34,11 @@ const code = localeOf(Astro.url.pathname)
   <Command
     class="not-prose my-6"
     title="파일이 어떻게 읽히는지 확인한 뒤 가져오기"
-    command={`curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
+    command={`curl -X POST localhost:4317/v1/api/datasets \\
+  -H 'content-type: application/json' \\
+  -d '{"dataset_id": "regressions", "name": "Regressions", "item_count": 0,
+       "created_at": "2027-01-01T00:00:00Z", "correlation": {"project": "default"}}'
+curl -X POST localhost:4317/v1/api/datasets/regressions/import \\
   -H 'content-type: application/json' \\
   -d '{"format": "csv", "dry_run": true,
        "content": "id,question,answer\\n1,Where is my order?,Leeds\\n",

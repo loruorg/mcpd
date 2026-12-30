@@ -105,8 +105,9 @@ const url = (route: string) =>
   <p>
     Dans un workflow, le daemon garde le graphe sous forme de données et votre processus
     garde le corps des étapes. Votre processus réclame les étapes par un protocole HTTP
-    que tout langage sait parler, et le daemon ne voit jamais ni modèle, ni prompt, ni
-    identifiant. Voir <a href={url('/docs/workflows')} class="link">Workflows</a> et <a
+    que tout langage sait parler, et le daemon n’appelle
+    jamais de modèle et ne reçoit jamais d’identifiant. Il stocke les prompts et les réponses
+    que vous enregistrez. Voir <a href={url('/docs/workflows')} class="link">Workflows</a> et <a
     href={url('/docs/workers')} class="link">Workers</a>.
   </p>
   <p>

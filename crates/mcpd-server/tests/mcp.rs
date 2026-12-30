@@ -162,3 +162,27 @@ async fn the_transport_answers_as_the_specification_says() {
     let (status, ..) = send(&app, "/mcp", Some(READ), &json!(many), &[]).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn an_empty_search_names_the_other_projects_the_key_reads() {
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(temp_db(), 2).expect("open"));
+    store.migrate().await.expect("migrate");
+    // No keys, as on a laptop: the caller reads every project.
+    let app = router(Arc::new(AppState::new(store, ServerConfig::default())));
+    let now = time::OffsetDateTime::now_utc();
+    let at = now.format(&time::format_description::well_known::Rfc3339).unwrap();
+    let span = json!({
+        "trace_id": TRACE, "span_id": "b7ad6b7169203331", "name": "refund_agent",
+        "kind": "agent_run", "status": "ok", "start_time": at, "is_root": true,
+        "is_event": false, "received_at": at, "correlation": { "project": "support" },
+    });
+    let sent = send(&app, "/v1/ingest", None, &json!({ "spans": [span] }), &[]).await;
+    assert_eq!(sent.0, StatusCode::OK, "{}", sent.1);
+    for (tool, args) in [("find_runs", json!({})), ("get_run", json!({ "trace_id": TRACE }))] {
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                           "params": { "name": tool, "arguments": args } });
+        let (_, said, _) = send(&app, "/mcp", None, &call, &[]).await;
+        let text = said["result"]["content"][0]["text"].as_str().expect("text");
+        assert!(text.contains("Other projects with data: \"support\"."), "{tool}: {text}");
+    }
+}

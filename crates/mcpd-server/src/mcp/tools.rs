@@ -426,7 +426,25 @@ fn said(query: &[(String, String)]) -> String {
 async fn find_runs(t: &ProjectTools<'_>, a: &Args<'_>) -> Result<String, String> {
     let (project, q) = t.window(a, a.limit(20, 100)?)?;
     let page: TraceListResponse = t.get("/v1/api/traces", &q).await?;
-    Ok(render_run_list(&page, &project, &said(&q)))
+    let mut text = render_run_list(&page, &project, &said(&q));
+    if page.traces.is_empty() {
+        text.push_str(&elsewhere(t, &project).await);
+    }
+    Ok(text)
+}
+
+/// The other projects this key reads that hold data. An app that names its own
+/// project in code, which wins over the environment, stores its runs there.
+async fn elsewhere(t: &ProjectTools<'_>, project: &str) -> String {
+    let Ok(mut names) = t.get::<Vec<String>>("/v1/api/projects", &[]).await else {
+        return String::new();
+    };
+    names.retain(|n| n != project);
+    if names.is_empty() {
+        return String::new();
+    }
+    let shown = names.iter().take(20).map(|n| format!("{n:?}")).collect::<Vec<_>>().join(", ");
+    format!("\nOther projects with data: {shown}.")
 }
 
 async fn get_run(t: &ProjectTools<'_>, a: &Args<'_>) -> Result<String, String> {
@@ -439,17 +457,18 @@ async fn get_run(t: &ProjectTools<'_>, a: &Args<'_>) -> Result<String, String> {
         ("project".to_owned(), project.clone()),
         ("include".to_owned(), "logs,scores,feedback".to_owned()),
     ];
-    let detail: TraceDetail =
-        t.get(&format!("/v1/api/traces/{}", segment(trace_id)), &q).await.map_err(|e| {
-            if e.starts_with("Nothing found") {
-                format!(
-                    "{e} No run {trace_id:?} in project {project:?}. Check the project, or \
-                     search for the run with find_runs."
-                )
-            } else {
-                e
-            }
-        })?;
+    let path = format!("/v1/api/traces/{}", segment(trace_id));
+    let detail: TraceDetail = match t.get(&path, &q).await {
+        Ok(detail) => detail,
+        Err(e) if e.starts_with("Nothing found") => {
+            return Err(format!(
+                "{e} No run {trace_id:?} in project {project:?}. Check the project, or search \
+                 for the run with find_runs.{}",
+                elsewhere(t, &project).await
+            ))
+        }
+        Err(e) => return Err(e),
+    };
     Ok(render_run(&detail, &project, payloads, usize::try_from(chars).unwrap_or(1)))
 }
 

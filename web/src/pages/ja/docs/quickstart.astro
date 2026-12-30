@@ -4,6 +4,7 @@ import KeyFacts from '@/components/KeyFacts.astro'
 
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
@@ -85,6 +86,7 @@ const url = (route: string) =>
   <p>mcpd はすべてのプロンプトと回答を索引に入れるので、モデルの発言から実行を探せます。</p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="検索して分析する" />
+  <WholeFiles />
 
   <h2>mcpd の要点</h2>
   <KeyFacts class="not-prose my-6" />

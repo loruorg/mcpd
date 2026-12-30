@@ -73,9 +73,9 @@ const href = (route: string) => urlFor(route, code)
     class="not-prose my-8"
     title="está ahí"
     lines={[
-      { cmd: 'curl -s "$MCPD/healthz"' },
+      { cmd: 'curl -s "$MCPD_ENDPOINT/healthz"' },
       { out: '{"status":"ok","version":"0.4.0","spec_version":"1.0.0",…}', tone: 'ok' },
-      { cmd: 'curl -s "$MCPD/readyz"' },
+      { cmd: 'curl -s "$MCPD_ENDPOINT/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
       { out: '# readyz touches the store, so a 503 here means the daemon is up' },
       { out: '# and the database behind it is not.' },

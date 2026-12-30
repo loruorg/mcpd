@@ -337,10 +337,17 @@ async fn inspect(
             "the newest run is {} ({id})",
             newest["name"].as_str().unwrap_or("unnamed")
         )),
-        None if can_send => todo(
-            "no run has arrived yet",
-            format!("Start your app with these settings, then run `mcpd check{from}` again."),
-        ),
+        None if can_send => match elsewhere(http, endpoint, &read_key, &project).await {
+            Some(other) => todo(
+                format!("no run in project {project}, but there are runs in {other}"),
+                "A project named in code wins over MCPD_PROJECT. Remove it there, or set \
+                 MCPD_PROJECT to its name.",
+            ),
+            None => todo(
+                "no run has arrived yet",
+                format!("Start your app with these settings, then run `mcpd check{from}` again."),
+            ),
+        },
         None => todo("no run has arrived yet", "First make the key above work."),
     });
     if let Some(url) = setting("MCPD_CLAIM_URL") {
@@ -349,6 +356,22 @@ async fn inspect(
         out.push(done(format!("a person takes the account over at {url}")));
     }
     out
+}
+
+/// The other projects with data that the key reads, for a line of the report.
+async fn elsewhere(
+    http: &reqwest::Client,
+    endpoint: &str,
+    key: &Option<String>,
+    project: &str,
+) -> Option<String> {
+    let mut request = http.get(format!("{endpoint}/v1/api/projects"));
+    if let Some(k) = key {
+        request = request.bearer_auth(k);
+    }
+    let mut names: Vec<String> = request.send().await.ok()?.json().await.ok()?;
+    names.retain(|n| n != project);
+    (!names.is_empty()).then(|| names.iter().take(5).cloned().collect::<Vec<_>>().join(", "))
 }
 
 fn read_env_file(path: &Path) -> Result<BTreeMap<String, String>> {

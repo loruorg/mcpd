@@ -30,7 +30,7 @@ Every dataset in the project, with its case count.
 
 <div class="endpoint"><span class="method method--post">POST</span><code>/v1/api/datasets</code></div>
 
-A dataset is a named set of cases to run a version of an agent against. Leave `dataset_id` empty and mcpd assigns one.
+A dataset is a named set of cases to run a version of an agent against. Only `name` is needed: without `dataset_id` mcpd assigns one, and it fills in `item_count`, `created_at` and the default project.
 
 **Request body:** `Dataset`
 

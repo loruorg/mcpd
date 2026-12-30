@@ -56,9 +56,9 @@ import TerminalCast from '@/components/TerminalCast.astro'
     class="not-prose my-8"
     title="is it there"
     lines={[
-      { cmd: 'curl -s "$MCPD/healthz"' },
+      { cmd: 'curl -s "$MCPD_ENDPOINT/healthz"' },
       { out: '{"status":"ok","version":"0.4.0","spec_version":"1.0.0",…}', tone: 'ok' },
-      { cmd: 'curl -s "$MCPD/readyz"' },
+      { cmd: 'curl -s "$MCPD_ENDPOINT/readyz"' },
       { out: 'storage is not reachable: …', tone: 'warn' },
       { out: '# readyz touches the store, so a 503 here means the daemon is up' },
       { out: '# and the database behind it is not.' },
@@ -172,7 +172,8 @@ import TerminalCast from '@/components/TerminalCast.astro'
     <code>mcpd api</code> calls any endpoint by its id. The arguments are one
     JSON object, and each goes into the path, the query or the body, wherever the
     endpoint takes it. The daemon and the key come from
-    <code>MCPD_ENDPOINT</code> and <code>MCPD_API_KEY</code>.
+    <code>MCPD_ENDPOINT</code> and <code>MCPD_API_KEY</code>. For an endpoint of one scope,
+    a key in <code>MCPD_READ_KEY</code>, <code>MCPD_WRITE_KEY</code> and so on is used first.
   </p>
 
   <Command

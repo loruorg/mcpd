@@ -172,7 +172,8 @@ mcpd.feedback({
         lang: 'curl',
         label: 'cURL',
         shiki: 'bash',
-        code: `curl -s -X POST "$MCPD/v1/api/feedback" \\
+        code: `# $TRACE is the trace id of the run, and $NOW the time of the feedback.
+curl -s -X POST "$MCPD_ENDPOINT/v1/api/feedback" \\
   -H 'content-type: application/json' \\
   -d "{
     \\"feedback_id\\": \\"\\",

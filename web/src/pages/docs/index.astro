@@ -89,7 +89,8 @@ import SourceBuild from '@/components/SourceBuild.astro'
   <p>
     In a workflow, the daemon holds the graph as data and your process holds the step
     bodies. Your process claims steps through an HTTP protocol any language can speak,
-    and the daemon never sees a model, a prompt or a credential. See <a
+    and the daemon never calls a model
+    and never gets a credential. It stores the prompts and answers that you record. See <a
     href="/docs/workflows" class="link">Workflows</a> and <a href="/docs/workers"
     class="link">Workers</a>.
   </p>

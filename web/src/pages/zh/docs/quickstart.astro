@@ -4,6 +4,7 @@ import KeyFacts from '@/components/KeyFacts.astro'
 
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import { localeOf, urlFor } from '@/lib/i18n'
@@ -81,6 +82,7 @@ const to = (route: string) => urlFor(route, code)
   <p>mcpd 会索引每条提示词和回答，所以你可以按模型说过的话找到一次运行：</p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="搜索与分析" />
+  <WholeFiles />
 
   <h2>mcpd 概要</h2>
   <KeyFacts class="not-prose my-6" />

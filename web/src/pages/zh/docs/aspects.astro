@@ -13,7 +13,7 @@ import { localeOf, urlFor } from '@/lib/i18n'
  * failure mode a documented example has that a code sample does not.
  */
 const session = [
-  { cmd: 'curl -s "$MCPD/v1/api/aspects?project=support"' },
+  { cmd: 'curl -s "$MCPD_ENDPOINT/v1/api/aspects?project=support"' },
   { out: '"aspects": [' },
   { out: '  { "name": "goal",      "derived": false, "enabled": true  },' },
   { out: '  { "name": "sentiment", "derived": false, "enabled": false },' },
@@ -21,9 +21,9 @@ const session = [
   { out: '  { "name": "outcome",   "derived": true,  "enabled": true  }],' },
   { out: '"limits": { "min_notes_to_cluster": 50, "max_notes_per_pass": 20000 }' },
   { cmd: '# 你的 worker 读取指令，调用你的模型，提交这句话' },
-  { cmd: 'curl -s "$MCPD/v1/ingest" -H "Authorization: Bearer $INGEST_KEY" -d @batch.json' },
+  { cmd: 'curl -s "$MCPD_ENDPOINT/v1/ingest" -H "Authorization: Bearer $INGEST_KEY" -d @batch.json' },
   { out: '{ "accepted": 1, "rejected": 0, "duplicate": 0 }', tone: 'ok' },
-  { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE/aspects"' },
+  { cmd: 'curl -s "$MCPD_ENDPOINT/v1/api/traces/$TRACE/aspects"' },
   { out: '"notes": [ { "aspect": "goal", "definition_version": 3,' },
   { out: '             "model": "gpt-4o-mini",' },
   { out: '             "text": "The customer wanted a refund on a late order." } ]' },

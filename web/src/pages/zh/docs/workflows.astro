@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
@@ -17,7 +18,7 @@ const code = localeOf(Astro.url.pathname)
   og="docs"
 >
   <h2>工作流如何运行</h2>
-  <p>守护进程在步骤之间保管运行：游标、日志、重试预算、定时器和等待。步骤内部的一切由你的进程完成：模型调用、提示词、工具和凭据。守护进程从不接收这些内容，也从不替你运行模型。</p>
+  <p>守护进程在步骤之间保管运行：游标、日志、重试预算、定时器和等待。步骤内部的一切由你的进程完成：模型调用、提示词、工具和凭据。守护进程从不替你运行模型，也从不接收凭据。它存储你的 span 记录的提示词和回答。</p>
   <p>
     两部分写在同一个文件中。图作为定义发送给守护进程，步骤主体留在你的进程中，由 <a href={urlFor('/docs/workers', code)} class="link">worker</a> 执行。你不需要向守护进程部署任何东西，更改主体也不用更改定义。
   </p>
@@ -31,6 +32,7 @@ const code = localeOf(Astro.url.pathname)
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="setup" only={langs} title="导入和客户端" />
   <CodeSwitcher class="not-prose my-6" example="workflow" region="workflow" only={langs} title="客服工作流" />
+  <WholeFiles example="workflow" />
 
   <p>
     每次尝试时，守护进程都用模板渲染步骤的输入，所以 <code>draft</code> 读取的是 <code>classify</code> 的回答。守卫决定节点是否运行：这里的问题会直接发送，而 bug 会等待一个人处理。最后一步有副作用，所以它是带有重试策略的 <code>at_most_once</code>：守护进程会重试暂时性的失败，但租约丢失后不会再次运行主体。

@@ -212,7 +212,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json`}
           primaryLabel="Docker"
           secondary={[
             { label: 'Linux, macOS', command: 'curl -fsSL https://mcpd.sh/install.sh | sh' },
-            { label: 'Kubernetes', command: 'helm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace --set keys.ingest=$(openssl rand -hex 32) --set keys.read=$(openssl rand -hex 32)' },
+            { label: 'Kubernetes', command: 'export INGEST_KEY=$(openssl rand -hex 32) READ_KEY=$(openssl rand -hex 32)\nhelm install mcpd oci://ghcr.io/loruorg/charts/mcpd -n mcpd --create-namespace --set keys.ingest=$INGEST_KEY --set keys.read=$READ_KEY' },
           ]}
         />
       </div>

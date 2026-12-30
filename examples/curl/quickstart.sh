@@ -6,11 +6,11 @@
 set -euo pipefail
 
 # #region init
-MCPD="${MCPD_ENDPOINT:-http://localhost:4317}"
+export MCPD_ENDPOINT="${MCPD_ENDPOINT:-http://localhost:4317}"
 
 # mcpd needs no registration and no project to be created up front. Check that
 # the daemon is up and which spec version it implements.
-curl -s "$MCPD/healthz"
+curl -s "$MCPD_ENDPOINT/healthz"
 # → {"status":"ok","version":"0.4.0","spec_version":"1.0.0", ...}
 # #endregion init
 
@@ -22,7 +22,7 @@ GEN=$(openssl rand -hex 8)
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 # One batch carries any mix of the six signals. Send the whole run at once.
-curl -s -X POST "$MCPD/v1/ingest" \
+curl -s -X POST "$MCPD_ENDPOINT/v1/ingest" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer ${MCPD_API_KEY:-}" \
   -d @- <<JSON
@@ -66,9 +66,10 @@ JSON
 # changed since.
 
 # #region score
-# Attach an evaluation. `min` and `max` are required: a bare number with no
-# declared scale cannot be compared to anything.
-curl -s -X POST "$MCPD/v1/api/scores" \
+# Attach an evaluation to the run: $TRACE is its trace id, and $NOW the time.
+# `min` and `max` are required: a bare number with no declared scale cannot be
+# compared to anything.
+curl -s -X POST "$MCPD_ENDPOINT/v1/api/scores" \
   -H 'content-type: application/json' \
   -d "{
     \"score_id\": \"\",
@@ -86,24 +87,24 @@ curl -s -X POST "$MCPD/v1/api/scores" \
 
 # #region query
 # Read it back. Any filter in the API works here.
-curl -s "$MCPD/v1/api/traces?project=default&limit=10"
+curl -s "$MCPD_ENDPOINT/v1/api/traces?project=default&limit=10"
 
 # The whole run, with its logs, scores and feedback in one request.
-curl -s "$MCPD/v1/api/traces/$TRACE?include=all"
+curl -s "$MCPD_ENDPOINT/v1/api/traces/$TRACE?include=all"
 
 # Find the run by something the model actually said.
-curl -s --get "$MCPD/v1/api/traces" \
+curl -s --get "$MCPD_ENDPOINT/v1/api/traces" \
   --data-urlencode 'project=default' \
   --data-urlencode 'q=Leeds depot'
 
 # Find the runs a scorer marked down. This is the query that finds bad answers.
-curl -s --get "$MCPD/v1/api/traces" \
+curl -s --get "$MCPD_ENDPOINT/v1/api/traces" \
   --data-urlencode 'project=default' \
   --data-urlencode 'has_score=answer_relevance' \
   --data-urlencode 'score_below=0.5'
 
 # Where the money went, over the last week, by model.
-curl -s --get "$MCPD/v1/api/analytics/cost" \
+curl -s --get "$MCPD_ENDPOINT/v1/api/analytics/cost" \
   --data-urlencode 'project=default' \
   --data-urlencode 'from=-7d' \
   --data-urlencode 'group_by=model'

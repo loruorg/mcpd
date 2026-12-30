@@ -27,7 +27,7 @@ func main() {
 	// #region init
 	m := mcpd.New(
 		mcpd.WithEndpoint("http://localhost:4317"),
-		mcpd.WithProject("support"),
+		mcpd.WithProject("support"), // wins over MCPD_PROJECT
 		mcpd.WithEnvironment("development"),
 		mcpd.WithService("support-agent", "1.4.2"),
 	)

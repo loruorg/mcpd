@@ -48,7 +48,7 @@ export const GET: APIRoute = () => {
     link('Pricing', '/pricing', 'the plans, what counts as an event, and worked examples.'),
     link('HTTP API', '/docs/reference/api', 'every endpoint, one copy for each group.'),
     link('Data model', '/docs/reference/data-model', 'every field of every signal.'),
-    `- [OpenAPI](${SITE.repo.replace('github.com', 'raw.githubusercontent.com')}/main/spec/openapi.json): the same API as one JSON document.`,
+    `- [OpenAPI](${absolute('/openapi.json')}): the same API as one JSON document.`,
     '',
     '## Hosted plans',
     '',

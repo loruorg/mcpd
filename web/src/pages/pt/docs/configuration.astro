@@ -430,7 +430,7 @@ volumes:
         <tr>
           <td><code>ingest</code></td>
           <td><code>--ingest-key</code></td>
-          <td>Os quatro endpoints de ingestão. Não lê nada.</td>
+          <td>Os endpoints de ingestão. Não lê nada.</td>
         </tr>
         <tr>
           <td><code>read</code></td>
@@ -907,7 +907,7 @@ volumes:
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
-      { out: 'prices          builtin, 1365 rates in USD, as of 2026-10-12' },
+      { out: 'prices          builtin, 1780 rates in USD, as of 2026-12-30' },
       { out: 'derived         duration and token metrics' },
       { out: 'aspects         off' },
       { out: 'monitors        none' },
@@ -1542,7 +1542,7 @@ mcpd --signup</code></pre>
     class="not-prose my-8"
     title="oito sinais para um projeto que ninguém configurou, com o limite compartilhado em cinco"
     lines={[
-      { cmd: 'curl -sX POST "$MCPD/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
+      { cmd: 'curl -sX POST "$MCPD_ENDPOINT/v1/ingest" -H content-type:application/json -d @batch.json | jq' },
       { out: '{' },
       { out: '  "accepted": 5,' },
       { out: '  "rejected": 3,', tone: 'warn' },

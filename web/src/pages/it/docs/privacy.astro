@@ -150,7 +150,7 @@ const url = (route: string) =>
     class="not-prose my-8"
     title="che cosa è tornato indietro"
     lines={[
-      { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE" | jq .spans[0].input' },
+      { cmd: 'curl -s "$MCPD_ENDPOINT/v1/api/traces/$TRACE" | jq .spans[0].input' },
       { out: '{' },
       { out: '  "question": "Where is my order A-1042?",' },
       { out: '  "api_key": "[redacted]",', tone: 'note' },
@@ -329,7 +329,7 @@ const url = (route: string) =>
     class="not-prose my-8"
     title="una richiesta, una persona"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq' },
       { out: '{' },
       { out: '  "project": "checkout",' },
       { out: '  "traces": 1,', tone: 'note' },
@@ -495,7 +495,7 @@ const url = (route: string) =>
     class="not-prose my-8"
     title="dopo il cambio di chiave, la stessa richiesta non trova nulla"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
       { out: '{' },
       { out: '  "deleted": 0,', tone: 'warn' },
       { out: '  "unmatchable_identifiers": 0,' },
@@ -534,7 +534,7 @@ const url = (route: string) =>
     class="not-prose my-8"
     title="una cancellazione parziale"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
       { out: '{' },
       { out: '  "deleted": 2,' },
       { out: '  "unmatchable_identifiers": 2,', tone: 'warn' },

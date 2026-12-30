@@ -12,7 +12,7 @@ DESTINATION=$(curl -s -X POST 'http://localhost:4317/v1/api/destinations?project
   -H 'content-type: application/json' \\
   -H "authorization: Bearer $MCPD_ADMIN_KEY" \\
   -d "{\\"name\\": \\"Support channel\\", \\"channel\\": \\"slack\\", \\"url\\": \\"$SLACK_WEBHOOK_URL\\"}" \\
-  | jq -r .id)
+  | jq -r '.id // error(.message)')
 
 # Post a test message to the channel.
 curl -s -X POST "http://localhost:4317/v1/api/destinations/$DESTINATION/test?project=support" \\
@@ -36,8 +36,8 @@ const ack = `# What each monitor reads now.
 curl -s 'http://localhost:4317/v1/api/monitors?project=support' \\
   | jq -c '.[] | {id: .monitor.id, name: .monitor.name, condition, value: .last.value}'
 
-# Acknowledge an alert. It stays acknowledged until the number recovers.
-curl -s -X POST "http://localhost:4317/v1/api/monitors/$MONITOR/ack?project=support"`
+# Acknowledge an alert, by the id of its monitor in the list above. It stays acknowledged until the number recovers.
+curl -s -X POST "http://localhost:4317/v1/api/monitors/MONITOR_ID/ack?project=support"`
 ---
 
 <Guide
@@ -60,17 +60,17 @@ curl -s -X POST "http://localhost:4317/v1/api/monitors/$MONITOR/ack?project=supp
 
   <h2>Add the channel to mcpd</h2>
   <p>
-    Open <strong>Monitors</strong> in the interface, add a destination of the type Slack,
-    and paste the URL. <strong>send a test</strong> posts a message to the channel and shows
-    what Slack answered. The same over the API:
-  </p>
-  <CodeSwitcher class="not-prose my-6" title="add the channel" samples={[{ lang: 'curl', label: 'cURL', shiki: 'bash', code: destination }]} />
-  <p>
     mcpd encrypts the URL before it stores it, and never returns it. If you run the daemon
     yourself, start it with a <code>--secret-key</code> first, and use the same key on each
     start:
   </p>
   <CodeSwitcher class="not-prose my-6" title="on your own daemon" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: key }]} />
+  <p>
+    Open <strong>Monitors</strong> in the interface, add a destination of the type Slack,
+    and paste the URL. <strong>send a test</strong> posts a message to the channel and shows
+    what Slack answered. The same over the API:
+  </p>
+  <CodeSwitcher class="not-prose my-6" title="add the channel" samples={[{ lang: 'curl', label: 'cURL', shiki: 'bash', code: destination }]} />
 
   <h2>Create the monitors</h2>
   <p>

@@ -41,7 +41,7 @@ fun main() = runBlocking {
     val mcpd = Mcpd(
         McpdConfig(
             endpoint = "http://localhost:4317",
-            project = "support-desk",
+            project = "support-desk", // wins over MCPD_PROJECT
             environment = "development",
             serviceName = "support-agent",
             serviceVersion = "1.4.0",

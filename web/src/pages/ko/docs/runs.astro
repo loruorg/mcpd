@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
@@ -24,6 +25,7 @@ const code = localeOf(Astro.url.pathname)
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="시작하고, 답하고, 따라가기" />
+  <WholeFiles example="workflow" />
 
   <p>
     웹훅처럼 재시도될 수 있는 호출자에서는 <code>idempotency_key</code>를 보내십시오. 24시간 동안 프로젝트 안에서 고유하며, 같은 키로 다시 호출하면 같은 실행이 돌아오고 두 번째 실행은 시작되지 않습니다.

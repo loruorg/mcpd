@@ -23,7 +23,7 @@ Two things need a person: to take over a hosted account with its claim link, and
 curl -fsSL https://mcpd.sh/install.sh | sh
 ```
 
-The script installs the `mcpd` binary on Linux and macOS. `MCPD_INSTALL_DIR` picks the folder. Homebrew has it too: `brew install loruorg/tap/mcpd`. With Docker and no binary, define the command and use it in the same way:
+The script installs the `mcpd` binary on Linux and macOS. It goes to `/usr/local/bin`, or to `~/.local/bin` when that needs root: add that folder to `PATH` if the script says so. `MCPD_INSTALL_DIR` picks another one. Homebrew has it too: `brew tap loruorg/tap && brew trust loruorg/tap && brew install loruorg/tap/mcpd`. With Docker and no binary, define the command and use it in the same way:
 
 ```sh
 mcpd() {
@@ -89,7 +89,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 
 With an ingest key, add `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>"`.
 
-Without OpenTelemetry, add an SDK: `npm install mcpd-sdk`, `pip install mcpd-sdk`, `cargo add mcpd-sdk` or `go get github.com/loruorg/mcpd/sdks/go`. There are SDKs for [TypeScript](https://mcpd.sh/docs/sdks/typescript), [Python](https://mcpd.sh/docs/sdks/python), [Rust](https://mcpd.sh/docs/sdks/rust), [Go](https://mcpd.sh/docs/sdks/go), [Kotlin](https://mcpd.sh/docs/sdks/kotlin) and [Elixir](https://mcpd.sh/docs/sdks/elixir).
+Without OpenTelemetry, add an SDK: `npm install mcpd-sdk`, `pip install mcpd-sdk`, `cargo add mcpd-sdk` or `go get github.com/loruorg/mcpd/sdks/go`. The samples name the project `support` in code, and that wins over `MCPD_PROJECT`: leave it out to use yours. There are SDKs for [TypeScript](https://mcpd.sh/docs/sdks/typescript), [Python](https://mcpd.sh/docs/sdks/python), [Rust](https://mcpd.sh/docs/sdks/rust), [Go](https://mcpd.sh/docs/sdks/go), [Kotlin](https://mcpd.sh/docs/sdks/kotlin) and [Elixir](https://mcpd.sh/docs/sdks/elixir).
 
 To send a run by hand, post its steps. This one has a model call and a tool call that failed:
 
@@ -150,6 +150,14 @@ Each daemon also serves the tools at `/mcp`, so nothing has to be installed. The
 ```sh
 claude mcp add --transport http mcpd https://api.mcpd.sh/mcp \
   --header "Authorization: Bearer $MCPD_READ_KEY"
+```
+
+The servers speak the protocol of 2026-07-28, which has no handshake, and the versions from 2025-11-25 back to 2024-11-05, which open with `initialize`. To ask by hand:
+
+```sh
+curl -s "$MCPD_ENDPOINT/mcp" -H "authorization: Bearer ${MCPD_READ_KEY:-}" \
+  -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"find_runs","arguments":{"status":"error"}}}'
 ```
 
 ## Check a daemon you host

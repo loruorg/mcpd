@@ -274,3 +274,13 @@ async fn an_experiment_pins_the_cases_it_ran_against() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_dataset_needs_only_a_name() {
+    let d = daemon().await;
+    let made = d.ok("POST", "/v1/api/datasets", Some(json!({ "name": "Regressions" }))).await;
+    assert_eq!(made["item_count"], json!(0));
+    assert_eq!(made["correlation"]["project"], json!("default"));
+    assert!(!made["dataset_id"].as_str().expect("an id").is_empty());
+    assert!(made["created_at"].as_str().is_some_and(|t| t.starts_with("20")));
+}

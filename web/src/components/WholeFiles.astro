@@ -1,0 +1,19 @@
+---
+/** Links to the programs that a page's samples are cut from, so a reader can run one as it is. */
+import { localeOf } from '@/lib/i18n'
+import { type ExampleName, wholeFiles } from '@/lib/snippets'
+import { strings } from '@/lib/ui-strings'
+
+interface Props {
+  example?: ExampleName
+}
+const { example = 'quickstart' } = Astro.props
+const s = strings(localeOf(Astro.url.pathname))
+---
+
+<p>
+  {s('code.wholeFiles')}{' '}
+  {wholeFiles(example).map((f, i) => (
+    <>{i > 0 && ', '}<a href={f.href} rel="noopener" class="link">{f.label}</a></>
+  ))}.
+</p>

@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
@@ -32,6 +33,7 @@ const langs = exampleLanguages('workflow')
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="iniciar, responder, acompanhar" />
+  <WholeFiles example="workflow" />
 
   <p>
     Envie uma <code>idempotency_key</code> de qualquer chamador que possa repetir a
@@ -80,7 +82,7 @@ const langs = exampleLanguages('workflow')
     aberta.
   </p>
   <p>
-    O daemon mantém a saída ao vivo por uma hora e no máximo 4 MB por tentativa. Como a
+    O daemon mantém a saída ao vivo por uma hora e no máximo 4 MiB por tentativa. Como a
     saída de uma etapa, ela é armazenada como o corpo a enviou, sem ocultação.
   </p>
 

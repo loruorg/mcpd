@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
@@ -24,6 +25,7 @@ const code = localeOf(Astro.url.pathname)
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="run" only={langs} title="启动、答复、跟踪" />
+  <WholeFiles example="workflow" />
 
   <p>
     任何可能重试的调用方（例如 webhook）都请发送 <code>idempotency_key</code>。它在 24 小时内在项目中是唯一的；重复的调用会返回同一次运行，不会启动第二次。
@@ -45,7 +47,7 @@ const code = localeOf(Astro.url.pathname)
   <p>
     失去连接的读取方会从它看到的最后一个增量继续。通过 HTTP 时，<code>GET /v1/api/runs/{'{run}'}/deltas</code> 从 <code>after</code> 开始分页读取，并最多等待 <code>wait_ms</code> 以获取更多内容。用 <code>deltas_after=0</code> 请求时，事件流也会带上它：每一段是事件之间的一个 <code>step_delta</code> 帧。界面会在打开的运行中显示它。
   </p>
-  <p>守护进程把实时输出保留一小时，每次尝试最多 4 MB。与步骤的输出一样，它按主体发送的内容存储，不做脱敏。</p>
+  <p>守护进程把实时输出保留一小时，每次尝试最多 4 MiB。与步骤的输出一样，它按主体发送的内容存储，不做脱敏。</p>
 
   <h2>事件与等待</h2>
   <p><code>wait_event</code> 步骤会让运行停住，直到带有其名称和渲染后的键的事件到达。发送事件：</p>

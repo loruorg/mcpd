@@ -4,6 +4,7 @@ import KeyFacts from '@/components/KeyFacts.astro'
 
 import TerminalCast from '@/components/TerminalCast.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import Command from '@/components/Command.astro'
 import Waterfall from '@/components/Waterfall.astro'
 import { DEFAULT_LOCALE, localeOf, localesWithPage, urlFor } from '@/lib/i18n'
@@ -103,6 +104,7 @@ const url = (route: string) =>
   </p>
 
   <CodeSwitcher class="not-prose my-6" region="query" title="busque e analise" />
+  <WholeFiles />
 
   <h2>mcpd em resumo</h2>
   <KeyFacts class="not-prose my-6" />

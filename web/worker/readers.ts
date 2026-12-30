@@ -82,8 +82,12 @@ function withHeaders(response: Response, add: Record<string, string>): Response 
 }
 
 const moved = (location: string): Response =>
-  // For a day only: a page can come to this address later.
-  new Response(null, { status: 301, headers: { location, 'cache-control': 'public, max-age=86400' } })
+  // For a day only: a page can come to this address later. The text is for a
+  // client that does not follow a redirect, as curl does by default.
+  new Response(`This page is at ${location.startsWith('/') ? 'https://mcpd.sh' : ''}${location}\n`, {
+    status: 301,
+    headers: { location, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=86400' },
+  })
 
 /** `/fr/docs/x` as `fr` and `/docs/x`. */
 function splitLanguage(route: string): [string, string] {
@@ -93,15 +97,23 @@ function splitLanguage(route: string): [string, string] {
 
 async function missing(request: Request, response: Response, url: URL, assets: Assets): Promise<Response> {
   const markdown = url.pathname.endsWith('.md')
-  const route = pageOf(url.pathname).replace(/\.html?$/, '').replace(/(.)\/+$/, '$1')
+  const route = pageOf(url.pathname).replace(/\.html?$/, '').replace(/(.)\/+$/, '$1').replace(/(.)\/index$/, '$1')
+  if (route !== pageOf(url.pathname) && (await exists(route, url, assets))) return moved((markdown ? copyPath(route) : route) + url.search)
   // English has no prefix, and some pages are only in English.
   const [language, plain] = splitLanguage(route)
   if (language && (await exists(plain, url, assets))) return moved((markdown ? copyPath(plain) : plain) + url.search)
 
   const known = REDIRECTS[plain.toLowerCase()]
-  const toKnown = known && moved((markdown && !known.includes('#') && known !== '/app' ? copyPath(known) : known) + url.search)
+  const toKnown = known && moved((markdown && /^\/[^#.]*$/.test(known) && known !== '/app' ? copyPath(known) : known) + url.search)
   // A missing image or script is like no page.
-  if (/\.(?!(?:md|html?)$)\w+$/.test(url.pathname)) return toKnown || response
+  if (/\.(?!(?:md|html?)$)\w+$/.test(url.pathname)) {
+    if (toKnown) return toKnown
+    if (accepts(request, 'text/html') || request.method === 'HEAD') return response
+    return new Response(`There is no file at ${url.pathname}. Every page is in ${url.origin}/llms.txt\n`, {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    })
+  }
 
   // The address of a section's copy without its ".md": the section on its page.
   if (!markdown && (await exists(copyPath(route), url, assets))) {
@@ -115,9 +127,12 @@ async function missing(request: Request, response: Response, url: URL, assets: A
   // English after the reader's language: the blog and the guides are only there.
   const pages = language && language !== '/en' ? [...(await read(language)), ...(await read(''))] : await read('')
 
-  const same = sameWords(route, pages)
-  if (same) return moved((markdown ? copyPath(same.route) : same.route) + url.search)
-  if (toKnown) return toKnown
+  // A page of the product, then the list, then a post that has these words.
+  const post = (p: Page) => /\/blog\//.test(p.route)
+  const same = sameWords(route, pages.filter((p) => !post(p)))
+  if (!same && toKnown) return toKnown
+  const found = same ?? sameWords(route, pages.filter(post))
+  if (found) return moved((markdown ? copyPath(found.route) : found.route) + url.search)
 
   const closest = rank(plain, pages)
   if (markdown || !accepts(request, 'text/html')) {
@@ -148,7 +163,7 @@ const lastPart = (route: string): string => route.split('/').at(-1) ?? ''
 
 /** The one page whose address ends in the same words, in any order and any folder. */
 export function sameWords(route: string, pages: Page[]): Page | null {
-  const key = (r: string) => words(lastPart(r)).sort().join(' ')
+  const key = (r: string) => words(lastPart(r)).map((w) => w.replace(/(..)s$/, '$1')).sort().join(' ')
   const asked = key(route)
   const found = asked ? pages.filter((p) => key(p.route) === asked) : []
   // The same page in the reader's language and in English is one page.

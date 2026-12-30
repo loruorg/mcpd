@@ -120,7 +120,7 @@ const smoke = `printf '%s\\n' \\
     <li>"Is the error in this run common? Compare failures by model over the last day."</li>
   </ul>
   <p>
-    Every tool takes <code>project</code> too, and uses the daemon's default project
+    Every tool that reads runs takes <code>project</code> too, and uses the daemon's default project
     when the agent leaves it out. Results come back as text, so a run with forty steps
     costs the agent a few hundred tokens of context. Payloads are cut at 1,200
     characters a step and 20,000 a run.

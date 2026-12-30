@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import LeaseProtocol from '@/components/LeaseProtocol.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
@@ -30,6 +31,7 @@ const langs = exampleLanguages('workflow')
   </p>
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="worker" only={langs} title="servir os corpos" />
+  <WholeFiles example="workflow" />
 
   <h2>O protocolo</h2>
   <p>

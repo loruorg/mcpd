@@ -1,6 +1,7 @@
 ---
 import Doc from '@/layouts/Doc.astro'
 import CodeSwitcher from '@/components/CodeSwitcher.astro'
+import WholeFiles from '@/components/WholeFiles.astro'
 import DurableRun from '@/components/DurableRun.astro'
 import { exampleLanguages } from '@/lib/snippets'
 import { localeOf, urlFor } from '@/lib/i18n'
@@ -22,7 +23,9 @@ const langs = exampleLanguages('workflow')
     O daemon mantém a execução entre as etapas: o cursor, o diário, o orçamento de novas
     tentativas, os temporizadores e as esperas. O seu processo faz tudo o que acontece
     dentro de uma etapa: as chamadas ao modelo, os prompts, as ferramentas e as
-    credenciais. O daemon nunca recebe nada disso, e nunca roda um modelo por você.
+    credenciais. O daemon nunca roda um modelo
+    por você e nunca recebe uma credencial. Ele armazena os prompts e as respostas que os seus
+    spans registram.
   </p>
   <p>
     Você escreve as duas partes em um mesmo arquivo. O grafo vai para o daemon como uma
@@ -42,6 +45,7 @@ const langs = exampleLanguages('workflow')
 
   <CodeSwitcher class="not-prose my-6" example="workflow" region="setup" only={langs} title="os imports e o cliente" />
   <CodeSwitcher class="not-prose my-6" example="workflow" region="workflow" only={langs} title="um workflow de suporte" />
+  <WholeFiles example="workflow" />
 
   <p>
     O daemon preenche a entrada de uma etapa a partir de um modelo a cada tentativa, então

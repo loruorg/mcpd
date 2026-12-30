@@ -98,9 +98,19 @@ const locale = localeOf(Astro.url.pathname)
         <td>ingest</td>
       </tr>
       <tr>
+        <td><code>/api/v2/spans</code>, <code>/api/traces</code></td>
+        <td>Zipkin, Jaeger</td>
+        <td>ingest</td>
+      </tr>
+      <tr>
         <td><code>/v1/api/…</code></td>
         <td>查询 API：追踪、span、日志、评分、分析</td>
-        <td>read</td>
+        <td>read、write、admin、execute 或 worker，由各端点声明</td>
+      </tr>
+      <tr>
+        <td><code>/mcp</code></td>
+        <td>MCP 服务器：智能体用来读取自己运行的工具。</td>
+        <td>读取</td>
       </tr>
       <tr>
         <td><code>/</code></td>
@@ -360,7 +370,7 @@ kubectl -n mcpd rollout restart deploy/mcpd`}</code></pre>
       { out: 'cors            same-origin only' },
       { out: 'timeout         30s per request' },
       { out: 'limits          32 MiB per request, 10000 signals per batch' },
-      { out: 'prices          builtin, 1365 rates in USD, as of 2026-10-12' },
+      { out: 'prices          builtin, 1780 rates in USD, as of 2026-12-30' },
       { out: 'derived         duration and token metrics' },
       { out: 'aspects         off' },
       { out: 'monitors        none' },

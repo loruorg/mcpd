@@ -126,7 +126,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="読み出した内容"
     lines={[
-      { cmd: 'curl -s "$MCPD/v1/api/traces/$TRACE" | jq .spans[0].input' },
+      { cmd: 'curl -s "$MCPD_ENDPOINT/v1/api/traces/$TRACE" | jq .spans[0].input' },
       { out: '{' },
       { out: '  "question": "Where is my order A-1042?",' },
       { out: '  "api_key": "[redacted]",', tone: 'note' },
@@ -220,7 +220,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="1 回のリクエストで 1 人分"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq' },
       { out: '{' },
       { out: '  "project": "checkout",' },
       { out: '  "traces": 1,', tone: 'note' },
@@ -324,7 +324,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="キーを替えた後は、同じリクエストが何にも一致しない"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
       { out: '{' },
       { out: '  "deleted": 0,', tone: 'warn' },
       { out: '  "unmatchable_identifiers": 0,' },
@@ -351,7 +351,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="一部だけの消去。見落としてはいけない例"
     lines={[
-      { cmd: 'curl -sX DELETE "$MCPD/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
+      { cmd: 'curl -sX DELETE "$MCPD_ENDPOINT/v1/api/subjects/u_8841?project=checkout" | jq "{deleted, unmatchable_identifiers, note}"' },
       { out: '{' },
       { out: '  "deleted": 2,' },
       { out: '  "unmatchable_identifiers": 2,', tone: 'warn' },
