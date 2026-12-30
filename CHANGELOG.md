@@ -40,6 +40,13 @@ Each GitHub release also lists the merged pull requests.
 - n8n runs and steps carry the names of the workflow and the node. Dify's span kinds,
   session, user and time to first token are read.
 
+### Coding agents
+
+- `search_docs` returns code with its line breaks and tables with their cells apart.
+- `find_runs` and `get_run` that find nothing name the other projects that have runs,
+  and `mcpd check` does the same.
+- `create_dataset` needs only a `name`. **wire**
+
 ## [0.3.0] - 2026-12-30
 
 Entries marked **wire** also added to the HTTP API and the SDK types.

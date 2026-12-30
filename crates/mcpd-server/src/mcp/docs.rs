@@ -211,7 +211,10 @@ fn sections(path: &str, html: &str) -> Vec<Section> {
             current.text.push_str("\n```\n");
             continue;
         }
-        if !closing && name == "span" && attribute(tag, "class").is_some_and(|c| c.contains("mcpd-line")) {
+        if !closing
+            && name == "span"
+            && attribute(tag, "class").is_some_and(|c| c.contains("mcpd-line"))
+        {
             push(&mut current.text, text);
             current.text.push('\n');
             continue;
