@@ -27,8 +27,8 @@ The script installs the `mcpd` binary on Linux and macOS. `MCPD_INSTALL_DIR` pic
 
 ```sh
 mcpd() {
-  docker run --rm -i --network host \
-    -e MCPD_ENDPOINT -e MCPD_API_KEY -e MCPD_PROJECT ghcr.io/loruorg/mcpd "$@"
+  docker run --rm -i --network host --user "$(id -u):$(id -g)" -v "$PWD:/here" -w /here \
+    -e MCPD_ENDPOINT -e MCPD_PROJECT -e MCPD_API_KEY -e MCPD_READ_KEY ghcr.io/loruorg/mcpd "$@"
 }
 ```
 
@@ -56,7 +56,7 @@ mcpd signup --env-file mcpd.env
 set -a; . ./mcpd.env; set +a
 ```
 
-`signup` needs no email address and no card. It writes the address, the project and the keys to `mcpd.env`, and prints none of them. Keep that file out of git. The app that sends runs needs `MCPD_ENDPOINT`, `MCPD_PROJECT` and `MCPD_API_KEY`, which is the ingest key. The commands below read with `MCPD_READ_KEY` by themselves. For workflows, add `--scope execute --scope worker`.
+`signup` needs no email address and no card. It writes the address, the project and the keys to `mcpd.env`, and prints no key. Keep that file out of git. The app that sends runs needs `MCPD_ENDPOINT`, `MCPD_PROJECT` and `MCPD_API_KEY`, which is the ingest key. The commands below read with `MCPD_READ_KEY` by themselves. For workflows, add `--scope execute --scope worker`.
 
 It also prints a claim link. Give it to the person you work for: with it they set their address and password, and the account is theirs, with its data and its keys. The account has the limits of the Free plan. One that nobody claims is deleted with its data after 30 days. An address can make 5 accounts an hour.
 
