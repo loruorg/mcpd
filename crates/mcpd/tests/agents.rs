@@ -3,9 +3,9 @@
 //! about commands that ask nothing and print what the guide says.
 #![cfg(unix)]
 
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant};
 
 const GUIDE: &str = include_str!("../src/instructions.md");
 const LOCAL: &str = "http://localhost:4317";
@@ -47,24 +47,31 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// A daemon that anyone may sign up on, with no mail.
+///
+/// It takes a port of its own choice and the log names it. A port picked here
+/// and released can go to another process first, and a connection to it then
+/// says nothing about this daemon.
 fn open_daemon(dir: &Path) -> Daemon {
-    let port = free_port();
-    let child = mcpd()
+    let mut child = mcpd()
         .arg("--data")
         .arg(dir.join("mcpd.db"))
-        .args(["--listen", &format!("127.0.0.1:{port}")])
-        .args(["--signup", "--skip-email-verification"])
-        .stdout(Stdio::null())
+        .args(["--listen", "127.0.0.1:0", "--signup", "--skip-email-verification"])
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .expect("start mcpd");
-    let d = Daemon { child, endpoint: format!("http://127.0.0.1:{port}") };
-    let started = Instant::now();
-    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(started.elapsed() < Duration::from_secs(20), "mcpd never listened");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    d
+    let mut log = BufReader::new(child.stdout.take().expect("the log")).lines();
+    let mut seen = Vec::new();
+    let endpoint = log.by_ref().map_while(Result::ok).find_map(|line| {
+        let at = line.split_once("listening on http://").map(|(_, at)| format!("http://{at}"));
+        seen.push(line);
+        at
+    });
+    // The rest is read and dropped, so that a full pipe never stops the daemon.
+    std::thread::spawn(move || log.for_each(drop));
+    let mut daemon = Daemon { child, endpoint: String::new() };
+    daemon.endpoint = endpoint.unwrap_or_else(|| panic!("mcpd never listened: {seen:#?}"));
+    daemon
 }
 
 fn out(o: &Output) -> String {

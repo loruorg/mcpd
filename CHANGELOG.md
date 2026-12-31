@@ -23,6 +23,10 @@ Each GitHub release also lists the merged pull requests.
   and `mcpd check` does the same.
 - `create_dataset` needs only a `name`.
 
+### Operations
+
+- `--listen` with port 0 takes a free port, and the log names the port that it took.
+
 ## [0.4.0] - 2026-12-31
 
 ### Ingest
