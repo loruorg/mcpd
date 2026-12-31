@@ -1,4 +1,4 @@
-import { parseType, snake, pascal, banner, allObjects, orderFields } from './lib.mjs'
+import { parseType, snake, pascal, banner, allObjects, orderFields, keyRoutes } from './lib.mjs'
 
 /**
  * The Elixir emitter.
@@ -71,6 +71,14 @@ export function emitElixir(spec) {
   o.push('  @doc "The spec version this SDK was generated from."')
   o.push('  @spec spec_version() :: String.t()')
   o.push('  def spec_version, do: @spec_version')
+  o.push('')
+  o.push('  @key_routes [')
+  o.push(keyRoutes(spec).map((r) => `    {:${r.method.toLowerCase()}, "${r.path}", :${r.scope}}`).join(',\n'))
+  o.push('  ]')
+  o.push('')
+  o.push('  @doc "The scope each request needs, for every request that is not a GET. A GET needs `:read`."')
+  o.push('  @spec key_routes() :: [{atom(), String.t(), Mcpd.KeyScope.t()}]')
+  o.push('  def key_routes, do: @key_routes')
   o.push('end')
   o.push('')
 

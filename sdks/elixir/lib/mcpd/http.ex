@@ -93,7 +93,7 @@ defmodule Mcpd.Http do
 
   defp send_json(method, url, body, opts) do
     payload = body |> :json.encode() |> IO.iodata_to_binary()
-    headers = auth_headers(opts[:api_key]) ++ common_headers()
+    headers = auth_headers(key(method, url, opts)) ++ common_headers()
     request = {to_charlist(url), headers, ~c"application/json", payload}
 
     case request(method, request, Keyword.put(opts, :keep_body, true)) do
@@ -113,7 +113,7 @@ defmodule Mcpd.Http do
   def get_json(url, opts \\ []), do: bodiless(:get, url, opts)
 
   defp bodiless(method, url, opts) do
-    headers = auth_headers(opts[:api_key]) ++ common_headers()
+    headers = auth_headers(key(method, url, opts)) ++ common_headers()
 
     case request(method, {to_charlist(url), headers}, opts) do
       {:ok, body} -> decode(body)
@@ -174,6 +174,15 @@ defmodule Mcpd.Http do
   end
 
   defp common_headers, do: [{~c"accept", ~c"application/json"}, {~c"user-agent", @user_agent}]
+
+  # `Mcpd.Config.http_opts/1` gives the config, which knows the key of each
+  # scope. A caller with one key of its own gives that.
+  defp key(method, url, opts) do
+    case opts[:config] do
+      nil -> opts[:api_key]
+      config -> Mcpd.Config.key_for(config, method, url)
+    end
+  end
 
   defp auth_headers(nil), do: []
   defp auth_headers(""), do: []

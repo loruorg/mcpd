@@ -1,4 +1,4 @@
-import { parseType, pascal, snake, SCREAM, comment, banner, allObjects, defaultLiteral, orderFields } from './lib.mjs'
+import { parseType, pascal, snake, SCREAM, comment, banner, allObjects, defaultLiteral, orderFields, keyRoutes } from './lib.mjs'
 
 const MAP = { string:'str', bool:'bool', f64:'float', u64:'int', u32:'int', i64:'int',
   json:'Any', timestamp:'datetime' }
@@ -59,6 +59,11 @@ export function emitPython(spec) {
   o.push('#: later shows up as a field missing for no visible reason.')
   o.push(`SPEC_VERSION = "${spec.specVersion}"`)
   o.push('')
+  o.push('#: The scope each request needs, for every request that is not a GET. A GET')
+  o.push('#: needs `read`.')
+  o.push('KEY_ROUTES: tuple[tuple[str, str, str], ...] = (')
+  for (const r of keyRoutes(spec)) o.push(`    ("${r.method}", "${r.path}", "${r.scope}"),`)
+  o.push(')', '')
 
   for (const [name, e] of Object.entries(spec.enums)) {
     o.push(`class ${pascal(name)}(str, Enum):`)

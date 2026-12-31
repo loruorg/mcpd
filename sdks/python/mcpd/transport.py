@@ -30,6 +30,7 @@ from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Typ
 
 from . import _generated as records
 from .context import NanoTime
+from .keys import scope_of
 
 __all__ = ["McpdError", "TransportError", "Transport", "decode", "encode"]
 
@@ -309,9 +310,12 @@ class Transport:
     """Signed, compressed, retrying HTTP against one mcpd endpoint."""
 
     def __init__(self, endpoint: str, api_key: Optional[str] = None, timeout: float = 10.0,
-                 sender: Any = None, user_agent: str = "mcpd-python") -> None:
+                 sender: Any = None, user_agent: str = "mcpd-python",
+                 scoped_keys: Optional[Mapping[str, str]] = None) -> None:
         self.endpoint = endpoint.rstrip("/")
         self.api_key = api_key
+        #: The key for each scope that has its own; `api_key` serves the rest.
+        self.scoped_keys = dict(scoped_keys or {})
         self.timeout = timeout
         self.user_agent = user_agent
         self._sender = sender if sender is not None else default_sender(timeout)
@@ -325,10 +329,12 @@ class Transport:
         except Exception:  # noqa: BLE001 - closing must not be the thing that fails
             pass
 
-    def _headers(self, extra: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
+    def _headers(self, method: str, path: str,
+                 extra: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
         headers = {"user-agent": self.user_agent, "accept": "application/json"}
-        if self.api_key:
-            headers["authorization"] = f"Bearer {self.api_key}"
+        key = self.scoped_keys.get(scope_of(method, path) or "", self.api_key)
+        if key:
+            headers["authorization"] = f"Bearer {key}"
         if extra:
             headers.update(extra)
         return headers
@@ -380,7 +386,7 @@ class Transport:
         last: Optional[TransportError] = None
         for attempt in range(MAX_ATTEMPTS):
             try:
-                resp = self._sender.send(method, url, self._headers(headers), body, self.timeout + hold)
+                resp = self._sender.send(method, url, self._headers(method, path, headers), body, self.timeout + hold)
             except TransportError as exc:
                 last = exc
             else:

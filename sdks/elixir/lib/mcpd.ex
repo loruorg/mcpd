@@ -728,7 +728,7 @@ defmodule Mcpd do
   end
 
   defp fetch(config, url, module) do
-    case Http.get_json(url, api_key: config.api_key, timeout: config.timeout) do
+    case Http.get_json(url, Config.http_opts(config)) do
       {:ok, body} -> {:ok, Codec.decode(module, body)}
       {:error, _} = failure -> failure
     end

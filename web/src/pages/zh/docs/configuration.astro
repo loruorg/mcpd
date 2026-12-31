@@ -728,6 +728,10 @@ const code = localeOf(Astro.url.pathname)
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>未设置</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>未设置</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>未设置</td></tr>
@@ -739,6 +743,9 @@ const code = localeOf(Astro.url.pathname)
       </tbody>
     </table>
   </div>
+  <p>
+    托管项目的每个密钥只有一个权限范围，<code>mcpd signup</code> 会把它们分别写入各自的变量。SDK 用 <code>MCPD_API_KEY</code> 发送批次，其他请求则使用所需权限范围的密钥；该密钥未设置时使用 <code>MCPD_API_KEY</code>。实验需要记录、读取和写入，所以在托管的 mcpd 上需要 <code>MCPD_API_KEY</code>、<code>MCPD_READ_KEY</code> 和 <code>MCPD_WRITE_KEY</code>。
+  </p>
   <p>
     <code>MCPD_PROJECT</code> 和 <code>MCPD_SAMPLE</code> 对 SDK 和守护进程的含义相同。采样比例只在一处设置，否则就会对已经过滤的数据再次过滤。SDK 在发送之前丢弃追踪，可以节省带宽。守护进程在存储之前丢弃，也能涵盖你无法控制的发送方。
   </p>

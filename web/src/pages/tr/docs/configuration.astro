@@ -923,6 +923,10 @@ volumes:
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>ayarsız</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>ayarsız</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>ayarsız</td></tr>
@@ -934,6 +938,14 @@ volumes:
       </tbody>
     </table>
   </div>
+  <p>
+    Barındırılan bir projenin anahtarı tek bir kapsama sahiptir ve <code>mcpd signup</code>
+    her birini kendi değişkenine yazar. SDK bir toplu gönderimi <code>MCPD_API_KEY</code>
+    ile, diğer istekleri ise gereken kapsamın anahtarıyla gönderir. O anahtar ayarlı
+    değilse <code>MCPD_API_KEY</code> kullanılır. Bir deney kaydeder, okur ve yazar; bu
+    yüzden barındırılan mcpd'de <code>MCPD_API_KEY</code>, <code>MCPD_READ_KEY</code> ve
+    <code>MCPD_WRITE_KEY</code> gerekir.
+  </p>
   <p>
     <code>MCPD_PROJECT</code> ve <code>MCPD_SAMPLE</code>, SDK'larda ve daemon'da aynı
     anlama gelir. Örnekleme oranını tek bir yerde ayarlayın, yoksa zaten süzülmüş bir

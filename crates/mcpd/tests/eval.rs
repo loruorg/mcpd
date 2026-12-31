@@ -94,6 +94,18 @@ impl Daemon {
     }
 }
 
+impl Daemon {
+    /// With the keys in the variables that `mcpd signup` writes, and no flag.
+    fn eval_with_keys(&self, keys: &[(&str, &str)], args: &[&str]) -> Output {
+        mcpd()
+            .args(["eval", "--endpoint", &self.endpoint])
+            .args(args)
+            .envs(keys.iter().copied())
+            .output()
+            .expect("run mcpd eval")
+    }
+}
+
 fn told(o: &Output) -> (Option<i32>, String) {
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     (o.status.code(), text(&o.stdout) + &text(&o.stderr))
@@ -126,6 +138,9 @@ async fn an_experiment_is_gated_on_its_own_scores() {
     let early = ["--experiment", "exp", "--gate", "contains", "--no-store"];
     let (code, text) = told(&d.eval("reader", &early));
     assert_eq!(code, Some(2), "nothing is scored yet: {text}");
+    let keys = [("MCPD_API_KEY", "nobody"), ("MCPD_READ_KEY", "reader")];
+    let (_, same) = told(&d.eval_with_keys(&keys, &early));
+    assert_eq!(same, text, "the read key of the environment asks");
     d.post(
         "/v1/api/experiments/exp/score",
         json!({"scorers": ["no_errors", "contains"], "config": {"needle": "hello"}}),

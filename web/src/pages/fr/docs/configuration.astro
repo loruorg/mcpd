@@ -983,6 +983,10 @@ volumes:
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>non définie</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>non définie</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>non définie</td></tr>
@@ -994,6 +998,14 @@ volumes:
       </tbody>
     </table>
   </div>
+  <p>
+    Une clé d’un projet hébergé a une seule portée, et <code>mcpd signup</code> écrit
+    chacune dans sa propre variable. Un SDK envoie un lot avec <code>MCPD_API_KEY</code>, et
+    toute autre requête avec la clé de la portée qu’elle demande, ou avec
+    <code>MCPD_API_KEY</code> si celle-ci n’est pas définie. Une expérience enregistre, lit
+    et écrit : sur le mcpd hébergé, il lui faut <code>MCPD_API_KEY</code>,
+    <code>MCPD_READ_KEY</code> et <code>MCPD_WRITE_KEY</code>.
+  </p>
   <p>
     <code>MCPD_PROJECT</code> et <code>MCPD_SAMPLE</code> ont le même sens pour les SDK et
     pour le daemon. Réglez le taux d’échantillonnage à un seul endroit, sinon vous filtrez

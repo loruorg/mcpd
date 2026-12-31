@@ -139,7 +139,7 @@ defmodule Mcpd.Prompts do
 
     with_config(client, fn config ->
       url = url(config, "", project: opts[:project] || config.project)
-      decode(Http.post_json(url, Mcpd.Runs.wire(attrs), http_opts(config)))
+      decode(Http.post_json(url, Mcpd.Runs.wire(attrs), Config.http_opts(config)))
     end)
   end
 
@@ -167,7 +167,7 @@ defmodule Mcpd.Prompts do
     with_config(client, fn config ->
       path = "/" <> segment(name) <> "/labels/" <> segment(label)
       url = url(config, path, project: opts[:project] || config.project)
-      decode(Http.put_json(url, %{"version" => version}, http_opts(config)))
+      decode(Http.put_json(url, %{"version" => version}, Config.http_opts(config)))
     end)
   end
 
@@ -348,7 +348,7 @@ defmodule Mcpd.Prompts do
 
   defp get(config, project, name, selector) do
     url = url(config, "/" <> segment(name), [{:project, project} | selector])
-    decode(Http.get_json(url, http_opts(config)))
+    decode(Http.get_json(url, Config.http_opts(config)))
   end
 
   defp decode({:ok, %{} = body}), do: {:ok, Codec.decode(Mcpd.Prompt, body)}
@@ -369,8 +369,6 @@ defmodule Mcpd.Prompts do
       config -> fun.(config)
     end
   end
-
-  defp http_opts(config), do: [api_key: config.api_key, timeout: config.timeout]
 
   defp table(client) when is_pid(client), do: :persistent_term.get({__MODULE__, client}, nil)
   defp table(_client), do: nil

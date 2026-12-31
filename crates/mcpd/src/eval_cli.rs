@@ -69,7 +69,8 @@ pub struct Args {
 
     /// A key for that daemon: a write key for --experiment, or a read key with
     /// --no-store and for a comparison. Omit when the daemon has no keys set.
-    #[arg(long, env = "MCPD_API_KEY")]
+    /// MCPD_WRITE_KEY or MCPD_READ_KEY is used first when it is set.
+    #[arg(long, env = "MCPD_API_KEY", hide_env_values = true)]
     api_key: Option<String>,
 
     /// Fail when a scorer has too few observations to decide, as well as on a
@@ -125,10 +126,10 @@ fn undecided(why: impl std::fmt::Display) -> ! {
     std::process::exit(UNDECIDED);
 }
 
-/// Ask the daemon, or stop with what it said.
-async fn ask<T: DeserializeOwned>(args: &Args, req: reqwest::RequestBuilder) -> T {
+/// Ask the daemon with a key of `scope`, or stop with what it said.
+async fn ask<T: DeserializeOwned>(args: &Args, scope: &str, req: reqwest::RequestBuilder) -> T {
     let mut req = req.timeout(std::time::Duration::from_secs(60));
-    if let Some(k) = &args.api_key {
+    if let Some(k) = crate::agents::key_for(args.api_key.as_deref(), scope) {
         req = req.bearer_auth(k);
     }
     let res = match req.send().await.with_context(|| format!("asking {}", args.endpoint)) {
@@ -188,11 +189,11 @@ async fn verdict(args: &Args, project: &str, id: &str) -> Result<i32> {
     url.query_pairs_mut().append_pair("project", project);
     let http = reqwest::Client::new();
     let v: ExperimentVerdict = if args.no_store {
-        let r: ExperimentResults = ask(args, http.get(url)).await;
+        let r: ExperimentResults = ask(args, "read", http.get(url)).await;
         let now = time::OffsetDateTime::now_utc();
         mcpd_core::verdict::decide(given.as_ref().or(r.pass_marks.as_ref()), &r.scorers, now)
     } else {
-        ask(args, http.post(url).json(&serde_json::json!({ "pass_marks": given }))).await
+        ask(args, "write", http.post(url).json(&serde_json::json!({ "pass_marks": given }))).await
     };
     if args.json {
         println!("{}", serde_json::to_string_pretty(&v)?);
@@ -249,7 +250,7 @@ async fn compare(args: &Args, project: &str, baseline: &str, candidate: &str) ->
         ("baseline", baseline),
         ("candidate", candidate),
     ]);
-    let c: ExperimentComparison = ask(args, req).await;
+    let c: ExperimentComparison = ask(args, "read", req).await;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&c)?);
     } else {

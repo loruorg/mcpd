@@ -28,6 +28,10 @@ When you change this file or `spec/mcpd.spec.json`, see
 Mcpd(
   endpoint:        string   = env MCPD_ENDPOINT  ?? "http://localhost:4317"
   api_key:         string?  = env MCPD_API_KEY
+  read_key:        string?  = env MCPD_READ_KEY
+  write_key:       string?  = env MCPD_WRITE_KEY
+  execute_key:     string?  = env MCPD_EXECUTE_KEY
+  worker_key:      string?  = env MCPD_WORKER_KEY
   project:         string   = env MCPD_PROJECT     ?? "default"
   environment:     string?  = env MCPD_ENVIRONMENT
   service_name:    string?  = env MCPD_SERVICE_NAME
@@ -55,7 +59,11 @@ written in different languages, so these names are not a per-SDK decision:
 | Variable | Field | Notes |
 | --- | --- | --- |
 | `MCPD_ENDPOINT` | endpoint | |
-| `MCPD_API_KEY` | api_key | |
+| `MCPD_API_KEY` | api_key | Sent with a batch, and with every request that no key below covers |
+| `MCPD_READ_KEY` | read_key | Section 2.0.1 |
+| `MCPD_WRITE_KEY` | write_key | |
+| `MCPD_EXECUTE_KEY` | execute_key | |
+| `MCPD_WORKER_KEY` | worker_key | |
 | `MCPD_PROJECT` | project | |
 | `MCPD_ENVIRONMENT` | environment | |
 | `MCPD_SERVICE_NAME` | service_name | |
@@ -75,6 +83,26 @@ reads every client name in this table.
 
 `enabled = false` makes every call a no-op that still returns valid objects, so
 a user can disable mcpd in tests without changing their code.
+
+### 2.0.1 One key for each scope
+
+A key of a hosted project has one scope, and `mcpd signup` writes one variable
+for each. A client that records, reads and writes, as an experiment does, holds
+several. Each request carries the key of the scope that the request needs:
+
+1. A GET needs `read`. Every other request needs the scope that the generated
+   key routes give for its method and path. The table comes from the `auth` of
+   each endpoint in the spec, so no SDK writes a scope by hand.
+2. The key for a scope is the first of these that is set: the key for that scope
+   given in code, `api_key` given in code, the environment variable of that
+   scope, `MCPD_API_KEY`.
+3. An `api_key` that equals `MCPD_API_KEY` counts as read from the environment,
+   so a client built with `api_key = env("MCPD_API_KEY")` still reads with
+   `MCPD_READ_KEY`. In Rust, where `Config::from_env` fills the fields, the same
+   goes for the key of a scope.
+4. `ingest`, and a request that is not in the table, use `api_key`.
+
+`mcpd api` and `mcpd mcp` choose a key by the same rule.
 
 ### 2.1 Payload capture
 

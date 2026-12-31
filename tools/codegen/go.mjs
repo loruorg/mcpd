@@ -1,4 +1,4 @@
-import { parseType, pascal, comment, banner, allObjects, defaultLiteral } from './lib.mjs'
+import { parseType, pascal, comment, banner, allObjects, defaultLiteral, keyRoutes } from './lib.mjs'
 
 const MAP = { string:'string', bool:'bool', f64:'float64', u64:'uint64', u32:'uint32',
   i64:'int64', json:'json.RawMessage', timestamp:'time.Time' }
@@ -44,6 +44,15 @@ export function emitGo(spec) {
     '// time. A mismatch caught there names the problem; the same mismatch found later',
     '// shows up as a field missing for no visible reason.',
     `const SpecVersion = "${spec.specVersion}"`,
+    '',
+    '// keyRoutes is the scope each request needs, for every request that is not a',
+    '// GET. A GET needs KeyScopeRead.',
+    'var keyRoutes = []struct {',
+    '\tmethod, path string',
+    '\tscope        KeyScope',
+    '}{',
+    ...keyRoutes(spec).map((r) => `\t{"${r.method}", "${r.path}", KeyScope${goName(r.scope)}},`),
+    '}',
     '',
     '// Go has no addressable literal, so a spec-declared default on an optional',
     '// field needs a helper that returns a pointer to it.',

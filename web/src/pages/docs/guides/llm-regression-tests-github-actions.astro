@@ -6,12 +6,12 @@ import TerminalCast from '@/components/TerminalCast.astro'
 
 const dataset = `# A dataset, then its cases. Each case is an input and the answer you expect.
 curl -s -X POST "$MCPD_ENDPOINT/v1/api/datasets" \\
-  -H 'content-type: application/json' -H "authorization: Bearer $MCPD_API_KEY" \\
+  -H 'content-type: application/json' -H "authorization: Bearer $MCPD_WRITE_KEY" \\
   -d '{"dataset_id": "support-questions", "name": "Support questions", "item_count": 0,
        "created_at": "2026-10-30T00:00:00Z", "correlation": {"project": "support"}}'
 
 curl -s -X POST "$MCPD_ENDPOINT/v1/api/datasets/support-questions/items?project=support" \\
-  -H 'content-type: application/json' -H "authorization: Bearer $MCPD_API_KEY" \\
+  -H 'content-type: application/json' -H "authorization: Bearer $MCPD_WRITE_KEY" \\
   -d '[{"item_id": "q1", "dataset_id": "support-questions",
         "input": {"question": "Where is order 4417?"},
         "expected": "Order 4417 ships tomorrow."}]'
@@ -134,10 +134,12 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
 
   <h2>Store the keys and a baseline</h2>
   <p>
-    In the repository settings, add the secrets <code>MCPD_ENDPOINT</code> and
-    <code>MCPD_API_KEY</code>. The key needs the ingest and write scopes to record
-    runs, scores and the experiment, and the read scope to compare. Run the script
-    once on <code>main</code> and save its experiment id as the repository variable
+    In the repository settings, add the secrets <code>MCPD_ENDPOINT</code>,
+    <code>MCPD_API_KEY</code>, <code>MCPD_READ_KEY</code> and <code>MCPD_WRITE_KEY</code>. The
+    first key has the ingest scope and records the runs, the second reads the dataset and
+    the comparison, and the third writes the experiment and its scores. If one key of your
+    daemon has all three scopes, <code>MCPD_API_KEY</code> is enough. Run the script once on
+    <code>main</code> and save its experiment id as the repository variable
     <code>MCPD_BASELINE</code>:
   </p>
   <CodeSwitcher class="not-prose my-6" title="set the baseline" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: baseline }]} />
@@ -153,7 +155,7 @@ gh variable set MCPD_BASELINE --body "88ab7480d42d9a0f4d10cb01c8f31387"`
     If the runner has the <code>mcpd</code> binary, which the
     <a href="/integrations/github-actions" class="link">mcpd action</a> installs, one command does the same
     comparison and prints a table. It reads <code>MCPD_ENDPOINT</code>,
-    <code>MCPD_API_KEY</code> and <code>MCPD_PROJECT</code>, and exits 0 with no
+    <code>MCPD_READ_KEY</code> and <code>MCPD_PROJECT</code>, and exits 0 with no
     regression, 1 on a regression, and 2 when it cannot compare:
   </p>
   <CodeSwitcher class="not-prose my-6" title="the same check, with the binary" samples={[{ lang: 'curl', label: 'Shell', shiki: 'bash', code: evalCli }]} />

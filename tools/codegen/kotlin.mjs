@@ -1,4 +1,4 @@
-import { parseType, pascal, camel, SCREAM, blockComment, banner, allObjects, defaultLiteral, orderFields } from './lib.mjs'
+import { parseType, pascal, camel, SCREAM, blockComment, banner, allObjects, defaultLiteral, orderFields, keyRoutes } from './lib.mjs'
 
 const MAP = { string:'String', bool:'Boolean', f64:'Double', u64:'Long', u32:'Int',
   i64:'Long', json:'JsonElement', timestamp:'Instant' }
@@ -40,6 +40,11 @@ export function emitKotlin(spec) {
   o.push(' */')
   o.push(`const val specVersion: String = "${spec.specVersion}"`)
   o.push('')
+  o.push('internal class KeyRoute(val method: String, val path: String, val scope: KeyScope)', '')
+  o.push('/** The scope each request needs, for every request that is not a GET. A GET needs [KeyScope.READ]. */')
+  o.push('internal val keyRoutes: List<KeyRoute> = listOf(')
+  for (const r of keyRoutes(spec)) o.push(`    KeyRoute("${r.method}", "${r.path}", KeyScope.${SCREAM(r.scope)}),`)
+  o.push(')', '')
 
   for (const [name, e] of Object.entries(spec.enums)) {
     o.push(blockComment(e.doc))

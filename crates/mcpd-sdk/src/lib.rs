@@ -49,6 +49,7 @@ pub mod cases;
 pub mod client;
 pub mod context;
 pub mod experiment;
+mod keys;
 pub mod logs;
 pub mod model_call;
 mod output;
@@ -208,7 +209,20 @@ pub struct Config {
     /// Where mcpd is listening. `MCPD_ENDPOINT`.
     pub endpoint: String,
     /// Sent as `Authorization: Bearer`. `MCPD_API_KEY`.
+    ///
+    /// A key of a hosted project has one scope, so a program that also reads,
+    /// writes or runs needs one of the four keys below beside this one.
     pub api_key: Option<String>,
+    /// The key for queries. `MCPD_READ_KEY`, else [`Config::api_key`].
+    pub read_key: Option<String>,
+    /// The key for experiments, scorers, prompts and definitions.
+    /// `MCPD_WRITE_KEY`, else [`Config::api_key`].
+    pub write_key: Option<String>,
+    /// The key that starts, cancels and signals runs. `MCPD_EXECUTE_KEY`, else
+    /// [`Config::api_key`].
+    pub execute_key: Option<String>,
+    /// The key of a [`Worker`]. `MCPD_WORKER_KEY`, else [`Config::api_key`].
+    pub worker_key: Option<String>,
     /// The project every signal belongs to. `MCPD_PROJECT`.
     pub project: String,
     /// Deployment environment, such as `production`. `MCPD_ENVIRONMENT`.
@@ -268,6 +282,10 @@ impl std::fmt::Debug for Config {
         f.debug_struct("Config")
             .field("endpoint", &self.endpoint)
             .field("api_key", &self.api_key.as_ref().map(|_| "<set>"))
+            .field("read_key", &self.read_key.as_ref().map(|_| "<set>"))
+            .field("write_key", &self.write_key.as_ref().map(|_| "<set>"))
+            .field("execute_key", &self.execute_key.as_ref().map(|_| "<set>"))
+            .field("worker_key", &self.worker_key.as_ref().map(|_| "<set>"))
             .field("project", &self.project)
             .field("environment", &self.environment)
             .field("service_name", &self.service_name)
@@ -291,6 +309,10 @@ impl Default for Config {
         Self {
             endpoint: "http://localhost:4317".to_owned(),
             api_key: None,
+            read_key: None,
+            write_key: None,
+            execute_key: None,
+            worker_key: None,
             project: "default".to_owned(),
             environment: None,
             service_name: None,
@@ -327,6 +349,10 @@ impl Config {
             c.endpoint = v;
         }
         c.api_key = get("MCPD_API_KEY").or(c.api_key);
+        c.read_key = get("MCPD_READ_KEY").or(c.read_key);
+        c.write_key = get("MCPD_WRITE_KEY").or(c.write_key);
+        c.execute_key = get("MCPD_EXECUTE_KEY").or(c.execute_key);
+        c.worker_key = get("MCPD_WORKER_KEY").or(c.worker_key);
         if let Some(v) = get("MCPD_PROJECT") {
             c.project = v;
         }
@@ -377,6 +403,34 @@ impl Config {
     #[must_use]
     pub fn with_api_key(mut self, key: impl Into<String>) -> Self {
         self.api_key = Some(key.into());
+        self
+    }
+
+    /// Set the key for queries.
+    #[must_use]
+    pub fn with_read_key(mut self, key: impl Into<String>) -> Self {
+        self.read_key = Some(key.into());
+        self
+    }
+
+    /// Set the key for experiments, scorers, prompts and definitions.
+    #[must_use]
+    pub fn with_write_key(mut self, key: impl Into<String>) -> Self {
+        self.write_key = Some(key.into());
+        self
+    }
+
+    /// Set the key for starting, cancelling and signalling runs.
+    #[must_use]
+    pub fn with_execute_key(mut self, key: impl Into<String>) -> Self {
+        self.execute_key = Some(key.into());
+        self
+    }
+
+    /// Set the key for a worker.
+    #[must_use]
+    pub fn with_worker_key(mut self, key: impl Into<String>) -> Self {
+        self.worker_key = Some(key.into());
         self
     }
 
@@ -616,6 +670,10 @@ mod tests {
                 match key {
                     "MCPD_ENDPOINT" => "http://mcpd.internal:4317",
                     "MCPD_API_KEY" => "k-1",
+                    "MCPD_READ_KEY" => "k-2",
+                    "MCPD_WRITE_KEY" => "k-3",
+                    "MCPD_EXECUTE_KEY" => "k-4",
+                    "MCPD_WORKER_KEY" => "k-5",
                     "MCPD_PROJECT" => "shop",
                     "MCPD_ENVIRONMENT" => "production",
                     "MCPD_SERVICE_NAME" => "checkout",
@@ -635,6 +693,10 @@ mod tests {
         let c = Config::from_source(env);
         assert_eq!(c.endpoint, "http://mcpd.internal:4317");
         assert_eq!(c.api_key.as_deref(), Some("k-1"));
+        assert_eq!(c.read_key.as_deref(), Some("k-2"));
+        assert_eq!(c.write_key.as_deref(), Some("k-3"));
+        assert_eq!(c.execute_key.as_deref(), Some("k-4"));
+        assert_eq!(c.worker_key.as_deref(), Some("k-5"));
         assert_eq!(c.project, "shop");
         assert_eq!(c.environment.as_deref(), Some("production"));
         assert_eq!(c.service_name.as_deref(), Some("checkout"));

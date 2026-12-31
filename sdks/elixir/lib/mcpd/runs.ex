@@ -59,7 +59,7 @@ defmodule Mcpd.Runs do
   @spec list_definitions(client(), keyword()) :: result([Mcpd.Definition.t()])
   def list_definitions(client, opts \\ []) do
     with_config(client, fn config ->
-      case Http.get_json(Config.api_url(config, "/definitions?" <> query(project: opts[:project] || config.project, id: opts[:id])), http_opts(config)) do
+      case Http.get_json(Config.api_url(config, "/definitions?" <> query(project: opts[:project] || config.project, id: opts[:id])), Config.http_opts(config)) do
         {:ok, list} when is_list(list) -> {:ok, Enum.map(list, &Codec.decode(Mcpd.Definition, &1))}
         {:ok, other} -> {:error, {:decode, other}}
         failure -> failure
@@ -444,10 +444,10 @@ defmodule Mcpd.Runs do
 
       answer =
         case method do
-          :get -> Http.get_json(url, http_opts(config))
-          :delete -> Http.delete_json(url, http_opts(config))
-          :post -> Http.post_json(url, wire(body), http_opts(config))
-          :put -> Http.put_json(url, wire(body), http_opts(config))
+          :get -> Http.get_json(url, Config.http_opts(config))
+          :delete -> Http.delete_json(url, Config.http_opts(config))
+          :post -> Http.post_json(url, wire(body), Config.http_opts(config))
+          :put -> Http.put_json(url, wire(body), Config.http_opts(config))
         end
 
       case answer do
@@ -458,14 +458,14 @@ defmodule Mcpd.Runs do
   end
 
   defp get(config, path, module, extra \\ []) do
-    case Http.get_json(Config.api_url(config, path), Keyword.merge(http_opts(config), extra)) do
+    case Http.get_json(Config.api_url(config, path), Keyword.merge(Config.http_opts(config), extra)) do
       {:ok, body} -> {:ok, Codec.decode(module, body)}
       failure -> failure
     end
   end
 
   defp post(config, path, body, module, extra \\ []) do
-    case Http.post_json(Config.api_url(config, path), wire(body), Keyword.merge(http_opts(config), extra)) do
+    case Http.post_json(Config.api_url(config, path), wire(body), Keyword.merge(Config.http_opts(config), extra)) do
       {:ok, answer} -> {:ok, Codec.decode(module, answer)}
       {:error, {:http, 409, text, _}} = failure -> conflict(text, failure)
       failure -> failure
@@ -481,8 +481,6 @@ defmodule Mcpd.Runs do
   rescue
     _ -> failure
   end
-
-  defp http_opts(config), do: [api_key: config.api_key, timeout: config.timeout]
 
   defp query(pairs) do
     pairs

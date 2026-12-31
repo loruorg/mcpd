@@ -6,8 +6,8 @@
 import { Mcpd, RetryableError, Worker, when, workflow } from 'mcpd-sdk'
 
 // An ES module: a file named .mts, or "type": "module" in package.json.
-// Reads MCPD_ENDPOINT and MCPD_API_KEY. A process that serves steps needs a
-// worker key, and one that starts runs needs an execute key.
+// Reads MCPD_ENDPOINT. A process that serves steps needs MCPD_WORKER_KEY, and
+// one that starts runs needs MCPD_EXECUTE_KEY, or MCPD_API_KEY for both.
 const mcpd = new Mcpd({ project: 'support' })
 // #endregion setup
 

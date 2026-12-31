@@ -9,8 +9,8 @@ import threading
 
 from mcpd import Mcpd, RetryPolicy, StepFailure, Worker, when, workflow
 
-# Reads MCPD_ENDPOINT and MCPD_API_KEY. A process that serves steps needs a
-# worker key, and one that starts runs needs an execute key.
+# Reads MCPD_ENDPOINT. A process that serves steps needs MCPD_WORKER_KEY, and
+# one that starts runs needs MCPD_EXECUTE_KEY, or MCPD_API_KEY for both.
 mcpd = Mcpd(project="support")
 # #endregion setup
 

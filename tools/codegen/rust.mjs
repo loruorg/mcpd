@@ -1,4 +1,4 @@
-import { parseType, pascal, snake, comment, banner, allObjects, defaultLiteral } from './lib.mjs'
+import { parseType, pascal, snake, comment, banner, allObjects, defaultLiteral, keyRoutes } from './lib.mjs'
 
 const MAP = { string:'String', bool:'bool', f64:'f64', u64:'u64', u32:'u32', i64:'i64',
   json:'serde_json::Value', timestamp:'time::OffsetDateTime' }
@@ -31,6 +31,11 @@ export function emitRust(spec) {
   o.push('/// mismatch found later shows up as a field missing for no visible reason.')
   o.push(`pub const SPEC_VERSION: &str = "${spec.specVersion}";`)
   o.push('')
+  o.push('/// The scope each request needs, by method and path, for every request that is not')
+  o.push('/// a GET. A GET needs [`KeyScope::Read`].')
+  o.push('pub const KEY_ROUTES: &[(&str, &str, KeyScope)] = &[')
+  for (const r of keyRoutes(spec)) o.push(`    ("${r.method}", "${r.path}", KeyScope::${pascal(r.scope)}),`)
+  o.push('];', '')
 
   for (const [name, e] of Object.entries(spec.enums)) {
     o.push(comment(e.doc, '/// '))

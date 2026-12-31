@@ -7,7 +7,9 @@
  * it.
  */
 
-import type { IngestBatch, IngestResult } from './generated.js'
+import type { IngestBatch, IngestResult, KeyScope } from './generated.js'
+import { scopeOf } from './keys.js'
+import type { ScopedKeys } from './keys.js'
 
 /** A failed request. Thrown by the read methods, swallowed by the exporter. */
 export class McpdError extends Error {
@@ -263,6 +265,8 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>
 export interface TransportConfig {
   endpoint: string
   apiKey?: string | undefined
+  /** The key for each scope that has its own; `apiKey` serves the rest. */
+  scopedKeys?: ScopedKeys | undefined
   timeoutMs: number
   fetchImpl?: FetchLike | undefined
   diagnostics: Diagnostics
@@ -343,9 +347,12 @@ export class Transport {
     return (input, init) => global.call(globalThis, input, init)
   }
 
-  #headers(extra: Record<string, string>): Record<string, string> {
+  #headers(method: string, path: string, extra: Record<string, string>): Record<string, string> {
     const headers: Record<string, string> = { accept: 'application/json', ...extra }
-    if (this.#config.apiKey) headers['authorization'] = `Bearer ${this.#config.apiKey}`
+    const scope = scopeOf(method, path)
+    const scoped: Partial<Record<KeyScope, string>> = this.#config.scopedKeys ?? {}
+    const key = (scope && scoped[scope]) ?? this.#config.apiKey
+    if (key) headers['authorization'] = `Bearer ${key}`
     if (this.#config.userAgent) headers['user-agent'] = this.#config.userAgent
     return headers
   }
@@ -456,7 +463,7 @@ export class Transport {
       try {
         const response = await fetchImpl(url, {
           method,
-          headers: this.#headers(init.headers ?? {}),
+          headers: this.#headers(method, path, init.headers ?? {}),
           body: init.body,
           signal,
         })

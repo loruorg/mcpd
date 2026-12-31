@@ -23,6 +23,15 @@ Each GitHub release also lists the merged pull requests.
   and `mcpd check` does the same.
 - `create_dataset` needs only a `name`.
 
+### SDKs
+
+- A client takes one key for each scope: `MCPD_READ_KEY`, `MCPD_WRITE_KEY`,
+  `MCPD_EXECUTE_KEY` and `MCPD_WORKER_KEY`, or the option of the same name. Each
+  request carries the key of the scope it needs, and `MCPD_API_KEY` where none is
+  set. Experiments, scores, prompts and workers now work against the hosted mcpd,
+  whose keys have one scope each.
+- `mcpd eval` reads `MCPD_READ_KEY` and `MCPD_WRITE_KEY` before `MCPD_API_KEY`.
+
 ## [0.4.0] - 2026-12-31
 
 ### Ingest

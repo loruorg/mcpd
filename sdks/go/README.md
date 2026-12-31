@@ -100,6 +100,10 @@ Every setting has an option and an environment variable. Code wins.
 | --- | --- | --- |
 | `WithEndpoint` | `MCPD_ENDPOINT` | `http://localhost:4317` |
 | `WithAPIKey` | `MCPD_API_KEY` | none |
+| `WithReadKey` | `MCPD_READ_KEY` | `WithAPIKey` |
+| `WithWriteKey` | `MCPD_WRITE_KEY` | `WithAPIKey` |
+| `WithExecuteKey` | `MCPD_EXECUTE_KEY` | `WithAPIKey` |
+| `WithWorkerKey` | `MCPD_WORKER_KEY` | `WithAPIKey` |
 | `WithProject` | `MCPD_PROJECT` | `default` |
 | `WithEnvironment` | `MCPD_ENVIRONMENT` | none |
 | `WithService` | `MCPD_SERVICE_NAME`, `MCPD_SERVICE_VERSION` | none |

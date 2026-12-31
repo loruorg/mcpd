@@ -968,6 +968,10 @@ volumes:
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>sin definir</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>sin definir</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>sin definir</td></tr>
@@ -979,6 +983,14 @@ volumes:
       </tbody>
     </table>
   </div>
+  <p>
+    Una clave de un proyecto alojado tiene un solo ámbito, y <code>mcpd signup</code>
+    escribe cada una en su propia variable. Un SDK envía un lote con
+    <code>MCPD_API_KEY</code> y cualquier otra petición con la clave del ámbito que
+    necesita, o con <code>MCPD_API_KEY</code> si esa no está definida. Un experimento
+    registra, lee y escribe, así que en el mcpd alojado necesita <code>MCPD_API_KEY</code>,
+    <code>MCPD_READ_KEY</code> y <code>MCPD_WRITE_KEY</code>.
+  </p>
   <p>
     <code>MCPD_PROJECT</code> y <code>MCPD_SAMPLE</code> significan lo mismo para los SDK
     y para el daemon. Define la tasa de muestreo en un solo sitio, o filtrarás un flujo ya

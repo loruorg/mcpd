@@ -742,6 +742,10 @@ const code = localeOf(Astro.url.pathname)
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>未設定</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>未設定</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>未設定</td></tr>
@@ -753,6 +757,9 @@ const code = localeOf(Astro.url.pathname)
       </tbody>
     </table>
   </div>
+  <p>
+    ホスト版のプロジェクトのキーは、スコープを 1 つだけ持ちます。<code>mcpd signup</code> は、それぞれを別の変数に書き込みます。SDK は、バッチを <code>MCPD_API_KEY</code> で送り、ほかのリクエストは必要なスコープのキーで送ります。そのキーが設定されていなければ <code>MCPD_API_KEY</code> を使います。実験は記録、読み取り、書き込みを行うので、ホスト版の mcpd では <code>MCPD_API_KEY</code>、<code>MCPD_READ_KEY</code>、<code>MCPD_WRITE_KEY</code> が必要です。
+  </p>
   <p>
     <code>MCPD_PROJECT</code> と <code>MCPD_SAMPLE</code> の意味は、SDK でもデーモンでも同じです。サンプリングの割合は 1 か所だけで設定してください。両方で設定すると、すでに間引いたものをもう一度間引くことになります。SDK は送る前に捨てるので帯域を節約でき、デーモンは保存の前に捨てるので、自分で管理できない送信側にも効きます。
   </p>

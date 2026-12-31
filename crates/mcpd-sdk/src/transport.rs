@@ -14,6 +14,7 @@
 //!   malformed in a second. Retrying the second kind is how a client turns one
 //!   bad request into a self-inflicted flood.
 
+use crate::keys::Keys;
 use crate::{Config, Error};
 use mcpd_core::{IngestBatch, IngestResult, StepConflict, WouldRepeat};
 use rand::RngExt;
@@ -34,7 +35,7 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
 pub(crate) struct Transport {
     http: reqwest::Client,
     endpoint: String,
-    api_key: Option<String>,
+    keys: Keys,
     /// The configured request timeout, kept so a long poll can outlive it.
     timeout: Duration,
     max_attempts: u32,
@@ -69,7 +70,7 @@ impl Transport {
         Ok(Self {
             http,
             endpoint: config.endpoint.trim_end_matches('/').to_owned(),
-            api_key: config.api_key.clone(),
+            keys: Keys::new(config, |name| std::env::var(name).ok()),
             timeout: config.timeout,
             max_attempts: 3,
             base_backoff: Duration::from_millis(250),
@@ -81,10 +82,11 @@ impl Transport {
         format!("{}{}", self.endpoint, path)
     }
 
-    /// A request with the API key attached, when one is configured.
+    /// A request with the key of its scope attached, when one is configured.
     pub(crate) fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        let key = self.keys.for_request(method.as_str(), path);
         let req = self.http.request(method, self.url(path));
-        match &self.api_key {
+        match key {
             Some(key) => req.bearer_auth(key),
             None => req,
         }

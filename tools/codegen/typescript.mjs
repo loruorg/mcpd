@@ -1,4 +1,4 @@
-import { parseType, pascal, camel, comment, banner, allObjects, defaultLiteral } from './lib.mjs'
+import { parseType, pascal, camel, comment, banner, allObjects, defaultLiteral, keyRoutes } from './lib.mjs'
 
 const MAP = { string:'string', bool:'boolean', f64:'number', u64:'number', u32:'number',
   i64:'number', json:'unknown', timestamp:'string' }
@@ -77,4 +77,21 @@ export function emitTypeScript(spec, { wire = false } = {}) {
     }
   }
   return o.join('\n')
+}
+
+/**
+ * The key routes, in a module of their own: the SDK's index exports all of
+ * `generated.ts`, and this table is not part of its surface.
+ */
+export function emitTypeScriptRoutes(spec) {
+  return [
+    banner('// '),
+    "import type { KeyScope } from './generated.js'",
+    '',
+    '/** The scope each request needs, for every request that is not a GET. A GET needs `read`. */',
+    'export const keyRoutes: readonly (readonly [method: string, path: string, scope: KeyScope])[] = [',
+    ...keyRoutes(spec).map((r) => `  ['${r.method}', '${r.path}', '${r.scope}'],`),
+    ']',
+    '',
+  ].join('\n')
 }

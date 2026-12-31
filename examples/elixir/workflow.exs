@@ -6,8 +6,8 @@
 alias Mcpd.{StepContext, StepWorker, Workflow}
 import Mcpd.Workflow, only: [where: 3]
 
-# Reads MCPD_ENDPOINT and MCPD_API_KEY. A node that serves steps needs a worker
-# key, and one that starts runs needs an execute key.
+# Reads MCPD_ENDPOINT. A node that serves steps needs MCPD_WORKER_KEY, and one
+# that starts runs needs MCPD_EXECUTE_KEY, or MCPD_API_KEY for both.
 {:ok, mcpd} = Mcpd.start_link(project: "support")
 # #endregion setup
 

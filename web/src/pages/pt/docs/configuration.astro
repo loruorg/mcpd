@@ -962,6 +962,10 @@ volumes:
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>não definida</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>não definida</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>não definida</td></tr>
@@ -973,6 +977,14 @@ volumes:
       </tbody>
     </table>
   </div>
+  <p>
+    Uma chave de um projeto hospedado tem um só escopo, e <code>mcpd signup</code> grava cada
+    uma na sua própria variável. Um SDK envia um lote com <code>MCPD_API_KEY</code> e
+    qualquer outra requisição com a chave do escopo de que ela precisa, ou com
+    <code>MCPD_API_KEY</code> quando essa não está definida. Um experimento registra, lê e
+    escreve, então no mcpd hospedado ele precisa de <code>MCPD_API_KEY</code>,
+    <code>MCPD_READ_KEY</code> e <code>MCPD_WRITE_KEY</code>.
+  </p>
   <p>
     <code>MCPD_PROJECT</code> e <code>MCPD_SAMPLE</code> significam a mesma coisa para os
     SDKs e para o daemon. Defina a taxa de amostragem em um só lugar, ou você filtra um

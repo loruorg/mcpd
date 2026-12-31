@@ -935,6 +935,10 @@ volumes:
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>non impostata</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>non impostata</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>non impostata</td></tr>
@@ -946,6 +950,14 @@ volumes:
       </tbody>
     </table>
   </div>
+  <p>
+    Una chiave di un progetto ospitato ha un solo ambito, e <code>mcpd signup</code> scrive
+    ognuna nella propria variabile. Un SDK invia un lotto con <code>MCPD_API_KEY</code> e
+    ogni altra richiesta con la chiave dell’ambito che le serve, o con
+    <code>MCPD_API_KEY</code> se quella non è impostata. Un esperimento registra, legge e
+    scrive, quindi sull’mcpd ospitato gli servono <code>MCPD_API_KEY</code>,
+    <code>MCPD_READ_KEY</code> e <code>MCPD_WRITE_KEY</code>.
+  </p>
   <p>
     <code>MCPD_PROJECT</code> e <code>MCPD_SAMPLE</code> hanno lo stesso significato per
     gli SDK e per il daemon. Imposta il tasso di campionamento in un solo posto,

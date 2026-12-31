@@ -94,6 +94,7 @@ internal class Transport(
     private val json: Json,
     private val diagnostics: Diagnostics,
 ) : Sink {
+    private val keys = Keys(config)
     private val http: HttpClient = HttpClient.newBuilder()
         .connectTimeout(config.timeout.toJavaDuration())
         // Cleartext HTTP/2 would cost an upgrade round trip on every batch and
@@ -162,7 +163,7 @@ internal class Transport(
             .timeout((config.timeout + wait).toJavaDuration())
             .header("accept", "application/json")
             .header("user-agent", USER_AGENT)
-            .also { builder -> config.apiKey?.let { builder.header("authorization", "Bearer $it") } }
+            .also { builder -> keys.forRequest("GET", path)?.let { builder.header("authorization", "Bearer $it") } }
             .GET()
             .build()
         return when (val outcome = execute(request)) {
@@ -244,7 +245,7 @@ internal class Transport(
             .header("accept", "application/json")
             .header("content-type", "application/json")
             .header("user-agent", USER_AGENT)
-            .also { builder -> config.apiKey?.let { builder.header("authorization", "Bearer $it") } }
+            .also { builder -> keys.forRequest(method, path)?.let { builder.header("authorization", "Bearer $it") } }
             .method(method, HttpRequest.BodyPublishers.ofString(body))
             .build()
         val response = try {

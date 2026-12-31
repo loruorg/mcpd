@@ -41,7 +41,7 @@ defmodule Mcpd.Experiments do
 
     with_config(client, fn config ->
       url = url(config, "/traces/" <> segment(trace_id) <> "/trajectory", project: config.project)
-      decode(Http.get_json(url, http_opts(config)), Mcpd.Trajectory)
+      decode(Http.get_json(url, Config.http_opts(config)), Mcpd.Trajectory)
     end)
   end
 
@@ -61,7 +61,7 @@ defmodule Mcpd.Experiments do
       query = [limit: opts[:limit], version: opts[:version]]
       url = url(config, "/datasets/" <> segment(dataset_id) <> "/items", query)
 
-      case Http.get_json(url, http_opts(config)) do
+      case Http.get_json(url, Config.http_opts(config)) do
         {:ok, items} when is_list(items) ->
           {:ok, Enum.map(items, &Codec.decode(Mcpd.DatasetItem, &1))}
 
@@ -89,7 +89,7 @@ defmodule Mcpd.Experiments do
       body = experiment_body(experiment, config.project)
 
       decode(
-        Http.post_json(url(config, "/experiments", []), body, http_opts(config)),
+        Http.post_json(url(config, "/experiments", []), body, Config.http_opts(config)),
         Mcpd.Experiment
       )
     end)
@@ -131,7 +131,7 @@ defmodule Mcpd.Experiments do
   end
 
   defp score_pages(config, url, body, total) do
-    case decode(Http.post_json(url, body, http_opts(config)), Mcpd.ScoreRunResult) do
+    case decode(Http.post_json(url, body, Config.http_opts(config)), Mcpd.ScoreRunResult) do
       {:ok, page} ->
         total = add_page(total, page)
 
@@ -172,7 +172,7 @@ defmodule Mcpd.Experiments do
       path = "/experiments/" <> segment(experiment_id) <> "/verdict"
 
       decode(
-        Http.post_json(url(config, path, project: config.project), body, http_opts(config)),
+        Http.post_json(url(config, path, project: config.project), body, Config.http_opts(config)),
         Mcpd.ExperimentVerdict
       )
     end)
@@ -210,7 +210,7 @@ defmodule Mcpd.Experiments do
       path = "/experiments/" <> segment(experiment_id) <> "/results"
 
       decode(
-        Http.get_json(url(config, path, project: config.project), http_opts(config)),
+        Http.get_json(url(config, path, project: config.project), Config.http_opts(config)),
         Mcpd.ExperimentResults
       )
     end)
@@ -572,6 +572,4 @@ defmodule Mcpd.Experiments do
       config -> fun.(config)
     end
   end
-
-  defp http_opts(config), do: [api_key: config.api_key, timeout: config.timeout]
 end

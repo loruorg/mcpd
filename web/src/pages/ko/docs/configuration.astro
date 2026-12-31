@@ -742,6 +742,10 @@ const code = localeOf(Astro.url.pathname)
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>미설정</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>미설정</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>미설정</td></tr>
@@ -753,6 +757,9 @@ const code = localeOf(Astro.url.pathname)
       </tbody>
     </table>
   </div>
+  <p>
+    호스팅 프로젝트의 키는 범위를 하나만 가지며, <code>mcpd signup</code>은 각 키를 별도의 변수에 씁니다. SDK는 배치를 <code>MCPD_API_KEY</code>로 보내고, 다른 요청은 필요한 범위의 키로 보냅니다. 그 키가 설정되어 있지 않으면 <code>MCPD_API_KEY</code>를 씁니다. 실험은 기록하고 읽고 쓰므로, 호스팅 mcpd에서는 <code>MCPD_API_KEY</code>, <code>MCPD_READ_KEY</code>, <code>MCPD_WRITE_KEY</code>가 필요합니다.
+  </p>
   <p>
     <code>MCPD_PROJECT</code>와 <code>MCPD_SAMPLE</code>은 SDK와 데몬에서 뜻이 같습니다. 샘플링 비율은 한곳에서만 설정하십시오. 그렇지 않으면 이미 거른 스트림을 다시 거르게 됩니다. SDK는 보내기 전에 버리므로 대역폭을 아끼고, 데몬은 저장하기 전에 버리므로 직접 관리하지 않는 송신 측에도 적용됩니다.
   </p>

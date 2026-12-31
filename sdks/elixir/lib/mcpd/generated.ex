@@ -20,6 +20,78 @@ defmodule Mcpd.Spec do
   @doc "The spec version this SDK was generated from."
   @spec spec_version() :: String.t()
   def spec_version, do: @spec_version
+
+  @key_routes [
+    {:post, "/v1/ingest", :ingest},
+    {:post, "/v1/api/traces/query", :read},
+    {:post, "/v1/api/spans/query", :read},
+    {:post, "/v1/api/scores", :write},
+    {:delete, "/v1/api/scores/{score_id}", :write},
+    {:post, "/v1/api/feedback", :write},
+    {:delete, "/v1/api/feedback/{feedback_id}", :write},
+    {:post, "/v1/api/review-queue", :write},
+    {:patch, "/v1/api/review-queue/{review_id}", :write},
+    {:put, "/v1/api/annotation-fields", :write},
+    {:post, "/v1/api/analytics/query", :read},
+    {:post, "/v1/api/dashboards", :write},
+    {:put, "/v1/api/dashboards/{id}", :write},
+    {:delete, "/v1/api/dashboards/{id}", :write},
+    {:post, "/v1/api/score", :write},
+    {:post, "/v1/api/scorer-definitions", :write},
+    {:post, "/v1/api/evaluation-rules", :write},
+    {:post, "/v1/api/datasets", :write},
+    {:patch, "/v1/api/datasets/{dataset_id}", :write},
+    {:delete, "/v1/api/datasets/{dataset_id}", :write},
+    {:post, "/v1/api/datasets/{dataset_id}/items", :write},
+    {:patch, "/v1/api/datasets/{dataset_id}/items/{item_id}", :write},
+    {:delete, "/v1/api/datasets/{dataset_id}/items/{item_id}", :write},
+    {:post, "/v1/api/datasets/{dataset_id}/import", :write},
+    {:post, "/v1/api/datasets/{dataset_id}/capture", :write},
+    {:post, "/v1/api/datasets/{dataset_id}/versions", :write},
+    {:post, "/v1/api/experiments", :write},
+    {:post, "/v1/api/experiments/run", :write},
+    {:patch, "/v1/api/experiments/{experiment_id}", :write},
+    {:delete, "/v1/api/experiments/{experiment_id}", :write},
+    {:post, "/v1/api/experiments/{experiment_id}/score", :write},
+    {:post, "/v1/api/threads/{thread_id}/score", :write},
+    {:post, "/v1/api/experiments/{experiment_id}/verdict", :write},
+    {:post, "/v1/api/prompts", :write},
+    {:post, "/v1/api/prompts/{name}/run", :write},
+    {:put, "/v1/api/prompts/{name}/labels/{label}", :write},
+    {:delete, "/v1/api/prompts/{name}/labels/{label}", :write},
+    {:post, "/v1/api/definitions", :write},
+    {:post, "/v1/api/runs", :execute},
+    {:post, "/v1/api/runs/{run_id}/cancel", :execute},
+    {:post, "/v1/api/runs/{run_id}/rerun", :execute},
+    {:post, "/v1/api/runs/{run_id}/signal", :execute},
+    {:post, "/v1/api/events", :execute},
+    {:put, "/v1/api/schedules/{schedule_id}", :execute},
+    {:delete, "/v1/api/schedules/{schedule_id}", :execute},
+    {:post, "/v1/api/schedules/{schedule_id}/pause", :execute},
+    {:post, "/v1/api/schedules/{schedule_id}/resume", :execute},
+    {:post, "/v1/api/schedules/{schedule_id}/run", :execute},
+    {:post, "/v1/api/workers/register", :worker},
+    {:post, "/v1/api/steps/claim", :worker},
+    {:post, "/v1/api/steps/{lease_id}/started", :worker},
+    {:post, "/v1/api/steps/{lease_id}/heartbeat", :worker},
+    {:post, "/v1/api/steps/{lease_id}/deltas", :worker},
+    {:post, "/v1/api/steps/{lease_id}/complete", :worker},
+    {:post, "/v1/api/steps/{lease_id}/fail", :worker},
+    {:post, "/v1/api/monitors/{id}/ack", :write},
+    {:post, "/v1/api/monitors", :write},
+    {:put, "/v1/api/monitors/{id}", :write},
+    {:delete, "/v1/api/monitors/{id}", :write},
+    {:post, "/v1/api/monitors/backtest", :read},
+    {:post, "/v1/api/slos/{id}/ack", :write},
+    {:post, "/v1/api/slos", :write},
+    {:put, "/v1/api/slos/{id}", :write},
+    {:delete, "/v1/api/slos/{id}", :write},
+    {:post, "/v1/api/deliveries/{id}/retry", :write}
+  ]
+
+  @doc "The scope each request needs, for every request that is not a GET. A GET needs `:read`."
+  @spec key_routes() :: [{atom(), String.t(), Mcpd.KeyScope.t()}]
+  def key_routes, do: @key_routes
 end
 
 defmodule Mcpd.SpanKind do

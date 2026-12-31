@@ -909,6 +909,10 @@ volumes:
       <tbody>
         <tr><td><code>MCPD_ENDPOINT</code></td><td><code>http://localhost:4317</code></td></tr>
         <tr><td><code>MCPD_API_KEY</code></td><td>unset</td></tr>
+        <tr><td><code>MCPD_READ_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WRITE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_EXECUTE_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
+        <tr><td><code>MCPD_WORKER_KEY</code></td><td><code>MCPD_API_KEY</code></td></tr>
         <tr><td><code>MCPD_PROJECT</code></td><td><code>default</code></td></tr>
         <tr><td><code>MCPD_ENVIRONMENT</code></td><td>unset</td></tr>
         <tr><td><code>MCPD_SERVICE_NAME</code></td><td>unset</td></tr>
@@ -920,6 +924,13 @@ volumes:
       </tbody>
     </table>
   </div>
+  <p>
+    A key of a hosted project has one scope, and <code>mcpd signup</code> writes each one to
+    its own variable. An SDK sends a batch with <code>MCPD_API_KEY</code> and any other
+    request with the key of the scope it needs, or with <code>MCPD_API_KEY</code> when that
+    one is not set. An experiment records, reads and writes, so on the hosted mcpd it needs
+    <code>MCPD_API_KEY</code>, <code>MCPD_READ_KEY</code> and <code>MCPD_WRITE_KEY</code>.
+  </p>
   <p>
     <code>MCPD_PROJECT</code> and <code>MCPD_SAMPLE</code> mean the same thing to the
     SDKs and the daemon. Set the sampling rate in one place only, or you filter an

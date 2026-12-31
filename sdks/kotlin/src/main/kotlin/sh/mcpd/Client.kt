@@ -72,7 +72,7 @@ open class McpdException internal constructor(
     val status: Int? = null,
 ) : RuntimeException(message, cause)
 
-private fun env(name: String): String? = try {
+internal fun env(name: String): String? = try {
     Environment.lookup(name)?.trim()?.takeIf { it.isNotEmpty() }
 } catch (e: SecurityException) {
     // A sandbox that forbids reading the environment is not a reason to fail
@@ -172,6 +172,19 @@ data class McpdConfig(
      * Chosen in code only: no environment variable can carry a function.
      */
     val redact: ((JsonElement) -> JsonElement?)? = null,
+    /**
+     * The key for queries. `MCPD_READ_KEY`, else [apiKey].
+     *
+     * A key of a hosted project has one scope, so a program that also reads,
+     * writes or runs needs one of these four beside [apiKey].
+     */
+    val readKey: String? = null,
+    /** The key for experiments, scorers, prompts and definitions. `MCPD_WRITE_KEY`, else [apiKey]. */
+    val writeKey: String? = null,
+    /** The key that starts, cancels and signals runs. `MCPD_EXECUTE_KEY`, else [apiKey]. */
+    val executeKey: String? = null,
+    /** The key of a [Worker]. `MCPD_WORKER_KEY`, else [apiKey]. */
+    val workerKey: String? = null,
 )
 
 /** What the client has done since it was built. */

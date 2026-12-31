@@ -250,3 +250,31 @@ export function blockComment(doc, indent = '') {
     `${indent} */`,
   ].join('\n')
 }
+
+/** The scopes an SDK can hold a key of its own for. */
+const SDK_SCOPES = new Set(['ingest', 'read', 'write', 'execute', 'worker'])
+
+/**
+ * The requests that need a key other than a read key, for the SDKs.
+ *
+ * Every GET an SDK makes is a read, so the table leaves them out and the SDKs
+ * know that one rule. Both halves are checked here: a GET that needs another
+ * scope, or two templates that match one path and disagree, would send the
+ * wrong key and look like a refused one.
+ */
+export function keyRoutes(spec) {
+  const inApi = spec.endpoints.filter((ep) => SDK_SCOPES.has(ep.auth) && /^\/v1\/(api\/|ingest$)/.test(ep.path))
+  const odd = inApi.find((ep) => ep.method === 'GET' && ep.auth !== 'read')
+  if (odd) throw new Error(`${odd.id} is a GET with the scope ${odd.auth}: teach keyRoutes and the six SDKs about it`)
+  const routes = inApi.filter((ep) => ep.method !== 'GET').map(({ method, path, auth }) => ({ method, path, scope: auth }))
+  const overlap = (a, b) => {
+    const [x, y] = [a.path.split('/'), b.path.split('/')]
+    return a.method === b.method && x.length === y.length &&
+      x.every((s, i) => s === y[i] || s.startsWith('{') || y[i].startsWith('{'))
+  }
+  for (const a of routes) {
+    const clash = routes.find((b) => a.scope !== b.scope && overlap(a, b))
+    if (clash) throw new Error(`${a.method} ${a.path} and ${clash.path} match one path and need different keys`)
+  }
+  return routes
+}

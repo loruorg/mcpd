@@ -53,6 +53,7 @@ type Logger interface {
 type config struct {
 	endpoint       string
 	apiKey         string
+	scopedKeys     map[KeyScope]string
 	project        string
 	environment    string
 	serviceName    string
@@ -88,7 +89,8 @@ func WithEndpoint(endpoint string) Option {
 	}
 }
 
-// WithAPIKey sets the bearer token sent with every request.
+// WithAPIKey sets the bearer token sent with every request, unless a key for the
+// request's own scope is set, as with [WithReadKey].
 func WithAPIKey(key string) Option { return func(c *config) { c.apiKey = key } }
 
 // WithProject sets the tenancy key every signal is recorded under.
@@ -313,6 +315,7 @@ func New(opts ...Option) *Client {
 	if !cfg.logLevel.Valid() {
 		cfg.logLevel = LogLevelDebug
 	}
+	cfg.resolveKeys()
 
 	c := &Client{
 		cfg:      cfg,

@@ -129,7 +129,7 @@ defmodule Mcpd.Search do
 
       config ->
         body = fields |> Map.new() |> Map.update(:project, config.project, &(&1 || config.project))
-        opts = [api_key: config.api_key, timeout: config.timeout]
+        opts = Config.http_opts(config)
 
         case Http.post_json(Config.api_url(config, path), Runs.wire(body), opts) do
           {:ok, answer} -> {:ok, Codec.decode(module, answer)}

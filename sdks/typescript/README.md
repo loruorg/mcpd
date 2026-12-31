@@ -197,6 +197,10 @@ Every field is settable in code and by environment variable. Code wins.
 | --- | --- | --- |
 | `endpoint` | `MCPD_ENDPOINT` | `http://localhost:4317` |
 | `apiKey` | `MCPD_API_KEY` | none |
+| `readKey` | `MCPD_READ_KEY` | `apiKey` |
+| `writeKey` | `MCPD_WRITE_KEY` | `apiKey` |
+| `executeKey` | `MCPD_EXECUTE_KEY` | `apiKey` |
+| `workerKey` | `MCPD_WORKER_KEY` | `apiKey` |
 | `project` | `MCPD_PROJECT` | `default` |
 | `environment` | `MCPD_ENVIRONMENT` | none |
 | `serviceName` | `MCPD_SERVICE_NAME` | none |

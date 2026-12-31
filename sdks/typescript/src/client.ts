@@ -85,13 +85,27 @@ import { ExperimentNotPassedError } from './verdict.js'
 import type { PromptFallback } from './prompts.js'
 import { DefinitionsApi, EventsApi, RunsApi, StepsApi } from './runs.js'
 import { SchedulesApi } from './schedules.js'
+import { scopedKeys } from './keys.js'
 
 /** Every setting, and the environment variable that also sets it. */
 export interface McpdOptions {
   /** Where the daemon is. `MCPD_ENDPOINT`. */
   endpoint?: string
-  /** Bearer token, when the daemon requires one. `MCPD_API_KEY`. */
+  /**
+   * Bearer token, when the daemon requires one. `MCPD_API_KEY`.
+   *
+   * A key of a hosted project has one scope. Give the ingest key here, and the
+   * others below for the calls that read, write or run.
+   */
   apiKey?: string
+  /** The key for queries. `MCPD_READ_KEY`, else `apiKey`. */
+  readKey?: string
+  /** The key for experiments, scorers, prompts and definitions. `MCPD_WRITE_KEY`, else `apiKey`. */
+  writeKey?: string
+  /** The key that starts, cancels and signals runs. `MCPD_EXECUTE_KEY`, else `apiKey`. */
+  executeKey?: string
+  /** The key of a `Worker`. `MCPD_WORKER_KEY`, else `apiKey`. */
+  workerKey?: string
   /** The tenancy key every signal belongs to. `MCPD_PROJECT`. */
   project?: string
   /** Deployment environment, such as `production`. `MCPD_ENVIRONMENT`. */
@@ -367,6 +381,16 @@ export class Mcpd implements SpanHost {
     this.#transport = new Transport({
       endpoint,
       apiKey,
+      scopedKeys: scopedKeys(
+        apiKey,
+        {
+          read: options.readKey,
+          write: options.writeKey,
+          execute: options.executeKey,
+          worker: options.workerKey,
+        },
+        env,
+      ),
       timeoutMs: options.timeoutMs ?? envInteger('MCPD_TIMEOUT_MS') ?? DEFAULTS.timeoutMs,
       fetchImpl: options.fetch,
       diagnostics: this.#diagnostics,

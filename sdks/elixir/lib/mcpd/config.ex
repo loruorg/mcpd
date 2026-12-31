@@ -11,6 +11,10 @@ defmodule Mcpd.Config do
   @type t :: %__MODULE__{
           endpoint: String.t(),
           api_key: String.t() | nil,
+          read_key: String.t() | nil,
+          write_key: String.t() | nil,
+          execute_key: String.t() | nil,
+          worker_key: String.t() | nil,
           project: String.t(),
           environment: String.t() | nil,
           service_name: String.t() | nil,
@@ -29,6 +33,10 @@ defmodule Mcpd.Config do
 
   defstruct endpoint: "http://localhost:4317",
             api_key: nil,
+            read_key: nil,
+            write_key: nil,
+            execute_key: nil,
+            worker_key: nil,
             project: "default",
             environment: nil,
             service_name: nil,
@@ -52,9 +60,18 @@ defmodule Mcpd.Config do
   """
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
+    # A key given in code beats the environment, but an API key equal to its own
+    # variable came from there: `api_key: System.get_env("MCPD_API_KEY")` must
+    # not hide MCPD_READ_KEY, which `mcpd signup` writes beside it.
+    in_code = if opts[:api_key] != System.get_env("MCPD_API_KEY"), do: opts[:api_key]
+
     %__MODULE__{
       endpoint: pick(opts, :endpoint, "MCPD_ENDPOINT", "http://localhost:4317"),
       api_key: pick(opts, :api_key, "MCPD_API_KEY", nil),
+      read_key: opts[:read_key] || in_code || key_env("MCPD_READ_KEY"),
+      write_key: opts[:write_key] || in_code || key_env("MCPD_WRITE_KEY"),
+      execute_key: opts[:execute_key] || in_code || key_env("MCPD_EXECUTE_KEY"),
+      worker_key: opts[:worker_key] || in_code || key_env("MCPD_WORKER_KEY"),
       project: pick(opts, :project, "MCPD_PROJECT", "default"),
       environment: pick(opts, :environment, "MCPD_ENVIRONMENT", nil),
       service_name: pick(opts, :service_name, "MCPD_SERVICE_NAME", nil),
@@ -76,6 +93,14 @@ defmodule Mcpd.Config do
     case opts[key] do
       nil -> System.get_env(env) || default
       v -> v
+    end
+  end
+
+  # A secret that a CI system does not have arrives as an empty variable.
+  defp key_env(name) do
+    case System.get_env(name) do
+      "" -> nil
+      key -> key
     end
   end
 
@@ -137,4 +162,45 @@ defmodule Mcpd.Config do
   @spec api_url(t(), String.t()) :: String.t()
   def api_url(%__MODULE__{endpoint: e}, path),
     do: String.trim_trailing(e, "/") <> "/v1/api" <> path
+
+  @doc "The options every request but a batch is made with: its timeout, and the config that holds its key."
+  @spec http_opts(t()) :: keyword()
+  def http_opts(%__MODULE__{} = config), do: [config: config, timeout: config.timeout]
+
+  @doc """
+  The key a request carries: the one of the scope it needs, else the API key.
+
+  The scope comes from the table generated from the spec. A request outside it
+  gets the API key.
+  """
+  @spec key_for(t(), atom(), String.t()) :: String.t() | nil
+  def key_for(%__MODULE__{} = config, method, url) do
+    path = String.replace_prefix(url, String.trim_trailing(config.endpoint, "/"), "")
+
+    own =
+      case scope_of(method, path) do
+        :read -> config.read_key
+        :write -> config.write_key
+        :execute -> config.execute_key
+        :worker -> config.worker_key
+        _ -> nil
+      end
+
+    own || config.api_key
+  end
+
+  defp scope_of(:get, _path), do: :read
+
+  defp scope_of(method, path) do
+    parts = path |> String.split("?", parts: 2) |> hd() |> String.split("/")
+
+    Enum.find_value(Mcpd.Spec.key_routes(), fn {m, template, scope} ->
+      if m == method and matches?(String.split(template, "/"), parts), do: scope
+    end)
+  end
+
+  defp matches?([], []), do: true
+  defp matches?(["{" <> _ | template], [_ | parts]), do: matches?(template, parts)
+  defp matches?([part | template], [part | parts]), do: matches?(template, parts)
+  defp matches?(_template, _parts), do: false
 end

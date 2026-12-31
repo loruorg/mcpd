@@ -81,6 +81,7 @@ from .context import (
     now_ns,
     parse_traceparent,
 )
+from .keys import scoped_keys
 from .logs import encode_fields, meets_level, parse_log_level
 from .prompts import PromptCache, fallback_prompt
 from .queue import BoundedQueue, Throttle
@@ -244,6 +245,10 @@ class Mcpd:
         endpoint: Optional[str] = None,
         *,
         api_key: Optional[str] = None,
+        read_key: Optional[str] = None,
+        write_key: Optional[str] = None,
+        execute_key: Optional[str] = None,
+        worker_key: Optional[str] = None,
         project: Optional[str] = None,
         environment: Optional[str] = None,
         service_name: Optional[str] = None,
@@ -264,6 +269,14 @@ class Mcpd:
         self._cases: Dict[str, CurrentCase] = {}
         self.endpoint = (endpoint or _env("MCPD_ENDPOINT") or DEFAULT_ENDPOINT).rstrip("/")
         self.api_key = api_key or _env("MCPD_API_KEY")
+        #: The key for `read`, `write`, `execute` and `worker`, where one is
+        #: set; `api_key` serves the rest. A key of a hosted project has one
+        #: scope, so an experiment needs three.
+        self.scoped_keys = scoped_keys(
+            self.api_key,
+            {"read": read_key, "write": write_key, "execute": execute_key, "worker": worker_key},
+            _env,
+        )
         self.project = project or _env("MCPD_PROJECT") or "default"
         self.environment = environment or _env("MCPD_ENVIRONMENT")
         self.service_name = service_name or _env("MCPD_SERVICE_NAME")
@@ -301,7 +314,8 @@ class Mcpd:
 
         self._queue = BoundedQueue(self.max_queue)
         self._transport = transport if transport is not None else Transport(
-            self.endpoint, self.api_key, self.timeout, user_agent="mcpd-python/0.4.0"
+            self.endpoint, self.api_key, self.timeout, user_agent="mcpd-python/0.4.0",
+            scoped_keys=self.scoped_keys,
         )
         #: Where a drained batch goes. The transport, unless the caller chose
         #: a recorder or a console dump (section 2.2).

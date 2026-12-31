@@ -185,7 +185,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, query url.V
 				return nil, ctx.Err()
 			}
 		}
-		data, retryable, wait, err := c.attempt(ctx, method, target, body, encoding, hold)
+		data, retryable, wait, err := c.attempt(ctx, method, target, c.cfg.keyFor(method, path), body, encoding, hold)
 		if err == nil {
 			return data, nil
 		}
@@ -197,7 +197,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, query url.V
 	return nil, lastErr
 }
 
-func (c *Client) attempt(ctx context.Context, method, target string, body []byte, encoding string, hold time.Duration) ([]byte, bool, time.Duration, error) {
+func (c *Client) attempt(ctx context.Context, method, target, key string, body []byte, encoding string, hold time.Duration) ([]byte, bool, time.Duration, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.timeout+hold)
 	defer cancel()
 
@@ -217,8 +217,8 @@ func (c *Client) attempt(ctx context.Context, method, target string, body []byte
 			req.Header.Set("Content-Encoding", encoding)
 		}
 	}
-	if c.cfg.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+c.cfg.apiKey)
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
 
 	resp, err := c.http.Do(req)

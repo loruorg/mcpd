@@ -30,6 +30,8 @@ jobs:
     env:
       MCPD_ENDPOINT: \${{ secrets.MCPD_ENDPOINT }}
       MCPD_API_KEY: \${{ secrets.MCPD_API_KEY }}
+      MCPD_READ_KEY: \${{ secrets.MCPD_READ_KEY }}
+      MCPD_WRITE_KEY: \${{ secrets.MCPD_WRITE_KEY }}
       MCPD_PROJECT: support
       OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }}
     steps:
@@ -46,7 +48,7 @@ jobs:
           CANDIDATE: \${{ steps.run.outputs.experiment }}
         run: |
           curl -sf --get "$MCPD_ENDPOINT/v1/api/experiments/compare" \\
-            -H "authorization: Bearer $MCPD_API_KEY" \\
+            -H "authorization: Bearer \${MCPD_READ_KEY:-$MCPD_API_KEY}" \\
             --data-urlencode "project=$MCPD_PROJECT" \\
             --data-urlencode "baseline=$BASELINE" \\
             --data-urlencode "candidate=$CANDIDATE" > compare.json

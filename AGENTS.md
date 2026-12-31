@@ -36,6 +36,8 @@ Find your change and do every step under it. The last step is always
    - `crates/mcpd-core/src/generated.rs`
    - `crates/mcpd/src/api_endpoints.rs` (the table behind `mcpd api`)
    - `sdks/typescript/src/generated.ts` (camelCase, mapped at the SDK transport)
+   - `sdks/typescript/src/key-routes.ts` (which key a request needs; the other
+     SDKs have the table in their one generated file)
    - `sdks/python/mcpd/_generated.py`
    - `sdks/go/generated.go`
    - `sdks/kotlin/src/main/kotlin/sh/mcpd/Generated.kt`
