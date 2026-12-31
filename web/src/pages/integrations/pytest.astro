@@ -123,8 +123,8 @@ const ci = `- uses: actions/checkout@v6
     </li>
     <li>
       For the hosted version, set <code>MCPD_ENDPOINT=https://api.mcpd.sh</code>, <code>MCPD_PROJECT</code> and an
-      ingest key in <code>MCPD_API_KEY</code>. You get the runs, the scores and the links. The totals and the
-      experiments need a key that may also read and write, which only your own mcpd can give.
+      ingest key in <code>MCPD_API_KEY</code>. You get the runs, the scores and the links. A read key in
+      <code>MCPD_READ_KEY</code> adds the totals, and a write key in <code>MCPD_WRITE_KEY</code> the experiments.
     </li>
     <li>When mcpd is down, the outcome of the tests stays the same, and one line at the end says so.</li>
   </ul>

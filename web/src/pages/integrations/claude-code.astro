@@ -113,8 +113,8 @@ const reader = `/plugin install mcpd-mcp --marketplace loruorg/mcpd-coding-agent
     The token counts are those of the whole context.
   </p>
   <p>
-    mcpd counts a run as failed when one of its tool calls failed, also when Claude
-    went on and solved it. A test that fails before the fix is enough.
+    A tool call that failed is red and keeps its error. It does not make the turn a failed
+    run, because Claude reads the error and goes on, as with a test that fails before the fix.
   </p>
 
   <h2>What happens when mcpd is down</h2>

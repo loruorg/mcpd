@@ -54,6 +54,7 @@ const remote = `- uses: loruorg/mcpd-action@v1
   with:
     api-key: \${{ secrets.MCPD_API_KEY }}     # scope ingest
     read-key: \${{ secrets.MCPD_READ_KEY }}   # scope read
+    write-key: \${{ secrets.MCPD_WRITE_KEY }} # scope write, only for experiments
     # endpoint: https://mcpd.example.com     # for your own mcpd`
 ---
 
@@ -147,12 +148,12 @@ const remote = `- uses: loruorg/mcpd-action@v1
   <p>
     The runs then stay with your other runs, and the summary links each one. The limits and the comment work
     as before. The steps of the job get <code>api-key</code> to send their runs. The action reads the report
-    with <code>read-key</code> and keeps it to itself.
+    with <code>read-key</code>, and without a <code>write-key</code> it keeps that key to itself.
   </p>
   <p>
-    An experiment needs one key with the ingest, read and write scopes. The hosted version gives each key one
-    scope, so run experiments with the mcpd in the job or with your own, where <code>baseline</code> takes the
-    id of the one to compare with.
+    An experiment also reads its dataset and writes its scores. With <code>write-key</code>, the steps of the
+    job get all three keys, in the variables that the mcpd SDKs read. <code>baseline</code> takes the id of the
+    experiment to compare with.
   </p>
 
   <h2>Pull requests from forks</h2>
