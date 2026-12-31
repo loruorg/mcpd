@@ -17,7 +17,7 @@ import { Judgements } from './Judgements'
 import { Passages } from './Passages'
 import { Payload } from './Payload'
 import { TokenUsageView } from './TokenUsage'
-import { kindColour, kindLabel, selfTimeNs, stopReason } from './trace-tree'
+import { kindColour, kindLabel, selfTimeNs, stepFailed, stopReason } from './trace-tree'
 import type { Attempt, Row } from './trace-tree'
 import { attemptTitle } from './Waterfall'
 import { Action, CopyValue, Highlight, PAYLOAD_TINT } from './trace-ui'
@@ -83,9 +83,13 @@ function spanFacts(span: Span, spans: Span[], t0: number, attempt?: Attempt): Fa
   const offset = Number.isNaN(started) ? null : started - t0
   const facts: (Fact | null)[] = [
     { label: 'Kind', value: kindLabel(span.kind) },
-    // A guardrail that tripped ended well as a step, so its status alone would
-    // say nothing happened.
-    { label: 'Status', value: span.outcome === 'blocked' ? 'blocked' : span.status },
+    // A guardrail that tripped ended well as a step, and so did a failure that
+    // the agent handled, so the status alone would say nothing happened.
+    {
+      label: 'Status',
+      value:
+        span.outcome === 'blocked' ? 'blocked' : span.status === 'ok' && stepFailed(span) ? 'failed' : span.status,
+    },
     attempt ? { label: 'Try', value: `${attempt.n} of ${attempt.of}`, title: attemptTitle(attempt) } : null,
     {
       label: 'Duration',

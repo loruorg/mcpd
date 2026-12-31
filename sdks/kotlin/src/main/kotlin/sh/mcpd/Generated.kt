@@ -7425,7 +7425,11 @@ data class Span(
      * `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
      */
     @SerialName("mcp_server") val mcpServer: String? = null,
-    /** Failure detail, when `status` is `error`. */
+    /**
+     * What went wrong. With the status `error` the step fails its run. With `ok` the
+     * step failed and its caller handled it, as a coding agent does with a command
+     * that exits with 1: its `outcome` is `failed`, and the run goes on.
+     */
     @SerialName("error") val error: SpanError? = null,
     /** Causal references to other spans or traces. */
     @SerialName("links") val links: List<SpanLink>? = null,

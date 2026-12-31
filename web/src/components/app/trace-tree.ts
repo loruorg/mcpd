@@ -556,6 +556,11 @@ export interface StopReason {
   atLimit: boolean
 }
 
+/** Whether a step failed, also when its caller handled it and the run went on. */
+export function stepFailed(span: Span): boolean {
+  return span.status === 'error' || span.outcome === 'failed'
+}
+
 export function stopReason(span: Span): StopReason | null {
   const a = span.attributes
   if (a == null || typeof a !== 'object' || Array.isArray(a)) return null

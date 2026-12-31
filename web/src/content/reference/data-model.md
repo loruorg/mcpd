@@ -3706,7 +3706,7 @@ Stored in the `spans` table.
 | `outcome` | [`SpanOutcome`](#spanoutcome) | How the step ended. Derived by the daemon at ingest, and overwritten if a producer sends it. |
 | `tool_version` | `string` | The version of the tool a tool call ran. Read at ingest from `mcpd.tool.version` or `gen_ai.tool.version`. |
 | `mcp_server` | `string` | The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`. |
-| `error` | [`SpanError`](#spanerror) | Failure detail, when `status` is `error`. |
+| `error` | [`SpanError`](#spanerror) | What went wrong. With the status `error` the step fails its run. With `ok` the step failed and its caller handled it, as a coding agent does with a command that exits with 1: its `outcome` is `failed`, and the run goes on. |
 | `links` | [`SpanLink`](#spanlink)[] | Causal references to other spans or traces. |
 | `tags` | `string`[] | Free labels for filtering. Only meaningful on a root span, where they label the whole trace. |
 | `correlation` | [`Correlation`](#correlation) <span class="req">required</span> | Which project, environment, session, thread and user this belongs to. |

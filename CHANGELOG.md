@@ -22,6 +22,10 @@ Each GitHub release also lists the merged pull requests.
 - `find_runs` and `get_run` that find nothing name the other projects that have runs,
   and `mcpd check` does the same.
 - `create_dataset` needs only a `name`.
+- A step can fail without failing its run: send its `error` with the status `ok`. The
+  step is marked as failed, and the run goes on. Claude Code's own OpenTelemetry
+  export is read this way, so a turn in which a command exited with 1 and Claude
+  Code went on is no longer a failed run.
 
 ### SDKs
 

@@ -910,6 +910,14 @@ pub fn to_span(o: &OtlpSpan, default_project: &str, received_at: OffsetDateTime)
         details: None,
     });
 
+    // Claude Code gives a failed command back to the model, which reads it and
+    // goes on. The step keeps its error, so it counts as failed, and the turn
+    // does not.
+    let status = match status {
+        SpanStatus::Error if o.name.starts_with("claude_code.tool") => SpanStatus::Ok,
+        said => said,
+    };
+
     let mut attributes = o.attributes.clone();
     // Dify packs a record of the run, the person's id in it, into one text. The
     // redactor finds that id by its name, which it cannot do inside a text.
@@ -1730,7 +1738,10 @@ mod tests {
         assert_eq!(read.output, Some(json!("# Pedal Hire")));
 
         let failed = json!({ "error": "Shell command failed", "error_class": "ShellError" });
-        let failed = span("claude_code.tool.execution", 2, failed, json!({})).error.unwrap();
+        let failed = span("claude_code.tool.execution", 2, failed, json!({}));
+        assert_eq!(failed.status, SpanStatus::Ok, "the model reads the failure and goes on");
+        assert_eq!(crate::facts::outcome(&failed), crate::SpanOutcome::Failed);
+        let failed = failed.error.unwrap();
         assert_eq!(failed.message, "Shell command failed");
         assert_eq!(failed.kind.as_deref(), Some("ShellError"));
 

@@ -13,7 +13,7 @@
 
 import { useEffect, useRef } from 'react'
 import { costBlank, duration, money } from '@/lib/api'
-import { barOf, kindColour, kindLabel, stopReason } from './trace-tree'
+import { barOf, kindColour, kindLabel, stepFailed, stopReason } from './trace-tree'
 import type { Attempt, Extent, Row } from './trace-tree'
 import { Highlight, PAYLOAD_TINT, RowMenu, Wedge } from './trace-ui'
 
@@ -145,7 +145,7 @@ function WaterfallRow({
 }) {
   const s = row.span
   const bar = barOf(s, ext)
-  const failed = s.status === 'error'
+  const failed = stepFailed(s)
   const tone = kindColour(s.kind)
   const blank = costBlank(s)
   const stop = stopReason(s)

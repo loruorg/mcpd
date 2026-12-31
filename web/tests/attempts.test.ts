@@ -1,7 +1,7 @@
 /** The failed tries of a model call, grouped under the one that settled it. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildTree, flatten } from '../src/components/app/trace-tree.ts'
+import { buildTree, flatten, stepFailed } from '../src/components/app/trace-tree.ts'
 
 const at = (s: number) => new Date(Date.UTC(2026, 2, 1, 0, 0, s)).toISOString()
 let n = 0
@@ -52,4 +52,11 @@ test('calls that only look alike stay apart', () => {
   ] as const) {
     assert.ok(rows(a, b).every((r) => r[2] === undefined), why)
   }
+})
+
+test('a failure that the agent handled still marks the step', () => {
+  const failed = (more: Record<string, unknown>) => stepFailed(step(1, 2, more) as never)
+  assert.equal(failed({ outcome: 'succeeded' }), false)
+  assert.equal(failed({ outcome: 'failed', error: { message: 'Exit code 1' } }), true)
+  assert.equal(failed({ status: 'error' }), true)
 })

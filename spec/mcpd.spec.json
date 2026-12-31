@@ -9057,7 +9057,7 @@
         {
           "name": "error",
           "type": "SpanError?",
-          "doc": "Failure detail, when `status` is `error`."
+          "doc": "What went wrong. With the status `error` the step fails its run. With `ok` the step failed and its caller handled it, as a coding agent does with a command that exits with 1: its `outcome` is `failed`, and the run goes on."
         },
         {
           "name": "links",

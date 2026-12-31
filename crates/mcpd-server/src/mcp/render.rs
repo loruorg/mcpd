@@ -3,7 +3,7 @@
 //! Plain text laid out for a model: aligned tables, a waterfall drawn in
 //! characters, and payloads as the conversation they were.
 
-use mcpd_core::{AnalyticsSummary, Span, SpanKind, SpanStatus, TraceDetail, TraceListResponse};
+use mcpd_core::{AnalyticsSummary, Span, SpanKind, SpanOutcome, TraceDetail, TraceListResponse};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use time::OffsetDateTime;
@@ -246,12 +246,8 @@ pub(super) fn render_run(
     }
 
     // The answer first. Everything below is the evidence for it.
-    let failures: Vec<(usize, &Step<'_>)> = steps
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.span.status == SpanStatus::Error)
-        .map(|(i, s)| (i + 1, s))
-        .collect();
+    let failures: Vec<(usize, &Step<'_>)> =
+        steps.iter().enumerate().filter(|(_, s)| failed(s.span)).map(|(i, s)| (i + 1, s)).collect();
     if !failures.is_empty() {
         out.blank();
         out.line(format!("{} failed:", plural(failures.len() as u64, "step")));
@@ -434,6 +430,11 @@ fn bar(offset_ns: i128, duration_ns: i128, total_ns: i128) -> String {
     format!("{}{}", " ".repeat(lead), "#".repeat(len))
 }
 
+/// Whether a step failed, also when its caller handled it and the run went on.
+fn failed(span: &Span) -> bool {
+    mcpd_core::facts::outcome(span) == SpanOutcome::Failed
+}
+
 /// One step's detail block, or nothing when it has none worth printing.
 fn render_step(
     out: &mut Out,
@@ -444,7 +445,7 @@ fn render_step(
     spent: &mut usize,
     budget_noted: &mut bool,
 ) {
-    let failed = span.status == SpanStatus::Error;
+    let failed = failed(span);
     let show_payloads = match payloads {
         "all" => true,
         "errors" => failed,

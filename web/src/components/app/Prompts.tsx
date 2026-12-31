@@ -17,6 +17,7 @@ import Playground from './prompts/Playground'
 import { useConnection } from './shell'
 import { Empty, Failure, message, Section, Toolbar, when } from './screen-kit'
 import type { ScreenProps } from './screen-kit'
+import { stepFailed } from './trace-tree'
 
 const q = (params: Record<string, string | number | undefined>) => {
   const p = new URLSearchParams()
@@ -393,7 +394,7 @@ function VersionDetail({
                 </button>
                 <span className="text-ink-2">{s.name}</span>
                 <span className="data text-ink-3">{when(s.start_time)}</span>
-                {s.status === 'error' && <span className="text-oxide">failed</span>}
+                {stepFailed(s) && <span className="text-oxide">failed</span>}
               </li>
             ))}
           </ul>

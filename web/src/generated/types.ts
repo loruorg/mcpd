@@ -8565,7 +8565,9 @@ export interface Span {
    */
   mcp_server?: string
   /**
-   * Failure detail, when `status` is `error`.
+   * What went wrong. With the status `error` the step fails its run. With `ok` the step
+   * failed and its caller handled it, as a coding agent does with a command that exits
+   * with 1: its `outcome` is `failed`, and the run goes on.
    */
   error?: SpanError
   /**

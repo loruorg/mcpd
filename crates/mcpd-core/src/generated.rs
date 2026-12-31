@@ -9361,7 +9361,9 @@ pub struct Span {
     /// `mcp.server.name`, and on an `mcp_tool_call` from `server.address`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_server: Option<String>,
-    /// Failure detail, when `status` is `error`.
+    /// What went wrong. With the status `error` the step fails its run. With `ok` the step
+    /// failed and its caller handled it, as a coding agent does with a command that exits
+    /// with 1: its `outcome` is `failed`, and the run goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<SpanError>,
     /// Causal references to other spans or traces.

@@ -200,8 +200,9 @@ pub fn duration_metric_name(kind: SpanKind) -> Option<&'static str> {
 /// things to whoever is on call: a cancelled step was abandoned deliberately,
 /// and counting it as a failure makes a deliberate timeout look like an outage.
 ///
-/// An `error` payload outranks the status field. A span carrying an error and
-/// claiming `ok` is a producer bug, and the error is the evidence.
+/// An `error` payload outranks the status field. A step that carries one with the
+/// status `ok` failed and was handled: its run goes on, and the call still
+/// belongs in the error series of its tool.
 #[must_use]
 pub fn status_label(span: &Span) -> &'static str {
     if span.error.is_some() {

@@ -4918,7 +4918,7 @@ class Span:
     mcp_server: str | None = None
     """The MCP server a call went to. Read at ingest from `mcpd.mcp.server` or `mcp.server.name`, and on an `mcp_tool_call` from `server.address`."""
     error: SpanError | None = None
-    """Failure detail, when `status` is `error`."""
+    """What went wrong. With the status `error` the step fails its run. With `ok` the step failed and its caller handled it, as a coding agent does with a command that exits with 1: its `outcome` is `failed`, and the run goes on."""
     links: list[SpanLink] | None = None
     """Causal references to other spans or traces."""
     tags: list[str] | None = None

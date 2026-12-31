@@ -191,6 +191,30 @@ async fn a_failed_child_marks_the_whole_trace_failed() {
 }
 
 #[tokio::test]
+async fn a_failure_its_caller_handled_fails_the_step_and_not_the_run() {
+    let s = store().await;
+    let t = "2222222222222222a3ce929d0e0e4737";
+    let mut batch = full_trace(t);
+    batch.spans[2].status = SpanStatus::Ok;
+    batch.spans[2].error = Some(SpanError {
+        message: "Exit code 1".into(),
+        kind: None,
+        stack: None,
+        domain: None,
+        retryable: None,
+        details: None,
+    });
+    s.ingest(batch).await.unwrap();
+
+    let d = s.get_trace("default", t, &Include::default()).await.unwrap();
+    assert_eq!(d.trace.status, SpanStatus::Ok);
+    assert_eq!(d.trace.outcome, Some(SpanOutcome::Succeeded));
+    assert_eq!(d.trace.error_count, 0);
+    let failed = d.spans.iter().filter(|s| s.outcome == Some(SpanOutcome::Failed)).count();
+    assert_eq!(failed, 1, "the step itself still says that it failed");
+}
+
+#[tokio::test]
 async fn spans_arriving_out_of_order_still_project_correctly() {
     let s = store().await;
     let t = "3333333333333333a3ce929d0e0e4736";
