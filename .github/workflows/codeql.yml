@@ -40,7 +40,8 @@ on:
     - cron: '19 4 * * 1'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each run on main has its own group, so a newer push never cancels it.
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 # Nothing is granted by default. Each job asks for what it needs.

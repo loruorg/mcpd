@@ -67,7 +67,8 @@ on:
     types: [completed]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each run on main has its own group, so a newer push never cancels it.
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   # A cancelled run on the release path leaves a release with some of its
   # evidence attached, which is the state that takes longest to work out.
   cancel-in-progress: ${{ github.event_name != 'workflow_run' }}

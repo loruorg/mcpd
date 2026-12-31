@@ -15,10 +15,11 @@ on:
 permissions:
   contents: read
 
-# One deploy at a time. A newer push replaces a deploy still waiting to start,
-# and a deploy that has started is never cut off halfway.
+# One deploy at a time, in push order. A newer push cancels no deploy, neither one
+# that waits nor one that has started.
 concurrency:
   group: site-deploy
+  queue: max
   cancel-in-progress: false
 
 env:
