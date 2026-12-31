@@ -458,6 +458,40 @@ mod tests {
     }
 
     #[test]
+    fn a_langgraph_run_has_a_question_an_answer_and_instructions() {
+        let said =
+            |kind: &str, content: &str| json!({ "type": kind, "data": { "content": content } });
+        let mut spans =
+            run("", "", Some(json!({ "documents": [{ "page_content": "Included." }] })));
+        spans[0].input = Some(json!({ "messages": [["user", "Do I pay duties?"]] }));
+        spans[0].output = Some(json!({ "messages": [
+            said("human", "Do I pay duties?"), said("ai", ""), said("tool", "Included."), said("ai", "No."),
+        ] }));
+        let mut model = spans[0].clone();
+        model.is_root = false;
+        model.span_id = "00f067aa0ba902b9".into();
+        model.kind = SpanKind::ModelGeneration;
+        model.input = Some(json!({ "messages": [[
+            { "lc": 1, "type": "constructor", "id": ["SystemMessage"], "kwargs": { "content": "Be brief." } }
+        ]] }));
+        spans.push(model);
+        for j in [Judged::Faithfulness, Judged::AnswerRelevance, Judged::PromptAlignment] {
+            let i = j.preprocess(&Target::of(&spans), &ScorerConfig::default()).unwrap();
+            assert_eq!(i.question.as_deref(), Some("Do I pay duties?"));
+            assert_eq!(i.answer.as_deref(), Some("No."));
+        }
+        assert_eq!(gather::instructions(&Target::of(&spans)), ["Be brief."]);
+        // A run that stopped at the tool said nothing, and its question is not an answer.
+        spans.truncate(1);
+        spans[0].output =
+            Some(json!({ "messages": [said("human", "Do I pay duties?"), said("ai", "")] }));
+        let e = Judged::AnswerRelevance
+            .preprocess(&Target::of(&spans), &ScorerConfig::default())
+            .unwrap_err();
+        assert_eq!(e.reason, "the run recorded no answer to grade");
+    }
+
+    #[test]
     fn preprocess_finds_the_context_or_says_it_is_missing() {
         let spans = run("q", "a", Some(json!(["doc one", "doc two"])));
         let i =

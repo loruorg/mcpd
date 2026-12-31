@@ -828,26 +828,35 @@ pub(super) fn list_traces_sync(conn: &Connection, q: &TraceQuery) -> Result<Page
 /// Put the root step's input and output on each trace of a page, as previews.
 ///
 /// One indexed read per run, of at most [`crate::PREVIEW_READ_BYTES`] of each
-/// payload, so a page never reads whole prompts.
+/// payload, so a page never holds whole prompts. A longer one that may be a chat
+/// is read at its end too, where the last message is.
 fn fill_previews(conn: &Connection, traces: &mut [Trace]) -> Result<()> {
+    let n = crate::PREVIEW_READ_BYTES;
+    let end = |column: &str| {
+        format!(
+            "CASE WHEN substr({column}, 1, 1) IN ('{{', '[') AND substr({column}, {n} + 1, 1) <> ''
+             THEN substr({column}, -{n}) END"
+        )
+    };
     let mut stmt = conn
         .prepare_cached(&format!(
-            "SELECT substr(input, 1, {n}), substr(output, 1, {n}) FROM spans
+            "SELECT substr(input, 1, {n}), {}, substr(output, 1, {n}), {} FROM spans
              WHERE project = ?1 AND trace_id = ?2 AND span_id = ?3",
-            n = crate::PREVIEW_READ_BYTES
+            end("input"),
+            end("output"),
         ))
         .map_err(be)?;
     for t in traces.iter_mut() {
         let Some(root) = t.root_span_id.clone() else { continue };
-        let row: Option<(Option<String>, Option<String>)> = stmt
+        let row: Option<[Option<String>; 4]> = stmt
             .query_row(rusqlite::params![t.correlation.project, t.trace_id, root], |r| {
-                Ok((r.get(0)?, r.get(1)?))
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
             })
             .optional()
             .map_err(be)?;
-        if let Some((input, output)) = row {
-            t.input_preview = input.as_deref().and_then(crate::payload_preview);
-            t.output_preview = output.as_deref().and_then(crate::payload_preview);
+        if let Some([input, input_end, output, output_end]) = row {
+            t.input_preview = crate::stored_preview(input, input_end, Side::Question);
+            t.output_preview = crate::stored_preview(output, output_end, Side::Answer);
         }
     }
     Ok(())

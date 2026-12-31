@@ -1625,6 +1625,74 @@ mod tests {
     }
 
     #[test]
+    fn a_langgraph_run_is_stored_as_chat_messages() {
+        let json_text = |input: Value, output: Value| {
+            mapped(json!({
+                "openinference.span.kind": "CHAIN",
+                "input.value": input.to_string(), "input.mime_type": "application/json",
+                "output.value": output.to_string(), "output.mime_type": "application/json",
+            }))
+        };
+        let ai = |content: &str, calls: Value| {
+            json!({ "type": "ai", "data": {
+                "content": content, "type": "ai", "name": "returns_agent", "tool_calls": calls,
+                "additional_kwargs": { "refusal": null }, "invalid_tool_calls": [],
+                "response_metadata": { "finish_reason": "stop", "token_usage": { "total_tokens": 9 } },
+            } })
+        };
+        let call = json!([{ "name": "search", "args": { "q": "duties" }, "id": "c1", "type": "tool_call" }]);
+        let run = json_text(
+            json!({ "messages": [["user", "Do I pay duties?"]] }),
+            json!({ "messages": [
+                { "type": "human", "data": { "content": "Do I pay duties?", "type": "human", "name": null } },
+                ai("", call),
+                { "type": "tool", "data": {
+                    "content": "Duties are included.", "name": "search", "tool_call_id": "c1",
+                    "status": "success", "artifact": null, "type": "tool",
+                } },
+                ai("No, the price includes them.", json!([])),
+            ] }),
+        );
+        let asked = json!({ "role": "user", "content": "Do I pay duties?" });
+        assert_eq!(run.input, Some(json!({ "messages": [asked] })));
+        assert_eq!(
+            run.output,
+            Some(json!({ "messages": [
+                asked,
+                { "role": "assistant", "name": "returns_agent", "content": "", "tool_calls": [
+                    { "id": "c1", "name": "search", "arguments": { "q": "duties" } }
+                ] },
+                { "role": "tool", "name": "search", "tool_call_id": "c1", "content": "Duties are included." },
+                { "role": "assistant", "name": "returns_agent", "content": "No, the price includes them." },
+            ] }))
+        );
+        let sent = run.attributes.unwrap();
+        assert!(sent["output.value"].as_str().unwrap().contains("token_usage"), "kept as sent");
+
+        // The model call inside it writes the same messages as constructors.
+        let lc = |class: &str, content: &str| {
+            json!({
+                "lc": 1, "type": "constructor", "id": ["langchain", "schema", "messages", class],
+                "kwargs": { "content": content, "type": "any" },
+            })
+        };
+        let model = json_text(
+            json!({ "messages": [[lc("SystemMessage", "Be brief."), lc("HumanMessage", "hi")]] }),
+            json!({
+                "generations": [[{ "text": "hello", "message": lc("AIMessage", "hello") }]],
+                "llm_output": { "model_name": "m" }, "run": null, "type": "LLMResult",
+            }),
+        );
+        assert_eq!(
+            model.input,
+            Some(json!({ "messages": [
+                { "role": "system", "content": "Be brief." }, { "role": "user", "content": "hi" }
+            ] }))
+        );
+        assert_eq!(model.output, Some(json!({ "role": "assistant", "content": "hello" })));
+    }
+
+    #[test]
     fn an_empty_id_is_passed_over() {
         let s = mapped(json!({ "user.id": "", "llm.user": "u-1", "session.id": " " }));
         assert_eq!(s.correlation.user_id.as_deref(), Some("u-1"));

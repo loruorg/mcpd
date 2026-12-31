@@ -600,6 +600,10 @@ fn documented_answers() -> Answers {
         "a run carries previews of its input and output",
         "Ticket mid: my order is late|Reply to mid".into(),
     );
+    e.insert(
+        "a LangGraph run previews its question and its answer",
+        "Ask graph-short|It is \"free\".|Ask graph-long|It is \"free\".".into(),
+    );
 
     // Versioned documents: prompts, scorer definitions, evaluation rules.
     e.insert(
@@ -2859,6 +2863,29 @@ async fn observe_trace_filters(store: &dyn Store, project: String) -> Answers {
             })
             .unwrap_or_default(),
     );
+
+    // A LangGraph run as it was recorded, short, and longer than a list reads.
+    let said = |kind: &str, content: &str| json!({ "type": kind, "data": { "content": content } });
+    let long = "a \"passage\" of the policy, größer. ".repeat(mcpd_store::PREVIEW_READ_BYTES / 20);
+    let graphs = [("graph-short", "one passage"), ("graph-long", long.as_str())].map(|(label, found)| {
+        let mut s = root(&project, label, now, only_project(&project));
+        s.input = Some(json!({ "messages": [["user", format!("Ask {label}")]] }));
+        s.output = Some(json!({ "messages": [
+            said("human", "Ask"), said("ai", ""), said("tool", found), said("ai", "It is \"free\"."),
+        ] }));
+        s
+    });
+    store
+        .ingest(Batch { spans: graphs.to_vec(), ..Batch::default() })
+        .await
+        .expect("the graph runs must ingest");
+    let mut shown = Vec::new();
+    for label in ["graph-short", "graph-long"] {
+        let q = TraceQuery { name: Some(label.into()), previews: true, ..base() };
+        let run = store.list_traces(&q).await.expect("list a graph run").items.remove(0);
+        shown.extend([run.input_preview, run.output_preview].map(Option::unwrap_or_default));
+    }
+    a.insert("a LangGraph run previews its question and its answer", shown.join("|"));
     a
 }
 

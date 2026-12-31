@@ -22,8 +22,9 @@
  */
 
 import type { Span, TraceDetail } from '@/generated/types'
-import { imagesOf } from '@/lib/images'
-import { extentOf, stopReason } from './trace-tree'
+import { type Msg, plain } from '../../lib/chat.ts'
+import { imagesOf } from '../../lib/images.ts'
+import { extentOf, stopReason } from './trace-tree.ts'
 
 /**
  * Who is speaking.
@@ -239,12 +240,6 @@ export function callsOf(v: unknown): Call[] {
   return out
 }
 
-export interface Msg {
-  role?: string
-  content?: unknown
-  name?: string
-}
-
 /** The message list inside a prompt, in the shapes a prompt arrives in. */
 export function messagesOf(v: unknown): Msg[] | null {
   const isMsgList = (x: unknown): x is Msg[] =>
@@ -351,7 +346,7 @@ function collapseRepeatedCall(turns: Turn[]): void {
 }
 
 export function readConversation(detail: TraceDetail): Conversation {
-  const spans = detail.spans ?? []
+  const spans = (detail.spans ?? []).map((s) => ({ ...s, input: plain(s.input), output: plain(s.output) }))
   const total = spans.length
   if (!total) return { turns: [], used: 0, total: 0, skipped: [], empty: true }
 
@@ -402,8 +397,13 @@ export function readConversation(detail: TraceDetail): Conversation {
     contributed.add(s.span_id)
   }
 
-  /** Emit the messages of a prompt that have not been read yet. */
-  const emitMessages = (s: Span, list: Msg[], from: string): { repeated: number; fed: number } => {
+  /** Emit the messages of a list that have not been read yet. */
+  const emitMessages = (
+    s: Span,
+    list: Msg[],
+    from: string,
+    at: { offsetMs?: number | null } = {},
+  ): { repeated: number; fed: number } => {
     let repeated = 0
     let fed = 0
     for (const m of list) {
@@ -427,6 +427,7 @@ export function readConversation(detail: TraceDetail): Conversation {
       seen.add(print)
       const voice = voiceOf(m.role)
       add(s, {
+        ...at,
         voice: voice === 'note' ? 'user' : voice,
         speaker: m.role ?? 'message',
         attribution: m.name ?? from,
@@ -652,8 +653,12 @@ export function readConversation(detail: TraceDetail): Conversation {
     // last thing in the transcript as the first thing that happened.
     const rootEnd = root.end_time ? ms(root.end_time) - t0 : null
     const closing = rootEnd != null && !Number.isNaN(rootEnd) ? { offsetMs: rootEnd } : {}
-    const prose = asProse(root.output)
-    if (prose) {
+    const list = messagesOf(root.output)
+    const prose = list ? null : asProse(root.output)
+    if (list) {
+      // An agent that keeps its whole conversation gives all of it back.
+      emitMessages(root, list, root.entity_name ?? root.name, closing)
+    } else if (prose) {
       const print = fingerprint('assistant', prose)
       if (!seen.has(print)) {
         seen.add(print)

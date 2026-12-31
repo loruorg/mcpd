@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { type Msg, plain } from '@/lib/chat'
 import { Images } from './Images'
 import { Action, CopyValue, Highlight, SearchField, countMatches } from './trace-ui'
 
@@ -32,11 +33,6 @@ const PRETTY_CAP = 2_000_000
 
 type Form = 'messages' | 'pretty' | 'escaped'
 
-interface Message {
-  role?: string
-  content?: unknown
-}
-
 /**
  * The forms this value can be read in, and the text of each.
  *
@@ -45,7 +41,7 @@ interface Message {
  * a payload of a few megabytes is seconds of blocked main thread for a shape
  * nobody can read anyway.
  */
-function formsOf(value: unknown): { escaped: string; pretty: string | null; messages: Message[] | null } {
+function formsOf(value: unknown): { escaped: string; pretty: string | null; messages: Msg[] | null } {
   let escaped: string
   try {
     escaped = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value)
@@ -60,12 +56,13 @@ function formsOf(value: unknown): { escaped: string; pretty: string | null; mess
       pretty = null
     }
   }
+  const read = plain(value)
   const messages =
-    value != null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Array.isArray((value as { messages?: unknown }).messages)
-      ? ((value as { messages: Message[] }).messages)
+    read != null &&
+    typeof read === 'object' &&
+    !Array.isArray(read) &&
+    Array.isArray((read as { messages?: unknown }).messages)
+      ? ((read as { messages: Msg[] }).messages)
       : null
   return { escaped, pretty, messages }
 }

@@ -3,7 +3,9 @@
 //! Plain text laid out for a model: aligned tables, a waterfall drawn in
 //! characters, and payloads as the conversation they were.
 
-use mcpd_core::{AnalyticsSummary, Span, SpanKind, SpanOutcome, TraceDetail, TraceListResponse};
+use mcpd_core::{
+    chat, AnalyticsSummary, Span, SpanKind, SpanOutcome, TraceDetail, TraceListResponse,
+};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use time::OffsetDateTime;
@@ -520,7 +522,7 @@ fn render_step(
                 break;
             }
             let allowance = per_payload.min(RUN_PAYLOAD_BUDGET - *spent);
-            let text = clip(&payload_text(value), allowance);
+            let text = clip(&payload_text(&chat::plain(value)), allowance);
             *spent += text.len();
             body.line(format!("  {label}:"));
             for line in text.lines() {

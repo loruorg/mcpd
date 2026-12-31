@@ -186,7 +186,7 @@ export const COLUMNS: ColumnDef[] = [
   {
     id: 'output_preview',
     label: 'Output',
-    help: 'The start of the root step’s output as text.',
+    help: 'The start of the root step’s output as text. For a chat, the last answer.',
     min: 10,
     max: 28,
     cell: (t) => text(t.output_preview ?? undefined, 'The root step recorded no output, or none that reads as text.'),
