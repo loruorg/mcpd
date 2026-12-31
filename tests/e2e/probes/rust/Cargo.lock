@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "mcpd-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "hex",
  "rand",
@@ -673,7 +673,7 @@ dependencies = [
 
 [[package]]
 name = "mcpd-sdk"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "flate2",
  "futures-core",

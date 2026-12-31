@@ -267,7 +267,7 @@ defmodule Mcpd.LiveTest do
         project: project,
         environment: "test",
         service_name: "mcpd-elixir-live",
-        service_version: "0.4.0",
+        service_version: "0.5.0",
         batch_size: 1_000,
         # An hour. A test that forgets to flush then fails on its assertions
         # rather than passing on a timer that happened to fire first.
@@ -298,7 +298,7 @@ defmodule Mcpd.LiveRunsTest do
         project: project,
         environment: "test",
         service_name: "mcpd-elixir-live",
-        service_version: "0.4.0",
+        service_version: "0.5.0",
         batch_size: 1_000,
         flush_interval: 3_600_000
       )

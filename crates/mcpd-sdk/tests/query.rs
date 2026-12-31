@@ -177,7 +177,7 @@ async fn log_and_score_filters_reach_their_endpoints() {
 async fn health_decodes_the_servers_own_shape() {
     let body = serde_json::to_string(&HealthStatus {
         status: "ok".to_owned(),
-        version: "0.4.0".to_owned(),
+        version: "0.5.0".to_owned(),
         spec_version: "1.0.0".to_owned(),
         uptime_seconds: 42,
         storage: Some("sqlite".to_owned()),

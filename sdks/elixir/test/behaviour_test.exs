@@ -961,7 +961,7 @@ defmodule Mcpd.BehaviourTest do
       "/v1/api/analytics/cost" =>
         {Mcpd.CostBreakdown, ~s({"from":"2026-08-01T11:00:00Z","to":"2026-08-01T13:00:00Z","total_cost":0.5,"currency":"USD","groups":[],"series":[]})},
       "/healthz" =>
-        {Mcpd.HealthStatus, ~s({"status":"ok","version":"0.4.0","spec_version":"1.0.0","uptime_seconds":9,"storage":"sqlite"})}
+        {Mcpd.HealthStatus, ~s({"status":"ok","version":"0.5.0","spec_version":"1.0.0","uptime_seconds":9,"storage":"sqlite"})}
     }
 
     daemon =

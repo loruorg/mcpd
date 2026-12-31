@@ -314,7 +314,7 @@ class Mcpd:
 
         self._queue = BoundedQueue(self.max_queue)
         self._transport = transport if transport is not None else Transport(
-            self.endpoint, self.api_key, self.timeout, user_agent="mcpd-python/0.4.0",
+            self.endpoint, self.api_key, self.timeout, user_agent="mcpd-python/0.5.0",
             scoped_keys=self.scoped_keys,
         )
         #: Where a drained batch goes. The transport, unless the caller chose
