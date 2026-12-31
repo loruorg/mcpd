@@ -18,7 +18,8 @@ tags:
   - otel collector
   - agent observability
   - trace sampling
-title: "How to configure tail sampling for LLM traces"
+title: How to configure tail sampling for LLM traces
+updatedDate: "2026-12-31"
 ---
 
 Tail sampling holds a whole trace in a Collector and decides after the run ends, with policies on status, latency, tokens and a random share of the rest. For LLM traces, add a rule for loops that finish with an OK status, make the wait longer than your slowest run, and send every span of a trace to the same Collector.
@@ -174,7 +175,7 @@ No. [mcpd](https://github.com/loruorg/mcpd) receives OTLP directly and has its o
 
 ## Start with one rule
 
-Send your agent's traces to mcpd or your own backend and find a run that repeats a tool call. Write one rule for that failure, and add the next when the next failure shows up.
+Send your agent's traces to mcpd or your own backend and [find a run that repeats a tool call](https://mcpd.sh/blog/single-binary-agent-monitoring). Write one rule for that failure, and add the next when the next failure shows up.
 
 ```shell
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://api.mcpd.sh

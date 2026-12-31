@@ -21,7 +21,7 @@ tags:
   - self-hosting
   - agent evaluation
 title: "Open source agent observability platform: No SDK"
-updatedDate: "2026-12-14"
+updatedDate: "2026-12-31"
 ---
 
 An open source agent observability platform records each agent run as a tree of model calls, tool calls and retrievals, with the exact prompt, completion and cost of every step. [mcpd](https://github.com/loruorg/mcpd) is one: an Apache-2.0 daemon that receives OpenTelemetry from any framework, language or model provider. Nothing travels through it to reach a model.
@@ -108,7 +108,7 @@ All of them, with no event limit and no licence key. Single sign-on, SCIM, roles
 
 ### What do you operate?
 
-[One static Rust binary](https://github.com/loruorg/mcpd) with the storage and the web interface built in. It stores in one SQLite file by default. Set `:memory:` to keep nothing, or Postgres or ClickHouse for a team. Orchestrators can probe `/healthz` and `/readyz`. The [operations guide](https://mcpd.sh/docs/operations) covers the rest.
+[One static Rust binary](https://github.com/loruorg/mcpd) with the storage and the web interface built in. It [stores in one SQLite file by default](https://mcpd.sh/blog/agent-observability-sqlite). Set `:memory:` to keep nothing, or Postgres or ClickHouse for a team. Orchestrators can probe `/healthz` and `/readyz`. The [operations guide](https://mcpd.sh/docs/operations) covers the rest.
 
 ### Can you get the data out?
 

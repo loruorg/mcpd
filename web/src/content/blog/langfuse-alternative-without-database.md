@@ -20,10 +20,11 @@ tags:
   - sqlite
   - self-hosting
   - ai agents
-title: "How to run a Langfuse alternative without a database"
+title: How to run a Langfuse alternative without a database
+updatedDate: "2026-12-31"
 ---
 
-[mcpd](https://mcpd.sh) is a Langfuse alternative that needs no database server. It is one static binary with storage and the web interface built in, and it writes to a single SQLite file by default. [DigitalOcean's comparison](https://www.digitalocean.com/resources/articles/langfuse-alternatives) counts what a production self-hosted Langfuse runs: two application containers plus Postgres, ClickHouse, Redis and object storage.
+[mcpd](https://mcpd.sh) is a Langfuse alternative that needs no database server. It is one static binary with storage and the web interface built in, and it [writes to a single SQLite file](https://mcpd.sh/blog/agent-observability-sqlite) by default. [DigitalOcean's comparison](https://www.digitalocean.com/resources/articles/langfuse-alternatives) counts what a production self-hosted Langfuse runs: two application containers plus Postgres, ClickHouse, Redis and object storage.
 
 That matters when your agent loops on a tool call in production and you want to read that run today, before anyone stands up a cluster.
 

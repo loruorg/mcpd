@@ -20,7 +20,8 @@ tags:
   - observability
   - langgraph
   - monitoring
-title: "How to set up AI agent infinite loop detection"
+title: How to set up AI agent infinite loop detection
+updatedDate: "2026-12-31"
 ---
 
 To detect an infinite loop, fingerprint each tool call (tool name plus canonicalised arguments) and count a repeat only when its result is unchanged. A step or cost cap, as [Future AGI's loop guide](https://futureagi.com/blog/loop-engineering/ai-agent-stuck-in-loop/) puts it, is a backstop, not a detector. You need both, plus a record of past runs to search. mcpd [keeps that record through OpenTelemetry](https://github.com/loruorg/mcpd), beside the agent.
@@ -34,7 +35,7 @@ A typical start is a LangGraph run that ends in a `GraphRecursionError`, or a mo
 There are three jobs, and they belong in different places:
 
 - Live detection reads each call as it happens and flags a repeat while the run is still going. It runs beside the agent.
-- Post-hoc search finds the one looped run among thousands already recorded, with full-text search and deterministic scorers such as `no_tool_loop`. It belongs in the trace store.
+- Post-hoc search [finds the one looped run among thousands](https://mcpd.sh/blog/mcp-agent-debugging) already recorded, with full-text search and deterministic scorers such as `no_tool_loop`. It belongs in the trace store.
 - Containment ends the run with `max_iterations`, a recursion limit or a cost ceiling. It belongs inside the framework. Raising that limit without knowing the cause only lets the same stuck agent run longer.
 
 Loops come in a few shapes. [OpenRouter's loop guide](https://openrouter.ai/blog/tutorials/ai-agent-infinite-loop/) describes the most common one as a model that "keeps calling a tool that fails, usually with the same arguments". [Trussed's technical guide](https://trussed.ai/resources/ai-agent-infinite-loop-detection-a-technical-guide) describes circular delegation, where "Agent A cannot proceed until Agent B responds, and Agent B is waiting on Agent A". In a stalled state, calls vary but the agent's state stops changing. [Inkog's glossary](https://inkog.io/glossary/infinite-loop-ai-agent) files them all under OWASP LLM10:2025 Unbounded Consumption.

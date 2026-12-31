@@ -23,6 +23,7 @@ tags:
   - ai agents
   - tool calls
 title: "Model Context Protocol observability: Trace MCP calls"
+updatedDate: "2026-12-31"
 ---
 
 Model Context Protocol observability means joining the server's view of a tool call with the agent's view in one trace. Record each tool call as a span with `gen_ai.*` attributes, carry W3C trace context from client to server, and treat `isError: true` results as errors.
@@ -135,7 +136,7 @@ make build
 | The full tool result, including the `isError` flag | A failure with `isError: true` inside a successful response, visible only if you stored the body |
 | The model's next step: a retry, a switch of tools or an answer that ignored the failure | Whether the error caused the wrong answer |
 
-With these stored, you can find the run by its content. If a user reports a wrong refund amount, [search](https://mcpd.sh) for the phrase the model used.
+With these stored, you can [find the run by its content](https://mcpd.sh/blog/mcp-agent-debugging). If a user reports a wrong refund amount, [search](https://mcpd.sh) for the phrase the model used.
 
 Arguments and results carry emails, tokens and customer data, so redact [before the write](https://mcpd.sh/docs/privacy). A keyed hash lets you match the same value across runs without keeping it. The [security documentation](https://mcpd.sh/docs/security) covers key scopes.
 
