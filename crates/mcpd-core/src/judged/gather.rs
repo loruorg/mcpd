@@ -1,6 +1,7 @@
 //! What a rubric reads out of a run, at the preprocess step.
 
 use super::{cut, Said, MAX_CHUNKS, MAX_TEXT};
+use crate::chat;
 use crate::scoring::{chunks_of, text_of, Target};
 use crate::trajectory::is_tool;
 use crate::{Span, SpanKind, SpanStatus};
@@ -29,7 +30,8 @@ pub(super) fn context(target: &Target<'_>) -> Vec<String> {
         .collect()
 }
 
-/// The messages of a model call's input, in either shape it arrives in.
+/// The messages of a model call's input. An entry that is not a message, such
+/// as a tool call in a list of its own, has no role.
 fn messages(input: &Value) -> &[Value] {
     input
         .as_array()
@@ -46,15 +48,16 @@ pub(super) fn instructions(target: &Target<'_>) -> Vec<String> {
         .filter(|s| matches!(s.kind, SpanKind::ModelGeneration | SpanKind::ModelInference))
         .filter_map(|s| s.input.as_ref());
     for input in inputs {
-        let named = messages(input)
+        let plain = chat::plain(input);
+        let named = messages(&plain)
             .iter()
             .filter(|m| {
                 matches!(m.get("role").and_then(Value::as_str), Some("system" | "developer"))
             })
-            .filter_map(|m| m.get("content"));
+            .map(chat::words);
         // Some providers take the system prompt beside the messages.
         let beside = ["system", "instructions"].into_iter().filter_map(|k| input.get(k));
-        for text in named.chain(beside).filter_map(text_of) {
+        for text in named.chain(beside.filter_map(text_of)) {
             let text = cut(text.trim(), MAX_TEXT);
             if !text.is_empty() && !out.contains(&text) {
                 out.push(text);
@@ -65,7 +68,7 @@ pub(super) fn instructions(target: &Target<'_>) -> Vec<String> {
 }
 
 fn shown(v: Option<&Value>) -> String {
-    match v {
+    match v.map(chat::plain).as_deref() {
         None | Some(Value::Null) => "nothing".to_owned(),
         Some(Value::String(s)) => cut(s, MAX_STEP_TEXT),
         Some(other) => cut(&other.to_string(), MAX_STEP_TEXT),
@@ -144,9 +147,10 @@ pub(super) fn transcript(target: &Target<'_>) -> Vec<Said> {
 /// The turns a run's own message list holds, with its answer as the last one.
 fn history(target: &Target<'_>) -> Vec<Said> {
     let Some(input) = target.root().and_then(|r| r.input.as_ref()) else { return Vec::new() };
+    let input = chat::plain(input);
     let mut out: Vec<Said> = Vec::new();
-    for m in messages(input) {
-        let text = m.get("content").and_then(text_of).unwrap_or_default();
+    for m in messages(&input) {
+        let text = chat::words(m);
         if text.trim().is_empty() {
             continue;
         }

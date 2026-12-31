@@ -4,14 +4,17 @@
 //! `gen_ai.*` has moved its message content several times: one attribute, then
 //! one attribute per message field, then span events, then
 //! `gen_ai.input.messages`. The Vercel AI SDK and `OpenLLMetry` have names of
-//! their own. A reader of a run should not have to know which one an
-//! instrumentation follows, so all of them end up in `input` and `output`, as
-//! chat messages: `{role, content, tool_calls}`.
+//! their own, and an instrumentation of `LangChain` sends its objects as JSON. A
+//! reader of a run should not have to know which one an instrumentation follows,
+//! so all of them end up in `input` and `output`, as chat messages:
+//! `{role, content, tool_calls}`.
 //!
 //! The attributes themselves are kept as they were sent.
 
 use super::{attr, OtlpSpan};
+use crate::chat;
 use serde_json::{json, Map, Value};
+use std::borrow::Cow;
 
 /// How many messages, and how many parts of one, the indexed forms may name.
 ///
@@ -26,6 +29,10 @@ const OUTPUT: &[&str] = &["output.value", "gen_ai.completion", "mcpd.output"];
 
 /// What went into the step this span records.
 pub(super) fn input(o: &OtlpSpan) -> Option<Value> {
+    sent_input(o).map(plain)
+}
+
+fn sent_input(o: &OtlpSpan) -> Option<Value> {
     whole(o, INPUT, "input.mime_type")
         .or_else(|| semconv_input(&o.attributes))
         .or_else(|| parsed(&o.attributes, "gen_ai.tool.call.arguments"))
@@ -44,6 +51,10 @@ pub(super) fn input(o: &OtlpSpan) -> Option<Value> {
 
 /// What the step gave back.
 pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
+    sent_output(o).map(plain)
+}
+
+fn sent_output(o: &OtlpSpan) -> Option<Value> {
     whole(o, OUTPUT, "output.mime_type")
         .or_else(|| semconv_output(&o.attributes))
         .or_else(|| parsed(&o.attributes, "gen_ai.tool.call.result"))
@@ -59,6 +70,14 @@ pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
         .or_else(|| claude_code_output(o))
 }
 
+/// The messages that `LangChain` serialised, as chat messages.
+fn plain(v: Value) -> Value {
+    match chat::plain(&v) {
+        Cow::Owned(read) => read,
+        Cow::Borrowed(_) => v,
+    }
+}
+
 /// A payload sent in one attribute.
 ///
 /// It is stored as it came, because an answer that happens to be JSON is still
@@ -66,12 +85,12 @@ pub(super) fn output(o: &OtlpSpan) -> Option<Value> {
 /// such: `OpenInference` in a mime type beside it, and Dify, which always encodes.
 fn whole(o: &OtlpSpan, names: &[&str], mime: &str) -> Option<Value> {
     let value = attr(o, names)?;
-    if let Some(v) = openrouter(value) {
-        return Some(v);
-    }
     let json = o.attributes.get(mime).and_then(Value::as_str) == Some("application/json")
         || o.attributes.contains_key("dify.span.kind");
-    let read = json.then(|| serde_json::from_str::<Value>(value.as_str()?).ok()).flatten();
+    if !json {
+        return Some(openrouter(value).unwrap_or_else(|| value.clone()));
+    }
+    let read = value.as_str().and_then(|text| serde_json::from_str::<Value>(text).ok());
     Some(match read {
         // A bare number or `null` is more likely the text than a structure.
         Some(v @ (Value::Object(_) | Value::Array(_) | Value::String(_))) => chat_messages(v),
@@ -86,7 +105,7 @@ fn openrouter(value: &Value) -> Option<Value> {
         t.starts_with("{\"messages\":[")
             || (t.starts_with("{\"completion\":") && t.contains("\"rawRequest\":"))
     })?;
-    let mut sent: Map<String, Value> = serde_json::from_str(text).ok()?;
+    let Value::Object(mut sent) = plain(serde_json::from_str(text).ok()?) else { return None };
     if let Some(messages) = sent.remove("messages") {
         return Some(chat_messages(messages));
     }

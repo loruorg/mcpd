@@ -16,6 +16,17 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+### Ingest
+
+- A LangGraph or LangChain run shows its question and its answer again, in the run
+  list, the conversation view and the judged scorers. 0.4.0 stored the messages as
+  LangChain writes them, and `faithfulness` and `answer_relevance` declined each such
+  run with "the run recorded no answer to grade". Runs that 0.4.0 stored are read too.
+- The run list shows the last answer of a chat, also when the output is too long to
+  read whole.
+- An answer counts only when it follows the last question. A run that stopped before it
+  spoke is no longer graded on an earlier turn.
+
 ### Coding agents
 
 - `search_docs` returns code with its line breaks and tables with their cells apart.

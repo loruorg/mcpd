@@ -456,7 +456,13 @@ pub struct SpanQuery {
 /// fifty runs never reads fifty whole prompts.
 pub const PREVIEW_READ_BYTES: usize = 8192;
 
-pub use mcpd_core::preview::{payload_preview, value_preview, PREVIEW_CHARS};
+pub use mcpd_core::chat::Side;
+pub use mcpd_core::preview::{payload_preview, PREVIEW_CHARS};
+
+/// The preview of a payload read as its start and, when it is cut, its end.
+fn stored_preview(start: Option<String>, end: Option<String>, side: Side) -> Option<String> {
+    payload_preview(&start?, end.as_deref(), side)
+}
 
 /// The attribute an SDK writes the name of the prompt a span used under.
 pub const PROMPT_NAME_ATTRIBUTE: &str = "mcpd.prompt.name";
@@ -3125,6 +3131,7 @@ mod tests {
     #[test]
     fn a_preview_is_what_a_person_recognises_a_run_by() {
         let chat = r#"[{"role":"system","content":"rules"},{"role":"user","content":"Where is my order?"}]"#;
+        let payload_preview = |raw: &str| payload_preview(raw, None, Side::Question);
         assert_eq!(payload_preview(chat).as_deref(), Some("Where is my order?"));
         assert_eq!(
             payload_preview(r#"{"question":"  two   words "}"#).as_deref(),

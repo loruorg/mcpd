@@ -16,7 +16,7 @@ use crate::{
     AspectNoteRollup, AspectRollupQuery, AuditQuery, Batch, Delta, DeltaQuery, DeltaSignal,
     Discovered, DiscoveryQuery, ErasureOutcome, Error, ExperimentCase, IdentifierProbe, Include,
     Judgement, LogQuery, MetricQuery, Order, Paged, Partitioning, PolledSignal, Projects, Result,
-    RetentionOutcome, RetentionPolicy, ScoreQuery, SnapshotQuery, SnapshotWrite, SpanQuery,
+    RetentionOutcome, RetentionPolicy, ScoreQuery, Side, SnapshotQuery, SnapshotWrite, SpanQuery,
     SpanSort, Store, StoreCapabilities, StoredNote, StoredTheme, TextSearch, ThemeMember,
     ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
 };

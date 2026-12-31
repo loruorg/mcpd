@@ -11,6 +11,7 @@
 #![warn(missing_docs)]
 
 pub mod annotations;
+pub mod chat;
 pub mod cost;
 pub mod facts;
 pub mod filter;

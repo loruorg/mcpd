@@ -19,9 +19,9 @@ use crate::{
     Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, ExperimentCase,
     IdentifierProbe, Include, Judgement, LogQuery, MetricQuery, NewDocument, Order, Paged,
     Partitioning, PolledSignal, Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery,
-    SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument,
-    StoredNote, StoredTheme, TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery,
-    TraceQuery, TraceSort, ERASED_ITEM,
+    Side, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities,
+    StoredDocument, StoredNote, StoredTheme, TextSearch, ThemeLineage, ThemeMember,
+    ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
 };
 use mcpd_core::{
     AspectNote, AuditEvent, AuditResult, Correlation, Cost, Dataset, DatasetItem,
@@ -3592,7 +3592,8 @@ impl ClickHouseStore {
     /// and skip the migration that applies the second one.
     /// Put the root step's input and output on each trace of a page, as
     /// previews. One read for the whole page, of at most
-    /// [`crate::PREVIEW_READ_BYTES`] characters of each payload.
+    /// [`crate::PREVIEW_READ_BYTES`] characters of each payload. A longer one
+    /// that may be a chat is read at its end too, where the last message is.
     async fn fill_previews(&self, traces: &mut [Trace]) -> Result<()> {
         let roots: Vec<String> = traces
             .iter()
@@ -3609,25 +3610,38 @@ impl ClickHouseStore {
         struct Row {
             project: String,
             trace_id: String,
-            input: String,
-            output: String,
+            asked: String,
+            asked_end: Option<String>,
+            answered: String,
+            answered_end: Option<String>,
         }
+        let n = crate::PREVIEW_READ_BYTES;
+        let end = |column: &str| {
+            format!(
+                "if(substringUTF8({column}, 1, 1) IN ('{{', '[')
+                    AND substringUTF8({column}, {n} + 1, 1) != '',
+                    substringUTF8({column}, -{n}), NULL)"
+            )
+        };
         let rows: Vec<Row> = self
             .select(&format!(
-                "SELECT project, trace_id, substringUTF8(input, 1, {n}) AS input,
-                        substringUTF8(output, 1, {n}) AS output
+                "SELECT project, trace_id,
+                        substringUTF8(input, 1, {n}) AS asked, {} AS asked_end,
+                        substringUTF8(output, 1, {n}) AS answered, {} AS answered_end
                  FROM {} FINAL WHERE (project, trace_id, span_id) IN ({})",
+                end("input"),
+                end("output"),
                 self.table("spans"),
                 roots.join(", "),
-                n = crate::PREVIEW_READ_BYTES
             ))
             .await?;
         for r in rows {
             let own =
                 |t: &&mut Trace| t.trace_id == r.trace_id && t.correlation.project == r.project;
             if let Some(t) = traces.iter_mut().find(own) {
-                t.input_preview = crate::payload_preview(&r.input);
-                t.output_preview = crate::payload_preview(&r.output);
+                let (asked, answered) = (Some(r.asked), Some(r.answered));
+                t.input_preview = crate::stored_preview(asked, r.asked_end, Side::Question);
+                t.output_preview = crate::stored_preview(answered, r.answered_end, Side::Answer);
             }
         }
         Ok(())

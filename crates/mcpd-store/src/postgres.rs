@@ -26,9 +26,9 @@ use crate::{
     Discovered, DiscoveryQuery, DocKind, DocumentLabel, ErasureOutcome, Error, ExperimentCase,
     IdentifierProbe, Include, Judgement, LogQuery, MetricQuery, NewDocument, Order, Paged,
     Partitioning, PolledSignal, Projects, Result, RetentionOutcome, RetentionPolicy, ScoreQuery,
-    SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities, StoredDocument,
-    StoredNote, StoredTheme, TextSearch, ThemeLineage, ThemeMember, ThemeMemberQuery, ThemeQuery,
-    TraceQuery, TraceSort, ERASED_ITEM,
+    Side, SnapshotQuery, SnapshotWrite, SpanQuery, SpanSort, Store, StoreCapabilities,
+    StoredDocument, StoredNote, StoredTheme, TextSearch, ThemeLineage, ThemeMember,
+    ThemeMemberQuery, ThemeQuery, TraceQuery, TraceSort, ERASED_ITEM,
 };
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod, Runtime};
 use mcpd_core::filter::Filter;
@@ -350,7 +350,8 @@ fn escape_like(raw: &str) -> String {
 /// Put the root step's input and output on each trace of a page, as previews.
 ///
 /// One read for the whole page, of at most [`crate::PREVIEW_READ_BYTES`] of
-/// each payload.
+/// each payload. A longer one that may be a chat is read at its end too, where
+/// the last message is.
 async fn pg_fill_previews(conn: &tokio_postgres::Client, traces: &mut [Trace]) -> Result<()> {
     let mut projects = Vec::new();
     let mut ids = Vec::new();
@@ -365,15 +366,23 @@ async fn pg_fill_previews(conn: &tokio_postgres::Client, traces: &mut [Trace]) -
     if ids.is_empty() {
         return Ok(());
     }
+    let n = crate::PREVIEW_READ_BYTES;
+    let end = |column: &str| {
+        format!(
+            "CASE WHEN left({column}, 1) IN ('{{', '[') AND substr({column}, {n} + 1, 1) <> ''
+             THEN right({column}, {n}) END"
+        )
+    };
     let rows = conn
         .query(
             &format!(
-                "SELECT s.trace_id, left(s.input, {n}), left(s.output, {n}), s.project
+                "SELECT s.trace_id, s.project, left(s.input, {n}), {}, left(s.output, {n}), {}
                  FROM spans s
                  JOIN unnest($1::text[], $2::text[], $3::text[]) AS r(project, trace_id, span_id)
                    ON s.project = r.project AND s.trace_id = r.trace_id
                   AND s.span_id = r.span_id",
-                n = crate::PREVIEW_READ_BYTES
+                end("s.input"),
+                end("s.output"),
             ),
             &[&projects, &ids, &roots],
         )
@@ -381,13 +390,11 @@ async fn pg_fill_previews(conn: &tokio_postgres::Client, traces: &mut [Trace]) -
         .map_err(be)?;
     for r in &rows {
         let id: String = r.get(0);
-        let input: Option<String> = r.get(1);
-        let output: Option<String> = r.get(2);
-        let project: String = r.get(3);
+        let project: String = r.get(1);
         let own = |t: &&mut Trace| t.trace_id == id && t.correlation.project == project;
         if let Some(t) = traces.iter_mut().find(own) {
-            t.input_preview = input.as_deref().and_then(crate::payload_preview);
-            t.output_preview = output.as_deref().and_then(crate::payload_preview);
+            t.input_preview = crate::stored_preview(r.get(2), r.get(3), Side::Question);
+            t.output_preview = crate::stored_preview(r.get(4), r.get(5), Side::Answer);
         }
     }
     Ok(())

@@ -28,6 +28,7 @@
 //! configured criterion by name, because a daemon that silently spends your
 //! budget is not a daemon anyone should run.
 
+use crate::chat::{self, Side};
 use crate::{Score, ScoreSource, Span, SpanKind, SpanStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -65,21 +66,23 @@ impl<'a> Target<'a> {
         // Prefer the root's output: that is the run's answer. Fall back to the
         // last model generation, which is where the answer is when a caller
         // never set one on the root.
-        let from_root = self.root().and_then(|s| s.output.as_ref()).and_then(text_of);
+        let from_root = self.root().and_then(|s| s.output.as_ref()).and_then(answer_of);
         from_root.or_else(|| {
             self.spans
                 .iter()
                 .rev()
                 .find(|s| s.kind == SpanKind::ModelGeneration)
                 .and_then(|s| s.output.as_ref())
-                .and_then(text_of)
+                .and_then(answer_of)
         })
     }
 
     /// The question the run was asked.
     #[must_use]
     pub fn input_text(&self) -> Option<String> {
-        self.root().and_then(|s| s.input.as_ref()).and_then(text_of)
+        let input = self.root()?.input.as_ref()?;
+        let asked = chat::said(input, Side::Question).filter(|t| !t.trim().is_empty());
+        asked.or_else(|| text_of(&chat::plain(input)))
     }
 
     /// Wall-clock duration of the run in milliseconds.
@@ -107,11 +110,16 @@ impl<'a> Target<'a> {
     }
 }
 
-/// Pull readable text out of a payload.
-///
-/// Handles the three shapes a completion actually arrives in: a bare string, a
-/// `{ text | content | answer }` object, and a chat message list where the last
-/// assistant turn is the answer.
+/// The answer in a payload. A chat in which nobody answered has none.
+fn answer_of(v: &Value) -> Option<String> {
+    match chat::said(v, Side::Answer) {
+        Some(answer) => Some(answer).filter(|t| !t.trim().is_empty()),
+        None => text_of(&chat::plain(v)),
+    }
+}
+
+/// Pull readable text out of a payload that is not a chat: a bare string, or an
+/// object that holds one under a usual key.
 pub(crate) fn text_of(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
@@ -135,15 +143,11 @@ pub(crate) fn text_of(v: &Value) -> Option<String> {
                     return Some(found);
                 }
             }
-            if let Some(Value::Array(messages)) = map.get("messages") {
-                // The last turn with content is the answer.
-                return messages.iter().rev().find_map(|m| {
-                    m.get("content").and_then(text_of).filter(|t| !t.trim().is_empty())
-                });
-            }
-            None
+            map.get("messages").and_then(text_of)
         }
-        Value::Array(items) => items.iter().rev().find_map(text_of),
+        Value::Array(items) => {
+            items.iter().rev().find_map(|v| text_of(v).filter(|t| !t.trim().is_empty()))
+        }
         _ => None,
     }
 }

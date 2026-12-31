@@ -6,6 +6,7 @@
 //! tool call, each model generation and each handoff. That is the sequence
 //! the `trajectory` scorer compares with what the run should have done.
 
+use crate::chat::Side;
 use crate::preview::value_preview;
 use crate::{Span, SpanKind, SpanStatus, Trajectory, TrajectoryStep};
 
@@ -53,8 +54,8 @@ pub fn trajectory(trace_id: &str, spans: &[Span]) -> Trajectory {
             start_offset_ms: origin.map_or(0.0, |o| ms((s.start_time - o).whole_nanoseconds())),
             duration_ms: s.end_time.map(|e| ms((e - s.start_time).whole_nanoseconds()).max(0.0)),
             model: s.model.clone(),
-            input_preview: s.input.as_ref().and_then(value_preview),
-            output_preview: s.output.as_ref().and_then(value_preview),
+            input_preview: s.input.as_ref().and_then(|v| value_preview(v, Side::Question)),
+            output_preview: s.output.as_ref().and_then(|v| value_preview(v, Side::Answer)),
             tokens: s
                 .usage
                 .as_ref()
@@ -64,7 +65,8 @@ pub fn trajectory(trace_id: &str, spans: &[Span]) -> Trajectory {
         .collect();
     let root =
         spans.iter().find(|s| s.is_root).or_else(|| spans.iter().min_by_key(|s| s.start_time));
-    let final_output_preview = root.and_then(|r| r.output.as_ref()).and_then(value_preview);
+    let final_output_preview =
+        root.and_then(|r| r.output.as_ref()).and_then(|v| value_preview(v, Side::Answer));
     let failed = spans.iter().any(|s| s.status == SpanStatus::Error);
     Trajectory {
         trace_id: trace_id.to_owned(),

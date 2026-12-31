@@ -460,6 +460,108 @@ async fn a_rubric_without_its_context_declines_at_preprocess_without_a_call() {
     assert_eq!(*calls.lock().expect("the call count"), 0);
 }
 
+/// What a LangGraph agent sends through OpenInference, and the same run as a
+/// store has it whose daemon kept the messages in LangChain's form.
+#[tokio::test]
+async fn a_langgraph_run_is_judged_on_its_question_and_its_answer() {
+    let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let heard = Arc::clone(&prompts);
+    let judge = Router::new().route(
+        "/v1/chat/completions",
+        post(move |body: String| async move {
+            heard.lock().expect("the prompts").push(body);
+            let content = json!({ "items": [{ "item": "a", "verdict": "yes", "reason": "so" }] });
+            json!({ "choices": [{ "message": { "content": content.to_string() } }] }).to_string()
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind a port");
+    let url = format!("http://{}/v1", listener.local_addr().expect("the bound address"));
+    tokio::spawn(async move { axum::serve(listener, judge).await });
+    let (app, state, _) = daemon(judge_config(&url, 5), 30, 1).await;
+
+    let said = |kind: &str, content: &str| json!({ "type": kind, "data": { "content": content } });
+    let input = json!({ "messages": [["user", "Do I pay duties to Portugal?"]] });
+    let output = json!({ "messages": [
+        said("human", "Do I pay duties to Portugal?"),
+        said("ai", ""),
+        said("tool", "Duties are included."),
+        said("ai", "No, the price includes them."),
+    ] });
+    let found = json!({ "documents": [{ "page_content": "Duties are included." }] });
+    let (sent, kept) = ("a".repeat(32), "b".repeat(32));
+
+    let otlp = |span: &str, parent: Option<&str>, kind: &str, input: &Value, output: &Value| {
+        let text = |key: &str, v: String| json!({ "key": key, "value": { "stringValue": v } });
+        json!({
+            "traceId": sent, "spanId": span, "parentSpanId": parent, "name": "returns_agent",
+            "startTimeUnixNano": "1767225600000000000", "endTimeUnixNano": "1767225601000000000",
+            "attributes": [
+                text("openinference.span.kind", kind.into()),
+                text("input.value", input.to_string()),
+                text("input.mime_type", "application/json".into()),
+                text("output.value", output.to_string()),
+                text("output.mime_type", "application/json".into()),
+            ],
+        })
+    };
+    let request = json!({ "resourceSpans": [{ "scopeSpans": [{ "spans": [
+        otlp("aaaaaaaaaaaaaaa1", None, "CHAIN", &input, &output),
+        otlp("aaaaaaaaaaaaaaa2", Some("aaaaaaaaaaaaaaa1"), "RETRIEVER", &json!({}), &found),
+    ] }] }] });
+    let (status, body) = send(&app, "/v1/traces", &request).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let native = |span: &str, kind: &str, input: &Value, output: &Value| {
+        json!({
+            "trace_id": kept, "span_id": span, "name": "returns_agent", "kind": kind, "status": "ok",
+            "start_time": "2026-01-01T00:00:00Z", "end_time": "2026-01-01T00:00:01Z",
+            "is_root": kind == "agent_run", "is_event": false, "input": input, "output": output,
+            "correlation": { "project": "default" }, "received_at": "2026-01-01T00:00:01Z",
+        })
+    };
+    let spans = json!({ "spans": [
+        native("bbbbbbbbbbbbbbb1", "agent_run", &input, &output),
+        native("bbbbbbbbbbbbbbb2", "retrieval", &json!({}), &found),
+    ] });
+    let (status, body) = send(&app, "/v1/ingest", &spans).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let scorers = ["faithfulness", "answer_relevance"];
+    let req = json!({ "trace_ids": [sent, kept], "scorers": scorers });
+    let (status, body) = send(&app, "/v1/api/score", &req).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["scores_written"], json!(4), "{body}");
+    let prompts = prompts.lock().expect("the prompts").clone();
+    assert!(!prompts.is_empty());
+    for p in &prompts {
+        assert!(p.contains("No, the price includes them."), "{p}");
+        assert!(!p.contains("\\\"messages\\\""), "the judge was shown JSON: {p}");
+    }
+    assert!(prompts.iter().any(|p| p.contains("Do I pay duties to Portugal?")));
+
+    // The run list shows the same two texts, and search finds both.
+    for q in ["Portugal", "includes"] {
+        let found = state
+            .store
+            .list_traces(&mcpd_store::TraceQuery {
+                projects: "default".into(),
+                name: Some("returns_agent".into()),
+                q: Some(q.into()),
+                previews: true,
+                limit: 10,
+                ..Default::default()
+            })
+            .await
+            .expect("search the runs")
+            .items;
+        assert_eq!(found.len(), 2, "{q}");
+        for run in found {
+            assert_eq!(run.input_preview.as_deref(), Some("Do I pay duties to Portugal?"));
+            assert_eq!(run.output_preview.as_deref(), Some("No, the price includes them."));
+        }
+    }
+}
+
 /// Without a judge block, naming a rubric is the request's mistake.
 #[tokio::test]
 async fn a_rubric_with_no_judge_configured_is_refused_with_the_fix() {
