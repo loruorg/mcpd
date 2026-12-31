@@ -49,6 +49,10 @@ Each GitHub release also lists the merged pull requests.
   whose keys have one scope each.
 - `mcpd eval` reads `MCPD_READ_KEY` and `MCPD_WRITE_KEY` before `MCPD_API_KEY`.
 
+### Operations
+
+- `--listen` with port 0 takes a free port, and the log names the port that it took.
+
 ## [0.4.0] - 2026-12-31
 
 ### Ingest

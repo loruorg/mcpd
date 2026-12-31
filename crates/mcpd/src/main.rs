@@ -1586,6 +1586,8 @@ async fn main() -> Result<()> {
     let app = mcpd_server::router(Arc::clone(&state));
     let listener =
         tokio::net::TcpListener::bind(addr).await.with_context(|| format!("binding {addr}"))?;
+    // With port 0 the system chooses the port, and the log is what names it.
+    let addr = listener.local_addr().context("reading the address the daemon listens on")?;
 
     tracing::info!("mcpd {} listening on http://{addr}", mcpd_core::VERSION);
     tracing::info!("  interface   http://{addr}/");
