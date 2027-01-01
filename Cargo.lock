@@ -1676,7 +1676,7 @@ dependencies = [
  "async-trait",
  "aws-lc-rs",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "csv",
  "flate2",
