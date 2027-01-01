@@ -39,7 +39,7 @@ import { TracePanel } from './TracePanel'
 import { Action } from './trace-ui'
 import { useCapabilities } from './capabilities'
 import { ColumnDialog } from './Columns'
-import { FilterBar, FILTER_BY_ID, filterPhrase, anyApplied, toParams } from './Filters'
+import { FilterBar, FILTER_BY_ID, FILTER_NAMES, filterPhrase, anyApplied, toParams } from './Filters'
 import type { FilterValues } from './Filters'
 import { FilterDialog } from './FilterEditor'
 import { describeFilter, parseFilter } from '@/lib/filter'
@@ -130,7 +130,10 @@ interface View {
 function readView(): View {
   const p = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
   const filters: FilterValues = {}
-  for (const [k, v] of p.entries()) if (k.startsWith('f.')) filters[k.slice(2)] = v
+  for (const [k, v] of p.entries()) {
+    const name = k.startsWith('f.') ? k.slice(2) : ''
+    if (FILTER_NAMES.has(name)) filters[name] = v
+  }
   const rows = p.get('rows')
   return {
     q: p.get('q') ?? '',

@@ -69,6 +69,13 @@ test('links are absolute and stay in the copies, and code is not touched', () =>
   )
 })
 
+test('only the links of this site are changed', () => {
+  const copies = new Set(['/', '/docs'])
+  const others = '[a](https://mcpd.sh.example.com/docs) [b](https://mcpd.sh:8080/docs) [c](//example.com/docs) [d](http://HOST:PORT/docs)'
+  assert.equal(relink(others, '/pricing', copies), others)
+  assert.equal(relink('[a](https://mcpd.sh/docs/)', '/pricing', copies), '[a](https://mcpd.sh/docs.md)')
+})
+
 test('a link to a part of a long page goes to the copy of that part', () => {
   const copies = new Set(['/api', '/api/runs'])
   assert.equal(relink('[a](/api#runs) [b](/app#x)', '/pricing', copies), '[a](https://mcpd.sh/api/runs.md) [b](https://mcpd.sh/app#x)')

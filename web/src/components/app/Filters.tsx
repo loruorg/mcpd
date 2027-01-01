@@ -256,6 +256,8 @@ export type FilterValues = Record<string, string>
 const CEILING = 'score_below'
 /** The same for `score_above`. */
 const FLOOR = 'score_above'
+/** Every filter the address bar may set: the dimensions, and the two bounds of `has_score`. */
+export const FILTER_NAMES: ReadonlySet<string> = new Set([...FILTER_BY_ID.keys(), CEILING, FLOOR])
 const NUMERIC = new Set(['min_duration_ms', 'max_duration_ms', 'min_cost', 'max_cost', 'min_tokens', CEILING, FLOOR])
 
 /** The filters as query parameters, dropping every empty one. */

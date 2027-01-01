@@ -293,7 +293,7 @@ export const USE_CASES: UseCase[] = [
       { label: 'mcpd and Temporal compared', href: '/compare/temporal' },
       { label: 'mcpd and Inngest compared', href: '/compare/inngest' },
     ],
-    match: /workflow|durable|langgraph$/,
+    match: /workflow|durable|(?:langgraph$)/,
   },
   {
     slug: 'self-hosted-llm-observability',

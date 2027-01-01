@@ -194,8 +194,9 @@ export function contentOf(tree) {
 /** Links that work from anywhere, and stay in the copies where there is one. */
 export function relink(markdown, page, copies) {
   const to = (href) => {
-    if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith(ORIGIN)) return href
+    if (!URL.canParse(href, ORIGIN + page)) return href
     const url = new URL(href, ORIGIN + page)
+    if (url.origin !== ORIGIN) return href
     const route = url.pathname.replace(/(.)\/$/, '$1')
     // A copy has no anchors to jump to. A part of a long page has its own copy.
     const part = `${route}/${decodeURIComponent(url.hash.slice(1))}`
