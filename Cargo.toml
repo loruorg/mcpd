@@ -20,7 +20,6 @@ rust-version = "1.88"
 license = "Apache-2.0"
 repository = "https://github.com/loruorg/mcpd"
 homepage = "https://mcpd.sh"
-authors = ["mcpd contributors"]
 
 [workspace.dependencies]
 mcpd-core  = { path = "crates/mcpd-core",  version = "0.5.0" }
