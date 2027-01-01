@@ -77,7 +77,7 @@ const code = localeOf(Astro.url.pathname)
     title="정상 인스턴스 확인하기"
     lines={[
       { cmd: 'curl -s localhost:4317/healthz' },
-      { out: '{"status":"ok","version":"0.5.0","spec_version":"1.0.0",' },
+      { out: '{"status":"ok","version":"0.5.1","spec_version":"1.0.0",' },
       { out: ' "uptime_seconds":86400,"storage":"sqlite"}', tone: 'ok' },
       { cmd: 'curl -s -o /dev/null -w "%{http_code}\\n" localhost:4317/readyz' },
       { out: '200', tone: 'ok' },
@@ -217,7 +217,7 @@ const code = localeOf(Astro.url.pathname)
     class="not-prose my-8"
     title="정상 종료"
     lines={[
-      { out: 'mcpd 0.5.0 listening on http://0.0.0.0:4317' },
+      { out: 'mcpd 0.5.1 listening on http://0.0.0.0:4317' },
       { out: '  storage     sqlite at /data/mcpd.db' },
       { out: 'retention removed 12480 rows older than 30 days', tone: 'note' },
       { out: 'received termination signal', tone: 'warn' },

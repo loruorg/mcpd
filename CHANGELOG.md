@@ -16,6 +16,30 @@ Each GitHub release also lists the merged pull requests.
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-02
+
+### Security
+
+- The app no longer runs a script that another server sends it. In 0.1.0 to 0.5.0, a
+  link to the app with `?daemon=` and the address of a hostile server could run that
+  server's script in the page, after one click on the single sign-on log-in, a payment
+  button or the set-up of the two-step log-in. The script could read the log-in and the
+  read key that the browser keeps for your own daemon.
+- If you run mcpd yourself, replace the binary, the image or the chart with 0.5.1, then
+  reload each open tab of the app. The app is part of the daemon, so a new SDK version
+  alone does not bring the fix. mcpd.sh already runs it.
+- Nothing logs such a case, so nobody can say whether it was used on your daemon. To end
+  a log-in that somebody could have copied, change the password of the account, which
+  ends its other sessions, or end them under "Sessions" in the account's settings.
+  Replace the read key if you entered one in the app.
+
+### Fixed
+
+- A link to the run list that names a filter mcpd does not have opens the list without
+  that filter.
+- In the TypeScript SDK, an endpoint with a very long row of slashes in it no longer
+  holds up the process.
+
 ## [0.5.0] - 2026-12-31
 
 ### Ingest
@@ -272,7 +296,8 @@ between minor versions. This file says so when one is.
 - Plans for the hosted version, billed by stored events. A daemon that you run
   has no plans and no limits from one.
 
-[Unreleased]: https://github.com/loruorg/mcpd/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/loruorg/mcpd/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/loruorg/mcpd/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/loruorg/mcpd/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/loruorg/mcpd/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/loruorg/mcpd/compare/v0.2.0...v0.3.0

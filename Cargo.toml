@@ -14,7 +14,7 @@ members = [
 exclude = ["tests/e2e/probes/rust"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -22,10 +22,10 @@ repository = "https://github.com/loruorg/mcpd"
 homepage = "https://mcpd.sh"
 
 [workspace.dependencies]
-mcpd-core  = { path = "crates/mcpd-core",  version = "0.5.0" }
-mcpd-store = { path = "crates/mcpd-store", version = "0.5.0" }
-mcpd-runs  = { path = "crates/mcpd-runs",  version = "0.5.0" }
-mcpd-server = { path = "crates/mcpd-server", version = "0.5.0" }
+mcpd-core  = { path = "crates/mcpd-core",  version = "0.5.1" }
+mcpd-store = { path = "crates/mcpd-store", version = "0.5.1" }
+mcpd-runs  = { path = "crates/mcpd-runs",  version = "0.5.1" }
+mcpd-server = { path = "crates/mcpd-server", version = "0.5.1" }
 
 anyhow = "1"
 thiserror = "2"

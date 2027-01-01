@@ -49,7 +49,7 @@ Built with Kotlin 2.4, for JVM 17 or later.
 
 ```kotlin
 dependencies {
-    implementation("sh.mcpd:mcpd-kotlin:0.5.0")
+    implementation("sh.mcpd:mcpd-kotlin:0.5.1")
 }
 ```
 

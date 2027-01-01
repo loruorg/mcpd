@@ -35,8 +35,8 @@ an ingest key read.
 
 | Version | Supported |
 | --- | --- |
-| 0.2.x | Supported |
-| 0.1.x | No, upgrade to 0.2 |
+| 0.5.x | Supported, from 0.5.1 |
+| Older | No, upgrade to 0.5.1 |
 
 ## In scope
 

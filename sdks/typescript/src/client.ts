@@ -394,7 +394,7 @@ export class Mcpd implements SpanHost {
       timeoutMs: options.timeoutMs ?? envInteger('MCPD_TIMEOUT_MS') ?? DEFAULTS.timeoutMs,
       fetchImpl: options.fetch,
       diagnostics: this.#diagnostics,
-      userAgent: 'mcpd-sdk-typescript/0.5.0',
+      userAgent: 'mcpd-sdk-typescript/0.5.1',
     })
     this.runs = new RunsApi(this.#transport, project)
     this.definitions = new DefinitionsApi(this.#transport, project)

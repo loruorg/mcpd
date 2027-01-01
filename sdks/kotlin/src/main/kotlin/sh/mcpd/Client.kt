@@ -38,7 +38,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** Sent on every request, so a server operator can tell which client produced a batch. */
-internal const val USER_AGENT = "mcpd-kotlin/0.5.0"
+internal const val USER_AGENT = "mcpd-kotlin/0.5.1"
 
 /**
  * How often the SDK is willing to complain about the same problem.
