@@ -330,7 +330,11 @@ export class Transport {
 
   /** The base URL, with any trailing slash removed so paths concatenate cleanly. */
   get endpoint(): string {
-    return this.#config.endpoint.replace(/\/+$/, '')
+    const given = this.#config.endpoint
+    // A loop, because `/\/+$/` takes quadratic time on a long row of slashes.
+    let end = given.length
+    while (given[end - 1] === '/') end--
+    return given.slice(0, end)
   }
 
   #fetch(): FetchLike {

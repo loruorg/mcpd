@@ -186,6 +186,14 @@ describe('requests', () => {
     await transport(fake.fetch).get('/healthz')
     expect(fake.calls[0]?.url).toBe('http://daemon.test/healthz')
   })
+
+  it('reads an endpoint with a long row of slashes without stopping the process', () => {
+    const endpoint = `http://daemon.test${'/'.repeat(200_000)}x`
+    const started = performance.now()
+    expect(new Transport({ endpoint, timeoutMs: 1000 }).endpoint).toBe(endpoint)
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(new Transport({ endpoint: 'http://daemon.test///', timeoutMs: 1000 }).endpoint).toBe('http://daemon.test')
+  })
 })
 
 describe('diagnostics', () => {
