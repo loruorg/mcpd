@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { accountCall, DaemonError } from '@/lib/api'
 import { countStep } from '@/lib/steps'
+import { webAddress } from '@/lib/web-address'
 import type { BillingLink, BillingPlan, OrgBilling, PlanId } from '@/generated/types'
 import { Alert, failureText } from './AccountAuth'
 import { cents, count, cryptoLine, dayOf, eventsLine, isSubscribed, overageLine, priceLine } from './billing-text'
@@ -97,7 +98,7 @@ export function Billing({ endpoint, base, owner, onChanged, onRead }: {
   const open = (path: string, body?: unknown) =>
     act(async () => {
       const { url } = await accountCall<BillingLink>('POST', `${base}/billing/${path}`, { endpoint }, body)
-      location.assign(url)
+      location.assign(webAddress(url))
     })
   const change = (plan: PlanId) =>
     act(async () => {

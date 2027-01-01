@@ -13,6 +13,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { accountCall, api, DaemonError, DaemonUnreachable, saveSession } from '@/lib/api'
 import { countStep } from '@/lib/steps'
+import { webAddress } from '@/lib/web-address'
 import type {
   Account,
   AccountNotice,
@@ -254,7 +255,7 @@ export function AuthScreen({
       } else {
         const start = await accountCall<SsoStart>('POST', '/v1/api/sso/start', o, { email })
         sessionStorage.setItem(SSO_BINDING, start.binding)
-        location.assign(start.authorize_url)
+        location.assign(webAddress(start.authorize_url))
       }
     } catch (err) {
       setError(failureText(err))

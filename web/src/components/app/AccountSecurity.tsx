@@ -205,8 +205,11 @@ function TwoStep({ endpoint, account, onChanged }: { endpoint: string; account: 
     return (
       <Section title="Two-step log-in" lede="Scan the code with an authenticator app, or type the secret into it, then enter the code it shows.">
         <div className="panel mt-4 max-w-[28rem] p-5">
-          {/* Rendered by the daemon from the secret, with its own light background, as scanners expect. */}
-          <div className="mx-auto w-[12rem]" dangerouslySetInnerHTML={{ __html: setup.qr_svg }} />
+          {/* Rendered by the daemon from the secret, with its own light background, as scanners expect.
+              An image, never markup: the SVG comes from whichever daemon the page is connected to. */}
+          {setup.qr_svg && (
+            <img src={`data:image/svg+xml,${encodeURIComponent(setup.qr_svg)}`} alt="QR code of the secret below" className="mx-auto block w-[12rem]" />
+          )}
           <p className="data mt-4 break-all text-[0.8125rem] text-ink-2">{setup.secret}</p>
           <form onSubmit={enable} noValidate className="mt-2">
             <Field label="Code from the app" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={setCode} />
