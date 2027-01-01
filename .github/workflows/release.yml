@@ -453,7 +453,13 @@ jobs:
           persist-credentials: false
       - name: build
         working-directory: sdks/python
-        run: pipx run build --outdir ../../dist
+        # No isolation: an isolated build downloads its own backend, outside
+        # the hashes in the lock.
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/build"
+          "$RUNNER_TEMP/build/bin/python" -m pip install --quiet --require-hashes -r requirements-build.txt
+          "$RUNNER_TEMP/build/bin/python" -m build --no-isolation --outdir ../../dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           skip-existing: true
@@ -666,3 +672,16 @@ jobs:
             attestation, signed by this workflow with no long-lived key:
 
                 gh attestation verify mcpd-${{ needs.tag.outputs.version }}-<target>.tar.gz --repo ${{ github.repository }}
+
+  # The bill of materials and the advisory run, attached to the release that the
+  # job above made. A finding here marks this run as failed after everything is
+  # published: the release stands, and the finding needs an answer.
+  evidence:
+    name: supply chain evidence
+    needs: publish
+    # Without a condition, a job skipped for a pre-release would skip this one.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      contents: write
+      packages: read
+    uses: ./.github/workflows/supply-chain.yml

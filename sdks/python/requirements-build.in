@@ -1,0 +1,3 @@
+# What the release builds the package with. Write the lock with the command in its header.
+build
+hatchling

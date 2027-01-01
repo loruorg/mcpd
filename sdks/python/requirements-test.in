@@ -1,0 +1,2 @@
+# What CI installs to run the tests. Write the lock with the command in its header.
+pytest

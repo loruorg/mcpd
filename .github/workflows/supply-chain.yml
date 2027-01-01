@@ -57,21 +57,20 @@ on:
     # far more often than a dependency changes.
     - cron: '17 6 * * 3'
   workflow_dispatch:
-  # Not `release: types: [published]`, which is the obvious trigger and does
-  # not work. GitHub will not start a workflow from an event raised by
-  # GITHUB_TOKEN, and release.yml creates the release with GITHUB_TOKEN, so a
-  # release trigger here would never fire once. workflow_run is the trigger
-  # built for this, and it carries the tag in `head_branch`.
-  workflow_run:
-    workflows: [release]
-    types: [completed]
+  # release.yml calls this as its last job, so it runs on the tag and on the
+  # commit of the tag, and it starts only from a tag push. A `release` trigger
+  # would never fire, because release.yml creates the release with
+  # GITHUB_TOKEN and GitHub starts no workflow from that.
+  workflow_call:
 
 concurrency:
-  # Each run on main has its own group, so a newer push never cancels it.
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  # Each run on main has its own group, so a newer push never cancels it. The
+  # name is written out: in a call, `github.workflow` is the caller's name, and
+  # this run would wait for the release that waits for it.
+  group: supply-chain-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   # A cancelled run on the release path leaves a release with some of its
   # evidence attached, which is the state that takes longest to work out.
-  cancel-in-progress: ${{ github.event_name != 'workflow_run' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions: {}
 
@@ -87,8 +86,9 @@ env:
 jobs:
   deny:
     name: cargo-deny
-    # A failed release run has nothing worth documenting.
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Without a condition, a job that release.yml skips for a pre-release would
+    # skip this one too.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -97,7 +97,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master, 2026-10-09
         with:
@@ -150,7 +149,7 @@ jobs:
 
   sbom:
     name: bill of materials
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -161,7 +160,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master, 2026-10-09
         with:
@@ -219,18 +217,16 @@ jobs:
       # it would add minutes to every review and report nothing new.
       - name: work out the image
         id: image
-        env:
-          RELEASE_REF: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          case "${{ github.event_name }}" in
-            pull_request)
+          case "${GITHUB_EVENT_NAME}:${GITHUB_REF_TYPE}" in
+            pull_request:*)
               echo "scan=false" >> "$GITHUB_OUTPUT"
               ;;
-            workflow_run)
+            *:tag)
               echo "scan=true" >> "$GITHUB_OUTPUT"
               echo "build=false" >> "$GITHUB_OUTPUT"
-              echo "ref=ghcr.io/${GITHUB_REPOSITORY}:${RELEASE_REF#v}" >> "$GITHUB_OUTPUT"
+              echo "ref=ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "scan=true" >> "$GITHUB_OUTPUT"
@@ -314,9 +310,9 @@ jobs:
 
   attach:
     name: attach to the release
-    # Only after release.yml has finished and succeeded, because the release
-    # has to exist before anything can be uploaded to it.
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    # Only on a tag: release.yml calls this after the release exists, and a
+    # manual run on a tag attaches the files again.
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.deny.result == 'success' && needs.sbom.result == 'success' }}
     needs: [deny, sbom]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -333,12 +329,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.workflow_run.head_branch }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          # release.yml runs on tags only, so this should always hold. It is
-          # checked because the alternative is uploading a release's evidence
-          # onto something that is not that release.
+          # release.yml runs on version tags only. A manual run can name another
+          # tag, and the files would go onto something that is not a release.
           case "$TAG" in
             v*) ;;
             *) echo "::error::${TAG} is not a release tag, so there is no release to attach to."; exit 1 ;;

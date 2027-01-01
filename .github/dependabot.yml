@@ -89,6 +89,8 @@ updates:
       typescript-sdk:
         update-types: ["minor", "patch"]
 
+  # The Python SDK has no required dependency either. This entry moves the tools
+  # that CI and the release install, in sdks/python/requirements-*.txt.
   - package-ecosystem: pip
     directory: "/sdks/python"
     schedule:
@@ -134,9 +136,9 @@ updates:
       kotlin-sdk:
         update-types: ["minor", "patch"]
 
-  # The Python and Elixir SDKs are written against their standard libraries and
-  # declare no required dependency, which is a property worth keeping. These two
-  # entries exist to notice the first one that appears.
+  # The Elixir SDK is written against its standard library and declares no
+  # required dependency, which is a property worth keeping. This entry exists
+  # to notice the first one that appears.
   - package-ecosystem: mix
     directory: "/sdks/elixir"
     schedule:
