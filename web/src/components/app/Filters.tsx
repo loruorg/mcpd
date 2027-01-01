@@ -263,8 +263,8 @@ const NUMERIC = new Set(['min_duration_ms', 'max_duration_ms', 'min_cost', 'max_
 /** The filters as query parameters, dropping every empty one. */
 export function toParams(v: FilterValues): Record<string, string | number | undefined> {
   const out: Record<string, string | number | undefined> = {}
-  for (const [k, raw] of Object.entries(v)) {
-    const value = raw.trim()
+  for (const k of FILTER_NAMES) {
+    const value = v[k]?.trim()
     if (!value) continue
     if (k === METADATA) {
       for (const entry of value.split('\n')) {
