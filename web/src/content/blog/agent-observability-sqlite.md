@@ -24,7 +24,7 @@ title: "Agent observability with SQLite: A setup guide"
 updatedDate: "2027-01-01"
 ---
 
-One SQLite file is enough to observe an agent on one machine. Store each run as a span tree, run the file in WAL mode with a single writing process, price tokens once at ingest, and keep the prompts and completions searchable. You can build that yourself with the SQL below, or run mcpd, a daemon that does it and [forwards what it stores as OTLP](https://github.com/loruorg/mcpd).
+One SQLite file is enough to [observe an agent on one machine](https://mcpd.sh/blog/single-binary-agent-monitoring). Store each run as a span tree, run the file in WAL mode with a single writing process, price tokens once at ingest, and keep the prompts and completions searchable. You can build that yourself with the SQL below, or run mcpd, a daemon that does it and [forwards what it stores as OTLP](https://github.com/loruorg/mcpd).
 
 The case in this guide: a refund agent calls the same order-lookup tool again and again before answering, a customer sends you the duplicate message it produced, and nothing among thousands of runs says which one caused it.
 
@@ -191,7 +191,7 @@ If the traces must also land in a tool you already run, forward them. mcpd has p
 
 ### Is SQLite enough for agent observability?
 
-For one engineer or a small team on one machine, yes. [WAL mode](https://www.sqlite.org/wal.html) lets the interface read while the agent writes, but SQLite allows one writer at a time. When several hosts write, or a team needs the data, use Postgres or ClickHouse, or forward it as OTLP.
+For one engineer or a small team on one machine, yes. [WAL mode](https://www.sqlite.org/wal.html) lets the interface read while the agent writes, but SQLite allows one writer at a time. When several hosts write, or a team needs the data, [use Postgres or ClickHouse](https://mcpd.sh/blog/clickhouse-llm-traces), or forward it as OTLP.
 
 ### Why does SQLite say 'database is locked' during trace ingest?
 
