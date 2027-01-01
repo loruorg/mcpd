@@ -67,7 +67,7 @@
   },
   "dependencies": {},
   "devDependencies": {
-    "tsrs": "^0.18.0-ts7.1.0-dev.20260929",
+    "tsrs": "^7.1.0",
     "vitest": "^5.0.0"
   }
 }
