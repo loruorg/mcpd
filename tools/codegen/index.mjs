@@ -3,7 +3,7 @@
 //
 //   node tools/codegen            regenerate everything
 //   node tools/codegen --check    exit 1 if anything would change (CI drift gate)
-import { loadSpec, write, ROOT } from './lib.mjs'
+import { loadSpec, readOrNull, write, ROOT } from './lib.mjs'
 import { emitRust } from './rust.mjs'
 import { emitCli } from './cli.mjs'
 import { emitTypeScript, emitTypeScriptRoutes } from './typescript.mjs'
@@ -13,7 +13,6 @@ import { emitKotlin } from './kotlin.mjs'
 import { emitElixir } from './elixir.mjs'
 import { emitOpenApi } from './openapi.mjs'
 import { emitDataModelDoc, emitApiDocs, emitDocsIndex } from './docs.mjs'
-import fs from 'node:fs'
 import path from 'node:path'
 
 const CHECK = process.argv.includes('--check')
@@ -42,9 +41,7 @@ for (const f of emitApiDocs(spec)) {
 let changed = []
 for (const [rel, content] of outputs) {
   if (CHECK) {
-    const p = path.join(ROOT, rel)
-    const prev = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null
-    if (prev !== content) changed.push(rel)
+    if (readOrNull(path.join(ROOT, rel)) !== content) changed.push(rel)
   } else {
     const r = write(rel, content)
     if (r.changed) changed.push(rel)

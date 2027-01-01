@@ -403,7 +403,7 @@ const proxy = http.createServer((req, res) => {
     const upstream = http.request(
       { host: '127.0.0.1', port: PORT, path: req.url, method: req.method, headers: sent.headers },
       (up) => {
-        if (process.env.MCPD_E2E_DEBUG) console.error('[proxy]', req.method, req.url, '->', up.statusCode)
+        if (process.env.MCPD_E2E_DEBUG) console.error('[proxy]', req.method, JSON.stringify(req.url), '->', up.statusCode)
         res.writeHead(up.statusCode, up.headers)
         up.pipe(res)
       },

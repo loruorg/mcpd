@@ -157,10 +157,20 @@ export function banner(prefix = '// ') {
   return BANNER_LINES.map(l => (l ? prefix + l : prefix.trimEnd())).join('\n') + '\n'
 }
 
+/** The text of a file, or null when there is no such file. */
+export function readOrNull(p) {
+  try {
+    return fs.readFileSync(p, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return null
+    throw err
+  }
+}
+
 export function write(rel, content) {
   const p = path.join(ROOT, rel)
   fs.mkdirSync(path.dirname(p), { recursive: true })
-  const prev = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null
+  const prev = readOrNull(p)
   if (prev === content) return { path: rel, changed: false }
   fs.writeFileSync(p, content)
   return { path: rel, changed: true }

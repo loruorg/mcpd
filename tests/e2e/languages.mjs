@@ -8,7 +8,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import process from 'node:process'
@@ -203,7 +203,7 @@ function kotlinStdlib() {
 function kotlinClasspath() {
   if (KT_DEPS.includes(':')) return KT_DEPS
   const jars = existsSync(KT_DEPS)
-    ? spawnSync('sh', ['-c', `ls ${KT_DEPS}/*.jar`], { encoding: 'utf8' }).stdout.trim().split('\n')
+    ? readdirSync(KT_DEPS).filter((f) => f.endsWith('.jar')).sort().map((f) => path.join(KT_DEPS, f))
     : []
   return [...jars, kotlinStdlib()].filter((j) => j && existsSync(j)).join(':')
 }

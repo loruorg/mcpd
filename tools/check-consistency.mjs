@@ -739,11 +739,10 @@ function checkSdkEnvNames() {
   for (const root of roots) {
     const dir = path.join(ROOT, root)
     if (!fs.existsSync(dir)) continue
-    for (const f of fs.readdirSync(dir)) {
-      const full = path.join(dir, f)
-      if (!fs.statSync(full).isFile()) continue
-      for (const m of fs.readFileSync(full, 'utf8').matchAll(/MCPD_[A-Z0-9_]+/g)) {
-        if (!seen.has(m[0])) seen.set(m[0], `${root}/${f}`)
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!e.isFile()) continue
+      for (const m of fs.readFileSync(path.join(dir, e.name), 'utf8').matchAll(/MCPD_[A-Z0-9_]+/g)) {
+        if (!seen.has(m[0])) seen.set(m[0], `${root}/${e.name}`)
       }
     }
   }
