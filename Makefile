@@ -82,8 +82,7 @@ test-sdks: ## Every SDK's own tests, skipping toolchains that are absent
 	  echo "--- typescript"; (cd sdks/typescript && $(NPM) test --silent); \
 	else echo "--- typescript: node not installed, skipped"; fi; \
 	if command -v python3 >/dev/null; then \
-	  echo "--- python"; (cd sdks/python && python3 -m pytest -q 2>/dev/null \
-	    || python3 -m unittest discover -q); \
+	  echo "--- python"; (cd sdks/python && python3 -m unittest discover -q); \
 	else echo "--- python: not installed, skipped"; fi; \
 	echo "--- rust"; $(CARGO) test -p mcpd-sdk; \
 	if command -v go >/dev/null; then \

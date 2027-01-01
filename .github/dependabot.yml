@@ -90,7 +90,7 @@ updates:
         update-types: ["minor", "patch"]
 
   # The Python SDK has no required dependency either. This entry moves the tools
-  # that CI and the release install, in sdks/python/requirements-*.txt.
+  # that the release builds with, in sdks/python/requirements-build.txt.
   - package-ecosystem: pip
     directory: "/sdks/python"
     schedule:
